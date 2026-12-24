@@ -1,0 +1,34 @@
+//! Text, numbers and comments.
+//!
+//! - A *list*
+//!   that goes on
+
+/// Adds **bold** and `code`.
+///
+/// ```mosaic
+/// f("a // b")
+/// ```
+func f(a: string /* not "text" */) -> string = "// not a comment" // a comment with "quotes"
+
+//// An ordinary comment
+/* one /* two */ still "one" */
+const url = "https://example.com/*"
+const escapes = "a\n\t\\ \"quoted\" \u{1F600} \$name \q"
+const characters = ['a', '"', '\'', '\n', '\u{41}', '👍']
+const money = "$5, $ 5, $$ and $"
+const simple = "Hello, $name! $first$last.name $self.x $Type"
+const nested = "${if a { "one ${b["key"]} two" } else { "}" }} three ${[1, 2].map(x => "$x").join(", ")}"
+const block = """
+  Several "lines"
+    of ""text"", $name and ${items.map(i => {
+      "${i.name}"
+    })} // and no comment
+  """
+const empty = ["", """"""]
+const numbers = [0, 1_000, 0xFF_FF, 0b1010, 1.5, 1e9, 1.5e-3]
+const units = [16px, 1.5em, 50%, 200ms, 90deg, 1fr, 1.05x, -4px]
+const remainder = 10 % 3
+const range = 1..9
+const half_open = 0..<n
+const colors = [#fff, #1a73e8, #1a73e880]
+const constants = (true, false, none, self.none, a.true)

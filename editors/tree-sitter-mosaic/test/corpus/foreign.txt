@@ -1,0 +1,149 @@
+================================================================================
+Extern
+================================================================================
+
+extern c "sqlite3.h" link "sqlite3" {
+  type Database close sqlite3_close
+  type Handle = "sqlite3_stmt*" close: finalize
+  func sqlite3_open(path: string, out db: Database) -> int32
+  const SQLITE_OK: int32
+  struct Row { id: int64 }
+}
+extern js "./lib.js" { func alert(text: string) }
+extern rust "crate" version "1.2" default_features false { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (extern_declaration
+    (identifier)
+    (string
+      (string_content))
+    (extern_option
+      (identifier)
+      (string
+        (string_content)))
+    (type_declaration
+      (type_identifier)
+      (identifier))
+    (type_declaration
+      (type_identifier)
+      (string
+        (string_content))
+      (identifier))
+    (function_declaration
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type_identifier))
+        (parameter
+          (identifier)
+          (type_identifier)))
+      (type_identifier))
+    (const_declaration
+      (type_identifier)
+      (type_identifier))
+    (struct_declaration
+      (type_identifier)
+      (struct_body
+        (field_declaration
+          (identifier)
+          (type_identifier)))))
+  (extern_declaration
+    (identifier)
+    (string
+      (string_content))
+    (function_declaration
+      (identifier)
+      (parameters
+        (parameter
+          (identifier)
+          (type_identifier)))))
+  (extern_declaration
+    (identifier)
+    (string
+      (string_content))
+    (extern_option
+      (identifier)
+      (string
+        (string_content)))
+    (extern_option
+      (identifier)
+      (boolean))))
+
+================================================================================
+Kernels
+================================================================================
+
+export kernel blend(a: uint8, b: uint8) -> uint8 {
+  reference { return a + b }
+  impl portable = a + b
+  impl avx2 "blend.c"
+  impl neon { a + b }
+  verify exhaustive
+  verify samples(1000) within 0.5
+  keep if self.speedup >= 1.5x
+}
+kernel id(a: int) -> int { reference = a }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (kernel_declaration
+    (modifiers)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (kernel_reference
+      (block
+        (return_statement
+          (binary_expression
+            (identifier)
+            (identifier)))))
+    (kernel_impl
+      (identifier)
+      (binary_expression
+        (identifier)
+        (identifier)))
+    (kernel_impl
+      (identifier)
+      (string
+        (string_content)))
+    (kernel_impl
+      (identifier)
+      (block
+        (binary_expression
+          (identifier)
+          (identifier))))
+    (kernel_verify
+      (identifier))
+    (kernel_verify
+      (call_expression
+        (identifier)
+        (arguments
+          (integer)))
+      (float))
+    (kernel_keep
+      (binary_expression
+        (member_expression
+          (self)
+          (identifier))
+        (quantity
+          (float)
+          (unit)))))
+  (kernel_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (kernel_reference
+      (identifier))))

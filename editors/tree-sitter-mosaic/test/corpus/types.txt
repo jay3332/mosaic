@@ -1,0 +1,236 @@
+================================================================================
+Names, arguments and options
+================================================================================
+
+const a: int = 1
+const b: List<string> = []
+const c: Map<string, List<int?>>? = none
+const d: core.time.Duration = 1s
+const e: Slot<(int, bool)> = f
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (type_identifier)
+    (integer))
+  (const_declaration
+    (identifier)
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (list))
+  (const_declaration
+    (identifier)
+    (optional_type
+      (generic_type
+        (type_identifier)
+        (type_arguments
+          (type_identifier)
+          (generic_type
+            (type_identifier)
+            (type_arguments
+              (optional_type
+                (type_identifier)))))))
+    (none))
+  (const_declaration
+    (identifier)
+    (scoped_type
+      (scoped_identifier
+        (identifier)
+        (type_identifier))
+      (type_identifier))
+    (quantity
+      (integer)
+      (unit)))
+  (const_declaration
+    (identifier)
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (tuple_type
+          (type_identifier)
+          (type_identifier))))
+    (identifier)))
+
+================================================================================
+Tuples and functions
+================================================================================
+
+const a: (int, string) = b
+const c: () -> void = d
+const e: (int, string) -> bool = f
+const g: async (int) -> (string) -> int? = h
+const i: ((int) -> int)? = j
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (identifier)
+    (tuple_type
+      (type_identifier)
+      (type_identifier))
+    (identifier))
+  (const_declaration
+    (identifier)
+    (function_type
+      (parameter_types)
+      (type_identifier))
+    (identifier))
+  (const_declaration
+    (identifier)
+    (function_type
+      (parameter_types
+        (type_identifier)
+        (type_identifier))
+      (type_identifier))
+    (identifier))
+  (const_declaration
+    (identifier)
+    (function_type
+      (parameter_types
+        (type_identifier))
+      (function_type
+        (parameter_types
+          (type_identifier))
+        (optional_type
+          (type_identifier))))
+    (identifier))
+  (const_declaration
+    (identifier)
+    (optional_type
+      (tuple_type
+        (function_type
+          (parameter_types
+            (type_identifier))
+          (type_identifier))))
+    (identifier)))
+
+================================================================================
+Type arguments in calls
+================================================================================
+
+let a = parse<int>("4")
+let b = json.decode<Map<string, List<int>>>(text)
+let c = Picker<Color>(items: all) { d }
+let e = Grid<int> { f }
+let g = make<(int) -> bool, T?>()
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (call_expression
+      (identifier)
+      (type_arguments
+        (type_identifier))
+      (arguments
+        (string
+          (string_content)))))
+  (let_statement
+    (identifier)
+    (call_expression
+      (member_expression
+        (identifier)
+        (identifier))
+      (type_arguments
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)
+            (generic_type
+              (type_identifier)
+              (type_arguments
+                (type_identifier))))))
+      (arguments
+        (identifier))))
+  (let_statement
+    (identifier)
+    (call_expression
+      (type_identifier)
+      (type_arguments
+        (type_identifier))
+      (arguments
+        (named_argument
+          (identifier)
+          (identifier)))
+      (block
+        (identifier))))
+  (let_statement
+    (identifier)
+    (call_expression
+      (type_identifier)
+      (type_arguments
+        (type_identifier))
+      (block
+        (identifier))))
+  (let_statement
+    (identifier)
+    (call_expression
+      (identifier)
+      (type_arguments
+        (function_type
+          (parameter_types
+            (type_identifier))
+          (type_identifier))
+        (optional_type
+          (type_identifier)))
+      (arguments))))
+
+================================================================================
+Comparisons that look like type arguments
+================================================================================
+
+let a = b < c
+let d = e<f
+let g = (h < i, j > k)
+let l = f(m<n, o>p)
+let q = r < s && t > (u)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (binary_expression
+      (identifier)
+      (identifier)))
+  (let_statement
+    (identifier)
+    (binary_expression
+      (identifier)
+      (identifier)))
+  (let_statement
+    (identifier)
+    (tuple
+      (binary_expression
+        (identifier)
+        (identifier))
+      (binary_expression
+        (identifier)
+        (identifier))))
+  (let_statement
+    (identifier)
+    (call_expression
+      (identifier)
+      (arguments
+        (binary_expression
+          (identifier)
+          (identifier))
+        (binary_expression
+          (identifier)
+          (identifier)))))
+  (let_statement
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (identifier)
+        (identifier))
+      (binary_expression
+        (identifier)
+        (parenthesized_expression
+          (identifier))))))

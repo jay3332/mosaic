@@ -1,0 +1,220 @@
+================================================================================
+Templates
+================================================================================
+
+export template Primary(tint: Color = blue) for Button {
+  set background = tint
+  set radius = raw 4px
+  when hovered && !disabled { set background = tint.lighter }
+  when self.pressed {
+    set scale = 0.98
+    when dark { set scale = 1 }
+  }
+  use Raised
+  use Shadow(2)
+}
+template Plain for ui.Text { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (template_declaration
+    (modifiers)
+    (type_identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)
+        (identifier)))
+    (type_identifier)
+    (style_block
+      (set_rule
+        (identifier)
+        (identifier))
+      (set_rule
+        (identifier)
+        (raw_expression
+          (quantity
+            (integer)
+            (unit))))
+      (when_rule
+        (binary_expression
+          (identifier)
+          (unary_expression
+            (identifier)))
+        (style_block
+          (set_rule
+            (identifier)
+            (member_expression
+              (identifier)
+              (identifier)))))
+      (when_rule
+        (member_expression
+          (self)
+          (identifier))
+        (style_block
+          (set_rule
+            (identifier)
+            (float))
+          (when_rule
+            (identifier)
+            (style_block
+              (set_rule
+                (identifier)
+                (integer))))))
+      (use_clause
+        (type_identifier))
+      (use_clause
+        (type_identifier)
+        (arguments
+          (integer)))))
+  (template_declaration
+    (type_identifier)
+    (scoped_type
+      (identifier)
+      (type_identifier))
+    (style_block)))
+
+================================================================================
+Themes
+================================================================================
+
+export theme Dark: Light {
+  color {
+    text = #fff
+    muted: Color = #888
+  }
+  space: Length = 4px
+  use Primary for Button
+  use Card(2) for ui.Panel
+  func shade(c: Color) -> Color = c.darker
+}
+theme Light { color { accent { base = #00f; hover = raw #11f } } }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (theme_declaration
+    (modifiers)
+    (type_identifier)
+    (type_identifier)
+    (theme_body
+      (token_group
+        (identifier)
+        (theme_body
+          (token_declaration
+            (identifier)
+            (color))
+          (token_declaration
+            (identifier)
+            (type_identifier)
+            (color))))
+      (token_declaration
+        (identifier)
+        (type_identifier)
+        (quantity
+          (integer)
+          (unit)))
+      (theme_use
+        (use_clause
+          (type_identifier))
+        (type_identifier))
+      (theme_use
+        (use_clause
+          (type_identifier)
+          (arguments
+            (integer)))
+        (scoped_type
+          (identifier)
+          (type_identifier)))
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier)
+        (member_expression
+          (identifier)
+          (identifier)))))
+  (theme_declaration
+    (type_identifier)
+    (theme_body
+      (token_group
+        (identifier)
+        (theme_body
+          (token_group
+            (identifier)
+            (theme_body
+              (token_declaration
+                (identifier)
+                (color))
+              (token_declaration
+                (identifier)
+                (raw_expression
+                  (color))))))))))
+
+================================================================================
+Layout and drawing
+================================================================================
+
+layout Masonry(columns: int = 2, gap: Length) {
+  func size(proposal: Size) -> Size { return proposal }
+  func place(bounds: Rect) { }
+}
+draw Ring(value: float) {
+  func paint(c: Canvas) { c.arc(0, value) }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (layout_declaration
+    (type_identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)
+        (integer))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (declaration_body
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier)
+        (block
+          (return_statement
+            (identifier))))
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (block))))
+  (draw_declaration
+    (type_identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (declaration_body
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (block
+          (call_expression
+            (member_expression
+              (identifier)
+              (identifier))
+            (arguments
+              (integer)
+              (identifier))))))))

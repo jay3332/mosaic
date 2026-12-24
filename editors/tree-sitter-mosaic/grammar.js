@@ -1,0 +1,918 @@
+/**
+ * @file Mosaic grammar for tree-sitter
+ * @license MIT
+ *
+ * The language is defined in docs/design/language.md. Three things shape this grammar:
+ *
+ * - A statement ends at a line break when the next token can't continue it. The scanner decides, with
+ *   `_line_break`, which is only valid where a statement may end.
+ * - Most keywords are contextual: they are names wherever the grammar doesn't expect them. Where both may stand, the
+ *   scanner looks at what follows: `state n = 0` is a declaration, `state.count` starts with a name.
+ * - `{` after `Upper` or `Upper(…)` holds children, except in the head of `if`, `for`, `match` and the like, where
+ *   it starts the body. Both readings meet only there, and `PREC.head` prefers the body.
+ */
+
+/// <reference types="tree-sitter-cli/dsl" />
+// @ts-check
+
+const PREC = {
+  children: -2,
+  word: -1,
+  head: 0,
+  name: 1,
+  coalesce: 1,
+  or: 2,
+  and: 3,
+  compare: 4,
+  range: 5,
+  bits: 6,
+  shift: 7,
+  add: 8,
+  multiply: 9,
+  unary: 10,
+  postfix: 11,
+  pattern: 12,
+};
+
+const HARD_KEYWORDS = [
+  'let', 'var', 'func', 'return', 'if', 'else', 'match', 'case', 'for', 'in', 'while', 'break', 'continue',
+  'import', 'export', 'struct', 'enum', 'trait', 'extend', 'const', 'true', 'false', 'none', 'async', 'await',
+  'defer', 'is', 'spawn',
+];
+
+/**
+ * Contextual keywords that can start something in the same place as a name. The scanner knows them too: it produces
+ * `_word_name` when what follows shows that the word is a name.
+ */
+const LEADING_WORDS = [
+  'component', 'template', 'theme', 'context', 'service', 'layout', 'draw', 'gesture', 'platform', 'extern', 'kernel',
+  'test', 'explore', 'app', 'type',
+  'property', 'event', 'state', 'computed', 'consume', 'watch',
+  'static', 'mutating', 'pure', 'intrinsic',
+  'render', 'raw', 'bind', 'forall', 'exists', 'go', 'expect', 'provide', 'on', 'use', 'when',
+];
+
+/** Contextual keywords that start a member of a component, and are names in every expression. */
+const MEMBER_WORDS = ['mount', 'semantics', 'spec'];
+
+/** @param {string[]} words */
+const names = ($, ...words) => words.map(w => prec.left(PREC.word, alias(w, $.identifier)));
+
+export default grammar({
+  name: 'mosaic',
+
+  word: $ => $.identifier,
+
+  externals: $ => [
+    $._line_break,
+    $._string_text,
+    $._multiline_string_text,
+    $._interpolation_open,
+    $._block_comment_rest,
+    $._doc_text,
+    $._type_arguments_open,
+    $._word_name,
+    $._member_name,
+    $._recovering,
+  ],
+
+  extras: $ => [/\s/, $.line_comment, $.block_comment, $.doc_comment, $.module_doc_comment],
+
+  // The scanner says where the leading words are names. Reserving them keeps a declaration intact when the line before
+  // it is half-typed.
+  reserved: { global: _ => [...HARD_KEYWORDS, ...LEADING_WORDS] },
+
+  supertypes: $ => [$.declaration, $.member, $.statement, $.expression, $.pattern, $.type],
+
+  inline: $ => [$._name, $._lower_name, $._any_name, $._path, $._operand],
+
+  conflicts: $ => [
+    // `(a, b)` is a tuple, or the parameters of a lambda when `=>` follows.
+    [$._plain_expression, $.lambda_parameter],
+  ],
+
+  rules: {
+    // Declarations and members come first. Statements are allowed too, so that snippets in documentation parse.
+    source_file: $ => repeat(seq(
+      choice($.declaration, $.member, $.statement),
+      optional($._end),
+    )),
+
+    _end: $ => choice($._line_break, ';'),
+
+    // Names
+
+    identifier: _ => /[\p{XID_Start}_&&[^\p{Lu}]]\p{XID_Continue}*/,
+    type_identifier: _ => /\p{Lu}\p{XID_Continue}*/,
+
+    /** A name in an expression. */
+    _name: $ => choice($._lower_name, ...names($, ...MEMBER_WORDS)),
+
+    _lower_name: $ => choice($.identifier, alias($._word_name, $.identifier)),
+    _any_name: $ => choice($._lower_name, $.type_identifier),
+
+    /** `icons.play`, `Primary` */
+    _path: $ => choice($._any_name, $.scoped_identifier),
+    scoped_identifier: $ => seq(field('scope', $._path), '.', field('name', $._any_name)),
+
+    // Declarations
+
+    declaration: $ => choice(
+      $.import_declaration,
+      $.const_declaration,
+      $.function_declaration,
+      $.struct_declaration,
+      $.enum_declaration,
+      $.type_declaration,
+      $.trait_declaration,
+      $.extend_declaration,
+      $.component_declaration,
+      $.template_declaration,
+      $.theme_declaration,
+      $.context_declaration,
+      $.service_declaration,
+      $.layout_declaration,
+      $.draw_declaration,
+      $.gesture_declaration,
+      $.platform_declaration,
+      $.extern_declaration,
+      $.kernel_declaration,
+      $.test_declaration,
+      $.explore_declaration,
+      $.app_declaration,
+    ),
+
+    modifiers: _ => repeat1(prec(PREC.name, choice('export', 'async', 'static', 'mutating', 'pure', 'intrinsic'))),
+
+    import_declaration: $ => prec.right(seq(
+      'import',
+      field('path', $._any_name),
+      repeat(seq('.', field('path', $._any_name))),
+      optional(seq('.', field('names', $.import_list))),
+    )),
+    import_list: $ => seq('{', commaSep($.import_name), '}'),
+    import_name: $ => seq(field('name', $._any_name), optional(seq('as', field('alias', $._any_name)))),
+
+    const_declaration: $ => seq(
+      optional($.modifiers),
+      'const',
+      field('name', $._any_name),
+      optional($._type_annotation),
+      optional($._initializer),
+    ),
+
+    function_declaration: $ => seq(
+      optional($.modifiers),
+      'func',
+      field('name', choice(alias($._member_name, $.identifier), $.type_identifier)),
+      optional(field('type_parameters', $.type_parameters)),
+      field('parameters', $.parameters),
+      optional(seq('->', field('return_type', $.type))),
+      optional($.needs_clause),
+      optional(choice(seq('=', field('body', $.expression)), field('body', $.block))),
+    ),
+    parameters: $ => seq('(', commaSep($.parameter), ')'),
+    parameter: $ => seq(
+      optional('out'),
+      field('name', choice($._any_name, alias('out', $.identifier))),
+      $._type_annotation,
+      optional(seq('=', field('default', $.expression))),
+    ),
+    needs_clause: $ => seq('needs', '{', commaSep($._lower_name), '}'),
+
+    type_parameters: $ => seq('<', commaSep1($.type_parameter), '>'),
+    type_parameter: $ => seq(
+      field('name', $.type_identifier),
+      optional(seq(':', field('bound', $.type), repeat(seq('+', field('bound', $.type))))),
+    ),
+
+    struct_declaration: $ => seq(
+      optional($.modifiers),
+      'struct',
+      field('name', $.type_identifier),
+      optional(field('type_parameters', $.type_parameters)),
+      field('body', $.struct_body),
+    ),
+    struct_body: $ => seq(
+      '{',
+      repeat(seq(choice($.field_declaration, $._type_member), optional(choice(',', $._end)))),
+      '}',
+    ),
+    field_declaration: $ => seq(
+      field('name', $._lower_name),
+      $._type_annotation,
+      optional(seq('=', field('default', $.expression))),
+    ),
+    _type_member: $ => choice($.const_declaration, $.computed_declaration, $.function_declaration),
+
+    enum_declaration: $ => seq(
+      optional($.modifiers),
+      'enum',
+      field('name', $.type_identifier),
+      optional(field('type_parameters', $.type_parameters)),
+      field('body', $.enum_body),
+    ),
+    enum_body: $ => seq(
+      '{',
+      repeat(seq(choice($.enum_case, $._type_member), optional(choice(',', $._end)))),
+      '}',
+    ),
+    enum_case: $ => seq('case', field('name', $._any_name), optional(field('payload', $.payload))),
+    payload: $ => seq('(', commaSep($.payload_part), ')'),
+    payload_part: $ => seq(optional(seq(field('name', $._lower_name), ':')), field('type', $.type)),
+
+    type_declaration: $ => prec.right(seq(
+      optional($.modifiers),
+      'type',
+      field('name', $._type_name),
+      optional(field('type_parameters', $.type_parameters)),
+      optional(seq('=', choice(field('type', $.type), field('foreign', $.string)))),
+      optional(choice(
+        seq('where', field('condition', $.expression)),
+        seq('close', optional(':'), field('close', $._any_name)),
+      )),
+    )),
+
+    trait_declaration: $ => seq(
+      optional($.modifiers),
+      'trait',
+      field('name', $.type_identifier),
+      optional(field('type_parameters', $.type_parameters)),
+      field('body', $.declaration_body),
+    ),
+    extend_declaration: $ => seq(
+      optional($.modifiers),
+      'extend',
+      optional(field('type_parameters', $.type_parameters)),
+      field('type', $.type),
+      optional(seq(':', field('trait', $.type))),
+      field('body', $.declaration_body),
+    ),
+    /** What `trait`, `extend`, `layout` and `draw` hold. */
+    declaration_body: $ => seq(
+      '{',
+      repeat(seq(choice($._type_member, $.spec_block), optional($._end))),
+      '}',
+    ),
+
+    context_declaration: $ => seq(
+      optional($.modifiers),
+      'context',
+      field('name', $._lower_name),
+      optional($._type_annotation),
+      optional($._initializer),
+    ),
+
+    test_declaration: $ => seq('test', field('name', $.string), field('body', $.block)),
+
+    // Components and what is like them
+
+    component_declaration: $ => seq(
+      optional($.modifiers),
+      'component',
+      field('name', $.type_identifier),
+      optional(field('type_parameters', $.type_parameters)),
+      field('body', $.component_body),
+    ),
+    component_body: $ => seq(
+      '{',
+      repeat(seq(choice($.member, $.function_declaration, $.statement), optional($._end))),
+      '}',
+    ),
+
+    service_declaration: $ => seq(
+      optional($.modifiers),
+      'service',
+      field('name', $._any_name),
+      optional(seq('for', field('service', $._path))),
+      field('body', $.component_body),
+    ),
+
+    member: $ => choice(
+      $.property_declaration,
+      $.event_declaration,
+      $.state_declaration,
+      $.computed_declaration,
+      $.consume_declaration,
+      $.watch_declaration,
+      $.mount_declaration,
+      $.semantics_declaration,
+      $.spec_block,
+      $.gesture_state,
+      $.platform_impl,
+    ),
+
+    property_declaration: $ => seq(
+      'property',
+      field('name', $._lower_name),
+      $._type_annotation,
+      optional(seq('=', field('default', $.expression))),
+    ),
+    event_declaration: $ => prec.right(seq(
+      'event',
+      field('name', $._lower_name),
+      optional('?'),
+      optional(field('parameters', $.parameters)),
+    )),
+    state_declaration: $ => seq(
+      'state',
+      field('name', $._lower_name),
+      optional($._type_annotation),
+      optional($._initializer),
+    ),
+    computed_declaration: $ => seq(
+      optional($.modifiers),
+      'computed',
+      field('name', $._lower_name),
+      optional($._type_annotation),
+      optional($._initializer),
+    ),
+    consume_declaration: $ => seq('consume', commaSep1NoTrailing($._lower_name)),
+    watch_declaration: $ => seq(
+      'watch',
+      field('value', $.expression),
+      optional($.needs_clause),
+      field('body', $.block),
+    ),
+    mount_declaration: $ => seq('mount', optional($.needs_clause), field('body', $.block)),
+    semantics_declaration: $ => seq('semantics', field('arguments', $.arguments)),
+
+    spec_block: $ => seq('spec', '{', repeat(seq($._spec_clause, optional($._end))), '}'),
+    _spec_clause: $ => choice($.given_clause, $.assert_clause, $.budget_clause),
+    given_clause: $ => seq('given', field('condition', $.expression)),
+    assert_clause: $ => seq('assert', field('condition', $.expression)),
+    budget_clause: $ => seq(
+      'budget',
+      field('condition', $.expression),
+      optional(seq('on', field('device', $._operand))),
+    ),
+
+    // Style
+
+    template_declaration: $ => seq(
+      optional($.modifiers),
+      'template',
+      field('name', $.type_identifier),
+      optional(field('parameters', $.parameters)),
+      'for',
+      field('target', $.type),
+      field('body', $.style_block),
+    ),
+    style_block: $ => seq(
+      '{',
+      repeat(seq(choice($.set_rule, $.use_clause, $.when_rule), optional($._end))),
+      '}',
+    ),
+    set_rule: $ => seq('set', field('name', $._lower_name), '=', field('value', $.expression)),
+    when_rule: $ => seq('when', field('condition', $.expression), field('body', $.style_block)),
+    use_clause: $ => seq(
+      'use',
+      field('name', $._path),
+      optional(field('arguments', $.arguments)),
+    ),
+
+    theme_declaration: $ => seq(
+      optional($.modifiers),
+      'theme',
+      field('name', $.type_identifier),
+      optional(seq(':', field('base', $._path))),
+      field('body', $.theme_body),
+    ),
+    theme_body: $ => seq(
+      '{',
+      repeat(seq(
+        choice($.token_group, $.token_declaration, $.theme_use, $.function_declaration),
+        optional($._end),
+      )),
+      '}',
+    ),
+    token_group: $ => seq(field('name', $._lower_name), field('body', $.theme_body)),
+    token_declaration: $ => seq(
+      field('name', $._lower_name),
+      optional($._type_annotation),
+      $._initializer,
+    ),
+    theme_use: $ => seq($.use_clause, 'for', field('target', $.type)),
+
+    // Custom layout, drawing, gestures and foreign code
+
+    layout_declaration: $ => seq(
+      optional($.modifiers),
+      'layout',
+      field('name', $.type_identifier),
+      optional(field('parameters', $.parameters)),
+      field('body', $.declaration_body),
+    ),
+    draw_declaration: $ => seq(
+      optional($.modifiers),
+      'draw',
+      field('name', $.type_identifier),
+      optional(field('parameters', $.parameters)),
+      field('body', $.declaration_body),
+    ),
+
+    gesture_declaration: $ => seq(
+      optional($.modifiers),
+      'gesture',
+      field('name', $.type_identifier),
+      optional(field('parameters', $.parameters)),
+      field('body', $.component_body),
+    ),
+    gesture_state: $ => seq(
+      'when',
+      field('name', $._lower_name),
+      '{',
+      repeat(seq($.event_handler, optional($._end))),
+      '}',
+    ),
+
+    platform_declaration: $ => seq(
+      optional($.modifiers),
+      'platform',
+      field('name', $.type_identifier),
+      field('body', $.component_body),
+    ),
+    platform_impl: $ => seq('impl', field('platform', $._lower_name), field('view', $.string)),
+
+    extern_declaration: $ => seq(
+      optional($.modifiers),
+      'extern',
+      field('language', $._lower_name),
+      field('source', $.string),
+      repeat($.extern_option),
+      '{',
+      repeat(seq(
+        choice($.type_declaration, $.struct_declaration, $.const_declaration, $.function_declaration),
+        optional($._end),
+      )),
+      '}',
+    ),
+    extern_option: $ => seq(field('name', $._lower_name), field('value', choice($.string, $._literal))),
+
+    kernel_declaration: $ => seq(
+      optional($.modifiers),
+      'kernel',
+      field('name', $._lower_name),
+      field('parameters', $.parameters),
+      optional(seq('->', field('return_type', $.type))),
+      '{',
+      repeat(seq(
+        choice($.kernel_reference, $.kernel_impl, $.kernel_verify, $.kernel_keep, $.function_declaration),
+        optional($._end),
+      )),
+      '}',
+    ),
+    kernel_reference: $ => seq('reference', choice(seq('=', field('body', $.expression)), field('body', $.block))),
+    kernel_impl: $ => seq(
+      'impl',
+      field('target', $._lower_name),
+      optional(field('source', $.string)),
+      optional(choice(seq('=', field('body', $.expression)), field('body', $.block))),
+    ),
+    kernel_verify: $ => seq(
+      'verify',
+      field('method', $._operand),
+      optional(seq('within', field('tolerance', $._operand))),
+    ),
+    kernel_keep: $ => seq('keep', 'if', field('condition', $.expression)),
+
+    // Exploration and apps
+
+    explore_declaration: $ => seq(
+      'explore',
+      field('component', $._path),
+      '{',
+      repeat(seq(choice($.vary_clause, $.across_clause, $.judge_clause), optional($._end))),
+      '}',
+    ),
+    vary_clause: $ => seq('vary', $.expression),
+    across_clause: $ => seq('across', $.expression),
+    judge_clause: $ => seq('judge', $.expression),
+
+    app_declaration: $ => seq(
+      optional($.modifiers),
+      'app',
+      field('name', $.type_identifier),
+      '{',
+      repeat(seq(
+        choice($.app_setting, $.app_targets, $.app_route, $.app_provide, $.app_window),
+        optional($._end),
+      )),
+      '}',
+    ),
+    app_setting: $ => seq(
+      field('name', choice($._lower_name, ...names($, 'targets', 'route', 'window'))),
+      $._initializer,
+    ),
+    app_targets: $ => seq('targets', '{', commaSep($._lower_name), '}'),
+    app_route: $ => seq('route', field('path', $.string), '=>', field('view', $.expression)),
+    app_provide: $ => seq('provide', field('name', $._path), $._initializer),
+    app_window: $ => seq(
+      'window',
+      field('name', $.type_identifier),
+      optional(field('arguments', $.arguments)),
+      field('body', $.block),
+    ),
+
+    // Types
+
+    _type_annotation: $ => seq(':', field('type', $.type)),
+    _initializer: $ => seq('=', field('value', $.expression)),
+
+    type: $ => choice(
+      $._type_name,
+      $.scoped_type,
+      $.generic_type,
+      $.optional_type,
+      $.tuple_type,
+      $.function_type,
+    ),
+    _type_name: $ => choice($.type_identifier, alias($.identifier, $.type_identifier), alias($._word_name, $.type_identifier)),
+    scoped_type: $ => prec(1, seq(
+      field('scope', choice($._lower_name, $.type_identifier, alias($.scoped_type, $.scoped_identifier))),
+      '.',
+      field('name', $._type_name),
+    )),
+    generic_type: $ => prec(1, seq(
+      field('name', choice($._type_name, $.scoped_type)),
+      field('type_arguments', $.type_arguments),
+    )),
+    type_arguments: $ => seq('<', commaSep1($.type), '>'),
+    optional_type: $ => prec(PREC.postfix, seq($.type, '?')),
+    tuple_type: $ => seq('(', commaSep1($.type), ')'),
+    function_type: $ => prec.right(seq(
+      optional('async'),
+      field('parameters', alias($._function_type_parameters, $.parameter_types)),
+      '->',
+      field('return_type', $.type),
+    )),
+    _function_type_parameters: $ => seq('(', commaSep($.type), ')'),
+
+    // Statements
+
+    block: $ => seq('{', repeat(seq($.statement, optional($._end))), '}'),
+
+    statement: $ => choice(
+      $.expression,
+      $.let_statement,
+      $.assignment,
+      $.return_statement,
+      $.break_statement,
+      $.continue_statement,
+      $.while_statement,
+      $.for_statement,
+      $.provide_statement,
+      $.defer_statement,
+      $.expect_statement,
+      $.go_statement,
+    ),
+
+    let_statement: $ => prec.right(seq(
+      choice('let', 'var'),
+      field('pattern', $.pattern),
+      optional($._type_annotation),
+      optional($._initializer),
+      optional(seq('else', field('else', $.block))),
+    )),
+    assignment: $ => prec.right(seq(
+      field('target', $._operand),
+      field('operator', choice('=', '+=', '-=', '*=', '/=', '%=')),
+      field('value', $.expression),
+    )),
+    return_statement: $ => prec.right(seq('return', optional(field('value', $.expression)))),
+    break_statement: _ => 'break',
+    continue_statement: _ => 'continue',
+    while_statement: $ => seq('while', $._conditions, field('body', $.block)),
+    for_statement: $ => seq(
+      'for',
+      field('pattern', $.pattern),
+      'in',
+      field('items', $.expression),
+      optional(seq('key', field('key', $.expression))),
+      field('body', $.block),
+    ),
+    provide_statement: $ => seq(
+      'provide',
+      field('name', $._path),
+      '=',
+      field('value', $.expression),
+      field('body', $.block),
+    ),
+    defer_statement: $ => prec.right(seq('defer', choice($.expression, $.assignment, $.block))),
+    expect_statement: $ => prec.right(seq('expect', $.expression)),
+    go_statement: $ => seq('go', field('state', $._lower_name)),
+
+    _conditions: $ => commaSep1NoTrailing(field('condition', choice($.expression, $.let_condition))),
+    let_condition: $ => seq('let', field('pattern', $.pattern), '=', field('value', $.expression)),
+
+    // Expressions
+
+    expression: $ => choice(
+      $._operand,
+      $.lambda,
+      $.quantifier,
+      $.raw_expression,
+      $.render_expression,
+      $.binary_expression,
+      $.range_expression,
+      $.is_expression,
+      $.unary_expression,
+      $.await_expression,
+      $.spawn_expression,
+    ),
+
+    /** What can be followed by `.name`, `(…)`, `[…]` and `?`. */
+    _operand: $ => choice($._plain_expression, $._component_name),
+
+    _plain_expression: $ => choice(
+      // In the guard of a match arm, `=>` starts the arm's body and not a lambda's.
+      prec(PREC.name, $._name),
+      $.self,
+      $._literal,
+      $.string,
+      $.multiline_string,
+      $.implied_member,
+      $.member_expression,
+      $.index_expression,
+      $.try_expression,
+      $.call_expression,
+      $.list,
+      $.map,
+      $.tuple,
+      $.parenthesized_expression,
+      $.if_expression,
+      $.match_expression,
+    ),
+
+    /** A name that may be followed by a children block. */
+    _component_name: $ => prec(PREC.head, choice(
+      $.type_identifier,
+      alias($._component_member, $.member_expression),
+    )),
+    _component_member: $ => prec(PREC.postfix, seq(
+      field('object', $._operand),
+      choice('.', '?.'),
+      field('property', $.type_identifier),
+    )),
+
+    self: _ => 'self',
+
+    implied_member: $ => prec(PREC.postfix, seq(
+      '.',
+      field('name', choice(alias($._member_name, $.identifier), $.type_identifier)),
+    )),
+    member_expression: $ => prec(PREC.postfix, seq(
+      field('object', $._operand),
+      choice('.', '?.'),
+      field('property', choice(alias($._member_name, $.identifier), alias(/[0-9]+/, $.integer))),
+    )),
+    index_expression: $ => prec(PREC.postfix, seq(
+      field('object', $._operand),
+      '[',
+      field('index', $.expression),
+      ']',
+    )),
+    try_expression: $ => prec(PREC.postfix, seq($._operand, '?')),
+
+    call_expression: $ => choice(
+      prec(PREC.head, $._component_call),
+      prec(PREC.children, seq($._component_call, field('children', $.block))),
+      prec(PREC.children, seq(
+        field('function', $._component_name),
+        optional(field('type_arguments', alias($._call_type_arguments, $.type_arguments))),
+        field('children', $.block),
+      )),
+      prec(PREC.postfix, seq(
+        field('function', $._plain_expression),
+        optional(field('type_arguments', alias($._call_type_arguments, $.type_arguments))),
+        field('arguments', $.arguments),
+      )),
+    ),
+    _component_call: $ => prec(PREC.postfix, seq(
+      field('function', $._component_name),
+      optional(field('type_arguments', alias($._call_type_arguments, $.type_arguments))),
+      field('arguments', $.arguments),
+    )),
+    _call_type_arguments: $ => seq(alias($._type_arguments_open, '<'), commaSep1($.type), '>'),
+
+    arguments: $ => seq('(', commaSep($._argument), ')'),
+    _argument: $ => choice(
+      $.expression,
+      $.named_argument,
+      $.bind_expression,
+      $.event_handler,
+      $.use_clause,
+      alias($.when_rule, $.when_clause),
+    ),
+    named_argument: $ => seq(
+      field('name', $._name),
+      ':',
+      field('value', choice($.expression, $.bind_expression)),
+    ),
+    bind_expression: $ => seq('bind', field('target', $.expression)),
+    raw_expression: $ => prec.right(seq('raw', field('value', $.expression))),
+
+    event_handler: $ => prec.right(seq(
+      'on',
+      field('event', $._lower_name),
+      optional(field('parameters', $.handler_parameters)),
+      $._arrow_body,
+    )),
+    handler_parameters: $ => seq('(', commaSep(choice($._lower_name, $.wildcard)), ')'),
+
+    /** `=> statement`, `=> { … }` or `{ … }` */
+    _arrow_body: $ => choice(
+      field('body', $.block),
+      seq('=>', field('body', choice($.statement, $.block))),
+    ),
+
+    lambda: $ => prec.right(seq(
+      optional('async'),
+      choice(field('parameter', choice($._name, $.wildcard)), field('parameters', $.lambda_parameters)),
+      '=>',
+      field('body', choice($.statement, $.block)),
+    )),
+    lambda_parameters: $ => seq('(', commaSep($.lambda_parameter), ')'),
+    lambda_parameter: $ => choice(
+      // As strong as a name in an expression, so that both readings are kept.
+      prec(PREC.name, field('name', choice($._name, $.wildcard))),
+      seq(field('name', choice($._name, $.wildcard)), $._type_annotation),
+    ),
+
+    quantifier: $ => seq(
+      choice('forall', 'exists'),
+      commaSep1NoTrailing(field('name', $._lower_name)),
+      'in',
+      field('domain', $.expression),
+      optional(seq('where', field('filter', $.expression))),
+      '{',
+      field('body', $.expression),
+      '}',
+    ),
+
+    render_expression: $ => prec.right(PREC.unary, seq(
+      'render',
+      field('view', $._operand),
+      optional($.with_clause),
+      optional(seq('at', field('size', $._operand))),
+    )),
+    with_clause: $ => seq('with', '{', commaSep($.with_entry), '}'),
+    with_entry: $ => seq(field('name', $._lower_name), optional(seq(':', field('value', $.expression)))),
+
+    if_expression: $ => prec.right(seq(
+      'if',
+      $._conditions,
+      field('consequence', $.block),
+      optional(seq('else', field('alternative', choice($.block, $.if_expression)))),
+    )),
+
+    match_expression: $ => seq('match', field('value', $.expression), field('body', $.match_body)),
+    match_body: $ => seq('{', repeat(seq($.match_arm, optional($._end))), '}'),
+    match_arm: $ => prec.right(seq(
+      'case',
+      field('pattern', $.pattern),
+      optional(seq('if', field('guard', $.expression))),
+      $._arrow_body,
+    )),
+
+    unary_expression: $ => prec(PREC.unary, seq(
+      field('operator', choice('!', '-')),
+      field('operand', $.expression),
+    )),
+    await_expression: $ => prec(PREC.unary, seq('await', $.expression)),
+    spawn_expression: $ => prec(PREC.unary, seq('spawn', $.expression)),
+
+    binary_expression: $ => {
+      /** @type {[number, string[]][]} */
+      const table = [
+        [PREC.coalesce, ['??']],
+        [PREC.or, ['||']],
+        [PREC.and, ['&&']],
+        [PREC.compare, ['==', '!=', '<', '<=', '>', '>=', 'in']],
+        [PREC.bits, ['|', '^', '&']],
+        [PREC.shift, ['<<', '>>']],
+        [PREC.add, ['+', '-']],
+        [PREC.multiply, ['*', '/', '%']],
+      ];
+      return choice(...table.map(([strength, operators]) => prec.left(strength, seq(
+        field('left', $.expression),
+        field('operator', operators.length === 1 ? operators[0] : choice(...operators)),
+        field('right', $.expression),
+      ))));
+    },
+    range_expression: $ => prec.left(PREC.range, seq(
+      field('start', $.expression),
+      field('operator', choice('..', '..<')),
+      field('end', $.expression),
+    )),
+    is_expression: $ => prec.left(PREC.compare, seq(
+      field('value', $.expression),
+      'is',
+      field('pattern', $.pattern),
+    )),
+
+    parenthesized_expression: $ => seq('(', $.expression, ')'),
+    tuple: $ => seq('(', $.expression, ',', commaSep1($.expression), ')'),
+    list: $ => seq('[', commaSep($.expression), ']'),
+    map: $ => seq('[', choice(':', commaSep1($.map_entry)), ']'),
+    map_entry: $ => seq(field('key', $.expression), ':', field('value', $.expression)),
+
+    // Patterns
+
+    pattern: $ => choice($._single_pattern, $.or_pattern),
+    or_pattern: $ => prec.right(PREC.pattern, seq($._single_pattern, repeat1(seq('|', $._single_pattern)))),
+    _single_pattern: $ => prec.right(PREC.pattern, choice(
+      $._any_name,
+      $.wildcard,
+      $.case_pattern,
+      $._number_pattern,
+      $._constant,
+      $.string,
+      $.range_pattern,
+      $.tuple_pattern,
+    )),
+    wildcard: _ => '_',
+    case_pattern: $ => prec.right(PREC.pattern, choice(
+      seq('.', field('name', $._any_name), optional(field('arguments', $.pattern_arguments))),
+      seq(field('name', $._any_name), field('arguments', $.pattern_arguments)),
+      seq(
+        field('enum', $._path),
+        '.',
+        field('name', $._any_name),
+        optional(field('arguments', $.pattern_arguments)),
+      ),
+    )),
+    pattern_arguments: $ => seq('(', commaSep($.pattern), ')'),
+    tuple_pattern: $ => seq('(', commaSep1($.pattern), ')'),
+    range_pattern: $ => prec.right(PREC.pattern, seq(
+      field('start', $._number_pattern),
+      field('operator', choice('..', '..<')),
+      field('end', $._number_pattern),
+    )),
+    _number_pattern: $ => choice($._number, $.negative_number),
+    negative_number: $ => seq('-', $._number),
+
+    // Literals
+
+    _literal: $ => choice($._number, $._constant),
+    _constant: $ => choice($.boolean, $.none, $.character, $.color),
+    _number: $ => choice($.integer, $.float, $.quantity),
+
+    integer: _ => token(choice(/[0-9][0-9_]*/, /0x[0-9a-fA-F][0-9a-fA-F_]*/, /0b[01][01_]*/)),
+    float: _ => token(choice(
+      /[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9][0-9_]*)?/,
+      /[0-9][0-9_]*[eE][+-]?[0-9][0-9_]*/,
+    )),
+    /** `16px`, `50%`, `1.2x`. The unit touches the number. */
+    quantity: $ => seq(field('value', choice($.integer, $.float)), field('unit', $.unit)),
+    unit: _ => token.immediate(prec(1, /%|\p{XID_Start}\p{XID_Continue}*/)),
+
+    boolean: _ => choice('true', 'false'),
+    none: _ => 'none',
+    color: _ => /#\p{XID_Continue}+/,
+
+    character: $ => seq(
+      '\'',
+      choice(alias(token.immediate(prec(1, /[^'\\\r\n]+/)), $.character_content), $.escape_sequence),
+      token.immediate('\''),
+    ),
+
+    string: $ => seq(
+      '"',
+      repeat(choice(alias($._string_text, $.string_content), $.escape_sequence, $.interpolation)),
+      token.immediate('"'),
+    ),
+    multiline_string: $ => seq(
+      '"""',
+      repeat(choice(alias($._multiline_string_text, $.string_content), $.escape_sequence, $.interpolation)),
+      token.immediate('"""'),
+    ),
+    escape_sequence: _ => token.immediate(/\\(u\{[^}"\r\n]*\}|[^\r\n])/),
+    interpolation: $ => choice(
+      seq(alias(token.immediate('$'), '$'), choice($._lower_name, $.type_identifier, $.self)),
+      seq(alias($._interpolation_open, '${'), $.expression, '}'),
+    ),
+
+    // Comments
+
+    line_comment: _ => token(choice(/\/\/([^\/!\r\n][^\r\n]*)?/, /\/\/\/\/[^\r\n]*/)),
+    block_comment: $ => seq('/*', $._block_comment_rest),
+    doc_comment: $ => seq('///', alias($._doc_text, $.doc_content)),
+    module_doc_comment: $ => seq('//!', alias($._doc_text, $.doc_content)),
+  },
+});
+
+/** @param {RuleOrLiteral} rule */
+function commaSep(rule) {
+  return optional(commaSep1(rule));
+}
+
+/** @param {RuleOrLiteral} rule */
+function commaSep1(rule) {
+  return seq(rule, repeat(seq(',', rule)), optional(','));
+}
+
+/** @param {RuleOrLiteral} rule */
+function commaSep1NoTrailing(rule) {
+  return seq(rule, repeat(seq(',', rule)));
+}

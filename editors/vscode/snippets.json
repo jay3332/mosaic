@@ -1,0 +1,166 @@
+{
+  "Component": {
+    "prefix": "component",
+    "description": "A component with a property",
+    "body": [
+      "component ${1:Name} {",
+      "  property ${2:title}: ${3:string}",
+      "",
+      "  ${4:Column}(gap: space.md) {",
+      "    ${0:Text(${2:title})}",
+      "  }",
+      "}"
+    ]
+  },
+  "Exported component": {
+    "prefix": "export component",
+    "description": "A component for other files",
+    "body": [
+      "/// ${1:What it is for.}",
+      "export component ${2:Name} {",
+      "  property ${3:title}: ${4:string}",
+      "",
+      "  ${5:Column}(gap: space.md) {",
+      "    ${0:Text(${3:title})}",
+      "  }",
+      "}"
+    ]
+  },
+  "Property": {
+    "prefix": "property",
+    "description": "What a component is given",
+    "body": "property ${1:name}: ${2:string}"
+  },
+  "Event": {
+    "prefix": "event",
+    "description": "What a component tells the one that uses it",
+    "body": "event ${1:change}(${2:value}: ${3:string})"
+  },
+  "State": {
+    "prefix": "state",
+    "description": "What a component remembers",
+    "body": "state ${1:name} = ${2:0}"
+  },
+  "Computed value": {
+    "prefix": "computed",
+    "description": "A value that follows from others",
+    "body": "computed ${1:name} = ${2:value}"
+  },
+  "Loaded value": {
+    "prefix": ["async computed", "load"],
+    "description": "A value that is fetched, and fetched again when what it depends on changes",
+    "body": "async computed ${1:items} = ${2:fetch_items}(${3})"
+  },
+  "Match on Load": {
+    "prefix": ["match load", "match"],
+    "description": "Something to show while loading, after a failure and with the value",
+    "body": [
+      "match ${1:items} {",
+      "  case loading => ${2:Skeleton(rows: 3)}",
+      "  case failed(e) => ErrorNote(message: e.message, on retry => ${1:items}.reload())",
+      "  case ready(${3:value}) {",
+      "    ${0:Text(\"\\$$3\")}",
+      "  }",
+      "}"
+    ]
+  },
+  "Loop with a key": {
+    "prefix": "for",
+    "description": "A view for each item, which keeps its state when the order changes",
+    "body": [
+      "for ${1:item} in ${2:items} key ${1:item}.${3:id} {",
+      "  ${0:Text(${1:item}.name)}",
+      "}"
+    ]
+  },
+  "Condition": {
+    "prefix": "when",
+    "description": "Arguments that apply in some state",
+    "body": "when ${1|hovered,pressed,focused,disabled|} { set ${2:background} = ${0:color.hover} }"
+  },
+  "Handler": {
+    "prefix": "on",
+    "description": "What happens on an event",
+    "body": "on ${1:click} => ${0:save()}"
+  },
+  "Function": {
+    "prefix": "func",
+    "description": "A function",
+    "body": [
+      "func ${1:name}(${2:value}: ${3:int}) -> ${4:int} {",
+      "  return ${0:value}",
+      "}"
+    ]
+  },
+  "Struct": {
+    "prefix": "struct",
+    "description": "A type with fields",
+    "body": [
+      "struct ${1:Name} {",
+      "  ${2:id}: ${0:int}",
+      "}"
+    ]
+  },
+  "Enum": {
+    "prefix": "enum",
+    "description": "A type with cases",
+    "body": [
+      "enum ${1:Name} {",
+      "  case ${2:first}",
+      "  case ${0:second}",
+      "}"
+    ]
+  },
+  "Service": {
+    "prefix": "service",
+    "description": "Something from outside, which tests replace",
+    "body": [
+      "service ${1:name} {",
+      "  async func ${2:load}() -> Result<${3:string}, ${4:HttpError}>",
+      "}"
+    ]
+  },
+  "Template": {
+    "prefix": "template",
+    "description": "A look that a component can use",
+    "body": [
+      "template ${1:Quiet} for ${2:Button} {",
+      "  set ${3:background} = ${4:color.surface}",
+      "  when hovered { set ${3:background} = ${0:color.hover} }",
+      "}"
+    ]
+  },
+  "Theme": {
+    "prefix": "theme",
+    "description": "Colors, shapes and type for an app",
+    "body": [
+      "theme ${1:Name} {",
+      "  look {",
+      "    hue = ${2:250.0}",
+      "    roundness = ${0:1.0}",
+      "  }",
+      "}"
+    ]
+  },
+  "App": {
+    "prefix": "app",
+    "description": "A program with a window",
+    "body": [
+      "app ${1:Name} {",
+      "  title = \"${1:Name}\"",
+      "  window Main(width: ${2:1024px}, height: ${3:768px}) { ${0:Home}() }",
+      "}"
+    ]
+  },
+  "Test": {
+    "prefix": "test",
+    "description": "A test of a component",
+    "body": [
+      "test \"${1:does something}\" {",
+      "  let view = render ${2:Name}()",
+      "  view.find(.button, \"${3:Save}\").click()",
+      "  expect ${0:view.text.contains(\"Saved\")}",
+      "}"
+    ]
+  }
+}

@@ -1,0 +1,239 @@
+================================================================================
+A line break ends a statement
+================================================================================
+
+let a = b
+let c = d
+f()
+g()
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (identifier))
+  (let_statement
+    (identifier)
+    (identifier))
+  (call_expression
+    (identifier)
+    (arguments))
+  (call_expression
+    (identifier)
+    (arguments)))
+
+================================================================================
+Semicolons separate statements on one line
+================================================================================
+
+let a = 1; let b = 2; f()
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (integer))
+  (let_statement
+    (identifier)
+    (integer))
+  (call_expression
+    (identifier)
+    (arguments)))
+
+================================================================================
+Operators at the start of a line continue the line above
+================================================================================
+
+let a = b
+  + c
+  * d
+  && e
+  || f
+  ?? g
+let h = i
+  .j()
+  ?.k
+  is .l
+let m = n
+  == o
+  | p
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (binary_expression
+      (binary_expression
+        (binary_expression
+          (binary_expression
+            (identifier)
+            (binary_expression
+              (identifier)
+              (identifier)))
+          (identifier))
+        (identifier))
+      (identifier)))
+  (let_statement
+    (identifier)
+    (is_expression
+      (member_expression
+        (call_expression
+          (member_expression
+            (identifier)
+            (identifier))
+          (arguments))
+        (identifier))
+      (case_pattern
+        (identifier))))
+  (let_statement
+    (identifier)
+    (binary_expression
+      (identifier)
+      (binary_expression
+        (identifier)
+        (identifier)))))
+
+================================================================================
+Minus, parentheses and brackets start a new statement
+================================================================================
+
+let a = b
+-c
+let d = e
+(f)
+let g = h
+[i]
+!j
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (identifier))
+  (unary_expression
+    (identifier))
+  (let_statement
+    (identifier)
+    (identifier))
+  (parenthesized_expression
+    (identifier))
+  (let_statement
+    (identifier)
+    (identifier))
+  (list
+    (identifier))
+  (unary_expression
+    (identifier)))
+
+================================================================================
+Operators at the end of a line continue on the next
+================================================================================
+
+let a = b +
+  c
+let d =
+  e
+f(
+  1,
+  2,
+)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (binary_expression
+      (identifier)
+      (identifier)))
+  (let_statement
+    (identifier)
+    (identifier))
+  (call_expression
+    (identifier)
+    (arguments
+      (integer)
+      (integer))))
+
+================================================================================
+Else on a new line
+================================================================================
+
+if a {
+  b()
+}
+else if c {
+  d()
+}
+else {
+  e()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (if_expression
+    (identifier)
+    (block
+      (call_expression
+        (identifier)
+        (arguments)))
+    (if_expression
+      (identifier)
+      (block
+        (call_expression
+          (identifier)
+          (arguments)))
+      (block
+        (call_expression
+          (identifier)
+          (arguments))))))
+
+================================================================================
+Statements after a brace or parenthesis on the same line
+================================================================================
+
+Row { Text("a") Text("b") Button("c") { d() } }
+if a { b() } if c { d() }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (call_expression
+    (type_identifier)
+    (block
+      (call_expression
+        (type_identifier)
+        (arguments
+          (string
+            (string_content))))
+      (call_expression
+        (type_identifier)
+        (arguments
+          (string
+            (string_content))))
+      (call_expression
+        (type_identifier)
+        (arguments
+          (string
+            (string_content)))
+        (block
+          (call_expression
+            (identifier)
+            (arguments))))))
+  (if_expression
+    (identifier)
+    (block
+      (call_expression
+        (identifier)
+        (arguments))))
+  (if_expression
+    (identifier)
+    (block
+      (call_expression
+        (identifier)
+        (arguments)))))

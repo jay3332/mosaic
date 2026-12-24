@@ -1,0 +1,518 @@
+================================================================================
+Precedence
+================================================================================
+
+a ?? b || c && d == e
+a + b * c - d
+a << 1 | b & c ^ d
+-a.b + !c.d()
+a..b + 1
+0..<n
+(a + b) * c
+a - b - c
+a in b && c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (binary_expression
+    (identifier)
+    (binary_expression
+      (identifier)
+      (binary_expression
+        (identifier)
+        (binary_expression
+          (identifier)
+          (identifier)))))
+  (binary_expression
+    (binary_expression
+      (identifier)
+      (binary_expression
+        (identifier)
+        (identifier)))
+    (identifier))
+  (binary_expression
+    (binary_expression
+      (binary_expression
+        (binary_expression
+          (identifier)
+          (integer))
+        (identifier))
+      (identifier))
+    (identifier))
+  (binary_expression
+    (unary_expression
+      (member_expression
+        (identifier)
+        (identifier)))
+    (unary_expression
+      (call_expression
+        (member_expression
+          (identifier)
+          (identifier))
+        (arguments))))
+  (range_expression
+    (identifier)
+    (binary_expression
+      (identifier)
+      (integer)))
+  (range_expression
+    (integer)
+    (identifier))
+  (binary_expression
+    (parenthesized_expression
+      (binary_expression
+        (identifier)
+        (identifier)))
+    (identifier))
+  (binary_expression
+    (binary_expression
+      (identifier)
+      (identifier))
+    (identifier))
+  (binary_expression
+    (binary_expression
+      (identifier)
+      (identifier))
+    (identifier)))
+
+================================================================================
+Members, calls and indexes
+================================================================================
+
+a.b.c
+a?.b
+a.0.1
+a.b(1)(2)[3].c
+a?.b()?
+a?
+a[b][c]
+key.is(.enter)
+x.in
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (member_expression
+    (member_expression
+      (identifier)
+      (identifier))
+    (identifier))
+  (member_expression
+    (identifier)
+    (identifier))
+  (member_expression
+    (member_expression
+      (identifier)
+      (integer))
+    (integer))
+  (member_expression
+    (index_expression
+      (call_expression
+        (call_expression
+          (member_expression
+            (identifier)
+            (identifier))
+          (arguments
+            (integer)))
+        (arguments
+          (integer)))
+      (integer))
+    (identifier))
+  (try_expression
+    (call_expression
+      (member_expression
+        (identifier)
+        (identifier))
+      (arguments)))
+  (try_expression
+    (identifier))
+  (index_expression
+    (index_expression
+      (identifier)
+      (identifier))
+    (identifier))
+  (call_expression
+    (member_expression
+      (identifier)
+      (identifier))
+    (arguments
+      (implied_member
+        (identifier))))
+  (member_expression
+    (identifier)
+    (identifier)))
+
+================================================================================
+Implied members
+================================================================================
+
+f(.fill, .fraction(0.5), .primary.lighter)
+a == .b
+let c = .d
+[.e, .f(1)]
+x ?? .g
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (call_expression
+    (identifier)
+    (arguments
+      (implied_member
+        (identifier))
+      (call_expression
+        (implied_member
+          (identifier))
+        (arguments
+          (float)))
+      (member_expression
+        (implied_member
+          (identifier))
+        (identifier))))
+  (binary_expression
+    (identifier)
+    (implied_member
+      (identifier)))
+  (let_statement
+    (identifier)
+    (implied_member
+      (identifier)))
+  (list
+    (implied_member
+      (identifier))
+    (call_expression
+      (implied_member
+        (identifier))
+      (arguments
+        (integer))))
+  (binary_expression
+    (identifier)
+    (implied_member
+      (identifier))))
+
+================================================================================
+Lambdas
+================================================================================
+
+x => x + 1
+() => a
+(a, b) => a + b
+(a: int, b: List<int>) => a
+_ => 0
+(_, b) => b
+async () => await f()
+async x => { g(x) }
+x => { let y = x; y }
+x => y => x
+x => a = x
+f(a => a.b, (c, d) => { e })
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (lambda
+    (identifier)
+    (binary_expression
+      (identifier)
+      (integer)))
+  (lambda
+    (lambda_parameters)
+    (identifier))
+  (lambda
+    (lambda_parameters
+      (lambda_parameter
+        (identifier))
+      (lambda_parameter
+        (identifier)))
+    (binary_expression
+      (identifier)
+      (identifier)))
+  (lambda
+    (lambda_parameters
+      (lambda_parameter
+        (identifier)
+        (type_identifier))
+      (lambda_parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)))))
+    (identifier))
+  (lambda
+    (wildcard)
+    (integer))
+  (lambda
+    (lambda_parameters
+      (lambda_parameter
+        (wildcard))
+      (lambda_parameter
+        (identifier)))
+    (identifier))
+  (lambda
+    (lambda_parameters)
+    (await_expression
+      (call_expression
+        (identifier)
+        (arguments))))
+  (lambda
+    (identifier)
+    (block
+      (call_expression
+        (identifier)
+        (arguments
+          (identifier)))))
+  (lambda
+    (identifier)
+    (block
+      (let_statement
+        (identifier)
+        (identifier))
+      (identifier)))
+  (lambda
+    (identifier)
+    (lambda
+      (identifier)
+      (identifier)))
+  (lambda
+    (identifier)
+    (assignment
+      (identifier)
+      (identifier)))
+  (call_expression
+    (identifier)
+    (arguments
+      (lambda
+        (identifier)
+        (member_expression
+          (identifier)
+          (identifier)))
+      (lambda
+        (lambda_parameters
+          (lambda_parameter
+            (identifier))
+          (lambda_parameter
+            (identifier)))
+        (block
+          (identifier))))))
+
+================================================================================
+Conditions
+================================================================================
+
+if a { b }
+if a { b } else { c }
+if a { b } else if c { d } else { e }
+let f = if g { 1 } else { 2 }
+if let h = i { h }
+if let h = i, j > 3, let .k(l) = m { n }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (if_expression
+    (identifier)
+    (block
+      (identifier)))
+  (if_expression
+    (identifier)
+    (block
+      (identifier))
+    (block
+      (identifier)))
+  (if_expression
+    (identifier)
+    (block
+      (identifier))
+    (if_expression
+      (identifier)
+      (block
+        (identifier))
+      (block
+        (identifier))))
+  (let_statement
+    (identifier)
+    (if_expression
+      (identifier)
+      (block
+        (integer))
+      (block
+        (integer))))
+  (if_expression
+    (let_condition
+      (identifier)
+      (identifier))
+    (block
+      (identifier)))
+  (if_expression
+    (let_condition
+      (identifier)
+      (identifier))
+    (binary_expression
+      (identifier)
+      (integer))
+    (let_condition
+      (case_pattern
+        (identifier)
+        (pattern_arguments
+          (identifier)))
+      (identifier))
+    (block
+      (identifier))))
+
+================================================================================
+Await, spawn and raw
+================================================================================
+
+let a = await b.c()
+let d = spawn e(f)
+let g = raw 4px
+let h = raw oklch(0.5, 0.1, 20)
+let i = raw(4)
+let j = raw.k
+let l = raw - 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (await_expression
+      (call_expression
+        (member_expression
+          (identifier)
+          (identifier))
+        (arguments))))
+  (let_statement
+    (identifier)
+    (spawn_expression
+      (call_expression
+        (identifier)
+        (arguments
+          (identifier)))))
+  (let_statement
+    (identifier)
+    (raw_expression
+      (quantity
+        (integer)
+        (unit))))
+  (let_statement
+    (identifier)
+    (raw_expression
+      (call_expression
+        (identifier)
+        (arguments
+          (float)
+          (float)
+          (integer)))))
+  (let_statement
+    (identifier)
+    (call_expression
+      (identifier)
+      (arguments
+        (integer))))
+  (let_statement
+    (identifier)
+    (member_expression
+      (identifier)
+      (identifier)))
+  (let_statement
+    (identifier)
+    (binary_expression
+      (identifier)
+      (integer))))
+
+================================================================================
+Quantifiers
+================================================================================
+
+forall x in items { x > 0 }
+exists a, b in items where a != b { a.id == b.id }
+forall p in 0..10 { q }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (quantifier
+    (identifier)
+    (identifier)
+    (binary_expression
+      (identifier)
+      (integer)))
+  (quantifier
+    (identifier)
+    (identifier)
+    (identifier)
+    (binary_expression
+      (identifier)
+      (identifier))
+    (binary_expression
+      (member_expression
+        (identifier)
+        (identifier))
+      (member_expression
+        (identifier)
+        (identifier))))
+  (quantifier
+    (identifier)
+    (range_expression
+      (integer)
+      (integer))
+    (identifier)))
+
+================================================================================
+Render
+================================================================================
+
+render Button("a")
+let a = render App with { net: fake, theme: Dark } at (800px, 600px)
+expect render Text("a") at (1px, 2px) == b
+let c = render
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (render_expression
+    (call_expression
+      (type_identifier)
+      (arguments
+        (string
+          (string_content)))))
+  (let_statement
+    (identifier)
+    (render_expression
+      (type_identifier)
+      (with_clause
+        (with_entry
+          (identifier)
+          (identifier))
+        (with_entry
+          (identifier)
+          (type_identifier)))
+      (tuple
+        (quantity
+          (integer)
+          (unit))
+        (quantity
+          (integer)
+          (unit)))))
+  (expect_statement
+    (binary_expression
+      (render_expression
+        (call_expression
+          (type_identifier)
+          (arguments
+            (string
+              (string_content))))
+        (tuple
+          (quantity
+            (integer)
+            (unit))
+          (quantity
+            (integer)
+            (unit))))
+      (identifier)))
+  (let_statement
+    (identifier)
+    (identifier)))

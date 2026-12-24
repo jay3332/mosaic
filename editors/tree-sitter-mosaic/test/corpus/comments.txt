@@ -1,0 +1,126 @@
+================================================================================
+Line and block comments
+================================================================================
+
+// line
+//// four slashes are ordinary
+/* block /* nested */ still */ let a = 1 // after
+/**/
+let b = /* inside */ 2
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (line_comment)
+  (line_comment)
+  (block_comment)
+  (let_statement
+    (identifier)
+    (integer))
+  (line_comment)
+  (block_comment)
+  (let_statement
+    (identifier)
+    (block_comment)
+    (integer)))
+
+================================================================================
+Documentation comments
+================================================================================
+
+//! About the file.
+
+/// About `f`, with *Markdown*.
+///
+/// ```mosaic
+/// f()
+/// ```
+func f()
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (module_doc_comment
+    (doc_content))
+  (doc_comment
+    (doc_content))
+  (doc_comment
+    (doc_content))
+  (doc_comment
+    (doc_content))
+  (doc_comment
+    (doc_content))
+  (doc_comment
+    (doc_content))
+  (function_declaration
+    (identifier)
+    (parameters)))
+
+================================================================================
+Comments between lines of one expression
+================================================================================
+
+let a = b
+  // why
+  .c()
+  /* and
+     why */ + 1
+let d = 1
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (binary_expression
+      (call_expression
+        (member_expression
+          (identifier)
+          (line_comment)
+          (identifier))
+        (arguments))
+      (block_comment)
+      (integer)))
+  (let_statement
+    (identifier)
+    (integer)))
+
+================================================================================
+Slashes in strings are text
+================================================================================
+
+let a = "// not a comment"
+let b = "/* neither */"
+let c = "https://example.com"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (string
+      (string_content)))
+  (let_statement
+    (identifier)
+    (string
+      (string_content)))
+  (let_statement
+    (identifier)
+    (string
+      (string_content))))
+
+================================================================================
+An unclosed comment takes the rest of the file
+================================================================================
+
+let a = 1
+/* open /* closed */
+let b = 2
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (integer))
+  (block_comment))

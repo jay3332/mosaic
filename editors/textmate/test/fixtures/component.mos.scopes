@@ -1,0 +1,645 @@
+/// One line of text.
+    ///  comment.block.documentation punctuation.definition.comment
+    One line of text.  comment.block.documentation
+export component TextField {
+    export  storage.modifier
+    component  storage.type.component
+    TextField  entity.name.type.component
+    {  punctuation.section.block.begin
+  property label: string
+    property  storage.type.property
+    label  variable.other.property
+    :  punctuation.separator.type
+    string  support.type.primitive
+  property value: string
+    property  storage.type.property
+    value  variable.other.property
+    :  punctuation.separator.type
+    string  support.type.primitive
+  property placeholder: string = ""
+    property  storage.type.property
+    placeholder  variable.other.property
+    :  punctuation.separator.type
+    string  support.type.primitive
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    "  string.quoted.double punctuation.definition.string.end
+  property hint: string = ""
+    property  storage.type.property
+    hint  variable.other.property
+    :  punctuation.separator.type
+    string  support.type.primitive
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    "  string.quoted.double punctuation.definition.string.end
+  /// What is wrong with the value; empty when it is fine.
+    ///  comment.block.documentation punctuation.definition.comment
+    What is wrong with the value; empty when it is fine.  comment.block.documentation
+  property error: string = ""
+    property  storage.type.property
+    error  variable.other.property
+    :  punctuation.separator.type
+    string  support.type.primitive
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    "  string.quoted.double punctuation.definition.string.end
+  property icon: IconData? = none
+    property  storage.type.property
+    icon  variable.other.property
+    :  punctuation.separator.type
+    IconData  entity.name.type
+    ?  keyword.operator.optional
+    =  keyword.operator.assignment
+    none  constant.language.none
+  property input: InputKind = .text
+    property  storage.type.property
+    input  variable.other.property
+    :  punctuation.separator.type
+    InputKind  entity.name.type
+    =  keyword.operator.assignment
+    .  variable.other.enummember
+    text  variable.other.enummember
+  /// Keeps the label for assistive technology only.
+    ///  comment.block.documentation punctuation.definition.comment
+    Keeps the label for assistive technology only.  comment.block.documentation
+  property hide_label: bool = false
+    property  storage.type.property
+    hide_label  variable.other.property
+    :  punctuation.separator.type
+    bool  support.type.primitive
+    =  keyword.operator.assignment
+    false  constant.language.boolean
+  /// Shown at the end, inside the outline.
+    ///  comment.block.documentation punctuation.definition.comment
+    Shown at the end, inside the outline.  comment.block.documentation
+  property children: View
+    property  storage.type.property
+    children  variable.other.property
+    :  punctuation.separator.type
+    View  entity.name.type
+  event change(value: string)
+    event  storage.type.event
+    change  entity.name.function.event
+    (  punctuation.definition.parameters.begin
+    value  variable.parameter
+    :  punctuation.separator.type
+    string  support.type.primitive
+    )  punctuation.definition.parameters.end
+  event submit?()
+    event  storage.type.event
+    submit  entity.name.function.event
+    ?  keyword.operator.optional
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+  consume focus
+    consume  storage.type.consume
+    focus  variable.other.context
+
+  Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
+    Field  support.class.component
+    (  punctuation.section.parens.begin
+    label  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    if  keyword.control.conditional
+    hide_label  variable.other.readwrite
+    {  punctuation.section.block.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    "  string.quoted.double punctuation.definition.string.end
+    }  punctuation.section.block.end
+    else  keyword.control.conditional
+    {  punctuation.section.block.begin
+    label  variable.other.readwrite
+    }  punctuation.section.block.end
+    ,  punctuation.separator
+    hint  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    hint  variable.other.readwrite
+    ,  punctuation.separator
+    error  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    error  variable.other.readwrite
+    )  punctuation.section.parens.end
+    {  punctuation.section.block.begin
+    Row(
+    Row  support.class.component
+    (  punctuation.section.parens.begin
+      height: control.height, pad_x: space.md, gap: space.sm, background: color.surface_raised,
+    height  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    control  variable.other.readwrite
+    .  punctuation.accessor
+    height  variable.other.property
+    ,  punctuation.separator
+    pad_x  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    space  variable.other.readwrite
+    .  punctuation.accessor
+    md  variable.other.property
+    ,  punctuation.separator
+    gap  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    space  variable.other.readwrite
+    .  punctuation.accessor
+    sm  variable.other.property
+    ,  punctuation.separator
+    background  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    surface_raised  variable.other.property
+    ,  punctuation.separator
+      border: Border(if error == "" { color.line_strong } else { color.danger }), radius: radius.md, cursor: .text,
+    border  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    Border  support.class.component
+    (  punctuation.section.parens.begin
+    if  keyword.control.conditional
+    error  variable.other.readwrite
+    ==  keyword.operator.comparison
+    "  string.quoted.double punctuation.definition.string.begin
+    "  string.quoted.double punctuation.definition.string.end
+    {  punctuation.section.block.begin
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    line_strong  variable.other.property
+    }  punctuation.section.block.end
+    else  keyword.control.conditional
+    {  punctuation.section.block.begin
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    danger  variable.other.property
+    }  punctuation.section.block.end
+    )  punctuation.section.parens.end
+    ,  punctuation.separator
+    radius  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    radius  variable.other.readwrite
+    .  punctuation.accessor
+    md  variable.other.property
+    ,  punctuation.separator
+    cursor  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    .  variable.other.enummember
+    text  variable.other.enummember
+    ,  punctuation.separator
+      animate: motion.quick, focus_ring: .clear,
+    animate  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    motion  variable.other.readwrite
+    .  punctuation.accessor
+    quick  variable.other.property
+    ,  punctuation.separator
+    focus_ring  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    .  variable.other.enummember
+    clear  variable.other.enummember
+    ,  punctuation.separator
+      when focused {
+    when  keyword.control.conditional
+    focused  variable.other.readwrite
+    {  punctuation.section.block.begin
+        set border = Border(color.focus)
+    set  keyword.other.set
+    border  support.type.property-name
+    =  keyword.operator.assignment
+    Border  support.class.component
+    (  punctuation.section.parens.begin
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    focus  variable.other.property
+    )  punctuation.section.parens.end
+        set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.focus.faded(25%))])
+    set  keyword.other.set
+    shadow  support.type.property-name
+    =  keyword.operator.assignment
+    Shadow  support.class.component
+    (  punctuation.section.parens.begin
+    [  punctuation.section.brackets.begin
+    ShadowLayer  support.class.component
+    (  punctuation.section.parens.begin
+    0  constant.numeric.decimal
+    px  keyword.other.unit
+    ,  punctuation.separator
+    0  constant.numeric.decimal
+    px  keyword.other.unit
+    ,  punctuation.separator
+    0  constant.numeric.decimal
+    px  keyword.other.unit
+    ,  punctuation.separator
+    3  constant.numeric.decimal
+    px  keyword.other.unit
+    ,  punctuation.separator
+    color  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    focus  variable.other.property
+    .  punctuation.accessor
+    faded  entity.name.function.member
+    (  punctuation.section.parens.begin
+    25  constant.numeric.decimal
+    %  keyword.other.unit
+    )  punctuation.section.parens.end
+    )  punctuation.section.parens.end
+    ]  punctuation.section.brackets.end
+    )  punctuation.section.parens.end
+      },
+    }  punctuation.section.block.end
+    ,  punctuation.separator
+      when disabled { set opacity = 55% },
+    when  keyword.control.conditional
+    disabled  variable.other.readwrite
+    {  punctuation.section.block.begin
+    set  keyword.other.set
+    opacity  support.type.property-name
+    =  keyword.operator.assignment
+    55  constant.numeric.decimal
+    %  keyword.other.unit
+    }  punctuation.section.block.end
+    ,  punctuation.separator
+      on pointer_down => focus.to("input"),
+    on  keyword.other.on
+    pointer_down  entity.name.function.event
+    =>  storage.type.function.arrow
+    focus  variable.other.readwrite
+    .  punctuation.accessor
+    to  entity.name.function.member
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    input  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+    ,  punctuation.separator
+    ) {
+    )  punctuation.section.parens.end
+    {  punctuation.section.block.begin
+      if let mark = icon { Icon(mark, size: control.icon, color: color.text_muted) }
+    if  keyword.control.conditional
+    let  storage.type.variable
+    mark  variable.other.readwrite
+    =  keyword.operator.assignment
+    icon  variable.other.readwrite
+    {  punctuation.section.block.begin
+    Icon  support.class.component
+    (  punctuation.section.parens.begin
+    mark  variable.other.readwrite
+    ,  punctuation.separator
+    size  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    control  variable.other.readwrite
+    .  punctuation.accessor
+    icon  variable.other.property
+    ,  punctuation.separator
+    color  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    text_muted  variable.other.property
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+      TextInput(
+    TextInput  support.class.component
+    (  punctuation.section.parens.begin
+        id: "input", value: value, label: label, hint: if error == "" { hint } else { error }, placeholder: placeholder, input: input, secure: input is .password | .new_password,
+    id  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    "  string.quoted.double punctuation.definition.string.begin
+    input  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    ,  punctuation.separator
+    value  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    value  variable.other.readwrite
+    ,  punctuation.separator
+    label  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    label  variable.other.readwrite
+    ,  punctuation.separator
+    hint  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    if  keyword.control.conditional
+    error  variable.other.readwrite
+    ==  keyword.operator.comparison
+    "  string.quoted.double punctuation.definition.string.begin
+    "  string.quoted.double punctuation.definition.string.end
+    {  punctuation.section.block.begin
+    hint  variable.other.readwrite
+    }  punctuation.section.block.end
+    else  keyword.control.conditional
+    {  punctuation.section.block.begin
+    error  variable.other.readwrite
+    }  punctuation.section.block.end
+    ,  punctuation.separator
+    placeholder  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    placeholder  variable.other.readwrite
+    ,  punctuation.separator
+    input  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    input  variable.other.readwrite
+    ,  punctuation.separator
+    secure  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    input  variable.other.readwrite
+    is  keyword.operator.expression
+    .  variable.other.enummember
+    password  variable.other.enummember
+    |  keyword.operator.bitwise
+    .  variable.other.enummember
+    new_password  variable.other.enummember
+    ,  punctuation.separator
+        placeholder_color: color.text_muted, caret_color: color.accent, selection_color: color.selection, font: font.small, fill: true,
+    placeholder_color  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    text_muted  variable.other.property
+    ,  punctuation.separator
+    caret_color  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    accent  variable.other.property
+    ,  punctuation.separator
+    selection_color  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    selection  variable.other.property
+    ,  punctuation.separator
+    font  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    font  variable.other.readwrite
+    .  punctuation.accessor
+    small  variable.other.property
+    ,  punctuation.separator
+    fill  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    true  constant.language.boolean
+    ,  punctuation.separator
+        on change(v) => change(v), on submit => submit(),
+    on  keyword.other.on
+    change  entity.name.function.event
+    (  punctuation.definition.parameters.begin
+    v  variable.parameter
+    )  punctuation.definition.parameters.end
+    =>  storage.type.function.arrow
+    change  entity.name.function
+    (  punctuation.section.parens.begin
+    v  variable.other.readwrite
+    )  punctuation.section.parens.end
+    ,  punctuation.separator
+    on  keyword.other.on
+    submit  entity.name.function.event
+    =>  storage.type.function.arrow
+    submit  entity.name.function
+    (  punctuation.section.parens.begin
+    )  punctuation.section.parens.end
+    ,  punctuation.separator
+      )
+    )  punctuation.section.parens.end
+      children
+    children  variable.other.readwrite
+    }
+    }  punctuation.section.block.end
+  }
+    }  punctuation.section.block.end
+}
+    }  punctuation.section.block.end
+/// One choice out of a few, all visible.
+    ///  comment.block.documentation punctuation.definition.comment
+    One choice out of a few, all visible.  comment.block.documentation
+export component RadioGroup<T: Equatable> {
+    export  storage.modifier
+    component  storage.type.component
+    RadioGroup  entity.name.type.component
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    :  punctuation.separator
+    Equatable  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    {  punctuation.section.block.begin
+  property label: string
+    property  storage.type.property
+    label  variable.other.property
+    :  punctuation.separator.type
+    string  support.type.primitive
+  property options: List<T>
+    property  storage.type.property
+    options  variable.other.property
+    :  punctuation.separator.type
+    List  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    >  punctuation.definition.typeparameters.end
+  /// The words for an option.
+    ///  comment.block.documentation punctuation.definition.comment
+    The words for an option.  comment.block.documentation
+  property name: (T) -> string
+    property  storage.type.property
+    name  variable.other.property
+    :  punctuation.separator.type
+    (  punctuation.section.parens.begin
+    T  entity.name.type
+    )  punctuation.section.parens.end
+    ->  keyword.operator.arrow
+    string  support.type.primitive
+  property value: T
+    property  storage.type.property
+    value  variable.other.property
+    :  punctuation.separator.type
+    T  entity.name.type
+  event change(value: T)
+    event  storage.type.event
+    change  entity.name.function.event
+    (  punctuation.definition.parameters.begin
+    value  variable.parameter
+    :  punctuation.separator.type
+    T  entity.name.type
+    )  punctuation.definition.parameters.end
+
+  Column(role: .radio_group, label: label, gap: space.sm, focus_group: .vertical) {
+    Column  support.class.component
+    (  punctuation.section.parens.begin
+    role  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    .  variable.other.enummember
+    radio_group  variable.other.enummember
+    ,  punctuation.separator
+    label  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    label  variable.other.readwrite
+    ,  punctuation.separator
+    gap  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    space  variable.other.readwrite
+    .  punctuation.accessor
+    sm  variable.other.property
+    ,  punctuation.separator
+    focus_group  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    .  variable.other.enummember
+    vertical  variable.other.enummember
+    )  punctuation.section.parens.end
+    {  punctuation.section.block.begin
+    Text(label, font: font.label, hidden: true)
+    Text  support.class.component
+    (  punctuation.section.parens.begin
+    label  variable.other.readwrite
+    ,  punctuation.separator
+    font  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    font  variable.other.readwrite
+    .  punctuation.accessor
+    label  variable.other.property
+    ,  punctuation.separator
+    hidden  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    true  constant.language.boolean
+    )  punctuation.section.parens.end
+    for option in options {
+    for  keyword.control.loop
+    option  variable.other.readwrite
+    in  keyword.operator.expression
+    options  variable.other.readwrite
+    {  punctuation.section.block.begin
+      let chosen = option == value
+    let  storage.type.variable
+    chosen  variable.other.readwrite
+    =  keyword.operator.assignment
+    option  variable.other.readwrite
+    ==  keyword.operator.comparison
+    value  variable.other.readwrite
+      Row(role: .radio, label: name(option), checked: chosen, gap: space.sm, cursor: .pointer, radius: radius.xs, on click => change(option)) {
+    Row  support.class.component
+    (  punctuation.section.parens.begin
+    role  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    .  variable.other.enummember
+    radio  variable.other.enummember
+    ,  punctuation.separator
+    label  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    name  entity.name.function
+    (  punctuation.section.parens.begin
+    option  variable.other.readwrite
+    )  punctuation.section.parens.end
+    ,  punctuation.separator
+    checked  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    chosen  variable.other.readwrite
+    ,  punctuation.separator
+    gap  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    space  variable.other.readwrite
+    .  punctuation.accessor
+    sm  variable.other.property
+    ,  punctuation.separator
+    cursor  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    .  variable.other.enummember
+    pointer  variable.other.enummember
+    ,  punctuation.separator
+    radius  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    radius  variable.other.readwrite
+    .  punctuation.accessor
+    xs  variable.other.property
+    ,  punctuation.separator
+    on  keyword.other.on
+    click  entity.name.function.event
+    =>  storage.type.function.arrow
+    change  entity.name.function
+    (  punctuation.section.parens.begin
+    option  variable.other.readwrite
+    )  punctuation.section.parens.end
+    )  punctuation.section.parens.end
+    {  punctuation.section.block.begin
+        Box(
+    Box  support.class.component
+    (  punctuation.section.parens.begin
+          size: 18px, radius: radius.full, align: .center, animate: motion.quick, background: color.surface_raised,
+    size  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    18  constant.numeric.decimal
+    px  keyword.other.unit
+    ,  punctuation.separator
+    radius  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    radius  variable.other.readwrite
+    .  punctuation.accessor
+    full  variable.other.property
+    ,  punctuation.separator
+    align  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    .  variable.other.enummember
+    center  variable.other.enummember
+    ,  punctuation.separator
+    animate  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    motion  variable.other.readwrite
+    .  punctuation.accessor
+    quick  variable.other.property
+    ,  punctuation.separator
+    background  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    surface_raised  variable.other.property
+    ,  punctuation.separator
+          border: Border(if chosen { color.accent } else { color.line_strong }, if chosen { 5px } else { 1px }),
+    border  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    Border  support.class.component
+    (  punctuation.section.parens.begin
+    if  keyword.control.conditional
+    chosen  variable.other.readwrite
+    {  punctuation.section.block.begin
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    accent  variable.other.property
+    }  punctuation.section.block.end
+    else  keyword.control.conditional
+    {  punctuation.section.block.begin
+    color  variable.other.readwrite
+    .  punctuation.accessor
+    line_strong  variable.other.property
+    }  punctuation.section.block.end
+    ,  punctuation.separator
+    if  keyword.control.conditional
+    chosen  variable.other.readwrite
+    {  punctuation.section.block.begin
+    5  constant.numeric.decimal
+    px  keyword.other.unit
+    }  punctuation.section.block.end
+    else  keyword.control.conditional
+    {  punctuation.section.block.begin
+    1  constant.numeric.decimal
+    px  keyword.other.unit
+    }  punctuation.section.block.end
+    )  punctuation.section.parens.end
+    ,  punctuation.separator
+        )
+    )  punctuation.section.parens.end
+        Text(name(option), font: font.small)
+    Text  support.class.component
+    (  punctuation.section.parens.begin
+    name  entity.name.function
+    (  punctuation.section.parens.begin
+    option  variable.other.readwrite
+    )  punctuation.section.parens.end
+    ,  punctuation.separator
+    font  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    font  variable.other.readwrite
+    .  punctuation.accessor
+    small  variable.other.property
+    )  punctuation.section.parens.end
+      }
+    }  punctuation.section.block.end
+    }
+    }  punctuation.section.block.end
+  }
+    }  punctuation.section.block.end
+}
+    }  punctuation.section.block.end

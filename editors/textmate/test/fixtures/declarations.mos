@@ -1,0 +1,123 @@
+import ui
+import ui.icons
+import app.models.{User, Post as Entry}
+
+export const Gap: px = 4px
+context depth: int = 0
+
+struct Point<T: Number> {
+  /// Across
+  x: T = 0
+  y: T, z: List<(int, string)>? = none
+  computed length: float = sqrt(x * x)
+  static func new(x: int) -> Point<int> = Point(x: x)
+  mutating func move(by: float) { x += by }
+}
+
+enum Load<T> {
+  case idle
+  case failed(Error)
+  case ready(items: List<T>, at: time.Instant)
+  func reset() -> Load<T> = .idle
+}
+
+type Handler<T> = async (T, int) -> void
+type Percent = int where self >= 0 && self <= 100
+trait Shape { func area() -> float }
+extend List<T>: Shape { func area() -> float = 0 }
+extend<T: Show> Set<T>: Show { }
+
+export func pick<T>(
+  items: List<T>,
+  test: (T) -> bool = x => true,
+  out count: int,
+) -> T? needs { net } {
+  let first: T? = items.first
+  var n = parse<int>("4") + a < b
+  for item in items key item.id { if test(item) { return item } }
+  while n > 0 { n -= 1; continue }
+  let load = await fetch()
+  match load {
+    case .idle | .failed(_) => none
+    case Load.ready(items) if items.count > 3 => items[0]
+    case 1..9 { spawn work() }
+  }
+  defer close(count)
+  items.filter(i => i.ok).map((a: int, b: Set<int>) => a + b)
+    .first ?? none
+}
+
+service Clock { func now() -> int = 0 }
+service Fake for Clock { func now() -> int = 3 }
+
+component Counter<T: Show> {
+  property start: int = 0
+  property content: (T) -> View
+  event change(value: int)
+  event save?()
+  state n = start
+  state seen: Set<int> = [:]
+  async computed page = await load(n)
+  consume theme, router
+  watch n { log("$n") }
+  watch (n, seen) needs { net } { sync() }
+  mount { start() }
+  semantics(role: .button, label: "Count $n")
+  provide theme = Dark { ui.Row(gap: Gap) { content(n) } }
+  spec {
+    given n in 0..10
+    assert forall size in sizes where size > 0 { fits(size) }
+    budget self.memory <= 1mb on .phone
+  }
+}
+
+template Primary(tint: Color = blue) for Button {
+  set background = tint
+  when hovered && !disabled { set radius = raw 4px }
+  use ui.Raised(2)
+}
+
+theme Dark: Light {
+  color {
+    text = #fff
+    muted: Color = if dim { #888 } else { #999 }
+  }
+  space = 4px
+  use Primary for Button
+  func shade(c: Color) -> Color = c.darker
+}
+
+layout Masonry(columns: int = 2) { func place(bounds: Rect) { } }
+
+gesture Swipe(distance: px = 30px) {
+  state start = 0
+  when idle { on pointer_down(p) { start = p.x; go tracking } }
+}
+
+platform Map { impl web "map.js" }
+
+extern c "sqlite3.h" link "sqlite3" {
+  type Database close sqlite3_close
+  func sqlite3_open(path: string, out db: Database) -> int32
+}
+
+kernel blend(a: uint8, b: uint8) -> uint8 {
+  reference = a + b
+  impl avx2 "blend.c"
+  verify samples(1000) within 0.5
+  keep if self.speedup >= 1.5x
+}
+
+explore ui.Button { vary kind in Kind.all; across theme in [Light]; judge contrast >= 4.5 }
+
+app Notes {
+  title = "Notes"
+  targets { web, macos }
+  route "/note/:id" => Note(id: id)
+  window Main(width: 800px) { Home() }
+}
+
+test "adds" {
+  let app = render Counter(start: 1) with { net: fake } at (800px, 600px)
+  expect app.find("1") == 1
+}

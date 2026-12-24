@@ -1,0 +1,81 @@
+import app.models.{User, load}
+// <- keyword.import
+//     ^ module
+//         ^ module
+//                 ^ type
+//                       ^ variable
+
+export component Counter {
+// <- keyword.modifier
+//     ^ keyword.type
+//               ^ type
+  property start: int = 0
+  // <- keyword
+  //       ^ property
+  //              ^ type.builtin
+  //                    ^ number
+  property state: Set<property> = Set()
+  // <- keyword
+  //       ^ property
+  //              ^ type
+  //                  ^ type.builtin
+  //                              ^ constructor
+  event save?(on: string)
+  // <- keyword
+  //    ^ function
+  //        ^ operator
+  //          ^ variable.parameter
+  state set = start
+  // <- keyword
+  //    ^ property
+  //          ^ property
+  Button("Save $set", kind: .primary, when: when, on click => save(state.count))
+  // <- constructor
+  //     ^ string
+  //           ^ punctuation.special
+  //            ^ property
+  //                  ^ property
+  //                        ^ constant
+  //                                  ^ property
+  //                                        ^ variable
+  //                                              ^ keyword
+  //                                                 ^ function
+  //                                                          ^ function
+  //                                                               ^ property
+  //                                                                     ^ variable.member
+  Box(when hovered { set width = 1.5em }, #fff)
+  //  ^ keyword.conditional
+  //       ^ variable
+  //                 ^ keyword
+  //                     ^ property
+  //                             ^ number
+  //                                ^ type
+  //                                      ^ string.special
+}
+
+func pick(on: int) -> bool {
+// <- keyword.function
+//   ^ function
+//        ^ variable.parameter
+//                    ^ type.builtin
+  on.set(raw: self.when, raw 4px, 'a', none, true)
+  // <- variable.parameter
+  // ^ function.method.call
+  //     ^ property
+  //          ^ variable.builtin
+  //               ^ variable.member
+  //                     ^ keyword.modifier
+  //                              ^ character
+  //                                   ^ constant.builtin
+  //                                         ^ boolean
+  match on { case Load.ready(x) if x < 1 => x, case .idle => ui.Row() }
+  // <- keyword.conditional
+  //    ^ variable.parameter
+  //              ^ type
+  //                   ^ constant
+  //                         ^ variable
+  //                                 ^ operator
+  //                                                ^ constant
+  //                                                         ^ variable
+  //                                                            ^ constructor
+}

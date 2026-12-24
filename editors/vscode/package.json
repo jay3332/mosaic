@@ -1,24 +1,62 @@
 {
   "name": "mosaic-vscode-syntax",
   "displayName": "Mosaic",
-  "description": "Syntax highlighting for Mosaic",
+  "description": "Mosaic, a language for user interfaces: colors, snippets, checking while you type, and a live preview",
   "version": "0.1.0",
   "publisher": "jay3332",
   "author": {
     "name": "jay3332",
     "url": "https://jay3332.tech"
   },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jay3332/mosaic.git",
+    "directory": "editors/vscode"
+  },
+  "bugs": "https://github.com/jay3332/mosaic/issues",
   "engines": {
-    "vscode": "^1.75.0"
+    "vscode": "^1.91.0"
   },
   "icon": "assets/logo.png",
-  "categories": ["Programming Languages"],
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Linters",
+    "Formatters"
+  ],
+  "keywords": [
+    "mosaic",
+    "ui",
+    "user interface",
+    "components"
+  ],
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "The folder can't choose which program is run until you trust it.",
+      "restrictedConfigurations": [
+        "mosaic.path"
+      ]
+    },
+    "virtualWorkspaces": {
+      "supported": "limited",
+      "description": "The language server needs files on a disk. Colors and snippets work."
+    }
+  },
   "contributes": {
     "languages": [
       {
         "id": "mosaic",
-        "aliases": ["Mosaic", "mosaic"],
-        "extensions": [".mosaic", ".mos", ".ms"],
+        "aliases": [
+          "Mosaic",
+          "mosaic"
+        ],
+        "extensions": [
+          ".mos",
+          ".mosaic"
+        ],
         "configuration": "./language-configuration.json",
         "icon": {
           "light": "./assets/icon.png",
@@ -30,8 +68,254 @@
       {
         "language": "mosaic",
         "scopeName": "source.mosaic",
-        "path": "./syntaxes/mosaic.tmLanguage.json"
+        "path": "./syntaxes/mosaic.tmLanguage.json",
+        "embeddedLanguages": {
+          "comment.block.documentation.mosaic": "markdown"
+        },
+        "tokenTypes": {
+          "comment.block.documentation.mosaic": "comment",
+          "meta.template.expression.mosaic": "other"
+        }
+      },
+      {
+        "scopeName": "markdown.mosaic.codeblock",
+        "path": "./syntaxes/markdown.tmLanguage.json",
+        "injectTo": [
+          "text.html.markdown"
+        ],
+        "embeddedLanguages": {
+          "meta.embedded.block.mosaic": "mosaic"
+        }
+      }
+    ],
+    "snippets": [
+      {
+        "language": "mosaic",
+        "path": "./snippets.json"
+      }
+    ],
+    "commands": [
+      {
+        "command": "mosaic.openPreview",
+        "title": "Open Preview",
+        "category": "Mosaic",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "mosaic.restartServer",
+        "title": "Restart Language Server",
+        "category": "Mosaic"
+      },
+      {
+        "command": "mosaic.showOutput",
+        "title": "Show Output",
+        "category": "Mosaic"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "mosaic.openPreview",
+          "when": "resourceLangId == mosaic",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "mosaic.openPreview",
+          "when": "editorLangId == mosaic"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "mosaic.openPreview",
+        "key": "ctrl+k v",
+        "mac": "cmd+k v",
+        "when": "editorLangId == mosaic"
+      }
+    ],
+    "configuration": {
+      "title": "Mosaic",
+      "properties": {
+        "mosaic.path": {
+          "type": "string",
+          "default": "mosaic",
+          "scope": "machine-overridable",
+          "markdownDescription": "The `mosaic` program: a name to look for in `PATH`, or a path. `~` is your home folder and `${workspaceFolder}` the first folder that is open."
+        },
+        "mosaic.server.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "markdownDescription": "Run `mosaic lsp` for problems, completion, formatting and the preview. Without it there are colors and snippets."
+        },
+        "mosaic.trace.server": {
+          "type": "string",
+          "enum": [
+            "messages",
+            "verbose"
+          ],
+          "default": "messages",
+          "scope": "window",
+          "markdownDescription": "How much of the messages between the editor and the language server is written to the output, while the log level of the *Mosaic* output is *Trace*."
+        }
+      }
+    },
+    "configurationDefaults": {
+      "[mosaic]": {
+        "editor.insertSpaces": true,
+        "editor.tabSize": 2
+      }
+    },
+    "problemMatchers": [
+      {
+        "name": "mosaic",
+        "label": "Mosaic problems",
+        "owner": "mosaic",
+        "source": "mosaic",
+        "fileLocation": [
+          "autoDetect",
+          "${workspaceFolder}"
+        ],
+        "pattern": [
+          {
+            "regexp": "^(error|warning|info)\\[([\\w.-]+)\\]: (.*)$",
+            "severity": 1,
+            "code": 2,
+            "message": 3
+          },
+          {
+            "regexp": "^\\s*--> (.+):(\\d+):(\\d+)\\s*$",
+            "file": 1,
+            "line": 2,
+            "column": 3
+          }
+        ]
+      }
+    ],
+    "taskDefinitions": [
+      {
+        "type": "mosaic",
+        "required": [
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "enum": [
+              "build",
+              "check",
+              "fix",
+              "fmt",
+              "prove",
+              "test"
+            ],
+            "description": "What `mosaic` does"
+          },
+          "arguments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "More arguments, such as --strict"
+          }
+        }
+      }
+    ],
+    "semanticTokenTypes": [
+      {
+        "id": "component",
+        "superType": "class",
+        "description": "A component"
+      },
+      {
+        "id": "state",
+        "superType": "variable",
+        "description": "State of a component"
+      },
+      {
+        "id": "token",
+        "superType": "property",
+        "description": "A value of the theme, such as color.accent"
+      }
+    ],
+    "semanticTokenScopes": [
+      {
+        "language": "mosaic",
+        "scopes": {
+          "component": [
+            "support.class.component.mosaic"
+          ],
+          "component.declaration": [
+            "entity.name.type.component.mosaic"
+          ],
+          "enumMember": [
+            "variable.other.enummember.mosaic"
+          ],
+          "event": [
+            "entity.name.function.event.mosaic"
+          ],
+          "function": [
+            "entity.name.function.mosaic"
+          ],
+          "method": [
+            "entity.name.function.member.mosaic"
+          ],
+          "namespace": [
+            "entity.name.namespace.mosaic"
+          ],
+          "parameter": [
+            "variable.parameter.mosaic"
+          ],
+          "property": [
+            "variable.other.property.mosaic"
+          ],
+          "property.declaration": [
+            "variable.other.property.mosaic"
+          ],
+          "state": [
+            "variable.other.state.mosaic"
+          ],
+          "struct": [
+            "entity.name.type.mosaic"
+          ],
+          "token": [
+            "support.type.property-name.mosaic"
+          ],
+          "type": [
+            "entity.name.type.mosaic"
+          ],
+          "type.defaultLibrary": [
+            "support.type.primitive.mosaic"
+          ],
+          "typeParameter": [
+            "entity.name.type.mosaic"
+          ],
+          "variable": [
+            "variable.other.readwrite.mosaic"
+          ],
+          "variable.readonly": [
+            "variable.other.constant.mosaic"
+          ]
+        }
       }
     ]
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "check": "tsc",
+    "package": "vsce package --no-dependencies",
+    "test": "npm run check && npm run build && node --test test/*.test.mjs",
+    "vscode:prepublish": "npm run check && node esbuild.mjs --production",
+    "watch": "node esbuild.mjs --watch"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.0",
+    "@types/vscode": "~1.91.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.1.2",
+    "vscode-languageclient": "^12.0.0"
   }
 }

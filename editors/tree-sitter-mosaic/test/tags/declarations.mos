@@ -1,0 +1,19 @@
+/// Counts.
+component Counter {
+  //      ^ definition.class
+  event change(value: int)
+  //    ^ definition.method
+  func next(n: int) -> int = add(n, 1)
+  //   ^ definition.function
+  //                         ^ reference.call
+  Card { log.write("a") }
+  // <- reference.class
+  //         ^ reference.call
+}
+
+enum Load { case idle }
+//   ^ definition.class
+//               ^ definition.constant
+
+extend Load: Show { }
+//           ^ reference.implementation

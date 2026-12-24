@@ -6,35 +6,50 @@
   "brackets": [
     ["{", "}"],
     ["[", "]"],
-    ["(", ")"],
-    ["<", ">"]
+    ["(", ")"]
   ],
   "autoClosingPairs": [
     { "open": "{", "close": "}" },
     { "open": "[", "close": "]" },
     { "open": "(", "close": ")" },
-    { "open": "<", "close": ">", "notIn": ["string"] },
-    { "open": "\"", "close": "\"", "notIn": ["string"] },
+    { "open": "\"", "close": "\"", "notIn": ["string", "comment"] },
+    { "open": "\"\"\"", "close": "\"\"\"", "notIn": ["string", "comment"] },
     { "open": "'", "close": "'", "notIn": ["string", "comment"] },
-    { "open": "/*", "close": "*/", "notIn": ["string"] }
+    { "open": "`", "close": "`", "notIn": ["string"] },
+    { "open": "/*", "close": " */", "notIn": ["string", "comment"] }
   ],
+  "autoCloseBefore": ";:.,)}]> \n\t",
   "surroundingPairs": [
-    { "open": "{", "close": "}" },
-    { "open": "[", "close": "]" },
-    { "open": "(", "close": ")" },
-    { "open": "<", "close": ">" },
-    { "open": "\"", "close": "\"" },
-    { "open": "'", "close": "'" }
+    ["{", "}"],
+    ["[", "]"],
+    ["(", ")"],
+    ["<", ">"],
+    ["\"", "\""],
+    ["'", "'"],
+    ["`", "`"]
+  ],
+  "wordPattern": {
+    "pattern": "#[0-9a-fA-F]+|\\d[\\d_]*(?:\\.\\d+)?(?:%|[a-z]+\\b)?|[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*",
+    "flags": "u"
+  },
+  "indentationRules": {
+    "increaseIndentPattern": "^(?:[^\"/]|/(?![/*])|\"(?:[^\"\\\\]|\\\\.)*\")*(?:\\{(?:[^\"}/]|/(?![/*])|\"(?:[^\"\\\\]|\\\\.)*\")*|\\((?:[^\")/]|/(?![/*])|\"(?:[^\"\\\\]|\\\\.)*\")*|\\[(?:[^\"\\]/]|/(?![/*])|\"(?:[^\"\\\\]|\\\\.)*\")*)(?://.*)?$",
+    "decreaseIndentPattern": "^\\s*[}\\])]"
+  },
+  "onEnterRules": [
+    {
+      "beforeText": "^\\s*///(?!/).*$",
+      "action": { "indent": "none", "appendText": "/// " }
+    },
+    {
+      "beforeText": "^\\s*//!.*$",
+      "action": { "indent": "none", "appendText": "//! " }
+    }
   ],
   "folding": {
     "markers": {
-      "start": "^\\s*//\\s*region\\b",
-      "end": "^\\s*//\\s*endregion\\b"
+      "start": "^\\s*//\\s*#?region\\b",
+      "end": "^\\s*//\\s*#?endregion\\b"
     }
-  },
-  "indentationRules": {
-    "increaseIndentPattern": "\\{\\s*$|\\(\\s*$|\\[\\s*$|\\b(with|else|mount|unmount)\\s*\\{\\s*$",
-    "decreaseIndentPattern": "^\\s*[}\\])]"
-  },
-  "wordPattern": "[a-zA-Z_][a-zA-Z0-9_]*"
+  }
 }

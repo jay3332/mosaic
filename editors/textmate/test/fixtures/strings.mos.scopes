@@ -1,0 +1,342 @@
+//! Text, numbers and comments.
+    //!  comment.block.documentation punctuation.definition.comment
+    Text, numbers and comments.  comment.block.documentation
+//!
+    //!  comment.block.documentation punctuation.definition.comment
+//! - A *list*
+    //!  comment.block.documentation punctuation.definition.comment
+    - A *list*  comment.block.documentation
+//!   that goes on
+    //!  comment.block.documentation punctuation.definition.comment
+    that goes on  comment.block.documentation
+
+/// Adds **bold** and `code`.
+    ///  comment.block.documentation punctuation.definition.comment
+    Adds  comment.block.documentation
+    **bold**  comment.block.documentation markup.bold.markdown
+    and  comment.block.documentation
+    `code`  comment.block.documentation markup.inline.raw.string.markdown
+    .  comment.block.documentation
+///
+    ///  comment.block.documentation punctuation.definition.comment
+/// ```mosaic
+    ///  comment.block.documentation punctuation.definition.comment
+    ```mosaic  comment.block.documentation markup.fenced_code.block.markdown
+/// f("a // b")
+    ///  comment.block.documentation punctuation.definition.comment
+    f("a // b")  comment.block.documentation markup.fenced_code.block.markdown
+/// ```
+    ///  comment.block.documentation punctuation.definition.comment
+    ```  comment.block.documentation markup.fenced_code.block.markdown
+func f(a: string /* not "text" */) -> string = "// not a comment" // a comment with "quotes"
+    func  storage.type.function
+    f  entity.name.function
+    (  punctuation.definition.parameters.begin
+    a  variable.parameter
+    :  punctuation.separator.type
+    string  support.type.primitive
+    /*  comment.block punctuation.definition.comment.begin
+    not "text"  comment.block
+    */  comment.block punctuation.definition.comment.end
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    string  support.type.primitive
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    // not a comment  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    //  comment.line.double-slash punctuation.definition.comment
+    a comment with "quotes"  comment.line.double-slash
+
+//// An ordinary comment
+    //  comment.line.double-slash punctuation.definition.comment
+    // An ordinary comment  comment.line.double-slash
+/* one /* two */ still "one" */
+    /*  comment.block punctuation.definition.comment.begin
+    one  comment.block
+    /*  comment.block comment.block punctuation.definition.comment.begin
+    two  comment.block comment.block
+    */  comment.block comment.block punctuation.definition.comment.end
+    still "one"  comment.block
+    */  comment.block punctuation.definition.comment.end
+const url = "https://example.com/*"
+    const  storage.type.const
+    url  variable.other.constant
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    https://example.com/*  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+const escapes = "a\n\t\\ \"quoted\" \u{1F600} \$name \q"
+    const  storage.type.const
+    escapes  variable.other.constant
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    a  string.quoted.double
+    \n  string.quoted.double constant.character.escape
+    \t  string.quoted.double constant.character.escape
+    \\  string.quoted.double constant.character.escape
+    \"  string.quoted.double constant.character.escape
+    quoted  string.quoted.double
+    \"  string.quoted.double constant.character.escape
+    \u{1F600}  string.quoted.double constant.character.escape
+    \$  string.quoted.double constant.character.escape
+    name  string.quoted.double
+    \q  string.quoted.double invalid.illegal.escape
+    "  string.quoted.double punctuation.definition.string.end
+const characters = ['a', '"', '\'', '\n', '\u{41}', '👍']
+    const  storage.type.const
+    characters  variable.other.constant
+    =  keyword.operator.assignment
+    [  punctuation.section.brackets.begin
+    '  string.quoted.single punctuation.definition.string.begin
+    a  string.quoted.single
+    '  string.quoted.single punctuation.definition.string.end
+    ,  punctuation.separator
+    '  string.quoted.single punctuation.definition.string.begin
+    "  string.quoted.single
+    '  string.quoted.single punctuation.definition.string.end
+    ,  punctuation.separator
+    '  string.quoted.single punctuation.definition.string.begin
+    \'  string.quoted.single constant.character.escape
+    '  string.quoted.single punctuation.definition.string.end
+    ,  punctuation.separator
+    '  string.quoted.single punctuation.definition.string.begin
+    \n  string.quoted.single constant.character.escape
+    '  string.quoted.single punctuation.definition.string.end
+    ,  punctuation.separator
+    '  string.quoted.single punctuation.definition.string.begin
+    \u{41}  string.quoted.single constant.character.escape
+    '  string.quoted.single punctuation.definition.string.end
+    ,  punctuation.separator
+    '  string.quoted.single punctuation.definition.string.begin
+    👍  string.quoted.single
+    '  string.quoted.single punctuation.definition.string.end
+    ]  punctuation.section.brackets.end
+const money = "$5, $ 5, $$ and $"
+    const  storage.type.const
+    money  variable.other.constant
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    $5, $ 5, $$ and $  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+const simple = "Hello, $name! $first$last.name $self.x $Type"
+    const  storage.type.const
+    simple  variable.other.constant
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    Hello,  string.quoted.double
+    $  string.quoted.double punctuation.definition.template-expression
+    name  string.quoted.double variable.other.readwrite
+    !  string.quoted.double
+    $  string.quoted.double punctuation.definition.template-expression
+    first  string.quoted.double variable.other.readwrite
+    $  string.quoted.double punctuation.definition.template-expression
+    last  string.quoted.double variable.other.readwrite
+    .name  string.quoted.double
+    $  string.quoted.double punctuation.definition.template-expression
+    self  string.quoted.double variable.language.self
+    .x  string.quoted.double
+    $  string.quoted.double punctuation.definition.template-expression
+    Type  string.quoted.double variable.other.readwrite
+    "  string.quoted.double punctuation.definition.string.end
+const nested = "${if a { "one ${b["key"]} two" } else { "}" }} three ${[1, 2].map(x => "$x").join(", ")}"
+    const  storage.type.const
+    nested  variable.other.constant
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    ${  string.quoted.double punctuation.definition.template-expression.begin
+    if  string.quoted.double keyword.control.conditional
+    a  string.quoted.double variable.other.readwrite
+    {  string.quoted.double punctuation.section.block.begin
+    "  string.quoted.double string.quoted.double punctuation.definition.string.begin
+    one  string.quoted.double string.quoted.double
+    ${  string.quoted.double string.quoted.double punctuation.definition.template-expression.begin
+    b  string.quoted.double string.quoted.double variable.other.readwrite
+    [  string.quoted.double string.quoted.double punctuation.section.brackets.begin
+    "  string.quoted.double string.quoted.double string.quoted.double punctuation.definition.string.begin
+    key  string.quoted.double string.quoted.double string.quoted.double
+    "  string.quoted.double string.quoted.double string.quoted.double punctuation.definition.string.end
+    ]  string.quoted.double string.quoted.double punctuation.section.brackets.end
+    }  string.quoted.double string.quoted.double punctuation.definition.template-expression.end
+    two  string.quoted.double string.quoted.double
+    "  string.quoted.double string.quoted.double punctuation.definition.string.end
+    }  string.quoted.double punctuation.section.block.end
+    else  string.quoted.double keyword.control.conditional
+    {  string.quoted.double punctuation.section.block.begin
+    "  string.quoted.double string.quoted.double punctuation.definition.string.begin
+    }  string.quoted.double string.quoted.double
+    "  string.quoted.double string.quoted.double punctuation.definition.string.end
+    }  string.quoted.double punctuation.section.block.end
+    }  string.quoted.double punctuation.definition.template-expression.end
+    three  string.quoted.double
+    ${  string.quoted.double punctuation.definition.template-expression.begin
+    [  string.quoted.double punctuation.section.brackets.begin
+    1  string.quoted.double constant.numeric.decimal
+    ,  string.quoted.double punctuation.separator
+    2  string.quoted.double constant.numeric.decimal
+    ]  string.quoted.double punctuation.section.brackets.end
+    .  string.quoted.double punctuation.accessor
+    map  string.quoted.double entity.name.function.member
+    (  string.quoted.double punctuation.section.parens.begin
+    x  string.quoted.double variable.parameter
+    =>  string.quoted.double storage.type.function.arrow
+    "  string.quoted.double string.quoted.double punctuation.definition.string.begin
+    $  string.quoted.double string.quoted.double punctuation.definition.template-expression
+    x  string.quoted.double string.quoted.double variable.other.readwrite
+    "  string.quoted.double string.quoted.double punctuation.definition.string.end
+    )  string.quoted.double punctuation.section.parens.end
+    .  string.quoted.double punctuation.accessor
+    join  string.quoted.double entity.name.function.member
+    (  string.quoted.double punctuation.section.parens.begin
+    "  string.quoted.double string.quoted.double punctuation.definition.string.begin
+    ,  string.quoted.double string.quoted.double
+    "  string.quoted.double string.quoted.double punctuation.definition.string.end
+    )  string.quoted.double punctuation.section.parens.end
+    }  string.quoted.double punctuation.definition.template-expression.end
+    "  string.quoted.double punctuation.definition.string.end
+const block = """
+    const  storage.type.const
+    block  variable.other.constant
+    =  keyword.operator.assignment
+    """  string.quoted.triple punctuation.definition.string.begin
+  Several "lines"
+    Several "lines"  string.quoted.triple
+    of ""text"", $name and ${items.map(i => {
+    of ""text"",  string.quoted.triple
+    $  string.quoted.triple punctuation.definition.template-expression
+    name  string.quoted.triple variable.other.readwrite
+    and  string.quoted.triple
+    ${  string.quoted.triple punctuation.definition.template-expression.begin
+    items  string.quoted.triple variable.other.readwrite
+    .  string.quoted.triple punctuation.accessor
+    map  string.quoted.triple entity.name.function.member
+    (  string.quoted.triple punctuation.section.parens.begin
+    i  string.quoted.triple variable.parameter
+    =>  string.quoted.triple storage.type.function.arrow
+    {  string.quoted.triple punctuation.section.block.begin
+      "${i.name}"
+    "  string.quoted.triple string.quoted.double punctuation.definition.string.begin
+    ${  string.quoted.triple string.quoted.double punctuation.definition.template-expression.begin
+    i  string.quoted.triple string.quoted.double variable.other.readwrite
+    .  string.quoted.triple string.quoted.double punctuation.accessor
+    name  string.quoted.triple string.quoted.double variable.other.property
+    }  string.quoted.triple string.quoted.double punctuation.definition.template-expression.end
+    "  string.quoted.triple string.quoted.double punctuation.definition.string.end
+    })} // and no comment
+    }  string.quoted.triple punctuation.section.block.end
+    )  string.quoted.triple punctuation.section.parens.end
+    }  string.quoted.triple punctuation.definition.template-expression.end
+    // and no comment  string.quoted.triple
+  """
+    """  string.quoted.triple punctuation.definition.string.end
+const empty = ["", """"""]
+    const  storage.type.const
+    empty  variable.other.constant
+    =  keyword.operator.assignment
+    [  punctuation.section.brackets.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    "  string.quoted.double punctuation.definition.string.end
+    ,  punctuation.separator
+    """  string.quoted.triple punctuation.definition.string.begin
+    """  string.quoted.triple punctuation.definition.string.end
+    ]  punctuation.section.brackets.end
+const numbers = [0, 1_000, 0xFF_FF, 0b1010, 1.5, 1e9, 1.5e-3]
+    const  storage.type.const
+    numbers  variable.other.constant
+    =  keyword.operator.assignment
+    [  punctuation.section.brackets.begin
+    0  constant.numeric.decimal
+    ,  punctuation.separator
+    1_000  constant.numeric.decimal
+    ,  punctuation.separator
+    0xFF_FF  constant.numeric.hex
+    ,  punctuation.separator
+    0b1010  constant.numeric.binary
+    ,  punctuation.separator
+    1.5  constant.numeric.decimal
+    ,  punctuation.separator
+    1e9  constant.numeric.decimal
+    ,  punctuation.separator
+    1.5e-3  constant.numeric.decimal
+    ]  punctuation.section.brackets.end
+const units = [16px, 1.5em, 50%, 200ms, 90deg, 1fr, 1.05x, -4px]
+    const  storage.type.const
+    units  variable.other.constant
+    =  keyword.operator.assignment
+    [  punctuation.section.brackets.begin
+    16  constant.numeric.decimal
+    px  keyword.other.unit
+    ,  punctuation.separator
+    1.5  constant.numeric.decimal
+    em  keyword.other.unit
+    ,  punctuation.separator
+    50  constant.numeric.decimal
+    %  keyword.other.unit
+    ,  punctuation.separator
+    200  constant.numeric.decimal
+    ms  keyword.other.unit
+    ,  punctuation.separator
+    90  constant.numeric.decimal
+    deg  keyword.other.unit
+    ,  punctuation.separator
+    1  constant.numeric.decimal
+    fr  keyword.other.unit
+    ,  punctuation.separator
+    1.05  constant.numeric.decimal
+    x  keyword.other.unit
+    ,  punctuation.separator
+    -  keyword.operator.arithmetic
+    4  constant.numeric.decimal
+    px  keyword.other.unit
+    ]  punctuation.section.brackets.end
+const remainder = 10 % 3
+    const  storage.type.const
+    remainder  variable.other.constant
+    =  keyword.operator.assignment
+    10  constant.numeric.decimal
+    %  keyword.operator.arithmetic
+    3  constant.numeric.decimal
+const range = 1..9
+    const  storage.type.const
+    range  variable.other.constant
+    =  keyword.operator.assignment
+    1  constant.numeric.decimal
+    ..  keyword.operator.range
+    9  constant.numeric.decimal
+const half_open = 0..<n
+    const  storage.type.const
+    half_open  variable.other.constant
+    =  keyword.operator.assignment
+    0  constant.numeric.decimal
+    ..<  keyword.operator.range
+    n  variable.other.readwrite
+const colors = [#fff, #1a73e8, #1a73e880]
+    const  storage.type.const
+    colors  variable.other.constant
+    =  keyword.operator.assignment
+    [  punctuation.section.brackets.begin
+    #fff  constant.other.color.rgb-value.hex
+    ,  punctuation.separator
+    #1a73e8  constant.other.color.rgb-value.hex
+    ,  punctuation.separator
+    #1a73e880  constant.other.color.rgb-value.hex
+    ]  punctuation.section.brackets.end
+const constants = (true, false, none, self.none, a.true)
+    const  storage.type.const
+    constants  variable.other.constant
+    =  keyword.operator.assignment
+    (  punctuation.section.parens.begin
+    true  constant.language.boolean
+    ,  punctuation.separator
+    false  constant.language.boolean
+    ,  punctuation.separator
+    none  constant.language.none
+    ,  punctuation.separator
+    self  variable.language.self
+    .  punctuation.accessor
+    none  variable.other.property
+    ,  punctuation.separator
+    a  variable.other.readwrite
+    .  punctuation.accessor
+    true  variable.other.property
+    )  punctuation.section.parens.end

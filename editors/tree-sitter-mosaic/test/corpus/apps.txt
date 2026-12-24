@@ -1,0 +1,97 @@
+================================================================================
+Apps
+================================================================================
+
+app Notes {
+  id = "com.example.notes"
+  targets { web, macos, linux }
+  provide theme = Dark
+  route "/" => Home()
+  route "/note/:id" => Note(id: id)
+  window Main(width: 800px) { Home() }
+  window Settings { Prefs() }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (app_declaration
+    (type_identifier)
+    (app_setting
+      (identifier)
+      (string
+        (string_content)))
+    (app_targets
+      (identifier)
+      (identifier)
+      (identifier))
+    (app_provide
+      (identifier)
+      (type_identifier))
+    (app_route
+      (string
+        (string_content))
+      (call_expression
+        (type_identifier)
+        (arguments)))
+    (app_route
+      (string
+        (string_content))
+      (call_expression
+        (type_identifier)
+        (arguments
+          (named_argument
+            (identifier)
+            (identifier)))))
+    (app_window
+      (type_identifier)
+      (arguments
+        (named_argument
+          (identifier)
+          (quantity
+            (integer)
+            (unit))))
+      (block
+        (call_expression
+          (type_identifier)
+          (arguments))))
+    (app_window
+      (type_identifier)
+      (block
+        (call_expression
+          (type_identifier)
+          (arguments))))))
+
+================================================================================
+Explore
+================================================================================
+
+explore ui.Button {
+  vary kind in Kind.all
+  across theme in [Light, Dark]
+  judge contrast >= 4.5
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (explore_declaration
+    (scoped_identifier
+      (identifier)
+      (type_identifier))
+    (vary_clause
+      (binary_expression
+        (identifier)
+        (member_expression
+          (type_identifier)
+          (identifier))))
+    (across_clause
+      (binary_expression
+        (identifier)
+        (list
+          (type_identifier)
+          (type_identifier))))
+    (judge_clause
+      (binary_expression
+        (identifier)
+        (float)))))

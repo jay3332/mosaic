@@ -1,0 +1,287 @@
+================================================================================
+In match
+================================================================================
+
+match a {
+  case 0 => b
+  case -1 => b
+  case 1..9 => b
+  case 0..<1.5 => b
+  case "text" => b
+  case 'c' => b
+  case true | false => b
+  case none => b
+  case #fff => b
+  case _ => b
+  case name => b
+  case .loading => b
+  case .failed(error) => b
+  case .pair(_, .left(x)) => b
+  case Load.ready(items) => b
+  case ui.Load.failed => b
+  case Point(x, y) => b
+  case (a, .b, 3) => b
+  case .a(x) | .b(x) => b
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (match_expression
+    (identifier)
+    (match_body
+      (match_arm
+        (integer)
+        (identifier))
+      (match_arm
+        (negative_number
+          (integer))
+        (identifier))
+      (match_arm
+        (range_pattern
+          (integer)
+          (integer))
+        (identifier))
+      (match_arm
+        (range_pattern
+          (integer)
+          (float))
+        (identifier))
+      (match_arm
+        (string
+          (string_content))
+        (identifier))
+      (match_arm
+        (character
+          (character_content))
+        (identifier))
+      (match_arm
+        (or_pattern
+          (boolean)
+          (boolean))
+        (identifier))
+      (match_arm
+        (none)
+        (identifier))
+      (match_arm
+        (color)
+        (identifier))
+      (match_arm
+        (wildcard)
+        (identifier))
+      (match_arm
+        (identifier)
+        (identifier))
+      (match_arm
+        (case_pattern
+          (identifier))
+        (identifier))
+      (match_arm
+        (case_pattern
+          (identifier)
+          (pattern_arguments
+            (identifier)))
+        (identifier))
+      (match_arm
+        (case_pattern
+          (identifier)
+          (pattern_arguments
+            (wildcard)
+            (case_pattern
+              (identifier)
+              (pattern_arguments
+                (identifier)))))
+        (identifier))
+      (match_arm
+        (case_pattern
+          (type_identifier)
+          (identifier)
+          (pattern_arguments
+            (identifier)))
+        (identifier))
+      (match_arm
+        (case_pattern
+          (scoped_identifier
+            (identifier)
+            (type_identifier))
+          (identifier))
+        (identifier))
+      (match_arm
+        (case_pattern
+          (type_identifier)
+          (pattern_arguments
+            (identifier)
+            (identifier)))
+        (identifier))
+      (match_arm
+        (tuple_pattern
+          (identifier)
+          (case_pattern
+            (identifier))
+          (integer))
+        (identifier))
+      (match_arm
+        (or_pattern
+          (case_pattern
+            (identifier)
+            (pattern_arguments
+              (identifier)))
+          (case_pattern
+            (identifier)
+            (pattern_arguments
+              (identifier))))
+        (identifier)))))
+
+================================================================================
+Guards
+================================================================================
+
+match a {
+  case x if x > 3 => b
+  case .c(y) if y => d
+  case z if z is .e { f }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (match_expression
+    (identifier)
+    (match_body
+      (match_arm
+        (identifier)
+        (binary_expression
+          (identifier)
+          (integer))
+        (identifier))
+      (match_arm
+        (case_pattern
+          (identifier)
+          (pattern_arguments
+            (identifier)))
+        (identifier)
+        (identifier))
+      (match_arm
+        (identifier)
+        (is_expression
+          (identifier)
+          (case_pattern
+            (identifier)))
+        (block
+          (identifier))))))
+
+================================================================================
+Bodies
+================================================================================
+
+match a {
+  case 1 => return b
+  case 2 => c = d
+  case 3 => { e }
+  case 4 { f; g }
+  case 5 => if h { i } else { j }
+  case 6 => 1  case 7 => 2
+  case 8 {}
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (match_expression
+    (identifier)
+    (match_body
+      (match_arm
+        (integer)
+        (return_statement
+          (identifier)))
+      (match_arm
+        (integer)
+        (assignment
+          (identifier)
+          (identifier)))
+      (match_arm
+        (integer)
+        (block
+          (identifier)))
+      (match_arm
+        (integer)
+        (block
+          (identifier)
+          (identifier)))
+      (match_arm
+        (integer)
+        (if_expression
+          (identifier)
+          (block
+            (identifier))
+          (block
+            (identifier))))
+      (match_arm
+        (integer)
+        (integer))
+      (match_arm
+        (integer)
+        (integer))
+      (match_arm
+        (integer)
+        (block)))))
+
+================================================================================
+In is, let and for
+================================================================================
+
+if a is .ready(b) { c }
+if a is .x | .y && d { }
+let (e, f) = g
+let .some(h) = i else { return }
+for (j, k) in l { }
+for _ in 0..3 { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (if_expression
+    (is_expression
+      (identifier)
+      (case_pattern
+        (identifier)
+        (pattern_arguments
+          (identifier))))
+    (block
+      (identifier)))
+  (if_expression
+    (binary_expression
+      (is_expression
+        (identifier)
+        (or_pattern
+          (case_pattern
+            (identifier))
+          (case_pattern
+            (identifier))))
+      (identifier))
+    (block))
+  (let_statement
+    (tuple_pattern
+      (identifier)
+      (identifier))
+    (identifier))
+  (let_statement
+    (case_pattern
+      (identifier)
+      (pattern_arguments
+        (identifier)))
+    (identifier)
+    (block
+      (return_statement)))
+  (for_statement
+    (tuple_pattern
+      (identifier)
+      (identifier))
+    (identifier)
+    (block))
+  (for_statement
+    (wildcard)
+    (range_expression
+      (integer)
+      (integer))
+    (block)))

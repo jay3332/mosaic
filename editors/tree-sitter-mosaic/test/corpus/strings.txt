@@ -1,0 +1,203 @@
+================================================================================
+Text and escapes
+================================================================================
+
+let a = ""
+let b = "text \"quoted\" \n \u{1F600} \$name"
+let c = 'x'
+let d = '\n'
+let e = '\u{41}'
+let f = '👍'
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (string))
+  (let_statement
+    (identifier)
+    (string
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)
+      (escape_sequence)
+      (string_content)))
+  (let_statement
+    (identifier)
+    (character
+      (character_content)))
+  (let_statement
+    (identifier)
+    (character
+      (escape_sequence)))
+  (let_statement
+    (identifier)
+    (character
+      (escape_sequence)))
+  (let_statement
+    (identifier)
+    (character
+      (character_content))))
+
+================================================================================
+Interpolation
+================================================================================
+
+let a = "Hello, $name!"
+let b = "$first$last.name ${user.name}"
+let c = "$self costs $5 and $ and $$x"
+let d = "$Type"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (string
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)))
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (identifier))
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (member_expression
+          (identifier)
+          (identifier)))))
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (self))
+      (string_content)
+      (interpolation
+        (identifier))))
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (type_identifier)))))
+
+================================================================================
+Interpolation holds any expression, strings included
+================================================================================
+
+let a = "a ${if b { "c ${d["e"]}" } else { "}" }} f"
+let g = "${[1, 2].map(x => "$x").join(", ")}"
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (string
+      (string_content)
+      (interpolation
+        (if_expression
+          (identifier)
+          (block
+            (string
+              (string_content)
+              (interpolation
+                (index_expression
+                  (identifier)
+                  (string
+                    (string_content))))))
+          (block
+            (string
+              (string_content)))))
+      (string_content)))
+  (let_statement
+    (identifier)
+    (string
+      (interpolation
+        (call_expression
+          (member_expression
+            (call_expression
+              (member_expression
+                (list
+                  (integer)
+                  (integer))
+                (identifier))
+              (arguments
+                (lambda
+                  (identifier)
+                  (string
+                    (interpolation
+                      (identifier))))))
+            (identifier))
+          (arguments
+            (string
+              (string_content))))))))
+
+================================================================================
+Triple-quoted text
+================================================================================
+
+let a = """
+  Several "lines"
+    with ""two"" quotes, $name, ${1 + 2} and \"""
+  """
+let b = """"""
+let c = """one"""
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (multiline_string
+      (string_content)
+      (interpolation
+        (identifier))
+      (string_content)
+      (interpolation
+        (binary_expression
+          (integer)
+          (integer)))
+      (string_content)
+      (escape_sequence)
+      (string_content)))
+  (let_statement
+    (identifier)
+    (multiline_string))
+  (let_statement
+    (identifier)
+    (multiline_string
+      (string_content))))
+
+================================================================================
+A string may be an argument right after a name with the same letters
+================================================================================
+
+Text("true")
+Text("if $x")
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (call_expression
+    (type_identifier)
+    (arguments
+      (string
+        (string_content))))
+  (call_expression
+    (type_identifier)
+    (arguments
+      (string
+        (string_content)
+        (interpolation
+          (identifier))))))

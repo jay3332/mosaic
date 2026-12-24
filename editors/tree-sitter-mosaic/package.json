@@ -1,0 +1,26 @@
+{
+  "name": "tree-sitter-mosaic",
+  "version": "0.1.0",
+  "description": "Mosaic grammar for tree-sitter",
+  "license": "MIT",
+  "author": "jay3332",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jay3332/mosaic.git",
+    "directory": "editors/tree-sitter-mosaic"
+  },
+  "type": "module",
+  "keywords": ["mosaic", "parser", "syntax", "tree-sitter"],
+  "files": ["LICENSE", "grammar.js", "queries", "src", "tree-sitter.json", "tree-sitter-mosaic.wasm"],
+  "scripts": {
+    "build": "tree-sitter build --wasm",
+    "generate": "tree-sitter generate",
+    "playground": "tree-sitter build --wasm && tree-sitter playground",
+    "prepack": "tree-sitter build --wasm",
+    "test": "tree-sitter test && node test/sources.mjs && node --test test/queries.test.mjs"
+  },
+  "devDependencies": {
+    "tree-sitter-cli": "^0.27.3",
+    "web-tree-sitter": "^0.27.3"
+  }
+}

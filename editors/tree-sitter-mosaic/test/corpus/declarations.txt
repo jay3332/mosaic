@@ -1,0 +1,500 @@
+================================================================================
+Imports
+================================================================================
+
+import ui
+import ui.icons
+import ui.{Button, Text as Label}
+import app.models.{
+  User,
+  Post,
+}
+import ui.Button
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (import_declaration
+    (identifier))
+  (import_declaration
+    (identifier)
+    (identifier))
+  (import_declaration
+    (identifier)
+    (import_list
+      (import_name
+        (type_identifier))
+      (import_name
+        (type_identifier)
+        (type_identifier))))
+  (import_declaration
+    (identifier)
+    (identifier)
+    (import_list
+      (import_name
+        (type_identifier))
+      (import_name
+        (type_identifier))))
+  (import_declaration
+    (identifier)
+    (type_identifier)))
+
+================================================================================
+Constants and contexts
+================================================================================
+
+export const Size = 4px
+const limit: int = 3
+context theme: Theme = Light
+export context depth = 0
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (const_declaration
+    (modifiers)
+    (type_identifier)
+    (quantity
+      (integer)
+      (unit)))
+  (const_declaration
+    (identifier)
+    (type_identifier)
+    (integer))
+  (context_declaration
+    (identifier)
+    (type_identifier)
+    (type_identifier))
+  (context_declaration
+    (modifiers)
+    (identifier)
+    (integer)))
+
+================================================================================
+Functions
+================================================================================
+
+func a()
+func b(x: int, y: string = "z") -> bool = x > 0
+export func c<T: Ord + Show, U>(items: List<T>, out count: int) -> List<U> { return [] }
+async func d() -> int needs { net, files } { 1 }
+pure func e() = 1
+export intrinsic func f(x: int) -> int
+func is(x: int) -> bool = true
+func g(a: int,) { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)
+        (string
+          (string_content))))
+    (type_identifier)
+    (binary_expression
+      (identifier)
+      (integer)))
+  (function_declaration
+    (modifiers)
+    (identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (type_identifier)
+        (type_identifier))
+      (type_parameter
+        (type_identifier)))
+    (parameters
+      (parameter
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier))))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (block
+      (return_statement
+        (list))))
+  (function_declaration
+    (modifiers)
+    (identifier)
+    (parameters)
+    (type_identifier)
+    (needs_clause
+      (identifier)
+      (identifier))
+    (block
+      (integer)))
+  (function_declaration
+    (modifiers)
+    (identifier)
+    (parameters)
+    (integer))
+  (function_declaration
+    (modifiers)
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (type_identifier)
+    (boolean))
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block)))
+
+================================================================================
+Structs
+================================================================================
+
+export struct Point {
+  /// Across
+  x: float = 0
+  y: float
+  const zero = Point(0, 0)
+  computed length: float = sqrt(x * x + y * y)
+  func add(other: Point) -> Point = Point(x + other.x, y + other.y)
+  static func new() -> Point = zero
+  mutating func move(by: float) { x += by }
+}
+struct Pair<A, B> { first: A, second: B }
+struct Empty { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (struct_declaration
+    (modifiers)
+    (type_identifier)
+    (struct_body
+      (doc_comment
+        (doc_content))
+      (field_declaration
+        (identifier)
+        (type_identifier)
+        (integer))
+      (field_declaration
+        (identifier)
+        (type_identifier))
+      (const_declaration
+        (identifier)
+        (call_expression
+          (type_identifier)
+          (arguments
+            (integer)
+            (integer))))
+      (computed_declaration
+        (identifier)
+        (type_identifier)
+        (call_expression
+          (identifier)
+          (arguments
+            (binary_expression
+              (binary_expression
+                (identifier)
+                (identifier))
+              (binary_expression
+                (identifier)
+                (identifier))))))
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (type_identifier)
+        (call_expression
+          (type_identifier)
+          (arguments
+            (binary_expression
+              (identifier)
+              (member_expression
+                (identifier)
+                (identifier)))
+            (binary_expression
+              (identifier)
+              (member_expression
+                (identifier)
+                (identifier))))))
+      (function_declaration
+        (modifiers)
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (identifier))
+      (function_declaration
+        (modifiers)
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (block
+          (assignment
+            (identifier)
+            (identifier))))))
+  (struct_declaration
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier))
+      (type_parameter
+        (type_identifier)))
+    (struct_body
+      (field_declaration
+        (identifier)
+        (type_identifier))
+      (field_declaration
+        (identifier)
+        (type_identifier))))
+  (struct_declaration
+    (type_identifier)
+    (struct_body)))
+
+================================================================================
+Enums
+================================================================================
+
+enum Load<T> {
+  case idle
+  case loading(progress: float)
+  case failed(Error)
+  case ready(T, at: time.Instant)
+
+  computed done: bool = self is .ready(_)
+  func reset() -> Load<T> = .idle
+}
+enum Side { case left, case right }
+enum Way { case up  case down }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (enum_declaration
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (enum_body
+      (enum_case
+        (identifier))
+      (enum_case
+        (identifier)
+        (payload
+          (payload_part
+            (identifier)
+            (type_identifier))))
+      (enum_case
+        (identifier)
+        (payload
+          (payload_part
+            (type_identifier))))
+      (enum_case
+        (identifier)
+        (payload
+          (payload_part
+            (type_identifier))
+          (payload_part
+            (identifier)
+            (scoped_type
+              (identifier)
+              (type_identifier)))))
+      (computed_declaration
+        (identifier)
+        (type_identifier)
+        (is_expression
+          (self)
+          (case_pattern
+            (identifier)
+            (pattern_arguments
+              (wildcard)))))
+      (function_declaration
+        (identifier)
+        (parameters)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)))
+        (implied_member
+          (identifier)))))
+  (enum_declaration
+    (type_identifier)
+    (enum_body
+      (enum_case
+        (identifier))
+      (enum_case
+        (identifier))))
+  (enum_declaration
+    (type_identifier)
+    (enum_body
+      (enum_case
+        (identifier))
+      (enum_case
+        (identifier)))))
+
+================================================================================
+Types
+================================================================================
+
+type Id = int
+type Handler<T> = (T) -> void
+type Percent = int where self >= 0 && self <= 100
+export type File
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (type_declaration
+    (type_identifier)
+    (type_identifier))
+  (type_declaration
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (function_type
+      (parameter_types
+        (type_identifier))
+      (type_identifier)))
+  (type_declaration
+    (type_identifier)
+    (type_identifier)
+    (binary_expression
+      (binary_expression
+        (self)
+        (integer))
+      (binary_expression
+        (self)
+        (integer))))
+  (type_declaration
+    (modifiers)
+    (type_identifier)))
+
+================================================================================
+Traits and extensions
+================================================================================
+
+trait Shape {
+  func area() -> float
+  func name() -> string { return "shape" }
+  spec { assert forall s in shapes { s.area() >= 0 } }
+}
+extend Point { func flip() -> Point = Point(y, x) }
+extend Point: Shape { func area() -> float = 0 }
+extend<T: Show> List<T>: Show { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (trait_declaration
+    (type_identifier)
+    (declaration_body
+      (function_declaration
+        (identifier)
+        (parameters)
+        (type_identifier))
+      (function_declaration
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (block
+          (return_statement
+            (string
+              (string_content)))))
+      (spec_block
+        (assert_clause
+          (quantifier
+            (identifier)
+            (identifier)
+            (binary_expression
+              (call_expression
+                (member_expression
+                  (identifier)
+                  (identifier))
+                (arguments))
+              (integer)))))))
+  (extend_declaration
+    (type_identifier)
+    (declaration_body
+      (function_declaration
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (call_expression
+          (type_identifier)
+          (arguments
+            (identifier)
+            (identifier))))))
+  (extend_declaration
+    (type_identifier)
+    (type_identifier)
+    (declaration_body
+      (function_declaration
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (integer))))
+  (extend_declaration
+    (type_parameters
+      (type_parameter
+        (type_identifier)
+        (type_identifier)))
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (type_identifier)
+    (declaration_body)))
+
+================================================================================
+Tests
+================================================================================
+
+test "adds" {
+  let a = 1
+  expect a + 1 == 2
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (test_declaration
+    (string
+      (string_content))
+    (block
+      (let_statement
+        (identifier)
+        (integer))
+      (expect_statement
+        (binary_expression
+          (binary_expression
+            (identifier)
+            (integer))
+          (integer))))))

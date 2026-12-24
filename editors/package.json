@@ -1,0 +1,17 @@
+{
+  "name": "mosaic-editors",
+  "private": true,
+  "type": "module",
+  "workspaces": ["tree-sitter-mosaic", "vscode"],
+  "scripts": {
+    "build": "node textmate/build.mjs && node tree-sitter-mosaic/scripts/port-queries.mjs && npm run build --workspace vscode",
+    "test": "npm test --workspaces && node --test textmate/test sublime/test highlightjs prism neovim/test"
+  },
+  "devDependencies": {
+    "highlight.js": "^11.11.1",
+    "prismjs": "^1.30.0",
+    "shiki": "^4.8.2",
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  }
+}

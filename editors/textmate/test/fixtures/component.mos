@@ -1,0 +1,63 @@
+/// One line of text.
+export component TextField {
+  property label: string
+  property value: string
+  property placeholder: string = ""
+  property hint: string = ""
+  /// What is wrong with the value; empty when it is fine.
+  property error: string = ""
+  property icon: IconData? = none
+  property input: InputKind = .text
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
+  /// Shown at the end, inside the outline.
+  property children: View
+  event change(value: string)
+  event submit?()
+  consume focus
+
+  Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
+    Row(
+      height: control.height, pad_x: space.md, gap: space.sm, background: color.surface_raised,
+      border: Border(if error == "" { color.line_strong } else { color.danger }), radius: radius.md, cursor: .text,
+      animate: motion.quick, focus_ring: .clear,
+      when focused {
+        set border = Border(color.focus)
+        set shadow = Shadow([ShadowLayer(0px, 0px, 0px, 3px, color: color.focus.faded(25%))])
+      },
+      when disabled { set opacity = 55% },
+      on pointer_down => focus.to("input"),
+    ) {
+      if let mark = icon { Icon(mark, size: control.icon, color: color.text_muted) }
+      TextInput(
+        id: "input", value: value, label: label, hint: if error == "" { hint } else { error }, placeholder: placeholder, input: input, secure: input is .password | .new_password,
+        placeholder_color: color.text_muted, caret_color: color.accent, selection_color: color.selection, font: font.small, fill: true,
+        on change(v) => change(v), on submit => submit(),
+      )
+      children
+    }
+  }
+}
+/// One choice out of a few, all visible.
+export component RadioGroup<T: Equatable> {
+  property label: string
+  property options: List<T>
+  /// The words for an option.
+  property name: (T) -> string
+  property value: T
+  event change(value: T)
+
+  Column(role: .radio_group, label: label, gap: space.sm, focus_group: .vertical) {
+    Text(label, font: font.label, hidden: true)
+    for option in options {
+      let chosen = option == value
+      Row(role: .radio, label: name(option), checked: chosen, gap: space.sm, cursor: .pointer, radius: radius.xs, on click => change(option)) {
+        Box(
+          size: 18px, radius: radius.full, align: .center, animate: motion.quick, background: color.surface_raised,
+          border: Border(if chosen { color.accent } else { color.line_strong }, if chosen { 5px } else { 1px }),
+        )
+        Text(name(option), font: font.small)
+      }
+    }
+  }
+}

@@ -1,0 +1,1036 @@
+import ui
+    import  keyword.control.import
+    ui  entity.name.namespace
+import ui.icons
+    import  keyword.control.import
+    ui  entity.name.namespace
+    .  punctuation.separator
+    icons  entity.name.namespace
+import app.models.{User, Post as Entry}
+    import  keyword.control.import
+    app  entity.name.namespace
+    .  punctuation.separator
+    models  entity.name.namespace
+    .  punctuation.separator
+    {  punctuation.section.imports.begin
+    User  entity.name.type
+    ,  punctuation.separator
+    Post  entity.name.type
+    as  keyword.control.as
+    Entry  entity.name.type
+    }  punctuation.section.imports.end
+
+export const Gap: px = 4px
+    export  storage.modifier
+    const  storage.type.const
+    Gap  variable.other.constant
+    :  punctuation.separator.type
+    px  support.type.primitive
+    =  keyword.operator.assignment
+    4  constant.numeric.decimal
+    px  keyword.other.unit
+context depth: int = 0
+    context  storage.type.context
+    depth  variable.other.context
+    :  punctuation.separator.type
+    int  support.type.primitive
+    =  keyword.operator.assignment
+    0  constant.numeric.decimal
+
+struct Point<T: Number> {
+    struct  storage.type.struct
+    Point  entity.name.type.struct
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    :  punctuation.separator
+    Number  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    {  punctuation.section.block.begin
+  /// Across
+    ///  comment.block.documentation punctuation.definition.comment
+    Across  comment.block.documentation
+  x: T = 0
+    x  variable.other.property
+    :  punctuation.separator.type
+    T  entity.name.type
+    =  keyword.operator.assignment
+    0  constant.numeric.decimal
+  y: T, z: List<(int, string)>? = none
+    y  variable.other.property
+    :  punctuation.separator.type
+    T  entity.name.type
+    ,  punctuation.separator
+    z  variable.other.property
+    :  punctuation.separator.type
+    List  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    (  punctuation.section.parens.begin
+    int  support.type.primitive
+    ,  punctuation.separator
+    string  support.type.primitive
+    )  punctuation.section.parens.end
+    >  punctuation.definition.typeparameters.end
+    ?  keyword.operator.optional
+    =  keyword.operator.assignment
+    none  constant.language.none
+  computed length: float = sqrt(x * x)
+    computed  storage.type.computed
+    length  variable.other.computed
+    :  punctuation.separator.type
+    float  support.type.primitive
+    =  keyword.operator.assignment
+    sqrt  entity.name.function
+    (  punctuation.section.parens.begin
+    x  variable.other.readwrite
+    *  keyword.operator.arithmetic
+    x  variable.other.readwrite
+    )  punctuation.section.parens.end
+  static func new(x: int) -> Point<int> = Point(x: x)
+    static  storage.modifier
+    func  storage.type.function
+    new  entity.name.function
+    (  punctuation.definition.parameters.begin
+    x  variable.parameter
+    :  punctuation.separator.type
+    int  support.type.primitive
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    Point  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    int  support.type.primitive
+    >  punctuation.definition.typeparameters.end
+    =  keyword.operator.assignment
+    Point  support.class.component
+    (  punctuation.section.parens.begin
+    x  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    x  variable.other.readwrite
+    )  punctuation.section.parens.end
+  mutating func move(by: float) { x += by }
+    mutating  storage.modifier
+    func  storage.type.function
+    move  entity.name.function
+    (  punctuation.definition.parameters.begin
+    by  variable.parameter
+    :  punctuation.separator.type
+    float  support.type.primitive
+    )  punctuation.definition.parameters.end
+    {  punctuation.section.block.begin
+    x  variable.other.readwrite
+    +=  keyword.operator.assignment.compound
+    by  variable.other.readwrite
+    }  punctuation.section.block.end
+}
+    }  punctuation.section.block.end
+
+enum Load<T> {
+    enum  storage.type.enum
+    Load  entity.name.type.enum
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    {  punctuation.section.block.begin
+  case idle
+    case  keyword.control.case
+    idle  variable.other.enummember
+  case failed(Error)
+    case  keyword.control.case
+    failed  variable.other.enummember
+    (  punctuation.definition.parameters.begin
+    Error  entity.name.type
+    )  punctuation.definition.parameters.end
+  case ready(items: List<T>, at: time.Instant)
+    case  keyword.control.case
+    ready  variable.other.enummember
+    (  punctuation.definition.parameters.begin
+    items  variable.parameter
+    :  punctuation.separator.type
+    List  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    ,  punctuation.separator
+    at  variable.parameter
+    :  punctuation.separator.type
+    time  entity.name.namespace
+    .  punctuation.separator
+    Instant  entity.name.type
+    )  punctuation.definition.parameters.end
+  func reset() -> Load<T> = .idle
+    func  storage.type.function
+    reset  entity.name.function
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    Load  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    =  keyword.operator.assignment
+    .  variable.other.enummember
+    idle  variable.other.enummember
+}
+    }  punctuation.section.block.end
+
+type Handler<T> = async (T, int) -> void
+    type  storage.type.type
+    Handler  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    =  keyword.operator.assignment
+    async  storage.modifier.async
+    (  punctuation.section.parens.begin
+    T  entity.name.type
+    ,  punctuation.separator
+    int  support.type.primitive
+    )  punctuation.section.parens.end
+    ->  keyword.operator.arrow
+    void  support.type.primitive
+type Percent = int where self >= 0 && self <= 100
+    type  storage.type.type
+    Percent  entity.name.type
+    =  keyword.operator.assignment
+    int  support.type.primitive
+    where  keyword.other
+    self  variable.language.self
+    >=  keyword.operator.comparison
+    0  constant.numeric.decimal
+    &&  keyword.operator.logical
+    self  variable.language.self
+    <=  keyword.operator.comparison
+    100  constant.numeric.decimal
+trait Shape { func area() -> float }
+    trait  storage.type.trait
+    Shape  entity.name.type.trait
+    {  punctuation.section.block.begin
+    func  storage.type.function
+    area  entity.name.function
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    float  support.type.primitive
+    }
+extend List<T>: Shape { func area() -> float = 0 }
+    extend  storage.type.extend
+    List  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    :  punctuation.separator
+    Shape  entity.name.type
+    {  punctuation.section.block.begin
+    func  storage.type.function
+    area  entity.name.function
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    float  support.type.primitive
+    =  keyword.operator.assignment
+    0  constant.numeric.decimal
+    }  punctuation.section.block.end
+extend<T: Show> Set<T>: Show { }
+    extend  storage.type.extend
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    :  punctuation.separator
+    Show  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    Set  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    :  punctuation.separator
+    Show  entity.name.type
+    {  punctuation.section.block.begin
+    }  punctuation.section.block.end
+
+export func pick<T>(
+    export  storage.modifier
+    func  storage.type.function
+    pick  entity.name.function
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    (  punctuation.definition.parameters.begin
+  items: List<T>,
+    items  variable.parameter
+    :  punctuation.separator.type
+    List  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    ,  punctuation.separator
+  test: (T) -> bool = x => true,
+    test  variable.parameter
+    :  punctuation.separator.type
+    (  punctuation.section.parens.begin
+    T  entity.name.type
+    )  punctuation.section.parens.end
+    ->  keyword.operator.arrow
+    bool  support.type.primitive
+    =  keyword.operator.assignment
+    x  variable.parameter
+    =>  storage.type.function.arrow
+    true  constant.language.boolean
+    ,  punctuation.separator
+  out count: int,
+    out  storage.modifier.out
+    count  variable.parameter
+    :  punctuation.separator.type
+    int  support.type.primitive
+    ,  punctuation.separator
+) -> T? needs { net } {
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    T  entity.name.type
+    ?  keyword.operator.optional
+    needs  keyword.other
+    {  punctuation.section.block.begin
+    net  variable.other.readwrite
+    }  punctuation.section.block.end
+    {  punctuation.section.block.begin
+  let first: T? = items.first
+    let  storage.type.let
+    first  variable.other.readwrite
+    :  punctuation.separator.type
+    T  entity.name.type
+    ?  keyword.operator.optional
+    =  keyword.operator.assignment
+    items  variable.other.readwrite
+    .  punctuation.accessor
+    first  variable.other.property
+  var n = parse<int>("4") + a < b
+    var  storage.type.variable
+    n  variable.other.readwrite
+    =  keyword.operator.assignment
+    parse  entity.name.function
+    <  punctuation.definition.typeparameters.begin
+    int  support.type.primitive
+    >  punctuation.definition.typeparameters.end
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    4  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+    +  keyword.operator.arithmetic
+    a  variable.other.readwrite
+    <  keyword.operator.comparison
+    b  variable.other.readwrite
+  for item in items key item.id { if test(item) { return item } }
+    for  keyword.control.loop
+    item  variable.other.readwrite
+    in  keyword.operator.expression
+    items  variable.other.readwrite
+    key  keyword.other
+    item  variable.other.readwrite
+    .  punctuation.accessor
+    id  variable.other.property
+    {  punctuation.section.block.begin
+    if  keyword.control.conditional
+    test  entity.name.function
+    (  punctuation.section.parens.begin
+    item  variable.other.readwrite
+    )  punctuation.section.parens.end
+    {  punctuation.section.block.begin
+    return  keyword.control.flow
+    item  variable.other.readwrite
+    }  punctuation.section.block.end
+    }  punctuation.section.block.end
+  while n > 0 { n -= 1; continue }
+    while  keyword.control.loop
+    n  variable.other.readwrite
+    >  keyword.operator.comparison
+    0  constant.numeric.decimal
+    {  punctuation.section.block.begin
+    n  variable.other.readwrite
+    -=  keyword.operator.assignment.compound
+    1  constant.numeric.decimal
+    ;  punctuation.terminator.statement
+    continue  keyword.control.loop
+    }  punctuation.section.block.end
+  let load = await fetch()
+    let  storage.type.variable
+    load  variable.other.readwrite
+    =  keyword.operator.assignment
+    await  keyword.control.flow.async
+    fetch  entity.name.function
+    (  punctuation.section.parens.begin
+    )  punctuation.section.parens.end
+  match load {
+    match  keyword.control.conditional
+    load  variable.other.readwrite
+    {  punctuation.section.block.begin
+    case .idle | .failed(_) => none
+    case  keyword.control.conditional
+    .  variable.other.enummember
+    idle  variable.other.enummember
+    |  keyword.operator.bitwise
+    .  variable.other.enummember
+    failed  variable.other.enummember
+    (  punctuation.definition.parameters.begin
+    _  variable.parameter
+    )  punctuation.definition.parameters.end
+    =>  storage.type.function.arrow
+    none  constant.language.none
+    case Load.ready(items) if items.count > 3 => items[0]
+    case  keyword.control.conditional
+    Load  entity.name.type
+    .  punctuation.accessor
+    ready  entity.name.function.member
+    (  punctuation.section.parens.begin
+    items  variable.other.readwrite
+    )  punctuation.section.parens.end
+    if  keyword.control.conditional
+    items  variable.other.readwrite
+    .  punctuation.accessor
+    count  variable.other.property
+    >  keyword.operator.comparison
+    3  constant.numeric.decimal
+    =>  storage.type.function.arrow
+    items  variable.other.readwrite
+    [  punctuation.section.brackets.begin
+    0  constant.numeric.decimal
+    ]  punctuation.section.brackets.end
+    case 1..9 { spawn work() }
+    case  keyword.control.conditional
+    1  constant.numeric.decimal
+    ..  keyword.operator.range
+    9  constant.numeric.decimal
+    {  punctuation.section.block.begin
+    spawn  keyword.control.flow.async
+    work  entity.name.function
+    (  punctuation.section.parens.begin
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+  }
+    }  punctuation.section.block.end
+  defer close(count)
+    defer  keyword.control.flow
+    close  entity.name.function
+    (  punctuation.section.parens.begin
+    count  variable.other.readwrite
+    )  punctuation.section.parens.end
+  items.filter(i => i.ok).map((a: int, b: Set<int>) => a + b)
+    items  variable.other.readwrite
+    .  punctuation.accessor
+    filter  entity.name.function.member
+    (  punctuation.section.parens.begin
+    i  variable.parameter
+    =>  storage.type.function.arrow
+    i  variable.other.readwrite
+    .  punctuation.accessor
+    ok  variable.other.property
+    )  punctuation.section.parens.end
+    .  punctuation.accessor
+    map  entity.name.function.member
+    (  punctuation.section.parens.begin
+    (  punctuation.definition.parameters.begin
+    a  variable.parameter
+    :  punctuation.separator.type
+    int  support.type.primitive
+    ,  punctuation.separator
+    b  variable.parameter
+    :  punctuation.separator.type
+    Set  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    int  support.type.primitive
+    >  punctuation.definition.typeparameters.end
+    )  punctuation.definition.parameters.end
+    =>  storage.type.function.arrow
+    a  variable.other.readwrite
+    +  keyword.operator.arithmetic
+    b  variable.other.readwrite
+    )  punctuation.section.parens.end
+    .first ?? none
+    .  punctuation.accessor
+    first  variable.other.property
+    ??  keyword.operator.coalesce
+    none  constant.language.none
+}
+    }  punctuation.section.block.end
+
+service Clock { func now() -> int = 0 }
+    service  storage.type.service
+    Clock  entity.name.type.service
+    {  punctuation.section.block.begin
+    func  storage.type.function
+    now  entity.name.function
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    int  support.type.primitive
+    =  keyword.operator.assignment
+    0  constant.numeric.decimal
+    }  punctuation.section.block.end
+service Fake for Clock { func now() -> int = 3 }
+    service  storage.type.service
+    Fake  entity.name.type.service
+    for  keyword.other.for
+    Clock  entity.name.type
+    {  punctuation.section.block.begin
+    func  storage.type.function
+    now  entity.name.function
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    int  support.type.primitive
+    =  keyword.operator.assignment
+    3  constant.numeric.decimal
+    }  punctuation.section.block.end
+
+component Counter<T: Show> {
+    component  storage.type.component
+    Counter  entity.name.type.component
+    <  punctuation.definition.typeparameters.begin
+    T  entity.name.type
+    :  punctuation.separator
+    Show  entity.name.type
+    >  punctuation.definition.typeparameters.end
+    {  punctuation.section.block.begin
+  property start: int = 0
+    property  storage.type.property
+    start  variable.other.property
+    :  punctuation.separator.type
+    int  support.type.primitive
+    =  keyword.operator.assignment
+    0  constant.numeric.decimal
+  property content: (T) -> View
+    property  storage.type.property
+    content  variable.other.property
+    :  punctuation.separator.type
+    (  punctuation.section.parens.begin
+    T  entity.name.type
+    )  punctuation.section.parens.end
+    ->  keyword.operator.arrow
+    View  entity.name.type
+  event change(value: int)
+    event  storage.type.event
+    change  entity.name.function.event
+    (  punctuation.definition.parameters.begin
+    value  variable.parameter
+    :  punctuation.separator.type
+    int  support.type.primitive
+    )  punctuation.definition.parameters.end
+  event save?()
+    event  storage.type.event
+    save  entity.name.function.event
+    ?  keyword.operator.optional
+    (  punctuation.definition.parameters.begin
+    )  punctuation.definition.parameters.end
+  state n = start
+    state  storage.type.state
+    n  variable.other.state
+    =  keyword.operator.assignment
+    start  variable.other.readwrite
+  state seen: Set<int> = [:]
+    state  storage.type.state
+    seen  variable.other.state
+    :  punctuation.separator.type
+    Set  entity.name.type
+    <  punctuation.definition.typeparameters.begin
+    int  support.type.primitive
+    >  punctuation.definition.typeparameters.end
+    =  keyword.operator.assignment
+    [  punctuation.section.brackets.begin
+    :  punctuation.separator.key-value
+    ]  punctuation.section.brackets.end
+  async computed page = await load(n)
+    async  storage.modifier
+    computed  storage.type.computed
+    page  variable.other.computed
+    =  keyword.operator.assignment
+    await  keyword.control.flow.async
+    load  entity.name.function
+    (  punctuation.section.parens.begin
+    n  variable.other.readwrite
+    )  punctuation.section.parens.end
+  consume theme, router
+    consume  storage.type.consume
+    theme  variable.other.context
+    ,  punctuation.separator
+    router  variable.other.readwrite
+  watch n { log("$n") }
+    watch  storage.type.watch
+    n  variable.other.readwrite
+    {  punctuation.section.block.begin
+    log  entity.name.function
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    $  string.quoted.double punctuation.definition.template-expression
+    n  string.quoted.double variable.other.readwrite
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+  watch (n, seen) needs { net } { sync() }
+    watch  storage.type.watch
+    (  punctuation.section.parens.begin
+    n  variable.other.readwrite
+    ,  punctuation.separator
+    seen  variable.other.readwrite
+    )  punctuation.section.parens.end
+    needs  keyword.other
+    {  punctuation.section.block.begin
+    net  variable.other.readwrite
+    }  punctuation.section.block.end
+    {  punctuation.section.block.begin
+    sync  entity.name.function
+    (  punctuation.section.parens.begin
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+  mount { start() }
+    mount  storage.type.mount
+    {  punctuation.section.block.begin
+    start  entity.name.function
+    (  punctuation.section.parens.begin
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+  semantics(role: .button, label: "Count $n")
+    semantics  storage.type.semantics
+    (  punctuation.section.parens.begin
+    role  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    .  variable.other.enummember
+    button  variable.other.enummember
+    ,  punctuation.separator
+    label  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    "  string.quoted.double punctuation.definition.string.begin
+    Count  string.quoted.double
+    $  string.quoted.double punctuation.definition.template-expression
+    n  string.quoted.double variable.other.readwrite
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+  provide theme = Dark { ui.Row(gap: Gap) { content(n) } }
+    provide  keyword.other
+    theme  variable.other.readwrite
+    =  keyword.operator.assignment
+    Dark  support.class.component
+    {  punctuation.section.block.begin
+    ui  variable.other.readwrite
+    .  punctuation.accessor
+    Row  support.class.component
+    (  punctuation.section.parens.begin
+    gap  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    Gap  entity.name.type
+    )  punctuation.section.parens.end
+    {  punctuation.section.block.begin
+    content  entity.name.function
+    (  punctuation.section.parens.begin
+    n  variable.other.readwrite
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+    }  punctuation.section.block.end
+  spec {
+    spec  storage.type.spec
+    {  punctuation.section.block.begin
+    given n in 0..10
+    given  keyword.other
+    n  variable.other.readwrite
+    in  keyword.operator.expression
+    0  constant.numeric.decimal
+    ..  keyword.operator.range
+    10  constant.numeric.decimal
+    assert forall size in sizes where size > 0 { fits(size) }
+    assert  keyword.other
+    forall  keyword.control.quantifier
+    size  variable.other.readwrite
+    in  keyword.operator.expression
+    sizes  variable.other.readwrite
+    where  keyword.other
+    size  variable.other.readwrite
+    >  keyword.operator.comparison
+    0  constant.numeric.decimal
+    {  punctuation.section.block.begin
+    fits  entity.name.function
+    (  punctuation.section.parens.begin
+    size  variable.other.readwrite
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+    budget self.memory <= 1mb on .phone
+    budget  keyword.other
+    self  variable.language.self
+    .  punctuation.accessor
+    memory  variable.other.property
+    <=  keyword.operator.comparison
+    1  constant.numeric.decimal
+    mb  keyword.other.unit
+    on  keyword.other
+    .  variable.other.enummember
+    phone  variable.other.enummember
+  }
+    }  punctuation.section.block.end
+}
+    }  punctuation.section.block.end
+
+template Primary(tint: Color = blue) for Button {
+    template  storage.type.template
+    Primary  entity.name.type.template
+    (  punctuation.definition.parameters.begin
+    tint  variable.parameter
+    :  punctuation.separator.type
+    Color  entity.name.type
+    =  keyword.operator.assignment
+    blue  variable.other.readwrite
+    )  punctuation.definition.parameters.end
+    for  keyword.other.for
+    Button  support.class.component
+    {  punctuation.section.block.begin
+  set background = tint
+    set  keyword.other.set
+    background  support.type.property-name
+    =  keyword.operator.assignment
+    tint  variable.other.readwrite
+  when hovered && !disabled { set radius = raw 4px }
+    when  keyword.control.conditional
+    hovered  variable.other.readwrite
+    &&  keyword.operator.logical
+    !  keyword.operator.logical
+    disabled  variable.other.readwrite
+    {  punctuation.section.block.begin
+    set  keyword.other.set
+    radius  support.type.property-name
+    =  keyword.operator.assignment
+    raw  storage.modifier
+    4  constant.numeric.decimal
+    px  keyword.other.unit
+    }  punctuation.section.block.end
+  use ui.Raised(2)
+    use  keyword.other.use
+    ui  entity.name.namespace
+    .  punctuation.separator
+    Raised  support.class.component
+    (  punctuation.section.parens.begin
+    2  constant.numeric.decimal
+    )  punctuation.section.parens.end
+}
+    }  punctuation.section.block.end
+
+theme Dark: Light {
+    theme  storage.type.theme
+    Dark  entity.name.type.theme
+    :  punctuation.separator.type
+    Light  entity.name.type
+    {  punctuation.section.block.begin
+  color {
+    color  support.type.property-name
+    {  punctuation.section.block.begin
+    text = #fff
+    text  support.type.property-name
+    =  keyword.operator.assignment
+    #fff  constant.other.color.rgb-value.hex
+    muted: Color = if dim { #888 } else { #999 }
+    muted  support.type.property-name
+    :  punctuation.separator.type
+    Color  entity.name.type
+    =  keyword.operator.assignment
+    if  keyword.control.conditional
+    dim  variable.other.readwrite
+    {  punctuation.section.block.begin
+    #888  constant.other.color.rgb-value.hex
+    }  punctuation.section.block.end
+    else  keyword.control.conditional
+    {  punctuation.section.block.begin
+    #999  constant.other.color.rgb-value.hex
+    }  punctuation.section.block.end
+  }
+    }  punctuation.section.block.end
+  space = 4px
+    space  support.type.property-name
+    =  keyword.operator.assignment
+    4  constant.numeric.decimal
+    px  keyword.other.unit
+  use Primary for Button
+    use  keyword.other.use
+    Primary  support.class.component
+    for  keyword.other.for
+    Button  entity.name.type
+  func shade(c: Color) -> Color = c.darker
+    func  storage.type.function
+    shade  entity.name.function
+    (  punctuation.definition.parameters.begin
+    c  variable.parameter
+    :  punctuation.separator.type
+    Color  entity.name.type
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    Color  entity.name.type
+    =  keyword.operator.assignment
+    c  variable.other.readwrite
+    .  punctuation.accessor
+    darker  variable.other.property
+}
+    }  punctuation.section.block.end
+
+layout Masonry(columns: int = 2) { func place(bounds: Rect) { } }
+    layout  storage.type.layout
+    Masonry  entity.name.type.layout
+    (  punctuation.definition.parameters.begin
+    columns  variable.parameter
+    :  punctuation.separator.type
+    int  support.type.primitive
+    =  keyword.operator.assignment
+    2  constant.numeric.decimal
+    )  punctuation.definition.parameters.end
+    {  punctuation.section.block.begin
+    func  storage.type.function
+    place  entity.name.function
+    (  punctuation.definition.parameters.begin
+    bounds  variable.parameter
+    :  punctuation.separator.type
+    Rect  entity.name.type
+    )  punctuation.definition.parameters.end
+    {  punctuation.section.block.begin
+    }  punctuation.section.block.end
+    }  punctuation.section.block.end
+
+gesture Swipe(distance: px = 30px) {
+    gesture  storage.type.gesture
+    Swipe  entity.name.type.gesture
+    (  punctuation.definition.parameters.begin
+    distance  variable.parameter
+    :  punctuation.separator.type
+    px  support.type.primitive
+    =  keyword.operator.assignment
+    30  constant.numeric.decimal
+    px  keyword.other.unit
+    )  punctuation.definition.parameters.end
+    {  punctuation.section.block.begin
+  state start = 0
+    state  storage.type.state
+    start  variable.other.state
+    =  keyword.operator.assignment
+    0  constant.numeric.decimal
+  when idle { on pointer_down(p) { start = p.x; go tracking } }
+    when  keyword.control.conditional
+    idle  variable.other.readwrite
+    {  punctuation.section.block.begin
+    on  keyword.other.on
+    pointer_down  entity.name.function.event
+    (  punctuation.section.parens.begin
+    p  variable.other.readwrite
+    )  punctuation.section.parens.end
+    {  punctuation.section.block.begin
+    start  variable.other.readwrite
+    =  keyword.operator.assignment
+    p  variable.other.readwrite
+    .  punctuation.accessor
+    x  variable.other.property
+    ;  punctuation.terminator.statement
+    go  keyword.control.go
+    tracking  entity.name.label
+    }  punctuation.section.block.end
+    }  punctuation.section.block.end
+}
+    }  punctuation.section.block.end
+
+platform Map { impl web "map.js" }
+    platform  storage.type.platform
+    Map  entity.name.type.platform
+    {  punctuation.section.block.begin
+    impl  keyword.other.impl
+    web  entity.name.namespace
+    "  string.quoted.double punctuation.definition.string.begin
+    map.js  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    }  punctuation.section.block.end
+
+extern c "sqlite3.h" link "sqlite3" {
+    extern  storage.type.extern
+    c  entity.name.namespace
+    "  string.quoted.double punctuation.definition.string.begin
+    sqlite3.h  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    link  variable.parameter.option
+    "  string.quoted.double punctuation.definition.string.begin
+    sqlite3  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    {  punctuation.section.block.begin
+  type Database close sqlite3_close
+    type  storage.type.type
+    Database  entity.name.type
+    close  keyword.other.close
+    sqlite3_close  entity.name.function
+  func sqlite3_open(path: string, out db: Database) -> int32
+    func  storage.type.function
+    sqlite3_open  entity.name.function
+    (  punctuation.definition.parameters.begin
+    path  variable.parameter
+    :  punctuation.separator.type
+    string  support.type.primitive
+    ,  punctuation.separator
+    out  storage.modifier.out
+    db  variable.parameter
+    :  punctuation.separator.type
+    Database  entity.name.type
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    int32  support.type.primitive
+}
+    }  punctuation.section.block.end
+
+kernel blend(a: uint8, b: uint8) -> uint8 {
+    kernel  storage.type.kernel
+    blend  entity.name.function
+    (  punctuation.definition.parameters.begin
+    a  variable.parameter
+    :  punctuation.separator.type
+    uint8  support.type.primitive
+    ,  punctuation.separator
+    b  variable.parameter
+    :  punctuation.separator.type
+    uint8  support.type.primitive
+    )  punctuation.definition.parameters.end
+    ->  keyword.operator.arrow
+    uint8  support.type.primitive
+    {  punctuation.section.block.begin
+  reference = a + b
+    reference  keyword.other.reference
+    =  keyword.operator.assignment
+    a  variable.other.readwrite
+    +  keyword.operator.arithmetic
+    b  variable.other.readwrite
+  impl avx2 "blend.c"
+    impl  keyword.other.impl
+    avx2  entity.name.namespace
+    "  string.quoted.double punctuation.definition.string.begin
+    blend.c  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+  verify samples(1000) within 0.5
+    verify  keyword.other
+    samples  entity.name.function
+    (  punctuation.section.parens.begin
+    1000  constant.numeric.decimal
+    )  punctuation.section.parens.end
+    within  keyword.other
+    0.5  constant.numeric.decimal
+  keep if self.speedup >= 1.5x
+    keep  keyword.other
+    if  keyword.control.conditional
+    self  variable.language.self
+    .  punctuation.accessor
+    speedup  variable.other.property
+    >=  keyword.operator.comparison
+    1.5  constant.numeric.decimal
+    x  keyword.other.unit
+}
+    }  punctuation.section.block.end
+
+explore ui.Button { vary kind in Kind.all; across theme in [Light]; judge contrast >= 4.5 }
+    explore  storage.type.explore
+    ui  variable.other.readwrite
+    .  punctuation.accessor
+    Button  support.class.component
+    {  punctuation.section.block.begin
+    vary  keyword.other
+    kind  variable.other.readwrite
+    in  keyword.operator.expression
+    Kind  entity.name.type
+    .  punctuation.accessor
+    all  variable.other.enummember
+    ;  punctuation.terminator.statement
+    across  keyword.other
+    theme  variable.other.readwrite
+    in  keyword.operator.expression
+    [  punctuation.section.brackets.begin
+    Light  entity.name.type
+    ]  punctuation.section.brackets.end
+    ;  punctuation.terminator.statement
+    judge  keyword.other
+    contrast  variable.other.readwrite
+    >=  keyword.operator.comparison
+    4.5  constant.numeric.decimal
+    }  punctuation.section.block.end
+
+app Notes {
+    app  storage.type.app
+    Notes  entity.name.type.app
+    {  punctuation.section.block.begin
+  title = "Notes"
+    title  support.type.property-name
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    Notes  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+  targets { web, macos }
+    targets  keyword.other.targets
+    {  punctuation.section.block.begin
+    web  variable.other.readwrite
+    ,  punctuation.separator
+    macos  variable.other.readwrite
+    }  punctuation.section.block.end
+  route "/note/:id" => Note(id: id)
+    route  keyword.other.route
+    "  string.quoted.double punctuation.definition.string.begin
+    /note/:id  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    =>  storage.type.function.arrow
+    Note  support.class.component
+    (  punctuation.section.parens.begin
+    id  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    id  variable.other.readwrite
+    )  punctuation.section.parens.end
+  window Main(width: 800px) { Home() }
+    window  keyword.other.window
+    Main  support.class.component
+    (  punctuation.section.parens.begin
+    width  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    800  constant.numeric.decimal
+    px  keyword.other.unit
+    )  punctuation.section.parens.end
+    {  punctuation.section.block.begin
+    Home  support.class.component
+    (  punctuation.section.parens.begin
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+}
+    }  punctuation.section.block.end
+
+test "adds" {
+    test  storage.type.test
+    "  string.quoted.double punctuation.definition.string.begin
+    adds  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    {  punctuation.section.block.begin
+  let app = render Counter(start: 1) with { net: fake } at (800px, 600px)
+    let  storage.type.variable
+    app  variable.other.readwrite
+    =  keyword.operator.assignment
+    render  keyword.other
+    Counter  support.class.component
+    (  punctuation.section.parens.begin
+    start  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    1  constant.numeric.decimal
+    )  punctuation.section.parens.end
+    with  keyword.other.with
+    {  punctuation.section.block.begin
+    net  entity.other.attribute-name
+    :  punctuation.separator.key-value
+    fake  variable.other.readwrite
+    }  punctuation.section.block.end
+    at  keyword.other
+    (  punctuation.section.parens.begin
+    800  constant.numeric.decimal
+    px  keyword.other.unit
+    ,  punctuation.separator
+    600  constant.numeric.decimal
+    px  keyword.other.unit
+    )  punctuation.section.parens.end
+  expect app.find("1") == 1
+    expect  keyword.other.expect
+    app  variable.other.readwrite
+    .  punctuation.accessor
+    find  entity.name.function.member
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    1  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+    ==  keyword.operator.comparison
+    1  constant.numeric.decimal
+}
+    }  punctuation.section.block.end

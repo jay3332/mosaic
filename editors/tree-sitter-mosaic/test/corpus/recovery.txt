@@ -1,0 +1,527 @@
+================================================================================
+A string without its end stops at the line break
+================================================================================
+
+component A {
+  let a = "half
+  let b = 1
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (let_statement
+        pattern: (identifier)
+        value: (string
+          (string_content)
+          (MISSING """)))
+      (let_statement
+        pattern: (identifier)
+        value: (integer)))))
+
+================================================================================
+A value that is missing leaves the next line alone
+================================================================================
+
+component A {
+  state a =
+  state b = 1
+  property c:
+  property d: int
+  let e = f.
+  let g = h(1,
+  let i = 2
+}
+component B { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (state_declaration
+        name: (identifier))
+      (ERROR)
+      (state_declaration
+        name: (identifier)
+        value: (integer))
+      (property_declaration
+        name: (identifier)
+        type: (MISSING type_identifier))
+      (property_declaration
+        name: (identifier)
+        type: (type_identifier))
+      (let_statement
+        pattern: (identifier)
+        value: (identifier))
+      (ERROR)
+      (let_statement
+        pattern: (identifier)
+        value: (call_expression
+          function: (identifier)
+          arguments: (arguments
+            (integer)
+            (MISSING ")"))))
+      (let_statement
+        pattern: (identifier)
+        value: (integer))))
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body)))
+
+================================================================================
+An unclosed parenthesis ends with its block
+================================================================================
+
+component A {
+  Row(gap: 4px,
+    Text("a")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (type_identifier)
+      (ERROR
+        (named_argument
+          name: (identifier)
+          value: (quantity
+            value: (integer)
+            unit: (unit)))
+        (call_expression
+          function: (type_identifier)
+          arguments: (arguments
+            (string
+              (string_content)))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+An event being typed
+================================================================================
+
+component A {
+  Column {
+    Button("Save", on click =>)
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))
+              (event_handler
+                event: (identifier)
+                body: (MISSING identifier))))
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+A named argument without its value
+================================================================================
+
+component A {
+  Column {
+    Button("Save", kind: )
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))
+              (identifier)
+              (ERROR)))
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+A case being typed
+================================================================================
+
+component A {
+  Column {
+    Button("Save", kind: .)
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))
+              (named_argument
+                name: (identifier)
+                value: (implied_member
+                  name: (MISSING type_identifier)))))
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+A member being typed
+================================================================================
+
+component A {
+  Column {
+    Text(user.)
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (identifier)
+              (ERROR)))
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+An operator without its right side
+================================================================================
+
+component A {
+  Column {
+    Text("a", width: 1 +)
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))
+              (named_argument
+                name: (identifier)
+                value: (integer))
+              (ERROR)))
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+An unclosed interpolation
+================================================================================
+
+component A {
+  Column {
+    Text("${user")
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content)
+                (string_content))))
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+An empty interpolation
+================================================================================
+
+component A {
+  Column {
+    Text("a ${} b")
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content)
+                (interpolation
+                  (MISSING identifier))
+                (string_content))))
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+A condition being typed
+================================================================================
+
+component A {
+  Column {
+    if a.b && { Text("c") }
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (if_expression
+            condition: (member_expression
+              object: (identifier)
+              property: (identifier))
+            (ERROR)
+            consequence: (block
+              (call_expression
+                function: (type_identifier)
+                arguments: (arguments
+                  (string
+                    (string_content))))))
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+A loop being typed
+================================================================================
+
+component A {
+  Column {
+    for x in { Text("c") }
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (for_statement
+            pattern: (identifier)
+            items: (MISSING identifier)
+            body: (block
+              (call_expression
+                function: (type_identifier)
+                arguments: (arguments
+                  (string
+                    (string_content))))))
+          (call_expression
+            function: (type_identifier)
+            arguments: (arguments
+              (string
+                (string_content))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+A binding without a value
+================================================================================
+
+component A {
+  Column {
+    let x =
+    Text("b")
+  }
+}
+func b() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    name: (type_identifier)
+    body: (component_body
+      (call_expression
+        function: (type_identifier)
+        children: (block
+          (let_statement
+            pattern: (identifier)
+            value: (call_expression
+              function: (type_identifier)
+              arguments: (arguments
+                (string
+                  (string_content)))))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))
+
+================================================================================
+An unfinished match
+================================================================================
+
+func a() {
+  match b {
+    case .c =>
+    case
+    case .d => 1
+  }
+}
+func e() { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block
+      (match_expression
+        value: (identifier)
+        body: (match_body
+          (ERROR
+            (case_pattern
+              name: (identifier)))
+          (match_arm
+            pattern: (case_pattern
+              name: (identifier))
+            body: (integer))))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameters)
+    body: (block)))

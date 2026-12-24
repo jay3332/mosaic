@@ -1,0 +1,57 @@
+func t(state: int, on: bool, raw: A) -> int {
+  let event = state
+  state = 1
+  state.x = 2
+  state(3)
+  raw(4)
+  raw.x
+  raw - 1
+  raw / 2
+  let a = raw -1
+  let b = raw (4px)
+  let c = raw .x
+  expect(a) == b
+  for x in state key x.id { }
+  for on in on { }
+  if on { use }
+  if state is .on { }
+  let d = bind
+  f(bind x, on: 2, on key(k) { }, when: 3, when hovered { set x = 1 }, use Tap(1), use: 2, raw: raw 4px, render)
+  g(mount, spec, semantics)
+  key.is(.down).in(.let).if
+  spec
+  type.x
+  context.draw(service, test)
+  test(1)
+  x.mount(on, off)
+  (state, event) => state + event
+  state => event
+  pure
+  let e = forall in b
+}
+struct S { state: int, computed: bool, static func f() -> int
+  mutating: bool
+  static: int = 3; pure func g() 
+  computed x: int = 3
+}
+theme T { state { on = 1; off: Color = raw #fff }  use = 3; use X(1) for Button 
+  static: int = 3 }
+app A { route = 3; route "/" => B; provide x = 3; window = 3; window B { } }
+component C {
+  property key: string
+  property where: string = "x"
+  event key(k: int)
+  event click
+  state on = true
+  watch on { }
+  watch (on, off) { }
+  watch.stop()
+  mount { }
+  mount needs { net } { }
+  semantics(role: .button)
+  spec { given on; assert on is .x; budget n < 3 on phone }
+  on = false
+}
+let z = component
+kernel raw(a: int) { reference = 1 }
+test "x" { expect a }

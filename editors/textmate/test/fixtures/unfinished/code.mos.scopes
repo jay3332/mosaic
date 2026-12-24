@@ -1,0 +1,87 @@
+component A {
+    component  storage.type.component
+    A  entity.name.type.component
+    {  punctuation.section.block.begin
+  let a = "half
+    let  storage.type.variable
+    a  variable.other.readwrite
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    half  string.quoted.double
+  let b = 1
+    let  storage.type.variable
+    b  variable.other.readwrite
+    =  keyword.operator.assignment
+    1  constant.numeric.decimal
+  Text("${name")
+    Text  support.class.component
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    ${name  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+  let c = "${f(a}" + 'x
+    let  storage.type.variable
+    c  variable.other.readwrite
+    =  keyword.operator.assignment
+    "  string.quoted.double punctuation.definition.string.begin
+    ${f(a}  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    +  keyword.operator.arithmetic
+    '
+    x  variable.other.readwrite
+  property
+    property  variable.other.readwrite
+  state d =
+    state  storage.type.state
+    d  variable.other.state
+    =  keyword.operator.assignment
+  state e = 2
+    state  storage.type.state
+    e  variable.other.state
+    =  keyword.operator.assignment
+    2  constant.numeric.decimal
+  Button("Save", on click =>
+    Button  support.class.component
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    Save  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    ,  punctuation.separator
+    on  keyword.other.on
+    click  entity.name.function.event
+    =>  storage.type.function.arrow
+  Text("still a component")
+    Text  support.class.component
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    still a component  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+  func
+    func  storage.type.function
+  func f(
+    func  storage.type.function
+    f  entity.name.function
+    (  punctuation.definition.parameters.begin
+}
+    }
+/// After it all
+    ///  comment.block.documentation punctuation.definition.comment
+    After it all  comment.block.documentation
+component B { Text("$") }
+    component  storage.type.component
+    B  entity.name.type.component
+    {  punctuation.section.block.begin
+    Text  support.class.component
+    (  punctuation.section.parens.begin
+    "  string.quoted.double punctuation.definition.string.begin
+    $  string.quoted.double
+    "  string.quoted.double punctuation.definition.string.end
+    )  punctuation.section.parens.end
+    }  punctuation.section.block.end
+/* never closed
+    /*  comment.block punctuation.definition.comment.begin
+    never closed  comment.block
+component C { }
+    component C { }  comment.block

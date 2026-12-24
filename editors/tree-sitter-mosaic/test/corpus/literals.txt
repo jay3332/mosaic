@@ -1,0 +1,157 @@
+================================================================================
+Numbers
+================================================================================
+
+let a = [0, 12, 1_000_000, 0xFF, 0b1010, 1.5, 0.25, 1e9, 1.5e-3]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (list
+      (integer)
+      (integer)
+      (integer)
+      (integer)
+      (integer)
+      (float)
+      (float)
+      (float)
+      (float))))
+
+================================================================================
+Numbers with units
+================================================================================
+
+let a = [16px, 1.5em, 50%, 200ms, 0.5s, 90deg, 1fr, 1.05x, 60hz, 2.mb]
+let b = 10 % 3
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (list
+      (quantity
+        (integer)
+        (unit))
+      (quantity
+        (float)
+        (unit))
+      (quantity
+        (integer)
+        (unit))
+      (quantity
+        (integer)
+        (unit))
+      (quantity
+        (float)
+        (unit))
+      (quantity
+        (integer)
+        (unit))
+      (quantity
+        (integer)
+        (unit))
+      (quantity
+        (float)
+        (unit))
+      (quantity
+        (integer)
+        (unit))
+      (member_expression
+        (integer)
+        (identifier))))
+  (let_statement
+    (identifier)
+    (binary_expression
+      (integer)
+      (integer))))
+
+================================================================================
+Colors
+================================================================================
+
+let a = [#fff, #1a73e8, #1a73e880, #0f08]
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (list
+      (color)
+      (color)
+      (color)
+      (color))))
+
+================================================================================
+Constants
+================================================================================
+
+let a = (true, false, none)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (tuple
+      (boolean)
+      (boolean)
+      (none))))
+
+================================================================================
+Lists, maps and tuples
+================================================================================
+
+let a = []
+let b = [1, 2,]
+let c = [:]
+let d = ["a": 1, "b": 2,]
+let e = (1, "x")
+let f = (1, "x",)
+let g = (1)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (list))
+  (let_statement
+    (identifier)
+    (list
+      (integer)
+      (integer)))
+  (let_statement
+    (identifier)
+    (map))
+  (let_statement
+    (identifier)
+    (map
+      (map_entry
+        (string
+          (string_content))
+        (integer))
+      (map_entry
+        (string
+          (string_content))
+        (integer))))
+  (let_statement
+    (identifier)
+    (tuple
+      (integer)
+      (string
+        (string_content))))
+  (let_statement
+    (identifier)
+    (tuple
+      (integer)
+      (string
+        (string_content))))
+  (let_statement
+    (identifier)
+    (parenthesized_expression
+      (integer))))

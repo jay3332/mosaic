@@ -1,0 +1,612 @@
+================================================================================
+Members
+================================================================================
+
+/// A counter
+export component Counter<T> {
+  property start: int = 0
+  property content: Slot
+  event change(value: int)
+  event close
+  event save?(draft: string)
+  state n = start
+  state seen: Set<int> = [:]
+  computed double = n * 2
+  computed half: float = n / 2
+  consume theme, router
+  watch n { log(n) }
+  watch (n, seen) needs { net } { sync() }
+  mount { start() }
+  mount needs { net } { load() }
+  semantics(role: .button, label: "Count $n")
+  async computed page = await load(n)
+  func add(by: int) { n += by }
+  async func load() { }
+
+  Row(gap: 8px) { Text("$n") }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (doc_comment
+    (doc_content))
+  (component_declaration
+    (modifiers)
+    (type_identifier)
+    (type_parameters
+      (type_parameter
+        (type_identifier)))
+    (component_body
+      (property_declaration
+        (identifier)
+        (type_identifier)
+        (integer))
+      (property_declaration
+        (identifier)
+        (type_identifier))
+      (event_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier))))
+      (event_declaration
+        (identifier))
+      (event_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier))))
+      (state_declaration
+        (identifier)
+        (identifier))
+      (state_declaration
+        (identifier)
+        (generic_type
+          (type_identifier)
+          (type_arguments
+            (type_identifier)))
+        (map))
+      (computed_declaration
+        (identifier)
+        (binary_expression
+          (identifier)
+          (integer)))
+      (computed_declaration
+        (identifier)
+        (type_identifier)
+        (binary_expression
+          (identifier)
+          (integer)))
+      (consume_declaration
+        (identifier)
+        (identifier))
+      (watch_declaration
+        (identifier)
+        (block
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)))))
+      (watch_declaration
+        (tuple
+          (identifier)
+          (identifier))
+        (needs_clause
+          (identifier))
+        (block
+          (call_expression
+            (identifier)
+            (arguments))))
+      (mount_declaration
+        (block
+          (call_expression
+            (identifier)
+            (arguments))))
+      (mount_declaration
+        (needs_clause
+          (identifier))
+        (block
+          (call_expression
+            (identifier)
+            (arguments))))
+      (semantics_declaration
+        (arguments
+          (named_argument
+            (identifier)
+            (implied_member
+              (identifier)))
+          (named_argument
+            (identifier)
+            (string
+              (string_content)
+              (interpolation
+                (identifier))))))
+      (computed_declaration
+        (modifiers)
+        (identifier)
+        (await_expression
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)))))
+      (function_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier)))
+        (block
+          (assignment
+            (identifier)
+            (identifier))))
+      (function_declaration
+        (modifiers)
+        (identifier)
+        (parameters)
+        (block))
+      (call_expression
+        (type_identifier)
+        (arguments
+          (named_argument
+            (identifier)
+            (quantity
+              (integer)
+              (unit))))
+        (block
+          (call_expression
+            (type_identifier)
+            (arguments
+              (string
+                (interpolation
+                  (identifier))))))))))
+
+================================================================================
+Children
+================================================================================
+
+Row { a }
+Row(gap: 4px) { a }
+ui.Row { a }
+Row(gap: 4px)
+Row
+List(items) { Text("x") }.scroll()
+row(1)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (call_expression
+    (type_identifier)
+    (block
+      (identifier)))
+  (call_expression
+    (type_identifier)
+    (arguments
+      (named_argument
+        (identifier)
+        (quantity
+          (integer)
+          (unit))))
+    (block
+      (identifier)))
+  (call_expression
+    (member_expression
+      (identifier)
+      (type_identifier))
+    (block
+      (identifier)))
+  (call_expression
+    (type_identifier)
+    (arguments
+      (named_argument
+        (identifier)
+        (quantity
+          (integer)
+          (unit)))))
+  (type_identifier)
+  (call_expression
+    (member_expression
+      (call_expression
+        (type_identifier)
+        (arguments
+          (identifier))
+        (block
+          (call_expression
+            (type_identifier)
+            (arguments
+              (string
+                (string_content))))))
+      (identifier))
+    (arguments))
+  (call_expression
+    (identifier)
+    (arguments
+      (integer))))
+
+================================================================================
+Braces after names in heads start the body
+================================================================================
+
+if Ready { a }
+if Row(1) { a }
+for a in Items { b }
+for a in Items(1) key a { b }
+match Load { case .a { b } }
+while Go { c }
+watch Size { d }
+provide x = Dark { e }
+if ui.Ready { a }
+if f(Row { a }) { b }
+if (Row { a }) { b }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (if_expression
+    (type_identifier)
+    (block
+      (identifier)))
+  (if_expression
+    (call_expression
+      (type_identifier)
+      (arguments
+        (integer)))
+    (block
+      (identifier)))
+  (for_statement
+    (identifier)
+    (type_identifier)
+    (block
+      (identifier)))
+  (for_statement
+    (identifier)
+    (call_expression
+      (type_identifier)
+      (arguments
+        (integer)))
+    (identifier)
+    (block
+      (identifier)))
+  (match_expression
+    (type_identifier)
+    (match_body
+      (match_arm
+        (case_pattern
+          (identifier))
+        (block
+          (identifier)))))
+  (while_statement
+    (type_identifier)
+    (block
+      (identifier)))
+  (watch_declaration
+    (type_identifier)
+    (block
+      (identifier)))
+  (provide_statement
+    (identifier)
+    (type_identifier)
+    (block
+      (identifier)))
+  (if_expression
+    (member_expression
+      (identifier)
+      (type_identifier))
+    (block
+      (identifier)))
+  (if_expression
+    (call_expression
+      (identifier)
+      (arguments
+        (call_expression
+          (type_identifier)
+          (block
+            (identifier)))))
+    (block
+      (identifier)))
+  (if_expression
+    (parenthesized_expression
+      (call_expression
+        (type_identifier)
+        (block
+          (identifier))))
+    (block
+      (identifier))))
+
+================================================================================
+Arguments
+================================================================================
+
+Button("Save", kind: .primary, text: bind draft, on click => save(), on key(k) { a(k) })
+Field(bind draft, raw 4px, width: raw 10px)
+Card(use Raised, use Tint(.red), when hovered { set shadow = 2 })
+Grid(
+  columns: 3,
+  on drag(e) {
+    x = e.x
+    y = e.y
+  },
+  on drop(_) => return,
+)
+f(on: 1, use: 2, when: 3, state: 4)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (call_expression
+    (type_identifier)
+    (arguments
+      (string
+        (string_content))
+      (named_argument
+        (identifier)
+        (implied_member
+          (identifier)))
+      (named_argument
+        (identifier)
+        (bind_expression
+          (identifier)))
+      (event_handler
+        (identifier)
+        (call_expression
+          (identifier)
+          (arguments)))
+      (event_handler
+        (identifier)
+        (handler_parameters
+          (identifier))
+        (block
+          (call_expression
+            (identifier)
+            (arguments
+              (identifier)))))))
+  (call_expression
+    (type_identifier)
+    (arguments
+      (bind_expression
+        (identifier))
+      (raw_expression
+        (quantity
+          (integer)
+          (unit)))
+      (named_argument
+        (identifier)
+        (raw_expression
+          (quantity
+            (integer)
+            (unit))))))
+  (call_expression
+    (type_identifier)
+    (arguments
+      (use_clause
+        (type_identifier))
+      (use_clause
+        (type_identifier)
+        (arguments
+          (implied_member
+            (identifier))))
+      (when_clause
+        (identifier)
+        (style_block
+          (set_rule
+            (identifier)
+            (integer))))))
+  (call_expression
+    (type_identifier)
+    (arguments
+      (named_argument
+        (identifier)
+        (integer))
+      (event_handler
+        (identifier)
+        (handler_parameters
+          (identifier))
+        (block
+          (assignment
+            (identifier)
+            (member_expression
+              (identifier)
+              (identifier)))
+          (assignment
+            (identifier)
+            (member_expression
+              (identifier)
+              (identifier)))))
+      (event_handler
+        (identifier)
+        (handler_parameters
+          (wildcard))
+        (return_statement))))
+  (call_expression
+    (identifier)
+    (arguments
+      (named_argument
+        (identifier)
+        (integer))
+      (named_argument
+        (identifier)
+        (integer))
+      (named_argument
+        (identifier)
+        (integer))
+      (named_argument
+        (identifier)
+        (integer)))))
+
+================================================================================
+Specs
+================================================================================
+
+component A {
+  spec {
+    given n >= 0 && n < 10
+    given n
+    assert self.height >= 44px
+    assert forall size in sizes { fits(size) }
+    budget render < 2ms on phone
+    budget size <= 4
+  }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (component_declaration
+    (type_identifier)
+    (component_body
+      (spec_block
+        (given_clause
+          (binary_expression
+            (binary_expression
+              (identifier)
+              (integer))
+            (binary_expression
+              (identifier)
+              (integer))))
+        (given_clause
+          (identifier))
+        (assert_clause
+          (binary_expression
+            (member_expression
+              (self)
+              (identifier))
+            (quantity
+              (integer)
+              (unit))))
+        (assert_clause
+          (quantifier
+            (identifier)
+            (identifier)
+            (call_expression
+              (identifier)
+              (arguments
+                (identifier)))))
+        (budget_clause
+          (binary_expression
+            (identifier)
+            (quantity
+              (integer)
+              (unit)))
+          (identifier))
+        (budget_clause
+          (binary_expression
+            (identifier)
+            (integer)))))))
+
+================================================================================
+Services
+================================================================================
+
+service Clock {
+  property rate: int = 1
+  func now() -> int = 0
+}
+service FakeClock for Clock { func now() -> int = 3 }
+export service files { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (service_declaration
+    (type_identifier)
+    (component_body
+      (property_declaration
+        (identifier)
+        (type_identifier)
+        (integer))
+      (function_declaration
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (integer))))
+  (service_declaration
+    (type_identifier)
+    (type_identifier)
+    (component_body
+      (function_declaration
+        (identifier)
+        (parameters)
+        (type_identifier)
+        (integer))))
+  (service_declaration
+    (modifiers)
+    (identifier)
+    (component_body)))
+
+================================================================================
+Gestures and platform views
+================================================================================
+
+gesture Swipe(distance: Length = 30px) {
+  state start = 0
+  event swipe(by: float)
+  when idle {
+    on pointer_down(p) { start = p.x; go tracking }
+  }
+  when tracking { on pointer_up => go idle }
+}
+platform Map {
+  property center: Point
+  impl web "map.js"
+  impl ios "Map.swift"
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (gesture_declaration
+    (type_identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier)
+        (quantity
+          (integer)
+          (unit))))
+    (component_body
+      (state_declaration
+        (identifier)
+        (integer))
+      (event_declaration
+        (identifier)
+        (parameters
+          (parameter
+            (identifier)
+            (type_identifier))))
+      (gesture_state
+        (identifier)
+        (event_handler
+          (identifier)
+          (handler_parameters
+            (identifier))
+          (block
+            (assignment
+              (identifier)
+              (member_expression
+                (identifier)
+                (identifier)))
+            (go_statement
+              (identifier)))))
+      (gesture_state
+        (identifier)
+        (event_handler
+          (identifier)
+          (go_statement
+            (identifier))))))
+  (platform_declaration
+    (type_identifier)
+    (component_body
+      (property_declaration
+        (identifier)
+        (type_identifier))
+      (platform_impl
+        (identifier)
+        (string
+          (string_content)))
+      (platform_impl
+        (identifier)
+        (string
+          (string_content))))))

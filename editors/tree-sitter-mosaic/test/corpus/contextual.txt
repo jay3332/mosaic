@@ -1,0 +1,254 @@
+================================================================================
+Contextual keywords are names where nothing makes them keywords
+================================================================================
+
+let state = event
+state = 1
+state.count += 1
+state(3)
+raw(4)
+let type = kind.type
+for on in on { use(on) }
+for x in state key x.id { }
+if on { off() }
+if state is .on { }
+if mount { spec }
+let app = component
+(state, event) => state
+state => event
+f(state: 1, on: 2, when, use)
+type.name
+test(1)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (identifier))
+  (assignment
+    (identifier)
+    (integer))
+  (assignment
+    (member_expression
+      (identifier)
+      (identifier))
+    (integer))
+  (call_expression
+    (identifier)
+    (arguments
+      (integer)))
+  (call_expression
+    (identifier)
+    (arguments
+      (integer)))
+  (let_statement
+    (identifier)
+    (member_expression
+      (identifier)
+      (identifier)))
+  (for_statement
+    (identifier)
+    (identifier)
+    (block
+      (call_expression
+        (identifier)
+        (arguments
+          (identifier)))))
+  (for_statement
+    (identifier)
+    (identifier)
+    (member_expression
+      (identifier)
+      (identifier))
+    (block))
+  (if_expression
+    (identifier)
+    (block
+      (call_expression
+        (identifier)
+        (arguments))))
+  (if_expression
+    (is_expression
+      (identifier)
+      (case_pattern
+        (identifier)))
+    (block))
+  (if_expression
+    (identifier)
+    (block
+      (identifier)))
+  (let_statement
+    (identifier)
+    (identifier))
+  (lambda
+    (lambda_parameters
+      (lambda_parameter
+        (identifier))
+      (lambda_parameter
+        (identifier)))
+    (identifier))
+  (lambda
+    (identifier)
+    (identifier))
+  (call_expression
+    (identifier)
+    (arguments
+      (named_argument
+        (identifier)
+        (integer))
+      (named_argument
+        (identifier)
+        (integer))
+      (identifier)
+      (identifier)))
+  (member_expression
+    (identifier)
+    (identifier))
+  (call_expression
+    (identifier)
+    (arguments
+      (integer))))
+
+================================================================================
+As parameters, fields and cases
+================================================================================
+
+func f(state: int, on: bool, type: Type, out: int) { }
+struct S {
+  state: int
+  computed: bool
+  static: int = 3
+  component: string
+}
+enum E { case on case off case state(event: int) case none_yet }
+component C {
+  property key: string
+  property type: Kind
+  state open = true
+  state = 3
+  open.toggle()
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier))
+      (parameter
+        (identifier)
+        (type_identifier)))
+    (block))
+  (struct_declaration
+    (type_identifier)
+    (struct_body
+      (field_declaration
+        (identifier)
+        (type_identifier))
+      (field_declaration
+        (identifier)
+        (type_identifier))
+      (field_declaration
+        (identifier)
+        (type_identifier)
+        (integer))
+      (field_declaration
+        (identifier)
+        (type_identifier))))
+  (enum_declaration
+    (type_identifier)
+    (enum_body
+      (enum_case
+        (identifier))
+      (enum_case
+        (identifier))
+      (enum_case
+        (identifier)
+        (payload
+          (payload_part
+            (identifier)
+            (type_identifier))))
+      (enum_case
+        (identifier))))
+  (component_declaration
+    (type_identifier)
+    (component_body
+      (property_declaration
+        (identifier)
+        (type_identifier))
+      (property_declaration
+        (identifier)
+        (type_identifier))
+      (state_declaration
+        (identifier)
+        (boolean))
+      (assignment
+        (identifier)
+        (integer))
+      (call_expression
+        (member_expression
+          (identifier)
+          (identifier))
+        (arguments)))))
+
+================================================================================
+In themes and apps
+================================================================================
+
+theme T {
+  state { on = 1 }
+  use = 3
+  use Card for Button
+  type: int = 3
+}
+app A {
+  route = 1
+  window = 2
+  route "/" => B
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (theme_declaration
+    (type_identifier)
+    (theme_body
+      (token_group
+        (identifier)
+        (theme_body
+          (token_declaration
+            (identifier)
+            (integer))))
+      (token_declaration
+        (identifier)
+        (integer))
+      (theme_use
+        (use_clause
+          (type_identifier))
+        (type_identifier))
+      (token_declaration
+        (identifier)
+        (type_identifier)
+        (integer))))
+  (app_declaration
+    (type_identifier)
+    (app_setting
+      (identifier)
+      (integer))
+    (app_setting
+      (identifier)
+      (integer))
+    (app_route
+      (string
+        (string_content))
+      (type_identifier))))

@@ -1,4 +1,10 @@
-.vscode/**
-.vscode-test/**
-.gitignore
-vsc-extension-quickstart.md
+**
+!LICENSE
+!README.md
+!package.json
+!language-configuration.json
+!snippets.json
+!assets/**
+!dist/extension.js
+!dist/licenses.txt
+!syntaxes/*.json

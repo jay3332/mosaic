@@ -1,0 +1,17 @@
+component A {
+  let a = "half
+  let b = 1
+  Text("${name")
+  let c = "${f(a}" + 'x
+  property
+  state d =
+  state e = 2
+  Button("Save", on click =>
+  Text("still a component")
+  func
+  func f(
+}
+/// After it all
+component B { Text("$") }
+/* never closed
+component C { }

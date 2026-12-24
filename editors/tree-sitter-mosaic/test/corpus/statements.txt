@@ -1,0 +1,248 @@
+================================================================================
+Variables
+================================================================================
+
+let a = 1
+var b: int = 2
+let c: List<int> = []
+let d = e else { return none }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (let_statement
+    (identifier)
+    (integer))
+  (let_statement
+    (identifier)
+    (type_identifier)
+    (integer))
+  (let_statement
+    (identifier)
+    (generic_type
+      (type_identifier)
+      (type_arguments
+        (type_identifier)))
+    (list))
+  (let_statement
+    (identifier)
+    (identifier)
+    (block
+      (return_statement
+        (none)))))
+
+================================================================================
+Assignments
+================================================================================
+
+a = 1
+a.b += 2
+a[0] -= 3
+a.b[c].d *= 4
+a /= 5
+a %= 6
+a = b => c
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (assignment
+    (identifier)
+    (integer))
+  (assignment
+    (member_expression
+      (identifier)
+      (identifier))
+    (integer))
+  (assignment
+    (index_expression
+      (identifier)
+      (integer))
+    (integer))
+  (assignment
+    (member_expression
+      (index_expression
+        (member_expression
+          (identifier)
+          (identifier))
+        (identifier))
+      (identifier))
+    (integer))
+  (assignment
+    (identifier)
+    (integer))
+  (assignment
+    (identifier)
+    (integer))
+  (assignment
+    (identifier)
+    (lambda
+      (identifier)
+      (identifier))))
+
+================================================================================
+Loops
+================================================================================
+
+while a < b { a += 1 }
+while let c = d.next() { if c { break } else { continue } }
+for a in b { c }
+for a in items(b) key a.id { Row { a } }
+for a in 0..10 { }
+for a in b.c { }
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (while_statement
+    (binary_expression
+      (identifier)
+      (identifier))
+    (block
+      (assignment
+        (identifier)
+        (integer))))
+  (while_statement
+    (let_condition
+      (identifier)
+      (call_expression
+        (member_expression
+          (identifier)
+          (identifier))
+        (arguments)))
+    (block
+      (if_expression
+        (identifier)
+        (block
+          (break_statement))
+        (block
+          (continue_statement)))))
+  (for_statement
+    (identifier)
+    (identifier)
+    (block
+      (identifier)))
+  (for_statement
+    (identifier)
+    (call_expression
+      (identifier)
+      (arguments
+        (identifier)))
+    (member_expression
+      (identifier)
+      (identifier))
+    (block
+      (call_expression
+        (type_identifier)
+        (block
+          (identifier)))))
+  (for_statement
+    (identifier)
+    (range_expression
+      (integer)
+      (integer))
+    (block))
+  (for_statement
+    (identifier)
+    (member_expression
+      (identifier)
+      (identifier))
+    (block)))
+
+================================================================================
+Leaving
+================================================================================
+
+func f() {
+  return
+}
+func g() {
+  return 1 + 2
+}
+func h() {
+  defer close(a)
+  defer b = false
+  defer { c() }
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (return_statement)))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (return_statement
+        (binary_expression
+          (integer)
+          (integer)))))
+  (function_declaration
+    (identifier)
+    (parameters)
+    (block
+      (defer_statement
+        (call_expression
+          (identifier)
+          (arguments
+            (identifier))))
+      (defer_statement
+        (assignment
+          (identifier)
+          (boolean)))
+      (defer_statement
+        (block
+          (call_expression
+            (identifier)
+            (arguments)))))))
+
+================================================================================
+Provide, expect and go
+================================================================================
+
+provide theme = Dark { App() }
+provide ui.size = 3 {
+  Text("a")
+}
+expect a == b
+expect (a + b) == c
+go ready
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (provide_statement
+    (identifier)
+    (type_identifier)
+    (block
+      (call_expression
+        (type_identifier)
+        (arguments))))
+  (provide_statement
+    (scoped_identifier
+      (identifier)
+      (identifier))
+    (integer)
+    (block
+      (call_expression
+        (type_identifier)
+        (arguments
+          (string
+            (string_content))))))
+  (expect_statement
+    (binary_expression
+      (identifier)
+      (identifier)))
+  (expect_statement
+    (binary_expression
+      (parenthesized_expression
+        (binary_expression
+          (identifier)
+          (identifier)))
+      (identifier)))
+  (go_statement
+    (identifier)))

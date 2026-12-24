@@ -1,0 +1,1915 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "information_for_contributors": [
+    "Written by build.mjs. Change that file, not this one."
+  ],
+  "name": "Mosaic",
+  "scopeName": "source.mosaic",
+  "fileTypes": [
+    "mos"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#expressions"
+    },
+    {
+      "include": "#declarations"
+    },
+    {
+      "include": "#members"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#literals"
+    },
+    {
+      "include": "#names"
+    },
+    {
+      "include": "#braces"
+    },
+    {
+      "include": "#parens"
+    },
+    {
+      "include": "#brackets"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "braces": {
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.block.begin.mosaic"
+        }
+      },
+      "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.block.end.mosaic"
+        }
+      },
+      "patterns": [
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "parens": {
+      "begin": "\\(",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.parens.begin.mosaic"
+        }
+      },
+      "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.parens.end.mosaic"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#argument"
+        },
+        {
+          "include": "#leading-case"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "brackets": {
+      "begin": "\\[",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.brackets.begin.mosaic"
+        }
+      },
+      "end": "\\]|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.brackets.end.mosaic"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#leading-case"
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.block.documentation.mosaic",
+          "begin": "(///(?!/)) ?",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.comment.mosaic"
+            }
+          },
+          "while": "^\\s*(///(?!/)) ?",
+          "whileCaptures": {
+            "1": {
+              "name": "punctuation.definition.comment.mosaic"
+            }
+          },
+          "patterns": [
+            {
+              "include": "text.html.markdown"
+            }
+          ]
+        },
+        {
+          "name": "comment.block.documentation.mosaic",
+          "begin": "(//!) ?",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.comment.mosaic"
+            }
+          },
+          "while": "^\\s*(//!) ?",
+          "whileCaptures": {
+            "1": {
+              "name": "punctuation.definition.comment.mosaic"
+            }
+          },
+          "patterns": [
+            {
+              "include": "text.html.markdown"
+            }
+          ]
+        },
+        {
+          "name": "comment.line.double-slash.mosaic",
+          "match": "(//).*$",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.comment.mosaic"
+            }
+          }
+        },
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "block-comment": {
+      "name": "comment.block.mosaic",
+      "begin": "/\\*",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.begin.mosaic"
+        }
+      },
+      "end": "\\*/",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.comment.end.mosaic"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#block-comment"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.mosaic",
+          "begin": "\"\"\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.mosaic"
+            }
+          },
+          "end": "\"\"\"",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.mosaic"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escape"
+            },
+            {
+              "include": "#interpolated-name"
+            },
+            {
+              "name": "meta.template.expression.mosaic",
+              "begin": "\\$\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.definition.template-expression.begin.mosaic"
+                }
+              },
+              "end": "\\}",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.definition.template-expression.end.mosaic"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.mosaic",
+          "begin": "\"",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.begin.mosaic"
+            }
+          },
+          "end": "\"|$",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.string.end.mosaic"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#escape"
+            },
+            {
+              "include": "#interpolated-name"
+            },
+            {
+              "name": "meta.template.expression.mosaic",
+              "begin": "\\$\\{(?=(?<code>(?:[^\"(){}\\[\\]]|\"(?:[^\"\\\\$]|\\\\.|\\$(?!\\{)|\\$\\{\\g<code>\\})*\"|\\{\\g<code>\\}|\\(\\g<code>\\)|\\[\\g<code>\\])*)\\})",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.definition.template-expression.begin.mosaic"
+                }
+              },
+              "end": "\\}",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.definition.template-expression.end.mosaic"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.single.mosaic",
+          "match": "(')(?:(\\\\(?:u\\{[0-9a-fA-F]*\\}|.))|[^'\\\\]+)(')",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.string.begin.mosaic"
+            },
+            "2": {
+              "name": "constant.character.escape.mosaic"
+            },
+            "3": {
+              "name": "punctuation.definition.string.end.mosaic"
+            }
+          }
+        }
+      ]
+    },
+    "escape": {
+      "patterns": [
+        {
+          "match": "\\\\(?:u\\{[0-9a-fA-F]{1,6}\\}|[nrt0\"'\\\\$])",
+          "name": "constant.character.escape.mosaic"
+        },
+        {
+          "match": "\\\\.",
+          "name": "invalid.illegal.escape.mosaic"
+        }
+      ]
+    },
+    "interpolated-name": {
+      "patterns": [
+        {
+          "name": "meta.template.expression.mosaic",
+          "match": "(\\$)(?:(self)\\b|([\\p{L}_]\\w*))",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.template-expression.mosaic"
+            },
+            "2": {
+              "name": "variable.language.self.mosaic"
+            },
+            "3": {
+              "name": "variable.other.readwrite.mosaic"
+            }
+          }
+        }
+      ]
+    },
+    "literals": {
+      "patterns": [
+        {
+          "match": "(?<![\\w.$])(?:true|false)\\b(?!\\s*:)",
+          "name": "constant.language.boolean.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])none\\b(?!\\s*:)",
+          "name": "constant.language.none.mosaic"
+        },
+        {
+          "match": "#\\w+",
+          "name": "constant.other.color.rgb-value.hex.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])0x[0-9a-fA-F][0-9a-fA-F_]*\\b",
+          "name": "constant.numeric.hex.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])0b[01][01_]*\\b",
+          "name": "constant.numeric.binary.mosaic"
+        },
+        {
+          "match": "(?<![\\w$])(\\d[\\d_]*(?:\\.\\d[\\d_]*)?(?:[eE][+-]?\\d[\\d_]*)?)(%|[\\p{L}_]\\w*)?",
+          "captures": {
+            "1": {
+              "name": "constant.numeric.decimal.mosaic"
+            },
+            "2": {
+              "name": "keyword.other.unit.mosaic"
+            }
+          }
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "begin": "<",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.typeparameters.begin.mosaic"
+            }
+          },
+          "end": ">|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.typeparameters.end.mosaic"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#types"
+            }
+          ]
+        },
+        {
+          "begin": "\\(",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.parens.begin.mosaic"
+            }
+          },
+          "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.parens.end.mosaic"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#types"
+            }
+          ]
+        },
+        {
+          "match": "\\basync\\b",
+          "name": "storage.modifier.async.mosaic"
+        },
+        {
+          "match": "[\\p{L}_]\\w*(?=\\s*\\.)",
+          "name": "entity.name.namespace.mosaic"
+        },
+        {
+          "match": "\\p{Lu}\\w*",
+          "name": "entity.name.type.mosaic"
+        },
+        {
+          "match": "(?!\\p{Lu})[\\p{L}_]\\w*",
+          "name": "support.type.primitive.mosaic"
+        },
+        {
+          "match": "->",
+          "name": "keyword.operator.arrow.mosaic"
+        },
+        {
+          "match": "\\?",
+          "name": "keyword.operator.optional.mosaic"
+        },
+        {
+          "match": "\\+",
+          "name": "keyword.operator.type.mosaic"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.mosaic"
+        },
+        {
+          "match": "[.:]",
+          "name": "punctuation.separator.mosaic"
+        }
+      ]
+    },
+    "type-parameters": {
+      "begin": "<",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.typeparameters.begin.mosaic"
+        }
+      },
+      "end": ">|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.typeparameters.end.mosaic"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#types"
+        }
+      ]
+    },
+    "annotation": {
+      "begin": ":",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.separator.type.mosaic"
+        }
+      },
+      "end": "(?=[=,){};]|\\bwhere\\b|//|$)",
+      "patterns": [
+        {
+          "include": "#types"
+        }
+      ]
+    },
+    "parameters": {
+      "name": "meta.parameters.mosaic",
+      "begin": "\\(",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.parameters.begin.mosaic"
+        }
+      },
+      "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.parameters.end.mosaic"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "begin": "(?:\\b(out)[ \\t]+)?([\\p{L}_]\\w*)\\s*(:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.modifier.out.mosaic"
+            },
+            "2": {
+              "name": "variable.parameter.mosaic"
+            },
+            "3": {
+              "name": "punctuation.separator.type.mosaic"
+            }
+          },
+          "end": "(?=[=,)]|$)",
+          "patterns": [
+            {
+              "include": "#types"
+            }
+          ]
+        },
+        {
+          "begin": "=",
+          "beginCaptures": {
+            "0": {
+              "name": "keyword.operator.assignment.mosaic"
+            }
+          },
+          "end": "(?=[,)])",
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "match": "[\\p{L}_]\\w*",
+          "name": "variable.parameter.mosaic"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.mosaic"
+        }
+      ]
+    },
+    "declarations": {
+      "patterns": [
+        {
+          "begin": "(?<![\\w.$])(func)[ \\t]+([\\p{L}_]\\w*)(?=\\s*[<(])",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.function.mosaic"
+            },
+            "2": {
+              "name": "entity.name.function.mosaic"
+            }
+          },
+          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#type-parameters"
+            },
+            {
+              "include": "#parameters"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(event)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(\\?)?(?=\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.event.mosaic"
+            },
+            "2": {
+              "name": "entity.name.function.event.mosaic"
+            },
+            "3": {
+              "name": "keyword.operator.optional.mosaic"
+            }
+          },
+          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "include": "#parameters"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(template|layout|draw|gesture)[ \\t]+(\\p{Lu}\\w*)(?=\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.$1.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.$1.mosaic"
+            }
+          },
+          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "include": "#parameters"
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\w.$])(func)\\b",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.mosaic"
+            }
+          }
+        },
+        {
+          "include": "#returns"
+        },
+        {
+          "begin": "(?<![\\w.$])(struct)[ \\t]+(\\p{Lu}\\w*)(?=[^{]*\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.struct.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.struct.mosaic"
+            }
+          },
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "include": "#type-parameters"
+            },
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.mosaic"
+                }
+              },
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.mosaic"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "include": "#members"
+                },
+                {
+                  "begin": "((?!\\p{Lu})[\\p{L}_]\\w*)\\s*(:)",
+                  "beginCaptures": {
+                    "1": {
+                      "name": "variable.other.property.mosaic"
+                    },
+                    "2": {
+                      "name": "punctuation.separator.type.mosaic"
+                    }
+                  },
+                  "end": "(?=[=,;}]|//|$)",
+                  "patterns": [
+                    {
+                      "include": "#types"
+                    }
+                  ]
+                },
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(enum)[ \\t]+(\\p{Lu}\\w*)(?=[^{]*\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.enum.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.enum.mosaic"
+            }
+          },
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "include": "#type-parameters"
+            },
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.mosaic"
+                }
+              },
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.mosaic"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "begin": "(?<![\\w.$])(case)[ \\t]+([\\p{L}_]\\w*)(?=\\()",
+                  "beginCaptures": {
+                    "1": {
+                      "name": "keyword.control.case.mosaic"
+                    },
+                    "2": {
+                      "name": "variable.other.enummember.mosaic"
+                    }
+                  },
+                  "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+                  "patterns": [
+                    {
+                      "begin": "\\(",
+                      "beginCaptures": {
+                        "0": {
+                          "name": "punctuation.definition.parameters.begin.mosaic"
+                        }
+                      },
+                      "end": "\\)|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+                      "endCaptures": {
+                        "0": {
+                          "name": "punctuation.definition.parameters.end.mosaic"
+                        }
+                      },
+                      "patterns": [
+                        {
+                          "include": "#comments"
+                        },
+                        {
+                          "match": "((?!\\p{Lu})[\\p{L}_]\\w*)\\s*(:)",
+                          "captures": {
+                            "1": {
+                              "name": "variable.parameter.mosaic"
+                            },
+                            "2": {
+                              "name": "punctuation.separator.type.mosaic"
+                            }
+                          }
+                        },
+                        {
+                          "include": "#types"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "match": "(?<![\\w.$])(case)[ \\t]+([\\p{L}_]\\w*)",
+                  "captures": {
+                    "1": {
+                      "name": "keyword.control.case.mosaic"
+                    },
+                    "2": {
+                      "name": "variable.other.enummember.mosaic"
+                    }
+                  }
+                },
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\w.$])(struct)[ \\t]+(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.struct.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.struct.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(enum)[ \\t]+(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.enum.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.enum.mosaic"
+            }
+          }
+        },
+        {
+          "begin": "(?<![\\w.$])(theme)[ \\t]+(\\p{Lu}\\w*)(?=[^{]*\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.theme.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.theme.mosaic"
+            }
+          },
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "include": "#base"
+            },
+            {
+              "include": "#theme-body"
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\w.$])(theme)[ \\t]+(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.theme.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.theme.mosaic"
+            }
+          }
+        },
+        {
+          "begin": "(?<![\\w.$])(app)[ \\t]+(\\p{Lu}\\w*)(?=[ \\t]*\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.app.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.app.mosaic"
+            }
+          },
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.mosaic"
+                }
+              },
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.mosaic"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "include": "#setting"
+                },
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(kernel)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(?=\\()",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.kernel.mosaic"
+            },
+            "2": {
+              "name": "entity.name.function.mosaic"
+            }
+          },
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#parameters"
+            },
+            {
+              "include": "#returns"
+            },
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.begin.mosaic"
+                }
+              },
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.block.end.mosaic"
+                }
+              },
+              "patterns": [
+                {
+                  "match": "(?:^|(?<=[{};]))\\s*(reference)(?=[ \\t]*[={])",
+                  "captures": {
+                    "1": {
+                      "name": "keyword.other.reference.mosaic"
+                    }
+                  }
+                },
+                {
+                  "include": "$self"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(component)[ \\t]+(\\p{Lu}\\w*)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.component.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.component.mosaic"
+            }
+          },
+          "end": "(?=[\\s{/])|$",
+          "patterns": [
+            {
+              "include": "#type-parameters"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(trait)[ \\t]+(\\p{Lu}\\w*)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.trait.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.trait.mosaic"
+            }
+          },
+          "end": "(?=[\\s{/])|$",
+          "patterns": [
+            {
+              "include": "#type-parameters"
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\w.$])(template)[ \\t]+(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.template.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.template.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(layout)[ \\t]+(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.layout.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.layout.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(draw)[ \\t]+(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.draw.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.draw.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(gesture)[ \\t]+(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.gesture.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.gesture.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(platform)[ \\t]+(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.platform.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.platform.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(app)[ \\t]+(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.app.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.app.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(service)[ \\t]+(?:(\\p{Lu}\\w*)|((?!\\p{Lu})[\\p{L}_]\\w*))(?:[ \\t]+(for)[ \\t]+(\\p{Lu}\\w*))?",
+          "captures": {
+            "1": {
+              "name": "storage.type.service.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.service.mosaic"
+            },
+            "3": {
+              "name": "variable.other.service.mosaic"
+            },
+            "4": {
+              "name": "keyword.other.for.mosaic"
+            },
+            "5": {
+              "name": "entity.name.type.mosaic"
+            }
+          }
+        },
+        {
+          "begin": "(?<![\\w.$])(type)[ \\t]+([\\p{L}_]\\w*)(?!\\s*[.(:])",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.type.mosaic"
+            },
+            "2": {
+              "name": "entity.name.type.mosaic"
+            }
+          },
+          "end": "(?=//|;|\\}|\\bwhere\\b|$)",
+          "patterns": [
+            {
+              "include": "#type-parameters"
+            },
+            {
+              "include": "#strings"
+            },
+            {
+              "match": "\\b(close)\\b\\s*(:)?\\s*([\\p{L}_]\\w*)",
+              "captures": {
+                "1": {
+                  "name": "keyword.other.close.mosaic"
+                },
+                "2": {
+                  "name": "punctuation.separator.mosaic"
+                },
+                "3": {
+                  "name": "entity.name.function.mosaic"
+                }
+              }
+            },
+            {
+              "match": "=",
+              "name": "keyword.operator.assignment.mosaic"
+            },
+            {
+              "include": "#types"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(extend)\\b(?=\\s*[<\\p{L}(])",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.extend.mosaic"
+            }
+          },
+          "end": "(?=\\{|//|$)",
+          "patterns": [
+            {
+              "include": "#types"
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\w.$])(extern)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(?=[ \\t]+\")",
+          "captures": {
+            "1": {
+              "name": "storage.type.extern.mosaic"
+            },
+            "2": {
+              "name": "entity.name.namespace.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<=\" )((?!\\p{Lu})[\\p{L}_]\\w*)(?=[ \\t]+(?:\"|true\\b|false\\b|\\d))",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.option.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])test(?=[ \\t]+\")",
+          "name": "storage.type.test.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])explore(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
+          "name": "storage.type.explore.mosaic"
+        },
+        {
+          "begin": "(?<![\\w.$])(import)\\b",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.control.import.mosaic"
+            }
+          },
+          "end": "(?=//|;|$)",
+          "patterns": [
+            {
+              "begin": "\\{",
+              "beginCaptures": {
+                "0": {
+                  "name": "punctuation.section.imports.begin.mosaic"
+                }
+              },
+              "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+              "endCaptures": {
+                "0": {
+                  "name": "punctuation.section.imports.end.mosaic"
+                }
+              },
+              "patterns": [
+                {
+                  "include": "#comments"
+                },
+                {
+                  "match": "\\bas\\b",
+                  "name": "keyword.control.as.mosaic"
+                },
+                {
+                  "match": "\\p{Lu}\\w*",
+                  "name": "entity.name.type.mosaic"
+                },
+                {
+                  "match": "[\\p{L}_]\\w*",
+                  "name": "variable.other.readwrite.alias.mosaic"
+                },
+                {
+                  "match": ",",
+                  "name": "punctuation.separator.mosaic"
+                }
+              ]
+            },
+            {
+              "match": "\\p{Lu}\\w*",
+              "name": "entity.name.type.mosaic"
+            },
+            {
+              "match": "[\\p{L}_]\\w*",
+              "name": "entity.name.namespace.mosaic"
+            },
+            {
+              "match": "\\.",
+              "name": "punctuation.separator.mosaic"
+            }
+          ]
+        }
+      ]
+    },
+    "returns": {
+      "begin": "->",
+      "beginCaptures": {
+        "0": {
+          "name": "keyword.operator.arrow.mosaic"
+        }
+      },
+      "end": "(?=[={]|\\bneeds\\b|//|$)",
+      "patterns": [
+        {
+          "include": "#types"
+        }
+      ]
+    },
+    "base": {
+      "begin": ":",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.separator.type.mosaic"
+        }
+      },
+      "end": "(?=\\{)",
+      "patterns": [
+        {
+          "include": "#types"
+        }
+      ]
+    },
+    "theme-body": {
+      "begin": "\\{",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.section.block.begin.mosaic"
+        }
+      },
+      "end": "\\}|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.section.block.end.mosaic"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#use"
+        },
+        {
+          "begin": "(?:^|(?<=[{};]))\\s*(?!else\\b)((?!\\p{Lu})[\\p{L}_]\\w*)(?=[ \\t]*\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "support.type.property-name.mosaic"
+            }
+          },
+          "end": "(?<=\\})|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "include": "#theme-body"
+            }
+          ]
+        },
+        {
+          "include": "#setting"
+        },
+        {
+          "begin": "(?<![\\w.$])((?!\\p{Lu})[\\p{L}_]\\w*)\\s*(:)",
+          "beginCaptures": {
+            "1": {
+              "name": "support.type.property-name.mosaic"
+            },
+            "2": {
+              "name": "punctuation.separator.type.mosaic"
+            }
+          },
+          "end": "(?=[=;}]|//|$)",
+          "patterns": [
+            {
+              "include": "#types"
+            }
+          ]
+        },
+        {
+          "include": "$self"
+        }
+      ]
+    },
+    "setting": {
+      "match": "(?<![\\w.$])((?!\\p{Lu})[\\p{L}_]\\w*)(?=[ \\t]*=(?![=>]))",
+      "captures": {
+        "1": {
+          "name": "support.type.property-name.mosaic"
+        }
+      }
+    },
+    "members": {
+      "patterns": [
+        {
+          "begin": "(?<![\\w.$])(property)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)([\\p{L}_]\\w*)(?=\\s*:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.property.mosaic"
+            },
+            "2": {
+              "name": "variable.other.property.mosaic"
+            }
+          },
+          "end": "(?=[^:\\s])|$",
+          "patterns": [
+            {
+              "include": "#annotation"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(state)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)([\\p{L}_]\\w*)(?=\\s*:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.state.mosaic"
+            },
+            "2": {
+              "name": "variable.other.state.mosaic"
+            }
+          },
+          "end": "(?=[^:\\s])|$",
+          "patterns": [
+            {
+              "include": "#annotation"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(computed)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)([\\p{L}_]\\w*)(?=\\s*:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.computed.mosaic"
+            },
+            "2": {
+              "name": "variable.other.computed.mosaic"
+            }
+          },
+          "end": "(?=[^:\\s])|$",
+          "patterns": [
+            {
+              "include": "#annotation"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(context)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)([\\p{L}_]\\w*)(?=\\s*:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.context.mosaic"
+            },
+            "2": {
+              "name": "variable.other.context.mosaic"
+            }
+          },
+          "end": "(?=[^:\\s])|$",
+          "patterns": [
+            {
+              "include": "#annotation"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(const)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)([\\p{L}_]\\w*)(?=\\s*:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.const.mosaic"
+            },
+            "2": {
+              "name": "variable.other.constant.mosaic"
+            }
+          },
+          "end": "(?=[^:\\s])|$",
+          "patterns": [
+            {
+              "include": "#annotation"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(let)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)([\\p{L}_]\\w*)(?=\\s*:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.let.mosaic"
+            },
+            "2": {
+              "name": "variable.other.readwrite.mosaic"
+            }
+          },
+          "end": "(?=[^:\\s])|$",
+          "patterns": [
+            {
+              "include": "#annotation"
+            }
+          ]
+        },
+        {
+          "begin": "(?<![\\w.$])(var)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)([\\p{L}_]\\w*)(?=\\s*:)",
+          "beginCaptures": {
+            "1": {
+              "name": "storage.type.var.mosaic"
+            },
+            "2": {
+              "name": "variable.other.readwrite.mosaic"
+            }
+          },
+          "end": "(?=[^:\\s])|$",
+          "patterns": [
+            {
+              "include": "#annotation"
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\w.$])(property)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])[ \\t]+([\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.property.mosaic"
+            },
+            "2": {
+              "name": "variable.other.property.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(state)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])[ \\t]+([\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.state.mosaic"
+            },
+            "2": {
+              "name": "variable.other.state.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(computed)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])[ \\t]+([\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.computed.mosaic"
+            },
+            "2": {
+              "name": "variable.other.computed.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(context)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])[ \\t]+([\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.context.mosaic"
+            },
+            "2": {
+              "name": "variable.other.context.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(event)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])[ \\t]+([\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.event.mosaic"
+            },
+            "2": {
+              "name": "entity.name.function.event.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(consume)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])[ \\t]+([\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.consume.mosaic"
+            },
+            "2": {
+              "name": "variable.other.context.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(const)[ \\t]+([\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.const.mosaic"
+            },
+            "2": {
+              "name": "variable.other.constant.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(?:const|let|var)\\b",
+          "name": "storage.type.variable.mosaic"
+        },
+        {
+          "match": "(?:^|(?<=[{};]))\\s*(mount(?=[ \\t]*(?:\\{|needs\\b)))",
+          "captures": {
+            "1": {
+              "name": "storage.type.mount.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[{};]))\\s*(semantics(?=\\())",
+          "captures": {
+            "1": {
+              "name": "storage.type.semantics.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?:^|(?<=[{};]))\\s*(spec(?=[ \\t]*\\{))",
+          "captures": {
+            "1": {
+              "name": "storage.type.spec.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])watch(?=[ \\t]+(?:(?!(?:as|case|else|for|in|is)\\b)[\\p{L}_\\d\"'#(\\[]|\\.(?!\\.)|-(?![\\s=>])|!(?!=)))",
+          "name": "storage.type.watch.mosaic"
+        },
+        {
+          "match": "(?:^|(?<=[{};]))\\s*(?:(targets)(?=[ \\t]*\\{)|(route)(?=[ \\t]*\")|(window)(?=[ \\t]+\\p{Lu}))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.targets.mosaic"
+            },
+            "2": {
+              "name": "keyword.other.route.mosaic"
+            },
+            "3": {
+              "name": "keyword.other.window.mosaic"
+            }
+          }
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "match": "(?<![\\w.$])(on)[ \\t]+([\\p{L}_]\\w*)(?=[ \\t]*(?:\\(|=>|\\{))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.on.mosaic"
+            },
+            "2": {
+              "name": "entity.name.function.event.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(go)[ \\t]+(?!(?:as|case|else|for|in|is)\\b)((?!\\p{Lu})[\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.control.go.mosaic"
+            },
+            "2": {
+              "name": "entity.name.label.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(set)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(?=[ \\t]*=(?!=))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.set.mosaic"
+            },
+            "2": {
+              "name": "support.type.property-name.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(impl)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.impl.mosaic"
+            },
+            "2": {
+              "name": "entity.name.namespace.mosaic"
+            }
+          }
+        },
+        {
+          "begin": "(?<![\\w.$])(with)[ \\t]*(\\{)",
+          "beginCaptures": {
+            "1": {
+              "name": "keyword.other.with.mosaic"
+            },
+            "2": {
+              "name": "punctuation.section.block.begin.mosaic"
+            }
+          },
+          "end": "\\}",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.block.end.mosaic"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#comments"
+            },
+            {
+              "include": "#argument"
+            },
+            {
+              "include": "$self"
+            }
+          ]
+        },
+        {
+          "include": "#use"
+        },
+        {
+          "match": "(?<![\\w.$])(case)[ \\t]+((?!\\p{Lu})[\\p{L}_]\\w*)(?=[ \\t]*(?:[(|{]|=>|if\\b))",
+          "captures": {
+            "1": {
+              "name": "keyword.control.conditional.mosaic"
+            },
+            "2": {
+              "name": "variable.other.enummember.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(?:if|else|match|case)\\b",
+          "name": "keyword.control.conditional.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])for(?=[ \\t]+(?:(?!\\p{Lu})[\\p{L}_]\\w*\\.)*\\p{Lu}\\w*)",
+          "name": "keyword.other.for.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:for|while|break|continue)\\b",
+          "name": "keyword.control.loop.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:return|defer)\\b",
+          "name": "keyword.control.flow.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:await|spawn)\\b",
+          "name": "keyword.control.flow.async.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:in|is)\\b",
+          "name": "keyword.operator.expression.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:export|async)\\b",
+          "name": "storage.modifier.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:static|mutating|pure|intrinsic)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
+          "name": "storage.modifier.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:bind|raw)(?=[ \\t]+(?:(?!(?:as|case|else|for|in|is)\\b)[\\p{L}_\\d\"'#(\\[]|\\.(?!\\.)|-(?![\\s=>])|!(?!=)))",
+          "name": "storage.modifier.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])when(?=[ \\t]+(?:(?!(?:as|case|else|for|in|is)\\b)[\\p{L}_\\d\"'#(\\[]|\\.(?!\\.)|-(?![\\s=>])|!(?!=)))",
+          "name": "keyword.control.conditional.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])expect(?:(?=\\()|(?=[ \\t]+(?:(?!(?:as|case|else|for|in|is)\\b)[\\p{L}_\\d\"'#(\\[]|\\.(?!\\.)|-(?![\\s=>])|!(?!=))))",
+          "name": "keyword.other.expect.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:forall|exists)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
+          "name": "keyword.control.quantifier.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:render|provide|on)(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
+          "name": "keyword.other.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:given|assert|budget|vary|across|judge|verify|within)(?=[ \\t]+(?:(?!(?:as|case|else|for|in|is)\\b)[\\p{L}_\\d\"'#(\\[]|\\.(?!\\.)|-(?![\\s=>])|!(?!=)))",
+          "name": "keyword.other.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])(?:key|where)(?=[ \\t]+(?:(?!(?:as|case|else|for|in|is)\\b)[\\p{L}_\\d\"'#(\\[]|\\.(?!\\.)|-(?![\\s=>])|!(?!=)))",
+          "name": "keyword.other.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])keep(?=[ \\t]+if\\b)",
+          "name": "keyword.other.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])needs(?=[ \\t]*\\{)",
+          "name": "keyword.other.mosaic"
+        },
+        {
+          "match": "(?<=[\\w)}] )at(?=[ \\t]+\\()",
+          "name": "keyword.other.mosaic"
+        },
+        {
+          "match": "(?<=[\\w)%] )on(?=[ \\t]+\\.)",
+          "name": "keyword.other.mosaic"
+        }
+      ]
+    },
+    "use": {
+      "patterns": [
+        {
+          "match": "(?<![\\w.$])(use)[ \\t]+((?:[\\p{L}_]\\w*\\.)*)(\\p{Lu}\\w*)",
+          "captures": {
+            "1": {
+              "name": "keyword.other.use.mosaic"
+            },
+            "2": {
+              "patterns": [
+                {
+                  "match": "[\\p{L}_]\\w*",
+                  "name": "entity.name.namespace.mosaic"
+                },
+                {
+                  "match": "\\.",
+                  "name": "punctuation.separator.mosaic"
+                }
+              ]
+            },
+            "3": {
+              "name": "support.class.component.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])use(?=[ \\t]+(?!(?:as|case|else|for|in|is)\\b)(?!(?:key|where)[ \\t]+[\\p{L}_])[\\p{L}_])",
+          "name": "keyword.other.use.mosaic"
+        }
+      ]
+    },
+    "argument": {
+      "match": "(?<![\\w.$])([\\p{L}_]\\w*)\\s*(:)",
+      "captures": {
+        "1": {
+          "name": "entity.other.attribute-name.mosaic"
+        },
+        "2": {
+          "name": "punctuation.separator.key-value.mosaic"
+        }
+      }
+    },
+    "leading-case": {
+      "match": "^\\s*(\\.)((?!\\p{Lu})[\\p{L}_]\\w*)",
+      "captures": {
+        "1": {
+          "name": "variable.other.enummember.mosaic"
+        },
+        "2": {
+          "name": "variable.other.enummember.mosaic"
+        }
+      }
+    },
+    "expressions": {
+      "patterns": [
+        {
+          "begin": "(?=\\([^()]*(?:\\([^()]*\\)[^()]*)*\\)\\s*=>)",
+          "end": "(?<=\\))|^(?=(?:(?:export|async|pure|intrinsic)[ \\t]+)*(?:(?:component|const|context|draw|enum|explore|extend|extern|func|gesture|kernel|layout|platform|service|struct|template|theme|trait|type|app)[ \\t]+[\\p{L}_<]|test[ \\t]+\"|import[ \\t]+[\\p{L}_]))",
+          "patterns": [
+            {
+              "include": "#parameters"
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\w.$])((?!\\p{Lu})[\\p{L}_]\\w*)(?=\\s*=>)",
+          "captures": {
+            "1": {
+              "name": "variable.parameter.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<![\\w.$])(\\p{Lu}\\w*)(\\.)((?!\\p{Lu})[\\p{L}_]\\w*)\\b(?!\\s*[(<.])",
+          "captures": {
+            "1": {
+              "name": "entity.name.type.mosaic"
+            },
+            "2": {
+              "name": "punctuation.accessor.mosaic"
+            },
+            "3": {
+              "name": "variable.other.enummember.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?:(?<=[\\w)\\]}\"'?])|^\\s*)(\\??\\.)(?:(\\p{Lu}\\w*)(?=(?:<[\\w\\s<>,.?()\\-]*>)?(?:\\(|[ \\t]*\\{))|(\\p{Lu}\\w*)|([\\p{L}_]\\w*)(?=(?:<[\\w\\s<>,.?()\\-]*>)?\\()|([\\p{L}_]\\w*)|(\\d+))",
+          "captures": {
+            "1": {
+              "name": "punctuation.accessor.mosaic"
+            },
+            "2": {
+              "name": "support.class.component.mosaic"
+            },
+            "3": {
+              "name": "entity.name.type.mosaic"
+            },
+            "4": {
+              "name": "entity.name.function.member.mosaic"
+            },
+            "5": {
+              "name": "variable.other.property.mosaic"
+            },
+            "6": {
+              "name": "constant.numeric.index.mosaic"
+            }
+          }
+        },
+        {
+          "match": "(?<!\\.)(\\.)([\\p{L}_]\\w*)",
+          "captures": {
+            "1": {
+              "name": "variable.other.enummember.mosaic"
+            },
+            "2": {
+              "name": "variable.other.enummember.mosaic"
+            }
+          }
+        }
+      ]
+    },
+    "names": {
+      "patterns": [
+        {
+          "begin": "(?<=\\w)<(?=[\\w\\s<>,.?()\\-]*>[ \\t]*[({])",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.definition.typeparameters.begin.mosaic"
+            }
+          },
+          "end": ">",
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.definition.typeparameters.end.mosaic"
+            }
+          },
+          "patterns": [
+            {
+              "include": "#types"
+            }
+          ]
+        },
+        {
+          "match": "(?<![\\w.$])self\\b",
+          "name": "variable.language.self.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])_\\b",
+          "name": "variable.language.wildcard.mosaic"
+        },
+        {
+          "match": "\\b\\p{Lu}\\w*(?=(?:<[\\w\\s<>,.?()\\-]*>)?(?:\\(|[ \\t]*\\{))",
+          "name": "support.class.component.mosaic"
+        },
+        {
+          "match": "\\b\\p{Lu}\\w*",
+          "name": "entity.name.type.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])[\\p{L}_]\\w*(?=(?:<[\\w\\s<>,.?()\\-]*>)?\\()",
+          "name": "entity.name.function.mosaic"
+        },
+        {
+          "match": "(?<![\\w.$])[\\p{L}_]\\w*",
+          "name": "variable.other.readwrite.mosaic"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "match": "=>",
+          "name": "storage.type.function.arrow.mosaic"
+        },
+        {
+          "match": "\\?\\?",
+          "name": "keyword.operator.coalesce.mosaic"
+        },
+        {
+          "match": "&&|\\|\\||!(?!=)",
+          "name": "keyword.operator.logical.mosaic"
+        },
+        {
+          "match": "==|!=|<=|>=",
+          "name": "keyword.operator.comparison.mosaic"
+        },
+        {
+          "match": "\\.\\.<?",
+          "name": "keyword.operator.range.mosaic"
+        },
+        {
+          "match": "<<|>>|[&|^]",
+          "name": "keyword.operator.bitwise.mosaic"
+        },
+        {
+          "match": "[<>]",
+          "name": "keyword.operator.comparison.mosaic"
+        },
+        {
+          "match": "[+\\-*/%]=",
+          "name": "keyword.operator.assignment.compound.mosaic"
+        },
+        {
+          "match": "=",
+          "name": "keyword.operator.assignment.mosaic"
+        },
+        {
+          "match": "[+\\-*/%]",
+          "name": "keyword.operator.arithmetic.mosaic"
+        },
+        {
+          "match": "\\?",
+          "name": "keyword.operator.optional.mosaic"
+        },
+        {
+          "match": ",",
+          "name": "punctuation.separator.mosaic"
+        },
+        {
+          "match": ":",
+          "name": "punctuation.separator.key-value.mosaic"
+        },
+        {
+          "match": ";",
+          "name": "punctuation.terminator.statement.mosaic"
+        }
+      ]
+    }
+  }
+}
