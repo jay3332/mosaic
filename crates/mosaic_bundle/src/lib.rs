@@ -104,6 +104,11 @@ pub struct Options {
     pub notary_profile: Option<String>,
     /// The hash (SHA-1) or the name of a certificate in the user's store of Windows, with which `signtool` signs programs and installers.
     pub windows_certificate: Option<String>,
+    /// A library through which `signtool` signs with a certificate that is somewhere else, such as Microsoft's for its cloud, instead of or with
+    /// the certificate above.
+    pub windows_dlib: Option<PathBuf>,
+    /// The file that tells this library what to sign with. One needs the other.
+    pub windows_metadata: Option<PathBuf>,
     /// The server that says when something was signed for Windows, so that the signature stays good when the certificate ends.
     pub windows_timestamp: Option<String>,
     /// The folder with the programs `runtime-x86_64` and `runtime-aarch64` of the AppImage project, which start an AppImage. When one is
@@ -118,7 +123,7 @@ pub struct Options {
 
 impl Default for Options {
     /// Signs with what the environment names: `MOSAIC_MACOS_IDENTITY`, `MOSAIC_MACOS_NOTARY_PROFILE`, `MOSAIC_WINDOWS_CERTIFICATE`,
-    /// `MOSAIC_WINDOWS_TIMESTAMP`, and what [`Signing::from_env`] reads. Files that are kept between builds are in the user's folder for
+    /// `MOSAIC_WINDOWS_DLIB`, `MOSAIC_WINDOWS_METADATA`, `MOSAIC_WINDOWS_TIMESTAMP`, and what [`Signing::from_env`] reads. Files that are kept between builds are in the user's folder for
     /// caches.
     fn default() -> Options {
         let cache = cache();
@@ -129,6 +134,8 @@ impl Default for Options {
             mac_identity: text("MOSAIC_MACOS_IDENTITY"),
             notary_profile: text("MOSAIC_MACOS_NOTARY_PROFILE"),
             windows_certificate: text("MOSAIC_WINDOWS_CERTIFICATE"),
+            windows_dlib: var("MOSAIC_WINDOWS_DLIB").map(PathBuf::from),
+            windows_metadata: var("MOSAIC_WINDOWS_METADATA").map(PathBuf::from),
             windows_timestamp: text("MOSAIC_WINDOWS_TIMESTAMP").or_else(|| Some(server())),
             appimage_runtimes: cache,
             android_dex: None,

@@ -23,6 +23,7 @@ pub(crate) fn exe(
         let why = "don't fit into an `.exe`, which is only the program. An `.msi` has them";
         return Err(Error::invalid("files", why));
     }
+    let is_signed = sign::is_on(options)?;
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
     for program in programs {
@@ -40,7 +41,7 @@ pub(crate) fn exe(
         let mut parts = vec![part("program", own), part("resources", resources)];
         let unsigned = data.len() as u64;
         let data = sign::sign(data, &name, &app.name, options)?;
-        if options.windows_certificate.is_some() {
+        if is_signed {
             let size = (data.len() as u64).saturating_sub(unsigned);
             parts.push(part("signature", size));
         }
@@ -81,7 +82,7 @@ fn finished(
         }
         Ok(())
     };
-    let is_signed_later = options.windows_certificate.is_some();
+    let is_signed_later = sign::is_on(options)?;
     pe::with_resources(&program.data, app.has_console, is_signed_later, change)
         .map_err(|why| Error::program(&program.path, why))
 }

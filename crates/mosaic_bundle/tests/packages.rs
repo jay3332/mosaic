@@ -162,6 +162,8 @@ fn options(folder: &Folder) -> Options {
         mac_identity: None,
         notary_profile: None,
         windows_certificate: None,
+        windows_dlib: None,
+        windows_metadata: None,
         windows_timestamp: None,
         appimage_runtimes: folder.0.clone(),
         android_dex: Some(folder.file("classes.dex", b"dex\n035\0")),
@@ -759,6 +761,21 @@ mod stand_ins {
             calls,
             [call("hello-co.exe"), call("hello-co-1.2.3-x64.msi")]
         );
+        // A certificate in a cloud.
+        let library = ("MOSAIC_WINDOWS_DLIB", "sign er.dll");
+        let metadata = ("MOSAIC_WINDOWS_METADATA", "data.json");
+        let cloud = "[/dlib] [sign er.dll] [/dmdf] [data.json]";
+        let (said, calls) = tools.make(Kind::Exe, &[library, metadata]);
+        assert!(said.contains("through sign er.dll"), "{said}");
+        assert_eq!(calls, [format!("{start} {cloud} {usual} [hello-co.exe]")]);
+        let (_, calls) = tools.make(Kind::Exe, &[library, metadata, name]);
+        let both = format!("{start} [/n] [Example] {cloud} {usual} [hello-co.exe]");
+        assert_eq!(calls, [both]);
+        for one in [library, metadata] {
+            let (said, calls) = tools.make(Kind::Msi, &[one, name]);
+            assert!(said.contains("needs both") && calls.is_empty(), "{said}");
+        }
+
         let installer = tools.out("hello-co-1.2.3-x64.msi");
         assert!(installer.ends_with(b"sealed\n"));
 

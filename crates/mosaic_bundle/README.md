@@ -77,6 +77,8 @@ When something is missing, `Error::Missing` has its name and the command that in
 | `MOSAIC_MACOS_IDENTITY` | A certificate in the keychain: `Developer ID Application: …`, or its hash. `-` is none, but with the hardened runtime that notarizing needs, to try the app with it |
 | `MOSAIC_MACOS_NOTARY_PROFILE` | The name that you gave to `xcrun notarytool store-credentials`. With it, packages are notarized |
 | `MOSAIC_WINDOWS_CERTIFICATE` | A certificate in your store of Windows, by its hash (SHA-1) or a part of its name |
+| `MOSAIC_WINDOWS_DLIB` | For a certificate in a cloud: the library through which `signtool` signs, for Microsoft's Artifact Signing `Azure.CodeSigning.Dlib.dll`. It has to be for the same processor as `signtool` |
+| `MOSAIC_WINDOWS_METADATA` | The JSON file with the account and the certificate for this library. One of these two needs the other. `MOSAIC_WINDOWS_CERTIFICATE` isn't needed with them |
 | `MOSAIC_WINDOWS_TIMESTAMP` | The server that confirms the time, instead of `http://timestamp.digicert.com` |
 | `MOSAIC_ANDROID_KEY` | A PEM file with an RSA key and its certificate |
 | `MOSAIC_ANDROID_KEYSTORE` | A store of Java's `keytool`, instead of the PEM file |
