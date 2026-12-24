@@ -28,14 +28,15 @@ pub fn tidy(text: &str, how: Docs) -> String {
     all.trim_matches('\n').to_owned()
 }
 
-/// Joins the lines of each paragraph. What is further to the right than the line before, a list or code, stays as it is.
+/// Joins the lines of each paragraph, with one space between words. Lists and code between fences stay as they are.
 fn paragraphs(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut goes_on = false;
     let mut is_code = false;
     for line in text.lines() {
         let line = line.trim_end();
-        let words = line.trim_start();
+        let words = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        let words = words.as_str();
         if words.starts_with("```") {
             is_code = !is_code;
             goes_on = false;
@@ -104,7 +105,7 @@ mod tests {
 
     #[test]
     fn one_line_for_each_paragraph() {
-        let text = "\n  Opens a file,\n  and more.\n\n\n  Modes:\n  - `r` to\n    read\n  - `w`\n\n1. One\n2) Two\n```\na\n  b\n```\n";
+        let text = "\n  Opens a  file,\n  and more.\n\n\n  Modes:\n  - `r` to\n    read\n  - `w`\n\n1. One\n2) Two\n```\na\n  b\n```\n";
         let full = tidy(text, Docs::Full);
         let wanted = "Opens a file, and more.\n\nModes:\n- `r` to read\n- `w`\n\n1. One\n2) Two\n```\na\n  b\n```";
         assert_eq!(full, wanted);

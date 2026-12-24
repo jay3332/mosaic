@@ -91,7 +91,7 @@ pub(super) fn own_files(header: &str, files: &[String]) -> BTreeSet<u32> {
 }
 
 /// What a handle is in C.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
 enum Key {
     /// A pointer to a struct.
     Record(usize),
@@ -122,8 +122,9 @@ pub(super) struct Decide<'h> {
     names: Names,
     /// Names in Mosaic, by those in C.
     funcs: HashMap<&'h str, String>,
-    /// Structs that the library makes itself, so that a pointer to one is a handle, though their fields are known.
-    made: HashSet<usize>,
+    /// What functions of the library give. A pointer to a struct whose fields are known is a handle only then, and so is
+    /// a name for `void *`.
+    made: HashSet<Key>,
     handles: BTreeMap<Key, Used>,
     /// Handles in the order of their first use.
     order: Vec<Key>,
@@ -139,24 +140,7 @@ impl<'h> Decide<'h> {
         own: BTreeSet<u32>,
         macros: Vec<(&'h str, Option<Value>)>,
     ) -> Self {
-        let mut made = HashSet::new();
-        for func in tree
-            .funcs
-            .iter()
-            .filter(|func| own.contains(&func.from.file))
-        {
-            let outs = func
-                .sig
-                .params
-                .iter()
-                .filter_map(|param| target(tree, &param.ty));
-            for ty in outs.chain([func.sig.result.clone()]) {
-                if let Some(Kind::Record(id)) = target(tree, &ty).map(|of| of.kind) {
-                    made.insert(id);
-                }
-            }
-        }
-        Self {
+        let mut decide = Self {
             header,
             options,
             tree,
@@ -165,11 +149,29 @@ impl<'h> Decide<'h> {
             comments: Comments::default(),
             names: Names::new(header),
             funcs: HashMap::new(),
-            made,
+            made: HashSet::new(),
             handles: BTreeMap::new(),
             order: Vec::new(),
             with_long: Vec::new(),
+        };
+        for func in tree
+            .funcs
+            .iter()
+            .filter(|func| decide.own.contains(&func.from.file))
+        {
+            // `sqlite3 **ppDb` and results.
+            let outs = func
+                .sig
+                .params
+                .iter()
+                .filter_map(|param| inner(tree, &param.ty));
+            let made: Vec<Key> = outs
+                .chain([&func.sig.result])
+                .filter_map(|ty| decide.points_to(ty))
+                .collect();
+            decide.made.extend(made);
         }
+        decide
     }
 
     pub(super) fn library(mut self) -> (Library, Vec<Problem>) {
@@ -438,11 +440,12 @@ impl<'h> Decide<'h> {
             return Err("takes a struct or something else that C has and Mosaic doesn't");
         };
         let has_count = next.is_some_and(|next| self.is_count(next));
+        let has_plain_count = has_count && next.is_some_and(|next| self.number(&next.ty).is_some());
         match (&of.kind, of.is_const) {
             (Kind::Func(_), _) => Err("takes a function, which can't be given to C"),
             (Kind::Char, true) => given(Type::String),
-            (Kind::Void, true) if has_count => Ok((Type::Bytes, Pass::In, true)),
-            (_, true) if has_count && !is_array => match self.number(&of) {
+            (Kind::Void, true) if has_plain_count => Ok((Type::Bytes, Pass::In, true)),
+            (_, true) if has_plain_count && !is_array => match self.number(&of) {
                 Some(ty) => Ok((ty.list(), Pass::In, true)),
                 None => Err("takes a pointer to a struct"),
             },
@@ -460,8 +463,8 @@ impl<'h> Decide<'h> {
                 };
                 if !says_out(docs, &param.name) {
                     doubts.push(Doubt::new(
-                        format!("Does the function write one value to `{}`, without reading it?", param.name),
-                        "The header has a pointer. If there is room for more than one value behind it, a call destroys memory. If the function reads it, it reads 0.",
+                        format!("Does `{}` get exactly one value, and is it never read?", param.name),
+                        "The header only says that it is a pointer. More than one value would destroy memory, and one that is read is always 0.",
                     ));
                 }
                 Ok((ty, Pass::Out, false))
@@ -493,6 +496,23 @@ impl<'h> Decide<'h> {
                     doubts.push(Doubt::new(
                         "Does the caller have to free the text?",
                         "It is a `char *` without `const`, and Mosaic copies it and never frees it.",
+                    ));
+                }
+                Ok(Type::String.optional())
+            }
+            // `const unsigned char *sqlite3_column_text(…)`
+            Some(Ty {
+                kind:
+                    Kind::Int {
+                        bits: 8,
+                        is_signed: false,
+                    },
+                is_const: true,
+            }) => {
+                if !has_word(&func.name, &["text", "string", "str"]) {
+                    doubts.push(Doubt::new(
+                        "Is this a text that ends with a 0?",
+                        "It is a `const unsigned char *`, which can be bytes too. Those would be read beyond their end.",
                     ));
                 }
                 Ok(Type::String.optional())
@@ -569,16 +589,20 @@ impl<'h> Decide<'h> {
 
     /// Which handle a type is.
     fn key(&self, ty: &Ty) -> Option<Key> {
-        let tree = self.tree;
-        let of = target(tree, ty)?;
+        let key = self.points_to(ty)?;
+        let is_hidden = match &key {
+            Key::Record(id) => self.tree.records[*id].fields.is_none(),
+            Key::Name(_) => false,
+        };
+        (is_hidden || self.made.contains(&key)).then_some(key)
+    }
+
+    /// Which handle a type would be.
+    fn points_to(&self, ty: &Ty) -> Option<Key> {
+        let of = target(self.tree, ty)?;
         match of.kind {
-            Kind::Record(id) => {
-                let record = &tree.records[id];
-                let is_hidden = record.fields.is_none() || self.made.contains(&id);
-                // A name for a pointer hides the struct too, unless somebody else makes it, such as `z_streamp`.
-                (is_hidden && !record.is_union).then_some(Key::Record(id))
-            }
-            Kind::Void => match &ty.kind {
+            Kind::Record(id) => (!self.tree.records[id].is_union).then_some(Key::Record(id)),
+            Kind::Void if !of.is_const => match &ty.kind {
                 Kind::Named(name) => Some(Key::Name(name.clone())),
                 Kind::Pointer(inner) => match &inner.kind {
                     Kind::Named(name) => Some(Key::Name(name.clone())),
@@ -670,17 +694,29 @@ impl<'h> Decide<'h> {
     }
 
     fn is_count(&self, param: &Given) -> bool {
-        let is_whole = matches!(self.number(&param.ty), Some(Type::Int(_)));
-        is_whole && has_word(&param.name, COUNTS)
+        // `uLongf *destLen` says how much room there is, and gets how much is used.
+        let ty = self
+            .number(&param.ty)
+            .or_else(|| self.number(inner(self.tree, &param.ty)?));
+        matches!(ty, Some(Type::Int(_))) && has_word(&param.name, COUNTS)
+    }
+}
+
+/// What a pointer or an array points to, with its name.
+fn inner<'t>(tree: &'t Header<'_>, ty: &'t Ty) -> Option<&'t Ty> {
+    let mut ty = ty;
+    while let Kind::Named(name) = &ty.kind {
+        ty = &tree.typedefs.get(name)?.0;
+    }
+    match &ty.kind {
+        Kind::Pointer(of) | Kind::Array(of, _) => Some(of),
+        _ => None,
     }
 }
 
 /// What a pointer or an array points to, without names around it.
 fn target(tree: &Header<'_>, ty: &Ty) -> Option<Ty> {
-    match tree.resolve(ty).kind {
-        Kind::Pointer(of) | Kind::Array(of, _) => Some(tree.resolve(&of)),
-        _ => None,
-    }
+    inner(tree, ty).map(|of| tree.resolve(of))
 }
 
 /// Whether one of the words is in a name: at its end, or as a part that `_` or an upper-case letter ends.
