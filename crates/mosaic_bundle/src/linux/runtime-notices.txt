@@ -49,6 +49,8 @@ SOFTWARE.
 libfuse
 ================================================================================
 
+Copyright (C) 2001-2007 Miklos Szeredi <miklos@szeredi.hu> and others
+
                   GNU LESSER GENERAL PUBLIC LICENSE
                        Version 2.1, February 1999
 
