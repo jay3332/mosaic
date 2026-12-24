@@ -33,6 +33,7 @@ pub mod math;
 pub mod mono;
 pub mod opt;
 pub mod print;
+pub mod style;
 pub mod types;
 mod types_util;
 pub mod validate;

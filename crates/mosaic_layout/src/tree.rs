@@ -156,6 +156,14 @@ pub trait Tree {
     fn content_lines(&self, id: Self::Id, width: f32) -> Lines;
     /// Natural size of an `Image` or `Icon`. Zero while it isn't known.
     fn picture_size(&self, id: Self::Id) -> Size;
+    /// Part of its room that the node takes up while it comes or goes: 1 is all of it. Its size along the main axis of its parent and one gap
+    /// next to it are multiplied by that, or its height in a parent without one. What is inside it is laid out as if it had all of it.
+    ///
+    /// Call [`crate::Layout::changed_style`] when it changes.
+    fn room(&self, id: Self::Id) -> f32 {
+        let _ = id;
+        1.0
+    }
     /// Runs the program's `arrange(children, limits)` for a `Custom` node. A side without a limit is [`UNLIMITED`].
     fn arrange(&self, id: Self::Id, children: &mut Children<'_, Self>, limits: Size) -> Size
     where
@@ -182,8 +190,6 @@ pub struct NodeCache {
     pub(crate) column: Cell<u16>,
     /// Grid row, or line of a flow.
     pub(crate) row: Cell<u32>,
-    /// Distance from the root; only up to date while an update runs.
-    pub(crate) depth: Cell<u32>,
     /// Natural and least width from content, padding and border included, before the node's own extents and limits.
     pub(crate) widths: Cell<Widths>,
     /// Width divided by height, of the content for pictures and of the whole box for `aspect`.
@@ -194,6 +200,9 @@ pub struct NodeCache {
     pub(crate) natural_height: Cell<f32>,
     /// Distance from its top to its first baseline.
     pub(crate) baseline: Cell<f32>,
+    /// Height that what is inside it was placed for. That of `rect`, unless it takes up only a part of its room.
+    /// While an update looks for its path, the distance from the root of nodes on it: one more field wouldn't fit in a cache line.
+    pub(crate) height: Cell<f32>,
     pub(crate) rect: Cell<Rect>,
 }
 
@@ -201,6 +210,11 @@ impl NodeCache {
     /// Its box, relative to the top left corner of its parent's box. For a root, the position is 0.
     pub fn rect(&self) -> Rect {
         self.rect.get()
+    }
+
+    /// Size that what is inside it is laid out for. That of its box, unless [`Tree::room`] says something else.
+    pub fn full_size(&self) -> Size {
+        Size::new(self.width.get(), self.height.get())
     }
 
     /// True for children that a `layout` didn't place. They are not shown.
@@ -221,6 +235,15 @@ impl NodeCache {
     /// Height of its content at its current width, padding and border included. A node that is less high overflows, unless it scrolls.
     pub fn natural_height(&self) -> f32 {
         self.natural_height.get()
+    }
+
+    /// Distance from the root, for nodes on the path that an update is looking for.
+    pub(crate) fn depth(&self) -> u32 {
+        self.height.get().to_bits()
+    }
+
+    pub(crate) fn set_depth(&self, depth: u32) {
+        self.height.set(f32::from_bits(depth));
     }
 
     /// What the parent makes of the node's extents. Up to date once the parent knows its content widths.
@@ -325,6 +348,10 @@ impl Flags {
     /// A row or flow in which something lines up baselines.
     pub const LINES_UP: Self = Self(1 << 25);
 
+    /// Takes up only a part of its room.
+    pub const FOLDED: Self = Self(1 << 28);
+    /// A child on its line has `FOLDED`.
+    pub const FOLDS: Self = Self(1 << 29);
     /// Scrolls sideways, so its content doesn't keep it wide.
     pub const HIDES_X: Self = Self(1 << 26);
     /// Pictures, and whatever has a ratio.
@@ -344,7 +371,9 @@ impl Flags {
             | Self::IMAGE.0
             | Self::ICON.0
             | Self::PLAIN.0
-            | Self::LEAF.0,
+            | Self::LEAF.0
+            | Self::FOLDED.0
+            | Self::FOLDS.0,
     );
 
     pub const fn and(self, other: Self) -> Self {

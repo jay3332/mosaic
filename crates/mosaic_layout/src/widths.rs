@@ -4,7 +4,7 @@ use mosaic_abi::{Extent, NodeKind};
 
 use crate::{
     Layout, LayoutStyle, NodeCache, SLACK, TEXT_INPUT_WIDTH, Tree, UNLIMITED, Widths,
-    child::{Child, inside},
+    child::{Child, Rooms, inside, part_of_room},
     flex::{self, Item},
     heights::leaf_height,
     tree::{Flags, at_least, if_so, length, positive},
@@ -66,7 +66,7 @@ impl<I: Copy + Eq> Layout<I> {
             facts = facts.and(Flags::RATIO);
             cache.ratio.set(sane_ratio(style.aspect));
         }
-        finish_content(style, cache, content, facts);
+        finish_content(style, part_of_room(tree, id), cache, content, facts);
     }
 
     /// Gives the children of `top`, and everything inside that changes with them, their widths, and then finds their natural heights.
@@ -129,13 +129,17 @@ impl<I: Copy + Eq> Layout<I> {
             Model::Leaf | Model::Custom => {}
             Model::Row | Model::ScrollX => {
                 self.items.clear();
+                let mut rooms = Rooms::NONE;
                 for &id in tree.children(id) {
                     let child = Child::known(tree, id);
                     if !child.is_layer() {
-                        self.items.push(line_item(&child, space, model.scrolls()));
+                        let room = child.room();
+                        rooms.add(room);
+                        let item = line_item(&child, space, model.scrolls());
+                        self.items.push(item.in_room(room));
                     }
                 }
-                let gaps = style.gap() * self.items.len().saturating_sub(1) as f32;
+                let gaps = style.gap() * rooms.gaps() as f32;
                 flex::resolve(&mut self.items, space - gaps);
                 let mut i = 0;
                 for &id in tree.children(id) {
@@ -179,8 +183,9 @@ impl<I: Copy + Eq> Layout<I> {
     /// Divides the children of a flow into lines, and each line's width among them.
     fn break_lines<T: Tree<Id = I>>(&mut self, tree: &T, id: I, space: f32) {
         self.items.clear();
-        self.items
-            .extend(inside(tree, id).map(|child| line_item(&child, space, false)));
+        self.items.extend(
+            inside(tree, id).map(|child| line_item(&child, space, false).in_room(child.room())),
+        );
         let gap = f64::from(tree.style(id).gap());
         let mut children = inside(tree, id);
         let mut line = 0;
@@ -188,20 +193,19 @@ impl<I: Copy + Eq> Layout<I> {
         while start < self.items.len() {
             let mut end = start;
             let mut used = 0.0f64;
+            let mut rooms = Rooms::NONE;
             while let Some(item) = self.items.get(end) {
-                let width = f64::from(item.clamped(item.base));
-                let with = if end == start {
-                    width
-                } else {
-                    used + gap + width
-                };
-                if end > start && with > f64::from(space + SLACK) {
+                let mut with = rooms;
+                with.add(item.room);
+                let width = f64::from(item.clamped(item.base)) * f64::from(item.room);
+                if end > start && used + width + gap * with.gaps() > f64::from(space + SLACK) {
                     break;
                 }
-                used = with;
+                used += width;
+                rooms = with;
                 end += 1;
             }
-            let gaps = gap as f32 * (end - start - 1) as f32;
+            let gaps = (gap * rooms.gaps()) as f32;
             flex::resolve(&mut self.items[start..end], space - gaps);
             for i in start..end {
                 let Some(child) = children.next() else {
@@ -254,7 +258,7 @@ fn leaf_content<T: Tree>(tree: &T, id: T::Id, kind: NodeKind) {
         facts = facts.and(Flags::RATIO);
         cache.ratio.set(sane_ratio(ratio));
     }
-    finish_content(style, cache, content, facts);
+    finish_content(style, part_of_room(tree, id), cache, content, facts);
 }
 
 /// Keeps sizes that follow from a ratio finite.
@@ -264,7 +268,13 @@ fn sane_ratio(ratio: f32) -> f32 {
 
 /// Records what is known once the content widths of a node are.
 #[inline]
-fn finish_content(style: &LayoutStyle, cache: &NodeCache, mut content: Widths, mut facts: Flags) {
+fn finish_content(
+    style: &LayoutStyle,
+    room: f32,
+    cache: &NodeCache,
+    mut content: Widths,
+    mut facts: Flags,
+) {
     facts = facts.and(if_so(
         style.is_free() && !facts.any(Flags::SPECIAL),
         Flags::FREE,
@@ -276,6 +286,7 @@ fn finish_content(style: &LayoutStyle, cache: &NodeCache, mut content: Widths, m
         content.natural += inset;
         content.least += inset;
     }
+    facts = facts.and(if_so(room != 1.0, Flags::FOLDED));
     if facts.any(Flags::HIDES_X) {
         content.least = style.border_x();
     }
@@ -294,8 +305,8 @@ fn line_content<T: Tree>(
     let main = model.main();
     let mut sum = (0.0f64, 0.0f64);
     let mut most = Widths::default();
-    let mut count = 0u32;
-    let (mut fills_x, mut fills_y, mut shrinks) = (false, false, false);
+    let mut rooms = Rooms::NONE;
+    let (mut fills_x, mut fills_y, mut shrinks, mut folds) = (false, false, false, false);
     for &id in tree.children(id) {
         let child = Child::new(tree, id, main);
         if child.is_layer() {
@@ -317,9 +328,11 @@ fn line_content<T: Tree>(
                 widths.least = child.least_in_cell(widths);
             }
         }
-        count += 1;
-        sum.0 += f64::from(widths.natural);
-        sum.1 += f64::from(widths.least);
+        let room = child.room();
+        folds |= room != 1.0;
+        rooms.add(room);
+        sum.0 += f64::from(widths.natural) * f64::from(room);
+        sum.1 += f64::from(widths.least) * f64::from(room);
         most.natural = at_least(most.natural, widths.natural);
         most.least = at_least(most.least, widths.least);
         // A picture that covers its parent doesn't make the parent larger, except along a line it takes part in.
@@ -327,7 +340,7 @@ fn line_content<T: Tree>(
         fills_y |= child.wants.fills_y() && (!child.wants.covers() || main == Main::Vertical);
         shrinks |= child.can_shrink();
     }
-    let gaps = f64::from(model.gap(style)) * f64::from(count.saturating_sub(1));
+    let gaps = f64::from(model.gap(style)) * rooms.gaps();
     let widths = match model {
         Model::Row => Widths {
             natural: (sum.0 + gaps) as f32,
@@ -347,7 +360,7 @@ fn line_content<T: Tree>(
         },
         _ => most,
     };
-    let mut facts = Flags::default();
+    let mut facts = if_so(folds, Flags::FOLDS);
     if matches!(model, Model::ScrollX | Model::ScrollBoth) {
         facts = facts.and(Flags::HIDES_X);
     } else if fills_x {

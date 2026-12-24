@@ -136,6 +136,11 @@ impl<'v, 'a> Body<'v, 'a> {
     // Patterns
 
     pub(super) fn pattern(&mut self, pattern: &'a Pattern, ty: TyId) {
+        // Values of a refinement type look like those of its base. Names keep the type.
+        let ty = match pattern {
+            Pattern::Any | Pattern::Bind(_) | Pattern::Or(_) => ty,
+            _ => crate::types_util::underlying(self.v.program, ty),
+        };
         let wrong = match (pattern, self.ty(ty)) {
             (Pattern::Any, _) => false,
             (Pattern::Bind(PatternVar::Local(id)), _) => {

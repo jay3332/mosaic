@@ -316,7 +316,7 @@ impl<I: Copy + Eq> Layout<I> {
             let first = child.cache.row.get() as usize;
             let count = usize::from(child.style().row_span.max(1));
             let shift = self.shift_to_baseline(tree, &child, align);
-            let need = child.own_height() + shift;
+            let need = child.own_height() * child.room() + shift;
             if count == 1 {
                 let track = &mut self.tracks[first];
                 track.size = track.size.max(need);

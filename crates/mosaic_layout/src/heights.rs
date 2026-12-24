@@ -4,7 +4,7 @@ use mosaic_abi::NodeKind;
 
 use crate::{
     Layout, LayoutStyle, NodeCache, Tree, UNLIMITED,
-    child::{Child, inside},
+    child::{Child, Rooms, inside},
     flex::Item,
     tree::{Flags, length, positive},
     wants::{Model, Place, Tall, align_of},
@@ -23,6 +23,8 @@ pub(crate) struct Line {
     pub width: f64,
     /// Number of views.
     pub count: u32,
+    /// How much of its room each takes up.
+    pub rooms: Rooms,
 }
 
 impl Line {
@@ -33,6 +35,7 @@ impl Line {
         descent: f32::NEG_INFINITY,
         width: 0.0,
         count: 0,
+        rooms: Rooms::NONE,
     };
 }
 
@@ -52,19 +55,19 @@ impl<I: Copy + Eq> Layout<I> {
             }
             Model::Column | Model::ScrollY | Model::ScrollBoth | Model::Layer => {
                 let mut total = 0.0f64;
-                let mut count = 0u32;
+                let mut rooms = Rooms::NONE;
                 for &child in tree.children(id) {
                     let child = Child::known(tree, child);
                     if !child.is_layer() {
-                        total += f64::from(child.own_height());
-                        count += 1;
+                        let room = child.room();
+                        total += f64::from(child.own_height()) * f64::from(room);
+                        rooms.add(room);
                     }
                 }
-                let gaps = f64::from(count.saturating_sub(1));
-                (total + f64::from(model.gap(style)) * gaps) as f32
+                (total + f64::from(model.gap(style)) * rooms.gaps()) as f32
             }
             Model::Box => inside(tree, id)
-                .map(|child| child.own_height())
+                .map(|child| child.own_height() * child.room())
                 .fold(0.0, f32::max),
             Model::Grid => {
                 self.size_rows(tree, id);
@@ -106,8 +109,10 @@ impl<I: Copy + Eq> Layout<I> {
                 self.lines.resize(index + 1, Line::EMPTY);
             }
             let line = &mut self.lines[index];
-            line.width += f64::from(child.cache.width.get());
+            let room = child.room();
+            line.width += f64::from(child.cache.width.get()) * f64::from(room);
             line.count += 1;
+            line.rooms.add(room);
             if child.place_y(align) == Place::Baseline {
                 lines_up = true;
             } else {
@@ -154,10 +159,12 @@ impl<I: Copy + Eq> Layout<I> {
             return baseline;
         }
         let mut rect = child.cache.rect.get();
+        let height = child.own_height();
         rect.width = child.cache.width.get();
-        rect.height = child.own_height();
+        rect.height = height;
         self.trying += 1;
-        if self.give_box(child.id, child.cache, rect, child.wants.gives_height()) {
+        let given = child.wants.gives_height();
+        if self.give_box(child.id, child.cache, rect, height, given) {
             self.arrange(tree, child.id);
         }
         self.trying -= 1;

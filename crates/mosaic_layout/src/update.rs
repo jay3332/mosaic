@@ -20,6 +20,8 @@ pub struct Layout<I> {
     changed: Vec<(I, bool)>,
     /// The changed nodes and all their ancestors, parents before children.
     path: Vec<I>,
+    /// The same while it is being found, with [`NodeCache::height`], which holds the depth meanwhile.
+    found: Vec<(I, f32)>,
     /// Nodes whose box changed.
     pub(crate) moved: Vec<I>,
     /// Nodes that were given a box while trying something out, and the box they had before unless they are new.
@@ -50,6 +52,7 @@ impl<I> Default for Layout<I> {
         Self {
             changed: Vec::new(),
             path: Vec::new(),
+            found: Vec::new(),
             moved: Vec::new(),
             tried: Vec::new(),
             trying: 0,
@@ -216,10 +219,10 @@ impl<I: Copy + Eq> Layout<I> {
             if tree.kind(root) == NodeKind::Layer {
                 cache.set(Flags::LAYER);
             }
-            cache.depth.set(0);
-            if all || !cache.has(Flags::VALID) {
+            if (all || !cache.has(Flags::VALID)) && !cache.has(Flags::ON_PATH) {
                 cache.set(Flags::ON_PATH);
-                self.path.push(root);
+                self.found.push((root, cache.height.get()));
+                cache.set_depth(0);
             }
         }
         for i in 0..self.changed.len() {
@@ -230,12 +233,12 @@ impl<I: Copy + Eq> Layout<I> {
                 cache.set(Flags::CHANGED);
             }
             // Climb to something already on the path, or to a root.
-            let from = self.path.len();
+            let from = self.found.len();
             let mut at = id;
             let mut attached = true;
             while !tree.cache(at).has(Flags::ON_PATH) {
                 tree.cache(at).set(Flags::ON_PATH);
-                self.path.push(at);
+                self.found.push((at, tree.cache(at).height.get()));
                 if tree.cache(at).has(Flags::ROOT) {
                     break;
                 }
@@ -249,25 +252,30 @@ impl<I: Copy + Eq> Layout<I> {
             }
             if !attached {
                 // Not on the screen. Forget what was known, for when it comes back.
-                for at in self.path.drain(from..) {
+                for (at, _) in self.found.drain(from..) {
                     tree.cache(at).clear(Flags::VALID.and(Flags::ON_PATH));
                 }
                 continue;
             }
-            let climbed_from_root = self.path.len() > from
-                && tree.cache(self.path[self.path.len() - 1]).has(Flags::ROOT);
+            let climbed_from_root = self.found[from..]
+                .last()
+                .is_some_and(|&(last, _)| tree.cache(last).has(Flags::ROOT));
             let above = if climbed_from_root {
                 0
             } else {
-                tree.cache(at).depth.get() + 1
+                tree.cache(at).depth() + 1
             };
-            for (depth, &at) in (above..).zip(self.path[from..].iter().rev()) {
-                tree.cache(at).depth.set(depth);
+            for (depth, &(at, _)) in (above..).zip(self.found[from..].iter().rev()) {
+                tree.cache(at).set_depth(depth);
             }
         }
         self.changed.clear();
-        self.path
-            .sort_unstable_by_key(|&id| tree.cache(id).depth.get());
+        self.found
+            .sort_unstable_by_key(|&(id, _)| tree.cache(id).depth());
+        for (id, height) in self.found.drain(..) {
+            tree.cache(id).height.set(height);
+            self.path.push(id);
+        }
     }
 
     /// The node that shares its space with `id`, and how. `None` for roots.
@@ -358,6 +366,7 @@ impl<I: Copy + Eq> Layout<I> {
         let space = self.window.height;
         let width = root.cache.width.get();
         let mut rect = Rect::new(0.0, 0.0, width, 0.0);
+        let full;
         let given = if root.cache.has(Flags::LAYER) {
             let height = match root.wants.y() {
                 Tall::Px(v) => v,
@@ -370,17 +379,20 @@ impl<I: Copy + Eq> Layout<I> {
                 .min(space)
                 .max(root.limits_y().0)
                 .max(root.frame_y());
+            full = rect.height;
+            rect.height *= root.room();
             root.wants.gives_height() || matches!(root.wants.y(), Tall::Part(_) | Tall::Fill(_))
         } else {
             self.items.clear();
             self.items.push(column_item(&root, space, true, false));
             flex::resolve(&mut self.items, space);
             rect.height = self.items[0].size;
+            full = rect.height;
             let free = self.window.width - width;
             let x = root.place_x(Align::Stretch).offset(free);
             rect.x = if self.rtl { free - x } else { x };
             true
         };
-        self.give_box(id, root.cache, rect, given);
+        self.give_box(id, root.cache, rect, full, given);
     }
 }

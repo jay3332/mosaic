@@ -319,6 +319,8 @@ dependencies = [
 name = "mosaic_scene"
 version = "0.1.0"
 dependencies = [
+ "accesskit",
+ "accesskit_consumer",
  "mosaic_abi",
  "mosaic_layout",
  "mosaic_paint",

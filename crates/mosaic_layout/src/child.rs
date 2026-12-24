@@ -86,6 +86,16 @@ impl<'a, T: Tree> Child<'a, T> {
         self.flags.any(Flags::SPECIAL)
     }
 
+    /// Part of its room that it takes up.
+    #[inline]
+    pub fn room(&self) -> f32 {
+        if self.has(Flags::FOLDED) {
+            part_of_room(self.tree, self.id)
+        } else {
+            1.0
+        }
+    }
+
     /// Applies the rules of the language to the extents of the node.
     #[inline]
     fn decide(&self, main: Main) -> Wants {
@@ -480,6 +490,62 @@ impl<'a, T: Tree> Child<'a, T> {
     #[inline]
     pub fn can_shrink(&self) -> bool {
         self.has(Flags::SHRINKS_Y) && self.wants.is_flexible_height()
+    }
+}
+
+/// Part of its room that a node takes up. A little more than 1 where a movement goes too far and comes back.
+pub(crate) fn part_of_room<T: Tree>(tree: &T, id: T::Id) -> f32 {
+    let room = tree.room(id);
+    if room.is_nan() {
+        1.0
+    } else {
+        room.clamp(0.0, 16.0)
+    }
+}
+
+/// The gaps on a line where some views take up only a part of their room.
+///
+/// The view that takes up the most has none of its own, and each other one has that part of the gap on the side toward that view. So one gap goes
+/// away with each view, and there is none before the first or after the last.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Rooms {
+    sum: f64,
+    most: f32,
+}
+
+impl Rooms {
+    pub const NONE: Self = Self {
+        sum: 0.0,
+        most: 0.0,
+    };
+
+    #[inline]
+    pub fn add(&mut self, room: f32) {
+        self.sum += f64::from(room);
+        self.most = at_least(self.most, room);
+    }
+
+    /// How many gaps there are.
+    #[inline]
+    pub fn gaps(&self) -> f64 {
+        self.sum - f64::from(self.most)
+    }
+
+    /// Goes along the line, to find how much of a gap comes before and after each view.
+    pub fn walk(&self) -> impl FnMut(f32) -> (f64, f64) + use<> {
+        let most = self.most;
+        let mut passed = false;
+        move |room| {
+            let gap = f64::from(room);
+            if passed {
+                (gap, 0.0)
+            } else if room >= most {
+                passed = true;
+                (0.0, 0.0)
+            } else {
+                (0.0, gap)
+            }
+        }
     }
 }
 

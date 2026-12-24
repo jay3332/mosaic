@@ -70,7 +70,7 @@ impl<T: Tree> Children<'_, T> {
         }
         Size {
             width,
-            height: child.own_height(),
+            height: child.own_height() * child.room(),
         }
     }
 
@@ -88,8 +88,10 @@ impl<T: Tree> Children<'_, T> {
             return size;
         };
         let child = Child::known(self.tree, id);
+        let mut inner = child.own_height();
         if let Some(height) = height {
             size.height = child.limit_height(length(height));
+            inner = size.height;
         }
         let x = self.lead_x + finite(x);
         let rect = Rect {
@@ -104,7 +106,8 @@ impl<T: Tree> Children<'_, T> {
         };
         child.cache.clear(Flags::HIDDEN);
         let given = child.wants.gives_height() || height.is_some();
-        self.layout.give_box(child.id, child.cache, rect, given);
+        self.layout
+            .give_box(child.id, child.cache, rect, inner, given);
         size
     }
 }
@@ -158,7 +161,7 @@ impl<I: Copy + Eq> Layout<I> {
         for &child in ids.iter() {
             let cache = tree.cache(child);
             if cache.is_hidden() {
-                self.give_box(child, cache, Rect::default(), false);
+                self.give_box(child, cache, Rect::default(), 0.0, false);
             }
         }
         self.trying -= 1;

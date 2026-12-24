@@ -17,6 +17,8 @@ pub(crate) struct Item {
     pub grow: f32,
     /// Can become smaller than `base`.
     pub shrinks: bool,
+    /// Part of its size that it takes up on the line. All other fields are about the whole of it.
+    pub room: f32,
     /// The result.
     pub size: f32,
     /// How far a limit moved `size` in the current round.
@@ -34,6 +36,7 @@ impl Item {
             max,
             grow: 0.0,
             shrinks: false,
+            room: 1.0,
             size: 0.0,
             pushed: 0.0,
             frozen: false,
@@ -49,11 +52,23 @@ impl Item {
         }
     }
 
+    /// The same view when it takes up only a part of its room.
+    #[inline]
+    pub fn in_room(self, room: f32) -> Self {
+        Self { room, ..self }
+    }
+
     /// Its size when nothing is shared.
     #[inline]
     pub fn clamped(&self, v: f32) -> f32 {
         v.min(self.max).max(self.min)
     }
+}
+
+/// What a part of an item's size takes up on the line.
+#[inline]
+fn taken(item: &Item, size: f32) -> f64 {
+    f64::from(size) * f64::from(item.room)
 }
 
 /// Sets the size of each item so that together they use `space`, which leaves out gaps. Returns what is left over: negative when they don't fit.
@@ -63,7 +78,7 @@ pub(crate) fn resolve(items: &mut [Item], space: f32) -> f32 {
     let (mut can_grow, mut can_shrink) = (false, false);
     for item in &mut *items {
         item.size = item.clamped(item.base);
-        total += f64::from(item.size);
+        total += taken(item, item.size);
         can_grow |= item.grow > 0.0;
         can_shrink |= item.shrinks;
     }
@@ -71,7 +86,8 @@ pub(crate) fn resolve(items: &mut [Item], space: f32) -> f32 {
     if (growing && !can_grow) || (!growing && (!can_shrink || total == space)) {
         return (space - total) as f32;
     }
-    let weight_of = |item: &Item| f64::from(if growing { item.grow } else { item.inner });
+    let own_weight = |item: &Item| f64::from(if growing { item.grow } else { item.inner });
+    let weight_of = |item: &Item| own_weight(item) * f64::from(item.room);
 
     // Views that can't change, or whose limit already pushed them the other way, keep their size.
     let mut free = space;
@@ -84,9 +100,9 @@ pub(crate) fn resolve(items: &mut [Item], space: f32) -> f32 {
             !item.shrinks || item.base < item.size
         };
         if item.frozen {
-            free -= f64::from(item.size);
+            free -= taken(item, item.size);
         } else {
-            free -= f64::from(item.base);
+            free -= taken(item, item.base);
             weight += weight_of(item);
             left += 1;
         }
@@ -104,14 +120,14 @@ pub(crate) fn resolve(items: &mut [Item], space: f32) -> f32 {
         let mut pushed = 0.0f64;
         for item in items.iter_mut().filter(|i| !i.frozen) {
             let change = if weight > 0.0 {
-                share * weight_of(item) / weight
+                share * own_weight(item) / weight
             } else {
                 0.0
             };
             let target = (f64::from(item.base) + change) as f32;
             item.size = item.clamped(target);
             item.pushed = item.size - target;
-            pushed += f64::from(item.pushed);
+            pushed += taken(item, item.pushed);
         }
         // Freeze the views on the side where limits matter more, and share again among the rest.
         weight = 0.0;
@@ -123,13 +139,13 @@ pub(crate) fn resolve(items: &mut [Item], space: f32) -> f32 {
             };
             if item.frozen {
                 left -= 1;
-                free += f64::from(item.base) - f64::from(item.size);
+                free += taken(item, item.base) - taken(item, item.size);
             } else {
                 weight += weight_of(item);
             }
         }
     }
-    let used: f64 = items.iter().map(|i| f64::from(i.size)).sum();
+    let used: f64 = items.iter().map(|i| taken(i, i.size)).sum();
     (space - used) as f32
 }
 
@@ -227,6 +243,32 @@ mod tests {
         let (sizes, left) = sizes(vec![padded, auto(100.0, 0.0)], 80.0);
         assert_eq!(sizes[0], 80.0);
         assert!(left.abs() < 1e-3 && sizes[1].abs() < 1e-3);
+    }
+
+    #[test]
+    fn a_part_of_the_room() {
+        let folded = |item: Item, room| item.in_room(room);
+        // It is as large as it will be once it takes up all of its room, and the others have what it leaves.
+        let half = folded(Item::new(40.0, 0.0, 0.0, f32::NAN), 0.5);
+        assert_eq!(
+            sizes(vec![half, fill(1.0, 0.0)], 100.0),
+            (vec![40.0, 80.0], 0.0)
+        );
+        let (shared, left) = sizes(vec![folded(fill(1.0, 0.0), 0.25), fill(1.0, 0.0)], 100.0);
+        assert_eq!((shared, left), (vec![80.0, 80.0], 0.0));
+        // Alone, it takes only its part of the space, too.
+        assert_eq!(
+            sizes(vec![folded(fill(1.0, 0.0), 0.25)], 100.0),
+            (vec![100.0], 75.0)
+        );
+        // When there isn't enough, those that take up more give way more.
+        let (shared, left) = sizes(vec![folded(auto(100.0, 0.0), 0.5), auto(100.0, 0.0)], 75.0);
+        assert_eq!((shared, left), (vec![50.0, 50.0], 0.0));
+        let gone = folded(auto(100.0, 0.0), 0.0);
+        assert_eq!(
+            sizes(vec![gone, auto(100.0, 0.0)], 100.0),
+            (vec![100.0, 100.0], 0.0)
+        );
     }
 
     #[test]

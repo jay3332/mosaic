@@ -115,7 +115,7 @@ fn y_word(align: Align) -> &'static str {
     match align {
         Align::Center => "center",
         Align::End | Align::BottomStart | Align::Bottom | Align::BottomEnd => "end",
-        Align::Stretch => "stretch",
+        Align::Stretch => "normal",
         Align::Baseline => "first baseline",
         _ => "start",
     }
@@ -163,11 +163,17 @@ fn words(html: &mut String, words: &Words) {
     }
 }
 
+/// A GIF of this size with one pixel in it. Browsers don't agree about the natural size of an SVG file.
 fn picture(size: Size) -> String {
-    format!(
-        "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='{}' height='{}'/%3E",
-        size.width, size.height
-    )
+    let mut bytes = b"GIF89a".to_vec();
+    bytes.extend((size.width as u16).to_le_bytes());
+    bytes.extend((size.height as u16).to_le_bytes());
+    bytes.extend([0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
+    bytes.extend([2, 2, 0x44, 1, 0, 0x3b]);
+    bytes.iter().fold("data:image/gif,".to_string(), |mut url, byte| {
+        let _ = write!(url, "%{byte:02x}");
+        url
+    })
 }
 
 /// Classes and inline style of one element.
@@ -362,6 +368,7 @@ fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
     let mut look = Look::new("m C L");
     if let Some(align) = style.align {
         look.set("align-items", x_word(align));
+        doesnt_stretch(&mut look, align);
     }
     for (name, gap) in [("--gx", gaps.width), ("--gy", gaps.height)] {
         if gap > 0.0 {
@@ -429,6 +436,13 @@ fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
     look
 }
 
+/// Says so on a column, box or grid that doesn't stretch its children sideways.
+fn doesnt_stretch(look: &mut Look, align: Align) {
+    if x_word(align) != "stretch" {
+        look.add("al");
+    }
+}
+
 /// How a container places its children.
 fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
     let gap = style.gap;
@@ -455,6 +469,7 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
             look.set("gap", format_args!("{gap}px"));
             if let Some(align) = align {
                 look.set("align-items", x_word(align));
+                doesnt_stretch(look, align);
             }
             justify(&mut look.css, style.justify);
         }
@@ -471,6 +486,7 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
                     },
                 );
                 look.set("justify-items", x_word(align));
+                doesnt_stretch(look, align);
             }
         }
         NodeKind::Grid => {
@@ -479,6 +495,7 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
             if let Some(align) = align {
                 look.set("align-items", y_word_in_cell(align));
                 look.set("justify-items", x_word(align));
+                doesnt_stretch(look, align);
                 if align == Align::Baseline {
                     look.add("bl");
                 }
@@ -520,6 +537,144 @@ fn has_width_limits(style: &LayoutStyle) -> bool {
         || (style.aspect > 0.0 && (set(style.min_height) || set(style.max_height)))
 }
 
+/// Whether a view in a scroll, or in a row, column or flow in it, has a height that a browser only finds when the height of the scroll is
+/// known. `main` is the main axis of its parent, and `direct` says that this is the scroll.
+fn asks_height(arena: &Arena, id: u32, main: char, direct: bool) -> bool {
+    let node = &arena.nodes[id as usize];
+    let style = &node.style;
+    let filled = style.fill > 0.0 && main != 'x';
+    if matches!(style.height, Extent::Ratio(_)) && !filled {
+        return true;
+    }
+    let children = || node.children.iter().copied();
+    if direct && child_facts(node, facts(arena, id), main).fills_y {
+        // Its least height isn't that of its content.
+        let is_loose = |node: &Node| {
+            !node.style.min_height.is_nan() || node.kind == Some(NodeKind::Icon)
+        };
+        let is_box = node.kind == Some(NodeKind::Box);
+        if is_loose(node) || (is_box && children().any(|c| is_loose(&arena.nodes[c as usize]))) {
+            return true;
+        }
+    }
+    let given = !filled && (matches!(style.height, Extent::Px(_)) || has_ratio(node));
+    if given {
+        return false;
+    }
+    match node.kind {
+        Some(NodeKind::Column) => {
+            // Shares of what is left differ from shares of everything, unless one view gets all of it.
+            let weights = children().filter_map(|c| weight_y(arena, c));
+            weights.clone().count() > 1
+                || weights.clone().any(|w| w < 1.0)
+                || children().any(|c| asks_height(arena, c, 'y', false))
+        }
+        Some(NodeKind::Row | NodeKind::Flow) => {
+            children().any(|c| asks_height(arena, c, 'x', false))
+        }
+        _ => false,
+    }
+}
+
+/// The weight with which a view fills the height of a column.
+fn weight_y(arena: &Arena, id: u32) -> Option<f32> {
+    let node = &arena.nodes[id as usize];
+    if !child_facts(node, facts(arena, id), 'y').fills_y {
+        None
+    } else if node.style.fill > 0.0 {
+        Some(node.style.fill)
+    } else if let Extent::Fill(weight) = node.style.height {
+        Some(weight)
+    } else {
+        Some(1.0)
+    }
+}
+
+/// The same for a direct child of a scroll that scrolls sideways, and its width.
+fn asks_width(arena: &Arena, id: u32, main: char) -> bool {
+    let node = &arena.nodes[id as usize];
+    let style = &node.style;
+    (matches!(style.width, Extent::Ratio(_)) && !(style.fill > 0.0 && main == 'x'))
+        || (child_facts(node, facts(arena, id), main).fills_x && !style.min_width.is_nan())
+}
+
+/// A scroll is up to three elements: the view, what scrolls, and the container of the children.
+fn scroll(arena: &Arena, id: u32, mut look: Look, html: &mut String, gaps: Size) {
+    let node = &arena.nodes[id as usize];
+    let style = &node.style;
+    let children = &node.children;
+    let mut fills_y = false;
+    for &child in children {
+        fills_y |= child_facts(&arena.nodes[child as usize], facts(arena, child), 'y').fills_y;
+    }
+    let by_height = || children.iter().any(|&c| asks_height(arena, c, 'y', true));
+    let by_width = || children.iter().any(|&c| asks_width(arena, c, main_axis(node)));
+    let (scroller, inner, one) = match style.axis {
+        Axis::Vertical => ("Sy", "C Y", by_height()),
+        Axis::Horizontal => ("Sx", "R X", by_width()),
+        Axis::Both => (
+            "Sy Sb",
+            "C Y Z",
+            children.len() > 1
+                || by_height()
+                || by_width()
+                || children.iter().any(|&c| {
+                    let child = &arena.nodes[c as usize].style;
+                    child.align_self.is_some() || !child.min_width.is_nan()
+                }),
+        ),
+    };
+    let mut container = Look::new(inner);
+    edges(&mut container.css, "padding", "", style.pad);
+    // Two elements are enough where the least size of the view doesn't come from its content in another way.
+    let parent = node.parent.and_then(|p| arena.nodes[p as usize].kind);
+    let short = !one
+        && style.axis == Axis::Vertical
+        && !children.is_empty()
+        && (style.min_height.is_nan() || !fills_y)
+        && match parent {
+            None | Some(NodeKind::Column | NodeKind::Layer) => true,
+            Some(NodeKind::Row | NodeKind::Flow) => style.max_width.is_nan(),
+            _ => false,
+        };
+    if one {
+        // Views stick to the edge itself, not to the padding.
+        container.add(scroller);
+        for (name, pad, axis) in [
+            ("--kt", style.pad.top, Axis::Horizontal),
+            ("--kb", style.pad.bottom, Axis::Horizontal),
+            ("--ks", style.pad.start, Axis::Vertical),
+            ("--ke", style.pad.end, Axis::Vertical),
+        ] {
+            if pad > 0.0 && style.axis != axis {
+                container.set(name, format_args!("-{pad}px"));
+            }
+        }
+    } else {
+        container.add("m");
+        if fills_y && style.axis != Axis::Horizontal {
+            container.add("fy");
+        }
+    }
+    if short {
+        look.add(scroller);
+    } else {
+        look.add("scroll");
+        if style.axis != Axis::Vertical {
+            look.add("cut");
+        }
+    }
+    *html += &look.open("div", "");
+    if !short && !one {
+        *html += &Look::new(scroller).open("div", "");
+    }
+    *html += &container.open("div", " data-in");
+    for &child in children {
+        element(arena, child, gaps, html);
+    }
+    *html += if short || one { "</div></div>" } else { "</div></div></div>" };
+}
+
 /// `gaps` is what a layer leaves free at the edges of the window.
 fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
     let node = &arena.nodes[id as usize];
@@ -545,28 +700,8 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
             return;
         }
         NodeKind::Scroll => {
-            look.add("scroll");
-            let mut scroller = Look::new(match style.axis {
-                Axis::Vertical => "C Sy",
-                Axis::Horizontal => "R Sx",
-                Axis::Both => "C Sy Sb",
-            });
-            if style.axis != Axis::Vertical {
-                look.add("cut");
-            }
-            edges(&mut scroller.css, "padding", "", style.pad);
-            // Views stick to the edge itself, not to the padding.
-            for (name, pad, axis) in [
-                ("--kt", style.pad.top, Axis::Horizontal),
-                ("--kb", style.pad.bottom, Axis::Horizontal),
-                ("--ks", style.pad.start, Axis::Vertical),
-                ("--ke", style.pad.end, Axis::Vertical),
-            ] {
-                if pad > 0.0 && style.axis != axis {
-                    scroller.set(name, format_args!("-{pad}px"));
-                }
-            }
-            inner = Some(scroller);
+            scroll(arena, id, look, html, gaps);
+            return;
         }
         NodeKind::Grid if matches!(style.columns, Tracks::Fit(_)) && has_width_limits(style) => {
             look.add("limit");
@@ -767,7 +902,9 @@ fn main() {
     while page < first + count {
         let end = (page + per_page).min(first + count);
         let mut html = String::from("<!doctype html><meta charset=utf-8><style>\n");
+        html += "@layer{";
         html += style_sheet();
+        html += "}\n";
         // Text is made of boxes of a known size, so that the comparison doesn't depend on fonts.
         html += "body{margin:0;font-size:0;line-height:0;word-spacing:4px}\n.window{position:absolute;left:0;top:0}\n";
         html += ".window i{display:inline-block}\n.window .L{position:absolute;inset-inline-start:60px;inset-block-start:30px}\n";

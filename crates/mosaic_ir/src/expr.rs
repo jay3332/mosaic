@@ -382,6 +382,8 @@ pub struct Arm {
 }
 
 /// A pattern, with every name resolved.
+///
+/// For a value of a refinement type, constants, ranges, cases and tuples are those of its base.
 #[derive(Clone, Debug)]
 pub enum Pattern {
     /// Matches everything.
