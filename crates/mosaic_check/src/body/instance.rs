@@ -88,7 +88,9 @@ impl<'a> Checker<'a> {
         }
         match &mut decl.kind {
             CellKind::State(slot) | CellKind::Computed(slot) => *slot = code,
-            CellKind::Async { call, fallible: f } => {
+            CellKind::Async {
+                call, fallible: f, ..
+            } => {
                 *call = code;
                 *f = fallible;
             }

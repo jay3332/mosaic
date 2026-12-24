@@ -26,6 +26,7 @@ mod simplify;
 mod tail;
 mod value;
 mod views;
+mod waits;
 
 use std::cell::Cell;
 
@@ -33,7 +34,7 @@ use mosaic_base::IndexVec;
 
 use crate::{
     Code, CompId, Component, Expr, FuncBody, FuncId, Local, LocalId, Optimize, Program, effects,
-    mono,
+    mono, text,
     visit::{VisitorMut, write},
 };
 use constants::Constants;
@@ -98,6 +99,9 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
     if options.level == OptLevel::None || generic {
         return program;
     }
+    // For programs that don't come from `mono`.
+    text::record(&mut program);
+    waits::mark(&mut program);
     // Evaluating constants all over a program can't take longer than this.
     let left = Cell::new(options.steps.saturating_mul(200));
     if options.level == OptLevel::Dev {
@@ -127,6 +131,9 @@ pub fn opt(mut program: Program, options: &OptOptions) -> Program {
             }
             before = after;
         }
+    }
+    waits::settle(&mut program);
+    if options.level == OptLevel::Release {
         effects::compute(&mut program);
     }
     program

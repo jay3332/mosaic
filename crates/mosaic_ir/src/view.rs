@@ -97,6 +97,8 @@ pub enum CellKind {
         call: Code,
         /// `Load` case that holds the result type, and whether the call gives a `Result`.
         fallible: bool,
+        /// What the text of the program says about it. There after `mono`.
+        text: Option<Box<LoadText>>,
     },
     /// The last `ready` value of an [`CellKind::Async`] cell, as an optional.
     LastValue(CellId),
@@ -118,6 +120,16 @@ pub enum CellKind {
     SelfHeight,
     /// A fact about the surroundings: `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`.
     Environment(Symbol),
+}
+
+/// What decides when an `async computed` runs. It comes from the text of the program (see [`crate::text`]), so it can't be found out again once
+/// the call has been optimized.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct LoadText {
+    /// Its inputs, in the order of the cells: it runs again when the value of one differs from the one that it had when the last run started.
+    pub inputs: Vec<CellId>,
+    /// It isn't started before the size of the instance is known.
+    pub waits: bool,
 }
 
 /// A property.

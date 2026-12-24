@@ -184,7 +184,7 @@ impl<'a> Validator<'a> {
                     });
                 }
             }
-            CellKind::Async { call, fallible } => {
+            CellKind::Async { call, fallible, .. } => {
                 let ty = call.expr.ty;
                 self.code(at, call, ty);
                 let fits = match program.types.get(ty) {

@@ -489,6 +489,7 @@ pub fn sample() -> Sample {
         CellKind::Async {
             call,
             fallible: true,
+            text: None,
         },
     );
     let last = b.cell(page, "loaded.value", maybe_int, CellKind::LastValue(loaded));

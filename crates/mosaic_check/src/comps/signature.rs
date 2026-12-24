@@ -347,6 +347,7 @@ impl<'a> Checker<'a> {
                     true => CellKind::Async {
                         call: no_code(decl.value.span),
                         fallible: false,
+                        text: None,
                     },
                     false => CellKind::Computed(no_code(decl.value.span)),
                 };

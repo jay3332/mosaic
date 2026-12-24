@@ -644,6 +644,7 @@ impl Lower {
                         MemberKind::Computed { is_async: true, .. } => CellKind::Async {
                             call: self.code(&mut env, &decl.value, None),
                             fallible: false,
+                            text: None,
                         },
                         _ => CellKind::Computed(self.code(&mut env, &decl.value, Some(ty))),
                     };
