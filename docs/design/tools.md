@@ -1,0 +1,101 @@
+# Tools
+
+One program, `mosaic`, does everything. It is used by people in a terminal, by editors (`mosaic lsp`) and by coding agents (`mosaic mcp`, or the commands with `--json`). All three use the same code in `mosaic_tools`, so they always agree.
+
+What agents need that people don't is in the design from the start: answers that fit in few tokens, exact fixes instead of advice, a way to *see* the interface, a way to try it, and a way to learn what an edit changed by accident.
+
+## Commands
+
+| Command | Does |
+|---|---|
+| `mosaic new <name> [--template app\|site\|terminal\|library]` | Makes a package that runs |
+| `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes |
+| `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely |
+| `mosaic fmt [path]` | Formats. `--check` only reports |
+| `mosaic run [path] [--target native\|web\|terminal]` | Runs with hot reload: edits appear while state stays |
+| `mosaic test [path] [filter]` | Runs `test` blocks |
+| `mosaic build [--target …] [--optimize …] [--lib]` | Makes something to ship, and says how large each part is |
+| `mosaic render <what>` | A PNG of a component |
+| `mosaic tree <what>` | The same as text: every view with its box, role, words and problems |
+| `mosaic try <what> '<actions>'` | Does things to it, then shows what changed |
+| `mosaic diff [ref]` | What behaves differently since a commit |
+| `mosaic why <place>` | Why a view has a size, color or value, or why it updated |
+| `mosaic explore <what>` | Variants side by side, ranked |
+| `mosaic prove [path]` | Specs: proved, refuted with an example, or unknown |
+| `mosaic bench [path]` | Budgets, kernels and frame times |
+| `mosaic docs [words]` | Finds and shows documentation of the library and the package |
+| `mosaic outline [path]` | A package in as few words as possible: components with their properties and events, services, types, tokens |
+| `mosaic icons <words>` | Finds icons by meaning |
+| `mosaic explain <code>` | What a diagnostic means, with a wrong and a right example |
+| `mosaic skills [--install <folder>]` | Guides for coding agents, for this version of the language |
+| `mosaic approve` | Accepts a weakened spec or a changed picture. Asks a person at the terminal, and refuses without one |
+| `mosaic lsp`, `mosaic mcp` | Servers for editors and agents |
+
+`<what>` is `file.mos`, `file.mos:Component`, or `Component` when the name is unique. Where nothing is named, it is the app.
+
+**Common options.** `--json` gives one JSON value on standard output. `--props '{"count": 3}'` sets properties, `--size 390x844`, `--dark`, `--theme Name`, `--scale 2`, `--locale de`, `--rtl`, `--text-scale 1.5`, `--with service=Fake` change the surroundings. `--color never` and non-terminal output have no color codes.
+
+**Exit codes.** 0 is fine, 1 is a problem in the program, 2 is a wrong use of the tool, 3 is a failure of the tool itself.
+
+## Diagnostics as data
+
+```json
+{"file": "src/app.mos", "line": 12, "column": 9, "end_line": 12, "end_column": 14, "code": "type.mismatch", "severity": "error",
+ "message": "`width` needs `Extent`, but this is `int`",
+ "fixes": [{"title": "Write 320px", "certain": true, "edits": [{"file": "src/app.mos", "start": 211, "end": 214, "text": "320px"}]}]}
+```
+
+`mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest.
+
+## Seeing: `render` and `tree`
+
+`mosaic render InviteRow --size 390x844,1280x800 --dark both -o out.png` puts every combination in one labeled picture. Missing properties get sample values made from their types and names, or from `sample` tests in the file. It uses the interpreter and the software renderer, so the result is the same on every machine.
+
+`mosaic tree` answers most questions about layout for a hundredth of the tokens of a picture:
+
+```
+InviteRow 390x64
+  Row 0,0 390x64 pad 16 gap 12
+    Avatar image "Ana de Vries" 16,12 40x40
+    Text "Ana de Vries" 68,20 206x24
+    Button button "Invite" 286,10 88x44  on click
+problems: none
+```
+
+Problems it reports by itself: content outside its container or the window, overlapping text, text cut without an ellipsis, controls smaller than 24px (44px for touch), contrast below 4.5:1 as actually painted, controls without a label, things that can't be reached by keyboard, empty containers with a size.
+
+## Trying: `try`
+
+`mosaic try App 'type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s'` runs the actions in order in a live instance and prints, for each, events sent, state changed, and the difference in the tree. `--render` adds a picture at the end, or after each step. Actions: `click`, `double_click`, `hover`,
+`type`, `press`, `shortcut`, `drag`, `scroll`, `wait`, `resize`, `set property value`. A view is named by role and label, by `#id`, or by text. An action that can't be done says what there is instead.
+
+## What changed: `diff`
+
+Compares the working tree with a commit (default `HEAD`), by behavior and not by text:
+- the interface of each component: properties, events, services;
+- its picture and tree at three widths in light and dark, in every state its tests and samples reach;
+- its state graph: states and transitions added or gone;
+- specs that became weaker, budgets, and the size of the program.
+
+Things that changed though their source did not are listed first, because those are the accidents.
+
+## Why: `why`
+
+`mosaic why src/app.mos:41:12` or `mosaic why App "#save" background` prints the chain that decides a value, strongest first: the argument, templates and rules (which apply now), the component's own root, the theme, with a location for each. For `width` and `height` it prints the steps of the layout: natural size, free space, share, limits.
+`mosaic why App --updates 'click button "More"'` says which views updated and which state caused it.
+
+## Exploring: `explore`
+
+Runs an `explore` block, or one made from options (`--vary theme.look.hue=30,150,260 --vary density --across 390,1280`). The result is one picture with numbered variants, and for each the exact edit that would apply it. Before showing them it drops variants that fail the checks of `tree`, and ones that look the same as another.
+Ranking is by measurable things only: contrast, alignment (how few different edges), rhythm (distances from the spacing scale), hierarchy (one clear strongest element), balance and density. It reports the numbers; it doesn't claim taste.
+
+## Servers
+
+- `mosaic mcp` has the tools `check`, `fix`, `render` (returns an image), `tree`, `try`, `diff`, `why`, `explore`, `docs`, `outline`, `icons`, `test`, `prove`, and the skills as resources. Descriptions are short, because they are in every request.
+- `mosaic lsp` has diagnostics while typing, fixes, completion (including `.implied` members, arguments, tokens with color swatches, icons with pictures), hover, signatures, definitions, references, rename, symbols, semantic colors, inlay hints for types, folding, formatting, and a live preview.
+- Both keep the program checked in memory, so an answer after an edit takes milliseconds.
+
+## Skills
+
+`skills/` holds guides an agent reads on demand: one short entry that says what exists, and one file each for the language, layout, state and async, styling and themes, designing something good-looking, accessibility, testing, specs, interop, performance, terminal programs, web output, and moving from React, SwiftUI or Tailwind. Every code
+block in them is compiled and tested with the compiler, and every rule has the reason next to it.
