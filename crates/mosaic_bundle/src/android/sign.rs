@@ -69,16 +69,26 @@ impl fmt::Debug for Signer {
 
 impl Signer {
     pub fn read(path: &Path) -> Result<Signer, Error> {
-        let text = std::fs::read_to_string(path).map_err(|e| Error::file(path, e))?;
-        Signer::parse(&text)
+        let data = std::fs::read(path).map_err(|e| Error::file(path, e))?;
+        let text = match str::from_utf8(&data) {
+            Ok(text) => Signer::parse(text),
+            Err(_) if matches!(data[..], [0xff, 0xfe, ..] | [0xfe, 0xff, ..]) => {
+                Err("is in UTF-16, which PowerShell writes. Save the file as UTF-8")
+            }
+            Err(_) => Err(
+                "isn't in the form of PEM. For a store (.jks, .p12), set MOSAIC_ANDROID_KEYSTORE instead, MOSAIC_ANDROID_KEY_ALIAS and \
+                 MOSAIC_ANDROID_KEYSTORE_PASSWORD",
+            ),
+        };
+        text.map_err(|why| Error::Key(format!("in {} {why}", path.display())))
     }
 
-    fn parse(text: &str) -> Result<Signer, Error> {
-        let wrong = |why: &str| Error::Key(why.to_owned());
+    /// The error never says anything from the text.
+    fn parse(text: &str) -> Result<Signer, &'static str> {
         let (mut key, mut certificates) = (None, Vec::new());
         let mut rest = text;
         while let Some((_, after)) = rest.split_once("-----BEGIN ") {
-            let damaged = || wrong("is damaged");
+            let damaged = || "is damaged";
             let (kind, after) = after.split_once("-----").ok_or_else(damaged)?;
             let (body, after) = after.split_once("-----END ").ok_or_else(damaged)?;
             rest = after;
@@ -86,28 +96,31 @@ impl Signer {
                 "PRIVATE KEY" | "RSA PRIVATE KEY" if !body.contains(':') => {
                     let data = from_base64(body).ok_or_else(damaged)?;
                     let read = Key::read(&data);
-                    key = Some(read.ok_or_else(|| {
-                        wrong("isn't one for RSA with at least 1024 bits, or is damaged")
-                    })?);
+                    key = Some(
+                        read.ok_or("isn't one for RSA with at least 1024 bits, or is damaged")?,
+                    );
                 }
                 "CERTIFICATE" => certificates.push(from_base64(body).ok_or_else(damaged)?),
                 "ENCRYPTED PRIVATE KEY" | "PRIVATE KEY" | "RSA PRIVATE KEY" => {
-                    return Err(wrong(
+                    return Err(
                         "needs a password in this form. Use a store of `keytool` for it, with MOSAIC_ANDROID_KEYSTORE",
-                    ));
+                    );
+                }
+                "EC PRIVATE KEY" | "DSA PRIVATE KEY" => {
+                    return Err(
+                        "isn't one for RSA. Another kind needs a store, with MOSAIC_ANDROID_KEYSTORE",
+                    );
                 }
                 _ => {}
             }
         }
-        let key = key.ok_or_else(|| wrong("isn't in its file"))?;
+        let key = key.ok_or("isn't there: the file has no `BEGIN PRIVATE KEY`")?;
         let first = certificates
             .first()
-            .ok_or_else(|| wrong("has no certificate in its file"))?;
-        let public = Certificate::read(first).ok_or_else(|| wrong("has a damaged certificate"))?;
+            .ok_or("has no certificate, which has to be in the same file")?;
+        let public = Certificate::read(first).ok_or("has a damaged certificate")?;
         if public.key != key.public() {
-            return Err(wrong(
-                "and the first certificate in its file don't belong together",
-            ));
+            return Err("doesn't belong to the first certificate in the file");
         }
         Ok(Signer { key, certificates })
     }
@@ -421,7 +434,38 @@ mod tests {
             text.replacen("MII", "AAA", 1),
         ] {
             let error = Signer::parse(&wrong).unwrap_err();
-            assert!(!format!("{error} {error:?}").contains(secret));
+            assert!(!error.contains(secret));
+        }
+    }
+
+    #[test]
+    fn messages_say_which_file_and_what_to_do() {
+        let folder = crate::tool::Folder::new().unwrap();
+        let path = folder.path().join("my key.pem");
+        let units: Vec<u8> = "\u{feff}-----BEGIN"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        for (data, wanted) in [
+            (&b""[..], "BEGIN PRIVATE KEY"),
+            (
+                b"-----BEGIN EC PRIVATE KEY-----\nSECRET\n-----END EC PRIVATE KEY-----",
+                "KEYSTORE",
+            ),
+            (
+                b"-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----",
+                "RSA",
+            ),
+            (b"0\x82\x0a\xf0SECRET", "KEYSTORE"),
+            (&units, "UTF-8"),
+        ] {
+            std::fs::write(&path, data).unwrap();
+            let error = Signer::read(&path).unwrap_err().to_string();
+            assert!(
+                error.contains("my key.pem") && error.contains(wanted),
+                "{error}"
+            );
+            assert!(!error.contains("SECRET"), "{error}");
         }
     }
 }
