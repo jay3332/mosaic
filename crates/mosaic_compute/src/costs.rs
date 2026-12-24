@@ -127,7 +127,7 @@ impl Costs {
             out.push_str(&hex(*key));
             for part in [cost.one, cost.many, cost.card] {
                 out.push(' ');
-                out.push_str(&((part * 1000.0) as u64).to_string());
+                out.push_str(&((part * 1000.0).round() as u64).to_string());
             }
             out.push('\n');
         }
@@ -179,6 +179,15 @@ mod tests {
             costs.set(i, cost);
         }
         assert_eq!(costs.0.len(), MOST);
+    }
+
+    /// Numbers that are read and written again and again stay the same.
+    #[test]
+    fn a_text_stays_as_it_is() {
+        for picoseconds in (2_053_000..2_054_000).chain(0..1000) {
+            let text = format!("0000000000000007 {picoseconds} 0 1000\n");
+            assert_eq!(Costs::read(&text).write(), text);
+        }
     }
 
     #[test]
