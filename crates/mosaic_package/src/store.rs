@@ -612,7 +612,11 @@ pub fn same_repository(url: &str) -> String {
             let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
             format!("{scheme}://{}{path}", host.to_lowercase())
         }
-        None => url.to_owned(),
+        // `git@github.com:ana/charts`
+        None => match url.split_once(':') {
+            Some((host, path)) => format!("{}:{path}", host.to_lowercase()),
+            None => url.to_owned(),
+        },
     }
 }
 

@@ -665,6 +665,14 @@ fn addresses_of_the_same_repository() {
         same("https://GitHub.com/ana/charts.git"),
         same("https://github.com/ana/charts/")
     );
+    assert_eq!(
+        same("git@GitHub.com:ana/charts.git"),
+        same("git@github.com:ana/charts")
+    );
+    assert_ne!(
+        same("git@github.com:ana/charts"),
+        same("git@github.com:Ana/charts")
+    );
     assert_ne!(
         same("https://github.com/ana/charts"),
         same("https://github.com/Ana/charts")
