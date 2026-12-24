@@ -5,7 +5,8 @@ The design it restates is in [`docs/design`](../docs/design), and places where t
 
 ```sh
 make            # dist/index.pdf
-make check      # runs the grammar over the library, the examples and the text, and looks for broken references
+make tables     # makes the tables in the appendices again after the library or the compiler changed
+make check      # runs the grammar over the library, the examples and the text, checks the model, the tables and all references
 ```
 
 This needs [Typst](https://typst.app) 0.14 or later, or Python with its package (`pip install typst`). `make check` always needs the package.
@@ -17,6 +18,10 @@ This needs [Typst](https://typst.app) 0.14 or later, or Python with its package 
 | `src/lib/spec.typ` | Notation for chapters. The top of the file explains every helper with an example |
 | `src/lib/` | How it is done: page design, grammar, rules, collected lists |
 | `check_grammar.py` | Reads the productions out of the chapters and runs them as a parser |
+| `model/turns.py` | Chapter 14 and the tasks of chapter 15 as a small program, each algorithm one function |
+| `model/check_turns.py` | Runs difficult programs and random ones on the model. `-v NAME` shows what one of them does, step by step |
+| `model/scenarios/` | The same programs in Mosaic, each with the lines that it must print. Every implementation has to pass them |
+| `properties.py`, `diagnostics.py` | Make the tables of appendices B and C from the library, the crates and the design, in `src/generated/` (`make tables`) |
 | `build.py` | Builds without the `typst` command, also single chapters (`--only 04`) and pictures of pages (`--png DIR`) |
 | `assets/` | Fonts (Source Sans 3 and JetBrains Mono, both under the SIL Open Font License), banner, syntax highlighting |
 

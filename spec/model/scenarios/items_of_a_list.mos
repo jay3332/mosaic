@@ -1,0 +1,45 @@
+/// Items that are gone are removed from the last to the first, then the new ones are made, then the others get their new values.
+component App {
+  state names = ["a", "b", "c", "d"]
+  Column {
+    Button(on click => names = ["e", "d", "b", "f"]) { "change" }
+    for (i, name) in names.enumerated() key name { Item(name: name, at: i) }
+  }
+}
+
+component Item {
+  property name: string
+  property at: int
+  state made = say("make $name")
+  Text(name, on disappear => print("remove $name"))
+  watch at { print("$name is at $at") }
+}
+
+func say(text: string) -> int {
+  print(text)
+  return 0
+}
+
+test "the items of a list change" {
+  let view = render App()
+  print("--")
+  view.find(.button, "change").click()
+}
+
+/* log
+make a
+make b
+make c
+make d
+--
+remove c
+remove a
+make e
+make f
+d is at 1
+b is at 2
+remove f
+remove b
+remove d
+remove e
+*/

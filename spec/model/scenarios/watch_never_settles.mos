@@ -1,0 +1,16 @@
+/// Each run of the watch is a reason for the next one, so the program stops. The second click has no effect any more.
+component App {
+  state n = 0
+  Button(on click => n += 1) { "add" }
+  watch n { n += 1 }
+}
+
+test "a watch never settles" {
+  let view = render App()
+  view.find(.button, "add").click()
+  print("never")
+}
+
+/* log
+stops: turn.endless
+*/

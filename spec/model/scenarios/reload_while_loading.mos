@@ -1,0 +1,47 @@
+/// `reload()` only asks. Asking twice in a turn gives one new run, and the value that was ready stays.
+component App {
+  consume clock
+  state runs = 0
+  async computed data = fetch()
+  Button(on click {
+    data.reload()
+    data.reload()
+    print("asked while it is ${name(data)}")
+  }) { "again" }
+
+  watch data { print("now it is ${name(data)}, and the last value is ${data.value ?? 0}") }
+
+  async func fetch() -> int {
+    runs += 1
+    let run = runs
+    print("run $run")
+    await clock.sleep(100ms)
+    return run
+  }
+}
+
+func name(load: Load<int, never>) -> string = match load {
+  case ready(n) => "ready with $n"
+  case _ => "loading"
+}
+
+test "reload while something loads" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(50ms)
+  view.find(.button, "again").click()
+  clock.advance(100ms)
+  view.find(.button, "again").click()
+  clock.advance(100ms)
+}
+
+/* log
+run 1
+asked while it is loading
+run 2
+now it is ready with 2, and the last value is 2
+asked while it is ready with 2
+run 3
+now it is loading, and the last value is 2
+now it is ready with 3, and the last value is 3
+*/

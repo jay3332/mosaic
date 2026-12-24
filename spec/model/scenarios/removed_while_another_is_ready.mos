@@ -1,0 +1,46 @@
+/// Two tasks get ready at once. The first one takes away the component of the second, but views follow only when no task is ready.
+component App {
+  consume clock
+  state wait: (async () -> void)? = none
+  Column {
+    Button(on click {
+      let t = spawn load()
+      spawn close_after(async () => await t)
+      wait = async () => await t
+    }) { "go" }
+    if let wait = wait { Item(wait: wait) }
+  }
+
+  async func load() { await clock.sleep(100ms) }
+  async func close_after(end: async () -> void) {
+    await end()
+    wait = none
+    print("closed")
+  }
+}
+
+component Item {
+  property wait: async () -> void
+  consume clock
+  "item"
+  mount {
+    defer print("the item ends")
+    await wait()
+    print("the item goes on")
+    await clock.sleep(100ms)
+    print("never")
+  }
+}
+
+test "a component is removed while its task is ready" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "go").click()
+  clock.advance(200ms)
+}
+
+/* log
+closed
+the item goes on
+the item ends
+*/

@@ -1,0 +1,92 @@
+/// Everything that happens when things are made and removed.
+component App {
+  state open = true
+  Column {
+    Button(on click => open = false) { "close" }
+    if open {
+      Part(name: "outer") {
+        Part(name: "a")
+        if open {
+          Text("text", on disappear => print("text: disappear"))
+          Part(name: "b")
+        }
+      }
+    }
+  }
+}
+
+component Part {
+  property name: string
+  property children: View
+  consume clock
+  state made = say("$name: state")
+  async computed loaded = wait("load")
+
+  Column(on disappear => print("$name: column disappears")) {
+    children
+    Text(name, on appear => print("$name: appear"), on disappear => print("$name: disappear"))
+  }
+
+  mount {
+    defer print("$name: first defer")
+    defer print("$name: second defer")
+    print("$name: mount")
+  }
+  mount { await wait("task") }
+
+  async func wait(what: string) {
+    print("$name: $what starts")
+    defer print("$name: $what ends")
+    await clock.sleep(1s)
+  }
+}
+
+func say(text: string) -> int {
+  print(text)
+  return 0
+}
+
+test "the order of making and removing" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  print("--")
+  view.find(.button, "close").click()
+}
+
+/* log
+outer: state
+outer: load starts
+a: state
+a: load starts
+b: state
+b: load starts
+outer: mount
+outer: task starts
+a: mount
+a: task starts
+a: appear
+b: mount
+b: task starts
+b: appear
+outer: appear
+--
+b: task ends
+b: load ends
+b: disappear
+b: column disappears
+b: second defer
+b: first defer
+text: disappear
+a: task ends
+a: load ends
+a: disappear
+a: column disappears
+a: second defer
+a: first defer
+outer: task ends
+outer: load ends
+outer: disappear
+outer: column disappears
+outer: second defer
+outer: first defer
+*/

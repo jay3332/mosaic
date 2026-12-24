@@ -2,23 +2,381 @@
 
 = Components and state <components>
 
-The members of a component, when an instance exists, and what belongs to it.
-Properties, events, `bind`, state, computed values, contexts, `watch`, `mount`, children and slots, and generic components.
+A component describes a part of the screen: what it is given, what it remembers, what it tells its parent, and which views it shows.
+This chapter defines the members of a component and the life of an instance. #Sec("views") defines the views.
 
 == Instances <components-instances>
 
+A #term[component] is declared with `component` (#sec("grammar-components")).
+A call of it, such as `Counter(step: 2)`, is a #term[view]: a value that describes something to show.
+Where the program shows that value, it makes an #term[instance] of the component. Two places that show it make two instances, and each has everything below for itself:
+
+- one cell for each property, state, computed value and consumed name (#sec("execution-cells")),
+- the tasks that its code has started and that haven't ended (#sec("async-tasks")),
+- the views that its body shows.
+
+The declarations in the body are the component's members.
+The instance whose code shows an instance is its #term[owner]. The instance around it on the screen is its #term[parent].
+They are often the same, but not for what is passed to another component: in `Card { Chart() }`, the owner of the chart is the component where this is written, and the chart is inside the card.
+
+Members can be written in any order and mixed with views. A member can be used before the place where it is declared; the first value of a `state` is the exception (#sec("components-state")).
+
+*Names.* The members of a component share one set of names. Within the component a name means, in this order: a local name or parameter; a group of tokens such as `color` (#sec("style-tokens")); a member; a name of the module (#sec("declarations-lookup")).
+`self.name` always means the member. `self` alone isn't a value.
+
+#error-rule("component.duplicate_member")[Two members have the same name.]
+#error-rule("component.self")[`self` is used in a component without a member name after it, other than in a spec.]
+
+*The root view.* The views in the body of a component are its root block. It must show exactly one thing, the #term("root view")[root view]:
+
++ Of the statements among the members, exactly one isn't a `let`. This is the root statement.
++ The root statement is a call of a component, a string, a call of a function that returns a `View` and whose own result fits this list, or an `if`, `match` or `provide`.
++ Each block of such an `if`, `match` or `provide` holds `let`s and at most one other statement, which fits this list too.
+
+A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches.
+
+#error-rule("component.root")[A component shows no view, two views next to each other, a `for`, or a `View` that was passed to it, where its root view belongs.]
+
+#example[The first component is right. The second one needs a `Column` around its views.
+```mosaic
+component Notice {
+  property text: string = ""
+  if text != "" { Text(text) }
+}
+```
+```mosaic-part
+component Pair { "one"  "two" }        // error component.root
+```]
+
+#open("The design says \"exactly one root view\" and names `if`, `match` and `provide`. It doesn't say what happens with `for`, or with a slot such as `children`, as the root. Both can show any number of views, so arguments for the root view would have no place to go. They are errors here.")
+
+=== Making and removing instances <components-life>
+
+#algorithm("Make an instance", takes: [a component, arguments and a place on the screen])[
+  + Set the properties to the arguments. A property without one gets its default.
+  + Connect every consumed name with its provider (#sec("components-contexts")).
+  + Give each `state` its first value, in the order of the declarations.
+  + Show the root block: make its views from first to last. Each view is made completely, with everything inside it, before the next.
+  + For each `watch`, remember what its expression is now.
+  + After the next layout, run each `mount`, in the order of the declarations (#sec("components-effects")).
+]
+
+Its `async computed` values start later in the same turn (#sec("execution-turns")).
+
+#algorithm("Remove an instance", takes: [an instance])[
+  + Remove what its views show, from last to first, and each thing's contents before the thing itself.
+  + Cancel its tasks, the newest first (#sec("async-cancellation")).
+  + Send `disappear` to the views it owned that listen to it, in reverse tree order.
+  + Run the `defer`s of every `mount` that has ended, the last `mount` first, and in it the last `defer` first.
+]
+
+The two never overlap for two instances that are not inside each other: one is finished before the next starts.
+
+Code of a removed instance can still run in two cases: a `defer` during the removal, and a function value that something else has kept, such as the one behind an "Undo" button.
+Such code reads the values that the cells had last, and can write them. Nothing shows them any more, no `watch` starts, and an event that it sends has no effect.
+A task that it starts runs until its first wait and is cancelled there.
+
+#open("The mail example stores `run: () => mail.move(id, to: \"inbox\")` in a service and then removes the component that wrote it. The design doesn't say what such a function sees afterwards. Here it sees the last values.")
+
 == Properties and slots <components-properties>
+
+A #term[property] is a value that comes from the owner. The component can read it, but not change it.
+Whenever the owner's views are updated, the property gets the new value of its argument (#sec("execution-updates")).
+
+#infer(
+  name: "C-Call",
+  $"component" C #code("{") #code("property") p_i : T_i ... #code("}")$,
+  $Gamma tack e_i : T_i "for each given" p_i$,
+  $"each other" p_i "has a default"$,
+  $Gamma tack C#code("(") p_1 #code(":") e_1 #code(",") ... #code(")") : code("View")$,
+)
+
+In words: a call of a component is a `View` if each argument fits the type of its property and every property without a default has an argument.
+Implicit conversions apply (#sec("types-conversions")).
+
+- The first property declared may be given without its name, as the first argument: `Text("Hi")`. All others need their name.
+- Arguments are evaluated in the order in which they are written.
+- What isn't the name of a property is an argument for the root view (#sec("views-arguments")).
+- A default may use constants, tokens, pure functions, other properties and consumed contexts, but no state and no computed value. While no argument is given it acts like a computed value: it follows the properties it uses. Defaults can't use each other in a circle.
+
+#error-rule("component.missing_property")[A property without a default has no argument.]
+#error-rule("component.unknown_argument")[An argument's name is neither a property of the component nor a universal argument.]
+#error-rule("component.duplicate_argument")[An argument is given twice, or children are given both in braces and as `children:`.]
+#error-rule("component.default")[The default of a property uses a state, a computed value or a service.]
+#error-rule("component.assign_property")[A property is assigned to.]
+
+*Children and slots.* A property whose type is `View`, `View?`, or a function that returns `View` is a #term[slot].
+
+- What stands in braces after the call is the argument for the property named `children`, whose type must be `View` or `View?`.
+- A slot of type `View` without an argument and without a default is empty: it shows nothing. This is the only type whose properties don't need a default.
+- `View?` has the default `none` when nothing else is written, and tells whether something was given.
+- A slot is shown by naming it where a view can stand: `children`, or `row(track)` for a function.
+
+Code in a slot belongs to the component where it is written. It reads and writes that component's cells, and `self` means that component.
+But it is shown where the slot is: it gets the contexts, services and theme of that place, and inherits colors and fonts from there.
+
+#error-rule("component.no_children")[Braces with views follow a call of a component without a property `children`.]
+
+#example[The button changes `open` of `Page`, though `Card` shows it.
+```mosaic
+component Card {
+  property header: View? = none
+  property children: View
+  Column(pad: space.md) {
+    if let shown = header {
+      shown
+      Divider()
+    }
+    children
+  }
+}
+
+component Page {
+  state open = false
+  Card(header: Text("Q3")) {
+    Button(on click => open = !open) { "Details" }
+    if open { Text("12% more than in Q2") }
+  }
+}
+```]
+
+*Generic components.* `component Picker<T: Equatable>` has type parameters. They are inferred from the arguments or written, as for functions (#sec("types-generics")).
+`Picker<int>` and `Picker<string>` count as different components when views are compared (#sec("views-identity")).
 
 == Events <components-events>
 
+An #term[event] tells the owner that something happened. `event change(count: int)` declares it, and the component calls it like a function: `change(3)`. The result has the type `void`.
+
+A #term[handler] is the code after `on` in the arguments of a view: `on change(n) => total = n`.
+
+- A handler may leave out parameters at the end: `on change => save()`. `_` skips one.
+- A handler belongs to the component where it is written. It sees the current values of that component's cells, not those from when the view was made.
+- At most one handler for an event can be in the arguments of one call.
+- `event change(…)` must have a handler wherever the component is used. `event change?(…)` is optional.
+
+A call of an event runs like this:
+
++ The arguments are evaluated.
++ If there is no handler, nothing happens.
++ Otherwise the handler runs at once, as a part of the code that called the event. State that it writes can be seen as soon as the call returns.
++ A handler that contains `await` runs up to its first wait. The rest of it is a task of the instance that the handler belongs to, and the call returns (#sec("async-tasks")).
+
+Events can be called from handlers, functions, `watch`, `mount` and tasks, but not while a value is computed or views are made (#sec("statements-purity")).
+The name of an event without a call is a function value, as in `run: retry`. Calling that function calls the event.
+
+#error-rule("event.unhandled")[A call of a component has no handler for an event that isn't optional.]
+#error-rule("event.unknown")[A handler names an event that neither the component nor a view has.]
+#error-rule("event.duplicate")[Two handlers for the same event are in one call.]
+#error-rule("event.parameters")[A handler has more parameters than the event.]
+
+#example[A click on "Add" shows 1 and then calls `change(1)`. The call has returned before `count` is read again.
+```mosaic
+component Adder {
+  event change(count: int)
+  state count = 0
+  Button(on click {
+    count += 1
+    change(count)
+  }) { "Add $count" }
+}
+```]
+
 == Binding <components-bind>
+
+`p: bind t` gives a property a value and also stores what comes back. It is a short form for an argument with a handler:
+
+#table(
+  columns: (1fr, 2fr),
+  table.header[Written][Means],
+  [`p: bind t`], [`p: t, on `_e_`(v) => t = v`],
+  [`p: bind q`, where `q` is a property], [`p: q, on `_e_`(v) => `_f_`(v)`],
+)
+
+Here _e_ is the event that reports changes of `p`: `p_change` if the component has it, and otherwise `change`, if it has exactly one parameter and that has the name `p`. _f_ is the event for `q`, found in the same way in the component where `bind` is written.
+A property with such an event is #term[bindable].
+
+The target `t` is one of these:
+
+- a `state` of the component where `bind` is written, or a path into one: `draft`, `draft.name`, `rows[i].done`, `point.0`,
+- a bindable property of that component. A path into a property isn't a target.
+
+If the target has the type $U$, the property the type $T$ and the event's parameter the type $V$, then $U$ must fit $T$, and $V$ must fit $U$ (#sec("types-conversions")).
+
+A path is evaluated twice: when the property gets its value, and again when the event arrives, as in any assignment. An index that is outside the list by then stops the program (#sec("statements-assignment")).
+With `bind` and a handler for the same event in one call, the value is stored first, and then the handler runs.
+
+#error-rule("bind.property")[`bind` is used for a property that isn't bindable.]
+#error-rule("bind.target")[The target of `bind` isn't state or a bindable property: it is a `let`, the item of a `for`, a computed value, a constant, state of a service, a part of a property, or an expression.]
+#error-rule("bind.type")[The value that the event brings doesn't fit the target.]
+
+#example[The item of a `for` is a copy, so it can't be bound. The path into the state can.
+```mosaic
+component Names {
+  state people: List<string> = ["Ana", "Ben"]
+  Column {
+    for i in 0..<people.count {
+      TextField(label: "Name ${i + 1}", value: bind people[i])
+    }
+  }
+}
+```]
+
+#open("The design doesn't say what happens with `bind` and `on change` together, when a path is evaluated, or which of `change` and `p_change` counts when a component has both.")
 
 == State <components-state>
 
+`state name: T = e` declares a cell that belongs to the instance.
+
+- `e` is evaluated once, when the instance is made. If `e` uses a property and the property changes later, the state stays.
+- `e` may use properties, consumed names, constants, and the states declared before it. This includes what it uses through computed values and functions. It must be pure, with the exceptions that #sec("statements-purity") allows here.
+- Without `: T`, the type is that of `e`. A type that doesn't follow from `e`, as for `[]` and `none`, must be written.
+- Only code of the same component can assign to a state: its functions, handlers, `watch` and `mount`, wherever the views with the handlers are shown.
+- An assignment takes effect at once. Code that runs later in the same turn sees the new value. The views follow at the end of the turn (#sec("execution-turns")).
+- A state holds a value, not a reference. After `let before = items`, a change to `items` doesn't change `before`.
+
+The type of a state can't contain `View`, because a view belongs to the place that shows it. Functions are allowed.
+
+#error-rule("state.order")[The first value of a state uses a state that is declared later, directly, through a computed value or through a function.]
+#error-rule("state.view")[The type of a state, a context or a service's state contains `View`.]
+#error-rule("state.not_owner")[Code assigns to a state of another component or of a service.]
+#error-rule("state.in_view")[A state is assigned to, or an event is called, while a value is computed or views are made.]
+
+#example[`draft` keeps what was typed when `name` changes. The parent makes a new `Editor`, with a new `draft`, by giving it another key.
+```mosaic
+component Editor {
+  property name: string
+  state draft = name
+  TextField(label: "Name", value: bind draft)
+}
+
+component Editors {
+  property chosen: string
+  Column { for name in [chosen] key name { Editor(name: name) } }
+}
+```]
+
+When an instance is kept and when it is made anew, and so when state is kept or lost, is defined in #sec("views-identity").
+
 == Computed values <components-computed>
+
+`computed name: T = e` declares a cell whose value is always the value of `e`.
+
+#infer(
+  name: "C-Computed",
+  $sigma tack e arrow.b.double v$,
+  $code("computed") x #code("=") e "in" C$,
+  $sigma tack x arrow.b.double v$,
+)
+
+In words: reading a computed value gives what its expression gives at that moment, with the cells $sigma$ as they are.
+
+- `e` is pure. It may use everything in the component except `await`.
+- `e` is evaluated only when something reads the value. A computed value that nothing reads can't stop the program.
+- Computed values, defaults of properties, and the functions they call can't need each other in a circle.
+
+#error-rule("computed.cycle")[A computed value or a default needs its own value, directly or through others. The compiler follows every use in the text, also one that would never run.]
+
+#choice[An implementation may keep the value until something that it was made from changes, and may evaluate `e` again at any time. Only `print` shows the difference.]
+
+`async computed name = f(…)` starts an asynchronous call and holds how far it is, as a `Load<T, E>`. #Sec("async-load") defines it.
+
+#example[Reading `average` for an empty list would divide by zero, so nothing may read it then.
+```mosaic
+component Marks {
+  property marks: List<int>
+  computed average = marks.sum() / marks.count
+  Text(if marks.is_empty { "No marks" } else { "$average on average" })
+}
+```]
 
 == Contexts <components-contexts>
 
+A #term[context] is a value that a view gives to everything inside it. `context name: T = e` declares it in a module, with the value it has where nothing gives another one.
+
+- `provide name = e { … }` is a statement among views. It gives the context a value for the views in its block, at any depth.
+- `consume name` is a member of a component. It makes the name a cell that can be read like a property.
+
+#algorithm("Look up a context", takes: [a context and an instance], gives: [its value])[
+  + Start at the place where the instance is shown, and go outward through everything it is inside.
+  + At the first `provide` for this context, the value is what its expression gives now.
+  + If there is none, the value is that of the declaration.
+]
+
+Going outward follows the places where things are shown, not where they are written. So a component can provide a context for its children, although its owner wrote them.
+A component that provides a context doesn't see its own `provide`. Code in a slot reads the consumed cells of the component where it is written, which are looked up from that component's place.
+
+When the provided value changes, every instance that reads the context follows, as with a property.
+
+#error-rule("context.not_consumed")[A context or a service is used in a component without `consume`, or in a function without `needs`.]
+#error-rule("context.type")[The value of a `provide` doesn't fit the type of the context.]
+
+#example[`Badge` shows "small". `Outer` itself still sees "normal".
+```mosaic
+context density: string = "normal"
+
+component Badge {
+  consume density
+  Text(density)
+}
+
+component Outer {
+  consume density
+  provide density = "small" {
+    Column {
+      Badge()
+      Text(density)
+    }
+  }
+}
+```]
+
+Services are consumed and provided in the same way. #Sec("async-services") and #sec("async-provide") define them.
+
 == Watch and mount <components-effects>
 
+`watch e { … }` runs its block after the value of `e` has changed. `mount { … }` runs its block once, after the instance has appeared.
+
+*Watch.*
++ When the instance is made, the value of `e` is remembered, and nothing runs.
++ When no other code is ready to run in a turn, `e` is evaluated. If the value differs from the one remembered, it is remembered instead, the previous run of the block is cancelled if it hasn't ended, and the block starts.
++ Several changes in between are seen as one. A value that changes and changes back isn't seen.
+
+Two values differ if `!=` says so. The type of `e` must be `Equatable`, which leaves out functions and views (#sec("types-traits")).
+#Sec("execution-watches") defines the order in which the watches of several instances run, and how a chain of them that never ends is stopped.
+
+*Mount.*
++ The block runs after the first layout that includes the instance, and before that frame is painted. `self.width` and `self.height` are known by then.
++ A `defer` that stands directly in the block runs when the instance is removed. Those in inner blocks run at the end of their block, as everywhere.
++ If the block is waiting when the instance is removed, it is cancelled, and its `defer`s run then.
+
+Both blocks may use `await`, and may write state, call events and use services. `needs { … }` after the keyword names services that only this block uses.
+
+#error-rule("watch.type")[The expression after `watch` has a type whose values can't be compared.]
+
+#example[Every second, until the clock is removed.
+```mosaic
+component Clock {
+  property running: bool = true
+  consume clock, log
+  state seconds = 0
+  Text("$seconds s")
+  watch running {
+    while running {
+      await clock.sleep(1s)
+      seconds += 1
+    }
+  }
+  mount {
+    log.info("started")
+    defer log.info("stopped")
+  }
+}
+```
+If `running` is `true` from the start, nothing counts: a `watch` doesn't run for the first value. Calling the same function in `mount` does it.]
+
 == Semantics <components-semantics>
+
+`semantics(role: .slider, value_text: "$volume percent")` says what the component is for assistive technology.
+Its arguments are the universal arguments of the group "Meaning" (#sec("views-arguments")). They act as if they were the last arguments of the root view, whichever is shown: they win over what the root view sets itself, and arguments where the component is used win over them.
+
+#error-rule("component.semantics")[A component has more than one `semantics`, or one with an argument that isn't in the group "Meaning".]

@@ -1,0 +1,28 @@
+/// `tries` is read by the function, but written by it too, so it isn't an input. Otherwise every run would be a reason for the next.
+component App {
+  consume clock
+  state tries = 0
+  state album = "a"
+  async computed data = fetch()
+  Button(on click => album = "b") { "other" }
+
+  async func fetch() -> int {
+    tries += 1
+    print("try $tries of $album")
+    await clock.sleep(100ms)
+    return tries
+  }
+}
+
+test "a load counts its runs" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(100ms)
+  view.find(.button, "other").click()
+  clock.advance(100ms)
+}
+
+/* log
+try 1 of a
+try 2 of b
+*/

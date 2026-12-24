@@ -2,17 +2,296 @@
 
 = Input, focus and gestures <input>
 
-The built-in events with their parameters, which view receives them, and when a handler has used one.
-Hit testing, clicks and controls, keyboard focus and focus groups, modal layers, gestures as state machines, and drag and drop.
+This chapter says which view an input goes to, what the view is told, and what happens if no handler uses it.
+Inputs are handled one after the other, in the order in which they happened.
 
 == Events <input-events>
 
+The #term[chain] of a view is the view itself, the view around it, and so on, up to the outermost view of the window or up to the `Layer` that it is in, including that. So nothing that happens inside a layer reaches the view that the layer is attached to.
+
+Most events are _offered_ to a chain in one of two ways:
+
+- to _all_: every view in the chain that has a handler gets it, from the inside out;
+- to the _first_: only the innermost view that has a handler gets it.
+
+Each handler runs as a turn of its own (#sec("execution-turns")). A view that is gone when its turn comes is left out.
+If a view in the chain, or one around the layer, is `disabled`, then no view in the chain gets `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel`, `drop`, `key`, `increment`, `decrement` or a `pointer_` event.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Event][Offered to][When],
+  [`pointer_down`], [all], [a button of a mouse goes down while no other is, or a finger or pen touches],
+  [`pointer_move`], [all], [the pointer has moved, pressed or not. A finger only while it touches],
+  [`pointer_up`], [all], [the last button goes up, or the finger or pen is lifted],
+  [`pointer_cancel`], [all], [the press has been taken away (#sec("input-claims"))],
+  [`hover`], [see #sec("input-hit")], [a pointer that can hover has entered or left the view],
+  [`click`], [first, or a link], [see #sec("input-controls")],
+  [`double_click`], [first], [after `click`, if `clicks` is even],
+  [`long_press`], [first], [the primary button or a finger has been down for 500ms, and never more than 10px away from where it started],
+  [`context_menu`], [first], [the secondary button, or the menu key or Shift F10 on the focused view],
+  [`drag`], [first], [see #sec("input-claims")],
+  [`wheel`], [first], [see #sec("input-wheel")],
+  [`drop`], [first], [something is released over the view],
+  [`key`], [see #sec("input-keyboard")], [a key goes down, or repeats],
+  [`focus`, `blur`], [see #sec("input-focus")], [the view or something in it has got or lost the keyboard focus],
+  [`increment`, `decrement`], [the view], [assistive technology asks for the next or the previous value, or see #sec("input-keyboard")],
+)
+
+`appear`, `disappear` and `resize` follow from the tree and its layout (#sec("views-updating"), #sec("execution-layout")), and `scroll` from #sec("input-wheel"). `change` and `submit` are defined in #sec("text-editing").
+
+Positions in `Pointer` and `Drag` are in the coordinates of the view that gets the event, from its top start corner, with its transforms undone. `x` grows toward the end.
+`clicks` counts presses with the same button that follow each other within 500ms and 10px, or within what the user has set in the system. It starts at 1.
+
+#choice[An implementation may join movements of a pointer or a wheel that arrive before the next frame into one, with the last position and the sum of the deltas.]
+
 == Hit testing <input-hit>
+
+The view that is _hit_ is the topmost one at a point. It doesn't matter whether it has a handler or paints anything.
+
+#algorithm("Hit", takes: [a point in the window], gives: [a view, or nothing])[
+  + Go through the layers from the front to the back, leaving out those with `hover_only`. If something in the layer is hit, that is the result. If the layer is `modal`, the result is the layer itself.
+  + Otherwise the result is what is hit in the outermost view of the window.
+]
+#algorithm("Hit in a view", takes: [a view and a point], gives: [a view, or nothing])[
+  + Undo the view's `rotate`, `scale`, `offset_x` and `offset_y`, and its movement by motion or `sticky`, on the point.
+  + If the view is a `Scroll` or has `clip`, and the point isn't in the part that it shows, the result is nothing.
+  + Go through the children that aren't layers in the reverse order of painting (#sec("views-builtin")). If something in a child is hit, that is the result.
+  + If the point is in the view's box, the result is the view. Otherwise it is nothing.
+]
+
+A box includes its top and start edges and excludes the bottom and end ones. So a box without width or height is never hit, and two boxes that meet are never both hit. The corners that `radius` cuts off don't belong to the box.
+A view that is on its way out (#sec("views-motion-enter")) or that a `layout` hides is never hit. One with `opacity: 0%` is.
+A view that sticks out of its parent can be hit there, unless something clips it.
+
+*Hovering.* A mouse or a pen that doesn't touch hovers over the chain of the view that it hits. A finger never hovers.
+When the chain changes, first the views that were left get `hover(false)`, from the inside out, then those that were entered get `hover(true)`, from the outside in. Views in both get nothing.
+This is checked when the pointer moves, and after every frame that has changed boxes or layers. While a press is claimed (#sec("input-claims")), the chain stays as it is.
+
+While something is dragged over a window, the innermost view of the chain that has a handler for `drop` is `hovered`. It gets no `hover` for this.
+
+A `Layer` with `hover_only` is shown while the innermost view around the pointer or the focus that such a layer is attached to is the one that it is attached to: 400ms after the pointer has come, or at once when the view gets the focus by a key. It goes away when the pointer or the focus leaves, and on any press.
+
+#open[The design doesn't say whether a view without handlers lets a press through. Here it doesn't, as on the web, so a transparent `Box` with `.fill` on top blocks what is below. Layers with `hover_only` can't be hit at all: a tooltip under the pointer would otherwise end the hovering that shows it, and flicker.]
+
+== Presses and claims <input-claims>
+
+A #term[press] is the time from `pointer_down` to `pointer_up` or `pointer_cancel` of one pointer. Each finger has its own.
+During a press, everything goes to the chain that was hit at its start, wherever the pointer is. This is _capture_, and needs no code.
+
+When a press starts:
+
++ `pointer_down` is offered to all.
++ With the primary button or a finger, `drag` with the phase `.started` is offered to the first. A view takes part in one drag at a time.
++ If no handler has called `focus.to` or `focus.clear` in the meantime, the innermost view of the chain that can be focused gets the focus. If there is none, nothing has it.
+
+Several things can want the same press: a scroll, a drag, a gesture, a click. One of them can _claim_ it, and only once:
+
+- As soon as the pointer is more than 3px away from the start, or 10px for a finger or a pen, go through the chain from the inside out. The first view that takes part in the drag, or that is a `Scroll` that can move in this direction, claims the press. A `Scroll` only claims those of fingers. "This direction" is the axis along which the pointer is farther away.
+- A gesture claims it when its handler for `pointer_move` goes to a phase other than the first (#sec("input-gestures")).
+- The system can claim it at any time, for example to switch to another window.
+
+What isn't claimed at the end can be a click. When a press is claimed:
+
+- All other views in the chain get `pointer_cancel` and no more events of this press. A gesture or drag of theirs is cancelled: `drag` gets the phase `.cancelled`.
+- The view that has claimed it goes on getting its events. If it is a `Scroll`, it moves with the finger instead.
+- There is no `click`, `double_click`, `long_press` or `context_menu` for this press.
+
+With every `pointer_move` of a press, a view that takes part in the drag gets `.moved`, also before the claim, and with `pointer_up` it gets `.ended`, each after the `pointer_` event. `offset` counts from the start, `delta` from the last report, and `velocity` is the movement in the last 100ms, divided by the time that it took.
+
+A view is `pressed` from `pointer_down` to the end of the press, if it is in the chain, the button is the primary one, and no other view has claimed the press.
+
+#open[The design says only that "entering a state that a recognizer claims captures the pointer". The rules here are the simplest that let a slider in a list, a list in a pane that can be dragged, and a tap in both work with a finger. The library's sliders need `.started` at the press itself, which the web runtime does, while the scene's documentation calls it "the first movement". The web runtime uses 3px for fingers too, which loses taps, and sends no `pointer_cancel` to other views after a claim.]
 
 == Clicks and controls <input-controls>
 
+A #term[control] is a `TextInput`, a view with a handler for `click`, or a view with `href`. A control can have the focus. Unless it sets a `role`, it has `.link` if it has an `href`, and otherwise `.button`; a `TextInput` has `.text_field`.
+
+#error-rule("access.no_label")[A control has no name: neither a `label` nor text inside. For a component, this is checked where it can be decided from the code, and otherwise reported by `mosaic check` and in development.]
+
+When a press with the primary button or a finger ends without a claim and without a `long_press`, let $C$ be the views that are both in its chain and in the chain of the view that is hit at the end. The innermost control in $C$ that isn't a `TextInput` is clicked:
+
++ If it has a handler for `click`, that runs.
++ If it then has an `href`, the link is followed: a path that a `route` of the app matches is opened by the router, and anything else by the system.
+
+So a press can be taken back by moving away before letting go. A button inside a link or a clickable row is clicked alone, and the link isn't followed.
+If the platform opens links in another window or tab with a modifier key, it does that instead of both steps.
+
+`click` also runs when the control has the focus and Enter or Space goes down (#sec("input-keyboard")), and when assistive technology presses it. Then `position` is the middle of the view, `kind` is `.mouse`, `button` is `.primary` and `clicks` is 1.
+Such a click has no `pointer_down` and no `pointer_up`, and doesn't make the view `pressed`.
+
+With a finger, a long press without a handler for `long_press` in the chain runs `context_menu`. After a `long_press` or a `context_menu` by a finger there is no click.
+If a handler for `context_menu` has run, the system's own menu isn't shown.
+
+*Closing layers.* A press with the primary button or a finger that isn't claimed also closes layers. It is _outside_ a layer if neither its start nor its end hit something in the layer or, if the layer isn't modal, in the view that it is attached to. Before the click, go through the layers from the front to the back:
+
++ If the press isn't outside the layer, or if the layer is modal and another one has been told to close in this way, stop.
++ If the layer has a handler for `dismiss`, run it.
++ If the layer is modal, stop.
+
+The click then happens as usual. So a press next to a menu closes the menu and also does what it does there; behind a modal layer it does nothing, because nothing there is hit.
+
+#example[The inner button is clicked alone.
+```mosaic
+component Mail {
+  property subject: string
+  event open()
+  event remove()
+  Row(label: subject, on click => open()) {
+    Text(subject, fill: true)
+    Button(on click => remove()) { "Delete" }
+  }
+}
+```]
+
+== Wheel and scrolling <input-wheel>
+
+A wheel or trackpad goes to the chain of the view that is hit. From the inside out, the first view decides that has a handler for `wheel`, or that is a `Scroll` which can still move in this direction. The view gets the event, or the `Scroll` moves.
+`delta` is in `px`. A wheel that counts lines or pages is converted with 20px and the height of the window.
+
+A `Scroll` that has moved calls `scroll` with its new position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus`.
+How a scroll goes on after the finger is lifted, or bounces at its ends, is up to the platform. `position` is always between the limits of #sec("layout-scroll").
+
 == Keyboard <input-keyboard>
+
+A key goes to the chain of the view that has the focus. If none has it, it goes to the layer in front, or if there is none, to the outermost view of the window.
+
+`key` is offered from the inside out until a handler returns `true`. A handler that returns nothing, or that waits before it returns, counts as `false`. Releasing a key isn't reported.
+If no handler has used the key, the first line of this table that fits applies. "Plain" is without Control, Alt and Meta.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Key][Does],
+  [any, in a `TextInput`], [what #sec("text-editing") says, if it says something],
+  [plain Enter, Space], [clicks the focused control. If the key repeats, nothing happens],
+  [plain Escape], [takes the layer in front that is modal or has a handler for `dismiss`, and runs that handler. A modal layer without one stays, and those behind it too],
+  [plain Tab, Shift Tab], [moves the focus to the next or the previous stop],
+  [plain arrows, Home, End in a focus group], [move the focus inside the group (#sec("input-focus"))],
+  [plain Up, Right], [run `increment` of the focused view, if it has a handler],
+  [plain Down, Left], [run `decrement`, likewise],
+  [plain arrows, Page Up, Page Down, Home, End, Space], [scroll the innermost `Scroll` around the focused view that can still move in this direction. With Space it is one page],
+  [everything else], [what the platform does with it],
+)
+
+A key can so do one thing only. Left and Right are those of the keyboard. In a window from right to left, Left goes to the next view of a focus group, while Right still increments.
+
+`Key.text` is what the key types with Shift and Alt, or `""` if it types nothing. If the shortcut key is held, it is what the key types without modifiers, in lower case. Space has `named == .space` and the text `" "`.
+`command` is whether Command is held on Apple systems, and Control elsewhere.
+
+#note[Handlers come before typing. A handler around a text field that uses the letter "s" keeps it from being typed. `k.shortcut("s")` doesn't have this problem.]
+
+#open[The design doesn't say what a `key` handler without a `return` gives, which `examples/sketch.mos` has, nor what happens with `await` in it. Both can only be `false`: the key must be decided before the next one.]
+
+=== What built-in controls do <input-builtin>
+
+The controls of `std/ui` are ordinary components. With the rules above and their own handlers for `key`, they do this:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Control][Keys],
+  [`Button`, `IconButton`, `Checkbox`, `Switch`, `MenuItem`], [Enter or Space: click],
+  [`Link`], [Enter or Space: follow],
+  [`Slider`], [Up or Right: one step more. Down or Left: one step less. Page Up, Page Down: ten steps. Home, End: the lowest and the highest value],
+  [`RadioGroup`, `Segments`, `Tabs`, `Rating`], [Tab: to the one that is chosen. Arrows: move the focus. Enter or Space: choose],
+  [`Select`], [Enter, Space or Down: open. Inside, arrows move, Enter or Space chooses, and Escape closes and gives the focus back],
+  [`Menu`], [arrows move, Escape closes and gives the focus back],
+  [`Combobox`, `CommandPalette`], [Down, Up: the next or previous match, while typing goes on. Enter: choose. Escape: close],
+  [`Calendar`], [arrows: a day or a week on or back. Page Up, Page Down: a month],
+  [`Tree`], [Up, Down: move. Right, Left: open and close],
+  [`Dialog`, `Sheet`], [Tab stays inside. Escape closes],
+)
+
+#note[Many systems choose a radio button or tab as soon as an arrow key reaches it. Here the focus moves alone, because choosing can load a page.]
 
 == Focus <input-focus>
 
+At most one view of an app has the _keyboard focus_. When the window loses the keyboard, the view keeps it.
+
+A view can have the focus if it is a control or has `focusable: true`, and
+
+- neither it nor a view around it is `disabled`,
+- it isn't on its way out and not hidden by a `layout`,
+- it isn't behind a modal layer.
+
+`focused` holds for all of the chain of the view with the focus. When it moves, first those views get `blur` that are only in the old chain, from the inside out, and then those get `focus` that are only in the new chain, from the inside out.
+
+#note[So a view around a form gets `focus` once when the user goes into the form, and `blur` once on leaving it, but nothing in between.]
+
+*Order.* Tab goes through the _stops_. These are the views that can have the focus and whose `tab_index` isn't negative: first those with a `tab_index` above 0, in ascending order, then all others. Those that are equal are in the order of the tree, in which the content of a layer is where the layer is written.
+`tab_index: -1` leaves a view out. It can still get the focus by a press or by `focus.to`.
+In a modal layer, Tab goes from the last stop to the first. In a window it may go to the controls of the system in between.
+
+*Focus groups.* A view with `focus_group` and what is inside form one stop. A view belongs to the innermost group around it. The items of a group are the stops that would be in it otherwise. The one that Tab goes to is the first of these that exists:
+
++ the first item that is `checked` or `selected`,
++ the item that had the focus last,
++ the first item.
+
+Inside, Down goes to the next item in a `.vertical` group, Right in a `.horizontal` one, and both do in a `.both` one. Up and Left go to the previous one. After the last item comes the first. Home and End go to the first and the last.
+If the focused item is a `TextInput`, only Up and Down do this, and only if it has a single line.
+
+*Moving it from code.* `focus.to("id")` acts when the views have been updated at the end of the turn. It looks for the first view in the order of the tree that has this `id` and was made by the component that calls, in its layers too, but not inside other components. If that can't have the focus, the first view in it that can is taken. If there is none, nothing happens.
+The last call in a turn wins. If there is no call, the first new view with `autofocus` gets the focus. `autofocus` counts only when the view is made.
+
+If the view with the focus is removed or can't have it any longer, nothing has the focus after the turn. Tab then goes on from its place in the tree.
+
+*Layers.* When a layer is shown that is modal, or in which something has `autofocus`, it takes the focus: the first view with `autofocus`, or else the first stop, or else the layer itself.
+When it goes away, and the focus is in it or nowhere, the focus returns to the view that had it before, if that can still have it.
+
+*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear` paints none.
+The view should then show in another way that it has the focus.
+
+When a view gets the focus by a key or from code, every `Scroll` around it moves as little as needed to show all of it, or its top start corner if it is too large.
+
 == Gestures <input-gestures>
+
+A #term[gesture] is a machine that turns input into events. `use G(…)` in the arguments of a view attaches it. Its arguments and handlers are written as in a call of a component.
+
+Each view that is made gets a gesture of its own, with its own state. It lives as long as the view. Parameters have the values of the last update.
+`state`, `computed` and `func` mean the same as in a component, and events are called in the same way (#sec("components-events")).
+
+*Phases.* `when name { … }` declares a phase. A gesture is always in exactly one, and starts in the first one that is written. In the block are the handlers that count in this phase.
+They can be for `pointer_down`, `pointer_move`, `pointer_up`, `pointer_cancel`, `wheel`, `hover` and `key`. For the rules above, the view has a handler for an event if one of its gestures has one in the phase that it is in. On the same view, gestures come first, in the order in which they are written, and then the view's own handler. A `key` that is used in one isn't offered to the next.
+
+*`go`.* `go x` makes $x$ the phase and leaves the handler, as `return` does. State isn't reset. It can only stand in the handlers of a phase, not in a function or lambda.
+Handlers of the new phase are used from the next event on.
+
+$ (p, s) quad limits(-->)^(e(v)) quad (p', s') $
+
+In words: in the phase $p$ with the state $s$, the event $e$ with the values $v$ runs the handler of $p$ for $e$ to its end. $s'$ is what it has written, and $p'$ the target of the `go` that ended it, or $p$ if none did. Without such a handler nothing changes, with one exception: `pointer_cancel` then goes to the first phase, so that a gesture never waits for a press that is gone.
+
+*Claiming.* If the handler that did `go` was for `pointer_move`, the pointer is pressed, and the new phase isn't the first, the gesture claims the press (#sec("input-claims")). If something else has claimed it before, the gesture doesn't get the event in the first place.
+
+A gesture sees all fingers that are pressed in its view. A program tells them apart by `p.id`.
+
+#error-rule("gesture.phase")[A gesture has no phase or two with the same name, or `go` names a phase that doesn't exist.]
+#error-rule("gesture.unreachable", severity: "warning")[No `go` leads to a phase that isn't the first.]
+#error-rule("gesture.handler")[A phase has a handler for another event than those above, or two for the same one, or a handler contains `await`.]
+#error-rule("gesture.go")[`go` is used outside the handlers of a gesture's phases.]
+
+#example[A press that moves far enough sideways. A touch that scrolls the list around it ends in `pointer_cancel`, and the gesture is `idle` again.
+```mosaic
+gesture Swipe(threshold: px = 48px) {
+  event end(forward: bool)
+  state start = 0px
+
+  when idle {
+    on pointer_down(p) {
+      start = p.position.x
+      go ready
+    }
+  }
+  when ready {
+    on pointer_move(p) => if (p.position.x - start).abs() > 12px { go moving }
+    on pointer_up => go idle
+  }
+  when moving {
+    on pointer_up(p) {
+      let moved = p.position.x - start
+      if moved.abs() >= threshold { end(moved < 0px) }
+      go idle
+    }
+  }
+}
+```]
+
+#open[`Swipe` in the design goes to its second phase on `pointer_down`, before any movement. By its own rule it never claims the press, so a list around it takes the finger away. That is why the example here has three phases. The design doesn't say whether `go` ends the handler, which handlers a phase can have, or what a cancelled press does.]

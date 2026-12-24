@@ -2,17 +2,163 @@
 
 = Declarations and modules <declarations>
 
-Packages, modules, imports, exports and the prelude, and how a name is looked up.
-Constants and their dependencies, name clashes and shadowing, naming conventions, documentation, and the package file.
+This chapter says how a program is made of packages and modules, what they share with each other, and which declaration a name stands for.
 
 == Packages and modules <declarations-modules>
 
+A #term[package] is a folder with a file `mosaic.toml`, or a single file whose name ends in `.mos`.
+Each `.mos` file is a module (#sec("lexical")). A package that is a single file has only this module.
+
+`mosaic.toml` is a TOML file:
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Key][Default][Meaning],
+  [`package.name`], [required], [the name of the package: lower-case letters, digits and `_`, starting with a letter],
+  [`package.version`], [required], [three numbers with dots, as in `1.0.0`],
+  [`package.source`], [`"src"`], [the _source root_: the folder with the modules, relative to the package],
+  [`dependencies.x`], [], [a package that imports find under the name `x`],
+)
+
+Links to native libraries are in #sec("interop-extern"). An implementation can have more keys, and must reject the ones that it doesn't know.
+
+#error-rule("package.file")[`mosaic.toml` can't be read, lacks a required key, or has one that isn't known.]
+
+The path of a module is its place below the source root, with `.` between the names and without `.mos`: `cards/track_row.mos` is `cards.track_row`. Each part must be a name that starts with a lower-case letter.
+
+#error-rule("module.name")[The path of a file in the source root isn't the path of a module: it has a part that isn't a lower-case name or is a hard keyword, or two paths differ only in upper and lower case.]
+
+The program is the package that is built, its dependencies, their dependencies, and the standard library. All modules in it are checked, whether something imports them or not.
+
+*Order.* Declarations in a module may have any order, and use each other freely. Nothing runs when a module is imported.
+
+#open[The design names the content of `mosaic.toml` in one sentence. The example `mail` has the keys `name`, `version` and `source` in `[package]`. How dependencies are found and versions chosen isn't designed yet, so `dependencies` stays without more rules here.]
+
 == Imports <declarations-imports>
+
+`import a.b.c` makes the module `a.b.c` known under its last name, `c`; its items are `c.item`.
+`import a.b.{X, y as z}` makes the items `X` and `y` of the module `a.b` known, `y` under the name `z`. The module itself isn't known by this.
+
+#algorithm("Find an imported module", takes: [a path $a_1 … a_n$], gives: [a module or an error])[
+  + If the package has a module or a folder named $a_1$ in its source root, the module is $a_1 … a_n$ in this package.
+  + Otherwise, if $a_1$ is the name of a dependency, it is $a_2 … a_n$ in that package. For $n = 1$ it is the module there that has the name of the dependency.
+  + Otherwise, if the path is the name of a standard module, it is this one (#sec("declarations-prelude")).
+  + Otherwise there is no such module.
+]
+
+So a new version of a dependency or of the library never changes which module an existing import means.
+
+- Modules may import each other in a circle.
+- A module can't import itself.
+- An import isn't passed on: other modules don't see it.
+
+#error-rule("import.unknown_module")[There is no module with the path of an import.]
+#error-rule("import.unknown_item")[The module has no item with an imported name.]
+#error-rule("import.not_exported")[An imported item isn't exported, or `module.item` names such an item.]
+#error-rule("import.unused", severity: "warning")[Nothing in the module uses an imported name.]
+
+=== The prelude <declarations-prelude>
+
+The #term[prelude] is what every module knows without an import: the exported items of the modules in `core` and `ui` of the standard library, except the functions `encode` and `decode` of `core/json.mos`. Those are items of the standard module `json`, whose name belongs to the prelude too, so `json.encode(x)` works everywhere.
+In 0.1 `json` is the only standard module with a name; `import json` is allowed and changes nothing. The icons are constants of `IconData`, so `.star` works where one is expected.
+
+#open[The design gives `json` as an example of a module that is imported, but the example programs and the guides use `json.decode` and `JsonError` without an import. As functions of the prelude, `encode` and `decode` alone would say too little.]
 
 == Exports <declarations-exports>
 
+An item with `export` can be used by other modules; without it, only its own module knows it. All fields, cases and members of an exported type are visible with it, and all properties and events of an exported component.
+
+Tests, explorations, imports and the `app` can't be exported.
+
+#error-rule("export.private_type")[An exported declaration names a type, trait or service that isn't exported, in a place where its users see it: the type of a field, a payload, a property, an event, a parameter, a result, a constant or a member; a bound; or `needs`.]
+
+For a package that is built as a library, #sec("interop-exporting") says what its exports become.
+
+#open[The design doesn't say what happens if an exported function returns a type that isn't exported. It is an error here, because its users couldn't write the type down.]
+
+=== Members from an extend <declarations-extend>
+
+An `extend T { … }` adds members to a type (#sec("types-traits")). Where they can be seen:
+
+- With `export`, wherever `T` is used, if `T` is declared in the same package. If it isn't, in every module of the package with the `extend`, and nowhere else.
+- Without `export`, only in the module with the `extend`.
+- What an `extend T: Trait` gives is known in the whole program, with or without `export`.
+
+No import is needed. Two members with the same name for one type are an error if both can be seen in one place and the exception for functions in #sec("types-traits") doesn't apply; this includes the members that the type has itself.
+
+#error-rule("extend.clash")[An `extend` adds a member that the type already has where the `extend` can be seen.]
+#error-rule("extend.type")[`extend` is used on a type parameter, a function type, a tuple, `View`, `void`, `never` or an alias of one.]
+
+#open[The design says that traits need ownership, and nothing about plain `extend`s. If an exported one were visible in other packages, two packages that add `double()` to `int` couldn't be used together.]
+
 == Name lookup <declarations-lookup>
+
+A name that doesn't stand after a `.` is looked up in these places, in this order. The first place that has it decides.
+
++ *Built-in type names* that start with a lower-case letter: `bool` `char` `string` `int` `int8` `int16` `int64` `uint8` `uint16` `uint32` `uint64` `float` `float32` `px` `fr` `deg` `image` `void` `never`. They always mean the type.
++ *Local names*, from the innermost block outward: what `let`, `var`, `for`, patterns and lambdas bind, then parameters, then the names in `needs`, then type parameters.
++ *Groups of tokens*, such as `color`, in components, templates, themes, and functions that take part in a theme (#sec("style-tokens")).
++ *Members* of the declaration around it. In a component or service: its members (#sec("components-instances")). In a type or an `extend`: the members for values, as for `self.name`, except in `static` functions and constants.
++ *Names of the module*: its items and what it imports, with equal rank.
++ *The prelude.*
+
+`self` is the value that a function of a type is called on, with the type that is declared or extended. In a component or service it stands for the instance, and is followed by a member.
+`Self` is the type in a trait or an `extend`.
+
+A member of a type that belongs to the type itself is written with its name or a dot: `Track.empty` or `.empty`, also inside of `Track`.
+In an `extend`, members that need a bound are found only if the bounds of this `extend` give it.
+
+#error-rule("name.unknown")[None of the places has the name. The message suggests a similar one, an import, or `self.`]
+#error-rule("name.duplicate")[Two items of a module, two names in the same block or pattern, or an item and an import have the same name. Items without a name are left out, and so are templates for different components.]
+#error-rule("name.reserved")[A built-in type name is given to a variable, a parameter, an item or an import. A member can have such a name; it is then written with a dot: `random.int(1, 6)`, `self.int(0, 35)`.]
+#error-rule("name.self")[`self` is used where there is none: outside of types, components and services, or in a static function.]
+
+An inner name may hide an outer one, and a name of the module one of the prelude. This is never an error or a warning.
+
+#example[
+```mosaic
+const size = 1
+
+struct Box2 {
+  size: int
+  func scaled(by: int) -> Box2 {
+    let size = size * by        // the field, then a local name that hides it
+    return Box2(size: size)
+  }
+  func same(size: int) -> bool = size == self.size
+}
+
+func f() -> int = size          // the constant
+```]
+
+#open[The design doesn't give an order. The library uses `max(…)` inside of `extend<T> List<T>`, where `max` is also a function of lists, but only of those with a `Comparable` type; it means the function of the prelude there. Its service `random` has the functions `int` and `float` and calls both without a dot, next to conversions like `float(high)`; it must write `self.float()` and `self.int(…)` by this rule.]
 
 == Constants <declarations-constants>
 
+`const name: T = e` gives a name to a value that never changes, in a module or as a member of a type. Without `: T` its type is that of `e`.
+#Sec("expressions-constants") says what `e` can be and when it is evaluated.
+
+Constants can use each other in any order and across modules, but not in a circle, as #code-ref("const.cycle") says.
+
+#error-rule("const.type")[The type of a constant contains `View` or an action (#sec("types-functions")), or is `void` or `never`.]
+
 == Naming <declarations-naming>
+
+The first letter of a name tells types from values.
+
+#table(
+  columns: (1.4fr, auto, 1fr),
+  table.header[Names of][Form][Examples],
+  [types, traits, type parameters, components, themes, templates, layouts, drawings, gestures, platform views, apps, windows; services that are made with a call], [`UpperCamelCase`], [`TrackRow`, `T`, `StripePayments()`],
+  [everything else: modules, constants, functions, fields, cases, parameters, properties, events, states, contexts, services that are consumed, groups of tokens and tokens, kernels], [`snake_case`], [`max_items`, `share`, `payments`],
+)
+
+A name counts as upper-case if its first character is, as for #nt("upper-name"), and as lower-case otherwise.
+
+#error-rule("naming.case")[A name in the first row starts with a lower-case letter, or one in the second row with an upper-case one.]
+
+Under the same code, but only as a warning, a diagnostic reports a name in the first row that contains `_`, and one in the second row with an upper-case letter after the first character.
+Both are about the place where a name is given. An `as` in an import gives a name; without it, the name keeps the form that it has. The names inside of `extern` blocks are given by others, so nothing is reported there.
+
+A service with `for` is made with a call, so its name is upper-case. One without `for` may have either form: `consume` needs a lower-case name, and a call an upper-case one.
+The built-in type names in #sec("declarations-lookup") are the only exception to the table.

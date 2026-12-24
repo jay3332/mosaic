@@ -1,0 +1,39 @@
+/// `await` of a call that has ended already goes straight on. A sleep of no time does wait.
+component App {
+  consume clock
+  Button(on click {
+    spawn go_on()
+    print("clicked")
+  }) { "go" }
+
+  async func go_on() {
+    spawn slow()
+    print("got ${await quick()}")
+    await slow()
+    print("end")
+  }
+  async func quick() -> int {
+    print("quick")
+    return 1
+  }
+  async func slow() {
+    await clock.sleep(0s)
+    print("slow")
+  }
+}
+
+test "an await that does not wait" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "go").click()
+  clock.advance(0s)
+}
+
+/* log
+quick
+got 1
+clicked
+slow
+slow
+end
+*/

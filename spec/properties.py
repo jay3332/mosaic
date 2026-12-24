@@ -1,0 +1,308 @@
+#!/usr/bin/env python3
+"""Makes the tables of appendix B from the sources, so that they can't go stale.
+
+    python3 spec/properties.py            writes spec/src/generated/properties.typ
+    python3 spec/properties.py --check    fails when that file isn't what the sources give
+
+Names, types and defaults come from std/ui/views.mos, what a property affects, and whether it is inherited or can be
+animated, from crates/mosaic_abi/src/lib.rs, and the types of arguments from std/core/style.mos and std/core/input.mos.
+A property that is in only one of the first two is an error, so the two can't drift apart unnoticed either.
+"""
+
+import argparse
+import re
+import sys
+from pathlib import Path
+
+SPEC = Path(__file__).resolve().parent
+ROOT = SPEC.parent
+VIEWS = ROOT / "std/ui/views.mos"
+ABI = ROOT / "crates/mosaic_abi/src/lib.rs"
+STYLE = ROOT / "std/core/style.mos"
+INPUT = ROOT / "std/core/input.mos"
+OUTPUT = SPEC / "src/generated/properties.typ"
+
+EDGES = ["top", "end", "bottom", "start"]
+CORNERS = ["top_start", "top_end", "bottom_end", "bottom_start"]
+
+# Arguments that stand for several properties of the ABI.
+SEVERAL = {
+    "size": ["width", "height"],
+    "pad": [f"pad_{e}" for e in EDGES],
+    "pad_x": ["pad_start", "pad_end"],
+    "pad_y": ["pad_top", "pad_bottom"],
+    "border": [f"border_{e}_width" for e in EDGES] + ["border_color", "border_style"],
+    **{f"border_{e}": [f"border_{e}_width", "border_color", "border_style"] for e in EDGES},
+    "radius": [f"radius_{c}" for c in CORNERS],
+}
+
+# Where the declared default only stands for "not set", and what is so instead. Chapters 10 and 11 say what that means.
+UNSET = {
+    "min_width": "unset", "max_width": "unset", "min_height": "unset", "max_height": "unset",
+    "aspect": "unset", "align_self": "unset", "line_gap": "gap", "focus_group": "unset", "stroke_width": "its own",
+    "value_now": "unset", "value_min": "unset", "value_max": "unset", "shared": "unset", "href": "unset", "id": "unset",
+    "size": "unset", "enter": "none", "exit": "none", "border_top": "border", "border_end": "border",
+    "border_bottom": "border", "border_start": "border", "pad_x": "pad", "pad_y": "pad", "pad_top": "pad_y",
+    "pad_bottom": "pad_y", "pad_start": "pad_x", "pad_end": "pad_x", "caret_color": "color", "label": "unset",
+    "selection_color": "theme", "placeholder_color": "color", "level": "unset", "hint": "unset", "value_text": "unset",
+}  # fmt: skip
+INHERITED = ["color", "font", "text_align", "focus_ring"]
+# What the sources don't describe because the name says it, for a reader who has only the table.
+MEANING = {
+    "border": "A line along every edge, inside the box.",
+    **{f"border_{e}": f"A line along the {e} edge, inside the box." for e in EDGES},
+    "pad": "Space between the edges and the content.",
+    "pad_x": "Space at the start and the end.",
+    "pad_y": "Space at the top and the bottom.",
+    "radius": "How round the corners are.",
+    "columns": "Number, least width or list of the columns.",
+    "axis": "The direction in which the content scrolls.",
+    "align": "Placement of the children across the main axis, or both ways in a `Box`.",
+    "checked": "Whether something with a check mark is on.",
+    "role": "What the view is, for assistive technology.",
+    "anchor": "What the layer is placed next to.",
+    "blend": "How colors mix with what is behind.",
+    "fit": "How a picture fills its box.",
+    "input": "What kind of text is expected, for keyboards and automatic filling.",
+    "live": "Whether changes inside are read aloud.",
+    "overflow": "What happens to text without room.",
+    "sticky": "Edge of the enclosing `Scroll` to stick to.",
+    "transform_origin": "The point that `scale` and `rotate` keep still.",
+    "source": "The picture.",
+}  # fmt: skip
+
+
+def fail(message):
+    sys.exit(f"spec/properties.py: {message}")
+
+
+def braces(text, start):
+    """The text between the `{` at or after `start` and its `}`."""
+    open_at = text.index("{", start)
+    depth = 0
+    for at in range(open_at, len(text)):
+        depth += (text[at] == "{") - (text[at] == "}")
+        if depth == 0:
+            return text[open_at + 1 : at]
+    fail("a brace isn't closed")
+
+
+def abi_properties():
+    text = ABI.read_text(encoding="utf-8")
+    found = {}
+    pattern = re.compile(r'((?:\s*///[^\n]*\n)*)\s*(\w+) = "(\w+)": (\w+), (\w+)((?:, \w+)*);')
+    start = re.search(r"^props! \{", text, re.M)
+    if not start:
+        fail("props! is gone from mosaic_abi")
+    body = braces(text, start.start())
+    for docs, _, name, kind, affects, flags in pattern.findall(body):
+        docs = " ".join(line.strip()[3:].strip() for line in docs.strip().splitlines())
+        flags = [f.strip() for f in flags.split(",") if f.strip()]
+        found[name] = {"docs": docs, "kind": kind, "affects": affects.lower(), "flags": flags}
+    if len(found) != len(re.findall(r"^\s+\w+ = \"", body, re.M)):
+        fail("a line of props! isn't understood")
+    return found
+
+
+def abi_events():
+    text = ABI.read_text(encoding="utf-8")
+    body = braces(text, text.index("pub enum EventId"))
+    return {name: docs.strip() for docs, name in re.findall(r'///([^\n]*)\n\s*\w+ = "(\w+)"', body)}
+
+
+def components(path):
+    """Properties and events of every `intrinsic component`."""
+    text = path.read_text(encoding="utf-8")
+    out = {}
+    for m in re.finditer(r"^export intrinsic component (\w+)", text, re.M):
+        docs, properties, events = [], [], []
+        for line in braces(text, m.end()).splitlines():
+            line = line.strip()
+            if line.startswith("///"):
+                docs.append(line[3:].strip())
+                continue
+            p = re.fullmatch(r"property (\w+): (.+?)(?: = (.+))?", line)
+            e = re.fullmatch(r"event (\w+)(\?)?\((.*)\)", line)
+            if p:
+                properties.append((p[1], p[2], p[3], " ".join(docs)))
+            elif e:
+                events.append((e[1], bool(e[2]), e[3], " ".join(docs)))
+            elif line and not line.startswith("//"):
+                fail(f"{path.name}: not understood: {line}")
+            docs = []
+        out[m[1]] = (properties, events)
+    if "View" not in out:
+        fail("View is gone from views.mos")
+    return out
+
+
+def types(path):
+    """Enums with their cases and structs with their fields, without functions and constants."""
+    text = path.read_text(encoding="utf-8")
+    text = re.sub(r"^\s*//.*\n", "", text, flags=re.M)
+    out = []
+    for m in re.finditer(r"^export (enum|struct) (\w+)", text, re.M):
+        body = braces(text, m.end())
+        # Bodies of members are cut out.
+        body = re.sub(r"^\s*(?:static |mutating )?(?:func|computed|const) .*?(?=^\s*(?:static|func|computed|const|case)\b|\Z)",
+                      "", body, flags=re.M | re.S)
+        if m[1] == "enum":
+            parts = [c.strip() for c in re.findall(r"\bcase (\w+(?:\([^)]*\))?)", body)]
+        else:
+            parts = [line.strip().rstrip(",") for line in body.splitlines() if line.strip()]
+        out.append((m[2], m[1], parts))
+    return out
+
+
+def raw(text):
+    fence = "`" if "`" not in text else "```"
+    return f"{fence}{text}{fence}" if fence == "`" else f"``` {text} ```"
+
+
+def prose(text):
+    """Documentation in Markdown as Typst."""
+    text = re.sub(r"\[`(\w+)`\]", r"`\1`", text)
+    text = re.sub(r"\[(\w+)\]", r"`\1`", text)
+    pieces = re.split(r"(`[^`]*`)", text)
+    return "".join(p if p.startswith("`") else re.sub(r"([\\#$*_@<>\[\]~])", r"\\\1", p) for p in pieces)
+
+
+def generate():
+    abi, all_components = abi_properties(), components(VIEWS)
+    universal = all_components["View"][0]
+    rows, reached = {}, set()
+
+    def add(owner, name, kind, default, docs):
+        targets = SEVERAL.get(name) or [name]
+        for target in targets:
+            if target not in abi:
+                fail(f"`{name}` of `{owner}` is in views.mos, but `{target}` isn't in mosaic_abi")
+            reached.add(target)
+        infos = [abi[t] for t in targets]
+        affects = "layout" if any(i["affects"] == "layout" for i in infos) else infos[0]["affects"]
+        key = (name, kind, default)
+        row = rows.setdefault(name, {})
+        old = row.get(key)
+        docs = docs or MEANING.get(name) or (infos[0]["docs"] if len(infos) == 1 else "")
+        # The type is in its own column.
+        docs = re.sub(r"\s*\bAn? \[`\w+`\]\.", "", docs).strip()
+        docs = re.sub(r"^An? \[`\w+`\]: (\w)", lambda m: m[1].upper(), docs)
+        if not docs:
+            fail(f"nothing says what `{name}` means")
+        if old:
+            old["owners"].append(owner)
+        else:
+            row[key] = {
+                "owners": [owner],
+                "affects": affects,
+                "moves": any("animatable" in i["flags"] for i in infos),
+                "inherited": any("inherited" in i["flags"] for i in infos),
+                "docs": docs,
+            }
+
+    for owner, (properties, _) in all_components.items():
+        for name, kind, default, docs in properties:
+            if name == "children":
+                continue
+            add("every view" if owner == "View" else owner, name, kind, default, docs)
+    if missing := sorted(set(abi) - reached):
+        fail(f"in mosaic_abi, but no view takes it: {', '.join(missing)}")
+    names = {name for name, *_ in universal}
+    for name in [*UNSET, *INHERITED, *MEANING]:
+        if name not in rows:
+            fail(f"`{name}` in this script is not a property any more")
+
+    out = [
+        "// Made by spec/properties.py from std/ui/views.mos, std/core/{style,input}.mos and crates/mosaic_abi/src/lib.rs.",
+        "// Don't edit: run `python3 spec/properties.py`.",
+        '#import "../lib/spec.typ": *',
+        "",
+        "#let properties = {",
+        "  set text(size: 8pt)",
+        "  set par(justify: false)",
+        "  table(",
+        "    columns: (86pt, 57pt, 53pt, 56pt, 50pt, 1fr),",
+        "    inset: (x: 3.5pt, y: 3.2pt),",
+        "    align: left,",
+        "    table.header[Property][Type][Default][Taken by][Affects][Meaning],",
+    ]
+    for name in sorted(rows):
+        for (_, kind, default), row in sorted(rows[name].items(), key=lambda r: r[1]["owners"]):
+            if default is None:
+                shown = "[_required_]"
+            elif name in UNSET:
+                shown = UNSET[name]
+                shown = f"[{raw(shown)}]" if shown in names or shown in rows else f"[_{shown}_]"
+            elif name in INHERITED:
+                shown = "[_inherited_]"
+            else:
+                shown = f"[{raw(default)}]"
+            owners = "every view" if row["owners"] == ["every view"] else ", ".join(f"`{o}`" for o in row["owners"])
+            affects = row["affects"] + (", moves" if row["moves"] else "") + (", inherited" if row["inherited"] else "")
+            out.append(
+                f"    [{raw(name)}], [{raw(kind)}], {shown}, [{owners}], [{affects}], [{prose(row['docs'])}],"
+            )
+    out += ["  )", "}", ""]
+
+    documented, order, events = abi_events(), [], {}
+    for owner, (_, declared) in all_components.items():
+        for name, optional, params, docs in declared:
+            if name not in documented:
+                fail(f"event `{name}` is in views.mos, but not in mosaic_abi")
+            if name not in events:
+                order.append(name)
+            events.setdefault(name, []).append((owner, optional, params, docs))
+    if missing := sorted(set(documented) - set(events)):
+        fail(f"events in mosaic_abi that no view has: {', '.join(missing)}")
+    out += [
+        "#let events = {",
+        "  set text(size: 8pt)",
+        "  set par(justify: false)",
+        "  table(",
+        "    columns: (80pt, 118pt, 58pt, 1fr),",
+        "    inset: (x: 3.5pt, y: 3.2pt),",
+        "    table.header[Event][Parameters][Sent to][Meaning],",
+    ]
+    for name in sorted(order):
+        uses = events[name]
+        owners = "every view" if uses[0][0] == "View" else ", ".join(f"`{u[0]}`" for u in uses)
+        params = raw(uses[0][2]) if uses[0][2] else ""
+        out.append(f"    [{raw(name)}], [{params}], [{owners}], [{prose(uses[0][3] or documented[name])}],")
+    out += ["  )", "}", ""]
+
+    listed = sorted(types(STYLE) + types(INPUT))
+    if len(listed) < 25:
+        fail("the types of arguments aren't understood")
+    out += [
+        "#let argument-types = {",
+        "  set text(size: 8pt)",
+        "  set par(justify: false)",
+        "  table(",
+        "    columns: (80pt, 34pt, 1fr),",
+        "    inset: (x: 3.5pt, y: 3.2pt),",
+        "    table.header[Type][Kind][Cases, or fields with their defaults],",
+    ]
+    for name, kind, parts in listed:
+        shown = ", ".join(raw(p) for p in parts)
+        out.append(f"    [{raw(name)}], [{kind}], [{shown}],")
+    out += ["  )", "}", ""]
+    return "\n".join(out)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--check", action="store_true", help="only compare")
+    args = parser.parse_args()
+    made = generate()
+    if args.check:
+        if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != made:
+            fail("appendix B is out of date: run python3 spec/properties.py")
+        print("appendix B is up to date")
+        return
+    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
+    OUTPUT.write_text(made, encoding="utf-8")
+    print(OUTPUT)
+
+
+if __name__ == "__main__":
+    main()

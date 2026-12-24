@@ -99,6 +99,22 @@ export service files {
   async intrinsic func write_bytes(path: string, data: Bytes) -> Result<void, FileError>
   async intrinsic func remove(path: string) -> Result<void, FileError>
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
+  /// Lets the person choose files, for example `.choose(types: ["png", "jpg"], many: true)`. Empty when they don't.
+  async intrinsic func choose(types: List<string> = [], many: bool = false) -> List<DropItem>
+  /// Lets the person choose where to save. On the web this is a download. `false` when they don't.
+  async intrinsic func save_as(name: string, data: Bytes) -> bool
+}
+
+/// Messages of the system, shown also when the app is in the background.
+export service notifications {
+  /// Asks for permission when that is needed. `false` when it wasn't given or the system has none.
+  async intrinsic func show(title: string, text: string = "") -> bool
+}
+
+/// Handing something to another app.
+export service share {
+  /// Opens the system's sheet for sharing, or copies the text where there is none. `false` when the person changed their mind.
+  async intrinsic func send(text: string, title: string = "", url: string = "") -> bool
 }
 
 /// Copy and paste.

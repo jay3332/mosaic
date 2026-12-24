@@ -1,0 +1,14 @@
+/// Each size is a reason for the next one. Every frame is painted, but in a test nothing else can happen, so it stops.
+component App {
+  state width = 100px
+  Box(width: width, height: 10px, on resize(size) => width = size.width + 1px)
+}
+
+test "sizes never settle" {
+  let view = render App()
+  print("never")
+}
+
+/* log
+stops: turn.endless
+*/

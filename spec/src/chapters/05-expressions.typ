@@ -2,27 +2,618 @@
 
 = Constants, expressions and patterns <expressions>
 
-The type and the value of every expression and pattern, with the order of evaluation and everything that stops the program.
-Constant evaluation, arithmetic and overflow, member access, calls and arguments, lambdas, `if`, `match` and its completeness, ranges, and interpolation.
+This chapter gives the type and the value of every expression and pattern, the order of evaluation, and everything in an expression that stops the program.
+The judgments and the conversions are those of #sec("types").
 
-== Constants <expressions-constants>
+== Constant expressions <expressions-constants>
+
+A #term[constant expression] is what stands after `=` in a `const`, or anything else that #sec("types-refinements") evaluates while compiling.
+It has the same value as anywhere else. It must be pure and can't use `print`. It can use other constants, pure functions, and pure foreign functions.
+
+Constants are evaluated while compiling, also those that nothing uses, with two exceptions:
+
+- A constant that needs a foreign function is evaluated at its first use while the program runs, and only once.
+- An implementation may give up on an evaluation after 10 million calls and rounds of loops. The constant is then evaluated at its first use too.
+
+#error-rule("const.stops")[A constant expression that is evaluated while compiling stops, for example by an overflow or by `panic`.]
+#error-rule("const.not_pure")[A constant expression has an effect, or uses a state, a property, a service, a context, a token of a theme, or `print`.]
+#error-rule("const.cycle")[A constant needs its own value: its expression, or a function that this calls, mentions it directly or through others. The compiler follows every use in the text, also one that would never run.]
+
+```mosaic-part
+const size = 40_000
+const area = size * size           // error const.stops: overflow
+const a: int = b + 1               // error const.cycle
+const b: int = a - 1
+```
+
+#limit("Work in a constant expression", "10 million")[An implementation evaluates every constant expression that needs at most 10 million calls and rounds of loops while compiling, and reports it if it stops.]
+
+#open[The design says "evaluated at compile time when possible". A stop in a constant is an error here even if nothing uses the constant, so that it can't depend on an implementation whether a program is right. Only constants beyond the limit are left.]
 
 == Order of evaluation <expressions-order>
 
-== Literals <expressions-literals>
+$sigma$ is the state: the value of each variable, and everything outside of the program.
+
+#judgment($sigma tack e arrow.b.double v tack.l sigma'$)[In the state $sigma$, the expression $e$ has the value $v$, and leaves the state $sigma'$ behind.]
+
+Where $sigma'$ is left out, it is $sigma$.
+
+*From left to right.* The operands of an expression are evaluated completely, one after the other, in the order in which they are written, each in the state that the one before it left. Then the operation itself is done.
+
+#infer(
+  name: "E-Operands",
+  $sigma_0 tack e_1 arrow.b.double v_1 tack.l sigma_1$,
+  $...$,
+  $sigma_(n-1) tack e_n arrow.b.double v_n tack.l sigma_n$,
+  $"op"(v_1, ..., v_n) = v$,
+  $sigma_0 tack "op"(e_1, ..., e_n) arrow.b.double v tack.l sigma_n$,
+)
+
+This covers both sides of an operator, the value before a `.`, `(` or `[` and what follows it, the items of a collection, and the parts of a string.
+If an operand stops, leaves or waits, the ones after it aren't evaluated.
+
+These evaluate only some of their operands:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Expression][Evaluates],
+  [`a && b`], [`a`; and `b` only if `a` is `true`],
+  [`a || b`], [`a`; and `b` only if `a` is `false`],
+  [`a ?? b`], [`a`; and `b` only if `a` is `none`],
+  [`a?.m…`], [`a`; and the rest of the chain, with its arguments, only if `a` isn't `none`],
+  [`if`, `match`], [conditions, patterns and guards until one decides, then one branch],
+  [`x => e`], [nothing],
+  [`forall`, `exists`], [items until one decides the result],
+)
+
+There is no other rule about when something happens. A pure expression that isn't needed may be left out only if it can't stop the program.
+
+#example[Prints `a`, `b`, `c`, and then stops because of the index.
+```mosaic
+func loud(name: string, value: int) -> int {
+  print(name)
+  return value
+}
+func f() -> int = [loud("a", 1), loud("b", 2)][loud("c", 2)]
+```]
+
+== Literals and collections <expressions-literals>
+
+Literals have the values given in #sec("lexical"). Their types are:
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Literal][Type][Where another type is expected],
+  [`42`, `-42`], [`int`], [any number type that has it (#sec("types-numbers"))],
+  [`1.5`], [`float`], [`float32`],
+  [`16px`, `50%`, …], [the type of the unit], [],
+  [`true` `false`], [`bool`], [],
+  [`'a'`, `"a"`, `#2bc0de`], [`char`, `string`, `Color`], [],
+  [`none`], [none by itself], [every `T?`],
+)
+
+*Tuples.* `(a, b)` has the type `(A, B)` made of the types of its parts. Where a tuple type with the same number of parts is expected, each part is checked against its part of that type.
+
+*Lists and sets.* `[a, b, c]` is a list of its items, in order. Where a `Set<T>` is expected, it is the set made by adding them in order.
+
+#rules(
+  infer(inline: true, name: "T-List", $Gamma tack e_i : T "for all" i$, $Gamma tack #code("[") e_1 #code(",") ... #code(",") e_n #code("]") arrow.l.double #code("List<")T#code(">")$),
+  infer(inline: true, name: "T-Set", $Gamma tack e_i : T "for all" i$, $Gamma tack #code("[") e_1 #code(",") ... #code(",") e_n #code("]") arrow.l.double #code("Set<")T#code(">")$),
+)
+
+If no list or set is expected, the type is the list of the join of the types of the items (#sec("types-join")).
+
+*Maps.* `[k: v, …]` is a map made by adding the pairs in order: first $k_1$ is evaluated, then $v_1$, then $k_2$, and so on. `[:]` is the empty map. The types are found as for lists, for keys and values separately.
+
+#error-rule("map.duplicate_key", severity: "warning")[A map has two literals as keys that are the same key. The later value counts.]
 
 == Names and members <expressions-names>
 
+*Names.* What a name stands for is decided by #sec("declarations-lookup"). A name of a value has the type that it was declared with, and its value is the one that it has at this moment.
+
+#infer(name: "T-Name", $x : T in Gamma$, $Gamma tack x => T$)
+
+A function that is named without being called is a function value (#sec("types-functions")). This works for functions of a module and functions of a component or service, for `value.function`, which keeps the value that `value` has now, and for `Type.function`. It doesn't work for a generic function whose type arguments don't follow from the expected type, or for cases, types, components and `mutating` functions.
+
+#error-rule("name.not_a_value")[A name is used as a value that isn't one: a type, a module, a component without `( )`, a trait, or a case with a payload.]
+
+*Members.* `e.m` is found by these steps, where $T$ is the type of `e`:
+
+#algorithm("Find a member", takes: [a type $T$ and a name $m$], gives: [a member or an error])[
+  + If $T$ has a member $m$ for values — a field, a part of a tuple, a computed value, a function, or one that is built in — and it can be seen here (#sec("declarations-extend")), this is it.
+  + If $T$ is a type parameter, look for $m$ in the traits of its bounds. If two of them have it, that is an error.
+  + If $T$ is a refinement type, look in its base. If $T$ is `Ratio`, look in `float`.
+  + Otherwise it is the error #code-ref("type.unknown_member"), or #code-ref("type.optional") if $T$ is an optional and what is below its `?` has $m$.
+]
+
+`T.m` with the name of a type finds constants, static functions and cases in the same way.
+`module.m` is the exported item `m` of an imported module.
+
+A field and a function never have the same name in one type, so `t.f(x)` has one meaning: it calls the member `f`, which is a function of `t` or a value that is a function.
+
+=== Implied members <expressions-implied>
+
+`.m` is a member of the type that is expected. `.m(…)` calls it, and more can follow: `.slide_up.after(30ms)`.
+
+#algorithm("Resolve an implied member", takes: [`.m` with what follows it, and an expected type $B$], gives: [an expression])[
+  + Take away every `?` from the end of $B$. What is left is $U$.
+  + If the type $U$ has a case, constant or static function $m$, then `.m` is $U$`.m`. If it hasn't and $U$ is a refinement type, use its base for $U$ and repeat this step.
+  + The whole chain is then checked like $U$`.m…` against $B$, with conversions.
+]
+
+The members of other types that convert to $B$ aren't considered. Where a `Paint` is expected, `.clear` is `Paint.clear`, and `.white` is an error, though a `Color` would fit.
+
+#error-rule("type.unknown_implied")[The expected type has no member with the name after the `.`. The message lists similar names.]
+
+#example[
+```mosaic
+const start: Point? = .zero
+const shape: Extent = .length(20px)
+func is_vertical(way: Direction) -> bool = way in [.up, .down]
+```
+```mosaic-part
+func is_vertical(way: Direction) -> bool =
+  [.up, .down].contains(way)                               // error type.unknown
+```
+In the second function, `.up` has no expected type, because `contains` is looked for in the type of the list first.]
+
 == Calls and arguments <expressions-calls>
+
+A call `f(…)` calls a function, a function value, a member, a case or a type. #Sec("components-properties") has the rules for components, which differ slightly.
+
+#algorithm("Match arguments to parameters", takes: [parameters $p_1 … p_n$ and arguments], gives: [an argument or default for each parameter])[
+  + The arguments without a name belong to the first parameters, in order.
+  + Each argument with a name belongs to the parameter with this name.
+  + Each parameter that is left gets its default.
+]
+
+#error-rule("call.arguments")[There are too many arguments, a parameter gets two of them, or a parameter without a default gets none.]
+#error-rule("call.unknown_name")[No parameter has the name of an argument.]
+#error-rule("call.order")[An argument without a name follows one with a name.]
+#error-rule("call.not_callable")[Something is called that isn't a function, a case, a type or a component.]
+
+#infer(
+  name: "T-Call",
+  $f #code("(") p_1 #code(":") T_1 #code(",") ... #code(",") p_n #code(":") T_n #code(")") #code("->") R$,
+  $"arguments match"$,
+  $Gamma tack e_i arrow.l.double T_i "for each given" p_i$,
+  $Gamma tack f#code("(") e_1 #code(",") ... #code(")") => R$,
+)
+
+In words: a call has the result type of the function if every argument fits its parameter. For a generic function, #sec("types-inference") finds the types first.
+
+*Evaluation.* First the value before the `.`, or the function value that is called. Then the arguments, in the order in which they are written, whatever the order of the parameters. Then the defaults that are needed, in the order of the parameters. Then the body.
+
+*Defaults.* The default of a parameter or a field is evaluated anew for each call that needs it. It is an expression of the module where it is written, and sees only names of that module: no other parameters, no fields and no `self`. It must be pure.
+
+#error-rule("call.default")[A default uses a parameter, a field or `self`.]
+
+#open[The design doesn't say when a default is evaluated or what it can use. With module names only, no order between parameters matters. Defaults of properties of components can use more; #sec("components-properties") defines them.]
+
+A function whose result is `never` doesn't return. What follows it in the same block is never reached.
 
 == Operators <expressions-operators>
 
+=== Arithmetic <expressions-arithmetic>
+
+`+`, `-`, `*`, `/` and `%` work on two values of the same number type, and on dimensions as #sec("types-dimensions") says.
+`-e` works on numbers and dimensions.
+
+#rules(
+  infer(inline: true, name: "T-Arith", $N "is a number type"$, $Gamma tack a => N$, $Gamma tack b => N$, $Gamma tack a plus.o b => N$),
+  infer(inline: true, name: "T-Neg", $N "is a number type or dimension"$, $Gamma tack a => N$, $Gamma tack code("-") a => N$),
+)
+
+Here $plus.o$ is any of the five operators, and a refinement type counts as its base.
+
+*Literals as operands.* An operand made only of integer literals, or of a float literal next to a `float32`, takes on a type:
+
+#algorithm("Types of the operands of a binary operator", takes: [$a plus.o b$ and perhaps an expected type $E$], gives: [types for $a$ and $b$])[
+  + If neither $a$ nor $b$ is flexible (#sec("types-inference")), find both by themselves.
+  + If one is flexible, find the type $T$ of the other. Check the flexible one against $T$ if $T$ is a number type. If $T$ is a dimension, check it against `float`.
+  + If both are flexible, check both against $E$ without its `?` and refinement if this is a number type, and otherwise against `int`.
+]
+
+#example[
+```mosaic
+const half: float = 1 / 2                                  // 0.5
+const third = 1 / 3                                        // 0, an int
+func share(n: int, all: int) -> float = float(n) / float(all) * 100
+func next(n: int64) -> int64 = n + 1
+```
+```mosaic-part
+func share(n: int, all: int) -> float = n / all * 1.5      // error type.operator
+const wide = 44px + 2                                      // error type.operator
+```]
+
+*Integers.* `+`, `-`, `*` and unary `-` give the exact result.
+`a / b` is the exact quotient without its fraction, so it is rounded toward zero. `a % b` is $a - b dot.c (a "/" b)$, so it has the sign of $a$ or is 0.
+
+#table(
+  columns: (auto, auto, auto, auto, auto, 1fr),
+  table.header[][`7`, `2`][`-7`, `2`][`7`, `-2`][`-7`, `-2`][`-2147483648`, `-1`],
+  [`a / b`], [`3`], [`-3`], [`-3`], [`3`], [stops: #code-ref("int.overflow")],
+  [`a % b`], [`1`], [`-1`], [`1`], [`-1`], [`0`],
+)
+
+#stop-rule("int.divide_by_zero")[An integer is divided by 0 with `/` or `%`, or a `ByteSize` with `%`.]
+
+A result out of range stops with #code-ref("int.overflow"). This is so for each single operation, also if a later one would bring the number back into range, and in every build.
+
+*Floats.* `+`, `-`, `*` and `/` are those of IEEE 754. Nothing stops: `1.0 / 0.0` is an infinity and `0.0 / 0.0` NaN.
+`a % b` is $a - n b$ computed exactly, where $n$ is $a \/ b$ without its fraction. It has the sign of $a$, also if it is zero. It is NaN if $a$ is infinite or $b$ is 0, and $a$ if only $b$ is infinite.
+The rules for `float32` and dimensions are in #sec("types-numbers") and #sec("types-dimensions").
+
+#error-rule("type.operator")[An operator is used with types that it doesn't work on. For two texts the message suggests `"$a$b"`, for two lists `concat`, and for an `int` next to a `float` `float(…)`.]
+
+Operators can't be declared for other types.
+
+#open[The design doesn't say whether `+` joins texts. Its table of operators and the library suggest that it doesn't, but the example `chat.mos` has `text += part`. Interpolation is enough, and there should be one way to write each thing, so `+` and `+=` on texts are errors here.]
+
+=== Bits and shifts <expressions-bits>
+
+`&`, `|` and `^` combine two integers of the same type bit by bit, in two's complement. `!a` on an integer flips all its bits.
+`a << n` and `a >> n` take an `int` as $n$ and give the type of `a`. `<<` moves the bits up, puts zeros below, and drops what goes beyond the width, so it never overflows. `>>` moves them down; at the top it repeats the sign for signed types and puts zeros for the others.
+
+#stop-rule("int.shift")[An integer is shifted by a negative number of bits, or by at least as many as its type has.]
+
+=== Equality <expressions-equality>
+
+`a == b` and `a != b` give a `bool`. `a != b` is always `!(a == b)`.
+
+#infer(
+  name: "T-Eq",
+  $"the join of" a "and" b "is" T$,
+  $T : #code("Equatable")$,
+  $Gamma tack a code("==") b => code("bool")$,
+)
+
+In words: the two sides must have a common type, and its values must be comparable. The join (#sec("types-join")) lets an `int?` meet an `int`, and a refinement type its base. Also, a `Ratio` may meet a `float`. If one side is a flexible expression, the type of the other is expected for it: `step == .done`, `.done == step`, `n == 3`. The left side is still evaluated first.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Type][Equal if],
+  [numbers, dimensions], [the numbers are equal. `0.0 == -0.0`, and NaN isn't equal to anything, not even itself],
+  [`bool` `char` `string` `Color`], [they are the same],
+  [`T?`], [both are `none`, or both have equal values],
+  [tuples, structs], [all parts are equal],
+  [enums], [the cases are the same, and all parts of the payload are equal],
+  [`List`], [the counts are the same, and the items at each position are equal],
+  [`Set`, `Map`], [they have the same keys, and for a map equal values for each. The order doesn't matter],
+  [`image`], [both come from the same address, or from equal bytes],
+)
+
+`e == none` and `e != none` work for every optional, also if the values below can't be compared.
+
+#error-rule("type.not_equatable")[`==` or `!=` is used on functions, views, handles, or something that contains them.]
+
+=== Order <expressions-comparison>
+
+`<`, `<=`, `>` and `>=` need two sides with a common type, like `==`, that is `Comparable` (#sec("types-built-in-traits")).
+
+- Numbers and dimensions are compared as numbers. Every one of the four gives `false` if a side is NaN.
+- Characters are compared by their numbers, and texts by the first character that differs; a text that is the start of another one is less. This isn't the order of a dictionary.
+- `false < true`.
+- For every other type, and for a type parameter, `a < b` means `a.compare(b) is .less`, `a > b` means `a.compare(b) is .greater`, `a <= b` means `!(a.compare(b) is .greater)`, and `a >= b` means `!(a.compare(b) is .less)`. Tuples compare by the first part for which `compare` doesn't give `.equal`.
+
+#note[`max(x, y)` of the library is generic, so it uses `compare`, which puts NaN above all numbers. `max(0.0, x)` is NaN if `x` is, and `clamp(x, 0.0, 1.0)` is then 1.]
+
+#error-rule("type.not_comparable")[`<` or one of the others is used on values of a type that isn't `Comparable`.]
+
+=== Logic <expressions-logic>
+
+`!a`, `a && b` and `a || b` work on `bool`s only. `&&` and `||` evaluate the right side only if the left one doesn't decide. Nothing else counts as true or false.
+
+#rules(
+  infer(inline: true, name: "T-And", $Gamma tack a : code("bool")$, $Gamma, a tack b : code("bool")$, $Gamma tack a code("&&") b : code("bool")$),
+  infer(inline: true, name: "T-Or", $Gamma tack a : code("bool")$, $Gamma, #code("!")a tack b : code("bool")$, $Gamma tack a code("||") b : code("bool")$),
+)
+
+$Gamma, a$ is $Gamma$ with the fact that $a$ is true (#sec("types-facts")).
+
+=== Working with optionals <expressions-optionals>
+
+*`a ?? b`* is the value in `a`, or `b` if `a` is `none`.
+
+#rules(
+  infer(inline: true, name: "T-Or-Else", $Gamma tack a => T#code("?")$, $Gamma tack b arrow.l.double T$, $Gamma tack a code("??") b => T$),
+  infer(inline: true, name: "T-Or-Maybe", $Gamma tack a => T#code("?")$, $Gamma tack b arrow.l.double T#code("?")$, $Gamma tack a code("??") b => T#code("?")$),
+)
+
+The first rule is tried first. The second one is for a `b` that is an optional itself.
+
+*`a?.m`* is `none` if `a` is, and otherwise the member `m` of the value in `a`. Everything that follows in the same chain of `.`, `( )` and `[ ]` belongs to it: in `a?.b.c(x)[0]`, nothing after `?.` is evaluated if `a` is `none`. The chain ends at a postfix `?` or at any other operator, and parentheses around it end it too.
+
+If the rest of the chain has the type $U$, the whole has the type $U#code("?")$; but if $U$ is an optional already, just $U$, and if it is `void`, then `void`.
+
+*`e?`* takes the value out, or leaves the function. Let $R$ be the result type of the innermost function or lambda around it.
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Type of `e`][Type of `e?`][If there is no value],
+  [$T#code("?")$], [$T$], [returns `none`. $R$ must be an optional],
+  [$#code("Result<")T#code(",") E#code(">")$], [$T$], [returns `.error(x)` with the error `x`. $R$ must be a `Result<S, F>`, where $F$ is $E$],
+  [the same], [$T$], [returns `.error(.c(x))`, if $F$ isn't $E$ but an enum with exactly one case `c` whose payload is a single part of type $E$],
+)
+
+It leaves in the same way as `return` (#sec("statements-leaving")), so `defer`s run.
+
+#error-rule("try.type")[Postfix `?` is used on something that is neither an optional nor a `Result`, or where the innermost function or lambda can't return what is missing.]
+#error-rule("type.not_optional")[`??` or `?.` is used on something that can't be `none`.]
+
+#example[
+```mosaic
+enum LoadError { case http(HttpError)  case format(JsonError) }
+
+async func load(url: string) -> Result<List<int>, LoadError> needs { http } {
+  let answer = await http.get(url)?
+  let list = json.decode<List<int>>(answer.body)?
+  return .ok(list)
+}
+```
+The first `?` returns `.error(.http(e))`, and the second one `.error(.format(e))`.]
+
+=== Membership and tests <expressions-membership>
+
+*`x in s`* gives a `bool`. `x` is evaluated first.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[`s`][True if],
+  [`a..b`, `a..<b`], [`a <= x && x <= b`, or with `..<`, `a <= x && x < b`. The three have a common type that is `Comparable`; `a` and `b` are both evaluated, and no list is made],
+  [`List<T>`], [an item is equal to `x`; `T` is `Equatable`],
+  [`Set<T>`], [`x` is the same key as an item],
+  [`Map<K, V>`], [there is an entry for the key `x`],
+)
+
+`x` is checked against the type of the items, so `.done in steps` works. For texts there is `contains`.
+
+*`e is p`* tells whether the value of `e` matches the pattern `p` (#sec("expressions-patterns")). The pattern can't bind names, because nothing could use them.
+
+#error-rule("match.binds_nothing")[A name in a pattern after `is` isn't a case, so it would be bound. The message suggests `if let`.]
+
+=== Ranges <expressions-ranges>
+
+`a..b` contains both ends, `a..<b` not the last one. Outside of `in`, `for` and patterns, both sides have the same integer type `I`, and the range is a `List<I>` (#sec("types-collections")).
+`1..0` is empty, and `n..n` has one item. `a..b` is right up to the greatest integer: `for i in 2147483646..2147483647` runs twice.
+
+#error-rule("type.range")[A range of something other than integers is used as a list.]
+
+=== Indexes <expressions-index>
+
+#rules(
+  infer(inline: true, name: "T-Index", $Gamma tack a => #code("List<")T#code(">")$, $Gamma tack i : code("int")$, $Gamma tack a#code("[")i#code("]") => T$),
+  infer(inline: true, name: "T-Key", $Gamma tack a => #code("Map<")K#code(",") V#code(">")$, $Gamma tack k : K$, $Gamma tack a#code("[")k#code("]") => V#code("?")$),
+)
+
+An index outside of $0 <= i < "count"$ stops with #code-ref("list.index"), and a negative one doesn't count from the end. A missing key gives `none`. Nothing else can be indexed.
+
+=== Quantifiers <expressions-quantifiers>
+
+`forall x in xs where c { p }` is `true` if `p` is for every item of the list `xs` for which `c` is. `exists` is `true` if `p` is for at least one of them. So for an empty list, the first is `true` and the second `false`.
+With several names, each stands for any item, and every combination counts, also the same item twice. They are tried in order, the last name fastest, until the result is known.
+`xs` has a `List` or a `Set` type, `c` and `p` are pure and have the type `bool`. #Sec("specs-meaning") says what they mean about views and states.
+
+=== Other operators <expressions-others>
+
+`await e` and `spawn e` are in #sec("async-tasks"), `raw` and `bind` in #sec("views-arguments") and #sec("components-bind"), and `render` in #sec("tests").
+
 == Lambdas <expressions-lambdas>
+
+A lambda is a function without a name. Its value is a function value.
+
+#infer(
+  name: "T-Lambda",
+  $Gamma, x_1 : A_1, ..., x_n : A_n tack b : R$,
+  $Gamma tack #code("(") x_1 #code(",") ... #code(",") x_n #code(") =>") b arrow.l.double #code("(") A_1 #code(",") ... #code(",") A_n #code(") ->") R$,
+)
+
+In words: a lambda fits a function type if its body gives the result type when the parameters have the types of the function type.
+
+- It has exactly as many parameters as the type. `_` stands for one that isn't used.
+- A type that is written at a parameter must be the same as the one that is expected.
+- If no function type is expected, every parameter needs a written type, and the result type is found from the body.
+- After `=>`, an expression is the result. A block gives its result with `return`, like the body of a function. If the result type is `View`, a block is a view block (#sec("views-blocks")).
+- If the result type is known to be `void`, the body can have any type, and its value is dropped: `() => count += 1` and `() => list.pop()` both fit `() -> void`.
+- If no result type is known, it is that of the expression after `=>`, or the join of the types after `return` in the block, or `void` if it has none.
+- `async` in front makes an `async` function value. A lambda fits an `async` type only with it, and other types only without.
+
+#error-rule("type.parameters")[A lambda has another number of parameters than the function type that is expected.]
+
+*What a lambda captures.* When a lambda is evaluated, it keeps the value that each `let`, `var`, parameter and `self` of a value type has at this moment, if its body mentions the name. Later assignments to the variable don't change that copy, and the body can't assign to it.
+Members of the component or service around it aren't captured. The body reads and writes them as they are when it runs.
+
+#error-rule("lambda.captured")[The body of a lambda assigns to a `var` or to `self` from outside, or calls a mutating function on it.]
+#error-rule("lambda.stale", severity: "warning")[A lambda mentions a `var` from outside, and an assignment to it stands later in the text.]
+
+#example[
+```mosaic
+func both() -> (int, int) {
+  var n = 1
+  let get = () => n
+  n = 2
+  return (get(), n)
+}
+```
+The result is `(1, 2)`, and the second line of the body gives the warning.]
+
+#open[The design says "lambdas capture values, never `var` slots", which can mean two things: that a `var` can't be captured, or that its value is. It is the value here, with a warning where that is most likely a mistake.]
 
 == Conditions <expressions-conditions>
 
+`if` and `while` have a list of conditions, separated by commas. Each is an expression of type `bool`, or `let p = e`. They are tested from left to right until one fails. If none does, the first block runs.
+
+`let p = e` holds if the value of `e` matches the pattern `p`. The names that `p` binds can be used in the conditions after it and in the first block, but not after `else`.
+If `e` is an optional, its value is opened first, as in a `match`: `if let track = selected` holds if there is a value, and `track` is that value.
+
+#infer(
+  name: "T-If-Let",
+  $Gamma tack e => T$,
+  $p : T tack.l Delta$,
+  $Gamma, Delta tack a : R$,
+  $Gamma tack b : R$,
+  $Gamma tack #code("if let") p #code("=") e #code("{") a #code("} else {") b #code("}") : R$,
+)
+
+In words: the names from the pattern, $Delta$, are known in the first block only. The judgment for patterns is in #sec("expressions-patterns").
+
+#error-rule("match.always")[The pattern of an `if let`, `while let` or `let … else` matches every value, so there is nothing to test.]
+
+*The value of an `if`.* With `else`, an `if` has the value of the block that runs (#sec("statements-blocks")).
+
+- If a type is expected, both blocks are checked against it. So `.auto` can stand in one branch and `20px` in the other where an `Extent` is expected.
+- Otherwise the type is the join of the types of the blocks. If there is no join, and the value isn't used, it is `void`.
+- An `if` without `else` has the type `void`, whatever its block is.
+
+#error-rule("type.missing_else")[An `if` without `else` is used where a value is needed.]
+
 == Match <expressions-match>
+
+`match e { case p if g => a … }` evaluates `e` once. Then it goes through the arms from first to last. The first arm whose pattern matches and whose guard, if it has one, is `true`, is taken, and the value of the `match` is that of its body.
+The names of the pattern can be used in the guard and the body. The type of a `match` is found as for `if`, from all arms.
+
+After `=>`, an expression is the value. A block gives the value of its last expression, not that of a `return`.
+
+If the type of `e` is an optional $T#code("?")$, the match _opens_ it: `none` matches `none`, `_` matches everything, and every other pattern is for the value inside, with the type $T$. This is only so for the pattern of the arm as a whole and the alternatives in it, not for patterns inside of it.
+
+#example[
+```mosaic
+func label(count: int?) -> string = match count {
+  case none => "Unknown"
+  case 0 => "Empty"
+  case 1..9 => "A few"
+  case n if n < 0 => "Impossible"
+  case n => "$n"
+}
+```
+`n` is an `int`.]
+
+#error-rule("match.missing")[A value of the type of `e` exists that no arm without a guard matches. The message lists such values: `case failed(_)`.]
+#error-rule("match.unreachable", severity: "warning")[Every value that an arm, or one alternative of it, matches is matched by an arm without a guard before it.]
+
+#open[The design doesn't say what a name matches when the value is an optional, and no program in the library or the examples does it. If `n` were an `int?` after `case none`, matching would be of little use, and it would differ from `if let`.]
+
+=== Which matches are complete <expressions-complete>
+
+Both rules are decided by one question: given the patterns of some arms, is there a value that a further pattern matches and none of them does?
+
+The _constructors_ of a type say how its values are made:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Type][Constructors],
+  [enum], [its cases, each with the parts of its payload],
+  [`T?`], [`none`; and a present value, with one part of type $T$],
+  [`bool`], [`true`, `false`],
+  [tuple], [one, with its parts],
+  [integers, `char`], [The numbers of the type are cut into pieces at the ends of all ranges and at all literals in the patterns of this column. Each piece is a constructor without parts],
+  [`float`, dimensions], [The same with all real numbers, and one more constructor for NaN],
+  [`string`, `Color`], [each literal in this column, and one for all others],
+  [other types], [one, without parts, which only `_` and names match],
+)
+
+A struct has one constructor that no pattern can look into. A refinement type has those of its base, without regard to the condition.
+
+#algorithm("Useful", takes: [a table $P$ of patterns with $n$ columns, and a row $q$ of $n$ patterns], gives: [whether some value matches $q$ and no row of $P$])[
+  + If $n = 0$: yes if $P$ has no rows, otherwise no.
+  + If the first pattern of $q$ is `a | b`: yes if it is so with $a$ or with $b$ in its place. Replace each row of $P$ that begins with alternatives by one row for each.
+  + For each constructor $c$ of the type of the first column that the first pattern of $q$ matches (for `_` and names, each one there is):
+    + Take the rows of $P$ whose first pattern matches $c$. In each, replace the first pattern by the patterns for the parts of $c$; for `_` and names, by one `_` for each part.
+    + Do the same with $q$.
+    + If the result is useful, the answer is yes.
+  + The answer is no.
+]
+
+- A `match` is complete if the row `_` isn't useful for the table of its arms without guards.
+- An arm is reached if its pattern is useful for the table of the arms without guards before it.
+- An enum without cases has no constructors, so a `match` on it is complete without arms.
+
+This takes a finite number of steps, because patterns are finite and only pieces that occur in patterns are looked at.
+
+#choice[An implementation may use any algorithm with the same answers. Which missing values it lists, and how many, may differ.]
 
 == Patterns <expressions-patterns>
 
+#judgment($p : T tack.l Delta$)[The pattern $p$ can be used for values of type $T$, and binds the names in $Delta$ with their types.]
+
+#table(
+  columns: (auto, auto, 1fr, auto),
+  table.header[Pattern][For the type][Matches][Binds],
+  [`_`], [any], [every value], [nothing],
+  [`x`, a name], [any], [every value], [$x : T$],
+  [a literal], [that of the literal, checked against $T$], [values equal to it], [nothing],
+  [`a..b`, `a..<b`], [integers, `float`, dimensions, `char`], [values from $a$ to $b$, or without $b$], [nothing],
+  [`none`], [$U#code("?")$], [`none`], [nothing],
+  [any other pattern for $U$], [$U#code("?")$], [a present value that it matches], [what it binds],
+  [`.c`, `c`, `E.c`], [an enum $E$ with the case $c$], [this case, with any payload], [nothing],
+  [`.c(p, …)`], [the same], [this case, if every part matches its pattern], [what they bind],
+  [`(p, q)`], [a tuple with as many parts], [if every part matches], [what they bind],
+  [`p | q`], [one that both are for], [what `p` or `q` matches], [see below],
+)
+
+Rows are tried from top to bottom, except that a name is a case where the next rule says so.
+
+*Is a name a case?* A single name `x` without `.` and `( )` is a case if $T$, without its `?`, is an enum that has a case `x`. Otherwise it binds. It never stands for a constant or a variable with this name.
+At the top of an arm of a `match`, or in one of its alternatives, a name that isn't a case of the enum is an error. Nested in a payload or tuple, it binds.
+
+#error-rule("match.unknown_case")[A pattern names a case that the enum doesn't have. This includes a single name at the top of an arm for an enum, so that a misspelled case can't match everything. `_` matches the rest.]
+#error-rule("match.pattern_type")[A pattern can't match any value of the type: a literal of another type, a tuple with another number of parts, a case for something that isn't an enum, or a range of something without an order.]
+#error-rule("match.payload")[A case is given another number of patterns than it has parts. `case failed` without parentheses is right for any number.]
+
+*Alternatives.* All alternatives of `p | q` bind the same names, with the same types.
+
+#error-rule("match.alternatives")[The alternatives of a pattern bind different names, or the same name with different types.]
+#error-rule("match.duplicate_name")[A pattern binds the same name twice.]
+
+*Patterns that always match.* In `let p = e` and `for p in e` the pattern must match every value of the type: `_`, a name, or a tuple of such patterns, or a case of an enum with only this case.
+
+#error-rule("match.refutable")[The pattern of a `let` without `else`, or of a `for`, doesn't match every value.]
+
+*Evaluation.* Matching has no effects and can't stop the program. The parts of a tuple or payload are tested from left to right.
+
 == Interpolation <expressions-interpolation>
+
+A string with interpolations is evaluated from left to right. Each `$name` and `${e}` is replaced by the text of its value. The type of the value must be `Describable`; `string` itself is, and stands for itself.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Type][Text],
+  [integers], [the digits, with `-` in front of negative ones],
+  [`float`], [as below],
+  [`float32`], [that of the `float` with the same value: `0.1` becomes `0.10000000149011612`],
+  [`px` `fr` `deg`], [the number as for `float`, then the unit: `16px`],
+  [`Duration`], [the number of milliseconds as for `float`, then `ms`: `1500ms`],
+  [`Ratio`], [as below, then `%`],
+  [`ByteSize`], [the number of bytes, then `b`: `4000b`],
+  [`bool`], [`true` or `false`],
+  [`char`, `string`], [the character or text itself],
+  [a refinement type], [that of its base, unless it is `Describable` itself],
+  [structs and enums with `Describable`], [what `describe()` gives],
+)
+
+*A `float`.* NaN is `NaN`, the infinities are `Infinity` and `-Infinity`, and both zeros are `0`. Otherwise, let $d$ be the shortest sequence of decimal digits, and $n$ the whole number, for which $0.d times 10^n$ is nearer to $|x|$ than to any other `float`; of several with the same length, the one nearest to $|x|$. Let $k$ be the number of digits. The text is `-` if $x < 0$, and then:
+
+#table(
+  columns: (auto, 1fr, auto),
+  table.header[If][Text][Example],
+  [$k <= n <= 21$], [the digits, then $n - k$ zeros], [`1200`],
+  [$0 < n <= 21$], [the digits with a `.` after the first $n$], [`12.5`],
+  [$-6 < n <= 0$], [`0.`, then $-n$ zeros, then the digits], [`0.05`],
+  [otherwise], [the first digit; a `.` and the other digits if there are any; `e`; `+` or `-`; and $|n - 1|$], [`1.5e+21`, `1e-7`],
+)
+
+This is the same as in JavaScript. For a `Ratio`, $n$ is raised by 2 before the text is made, so 0.07 is always `7%`, and never `7.000000000000001%`.
+
+#error-rule("type.not_describable")[The type of an interpolated value has no text: optionals, lists, functions, and structs and enums without `Describable`. For an optional, the message suggests `??`.]
+
+#example[
+```mosaic
+struct Money { cents: int }
+extend Money: Describable {
+  func describe() -> string = "${cents / 100}.${(cents % 100).padded(2)}"
+}
+const text = "Total: ${Money(1205)}, ${1.5 * 2} and ${1h}"
+```
+`text` is `Total: 12.05, 3 and 3600000ms`.]
+
+#open[The design doesn't say how a `float` or a dimension is written. A whole `float` has no `.0`, as in the browser. `1h` gives milliseconds, so programs that show a duration to people use `clock_text()` or do it themselves.]

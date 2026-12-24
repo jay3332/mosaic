@@ -1,0 +1,1015 @@
+#!/usr/bin/env python3
+"""Runs the scenarios on the model of chapters 14 and 15.
+
+    python3 spec/model/check_turns.py            all of them
+    python3 spec/model/check_turns.py -v NAME    one, with its log and the pictures of its frames
+    python3 spec/model/check_turns.py --write    puts the model's logs into the scenarios
+
+Each scenario is written twice: in Mosaic, in `scenarios/NAME.mos`, and here for the model. What the test in the file prints
+must be the lines of the comment at its end, for the model and for every implementation. `stops: CODE` stands for a stop.
+"""
+
+import math
+import random
+import sys
+from pathlib import Path
+
+from turns import All, Call, Comp, For, If, Impl, Join, Load, Machine, Node, Provide, Slot, Use, identical
+
+FOLDER = Path(__file__).resolve().parent / "scenarios"
+SCENARIOS = {}
+
+
+def scenario(run):
+    SCENARIOS[run.__name__] = run
+    return run
+
+
+def text(value, **on):
+    return Node("text", {"text": value}, on=on)
+
+
+def logs(words):
+    return lambda x, *args: x.log(words)
+
+
+def status(load):
+    return load if load == "loading" else f"{load[0]} with {load[1]}"
+
+
+def sleep(x, ms):
+    return x.use("clock").sleep(ms)
+
+
+# Watches ------------------------------------------------------------------------------------------------------------
+
+
+@scenario
+def watch_writes_what_it_reads():
+    def body(x):
+        x.log(f"n is {x.n}")
+        if x.n < 4:
+            x.set(n=x.n + 1)
+
+    m = Machine()
+    m.open(Comp("App", state={"n": 0}, watches=[(lambda x: x.n, body)], view=[text("add", click=lambda x: x.set(n=x.n + 1)), text(lambda x: x.n)]))
+    m.run()
+    m.click("add")
+    assert m.node(text=4)
+    return m
+
+
+@scenario
+def watch_never_settles():
+    m = Machine()
+    m.open(Comp("App", state={"n": 0}, watches=[(lambda x: x.n, lambda x: x.set(n=x.n + 1))], view=[text("add", click=lambda x: x.set(n=x.n + 1))]))
+    m.run()
+    m.click("add")
+    m.click("add")  # nothing runs any more
+    return m
+
+
+@scenario
+def watch_order():
+    def first(x):
+        x.log(f"a is {x.a}, b is {x.b}")
+        x.set(b=x.b + 10)
+
+    def second(x):
+        x.log(f"b is {x.b}")
+        if x.a < 3:
+            x.set(a=x.a + 1)
+
+    m = Machine()
+    m.open(
+        Comp("App", state={"a": 0, "b": 0}, watches=[(lambda x: x.a, first), (lambda x: x.b, second)], view=[text("go", click=lambda x: x.set(a=1, b=1))])
+    )
+    m.run()
+    m.click("go")
+    return m
+
+
+@scenario
+def watch_there_and_back():
+    def go(x):
+        x.set(open=True)
+        x.log(f"open is {str(x.open).lower()}")
+        x.set(open=False)
+
+    m = Machine()
+    m.open(Comp("App", state={"open": False}, watches=[(lambda x: x.open, logs("changed"))], view=[text("go", click=go)]))
+    m.run()
+    m.click("go")
+    return m
+
+
+@scenario
+def watch_nan():
+    def body(x):
+        x.log("changed")
+        x.set(part=x.part + 1.0)
+
+    m = Machine()
+    m.open(Comp("App", state={"part": 1.0}, watches=[(lambda x: x.part, body)], view=[text("go", click=lambda x: x.set(part=math.nan))]))
+    m.run()
+    m.click("go")
+    return m
+
+
+# Cancelling ---------------------------------------------------------------------------------------------------------
+
+
+@scenario
+def cancel_from_the_inside_out():
+    def wait(x, name):
+        x.log(f"{name} waits")
+        try:
+            yield sleep(x, 1000)
+            x.log(f"{name} is done")
+        finally:
+            x.log(f"{name} ends")
+
+    def body(x):
+        x.log(f"search {x.query}")
+        try:
+            try:
+                yield All(wait(x, "left"), wait(x, "right"))
+            finally:
+                x.log("second defer")
+        finally:
+            x.log("first defer")
+
+    m = Machine()
+    clock = m.clock.impl()
+    m.open(
+        Comp("App", uses=("clock",), state={"query": ""}, watches=[(lambda x: x.query, body)], view=[text("type", click=lambda x: x.set(query=x.query + "r"))]),
+        provide={"clock": clock},
+    )
+    m.run()
+    m.click("type")
+    m.clock.advance(500)
+    m.click("type")
+    m.clock.advance(1000)
+    return m
+
+
+@scenario
+def reload_in_a_defer():
+    def fetch(x, n):
+        x.log(f"start {n}")
+        done = False
+        try:
+            yield sleep(x, 100)
+            done = True
+            return n
+        finally:
+            if not done and x.asked < 2:
+                x.log("stopped")
+                x.set(asked=x.asked + 1)
+                x.reload("data")
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            uses=("clock",),
+            state={"n": 1, "asked": 0},
+            loads={"data": Load(("n",), lambda x: fetch(x, x.n))},
+            view=[text("next", click=lambda x: x.set(n=x.n + 1)), text(lambda x: str(x.data))],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.click("next")
+    m.clock.advance(100)
+    return m
+
+
+@scenario
+def reload_while_loading():
+    def fetch(x):
+        x.set(runs=x.runs + 1)
+        n = x.runs
+        x.log(f"run {n}")
+        yield sleep(x, 100)
+        return n
+
+    def again(x):
+        x.reload("data")
+        x.reload("data")
+        x.log(f"asked while it is {status(x.data)}")
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            uses=("clock",),
+            state={"runs": 0},
+            loads={"data": Load((), lambda x: fetch(x))},
+            watches=[(lambda x: x.data, lambda x: x.log(f"now it is {status(x.data)}, and the last value is {x.last or 0}"))],
+            computed={"last": lambda x: getattr(x, "data.value")},
+            view=[text("again", click=again)],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.clock.advance(50)
+    m.click("again")
+    m.clock.advance(100)
+    m.click("again")
+    m.clock.advance(100)
+    return m
+
+
+# Tasks --------------------------------------------------------------------------------------------------------------
+
+
+@scenario
+def two_awaits_in_one_turn():
+    def load(x):
+        yield sleep(x, 100)
+        x.log("loaded")
+        return 7
+
+    def wait(x, name, t):
+        value = yield Join(t)
+        x.log(f"{name} has {value}")
+        return value
+
+    def go(x):
+        t = x.spawn(load(x))
+        x.spawn(wait(x, "first", t))
+        x.spawn(wait(x, "second", t))
+        a, b = yield All(wait(x, "third", t), wait(x, "fourth", t))
+        x.log(f"both: {a + b}")
+        x.log(f"again: {(yield Join(t))}")
+
+    m = Machine()
+    m.open(Comp("App", uses=("clock",), view=[text("go", click=go)]), provide={"clock": m.clock.impl()})
+    m.run()
+    m.click("go")
+    m.clock.advance(100)
+    return m
+
+
+@scenario
+def await_that_does_not_wait():
+    def quick(x):
+        x.log("quick")
+        return 1
+        yield
+
+    def slow(x):
+        yield sleep(x, 0)
+        x.log("slow")
+
+    def go(x):
+        x.spawn(slow(x))
+        x.log(f"got {(yield Call(quick(x)))}")
+        yield Call(slow(x))
+        x.log("end")
+
+    def click(x):
+        x.spawn(go(x))
+        x.log("clicked")
+
+    m = Machine()
+    m.open(Comp("App", uses=("clock",), view=[text("go", click=click)]), provide={"clock": m.clock.impl()})
+    m.run()
+    m.click("go")
+    m.clock.advance(0)
+    return m
+
+
+@scenario
+def removed_while_another_is_ready():
+    def load(x):
+        yield sleep(x, 100)
+
+    def wait_and_remove(x, t):
+        yield Join(t)
+        x.set(open=False)
+        x.log("closed")
+
+    def item_wait(x):
+        try:
+            yield Join(x.task)
+            x.log("the item goes on")
+            yield sleep(x, 100)
+            x.log("never")
+        finally:
+            x.log("the item ends")
+
+    item = Comp("Item", uses=("clock",), props={"task": None}, mounts=[item_wait], view=[text("item")])
+
+    def begin(x):
+        t = x.spawn(load(x))
+        x.spawn(wait_and_remove(x, t))
+        x.set(task=t, open=True)
+
+    m = Machine()
+    m.open(
+        Comp("App", uses=("clock",), state={"task": None, "open": False}, view=[text("go", click=begin), If(lambda x: x.open, [Use(item, {"task": lambda x: x.task})])]),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.click("go")
+    m.clock.advance(200)
+    return m
+
+
+@scenario
+def tasks_of_the_removed():
+    def save(x, name):
+        x.log(f"{name} starts")
+        try:
+            yield sleep(x, 100)
+            x.log(f"{name} is saved")
+        finally:
+            x.log(f"{name} ends")
+
+    def note(x):
+        x.log("noted")
+        return
+        yield
+
+    def bye(x):
+        x.spawn(note(x))
+        x.spawn(save(x, "the draft"))
+        x.use("store").keep("the copy")
+
+    store = Comp("store", uses=("clock",), funcs={"keep": lambda x, name: x.spawn(save(x, name)) and None})
+    editor = Comp("Editor", uses=("store", "clock"), view=[text("editor", disappear=bye)])
+    m = Machine({"store": store})
+    m.open(
+        Comp("App", state={"open": True}, view=[text("close", click=lambda x: x.set(open=False)), If(lambda x: x.open, [Use(editor)])]),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.click("close")
+    m.clock.advance(100)
+    return m
+
+
+@scenario
+def sleeping_for_no_time():
+    """Each of these sleeps ends in a turn of its own, all at the same moment."""
+
+    def spin(x):
+        while x.turns < 3:
+            yield sleep(x, 0)
+            x.set(turns=x.turns + 1)
+            x.log(f"turn {x.turns}")
+
+    m = Machine()
+    m.open(Comp("App", uses=("clock",), state={"turns": 0}, mounts=[spin], view=[text("app")]), provide={"clock": m.clock.impl()})
+    m.run()
+    m.trace.append("--")
+    m.clock.advance(0)
+    assert m.clock.time == 0
+    return m
+
+
+@scenario
+def sleeping_for_no_time_in_a_test():
+    def spin(x):
+        while True:
+            yield sleep(x, 0)
+
+    m = Machine()
+    m.open(Comp("App", uses=("clock",), mounts=[spin], view=[text("app")]), provide={"clock": m.clock.impl()})
+    m.run()
+    m.clock.advance(1)
+    return m
+
+
+# Async computed values ----------------------------------------------------------------------------------------------
+
+
+@scenario
+def load_that_never_waits():
+    def fetch(x, n):
+        x.log(f"fetch {n}")
+        return n * 10
+        yield
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"n": 1},
+            loads={"data": Load(("n",), lambda x: fetch(x, x.n))},
+            watches=[(lambda x: x.data, lambda x: x.log(status(x.data)))],
+            view=[text("next", click=lambda x: x.set(n=x.n + 1)), text(lambda x: str(x.data))],
+        )
+    )
+    m.run()
+    m.click("next")
+    assert not any("loading" in str(f) for f in m.frames)
+    return m
+
+
+@scenario
+def load_that_counts_its_runs():
+    """`tries` is read and written by the function, so it isn't an input."""
+
+    def fetch(x):
+        x.set(tries=x.tries + 1)
+        x.log(f"try {x.tries} of {x.album}")
+        yield sleep(x, 100)
+        return x.tries
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            uses=("clock",),
+            state={"tries": 0, "album": "a"},
+            loads={"data": Load(("album",), lambda x: fetch(x))},
+            view=[text("other", click=lambda x: x.set(album="b"))],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.clock.advance(100)
+    m.click("other")
+    m.clock.advance(100)
+    return m
+
+
+@scenario
+def load_of_a_load():
+    def user(x):
+        yield sleep(x, 100)
+        return "Ana"
+
+    def mail(x, name):
+        x.log(f"mail of {name or 'nobody'}")
+        return name
+        yield
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            uses=("clock",),
+            loads={"mail": Load(("user.value",), lambda x: mail(x, getattr(x, "user.value"))), "user": Load((), lambda x: user(x))},
+            view=[text(lambda x: str(x.mail))],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.clock.advance(100)
+    return m
+
+
+# Making and removing ------------------------------------------------------------------------------------------------
+
+
+@scenario
+def order_of_making_and_removing():
+    def stay(x):
+        x.defer_in_mount(lambda: x.log(f"{x.name}: first defer"))
+        x.defer_in_mount(lambda: x.log(f"{x.name}: second defer"))
+        x.log(f"{x.name}: mount")
+
+    def wait(x, what):
+        x.log(f"{x.name}: {what} starts")
+        try:
+            yield sleep(x, 1000)
+        finally:
+            x.log(f"{x.name}: {what} ends")
+
+    part = Comp(
+        "Part",
+        uses=("clock",),
+        props={"name": "", "children": None},
+        state={"made": lambda x: x.log(f"{x.name}: state")},
+        loads={"loaded": Load((), lambda x: wait(x, "load"))},
+        mounts=[stay, lambda x: wait(x, "task")],
+        view=[
+            Node(
+                "column",
+                children=[
+                    Slot(lambda x: x.children),
+                    text(lambda x: x.name, appear=lambda x: x.log(f"{x.name}: appear"), disappear=lambda x: x.log(f"{x.name}: disappear")),
+                ],
+                on={"disappear": lambda x: x.log(f"{x.name}: column disappears")},
+            )
+        ],
+    )
+    inside = [Use(part, {"name": "a"}), If(lambda x: x.open, [text("text", disappear=logs("text: disappear")), Use(part, {"name": "b"})])]
+    m = Machine()
+    m.open(
+        Comp("App", state={"open": True}, view=[text("close", click=lambda x: x.set(open=False)), If(lambda x: x.open, [Use(part, {"name": "outer", "children": inside})])]),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.trace.append("--")
+    m.click("close")
+    return m
+
+
+@scenario
+def items_of_a_list():
+    row = Comp(
+        "Row",
+        props={"name": ""},
+        state={"s": lambda x: x.log(f"make {x.name}")},
+        watches=[(lambda x: x.at, lambda x: x.log(f"{x.name} is at {x.at}"))],
+        view=[text(lambda x: x.name, disappear=lambda x: x.log(f"remove {x.name}"))],
+    )
+    row.props["at"] = 0
+    m = Machine()
+
+    def items(x):
+        return [(i, name) for i, name in enumerate(x.names)]
+
+    m.open(
+        Comp(
+            "App",
+            state={"names": ["a", "b", "c", "d"]},
+            view=[
+                text("change", click=lambda x: x.set(names=["e", "d", "b", "f"])),
+                For(items, "item", [Use(row, {"name": lambda x: x.item[1], "at": lambda x: x.item[0]})], key=lambda i: i[1]),
+            ],
+        )
+    )
+    m.run()
+    m.trace.append("--")
+    m.click("change")
+    return m
+
+
+@scenario
+def children_of_something_that_closes():
+    """The block belongs to App, but Panel shows it. When both change, nothing is made in a block that goes."""
+    noisy = Comp("Noisy", state={"s": logs("made")}, view=[text("noisy")])
+    panel = Comp("Panel", props={"open": True, "children": None}, view=[If(lambda x: x.open, [Slot(lambda x: x.children)])])
+
+    def both(x):
+        x.set(open=False, more=True)
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"open": True, "more": False},
+            view=[
+                text("both", click=both),
+                text("open", click=lambda x: x.set(open=True)),
+                Use(panel, {"open": lambda x: x.open, "children": [text("inside"), If(lambda x: x.more, [Use(noisy)])]}),
+            ],
+        )
+    )
+    m.run()
+    m.click("both")
+    m.trace.append("--")
+    m.click("open")
+    return m
+
+
+@scenario
+def child_that_tells_its_parent_at_once():
+    def tell(x):
+        x.emit("ready", x.name)
+        return 0
+        yield
+
+    child = Comp("Child", props={"name": ""}, loads={"l": Load((), tell)}, view=[text(lambda x: x.name)])
+
+    def ready(x, name):
+        x.log(f"{name} is ready")
+        x.set(count=x.count + 1)
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"count": 0},
+            watches=[(lambda x: x.count, lambda x: x.log(f"count is {x.count}"))],
+            view=[
+                text(lambda x: f"{x.count} ready"),
+                Use(child, {"name": "a"}, {"ready": ready}),
+                Use(child, {"name": "b"}, {"ready": ready}),
+                If(lambda x: x.count >= 2, [Use(child, {"name": "c"}, {"ready": ready})]),
+            ],
+        )
+    )
+    m.run()
+    assert m.node(text="3 ready")
+    assert len(m.frames) == 1
+    return m
+
+
+@scenario
+def disappearing_changes_what_comes_later():
+    """What has to run is noted when the update of App starts, so `n` counts from the next round on."""
+    noisy = Comp("Noisy", props={"name": ""}, state={"s": lambda x: x.log(f"make {x.name}")}, view=[text(lambda x: x.name)])
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"open": True, "n": 0},
+            view=[
+                text("close", click=lambda x: x.set(open=False)),
+                If(lambda x: x.open, [text("old", disappear=lambda x: x.set(n=1))]),
+                If(lambda x: x.n > 0, [Use(noisy, {"name": "first"})]),
+                If(lambda x: not x.open, [Use(noisy, {"name": "second"})]),
+            ],
+        )
+    )
+    m.run()
+    m.click("close")
+    return m
+
+
+# Frames -------------------------------------------------------------------------------------------------------------
+
+
+@scenario
+def mount_changes_state():
+    panel = Comp(
+        "Panel",
+        mounts=[lambda x: x.log(f"panel is {x.width} wide")],
+        view=[Node("box", {"width": 300}, [text(lambda x: "wide" if x.width >= 200 else "narrow")])],
+    )
+
+    def mounted(x):
+        x.log("app is mounted")
+        x.set(ready=True)
+
+    m = Machine()
+    m.open(Comp("App", state={"ready": False}, mounts=[mounted], view=[Node("column", children=[If(lambda x: x.ready, [Use(panel)], [text("wait")])])]))
+    m.run()
+    assert len(m.frames) == 1 and "wide" in str(m.frames) and "wait" not in str(m.frames), m.frames
+    return m
+
+
+@scenario
+def sizes_that_depend_on_sizes():
+    """Each part reads its own width, and gives the next one less. Each gets one size per frame, so it takes some frames."""
+    inner = None
+    for name in "dcba":
+        body = [text(lambda x: f"{x.width}")] + ([Use(inner)] if inner else [])
+        told = lambda x, name=name: x.log(f"{name} is {x.width} wide")
+        inner = Comp(name, watches=[(lambda x: x.width, told)], view=[Node("box", {"pad": lambda x: 10 if x.width > 500 else 20}, body)])
+    m = Machine()
+    m.window.set(560)
+    m.open(inner)
+    m.run()
+    assert [n.values["text"] for n in m.all_nodes(m.windows[0]) if n.decl.kind == "text"] == ["560", "540", "520", "500"]
+    assert len(m.frames) == 3
+    return m
+
+
+@scenario
+def branches_that_depend_on_the_width():
+    page = Comp(
+        "Page",
+        props={"name": ""},
+        loads={"content": Load((), lambda x: x.log(f"load the {x.name} page"))},
+        view=[text(lambda x: x.name, disappear=lambda x: x.log(f"the {x.name} page goes"))],
+    )
+    app = Comp("App", view=[Node("box", children=[If(lambda x: x.width >= 800, [Use(page, {"name": "wide"})], [Use(page, {"name": "narrow"})])])])
+    m = Machine()
+    m.open(app)
+    m.run()
+    return m
+
+
+@scenario
+def sizes_that_never_settle():
+    m = Machine()
+    m.open(Comp("App", state={"w": 100}, view=[Node("box", {"width": lambda x: x.w}, on={"resize": lambda x, w: x.set(w=w + 1)})]))
+    m.run()
+    assert len(m.frames) == 100
+    return m
+
+
+@scenario
+def mounts_that_never_end():
+    item = Comp("Item", mounts=[lambda x: x.emit("made")], view=[text("item")])
+    m = Machine()
+    m.open(
+        Comp("App", state={"n": 0}, view=[text("go", click=lambda x: x.set(n=1)), For(lambda x: range(x.n), "i", [Use(item, on={"made": lambda x: x.set(n=x.n + 1)})])])
+    )
+    m.run()
+    assert len(m.frames) == 1
+    m.click("go")
+    return m
+
+
+# Events -------------------------------------------------------------------------------------------------------------
+
+
+@scenario
+def event_for_something_that_is_gone():
+    def inner(x, *args):
+        x.log("inner")
+        x.set(open=False)
+
+    m = Machine()
+    m.open(
+        Comp(
+            "App",
+            state={"open": True},
+            view=[
+                Node(
+                    "column",
+                    children=[If(lambda x: x.open, [Node("box", {"id": "outer"}, [Node("box", {"id": "inner"}, on={"pointer_down": inner})], {"pointer_down": logs("outer")})])],
+                    on={"pointer_down": logs("app")},
+                )
+            ],
+        )
+    )
+    m.run()
+    # One press: the path is fixed when it arrives, and each node that listens is a turn.
+    path = [m.node(id="inner"), m.node(id="outer"), next(m.all_nodes(m.windows[0]))]
+    for node in path:
+        m.event(node, "pointer_down")
+    m.run()
+    return m
+
+
+@scenario
+def callback_after_the_end():
+    """A service keeps a function of a component that is gone by the time it is called."""
+
+    def undo(x):
+        x.set(undone=x.undone + 1)
+        x.log(f"undone {x.undone}")
+        x.emit("changed")
+        x.spawn(late(x))
+
+    def late(x):
+        x.log("late starts")
+        try:
+            yield sleep(x, 1)
+            x.log("never")
+        finally:
+            x.log("late ends")
+
+    def changed(x):
+        x.log("the app hears of it")
+
+    notes = Comp("notes", state={"run": lambda x: lambda: None}, funcs={"show": lambda x, run: x.set(run=run)})
+    editor = Comp(
+        "Editor",
+        uses=("notes", "clock"),
+        state={"undone": 0},
+        watches=[(lambda x: x.undone, logs("never"))],
+        mounts=[lambda x: x.use("notes").show(lambda: undo(x))],
+        view=[text("editor")],
+    )
+    m = Machine({"notes": notes})
+    m.open(
+        Comp(
+            "App",
+            uses=("notes",),
+            state={"open": True},
+            view=[
+                text("close", click=lambda x: x.set(open=False)),
+                text("undo", click=lambda x: x.use("notes").run()),
+                If(lambda x: x.open, [Use(editor, on={"changed": changed})]),
+            ],
+        ),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    m.click("close")
+    m.click("undo")
+    m.click("undo")
+    m.clock.advance(10)
+    return m
+
+
+# Services -----------------------------------------------------------------------------------------------------------
+
+
+def bank(name):
+    """Asks the one outside, and adds its own name."""
+    return Comp(
+        "Bank",
+        uses=("bank",),
+        state={"s": lambda x: x.log(f"make {name}")},
+        funcs={"ask": lambda x: f"{x.use('bank').ask()} {name}"},
+    )
+
+
+@scenario
+def services_around_services():
+    first = Comp("bank", state={"s": logs("make default")}, funcs={"ask": lambda x: "default"})
+    asks = Comp("Asks", uses=("bank",), props={"at": ""}, mounts=[lambda x: x.log(f"{x.at}: {x.use('bank').ask()}")], view=[text("asks")])
+    gives = Comp("Gives", props={"children": None}, view=[Provide("bank", Impl(bank("slot")), [Slot(lambda x: x.children)])])
+    m = Machine({"bank": first})
+    m.open(
+        Comp(
+            "App",
+            uses=("bank",),
+            view=[
+                Provide("bank", Impl(bank("outer")), [Use(asks, {"at": "outer"}), Provide("bank", Impl(bank("inner")), [Use(asks, {"at": "inner"})])]),
+                Provide("bank", Impl(bank("unused")), [text("nobody asks")]),
+                Use(gives, {"children": [Use(asks, {"at": "slot"}), text("app", click=lambda x: x.log(f"app: {x.use('bank').ask()}"))]}),
+            ],
+        ),
+        provide={"bank": Impl(bank("with"))},
+    )
+    m.run()
+    m.click("app")
+    return m
+
+
+@scenario
+def replaced_services_see_each_other():
+    """`with { payments: Bank(), clock }`: Bank uses the clock that stands after it, and so does a default service."""
+
+    def pay(x):
+        yield sleep(x, 1000)
+        return "paid"
+
+    payments = Comp("Bank", uses=("clock",), funcs={"pay": pay})
+
+    def tick(x):
+        while True:
+            yield sleep(x, 400)
+            x.log("tick")
+
+    ticker = Comp("ticker", uses=("clock",), funcs={"go": lambda x: x.spawn(tick(x)) and None})
+
+    def click(x):
+        x.use("ticker").go()
+        x.log((yield Call(x.use("payments").pay())))
+
+    m = Machine({"ticker": ticker})
+    m.open(Comp("App", uses=("payments", "ticker"), view=[text("pay", click=click)]), provide={"payments": Impl(payments), "clock": m.clock.impl()})
+    m.run()
+    m.click("pay")
+    m.clock.advance(1000)
+    return m
+
+
+@scenario
+def the_end_of_the_program():
+    def stay(x):
+        x.defer_in_mount(lambda: x.log("window: defer of mount"))
+
+    def wait(x, name):
+        try:
+            yield sleep(x, 1000)
+        finally:
+            x.log(f"{name} ends")
+
+    store = Comp("store", uses=("clock",), funcs={"go": lambda x: x.spawn(wait(x, "service")) and None})
+    m = Machine({"store": store})
+    m.open(
+        Comp("App", uses=("store", "clock"), mounts=[stay, lambda x: x.use("store").go(), lambda x: wait(x, "window")], view=[text("app", disappear=logs("window: disappear"))]),
+        provide={"clock": m.clock.impl()},
+    )
+    m.run()
+    return m
+
+
+# --------------------------------------------------------------------------------------------------------------------
+
+
+def write(name, lines):
+    """Puts the model's log into the scenario. To be read, and compared with the text, before anyone believes it."""
+    path = FOLDER / f"{name}.mos"
+    path.write_text(path.read_text().rsplit("/* log", 1)[0] + "\n".join(["/* log", *lines, "*/"]) + "\n")
+
+
+def expected(name):
+    """The lines of the comment `/* log … */` at the end of the scenario's Mosaic file."""
+    source = (FOLDER / f"{name}.mos").read_text()
+    return [line.strip() for line in source.rsplit("/* log", 1)[1].split("*/")[0].strip().splitlines()]
+
+
+class Checked(Machine):
+    """After every turn, the views must be what the code gives now, and nothing that is gone is in the tree."""
+
+    def turn(self, cause):
+        super().turn(cause)
+        if self.stopped:
+            return
+        for i in self.instances():
+            assert not i.gone
+            for r in self.view_code(i):
+                last, now = getattr(r, "last", None), self.evaluate(r)
+                assert identical(last, now, functions=True), (last, now)
+
+    def evaluate(self, reaction):
+        reaction.last = super().evaluate(reaction)
+        return reaction.last
+
+
+def random_programs(seeds):
+    """Programs made of random parts, with random input. The rules must have an answer to everything: a turn ends or stops, the
+    same input gives the same result, and the views are right after every turn."""
+
+    def build(rng, depth):
+        def act(x):
+            for _ in range(rng.choice([1, 1, 2])):
+                what = rng.randrange(6)
+                if what < 3:
+                    x.set(**{rng.choice("ab"): rng.randrange(4) if rng.random() < 0.9 else x.a + x.b + 1})
+                elif what == 3:
+                    x.reload("load")
+                elif what == 4:
+                    x.emit("told", rng.randrange(4))
+                else:
+                    x.use("shared").put(rng.randrange(4))
+
+        def work(x):
+            try:
+                for _ in range(rng.randrange(3)):
+                    if rng.random() < 0.5:
+                        yield sleep(x, rng.randrange(3) * 10)
+                    else:
+                        yield All(rest(x), rest(x))
+                    if rng.random() < 0.3:
+                        act(x)
+            finally:
+                if rng.random() < 0.3:
+                    act(x)
+
+        def rest(x):
+            yield sleep(x, rng.randrange(3) * 10)
+
+        inner = build(rng, depth - 1) if depth else None
+        a, b = rng.sample("ab", 2)
+        parts = [text(lambda x: f"{x.a} {x.b} {x.use('shared').v} {x.width}", click=act, appear=act if rng.random() < 0.2 else logs(""))]
+        if inner:
+            use = lambda: Use(inner, {"p": lambda x: getattr(x, a), "children": [text(lambda x: x.b), *([Use(leaf)] if rng.random() < 0.5 else [])]}, {"told": lambda x, v: x.set(**{b: v})})
+            parts += [
+                If(lambda x: getattr(x, a) > 1, [use()], [use()] if rng.random() < 0.5 else []),
+                For(lambda x: [(x.a + i) % 5 for i in range(x.b)], "i", [use()], key=(lambda i: i) if rng.random() < 0.5 else None),
+                Provide("shared", Impl(shared), [use()]) if rng.random() < 0.3 else use(),
+            ]
+        if rng.random() < 0.5:
+            parts.append(Slot(lambda x: x.children))
+        return Comp(
+            f"C{depth}",
+            uses=("clock", "shared"),
+            props={"p": 0, "children": None},
+            state={"a": rng.randrange(3), "b": rng.randrange(3)},
+            loads={"load": Load((a, "p"), work)},
+            watches=[(lambda x: x.p + x.a, work if rng.random() < 0.5 else act)] if rng.random() < 0.6 else [],
+            mounts=[work] if rng.random() < 0.5 else [],
+            view=[Node("box", {"pad": lambda x: x.a}, parts, {"disappear": act} if rng.random() < 0.3 else {})],
+        )
+
+    leaf = Comp("Leaf", uses=("shared",), view=[text(lambda x: x.use("shared").v, disappear=lambda x: x.use("shared").put(1))])
+    shared = Comp("shared", state={"v": 0}, funcs={"put": lambda x, v: x.set(v=v)}, uses=())
+    ends = {}
+    for seed in seeds:
+        results = []
+        for kind in (Machine, Checked):
+            rng = random.Random(seed)
+            m = kind({"shared": shared})
+            m.open(build(rng, 2), {"p": 0}, on={}, provide={"clock": m.clock.impl()})
+            m.run()
+            for _ in range(6):
+                nodes = [n for w in m.windows for n in m.all_nodes(w) if "click" in n.decl.on]
+                assert all(not n.gone for n in nodes)
+                if nodes and rng.random() < 0.6:
+                    m.event(rng.choice(nodes), "click")
+                    m.run()
+                else:
+                    m.clock.advance(rng.randrange(30))
+            if not m.stopped:
+                m.end()
+                assert not m.timers or m.stopped, "a timer outlives the program"
+            results.append((m.trace, m.frames))
+        for other in results[1:]:
+            assert results[0] == other, f"seed {seed} gives two results"
+        ends[str(m.stopped)] = ends.get(str(m.stopped), 0) + 1
+    return ends
+
+
+def main():
+    names = [a for a in sys.argv[1:] if not a.startswith("-")]
+    wrong = 0
+    files = {f.stem for f in FOLDER.glob("*.mos")}
+    for name in sorted(files ^ set(SCENARIOS)):
+        print(f"{name}: is only in {'scenarios/' if name in files else 'check_turns.py'}")
+        wrong += 1
+    for name in names or SCENARIOS:
+        m = SCENARIOS[name]()
+        m.end()  # as at the end of a test
+        if "-v" in sys.argv:
+            print(name, *m.trace, *m.frames, sep="\n    ")
+        want = expected(name) if name in files else None
+        if "--write" in sys.argv:
+            write(name, m.trace)
+        elif m.trace != want:
+            wrong += 1
+            print(f"{name}: the log is", *m.trace, "instead of", *(want or ["nothing"]), sep="\n    ")
+    if not names:
+        print("random programs:", random_programs(range(60)))
+        print(f"{len(SCENARIOS)} scenarios, {wrong} wrong")
+    return wrong > 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

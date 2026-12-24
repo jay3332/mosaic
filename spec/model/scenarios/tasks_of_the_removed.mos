@@ -1,0 +1,52 @@
+/// What a component starts while it is removed gets to its first wait. What a service starts for it goes on.
+component App {
+  state open = true
+  Column {
+    Button(on click => open = false) { "close" }
+    if open { Editor() }
+  }
+}
+
+component Editor {
+  consume store, clock
+  Box(on disappear {
+    note()
+    save("the draft")
+    store.keep("the copy")
+  }) { "editor" }
+
+  async func note() { print("noted") }
+  async func save(name: string) needs { clock } {
+    print("$name starts")
+    defer print("$name ends")
+    await clock.sleep(100ms)
+    print("$name is saved")
+  }
+}
+
+service store {
+  consume clock
+  func keep(name: string) { save(name) }
+  async func save(name: string) {
+    print("$name starts")
+    defer print("$name ends")
+    await clock.sleep(100ms)
+    print("$name is saved")
+  }
+}
+
+test "a component starts tasks while it is removed" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "close").click()
+  clock.advance(100ms)
+}
+
+/* log
+noted
+the draft starts
+the draft ends
+the copy starts
+the copy is saved
+the copy ends
+*/

@@ -1,0 +1,63 @@
+/// Every implementation asks the one outside of it. One that nobody uses isn't made, and App itself doesn't see what it provides.
+component App {
+  consume bank
+  Column {
+    provide bank = Around(name: "outer") {
+      Column {
+        Asks(at: "outer")
+        provide bank = Around(name: "inner") { Asks(at: "inner") }
+      }
+    }
+    provide bank = Around(name: "unused") { "nobody asks" }
+    Gives {
+      Asks(at: "slot")
+      Button(on click => print("app: ${bank.ask()}")) { "app" }
+    }
+  }
+}
+
+component Gives {
+  property children: View
+  provide bank = Around(name: "slot") { Column { children } }
+}
+
+component Asks {
+  property at: string
+  consume bank
+  "asks"
+  mount { print("$at: ${bank.ask()}") }
+}
+
+service bank {
+  state made = say("make default")
+  func ask() -> string = "default"
+}
+
+service Around for bank {
+  property name: string
+  consume bank
+  state made = say("make $name")
+  func ask() -> string = "${bank.ask()} $name"
+}
+
+func say(text: string) -> int {
+  print(text)
+  return 0
+}
+
+test "services around services" {
+  let view = render App() with { bank: Around(name: "with") }
+  view.find(.button, "app").click()
+}
+
+/* log
+make default
+make with
+make outer
+make inner
+make slot
+outer: default with outer
+inner: default with outer inner
+slot: default with slot
+app: default with
+*/

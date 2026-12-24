@@ -2,17 +2,294 @@
 
 = Views <views>
 
-What a view block contains, which views it makes, and how the tree of one frame is compared with the next.
-Identity and keys, the built-in views, universal arguments, enter and exit transitions, shared views and motion.
+A view block says which views to show, given the values that the program has now. This chapter defines what such a block may contain,
+how the views of one moment are matched with those of the moment before, which views are built in, and what every view accepts.
 
 == View blocks <views-blocks>
 
+A #term[view block] is the body of a component, the braces after a call of a component, and each block of an `if`, `match`, `for` or `provide` in another view block.
+It isn't run like the body of a function. It describes a list of views, in the order in which they are written.
+
+#table(
+  columns: (1.1fr, 2fr),
+  table.header[Statement][Shows],
+  [an expression of type `View`], [That view, or whatever the value holds: a slot can hold none or many],
+  [an expression of type `string`], [`Text(e)`. An empty string gives a `Text` that is as high as one line],
+  [`let p = e`], [Nothing. The names can be used in the statements after it],
+  [`if`, `if let`, `match`], [The views of the branch that is chosen, or nothing without one],
+  [`for p in e key k { … }`], [The views of the block for each item, one after the other],
+  [`provide c = e { … }`], [The views of the block, which see the value (#sec("components-contexts"))],
+)
+
+An expression that converts to `string` or `View` only through an interpolation isn't enough: `count` is wrong where `"$count"` is right.
+A `View?` is unwrapped with `if let`. An arm of `match` may have a single statement after `=>` instead of a block.
+
+The code in a view block is pure (#sec("statements-purity")): it assigns nothing, calls no events and doesn't wait. It can use everything in the component, the names around it and the tokens.
+How often it is evaluated isn't observable, except with `print`.
+
+#error-rule("view.statement")[A view block contains `var`, `return`, `while`, `break`, `continue`, `defer`, `expect`, `go` or an assignment.]
+#error-rule("view.type")[An expression in a view block has a type other than `View` and `string`.]
+
+Built-in views, components, layouts, drawings and platform views are all called in the same way. A pure function that returns `View` can be called as well. It has no state of its own, and what its views hold belongs to the places where they are shown.
+
+#example[
+```mosaic
+component Report {
+  property title: string
+  property lines: List<string>
+  Column(gap: space.sm) {
+    title
+    if lines.is_empty { "Nothing to report" }
+    for (i, line) in lines.enumerated() key line {
+      let number = i + 1
+      Row(gap: space.sm) {
+        "$number."
+        line
+      }
+    }
+  }
+}
+```]
+
 == Identity and keys <views-identity>
+
+After a change, the program evaluates its view blocks again. Each view of the new result is either the same as one from before, which is then kept and updated, or new.
+State, focus, scroll positions, text selections, running tasks and motions belong to a view or an instance. They last exactly as long as it is kept.
+
+The #term[identity] of a view in a block is a path. Going from the block to the view, it has one step for each of these:
+
+#table(
+  columns: (1fr, 1.6fr),
+  table.header[On the way through][Step],
+  [a statement], [where it stands in the program],
+  [an `if` or `match`], [which branch or arm is chosen],
+  [a `for` with `key`], [the key $k$ of the item, and the number of items before it with an equal key],
+  [a `for` without `key`], [the item's position],
+  [a slot or a function that returns `View`], [where the value was written, and the instance that its code belongs to],
+)
+
+#judgment($v tilde.op v'$)[The view $v$ of now is the same as the view $v'$ from before.]
+
+#infer(
+  name: "V-Same",
+  $op("place")(v) tilde.op op("place")(v')$,
+  $op("identity")(v) = op("identity")(v')$,
+  $op("component")(v) = op("component")(v')$,
+  $v tilde.op v'$,
+)
+
+In words: a view is the same if the view or window it is directly in is the same, its identity there is equal, and it is a call of the same component with the same type arguments.
+Nothing else counts. Two calls at different places in the program never give the same view, even if they look alike, and other arguments don't make a view new.
+
+#table(
+  columns: (1.4fr, 1fr),
+  table.header[What happens][What becomes of the state inside],
+  [An argument changes, or a style, or the owner's state], [kept],
+  [Another branch of `if` or `match` is chosen, and later the first again], [lost],
+  [A `match` goes from `failed("a")` to `failed("b")`, the same arm], [kept],
+  [An item of a `for` with keys moves], [kept, moves along],
+  [An item is removed or its key changes], [lost],
+  [Items without keys move], [stays at the position, and so belongs to another item],
+  [A slot is shown at another place, as when a component changes its layout], [lost],
+  [A view is wrapped in a new container], [lost],
+)
+
+*Keys.* The expression after `key` is evaluated for each item, with the names that the `for` binds. Its type must be `Equatable`. Keys are compared with `==`, among the items of the same `for`.
+
+Without `key`, a `for` is an error if its block can hold something that would then belong to the wrong item, and what it goes through isn't a range of integers. A block can hold something if one of these is in it, also inside the components that it uses:
+
+- a component with a `state`, `async computed`, `watch` or `mount`,
+- a `TextInput`, a `Scroll` or a `Layer`,
+- a view with `enter`, `exit` or `shared`,
+- a slot of the component around it.
+
+#error-rule("view.key")[A `for` whose block can hold something has no `key`.]
+
+Two items of one `for` with equal keys are a mistake in the program:
+
+#stop-rule("view.duplicate_key")[In a development build, two items of the same `for` have equal keys when its views are made or updated.]
+
+In a release build the program goes on. As the table above says, equal keys are told apart by counting: the first item with key 7 is $(7, 0)$, and the second is $(7, 1)$.
+
+#open("The design asks for `key` also when the block holds focus. Every button can have the focus, and the library has several lists of buttons without a key, so only what loses something else counts here. The design also makes duplicate keys differ between development and release. That is against its own rule of one behavior everywhere. It is kept, as the only such difference in this chapter.")
+
+#example[Without `key`, the text of the second row would move up when the first row is removed, but what was typed in it would stay behind with the row.
+```mosaic
+struct Guest { id: int, name: string }
+
+component Guests {
+  state guests: List<Guest> = []
+  Column {
+    for (i, guest) in guests.enumerated() key guest.id {
+      TextField(label: guest.name, value: bind guests[i].name)
+    }
+  }
+}
+```]
 
 == Updating the tree <views-updating>
 
+#Sec("execution-updates") says when views are updated. This is what an update of a block does.
+
+#algorithm("Update a view block", takes: [the views from before, and the block with its new values])[
+  + Go through the statements in order.
+  + For a call that is the same as before, set the new arguments. If a property gets a value that differs, or that contains a function or a view, the instance's own views are updated then, before the next statement.
+  + For an `if` or `match` with the same branch as before, set the names that it binds, and update its block. With another branch, remove the old block's views, then make the new ones.
+  + For a `for`, compute all keys. Remove the items that are gone, from last to first. Then make the new ones, in the order of the items. Then update those that were kept, in the same order. The views are then in the order of the items.
+  + For a slot, compare where its value was written and the instance it belongs to. If both are equal, update it. Otherwise remove its views, and make those of the new value.
+]
+
+Making and removing follow #sec("components-life"). Removing a view that isn't an instance removes what is in it, from last to first, then sends it `disappear`, if it listens. Handlers for `disappear` can write state; the turn then goes on as after any other write.
+
+#note[Views are made in the same order in which one reads them. So a program that prints from the first values of its states prints the same lines on every target.]
+
 == Built-in views <views-builtin>
+
+These are implemented by each target. Everything else in the standard library is written in Mosaic with them. #Sec("appendix-properties") lists their properties.
+
+#table(
+  columns: (auto, 1fr, auto),
+  table.header[View][Shows][Defined in],
+  [`Row`, `Column`], [Children next to each other, or from top to bottom], [#sec("layout-row")],
+  [`Box`], [Children on top of each other, the last in front; without any, a rectangle], [#sec("layout-box")],
+  [`Grid`], [Children in columns], [#sec("layout-grid")],
+  [`Flow`], [Children next to each other, on as many lines as they need], [#sec("layout-flow")],
+  [`Scroll`], [A window onto children that may be larger], [#sec("layout-scroll")],
+  [`Text`, `Span`], [Text, and a part of a text with a look of its own], [#sec("text")],
+  [`TextInput`], [Text that can be edited], [#sec("text-editing")],
+  [`Image`, `Icon`], [A picture, and a drawing in the text color], [#sec("layout-pictures")],
+  [`Layer`], [Children in front of everything else in the window], [#sec("layout-layer")],
+)
+
+Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer, in the order in which they were made.
+
+`Span` can only stand directly in a `Text`, also through `if`, `for` and `match`. A `Text` has either a `text` or children, and its children are spans and strings.
+
+#error-rule("view.span")[A `Span` stands outside a `Text`, something other than a span or a string stands in a `Text`, or a `Text` has both `text` and children.]
+
+*Lazy columns.* With `lazy: true`, a `Column` that is inside a vertical `Scroll` makes the items of a `for` directly in it only when they come near the visible part. Once made, an item stays until it is removed as above. In all other places `lazy` has no effect.
+
+#choice[How far from the visible part an item is made may differ, but an item that would be visible is always made before the frame is painted. The height that is assumed for items that aren't made yet may differ too. It must be the average height of the items that are, or closer to their true height.]
 
 == Universal arguments <views-arguments>
 
+Every view, built in or not, accepts the #term("universal argument")[universal arguments]:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Group][Arguments],
+  [Size], [`width`, `height`, `size`, `min_width`, `max_width`, `min_height`, `max_height`, `fill`, `aspect`],
+  [Place], [`align_self`, `offset_x`, `offset_y`, `z`, `column_span`, `row_span`, `sticky`],
+  [Space], [`pad`, `pad_x`, `pad_y`, `pad_top`, `pad_bottom`, `pad_start`, `pad_end`],
+  [Look], [`background`, `border`, `border_top`, `border_bottom`, `border_start`, `border_end`, `radius`, `shadow`, `opacity`, `blur`, `backdrop_blur`, `clip`, `cursor`, `blend`, `scale`, `rotate`, `transform_origin`],
+  [Text], [`color`, `font`, `text_align`],
+  [Motion], [`animate`, `enter`, `exit`, `shared`],
+  [Meaning], [`role`, `label`, `hint`, `value_text`, `value_now`, `value_min`, `value_max`, `level`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden`, `href`],
+  [Focus], [`focusable`, `autofocus`, `tab_index`, `focus_group`, `focus_ring`],
+  [Tools], [`id`],
+  [Events], [those of "every view" in #sec("appendix-properties-events")],
+  [Others], [`when c { … }`, `use` of a template (#sec("style-templates")) and `use` of a gesture (#sec("input-gestures"))],
+)
+
+An argument or handler named $a$ in a call of a component $C$ goes to the first of these that fits:
+
++ If $C$ declares a property $a$, or an event $a$ for a handler, it is for $C$ itself.
++ If $a$ is a universal argument or event, it is for the root view of $C$.
++ Otherwise the call is an error (#code-ref("component.unknown_argument"), #code-ref("event.unknown")).
+
+If the root view is a call of another component $D$, the argument goes on as if it stood in that call: $D$ can take it for itself in step 1, and so on, until a built-in view gets it.
+When the root statement has several branches, the arguments go to whichever root view is shown. They wait while none is.
+Which of several values wins is defined in #sec("style-precedence").
+
+*Handlers add up.* A handler that a call gives to a root view doesn't replace the root view's own handler for the same built-in event. Both run, the root view's own first. For `key`, the second runs only if the first hasn't used the key.
+
+#example[In a call of `Tag`, `color` is the component's own property. `width` and the handler go to the `Row`.
+```mosaic
+component Tag {
+  property color: Color
+  Row(background: self.color, on click => print("tag")) { "tag" }
+}
+
+component Example {
+  Tag(color: raw #cc0000, width: 80px, on click => print("example"))
+}
+```
+A click prints `tag`, then `example`.]
+
+#open("The design says that arguments \"apply to the root view and win over what the root view sets\". For handlers it says nothing. If the outer one replaced the inner one, `Button(on click => …)` around a component could switch off what the component does. Here both run.")
+
 == Motion <views-motion>
+
+Motion changes only how frames look between two states of the program. For the program, a change has happened at once: cells have their new values, and a view that is leaving is gone.
+Only what reports the boxes of a frame follows a motion: `self.width` and `self.height`, and the events `resize` and `scroll`.
+
+=== Progress <views-motion-progress>
+
+A `Motion` turns the time $t$ since its start into a progress $p(t)$, which goes from 0 to 1. Before its `delay` has passed, $p = 0$.
+
+- *`.instant`*: $p(t) = 1$.
+- *`.curve(`$D, x_1, y_1, x_2, y_2$`)`*: $p(t) = 1$ for $t >= D$. Before, it is the $y$ of the point with $x = t\/D$ on the Bézier curve with the control points $(0, 0)$, $(x_1, y_1)$, $(x_2, y_2)$, $(1, 1)$. $x_1$ and $x_2$ are first limited to 0 to 1.
+- *`.spring(`$k, c, m$`)`*: $p(t) = 1 - x(t)$, where $x$ solves $m x'' + c x' + k x = 0$ with $x(0) = 1$ and $x'(0) = -v_0$. It ends, with $p = 1$, at the first time after which $|x|$ stays below 0.001. $v_0$ is the speed at the start, in distances per second, and is 0 unless the motion replaces another.
+
+A motion with $D <= 0$, $k <= 0$, $c <= 0$ or $m <= 0$, or with a number in it that isn't finite, is `.instant`.
+
+The value shown at progress $p$ between $a$ and $b$ is:
+
+#table(
+  columns: (1fr, 2fr),
+  table.header[Kind][Value],
+  [numbers, lengths, angles], [$a + (b - a) p$, then limited to what the property allows, such as 0 to 1 for `opacity`],
+  [colors], [each of red, green and blue, as stored in the color and multiplied by the opacity, and the opacity, like numbers],
+  [`Paint`], [part by part, if both have the same case and the same number of stops or layers; otherwise $b$ at once],
+  [`Shadow`], [layer by layer. A missing layer counts as one with only zeros and a transparent color. If `inset` differs, $b$ at once],
+  [`Extent`], [of the same case, like numbers. Otherwise from the size that the view had to the size it gets, in `px`],
+  [everything else], [$b$ at once],
+)
+
+=== Changes of a view <views-motion-animate>
+
+`animate: m` makes changes to the view itself gradual, with the motion $m$:
+
+- A change of a property that "moves" (#sec("appendix-properties-views")), whatever its cause: another argument, a `when` rule that starts or stops to hold, or another theme. If it is a property that affects layout, layout uses the value of the moment, and neighbors move along.
+- A change of the view's place within its parent, when its siblings changed or it was given another position in a `for`. The view is painted displaced by the distance to its old place, and the distance goes to 0. This doesn't change any layout.
+
+It doesn't apply to what is inside the view, except that inherited values move with it. A size that changes because the content did changes at once.
+
+If a new change comes while a motion runs, the new motion starts from the value shown at that moment. If it is a spring, each number keeps its speed. A change of `animate` itself counts from the next motion.
+
+=== Views that come and go <views-motion-enter>
+
+A `Transition` describes a look: `opacity` and `scale` are multiplied with the view's own, `offset_x`, `offset_y` and `rotate` are added.
+
+*`enter`* goes from the look of the transition to the view's normal look, when the view is made. It runs only if one of these holds:
+
+- the view that it is directly in was already there in the last frame,
+- the transition has `with_parent: true`,
+- the transition has `repeats` other than `.once`.
+
+*`exit`* goes from the look that the view has to that of the transition, when the view is removed. It runs only if the view that it is directly in stays, or with `with_parent: true`. Meanwhile the view is painted at the place, relative to its parent, and with the size and contents that it had last. It takes part neither in layout nor in input nor in the accessibility tree. Then it is gone.
+
+- The motion is `motion` of the transition. If that is `none`, it is the token `motion.enter` or `motion.exit`. `delay` is added to the motion's own.
+- With `collapse: true`, the view's size along the main axis of its parent, and one gap next to it, are multiplied by the progress, and its contents are clipped. A leaving view with `collapse` keeps its place among its siblings until it is gone. In a parent without a main axis this is the height.
+- With `.forever`, `enter` starts over as soon as it ends. With `.back_and_forth`, it runs forward and backward in turn. It stops when the view is removed.
+- If a view is made that has the same identity as one that is still leaving, the leaving one disappears, and `enter` starts from the look of the moment. The instance is new, with new state.
+
+*`shared`* links two places. If a view with the name $s$ is removed, and in the same frame another one with the name $s$ is made, neither `exit` nor `enter` runs for the two.
+Instead the new view is painted moved and scaled so that its box is where the old one was, and from there it goes to its own box. The motion is its `animate`, or `motion.settle` if that is `.instant`.
+If several views have the same name, the last one removed and the first one made are linked. An empty name links nothing.
+
+*Reduced motion.* While `reduced_motion` is on, only opacity changes gradually. Everything else in a motion has its final value at once, and nothing repeats: a repeating `enter` shows the view's normal look.
+
+#example[The row grows from nothing when an item is added to a list that is there already. When the whole list appears for the first time, nothing moves.
+```mosaic
+component Tasks {
+  property tasks: List<string>
+  Column(gap: space.xs) {
+    for task in tasks key task {
+      Row(enter: .expand, exit: .expand, animate: motion.settle) { task }
+    }
+  }
+}
+```]
+
+#open("The design describes motion in a few sentences. How values are mixed, when a spring ends, that a leaving view takes no space unless it collapses, that a gap collapses with its view, that a repeating `enter` always runs, and what `shared` paints are chosen here. Colors are mixed as CSS transitions do it, because web output uses them.")

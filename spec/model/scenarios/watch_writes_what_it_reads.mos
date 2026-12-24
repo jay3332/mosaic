@@ -1,0 +1,24 @@
+/// A watch that writes what it reads starts again, until it writes the same value.
+component App {
+  state n = 0
+  Column {
+    Button(on click => n += 1) { "add" }
+    "$n"
+  }
+  watch n {
+    print("n is $n")
+    if n < 4 { n += 1 }
+  }
+}
+
+test "a watch writes what it reads" {
+  let view = render App()
+  view.find(.button, "add").click()
+}
+
+/* log
+n is 1
+n is 2
+n is 3
+n is 4
+*/

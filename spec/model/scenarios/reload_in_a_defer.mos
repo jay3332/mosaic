@@ -1,0 +1,39 @@
+/// The run that is cancelled asks for another one, and so do the next ones, twice in all.
+component App {
+  consume clock
+  state n = 1
+  state asked = 0
+  async computed data = fetch(n)
+  Button(on click => n += 1) { "next" }
+
+  async func fetch(n: int) -> int {
+    print("start $n")
+    var done = false
+    defer {
+      if !done && asked < 2 {
+        print("stopped")
+        asked += 1
+        data.reload()
+      }
+    }
+    await clock.sleep(100ms)
+    done = true
+    return n
+  }
+}
+
+test "a cancelled run asks for another" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "next").click()
+  clock.advance(100ms)
+}
+
+/* log
+start 1
+stopped
+start 2
+stopped
+start 2
+start 2
+*/

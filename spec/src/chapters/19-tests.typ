@@ -2,15 +2,237 @@
 
 = Tests and exploration <tests>
 
-How a test runs, what `render` makes, and when a step of a test is over.
-Finding views, acting on them, `expect`, test clocks and other replaced services, and `explore`.
+A test runs a part of a program without a window, with a clock that stands still, and says what must be true. An exploration shows variants of a component next to each other.
+Neither is part of a program that is built. A test has the same outcome on every machine.
 
 == Running tests <tests-running>
 
-== Render <tests-render>
+`test "name" { … }` declares a test. Its block is the body of an `async` function without parameters and result, so it may use `await`.
 
-== Finding and acting <tests-finding>
+#error-rule("test.duplicate")[Two tests of a module have the same name.]
 
-== Expect <tests-expect>
+#algorithm("Run a test", takes: [a test], gives: [_passed_ or _failed_])[
+  + Make a new program without windows. Nothing from other tests is in it, and its services are the ones in the table below.
+  + Run the body from the top. What it calls of the things that it has rendered are causes, each with its own turns (#sec("execution-turns")). The body itself is outside of all turns.
+  + If the body waits, let the program go on with what is ready, one turn after the other. If nothing is left to do and the body still waits, the test fails.
+  + When the body ends, remove what the test has rendered, the last first, and then its services, like at the end of a program.
+  + The test has passed if nothing in these steps failed.
+]
+
+A test fails at the first of these. The rest of it doesn't run:
+
+#stop-rule("test.expect")[The expression of an `expect` is `false`.]
+#stop-rule("test.not_found")[A function that must find a view finds none, or more than one. The message lists the views that there are, with roles and labels.]
+#stop-rule("test.gone")[Something is done with a view that has been removed, or that people can't reach: it is hidden, behind another view, or outside of the window with no `Scroll` that could show it.]
+#stop-rule("test.waits")[The test waits for something that never happens, such as a clock that nobody advances.]
+#stop-rule("test.outside")[The program calls something outside that tests don't have.]
+
+A stop of the program (#sec("execution-stopping")) fails the test too, with its own code. Tests can't influence each other, so an implementation may run them in any order and at the same time. It reports them in the order of the source.
+
+*Services in a test.* Where `with` gives nothing else, these take the place of the built-in ones:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Service][In a test],
+  [`clock`], [`TestClock()`: stands still at `Instant(0.0)`, in UTC],
+  [`random`], [`TestRandom()`],
+  [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test],
+  [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
+  [`window`], [nothing happens],
+  [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
+  [`router`, `focus`, `log`], [as in a program. The router starts at `"/"`. Lines of `log` and `print` are shown if the test fails],
+)
+
+The body of a test can call functions with `needs`, without a declaration, and these services are used. A function of its own service is called on an instance: `let clock = TestClock()`, `clock.advance(1s)`.
+Foreign functions run as in the program. If one can't run where the tests run, that is `test.outside`.
+
+*Time.* Everything that this text measures in time, also the 400ms before a tooltip, uses the clock that `with` gives at the outermost place, or else the one in the table.
+Motion takes no time in a test: transitions, `enter` and `exit` are at their end in the frame in which they start, and repeating motion stays at its start.
+
+#open("The design says how fakes are given to a component, but not to a function with `needs` that a test calls directly. It gets the services above; a fake needs a small component around the function. That `http` fails, and that motion takes no time, are chosen here.")
+
+=== The test clock <tests-clock>
+
+`TestClock(at: t)` implements `clock`. `now()` gives its time, `sleep(d)` waits for its time, and `frame()` is `sleep(16ms)` and gives `16ms`. `utc_offset` is `0s`.
+
+#algorithm("Advance a test clock", takes: [a time $d >= 0$])[
+  + Let $e$ be the time of the clock $+ d$.
+  + While a timer of this clock is due at $e$ or before:
+    + Set the clock to the time $t$ at which the first of them is due, or leave it if it is later already.
+    + Go through all timers that are due by then, in the order of the time at which they are due and then of their making. Each is the cause of a turn. A timer that these turns add waits for the next round.
+    + Run until idle.
+  + Set the clock to $e$.
+]
+
+#algorithm("Run until idle")[
+  + While a frame is needed (#sec("execution-layout")), make it, at most 100 times.
+]
+
+So code that sleeps for 100ms in a loop runs ten times in `advance(1s)`, at the right times.
+A program that never becomes idle stops with #code-ref("turn.endless"): after 100 frames in a row, or after 10 000 rounds of "Advance" at the same time.
+
+#limit("Rounds of a test clock at one time", "10 000")[A test in which more rounds come due without time passing, as in `while true { await clock.sleep(0s) }`, is stopped.]
+#limit("Frames in a row in a test", "100")[A program that needs another frame after 100 without new input is stopped.]
+
+If two rendered components are given the same clock, its time passes in both, and the order of timers is common to them.
+
+== Rendering <tests-render>
+
+`render C(args) with { … } at (w, h)` makes a live instance of `C` in a window that nobody sees. It can stand only in tests.
+
+- The arguments are those of a normal call, evaluated once. No handler is needed for events, also not for those that the component demands. An event without a handler does nothing; if it gives a value, that is `false`, `none` or 0, and for all other types a handler is needed.
+- The window has the size `w` by `h`, or 1280px by 800px. It has one device pixel per `px`, isn't dark, and goes from left to right. The theme is that of the app, or the one of a program without an `app`.
+- `with` lists services and contexts. `name: value` gives one a value; `name` alone is short for `name: name`. `dark`, `reduced_motion` and `direction` can be given too. `theme` sets the theme.
+- An entry whose value is a call of a service makes a new instance, when it is first needed. One with an instance, such as `clock` above, uses this one.
+
+It has the type `TestView<C.Event>`. #term("event type")[`C.Event`] is an enum with one case for each event of `C`, in the order of declaration, whose payload has the parameters of the event. If `C` has type parameters, the enum has the ones that the call infers.
+
+After `render`, and after each function in this chapter that does something, the program runs until it is idle, as defined in #sec("tests-clock"). So the next line of the test sees the outcome.
+
+#error-rule("test.outside_test")[`render` or `expect` is used outside of a test.]
+#error-rule("test.with")[An entry of `with` is neither a service, a context nor one of the names above, or its value has another type.]
+
+#example[
+```mosaic
+component Search {
+  consume clock
+  state query = ""
+  event search(query: string)
+  TextInput(label: "Search", value: query, on change(v) { query = v })
+  watch query {
+    await clock.sleep(300ms)
+    search(query)
+  }
+}
+
+test "searches once after typing stops" {
+  let clock = TestClock()
+  let view = render Search() with { clock } at (390px, 844px)
+  view.find(.text_field, "Search").type("rust")
+  clock.advance(299ms)
+  expect view.events == []
+  clock.advance(1ms)
+  expect view.events == [.search("rust")]
+}
+```]
+
+The value `v` that `render` gives has these members:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Member][Meaning],
+  [`v.events`], [The events that the component has sent, oldest first, also those with a handler],
+  [`v.text`], [All texts, as below],
+  [`v.find(r, l)` `v.find_all(r)` `v.has(r, l)` `v.by_id(s)`], [See #sec("tests-finding")],
+  [`v.press(k, m)`], [The key `k` with the modifiers `m` goes down and up (#sec("input-keyboard"))],
+  [`v.shortcut(s)`], [The same for the key that types `s`, with the shortcut key],
+  [`v.type(s)`], [Each grapheme cluster of `s` is typed, one after the other, as with a keyboard. `"\n"` is Enter],
+  [`v.resize(w, h)`], [The window gets this size],
+  [`v.spoken`], [What a screen reader says, as below],
+  [`v.matches_picture(s)`], [Compares pixels, as in #sec("tests-expect")],
+)
+
+== Finding views <tests-finding>
+
+=== The accessibility tree <tests-accessibility>
+
+Tests find views in the same way as assistive technology: by role and label. The #term[accessibility tree] is made from the nodes on the screen. It is part of the observable behavior.
+
+Left out are nodes with `hidden`, those that a `layout` hides, those on their way out, all nodes inside of these, and everything behind a modal layer.
+Each other node becomes an _item_ if it has a role by this table. If not, the items inside it take its place.
+
+#table(
+  columns: (1fr, auto),
+  table.header[Node][Role],
+  [any with `role`], [that one, but `.generic` counts as none],
+  [`TextInput`], [`.text_field`, or `.search_field` with `input: .search`],
+  [has an `href`], [`.link`],
+  [has a handler for `click`], [`.button`],
+  [`Text` with a `level`], [`.heading`],
+  [other `Text` that isn't empty], [`.text`],
+  [`Image` or `Icon` with a label that isn't empty], [`.image`],
+  [other `Image` or `Icon`], [none],
+  [any other with a label that isn't empty], [`.group`],
+)
+
+- _Label:_ the argument `label`. Without it, for `.text`, `.heading`, `.link`, `.button`, `.checkbox`, `.switch`, `.radio`, `.option`, `.tab`, `.menu_item`, `.tree_item`, `.cell` and `.column_header`, the texts and the labels of pictures inside, in tree order, with a space in between. For others it is `""`.
+- _Value:_ for a text field its text, or as many `•` as a `secure` one shows. For others `value_text`, or else `value_now` as text.
+- _Inside_ an item whose label comes from its texts, only controls are items. So a clickable row with a button has the button inside, and not its texts.
+- `hint`, `level`, `checked`, `selected`, `expanded`, `disabled`, `focused`, `value_min`, `value_max` and `live` are given as they are. `disabled` holds for everything inside too.
+
+#open("The design names roles and labels, and the scene has an accessibility tree, but no document says how one follows from the other. What is found by `find` depends on it, so it is defined here.")
+
+=== Searching <tests-searching>
+
+- `find(r, l)` gives the item with the role `r` whose label is equal to `l`. If `l` is `""`, any label fits. If there isn't exactly one, the test fails.
+- `find_all(r)` gives all items with this role, in tree order.
+- `has(r, l)` is `true` if `find` would find at least one.
+- `by_id(s)` gives the node with the `id` `s`, also if it is no item. If there isn't exactly one, the test fails.
+
+The result has the type `Found`. It stands for the node, not for a copy: `text`, `checked` and so on are read anew each time. If the node is removed later, using it is #code-ref("test.gone").
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Member][Meaning],
+  [`f.click()`], [The mouse goes to the middle of the part of the box that can be seen; the primary button goes down and up],
+  [`f.double_click()`], [Two clicks at the same time, the second with `clicks: 2`],
+  [`f.hover()`], [The mouse goes there],
+  [`f.focus()`], [The view gets the focus as from code. If it can't have it, that is `test.gone`],
+  [`f.type(s)`], [For a text field: gives it the focus, selects all of its text, and types `s` over it. With `""` the text is deleted],
+  [`f.drag(by: p)`], [The mouse goes to the middle, presses, moves by `p` in ten equal steps, and lets go],
+  [`f.scroll(by: p)`], [The wheel turns by `p` while the mouse is over the middle],
+  [`f.text`], [All texts inside it, or its own],
+  [`f.label` `f.value`], [As in the accessibility tree],
+  [`f.checked` `f.selected` `f.disabled` `f.focused`], [Whether it is. `.mixed` counts as not checked],
+  [`f.bounds`], [Its box in the window, before rounding],
+)
+
+Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
+Clicking a disabled control is possible, and nothing happens, as in reality.
+
+*Text.* `text` has the texts of all `Text` nodes in tree order, and for each text field what it shows: its text, one `•` for each character of a `secure` one, or its placeholder. Nodes that are left out of the accessibility tree are left out here too.
+Between two texts there is a space if they are next to each other, that is, if the heights at which their boxes are have more than half of the lower box in common. Otherwise there is a line break. Texts are given in full, also where they are cut.
+
+*Spoken.* `spoken` has one text for each item, in tree order. It has these parts, without the empty ones, joined by `", "`:
+
++ the label;
++ the role as a word, with spaces for `_`, but not for `.text`, `.image` and `.group`; for a heading with a level, `heading level 2`;
++ the value;
++ `checked`, `not checked` or `partly checked`, `selected`, `expanded` or `collapsed`, `disabled`, as far as they are set;
++ the hint.
+
+So a checkbox is `Buy milk, checkbox, not checked`. Real screen readers use other words and orders.
+
+== Expectations <tests-expect>
+
+`expect e` evaluates `e`, which has the type `bool`, once. If it is `false`, the test fails.
+The message shows the source of `e`. If `e` is a comparison, it also has the values of both sides, and for `&&` the first part that is `false`.
+
+*Pictures.* `matches_picture("name")` paints the window as with `.exact` fidelity and compares it with the file `name.png` in the folder of the module. The result is `true` if both have the same size and the same colors in all pixels.
+If there is no such file, it is written, and the result is `true`. If the result is `false`, the new picture is written to `name.new.png`.
 
 == Exploration <tests-explore>
+
+`explore C { … }` is an instruction for `mosaic explore`. It doesn't change the program.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Clause][Meaning],
+  [`vary p in xs`], [Make a variant for each value of the list `xs`. Several `vary` give all combinations, the last one changing fastest],
+  [`across p in xs`], [Show every variant with each of these values],
+  [`judge a && b`], [What the variants are ranked by],
+)
+
+`p` is a property of the component, a token as in `theme.color.accent`, an input of the theme's look as in `theme.look.hue`, `self.width` or `self.height`, or one of `dark`, `direction` and `reduced_motion`. `xs` is a constant list of values of its type.
+Properties without a default and without a `vary` or `across` get a sample value.
+
+#error-rule("explore.target")[What stands after `explore` isn't a component, or the name after `vary` or `across` is none of the above, or appears twice.]
+#error-rule("explore.judge")[`judge` has something else than names from this list, joined by `&&`: `contrast`, `alignment`, `rhythm`, `hierarchy`, `balance`, `density`.]
+
+The outcome is a picture of the variants with numbers, and for each number the edits to the source that would make it the actual look. A variant is left out, and counted in the report, if it breaks a rule of #sec("specs-always"), if text is cut without a sign or sticks out of its container, or if it looks the same as an earlier one at all sizes.
+
+#limit("Variants in an exploration", "at least 256")[An implementation accepts explorations with at most 256 variants, counted with `across`.]
+
+#choice[How the measures for `judge` are computed. They must be computed from the boxes and colors alone, the same each time, and the report shows their numbers. Which sample values are used.]
+
+#open("The example in the design uses `palette(around: …, count: 4)`, which the library doesn't have, and `judge hierarchy && balance` without a type for these names. Here they are words with a meaning only after `judge`.")

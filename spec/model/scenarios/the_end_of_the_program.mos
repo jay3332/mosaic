@@ -1,0 +1,32 @@
+/// At the end of a test, what it rendered is removed like a window that is closed, and then the services.
+component App {
+  consume store, clock
+  Text("app", on disappear => print("window: disappear"))
+  mount { defer print("window: defer of mount") }
+  mount { store.start() }
+  mount {
+    defer print("window ends")
+    await clock.sleep(1s)
+  }
+}
+
+service store {
+  consume clock
+  func start() { wait() }
+  async func wait() {
+    defer print("service ends")
+    await clock.sleep(1s)
+  }
+}
+
+test "the end of the program" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+}
+
+/* log
+window ends
+window: disappear
+window: defer of mount
+service ends
+*/

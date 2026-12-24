@@ -46,7 +46,7 @@ DRAFT
 .C > .fy { flex: var(--fy) 1 0%; }
 .R > .fy { align-self: stretch; }
 .B > .fy { height: 100%; }
-.R > .st, .B > .st { align-self: stretch; }
+.R > .st, .B > .st:not(.fl) { align-self: stretch; }
 
 .ratio { aspect-ratio: var(--ratio); min-height: 0; }
 .C > .ratio { min-width: 0; }
@@ -73,6 +73,16 @@ DRAFT
 
 .L { position: fixed; inset-block-start: 0; inset-inline-start: 0; max-width: 100%; max-height: 100%; }
 .L.fy, .L.fl { height: 100% !important; }
+
+.Sy { --kt: 0px; --kb: 0px; --ks: auto; --ke: auto; }
+.Sx { --kt: auto; --kb: auto; --ks: 0px; --ke: 0px; }
+.Sb { --kt: 0px; --kb: 0px; --ks: 0px; --ke: 0px; }
+.L { --kt: auto; --kb: auto; --ks: auto; --ke: auto; }
+.kt, .kb, .ks, .ke { position: sticky; }
+.kt { inset-block-start: var(--kt, auto); }
+.kb { inset-block-end: var(--kb, auto); }
+.ks { inset-inline-start: var(--ks, auto); }
+.ke { inset-inline-end: var(--ke, auto); }
 
 .bl > .p:not(.as), .B.bl > .fy:not(.as), .B.bl > .fl:not(.as), .B > .ab.fy, .B > .ab.fl, .box > .ab { align-self: start; }
 ```

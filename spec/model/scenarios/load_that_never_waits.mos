@@ -1,0 +1,33 @@
+/// The function is done before the next frame, so nobody sees `loading`, and the watch sees only the last value.
+component App {
+  state n = 1
+  async computed data = fetch(n)
+  Column {
+    Button(on click => n += 1) { "next" }
+    match data {
+      case ready(value) => "$value"
+      case _ => "loading"
+    }
+  }
+  watch data {
+    if let .ready(value) = data { print("ready with $value") } else { print("loading") }
+  }
+
+  async func fetch(n: int) -> int {
+    print("fetch $n")
+    return n * 10
+  }
+}
+
+test "a load never waits" {
+  let view = render App()
+  expect view.text.contains("10")
+  view.find(.button, "next").click()
+  expect view.text.contains("20")
+}
+
+/* log
+fetch 1
+fetch 2
+ready with 20
+*/

@@ -1,0 +1,32 @@
+/// What has to run is noted when the update of App starts, so `n` counts from the next round on.
+component App {
+  state open = true
+  state n = 0
+  Column {
+    Button(on click => open = false) { "close" }
+    if open { Text("old", on disappear => n = 1) }
+    if n > 0 { Noisy(name: "first") }
+    if !open { Noisy(name: "second") }
+  }
+}
+
+component Noisy {
+  property name: string
+  state made = say("make $name")
+  Text(name)
+}
+
+func say(text: string) -> int {
+  print(text)
+  return 0
+}
+
+test "disappearing changes what comes later" {
+  let view = render App()
+  view.find(.button, "close").click()
+}
+
+/* log
+make second
+make first
+*/

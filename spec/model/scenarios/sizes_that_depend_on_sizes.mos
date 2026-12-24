@@ -1,0 +1,30 @@
+/// Each part reads its own width, and gives the next one less. Each gets one size per frame, so it takes three frames.
+component App {
+  Part(name: "a") {
+    Part(name: "b") {
+      Part(name: "c") { Part(name: "d") }
+    }
+  }
+}
+
+component Part {
+  property name: string
+  property children: View
+  Box(width: 100%, pad: if self.width > 500px { 10px } else { 20px }) { children }
+  watch self.width { print("$name is ${(self.width / 1px).round()} wide") }
+}
+
+test "sizes depend on sizes" {
+  let view = render App() at (560px, 400px)
+}
+
+/* log
+a is 560 wide
+b is 520 wide
+c is 480 wide
+d is 440 wide
+b is 540 wide
+c is 520 wide
+d is 480 wide
+d is 500 wide
+*/

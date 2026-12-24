@@ -2,19 +2,447 @@
 
 = Async and services <async>
 
-Tasks: how they start, wait, finish and are cancelled, and who owns them. `async computed` and its `Load` values.
-Services, their state and implementations, `needs`, `consume` and `provide`, and the built-in services.
+The first half of this chapter defines tasks: code that waits without holding up the program. The second half defines services, through which a program reaches everything outside of it.
+Both use the configurations and turns of #sec("execution").
 
 == Tasks <async-tasks>
 
-== Await and spawn <async-await>
+A #term[task] is one run of code that can wait. Each call of an `async` function or lambda makes one, and so does each run of a handler, `watch`, `mount` or test. A task is in one of these states:
+
+#table(
+  columns: (auto, 1fr, 1fr),
+  table.header[State][Meaning][Next],
+  [running], [Its code runs now], [waiting, ended],
+  [waiting], [It has reached an `await` that isn't over], [ready, running, cancelled],
+  [ready], [What it waited for is over, and it is in the ready queue], [running, cancelled],
+  [ended], [Its code has ended, and its value is known], [none],
+  [cancelled], [Nothing of it will run again], [none],
+)
+
+*Owners.* Every task has an owner, which cancels it when it is removed. The #term[current instance] of a piece of code is
+
+- for the functions, handlers, `watch`, `mount` and lambdas of a component or service, the instance they belong to, also if something else calls them;
+- for a function of a module or a type, the current instance of the code that called it;
+- in a test, outside of what it renders, the test.
+
+A call that is awaited belongs to the task that awaits it. Every other task belongs to the current instance of the code that contains the call.
+So a component's task ends with the component, also while it waits for a function of a service. What a service has started by itself goes on.
+
+=== Calls <async-calls>
+
+The type of a call of an `async` function is that of a task. It is written $code("task") T$ here, but can't be written in a program.
+
+#rules(
+  infer(
+    inline: true,
+    name: "T-Async-Call",
+    $Gamma tack f : code("async") #code("(")S_1, ..., S_n#code(")") code("->") T$,
+    $Gamma tack e_i : S_i$,
+    $Gamma tack f#code("(")e_1, ..., e_n#code(")") : code("task") T$,
+  ),
+  infer(inline: true, name: "T-Await", $Gamma tack e : code("task") T$, $Gamma tack code("await") e : T$),
+  infer(
+    inline: true,
+    name: "T-Await-All",
+    $Gamma tack e_i : code("task") T_i$,
+    $n >= 2$,
+    $Gamma tack code("await") #code("(")e_1, ..., e_n#code(")") : #code("(")T_1, ..., T_n#code(")")$,
+  ),
+  infer(
+    inline: true,
+    name: "T-Spawn",
+    $Gamma tack f#code("(")...#code(")") : code("task") T$,
+    $Gamma tack code("spawn") f#code("(")...#code(")") : code("task") T$,
+  ),
+)
+
+In words: calling an async function gives a task, `await` gives its result, and `await` of a tuple waits for several tasks and gives a tuple of their results. `spawn` takes a call and gives its task.
+
+A call $f(...)$ of an async function can stand in three places:
+
++ after `await`, also as a part of a tuple there;
++ after `spawn`;
++ alone as a statement, or as the body of a lambda whose result is `void`. The task is started and its result dropped. This is allowed only in code that doesn't wait: outside of `async` functions and lambdas, and outside of handlers, `watch`, `mount` and tests in which an `await` stands.
+
+A name with the type of a task, as in `let t = spawn f()`, can be awaited, any number of times, and can be used in lambdas. It can't be used for anything else.
+
+`await` can stand in `async` functions and lambdas, in tests, and in the blocks of `watch`, `mount` and handlers. It can't stand in a handler whose event expects a value, such as `key`, because the value is needed at once.
+
+#error-rule("async.no_wait")[`await` or `spawn` stands where code can't wait: in a function or lambda that isn't `async`, in a handler that gives a value, or where code must be pure.]
+#error-rule("async.forgotten")[In code that waits, an async function is called without `await` and `spawn`. The compiler offers both as fixes.]
+#error-rule("async.operand")[`await` stands before something that isn't a task or a tuple of tasks, or `spawn` before something else than a call of an async function.]
+#error-rule("async.task_value")[A task is used as an argument, a result, a part of a value, or for an operator.]
+
+#example[
+```mosaic
+component Backup {
+  consume files, clock
+  state busy = false
+
+  Button(on click => save()) { "Save" }       // starts a task of this instance
+
+  async func save() {
+    busy = true
+    defer busy = false
+    let slow = spawn clock.sleep(1s)
+    let (a, b) = await (files.read("a.txt"), files.read("b.txt"))
+    if a is .ok && b is .ok { await write("both") }
+    await slow                                // busy for at least a second
+  }
+  async func write(name: string) needs { files } {
+    let done = await files.write(name, "…")
+  }
+}
+```]
+
+#open("The design says that a forgotten `await` is an error \"in async code\", and also that handlers, which may wait, count as other code. Here a handler counts as async code as soon as it waits. The type of a task can't be written, so tasks can't be put into a list: a program can't wait for one call per item of a list.")
+
+=== How tasks run <async-running>
+
+A configuration has for each task $k$ a record $K(k)$ with its owner, its state and what is left to run. $op("left")(k)$ is the number of tasks that $k$ still waits for, and $op("for")(k)$ is the sequence of tasks that wait for $k$, in the order in which they began to.
+
+#algorithm("Start a task", takes: [an owner and a call])[
+  + Evaluate the arguments of the call.
+  + Make a task with the state _running_, and run the code of the function at once, until it ends or waits.
+  + If it waits now and the owner is removed, cancel it (#rule("T-Late")).
+  + Go on with the code that made the call.
+]
+
+As transitions of the tasks and the ready queue, $conf(K, Q)$:
+
+#step($conf(K, Q)$, $conf(K[k |-> ("running", e)], Q)$, name: "T-Start", when: $k "is new, and" e "is called"$)
+#step($conf(K[k |-> ("running", code("await") (k_1, ..., k_n))], Q)$, $conf(K[k |-> ("running", (v_1, ..., v_n))], Q)$, name: "T-Await-Now", when: $"each" k_i "has ended with" v_i$)
+#step($conf(K[k |-> ("running", code("await") (k_1, ..., k_n))], Q)$, $conf(K[k |-> ("waiting", ...)], Q)$, name: "T-Await-Wait", when: $op("left")(k) > 0; k "joins " op("for")(k_i) "of each" k_i "that has not ended"$)
+#step($conf(K[k |-> ("running", v)], Q)$, $conf(K[k |-> ("ended", v)], Q dot.c R)$, name: "T-End", when: $R "is the part of " op("for")(k) "whose " op("left") " is now" 0$)
+#step($conf(K, [k] dot.c Q)$, $conf(K[k |-> ("running", (v_1, ..., v_n))], Q)$, name: "T-Resume", when: $"a turn takes" k "from the queue"$)
+#step($conf(K[k |-> ("waiting", ...)], Q)$, $conf(op("cancel")(k, K), Q)$, name: "T-Late", when: $"the owner of" k "is removed"$)
+
+In words: a call runs until its first wait before the caller goes on. `await` doesn't wait if everything it needs has ended. When a task ends, those that wait for nothing else go to the end of the ready queue, in the order in which they began to wait. #Sec("execution-turns") says when tasks are taken from the queue.
+
+- In `await (f(), g())`, `f` is started first and runs until it waits or ends. Then `g` is. The task goes on when the last of them has ended.
+- A task whose value nobody awaits ends without a trace. This includes a `Result` that is an error.
+- A function without any `await` that is called with `await` never waits. No other code runs between the call and what follows it.
+
+#example[`first` and `second` are printed in this order, in the same turn. A wait for `t` later goes on at once.
+```mosaic
+component Two {
+  consume clock
+  Button(on click {
+    let t = spawn clock.sleep(1s)
+    let wait = async (name: string) => {
+      await t
+      print(name)
+    }
+    spawn wait("first")
+    await wait("second")
+    await t
+  }) { "Go" }
+}
+```]
+
+== Waiting for the world <async-await>
+
+An async function without a body, such as `clock.sleep`, starts an #term[operation]: something that the platform does while the program goes on.
+The task that called it waits for the operation. When the operation has finished, this is the cause of a turn, in which the task continues with the result.
+
+- Even if the result is known at once, an operation finishes in a later turn. So `await clock.sleep(0s)` always waits.
+- Two operations that finish are two turns, also if both finish at the same moment.
+- An operation of a foreign function works in the same way (#sec("interop-extern")).
+
+*Timers.* `clock.sleep(d)` in a turn with the time $t$ is due at $t + max(0, d)$. If `d` is NaN it is due at $t$, and if it is infinite, never. The turn happens at that time or later.
+Timers that become due while other timers fire wait until the platform had an opportunity to handle input and paint.
+
+#choice[How much later than its time a timer fires depends on the platform. It never fires earlier than its time, by the clock that `clock.now()` shows.]
+
+`clock.frame()` finishes at the start of the next frame (#sec("execution-layout")). It gives the time since the frame before the call was painted. A task that waits for it makes a frame needed.
 
 == Cancellation <async-cancellation>
 
+A task is #term[cancelled] in three cases: its owner is removed, the `watch` or `async computed` that started it starts again, or a task that awaits its call is cancelled. A program has no other way to do it.
+
+#algorithm("Cancel a task", takes: [a task $k$ that has not ended])[
+  + Set the state of $k$ to _cancelled_, and take it out of the ready queue.
+  + If $k$ waits for calls that belong to it, cancel those that haven't ended, the last one started first.
+  + If $k$ waits for an operation, drop the operation.
+  + Run the `defer`s of the blocks that $k$ is in, from the innermost block to the outermost, and in each block the last one first.
+]
+
+In words: a task is cancelled from the inside out, and only its `defer`s run. Its `await` never gives a value.
+
+- A task is never cancelled while it runs. In the three cases above, the code that runs belongs to no task or to another one. A `watch` can't start again while its own block runs, for example, but only when that block waits.
+- `defer`s can write state and start tasks as usual. If the owner is removed, such a task is cancelled at its first wait.
+- A task that isn't awaited by its call but by its name, as `await t`, isn't cancelled with the task that waits for it. It belongs to the instance.
+- A task that waits for a cancelled one waits until it is cancelled itself. This can happen only if a lambda with the name of the task has outlived the owner of the task.
+
+*Dropped operations.* A timer that is dropped never fires. For everything else, the platform tries to stop what it is doing, and ignores the result.
+
+#choice[Whether a dropped request still reaches the server, and whether a dropped write to a file still happens, depends on the platform. A file is never left half written because of it.]
+
+#example[Leaving the page while it sends prints `stopped`. The state is still there while the `defer` runs.
+```mosaic
+component Upload {
+  property text: string
+  consume http
+  state sent = false
+  "Sending…"
+  mount {
+    defer if !sent { print("stopped") }
+    let answer = await http.post("https://example.com/notes", text)
+    sent = answer is .ok
+  }
+}
+```]
+
 == Async computed values <async-load>
+
+`async computed name = f(…)` runs `f` when the instance is made and again whenever its inputs change. The value of `name` says how far it is. It has this type of the library:
+
+```mosaic
+enum Load<T, E> {
+  case loading
+  case failed(E)
+  case ready(T)
+}
+```
+
+#infer(
+  name: "T-Load",
+  $Gamma tack f#code("(")...#code(")") : code("task") R$,
+  $(T, E) = cases((A, B) & "if" R = code("Result<") A#code(",") B #code(">"), (R, code("never")) & "otherwise")$,
+  $Gamma tack code("async computed") x code("=") f#code("(")...#code(")") : code("Load<")T#code(",") E#code(">")$,
+)
+
+In words: if the function gives a `Result`, an error becomes `failed`. Any other result is `ready`, and the case `failed` is impossible.
+
+Two more things can be written after the name. `x.value`, of the type `T?`, is the last value that was `ready`, or `none`. `x.reload()` asks for another run; it is an #t[effect].
+
+#error-rule("load.call")[The expression of an `async computed` isn't a call of an async function.]
+
+=== Inputs <async-inputs>
+
+The #term[inputs] of an `async computed` are the cells that its call can read, as far as this can be seen in the program:
+
++ the cells that are named in the arguments;
++ the cells that are named in the function, if it belongs to the same component or service, or in a function of a module or type that is called, and so on through all functions, lambdas and computed values that these name;
++ but not the cells that are named in functions of other services;
++ and not a cell that the call can write, in the same sense.
+
+A value of an input differs from another as in #sec("execution-cells"), except that functions and views in it never differ.
+
+#note[The last two exceptions keep a run from being the reason for the next one: a function that counts its tries, or a service that remembers answers, would otherwise run forever. The functions are left out because most are made anew whenever the owner's views are updated.]
+
+=== Runs <async-runs>
+
+An `async computed` is #t[due] if it has been asked to reload since it was started last, or if the value of an input differs from the one that it had then.
+
+#algorithm("Start an async computed", takes: [an `async computed` $x$ that is new or due])[
+  + Forget that it was asked to reload.
+  + If the last run hasn't ended, cancel it. Its `defer`s run now.
+  + Set $x$ to `loading`. `x.value` stays.
+  + Remember the values of the inputs.
+  + Evaluate the arguments, and start the call as a task of the instance.
+  + When this task ends, set $x$ to `ready(v)` and `x.value` to $v$, or $x$ to `failed(e)`. This happens at once, before the task's end has any other effect.
+]
+
+- When an instance is made, all its `async computed` are `loading` before the first of them is started. They are started in the order of their declarations. One can be an input of another, also if it is declared later.
+- `reload()` changes nothing at once. The new run starts when the turn gets to it (#sec("execution-turns")). Asking several times before that gives one run.
+- A function that ends without waiting gives its result in the same turn. No frame shows `loading`.
+- After the instance is removed, nothing starts.
+
+As a table, with $v$ for the last `ready` value:
+
+#table(
+  columns: (auto, 1fr, 1fr, 1fr),
+  table.header[Before][the run ends with `.ok(w)`][the run ends with `.error(e)`][an input changes, or `reload()`],
+  [`loading`, $v$], [`ready(w)`, $w$], [`failed(e)`, $v$], [`loading`, $v$],
+  [`failed(e)`, $v$], [—], [—], [`loading`, $v$],
+  [`ready(v)`, $v$], [—], [—], [`loading`, $v$],
+)
+
+#example[While the next page loads, the old one stays on the screen, with a sign that something happens.
+```mosaic
+component Pager {
+  property page: int
+  async computed items = fetch(page)
+  Column(opacity: if items is .loading { 60% } else { 100% }) {
+    for item in items.value ?? [] { Text(item) }
+    if let .failed(e) = items {
+      Text(e)
+      Button(on click => items.reload()) { "Try again" }
+    }
+  }
+}
+
+async func fetch(page: int) -> Result<List<string>, string> needs { http } {
+  let answer = await http.get("https://example.com/items?page=$page")
+  match answer {
+    case ok(r) => return .ok(r.body.lines())
+    case error(e) => return .error(e.message)
+  }
+}
+```]
+
+#open("By the design, a run starts again when a cell in the call's dependencies \"has a different value than when the last run started\". Taken literally, `async func fetch() { tries += 1 … }` never stops, and a service that keeps answers in its state reloads everything whenever one arrives. So cells that the call writes, and state behind a service, don't count. The design cancels the old run in `reload()` itself. But `reload()` can be called by the very run that it would cancel, so here the cancelling waits until no code runs.")
 
 == Services <async-services>
 
+A #term[service] is a named set of functions and values that a program uses to reach something shared or something outside.
+
+```mosaic
+service payments {
+  async func charge(cents: int) -> Result<string, string>
+}
+
+service Bank for payments {
+  property fee: int = 0
+  consume http
+  async func charge(cents: int) -> Result<string, string> {
+    let answer = await http.post("https://bank.example/charge", "${cents + fee}")
+    if let .ok(r) = answer { return .ok(r.body) }
+    return .error("The bank doesn't answer")
+  }
+}
+```
+
+A service can have properties, `state`, `computed`, `async computed`, `consume`, `watch`, `mount` and functions. It has no views and no events. Its members work like those of a component, and it runs as an #t[instance].
+
+- `service s { … }` declares the service $s$ and its #term[interface]: its functions, `state` and computed values. If each of its functions has a body and each of its properties a default, it is also its own _default implementation_.
+- `service I for s { … }` declares another #term("service implementation")[implementation] of $s$. For each member of $s$ it has a member with the same name, and otherwise the one of $s$. It must have every function that has no body in $s$.
+  A function must have the same parameters, with names and defaults, the same result, and `async` where the one in $s$ has it. A `state` or computed value of the interface must keep its type.
+  What it has besides isn't visible to those who use $s$. Its `watch`es and `mount`s come after those of $s$.
+- A function of $s$ that calls another function of $s$ calls the one that the implementation has.
+
+#error-rule("service.incomplete")[An implementation lacks a function that has no body in the service.]
+#error-rule("service.signature")[A member of an implementation has another type, other parameters or another kind than the one in the service.]
+#error-rule("service.not_a_service")[What stands after `for`, or before `=` in a `provide` with a call of a service, isn't a service that the call implements.]
+
+*Using a service.* Code uses a service by its name. `payments.charge(5)` calls a function, `cart.items` reads a state. The name must be declared:
+
+- by `consume` in the component or service, for all of its code;
+- or by `needs { payments }` at a function, `watch`, `mount` or handler, for this code only.
+
+Code that calls a function must declare everything that this function declares in `needs`. A component or service has the needs of its members in addition to what it consumes. For the instance there is no difference: it gets each of its services when it is made (#sec("async-provide")).
+
+Only code of the service writes its states. Everyone else reads them, and what has read them follows, as for the cells of a component. This includes `watch`.
+
+Functions of a service run in its instance. Their tasks belong to whoever called them, as #sec("async-tasks") says.
+
 == Providing services <async-provide>
 
+Which implementation a name stands for depends on where the instance is. #term("scope")[*Scopes*] form a chain. Each has one level with entries for services and contexts, and the scope around it. There are these levels, from the outside in:
+
++ the default implementations of all services;
++ what `app` provides, or in a test what `render … with { … }` lists;
++ one level for each `provide` that the place is in.
+
+The scope of an instance is that of the place where it is shown. So a component can provide a service for the children it is given.
+Code always uses the scope of its own instance, wherever its views are shown. So a component doesn't see what it provides itself, and neither does the code in a slot; the instances in the slot do.
+
+#algorithm("Find a service", takes: [a service $s$ and a scope], gives: [an instance])[
+  + Go outward from the scope to the first level with an entry for $s$.
+  + If the entry has no instance yet, make one now, with the arguments of the entry and with this scope:
+    + for a default implementation, the level that `app` or `with` gives, and what is around it;
+    + for any other entry, the level where the entry is, but without the entry itself.
+  + The instance is that of the entry.
+]
+
+When an instance is made, it finds each service that it uses in this way, in the order in which the names occur in its declaration, before its first `state` gets a value. It keeps them until it is removed.
+
+- An implementation exists once for each level, not once for each use. One that nobody uses is never made.
+- An implementation of $s$ that uses $s$ gets the one outside of it. It can pass calls on, for example to write them into a log.
+- All entries of one `app` or `with` see each other, whatever their order. A default implementation sees them too.
+- An instance made for a `provide` is in the tree inside the `provide`, before its views, and is removed after them. All others live as long as the program.
+- The arguments of an entry are evaluated again when they change, as for a component. For `app` and `with` they are evaluated once.
+
+#error-rule("service.missing")[A place where a service without a default implementation is used can be reached from the app, an exported component without `app`, or a `render` of a test, and nothing on the way provides it.]
+#error-rule("service.cycle")[Implementations on the same level, or default implementations, need each other in a circle to be made.]
+
+`service.missing` is decided from the text: the views that a component can show, the slots that it fills, and the `provide`s around them are followed through all branches. For an exported component of a library, the services it needs are part of its interface instead.
+
+#example[`Audit` writes a line for every payment and passes it on. In the test, `SlowBank` gets the clock of the test, though it is listed first.
+```mosaic
+service Audit for payments {
+  consume payments, log
+  async func charge(cents: int) -> Result<string, string> {
+    log.info("charge $cents")
+    return await payments.charge(cents)
+  }
+}
+
+component Shop {
+  property children: View
+  provide payments = Audit() { children }
+}
+
+service SlowBank for payments {
+  consume clock
+  async func charge(cents: int) -> Result<string, string> {
+    await clock.sleep(1s)
+    return .ok("A-17")
+  }
+}
+
+test "pays" {
+  let clock = TestClock()
+  let view = render Shop { "…" } with { payments: SlowBank(), clock }
+  clock.advance(1s)
+}
+```]
+
+#open("The design doesn't say whether services in one list see each other, though its checkout example needs it, nor what a service gets that uses the service it implements, nor what happens with circles. The answers here are the ones with which no order in a list matters. A component that both consumes and provides a service gets the outer one, also in the text of the block that stands inside of `provide`; this is the same for contexts.")
+
 == Built-in services <async-builtin>
+
+These services are part of every target. Their functions without a body are calls to the platform. Each such call can be observed (#sec("introduction-behavior")). All of them can be replaced, like any other service.
+
+#table(
+  columns: (auto, 1.35fr, 1fr),
+  table.header[Service][What it does][Results, and what can fail],
+  [`clock`], [`now()`: the time of the turn. `sleep(d)`, `frame()`: see #sec("async-await"). `utc_offset(at)`: how far local time is from UTC at that moment], [Never fail],
+  [`random`], [`float()`: a number $x$ with $0 <= x < 1$, a multiple of $2^(-53)$, from a source that programs can't predict], [Never fails],
+  [`http`], [`send(request)`: one HTTP request. Redirects are followed, and `timeout` counts from the call to the last byte], [`.ok` for a status from 200 to 299. Otherwise `status`, `offline`, `timeout` or `failed`],
+  [`storage`], [`get`, `set` and `remove` texts by key. What one call writes, the next reads, also after the program has ended], [`none` for a key without a value. `set` of a value that doesn't fit is ignored, with a message in development],
+  [`files`], [Reads and writes whole files. A path is relative to the folder of the app, or absolute where the platform has files. `write` replaces a file in one step], [`not_found`, `denied`, `failed`. `read` of bytes that aren't UTF-8 is `failed`],
+  [`clipboard`], [`read_text()`, `write_text(s)`], [`none` without text or permission],
+  [`router`], [The place in the app and its history (#sec("apps-routes")). It has a default implementation in Mosaic], [],
+  [`window`], [`set_title`, `close`, `open_url`], [No result. `open_url` ignores what isn't an `https`, `http`, `mailto` or `tel` address],
+  [`focus`], [`to(id)`: the focus goes to the first view in tree order that has this `id` and belongs to the calling instance. `clear()`], [Without such a view nothing happens],
+  [`system`], [`platform()`, `language()`: a BCP 47 tag such as `en-US`], [Never fail],
+  [`log`], [`info(s)`, `error(s)`: one line each, as with `print`], [],
+)
+
+- `focus.to` acts when the turn is over, before the next frame, so that it can name a view that this turn makes. If it is called several times in a turn, the last call counts.
+- Values that come in from the platform are checked like those of foreign functions (#sec("interop-checks")).
+- `print` isn't a service, and needs no declaration. It writes a line to the place for messages of developers.
+
+*What needs what.* Nothing outside of the program can be reached without a service or a foreign function:
+
+#table(
+  columns: (1fr, 1fr),
+  table.header[To do this][code must declare],
+  [read the time, wait], [`clock`],
+  [get a random number or a new identifier], [`random`],
+  [use the network], [`http`],
+  [keep something after the program ends], [`storage` or `files`],
+  [read or change what other parts of the program share], [the service that holds it],
+  [change the place in the app, the title, the focus], [`router`, `window`, `focus`],
+  [know the platform or the language of the user], [`system`],
+  [call a foreign function that has effects], [`needs { … }` with what the foreign function declares],
+)
+
+The size of the window, `dark`, `reduced_motion` and `direction` are cells, which all code may read.
+
+#open("The design also lists `notifications` and `share`, but says nothing about their functions, and the library doesn't have them. They are left out here. What `focus.to` does when it is called for a view that doesn't exist yet, the limits of `storage` and the addresses for `open_url` are chosen here.")
+
+== Determinism <async-determinism>
+
+Everything that comes from outside enters a program at one of these points: the cause and the time of a turn, the result of an operation, the result of a call to the platform, and the result of a foreign function. A #term[recording] is the sequence of all of them.
+
+*A program that is given the same recording does the same, on every target and at every setting.* This holds because each step is fixed by the configuration and the recording:
+
++ code of the program runs one piece at a time, and its order is fixed (#sec("execution-turns"));
++ expressions have one result, also for `float` (#sec("types-numbers"));
++ lists, maps and sets have a fixed order;
++ nothing in the language gives the address, the hash or the age of a value.
+
+Two things that a frame shows can be different: what #sec("apps-fidelity") allows, and the sizes that follow from the fonts of a platform. If a program reads such a size, through `self.width`, `resize` or `arrange`, then the size is a part of the recording.

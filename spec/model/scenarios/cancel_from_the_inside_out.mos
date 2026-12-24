@@ -1,0 +1,48 @@
+/// Two searches: the first is cancelled while it waits for two calls, the second one gets to its end.
+component App {
+  consume clock
+  state query = ""
+  Button(on click => query += "r") { "type" }
+
+  watch query {
+    print("search $query")
+    defer print("first defer")
+    defer print("second defer")
+    await (wait("left"), wait("right"))
+  }
+
+  async func wait(name: string) {
+    print("$name waits")
+    defer print("$name ends")
+    await clock.sleep(1s)
+    print("$name is done")
+  }
+}
+
+test "a task is cancelled from the inside out" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "type").click()
+  clock.advance(500ms)
+  view.find(.button, "type").click()
+  clock.advance(1s)
+}
+
+/* log
+search r
+left waits
+right waits
+right ends
+left ends
+second defer
+first defer
+search rr
+left waits
+right waits
+left is done
+left ends
+right is done
+right ends
+second defer
+first defer
+*/

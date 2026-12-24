@@ -1,0 +1,31 @@
+/// Watches start in the order in which they are written. The second one sees what the first one wrote.
+component App {
+  state a = 0
+  state b = 0
+  Button(on click {
+    a = 1
+    b = 1
+  }) { "go" }
+  watch a {
+    print("a is $a, b is $b")
+    b += 10
+  }
+  watch b {
+    print("b is $b")
+    if a < 3 { a += 1 }
+  }
+}
+
+test "watches start in order" {
+  let view = render App()
+  view.find(.button, "go").click()
+}
+
+/* log
+a is 1, b is 1
+b is 11
+a is 2, b is 11
+b is 21
+a is 3, b is 21
+b is 31
+*/

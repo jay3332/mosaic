@@ -1,0 +1,44 @@
+/// The block belongs to App, but Panel shows it. When both change, nothing is made in a block that goes away.
+component App {
+  state open = true
+  state more = false
+  Column {
+    Button(on click {
+      open = false
+      more = true
+    }) { "both" }
+    Button(on click => open = true) { "open" }
+    Panel(open: open) {
+      "inside"
+      if more { Noisy() }
+    }
+  }
+}
+
+component Panel {
+  property open: bool
+  property children: View
+  Column { if open { children } }
+}
+
+component Noisy {
+  state made = say("made")
+  "noisy"
+}
+
+func say(text: string) -> int {
+  print(text)
+  return 0
+}
+
+test "the children of something that closes" {
+  let view = render App()
+  view.find(.button, "both").click()
+  print("--")
+  view.find(.button, "open").click()
+}
+
+/* log
+--
+made
+*/

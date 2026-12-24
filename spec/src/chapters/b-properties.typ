@@ -1,8 +1,31 @@
 #import "../lib/spec.typ": *
+#import "../generated/properties.typ": argument-types, events, properties
 
 = Properties <appendix-properties>
 
-Every property of the built-in views, and every universal argument, in alphabetical order.
-It is made from the tables in the chapters.
+These tables are made from the sources of the standard library by `spec/properties.py`.
 
-#all-props()
+== Properties of the built-in views <appendix-properties-views>
+
+Every universal argument and every property of a built-in view, in alphabetical order.
+"Every view" means that the property is a universal argument (#sec("views-arguments")).
+"Affects" says what a change can alter: _layout_ is boxes and what is painted, _paint_ only what is painted, and _meaning_ neither.
+A property that _moves_ changes gradually when `animate` is set (#sec("views-motion")), and one that is _inherited_ passes to what is inside (#sec("style-precedence")).
+
+A default in slanted type isn't a value that a program could write. _unset_ means that the property has no effect. A default in `code` that is the name of a property means "whatever that property is".
+
+#properties
+
+`children: View` of `Row`, `Column`, `Box`, `Grid`, `Flow`, `Scroll`, `Text` and `Layer` isn't in the table.
+
+== Built-in events <appendix-properties-events>
+
+#Sec("input-events") says when each is sent and to which view.
+
+#events
+
+== Types of arguments <appendix-properties-types>
+
+The types that the tables above name, without their functions and constants. An enum's constants, such as `Extent.fill`, are described where the type is used.
+
+#argument-types

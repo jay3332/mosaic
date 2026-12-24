@@ -37,6 +37,8 @@ export extend<T> List<T> {
     insert(item, at: to)
   }
 
+  /// Waits for `change(item)` of every item, with at most `at_once` running at the same time, and gives the results in the order of the items.
+  async intrinsic func map_async<U>(change: async (T) -> U, at_once: int = 16) -> List<U>
   /// A list of `change(item)` for every item.
   func map<U>(change: (T) -> U) -> List<U> {
     var out: List<U> = []

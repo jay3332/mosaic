@@ -9,7 +9,7 @@ A program at run time is a tree of **instances**. Each has a component from the 
 
 - A **block instance** is one appearance of an IR `Block`: it has a value for each cell with `Cell::block` equal to that block, and the nodes, component instances and nested block instances made by its views.
   A block belongs to the component it is written in, wherever it is shown: children passed to `Card { … }` read and update with the parent's cells. So an instance keeps, for each of its blocks, the list of its live block instances, and updating walks those lists.
-- A **scope** is a chain of `provide`d contexts and services. An instance uses the scope of the place where it is created; a block passed to another component uses the scope of the place where it is *shown*, so `provide` inside a component reaches children it was given.
+- A **scope** is a chain of `provide`d contexts and services. An instance uses the scope of the place where it is created; a block passed to another component uses the scope of the place where it is *shown*, so `provide` inside a component reaches components among the children it was given. Code always uses the services of the instance it is written in. Services provided at one level (`with { a, b }`) see each other; an implementation of a service that uses the same service gets the one outside of it; a circle is the error `service.cycle`.
 - A **service instance** is made when first needed: a default implementation once per program, in the outermost scope; a provided one once per `provide` instance, and removed with it. Its functions run in it. Its `watch`es behave like those of a component, and its `mount`s run with those of the components, before them, in the frame after it was made.
 
 **Creating** an instance: (1) properties are set; (2) contexts and service cells are connected; (3) `state` cells get their first values in declaration order; (4) `async computed` cells start, in declaration order; (5) the root block is made: `let`s, then
@@ -28,10 +28,15 @@ as far as the program is concerned; the scene shows an `exit` transition from wh
 | `Async` | `loading`, then `failed` or `ready`. Runs again when a cell in `call.deps` has a different value than when the last run started, or on `reload()`. The old run is cancelled and the cell is `loading` again; `LastValue` keeps the last ready value |
 | `Context`, `Service` | follows the provider's cell |
 | `Item`, `Bound`, `SlotParam` | set by whoever makes or updates the block instance |
-| `SelfWidth`, `SelfHeight` | size last given to the root node; 0 before the first layout |
+| `SelfWidth`, `SelfHeight` | size last given to the root node. Before the first layout they are **unknown**: they read as the window's size, and views that depend on them wait (see below) |
 | `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `direction` |
 
 "Differs" is structural inequality for equatable types, except that NaN is the same as itself, 0.0 and -0.0 differ, and the order of maps and sets counts. Values that contain functions or views always differ.
+
+**Waiting for a size.** While the size of an instance is unknown, an `if`, `match`, `for`, slot or component use whose code depends on it, directly or through `computed` and `let` cells, makes nothing. As soon as the first layout has given the size, they are made, once and with the right size, and layout runs again before
+anything is painted. So `if self.width >= 800px { Wide() } else { Narrow() }` never makes the wrong one. A watch on such a value remembers it then.
+
+**Inputs of `async computed`** are found when compiling: cells read by the call's arguments and functions, without cells that the call can write, and without what other services' functions read. Functions and views never count as changed there. `reload()` only asks for a new run, which starts in the step below, so the run itself may ask too.
 
 ## 3 Turns
 
@@ -42,7 +47,7 @@ turn(cause):
   run cause                                  # until it returns or waits
   repeat, at most 100 times ("turn.endless" stops the program):
     while the ready queue is not empty: resume its first task
-    start every watch whose value differs from the one it remembers      # instances in tree order, then declaration order;
+    start every watch whose value differs from the one it remembers      # instances in tree order, then declaration order; it remembers first, then cancels its old run;
     start every async computed whose inputs differ                        # the previous run is cancelled first
     if nothing was started: update views (section 4)
     if nothing was started and nothing changed since: stop
@@ -53,9 +58,12 @@ A handler for one scene event is one turn. Several turns may pass before a **fra
 ```
 frame(now):
   move animations to now
-  layout
-  if a size given to a component root changed: set SelfWidth/SelfHeight, finish the turn as above, layout once more
-  run `mount`s and `appear` handlers of new instances, in tree order; finish the turn; layout again if needed
+  repeat, at most 100 times ("turn.endless"):
+    layout
+    set SelfWidth/SelfHeight of instances whose root got another size     # each instance at most once per frame, not counting the first time
+    if there were none: run the `mount`s and `appear` handlers of new instances, in tree order
+    if there were none either: stop
+    finish the turn as above
   paint what changed
 ```
 
@@ -65,15 +73,15 @@ awaits it goes to the end of the ready queue. A call that is not awaited, and `s
 **Cancelling** a waiting task: the innermost awaited call first: its pending timer or operation is dropped, its `defer`s run (last first), and so on outward. Nothing else in it runs again. Cancelling never touches a running task, because it only happens while a watch or async cell restarts, on
 `reload()`, and while views are removed.
 
-**Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each.
+**The clock** stands still during a turn: `clock.now()` gives the time at which its cause happened. **Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each.
 
-**Stopping.** `panic`, overflow, and the other causes listed in the language definition stop the whole program: development builds show the message, source line and turn; tests fail.
+**Stopping.** `panic`, overflow, and the other causes listed in the language definition stop the whole program: development builds show the message, source line and turn; tests fail. Every stop has a code (`int.overflow`, `list.index`, …; appendix E of the specification), which is the same on every target.
 
 ## 4 Updating views
 
 After state changed, the program brings the screen up to date by re-running exactly the code whose `deps` contain a changed cell.
 
-- Instances update parents before children, each at most once per pass. Setting a property to a value that doesn't differ stops there.
+- Updating goes through the tree depth first, in the order of the source: a child instance updates as soon as its properties are set, before what follows it in its parent. Each instance updates at most once per pass, and runs only code that was out of date when its update began. Setting a property to a value that doesn't differ stops there.
 - `if`, `match`: when the chosen branch or arm stays the same, its bound cells are set and its contents update. Otherwise the old block instance is removed and then a new one is made in its place.
 - `for`: items are matched to existing block instances by key (the key and how many equal keys came before it), or by position without a key. Unmatched old ones are removed, new ones are made, and nodes are moved with the fewest moves that is easy to find. Kept ones update.
 - `Slot`: a view value is a block and the instance it belongs to, with arguments; or a component use; or text. When block and owner stay the same, the arguments are set. Otherwise it is replaced.

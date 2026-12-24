@@ -1,0 +1,18 @@
+/// NaN isn't equal to itself, but it doesn't differ from itself either: the watch runs once.
+component App {
+  state part = 1.0
+  Button(on click => part = 0.0 / 0.0) { "go" }
+  watch part {
+    print("changed")
+    part = part + 1.0
+  }
+}
+
+test "a watched value is NaN" {
+  let view = render App()
+  view.find(.button, "go").click()
+}
+
+/* log
+changed
+*/

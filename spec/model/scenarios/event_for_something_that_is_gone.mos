@@ -1,0 +1,24 @@
+/// Each view that listens gets the event in a turn of its own. The one in the middle is gone by then.
+component App {
+  state open = true
+  Column(on pointer_down => print("app")) {
+    if open {
+      Box(width: 100px, height: 100px, on pointer_down => print("never")) {
+        Box(id: "inner", width: 50px, height: 50px, on pointer_down {
+          print("inner")
+          open = false
+        })
+      }
+    }
+  }
+}
+
+test "an event for something that is gone" {
+  let view = render App()
+  view.by_id("inner").click()
+}
+
+/* log
+inner
+app
+*/

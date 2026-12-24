@@ -315,9 +315,6 @@ export extend Color {
 export intrinsic type Theme
 
 extend Theme {
-  /// The one in use around the view.
-  static intrinsic func current_theme() -> Theme
-  static computed current: Theme = current_theme()
   /// The theme with `look.dark = true`.
   intrinsic computed dark: Theme
   /// The theme with `look.dark = false`.

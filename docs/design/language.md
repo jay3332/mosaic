@@ -482,7 +482,7 @@ Percentages in its `width` and `height` are of the anchor, so `width: 100%` make
 **Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout.
 
 **Container size.** In a component, `self.width` and `self.height` are the size its root was last given. They can be read only when that size doesn't depend on its content (the root fills or is fixed on that axis; otherwise `layout.cyclic`).
-After layout, if they changed, affected views update and layout runs once more before anything is drawn.
+Views under an `if`, `match` or `for` that depends on them are made after the first layout, when the size is known, so that the wrong ones are never made. When the size changes later, affected views update and layout runs again before anything is drawn.
 
 **Custom layouts** are described under [`layout`](#custom-layout-drawing-and-embedding).
 
@@ -606,7 +606,7 @@ component CartButton {
 }
 ```
 
-- A service may have properties, `state`, `computed`, `consume`, `watch`, `mount` (runs when the instance is made) and functions, but no views and events.
+- A service may have properties, `state`, `computed`, `consume`, `watch`, `mount` (runs in the first frame after the instance was made) and functions, but no views and events.
 - Service state is read by anyone who declares the service and written only by the service's own functions. Views that read it update when it changes.
 - Declare use with `consume x` (whole component) or `needs { x }` (one function, `watch` or `mount`). A function that calls a function with `needs` must declare them too. `needs` flows into a component from its members.
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
@@ -614,7 +614,7 @@ component CartButton {
 - Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
 
 **Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
-and forgetting both is an error. Tasks belong to the component instance (or service) that started them and are cancelled when it is removed: a cancelled task stops at its current `await`, and its `defer`s run.
+and forgetting both is an error (`async.forgotten`); a handler, `watch` or `mount` counts as async code as soon as it contains an `await`. `await items.map_async(i => load(i), at_once: 4)` waits for many. Tasks belong to the component instance (or service) that started them and are cancelled when it is removed: a cancelled task stops at its current `await`, and its `defer`s run.
 
 ## 13 Turns: execution model
 
@@ -623,8 +623,8 @@ The program runs in **turns** on one logical thread. A turn is caused by one eve
 1. The handler or task runs until it finishes or awaits. State writes are visible immediately to code that runs next.
 2. `computed` values that depend on changed state are recomputed when read, at most once per change.
 3. When no code is left to run, `watch`es whose value changed start, in tree order. If they change state, repeat from 2 (at most 100 rounds, then the program stops with `turn.endless`).
-4. Views that read changed cells update, parents before children, each at most once.
-5. Layout runs for what changed, then `self.width`/`self.height` updates (once), then `mount` and `appear` for new instances.
+4. Views that read changed cells update, depth first, each at most once.
+5. Layout runs for what changed, then `self.width`/`self.height` updates, then `mount` and `appear` for new instances, until nothing changes any more.
 6. The frame is drawn.
 
 Ready tasks resume in the order they became ready. The order of everything above is the same on every target, so a recorded sequence of events replays identically.
@@ -719,7 +719,7 @@ explore InviteRow {
 ```
 
 `render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
-and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
+and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. `test "…" with { http: FakeHttp() } { … }` gives services to functions that the test calls itself. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
 `view.events` holds the component's events as values of an enum named `C.Event`, with a case per event. `expect e` fails with both sides of a comparison shown. A test may `await`.
 
 ## 18 Apps, targets and fidelity
@@ -740,6 +740,9 @@ app Notes {
 ```
 
 A file with no `app` runs its only exported component, or the one called `App`.
+
+**Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.
+`system.platform()` is known when compiling, so code for other platforms isn't part of a build.
 
 **Fidelity** says how alike the targets must be:
 

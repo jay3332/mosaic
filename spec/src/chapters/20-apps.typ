@@ -2,17 +2,193 @@
 
 = Apps, targets and fidelity <apps>
 
-The `app` declaration: settings, routes, windows and provided services, and what runs when there is none.
-Targets, what may differ between them at each fidelity, and what `optimize` may and can't change.
+An `app` says what is built: its name, its theme, its windows and places, and the targets it runs on.
+This chapter defines them, what may differ between targets, and what `optimize` may and can't change.
 
-== The app declaration <apps-declaration>
+== The app <apps-declaration>
+
+```mosaic
+app Notes {
+  id = "com.example.notes"
+  title = "Notes"
+  targets { web, macos, terminal }
+  route "/" => NoteList()
+  route "/notes/:id" => Note(id: route.id)
+  window Main(width: 960px, height: 640px, min_width: 320px) { Router() }
+}
+component NoteList { "All notes" }
+component Note { property id: string = ""; "Note $id" }
+```
+
+Settings have the form `name = e`, with a constant expression:
+
+#table(
+  columns: (auto, auto, 1.1fr, 1.6fr),
+  table.header[Setting][Type][Without it][Meaning],
+  [`id`], [`string`], [`"app."` and the name of the package], [Tells the app apart from others on a device: parts of letters, digits and `-`, joined by dots],
+  [`title`], [`string`], [the name of the `app`], [Its name for people],
+  [`version`], [`string`], [that of the package], [Its version for people],
+  [`icon`], [`string`], [a plain icon], [A PNG or SVG file, relative to the package],
+  [`theme`], [`Theme`], [`Base`], [See #sec("style-themes")],
+  [`dark_theme`], [`Theme`], [made from `theme`], [See #sec("style-themes")],
+  [`terminal_theme`], [`Theme`], [`TerminalTheme`], [The theme for the target `terminal`, light and dark],
+  [`fidelity`], [`Fidelity`], [`.balanced`], [See #sec("apps-fidelity")],
+  [`optimize`], [`Optimize`], [`.balanced`], [See #sec("apps-optimize")],
+)
+
+`provide s = e` gives the whole app an implementation of the service `s` (#sec("async-provide")).
+
+#error-rule("app.setting")[A setting has another name, appears twice, isn't constant, or has a value that it can't have.]
+#error-rule("app.duplicate")[The package that is built has more than one `app`. Those of dependencies don't count.]
+#error-rule("app.provide")[`provide` in an `app` names something that isn't a service.]
+
+*Without an `app`,* the program consists of one component $C$, with the defaults of all settings, and one window that shows `C()`:
+
++ the component with the name `App`, if there is exactly one in the package;
++ otherwise the only exported component of the package.
+
+#error-rule("app.missing")[A package without an `app` is run or built, and there is no such component, or it has a property without a default. A package without `app` can be checked, tested and used by others.]
 
 == Routes <apps-routes>
 
+A #term[route] is a pattern for places in the app, and the view that is shown there.
+
+The place is a text like `/notes/17?sort=date#end`: `router.path`. `router.push`, `replace` and `back` change it, and so do links.
+A pattern starts with `/`. Between its `/`s, each part is either a fixed text or `:` and a name.
+
+#algorithm("Match a route", takes: [a pattern and a place], gives: [the values of the names, or no match])[
+  + Cut off the place at the first `?` or `#`. If more than `/` is left and it ends with `/`, cut that off too.
+  + Split both at each `/`. If the numbers of parts differ, there is no match.
+  + Decode the `%` sequences in each part of the place. If one isn't valid UTF-8 afterwards, there is no match.
+  + A fixed part must be equal to the part of the place, also in upper and lower case. A name takes the part, which can't be empty.
+]
+
+The first route of the app that matches the place is the _current_ one. The expression after `=>` is a call of a component. In it, `route.x` is the value of the name `x`, a `string`. Apart from this, the arguments are constant expressions.
+
+The built-in component `Router` shows the view of the current route. It has no root view of its own.
+
+- If another route becomes the current one, the old view is removed, and the new one is made.
+- If the same route stays, but its values differ, the instance stays and gets the new properties. So a component for `/notes/:id` can load the next note with `async computed` alone.
+- If no route matches, `Router` shows nothing, and says so in a development build.
+
+#error-rule("route.pattern")[A pattern doesn't start with `/`, has an empty part, ends with `/`, has `?`, `#` or `%`, has a `:` in another place than at the start of a part, or has a name twice.]
+#error-rule("route.value")[`route.x` is used for a name that the pattern doesn't have, or `route` outside of a route.]
+#error-rule("route.unreachable", severity: "warning")[An earlier pattern matches every place that this one matches.]
+#error-rule("route.none")[`Router` is used, and the app has no route.]
+
+*On the web* the place is the part of the address after the host. The program starts at the place that was opened. Each entry of `router.history` is one in the history of the browser. If the user goes back or forward there, this is a cause that sets `router.history`.
+*Elsewhere* the program starts at `/`, or at the place that a link to the app gives it.
+
+#open("The design has no words for a place that no route matches, for percent signs, or for when the same component stays. A pattern for \"everything else\" is missing; until there is one, an app that wants a page for unknown places must compare `router.path` itself.")
+
 == Windows <apps-windows>
+
+`window Name(args) { … }` declares a window with its content. The content is a view block, like the body of a component without properties.
+
+#table(
+  columns: (auto, auto, auto, 1fr),
+  table.header[Argument][Type][Without it][Meaning],
+  [`title`], [`string`], [the title of the app], [Shown where the platform shows titles. `window.set_title` changes it],
+  [`width` `height`], [`px`], [1280 and 800], [Size of the content when it is opened for the first time. If the screen is smaller, as large as it allows],
+  [`min_width` `min_height`], [`px`], [0], [People can't make it smaller than this],
+)
+
+An app without a `window` has one with `Router()` as its content.
+
+#error-rule("app.window")[A window has another argument, one that isn't constant, or a minimum above the size; or an app has neither a window nor a route; or two windows have the same name.]
+
+- On `macos`, `windows` and `linux`, all windows are opened when the program starts, in order. This is the first turn. On the other targets there is only the first window. It has the size that the device or browser gives it, and the sizes above have no effect.
+- Each window has its own scene, focus, size, `dark` and `direction`. `window.width` and so on are those of the window in which the instance is. Services are common to all.
+- Closing a window removes its content (#sec("execution-life")). When the last one is closed, or the first one, the program ends.
+
+#open("The design names `title`, `width` and `min_width`; the list here is what follows from these. It allows several windows, but no way to open one later, and `service window` can only close. Whether an app ends with its first window differs between platforms by habit; here it is the same everywhere.")
 
 == Targets <apps-targets>
 
+`targets { … }` lists the targets that the app is made for: `web`, `macos`, `windows`, `linux`, `ios`, `android`, `terminal`. Without it, these are all.
+
+#error-rule("app.target")[A name in `targets` isn't one of these or appears twice, or a build is asked for a target that the app doesn't list.]
+
+All rules of the language are the same on all targets, unless they name one. The rest of this section lists these places.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Target][Differences],
+  [`web`], [The place is the address (#sec("apps-routes")). The first screen comes as HTML (#sec("apps-first-screen")). `window.close()` works only where the browser allows it],
+  [`macos`], [The shortcut key is Command, elsewhere it is Control (#sec("input-keyboard"))],
+  [`ios` `android`], [One window, without a mouse unless one is attached. The keyboard on the screen makes the window smaller. Going back on Android calls `router.back()` if `can_go_back`, and otherwise leaves the app],
+  [`terminal`], [Lengths are whole cells (#sec("layout-rounding")). All fonts are the one of the terminal. Pictures, shadows, blur, `rotate` and `scale` can be left out or shown in a simpler way. Colors are the nearest ones that the terminal has],
+)
+
+What a target doesn't have never stops a program. A function that can't do its work says so by its result, as in the table of #sec("async-builtin").
+
 == Fidelity <apps-fidelity>
 
+`fidelity` says how alike the frames of one program are on its targets. Everything that isn't a matter of looks is the same at every level.
+
+*The same at every level:* the nodes of the scene, their order and their properties; the texts; the accessibility tree; which events are sent for the same input to the same views; and the order of all effects.
+
+#table(
+  columns: (auto, 1fr, 1fr, 1fr),
+  table.header[][`.native`][`.balanced`][`.exact`],
+  [Layout], [Edges within 1px], [Edges within 1px], [The same edges],
+  [Fonts], [Those of the platform], [Those of the theme], [Those of the theme],
+  [Text is painted by], [the platform], [the platform], [Mosaic],
+  [Controls of `std/ui`], [look and size of the platform], [the theme], [the theme],
+  [Scrolling feels like], [the platform], [the platform], [the same everywhere],
+  [On the web], [HTML and CSS, with form controls of the browser], [HTML and CSS], [a canvas, with elements for assistive technology],
+)
+
+To compare two targets, give both the same recording, window size and theme, and compare frames at the same moments when nothing moves.
+
++ *Edges within 1px.* Let $R$ be the edges that #sec("layout") gives without rounding, if the texts have the sizes that the platform measures. Each edge of each box differs from $R$ by at most 1px.
++ *Fonts of the theme.* With `.balanced`, the width of a line of text differs from the one with `.exact` by at most 0.5px or 0.5%, whichever is more. This holds for fonts that come with the program and not for `system` fonts.
++ *The same edges.* With `.exact`, each edge differs by at most 1/64px from $R$, and texts have the same sizes everywhere. One implementation has identical edges on all of its targets.
++ *The same pixels.* With `.exact`, on screens with the same number of device pixels to a `px`, each channel of each pixel differs by at most 8 of 255. Where an edge is within 1/64px of the middle between two device pixels, it can be painted at either.
+
+So with `.balanced`, boxes on two targets match within 1px as long as texts break into lines at the same words and have the same widths. A text that is just a little too wide on one of them takes one more line there, and what is below it moves.
+
+`Exact { … }` shows its content as with `.exact`, on every target. Its own box is laid out as everything around it.
+
+*What no level promises:* how many frames are painted and when; how the platform draws title bars, menus, file dialogs, the cursor, selections and the keyboard on the screen; how far a flick of a finger scrolls, except for `.exact`; and what `platform` views show.
+
+#open("The design promises boxes \"within 1px\" between targets. If a row holds many texts, their small differences add up, so the promise here is about each target and its own text widths, plus a limit for how much these differ. The tolerance for pixels isn't in the design, which only says \"same pixels\" and has two renderers.")
+
+#note[`.balanced` is right for most apps. `.native` is for those that should look like the others on a device; their specs hold for all sizes of controls and texts, so test on each target. `.exact` costs more on the web: the page is larger, and text in it can't be found by the browser's search.]
+
+== The first screen on the web <apps-first-screen>
+
+A page contains the first screen as HTML, so that it can be seen before the script has been loaded. For the program this can't be noticed:
+
+#judgment($"first"(p, v)$)[The first frame of the program $p$ for the visitor $v$, as #sec("execution") defines it, without any HTML.]
+
++ *When the script starts,* the program begins from its first turn, with the time, storage, size and address of the visitor. After this turn and its frame, the page shows $"first"(p, v)$, and everything goes on as without HTML. `mount`, tasks and requests run once, in the browser.
++ *Adoption.* The script uses the elements that are there instead of making new ones, where they fit. Where they don't, it corrects them before the browser paints the first frame of the program. It never shows a message or stops because of a difference.
++ *Input before that.* What was typed into a text field, chosen or scrolled is kept: after the first turn, it is given to the program as `change` and `scroll`. Links work as links. Other input is lost.
+
+#algorithm("Make the HTML", takes: [a program and a place], gives: [elements])[
+  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion` and the results of all services _unknown_. `system.platform()` is `"web"`.
+  + No `mount`, `watch` or handler runs. `async computed` values are `loading`, and nothing is called for them.
+  + If a block, or a `state` that a block shows, needs an unknown value, leave out this block.
+  + Write the rest as HTML, with the styles that it needs.
+]
+
+There is one page for each route without names, at its pattern, and one for all other places, for which `router.path` is unknown.
+
+#choice[An implementation may write a block that depends on the size of the window or on `dark` in several forms, of which the styles show the right one. It may leave out more than it must, up to an empty page. It must not write anything that is only true for some visitors.]
+
+#open("The design says that such blocks are \"left out of the HTML or corrected before the first frame\". Showing something wrong for a moment is excluded here, since people would see it. What happens to input before the script runs isn't in the design.")
+
 == Optimization <apps-optimize>
+
+`optimize` is `.balanced`, `.speed`, `.size` or `.memory`. `mosaic build --optimize size` wins over the app.
+
+It is a wish and not a promise: it says what to prefer where speed, the size of the program and memory pull in different directions. It can't change the #t[observable behavior].
+So at each setting, overflows, indexes and other reasons to stop are checked, with the same codes, and calculations with `float` give the same bits. A check can be left out only where it can't fail.
+
+A build for release differs from a development build in these ways only:
+
+- Equal keys in a `for` stop a development build alone (#sec("views-identity")).
+- Messages for developers aren't shown. A stop shows less about its cause.
+
+#choice[A development build can go on with changed source files while the program runs. How much state it keeps isn't defined; it says when it starts anew. If the new version isn't valid, the old one goes on.]

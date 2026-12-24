@@ -1,0 +1,19 @@
+/// The clock of the test never gets past the first moment.
+component App {
+  consume clock
+  "app"
+  mount {
+    while true { await clock.sleep(0s) }
+  }
+}
+
+test "a component sleeps for no time without end" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(1ms)
+  print("never")
+}
+
+/* log
+stops: turn.endless
+*/

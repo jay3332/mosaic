@@ -1,0 +1,24 @@
+/// Each item that is mounted makes the next one, all before the frame can be painted.
+component App {
+  state n = 0
+  Column {
+    Button(on click => n = 1) { "go" }
+    for i in 0..<n { Item(on made => n += 1) }
+  }
+}
+
+component Item {
+  event made()
+  "item"
+  mount { made() }
+}
+
+test "mounts never end" {
+  let view = render App()
+  view.find(.button, "go").click()
+  print("never")
+}
+
+/* log
+stops: turn.endless
+*/

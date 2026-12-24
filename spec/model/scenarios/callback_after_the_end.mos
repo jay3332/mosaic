@@ -1,0 +1,56 @@
+/// A service keeps a function of a component that is gone by the time it is called.
+component App {
+  consume notes
+  state open = true
+  Column {
+    Button(on click => open = false) { "close" }
+    Button(on click => notes.call()) { "undo" }
+    if open { Editor(on changed => print("never")) }
+  }
+}
+
+component Editor {
+  event changed()
+  consume notes, clock
+  state undone = 0
+  "editor"
+  watch undone { print("never") }
+  mount { notes.keep(undo) }
+
+  func undo() {
+    undone += 1
+    print("undone $undone")
+    changed()
+    late()
+  }
+  async func late() {
+    print("late starts")
+    defer print("late ends")
+    await clock.sleep(1ms)
+    print("never")
+  }
+}
+
+service notes {
+  state run: () -> void = () => {}
+  func keep(run: () -> void) { self.run = run }
+  func call() { run() }
+}
+
+test "a callback after the end" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "close").click()
+  view.find(.button, "undo").click()
+  view.find(.button, "undo").click()
+  clock.advance(10ms)
+}
+
+/* log
+undone 1
+late starts
+late ends
+undone 2
+late starts
+late ends
+*/

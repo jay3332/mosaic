@@ -1,0 +1,27 @@
+/// The mail follows the user. It is loaded once for nobody, and it can use a value that is declared after it.
+component App {
+  consume clock
+  async computed mail = mail_of(user.value)
+  async computed user = find_user()
+  if let .ready(name) = mail { Text(name ?? "nobody") }
+
+  async func find_user() -> string {
+    await clock.sleep(100ms)
+    return "Ana"
+  }
+  async func mail_of(name: string?) -> string? {
+    print("mail of ${name ?? "nobody"}")
+    return name
+  }
+}
+
+test "a load of a load" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  clock.advance(100ms)
+}
+
+/* log
+mail of nobody
+mail of Ana
+*/

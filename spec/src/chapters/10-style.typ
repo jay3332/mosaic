@@ -2,19 +2,242 @@
 
 = Style, themes and templates <style>
 
-Themes and tokens, how tokens follow from each other, dark themes, and the contrast that color pairs must have.
-Templates, conditions, which of several values for a property wins, and where a literal needs `raw`.
+Colors, distances, fonts and motions have names, the tokens. A theme gives them values. Templates give a name to a look, and rules change a look while a condition holds.
+Nothing styles a view from elsewhere: everything that can decide a property of a view is in its call, or in a template or theme that is named.
 
 == Tokens <style-tokens>
 
+A #term[token] is a named value in a group, written as `color.accent`. A token stands for the value that the theme has at the place where the code is shown. When the theme changes there, everything that uses the token follows.
+
+- The groups `look`, `color`, `space`, `control`, `font`, `radius`, `shadow` and `motion` are in the standard theme `Base`. A theme can add tokens to them, and add other groups.
+- A name that is a group in any theme of the program or its dependencies is a group everywhere in the program. In a component it wins over a member and a name of the module, but not over a parameter or a `let` (#sec("components-instances")).
+- The first declaration of a token, in the theme from which the others are extended, gives its type: the written one, or that of the value.
+
+Tokens can be used in components, templates, themes, layouts and drawings, and in functions. A function sees the tokens of the place whose code calls it. There is no such place for a constant of a module, and none for a service.
+
+#error-rule("token.unknown")[A group has no token with the name.]
+#error-rule("token.no_theme")[A token is used in a constant or a service, directly or through a function.]
+
 == Themes <style-themes>
+
+A #term[theme] is a list of groups of tokens, functions, and templates that are always used. `theme A: B` extends `B`. Without `: B` a theme extends `Base`.
+
+A theme isn't a copy of the one it extends. The values are found when they are used, starting from the theme that is in force:
+
+#algorithm("Value of a token", takes: [a theme $T$ and a token $t$], gives: [a value])[
+  + Let $T_0 = T$, let $T_1$ be the theme that $T_0$ extends, and so on up to `Base`.
+  + Take the first $T_i$ in this order that has a value for $t$, and evaluate it.
+  + While evaluating it, find every other token in the same way, again starting at $T$ and not at $T_i$. Do the same for functions of the theme.
+]
+
+So a token that is replaced changes everything that is made from it, also in the themes that this one extends:
+
+#infer(
+  name: "S-Token",
+  $i = min { j | t in op("dom") T_j }$,
+  $T tack T_i (t) arrow.b.double v$,
+  $T tack t arrow.b.double v$,
+)
+
+In words: under the theme $T$, a token has the value of its nearest definition, evaluated under $T$ itself.
+
+- Values may use other tokens in any order, constants, pure functions and the theme's functions. They can't use members, contexts or services.
+- The `func`s of a theme can be called only in that theme and in themes that extend it. A theme that declares a function with the same name and type replaces it.
+- A replaced token keeps its type: the new value must fit.
+- A token that is not in `Base` must have a value in every theme that the program uses: `theme` and `dark_theme` of the app, those in tests and previews, and those that `provide theme` gives to a part of the screen.
+
+#error-rule("theme.cycle")[A token needs its own value, in a theme that the program uses.]
+#error-rule("theme.missing_token")[A theme that the program uses has no value for a token that code uses.]
+#error-rule("theme.duplicate_token")[A theme gives a token a value twice.]
+
+#example[
+```mosaic
+theme Orchard { look { hue = 140.0 } }
+
+theme Night: Orchard {
+  look { dark = true }
+  color { accent = tone(0.6, 0.2) }
+}
+```
+Under `Orchard`, `color.surface` has the hue 140, though only `Base` says how it is made. Under `Night` it is dark as well, and `color.on_accent` fits the new accent.]
+
+*Light and dark.* A program has a light theme and a dark one. `theme` in `app` names the first, and is `Base` without it. `dark_theme` names the second. Without it, the second one is made from the first: $T'$ extends $T$ and sets only `look.dark = true`.
+The dark one is in force while the system or the user asks for dark colors. The value `dark`, in conditions and expressions, is `look.dark` of the theme in force.
+
+*Theme of a part.* `provide theme = Night { … }` puts another theme in force for the views in the block. The name `theme` is a context like others, whose value can only be a theme, and an `if` or `match` with themes. It has no light and dark forms: it is exactly the theme that is named.
+
+*Templates of a theme.* `use T(…) for C` in a theme applies a template to every use of the component $C$ while the theme is in force. It is weaker than everything written in a call of $C$, and stronger than what $C$ sets itself.
+The nearest theme that has a `use` for $C$ counts, and the others, further up, are left out.
+
+#open("`use X for C` in a theme and a theme for a part of the screen are in the syntax or in examples, but the design doesn't define them. The settings example says that changing the look changes the theme of everything inside, but contains no way to do it. `provide theme = …` is chosen because contexts already have the right meaning. The intermediate representation has neither.")
 
 == Contrast <style-contrast>
 
+A theme that the program uses must have readable colors. The following pairs are checked, for all tokens of the group `color`:
+
+#table(
+  columns: (1fr, 1fr, auto),
+  table.header[Color in front][Color behind][At least],
+  [`on_`$x$], [$x$], [4.5],
+  [`text`, and each `text_`$x$], [`surface`, and each `surface_`$x$], [4.5],
+  [`line_strong`], [`surface`, and each `surface_`$x$], [3],
+)
+
+The contrast of two colors is defined as in WCAG 2.2. For a color with the channels $r$, $g$ and $b$ from 0 to 255, the luminance is
+
+$ L = 0.2126 thin l(r) + 0.7152 thin l(g) + 0.0722 thin l(b), quad l(c) = cases(c\/3294.6 & "if" c <= 10, ((c\/255 + 0.055)\/1.055)^2.4 & "otherwise") $
+
+and the contrast of two colors is $(L_1 + 0.05) \/ (L_2 + 0.05)$, where $L_1 >= L_2$. $3294.6 = 255 dot.c 12.92$.
+
+If a color isn't opaque, it is first painted over what is behind it. The color behind is painted over `surface`, and `surface` over white, or over black in a dark theme.
+
+#error-rule("theme.contrast")[A pair has less contrast than it needs. The diagnostic names the nearest color with the same hue that has enough.]
+#error-rule("theme.pair")[There is a color token `on_`$x$, but no $x$.]
+
+#open("The design also gives a limit of 3 for \"tokens the theme marks `large`\", but there is no way to write such a mark. Every pair with text needs 4.5 here.")
+
 == Templates <style-templates>
+
+A #term[template] is a named list of settings for one component. `template Primary for Button { … }` declares it, and `Button(use Primary)` applies it.
+
+- After `for` stands a component, or `View`. A template for a component can set its properties and universal arguments. A template for `View` can set universal arguments, and can be used on every view.
+- Its body holds `set p = e`, `when c { … }` and `use` of other templates for the same component or for `View`. It can't contain handlers.
+- It may have parameters, with defaults, like a function. Its expressions see the parameters, the properties of the component by their names, tokens, and names of the module. They don't see the component that uses the template.
+- Templates for different components may have the same name. An import brings all of them. `use N` on a call of $C$ means the template $N$ for $C$, or if there is none, the one for `View`. What $C$ is made of doesn't matter.
+- A required property counts as given only if it is an argument of the call. A template can't replace that.
+
+#error-rule("template.unknown")[`use` names no template for the component or for `View`, and no gesture.]
+#error-rule("template.property")[`set` names neither a property of the component nor a universal argument, or its value doesn't fit.]
+#error-rule("template.cycle")[A template uses itself, directly or through others.]
+#error-rule("template.duplicate")[A module declares two templates with the same name for the same component.]
 
 == Conditions <style-conditions>
 
+`when c { set p = e }` is a #term[rule]. It can stand in the arguments of a call and in a template. While $c$ holds, the settings in the block apply.
+A rule may contain further rules and `use`. They apply while all conditions around them hold.
+
+$c$ is a pure expression of the type `bool`. These names mean something in it that can't be read elsewhere:
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Name][Holds while],
+  [`hovered`], [a pointer that can hover is over the view, or something that is dragged can be dropped on it (#sec("input-hit"))],
+  [`pressed`], [the view or something in it is pressed (#sec("input-controls"))],
+  [`focused`], [the view or something in it has the keyboard focus (#sec("input-focus"))],
+  [`focus_visible`], [the view itself has the keyboard focus, and the last input that moved it was a key],
+  [`disabled`], [the view, or one around it, is disabled],
+  [`selected`], [the view's property `selected` is `true`],
+  [`checked`], [the view's property `checked` is `.on`],
+)
+
+All of these are about the built-in view that the rule ends up on. For something in a `Layer`, "in it" ends at the layer.
+They can be combined with `&&`, `||`, `!` and parentheses, among themselves and with other expressions of the type `bool`, but not used in any other way.
+
+`dark`, `reduced_motion`, `window.width`, `window.height`, `self.width` and `self.height` are ordinary values. They can be used in conditions and in every other expression of a component.
+
+*Names.* In a rule in arguments, names mean the same as in the arguments around it: `self` is the component where the rule is written. In a template for $C$, `self` and the names of properties are those of $C$.
+A name is looked up in this order: a parameter, `let` or bound name, then a property or other member, then the names in the table. So a component with a property `selected` uses that one.
+
+*What rules can set.* A rule whose condition uses a name from the table can only set properties of the root view, because the component's own code can't depend on the pointer. Other rules can also set properties of the component.
+
+#error-rule("style.condition")[A name of the table is used outside a condition, compared, or passed on.]
+#error-rule("style.rule_property")[A rule that depends on `hovered` or the like sets a property that isn't a universal argument or a property of a built-in view.]
+
+#example[`self.width` is the width of `Toolbar`, not that of the `Row`.
+```mosaic
+component Toolbar {
+  property busy: bool = false
+  Row(
+    width: .fill, pad: space.md, opacity: 100%,
+    when self.width < 480px { set pad = space.sm },
+    when busy && !hovered { set opacity = 60% },
+  ) { "Tools" }
+}
+```]
+
 == Precedence <style-precedence>
 
+Several sources can give a value to the same property $p$ of a view. This section says which one counts. It needs no other rule: neither the place in a file nor the time of a change matters.
+
+*Calls.* The view is a built-in view $n$. Its own call is $k_1$. If it is the root view of a component, that component's call is $k_2$. If that call is itself the root view of another component, the call of that one is $k_3$, and so on.
+The last one, $k_m$, is the strongest: what a component is given wins over what it does itself.
+
+#algorithm("Value of a property", takes: [a property $p$ and a view with the calls $k_1, ..., k_m$], gives: [a value])[
+  + For each call from $k_m$ down to $k_1$, except those whose component takes $p$ for itself:
+    + Look for a value in the call (below). If there is one, it is the result.
+    + If $k_i$ isn't $k_1$ and the component has a `semantics` that sets $p$, that is the result.
+  + If the property is inherited, the result is the value for $p$ of the view around this one. For content in a `Layer`, that is the view where the layer is written. For the outermost view it is the value of the window.
+  + Otherwise the result is the property's default.
+]
+
+#algorithm("Value in a call", takes: [a property $p$ and a call $k$], gives: [a value, or nothing])[
+  + Go through the rules in the arguments, the last one first. If the condition holds and the block gives $p$ a value, that is the result.
+  + If an argument gives $p$ a value, that is the result.
+  + Go through the templates in the arguments, the last `use` first. For each, look for a value in the template's body. If there is one, that is the result.
+  + Look in the template that the theme uses for the component of $k$.
+]
+
+#algorithm("Value in a body or block", takes: [a property $p$ and the body of a template or rule], gives: [a value, or nothing])[
+  + Go through its rules, the last one first. If the condition holds and the block gives $p$ a value, that is the result.
+  + If there is a `set` for $p$, the last one gives the result.
+  + Go through its templates, the last `use` first, and look in the body of each.
+]
+
+In words: outer before inner, arguments before templates, later before earlier, and in the same place a rule before a plain value.
+
+#note[A plain argument beats every rule of a template. `Button(use Primary, background: color.danger)` looks the same under the pointer. To keep the effect, write a rule next to the argument, or give the template a parameter.]
+
+*Arguments that stand for several properties.* In one list of arguments, one body or one block, the more specific name wins, wherever it stands. An edge or corner that a name doesn't mention gets nothing from it.
+
+#table(
+  columns: (1fr, 1.6fr),
+  table.header[Name][Stronger ones],
+  [`size`], [`width`, `height`],
+  [`pad`], [`pad_x` and `pad_y`, and before those `pad_start`, `pad_end`, `pad_top`, `pad_bottom`],
+  [`border`], [`border_top`, `border_end`, `border_bottom`, `border_start`],
+)
+
+Between two sources the order above counts, not how specific a name is: `pad` in a call wins over `pad_top` of the root view. A `pad` or `radius` gives a value to all four edges or corners.
+
+*Not by precedence.* `disabled` is true for a view if it is true for the view or for one around it. `opacity`, `scale`, `rotate` and `blur` apply to what is painted, so they act on everything inside as well.
+
+*The window.* The outermost values of the inherited properties are `color: color.text`, `font: font.body`, `text_align: .start` and `focus_ring: color.focus`. Behind all views the window is filled with `color.surface`.
+The views in a `provide theme` get these values again, from the new theme.
+
+*Borders.* Each edge is painted in the color and style of its own `Border`. Where two edges with different ones meet, the corner is divided along the line from the outer to the inner corner.
+
+#open[The ABI has four widths for a border, but only one color and one style. With it, a view with `border_top: Border(color.accent, 2px)` and `border_bottom: color.line` can only be painted wrong. It needs a color and a style for each edge.]
+
+#open("The file with the built-in views gives defaults such as `color: #000000` and `focus_ring: #00000000`. With them, text would be black on dark, and no focus would be visible. The design only says that the theme comes last. So the window's values are tokens here.")
+
+#example[
+```mosaic
+template Quiet for Button {
+  set background = .clear
+  when hovered { set background = color.hover }
+}
+template Wide for Button {
+  use Quiet
+  set pad_x = space.xl
+}
+component Example {
+  Button(use Wide, pad: space.sm, on click => print("")) { "Go" }
+}
+```
+For `pad_start`: the call's `pad` gives `space.sm`, before `Wide` is asked. For `background`: neither the call nor `Wide` has a value of its own, so the rule in `Quiet` counts while the pointer is over the button, and otherwise its `set`.]
+
 == Literals <style-literals>
+
+Colors, distances, corners, fonts, shadows and motions belong into tokens, so that a theme can change them. A value that is written out is pointed out:
+
+#error-rule("style.literal", severity: "warning")[A literal value is given to a property with a token, and has no `raw` in front.]
+
+The rule is about arguments and `set`s for `background`, `color`, `border` and its edges, `focus_ring`, `scrim`, `caret_color`, `selection_color`, `placeholder_color`, `pad` and its edges, `gap`, `line_gap`, `radius`, `font`, `shadow` and `animate`.
+
+- An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
+- For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
+- `raw e` has the value of `e`. The whole expression is then left alone. `raw` in front of something that isn't a literal value is allowed.
+
+`.clear`, `.off`, `0px`, and sizes such as `width: 320px` need no `raw`. Values in a theme don't either, because this is where they belong.
+
+#open("The design doesn't say what makes an expression a literal, and leaves transitions out. `enter: Transition(opacity: 0%, offset_y: 12px)` gives no warning here. `gap: 96px` of a `Layer` does, although the library itself has it.")

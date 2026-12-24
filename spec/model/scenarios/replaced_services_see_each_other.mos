@@ -1,0 +1,44 @@
+/// Bank uses the clock that stands after it, and so does a service that the test doesn't name.
+component App {
+  consume payments, ticker
+  Button(on click {
+    ticker.start()
+    print(await payments.pay())
+  }) { "pay" }
+}
+
+service payments {
+  async func pay() -> string
+}
+
+service Bank for payments {
+  consume clock
+  async func pay() -> string {
+    await clock.sleep(1s)
+    return "paid"
+  }
+}
+
+service ticker {
+  consume clock
+  func start() { tick() }
+  async func tick() {
+    while true {
+      await clock.sleep(400ms)
+      print("tick")
+    }
+  }
+}
+
+test "replaced services see each other" {
+  let clock = TestClock()
+  let view = render App() with { payments: Bank(), clock }
+  view.find(.button, "pay").click()
+  clock.advance(1s)
+}
+
+/* log
+tick
+tick
+paid
+*/

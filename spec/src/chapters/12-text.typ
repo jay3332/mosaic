@@ -2,17 +2,181 @@
 
 = Text <text>
 
-From a string to lines: fonts and fallback, shaping, where lines may break, bidirectional text, and measuring.
-Wrapping, ellipsis and clipping, line height and baselines, spans, and text editing in `TextInput`.
+This chapter says how a string becomes lines with a width, a height and a baseline, and how text is edited. #Sec("layout") uses the results.
+How the glyphs look isn't defined here: that is up to the fonts.
+
+*What can be relied on.* The fidelity of an app (#sec("apps-fidelity")) says how alike its targets are.
+
+#table(
+  columns: (1.45fr, 1fr, 1fr, 1fr),
+  table.header[][`.native`][`.balanced`][`.exact`],
+  [Where a line may be broken], [same], [same], [same],
+  [Height of a line, number of hard lines], [same], [same], [same],
+  [Font for a family of the theme], [the platform's], [the theme's], [the theme's],
+  [Width of a word], [differs], [nearly the same], [same],
+  [Where a line is broken], [can differ], [can differ], [same],
+  [Pixels], [differ], [differ], [same],
+)
+
+In words: the rules are the same everywhere, but their input, the width of each glyph, is only the same with `.exact`.
+With `.exact`, the fonts that come with the program are the only ones used, and all of the calculations in this chapter are made by the implementation itself.
+
+#open[The design says that with `.balanced` boxes match within 1px. That can't be promised. If a platform makes one word 0.1px wider, a line can break earlier, and everything below moves by a whole line. This much can be promised: if every line of text breaks at the same place, the boxes differ by no more than the widths of the text in them. The comparison of targets should report a line that breaks elsewhere as a finding of its own.]
 
 == Fonts <text-fonts>
 
+A `Font` describes how text looks. Its numbers are limited before they are used: `size` to 0px–10000px, `line` to 0px–100000px, `tracking` to 10000px on either side, and `weight` to 1–1000.
+
+*Finding a font.* `family` is the name of one of the fonts that come with the program, or of one that is installed, or one of these four: `system`, `system_mono`, `system_serif` and `system_rounded`. They stand for the platform's own fonts, and with `.exact` for fonts that come with the implementation.
+Names are compared without regard to case.
+
++ A font that comes with the program is used before one that is installed.
++ If there is no family with the name, `system` is used.
++ In the family, the closest slant, width and weight are chosen as in CSS Fonts, level 4, section 5.2. A font with an axis for the weight is set to exactly the `weight`.
++ A character that the font doesn't have is shown in another font that has it. The choice depends on the character, on the language of the system, and on `weight` and `italic`. If no font has it, a box is shown. An emoji is shown in color if there is a font for it.
+
+#error-rule("asset.font", severity: "warning")[`family` in a theme is a constant that is neither one of the four names nor the family of a font that comes with the program, and the fidelity isn't `.native`.]
+
+#open[The design has no way to say which font files come with a program. Here they are the files that end in `.ttf` or `.otf` among the assets of its package. Their family names come from the files. The warning is new too: without it, a misspelled name shows text in `system` and nothing tells.]
+
+*Shaping.* Glyphs and their widths come from the font by the rules of OpenType, for the script and language of the text, with the features that OpenType turns on by default.
+`tabular` turns on `tnum`. `tracking` is added after each grapheme cluster (UAX 29), also after the last one, but never makes one narrower than 0. If it isn't 0, the ligatures of `liga` and `clig` are off. In scripts whose letters are connected, such as Arabic, `tracking` has no effect.
+Widths aren't rounded to device pixels.
+
+A `Font` has a height above the baseline and one below it. With $a$ and $d$, the ascent and descent of the font at its `size`, and $l$, its `line`:
+
+$ "above" = a + (l - a - d) / 2 quad quad "below" = l - "above" $
+
+In words: the line is `line` high, and the font sits in the middle of it. Text can stick out if `line` is less than what the font needs. A character from another font doesn't change the height.
+
+#choice[Without the feature `shaping`, an implementation may leave out ligatures, contextual forms and the order of right-to-left text. The program must then be built for languages that don't need them, and the implementation must say so.]
+
 == Line breaking <text-breaking>
+
+A text is a sequence of characters, each with a `Font`. It is divided into #term[hard line]s after each line feed, vertical tab, form feed, carriage return, next line (U+0085), line separator (U+2028) and paragraph separator (U+2029). A carriage return followed by a line feed is one break.
+A text without characters has one hard line. A break at the very end of a text starts no new line, except in a `TextInput`.
+
+Where a line may end inside a hard line follows from the Unicode line breaking algorithm (UAX 14), with its default rules and no dictionary. A #term[segment] is what is between two such places.
+A tab is a break opportunity as UAX 14 says, and is as wide as it takes to get to the next multiple of 8 spaces of the text's own font, counted from the start of the line. If that is less than half a space, it goes to the one after.
+
+#algorithm("Break a hard line", takes: [a hard line and a width $w$], gives: [lines])[
+  + While characters are left:
+    + Take the longest sequence of whole segments whose width is at most $w$. Spaces at its end don't count. If it ends in a soft hyphen (U+00AD), a hyphen is shown there, and its width counts.
+    + If not even one segment fits, take as many grapheme clusters of the first segment as fit, but at least one. Spaces that follow are taken too.
+    + This is a line.
+]
+
+A segment that is wider than $w$ starts on a line of its own, because the sequence before it ends where it begins.
+The width that counts is that of the text as it is shown, shaped with nothing before and after it on the line.
+Spaces at the end of a line _hang_: they belong to the line, but don't count for its width, and can stick out. A soft hyphen in the middle of a line isn't shown.
+
+*Direction.* Each hard line is a paragraph for the Unicode bidirectional algorithm (UAX 9). Its direction is that of its first strong character. If it has none, it is that of the window. In a `Text`, `Span`s don't isolate their text. Lines are broken first and ordered afterwards, as UAX 9 says.
 
 == Measuring <text-measuring>
 
+A line is as high as the largest "above" and the largest "below" of the fonts on it, that of the text itself included, so an empty line has a height too.
+Its baseline is at "above" from its top. Lines follow each other without a gap.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Asked by layout][Answer],
+  [width without wrapping], [the width of the widest hard line that is shown, without spaces at its end],
+  [widest part that can't be broken], [the width of the widest segment, without spaces at its end, but with the hyphen that is shown if it ends in a soft one. At most the width without wrapping],
+  [height at a width $w$], [the sum of the heights of the lines that are shown],
+  [baseline], [that of the first line],
+)
+
+A `TextInput` with one line is as high as one line. With `multiline` it is as high as its lines, and higher by one after a line break at the end. It is also measured with its `placeholder` when it is empty. Its natural and least width don't depend on the text (#sec("layout-intrinsic")).
+
+*Alignment.* `text_align` places each line in the width of the content box. `.start` and `.end` are those of the direction of the line's paragraph, not of the window. `.center` is in the middle. A line that is wider than the box starts at its start.
+`.justify` is like `.start`, but the space that is left in a line is divided equally among its spaces (U+0020 and U+00A0), and in Chinese and Japanese text also between characters. The last line of each hard line isn't stretched.
+
+#example[In a font in which every character is 8px wide and `line` is 20px, `"one two three"` has a natural width of 104px and a least width of 40px. At 60px it has the lines "one two " and "three". The first is 56px wide, because its space hangs. The height is 40px.]
+
 == Overflow <text-overflow>
+
+#table(
+  columns: (auto, 1fr, 1fr),
+  table.header[`overflow`][Lines][Least width],
+  [`.wrap`], [broken as above; with `max_lines` above 0, lines after that many aren't shown], [widest part that can't be broken],
+  [`.ellipsis`], [with `max_lines` of 0 or 1, one line that isn't broken; otherwise as `.wrap`. If something isn't shown, the last line ends in "…"], [0],
+  [`.clip`], [only hard lines; with `max_lines` above 0, at most that many], [0],
+)
+
+*The ellipsis* is the character U+2026 in the font of the last character that is shown.
+It is there if the last line that may be shown doesn't fit, or if anything comes after it. Then as many grapheme clusters of this line as fit together with the ellipsis are shown. Spaces just before it are left out: "word…" and not "word …". If nothing fits, only the ellipsis is shown, even if that is too wide.
+If a hard line follows the last line that is shown, the ellipsis counts for the natural width.
+
+With `.clip`, what is wider than the content box is cut at its edge. With `.wrap` a line can only be too wide if one grapheme cluster is. It isn't cut.
+
+What isn't shown is still there for assistive technology. `selectable` lets the user select what is shown, and copy it.
+
+#open[The ABI says that `.clip` is "on one line". The text crate and the library's `Code` rely on hard lines being kept, so that is the rule here.]
 
 == Spans <text-spans>
 
+A `Text` shows either its `text` or its children. The children block of a `Text` can contain only strings, `Span` views, and `if`, `match` and `for` with these. A string is a `Span` with that `text`.
+All of them are joined to a single text, in order and with nothing in between. So a line can only break between two spans where it could in the joined text.
+
+A `Span` can set `color`, `font`, `underline`, `strikethrough`, `href`, and `on click`. What it leaves out is that of the `Text`. `line` of its font counts for the lines that it is on.
+Other universal arguments have no effect on a `Span` and are the error below. A `Span` has no box: it is hit where its glyphs are, from the top to the bottom of the line. A `Span` with `href` or `on click` is a control (#sec("input-controls")).
+
+#error-rule("text.children")[Something other than strings and `Span`s is in the children block of a `Text`, or a `Text` has both `text` and children, or a `Span` is outside a `Text`, or it has an argument that has no effect.]
+
+#example[Here "terms" can be clicked, and the full stop never starts a line.
+```mosaic
+Text(font: font.small) {
+  "By going on you accept the "
+  Span(text: "terms", href: "/terms", underline: true)
+  "."
+}
+```]
+
 == Editing <text-editing>
+
+A `TextInput` shows its `value`, and tells the program what the user wants it to be. The program decides.
+
+#algorithm("Edit", takes: [the text $t$ that the user's action would give])[
+  + If `read_only` or `disabled` is set, stop.
+  + Without `multiline`, leave out line breaks in what is inserted. With it, turn each of them into one line feed.
+  + If `max_length` is above 0 and $t$ has more characters than that, leave out as many grapheme clusters at the end of what was inserted as needed. Text that was there before is never cut.
+  + If $t$ is `value`, stop. Otherwise run `change(t)` as a turn.
+  + Show `value` as it is after the turn. If the handler didn't take $t$, that is the old text.
+]
+
+The caret is then as far from the end of the text as it was in $t$, but not before the start. So a handler that writes `value = v.upper()` or puts spaces into a number leaves it where the user expects it.
+`value` can be changed at any time, also to more than `max_length`. This runs no `change`.
+
+*Composing.* An input method can show text that isn't final yet. While it does, `change` runs for every step with the text as it is on the screen, but what is on the screen stays, whatever `value` is. `max_length` and `value` are applied when composing ends.
+Keys that the input method uses reach no handler.
+
+*Caret and selection.* Positions are between grapheme clusters, and a caret moves over a whole cluster. At a place where a line is broken there are two positions on the screen for one in the text. The end of the line is shown after moving to it with End or by a press there, otherwise the start of the next line.
+A press puts the caret at the nearest position. Two presses select a word, run of spaces or punctuation mark (UAX 29), three a hard line, and moving the pointer after that extends the selection by these units.
+
+#table(
+  columns: (1fr, auto, auto),
+  table.header[Keys, with Shift to select][Apple systems][Elsewhere],
+  [one cluster, as seen on the screen], [Left, Right], [Left, Right],
+  [one word], [Option Left, Right], [Control Left, Right],
+  [start or end of the line], [Command Left, Right], [Home, End],
+  [one line, at the same place sideways as at first], [Up, Down], [Up, Down],
+  [start or end of the text], [Command Up, Down], [Control Home, End],
+  [delete the cluster before, after], [Backspace, Delete], [Backspace, Delete],
+  [delete the word before, after], [Option Backspace, Delete], [Control Backspace, Delete],
+  [select all, copy, cut, paste, undo], [Command A, C, X, V, Z], [Control A, C, X, V, Z],
+  [redo], [Command Shift Z], [Control Shift Z, Control Y],
+)
+
+Up on the first line goes to the start of the text, and Down on the last line to the end. If there is a selection, Left and Right without Shift go to its ends, and typing replaces it.
+Moving by a word goes to its end, or back to its start. On Windows it goes to the start of the next word.
+
+*Submit.* Enter calls `submit` if the view has a handler for it. With `multiline`, Enter inserts a line feed, and Enter with the shortcut key calls `submit`.
+
+*Secure.* With `secure`, "•" is shown for each grapheme cluster, the text can't be copied or cut, moving and deleting by a word go to the start or the end, and assistive technology isn't told the text.
+
+`input` says what kind of text is expected. It chooses the keyboard of a phone and what the system offers to fill in. It never rejects a character.
+A field with one line scrolls sideways to keep the caret in sight, and so does the nearest `Scroll` around any field.
+
+#choice[An implementation may use the platform's own shortcuts, menus and handles for editing in addition to those in the table. How many steps can be undone, and what a step is, isn't defined, except that undoing calls `change` like any other edit.]
+
+#open[The design doesn't say what happens if a program doesn't take a change, nor what counts while text is being composed. On most phones all typing is composing, so a search field would stay empty until the word is done if `change` waited. The web runtime runs `submit` for Enter in a field with several lines, too, unless Shift is held. That would make it impossible to type a paragraph on a phone, so here it needs the shortcut key.]

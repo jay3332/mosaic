@@ -1,0 +1,27 @@
+/// `self.width` is 0 at first. So the narrow branch is made, and then removed again before anything is painted.
+component App {
+  Box(width: 100%) {
+    if self.width >= 800px { Page(name: "wide") } else { Page(name: "narrow") }
+  }
+}
+
+component Page {
+  property name: string
+  async computed content = load()
+  Text(name, on disappear => print("the $name page goes"))
+  async func load() -> int {
+    print("load the $name page")
+    return 0
+  }
+}
+
+test "branches depend on the width" {
+  let view = render App()
+}
+
+/* log
+load the narrow page
+the narrow page goes
+load the wide page
+the wide page goes
+*/

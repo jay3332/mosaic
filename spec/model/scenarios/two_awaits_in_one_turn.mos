@@ -1,0 +1,40 @@
+/// One task ends, and four wait for it. They go on in the order in which they began to wait, all in one turn.
+component App {
+  consume clock
+  Button(on click {
+    let t = spawn load()
+    let wait = async (name: string) => {
+      let value = await t
+      print("$name has $value")
+      return value
+    }
+    spawn wait("first")
+    spawn wait("second")
+    let (a, b) = await (wait("third"), wait("fourth"))
+    print("both: ${a + b}")
+    print("again: ${await t}")
+  }) { "go" }
+
+  async func load() -> int {
+    await clock.sleep(100ms)
+    print("loaded")
+    return 7
+  }
+}
+
+test "two awaits end in one turn" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "go").click()
+  clock.advance(100ms)
+}
+
+/* log
+loaded
+first has 7
+second has 7
+third has 7
+fourth has 7
+both: 14
+again: 7
+*/

@@ -1,0 +1,25 @@
+/// Each of these sleeps ends in a turn of its own, all at the same moment.
+component App {
+  consume clock
+  "app"
+  mount {
+    for turn in 1..3 {
+      await clock.sleep(0s)
+      print("turn $turn")
+    }
+  }
+}
+
+test "a component sleeps for no time" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  print("--")
+  clock.advance(0s)
+}
+
+/* log
+--
+turn 1
+turn 2
+turn 3
+*/

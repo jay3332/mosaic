@@ -81,7 +81,10 @@
   table(
     columns: (1fr, auto, 2fr, auto),
     table.header[What][Limit][Rule][Section],
-    ..for m in found { (m.value.what, m.value.value, m.value.body, _where(m.location())) },
+    ..for m in found {
+      let what = m.value.what
+      (if type(what) == str { eval(what, mode: "markup") } else { what }, m.value.value, m.value.body, _where(m.location()))
+    },
   )
 }
 
