@@ -2,9 +2,9 @@
 
 use std::fs;
 
-use super::changes::texts;
+use super::changes::{APP, texts};
 use super::stores::Folder;
-use crate::Packages;
+use crate::{Packages, Version};
 
 impl Folder {
     fn check(&self) -> Packages {
@@ -114,4 +114,72 @@ fn a_lock_that_cannot_be_read() {
     folder.write("app/mosaic.toml", &long);
     let expected = "`mosaic.toml` can't be read: it has more than 256 kB";
     assert_eq!(messages(&folder.check()), [expected]);
+}
+
+#[test]
+fn a_lock_that_somebody_changed() {
+    let folder = Folder::with_moved_tag("changed");
+    let lock = folder.lock();
+    let entry = &lock[lock.find("[[package]]").unwrap()..];
+    let version = Version::new(1, 0, 0);
+    let other = folder
+        .store()
+        .get(&folder.url("charts"), &[(version, None)]);
+    let other = other[0].as_ref().unwrap();
+    let hash = lock.split("hash = \"").nth(1).unwrap();
+    let commit = lock.split("commit = \"").nth(1).unwrap();
+    let other = entry
+        .replace(hash.trim().trim_end_matches('"'), &other.hash)
+        .replace(&commit[..40], &other.commit);
+    let twice = "`mosaic.lock` has two different entries for version 1.0.0 of a repository";
+    let merge = "two versions of this file were merged, and somebody has to choose here";
+    for (text, expected) in [
+        (
+            lock.replace("[[package]]", "[package]"),
+            "`package` in `mosaic.lock` is a list, so its header is `[[package]]`",
+        ),
+        (
+            format!("package = 5\n{}", lock.replace(entry, "")),
+            "`package` in `mosaic.lock` is a list, so its header is `[[package]]`",
+        ),
+        (
+            format!("package = [5]\n{}", lock.replace(entry, "")),
+            "a package in `mosaic.lock` has a `git`, `version`, `commit` and `hash`",
+        ),
+        // What is left when somebody takes both sides of a merge.
+        (format!("{lock}\n{other}"), twice),
+        (format!("{other}\n{lock}"), twice),
+        (
+            format!("{lock}\n<<<<<<< HEAD\n{entry}=======\n{other}>>>>>>> other\n"),
+            merge,
+        ),
+        (
+            lock.replace(
+                "commit =",
+                "<<<<<<< HEAD\ncommit = \"1\"\n=======\ncommit =",
+            ) + ">>>>>>> other\n",
+            merge,
+        ),
+    ] {
+        folder.write("app/mosaic.lock", &text);
+        let found = folder.check();
+        assert_eq!(messages(&found), [expected], "{text}");
+        assert_eq!(folder.lock(), text);
+    }
+    // The same entry twice is no question.
+    folder.write("app/mosaic.lock", &format!("{lock}\n{entry}"));
+    let found = folder.check();
+    assert_eq!(found.diagnostics, []);
+    assert!(!is_moved(&found));
+
+    // The marks of a merge in `mosaic.toml`.
+    let one = folder.dependencies();
+    folder.app(&format!(
+        "<<<<<<< HEAD\n{one}=======\nicons = {{ path = \"../icons\" }}\n>>>>>>> other\n"
+    ));
+    let text = fs::read_to_string(folder.at("app/mosaic.toml")).unwrap();
+    assert!(text.starts_with(APP));
+    let found = folder.check();
+    let errors: Vec<_> = messages(&found);
+    assert_eq!(errors[0], merge);
 }

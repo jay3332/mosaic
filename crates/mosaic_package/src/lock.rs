@@ -3,14 +3,21 @@
 //! Other tools keep their results in the same file. Everything but the list of packages stays as it is, letter by
 //! letter.
 
-use mosaic_base::{Diagnostic, FileId};
+use std::collections::HashMap;
+use std::collections::hash_map::Entry;
 
+use mosaic_base::{Diagnostic, FileId, Span};
+
+use super::store::same_repository;
 use super::toml::{self, CODE, quote};
 use super::version::Version;
 
 /// Written at the top of a new file.
 const TITLE: &str =
     "# Written by `mosaic`. Keep it with the sources, so that everybody builds the same.";
+
+/// What to do about an entry that is wrong.
+const AGAIN: &str = "Remove this entry to have it written again.";
 
 /// The files of a version.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -38,13 +45,19 @@ impl Lock {
     /// Reads the text of the file.
     pub fn read(file: FileId, text: &str) -> (Self, Vec<Diagnostic>) {
         let (table, mut errors) = toml::read(file, text);
+        // Entries can look wrong only because of a line that can't be read.
+        let count = errors.len();
         let mut versions = Vec::new();
-        let packages = table.get("package").and_then(toml::Value::as_array);
+        let packages = table.get("package");
+        if let Some(value) = packages.filter(|value| value.as_array().is_none()) {
+            let message = "`package` in `mosaic.lock` is a list, so its header is `[[package]]`";
+            errors.push(Diagnostic::error(CODE, value.span, message).note(AGAIN));
+        }
+        let packages = packages.and_then(toml::Value::as_array);
+        // Where each version of a repository stands.
+        let mut places: HashMap<(String, Version), (usize, Span)> = HashMap::new();
         for package in packages.unwrap_or_default() {
-            let Some(entries) = package.as_table() else {
-                continue;
-            };
-            let text = |key| entries.get(key).and_then(toml::Value::as_str);
+            let text = |key| package.as_table()?.get(key)?.as_str();
             let is_hex =
                 |text: &&str| text.len() >= 40 && text.bytes().all(|b| b.is_ascii_hexdigit());
             let read = (
@@ -56,17 +69,38 @@ impl Lock {
             let (Some(git), Some(version), Some(commit), Some(hash)) = read else {
                 let message =
                     "a package in `mosaic.lock` has a `git`, `version`, `commit` and `hash`";
-                let error = Diagnostic::error(CODE, package.span, message)
-                    .note("Remove this entry to have it written again.");
-                errors.push(error);
+                errors.push(Diagnostic::error(CODE, package.span, message).note(AGAIN));
                 continue;
             };
-            versions.push(LockedVersion {
+            let locked = LockedVersion {
                 git: git.into(),
                 version,
                 commit: commit.into(),
                 hash: hash.into(),
-            });
+            };
+            match places.entry((same_repository(git), version)) {
+                Entry::Vacant(place) => {
+                    place.insert((versions.len(), package.span));
+                    versions.push(locked);
+                }
+                // Left by a merge of two branches. Nobody but a person knows which one is right.
+                Entry::Occupied(place) => {
+                    let (first, span) = *place.get();
+                    let first: &LockedVersion = &versions[first];
+                    if (&first.commit, &first.hash) != (&locked.commit, &locked.hash) {
+                        let message = format!(
+                            "`mosaic.lock` has two different entries for version {version} of a repository"
+                        );
+                        let error = Diagnostic::error(CODE, package.span, message)
+                            .label(span, "the other one")
+                            .note("Remove the entry with the commit that isn't wanted.");
+                        errors.push(error);
+                    }
+                }
+            }
+        }
+        if count > 0 {
+            errors.truncate(count);
         }
         versions.sort();
         let rest = without(text, |header| header == "[[package]]");
