@@ -224,7 +224,9 @@ impl<'a> Checker<'a> {
     pub(super) fn all_defaults(&mut self) {
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             let info = &self.funcs[id];
-            if matches!(info.owner, Owner::Made | Owner::Condition(_)) {
+            if matches!(info.owner, Owner::Made | Owner::Condition(_))
+                || !self.is_looked_at(info.module)
+            {
                 continue;
             }
             let Some(ast) = info.source.func() else {
@@ -252,6 +254,9 @@ impl<'a> Checker<'a> {
         }
         for id in (0..self.structs.len()).map(|i| StructId(i as u32)) {
             let place = self.structs[id];
+            if !self.is_looked_at(place.module) {
+                continue;
+            }
             let generics = self.program.structs[id].generics.clone();
             for (i, field) in place.ast.fields.iter().enumerate() {
                 if field.default.is_some() {

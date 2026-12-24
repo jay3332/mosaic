@@ -315,6 +315,7 @@ impl<'a> Checker<'a> {
     fn type_name(&mut self, path: &ast::Path, scope: &TypeScope) -> Option<TypeName> {
         let name = *path.parts.last()?;
         if path.parts.len() == 1 {
+            self.types_here(name.span, scope);
             if name.name == sym().self_type {
                 if let Some(this) = scope.this {
                     return Some(TypeName::Param(this));
@@ -381,6 +382,9 @@ impl<'a> Checker<'a> {
         wanted: Wanted,
     ) -> Option<Entry> {
         let (first, rest) = path.parts.split_first()?;
+        if wanted != Wanted::Type || !rest.is_empty() {
+            self.names_here(first.span, module, wanted);
+        }
         let Some(mut entry) = self.lookup(module, first.name) else {
             self.unknown_name(*first, module, wanted, &[]);
             return None;
@@ -420,6 +424,7 @@ impl<'a> Checker<'a> {
 
     /// `module.item`, reported if it doesn't exist or isn't exported.
     pub fn module_item(&mut self, inside: ModuleId, name: Ident, from: ModuleId) -> Option<Entry> {
+        self.items_here(inside, name.span, from);
         let found = self.modules[inside].names.get(&name.name).copied();
         let Some(entry) = found.filter(|e| e.import.is_none()) else {
             let path = self.modules[inside].path.clone();
