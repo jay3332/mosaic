@@ -83,7 +83,7 @@ fn compare(program: &Program, cases: &[Case], fast: bool) -> Option<Judge> {
         .newLibraryWithSource_options_error(&NSString::from_str(&text), Some(&options))
         .unwrap_or_else(|error| panic!("{}", error.localizedDescription()));
     let queue = device.newCommandQueue().expect("a queue");
-    let mut judge = Judge::new(if fast { "Metal, fast" } else { "Metal" }, 6.0, !fast);
+    let mut judge = Judge::new(if fast { "Metal, fast" } else { "Metal" }, !fast);
     for (i, case) in cases.iter().enumerate() {
         let function = library
             .newFunctionWithName(&NSString::from_str(&format!("main{i}")))

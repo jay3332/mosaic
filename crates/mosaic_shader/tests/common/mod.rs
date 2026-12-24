@@ -1,6 +1,7 @@
 //! Functions with arguments, and what the interpreter gives for them.
 #![allow(dead_code)]
 
+pub mod entries;
 pub mod pictures;
 
 use std::rc::Rc;
@@ -90,6 +91,8 @@ pub struct Case {
     pub name: String,
     pub func: FuncId,
     pub alike: Alike,
+    /// The type of each word of the arguments.
+    pub kinds: Vec<Type>,
     /// Words of each set of arguments.
     pub inputs: Vec<Vec<u32>>,
     pub expected: Vec<End>,
@@ -286,6 +289,7 @@ pub fn with_arguments(program: Program, names: &[&str]) -> (Program, Vec<Case>) 
                 Some(("color", _)) => Alike::Color,
                 _ => Alike::Exactly,
             },
+            kinds: function.params.iter().flat_map(kinds).collect(),
             inputs: Vec::new(),
             expected: Vec::new(),
         };
@@ -387,25 +391,26 @@ fn put(
 /// How far floating-point results were off, in units in the last place, by function.
 pub struct Judge {
     pub language: &'static str,
-    /// For functions that are only near: how many units, or this part of 1 if the value is small.
-    pub units: f64,
-    /// Whether `+ - *` have to be exact, and NaN has to be NaN.
+    /// Whether `+ - *` have to be exact, NaN has to be NaN, and the other functions nearly exact. GLSL, WGSL and HLSL allow the compiler
+    /// to compute `a * b + c` at once, to divide by multiplying, and to assume that nothing is NaN.
     pub strict: bool,
     pub problems: Vec<String>,
     pub runs: usize,
     pub stops: usize,
+    /// Runs whose arguments the language promises nothing for.
+    pub unpromised: usize,
     pub worst: Vec<(String, f64)>,
 }
 
 impl Judge {
-    pub fn new(language: &'static str, units: f64, strict: bool) -> Self {
+    pub fn new(language: &'static str, strict: bool) -> Self {
         Self {
             language,
-            units,
             strict,
             problems: Vec::new(),
             runs: 0,
             stops: 0,
+            unpromised: 0,
             worst: Vec::new(),
         }
     }
@@ -429,13 +434,17 @@ impl Judge {
                     stopped.is_some_and(|s| s.reason.name() == *code && s.span == *span)
                 }
                 (End::Words(_), Some(_)) => false,
+                (End::Words(_), None) if !self.strict && unpromised(case, input, &kinds) => {
+                    self.unpromised += 1;
+                    true
+                }
                 (End::Words(expected), None) => {
                     expected.len() == kinds.len()
                         && expected.iter().zip(&words[1..]).zip(&kinds).all(
                             |((expected, found), kind)| {
                                 let off = self.off(*expected, *found, kind, case.alike);
                                 worst = worst.max(off);
-                                off <= self.limit(kind, case.alike)
+                                off <= self.limit(*expected, kind, case)
                             },
                         )
                 }
@@ -474,9 +483,24 @@ impl Judge {
         }
     }
 
-    fn limit(&self, kind: &Type, alike: Alike) -> f64 {
-        match (kind, alike) {
-            (Type::Float, Alike::Near) => self.units,
+    /// How far off a value may be: in units in the last place, or in this part of 1 if the value is small.
+    fn limit(&self, expected: u32, kind: &Type, case: &Case) -> f64 {
+        match (kind, case.alike) {
+            (Type::Float, Alike::Near) if self.strict => 6.0,
+            (Type::Float, Alike::Near) => match case.name.as_str() {
+                // WGSL only promises 2^-11, and the tangent is their quotient. `exp` may be off by 3 + 2 * |x|.
+                "small_near_sin" | "small_near_cos" => 4096.0,
+                "small_near_tan" => {
+                    let tan = f64::from(f32::from_bits(expected)).abs();
+                    4096.0 * (1.0 + tan * tan) / tan.max(1.0)
+                }
+                "near_exp" => 256.0,
+                "near_pow" => 1024.0,
+                _ => 16.0,
+            },
+            (Type::Float, _) if !self.strict && case.name.contains("not_contracted") => {
+                f64::INFINITY
+            }
             (Type::Color, Alike::Color) => 1.0,
             _ => 0.0,
         }
@@ -530,10 +554,11 @@ impl Judge {
     pub fn finish(mut self) {
         self.worst.sort_by(|a, b| b.1.total_cmp(&a.1));
         println!(
-            "{}: {} runs, {} of them stop; the furthest off: {:.1?}",
+            "{}: {} runs, {} of them stop, {} with arguments that nothing is promised for; the furthest off: {:.1?}",
             self.language,
             self.runs,
             self.stops,
+            self.unpromised,
             &self.worst[..self.worst.len().min(12)]
         );
         assert!(
@@ -544,6 +569,22 @@ impl Judge {
             self.problems.join("\n")
         );
     }
+}
+
+/// Whether GLSL, WGSL and HLSL leave open what a function gives for these arguments.
+fn unpromised(case: &Case, input: &[u32], results: &[Type]) -> bool {
+    let has = |what: &dyn Fn(f32) -> bool| {
+        let floats = input.iter().zip(&case.kinds);
+        let mut floats = floats.filter(|(_, kind)| **kind == Type::Float);
+        floats.any(|(word, _)| what(f32::from_bits(*word)))
+    };
+    // 1 divided by such a number is too small to be told from 0, and 0 may have no sign.
+    let near = case.alike == Alike::Near
+        && has(&|x| x.abs() >= 2f32.powi(126) || x.to_bits() == (-0f32).to_bits());
+    // Except for what looks at the bits, a number can be equal to NaN.
+    let compares =
+        results.contains(&Type::Bool) && !matches!(case.name.as_str(), "is_nan" | "is_itself");
+    near || compares && has(&|x| x.is_nan())
 }
 
 /// The types of the words of a value.

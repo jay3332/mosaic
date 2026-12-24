@@ -19,9 +19,12 @@
 //! # What isn't
 //!
 //! - `float` has 32 bits there. So has everything that is stored like one: lengths, times, angles, shares.
-//! - `float32` is what the language says, as far as the graphics card computes like that. `+ - *` and `%` do on all that follow IEEE 754,
-//!   but many of them take numbers below about 1.2e-38 for 0, and `/` and roots may differ in the last digits, because GLSL, WGSL and HLSL
-//!   allow it.
+//! - `float32` is what the language says with Metal and CUDA, whose `+ - * /` follow IEEE 754 if the compiler isn't told otherwise. GLSL and
+//!   WGSL let the compiler compute `a * b + c` with one rounding instead of two and divide by multiplying, and have no way to forbid it, so
+//!   the last digits can differ, and dividing by more than 8e37 can give 0. `%` is exact everywhere.
+//! - GLSL, WGSL and HLSL let the compiler assume that nothing is NaN, and GLSL has 0 without a sign. So a comparison with NaN can give
+//!   anything there. `x.is_nan()` and `x == x` look at the bits and are right.
+//! - Everywhere, numbers below about 1.2e-38 can be taken for 0.
 //! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
