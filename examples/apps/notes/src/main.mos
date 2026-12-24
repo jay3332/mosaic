@@ -1,0 +1,392 @@
+//! Margin, notes in plain text with a page to read beside the one to write on.
+
+import reader.{Reader, Words, searched}
+import shelf.{Note, matching, shelf}
+
+theme Margin {
+  look {
+    hue = 70.0
+    accent_hue = 40.0
+    vividness = 0.6
+    tint = 1.8
+    roundness = 0.8
+    density = 1.05
+    depth = 0.3
+    title_font = "system_serif"
+  }
+}
+
+app Notes {
+  id = "com.example.margin"
+  title = "Margin"
+  theme = Margin
+  window Main(width: 1200px, height: 800px, min_width: 360px) { Main() }
+}
+
+/// What is beside the list.
+enum Pane {
+  case write
+  case read
+  case both
+
+  computed title: string = match self {
+    case write => "Write"
+    case read => "Read"
+    case both => "Both"
+  }
+}
+
+export component Main {
+  consume shelf
+  consume toasts
+  consume focus
+
+  state query = ""
+  state tag: string? = none
+  state chosen: string? = none
+  state pane: Pane = .both
+  state commanding = false
+
+  computed found = matching(shelf.notes, query, tag)
+  computed note: Note? = if let id = chosen { shelf.find(id) } else { none }
+
+  func add() {
+    chosen = shelf.add()
+    pane = if pane is .read { .both } else { pane }
+  }
+
+  func remove(note: Note) {
+    let gone = shelf.remove(note.id) else { return }
+    chosen = none
+    toasts.show("“${gone.title}” is gone", action: "Undo", run: () => shelf.restore(gone))
+  }
+
+  /// To the note `by` places further down in the list.
+  func step(by: int) {
+    if found.is_empty { return }
+    let at = found.find_index(n => n.id == chosen) ?? -1
+    chosen = found[(at + by).clamp(0, found.count - 1)].id
+  }
+
+  func commands() -> List<Command> {
+    let always = [
+      Command(title: "New note", icon: .file_plus, keys: "⌘N", run: () => add()),
+      Command(title: "Search", icon: .search, keys: "⌘F", run: () => focus.to("search")),
+      Command(title: "Show both pages", group: "View", icon: .columns_2, run: () => pane = .both),
+      Command(title: "Only write", group: "View", icon: .pencil, run: () => pane = .write),
+      Command(title: "Only read", group: "View", icon: .book_open, run: () => pane = .read),
+    ]
+    let current = note else { return always }
+    return always.concat([
+      Command(
+        title: if current.pinned { "Unpin this note" } else { "Pin this note" },
+        group: "Note",
+        icon: .pin,
+        run: () => shelf.pin(current.id),
+      ),
+      Command(
+        title: "Delete this note",
+        group: "Note",
+        icon: .trash,
+        words: "remove",
+        run: () => remove(current),
+      ),
+    ])
+  }
+
+  Box(
+    width: .fill,
+    height: .fill,
+    on key(k) {
+      if k.shortcut("n") {
+        add()
+      } else if k.shortcut("k") {
+        commanding = true
+      } else if k.shortcut("f") {
+        focus.to("search")
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    provide searched = query {
+      let list = NoteList(
+        notes: found,
+        chosen: chosen,
+        query: bind query,
+        tag: bind tag,
+        on choose(id) => chosen = id,
+        on add => add(),
+        on step(by) => step(by),
+      )
+      let editor = EditorPane(
+        note: note,
+        pane: bind pane,
+        on add => add(),
+        on remove(n) => remove(n),
+        on back => chosen = none,
+      )
+      if self.width >= 760px {
+        SplitPane(size: 300px, least: 220px, greatest: 460px, first: list, second: editor)
+      } else if note == none {
+        list
+      } else {
+        editor
+      }
+    }
+    if commanding {
+      CommandPalette(commands: commands(), on close => commanding = false)
+    }
+    Toasts()
+  }
+}
+
+component NoteList {
+  property notes: List<Note>
+  property chosen: string?
+  property query: string
+  property tag: string?
+  event choose(id: string)
+  event query_change(query: string)
+  event tag_change(tag: string?)
+  event add()
+  event step(by: int)
+  consume shelf
+  consume clock
+
+  state now: Instant = clock.now()
+  mount {
+    while true {
+      await clock.sleep(30s)
+      now = clock.now()
+    }
+  }
+
+  Column(width: .fill, height: .fill, background: color.surface_sunken, role: .navigation, label: "Notes") {
+    Column(pad: space.md, gap: space.sm) {
+      Row(gap: space.sm) {
+        Heading("Notes", level: 1, font: font.heading, fill: true)
+        IconButton(icon: .square_pen, label: "New note", on click => add())
+      }
+      SearchField(id: "search", label: "Search notes", value: query, on change(q) => query_change(q))
+      Flow(gap: space.xs) {
+        for (name, count) in shelf.tags key name {
+          Button(
+            use Tag(tag == name),
+            use Small,
+            label: "$name, $count notes",
+            on click => tag_change(if tag == name { none } else { name }),
+          ) { "#$name" }
+        }
+      }
+    }
+    Scroll(fill: true) {
+      if !shelf.loaded {
+        Skeleton(rows: 6, row_height: 44px, pad: space.md)
+      } else if notes.is_empty {
+        EmptyState(
+          title: if query == "" && tag == none { "No notes yet" } else { "Nothing found" },
+          text: if query == "" { "" } else { "No note has all of “$query”." },
+          icon: .notebook_pen,
+        ) {
+          Button(on click => add()) { "Write one" }
+        }
+      } else {
+        Column(
+          role: .list_box,
+          label: "Notes",
+          lazy: true,
+          focus_group: .vertical,
+          on key(k) {
+            if k.is(.down) {
+              step(1)
+            } else if k.is(.up) {
+              step(-1)
+            } else {
+              return false
+            }
+            return true
+          },
+        ) {
+          for note in notes key note.id {
+            NoteRow(
+              note: note,
+              chosen: note.id == chosen,
+              when: ago(note.changed, now),
+              on click => choose(note.id),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+template Tag(active: bool) for Button {
+  set radius = radius.full
+  set background = if active { color.accent_soft } else { color.surface }
+  set color = if active { color.on_accent_soft } else { color.text_muted }
+}
+
+component NoteRow {
+  property note: Note
+  property chosen: bool
+  property when: string
+  event click()
+
+  Column(
+    role: .option,
+    label: note.title,
+    selected: chosen,
+    pad_x: space.md,
+    pad_y: space.sm,
+    gap: space.xxs,
+    border_bottom: color.line,
+    background: if chosen { color.surface_raised } else { .clear },
+    cursor: .pointer,
+    on click => click(),
+  ) {
+    Row(gap: space.xs) {
+      Words(note.title, whole: font.small.semibold, fill: true)
+      if note.pinned {
+        Icon(.pin, size: 14px, label: "Pinned", color: color.text_accent)
+      }
+    }
+    Row(gap: space.sm, font: font.caption, color: color.text_muted) {
+      Text(when)
+      Text(note.excerpt, overflow: .ellipsis, fill: true)
+    }
+  }
+}
+
+component EditorPane {
+  property note: Note?
+  property pane: Pane
+  event pane_change(pane: Pane)
+  event add()
+  event remove(note: Note)
+  event back?()
+  consume shelf
+
+  if let current = note {
+    Column(width: .fill, height: .fill, role: .main) {
+      Flow(gap: space.sm, pad: space.sm, border_bottom: color.line) {
+        IconButton(icon: .arrow_left, label: "All notes", on click => back())
+        Segments(
+          label: "Show",
+          options: Pane.cases,
+          name: p => p.title,
+          value: pane,
+          on change(p) => pane_change(p),
+        )
+        Status()
+        IconButton(
+          icon: if current.pinned { .pin_off } else { .pin },
+          label: if current.pinned { "Unpin" } else { "Pin" },
+          active: current.pinned,
+          on click => shelf.pin(current.id),
+        )
+        IconButton(icon: .trash, label: "Delete note", on click => remove(current))
+      }
+      Row(fill: true, align: .stretch) {
+        if pane != .read {
+          Scroll(fill: true) {
+            TextInput(
+              label: "Text of the note",
+              value: current.text,
+              multiline: true,
+              placeholder: "The first line is the title",
+              font: font.code,
+              pad: space.xl,
+              autofocus: true,
+              on change(text) => shelf.write(current.id, text),
+            )
+          }
+        }
+        if pane == .both { Divider(axis: .vertical) }
+        if pane != .write {
+          Scroll(fill: true) {
+            Reader(text: current.text, pad: space.xl, on change(text) => shelf.write(current.id, text))
+          }
+        }
+      }
+      Text(
+        "${current.word_count} words",
+        font: font.caption.numeric,
+        color: color.text_muted,
+        pad: space.sm,
+        border_top: color.line,
+      )
+    }
+  } else {
+    EmptyState(
+      title: "No note chosen",
+      text: "Choose one on the left, or begin a new one.",
+      icon: .notebook,
+      height: .fill,
+    ) {
+      Button(use Primary, on click => add()) { "New note" }
+    }
+  }
+}
+
+/// Whether everything is on the disk.
+component Status {
+  consume shelf
+
+  Row(fill: true, justify: .end, live: .polite, font: font.caption, color: color.text_muted) {
+    match shelf.saving {
+      case saved => Text("Saved")
+      case waiting => Text("Saving")
+      case failed(why) => Row(gap: space.sm) {
+        Text("Not saved: $why", color: color.text_danger)
+        Button(use Small, on click => await shelf.save()) { "Try again" }
+      }
+    }
+  }
+}
+
+service FakeFiles for files {
+  state written: Map<string, string> = [:]
+  property broken: bool = false
+
+  async func read(path: string) -> Result<string, FileError> =
+    if let text = written[path] { .ok(text) } else { .error(.not_found) }
+  async func write(path: string, text: string) -> Result<void, FileError> {
+    if broken { return .error(.denied) }
+    written[path] = text
+    return .ok()
+  }
+}
+
+test "writes a note and saves it a moment later" {
+  let clock = TestClock()
+  let files = FakeFiles()
+  let view = render Main() at (1200px, 800px) with { clock, files }
+  view.find(.button, "New note").click()
+  view.find(.text_field, "Text of the note").type("Milk #shop")
+  expect view.text.contains("Saving")
+  clock.advance(1s)
+  expect view.text.contains("Saved")
+  expect files.written.values == ["Milk #shop"]
+  expect view.has(.button, "shop, 1 notes")
+}
+
+test "says when it can't save" {
+  let clock = TestClock()
+  let view = render Main() at (1200px, 800px) with { clock, files: FakeFiles(broken: true) }
+  view.find(.button, "New note").click()
+  clock.advance(1s)
+  expect view.text.contains("no permission")
+}
+
+test "searches and brings a note back" {
+  let view = render Main() at (1200px, 800px) with { clock: TestClock(), files: FakeFiles() }
+  view.find(.search_field, "Search notes").type("bridge")
+  view.find(.option, "Porto in May").click()
+  view.find(.button, "Delete note").click()
+  expect view.text.contains("Nothing found")
+  view.find(.button, "Undo").click()
+  expect view.has(.option, "Porto in May")
+}
