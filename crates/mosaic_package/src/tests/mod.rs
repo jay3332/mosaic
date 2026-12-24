@@ -439,6 +439,13 @@ fn mistakes_in_manifests() {
             "`name` is missing",
             Some("name = \"app\"\nversion = \"1.0.0\""),
         ),
+        // Some editors put a mark in front, which has to stay there.
+        (
+            "\u{feff}version = \"1.0.0\"",
+            "",
+            "`name` is missing",
+            Some("\u{feff}name = \"app\"\nversion = \"1.0.0\""),
+        ),
         (
             "name = \"a\"",
             "",

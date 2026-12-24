@@ -118,7 +118,9 @@ pub struct LinkSettings {
 pub fn read_manifest(file: FileId, text: &str) -> (Manifest, Vec<Diagnostic>) {
     let (table, errors) = toml::read(file, text);
     let mut reader = Reader { text, errors };
-    let manifest = reader.manifest(&table, Span::new(file, 0, 0));
+    // The mark that some editors put in front of UTF-8 stays in front.
+    let start = if text.starts_with('\u{feff}') { 3 } else { 0 };
+    let manifest = reader.manifest(&table, Span::new(file, start, start));
     (manifest, reader.errors)
 }
 
