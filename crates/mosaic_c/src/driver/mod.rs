@@ -32,6 +32,10 @@ pub struct Build<'a> {
     pub extra: &'a [File],
     /// Libraries and objects that are linked, and arguments for the linker such as `-lm`.
     pub link: &'a [String],
+    /// Folders with headers of C libraries: `include` of `[link.x]` in `mosaic.toml`. The `sources` there belong to `extra`.
+    pub include: &'a [PathBuf],
+    /// Folders with C libraries: `folders` of `[link.x]`.
+    pub folders: &'a [PathBuf],
     /// Where compiled files are kept, for all programs of a person.
     pub cache: &'a Path,
     /// The program that is made.
@@ -99,10 +103,12 @@ impl Build<'_> {
         let flags = compiler.flags(self.options, &core);
         let mut core_flags = flags.clone();
         core_flags.extend(compiler.core_flags(self.options));
+        let mut library_flags = flags.clone();
+        library_flags.extend(self.include.iter().map(|folder| compiler.include(folder)));
         let mut units: Vec<Unit> = Vec::new();
         units.extend(self.output.files.iter().map(|file| Unit::made(file, &flags)));
-        units.extend(self.extra.iter().map(|file| Unit { includes: true, ..Unit::made(file, &flags) }));
-        units.extend(self.output.libraries.iter().map(|library| Unit { includes: true, library: Some(library), ..Unit::made(&library.file, &flags) }));
+        units.extend(self.extra.iter().map(|file| Unit { includes: true, ..Unit::made(file, &library_flags) }));
+        units.extend(self.output.libraries.iter().map(|library| Unit { includes: true, library: Some(library), ..Unit::made(&library.file, &library_flags) }));
         for name in core::sources() {
             units.push(Unit { name, text: Text::There(core.join("src").join(name)), flags: &core_flags, library: None, includes: false });
         }
@@ -128,14 +134,15 @@ impl Build<'_> {
             return Object::of(object, unit);
         }
         compiled.fetch_add(1, Ordering::Relaxed);
-        let made = cache.temporary(compiler.object_suffix());
+        // Somebody else can compile the same file now, so everything has another name until it is finished.
+        let (made, made_needed) = (cache.temporary(compiler.object_suffix()), cache.temporary("d"));
         let mut command = compiler.command();
         command.args(unit.flags);
         let mut source = None;
         match &unit.text {
             Text::Made(text) => {
                 // The name is a part of messages, so each file has a folder of its own.
-                let folder = cache.path(key, "c");
+                let folder = cache.temporary("c");
                 std::fs::create_dir_all(&folder).map_err(|e| Error::file(&folder, &e))?;
                 let path = folder.join(unit.name);
                 std::fs::write(&path, text).map_err(|e| Error::file(&path, &e))?;
@@ -147,7 +154,7 @@ impl Build<'_> {
             }
         }
         if unit.includes {
-            command.args(compiler.dependencies(&needed));
+            command.args(compiler.dependencies(&made_needed));
         }
         command.args(compiler.compile_to(&made));
         let result = output(&mut command);
@@ -157,10 +164,14 @@ impl Build<'_> {
         let done = result?;
         if !done.is_fine {
             _ = std::fs::remove_file(&made);
+            _ = std::fs::remove_file(&made_needed);
             return Err(match unit.library {
                 Some(library) => Error::Library { source: library.source.clone(), span: library.span, message: done.text },
                 None => Error::Compile { file: unit.name.to_owned(), message: done.text },
             });
+        }
+        if unit.includes {
+            cache::take(&made_needed, &needed)?;
         }
         cache::take(&made, &object)?;
         Object::of(object, unit)
@@ -169,6 +180,7 @@ impl Build<'_> {
     /// Links the program, unless it was linked before.
     fn link(&self, compiler: &Compiler, cache: &Cache, objects: &[Object]) -> Result<bool, Error> {
         let mut args = compiler.link_flags(self.options);
+        args.extend(self.folders.iter().map(|folder| compiler.link_folder(folder)));
         for library in &self.output.libraries {
             args.extend(library.options.iter().filter(|(name, _)| name == "link").map(|(_, name)| compiler.link_library(name)));
         }
@@ -183,7 +195,7 @@ impl Build<'_> {
         if !is_there {
             let made = cache.temporary("program");
             let mut command = compiler.command();
-            command.args(objects.iter().map(|o| &o.path)).args(&args).args(compiler.link_to(&made));
+            command.args(objects.iter().map(|o| &o.path)).args(compiler.link_to(&made)).args(&args);
             let done = output(&mut command)?;
             if !done.is_fine {
                 _ = std::fs::remove_file(&made);

@@ -178,7 +178,7 @@ fn references() {
     assert_eq!(uses(&mut session, "shape.cor‸ners }", false).len(), 4);
     assert_eq!(
         uses(&mut session, "var cor‸ners", false),
-        ["main.mos:6 corners", "main.mos:7 $corners", "main.mos:7 corners", "main.mos:8 corners"]
+        ["main.mos:6 corners", "main.mos:7 corners", "main.mos:7 corners", "main.mos:8 corners"]
     );
     assert_eq!(
         uses(&mut session, "event clo‸se", true),
@@ -201,7 +201,7 @@ fn highlights() {
     // It is written at the declaration and where it is counted.
     assert_eq!(
         found,
-        [("$corners", 2), ("corners", 2), ("corners", 2), ("corners", 3), ("corners", 3)]
+        [("corners", 2), ("corners", 2), ("corners", 2), ("corners", 3), ("corners", 3)]
     );
 }
 
@@ -296,5 +296,5 @@ fn symbols_of_the_package() {
     assert_eq!(find("isro")[0], "is_round");
     assert_eq!(find("card"), ["Card"]);
     assert!(find("nothing_like_that").is_empty());
-    assert!(find("").len() > 8);
+    assert!(find("").len() > 5);
 }

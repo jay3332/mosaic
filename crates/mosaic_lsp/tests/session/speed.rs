@@ -15,7 +15,7 @@ fn module(i: usize) -> String {
     format!(
         r#"//! Module {i}.
 import part_{other}.{{Item{other}, make_{other}}}
-import part_{far}.{{size_{far}}}
+import part_{far}.{{make_{far}, size_{far}}}
 
 /// What module {i} is about.
 export struct Item{i} {{
@@ -33,11 +33,11 @@ export func size_{i}(item: Item{i}) -> int {{
     if part.is_empty {{ continue }}
     total += part.count
   }}
-  return total + item.title.count
+  return total + item.title.count + size_{far}(make_{far}("a"))
 }}
 
 export func both_{i}() -> string {{
-  let next = make_{other}("$i")
+  let next: Item{other} = make_{other}("$i")
   return "${{next.title}} ${{next.count}}"
 }}
 

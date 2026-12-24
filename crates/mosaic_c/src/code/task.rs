@@ -94,10 +94,15 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
         let cancel = write_cancel(&mut text, name, &frame, &task.ends);
         let drop = drop_result(&mut fun, shape.ret);
         let (at, size) = if has_result { (format!("offsetof({frame}, result)"), format!("sizeof({result})")) } else { ("0".into(), "0".into()) };
-        _ = writeln!(text, "static const mos_task_kind {name}_kind = {{sizeof({frame}), {at}, {size}, {name}_run, {cancel}, {drop}}};");
+        _ = writeln!(text, "static const mos_task_kind {} = {{sizeof({frame}), {at}, {size}, {name}_run, {cancel}, {drop}}};", kind_name(shape));
         fun.write_start(&mut text, shape, &params, &head, has_result);
         return Made { text, needs: fun.needs, problems: fun.problems };
     }
+}
+
+/// The name of what the core knows about a task. A function value has a kind of its own.
+fn kind_name(shape: &Shape) -> String {
+    format!("{}{}_kind", shape.name, if shape.value.is_some() { "_task" } else { "" })
 }
 
 /// Writes the function that ends what is alive at each wait, and gives its name.
@@ -139,7 +144,7 @@ fn drop_result(fun: &mut Fun, ty: TyId) -> String {
 impl<'p> Fun<'_, 'p> {
     /// The function that others call: puts the arguments into the struct and runs until the first wait.
     fn write_start(&mut self, text: &mut String, shape: &Shape<'p>, params: &[(mosaic_ir::LocalId, String)], head: &str, has_result: bool) {
-        let mut fields = format!(".task = {{.kind = &{}_kind}}", shape.name);
+        let mut fields = format!(".task = {{.kind = &{}}}", kind_name(shape));
         if let (Some(ty), true) = (shape.value, shape.captures > 0) {
             let ty = self.cx.ty(&mut self.needs, ty).to_owned();
             _ = write!(fields, ", .fn = {ty}_keep(({ty})fn)");

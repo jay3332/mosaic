@@ -2,7 +2,7 @@
 
 use mosaic_base::Span;
 
-use super::{App, Args, Dimension, Explore, JsonOp, Mono, Service, Token};
+use super::{App, Args, Dimension, Explore, JsonOp, Mono, Service, Test, Token};
 use crate::{
     CellId, Code, CompId, ContextId, Expr, ExprKind, ExternId, Func, FuncId, GlobalId, Iter,
     KernelId, LocalId, RefinedId, ServiceId, Stmt, StmtKind, Ty, TyId, View,
@@ -64,6 +64,19 @@ impl<'m, 'a> Rewrite<'m, 'a> {
         }
     }
 
+    /// What stands around a test. Its function is done already.
+    pub fn test(&mut self, t: &mut Test) {
+        self.at = t.span;
+        for (service, code) in &mut t.services {
+            VisitorMut::service_id(self, service);
+            VisitorMut::code(self, code);
+        }
+        for (context, code) in &mut t.contexts {
+            VisitorMut::context_id(self, context);
+            VisitorMut::code(self, code);
+        }
+    }
+
     pub fn explore(&mut self, x: &mut Explore) {
         self.at = x.span;
         let comp = x.comp;
@@ -71,9 +84,6 @@ impl<'m, 'a> Rewrite<'m, 'a> {
         for d in x.vary.iter_mut().chain(&mut x.across) {
             let d: &mut Dimension = d;
             write::walk_dimension(self, comp, d);
-        }
-        if let Some(judge) = &mut x.judge {
-            VisitorMut::code(self, judge);
         }
     }
 

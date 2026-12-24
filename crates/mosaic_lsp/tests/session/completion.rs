@@ -29,7 +29,7 @@ export component PlantCard {
   Text(plant.name)
 }
 
-export template Quiet for Button { set radius = 2px }
+export template Hushed for Button { set radius = 2px }
 
 export const greenest = #00ff00
 "#;
@@ -200,8 +200,9 @@ fn views_know_their_arguments() {
         ("component A { But‸ }", "Button"),
         ("component A { Row { Te‸ } }", "Text"),
         ("component A { Row(ga‸) { } }", "gap"),
-        ("component A { Row(gap: ‸) { } }", "space.none"),
-        ("component A { Row(gap: s‸) { } }", "space.sm"),
+        ("component A { Row(gap: ‸) { } }", "space.xxs"),
+        ("component A { Row(gap: ‸, padding: space.lg) { } }", "space.lg"),
+        ("component A { Row(gap: s‸) { } }", "space.xs"),
         ("component A { Row(align: .‸) { } }", "start"),
         ("component A { Button(on ‸) { \"a\" } }", "click"),
         ("component A { Button(on cl‸) { \"a\" } }", "click"),
@@ -315,7 +316,7 @@ fn templates_and_settings_are_known() {
     let mut editor = Editor::new();
     let list = editor.complete("component A { Button(use ‸) { \"a\" } }");
     assert!(list.has("Primary"), "{:?}", list.labels());
-    assert!(list.accept("Quiet").starts_with("import garden.{Quiet}"));
+    assert!(list.accept("Hushed").starts_with("import garden.{Hushed}"));
     let list = editor.complete("template Loud for Button { set ‸ }");
     assert!(list.has("radius") && list.has("background"), "{:?}", list.labels());
     let list = editor.complete("component A { Text(\"a\") }\napp Small { ‸ }");
@@ -328,7 +329,7 @@ fn a_trigger_asks_only_where_little_fits() {
     let list = editor.complete_after("func f() { let a = ‸ }", Some(" "));
     assert!(list.items.is_empty(), "anything fits here: {:?}", list.labels());
     let list = editor.complete_after("component A { Row(gap: ‸) { } }", Some(" "));
-    assert_eq!(list.first(), "space.none");
+    assert_eq!(list.first(), "space.xxs");
     let list = editor.complete_after("component A { Button(on ‸) { \"a\" } }", Some(" "));
     assert_eq!(list.first(), "click");
     let list = editor.complete_after("func f(name: string) {}\nfunc g() { f(‸) }", Some("("));

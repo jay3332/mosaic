@@ -63,7 +63,7 @@ fn positions_count_utf16() {
     let uri = session.uri.clone();
     let one = &list(&session.client.diagnostics[&uri], "diagnostics")[0];
     let range = one.get("range").expect("a range").clone();
-    assert_eq!(slice(start, &range), "1");
+    assert_eq!(slice(start, &range), "\"👩‍👩‍👧 ä 🌱\" + 1");
     // Three changes in one message, each in what the ones before it have left.
     let mut now = start.to_owned();
     let mut changes = Vec::new();

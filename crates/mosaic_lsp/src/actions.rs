@@ -14,7 +14,7 @@ use crate::hints::can_be_written;
 use crate::protocol::{Problem, Reply, read_range, text_edit};
 use crate::question::Question;
 use crate::rename::workspace_edit;
-use crate::walk::{Node, parts, visit};
+use crate::walk::{Node, parts, path_to, visit};
 
 /// The kinds of actions, as the protocol names them.
 pub const KINDS: &[&str] = &[
@@ -287,7 +287,9 @@ impl Actions<'_> {
         let Some(children) = &call.children else {
             return;
         };
-        if let (Some(first), Some(last)) = (children.stmts.first(), children.stmts.last()) {
+        if let (Some(first), Some(last)) = (children.stmts.first(), children.stmts.last())
+            && (children.stmts.len() == 1 || has_room(question, view, call))
+        {
             let inside = first.span.to(last.span);
             let old = self.analysis.text(inside);
             let shift = i64::from(self.column(view.span)) - i64::from(self.column(first.span));
@@ -346,6 +348,25 @@ fn view_at<'a>(
         });
     }
     found
+}
+
+/// Whether several views can stand in the place of one: it is among the children of another.
+fn has_room(question: &Question, view: &Expr, call: &Call) -> bool {
+    let name = Node::Expr(&call.callee).name().map(|(_, span)| span);
+    let path = name.and_then(|name| path_to(&question.parsed().module, name));
+    let path = path.unwrap_or_default();
+    let mut above = path.iter().rev();
+    above.find(|node| matches!(node, Node::Expr(e) if e.span == view.span));
+    let around = above.find_map(|node| match node {
+        Node::Expr(e) => match e.kind {
+            ExprKind::Call(_) => Some(true),
+            ExprKind::If(_) | ExprKind::Match(_) | ExprKind::Block(_) => None,
+            _ => Some(false),
+        },
+        Node::Member(_) | Node::Func(_) | Node::Item(_) | Node::Arg(_) => Some(false),
+        _ => None,
+    });
+    around == Some(true)
 }
 
 /// Which lines after the first one can be moved.
