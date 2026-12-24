@@ -78,40 +78,47 @@ the same narrow edge. Without shadows (`shadows: 0`) the texture isn't made.
 
 ## Numbers
 
-What it adds to a program for Linux with x86-64, in kB, with fat LTO, one codegen unit, `panic = "abort"`, stripped. Each line contains the one it is
-compared with:
+What it adds to a program for Linux with x86-64, in kB, with fat LTO, one codegen unit, `panic = "abort"`, stripped:
 
 | | `opt-level = 3` | `opt-level = "s"` |
 | --- | ---: | ---: |
 | A scene that is only kept and asked what is at a point | 99 | 77 |
-| `Painter` for it | 257 | 189 |
-| `GpuPainter` for it, without `Painter` | 218 | 170 |
-| `GpuPainter`, if `Painter` is there already | 67 | 61 |
-| glTF, with PNG and JPEG | 278 | 207 |
+| `Painter`, on top of that | 257 | 189 |
+| `GpuPainter` instead of `Painter` | 218 | 170 |
+| `GpuPainter`, if `Painter` is there too | 67 | 61 |
+| glTF, with PNG and JPEG, on top of `Painter` or `GpuPainter` | 278 | 207 |
 | WebP in it | 82 | 50 |
 
 The lines for `GpuPainter` don't count `mosaic_gpu`, which most programs with a window have anyway. Without the features `gpu` and `gltf` nothing of them
 is built. Materials, meshes, movement and particles belong to the first two lines, because a scene can't know what isn't used in it.
 
 `cargo run --release -p mosaic_3d --example bench card` paints with a device that takes everything and does nothing, so this is what the crate itself needs
-for each frame. The middle of 51 frames on one core of a shared 2.1 GHz Xeon that was busy with other work:
+for each frame. The middle of 51 frames on one core of a virtual machine with four cores of a 2.1 GHz Xeon. Little else was running, but others share the
+processor:
 
 | Scene | Draw calls | Bytes sent | Nothing changes | Something moves |
 | --- | ---: | ---: | ---: | ---: |
-| 14 balls | 2 | 7 kB | 0.01 ms | 0.01 ms |
-| Six kinds of lights | 6 | 5 kB | 0.01 ms | 0.01 ms |
+| 14 balls in the sun | 2 | 7 kB | 0.01 ms | 0.01 ms |
+| A point, a spot and a rectangle of light | 6 | 5 kB | 0.01 ms | 0.01 ms |
 | Fire, smoke, confetti and an arm that bends | 59 | 51 kB | 0.11 ms | 0.10 ms |
-| 1,024 boxes, each a thing of its own | 1 | 127 kB | 0.21 ms | 0.27 ms |
-| 10,000 boxes, each a thing of its own | 1 | 1.2 MB | 4.1 ms | 5.1 ms |
+| 1,024 boxes, each a thing of its own | 1 | 127 kB | 0.20 ms | 0.26 ms |
+| 10,000 boxes, each a thing of its own | 1 | 1.2 MB | 3.7 ms | 4.1 ms |
+
+What moves casts a shadow only among the boxes. Nobody has measured a real graphics card yet.
 
 A picture of 1920 by 1080 pixels with `MEDIUM` takes 88 MB of textures: 66 MB for four samples and their distances, 16 MB for shadows' distances, 4 MB for a
-texture that nobody looks at (see the report), and 1 MB for what is around.
+texture of colors that nobody looks at, because `Device` has no passes without one, and 1 MB for what is around.
 
 `bench` without `card` measures `Painter`. 960 by 600 pixels on the same machine, in milliseconds, with one thread and with four:
 
-TIMES
+| Scene | `LOW` | `MEDIUM` | `HIGH` |
+| --- | ---: | ---: | ---: |
+| 14 balls in the sun | 402, 106 | 562, 135 | 700, 191 |
+| A point, a spot and a rectangle of light | 296, 71 | 675, 166 | 1056, 296 |
+| Glass, holes, reliefs | 410, 94 | 542, 132 | 650, 158 |
+| Particles and an arm | 440, 115 | 594, 152 | 770, 217 |
 
-What an environment looks like for rough surfaces is computed when it is seen first. That takes about 50 ms on one core.
+What an environment looks like for rough surfaces is computed when it is seen first. That takes 40 to 55 ms on one core, and 15 to 25 ms on four.
 
 ## Tests
 
