@@ -96,6 +96,7 @@ impl<'a> Body<'_, 'a> {
                 .index
                 .argument(at, arg.name.is_some(), &sig.params[param]);
         }
+        self.arguments_here(sig, given, &by);
         if let Some(place) = in_place_of {
             self.misplaced(sig, place, &moved);
         }

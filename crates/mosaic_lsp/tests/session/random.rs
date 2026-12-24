@@ -158,7 +158,8 @@ fn run(seed: u64, rounds: usize) {
         let mut at = 0;
         for _ in 0..=random.next(3) {
             let start = random.place(&text);
-            let mut end = start + random.next(if random.next(8) == 0 { 60 } else { 6 });
+            let most = if random.next(8) == 0 { 60 } else { 6 };
+            let mut end = start + random.next(most);
             while !text.is_char_boundary(end.min(text.len())) {
                 end += 1;
             }
