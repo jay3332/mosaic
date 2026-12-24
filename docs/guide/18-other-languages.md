@@ -92,7 +92,7 @@ export component App {
 
 ![A map, and below it two numbers](map.png)
 
-There is an `impl` for each system on which it exists. Elsewhere you need another way, and `mosaic check` tells you which systems of your `app` are missing.
+There is an `impl` for each system on which it exists. For the others you need another way, such as a picture or a list of addresses: `match system.platform() { … }` chooses.
 
 ## The other way round
 

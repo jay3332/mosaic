@@ -60,27 +60,26 @@ export component BookList {
 | `@Observable`, `@StateObject` | `service` | [10](10-shared-state.md) |
 | `@Environment`, `.environment` | `consume`, `provide`, `context` | [10](10-shared-state.md) |
 | `@AppStorage` | `storage` in a service | [10](10-shared-state.md) |
-| `@FocusState` | A `handle`, for focus and scrolling | [9](09-input.md) |
-| `HStack`, `VStack`, `ZStack` | `Row`, `Column`, `Stack` | [2](02-views.md) |
+| `@FocusState` | `id: "name"`, and `focus.to("name")` | [9](09-input.md) |
+| `HStack`, `VStack`, `ZStack` | `Row`, `Column`, `Box` | [2](02-views.md) |
 | `Spacer()` | `Spacer()`, or `fill: true` on the view that should grow | [7](07-layout.md) |
 | `LazyVStack` | `Column(lazy: true)` in a `Scroll` | [6](06-lists.md) |
 | `LazyVGrid`, `Grid` | `Grid` | [7](07-layout.md) |
 | `ForEach(items) { … }` | `for item in items key item.id { … }` | [6](06-lists.md) |
 | `.padding().background()` | `pad: …, background: …` as arguments, in any order | [7](07-layout.md) |
-| `ViewModifier`, `ButtonStyle` | `style`, and `use` | [8](08-look.md) |
-| `@ViewBuilder content` | `slot children` | [5](05-components.md) |
+| `ViewModifier`, `ButtonStyle` | `template`, and `use` | [8](08-look.md) |
+| `@ViewBuilder content` | `property children: View` | [5](05-components.md) |
 | `GeometryReader` | `self.width` | [7](07-layout.md) |
 | `NavigationStack`, `NavigationLink` | `route` in the `app`, and `Link` | [12](12-screens.md) |
 | `.sheet`, `.alert`, `.popover` | `if … { Sheet(…) }`, `Dialog`, `Popover` | [12](12-screens.md) |
-| `.task { … }` | `on mount { … }`, or `async computed` | [11](11-async.md) |
+| `.task { … }` | `mount { … }`, or `async computed` | [11](11-async.md) |
 | `.onChange(of: x)` | `watch x { … }` | [11](11-async.md) |
-| `withAnimation`, `.animation` | `animate`, and `transition` for what comes and goes | [13](13-motion.md) |
+| `withAnimation`, `.animation` | `animate`, and `enter` and `exit` for what comes and goes | [13](13-motion.md) |
 | `matchedGeometryEffect` | `shared` | [13](13-motion.md) |
 | `Canvas`, `Layout` | `draw`, `layout` | [16](16-drawing.md) |
 | `UIViewRepresentable` | `platform` | [18](18-other-languages.md) |
-| `#Preview` | `preview` | [14](14-tests.md) |
 | XCTest, ViewInspector | `test`, `render`, `view.find` | [14](14-tests.md) |
-| `guard let x else { return }` | `guard let x = … else { return }` | [4](04-values.md) |
+| `guard let x else { return }` | `let x = … else { return }` | [4](04-values.md) |
 | `switch` | `match`, which also gives a value | [4](04-values.md) |
 
 ## What works differently

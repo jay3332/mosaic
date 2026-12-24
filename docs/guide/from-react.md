@@ -59,23 +59,23 @@ export component BookList {
 | `useCallback`, `memo` | Nothing. You don't need them | |
 | `useEffect` to follow a value | `watch value { … }` | [11](11-async.md) |
 | `useEffect` for loading | `async computed` | [11](11-async.md) |
-| `useEffect(…, [])` | `on mount { … }`, and `on unmount { … }` | [5](05-components.md) |
-| `useRef` for an element | A `handle`, for focus and scrolling | [9](09-input.md) |
+| `useEffect(…, [])` | `mount { … }`, and `defer` in it for what has to be done at the end | [11](11-async.md) |
+| `useRef` for an element | `id: "name"`, and `focus.to("name")` | [9](09-input.md) |
 | `useRef` for a value | `state`. Changing one that no view reads updates nothing | [3](03-state.md) |
 | `useContext`, `createContext` | `context`, `provide`, `consume` | [10](10-shared-state.md) |
 | Redux, Zustand, Jotai | `service` | [10](10-shared-state.md) |
 | React Query, SWR | `async computed` in a service | [11](11-async.md) |
 | React Router | `route` in the `app`, and `Link` | [12](12-screens.md) |
-| `children` | `slot children`, and `children` where they belong | [5](05-components.md) |
-| Render props | A slot with parameters | [5](05-components.md) |
+| `children` | `property children: View` | [5](05-components.md) |
+| Render props | A property such as `row: (Book) -> View` | [language](../design/language.md#7-components) |
 | `{ok && <A/>}` | `if ok { A() }` | [2](02-views.md) |
 | `{list.map(x => <A key={x.id}/>)}` | `for x in list key x.id { A() }` | [6](06-lists.md) |
 | Suspense, `isLoading` | `case loading` in a `match` | [11](11-async.md) |
-| `createPortal` | `Dialog`, `Popover`, `Tooltip`, or `Layer` | [12](12-screens.md) |
-| CSS files, Tailwind, `styled` | Arguments, `style`, and the tokens of a theme | [8](08-look.md) |
+| `createPortal` | `Dialog`, `Popover`, `MenuButton` and others, which come to the front by themselves | [12](12-screens.md) |
+| CSS files, Tailwind, `styled` | Arguments, `template`, and the tokens of a theme | [8](08-look.md) |
 | `:hover` | `when hovered { … }` | [8](08-look.md) |
 | Media queries | `if self.width < 600px { … }` | [7](07-layout.md) |
-| Framer Motion | `animate`, `transition`, `shared` | [13](13-motion.md) |
+| Framer Motion | `animate`, `enter`, `exit`, `shared` | [13](13-motion.md) |
 | Testing Library | `test`, `render`, `view.find` | [14](14-tests.md) |
 | TypeScript | It is part of the language, and also true while the program runs | [4](04-values.md) |
 
