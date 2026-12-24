@@ -9,7 +9,7 @@ import { laid, single } from './pieces.mjs';
 
 const POSTER = ['web, macos, windows,', 'linux, ios, android,', 'terminal'];
 
-export function landing({ root, command, repository, highlight, href }) {
+export function landing({ root, command, repository, highlight, href, picture }) {
   const folder = join(root, 'site/programs');
   const program = name => readFileSync(join(folder, `${name}.mos`), 'utf8').trimEnd().split('\n');
   const color = lines => highlight(lines.join('\n'), 'mosaic').split('\n');
@@ -58,7 +58,8 @@ ${corner('slim')}
 <div class="t in c x3"><h2 class=say>And this is a promise.</h2></div>
 <div class="t c ends x4"><p class=claim>Nothing sticks out, and no name is cut without a sign. At every width from 320 to 7680 pixels, for every name there is.</p>
 <p>The compiler proves it, or answers with an example for which it fails and a change that repairs it. This part, the prover, is being written.</p></div>
-<div class="t pic"></div>
+<figure class="t pic">${picture('row', 'Three rows, the first 480 pixels wide, the second 400 and the third 320. Each has a round picture with initials, a name and a blue button. In the first row the name is whole, in the others it ends in three dots.')}
+<figcaption>The program above, painted by Mosaic’s own engine: one name at 480, 400 and 320 pixels. The command can’t do that for you yet.</figcaption></figure>
 </section>
 <section class=f aria-label="Mistakes">
 <pre class="t big b1">onClick: save</pre>

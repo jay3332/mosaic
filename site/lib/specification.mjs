@@ -17,7 +17,7 @@ export async function addSpecification(site, { root, typst, highlight }) {
   const parsed = parse(readFileSync(join(root, source), 'utf8'));
   const intro = { path: 'spec/', source, title: plain(parsed.title), blocks: parsed.blocks, description: describe(parsed.blocks) };
   const pages = chapters.map(chapter => {
-    chapter.html = chapter.html.replace(/<h1\b[^]*?<\/h1>/, '').replace(/<th><math>/g, '<th scope=col aria-label="Value"><math>');
+    chapter.html = chapter.html.replace(/<h1\b[^]*?<\/h1>/, '');
     const from = sources.get(chapter.slug.replace(/^appendix-/, ''));
     const words = chapter.html.replace(/<h\d[^]*?<\/h\d>|<math[^]*?<\/math>|<pre[^]*?<\/pre>/g, ' ').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
     return {

@@ -28,7 +28,7 @@ You see `25:00`, large and in the middle of the window.
 
 `25min` is a `Duration`, a length of time, and `clock_text()` writes it the way a clock does. `font.display` is the largest font of the theme. With `.numeric`, all digits are equally wide, so nothing jumps when the time begins to run.
 
-Leave the window open. It follows each time you save. For other commands, open a second terminal.
+Leave the window open, because it follows each time you save. For other commands, open a second terminal.
 
 ## Count the seconds
 
@@ -84,7 +84,7 @@ Press "Start", and the seconds go by. Press "Pause", and they stop. "Start again
 - `consume clock` says that this component uses the clock. Time comes from outside of the program, as files and the network do, and what comes from outside is a [service](../../docs/guide/10-shared-state.md).
 - `watch is_running { … }` runs its block each time `is_running` has changed. `while` repeats what is in it as long as the clock is running and (`&&`) time is left.
 - `await clock.sleep(1s)` waits for a second. Only this block waits. The rest of the program goes on, so you can press "Pause" in the meantime. [Time and network](../../docs/guide/11-async.md) has more about waiting.
-- `autofocus: true` gives the keyboard to this button. Then the space bar starts and pauses, and nobody has to look for the mouse.
+- `autofocus: true` gives the keyboard to this button. Then the space bar starts and pauses, and nobody has to look for the mouse. At `0:00` nothing is left to continue, so `disabled` turns the button off.
 
 `fill: true` makes the `Box` as high as the window, and it keeps the column in its middle. `width: .fill` together with `max_width: 320px` means: as wide as there is room, but never wider than that. So it fits on a phone too. If a window is too low for everything, as on a phone held sideways, the `Scroll` lets you reach the rest.
 
@@ -322,7 +322,7 @@ You see "Work" above the time. When the time is over, there is "Rest", with `5:0
 - Two functions change the phase. `begin` takes the place of `start_again`, and the `watch` calls `finish` when its loop is over.
 - The next phase doesn't start by itself. Maybe you want to finish a sentence first, and a rest that runs while you still write isn't one.
 - `phase is .work` asks which case it is. The second button has two names, but in both phases it puts work on the clock.
-- The first button is never turned off any more, because after one phase comes another. That helps people without a mouse: a button that is turned off loses the keyboard, and they have to find their way back.
+- The first button is never turned off any more, because after one phase comes another. That helps people without a mouse: a button that is turned off loses the keyboard.
 - `live: .polite` has the title read aloud when it changes. The time doesn't have it, because nobody wants to hear a number every second.
 - If you add a phase one day, `mosaic check` shows you each `match` that has no answer for it.
 

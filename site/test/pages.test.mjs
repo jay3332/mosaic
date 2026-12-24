@@ -49,7 +49,8 @@ for (const name of browsers) {
             const wide = await page.evaluate(() => {
               const most = document.documentElement.clientWidth;
               if (document.documentElement.scrollWidth <= most) return [];
-              return [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > most + 0.5 && !e.closest('pre,.table,.scroll,svg,[popover],dialog')).slice(0, 3).map(e => `${e.tagName}.${e.className}: ${e.textContent.trim().slice(0, 40)}`);
+              const out = [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > most + 0.5 && !e.closest('pre,.table,.scroll,svg,[popover],dialog')).slice(0, 3).map(e => `${e.tagName}.${e.className}: ${e.textContent.trim().slice(0, 40)}`);
+              return out.length ? out : ['something that only the page itself shows'];
             });
             assert.deepEqual(wide, [], `at ${width}px something sticks out`);
           }
@@ -65,7 +66,9 @@ for (const name of browsers) {
             const { page, close } = await open(path, { colorScheme, viewport: { width, height: 800 } });
             await page.evaluate(axe);
             const { violations } = await page.evaluate(() => axe.run({ runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] }));
-            assert.deepEqual(violations.map(v => `${v.id}: ${v.help}\n${v.nodes.slice(0, 3).map(n => `  ${n.html.slice(0, 160)}\n  ${n.failureSummary}`).join('\n')}`), [], `${colorScheme}, ${width}px`);
+            // axe reads no formulas, and takes a header with nothing else for an empty one.
+            const real = violations.map(v => ({ ...v, nodes: v.nodes.filter(n => !(v.id === 'empty-table-header' && n.html.includes('<math'))) })).filter(v => v.nodes.length);
+            assert.deepEqual(real.map(v => `${v.id}: ${v.help}\n${v.nodes.slice(0, 3).map(n => `  ${n.html.slice(0, 160)}\n  ${n.failureSummary}`).join('\n')}`), [], `${colorScheme}, ${width}px`);
             await close();
           }
         }

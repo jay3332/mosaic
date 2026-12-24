@@ -12,6 +12,8 @@
 --code:light-dark(#F6F7FA,#171A29);--ck:light-dark(#4042C4,#A9ABFF);--ct:light-dark(#10112A,#fff);--cs:light-dark(#1F7A3D,#74CB8D);--cn:light-dark(#8A3F92,#CB97D3);--ce:light-dark(#A8326F,#E79AC4);
 --g:2px;--pad:18px;--title:44px;--say:26px;--text:17px;--pre:13px}
 [data-theme=light]{color-scheme:light}[data-theme=dark]{color-scheme:dark}
+.night,[data-theme=dark] .day{display:none}[data-theme=dark] .night{display:block}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]) .day{display:none}:root:not([data-theme=light]) .night{display:block}}
 @media(min-width:480px){:root{--title:56px}}
 @media(min-width:768px){:root{--pad:20px;--title:68px;--pre:14px}}
 @media(min-width:1200px){:root{--pad:24px;--title:80px;--text:18px;--pre:14.5px}}

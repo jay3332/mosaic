@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { attribute, escape } from './highlight.mjs';
 import { inlines, plain } from './markdown.mjs';
+import { picture } from './pictures.mjs';
 import { mark, piece } from './pieces.mjs';
 
 /** The parts of the site, in the order of the bar at the top. The specification is part of the reference there. */
@@ -101,7 +102,7 @@ ${foot(page, href)}
   const anchor = title => title.toLowerCase().replace(/[^a-z]+/g, '-');
 
   const page = (page, content, { href }) => {
-    if (page.kind === 'landing') return frame(page, page.body({ root, command, repository, highlight, href }), { href, title: page.title, landing: true });
+    if (page.kind === 'landing') return frame(page, page.body({ root, command, repository, highlight, href, picture: (name, text) => picture(join(root, 'site/files'), name, text, href) }), { href, title: page.title, landing: true });
     const first = page.section?.groups[0].pages[0] === page;
     const word = page.kindName ?? (page.number && page.path.startsWith('guide/') ? `Chapter ${page.number}` : page.kind === 'program' ? count(page) : (page.kind ?? page.severity ?? (first ? '' : (page.section?.groups.find(g => g.pages.includes(page))?.title ?? ''))));
     const long = page.title.length > 22;
