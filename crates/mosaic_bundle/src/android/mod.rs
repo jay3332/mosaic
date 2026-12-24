@@ -99,6 +99,7 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
             .with("minSdkVersion", OLDEST)
             .with("targetSdkVersion", NEWEST),
     );
+    let has_location = app.permissions.iter().any(|p| p.0 == Permission::Location);
     for (permission, _) in &app.permissions {
         let names: &[&str] = match permission {
             Permission::Internet => &["INTERNET"],
@@ -123,7 +124,13 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
         // What was asked for in older versions of Android.
         let older: &[(&str, u32)] = match permission {
             Permission::Photos => &[("READ_EXTERNAL_STORAGE", 32)],
-            Permission::Bluetooth => &[("BLUETOOTH", 30), ("BLUETOOTH_ADMIN", 30)],
+            Permission::Bluetooth if has_location => &[("BLUETOOTH", 30), ("BLUETOOTH_ADMIN", 30)],
+            // Finding other devices could have told where the phone is.
+            Permission::Bluetooth => &[
+                ("BLUETOOTH", 30),
+                ("BLUETOOTH_ADMIN", 30),
+                ("ACCESS_FINE_LOCATION", 30),
+            ],
             _ => &[],
         };
         for (name, last) in older {
@@ -136,7 +143,8 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
             Permission::Camera => &["camera", "camera.autofocus"],
             Permission::Microphone => &["microphone"],
             Permission::Location => &["location"],
-            Permission::Bluetooth => &["bluetooth"],
+            Permission::Bluetooth if has_location => &["bluetooth"],
+            Permission::Bluetooth => &["bluetooth", "location"],
             _ => &[],
         };
         for part in parts {
@@ -493,6 +501,33 @@ mod tests {
     fn devices_without_a_part_get_the_app_too() {
         let has = in_manifest(|app| app.permissions = vec![(Permission::Camera, String::new())]);
         assert!(has("android.hardware.camera") && has("android.hardware.camera.autofocus"));
+    }
+
+    #[test]
+    fn bluetooth_finds_devices_on_older_versions() {
+        let counts = |permissions: &[Permission]| {
+            let app = App {
+                permissions: permissions.iter().map(|p| (*p, String::new())).collect(),
+                ..App::new("To-do", "com.example.todo", "1.2")
+            };
+            let resources = Resources::new(&app).unwrap();
+            let data = manifest(&app, "com.example.todo", "todo", &resources).proto();
+            let count = |text: &str| {
+                data.windows(text.len())
+                    .filter(|w| *w == text.as_bytes())
+                    .count()
+            };
+            [
+                count("android.permission.ACCESS_FINE_LOCATION"),
+                count("maxSdkVersion"),
+                count("android.hardware.location"),
+            ]
+        };
+        assert_eq!(counts(&[Permission::Bluetooth]), [1, 3, 1]);
+        assert_eq!(
+            counts(&[Permission::Bluetooth, Permission::Location]),
+            [1, 2, 1]
+        );
     }
 
     #[test]
