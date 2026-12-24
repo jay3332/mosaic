@@ -437,6 +437,8 @@ const shown = new Map;
 /** The last program without errors, as the generator made it. @type {import('../compiler/index.js').Page | undefined} */
 let made;
 let isAllowed = false;
+/** Nothing begins by itself after the page has stopped, until somebody wants it to. */
+let isCareful = wasStuck;
 
 const tabs = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('[role=tab]')]);
 /** @param {string} name @param {boolean} [isFocused] */
@@ -543,16 +545,23 @@ const showProgram = answer => {
     // Somebody else's program isn't ours to start: it could be a loop that never ends, and in some browsers the page would stop with it, before anybody could
     // read what it is. It could also look like something that it isn't.
     else if (now.isForeign && !isAllowed) preview.explain('This program came with the link. Have a look at it, and run it if you like. It can reach nothing outside of its frame.', { name: 'Run', do: runAgain });
-    else if (wasStuck()) preview.explain("This program didn't answer the last time.", { name: 'Run anyway', do: runAgain });
-    else preview.run(page, theme.isDark);
+    else if (isCareful) preview.explain('The page stopped the last time that a program ran. If it was this one, look for a loop that never ends.', { name: 'Run', do: runAgain });
+    else run(page);
   } else if ('reason' in answer) preview.explain(sentence(answer), undefined, true);
   else if (preview.isRunning) preview.state('As it was before the errors');
   else preview.explain('The program runs here when it has no errors.', undefined, true);
 };
+/** @param {string} page */
+const run = page => {
+  // Before anything can go wrong.
+  keep();
+  preview.run(page, theme.isDark);
+};
 const runAgain = () => {
   if (!made) return;
   isAllowed = true;
-  preview.run(made.page, theme.isDark);
+  isCareful = false;
+  run(made.page);
 };
 
 // ---- The address

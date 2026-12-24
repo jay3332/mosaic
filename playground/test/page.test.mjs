@@ -29,7 +29,8 @@ attempt('session', () => sessionStorage.length);
 attempt('cookie', () => document.cookie);
 attempt('address', () => { top.location.href = 'http://127.0.0.1:1/'; return 'x' });
 attempt('window', () => window.open('about:blank').name);
-attempt('worker', () => new Worker(URL.createObjectURL(new Blob(['1']))) && 'x');
+// This gives a worker at first, and the rules stop it when it begins.
+new Worker(URL.createObjectURL(new Blob(['postMessage(1)']))).onmessage = () => say('worker', 'worked');
 fetch(new URL('/index.html', 'SERVER')).then(() => say('network', 'worked'), () => say('network', 'failed'));
 new Image().src = 'SERVER/stolen.png';
 const other = document.body.appendChild(document.createElement('iframe'));
@@ -63,7 +64,8 @@ before(async () => {
   let first;
   server = await serve({ first: (path, answer) => (asked.push(path), first(path, answer)) });
   first = withPages({ ...pages, harm: script(attempts.replaceAll('SERVER', server.address.slice(0, -1))) });
-  browser = await chromium.launch();
+  // As on a desktop: there a frame without an origin of ours has a process of its own. The small Chromium of Playwright has it only when it is asked.
+  browser = await chromium.launch({ args: ['--site-per-process'] });
 });
 after(async () => {
   await browser?.close();
@@ -117,7 +119,7 @@ test('there is a program to begin with, in color, and nothing is wrong with it',
   assert.equal(await page.textContent('#name'), 'First program');
   assert.ok(await page.locator('.copy .k').count() > 3);
   // The copy has the same words as the text field that lies over it.
-  assert.equal((await page.locator('.copy').innerText()).replace(/\n+$/, ''), (await textOf(page)).trimEnd());
+  assert.equal((await page.locator('.copy .row').allTextContents()).join('\n').trimEnd(), (await textOf(page)).trimEnd());
   await page.done();
 });
 
@@ -294,7 +296,7 @@ test('the link has the whole program in it, and opening it loses nothing', optio
 });
 
 test('broken links are said to be broken', options, async () => {
-  for (const [hash, words] of /** @type {const} */ ([['#1.AAAA', /damaged|not a program|isn't/i], ['#9.abc', /newer|version/i], [`#1.${'a'.repeat(70_000)}`, /long|large/i], ['#nothing-of-ours', /./]])) {
+  for (const [hash, words] of /** @type {const} */ ([['#1.AAAA', /can't be read/], ['#9.abc', /newer|version/i], [`#1.${'a'.repeat(70_000)}`, /long|large/i], ['#nothing-of-ours', /./]])) {
     const page = await visit({ hash });
     await page.waitForSelector('#notice:not([hidden])');
     assert.match(await page.textContent('#notice'), words);
@@ -438,13 +440,18 @@ test('what the generator makes, with its size', options, async () => {
   await page.done();
 });
 
-test('a program goes dark with the page, and light in a dark system', options, async () => {
-  const page = await visit({ web: true, colorScheme: 'dark' });
+test('a program is as dark as the page, whatever the system says', options, async () => {
+  // Without a wish of the test for the colors, which would go for every frame. The system is light then.
+  const page = await visit({ web: true, colorScheme: null });
   const frame = await program(page), isDark = () => frame.evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches);
-  assert.equal(await isDark(), true);
-  await page.click('#theme');
-  await page.waitForTimeout(200);
   assert.equal(await isDark(), false);
+  await page.click('#theme');
+  await page.click('#theme');
+  assert.equal(await page.getAttribute('#theme', 'aria-label'), 'Colors: dark');
+  await frame.waitForFunction(() => matchMedia('(prefers-color-scheme: dark)').matches, null, { timeout: 3000 });
+  await page.click('#run');
+  await page.waitForTimeout(500);
+  assert.equal(await (await program(page)).evaluate(() => matchMedia('(prefers-color-scheme: dark)').matches), true);
   await page.done();
 });
 
@@ -456,6 +463,7 @@ test('a program reaches nothing outside of its frame', options, async () => {
   const said = await page.locator('#console li').allTextContents();
   for (const name of ['page', 'stage', 'storage', 'session', 'cookie', 'address', 'window', 'network']) assert.ok(said.includes(`${name}: failed`), `${name}: ${said.join(' | ')}`);
   assert.ok(!said.some(line => /worked/.test(line)), said.join(' | '));
+  for (const rule of ['worker-src', 'connect-src', 'img-src', 'frame-src']) assert.ok(said.includes(`rule: ${rule}`), rule);
   assert.deepEqual(asked.filter(path => !/page\/|compiler\/|made\//.test(path)), [], 'the server was asked for something');
   assert.ok(page.url().startsWith(server.address));
   // It can pretend to be the frame around it only with words that stay words.
@@ -509,6 +517,35 @@ test('a loop that never ends is stopped, and the page goes on', options, async (
   await paste(page, 'export component App { Text("") }\n');
   await (await program(page)).waitForSelector('text=To do');
   await page.done();
+});
+
+test('where the page stops with the program, nothing is lost, and it does not begin again by itself', options, async () => {
+  // The small Chromium has one process for both, as browsers without a process for each frame.
+  const other = await chromium.launch();
+  try {
+    const context = await other.newContext(), page = await context.newPage(), text = '// page: endless\nexport component App { Text("") }\n';
+    await page.goto(server.address);
+    await settled(page);
+    await paste(page, text);
+    const answer = await page.waitForTimeout(2500).then(() => Promise.race([page.evaluate(() => 'goes on'), new Promise(done => setTimeout(done, 3000, 'stopped'))]));
+    assert.equal(answer, 'stopped');
+    const next = await context.newPage();
+    await next.goto(server.address);
+    await next.waitForSelector('.over button');
+    assert.match(await next.textContent('.over'), /stopped the last time/);
+    assert.equal(await textOf(next), text);
+    // Whatever is opened now runs when somebody wants it to, and from then on by itself.
+    await paste(next, 'export component App { Text("") }\n');
+    await next.waitForTimeout(800);
+    await next.click('.over button');
+    await (await program(next)).waitForSelector('text=To do');
+    await paste(next, '// page: counter\nexport component App { Text("") }\n');
+    await next.waitForFunction(() => !document.querySelector('.over'));
+    await next.waitForTimeout(800);
+    await (await program(next)).waitForSelector('text=Less');
+  } finally {
+    await other.close();
+  }
 });
 
 test("somebody else's program waits for a press", options, async () => {

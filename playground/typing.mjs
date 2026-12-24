@@ -1,0 +1,50 @@
+// How long a key takes until its letter is on the screen, in the real page: `NODE_PATH=<folder with playwright> node typing.mjs [lines…]`.
+//
+// The time begins when the browser gets the key, and ends when the frame with the letter is painted. Browsers paint 60 times in a second, so half of 16.7 ms
+// of it is waiting for the next frame, and `frame` is only the frame itself: style, layout and paint.
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { serve } from './serve.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright');
+const sizes = process.argv.slice(2).map(Number);
+const lines = ['todo', 'settings', 'sketch', 'dashboard', 'chat', 'album'].map(name => readFileSync(new URL(`../examples/${name}.mos`, import.meta.url), 'utf8')).join('').repeat(30).split('\n');
+const server = await serve(), browser = await chromium.launch(), page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.goto(server.address);
+await page.waitForFunction(() => /problem/.test(document.getElementById('problems-text')?.textContent ?? ''));
+await page.evaluate(() => {
+  const all = /** @type {any} */ (globalThis).times = /** @type {number[][]} */ ([]);
+  addEventListener('keydown', ({ timeStamp }) => requestAnimationFrame(() => {
+    const frame = performance.now(), { port1, port2 } = new MessageChannel;
+    port1.onmessage = () => all.push([performance.now() - timeStamp, performance.now() - frame]);
+    port2.postMessage(0);
+  }), true);
+});
+/** @param {number[]} values */
+const say = values => {
+  const all = values.sort((a, b) => a - b), at = (/** @type {number} */ part) => all[Math.min(Math.floor(all.length * part), all.length - 1)].toFixed(1).padStart(5);
+  return `best ${at(0)}  median ${at(.5)}  95 % ${at(.95)}`;
+};
+for (const size of sizes.length ? sizes : [200, 2000]) {
+  const text = lines.slice(0, size).join('\n');
+  await page.evaluate(text => {
+    const area = /** @type {HTMLTextAreaElement} */ (document.getElementById('text'));
+    area.focus();
+    area.setRangeText(text, 0, area.value.length, 'start');
+    area.dispatchEvent(new InputEvent('input', { inputType: 'insertFromPaste', bubbles: true }));
+    const middle = text.split('\n').slice(0, text.split('\n').length >> 1).join('\n').length;
+    area.setSelectionRange(middle, middle);
+  }, text);
+  await page.waitForTimeout(1500);
+  for (const [name, keys] of /** @type {const} */ ([['letters', 'abcdefghijklmnopqrstuvwxyz abcdefghijklmnopqrstuvwxyz'.split('')], ['Enter', Array(20).fill('Enter')]])) {
+    await page.evaluate(() => /** @type {any} */ (globalThis).times.length = 0);
+    for (const key of keys) {
+      await page.keyboard.press(key === ' ' ? 'Space' : key);
+      await page.waitForTimeout(60);
+    }
+    const times = /** @type {number[][]} */ (await page.evaluate(() => /** @type {any} */ (globalThis).times));
+    console.log(`${String(size).padStart(5)} lines, ${name.padEnd(7)}  key to paint: ${say(times.map(([all]) => all))} ms   frame: ${say(times.map(([, frame]) => frame))} ms`);
+  }
+}
+await browser.close();
+server.close();
