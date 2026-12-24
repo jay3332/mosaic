@@ -1,0 +1,175 @@
+//! Signs of Chinese and Japanese text that are as wide as an ideograph but fill only half of that, such as brackets.
+
+use super::{Font, OutlineSink};
+use read_fonts::{
+    TableProvider,
+    tables::gpos::{PositionSubtables, SinglePos, ValueRecord},
+    types::{GlyphId, Tag},
+};
+
+/// Where the ink of a full-width glyph is.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub(crate) enum Ink {
+    Left,
+    Middle,
+    Right,
+    /// It needs more than half of the width, or the glyph isn't as wide as an ideograph.
+    #[default]
+    Other,
+}
+
+/// How a glyph looks at half its width, in fractions of the em.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Half {
+    /// How much less it advances.
+    pub less: f32,
+    /// How far it moves to the left.
+    pub left: f32,
+}
+
+/// The least width of a full-width glyph, in em. Those of some Korean fonts are narrower than 1.
+const FULL: f32 = 0.8;
+
+/// What the feature `halt` of a font changes: glyph, placement and advance, in font units. Sorted.
+pub(super) type Halt = Box<[(u32, i16, i16)]>;
+
+/// Finds out how far a glyph reaches to both sides.
+struct Reach {
+    slant: f32,
+    left: f32,
+    right: f32,
+}
+
+impl Reach {
+    fn add(&mut self, x: f32, y: f32) {
+        // Slanted text is as wide as upright text.
+        let x = x + self.slant * y;
+        self.left = self.left.min(x);
+        self.right = self.right.max(x);
+    }
+}
+
+impl OutlineSink for Reach {
+    fn move_to(&mut self, x: f32, y: f32) {
+        self.add(x, y);
+    }
+    fn line_to(&mut self, x: f32, y: f32) {
+        self.add(x, y);
+    }
+    fn quad_to(&mut self, cx: f32, cy: f32, x: f32, y: f32) {
+        self.add(cx, cy);
+        self.add(x, y);
+    }
+    fn cubic_to(&mut self, ax: f32, ay: f32, bx: f32, by: f32, x: f32, y: f32) {
+        self.add(ax, ay);
+        self.add(bx, by);
+        self.add(x, y);
+    }
+    fn close(&mut self) {}
+}
+
+impl Font {
+    /// Where the ink of a glyph is, and how it gets half as wide, if it can.
+    ///
+    /// A font with the feature `halt` knows best. The signs of any other lose the half that is empty.
+    pub(crate) fn half(&self, glyph: u32) -> (Ink, Option<Half>) {
+        /// Curves are finer than whole px at this size, and a fraction of the em is easy to see in a debugger.
+        const SIZE: f32 = 1000.0;
+        let Some(model) = self.model() else {
+            return (Ink::Other, None);
+        };
+        let upem = f32::from(model.units_per_em());
+        let advance = model.glyph_metrics().h_advance(GlyphId::new(glyph)) / upem;
+        let mut reach = Reach {
+            slant: self.slant(),
+            left: f32::MAX,
+            right: f32::MIN,
+        };
+        let ink = if advance < FULL || !self.outline(glyph, SIZE, &mut reach) {
+            Ink::Other
+        } else {
+            let (left, right) = (reach.left / SIZE, reach.right / SIZE);
+            let half = advance / 2.0;
+            match () {
+                () if right <= half => Ink::Left,
+                () if left >= half => Ink::Right,
+                () if right - left <= half && left >= half / 2.0 => Ink::Middle,
+                () => Ink::Other,
+            }
+        };
+        let halt = self.halt.get_or_init(|| self.find_halt());
+        let half = if halt.is_empty() {
+            let less = advance / 2.0;
+            match ink {
+                Ink::Left => Some(Half { less, left: 0.0 }),
+                Ink::Right => Some(Half { less, left: less }),
+                Ink::Middle | Ink::Other => None,
+            }
+        } else {
+            let found = halt.binary_search_by_key(&glyph, |h| h.0).ok();
+            found.map(|n| Half {
+                less: f32::from(-halt[n].2) / upem,
+                left: f32::from(-halt[n].1) / upem,
+            })
+        };
+        (ink, half.filter(|h| h.less > 0.0))
+    }
+
+    /// Reads the feature `halt`. It is the same for all scripts and languages: where those have signs of their own, the
+    /// signs are other glyphs.
+    fn find_halt(&self) -> Halt {
+        let mut out = Vec::new();
+        let gpos = self.model().and_then(|m| m.tables().gpos().ok());
+        if let Some(gpos) = gpos
+            && let (Ok(features), Ok(lookups)) = (gpos.feature_list(), gpos.lookup_list())
+        {
+            let records = features.feature_records().iter();
+            let mut indices: Vec<u16> = records
+                .filter(|r| r.feature_tag() == Tag::new(b"halt"))
+                .filter_map(|r| r.feature(features.offset_data()).ok())
+                .flat_map(|f| f.lookup_list_indices().iter().map(|i| i.get()))
+                .collect();
+            indices.sort_unstable();
+            indices.dedup();
+            for index in indices {
+                let lookup = lookups.lookups().get(index.into());
+                if let Ok(PositionSubtables::Single(subtables)) = lookup.and_then(|l| l.subtables())
+                {
+                    subtables.iter().flatten().for_each(|t| add(&t, &mut out));
+                }
+            }
+        }
+        // The first one that knows a glyph decides.
+        out.sort_by_key(|h| h.0);
+        out.dedup_by_key(|h| h.0);
+        out.into()
+    }
+}
+
+fn add(subtable: &SinglePos<'_>, out: &mut Vec<(u32, i16, i16)>) {
+    let mut put = |glyph: u32, value: &ValueRecord| {
+        let placement = value.x_placement().unwrap_or(0);
+        out.push((glyph, placement, value.x_advance().unwrap_or(0)));
+    };
+    // The last two are the first two with larger numbers of glyphs.
+    macro_rules! same {
+        ($t:ident) => {{
+            let glyphs = $t.coverage().into_iter().flat_map(|c| c.iter());
+            glyphs.for_each(|g| put(g.to_u32(), &$t.value_record()));
+        }};
+    }
+    macro_rules! each {
+        ($t:ident) => {{
+            let glyphs = $t.coverage().into_iter().flat_map(|c| c.iter());
+            for (glyph, value) in glyphs.zip($t.value_records().iter().flatten()) {
+                put(glyph.to_u32(), &value);
+            }
+        }};
+    }
+    match subtable {
+        SinglePos::Format1(t) => same!(t),
+        SinglePos::Format2(t) => each!(t),
+        SinglePos::Format3(t) => same!(t),
+        SinglePos::Format4(t) => each!(t),
+    }
+}
