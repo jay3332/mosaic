@@ -32,8 +32,8 @@ fn example(name: &str) -> PathBuf {
 struct Session {
     child: Child,
     master: File,
-    /// Keeps the terminal alive when the program is gone, as a shell would, and tells its modes.
-    slave: File,
+    /// Keeps the terminal alive when the program is gone, as a shell would.
+    _slave: File,
     before: libc::termios,
     terminal: Emulator,
     /// What the terminal answers when it is asked for its attributes.
@@ -41,10 +41,12 @@ struct Session {
     received: Vec<u8>,
 }
 
-fn modes(file: &File) -> libc::termios {
+/// The modes of a terminal, asked at the end that the emulator has. At the other one, macOS answers nobody anymore when
+/// the first program of a session has ended, which here is the one that is tested.
+fn modes(master: &File) -> libc::termios {
     unsafe {
         let mut out = std::mem::zeroed();
-        assert_eq!(libc::tcgetattr(file.as_raw_fd(), &mut out), 0);
+        assert_eq!(libc::tcgetattr(master.as_raw_fd(), &mut out), 0);
         out
     }
 }
@@ -96,17 +98,23 @@ impl Session {
             .env_clear()
             .env("TERM", "xterm-256color")
             .env("COLORTERM", "truecolor")
-            .env("LANG", "en_US.UTF-8");
+            .env("LANG", "en_US.UTF-8")
+            // Nothing is found there: on macOS it would write to the clipboard of whoever runs the tests.
+            .env("PATH", "/nowhere");
         change(&mut command);
         unsafe {
             command.pre_exec(|| {
                 // It gets this terminal, as if a shell in it had started it.
                 libc::setsid();
                 libc::ioctl(0, libc::TIOCSCTTY as _, 0);
+                // A test that runs in the background of a script would pass on that they are ignored.
+                for signal in [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT] {
+                    libc::signal(signal, libc::SIG_DFL);
+                }
                 Ok(())
             });
         }
-        let before = modes(&slave);
+        let before = modes(&master);
         let mut terminal = Emulator::new(columns.into(), rows.into());
         terminal.title = "sh".into();
         // What was there before.
@@ -115,7 +123,7 @@ impl Session {
         Self {
             child,
             master,
-            slave,
+            _slave: slave,
             before,
             terminal,
             answers,
@@ -213,7 +221,7 @@ impl Session {
     /// Everything is as it was: the modes of the system and those of the terminal.
     #[track_caller]
     fn is_clean(&self) {
-        let now = modes(&self.slave);
+        let now = modes(&self.master);
         let flags = |m: &libc::termios| (m.c_iflag, m.c_oflag, m.c_cflag, m.c_lflag, m.c_cc);
         assert_eq!(flags(&now), flags(&self.before));
         let t = &self.terminal;
@@ -287,7 +295,7 @@ fn signals() {
 /// Even when it can't do anything anymore, as after an access to memory that isn't there.
 #[test]
 fn crashes() {
-    for signal in [libc::SIGSEGV, libc::SIGABRT] {
+    for signal in [libc::SIGSEGV, libc::SIGBUS, libc::SIGABRT] {
         let mut session = Session::start("tasks", &[], (80, 24));
         session.wait_for("Water the plants");
         session.signal(signal);
@@ -305,6 +313,18 @@ fn crashes() {
     let text = session.terminal.text();
     assert!(
         text.starts_with(PROMPT) && text.contains("this is what was asked for"),
+        "{text}"
+    );
+    // A crash that nobody sent, and what the standard library says about it.
+    let mut session = Session::start("tasks", &["--crash"], (80, 24));
+    session.wait_for("Water the plants");
+    session.type_in(b"\x1b[23~");
+    let status = session.end();
+    assert_eq!(status.signal(), Some(libc::SIGABRT), "{status:?}");
+    session.is_clean();
+    let text = session.terminal.text();
+    assert!(
+        text.starts_with(PROMPT) && text.contains("has overflowed its stack"),
         "{text}"
     );
 }
@@ -332,12 +352,12 @@ fn stops_and_goes_on() {
     session.wait_for("Stopped");
     let is_quiet = |session: &Session| {
         let t = &session.terminal;
-        // The shell wants to know what is pasted.
+        // The shell wants to know what is pasted, and that of macOS sends 8 bits for keys with Option.
         assert_eq!(
             t.modes
                 .iter()
                 .copied()
-                .filter(|m| *m != 2004)
+                .filter(|m| ![1034, 2004].contains(m))
                 .collect::<Vec<_>>(),
             [7, 25]
         );
@@ -372,6 +392,26 @@ fn goes_on_without_a_shell() {
     session.is_clean();
 }
 
+/// How often the threads of a program began to run or stopped.
+#[cfg(target_os = "macos")]
+fn wakes(id: u32) -> i32 {
+    let mut info: libc::proc_taskinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of_val(&info) as i32;
+    let to = (&raw mut info).cast();
+    let got = unsafe { libc::proc_pidinfo(id as i32, libc::PROC_PIDTASKINFO, 0, to, size) };
+    assert_eq!(got, size, "{}", std::io::Error::last_os_error());
+    info.pti_csw
+}
+
+/// How often a program had to wait for something.
+#[cfg(not(target_os = "macos"))]
+fn wakes(id: u32) -> String {
+    let status = std::fs::read_to_string(format!("/proc/{id}/status")).unwrap_or_default();
+    let mut lines = status.lines();
+    let line = lines.find(|l| l.starts_with("voluntary_ctxt_switches"));
+    line.unwrap_or_default().to_owned()
+}
+
 /// Nothing is done and nothing is sent while nothing happens.
 #[test]
 fn rests() {
@@ -380,18 +420,9 @@ fn rests() {
     // The probes for answers that never came are over by now.
     session.pump(Duration::from_millis(1500));
     let count = session.received.len();
-    let wakes = || {
-        let status = std::fs::read_to_string(format!("/proc/{}/status", session.child.id()))
-            .unwrap_or_default();
-        let line = status
-            .lines()
-            .find(|l| l.starts_with("voluntary_ctxt_switches"))
-            .map(str::to_owned);
-        line.unwrap_or_default()
-    };
-    let before = wakes();
+    let before = wakes(session.child.id());
     std::thread::sleep(Duration::from_secs(2));
-    let after = wakes();
+    let after = wakes(session.child.id());
     assert_eq!(before, after);
     session.pump(Duration::from_millis(50));
     assert_eq!(session.received.len(), count);
@@ -424,10 +455,41 @@ fn resizes() {
     assert!(resize(60, 20).contains("Water the"));
 }
 
+#[cfg(target_os = "macos")]
+const CLIPBOARD: &str = concat!(env!("CARGO_TARGET_TMPDIR"), "/clipboard");
+
+/// Fills it with programs that stand for those of macOS for the clipboard, but write to a file. A line above the text says which
+/// locale they were started with.
+#[cfg(target_os = "macos")]
+fn fake_clipboard() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = PathBuf::from(CLIPBOARD);
+    std::fs::create_dir_all(&dir).unwrap();
+    let text = dir.join("text");
+    let _ = std::fs::remove_file(&text);
+    let text = text.display();
+    for (name, script) in [
+        ("pbcopy", format!("(echo \"$LC_ALL\"; /bin/cat) > '{text}'")),
+        ("pbpaste", format!("/usr/bin/tail -n +2 '{text}'")),
+    ] {
+        let path = dir.join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&path, PermissionsExt::from_mode(0o755)).unwrap();
+    }
+}
+
 /// What people do with a mouse, and with text that they copy.
 #[test]
 fn mouse_and_clipboard() {
-    let mut session = Session::start("tasks", &[], (90, 26));
+    let mut session = Session::start_with("tasks", &[], (90, 26), true, |c| {
+        #[cfg(target_os = "macos")]
+        {
+            fake_clipboard();
+            c.env("PATH", CLIPBOARD).env_remove("LANG");
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = c;
+    });
     session.wait_for("Water the plants");
     let find = |session: &Session, words: &str| {
         let found = session.terminal.find(words);
@@ -475,6 +537,11 @@ fn mouse_and_clipboard() {
         );
     }
     session.wait_for("▏ zwölf");
+    #[cfg(target_os = "macos")]
+    assert_eq!(
+        std::fs::read_to_string(format!("{CLIPBOARD}/text")).unwrap(),
+        "en_US.UTF-8\nzwölf"
+    );
     // With nothing to copy, the same key ends the program.
     std::thread::sleep(Duration::from_millis(1100));
     session.type_in(b"\x03");
