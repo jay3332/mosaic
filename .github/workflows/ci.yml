@@ -54,9 +54,10 @@ jobs:
       - if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri xvfb xdotool imagemagick openbox x11-utils x11-xserver-utils
+          sudo apt-get install -y --no-install-recommends libegl1 libgl1-mesa-dri xvfb xdotool imagemagick openbox x11-utils x11-xserver-utils sway swaybg grim
           cargo test -p mosaic_gpu --no-fail-fast -- --nocapture
-          cargo test -p mosaic_shell --features gpu --test gpu --no-fail-fast -- --nocapture
+          cargo build -p mosaic_shell --features gpu --example probe
+          cargo test -p mosaic_shell --features gpu --test gpu --no-fail-fast -- --nocapture --test-threads=1
 
   c-runtime:
     name: C runtime on ${{ matrix.os }}
