@@ -683,7 +683,7 @@ impl<'a> Body<'_, 'a> {
         }
         let before = self.flow.fork();
         let (condition, body, broke) = self.scoped(|b| {
-            let condition = b.condition_list(condition);
+            let condition = b.condition_list(condition, None);
             b.frame().loops.push(false);
             let body = b.steps(body);
             let broke = b.frame().loops.pop().unwrap_or(true);

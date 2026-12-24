@@ -1,7 +1,7 @@
 //! What can stand in a block of views.
 
 use mosaic_abi::{NodeKind, PropId};
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{
     Arm, Attr, BlockId, CellKind, Code, Const, Expr, ExprKind, Iter, Node, Provided, Ty, TyId,
     TypeTable, View, ViewArm,
@@ -10,6 +10,7 @@ use mosaic_syntax::ast::{self, Ident, PatternKind, StmtKind};
 
 use super::super::control::{Branch, End};
 use super::super::infer::Given;
+use super::super::ops::Test;
 use super::super::pattern::{Lowered, Role};
 use super::super::{Body, LocalName, Ret, VarKind};
 use crate::comps::{Loop, no_code};
@@ -157,6 +158,11 @@ impl<'a> Body<'_, 'a> {
             ast::ExprKind::If(i) => self.view_if(i, e.span, out),
             ast::ExprKind::Match(m) => self.view_match(m, e.span, out),
             ast::ExprKind::Block(block) => self.views(block, out),
+            ast::ExprKind::Binary(op @ (ast::BinaryOp::And | ast::BinaryOp::Or), cond, shown)
+                if is_shown(shown) =>
+            {
+                self.view_and(*op == ast::BinaryOp::And, e.span, cond, shown, out);
+            }
             ast::ExprKind::Call(call) if is_path(&call.callee) => {
                 self.enter(Ret::Nothing, false);
                 let (target, given) = self.apart(|b| b.call_head(call, e.span, None));
@@ -449,6 +455,89 @@ impl<'a> Body<'_, 'a> {
             or_else,
             span,
         });
+    }
+
+    /// `ok && Text("Fine")`, which is an `if` here.
+    fn view_and(
+        &mut self,
+        is_and: bool,
+        span: Span,
+        cond: &'a ast::Expr,
+        shown: &'a ast::Expr,
+        out: &mut Vec<View>,
+    ) {
+        let then = self.inner_block();
+        self.enter(Ret::Nothing, false);
+        let (value, is_bool, before) = self.apart(|b| {
+            let before = b.flow.fork();
+            let value = b.value(cond, Some(TypeTable::BOOL));
+            let is_bool = b.fits(value.ty, TypeTable::BOOL);
+            if is_bool {
+                b.assume(&value, is_and);
+            }
+            (value, is_bool, before)
+        });
+        let test = match is_bool {
+            true => None,
+            false => self.test_for(value.ty, cond.span, Some(shown.span)),
+        };
+        let ty = value.ty;
+        let value = match is_bool {
+            true => self.convert(value, TypeTable::BOOL, cond.span),
+            false => Expr::new(ExprKind::Error, TypeTable::BOOL, cond.span),
+        };
+        let value = self.end_code(value);
+        let from = self.names.len();
+        let outer = std::mem::replace(&mut self.block, from);
+        if test.as_ref().is_some_and(|test| !test.before.is_empty()) {
+            self.name_again(ty, cond.span, Some(then));
+        }
+        self.fill(then, |b, out| b.view(shown, out));
+        self.end_names(from);
+        self.block = outer;
+        self.flow.back(before);
+        out.push(View::If {
+            cond: value,
+            then,
+            or_else: None,
+            span,
+        });
+
+        let word = if is_and { "&&" } else { "||" };
+        let mut diagnostic = Diagnostic::error(
+            "view.type",
+            span,
+            format!("`{word}` joins two conditions, and here a view stands after it"),
+        );
+        let text = self.c.text(cond.span);
+        let is_known = is_bool || test.is_some();
+        let new = match (is_and, test) {
+            (true, Some(Test { before, after, .. })) => format!("{before}{text}{after}"),
+            (true, None) => text.into(),
+            (false, _) => format!("!({text})"),
+        };
+        if is_known && (is_and || is_bool) {
+            let inner = without_parens(shown).span;
+            let edit = |span: Span, text: String| Edit { span, text };
+            let status = match is_and && is_bool {
+                true => FixStatus::Certain,
+                false => FixStatus::Likely,
+            };
+            diagnostic = diagnostic.fix_edits(
+                status,
+                "show it only sometimes with `if`",
+                vec![
+                    edit(
+                        Span::new(span.file, span.start, inner.start),
+                        format!("if {new} {{ "),
+                    ),
+                    edit(Span::new(span.file, inner.end, span.end), " }".into()),
+                ],
+            );
+        } else {
+            diagnostic = diagnostic.note("show a view only sometimes with `if … { … }`");
+        }
+        self.report(diagnostic);
     }
 
     /// Fills the block of a branch, where the names and facts of its condition hold.
@@ -781,6 +870,28 @@ pub(super) fn is_path(e: &ast::Expr) -> bool {
         ast::ExprKind::Member {
             object, optional, ..
         } => !optional && is_path(object),
+        _ => false,
+    }
+}
+
+fn without_parens(e: &ast::Expr) -> &ast::Expr {
+    match &e.kind {
+        ast::ExprKind::Paren(inner) => without_parens(inner),
+        _ => e,
+    }
+}
+
+/// Whether an expression looks like a view or a text, and not like a condition.
+fn is_shown(e: &ast::Expr) -> bool {
+    match &without_parens(e).kind {
+        ast::ExprKind::Str(_) => true,
+        ast::ExprKind::Call(call) => match &call.callee.kind {
+            ast::ExprKind::Name(name) => name.as_str().starts_with(char::is_uppercase),
+            ast::ExprKind::Member { name, .. } => {
+                name.name.as_str().starts_with(char::is_uppercase)
+            }
+            _ => false,
+        },
         _ => false,
     }
 }
