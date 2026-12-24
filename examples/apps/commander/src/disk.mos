@@ -1,0 +1,189 @@
+//! Folders and files: what the panels need to know about them, on the real disk and in memory.
+
+export enum Kind {
+  case folder
+  case file
+}
+
+export struct Entry {
+  name: string
+  kind: Kind
+  /// `none` when nobody has looked yet.
+  size: int? = none
+
+  computed is_folder: bool = kind is .folder
+
+  /// What stands after the last point: `pdf` for `letter.pdf`.
+  computed ending: string = if name.contains(".") && !is_folder { name.split(".").last ?? "" } else { "" }
+}
+
+export enum DiskError {
+  case missing(string)
+  case denied(string)
+  case taken(string)
+  case failed(string)
+
+  computed message: string = match self {
+    case missing(path) => "$path isn't there any more"
+    case denied(path) => "You have no permission for $path"
+    case taken(path) => "$path exists already"
+    case failed(why) => why
+  }
+}
+
+export service disk {
+  async func list(folder: string) -> Result<List<Entry>, DiskError>
+  async func read(path: string) -> Result<string, DiskError>
+  async func copy(from: string, to: string) -> Result<void, DiskError>
+  async func remove(path: string) -> Result<void, DiskError>
+  async func make_folder(path: string) -> Result<void, DiskError>
+
+  async func move(from: string, to: string) -> Result<void, DiskError> {
+    await copy(from, to)?
+    return await remove(from)
+  }
+}
+
+/// `join("/home", "ana")` is `/home/ana`.
+export func join(folder: string, name: string) -> string =
+  if folder.ends_with("/") { "$folder$name" } else { "$folder/$name" }
+
+/// The folder around a path. That of `/` is `/`.
+export func parent(path: string) -> string {
+  let parts = path.split("/").filter(p => p != "")
+  return "/${parts.take(parts.count - 1).join("/")}"
+}
+
+export func name_of(path: string) -> string = path.split("/").last ?? path
+
+/// `734 B`, `12.4 KB`: three digits at most, so that columns stay narrow.
+export func size_text(bytes: int) -> string {
+  if bytes < 1000 { return "$bytes B" }
+  var value = float(bytes)
+  for unit in ["KB", "MB"] {
+    value = value / 1000.0
+    if value < 1000.0 {
+      return "${value.fixed(if value < 10.0 { 1 } else { 0 })} $unit"
+    }
+  }
+  return "${(value / 1000.0).fixed(1)} GB"
+}
+
+/// The disk of the computer. The `files` service knows names only, so what can be listed is a
+/// folder, and a size is known after reading.
+export service RealDisk for disk {
+  consume files
+
+  func problem(e: FileError, path: string) -> DiskError = match e {
+    case not_found => .missing(path)
+    case denied => .denied(path)
+    case failed(message) => .failed(message)
+  }
+
+  async func list(folder: string) -> Result<List<Entry>, DiskError> {
+    let names = (await files.list(folder)).map_error(e => problem(e, folder))?
+    let entries = await names.map_async(async name => {
+      let inside = await files.list(join(folder, name))
+      return Entry(name: name, kind: if inside is .ok { .folder } else { .file })
+    })
+    return .ok(entries)
+  }
+
+  async func read(path: string) -> Result<string, DiskError> =
+    (await files.read(path)).map_error(e => problem(e, path))
+
+  async func copy(from: string, to: string) -> Result<void, DiskError> {
+    if let .ok(names) = await files.list(from) {
+      for name in names { await copy(join(from, name), join(to, name))? }
+      return .ok()
+    }
+    let data = (await files.read_bytes(from)).map_error(e => problem(e, from))?
+    return (await files.write_bytes(to, data)).map_error(e => problem(e, to))
+  }
+
+  async func remove(path: string) -> Result<void, DiskError> =
+    (await files.remove(path)).map_error(e => problem(e, path))
+
+  async func make_folder(path: string) -> Result<void, DiskError> =
+    .error(.failed("Folders can't be made here"))
+}
+
+/// A disk that is only a map of paths to texts. A folder is a path that ends in `/`.
+export service MemoryDisk for disk {
+  state tree: Map<string, string> = sample
+
+  async func list(folder: string) -> Result<List<Entry>, DiskError> {
+    let start = if folder == "/" { "/" } else { "$folder/" }
+    if !tree.contains(start) { return .error(.missing(folder)) }
+    var out: List<Entry> = []
+    for (path, text) in tree {
+      if path == start || !path.starts_with(start) { continue }
+      let rest = path.trim_prefix(start)
+      let name = rest.trim_suffix("/")
+      if name.contains("/") { continue }
+      out.push(if rest.ends_with("/") {
+        Entry(name: name, kind: .folder)
+      } else {
+        Entry(name: name, kind: .file, size: text.to_bytes().count)
+      })
+    }
+    return .ok(out)
+  }
+
+  async func read(path: string) -> Result<string, DiskError> = tree[path].ok_or(.missing(path))
+
+  async func copy(from: string, to: string) -> Result<void, DiskError> {
+    if tree.contains(to) || tree.contains("$to/") { return .error(.taken(to)) }
+    if let text = tree[from] {
+      tree[to] = text
+      return .ok()
+    }
+    if !tree.contains("$from/") { return .error(.missing(from)) }
+    for (path, text) in tree {
+      if path.starts_with("$from/") { tree["$to/${path.trim_prefix("$from/")}"] = text }
+    }
+    return .ok()
+  }
+
+  async func remove(path: string) -> Result<void, DiskError> {
+    let gone = tree.keys.filter(p => p == path || p.starts_with("$path/"))
+    if gone.is_empty { return .error(.missing(path)) }
+    for p in gone { tree.remove(p) }
+    return .ok()
+  }
+
+  async func make_folder(path: string) -> Result<void, DiskError> {
+    if tree.contains("$path/") || tree.contains(path) { return .error(.taken(path)) }
+    tree["$path/"] = ""
+    return .ok()
+  }
+}
+
+const sample: Map<string, string> = [
+  "/": "",
+  "/home/": "",
+  "/home/ana/": "",
+  "/home/ana/letters/": "",
+  "/home/ana/letters/landlord.txt": "Dear Ms. Vogt,\n\nthe tap in the kitchen drips again.\n\nAna de Vries",
+  "/home/ana/letters/postcard.txt": "Greetings from Porto!",
+  "/home/ana/recipes/": "",
+  "/home/ana/recipes/rye-bread.md": "# Rye bread\n\n- 800 g rye flour\n- 700 ml water\n- 20 g salt",
+  "/home/ana/todo.txt": "Water the plants\nCall Ben",
+  "/tmp/": "",
+]
+
+test "paths" {
+  expect join("/", "home") == "/home"
+  expect join("/home", "ana") == "/home/ana"
+  expect parent("/home/ana") == "/home"
+  expect parent("/home") == "/"
+  expect parent("/") == "/"
+  expect name_of("/home/ana/todo.txt") == "todo.txt"
+}
+
+test "sizes take little room" {
+  expect size_text(734) == "734 B"
+  expect size_text(1_240) == "1.2 KB"
+  expect size_text(48_000_000) == "48 MB"
+  expect size_text(2_100_000_000) == "2.1 GB"
+}

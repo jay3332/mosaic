@@ -1,0 +1,168 @@
+//! One of the two lists. The other half of the program decides what the keys do with it.
+
+import disk.{Entry, disk, size_text}
+
+/// How a panel is sorted. Folders always come first.
+export enum Sorting {
+  case name
+  case size
+  case ending
+
+  computed next: Sorting = match self {
+    case name => .size
+    case size => .ending
+    case ending => .name
+  }
+
+  computed title: string = match self {
+    case name => "name"
+    case size => "size"
+    case ending => "kind"
+  }
+}
+
+/// What a panel remembers.
+export struct Place {
+  folder: string
+  cursor: int = 0
+  marked: Set<string> = []
+  sorting: Sorting = .name
+  filter: string = ""
+  /// The entry that the cursor goes to once the folder is there.
+  wanted: string = ""
+}
+
+/// The entries as they are shown: `..` first, then folders, then files.
+export func shown(entries: List<Entry>, place: Place) -> List<Entry> {
+  let wanted = place.filter.lower()
+  let sorted = entries.filter(e => e.name.lower().contains(wanted)).sorted_with((a, b) => {
+    let by_kind = (if a.is_folder { 0 } else { 1 }).compare(if b.is_folder { 0 } else { 1 })
+    let by_choice = match place.sorting {
+      case name => Order.equal
+      case size => (b.size ?? 0).compare(a.size ?? 0)
+      case ending => a.ending.compare(b.ending)
+    }
+    return by_kind.then(by_choice).then(a.name.lower().compare(b.name.lower()))
+  })
+  return if place.folder == "/" { sorted } else { [Entry(name: "..", kind: .folder)].concat(sorted) }
+}
+
+/// The first line to show, so that the cursor stays in sight with one line around it.
+export func first_line(cursor: int, lines: int, count: int, before: int) -> int {
+  let low = cursor - lines + 2
+  let high = cursor - 1
+  return before.clamp(min(low, high), max(low, high)).clamp(0, max(count - lines, 0))
+}
+
+const cell = 16px
+
+export component Panel {
+  property place: Place
+  property entries: List<Entry>
+  property active: bool
+  property problem: string
+  event choose(index: int)
+  event open(index: int)
+
+  state top = 0
+  computed lines = max((self.height / cell).floor() - 3, 1)
+  computed files = entries.filter(e => !e.is_folder)
+
+  watch (place.cursor, place.folder, entries.count, lines) {
+    top = first_line(place.cursor, lines: lines, count: entries.count, before: top)
+  }
+
+  Column(
+    width: .fill,
+    height: .fill,
+    border: if active { color.accent } else { color.line_strong },
+    background: color.surface,
+    role: .list_box,
+    label: place.folder,
+    on wheel(w) => top = (top + if w.delta.y > 0px { 3 } else { -3 }).clamp(0, max(entries.count - lines, 0)),
+  ) {
+    Row(
+      height: cell,
+      pad_x: space.sm,
+      background: if active { color.accent } else { color.surface_sunken },
+      color: if active { color.on_accent } else { color.text },
+    ) {
+      Text(place.folder, overflow: .ellipsis, fill: true)
+      Text("by ${place.sorting.title}")
+    }
+    Column(fill: true, clip: true) {
+      if problem != "" { Text(problem, color: color.text_danger, pad_x: space.sm) }
+      for i in top..<min(top + lines, entries.count) {
+        Line(
+          entry: entries[i],
+          here: active && i == place.cursor,
+          marked: place.marked.contains(entries[i].name),
+          on click => choose(i),
+          on double_click => open(i),
+        )
+      }
+    }
+    Row(height: cell, pad_x: space.sm, color: color.text_muted) {
+      if place.marked.is_empty {
+        Text(
+          "${files.count} files, ${entries.count_where(e => e.is_folder && e.name != "..")} folders",
+          fill: true,
+        )
+      } else {
+        Text("${place.marked.count} marked", color: color.text_accent, fill: true)
+      }
+      if place.filter != "" { Text("/${place.filter}") }
+    }
+  }
+}
+
+component Line {
+  property entry: Entry
+  property here: bool
+  property marked: bool
+  event click()
+
+  Row(
+    role: .option,
+    label: entry.name,
+    selected: here,
+    checked: if marked { .on } else { .off },
+    height: cell,
+    pad_x: space.sm,
+    gap: space.sm,
+    background: if here { color.accent_soft } else { .clear },
+    color: if marked { color.text_accent } else { color.text },
+    on click => click(),
+  ) {
+    Text(if marked { "*" } else { " " })
+    Text(
+      if entry.is_folder { "${entry.name}/" } else { entry.name },
+      font: if entry.is_folder { font.code.bold } else { font.code },
+      overflow: .ellipsis,
+      fill: true,
+    )
+    if let size = entry.size { Text(size_text(size), color: color.text_muted) }
+  }
+
+  spec {
+    given self.width in 160px..2000px
+    assert forall v in self.children { v.right <= self.right }
+  }
+}
+
+test "folders come first, and the way up before them" {
+  let entries = [Entry("b.txt", .file, size: 2), Entry("a.md", .file, size: 9), Entry("zoo", .folder)]
+  let here = Place(folder: "/x")
+  expect shown(entries, here).map(e => e.name) == ["..", "zoo", "a.md", "b.txt"]
+  expect shown(entries, here.with(sorting: .ending)).map(e => e.name) == ["..", "zoo", "a.md", "b.txt"]
+  expect shown(entries, here.with(filter: "B")).map(e => e.name) == ["..", "b.txt"]
+  expect shown(entries, Place(folder: "/")).first?.name == "zoo"
+}
+
+test "the cursor stays in sight" {
+  expect first_line(0, lines: 10, count: 50, before: 0) == 0
+  expect first_line(9, lines: 10, count: 50, before: 0) == 1
+  expect first_line(49, lines: 10, count: 50, before: 0) == 40
+  expect first_line(20, lines: 10, count: 50, before: 40) == 19
+  expect first_line(2, lines: 10, count: 3, before: 0) == 0
+}

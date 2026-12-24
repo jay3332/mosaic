@@ -1,0 +1,292 @@
+//! Two folders side by side in a terminal: look, mark, copy, move and delete, all with the keyboard.
+
+import disk.{Entry, MemoryDisk, RealDisk, disk, join, name_of, parent}
+import panel.{Panel, Place, shown}
+
+app Commander {
+  id = "com.example.commander"
+  title = "Commander"
+  targets { terminal, linux, macos }
+  provide disk = RealDisk()
+  window Main(width: 960px, height: 640px) { Main() }
+}
+
+enum Work {
+  case copy
+  case move
+  case delete
+
+  computed title: string = match self {
+    case copy => "Copy"
+    case move => "Move"
+    case delete => "Delete"
+  }
+}
+
+/// What the lower part of the screen or a dialog is busy with.
+enum Mode {
+  case browse
+  case filter
+  case ask(Work)
+  case name_folder
+  case preview(title: string, text: string)
+  case working(Work, done: int, count: int)
+}
+
+export component Main {
+  consume disk
+  consume window
+
+  state places = [Place(folder: "/home/ana"), Place(folder: "/home/ana/letters")]
+  state active = 0
+  state mode: Mode = .browse
+  state said = ""
+  state new_name = ""
+
+  async computed left = disk.list(places[0].folder)
+  async computed right = disk.list(places[1].folder)
+
+  computed here: Place = places[active]
+  computed entries = [shown(left.value ?? [], places[0]), shown(right.value ?? [], places[1])]
+  computed current: Entry? = entries[active].get(here.cursor)
+  /// The marked entries, or the one under the cursor.
+  computed chosen: List<string> = if here.marked.is_empty {
+    if let e = current, e.name != ".." { [e.name] } else { [] }
+  } else {
+    here.marked.to_list()
+  }
+
+  /// The cursor stands on the folder that one came from.
+  watch entries {
+    for i in 0..1 {
+      if places[i].wanted == "" { continue }
+      if let at = entries[i].find_index(e => e.name == places[i].wanted) {
+        places[i].cursor = at
+        places[i].wanted = ""
+      }
+    }
+  }
+
+  func go(folder: string) {
+    let from = if folder == parent(here.folder) { name_of(here.folder) } else { "" }
+    places[active] = here.with(folder: folder, cursor: 0, marked: [], filter: "", wanted: from)
+  }
+
+  func step(by: int) {
+    places[active].cursor = (here.cursor + by).clamp(0, max(entries[active].count - 1, 0))
+  }
+
+  func mark() {
+    if let e = current, e.name != ".." { places[active].marked.toggle(e.name) }
+    step(1)
+  }
+
+  async func open() {
+    let entry = current else { return }
+    if entry.name == ".." {
+      go(parent(here.folder))
+    } else if entry.is_folder {
+      go(join(here.folder, entry.name))
+    } else {
+      match await disk.read(join(here.folder, entry.name)) {
+        case ok(text) => mode = .preview(title: entry.name, text: text)
+        case error(e) => said = e.message
+      }
+    }
+  }
+
+  func ask(work: Work) {
+    if chosen.is_empty { said = "Nothing is marked" } else { mode = .ask(work) }
+  }
+
+  async func run_work(work: Work) {
+    let names = chosen
+    let from = here.folder
+    let to = places[1 - active].folder
+    said = ""
+    for (i, name) in names.enumerated() {
+      mode = .working(work, done: i, count: names.count)
+      let result = match work {
+        case copy => await disk.copy(join(from, name), join(to, name))
+        case move => await disk.move(join(from, name), join(to, name))
+        case delete => await disk.remove(join(from, name))
+      }
+      if let .error(e) = result {
+        said = e.message
+        break
+      }
+    }
+    places[active].marked = []
+    refresh()
+  }
+
+  async func make() {
+    let name = new_name.trim()
+    mode = .browse
+    new_name = ""
+    if name == "" { return }
+    if let .error(e) = await disk.make_folder(join(here.folder, name)) { said = e.message }
+    refresh()
+  }
+
+  func refresh() {
+    mode = .browse
+    left.reload()
+    right.reload()
+    step(0)
+  }
+
+  func pressed(k: Key) -> bool {
+    match k.named {
+      case up => step(-1)
+      case down => step(1)
+      case page_up => step(-10)
+      case page_down => step(10)
+      case home => step(-here.cursor)
+      case end => step(entries[active].count)
+      case tab => active = 1 - active
+      case enter | right => open()
+      case backspace | left => go(parent(here.folder))
+      case space | insert => mark()
+      case f5 => ask(.copy)
+      case f6 => ask(.move)
+      case f7 => mode = .name_folder
+      case f8 | delete => ask(.delete)
+      case f2 => places[active].sorting = here.sorting.next
+      case f10 => window.close()
+      case character if k.text == "/" => mode = .filter
+      case character if k.text == "q" => window.close()
+      case _ => return false
+    }
+    return true
+  }
+
+  Column(width: .fill, height: .fill, font: font.code, on key(k) => mode is .browse && pressed(k)) {
+    Row(fill: true, align: .stretch) {
+      for i in 0..1 {
+        Panel(
+          place: places[i],
+          entries: entries[i],
+          active: active == i,
+          problem: match if i == 0 { left } else { right } {
+            case failed(e) => e.message
+            case _ => ""
+          },
+          fill: true,
+          on choose(index) {
+            active = i
+            places[i].cursor = index
+          },
+          on open => open(),
+        )
+      }
+    }
+    Row(height: 16px, pad_x: space.sm, live: .polite) {
+      match mode {
+        case filter => Row(fill: true) {
+          Text("Show only: ")
+          TextInput(
+            label: "Show only names with",
+            value: here.filter,
+            autofocus: true,
+            fill: true,
+            on change(v) => places[active].filter = v,
+            on submit => mode = .browse,
+          )
+        }
+        case working(work, done, count) => Text("${work.title}: $done of $count")
+        case _ => Text(said, color: color.text_muted, overflow: .ellipsis, fill: true)
+      }
+    }
+    Keyboard()
+    match mode {
+      case ask(work) =>
+        Dialog(
+          title: "${work.title} ${if chosen.count == 1 { chosen[0] } else { "${chosen.count} things" }}?",
+          actions: if work is .delete {
+            Button(use Danger, autofocus: true, on click => await run_work(work)) { work.title }
+          } else {
+            Button(use Primary, autofocus: true, on click => await run_work(work)) { work.title }
+          },
+          on close => mode = .browse,
+        ) {
+          Text(if work is .delete { "It can't be brought back." } else { "To ${places[1 - active].folder}" })
+        }
+      case name_folder =>
+        Dialog(
+          title: "New folder",
+          actions: Button(use Primary, on click => await make()) { "Make it" },
+          on close => mode = .browse,
+        ) {
+          TextField(label: "Name", value: bind new_name, autofocus: true, on submit => await make())
+        }
+      case preview(title, text) => Dialog(title: title, cancel: "Close", on close => mode = .browse) {
+        Scroll(height: 320px, width: 560px) { Text(text, font: font.code, selectable: true) }
+      }
+      case _ {}
+    }
+  }
+}
+
+/// The keys, at the bottom as in every program of this kind.
+component Keyboard {
+  Row(height: 16px, gap: space.sm, pad_x: space.sm, background: color.surface_sunken) {
+    for (key, what) in [
+      ("F2", "Sort"),
+      ("F5", "Copy"),
+      ("F6", "Move"),
+      ("F7", "Folder"),
+      ("F8", "Delete"),
+      ("/", "Filter"),
+      ("Space", "Mark"),
+      ("Q", "Quit"),
+    ] {
+      Text {
+        Span(key, font: font.code.bold, color: color.text_accent)
+        Span(" $what")
+      }
+    }
+  }
+}
+
+test "copies a file to the other folder" {
+  let disk = MemoryDisk()
+  let view = render Main() at (960px, 640px) with { disk }
+  for _ in 1..3 { view.press(.down) }
+  expect view.find(.option, "todo.txt").selected
+  view.press(.f5)
+  view.find(.button, "Copy").click()
+  expect disk.tree.contains("/home/ana/letters/todo.txt")
+  expect disk.tree.contains("/home/ana/todo.txt")
+}
+
+test "never copies over something" {
+  let view = render Main() at (960px, 640px) with { disk: MemoryDisk() }
+  for _ in 1..2 {
+    for _ in 1..3 { view.press(.down) }
+    view.press(.f5)
+    view.find(.button, "Copy").click()
+  }
+  expect view.text.contains("exists already")
+}
+
+test "goes into folders and back" {
+  let view = render Main() at (960px, 640px) with { disk: MemoryDisk() }
+  view.press(.down)
+  view.press(.enter)
+  expect view.has(.list_box, "/home/ana/letters")
+  view.press(.backspace)
+  expect view.has(.list_box, "/home/ana")
+}
+
+test "marks and deletes" {
+  let disk = MemoryDisk()
+  let view = render Main() at (960px, 640px) with { disk }
+  view.press(.down)
+  view.press(.space)
+  view.press(.space)
+  view.press(.f8)
+  expect view.text.contains("Delete 2 things?")
+  view.press(.enter)
+  expect !disk.tree.contains("/home/ana/recipes/")
+}
