@@ -5,8 +5,8 @@
 
 use mosaic_base::Span;
 use mosaic_ir::{
-    BinaryOp, CellId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, PlaceStep, Stmt,
-    Ty, TyId, intrinsics,
+    BinaryOp, CellId, Expr, ExprKind, FuncBody, FuncId, Place, PlaceRoot, PlaceStep, Stmt, Ty,
+    TyId, intrinsics,
 };
 
 use super::expr::Held;
@@ -63,11 +63,7 @@ impl<'p> Gen<'p> {
     }
 
     /// The positions of a path, and the values after them, evaluated in this order.
-    fn path(
-        &mut self,
-        place: &'p Place,
-        more: &[(&'p Expr, Want)],
-    ) -> (Vec<Step>, Vec<js::Expr>) {
+    fn path(&mut self, place: &'p Place, more: &[(&'p Expr, Want)]) -> (Vec<Step>, Vec<js::Expr>) {
         let mut parts = Vec::with_capacity(place.path.len() + more.len());
         for step in &place.path {
             match step {
@@ -101,7 +97,9 @@ impl<'p> Gen<'p> {
         values: &mut [js::Expr],
         from: &[&'p Expr],
     ) {
-        let is_checked = steps.iter().any(|step| matches!(step, Step::Index(_, false)));
+        let is_checked = steps
+            .iter()
+            .any(|step| matches!(step, Step::Index(_, false)));
         let var = super::pattern::var_of(&self.root(root));
         let may_wait = |g: &Self, value: &js::Expr, e: &'p Expr| {
             if g.is_stable(value) {
@@ -518,7 +516,10 @@ impl<'p> Gen<'p> {
             let is_root = steps.is_empty();
             let mut spot = self.follow(place.root, steps);
             // Fields around it are changed in place, as what is changed is a collection.
-            assert!(spot.fields.is_empty(), "structs around a collection that changes");
+            assert!(
+                spot.fields.is_empty(),
+                "structs around a collection that changes"
+            );
             spot.ty = place.ty;
             let container = self.take(&spot, is_root);
             self.changed(place.root);
@@ -629,10 +630,15 @@ impl<'p> Gen<'p> {
             "map.remove" if is_simple && !is_used => {
                 (js::Expr::method(of, "delete", vec![next()]), Held::New)
             }
-            "map.remove" if is_simple => (self.call("removeKey", vec![of, next()], at), Held::Moved),
+            "map.remove" if is_simple => {
+                (self.call("removeKey", vec![of, next()], at), Held::Moved)
+            }
             "map.remove" => {
                 let key = self.key(key_ty.expect("maps have keys"));
-                (self.call("removeBy", vec![of, key, next()], at), Held::Moved)
+                (
+                    self.call("removeBy", vec![of, key, next()], at),
+                    Held::Moved,
+                )
             }
             "set.insert" if is_simple && !is_used => {
                 (js::Expr::method(of, "add", vec![next()]), Held::New)
@@ -642,9 +648,7 @@ impl<'p> Gen<'p> {
                 let key = self.key(key_ty.expect("sets have items"));
                 (self.call("insertBy", vec![of, key, next()], at), Held::New)
             }
-            "set.remove" if is_simple => {
-                (js::Expr::method(of, "delete", vec![next()]), Held::New)
-            }
+            "set.remove" if is_simple => (js::Expr::method(of, "delete", vec![next()]), Held::New),
             "set.remove" => {
                 let key = self.key(key_ty.expect("sets have items"));
                 let text = js::Expr::call(key, vec![next()], Span::default());
@@ -657,7 +661,11 @@ impl<'p> Gen<'p> {
     /// Tells that a cell has another value.
     fn mark_cell(&mut self, id: CellId) {
         if let Some((owner, bits)) = self.body.cells.bits(id) {
-            let mark = self.call("mark", vec![owner, js::Expr::Num(f64::from(bits))], Span::default());
+            let mark = self.call(
+                "mark",
+                vec![owner, js::Expr::Num(f64::from(bits))],
+                Span::default(),
+            );
             self.out.push(js::Stmt::expr(mark));
         }
     }

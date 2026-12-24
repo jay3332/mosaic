@@ -50,8 +50,10 @@ impl Checker<'_> {
         match rule {
             Rule::Fact(fact) => facts
                 .get(fact.index())
-                .is_some_and(|fact| case.value(fact) == Some(false)),
-            Rule::Variable(var) => case.value(&axiom(self.vars, var)) == Some(false),
+                .is_some_and(|fact| case.value(fact) == Some(false) || case.is_impossible()),
+            Rule::Variable(var) => {
+                case.value(&axiom(self.vars, var)) == Some(false) || case.is_impossible()
+            }
             Rule::Part(atom) => {
                 let Some(Atom::Part(formula)) = self.proof.atoms().get(atom as usize) else {
                     return false;
@@ -189,6 +191,17 @@ impl Case<'_> {
             .iter()
             .find(|literal| is_it(&self.atoms[literal.atom as usize]));
         mentioned.map(|literal| !literal.positive)
+    }
+
+    /// Whether the clause says one thing about a part and the opposite about what the part consists of, as for
+    /// `!p & p` where `p` is `a | b`: its clause has the literals `a`, `b` and `!p`, and always holds.
+    fn is_impossible(&mut self) -> bool {
+        self.clause.iter().any(|literal| {
+            let Atom::Part(formula) = &self.atoms[literal.atom as usize] else {
+                return false;
+            };
+            self.structure(formula) == Some(literal.positive)
+        })
     }
 
     /// The value the case gives a formula, if it settles it.
@@ -488,6 +501,41 @@ mod tests {
             };
             assert_eq!(checker.step_holds(&[], 0), holds);
         }
+    }
+
+    /// A clause that can't be false is right, although the formula that it was made from isn't false then.
+    #[test]
+    fn accepts_clauses_that_always_hold() {
+        let mut solver = Solver::new();
+        let [a, b, c, d, e] =
+            ["a", "b", "c", "d", "e"].map(|name| Formula::from(solver.boolean(name)));
+        let (left, right) = (&a & &b, &c & &d);
+        let part = &left | &right;
+        let fact = e.clone().iff(Formula::and([!&part, part.clone()]));
+        let facts = [fact, Formula::TRUE];
+        let atoms = [e, left, right, part].map(|formula| match formula {
+            Formula::Bool(var) => Atom::Bool(var),
+            formula => Atom::Part(formula),
+        });
+        let holds = |literals: &[(u32, bool)], fact: u32| {
+            let rule = RuleData::Fact(Fact(fact));
+            let proof = single_step(atoms.to_vec(), literals, rule, Vec::new());
+            let mut checker = Checker {
+                vars: solver.vars(),
+                proof: &proof,
+                values: vec![None; 4],
+                totals: Vec::new(),
+            };
+            checker.step_holds(&facts, 0)
+        };
+        let always = [(0, true), (1, true), (2, true), (3, false)];
+        assert!(holds(&always, 0) && holds(&always, 1));
+        for without in 1..4 {
+            let mut some = always.to_vec();
+            some.remove(without);
+            assert!(!holds(&some, 1), "{some:?}");
+        }
+        assert!(!holds(&[(0, true), (1, true), (2, true), (3, true)], 1));
     }
 
     #[test]

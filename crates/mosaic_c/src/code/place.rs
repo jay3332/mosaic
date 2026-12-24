@@ -2,9 +2,9 @@
 
 use mosaic_ir::{Expr, Place, PlaceRoot, PlaceStep, Ty, TyId};
 
+use super::Fun;
 use super::args::Want;
 use super::value::{Fx, Own, Stops, Val, bit, member};
-use super::Fun;
 use crate::types::owners::{address, pointee};
 
 /// A place whose indexes and keys were evaluated.
@@ -26,7 +26,11 @@ pub(crate) enum Step<'p> {
 
 impl<'p> Fun<'_, 'p> {
     /// Evaluates the indexes and keys of a place, and then other values. All of them can wait until the place is followed.
-    pub(crate) fn target(&mut self, place: &'p Place, others: &[(&'p Expr, Want)]) -> (Target<'p>, Vec<Val>) {
+    pub(crate) fn target(
+        &mut self,
+        place: &'p Place,
+        others: &[(&'p Expr, Want)],
+    ) -> (Target<'p>, Vec<Val>) {
         let mut parts: Vec<(&'p Expr, Want)> = Vec::new();
         for step in &place.path {
             match step {
@@ -45,13 +49,27 @@ impl<'p> Fun<'_, 'p> {
             steps.push(match step {
                 PlaceStep::Field(i) => Step::Field(*i),
                 PlaceStep::Index(e) | PlaceStep::Key(e) => {
-                    let val = vals.next().unwrap_or_else(|| Val::constant("0", Own::Plain));
+                    let val = vals
+                        .next()
+                        .unwrap_or_else(|| Val::constant("0", Own::Plain));
                     fx = fx.and(val.fx);
-                    if matches!(step, PlaceStep::Index(_)) { Step::Index(val, e) } else { Step::Key(val, e.ty) }
+                    if matches!(step, PlaceStep::Index(_)) {
+                        Step::Index(val, e)
+                    } else {
+                        Step::Key(val, e.ty)
+                    }
                 }
             });
         }
-        (Target { root: place.root, steps, ty: place.ty, fx }, rest)
+        (
+            Target {
+                root: place.root,
+                steps,
+                ty: place.ty,
+                fx,
+            },
+            rest,
+        )
     }
 
     /// Where the way starts, its type, and what reading it does.
@@ -59,12 +77,26 @@ impl<'p> Fun<'_, 'p> {
         match root {
             PlaceRoot::Local(id) => {
                 let var = self.var(id);
-                (var.place, self.locals[id].ty, Fx { reads: bit(id), ..Fx::NONE })
+                (
+                    var.place,
+                    self.locals[id].ty,
+                    Fx {
+                        reads: bit(id),
+                        ..Fx::NONE
+                    },
+                )
             }
             PlaceRoot::Cell(cell) => {
                 let host = self.host;
                 match host.cell(self, cell) {
-                    Some((place, ty)) => (place, ty, Fx { sees: true, ..Fx::NONE }),
+                    Some((place, ty)) => (
+                        place,
+                        ty,
+                        Fx {
+                            sees: true,
+                            ..Fx::NONE
+                        },
+                    ),
                     None => {
                         self.problem(self.span, "this needs a component");
                         ("0".into(), mosaic_ir::TypeTable::VOID, Fx::NONE)
@@ -77,15 +109,23 @@ impl<'p> Fun<'_, 'p> {
     /// What changing the root of a place does.
     pub(crate) fn root_fx(root: PlaceRoot) -> Fx {
         match root {
-            PlaceRoot::Local(id) => Fx { writes: bit(id), ..Fx::NONE },
-            PlaceRoot::Cell(_) => Fx { changes: true, ..Fx::NONE },
+            PlaceRoot::Local(id) => Fx {
+                writes: bit(id),
+                ..Fx::NONE
+            },
+            PlaceRoot::Cell(_) => Fx {
+                changes: true,
+                ..Fx::NONE
+            },
         }
     }
 
     /// The type of a part.
     pub(crate) fn part_ty(&self, ty: TyId, step: &Step) -> TyId {
         match (self.cx.program.types.get(self.cx.layouts.base(ty)), step) {
-            (Ty::Struct(id, _), Step::Field(i)) => self.cx.program.structs[*id].fields[*i as usize].ty,
+            (Ty::Struct(id, _), Step::Field(i)) => {
+                self.cx.program.structs[*id].fields[*i as usize].ty
+            }
             (Ty::Tuple(parts), Step::Field(i)) => parts[*i as usize],
             (Ty::List(of) | Ty::Map(_, of), _) => *of,
             _ => ty,
@@ -99,7 +139,10 @@ impl<'p> Fun<'_, 'p> {
         for (i, step) in target.steps.iter().enumerate() {
             let next = self.part_ty(ty, step);
             match step {
-                Step::Index(index, e) if i == 0 && let Some((item, item_fx)) = self.open_target(target.root, index, e) => {
+                Step::Index(index, e)
+                    if i == 0
+                        && let Some((item, item_fx)) = self.open_target(target.root, index, e) =>
+                {
                     place = item;
                     fx = fx.and(item_fx);
                 }
@@ -110,11 +153,24 @@ impl<'p> Fun<'_, 'p> {
                     let at = self.cx.at(e.span);
                     place = match (changes, is_safe) {
                         (true, true) => format!("{name}_own({})[{}]", address(&place), index.text),
-                        (true, false) => pointee(&format!("{name}_change({}, {}, {at})", address(&place), index.text)),
+                        (true, false) => pointee(&format!(
+                            "{name}_change({}, {}, {at})",
+                            address(&place),
+                            index.text
+                        )),
                         (false, true) => format!("{}->at[{}]", arrow_base(&place), index.text),
-                        (false, false) => pointee(&format!("{name}_at({place}, {}, {at})", index.text)),
+                        (false, false) => {
+                            pointee(&format!("{name}_at({place}, {}, {at})", index.text))
+                        }
                     };
-                    fx = fx.and(if is_safe { Fx::RELIES } else { Fx { stops: Stops::Any, ..Fx::NONE } });
+                    fx = fx.and(if is_safe {
+                        Fx::RELIES
+                    } else {
+                        Fx {
+                            stops: Stops::Any,
+                            ..Fx::NONE
+                        }
+                    });
                 }
                 // The last step of an assignment, which is done with `put`.
                 Step::Key(..) => {}
@@ -126,15 +182,31 @@ impl<'p> Fun<'_, 'p> {
 
     /// An item of a list that a loop opened.
     fn open_target(&self, root: PlaceRoot, index: &Val, e: &Expr) -> Option<(String, Fx)> {
-        let PlaceRoot::Local(id) = root else { return None };
-        self.open_item(id, &index.text, (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span)))
+        let PlaceRoot::Local(id) = root else {
+            return None;
+        };
+        self.open_item(
+            id,
+            &index.text,
+            (!self.cx.proofs.is_index_safe(e)).then(|| self.cx.at(e.span)),
+        )
     }
 
     /// Notes that a local has a value that this body owns, after it was changed.
     pub(crate) fn changed(&mut self, root: PlaceRoot, target: &Target<'p>) {
         if let PlaceRoot::Cell(cell) = root {
             let host = self.host;
-            host.changed(self, cell, target.steps.first().and_then(|s| if let Step::Field(i) = s { Some(*i) } else { None }));
+            host.changed(
+                self,
+                cell,
+                target.steps.first().and_then(|s| {
+                    if let Step::Field(i) = s {
+                        Some(*i)
+                    } else {
+                        None
+                    }
+                }),
+            );
         }
     }
 
@@ -154,5 +226,9 @@ impl<'p> Fun<'_, 'p> {
 
 /// `(*x)` for `*x`, so that `->` can follow.
 pub(super) fn arrow_base(place: &str) -> String {
-    if place.starts_with('*') { format!("({place})") } else { place.to_owned() }
+    if place.starts_with('*') {
+        format!("({place})")
+    } else {
+        place.to_owned()
+    }
 }

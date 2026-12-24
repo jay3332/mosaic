@@ -41,10 +41,18 @@ impl<'p> Fun<'_, 'p> {
                 None => self.variant(*case, parts, e.ty),
             },
             ExprKind::None => {
-                let own = if self.cx.layouts.get(e.ty).counted { Own::Static } else { Own::Plain };
+                let own = if self.cx.layouts.get(e.ty).counted {
+                    Own::Static
+                } else {
+                    Own::Plain
+                };
                 self.need(Item::Type(self.cx.layouts.base(e.ty)));
-                let is_place = matches!(self.cx.layouts.get(e.ty).repr, Repr::Opt(_) | Repr::OptView);
-                Val { is_place, ..Val::one(self.cx.none(e.ty), Fx::NONE).owned_by(own) }
+                let is_place =
+                    matches!(self.cx.layouts.get(e.ty).repr, Repr::Opt(_) | Repr::OptView);
+                Val {
+                    is_place,
+                    ..Val::one(self.cx.none(e.ty), Fx::NONE).owned_by(own)
+                }
             }
             ExprKind::Some(a) => self.some(a, e.ty),
             ExprKind::List(items) => match self.static_value(e) {
@@ -71,7 +79,9 @@ impl<'p> Fun<'_, 'p> {
                 JsonOp::Encode => self.encode(of, "false"),
                 JsonOp::Decode => self.decode(of, e.ty),
             },
-            ExprKind::CallService(service, method, args) => self.call_service(*service, *method, args, e),
+            ExprKind::CallService(service, method, args) => {
+                self.call_service(*service, *method, args, e)
+            }
             ExprKind::Cell(_)
             | ExprKind::Token(_)
             | ExprKind::ServiceCell(..)
@@ -88,7 +98,10 @@ impl<'p> Fun<'_, 'p> {
             | ExprKind::SpecSelf
             | ExprKind::SpecStateIs(..)
             | ExprKind::Error => {
-                self.problem(e.span, "specs, tests and unfinished code don't run in a compiled program");
+                self.problem(
+                    e.span,
+                    "specs, tests and unfinished code don't run in a compiled program",
+                );
                 Val::constant("0", Own::Plain)
             }
         }
@@ -107,15 +120,31 @@ impl<'p> Fun<'_, 'p> {
 
     /// Stops the program with a message.
     pub(crate) fn panic(&mut self, message: &Val, e: &Expr) {
-        let text = if message.is_place { message.clone() } else { self.spill(message.clone(), mosaic_ir::TypeTable::STR) };
+        let text = if message.is_place {
+            message.clone()
+        } else {
+            self.spill(message.clone(), mosaic_ir::TypeTable::STR)
+        };
         let line = self.cx.at(e.span);
-        self.stmt(&format!("mos_stop(\"program.panic\", {0}->text, {0}->bytes, {line})", text.text), text.fx.and(Fx { stops: Stops::Any, ..Fx::NONE }));
+        self.stmt(
+            &format!(
+                "mos_stop(\"program.panic\", {0}->text, {0}->bytes, {line})",
+                text.text
+            ),
+            text.fx.and(Fx {
+                stops: Stops::Any,
+                ..Fx::NONE
+            }),
+        );
         self.is_dead = true;
     }
 
     /// `a.name`
     pub(crate) fn field(&mut self, of: &'p Expr, i: u32, whole: &'p Expr) -> Val {
-        if matches!(self.cx.program.types.get(self.cx.layouts.base(of.ty)), Ty::Service(..)) {
+        if matches!(
+            self.cx.program.types.get(self.cx.layouts.base(of.ty)),
+            Ty::Service(..)
+        ) {
             return self.host_expr(whole);
         }
         let val = self.expr(of);
@@ -126,7 +155,10 @@ impl<'p> Fun<'_, 'p> {
             Own::Static => Own::Static,
             _ => Own::Lent,
         };
-        Val { is_place: val.is_place, ..Val::place(val.member(&name), own, val.fx) }
+        Val {
+            is_place: val.is_place,
+            ..Val::place(val.member(&name), own, val.fx)
+        }
     }
 
     /// The name of a field or a part of a tuple.
@@ -150,7 +182,11 @@ impl<'p> Fun<'_, 'p> {
 
     /// Who owns something of a type that is made of owned parts.
     fn whole(&self, vals: &[Val], ty: TyId) -> Own {
-        if self.cx.layouts.get(ty).counted && Self::made_of(vals) == Own::Plain { Own::Static } else { Self::made_of(vals) }
+        if self.cx.layouts.get(ty).counted && Self::made_of(vals) == Own::Plain {
+            Own::Static
+        } else {
+            Self::made_of(vals)
+        }
     }
 
     /// `(Point){.x = 1, .y = 2}`
@@ -159,10 +195,20 @@ impl<'p> Fun<'_, 'p> {
         let vals = self.operands(&wants);
         let name = self.cx.ty(&mut self.needs, ty).to_owned();
         let fields = (0..parts.len()).map(|i| self.member_name(ty, i as u32));
-        let values: Vec<String> = fields.zip(&vals).map(|(f, v)| format!(".{f} = {}", v.text)).collect();
-        let text = if values.is_empty() { format!("({name}){{0}}") } else { format!("({name}){{{}}}", values.join(", ")) };
+        let values: Vec<String> = fields
+            .zip(&vals)
+            .map(|(f, v)| format!(".{f} = {}", v.text))
+            .collect();
+        let text = if values.is_empty() {
+            format!("({name}){{0}}")
+        } else {
+            format!("({name}){{{}}}", values.join(", "))
+        };
         let fx = vals.iter().fold(Fx::NONE, |fx, v| fx.and(v.fx));
-        Val { is_place: true, ..Val::one(text, fx).owned_by(self.whole(&vals, ty)) }
+        Val {
+            is_place: true,
+            ..Val::one(text, fx).owned_by(self.whole(&vals, ty))
+        }
     }
 
     /// `(Shape){.tag = SHAPE_CIRCLE, .as.circle = 2.0}`
@@ -186,10 +232,14 @@ impl<'p> Fun<'_, 'p> {
         }
         let own = self.whole(&vals, ty);
         if vals.is_empty() {
-            return Val { is_place: true, ..Val::one(format!("({name}){{.tag = {tag}}}"), Fx::NONE).owned_by(own) };
+            return Val {
+                is_place: true,
+                ..Val::one(format!("({name}){{.tag = {tag}}}"), Fx::NONE).owned_by(own)
+            };
         }
         let cases = &self.cx.program.enums[id].cases;
-        let member = layout::members(cases.iter().map(|c| c.name.as_str())).swap_remove(case as usize);
+        let member =
+            layout::members(cases.iter().map(|c| c.name.as_str())).swap_remove(case as usize);
         let payload = &cases[case as usize].payload;
         let mut has_box = false;
         let mut texts = Vec::new();
@@ -210,17 +260,31 @@ impl<'p> Fun<'_, 'p> {
             format!("({name}){{.tag = {tag}, .as.{member} = {value}}}")
         } else {
             let fields = payload_names(&cases[case as usize]);
-            let values: Vec<String> = fields.iter().zip(&texts).map(|(f, v)| format!(".{f} = {v}")).collect();
-            format!("({name}){{.tag = {tag}, .as.{member} = {{{}}}}}", values.join(", "))
+            let values: Vec<String> = fields
+                .iter()
+                .zip(&texts)
+                .map(|(f, v)| format!(".{f} = {v}"))
+                .collect();
+            format!(
+                "({name}){{.tag = {tag}, .as.{member} = {{{}}}}}",
+                values.join(", ")
+            )
         };
-        Val { is_place: true, ..Val::one(text, fx).owned_by(own) }
+        Val {
+            is_place: true,
+            ..Val::one(text, fx).owned_by(own)
+        }
     }
 
     /// Moves an owned value into a box.
     fn boxed(&mut self, val: Val, ty: TyId) -> (String, Fx) {
         self.need(Item::Box(self.cx.layouts.base(ty)));
         let name = self.cx.layouts.box_name(ty).to_owned();
-        let val = if val.is_place { val } else { self.spill(val, ty) };
+        let val = if val.is_place {
+            val
+        } else {
+            self.spill(val, ty)
+        };
         (format!("{name}_new({})", address(&val.text)), val.fx)
     }
 
@@ -241,7 +305,14 @@ impl<'p> Fun<'_, 'p> {
             Repr::Opt(_) => {
                 let name = self.cx.ty(&mut self.needs, ty).to_owned();
                 let own = self.whole(std::slice::from_ref(&val), ty);
-                Val { is_place: true, ..Val::one(format!("({name}){{.value = {}, .has = true}}", val.text), val.fx).owned_by(own) }
+                Val {
+                    is_place: true,
+                    ..Val::one(
+                        format!("({name}){{.value = {}, .has = true}}", val.text),
+                        val.fx,
+                    )
+                    .owned_by(own)
+                }
             }
             Repr::OptBox(_) => {
                 let (text, fx) = self.boxed(val, of);
@@ -253,13 +324,24 @@ impl<'p> Fun<'_, 'p> {
 
     /// The value in an optional that has one.
     pub(crate) fn inside_some(&self, val: &Val, ty: TyId) -> Val {
-        let own = if val.own == Own::Given || matches!(val.own, Own::Slot(_)) { Own::Lent } else { val.own };
+        let own = if val.own == Own::Given || matches!(val.own, Own::Slot(_)) {
+            Own::Lent
+        } else {
+            val.own
+        };
         if let Some(pointer) = &val.pointer {
             return Val::place(format!("*{pointer}"), own, val.fx);
         }
         match self.cx.layouts.get(ty).repr {
-            Repr::Opt(_) => Val { is_place: val.is_place, ..Val::place(val.member("value"), own, val.fx) },
-            Repr::OptBox(_) => Val::place(format!("{}->value", val.at(super::value::prec::ONE)), own, val.fx),
+            Repr::Opt(_) => Val {
+                is_place: val.is_place,
+                ..Val::place(val.member("value"), own, val.fx)
+            },
+            Repr::OptBox(_) => Val::place(
+                format!("{}->value", val.at(super::value::prec::ONE)),
+                own,
+                val.fx,
+            ),
             _ => val.clone().owned_by(own),
         }
     }
@@ -274,7 +356,11 @@ impl<'p> Fun<'_, 'p> {
         let leaves = items.iter().any(|i| self.flow.leaves(i));
         let waits = items.iter().any(|i| self.flow.awaits(i));
         let new = Val::given(format!("{name}_new({})", items.len()), Fx::NONE);
-        let list = if leaves { self.hold(new, e.ty, waits) } else { self.spill(new, e.ty) };
+        let list = if leaves {
+            self.hold(new, e.ty, waits)
+        } else {
+            self.spill(new, e.ty)
+        };
         let before = self.fx;
         for (i, item) in items.iter().enumerate() {
             if self.is_dead {
@@ -283,7 +369,10 @@ impl<'p> Fun<'_, 'p> {
             self.enter();
             if is_set {
                 let val = self.wanted(item, Want::Lent);
-                self.stmt(&format!("{name}_insert(&{}, {})", list.text, val.text), val.fx);
+                self.stmt(
+                    &format!("{name}_insert(&{}, {})", list.text, val.text),
+                    val.fx,
+                );
             } else {
                 if self.flow.leaves(item) && i > 0 {
                     self.stmt(&format!("{}->head.count = {i}", list.text), Fx::NONE);
@@ -294,7 +383,10 @@ impl<'p> Fun<'_, 'p> {
             self.leave();
         }
         if !is_set {
-            self.stmt(&format!("{}->head.count = {}", list.text, items.len()), Fx::NONE);
+            self.stmt(
+                &format!("{}->head.count = {}", list.text, items.len()),
+                Fx::NONE,
+            );
         }
         _ = before;
         self.owned(list, e.ty)
@@ -306,17 +398,31 @@ impl<'p> Fun<'_, 'p> {
             return Val::constant(self.cx.empty(&mut self.needs, e.ty), Own::Static);
         }
         let name = self.cx.ty(&mut self.needs, e.ty).to_owned();
-        let leaves = entries.iter().any(|(k, v)| self.flow.leaves(k) || self.flow.leaves(v));
-        let waits = entries.iter().any(|(k, v)| self.flow.awaits(k) || self.flow.awaits(v));
+        let leaves = entries
+            .iter()
+            .any(|(k, v)| self.flow.leaves(k) || self.flow.leaves(v));
+        let waits = entries
+            .iter()
+            .any(|(k, v)| self.flow.awaits(k) || self.flow.awaits(v));
         let new = Val::given(format!("{name}_new({})", entries.len()), Fx::NONE);
-        let map = if leaves { self.hold(new, e.ty, waits) } else { self.spill(new, e.ty) };
+        let map = if leaves {
+            self.hold(new, e.ty, waits)
+        } else {
+            self.spill(new, e.ty)
+        };
         for (key, value) in entries {
             if self.is_dead {
                 break;
             }
             self.enter();
             let vals = self.operands(&[(key, Want::Lent), (value, Want::Own)]);
-            self.stmt(&format!("{name}_put(&{}, {}, {})", map.text, vals[0].text, vals[1].text), vals[0].fx.and(vals[1].fx));
+            self.stmt(
+                &format!(
+                    "{name}_put(&{}, {}, {})",
+                    map.text, vals[0].text, vals[1].text
+                ),
+                vals[0].fx.and(vals[1].fx),
+            );
             self.leave();
         }
         self.owned(map, e.ty)
@@ -330,7 +436,10 @@ impl<'p> Fun<'_, 'p> {
         }
         // Whoever goes on owns the value.
         let val = self.looked_at(val, value.ty, false);
-        let is_optional = matches!(self.cx.program.types.get(self.cx.layouts.base(value.ty)), Ty::Optional(_));
+        let is_optional = matches!(
+            self.cx.program.types.get(self.cx.layouts.base(value.ty)),
+            Ty::Optional(_)
+        );
         let ret = self.ret;
         if is_optional {
             let is_none = self.has_value(&val, value.ty, false);
@@ -339,7 +448,10 @@ impl<'p> Fun<'_, 'p> {
                 if let Own::Slot(id) = val.own {
                     f.slots[id].is_live = false; // there is nothing in it
                 }
-                let none = Val { is_place: false, ..Val::one(f.cx.none(ret), Fx::NONE).owned_by(Own::Static) };
+                let none = Val {
+                    is_place: false,
+                    ..Val::one(f.cx.none(ret), Fx::NONE).owned_by(Own::Static)
+                };
                 f.return_value(none);
             });
             self.braces(&format!("if ({})", is_none.text), &aside);
@@ -348,7 +460,9 @@ impl<'p> Fun<'_, 'p> {
             return self.moved_part(val.own, inner, e.ty);
         }
         // A `Result`: the first case has the value, the second the error.
-        let Ty::Enum(id, _) = *self.cx.program.types.get(self.cx.layouts.base(value.ty)) else { return val };
+        let Ty::Enum(id, _) = *self.cx.program.types.get(self.cx.layouts.base(value.ty)) else {
+            return val;
+        };
         let ok = self.cx.layouts.case_name(id, 0).to_owned();
         let alive = self.alive();
         let ((), aside) = self.inside(|f| {
@@ -401,11 +515,15 @@ impl<'p> Fun<'_, 'p> {
     /// A part of the payload of a value that has this case.
     pub(crate) fn part(&mut self, val: &Val, id: mosaic_ir::EnumId, case: u32, part: u32) -> Val {
         let cases = &self.cx.program.enums[id].cases;
-        let member = layout::members(cases.iter().map(|c| c.name.as_str())).swap_remove(case as usize);
+        let member =
+            layout::members(cases.iter().map(|c| c.name.as_str())).swap_remove(case as usize);
         let payload = &cases[case as usize].payload;
         let mut place = val.member(&format!("as.{member}"));
         if payload.len() > 1 {
-            place = format!("{place}.{}", payload_names(&cases[case as usize]).swap_remove(part as usize));
+            place = format!(
+                "{place}.{}",
+                payload_names(&cases[case as usize]).swap_remove(part as usize)
+            );
         }
         if self.cx.layouts.is_boxed(id, case, part) {
             place = format!("{place}->value");
@@ -415,7 +533,10 @@ impl<'p> Fun<'_, 'p> {
             Own::Static => Own::Static,
             _ => Own::Lent,
         };
-        Val { is_place: val.is_place, ..Val::place(place, own, val.fx) }
+        Val {
+            is_place: val.is_place,
+            ..Val::place(place, own, val.fx)
+        }
     }
 
     /// `T.from(x)` for a refinement type.
@@ -444,13 +565,21 @@ impl<'p> Fun<'_, 'p> {
             let c_type = self.cx.ty(&mut self.needs, ty).to_owned();
             let (place, head) = self.declare(&name, key, &c_type);
             self.stmt(&format!("{head}{place} = {none}"), Fx::NONE);
-            let drop = self.cx.drop(&mut self.needs, of.ty, &val.text).unwrap_or_default();
+            let drop = self
+                .cx
+                .drop(&mut self.needs, of.ty, &val.text)
+                .unwrap_or_default();
             self.stmt(&format!("if ({accepts}) {place} = {}", some.text), Fx::NONE);
             self.line(&format!("else {drop};"));
             return Val::place(place, Own::Given, Fx::NONE);
         }
         let own = if counted { Own::Given } else { Own::Plain };
-        Val::new(format!("{accepts} ? {} : {none}", some.text), super::value::prec::COND, val.fx).owned_by(own)
+        Val::new(
+            format!("{accepts} ? {} : {none}", some.text),
+            super::value::prec::COND,
+            val.fx,
+        )
+        .owned_by(own)
     }
 
     /// Writes what was held back for a value, which is then given as it is.
@@ -472,7 +601,10 @@ impl<'p> Fun<'_, 'p> {
         let put = put.replacen("(w, ", &format!("(&{name}, "), 1);
         self.declared += 1;
         self.line(&format!("mos_writer {name};"));
-        let fx = val.fx.and(Fx { stops: Stops::Any, ..Fx::NONE });
+        let fx = val.fx.and(Fx {
+            stops: Stops::Any,
+            ..Fx::NONE
+        });
         self.stmt(&format!("mos_json_begin(&{name}, {pretty}), {put}"), fx);
         Val::given(format!("mos_json_text(&{name})"), Fx::NONE)
     }
@@ -480,11 +612,19 @@ impl<'p> Fun<'_, 'p> {
     /// `json.decode(text)`, which gives a `Result`.
     pub(crate) fn decode(&mut self, of: &'p Expr, ty: TyId) -> Val {
         let val = self.wanted(of, Want::Lent);
-        let Ty::Enum(id, _) = *self.cx.program.types.get(self.cx.layouts.base(ty)) else { return val };
+        let Ty::Enum(id, _) = *self.cx.program.types.get(self.cx.layouts.base(ty)) else {
+            return val;
+        };
         self.need(Item::Op(self.cx.layouts.base(ty), Op::Decode));
         _ = id;
         let name = self.cx.op_name(ty, Op::Decode);
-        Val::given(format!("{name}({})", val.text), val.fx.and(Fx { stops: Stops::Any, ..Fx::NONE }))
+        Val::given(
+            format!("{name}({})", val.text),
+            val.fx.and(Fx {
+                stops: Stops::Any,
+                ..Fx::NONE
+            }),
+        )
     }
 
     /// Ends a value that nobody wants.
@@ -504,7 +644,10 @@ impl<'p> Fun<'_, 'p> {
                     self.stmt(&drop, val.fx);
                 }
             }
-            _ if val.fx.is_active() => self.stmt(&format!("(void){}", val.at(super::value::prec::UNARY)), val.fx),
+            _ if val.fx.is_active() => self.stmt(
+                &format!("(void){}", val.at(super::value::prec::UNARY)),
+                val.fx,
+            ),
             _ => {}
         }
     }
@@ -532,7 +675,12 @@ impl<'p> Fun<'_, 'p> {
     pub(crate) fn store(&mut self, id: usize, val: &Val) {
         let slot = self.slots[id].clone();
         self.touch(slot.key, slot.born);
-        let text = if slot.is_live { self.cx.set(&mut self.needs, slot.ty, &slot.place, &val.text) } else { format!("{} = {}", slot.place, val.text) };
+        let text = if slot.is_live {
+            self.cx
+                .set(&mut self.needs, slot.ty, &slot.place, &val.text)
+        } else {
+            format!("{} = {}", slot.place, val.text)
+        };
         let mut fx = val.fx;
         if let super::Key::Local(local) = slot.key {
             fx.writes |= super::value::bit(local);

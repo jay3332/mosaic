@@ -82,8 +82,17 @@ impl Make {
     }
 
     fn local(&mut self, ty: T) -> Option<String> {
-        let all: Vec<&str> = self.locals.iter().filter(|l| l.ty == ty).map(|l| l.name.as_str()).collect();
-        if all.is_empty() { None } else { Some(all[self.rng.below(all.len())].to_owned()) }
+        let all: Vec<&str> = self
+            .locals
+            .iter()
+            .filter(|l| l.ty == ty)
+            .map(|l| l.name.as_str())
+            .collect();
+        if all.is_empty() {
+            None
+        } else {
+            Some(all[self.rng.below(all.len())].to_owned())
+        }
     }
 
     fn value(&mut self, ty: T) -> String {
@@ -109,13 +118,20 @@ impl Make {
                 None => "\"é\"".into(),
             },
             (T::Text, 2) => format!("({} ?? \"-\")", self.value(T::Maybe)),
-            (T::Text, _) => ["\"a\"", "\"bc\"", "\"a longer text than others\""][self.below(3)].into(),
+            (T::Text, _) => {
+                ["\"a\"", "\"bc\"", "\"a longer text than others\""][self.below(3)].into()
+            }
             (T::Texts, 0) => match self.local(T::Item) {
                 Some(item) => format!("{item}.tags"),
                 None => "[\"x\"]".into(),
             },
             (T::Texts, _) => format!("[{}, {}]", self.value(T::Text), self.value(T::Text)),
-            (T::Item, _) => format!("Item({}, {}, {})", self.value(T::Text), self.value(T::Int), self.value(T::Texts)),
+            (T::Item, _) => format!(
+                "Item({}, {}, {})",
+                self.value(T::Text),
+                self.value(T::Int),
+                self.value(T::Texts)
+            ),
             (T::Maybe, 0) => {
                 let (list, index) = (self.value(T::Texts), self.value(T::Int));
                 format!("{list}.get({index})")
@@ -166,7 +182,7 @@ impl Make {
                 _ = write!(text, " {}", Self::text(&local, ty));
             }
         }
-        _ = write!(out, "print(\"{name}{text}\")\n");
+        _ = writeln!(out, "print(\"{name}{text}\")");
     }
 
     fn block(&mut self, out: &mut String, size: usize) {
@@ -180,31 +196,39 @@ impl Make {
     fn statement(&mut self, out: &mut String, size: usize) {
         match self.below(17) {
             0 | 1 => self.print(out),
-            2 => _ = write!(out, "await clock.sleep({} * 1ms)\n", self.below(4)),
-            3 | 4 | 5 => {
+            2 => _ = writeln!(out, "await clock.sleep({} * 1ms)", self.below(4)),
+            3..=5 => {
                 let (call, ty) = self.call();
                 let name = self.name("v");
                 match ty {
-                    T::Nothing => _ = write!(out, "await {call}\n"),
+                    T::Nothing => _ = writeln!(out, "await {call}"),
                     // `try` leaves when it is an error.
                     T::Result if self.ret == T::Result && !self.is_lambda && self.below(2) == 0 => {
-                        _ = write!(out, "let {name} = (await {call})?\n");
+                        _ = writeln!(out, "let {name} = (await {call})?");
                         self.declare(name, T::Item, false);
                         return;
                     }
-                    _ => _ = write!(out, "let {name} = await {call}\n"),
+                    _ => _ = writeln!(out, "let {name} = await {call}"),
                 }
                 self.declare(name, ty, false);
             }
             6 => {
                 let count = 2 + self.below(2);
-                let calls: Vec<(String, T)> = (0..count).map(|_| self.call()).filter(|c| c.1 != T::Nothing).collect();
+                let calls: Vec<(String, T)> = (0..count)
+                    .map(|_| self.call())
+                    .filter(|c| c.1 != T::Nothing)
+                    .collect();
                 if calls.len() < 2 {
                     return self.print(out);
                 }
                 let names: Vec<String> = calls.iter().map(|_| self.name("v")).collect();
                 let texts: Vec<&str> = calls.iter().map(|c| c.0.as_str()).collect();
-                _ = write!(out, "let ({}) = await ({})\n", names.join(", "), texts.join(", "));
+                _ = writeln!(
+                    out,
+                    "let ({}) = await ({})",
+                    names.join(", "),
+                    texts.join(", ")
+                );
                 for (name, (_, ty)) in names.into_iter().zip(&calls) {
                     self.declare(name, *ty, false);
                 }
@@ -212,25 +236,36 @@ impl Make {
             7 | 8 => {
                 let ty = T::VALUES[self.below(5)];
                 let (name, value) = (self.name("x"), self.value(ty));
-                _ = write!(out, "var {name}: {} = {value}\n", ty.name());
+                _ = writeln!(out, "var {name}: {} = {value}", ty.name());
                 self.declare(name, ty, true);
             }
             9 | 10 if !self.is_lambda => {
                 let ty = T::VALUES[self.below(5)];
-                let vars: Vec<String> = self.locals.iter().filter(|l| l.ty == ty && l.is_var).map(|l| l.name.clone()).collect();
-                let Some(name) = vars.first() else { return self.print(out) };
+                let vars: Vec<String> = self
+                    .locals
+                    .iter()
+                    .filter(|l| l.ty == ty && l.is_var)
+                    .map(|l| l.name.clone())
+                    .collect();
+                let Some(name) = vars.first() else {
+                    return self.print(out);
+                };
                 match ty {
                     T::Texts if self.below(2) == 0 => {
                         let value = self.value(T::Text);
-                        _ = write!(out, "{name}.push({value})\n");
+                        _ = writeln!(out, "{name}.push({value})");
                     }
                     T::Item if self.below(2) == 0 => {
                         let value = self.value(T::Text);
-                        _ = write!(out, "{name}.name = {value}\n");
+                        _ = writeln!(out, "{name}.name = {value}");
                     }
                     _ => {
                         let value = self.value(ty);
-                        let value = if value == *name { "".into() } else { format!("{name} = {value}\n") };
+                        let value = if value == *name {
+                            "".into()
+                        } else {
+                            format!("{name} = {value}\n")
+                        };
                         out.push_str(&value);
                     }
                 }
@@ -238,21 +273,25 @@ impl Make {
             11 if !self.is_lambda => {
                 let mut print = String::new();
                 self.print(&mut print);
-                _ = write!(out, "defer {{ {} }}\n", print.trim_end());
+                _ = writeln!(out, "defer {{ {} }}", print.trim_end());
             }
             12 | 13 if size > 1 => {
                 let (a, b) = (self.value(T::Int), self.value(T::Int));
                 match self.below(4) {
                     0 if self.local(T::Maybe).is_some() => {
                         let (name, of) = (self.name("s"), self.value(T::Maybe));
-                        _ = write!(out, "if let {name} = {of} {{\n");
+                        _ = writeln!(out, "if let {name} = {of} {{");
                         let before = self.locals.len();
                         self.declare(name, T::Text, false);
                         self.block(out, size / 2);
                         self.locals.truncate(before);
                     }
                     1 if self.local(T::Result).is_some() => {
-                        let (name, error, of) = (self.name("i"), self.name("e"), self.local(T::Result).unwrap_or_default());
+                        let (name, error, of) = (
+                            self.name("i"),
+                            self.name("e"),
+                            self.local(T::Result).unwrap_or_default(),
+                        );
                         _ = write!(out, "match {of} {{\ncase ok({name}) => {{\n");
                         let before = self.locals.len();
                         self.declare(name, T::Item, false);
@@ -266,15 +305,25 @@ impl Make {
                         return;
                     }
                     _ => {
-                        _ = write!(out, "if {a} < {b} {{\n");
+                        _ = writeln!(out, "if {a} < {b} {{");
                         self.block(out, size / 2);
                     }
                 }
                 match self.below(3) {
-                    0 if self.loops > 0 => _ = write!(out, "{}\n", if self.below(2) == 0 { "break" } else { "continue" }),
+                    0 if self.loops > 0 => {
+                        _ = writeln!(
+                            out,
+                            "{}",
+                            if self.below(2) == 0 {
+                                "break"
+                            } else {
+                                "continue"
+                            }
+                        )
+                    }
                     1 if !self.is_lambda => {
                         let value = self.value(self.ret);
-                        _ = write!(out, "return {value}\n");
+                        _ = writeln!(out, "return {value}");
                     }
                     _ => {
                         out.push_str("} else {\n");
@@ -287,11 +336,11 @@ impl Make {
                 let before = self.locals.len();
                 if self.below(2) == 0 {
                     let (name, of) = (self.name("s"), self.value(T::Texts));
-                    _ = write!(out, "for {name} in {of} {{\n");
+                    _ = writeln!(out, "for {name} in {of} {{");
                     self.declare(name, T::Text, false);
                 } else {
                     let (name, count) = (self.name("i"), 1 + self.below(3));
-                    _ = write!(out, "for {name} in 0..<{count} {{\n");
+                    _ = writeln!(out, "for {name} in 0..<{count} {{");
                     self.declare(name, T::Int, false);
                 }
                 self.loops += 1;
@@ -301,8 +350,13 @@ impl Make {
                 out.push_str("}\n");
             }
             16 if !self.is_lambda => {
-                let (name, item, of, at_once) = (self.name("m"), self.name("s"), self.value(T::Texts), self.below(4));
-                _ = write!(out, "let {name} = await {of}.map_async(async {item} => {{\n");
+                let (name, item, of, at_once) = (
+                    self.name("m"),
+                    self.name("s"),
+                    self.value(T::Texts),
+                    self.below(4),
+                );
+                _ = writeln!(out, "let {name} = await {of}.map_async(async {item} => {{");
                 let (before, loops) = (self.locals.len(), std::mem::take(&mut self.loops));
                 self.declare(item, T::Text, false);
                 self.is_lambda = true;
@@ -318,7 +372,7 @@ impl Make {
                 0 => {
                     let (list, index) = (self.value(T::Texts), self.below(4));
                     let name = self.name("o");
-                    _ = write!(out, "let {name} = {list}[{index}]\n");
+                    _ = writeln!(out, "let {name} = {list}[{index}]");
                     self.declare(name, T::Text, false);
                 }
                 _ => self.print(out),
@@ -329,7 +383,15 @@ impl Make {
 
 /// A program with functions `case0` and so on.
 fn source(seed: u64) -> String {
-    let mut make = Make { rng: Rng::new(seed), funcs: Vec::new(), locals: Vec::new(), names: 0, ret: T::Nothing, loops: 0, is_lambda: false };
+    let mut make = Make {
+        rng: Rng::new(seed),
+        funcs: Vec::new(),
+        locals: Vec::new(),
+        names: 0,
+        ret: T::Nothing,
+        loops: 0,
+        is_lambda: false,
+    };
     let mut out = String::from(
         "struct Item { name: string, n: int, tags: List<string> }\n\
          async func later(n: int, name: string) -> string needs { clock } {\ndefer { print(\"end $name\") }\nawait clock.sleep(n * 1ms)\nreturn \"$name$n\"\n}\n\
@@ -337,12 +399,42 @@ fn source(seed: u64) -> String {
          func told(r: Result<Item, string>) -> string = match r { case ok(i) => \"ok ${i.name}/${i.n}\"  case error(e) => \"error $e\" }\n",
     );
     for i in 0..FUNCS {
-        let params: Vec<T> = (0..make.below(4)).map(|_| T::VALUES[make.below(5)]).collect();
-        make.ret = [T::Int, T::Text, T::Texts, T::Item, T::Maybe, T::Result, T::Nothing][make.below(7)];
-        make.locals = params.iter().enumerate().map(|(p, ty)| Local { name: format!("a{p}"), ty: *ty, is_var: false }).collect();
-        let names: Vec<String> = params.iter().enumerate().map(|(p, ty)| format!("a{p}: {}", ty.name())).collect();
-        let ret = if make.ret == T::Nothing { String::new() } else { format!(" -> {}", make.ret.name()) };
-        _ = write!(out, "async func f{i}({}){ret} needs {{ clock }} {{\n", names.join(", "));
+        let params: Vec<T> = (0..make.below(4))
+            .map(|_| T::VALUES[make.below(5)])
+            .collect();
+        make.ret = [
+            T::Int,
+            T::Text,
+            T::Texts,
+            T::Item,
+            T::Maybe,
+            T::Result,
+            T::Nothing,
+        ][make.below(7)];
+        make.locals = params
+            .iter()
+            .enumerate()
+            .map(|(p, ty)| Local {
+                name: format!("a{p}"),
+                ty: *ty,
+                is_var: false,
+            })
+            .collect();
+        let names: Vec<String> = params
+            .iter()
+            .enumerate()
+            .map(|(p, ty)| format!("a{p}: {}", ty.name()))
+            .collect();
+        let ret = if make.ret == T::Nothing {
+            String::new()
+        } else {
+            format!(" -> {}", make.ret.name())
+        };
+        _ = writeln!(
+            out,
+            "async func f{i}({}){ret} needs {{ clock }} {{",
+            names.join(", ")
+        );
         let mut body = String::new();
         for _ in 0..6 {
             make.statement(&mut body, 5);
@@ -352,17 +444,33 @@ fn source(seed: u64) -> String {
         make.locals.clear();
         let args: Vec<String> = params.iter().map(|ty| make.value(*ty)).collect();
         let call = format!("await f{i}({})", args.join(", "));
-        let (first, last) = if make.ret == T::Nothing { (call, String::new()) } else { (format!("let r = {call}"), format!("print(\"{}\")\n", Make::text("r", make.ret))) };
-        _ = write!(out, "async func case{i}() needs {{ clock }} {{\n{first}\n{last}print(\"done\")\n}}\n");
+        let (first, last) = if make.ret == T::Nothing {
+            (call, String::new())
+        } else {
+            (
+                format!("let r = {call}"),
+                format!("print(\"{}\")\n", Make::text("r", make.ret)),
+            )
+        };
+        _ = write!(
+            out,
+            "async func case{i}() needs {{ clock }} {{\n{first}\n{last}print(\"done\")\n}}\n"
+        );
         // The interpreter cancels what belongs to a component when it is removed.
-        _ = write!(out, "export component Run{i} {{\nconsume clock\nstate is_seen = false\nif is_seen {{ \"never\" }}\nmount {{ await case{i}() }}\n}}\n");
+        _ = write!(
+            out,
+            "export component Run{i} {{\nconsume clock\nstate is_seen = false\nif is_seen {{ \"never\" }}\nmount {{ await case{i}() }}\n}}\n"
+        );
         for (t, time) in TIMES.iter().enumerate() {
             _ = write!(
                 out,
                 "export component Stage{i}_{t} {{\nconsume clock\nstate on = true\nif on {{ Run{i}() }}\nmount {{\nawait clock.sleep({time}ms)\nprint(\"cancelled\")\non = false\n}}\n}}\n"
             );
         }
-        make.funcs.push(Signature { params, ret: make.ret });
+        make.funcs.push(Signature {
+            params,
+            ret: make.ret,
+        });
     }
     out
 }
@@ -372,18 +480,57 @@ fn checked(source: &str) -> Program {
     let app = project.add_package("app", "");
     project.add_file(app, "main.mos", source);
     let checked = mosaic_check::check(&project);
-    let errors: Vec<String> = checked.diagnostics.iter().filter(|d| d.is_error()).map(|d| format!("{}: {} {:?}", d.code, d.message, d.labels.first().map(|l| source.lines().nth(source[..l.span.start as usize].lines().count().saturating_sub(1))))).collect();
+    let errors: Vec<String> = checked
+        .diagnostics
+        .iter()
+        .filter(|d| d.is_error())
+        .map(|d| {
+            format!(
+                "{}: {} {:?}",
+                d.code,
+                d.message,
+                d.labels.first().map(|l| source.lines().nth(
+                    source[..l.span.start as usize]
+                        .lines()
+                        .count()
+                        .saturating_sub(1)
+                ))
+            )
+        })
+        .collect();
     assert!(checked.is_ok(), "{}:\n{errors:#?}", keep_source(source));
-    let mut program = mono_with(checked.program, &MonoOptions { keep_all: true, ..MonoOptions::default() }).expect("no endless types");
+    let mut program = mono_with(
+        checked.program,
+        &MonoOptions {
+            keep_all: true,
+            ..MonoOptions::default()
+        },
+    )
+    .expect("no endless types");
     // Components are shown here without an app that chooses a theme.
-    let dark = program.tokens.iter_mut().find(|token| token.name.as_str() == "look.dark").expect("a token");
-    dark.derived = Some(Expr::new(ExprKind::Const(Const::Bool(false)), dark.ty, Span::default()));
+    let dark = program
+        .tokens
+        .iter_mut()
+        .find(|token| token.name.as_str() == "look.dark")
+        .expect("a token");
+    dark.derived = Some(Expr::new(
+        ExprKind::Const(Const::Bool(false)),
+        dark.ty,
+        Span::default(),
+    ));
     program
 }
 
 /// What a component does until nothing is due.
 fn shown(program: &Rc<Program>, comp: CompId) -> Option<Ran> {
-    let mut runtime = Runtime::new(Rc::clone(program), Box::new(Memory::default()), Options { step_limit: Some(3_000_000), ..Options::default() });
+    let mut runtime = Runtime::new(
+        Rc::clone(program),
+        Box::new(Memory::default()),
+        Options {
+            step_limit: Some(3_000_000),
+            ..Options::default()
+        },
+    );
     runtime.start(Some(comp), 0.0);
     runtime.frame(0, 0.0);
     let mut rounds = 0;
@@ -392,9 +539,14 @@ fn shown(program: &Rc<Program>, comp: CompId) -> Option<Ran> {
         rounds += 1;
         assert!(rounds < 100_000, "it never ends");
     }
-    let stop = runtime.stopped().map(|trap| (trap.code().name().to_owned(), trap.message().to_owned()));
+    let stop = runtime
+        .stopped()
+        .map(|trap| (trap.code().name().to_owned(), trap.message().to_owned()));
     let world: &mut dyn Any = runtime.platform();
-    let mut printed = world.downcast_mut::<Memory>().map(|world| std::mem::take(&mut world.printed)).unwrap_or_default();
+    let mut printed = world
+        .downcast_mut::<Memory>()
+        .map(|world| std::mem::take(&mut world.printed))
+        .unwrap_or_default();
     // After the end there was nothing to cancel.
     let done = printed.iter().position(|line| line == "done");
     if let Some(at) = printed.iter().position(|line| line == "cancelled")
@@ -404,8 +556,14 @@ fn shown(program: &Rc<Program>, comp: CompId) -> Option<Ran> {
     }
     let end = match stop {
         Some((code, _)) if code == "program.interrupted" => return None,
-        Some((code, message)) if code == "program.unsupported" => panic!("the interpreter can't do it: {message}"),
-        Some((code, message)) => End::Stop { code, line: 0, message },
+        Some((code, message)) if code == "program.unsupported" => {
+            panic!("the interpreter can't do it: {message}")
+        }
+        Some((code, message)) => End::Stop {
+            code,
+            line: 0,
+            message,
+        },
         None if done.is_none() => End::Value(String::new()),
         None => End::Value("_".into()),
     };
@@ -421,23 +579,59 @@ fn random_tasks() {
         let text = source(seed);
         let program = Rc::new(checked(&text));
         let shown = |name: String| {
-            let comp = program.comps.iter_enumerated().find(|(_, c)| c.name.as_str() == name).expect("a component").0;
+            let comp = program
+                .comps
+                .iter_enumerated()
+                .find(|(_, c)| c.name.as_str() == name)
+                .expect("a component")
+                .0;
             shown(&program, comp)
         };
-        let mut right: Vec<Vec<Option<Ran>>> = vec![(0..FUNCS).map(|i| shown(format!("Run{i}"))).collect()];
-        right.extend((0..TIMES.len()).map(|t| (0..FUNCS).map(|i| shown(format!("Stage{i}_{t}"))).collect()));
+        let mut right: Vec<Vec<Option<Ran>>> =
+            vec![(0..FUNCS).map(|i| shown(format!("Run{i}"))).collect()];
+        right.extend(
+            (0..TIMES.len()).map(|t| (0..FUNCS).map(|i| shown(format!("Stage{i}_{t}"))).collect()),
+        );
         let times = [&[f64::INFINITY], TIMES.as_slice()].concat();
         let program = Rc::unwrap_or_clone(program);
         // Every second one as it is, because that has more of what `opt` takes away.
-        let program = if seed % 2 == 0 { program } else { opt(program, &OptOptions { keep_unused: true, ..OptOptions::release(Optimize::Speed) }) };
-        let funcs: Vec<FuncId> = (0..FUNCS).map(|i| program.funcs.iter_enumerated().find(|(_, f)| f.name.as_str() == format!("case{i}")).expect("a function").0).collect();
+        let program = if seed % 2 == 0 {
+            program
+        } else {
+            opt(
+                program,
+                &OptOptions {
+                    keep_unused: true,
+                    ..OptOptions::release(Optimize::Speed)
+                },
+            )
+        };
+        let funcs: Vec<FuncId> = (0..FUNCS)
+            .map(|i| {
+                program
+                    .funcs
+                    .iter_enumerated()
+                    .find(|(_, f)| f.name.as_str() == format!("case{i}"))
+                    .expect("a function")
+                    .0
+            })
+            .collect();
         for way in ways(2) {
-            let ran = run_until(&program, &SourceMap::default(), &funcs, &way, &times).unwrap_or_else(|e| panic!("{}: seed {seed}: {e}\n{}", way.name, keep_source(&text)));
+            let ran = run_until(&program, &SourceMap::default(), &funcs, &way, &times)
+                .unwrap_or_else(|e| {
+                    panic!("{}: seed {seed}: {e}\n{}", way.name, keep_source(&text))
+                });
             for ((ran, right), time) in ran.into_iter().zip(&right).zip(&times) {
                 for (i, (ran, right)) in ran.into_iter().zip(right).enumerate() {
                     let Some(right) = right else { continue };
                     let ran = ran.comparable();
-                    assert!(ran == *right, "{}: seed {seed}, case {i}, cancelled at {time}: {}\n{}", way.name, keep_source(&text), difference(&ran, right));
+                    assert!(
+                        ran == *right,
+                        "{}: seed {seed}, case {i}, cancelled at {time}: {}\n{}",
+                        way.name,
+                        keep_source(&text),
+                        difference(&ran, right)
+                    );
                     done += 1;
                     cancelled += usize::from(right.printed.iter().any(|line| line == "cancelled"));
                     stopped += usize::from(matches!(right.end, End::Stop { .. }));
@@ -446,5 +640,8 @@ fn random_tasks() {
         }
     }
     println!("{done} runs, {cancelled} cancelled, {stopped} stopped");
-    assert!(cancelled * 20 > done, "only {cancelled} of {done} were cancelled");
+    assert!(
+        cancelled * 20 > done,
+        "only {cancelled} of {done} were cancelled"
+    );
 }

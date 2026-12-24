@@ -433,7 +433,8 @@ impl<'p> Turns<'p> {
         let disabled = seen.disabled.clone();
         let settings = seen.settings.clone();
         let mut can = there & !disabled;
-        if matches!(event, Change | Submit) && m.g.node(node).kind == NodeKind::TextInput {
+        if event == Change && m.g.node(node).kind == NodeKind::TextInput {
+            // Enter still submits what stands there.
             can = can & !m.flag(&settings, PropId::ReadOnly);
         }
         can & !front_of(m, node).surely

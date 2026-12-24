@@ -6,6 +6,8 @@ pub mod show;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
 
 use mosaic_base::SourceMap;
 use mosaic_c::driver::{Build, Compiler};
@@ -18,7 +20,11 @@ pub enum End {
     /// With this value.
     Value(String),
     /// With a stop: its code, line and message.
-    Stop { code: String, line: u32, message: String },
+    Stop {
+        code: String,
+        line: u32,
+        message: String,
+    },
     /// The program broke.
     Broken(String),
 }
@@ -35,8 +41,19 @@ impl Ran {
     pub fn comparable(self) -> Self {
         match self.end {
             End::Stop { code, message, .. } => {
-                let message = if code == "program.panic" { message } else { String::new() };
-                Self { end: End::Stop { code, line: 0, message }, ..self }
+                let message = if code == "program.panic" {
+                    message
+                } else {
+                    String::new()
+                };
+                Self {
+                    end: End::Stop {
+                        code,
+                        line: 0,
+                        message,
+                    },
+                    ..self
+                }
             }
             _ => self,
         }
@@ -55,38 +72,126 @@ pub struct Way {
 
 /// All ways that the tests go.
 pub const WAYS: &[Way] = &[
-    Way { name: "clang checked", command: "clang", optimize: Optimize::Balanced, sanitize: true, develop: false },
-    Way { name: "gcc checked", command: "gcc", optimize: Optimize::Balanced, sanitize: true, develop: false },
-    Way { name: "clang -O2", command: "clang", optimize: Optimize::Balanced, sanitize: false, develop: false },
-    Way { name: "gcc -O2", command: "gcc", optimize: Optimize::Balanced, sanitize: false, develop: false },
-    Way { name: "clang -Oz", command: "clang", optimize: Optimize::Size, sanitize: false, develop: false },
-    Way { name: "gcc -Oz", command: "gcc", optimize: Optimize::Size, sanitize: false, develop: false },
-    Way { name: "clang develop", command: "clang", optimize: Optimize::Balanced, sanitize: false, develop: true },
+    Way {
+        name: "clang checked",
+        command: "clang",
+        optimize: Optimize::Balanced,
+        sanitize: true,
+        develop: false,
+    },
+    Way {
+        name: "gcc checked",
+        command: "gcc",
+        optimize: Optimize::Balanced,
+        sanitize: true,
+        develop: false,
+    },
+    Way {
+        name: "clang -O2",
+        command: "clang",
+        optimize: Optimize::Balanced,
+        sanitize: false,
+        develop: false,
+    },
+    Way {
+        name: "gcc -O2",
+        command: "gcc",
+        optimize: Optimize::Balanced,
+        sanitize: false,
+        develop: false,
+    },
+    Way {
+        name: "clang -Oz",
+        command: "clang",
+        optimize: Optimize::Size,
+        sanitize: false,
+        develop: false,
+    },
+    Way {
+        name: "gcc -Oz",
+        command: "gcc",
+        optimize: Optimize::Size,
+        sanitize: false,
+        develop: false,
+    },
+    Way {
+        name: "clang develop",
+        command: "clang",
+        optimize: Optimize::Balanced,
+        sanitize: false,
+        develop: true,
+    },
     // What compilers get that have neither overflow builtins nor vectors, such as that of MSVC.
-    Way { name: "clang without builtins", command: "clang -DMOS_NO_BUILTINS", optimize: Optimize::Balanced, sanitize: true, develop: false },
+    Way {
+        name: "clang without builtins",
+        command: "clang -DMOS_NO_BUILTINS",
+        optimize: Optimize::Balanced,
+        sanitize: true,
+        develop: false,
+    },
 ];
 
 /// The ways that `MOSAIC_WAYS` names, such as `clang checked,gcc -O2`, or `count` of all.
 pub fn ways(count: usize) -> Vec<Way> {
     match std::env::var("MOSAIC_WAYS") {
-        Ok(names) => WAYS.iter().filter(|way| names.split(',').any(|name| name == way.name)).cloned().collect(),
+        Ok(names) => WAYS
+            .iter()
+            .filter(|way| names.split(',').any(|name| name == way.name))
+            .cloned()
+            .collect(),
         Err(_) => WAYS.iter().take(count).cloned().collect(),
     }
 }
 
 /// A number from the environment, for longer runs.
 pub fn setting(name: &str, otherwise: usize) -> usize {
-    std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(otherwise)
+    std::env::var(name)
+        .ok()
+        .and_then(|n| n.parse().ok())
+        .unwrap_or(otherwise)
 }
 
 fn folder() -> PathBuf {
     PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mosaic_c")
 }
 
+/// Takes away what was compiled long ago, now and then: every random program leaves some megabytes.
+fn clean_cache(cache: &Path) {
+    static RUNS: AtomicUsize = AtomicUsize::new(0);
+    if !RUNS.fetch_add(1, Ordering::Relaxed).is_multiple_of(40) {
+        return;
+    }
+    for entry in std::fs::read_dir(cache).into_iter().flatten().flatten() {
+        let age = entry
+            .metadata()
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|time| time.elapsed().ok());
+        // What is used has a new time, and a program that another test builds now isn't old.
+        if age.is_some_and(|age| age > Duration::from_secs(20 * 60)) {
+            let path = entry.path();
+            _ = if path.extension().is_some_and(|e| e == "rust") {
+                std::fs::remove_dir_all(path)
+            } else {
+                std::fs::remove_file(path)
+            };
+        }
+    }
+}
+
 /// The C files of functions without parameters.
-pub fn generate(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way) -> (Options, mosaic_c::Output) {
+pub fn generate(
+    program: &Program,
+    sources: &SourceMap,
+    funcs: &[FuncId],
+    way: &Way,
+) -> (Options, mosaic_c::Output) {
     let target = Target::host();
-    let mut options = if way.develop { Options::develop(target) } else { Options::release(target, way.optimize) };
+    let mut options = if way.develop {
+        Options::develop(target)
+    } else {
+        Options::release(target, way.optimize)
+    };
     options.sanitize = way.sanitize;
     options.check_core = true;
     options.show_results = true;
@@ -96,33 +201,94 @@ pub fn generate(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &
 }
 
 /// Runs functions without parameters. `Err` says why there is no program.
-pub fn run(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way) -> Result<Vec<Ran>, String> {
+pub fn run(
+    program: &Program,
+    sources: &SourceMap,
+    funcs: &[FuncId],
+    way: &Way,
+) -> Result<Vec<Ran>, String> {
     run_until(program, sources, funcs, way, &[f64::INFINITY]).map(|mut all| all.remove(0))
 }
 
 /// Runs them once for each of these times in ms, when they are cancelled if they are async and still wait.
-pub fn run_until(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way, times: &[f64]) -> Result<Vec<Vec<Ran>>, String> {
+pub fn run_until(
+    program: &Program,
+    sources: &SourceMap,
+    funcs: &[FuncId],
+    way: &Way,
+    times: &[f64],
+) -> Result<Vec<Vec<Ran>>, String> {
     run_with(program, sources, funcs, way, times, &[], &[])
 }
 
 /// The same with other C files, and folders with headers.
-pub fn run_with(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way, times: &[f64], more: &[File], include: &[PathBuf]) -> Result<Vec<Vec<Ran>>, String> {
+pub fn run_with(
+    program: &Program,
+    sources: &SourceMap,
+    funcs: &[FuncId],
+    way: &Way,
+    times: &[f64],
+    more: &[File],
+    include: &[PathBuf],
+) -> Result<Vec<Vec<Ran>>, String> {
     let (options, output) = generate(program, sources, funcs, way);
     if let Some(problem) = output.problems.first() {
-        return Err(format!("{} problems, the first: {} at {:?}", output.problems.len(), problem.text, problem.span));
+        return Err(format!(
+            "{} problems, the first: {} at {:?}",
+            output.problems.len(),
+            problem.text,
+            problem.span
+        ));
     }
     let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/tests/fake_scene.c");
-    let checked = if way.sanitize { "#define CHECKED\n" } else { "" };
-    let text = format!("{checked}#define FAKE_SCENE {:?}\n{}", fake.display().to_string(), include_str!("runner.c"));
-    let mut extra = vec![File { name: "runner.c".into(), text }];
+    let checked = if way.sanitize {
+        "#define CHECKED\n"
+    } else {
+        ""
+    };
+    let text = format!(
+        "{checked}#define FAKE_SCENE {:?}\n{}",
+        fake.display().to_string(),
+        include_str!("runner.c")
+    );
+    let mut extra = vec![File {
+        name: "runner.c".into(),
+        text,
+    }];
     extra.extend_from_slice(more);
-    let compiler = Compiler::at(way.command.split(' ').map(str::to_owned).collect(), options.target).ok_or("no such compiler")?;
-    let name = format!("{}_{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], "");
+    let compiler = Compiler::at(
+        way.command.split(' ').map(str::to_owned).collect(),
+        options.target,
+    )
+    .ok_or("no such compiler")?;
+    let name =
+        format!("{}_{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], "");
     let path = folder().join("programs").join(name);
-    let build = Build { options: &options, output: &output, extra: &extra, link: &["-lm".to_owned()], include, folders: &[], cache: &folder().join("cache"), program: &path };
-    build.run_with(&compiler).map_err(|error| keep(&output, &error.to_string()))?;
-    let ran: Vec<Vec<Ran>> = times.iter().map(|time| run_program(&path, funcs.len(), *time)).collect();
-    if std::env::var_os("MOSAIC_KEEP").is_some() || ran.iter().flatten().any(|r| matches!(r.end, End::Broken(_))) {
+    let cache = folder().join("cache");
+    clean_cache(&cache);
+    let build = Build {
+        options: &options,
+        output: &output,
+        extra: &extra,
+        link: &["-lm".to_owned()],
+        include,
+        folders: &[],
+        cache: &cache,
+        program: &path,
+    };
+    build
+        .run_with(&compiler)
+        .map_err(|error| keep(&output, &error.to_string()))?;
+    let ran: Vec<Vec<Ran>> = times
+        .iter()
+        .map(|time| run_program(&path, funcs.len(), *time))
+        .collect();
+    if std::env::var_os("MOSAIC_KEEP").is_some()
+        || ran
+            .iter()
+            .flatten()
+            .any(|r| matches!(r.end, End::Broken(_)))
+    {
         keep(&output, "");
     }
     _ = std::fs::remove_file(&path);
@@ -131,7 +297,9 @@ pub fn run_with(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &
 
 /// Where a test keeps what it failed with.
 fn failed() -> PathBuf {
-    let to = folder().join("failed").join(std::thread::current().name().unwrap_or("test"));
+    let to = folder()
+        .join("failed")
+        .join(std::thread::current().name().unwrap_or("test"));
     _ = std::fs::create_dir_all(&to);
     to
 }
@@ -155,10 +323,18 @@ pub fn keep_source(source: &str) -> String {
 
 /// Where two begin to be different.
 pub fn difference(ran: &Ran, right: &Ran) -> String {
-    let line = ran.printed.iter().zip(&right.printed).position(|(a, b)| a != b).unwrap_or(ran.printed.len().min(right.printed.len()));
+    let line = ran
+        .printed
+        .iter()
+        .zip(&right.printed)
+        .position(|(a, b)| a != b)
+        .unwrap_or(ran.printed.len().min(right.printed.len()));
     match (ran.printed.get(line), right.printed.get(line)) {
         (None, None) => format!("gives {:?}\nnot   {:?}", ran.end, right.end),
-        (a, b) => format!("line {line} is {a:?}\nnot       {b:?}\nends with {:?} and {:?}", ran.end, right.end),
+        (a, b) => format!(
+            "line {line} is {a:?}\nnot       {b:?}\nends with {:?} and {:?}",
+            ran.end, right.end
+        ),
     }
 }
 
@@ -166,9 +342,16 @@ fn run_program(path: &Path, count: usize, cancel_at: f64) -> Vec<Ran> {
     let mut all = Vec::new();
     while all.len() < count {
         let done = Command::new(path)
-            .args([all.len().to_string(), count.to_string(), cancel_at.to_string()])
+            .args([
+                all.len().to_string(),
+                count.to_string(),
+                cancel_at.to_string(),
+            ])
             // Leaks are counted by the program itself: after a stop, nothing is freed.
-            .env("ASAN_OPTIONS", "detect_leaks=0:allocator_may_return_null=1:max_allocation_size_mb=256")
+            .env(
+                "ASAN_OPTIONS",
+                "detect_leaks=0:allocator_may_return_null=1:max_allocation_size_mb=256",
+            )
             .env("UBSAN_OPTIONS", "print_stacktrace=1")
             .output()
             .expect("the program runs");
@@ -183,12 +366,20 @@ fn run_program(path: &Path, count: usize, cancel_at: f64) -> Vec<Ran> {
                 None => {
                     let errors = String::from_utf8_lossy(&done.stderr);
                     let errors: String = errors.lines().take(30).collect::<Vec<_>>().join("\n");
-                    all.push(Ran { printed: Vec::new(), end: End::Broken(format!("{}\n{errors}", done.status)) });
+                    all.push(Ran {
+                        printed: Vec::new(),
+                        end: End::Broken(format!("{}\n{errors}", done.status)),
+                    });
                     break;
                 }
             }
         }
-        assert!(all.len() > start, "the program says nothing: {} {}", done.status, String::from_utf8_lossy(&done.stderr));
+        assert!(
+            all.len() > start,
+            "the program says nothing: {} {}",
+            done.status,
+            String::from_utf8_lossy(&done.stderr)
+        );
     }
     all
 }
@@ -207,7 +398,10 @@ fn read(mut text: &[u8]) -> (Option<Ran>, &[u8]) {
         // A text with its length in the line before.
         let long = |line: &[u8]| {
             let length: usize = word(&line[2..]).parse().unwrap_or(0);
-            (word(&rest[..length.min(rest.len())]), rest.get(length + 1..).unwrap_or(&[]))
+            (
+                word(&rest[..length.min(rest.len())]),
+                rest.get(length + 1..).unwrap_or(&[]),
+            )
         };
         match line.first() {
             Some(b'>') => {
@@ -219,16 +413,41 @@ fn read(mut text: &[u8]) -> (Option<Ran>, &[u8]) {
                 let (value, after) = long(line);
                 if let Some(rest) = after.strip_prefix(b"leak ") {
                     let (count, after) = after_line(rest);
-                    return (Some(Ran { printed, end: End::Broken(format!("{} blocks were not freed, the value is {value}", word(count))) }), after);
+                    return (
+                        Some(Ran {
+                            printed,
+                            end: End::Broken(format!(
+                                "{} blocks were not freed, the value is {value}",
+                                word(count)
+                            )),
+                        }),
+                        after,
+                    );
                 }
-                return (Some(Ran { printed, end: End::Value(value) }), after);
+                return (
+                    Some(Ran {
+                        printed,
+                        end: End::Value(value),
+                    }),
+                    after,
+                );
             }
             Some(b'!') => {
                 let line = word(line);
                 let mut parts = line[2..].splitn(3, ' ').map(str::to_owned);
                 let (code, at, message) = (parts.next(), parts.next(), parts.next());
                 let line = at.and_then(|at| at.parse().ok()).unwrap_or(0);
-                return (Some(Ran { printed, end: End::Stop { code: code.unwrap_or_default(), line, message: message.unwrap_or_default() } }), rest);
+                return (
+                    Some(Ran {
+                        printed,
+                        end: End::Stop {
+                            code: code.unwrap_or_default(),
+                            line,
+                            message: message.unwrap_or_default(),
+                        },
+                    }),
+                    rest,
+                );
             }
             _ => return (None, text),
         }

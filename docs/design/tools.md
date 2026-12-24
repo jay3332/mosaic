@@ -12,6 +12,9 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic check [path]` | Reports problems, with fixes. `--strict` adds layout proofs for every component, `--watch` repeats after changes, `--limit 10` or `--limit all` says how many are shown |
 | `mosaic fix [path]` | Applies every fix that is certain. `--all` also those marked likely |
 | `mosaic fmt [path]` | Formats. `--check` only reports |
+| `mosaic add <place> [--name …]` | Adds a dependency: a folder, or a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1` |
+| `mosaic remove <name>…` | Removes dependencies |
+| `mosaic update [name]…` | Takes the newest versions that are compatible. `--newest` also takes others |
 | `mosaic run [path] [--target native\|web\|terminal]` | Runs with hot reload: edits appear while state stays |
 | `mosaic test [path] [filter]` | Runs `test` blocks |
 | `mosaic build [--target …] [--optimize …] [--lib]` | Makes something to ship, and says how large each part is |
@@ -51,6 +54,25 @@ What agents need that people don't is in the design from the start: answers that
 ```
 
 `mosaic check --json` gives `{"ok": false, "errors": 1, "warnings": 0, "diagnostics": […]}`, with the most basic problems first, at most 50, and `"omitted"` for the rest. A file that `mosaic fmt --check` finds is reported in the same form, with the code `format.style`.
+
+## Dependencies: `add`, `remove` and `update`
+
+They change `mosaic.toml` and `mosaic.lock` of the package around the current folder, or of the one that `--in <folder>` names. Everything else in `mosaic.toml` stays as somebody wrote it. If the new packages can't be found or have a mistake, nothing changes. What they did is one line for each package, also for those that only other packages need, because they become part of the program too:
+
+```
+updated charts 2.0.0 to 2.1.0. There is 3.0.0, which isn't compatible: mosaic update charts --newest
+also updated colors 1.2.0 to 1.3.0 from https://github.com/ana/colors
+```
+
+`--json` gives the same as data. `change` is `added`, `updated`, `changed`, `kept` or `removed`. A folder has a `path` in place of `git` and `version`. `used` is there if another package asks for a newer version than `mosaic.toml` does, and `modules`, after `add`, has what can be imported. Problems of the packages follow in the form of `mosaic check`.
+
+```json
+{"ok": true,
+ "changes": [{"name": "charts", "change": "updated", "git": "https://github.com/ana/charts", "version": "2.1.0",
+              "before": {"git": "https://github.com/ana/charts", "version": "2.0.0"}, "newer": "3.0.0"}],
+ "others": [{"name": "colors", "change": "updated", "git": "https://github.com/ana/colors", "version": "1.3.0", "before": {"version": "1.2.0"}}],
+ "errors": 0, "warnings": 0, "diagnostics": []}
+```
 
 ## Seeing: `render` and `tree`
 

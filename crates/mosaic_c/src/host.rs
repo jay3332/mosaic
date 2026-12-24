@@ -35,15 +35,34 @@ pub trait Host: Sync {
         None
     }
     /// Starts an async function of a service that a component of the program implements: a `mos_task *`, whose result goes to `out`.
-    fn start_service<'p>(&self, _fun: &mut Fun<'_, 'p>, _service: ServiceId, _method: u32, _args: &'p [Expr], _out: Option<&str>) -> Option<(String, Fx)> {
+    fn start_service<'p>(
+        &self,
+        _fun: &mut Fun<'_, 'p>,
+        _service: ServiceId,
+        _method: u32,
+        _args: &'p [Expr],
+        _out: Option<&str>,
+    ) -> Option<(String, Fx)> {
         None
     }
     /// A function value that captures the instance.
-    fn closure<'p>(&self, _fun: &mut Fun<'_, 'p>, _func: FuncId, _captures: &'p [Expr], _e: &'p Expr) -> Option<Val> {
+    fn closure<'p>(
+        &self,
+        _fun: &mut Fun<'_, 'p>,
+        _func: FuncId,
+        _captures: &'p [Expr],
+        _e: &'p Expr,
+    ) -> Option<Val> {
         None
     }
     /// A call of a library function that works on an instance or on something that the runtime library draws, as in `canvas.line`.
-    fn intrinsic<'p>(&self, _fun: &mut Fun<'_, 'p>, _name: &str, _args: &'p [Expr], _e: &'p Expr) -> Option<Val> {
+    fn intrinsic<'p>(
+        &self,
+        _fun: &mut Fun<'_, 'p>,
+        _name: &str,
+        _args: &'p [Expr],
+        _e: &'p Expr,
+    ) -> Option<Val> {
         None
     }
 }

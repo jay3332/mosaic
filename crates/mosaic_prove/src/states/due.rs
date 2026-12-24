@@ -458,22 +458,27 @@ impl Machine<'_> {
     /// Whether values of a type may have numbers with a sign for zero.
     fn has_floats(&self, ty: TyId, depth: usize) -> bool {
         let has = |ty: &TyId| self.has_floats(*ty, depth + 1);
+        // Types of the program can have parameters. What they stand for here is written in the type of the value.
+        let has_part = |ty: &TyId, args: &[TyId]| match self.program.types.get(*ty) {
+            Ty::Param(index, _) => args.get(*index as usize).is_none_or(has),
+            _ => has(ty),
+        };
         if depth > MOST_DEPTH {
             return true;
         }
         match self.base(ty) {
-            Ty::Bool | Ty::Int(_) | Ty::Str | Ty::Char | Ty::Color | Ty::Void => false,
+            Ty::Bool | Ty::Int(_) | Ty::Str | Ty::Char | Ty::Color | Ty::Void | Ty::Never => false,
             Ty::Optional(item) | Ty::List(item) | Ty::Set(item) => has(item),
             Ty::Map(key, item) => has(key) || has(item),
             Ty::Tuple(parts) => parts.iter().any(has),
-            Ty::Struct(id, _) => {
+            Ty::Struct(id, args) => {
                 let mut fields = self.program.structs[*id].fields.iter();
-                fields.any(|field| has(&field.ty))
+                fields.any(|field| has_part(&field.ty, args))
             }
-            Ty::Enum(id, _) => {
+            Ty::Enum(id, args) => {
                 let cases = self.program.enums[*id].cases.iter();
                 let mut parts = cases.flat_map(|case| &case.payload);
-                parts.any(|(_, ty)| has(ty))
+                parts.any(|(_, ty)| has_part(ty, args))
             }
             _ => true,
         }
