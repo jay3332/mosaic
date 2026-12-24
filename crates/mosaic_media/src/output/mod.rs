@@ -1,5 +1,9 @@
 //! Where the sound goes.
 
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_vendor = "apple")]
+mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 mod linux;
 mod memory;
@@ -57,12 +61,14 @@ impl Output {
                 let device = linux::open(name, &fill);
                 #[cfg(windows)]
                 let device = windows::open(name, &fill);
-                #[cfg(any(
-                    target_vendor = "apple",
-                    target_os = "android",
-                    not(any(unix, windows))
-                ))]
+                #[cfg(target_vendor = "apple")]
+                let device = apple::open(&fill);
+                #[cfg(target_os = "android")]
+                let device = android::open(&fill);
+                #[cfg(not(any(unix, windows)))]
                 let device: Option<Box<dyn Device>> = None;
+                // Only some systems show it.
+                let _ = name;
                 match device {
                     Some(device) => (device, IsReal::Yes),
                     None => (nothing::open(fill()), IsReal::No),
