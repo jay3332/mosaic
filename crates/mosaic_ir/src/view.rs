@@ -1,0 +1,415 @@
+//! Components and views.
+
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
+use mosaic_base::{BitSet, Span, Symbol, index::IndexVec};
+
+use crate::{
+    BlockId, CellId, Code, ContextId, Expr, Func, FuncId, GenericParam, Implements, Pattern,
+    Provided, ServiceId, TyId,
+};
+
+/// Anything with instances.
+#[derive(Clone, Debug)]
+pub struct Component {
+    /// Its name.
+    pub name: Symbol,
+    /// Dotted module path and name, unique in the program: `cards.track_row.TrackRow`.
+    pub path: Symbol,
+    /// Which kind of thing it is.
+    pub kind: CompKind,
+    /// `export`
+    pub exported: bool,
+    /// Type parameters. Empty after `mono`.
+    pub generics: Vec<GenericParam>,
+    /// Values owned by an instance.
+    pub cells: IndexVec<CellId, Cell>,
+    /// Properties in declaration order.
+    pub props: Vec<Prop>,
+    /// Events in declaration order.
+    pub events: Vec<Event>,
+    /// Services it uses.
+    pub consumes: Vec<ServiceId>,
+    /// Functions, for tools. Handlers are not included.
+    pub funcs: Vec<(Symbol, FuncId)>,
+    /// `watch` members.
+    pub watches: Vec<Watch>,
+    /// `mount` members: async functions without parameters.
+    pub mounts: Vec<FuncId>,
+    /// View blocks. The first is the root, for kinds that have views.
+    pub blocks: IndexVec<BlockId, Block>,
+    /// The service it implements.
+    pub implements: Option<Implements>,
+    /// Specs.
+    pub specs: Vec<Spec>,
+    /// Where it is declared.
+    pub span: Span,
+}
+
+/// Kinds of [`Component`].
+#[derive(Clone, Debug)]
+pub enum CompKind {
+    /// Has views.
+    View,
+    /// Implements a service. Its cells can be read by consumers.
+    Service,
+    /// Recognizes input. `phase` holds the number of the current phase; handlers are per phase.
+    Gesture {
+        /// The cell holding the phase number.
+        phase: CellId,
+        /// Handlers of each phase.
+        phases: Vec<Vec<Handler>>,
+    },
+    /// Places children with `arrange(children, limits) -> Size`.
+    Layout(FuncId),
+    /// Paints with `paint(canvas, size)`.
+    Draw(FuncId),
+    /// A native view, with its implementation per target.
+    Platform(Vec<(Symbol, String)>),
+}
+
+/// A value owned by an instance, or by an instance of one of its blocks.
+#[derive(Clone, Debug)]
+pub struct Cell {
+    /// Its name.
+    pub name: Symbol,
+    /// Its type.
+    pub ty: TyId,
+    /// Where its value comes from.
+    pub kind: CellKind,
+    /// The block that introduces it; `None` for members.
+    pub block: Option<BlockId>,
+    /// Where it is declared.
+    pub span: Span,
+}
+
+/// Where a cell's value comes from.
+#[derive(Clone, Debug)]
+pub enum CellKind {
+    /// Given by the parent.
+    Prop,
+    /// Starts with this value, then assigned by functions of the component.
+    State(Code),
+    /// Always equal to this pure code.
+    Computed(Code),
+    /// A `Load`, from running this async call again whenever its dependencies change. `value` is the cell holding the last ready value.
+    Async {
+        /// The call.
+        call: Code,
+        /// `Load` case that holds the result type, and whether the call gives a `Result`.
+        fallible: bool,
+    },
+    /// The last `ready` value of an [`CellKind::Async`] cell, as an optional.
+    LastValue(CellId),
+    /// A context.
+    Context(ContextId),
+    /// A cell of a consumed service: which service, and which of its [`crate::Service::cells`].
+    Service(ServiceId, u32),
+    /// An item of a `for`, or something bound by its pattern.
+    Item,
+    /// Bound by a view `match` or `if let`.
+    Bound,
+    /// `let` in a view block. Updates like a computed.
+    Let(Code),
+    /// A parameter of a slot.
+    SlotParam,
+    /// Width the root view was last given.
+    SelfWidth,
+    /// Height the root view was last given.
+    SelfHeight,
+    /// A fact about the surroundings: `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`.
+    Environment(Symbol),
+}
+
+/// A property.
+#[derive(Clone, Debug)]
+pub struct Prop {
+    /// Its cell.
+    pub cell: CellId,
+    /// Used when the parent leaves it out. `None` means required.
+    pub default: Option<Code>,
+}
+
+/// An event.
+#[derive(Clone, Debug)]
+pub struct Event {
+    /// Its name.
+    pub name: Symbol,
+    /// Parameters.
+    pub params: Vec<(Symbol, TyId)>,
+    /// May be left unhandled.
+    pub optional: bool,
+    /// Where it is declared.
+    pub span: Span,
+}
+
+/// `watch e { … }`
+#[derive(Clone, Debug)]
+pub struct Watch {
+    /// The value watched.
+    pub value: Code,
+    /// Async function without parameters.
+    pub func: FuncId,
+}
+
+/// `spec { … }`
+#[derive(Clone, Debug)]
+pub struct Spec {
+    /// Conditions on inputs.
+    pub givens: Vec<Code>,
+    /// What must be proved.
+    pub asserts: Vec<Code>,
+    /// What is measured: condition and device profile.
+    pub budgets: Vec<(Code, Option<Symbol>)>,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// Views that come and go together.
+#[derive(Clone, Debug)]
+pub struct Block {
+    /// The block it is nested in. `None` for the root.
+    pub parent: Option<BlockId>,
+    /// Cells set by whoever makes an instance: `for` items, bound names, slot parameters.
+    pub params: Vec<CellId>,
+    /// `let` cells, in order.
+    pub lets: Vec<CellId>,
+    /// Views in order.
+    pub views: Vec<View>,
+}
+
+/// One view, or something that produces views.
+#[derive(Clone, Debug)]
+pub enum View {
+    /// A node of the scene.
+    Node(Box<Node>),
+    /// An instance of a component.
+    Comp(Box<CompUse>),
+    /// `if`
+    If {
+        /// A `bool`, or a pattern test that binds cells of `then`.
+        cond: Code,
+        /// Shown when it holds.
+        then: BlockId,
+        /// Shown otherwise.
+        or_else: Option<BlockId>,
+        /// Where it is.
+        span: Span,
+    },
+    /// `match`
+    Match {
+        /// The value examined.
+        value: Code,
+        /// Patterns bind cells of their block.
+        arms: Vec<ViewArm>,
+        /// Where it is.
+        span: Span,
+    },
+    /// `for`
+    For {
+        /// The items: a list, set, map or range (as [`crate::Iter`]).
+        iter: Code,
+        /// `Some((exclusive))` when `iter` is a `(start, end)` tuple describing a range.
+        range: Option<bool>,
+        /// Binds each item to cells of the block.
+        pattern: Pattern,
+        /// Identity of an item, evaluated with the block's cells set. Without one, position is the identity.
+        key: Option<Code>,
+        /// Shown for each item.
+        body: BlockId,
+        /// Where it is.
+        span: Span,
+    },
+    /// A `View` value: `children`, a slot, or the result of a function.
+    Slot {
+        /// An expression of type `View`.
+        value: Code,
+        /// Where it is.
+        span: Span,
+    },
+    /// `provide context = e { … }`
+    ProvideContext {
+        /// The context.
+        context: ContextId,
+        /// Its value.
+        value: Code,
+        /// Where it applies.
+        body: BlockId,
+    },
+    /// `provide service = Impl() { … }`
+    ProvideService {
+        /// The service.
+        service: ServiceId,
+        /// The implementation.
+        value: Provided,
+        /// Where it applies.
+        body: BlockId,
+    },
+}
+
+/// One arm of a view `match`.
+#[derive(Clone, Debug)]
+pub struct ViewArm {
+    /// What it matches.
+    pub pattern: Pattern,
+    /// Extra condition.
+    pub guard: Option<Code>,
+    /// Shown when it matches.
+    pub body: BlockId,
+}
+
+/// A node of the scene.
+#[derive(Clone, Debug)]
+pub struct Node {
+    /// What it is.
+    pub kind: NodeKind,
+    /// The implementation, for `Canvas`, `Custom` and `Platform` nodes.
+    pub comp: Option<Box<CompUse>>,
+    /// Property values. Each property appears once; the checker has applied precedence.
+    pub attrs: Vec<Attr>,
+    /// `when` rules, later ones winning. They never repeat a property that a stronger source sets.
+    pub rules: Vec<Rule>,
+    /// Handlers.
+    pub handlers: Vec<Handler>,
+    /// Gestures attached with `use`.
+    pub gestures: Vec<CompUse>,
+    /// This is the component's root, and takes [`CompUse::outer`] attributes, rules and handlers.
+    pub is_root: bool,
+    /// Children.
+    pub children: Vec<View>,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// A property and its value.
+#[derive(Clone, Debug)]
+pub struct Attr {
+    /// Which property.
+    pub prop: PropId,
+    /// Its value, encoded as [`PropId::kind`] says: lengths are `float`-like, enums are the abi enum of the same name,
+    /// `Label.decorative` becomes `hidden`.
+    pub value: Code,
+}
+
+/// `when c { … }`
+#[derive(Clone, Debug)]
+pub struct Rule {
+    /// When it applies.
+    pub cond: StyleCond,
+    /// Values while it does.
+    pub attrs: Vec<Attr>,
+}
+
+/// The condition of a [`Rule`].
+#[derive(Clone, Debug)]
+pub enum StyleCond {
+    /// Checked by the runtime.
+    Interaction(Interaction),
+    /// Dark theme in use.
+    Dark,
+    /// The user asked for less motion.
+    ReducedMotion,
+    /// The width the component was given is in this range, in px: at least, below. Backends may use container queries.
+    SelfWidth(Option<f64>, Option<f64>),
+    /// Same for the window.
+    WindowWidth(Option<f64>, Option<f64>),
+    /// Any other `bool`.
+    Code(Code),
+    /// Doesn't hold.
+    Not(Box<StyleCond>),
+    /// All hold.
+    All(Vec<StyleCond>),
+    /// One holds.
+    Any(Vec<StyleCond>),
+}
+
+/// An event handler.
+#[derive(Clone, Debug)]
+pub struct Handler {
+    /// The event.
+    pub event: HandlerEvent,
+    /// Takes the event's parameters. May be async, which starts a task.
+    pub func: FuncId,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// Which event a [`Handler`] is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HandlerEvent {
+    /// Sent by the runtime.
+    Scene(EventId),
+    /// Declared by the component, by position in [`Component::events`].
+    Comp(u32),
+}
+
+/// An instance of a component in a view.
+#[derive(Clone, Debug)]
+pub struct CompUse {
+    /// The component.
+    pub comp: crate::CompId,
+    /// Type arguments. Empty after `mono`.
+    pub type_args: Vec<TyId>,
+    /// Values of properties, including defaults, except those only the parent of a default could compute.
+    pub props: Vec<(CellId, Code)>,
+    /// Handlers of its events.
+    pub handlers: Vec<Handler>,
+    /// Universal attributes given at the call site, applied to the root node over its own.
+    pub outer: Vec<Attr>,
+    /// `when` rules given at the call site.
+    pub outer_rules: Vec<Rule>,
+    /// Built-in event handlers given at the call site, added to the root node.
+    pub outer_handlers: Vec<Handler>,
+    /// Gestures attached at the call site.
+    pub outer_gestures: Vec<CompUse>,
+    /// Where it is.
+    pub span: Span,
+}
+
+impl Component {
+    /// The cell with this name among the members.
+    pub fn member(&self, name: Symbol) -> Option<CellId> {
+        self.cells
+            .iter_enumerated()
+            .find(|(_, c)| c.block.is_none() && c.name == name)
+            .map(|(id, _)| id)
+    }
+}
+
+impl Func {
+    /// Reads any of these cells.
+    pub fn reads_any(&self, cells: &BitSet) -> bool {
+        self.reads.intersects(cells)
+    }
+}
+
+impl StyleCond {
+    /// Calls `f` for every code and expression inside.
+    pub fn visit_code(&self, f: &mut dyn FnMut(&Code)) {
+        match self {
+            Self::Code(code) => f(code),
+            Self::Not(c) => c.visit_code(f),
+            Self::All(cs) | Self::Any(cs) => cs.iter().for_each(|c| c.visit_code(f)),
+            _ => {}
+        }
+    }
+    /// True when the runtime can decide it without program code.
+    pub fn is_native(&self) -> bool {
+        match self {
+            Self::Code(_) => false,
+            Self::Not(c) => c.is_native(),
+            Self::All(cs) | Self::Any(cs) => cs.iter().all(Self::is_native),
+            _ => true,
+        }
+    }
+}
+
+/// Convenience for building attributes.
+impl Attr {
+    /// Makes an attribute from an expression without dependencies.
+    pub fn constant(prop: PropId, expr: Expr) -> Self {
+        Self {
+            prop,
+            value: Code::constant(expr),
+        }
+    }
+}

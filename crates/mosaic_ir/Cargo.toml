@@ -1,0 +1,15 @@
+[package]
+name = "mosaic_ir"
+description = "Typed intermediate representation shared by the interpreter and every backend"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_base.workspace = true
+mosaic_abi.workspace = true
+
+[lints]
+workspace = true

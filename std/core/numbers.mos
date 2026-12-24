@@ -1,0 +1,145 @@
+//! Numbers and dimensions.
+//!
+//! `float` functions such as `sin` and `pow` are written in Mosaic from exact IEEE operations, so every target
+//! gives the same bits.
+
+export extend int {
+  const least: int = -2147483648
+  const greatest: int = 2147483647
+
+  /// Parses a whole number with an optional sign. Gives `none` for anything else, including values out of range.
+  static intrinsic func parse(text: string) -> int?
+  /// The value as an `int`, or `none` when it has a fraction or is out of range.
+  static intrinsic func from(value: float) -> int?
+  /// Distance from zero.
+  func abs() -> int = if self < 0 { -self } else { self }
+  /// -1, 0 or 1.
+  func sign() -> int = if self < 0 { -1 } else if self > 0 { 1 } else { 0 }
+  /// Remainder that is never negative, for wrapping positions around.
+  func modulo(by: int) -> int = ((self % by) + by) % by
+  /// Moved to the nearest end when outside `low` to `high`.
+  func clamp(low: int, high: int) -> int = max(low, min(self, high))
+  /// This number `exponent` times itself. `exponent` must not be negative.
+  func pow(exponent: int) -> int {
+    var result = 1
+    var base = self
+    var left = exponent
+    while left > 0 {
+      if left % 2 == 1 { result *= base }
+      left /= 2
+      if left > 0 { base *= base }
+    }
+    return result
+  }
+  /// Digits with separators: `1234567.grouped()` is `"1,234,567"`.
+  func grouped(separator: string = ",") -> string {
+    let digits = "$self".trim_prefix("-")
+    var out = ""
+    for (i, c) in digits.chars().enumerated() {
+      if i > 0 && (digits.count - i) % 3 == 0 { out = "$out$separator" }
+      out = "$out$c"
+    }
+    return if self < 0 { "-$out" } else { out }
+  }
+  /// At least `width` digits, with zeros in front.
+  func padded(width: int) -> string = "$self".pad_start(width, '0')
+}
+
+export extend int64 {
+  const least: int64 = -9223372036854775808
+  const greatest: int64 = 9223372036854775807
+
+  /// Parses a whole number with an optional sign.
+  static intrinsic func parse(text: string) -> int64?
+  /// The value as an `int`, or `none` when it is out of range.
+  intrinsic func to_int() -> int?
+  /// The nearest `float`.
+  intrinsic func to_float() -> float
+  /// Distance from zero.
+  func abs() -> int64 = if self < 0 { -self } else { self }
+}
+
+export extend float {
+  const pi: float = 3.141592653589793
+  const infinity: float = 1.0 / 0.0
+
+  /// Parses a decimal number, with an optional sign and exponent.
+  static intrinsic func parse(text: string) -> float?
+  /// Nearest whole number; halves go away from zero. Stops when out of range for `int`.
+  intrinsic func round() -> int
+  /// Largest whole number not above it. Stops when out of range for `int`.
+  intrinsic func floor() -> int
+  /// Smallest whole number not below it. Stops when out of range for `int`.
+  intrinsic func ceil() -> int
+  /// Without its fraction. Stops when out of range for `int`.
+  intrinsic func truncate() -> int
+  /// Largest whole number not above it, still a `float`.
+  intrinsic func floored() -> float
+  /// Square root.
+  intrinsic func sqrt() -> float
+  /// Exactly `digits` decimals: `2.5.fixed(2)` is `"2.50"`. Halves go away from zero.
+  intrinsic func fixed(digits: int) -> string
+  /// True for the result of `0.0 / 0.0`.
+  func is_nan() -> bool = self != self
+  /// Distance from zero.
+  func abs() -> float = if self < 0.0 { -self } else if self == 0.0 { 0.0 } else { self }
+  /// Moved to the nearest end when outside `low` to `high`.
+  func clamp(low: float, high: float) -> float = max(low, min(self, high))
+  /// The value `t` of the way from this one to `to`.
+  func lerp(to: float, t: float) -> float = self + (to - self) * t
+}
+
+export extend px {
+  /// Distance from zero.
+  func abs() -> px = if self < 0px { -self } else { self }
+  /// Moved to the nearest end when outside `low` to `high`.
+  func clamp(low: px, high: px) -> px = max(low, min(self, high))
+  /// The nearest whole pixel.
+  func rounded() -> px = px(float((self / 1px).round()))
+}
+
+export extend Duration {
+  /// In whole seconds, rounded down.
+  computed whole_seconds: int = (self / 1s).floor()
+  /// `m:ss`, or `h:mm:ss` from one hour.
+  func clock_text() -> string {
+    let total = whole_seconds
+    let (h, m, sec) = (total / 3600, total / 60 % 60, total % 60)
+    return if h > 0 { "$h:${m.padded(2)}:${sec.padded(2)}" } else { "$m:${sec.padded(2)}" }
+  }
+}
+
+/// Adds, and keeps only the bits that fit.
+export intrinsic func wrapping_add(a: int, b: int) -> int
+/// Subtracts, and keeps only the bits that fit.
+export intrinsic func wrapping_sub(a: int, b: int) -> int
+/// Multiplies, and keeps only the bits that fit.
+export intrinsic func wrapping_mul(a: int, b: int) -> int
+/// Adds, and stops at the least or greatest `int`.
+export intrinsic func saturating_add(a: int, b: int) -> int
+/// Subtracts, and stops at the least or greatest `int`.
+export intrinsic func saturating_sub(a: int, b: int) -> int
+
+extend int: Comparable { func compare(other: int) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend int64: Comparable { func compare(other: int64) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend uint8: Comparable { func compare(other: uint8) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend char: Comparable { func compare(other: char) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend string: Comparable { func compare(other: string) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend px: Comparable { func compare(other: px) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend fr: Comparable { func compare(other: fr) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend deg: Comparable { func compare(other: deg) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend Duration: Comparable { func compare(other: Duration) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend Ratio: Comparable { func compare(other: Ratio) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend ByteSize: Comparable { func compare(other: ByteSize) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+/// NaN is ordered after every other value, so sorting always works.
+extend float: Comparable {
+  func compare(other: float) -> Order {
+    if self < other { return .less }
+    if self > other { return .greater }
+    if self == other { return .equal }
+    return if is_nan() { if other.is_nan() { .equal } else { .greater } } else { .less }
+  }
+}
+extend bool: Comparable {
+  func compare(other: bool) -> Order = if self == other { .equal } else if other { .less } else { .greater }
+}

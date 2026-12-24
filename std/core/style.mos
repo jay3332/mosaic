@@ -1,0 +1,299 @@
+//! Types used by view arguments.
+//!
+//! Enums marked "abi" match `mosaic_abi` case for case, in the same order.
+
+/// How large a view is along one axis.
+export enum Extent {
+  /// Content size, stretched when the parent stretches.
+  case auto
+  /// Content size.
+  case hug
+  /// Share of the parent's free space. Write `.fill` for a share of 1, or `2fr`.
+  case weight(fr)
+  /// Fixed. Write `320px`.
+  case length(px)
+  /// Part of the parent. Write `50%`.
+  case part(Ratio)
+
+  const fill: Extent = .weight(1fr)
+}
+
+/// Space inside the edges of a container.
+export struct Insets {
+  top: px = 0px
+  end: px = 0px
+  bottom: px = 0px
+  start: px = 0px
+
+  /// The same on every edge.
+  static func all(size: px) -> Insets = Insets(size, size, size, size)
+  /// `x` at the start and end, `y` at the top and bottom.
+  static func xy(x: px, y: px) -> Insets = Insets(top: y, end: x, bottom: y, start: x)
+}
+
+/// Corner radii.
+export struct Corners {
+  top_start: px = 0px
+  top_end: px = 0px
+  bottom_end: px = 0px
+  bottom_start: px = 0px
+
+  /// The same on every corner.
+  static func all(size: px) -> Corners = Corners(size, size, size, size)
+  /// Only the two upper corners.
+  static func top(size: px) -> Corners = Corners(top_start: size, top_end: size)
+  /// Only the two lower corners.
+  static func bottom(size: px) -> Corners = Corners(bottom_end: size, bottom_start: size)
+}
+
+/// A line around a view, or along one edge.
+export struct Border {
+  color: Color
+  width: px = 1px
+  style: LineStyle = .solid
+
+  const off: Border = Border(#00000000, 0px)
+}
+
+/// The name of a view for assistive technology.
+export enum Label {
+  /// Write a string.
+  case text(string)
+  /// Carries no information, and is skipped.
+  case decorative
+}
+
+/// A color, or a mix of colors, that fills a shape.
+export enum Paint {
+  /// Write a `Color`.
+  case solid(Color)
+  /// Colors along a line. 0deg points up and 90deg toward the right.
+  case linear(angle: deg, stops: List<Stop>)
+  /// Colors outward from a point, given as parts of the box, up to `radius` times its longer side.
+  case radial(x: Ratio, y: Ratio, radius: Ratio, stops: List<Stop>)
+  /// Colors around a point.
+  case conic(x: Ratio, y: Ratio, angle: deg, stops: List<Stop>)
+  /// Several paints, the first in front.
+  case layers(List<Paint>)
+  /// A picture covering the box.
+  case picture(image)
+
+  const clear: Paint = .solid(#00000000)
+}
+
+/// A color at a position along a gradient.
+export struct Stop {
+  color: Color
+  at: Ratio
+}
+
+/// Colors spread evenly along a line.
+export func gradient(colors: List<Color>, angle: deg = 180deg) -> Paint =
+  .linear(angle, colors.enumerated().map(c => Stop(c.1, at: 1x * (float(c.0) / max(float(colors.count - 1), 1.0)))))
+
+/// Shadow layers, drawn behind a view.
+export struct Shadow {
+  layers: List<ShadowLayer>
+
+  const off: Shadow = Shadow([])
+  /// One soft shadow.
+  static func soft(y: px, blur: px, color: Color, spread: px = 0px) -> Shadow = Shadow([ShadowLayer(0px, y, blur, spread, color)])
+}
+
+/// One layer of a [Shadow].
+export struct ShadowLayer {
+  x: px
+  y: px
+  blur: px
+  spread: px = 0px
+  color: Color
+  /// Drawn inside the edge instead of outside.
+  inset: bool = false
+}
+
+/// A font at a size.
+export struct Font {
+  /// Family name, or `system`, `system_mono`, `system_serif`, `system_rounded`.
+  family: string = "system"
+  size: px = 16px
+  /// Height of a line.
+  line: px = 24px
+  /// 100 to 900.
+  weight: int = 400
+  /// Extra space between characters.
+  tracking: px = 0px
+  italic: bool = false
+  /// Digits of equal width, for tables and counters.
+  tabular: bool = false
+
+  /// Heavier: weight 700.
+  computed bold: Font = self.with(weight: 700)
+  /// A bit heavier: weight 600.
+  computed semibold: Font = self.with(weight: 600)
+  /// A little heavier: weight 500.
+  computed medium: Font = self.with(weight: 500)
+  /// Slanted.
+  computed slanted: Font = self.with(italic: true)
+  /// With digits of equal width.
+  computed numeric: Font = self.with(tabular: true)
+}
+
+/// How a change moves.
+export enum Motion {
+  /// At once.
+  case instant
+  /// Follows a curve, given as CSS-style control points, for a fixed time.
+  case curve(duration: Duration, x1: float, y1: float, x2: float, y2: float, delay: Duration)
+  /// Behaves like a weight on a spring. Interruptions keep the current speed.
+  case spring(stiffness: float, damping: float, mass: float, delay: Duration)
+}
+
+/// A spring. `stiffness` 100 to 600 goes from gentle to snappy; `damping` near `2 * sqrt(stiffness)` doesn't bounce.
+export func spring(stiffness: float = 320.0, damping: float = 30.0, mass: float = 1.0, delay: Duration = 0ms) -> Motion =
+  .spring(stiffness, damping, mass, delay)
+/// Starts fast and settles. The usual choice for things that react to people.
+export func ease_out(duration: Duration, delay: Duration = 0ms) -> Motion = .curve(duration, 0.16, 1.0, 0.3, 1.0, delay)
+/// Starts and ends gently. For things that move across the screen.
+export func ease_in_out(duration: Duration, delay: Duration = 0ms) -> Motion = .curve(duration, 0.65, 0.0, 0.35, 1.0, delay)
+/// Constant speed. For progress and loops.
+export func linear(duration: Duration, delay: Duration = 0ms) -> Motion = .curve(duration, 0.0, 0.0, 1.0, 1.0, delay)
+
+/// How a view appears or goes away: where it starts from (or ends), relative to its normal look.
+export struct Transition {
+  opacity: Ratio = 100%
+  offset_x: px = 0px
+  offset_y: px = 0px
+  scale: float = 1.0
+  /// Also grows from nothing, so neighbors make room gradually.
+  collapse: bool = false
+  /// `none` uses the theme's `motion.enter`.
+  motion: Motion? = none
+
+  const fade: Transition = Transition(opacity: 0%)
+  const slide_up: Transition = Transition(opacity: 0%, offset_y: 12px)
+  const slide_down: Transition = Transition(opacity: 0%, offset_y: -12px)
+  const grow: Transition = Transition(opacity: 0%, scale: 0.96)
+  const expand: Transition = Transition(opacity: 0%, collapse: true)
+}
+
+/// Columns of a `Grid`.
+export enum Tracks {
+  /// This many equal columns. Write a number.
+  case count(int)
+  /// As many equal columns as fit, each at least this wide.
+  case fit(min: px)
+  /// One extent per column: `px`, `fr` or `.hug`.
+  case list(List<Extent>)
+}
+
+/// A vector icon: paths on a square canvas.
+export struct IconData {
+  /// Name for tools.
+  name: string
+  /// Side of the canvas.
+  size: float = 24.0
+  /// SVG path data.
+  path: string
+  /// Drawn as a line of this thickness; 0 fills the path.
+  stroke: float = 2.0
+}
+
+/// abi
+export enum Align { case start  case center  case end  case stretch  case baseline  case top_start  case top  case top_end  case bottom_start  case bottom  case bottom_end }
+/// abi
+export enum Justify { case start  case center  case end  case between  case around  case evenly }
+/// abi
+export enum Axis { case vertical  case horizontal  case both }
+/// abi
+export enum Sticky { case off  case top  case bottom  case start  case end }
+/// abi
+export enum Overflow { case wrap  case ellipsis  case clip }
+/// abi
+export enum TextAlign { case start  case center  case end  case justify }
+/// abi
+export enum LineStyle { case solid  case dashed  case dotted }
+/// abi
+export enum Cursor {
+  case auto  case arrow  case pointer  case text  case grab  case grabbing  case crosshair  case move
+  case resize_horizontal  case resize_vertical  case not_allowed  case wait  case hidden
+}
+/// abi
+export enum Blend { case normal  case multiply  case screen  case overlay  case darken  case lighten  case plus  case difference }
+/// abi
+export enum Fit { case cover  case contain  case fill  case natural }
+/// abi
+export enum Anchor {
+  case window  case window_top  case window_bottom  case window_start  case window_end  case window_bottom_end  case window_top_end
+  case below  case below_end  case below_center  case above  case above_center  case after  case before  case pointer
+}
+/// abi
+export enum Role {
+  case generic  case button  case link  case heading  case text  case image  case text_field  case search_field  case checkbox
+  case switch  case radio  case radio_group  case slider  case stepper  case progress  case combo_box  case list_box  case option
+  case list  case list_item  case tree  case tree_item  case table  case table_row  case cell  case column_header
+  case tab_list  case tab  case tab_panel  case menu  case menu_bar  case menu_item  case dialog  case alert_dialog
+  case alert  case status  case tooltip  case group  case toolbar  case form  case separator
+  case main  case navigation  case banner  case footer  case aside  case article  case region  case search
+}
+/// abi
+export enum Tristate { case unset  case off  case on  case mixed }
+/// abi
+export enum Live { case off  case polite  case assertive }
+/// abi
+export enum InputKind {
+  case text  case email  case url  case phone  case number  case decimal  case search  case password  case new_password
+  case one_time_code  case name
+}
+
+/// A color from perceptual lightness (0 to 1), colorfulness (0 to about 0.37) and hue (0 to 360). Colors a screen can't show are moved to the
+/// nearest one with the same lightness and hue.
+export intrinsic func oklch(lightness: float, chroma: float, hue: float, alpha: Ratio = 100%) -> Color
+/// A color from red, green and blue, 0 to 255.
+export func rgb(red: int, green: int, blue: int, alpha: Ratio = 100%) -> Color =
+  Color.from_channels(red.clamp(0, 255), green.clamp(0, 255), blue.clamp(0, 255), (alpha * 255.0).round().clamp(0, 255))
+
+export extend Color {
+  const white: Color = #ffffff
+  const black: Color = #000000
+  const clear: Color = #00000000
+
+  /// A color from four channels, each 0 to 255.
+  static intrinsic func from_channels(red: int, green: int, blue: int, alpha: int) -> Color
+  /// Red, 0 to 255.
+  intrinsic computed red: int
+  /// Green, 0 to 255.
+  intrinsic computed green: int
+  /// Blue, 0 to 255.
+  intrinsic computed blue: int
+  /// Opacity, 0 to 255.
+  intrinsic computed alpha: int
+  /// Perceptual lightness, 0 to 1.
+  intrinsic computed lightness: float
+  /// Colorfulness.
+  intrinsic computed chroma: float
+  /// Hue, 0 to 360.
+  intrinsic computed hue: float
+  /// Lighter by `amount` of perceptual lightness.
+  func lighter(amount: float) -> Color = oklch((lightness + amount).clamp(0.0, 1.0), chroma, hue).faded(1x * (float(alpha) / 255.0))
+  /// Darker by `amount` of perceptual lightness.
+  func darker(amount: float) -> Color = lighter(-amount)
+  /// This color at `opacity` of its own opacity.
+  func faded(opacity: Ratio) -> Color = Color.from_channels(red, green, blue, (float(alpha) * opacity).round().clamp(0, 255))
+  /// The color `amount` of the way to `other`, mixed perceptually.
+  intrinsic func mix(other: Color, amount: Ratio = 50%) -> Color
+  /// WCAG contrast with `other`, 1 to 21.
+  intrinsic func contrast(other: Color) -> float
+  /// `#rrggbb`, or `#rrggbbaa` when not opaque.
+  intrinsic func hex() -> string
+  /// Reads `#rgb`, `#rrggbb` or `#rrggbbaa`.
+  static intrinsic func parse(text: string) -> Color?
+}
+
+/// A picture.
+export intrinsic type image
+export extend image {
+  /// A picture at a web address, loaded when first shown.
+  static intrinsic func url(address: string) -> image
+  /// A picture from the bytes of a PNG, JPEG, WebP, GIF or SVG file.
+  static intrinsic func bytes(data: Bytes) -> image
+}

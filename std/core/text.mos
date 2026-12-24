@@ -1,0 +1,71 @@
+//! Text. Positions and counts are in characters (Unicode scalar values) on every target.
+
+export extend string {
+  /// Number of characters.
+  intrinsic computed count: int
+  /// True when there is nothing in it.
+  computed is_empty: bool = self == ""
+
+  /// Every character.
+  intrinsic func chars() -> List<char>
+  /// The text made of these characters.
+  static intrinsic func from_chars(chars: List<char>) -> string
+  /// What people see as single characters: `"👩‍👩‍👧é".graphemes()` has two items.
+  intrinsic func graphemes() -> List<string>
+  /// Characters from `start` up to but not including `end`. Positions outside the text are moved to its ends.
+  intrinsic func slice(start: int, end: int = 2147483647) -> string
+  /// Position of the first `part`, at or after `from`.
+  intrinsic func index_of(part: string, from: int = 0) -> int?
+  /// Upper case, for every script.
+  intrinsic func upper() -> string
+  /// Lower case, for every script.
+  intrinsic func lower() -> string
+  /// UTF-8 bytes.
+  intrinsic func to_bytes() -> Bytes
+  /// Text from UTF-8 bytes, or `none` when they are not valid.
+  static intrinsic func from_bytes(bytes: Bytes) -> string?
+  /// Every `part` replaced by `with`.
+  intrinsic func replace(part: string, with: string) -> string
+  /// Pieces between each `separator`. An empty separator gives every character.
+  intrinsic func split(separator: string) -> List<string>
+  /// Without spaces and line breaks at both ends.
+  intrinsic func trim() -> string
+
+  /// True when `part` appears in it.
+  func contains(part: string) -> bool = index_of(part) != none
+  /// True when it begins with `part`.
+  func starts_with(part: string) -> bool = slice(0, part.count) == part
+  /// True when it ends with `part`.
+  func ends_with(part: string) -> bool = count >= part.count && slice(count - part.count) == part
+  /// Without `part` at the start, when it is there.
+  func trim_prefix(part: string) -> string = if starts_with(part) { slice(part.count) } else { self }
+  /// Without `part` at the end, when it is there.
+  func trim_suffix(part: string) -> string = if ends_with(part) { slice(0, count - part.count) } else { self }
+  /// Pieces between line breaks.
+  func lines() -> List<string> = replace("\r\n", "\n").split("\n")
+  /// Pieces between runs of spaces and line breaks.
+  func words() -> List<string> = replace("\n", " ").replace("\t", " ").split(" ").filter(w => w != "")
+  /// This text `times` times in a row.
+  func repeated(times: int) -> string = List.filled(times, self).join("")
+  /// Filled up to `width` characters at the start.
+  func pad_start(width: int, with: char = ' ') -> string = "${"$with".repeated(max(width - count, 0))}$self"
+  /// Filled up to `width` characters at the end.
+  func pad_end(width: int, with: char = ' ') -> string = "$self${"$with".repeated(max(width - count, 0))}"
+  /// With its first character in upper case.
+  func capitalized() -> string = "${slice(0, 1).upper()}${slice(1)}"
+  /// First letters of up to `limit` words: `"Ana de Vries".initials()` is `"AD"`.
+  func initials(limit: int = 2) -> string = words().take(limit).map(w => w.slice(0, 1).upper()).join("")
+}
+
+export extend char {
+  /// Its Unicode number.
+  intrinsic computed code: int
+  /// The character with this Unicode number, or `none` when there is none.
+  static intrinsic func from_code(code: int) -> char?
+  /// `0` to `9`.
+  func is_digit() -> bool = self >= '0' && self <= '9'
+  /// A letter in any script.
+  intrinsic func is_letter() -> bool
+  /// Space, tab or line break.
+  intrinsic func is_space() -> bool
+}

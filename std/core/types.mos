@@ -1,0 +1,153 @@
+//! Types every program can use without importing them.
+
+/// The result of something that can fail.
+export enum Result<T, E> {
+  case ok(T)
+  case error(E)
+
+  /// The value, or `none` after a failure.
+  computed value: T? = match self { case ok(v) => v  case error(_) => none }
+
+  /// The value, or `other` after a failure.
+  func or(other: T) -> T = match self { case ok(v) => v  case error(_) => other }
+
+  /// Changes the value and keeps a failure as it is.
+  func map<U>(change: (T) -> U) -> Result<U, E> = match self {
+    case ok(v) => .ok(change(v))
+    case error(e) => .error(e)
+  }
+
+  /// Changes the error and keeps a value as it is.
+  func map_error<F>(change: (E) -> F) -> Result<T, F> = match self {
+    case ok(v) => .ok(v)
+    case error(e) => .error(change(e))
+  }
+}
+
+/// Something being loaded, as given by `async computed`.
+export enum Load<T, E> {
+  case loading
+  case failed(E)
+  case ready(T)
+
+  /// Changes a loaded value and keeps the other cases as they are.
+  func map<U>(change: (T) -> U) -> Load<U, E> = match self {
+    case loading => .loading
+    case failed(e) => .failed(e)
+    case ready(v) => .ready(change(v))
+  }
+}
+
+/// How two values are ordered.
+export enum Order {
+  case less
+  case equal
+  case greater
+
+  /// The opposite order.
+  computed reversed: Order = match self {
+    case less => .greater
+    case equal => .equal
+    case greater => .less
+  }
+
+  /// This order, or `next` when equal: `a.last.compare(b.last).then(a.first.compare(b.first))`.
+  func then(next: Order) -> Order = if self is .equal { next } else { self }
+}
+
+/// Values that can be sorted and compared with `<`.
+export trait Comparable {
+  func compare(other: Self) -> Order
+}
+
+/// Values that can appear in string interpolation.
+export trait Describable {
+  func describe() -> string
+}
+
+/// A position, or a movement.
+export struct Point {
+  x: px
+  y: px
+
+  const zero: Point = Point(0px, 0px)
+
+  /// Straight-line distance to `other`.
+  func distance(other: Point) -> px {
+    let dx = (x - other.x) / 1px
+    let dy = (y - other.y) / 1px
+    return px((dx * dx + dy * dy).sqrt())
+  }
+  /// This position moved by `other`.
+  func plus(other: Point) -> Point = Point(x + other.x, y + other.y)
+  /// The movement from `other` to this position.
+  func minus(other: Point) -> Point = Point(x - other.x, y - other.y)
+}
+
+/// A width and height.
+export struct Size {
+  width: px
+  height: px
+
+  const zero: Size = Size(0px, 0px)
+  /// The middle.
+  computed center: Point = Point(width / 2, height / 2)
+  /// The shorter side.
+  computed shortest: px = min(width, height)
+}
+
+/// A rectangle.
+export struct Rect {
+  x: px
+  y: px
+  width: px
+  height: px
+
+  /// Right edge.
+  computed right: px = x + width
+  /// Bottom edge.
+  computed bottom: px = y + height
+  /// The middle.
+  computed center: Point = Point(x + width / 2, y + height / 2)
+  /// True when `point` is inside or on the edge.
+  func contains(point: Point) -> bool = point.x >= x && point.x <= right && point.y >= y && point.y <= bottom
+  /// This rectangle with every edge moved inward by `by`.
+  func inset(by: px) -> Rect = Rect(x + by, y + by, max(width - by * 2, 0px), max(height - by * 2, 0px))
+}
+
+/// A main direction of movement.
+export enum Direction {
+  case left
+  case right
+  case up
+  case down
+
+  /// The main direction from `from` to `to`.
+  static func between(from: Point, to: Point) -> Direction {
+    let dx = to.x - from.x
+    let dy = to.y - from.y
+    if dx.abs() >= dy.abs() { return if dx < 0px { .left } else { .right } }
+    return if dy < 0px { .up } else { .down }
+  }
+}
+
+/// Raw bytes.
+export type Bytes = List<uint8>
+
+/// The smaller of two values.
+export func min<T: Comparable>(a: T, b: T) -> T = if b < a { b } else { a }
+
+/// The larger of two values.
+export func max<T: Comparable>(a: T, b: T) -> T = if a < b { b } else { a }
+
+/// `value`, moved to the nearest end when it is outside `low` to `high`.
+export func clamp<T: Comparable>(value: T, low: T, high: T) -> T = max(low, min(value, high))
+
+/// Stops the program with a message and the source location.
+export intrinsic func panic(message: string) -> never
+
+/// Writes a line to the console, for debugging. Not an effect as far as `needs` is concerned.
+export intrinsic func print(value: string)
+
+/// Runs `work` and gives its result. Useful for a value that needs several statements.
+export func run<T>(work: () -> T) -> T = work()

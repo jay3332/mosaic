@@ -1,0 +1,286 @@
+//! Lists, maps and sets. All are values: changing one never affects a copy.
+
+export extend<T> List<T> {
+  /// Number of items.
+  intrinsic computed count: int
+  /// True when there are no items.
+  computed is_empty: bool = count == 0
+  /// The first item.
+  computed first: T? = get(0)
+  /// The last item.
+  computed last: T? = get(count - 1)
+
+  /// A list with `value` repeated `count` times.
+  static intrinsic func filled(count: int, value: T) -> List<T>
+  /// The item at `index`, or `none` when there is none.
+  intrinsic func get(index: int) -> T?
+  /// Items from `start` up to but not including `end`. Positions outside the list are moved to its ends.
+  intrinsic func slice(start: int, end: int = 2147483647) -> List<T>
+  /// Both lists, one after the other.
+  intrinsic func concat(other: List<T>) -> List<T>
+
+  /// Adds an item at the end.
+  mutating intrinsic func push(item: T)
+  /// Puts an item at `index`, moving the ones from there on. Stops when `index` is outside `0..count`.
+  mutating intrinsic func insert(item: T, at: int)
+  /// Takes out the item at `index`. Stops when there is none.
+  mutating intrinsic func remove(at: int) -> T
+  /// Takes out the last item.
+  mutating func pop() -> T? = if is_empty { none } else { remove(at: count - 1) }
+  /// Adds every item of `other` at the end.
+  mutating func append(other: List<T>) { self = concat(other) }
+  /// Takes out the items that `test` accepts.
+  mutating func remove_where(test: (T) -> bool) { self = filter(x => !test(x)) }
+  /// Moves an item to another position.
+  mutating func move(from: int, to: int) {
+    let item = remove(at: from)
+    insert(item, at: to)
+  }
+
+  /// A list of `change(item)` for every item.
+  func map<U>(change: (T) -> U) -> List<U> {
+    var out: List<U> = []
+    for x in self { out.push(change(x)) }
+    return out
+  }
+  /// The items that `test` accepts.
+  func filter(test: (T) -> bool) -> List<T> {
+    var out: List<T> = []
+    for x in self { if test(x) { out.push(x) } }
+    return out
+  }
+  /// `change(item)` for every item where it gives a value.
+  func compact_map<U>(change: (T) -> U?) -> List<U> {
+    var out: List<U> = []
+    for x in self { if let y = change(x) { out.push(y) } }
+    return out
+  }
+  /// The lists that `change` gives, one after the other.
+  func flat_map<U>(change: (T) -> List<U>) -> List<U> {
+    var out: List<U> = []
+    for x in self { for y in change(x) { out.push(y) } }
+    return out
+  }
+  /// Combines every item into one value, starting from `start`.
+  func fold<U>(start: U, combine: (U, T) -> U) -> U {
+    var out = start
+    for x in self { out = combine(out, x) }
+    return out
+  }
+  /// Every item with its position.
+  func enumerated() -> List<(int, T)> {
+    var out: List<(int, T)> = []
+    for i in 0..<count { out.push((i, self[i])) }
+    return out
+  }
+  /// Pairs with the items of `other`, up to the shorter length.
+  func zip<U>(other: List<U>) -> List<(T, U)> {
+    var out: List<(T, U)> = []
+    for i in 0..<min(count, other.count) { out.push((self[i], other[i])) }
+    return out
+  }
+  /// The first item that `test` accepts.
+  func find(test: (T) -> bool) -> T? {
+    for x in self { if test(x) { return x } }
+    return none
+  }
+  /// Position of the first item that `test` accepts.
+  func find_index(test: (T) -> bool) -> int? {
+    for i in 0..<count { if test(self[i]) { return i } }
+    return none
+  }
+  /// True when `test` accepts at least one item.
+  func any(test: (T) -> bool) -> bool = find_index(test) != none
+  /// True when `test` accepts every item.
+  func all(test: (T) -> bool) -> bool = find_index(x => !test(x)) == none
+  /// How many items `test` accepts.
+  func count_where(test: (T) -> bool) -> int = fold(0, (n, x) => if test(x) { n + 1 } else { n })
+  /// The first `n` items.
+  func take(n: int) -> List<T> = slice(0, max(n, 0))
+  /// Everything after the first `n` items.
+  func drop(n: int) -> List<T> = slice(max(n, 0))
+  /// In the opposite order.
+  func reversed() -> List<T> {
+    var out: List<T> = []
+    var i = count
+    while i > 0 {
+      i -= 1
+      out.push(self[i])
+    }
+    return out
+  }
+  /// Sorted so that `order(a, b)` is never `.greater` for neighbors. Equal items keep their order.
+  func sorted_with(order: (T, T) -> Order) -> List<T> {
+    var from = self
+    var to = self
+    var width = 1
+    while width < count {
+      var start = 0
+      while start < count {
+        let middle = min(start + width, count)
+        let end = min(middle + width, count)
+        var a = start
+        var b = middle
+        for k in start..<end {
+          if a < middle && (b >= end || !(order(from[a], from[b]) is .greater)) {
+            to[k] = from[a]
+            a += 1
+          } else {
+            to[k] = from[b]
+            b += 1
+          }
+        }
+        start = end
+      }
+      let done = to
+      to = from
+      from = done
+      width *= 2
+    }
+    return from
+  }
+  /// Sorted by what `key` gives, smallest first. Equal items keep their order.
+  func sorted<K: Comparable>(by: (T) -> K) -> List<T> = sorted_with((a, b) => by(a).compare(by(b)))
+  /// Items in groups that share a key, in order of first appearance.
+  func grouped<K>(by: (T) -> K) -> Map<K, List<T>> {
+    var out: Map<K, List<T>> = [:]
+    for x in self {
+      let key = by(x)
+      var group = out[key] ?? []
+      group.push(x)
+      out[key] = group
+    }
+    return out
+  }
+  /// Pieces of `size` items; the last may be shorter.
+  func chunked(size: int) -> List<List<T>> {
+    var out: List<List<T>> = []
+    var i = 0
+    while i < count {
+      out.push(slice(i, i + size))
+      i += size
+    }
+    return out
+  }
+  /// The item with the smallest key.
+  func min_by<K: Comparable>(key: (T) -> K) -> T? = sorted_pick(key, .less)
+  /// The item with the largest key.
+  func max_by<K: Comparable>(key: (T) -> K) -> T? = sorted_pick(key, .greater)
+  func sorted_pick<K: Comparable>(key: (T) -> K, want: Order) -> T? {
+    let start = first else { return none }
+    var best = start
+    var best_key = key(start)
+    for x in self {
+      let k = key(x)
+      if k.compare(best_key) == want {
+        best = x
+        best_key = k
+      }
+    }
+    return best
+  }
+}
+
+export extend<T: Equatable> List<T> {
+  /// True when an item equals `item`.
+  func contains(item: T) -> bool = any(x => x == item)
+  /// Position of the first item equal to `item`.
+  func index_of(item: T) -> int? = find_index(x => x == item)
+  /// Without repeats, keeping the first of each.
+  func unique() -> List<T> {
+    var out: List<T> = []
+    for x in self { if !out.contains(x) { out.push(x) } }
+    return out
+  }
+}
+
+export extend<T: Comparable> List<T> {
+  /// Smallest item. Stops when the list is empty.
+  func min() -> T = min_by(x => x) ?? panic("min() of an empty list")
+  /// Largest item. Stops when the list is empty.
+  func max() -> T = max_by(x => x) ?? panic("max() of an empty list")
+  /// Position of the smallest item, the first when several are equal. Stops when the list is empty.
+  func index_of_min() -> int {
+    var best = 0
+    for i in 1..<count { if self[i] < self[best] { best = i } }
+    return best
+  }
+  /// Smallest first.
+  func sorted() -> List<T> = sorted_with((a, b) => a.compare(b))
+}
+
+/// Values that can be added up.
+export trait Summable {
+  static func zero() -> Self
+  func adding(other: Self) -> Self
+}
+extend int: Summable { static func zero() -> int = 0  func adding(other: int) -> int = self + other }
+extend int64: Summable { static func zero() -> int64 = 0  func adding(other: int64) -> int64 = self + other }
+extend float: Summable { static func zero() -> float = 0.0  func adding(other: float) -> float = self + other }
+extend px: Summable { static func zero() -> px = 0px  func adding(other: px) -> px = self + other }
+extend Duration: Summable { static func zero() -> Duration = 0s  func adding(other: Duration) -> Duration = self + other }
+
+export extend<T: Summable> List<T> {
+  /// All items added up.
+  func sum() -> T = fold(T.zero(), (a, b) => a.adding(b))
+}
+
+export extend List<string> {
+  /// All items as one text, with `separator` between them.
+  intrinsic func join(separator: string = "") -> string
+}
+
+export extend<K, V> Map<K, V> {
+  /// Number of entries.
+  intrinsic computed count: int
+  /// True when there are no entries.
+  computed is_empty: bool = count == 0
+  /// Keys, in the order they were added.
+  intrinsic computed keys: List<K>
+  /// Values, in the order their keys were added.
+  intrinsic computed values: List<V>
+  /// Keys with their values, in the order they were added.
+  computed entries: List<(K, V)> = keys.zip(values)
+  /// True when there is a value for `key`.
+  func contains(key: K) -> bool = self[key] != none
+  /// Takes out `key` and gives its value.
+  mutating intrinsic func remove(key: K) -> V?
+  /// The same keys, with `change(value)` for each value.
+  func map_values<U>(change: (V) -> U) -> Map<K, U> {
+    var out: Map<K, U> = [:]
+    for (k, v) in self { out[k] = change(v) }
+    return out
+  }
+}
+
+export extend<T> Set<T> {
+  /// Number of items.
+  intrinsic computed count: int
+  /// True when there are no items.
+  computed is_empty: bool = count == 0
+  /// The different items of a list.
+  static intrinsic func from(items: List<T>) -> Set<T>
+  /// Items, in the order they were added.
+  intrinsic func to_list() -> List<T>
+  /// True when `item` is in it.
+  intrinsic func contains(item: T) -> bool
+  /// Adds `item`; true when it was not there.
+  mutating intrinsic func insert(item: T) -> bool
+  /// Takes out `item`; true when it was there.
+  mutating intrinsic func remove(item: T) -> bool
+  /// Adds `item` when it is missing and takes it out when it is there.
+  mutating func toggle(item: T) { if !remove(item) { insert(item) } }
+  /// Items in either.
+  func union(other: Set<T>) -> Set<T> = Set.from(to_list().concat(other.to_list()))
+  /// Items in both.
+  func intersection(other: Set<T>) -> Set<T> = Set.from(to_list().filter(x => other.contains(x)))
+}
+
+export extend<T> T? {
+  /// The value, or `other` when there is none. The same as `??`.
+  func or(other: T) -> T = self ?? other
+  /// Changes the value when there is one.
+  func map<U>(change: (T) -> U) -> U? = if let x = self { change(x) } else { none }
+  /// The value, or this error when there is none.
+  func ok_or<E>(error: E) -> Result<T, E> = if let x = self { .ok(x) } else { .error(error) }
+}

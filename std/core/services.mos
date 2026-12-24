@@ -1,0 +1,153 @@
+//! Services that come with every target. Replace any of them in tests with `render … with { … }`.
+
+/// A moment in time: milliseconds since 1970-01-01 00:00 UTC.
+export struct Instant {
+  ms: float
+
+  func plus(time: Duration) -> Instant = Instant(ms + time / 1ms)
+  func since(earlier: Instant) -> Duration = 1ms * (ms - earlier.ms)
+}
+
+/// Time and timers.
+export service clock {
+  /// The current moment.
+  intrinsic func now() -> Instant
+  /// Continues after `time` has passed.
+  async intrinsic func sleep(time: Duration)
+  /// Continues at the next frame, and gives the time since the last one.
+  async intrinsic func frame() -> Duration
+  /// How far this place's clocks are from UTC at a moment.
+  intrinsic func utc_offset(at: Instant) -> Duration
+}
+
+/// Random numbers.
+export service random {
+  /// 0 up to but not including 1.
+  intrinsic func float() -> float
+  /// A whole number from `low` to `high`, both possible.
+  func int(low: int, high: int) -> int = low + (float() * (float(high) - float(low) + 1.0)).floor()
+  /// An identifier that won't occur twice, such as `f3k9x2m7q1ab`.
+  func id() -> string = (1..12).map(_ => "abcdefghijklmnopqrstuvwxyz0123456789".slice(int(0, 35)).slice(0, 1)).join("")
+}
+
+/// Why a request failed.
+export enum HttpError {
+  /// No connection.
+  case offline
+  case timeout
+  /// The server answered with a status outside 200 to 299.
+  case status(code: int, body: string)
+  case failed(message: string)
+
+  /// For people.
+  computed message: string = match self {
+    case offline => "No internet connection"
+    case timeout => "The server took too long to answer"
+    case status(code, _) => "The server answered with an error ($code)"
+    case failed(m) => m
+  }
+}
+
+/// abi
+export enum Method { case get  case post  case put  case patch  case delete  case head }
+
+/// A request.
+export struct Request {
+  url: string
+  method: Method = .get
+  headers: Map<string, string> = [:]
+  body: string = ""
+  timeout: Duration = 30s
+}
+
+/// An answer.
+export struct Response {
+  status: int
+  headers: Map<string, string>
+  body: string
+}
+
+/// HTTP requests.
+export service http {
+  /// Sends a request. Statuses outside 200 to 299 give `.error(.status(…))`.
+  async intrinsic func send(request: Request) -> Result<Response, HttpError>
+  async func get(url: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
+    await send(Request(url, headers: headers))
+  async func post(url: string, body: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
+    await send(Request(url, method: .post, headers: headers, body: body))
+}
+
+/// Small values kept between runs.
+export service storage {
+  intrinsic func get(key: string) -> string?
+  intrinsic func set(key: string, value: string)
+  intrinsic func remove(key: string)
+}
+
+/// Why a file operation failed.
+export enum FileError {
+  case not_found
+  case denied
+  case failed(message: string)
+}
+
+/// Files. On the web these live in the browser's private storage for the site.
+export service files {
+  async intrinsic func read(path: string) -> Result<string, FileError>
+  async intrinsic func read_bytes(path: string) -> Result<Bytes, FileError>
+  async intrinsic func write(path: string, text: string) -> Result<void, FileError>
+  async intrinsic func write_bytes(path: string, data: Bytes) -> Result<void, FileError>
+  async intrinsic func remove(path: string) -> Result<void, FileError>
+  async intrinsic func list(folder: string) -> Result<List<string>, FileError>
+}
+
+/// Copy and paste.
+export service clipboard {
+  async intrinsic func read_text() -> string?
+  intrinsic func write_text(text: string)
+}
+
+/// Which screen of the app is shown.
+export service router {
+  /// Everything visited, the current place last.
+  state history: List<string> = ["/"]
+  /// The current place.
+  computed path: string = history.last ?? "/"
+  /// True when there is somewhere to go back to.
+  computed can_go_back: bool = history.count > 1
+  /// Goes to a place.
+  func push(path: string) { history.push(path) }
+  /// Goes to a place without remembering the current one.
+  func replace(path: string) { history = history.slice(0, history.count - 1).concat([path]) }
+  /// Goes back, when possible.
+  func back() { if can_go_back { history.pop() } }
+}
+
+/// The app's window.
+export service window {
+  intrinsic func set_title(title: string)
+  intrinsic func close()
+  /// Opens a web address in the browser.
+  intrinsic func open_url(url: string)
+}
+
+/// Facts about the device.
+export service system {
+  /// `web`, `macos`, `windows`, `linux`, `ios`, `android` or `terminal`.
+  intrinsic func platform() -> string
+  /// Preferred language, such as `en-US`.
+  intrinsic func language() -> string
+}
+
+/// Diagnostic output.
+export service log {
+  func info(message: string) { print(message) }
+  func error(message: string) { print("error: $message") }
+}
+
+/// Reading and writing JSON. Works for every type made of plain values.
+export struct JsonError {
+  message: string
+  /// Where in the value, such as `items.3.price`.
+  path: string
+}

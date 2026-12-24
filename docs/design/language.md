@@ -1,0 +1,696 @@
+# Mosaic language design
+
+This is the working definition of the language. The formal specification (`spec/`) restates it with
+inference rules and an exact grammar; when the two disagree, the compiler's tests decide and both get
+fixed. Every implementation crate is written against this file.
+
+Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](#3-types) ·
+[4 Expressions](#4-expressions) · [5 Statements](#5-statements-and-functions) ·
+[6 Items](#6-items) · [7 Components](#7-components) · [8 Views](#8-views) ·
+[9 Style](#9-style) · [10 Layout](#10-layout-model) · [11 Input](#11-events-focus-and-gestures) ·
+[12 Effects](#12-effects-services-and-async) · [13 Turns](#13-turns-execution-model) ·
+[14 Specs](#14-specs) · [15 Kernels](#15-kernels) · [16 Interop](#16-interop) ·
+[17 Tests](#17-tests-and-exploration) · [18 Apps](#18-apps-targets-and-fidelity)
+
+## 1 Rules
+
+1. Every claim is code. Specs, budgets and tests are typed expressions, never prose.
+2. Every fast thing has a simple definition that it is checked against.
+3. Local edits have local effects. Only the owner writes a state. Everything attached to a view sits
+   inside its parentheses. No selector styles a view from elsewhere.
+4. No hidden inputs. Time, randomness, files, network and shared state are declared.
+5. Foreign code can be wrong without breaking a proof.
+6. One behavior everywhere. The interpreter defines it; other backends are tested against it.
+7. Only a person can weaken a spec.
+8. One way to write each thing. The formatter enforces the rest.
+9. Familiar on the surface: close to Swift and TSX.
+
+## 2 Lexical structure
+
+Files are UTF-8 with extension `.mos`. A file is a module.
+
+**Comments.** `// line`, `/* block, nests */`, `/// doc comment` for the next declaration,
+`//! doc comment` for the enclosing module (top of file).
+
+**Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, plus Unicode XID. Types, traits, enums, components, themes,
+templates and layouts are `UpperCamelCase`; everything else is `snake_case`. Case matters to the parser in
+exactly one place: a name starting with an upper-case letter may be followed by a children block.
+
+**Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
+import export struct enum trait extend const true false none async await defer is spawn`.
+**Contextual keywords** (identifiers everywhere else): `component property event state computed consume
+watch mount semantics spec given assert budget provide template theme context service layout draw gesture
+platform extern kernel test explore app type where needs key on use when set bind raw go expect render with
+reference impl verify keep vary across judge route window targets forall exists self pure version intrinsic
+static mutating`.
+
+**Literals**
+
+| Kind | Examples | Type |
+|---|---|---|
+| Integer | `42` `1_000` `0xff` `0b1010` | `int`, or the expected numeric type |
+| Float | `1.5` `2e-3` | `float` |
+| Unit | `16px` `1fr` `90deg` `300ms` `2s` `5min` `1h` `50%` `1.2x` `4kb` `1mb` | `px` `fr` `deg` `Duration` (four) `Ratio` (two) `ByteSize` (two) |
+| String | `"Hi $name, ${a + b}"` | `string` |
+| Multi-line string | `"""` … `"""` | `string`; common indentation and the first newline are removed |
+| Char | `'a'` `'\u{1F600}'` | `char` |
+| Color | `#2bc0de` `#2bc0dec0` | `Color` |
+| Bool, empty | `true` `false` `none` | `bool`, `T?` |
+| Collections | `[1, 2]` `["a": 1]` `[]` `[:]` | `List<T>` `Map<K, V>` |
+
+A unit suffix must touch its number. `50%` is the ratio 0.5 and `1.2x` is 1.2; `10 % 3` with spaces is remainder.
+A `%` directly after a number literal is always a ratio.
+
+String escapes: `\n \r \t \\ \" \' \0 \$ \u{…}`. `$` starts interpolation only before a letter, `_` or `{`;
+`$name` takes one identifier, and anything longer needs `${…}`.
+
+**Line breaks.** A statement ends at a line break when the next token can't continue it. Continuing tokens on
+a new line are `.`, `?.`, `??`, and every binary operator except `-`. A call's `(`, an index's `[` and a
+children `{` must be on the same line as what they follow. `;` may separate statements on one line; the
+formatter removes it. Two statements may share a line without `;` when the first ends with `)`, `}` or a
+string, and the second starts with a keyword, an upper-case name or a string (this is what lets
+`Row { Icon(.star) Text("Starred") }` work).
+
+## 3 Types
+
+| Type | Meaning |
+|---|---|
+| `bool` `char` `string` | `string` is immutable text; positions and `count` are in Unicode scalar values |
+| `int` | 32-bit signed on every target. Overflow stops the program with a source location |
+| `int8 int16 int64 uint8 uint16 uint32 uint64 float32` | explicit sizes, mostly for interop and kernels |
+| `float` | IEEE 754 binary64 |
+| `px fr deg Duration Ratio ByteSize` | dimensions; each is its own type |
+| `Color` | sRGB with alpha, 8 bits per channel, built with `oklch(l, c, h)`, `rgb(r, g, b)`, `#rrggbb` |
+| `T?` | optional: `none` or a value |
+| `Result<T, E>` | `.ok(T)` or `.error(E)` |
+| `List<T>` `Map<K, V>` `Set<T>` | values; assignment copies (copy-on-write). `Map` and `Set` iterate in insertion order |
+| `(A, B)` | tuple; `.0`, `.1` |
+| `(A, B) -> R`, `async (A) -> R` | functions |
+| `View` | a piece of interface. `View` may be empty |
+| `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` |
+| `void`, `never` | no value; does not return |
+
+**Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a
+`var` replaces the slot's value. There are no references, no identity, no cycles, and no weak references.
+
+**Dimension arithmetic.** `d + d`, `d - d`, `-d`, `d * number`, `number * d`, `d / number`, `d / d` (gives
+`float`), `d % d`, comparisons, `min`, `max`, `abs`, `clamp`. `Ratio` also multiplies any dimension and acts as a `float` in
+arithmetic. Everything else (`44px + 2`) is an error.
+
+**Implicit conversions** (the complete list, applied only where a type is expected):
+`T → T?`; integer → wider integer; `int` and smaller integers → `float`; `Ratio → float`; a refinement type → its base;
+`never → T`; and the style conversions `px | Ratio | fr → Extent`, `px → Insets`, `px → Corners`, `Color → Paint`,
+`Color → Border` (1px), `bool → Tristate`, `bool → fr` (`fill: true`), `string → Label`, `string → View` (a `Text`), component call → `View`.
+Everything lossy is a named call: `x.round()`, `x.floor()`, `x.ceil()`, `x.truncate()` return `int` and stop on
+overflow; `int.from(x)` returns `int?`.
+
+**Structs**
+
+```mosaic
+struct Track {
+  id: int64
+  title: string
+  length: Duration = 0s
+  cover: image? = none
+
+  const empty: Track = Track(id: 0, title: "")
+  static func demo() -> Track = Track(id: 1, title: "Demo")
+  computed minutes: float = length / 1min
+  func describe() -> string = "$title, $length"
+  mutating func rename(to: string) { title = to }
+}
+```
+
+Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
+idiomatic. `track.with(title: "Outro")` returns a changed copy. In a method, fields and other methods can be used without `self.`.
+`computed` members are read without parentheses. Only a `mutating func` may assign to `self` and its fields, and it can only be called on a `var` or `state`
+(or a path into one); it means "compute the new value and store it back", so other copies are unaffected. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
+
+**Enums** have cases with optional payloads: `case failed(E)`, or labeled `case moved(from: Point, to: Point)`.
+Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums whose cases have no payload also have
+`Step.all` and `step.name`.
+
+**Generics.** `struct Pair<A, B>`, `func first<T>(items: List<T>) -> T?`, constraints `<T: Comparable + Describable>`.
+Type arguments are inferred, or written `parse<int>("4")`. Generic code is specialized per type.
+
+**Traits** declare methods; `extend Track: Describable { … }` implements one, and `extend Track { … }` adds methods.
+Implementing a trait requires owning the trait or the type (package level). Built-in traits, implemented automatically when every
+part qualifies: `Equatable` (`==`), `Hashable` (map keys), `Codable` (`json`). `Comparable` is automatic for numbers, dimensions,
+strings, chars and tuples and otherwise implemented with `func compare(other: Self) -> Order`. `Describable` lets a value appear in
+string interpolation; numbers, dimensions, strings, chars and bools have it built in.
+
+**Refinement types.** `type Percent = int where self >= 0 && self <= 100`. A value flows into `Percent` only when the
+compiler proves the condition from what it knows at that point (constants, ranges, enclosing conditions, refinement types of the inputs).
+Otherwise it is an error whose fix suggests `Percent.from(x)` (gives `Percent?`) or `clamp`. At foreign boundaries the
+check runs at run time.
+
+**Aliases.** `type Handler = (Track) -> void`. An alias is the same type.
+
+## 4 Expressions
+
+Precedence, loosest first. All binary operators are left-associative except comparisons, which don't chain.
+
+| Level | Operators |
+|---|---|
+| 1 | `x => e` lambda, `forall` / `exists` |
+| 2 | `??` |
+| 3 | `\|\|` |
+| 4 | `&&` |
+| 5 | `== != < > <= >= is in` |
+| 6 | `..` (inclusive) `..<` (excludes the end) |
+| 7 | `\| ^ &` on integers |
+| 8 | `<< >>` |
+| 9 | `+ -` |
+| 10 | `* / %` |
+| 11 | prefix `- ! await spawn` |
+| 12 | postfix `f(x)` `a.b` `a?.b` `a[i]` `e?` |
+
+- `if` and `match` are expressions: `let tint = if on { color.accent } else { color.line }`. The value of a braced
+  branch is its last expression. An `if` without `else` has type `void`.
+- `a ?? b` gives `b` when `a` is `none`. `a?.b` gives `none` when `a` is. Postfix `e?` returns early from the enclosing function with the
+  `none` or `.error(…)`. If the function's error type is an enum with exactly one case holding the inner error type, `?` wraps it.
+- `x is .failed` and `x is .failed(_)` test a pattern. `x in list`, `x in 1..5` test membership.
+- `if let track = selected { … }` runs when an optional has a value; `if let .failed(e) = load { … }` matches a pattern. Conditions
+  can be joined: `if let a = x, a > 3 { … }`.
+- `match`:
+
+```mosaic
+func label(load: Load<int, HttpError>) -> string = match load {
+  case loading => "Loading"
+  case failed(.timeout) => "Timed out"
+  case failed(e) => "Failed: ${e.message}"
+  case ready(n) if n > 99 => "99+"
+  case ready(n) => "$n"
+}
+```
+
+  Patterns: literals, ranges, `_`, `none`, enum cases (with or without the dot), names (which bind), tuples, and `a | b`. A bare name that matches a
+  case of the expected enum is that case. At the top level of an enum match, a bare name that is not a case is an error, so a misspelled case can't become a catch-all.
+  An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
+- Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
+  has a view block as its body. Lambdas capture values, never `var` slots.
+- Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
+- Stopping (overflow, bad index, `panic("…")`) ends the program with the message and source location. It cannot be caught.
+- `xs[i]` stops when `i` is out of range, `xs.get(i)` gives `T?`. `map[key]` gives `V?`.
+- `wrapping_add`, `wrapping_sub`, `wrapping_mul`, `saturating_add`, `saturating_sub` are the explicit alternatives to checked arithmetic.
+
+## 5 Statements and functions
+
+```mosaic
+async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
+  let started = clock.now()
+  var tries = 0
+  while tries < 3 {
+    if files.write("notes/${note.id}.json", json.encode(note)) is .ok { return .ok }
+    tries += 1
+    await clock.sleep(100ms * tries)
+  }
+  return .error(.gave_up(after: clock.now() - started))
+}
+```
+
+- `let` binds, `var` makes a slot. A type is optional when there is an initializer. `let (a, b) = pair` destructures.
+  `let user = session.user else { return }` leaves early when an optional is `none`.
+- Assignment targets are slots and paths into them: `x = 1`, `items[0].done = true`, `+= -= *= /= %=`.
+- `for x in xs { … }` over lists, sets, ranges, strings (chars) and maps (`for (k, v) in m`); `xs.enumerated()` gives `(index, item)`.
+- `while`, `break`, `continue`, `return`, `defer e` (runs when the enclosing block ends, last first).
+- A function body is `= expression` or a block. A block needs `return` to give a value; the compiler offers a fix when it is missing.
+- Parameters may have defaults. Arguments are positional or `name: value`; positional ones come first.
+- Functions are pure unless they declare `needs { … }`, belong to a component or service, or are extern without `pure`.
+  Views, `computed`, `spec`, theme and default-value expressions may only call pure code.
+- The parameters and result type of a `func` are always written.
+
+## 6 Items
+
+`import const func struct enum type trait extend component template theme context service layout draw gesture platform extern
+kernel test explore app`. `export` makes an item visible to other modules, and in a library build to host languages.
+
+**Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
+`import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
+from `mosaic.toml`, then a standard module. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
+Modules may import each other in cycles; constants may not depend on each other in cycles.
+
+**Constants** `const max_items: int = 50` are evaluated at compile time when possible and must be pure.
+
+**Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single `.mos` file is a package.
+
+## 7 Components
+
+```mosaic
+context locale: string = "en"
+
+component TrackList {
+  property album: int64
+  property compact: bool = false
+  property children: View
+  event play(track: Track)
+  event share?(track: Track)
+  consume locale
+  state query = ""
+  computed shown = tracks.value.or([]).filter(t => t.title.contains(query))
+  async computed tracks = fetch_tracks(album)
+
+  Column(gap: space.sm) {
+    TextField(label: "Search", value: bind query)
+    match tracks {
+      case loading => Skeleton(rows: 6)
+      case failed(e) => ErrorNote(message: e.message, on retry => tracks.reload())
+      case ready(_) {
+        for track in shown key track.id {
+          TrackRow(track: track, on play => play(track))
+        }
+      }
+    }
+    children
+  }
+
+  watch query needs { clock, analytics } {
+    await clock.sleep(300ms)
+    analytics.log("search", query)
+  }
+
+  mount needs { audio } {
+    let session = audio.open_session()
+    defer session.close()
+  }
+}
+```
+
+| Member | Meaning |
+|---|---|
+| `property name: T [= default]` | Input from the parent. Read-only here. Without a default it is required |
+| `event name(p: T)` | Output to the parent, called like a function. Leaving it unhandled is an error at the use site |
+| `event name?(p: T)` | Optional event; calling it with no handler does nothing |
+| `state name[: T] = e` | A slot owned by this instance. `e` runs once, when the instance is created |
+| `computed name[: T] = e` | Pure and cached; always up to date when read |
+| `async computed name = e` | `e` is a call to an async function. Gives `Load<T, E>` (`E` is `never` if the function returns no `Result`). Reruns when its inputs change, cancelling the old run. Has `.value` (the last `ready` value, kept while reloading) and `.reload()` |
+| `consume name` | Reads a context, or uses a service anywhere in the component |
+| `watch e [needs …] { … }` | Runs after `e` changes, cancelling its previous run. Doesn't run at creation |
+| `mount [needs …] { … }` | Runs once after the first layout. `defer` inside runs when the instance is removed |
+| `semantics(role: …, label: …)` | Accessibility of the root view |
+| `func`, `async func` | Local helpers that may read and write state |
+| `spec { … }` | See [Specs](#14-specs) |
+
+- Exactly one root view follows or mixes with the members. It may be an `if`, `match` or `provide`; branches that show nothing are fine.
+- The first declared property may be passed without its name: `Text("Hi")`, `Image(photo, label: "Ana")`.
+- Children in braces fill the property `children: View`. Other `View` properties and view functions are slots: `Card(header: Text("Q3")) { … }`,
+  `property row: (T) -> View` is passed as `row: track => TrackRow(track: track)` and used as `row(track)`.
+- **`bind`** `value: bind query` passes the value and accepts changes back. A property `p: T` is bindable when the component declares
+  `event change(p: T)` or `event p_change(…: T)`. The target is a path into this component's state, or a bindable property of its own (which forwards the event).
+- Handlers and functions always see current state; they run as part of the component, not as copies of it.
+- Within a component, `name` finds locals, then members, then module names. The token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, and
+  groups an app adds) win over members with the same name; use `self.color` for such a member.
+- Component generics: `component Picker<T: Equatable> { property options: List<T> … }`.
+- A pure function returning `View` is a component without state: `func dot(tint: Color) -> View = Box(width: 8px, height: 8px, radius: 4px, background: tint)`.
+
+## 8 Views
+
+A view block contains: component calls, string expressions (become `Text`), other `View` expressions, `if`/`else`, `match`, `for`, `let`, and `provide`.
+
+```mosaic
+component Rows {
+  property items: List<Item>
+  state open: int? = none
+
+  Column {
+    for item in items key item.id {
+      let expanded = open == item.id
+      Row(gap: space.sm, on click => open = if expanded { none } else { item.id }) {
+        Icon(if expanded { .chevron_down } else { .chevron_right })
+        item.name
+      }
+      if expanded { Text(item.detail) }
+    }
+  }
+}
+```
+
+- `for` needs `key` when anything in its body holds state, focus, or an enter or exit transition; otherwise position is the key. Duplicate keys stop the program in development and are
+  resolved by occurrence number in release.
+- `provide locale = "fr" { … }` sets a context for everything inside.
+- Views are data describing the screen. Building one twice makes two instances.
+
+**Built-in views** (implemented by each target; everything else in the standard library is Mosaic source):
+
+| View | Purpose |
+|---|---|
+| `Row` `Column` `Box` `Grid` `Flow` | Containers: horizontal, vertical, layered, two-dimensional, wrapping |
+| `Scroll` | Scrolls its content along `axis` |
+| `Text` `Span` | Text; `Span`s inside a `Text` style parts of it |
+| `TextInput` | Unstyled text editing, one line or many |
+| `Image` `Icon` | Pictures and vector icons |
+| `Layer` | Shows content above everything, anchored to its parent or the window |
+
+`Box` with nothing inside is a plain rectangle. `Spacer()`, `Divider()`, `Button`, `TextField`, `Dialog` and the rest are library components.
+
+### Universal arguments
+
+Every view accepts these, including your own components, where they apply to the root view and win over what the root view sets itself.
+
+| Group | Arguments |
+|---|---|
+| Size | `width height: Extent`, `size` (both), `min_width max_width min_height max_height: px`, `fill: true \| 2fr` (fill the parent's main axis), `aspect: float` |
+| Place in parent | `align_self`, `offset_x offset_y: px` (moves without affecting layout), `z: int`, `column_span row_span: int`, `sticky: .top` |
+| Look | `background: Paint`, `border: Border` (and `border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
+| Transform | `scale: float`, `rotate: deg`, `transform_origin` |
+| Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
+| Motion | `animate: Motion` (animates changes to this view's own look and size), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name) |
+| Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology) |
+| Focus | `focusable`, `autofocus`, `tab_index`, `focus_group: Axis?` (arrow keys move inside) |
+| Tooling | `id: string` for tests and tools |
+
+Containers add `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`, `gap: px`, `align`, `justify`.
+
+## 9 Style
+
+```mosaic
+theme Studio {
+  color {
+    accent = oklch(0.62, 0.19, 259)
+    on_accent = #ffffff
+  }
+  space { md = 16px }
+  font { title = Font(family: "Inter", size: 28px, line: 34px, weight: 650) }
+  motion { settle = spring(stiffness: 320, damping: 30) }
+}
+
+theme StudioDark: Studio {
+  color { surface = oklch(0.18, 0.01, 259)  text = oklch(0.95, 0.01, 259) }
+}
+
+template Primary for Button {
+  set background = color.accent
+  set color = color.on_accent
+  when hovered { set background = color.accent.lighter(0.05) }
+  when pressed { set scale = 0.98 }
+}
+
+template Tinted(tint: Color) for Button {
+  use Primary
+  set background = tint
+}
+
+component SaveBar {
+  event save()
+  Row(pad: space.md, when self.width < 480px { set pad = space.sm }) {
+    Button(use Primary, on click => save()) { "Save" }
+    Button(use Tinted(raw oklch(0.7, 0.2, 30)), on click => save()) { "Save a copy" }
+  }
+}
+```
+
+- **Tokens.** A theme holds groups of typed tokens, used as `color.accent`. Themes extend another theme, or the standard `Base` theme, so every
+  standard token always has a value. A token an app adds must have a value in every theme the app uses.
+- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted` are shown on `surface`, `surface_raised`, `surface_sunken`. Every such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` and tokens
+  the theme marks `large`). A theme that doesn't is an error, with the nearest passing color as the fix.
+- **Literals.** Colors, spacing (`pad`, `gap`), radii, fonts, shadows and motion come from tokens. A literal there needs `raw` in front, otherwise the compiler warns (`style.literal`); `0px` is always fine. Structural sizes (`width: 320px`) don't need it.
+- **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. `use` applies one; several can be used, later ones win.
+- **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
+  component's properties, `self.width`/`self.height` comparisons, `window.width`, `dark`, `reduced_motion` with `&& || !`. Later rules win over earlier ones.
+- **Precedence**, highest first: argument at the call site, then `when` rules and `set`s of templates (last `use` first), then the component's own root view, then the theme.
+- `raw` marks deliberate exceptions so they are easy to find.
+
+## 10 Layout model
+
+Layout is defined by this section, not by a browser. It was chosen so that it can be computed in two linear passes, stated as linear arithmetic for proofs, and expressed exactly in CSS.
+
+**Extents.** `width` and `height` have type `Extent`: `.auto` (default), `.hug`, `.fill` / `2fr`, `320px`, `50%`.
+- `.hug` is the content's natural size, never stretched. `.auto` is the same but stretches when the parent's `align` is `.stretch`.
+- `.fill` shares the free space of the parent's main axis by weight, and equals the parent's content size on its cross axis.
+- `%` is of the parent's content box; where the parent hugs, it acts as `.auto`.
+- `min_*`/`max_*` clamp the result; a minimum beats a maximum.
+- An `.auto` container acts as `.fill` along an axis when it contains (through `.auto` containers) a child that fills that axis and is not inside a `Scroll` on that axis. So `Row { "Title" Spacer() Button… }` spans its parent.
+
+**Boxes.** Size includes padding and border. There are no margins. Border thickness takes up space inside the box.
+
+**Intrinsic sizes.** Every view has a natural width (`max-content`) and a least width (`min-content`): for wrapping text, the longest unbreakable word; for ellipsized text, 0;
+for a `Scroll` along its axis, 0; for a fixed extent, that extent; for containers, the sum (main axis) or maximum (cross axis) of children plus gaps and padding.
+
+**Row** (Column is the same with axes swapped, except as noted).
+1. Start each child at its base: fixed → that size; `.auto`/`.hug` → natural width; `.fill` → 0.
+2. If the sum plus gaps is below the available width, share the rest among `.fill` children by weight, respecting min and max (freeze violators and repeat, as in CSS flexbox).
+3. If it is above, shrink `.auto`/`.hug` children in proportion to their natural width, down to their least width or `min_width`. Fixed children never shrink. `.fill` children are at their least width.
+4. What still doesn't fit overflows at the end. It is never silently clipped, and `mosaic check` reports it.
+5. `justify` places leftover space: `.start .center .end .between .around .evenly`. `align` places children across: `.start .center .end .stretch .baseline`.
+
+Row's default `align` is `.center`; Column's is `.stretch`. In a Column, only `Scroll`s, and containers that hold one, shrink.
+
+**Box** lays every child in its content box, on top of each other. `align` is one of nine positions (`.top_start` … `.bottom_end`, `.center`, …) or `.stretch` (default). It hugs its largest child.
+
+**Grid** `columns:` is a count, `.fit(min: 240px)`, or a list of `px`, `fr`, `.hug`. Children fill cells in order; `column_span`/`row_span` widen them. Row heights hug.
+
+**Flow** wraps children onto new lines. `gap` applies both ways; `line_gap` overrides it between lines.
+
+**Text** wraps at word boundaries by default. `overflow: .ellipsis` limits it to `max_lines` (default 1). `overflow: .wrap` is the default, `.clip` cuts. A word longer than the line breaks anywhere.
+
+**Scroll** gives its content unlimited space along `axis` and the available space across it.
+
+**Direction.** `start`/`end` follow the writing direction; rows mirror in right-to-left locales. `offset_x` is positive toward the end.
+
+**Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout.
+
+**Container size.** In a component, `self.width` and `self.height` are the size its root was last given. They can be read only when that size doesn't depend on its content (the root fills or is fixed on that axis; otherwise `layout.cyclic`).
+After layout, if they changed, affected views update and layout runs once more before anything is drawn.
+
+**Custom layouts** are described under [`layout`](#custom-layout-drawing-and-embedding).
+
+### Custom layout, drawing and embedding
+
+```mosaic
+layout Masonry(columns: int, gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let column = (limits.width - gap * (columns - 1)) / columns
+    var heights = List.filled(columns, 0px)
+    for child in children {
+      let i = heights.index_of_min()
+      child.place(x: (column + gap) * i, y: heights[i], width: column)
+      heights[i] += child.height + gap
+    }
+    return Size(limits.width, heights.max() - gap)
+  }
+}
+
+draw Ring(progress: Percent, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let radius = size.width / 2 - 3px
+    canvas.arc(center: size.center, radius: radius, start: -90deg, sweep: 360deg * progress / 100, stroke: Stroke(6px, tint, cap: .round))
+  }
+}
+
+platform MapView {
+  property center: Coordinate
+  event move(center: Coordinate)
+  impl ios "MapKit.MKMapView"
+  impl web "maplibre-gl.Map"
+}
+```
+
+All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`, `Ring(progress: 40, tint: color.accent, width: 48px, height: 48px)`.
+`child.place` measures the child at the given width (or its natural size), after which `child.height` is known. Children that are never placed are hidden.
+
+## 11 Events, focus and gestures
+
+`on name(args) => statement` or `on name(args) { … }` in a view's arguments. Unneeded parameters can be left out. Handler bodies may `await`.
+
+| Built-in event | Parameters |
+|---|---|
+| `click` `double_click` `long_press` `context_menu` | `(p: Pointer)`; `click` also fires for Enter and Space, and from assistive technology |
+| `hover` | `(inside: bool)` |
+| `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
+| `drag` | `(d: Drag)` with `phase`, `start`, `position`, `delta`, `velocity`, and position within the view as `x_ratio`, `y_ratio` |
+| `wheel` | `(w: Wheel)` |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.is(.command, "s")`; return value `true` from an expression handler stops it going to the parent |
+| `focus` `blur` `appear` `disappear` | none |
+| `resize` | `(size: Size)` |
+| `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
+| `drop` | `(items: List<DropItem>)` |
+
+- Pointer events go to the topmost view under the pointer and then outward. A `click` is handled by the innermost view with an `on click`.
+- A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`.
+- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. `Layer`s that are modal keep focus inside and return it on close.
+
+**Gestures** are state machines the compiler can analyze, attached with `use`:
+
+```mosaic
+gesture Swipe(threshold: px = 48px) {
+  event end(direction: Direction)
+  state origin: Point = .zero
+
+  when idle {
+    on pointer_down(p) { origin = p.position; go tracking }
+  }
+  when tracking {
+    on pointer_up(p) {
+      if (p.position.x - origin.x).abs() >= threshold { end(Direction.between(origin, p.position)) }
+      go idle
+    }
+    on pointer_cancel => go idle
+  }
+}
+
+component Page {
+  event next()
+  Box(use Swipe(threshold: 60px, on end(d) => next())) { "Swipe me" }
+}
+```
+
+The first `when` is the starting state. Entering a state that a recognizer claims (`go x` after movement) captures the pointer.
+
+## 12 Effects, services and async
+
+A **service** is a named capability with an interface, an optional default implementation, and possibly shared state.
+
+```mosaic
+service cart {
+  state items: List<Product> = []
+  computed total = items.map(i => i.price).sum()
+  func add(item: Product) { items.push(item) }
+}
+
+service payments {
+  async func charge(total: Money) -> Result<Order, PayError>
+}
+
+service StripePayments for payments {
+  consume http
+  async func charge(total: Money) -> Result<Order, PayError> = http.post("https://…", json.encode(total)).decode()
+}
+
+component CartButton {
+  consume cart
+  Button(on click => cart.add(.sample)) { "Cart (${cart.items.count})" }
+}
+```
+
+- Service state is read by anyone who declares the service and written only by the service's own functions. Views that read it update when it changes.
+- Declare use with `consume x` (whole component) or `needs { x }` (one function, `watch` or `mount`). A function that calls a function with `needs` must declare them too. `needs` flows into a component from its members.
+- `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
+  provided wherever the app can reach a use (`service.missing`).
+- Built-in services: `clock http random storage files clipboard router window notifications share log system`.
+
+**Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
+and forgetting both is an error. Tasks belong to the component instance (or service) that started them and are cancelled when it is removed: a cancelled task stops at its current `await`, and its `defer`s run.
+
+## 13 Turns: execution model
+
+The program runs in **turns** on one logical thread. A turn is caused by one event, timer, finished operation, or resumed task.
+
+1. The handler or task runs until it finishes or awaits. State writes are visible immediately to code that runs next.
+2. `computed` values that depend on changed state are recomputed when read, at most once per change.
+3. When no code is left to run, `watch`es whose value changed start, in tree order. If they change state, repeat from 2 (at most 100 rounds, then the program stops with `turn.endless`).
+4. Views that read changed cells update, parents before children, each at most once.
+5. Layout runs for what changed, then `self.width`/`self.height` updates (once), then `mount` and `appear` for new instances.
+6. The frame is drawn.
+
+Ready tasks resume in the order they became ready. The order of everything above is the same on every target, so a recorded sequence of events replays identically.
+
+## 14 Specs
+
+```mosaic
+spec {
+  given self.width in 320px..7680px
+  assert forall v in self.children { v.left >= self.left + 16px && v.right <= self.right - 16px }
+  assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
+  assert forall s in self.states { s is paid || s.reaches(.paid) }
+  budget self.update_time <= 2ms on .mid_android
+}
+```
+
+- `given` narrows inputs. Otherwise properties and text lengths take any value of their type.
+- `assert` must be proved for every remaining input. Results: **proved**, **refuted** with the smallest failing input and a fix that has been proved, or **unknown**, which fails the build and says what the solver couldn't decide.
+- `budget` is measured with `mosaic bench` on a device profile.
+- Views offer `left right top bottom width height natural_width natural_height index overflow contrast visible label role children descendants texts controls images parent`, `overlaps(v)`, `inside(v)`, `handles(event)`, `reachable_by_keyboard`.
+  `self` adds `states transitions events update_time memory`. States offer `reaches(p)`, `handles(event)`, `is pattern`; transitions offer `from to event calls(f)`.
+- `func accessible(c: Component) -> bool` style rules are ordinary pure functions. The library has `accessible`, `fits`, `no_dead_ends`.
+- **Always checked, without writing a spec**: labels on controls and images, theme contrast, exhaustive matches, required events, minimum target size for library controls. `mosaic check --strict` adds `fits(self)` for every component at widths 320px to 7680px.
+- Changing a spec so that the new one doesn't imply the old one is reported as a weakening (`spec.weakened`) and needs `mosaic approve`, which a person runs.
+
+## 15 Kernels
+
+```mosaic
+kernel blend(dst: Pixel, src: Pixel) -> Pixel {
+  reference = src.saturating_add((dst * (255 - src.a) + 127) / 255)
+  impl avx2 { … }
+  impl neon { … }
+  verify exhaustive
+  keep if self.speedup >= 1.2x
+}
+```
+
+`reference` defines the result. Each `impl` must match it, established by `verify exhaustive`, `verify solver` or `verify sampled(n)` (reported as tested, not proved). The best version for the running CPU is picked at startup.
+
+## 16 Interop
+
+```mosaic
+extern c "sqlite3.h" link "sqlite3" {
+  type Database = "sqlite3*"
+  func sqlite3_open(path: string, out db: Database) -> int needs { files }
+}
+
+extern rust "image" version "0.25" {
+  pure func decode(bytes: Bytes) -> Result<Bitmap, string> = "|b| image::load_from_memory(b)…"
+}
+
+extern js "marked" version "18" {
+  pure func parse(markdown: string) -> string
+}
+```
+
+- C declarations are checked against the real header by the C compiler. `out` parameters become part of the result. Handles are opaque types that can be stored and passed but not inspected, closed with `close:`.
+- Rust functions go through a generated crate with a C interface. JavaScript is called directly on the web and through an embedded engine elsewhere.
+- Foreign functions have effects unless `pure`. Results are checked against their declared types on the way in.
+- `mosaic build --lib` turns exported components into a web component, React component, or C library.
+
+## 17 Tests and exploration
+
+```mosaic
+test "searches once after typing stops" {
+  let clock = TestClock()
+  let view = render SearchBox() with { clock }
+  view.find(.text_field, "Search").type("rust")
+  clock.advance(300ms)
+  expect view.events == [.search("rust")]
+}
+
+explore InviteRow {
+  vary theme.color.accent in palette(around: #2bc0de, count: 4)
+  across self.width in [320px, 768px, 1440px]
+  judge hierarchy && balance
+}
+```
+
+`render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window. A view handle has `find(role, label)`, `find_all`, `text`, `click()`, `type(s)`, `press(key)`, `scroll(by)`, `events`,
+`states`, `screenshot()`. `expect e` fails with both sides of a comparison shown.
+
+## 18 Apps, targets and fidelity
+
+```mosaic
+app Notes {
+  id = "com.example.notes"
+  title = "Notes"
+  theme = Studio
+  dark_theme = StudioDark
+  fidelity = .balanced
+  optimize = .size
+  targets { web, macos, windows, linux, ios, android, terminal }
+  route "/" => NoteList()
+  route "/notes/:id" => NoteEditor(id: route.id)
+  window Main(title: "Notes", width: 960px, min_width: 320px) { Router() }
+}
+```
+
+A file with no `app` runs its only exported component, or the one called `App`.
+
+**Fidelity** says how alike the targets must be:
+
+| | `.native` | `.balanced` (default) | `.exact` |
+|---|---|---|---|
+| Layout | same rules | same rules; boxes match within 1px | identical |
+| Fonts | each platform's own | the theme's, rendered by the platform | the theme's, rendered by Mosaic |
+| Controls | platform look, scrolling and controls | the theme's look | the theme's look |
+| Web output | HTML and CSS, with native form controls | HTML and CSS | WebAssembly and canvas, with a parallel accessibility tree |
+| Checked by | layout comparison | layout comparison | pixel comparison |
+
+`Exact { … }` renders one subtree with `.exact` on the web.
+
+**Optimize** is `.balanced` (default), `.speed`, `.size` or `.memory`, also `mosaic build --optimize size`.

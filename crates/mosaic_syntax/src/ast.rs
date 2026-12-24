@@ -1,0 +1,1202 @@
+//! The syntax tree.
+//!
+//! The tree keeps everything the checker, formatter and editors need except whitespace and comments, which
+//! stay in the token list ([`crate::token::Token`]) and are found by position. Every node has a [`Span`].
+//! The parser always produces a tree: broken parts become [`ExprKind::Error`] or are left out, and a
+//! diagnostic says why.
+//!
+//! One [`Block`] type is used for code and for views. `Row { … }`, `if c { … }` and lambda bodies all hold a
+//! list of [`Stmt`]s; the checker decides from context whether a block is a view block, and rejects what does
+//! not belong there.
+
+use mosaic_base::{Span, Symbol};
+
+/// A name with its position.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Ident {
+    /// The text.
+    pub name: Symbol,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// A parsed file.
+#[derive(Clone, Debug, Default)]
+pub struct Module {
+    /// Items in order.
+    pub items: Vec<Item>,
+    /// `//!` lines at the top, without the markers.
+    pub docs: Option<String>,
+}
+
+/// A top-level declaration.
+#[derive(Clone, Debug)]
+pub struct Item {
+    /// `export` before it.
+    pub exported: bool,
+    /// `///` lines before it, without the markers.
+    pub docs: Option<String>,
+    /// Everything from `export` or the keyword to the end.
+    pub span: Span,
+    /// What it declares.
+    pub kind: ItemKind,
+}
+
+/// The kinds of [`Item`].
+#[derive(Clone, Debug)]
+pub enum ItemKind {
+    /// `import a.b.{C, D as E}`
+    Import(Import),
+    /// `const name: T = e`
+    Const(Const),
+    /// `func f(x: T) -> U { … }`
+    Func(Func),
+    /// `struct S { … }`
+    Struct(Struct),
+    /// `enum E { … }`
+    Enum(Enum),
+    /// `type A = T where …`
+    Alias(Alias),
+    /// `trait T { … }`
+    Trait(Trait),
+    /// `extend T: Trait { … }`
+    Extend(Extend),
+    /// `intrinsic type Canvas`: implemented by each target, in the standard library only.
+    IntrinsicType(Ident),
+    /// `component C { … }`
+    Component(Component),
+    /// `template T for C { … }`
+    Template(Template),
+    /// `theme T: Base { … }`
+    Theme(Theme),
+    /// `context c: T = e`
+    Context(Context),
+    /// `service s { … }` or `service S for s { … }`
+    Service(Service),
+    /// `layout L(…) { … }`
+    Layout(Primitive),
+    /// `draw D(…) { … }`
+    Draw(Primitive),
+    /// `gesture G(…) { … }`
+    Gesture(Gesture),
+    /// `platform P { … }`
+    Platform(Platform),
+    /// `extern c "lib.h" { … }`
+    Extern(Extern),
+    /// `kernel k(…) -> T { … }`
+    Kernel(Kernel),
+    /// `test "name" { … }`
+    Test(Test),
+    /// `explore C { … }`
+    Explore(Explore),
+    /// `app A { … }`
+    App(App),
+}
+
+/// `import cards.track_row.{TrackRow, Track as T}` or `import icons`.
+#[derive(Clone, Debug)]
+pub struct Import {
+    /// `cards`, `track_row`.
+    pub path: Vec<Ident>,
+    /// `None` binds the module's last segment; otherwise the listed names.
+    pub names: Option<Vec<ImportName>>,
+}
+
+/// One name in an import list.
+#[derive(Clone, Copy, Debug)]
+pub struct ImportName {
+    /// The name in the other module.
+    pub name: Ident,
+    /// `as` name.
+    pub alias: Option<Ident>,
+}
+
+/// A constant, at module level or inside a type.
+#[derive(Clone, Debug)]
+pub struct Const {
+    /// Its name.
+    pub name: Ident,
+    /// Written type.
+    pub ty: Option<Type>,
+    /// Its value.
+    pub value: Expr,
+}
+
+/// A type parameter with its constraints.
+#[derive(Clone, Debug)]
+pub struct Generic {
+    /// `T`
+    pub name: Ident,
+    /// `Comparable + Describable`
+    pub bounds: Vec<Type>,
+}
+
+/// Parameters, result, effects and body of a function.
+#[derive(Clone, Debug)]
+pub struct Func {
+    /// `///` lines, for functions inside other declarations.
+    pub docs: Option<String>,
+    /// The whole declaration.
+    pub span: Span,
+    /// `async func`
+    pub is_async: bool,
+    /// `static func`
+    pub is_static: bool,
+    /// `mutating func`: may assign to `self`, which must be a `var` or `state` at the call.
+    pub is_mutating: bool,
+    /// `pure func`, in extern blocks.
+    pub is_pure: bool,
+    /// `intrinsic func`, in the standard library.
+    pub is_intrinsic: bool,
+    /// Its name.
+    pub name: Ident,
+    /// `<T: Comparable>`
+    pub generics: Vec<Generic>,
+    /// Parameters in order.
+    pub params: Vec<Param>,
+    /// Result type; `None` is `void`.
+    pub ret: Option<Type>,
+    /// `needs { http, clock }`
+    pub needs: Vec<Ident>,
+    /// `None` for signatures.
+    pub body: Option<FuncBody>,
+}
+
+/// How a function body is written.
+#[derive(Clone, Debug)]
+pub enum FuncBody {
+    /// `= e`
+    Expr(Expr),
+    /// `{ … }`
+    Block(Block),
+}
+
+/// A parameter of a function, event, template, layout, …
+#[derive(Clone, Debug)]
+pub struct Param {
+    /// `out x: T`, in extern blocks.
+    pub is_out: bool,
+    /// Its name.
+    pub name: Ident,
+    /// Its type; optional only in lambdas.
+    pub ty: Option<Type>,
+    /// `= e`
+    pub default: Option<Expr>,
+}
+
+/// `struct S<T> { fields, methods }`
+#[derive(Clone, Debug)]
+pub struct Struct {
+    /// Its name.
+    pub name: Ident,
+    /// Type parameters.
+    pub generics: Vec<Generic>,
+    /// Fields in order.
+    pub fields: Vec<Field>,
+    /// Constants and functions in the braces.
+    pub members: Vec<TypeMember>,
+}
+
+/// A struct field.
+#[derive(Clone, Debug)]
+pub struct Field {
+    /// `///` lines.
+    pub docs: Option<String>,
+    /// Its name.
+    pub name: Ident,
+    /// Its type.
+    pub ty: Type,
+    /// `= e`
+    pub default: Option<Expr>,
+}
+
+/// Something other than a field or case inside a type or `extend`.
+#[derive(Clone, Debug)]
+pub enum TypeMember {
+    /// `const zero: Point = …`
+    Const(Option<String>, Const),
+    /// `computed count: int = e`: read without parentheses.
+    Computed {
+        /// `///` lines.
+        docs: Option<String>,
+        /// Has `intrinsic`; then there is no value.
+        is_intrinsic: bool,
+        /// Its name.
+        name: Ident,
+        /// Its type, always written.
+        ty: Type,
+        /// Its value.
+        value: Option<Expr>,
+    },
+    /// `func`, `static func` or `mutating func`
+    Func(Func),
+}
+
+/// `enum E<T> { cases, methods }`
+#[derive(Clone, Debug)]
+pub struct Enum {
+    /// Its name.
+    pub name: Ident,
+    /// Type parameters.
+    pub generics: Vec<Generic>,
+    /// Cases in order.
+    pub cases: Vec<Case>,
+    /// Constants and functions in the braces.
+    pub members: Vec<TypeMember>,
+}
+
+/// An enum case.
+#[derive(Clone, Debug)]
+pub struct Case {
+    /// `///` lines.
+    pub docs: Option<String>,
+    /// Its name.
+    pub name: Ident,
+    /// Payload parts, each with an optional name.
+    pub payload: Vec<(Option<Ident>, Type)>,
+}
+
+/// `type A<T> = B where self > 0`
+#[derive(Clone, Debug)]
+pub struct Alias {
+    /// Its name.
+    pub name: Ident,
+    /// Type parameters.
+    pub generics: Vec<Generic>,
+    /// The type it stands for. `None` only for opaque types in extern blocks.
+    pub ty: Option<Type>,
+    /// The refinement condition, about `self`.
+    pub condition: Option<Expr>,
+}
+
+/// `trait T { func f() -> U }`
+#[derive(Clone, Debug)]
+pub struct Trait {
+    /// Its name.
+    pub name: Ident,
+    /// Type parameters.
+    pub generics: Vec<Generic>,
+    /// Required functions, and functions with a default body.
+    pub funcs: Vec<Func>,
+}
+
+/// `extend T: Trait { … }`
+#[derive(Clone, Debug)]
+pub struct Extend {
+    /// `extend<T> List<T> …`
+    pub generics: Vec<Generic>,
+    /// The type being extended.
+    pub ty: Type,
+    /// The trait implemented, if any.
+    pub implements: Option<Type>,
+    /// Constants and functions.
+    pub members: Vec<TypeMember>,
+}
+
+/// `component C<T> { … }`
+#[derive(Clone, Debug)]
+pub struct Component {
+    /// `intrinsic component`, in the standard library: implemented by each target.
+    pub is_intrinsic: bool,
+    /// Its name.
+    pub name: Ident,
+    /// Type parameters.
+    pub generics: Vec<Generic>,
+    /// Members in order. Views are members too, so source order is kept.
+    pub members: Vec<Member>,
+}
+
+/// A member of a component or service.
+#[derive(Clone, Debug)]
+pub struct Member {
+    /// `///` lines.
+    pub docs: Option<String>,
+    /// The whole member.
+    pub span: Span,
+    /// What it is.
+    pub kind: MemberKind,
+}
+
+/// The kinds of [`Member`].
+#[derive(Clone, Debug)]
+pub enum MemberKind {
+    /// `property p: T = e`
+    Property(Param),
+    /// `event e?(x: T)`
+    Event {
+        /// Its name.
+        name: Ident,
+        /// Has a `?`.
+        optional: bool,
+        /// Parameters.
+        params: Vec<Param>,
+    },
+    /// `state s: T = e`
+    State(Const),
+    /// `computed c: T = e`, `async computed c = f()`
+    Computed {
+        /// `async computed`
+        is_async: bool,
+        /// Name, optional type and expression.
+        decl: Const,
+    },
+    /// `consume locale, cart`
+    Consume(Vec<Ident>),
+    /// `watch e needs { … } { … }`
+    Watch {
+        /// The value watched.
+        value: Expr,
+        /// Services used.
+        needs: Vec<Ident>,
+        /// What to run.
+        body: Block,
+    },
+    /// `mount needs { … } { … }`
+    Mount {
+        /// Services used.
+        needs: Vec<Ident>,
+        /// What to run.
+        body: Block,
+    },
+    /// `semantics(role: …)`
+    Semantics(Vec<Arg>),
+    /// A local function.
+    Func(Func),
+    /// `spec { … }`
+    Spec(Spec),
+    /// A view, or a `let`, `if`, `for`, `match` or `provide` holding views.
+    View(Stmt),
+}
+
+/// `spec { given … assert … budget … }`
+#[derive(Clone, Debug)]
+pub struct Spec {
+    /// The whole block.
+    pub span: Span,
+    /// Clauses in order.
+    pub clauses: Vec<SpecClause>,
+}
+
+/// One line of a spec.
+#[derive(Clone, Debug)]
+pub struct SpecClause {
+    /// The whole clause.
+    pub span: Span,
+    /// What it states.
+    pub kind: SpecClauseKind,
+}
+
+/// The kinds of [`SpecClause`].
+#[derive(Clone, Debug)]
+pub enum SpecClauseKind {
+    /// `given e`; `given x in r` is the expression `x in r`.
+    Given(Expr),
+    /// `assert e`
+    Assert(Expr),
+    /// `budget e on profile`
+    Budget(Expr, Option<Expr>),
+}
+
+/// `template T(p: X) for C { … }`
+#[derive(Clone, Debug)]
+pub struct Template {
+    /// Its name.
+    pub name: Ident,
+    /// Parameters.
+    pub params: Vec<Param>,
+    /// `Button`, or `View` for any.
+    pub target: Type,
+    /// Its rules.
+    pub rules: Vec<Style>,
+}
+
+/// One rule in a template or `when` block.
+#[derive(Clone, Debug)]
+pub struct Style {
+    /// The whole rule.
+    pub span: Span,
+    /// What it does.
+    pub kind: StyleKind,
+}
+
+/// The kinds of [`Style`].
+#[derive(Clone, Debug)]
+pub enum StyleKind {
+    /// `use Other(args)`
+    Use(Use),
+    /// `set p = raw e`
+    Set {
+        /// The property.
+        name: Ident,
+        /// Has `raw`.
+        raw: bool,
+        /// The value.
+        value: Expr,
+    },
+    /// `when c { … }`
+    When {
+        /// The condition.
+        cond: Expr,
+        /// Rules applied while it holds.
+        rules: Vec<Style>,
+    },
+}
+
+/// `use Primary` or `use Swipe(threshold: 60px, on end => …)`
+#[derive(Clone, Debug)]
+pub struct Use {
+    /// The template or gesture.
+    pub name: Path,
+    /// Arguments; `None` when there are no parentheses.
+    pub args: Option<Vec<Arg>>,
+}
+
+/// A dotted name such as `icons.play`.
+#[derive(Clone, Debug)]
+pub struct Path {
+    /// At least one part.
+    pub parts: Vec<Ident>,
+}
+
+/// `theme T: Base { … }`
+#[derive(Clone, Debug)]
+pub struct Theme {
+    /// Its name.
+    pub name: Ident,
+    /// The theme it extends.
+    pub base: Option<Path>,
+    /// Token groups and `use T for C` lines.
+    pub entries: Vec<ThemeEntry>,
+}
+
+/// Something in a theme.
+#[derive(Clone, Debug)]
+pub enum ThemeEntry {
+    /// `color { accent = … }`
+    Group(Ident, Vec<ThemeEntry>),
+    /// `accent = e`
+    Token(Ident, Expr),
+    /// `use StudioButton for Button`
+    Use(Use, Type),
+}
+
+/// `context c: T = e`
+#[derive(Clone, Debug)]
+pub struct Context {
+    /// Its name.
+    pub name: Ident,
+    /// Its type.
+    pub ty: Type,
+    /// The value outside any `provide`.
+    pub default: Expr,
+}
+
+/// `service s { … }` declares one; `service S for s { … }` implements one.
+#[derive(Clone, Debug)]
+pub struct Service {
+    /// Its name.
+    pub name: Ident,
+    /// The service implemented.
+    pub implements: Option<Path>,
+    /// Properties, state, computed, consume, functions. Functions without a body are the interface.
+    pub members: Vec<Member>,
+}
+
+/// A `layout` or `draw`.
+#[derive(Clone, Debug)]
+pub struct Primitive {
+    /// Its name.
+    pub name: Ident,
+    /// Parameters, passed like component properties.
+    pub params: Vec<Param>,
+    /// `arrange`, `paint` and helpers.
+    pub funcs: Vec<Func>,
+    /// Specs.
+    pub specs: Vec<Spec>,
+}
+
+/// `gesture G(…) { … }`
+#[derive(Clone, Debug)]
+pub struct Gesture {
+    /// Its name.
+    pub name: Ident,
+    /// Parameters.
+    pub params: Vec<Param>,
+    /// `event`, `state` and `func` members.
+    pub members: Vec<Member>,
+    /// `when name { on … }`, the first being where it starts.
+    pub phases: Vec<Phase>,
+}
+
+/// One state of a gesture.
+#[derive(Clone, Debug)]
+pub struct Phase {
+    /// Its name.
+    pub name: Ident,
+    /// Handlers active in it.
+    pub handlers: Vec<Handler>,
+}
+
+/// `on e(p) => s` or `on e(p) { … }`
+#[derive(Clone, Debug)]
+pub struct Handler {
+    /// The whole handler.
+    pub span: Span,
+    /// The event.
+    pub event: Ident,
+    /// Parameter names; fewer than the event has is fine.
+    pub params: Vec<Ident>,
+    /// The body; `=> s` is a block holding one statement.
+    pub body: Block,
+    /// Written with `=>`.
+    pub arrow: bool,
+}
+
+/// `platform P { … }`
+#[derive(Clone, Debug)]
+pub struct Platform {
+    /// Its name.
+    pub name: Ident,
+    /// `property` and `event` members.
+    pub members: Vec<Member>,
+    /// `impl web "name"`
+    pub impls: Vec<(Ident, StrLit)>,
+}
+
+/// `extern c "h" version "1" link "l" { … }`
+#[derive(Clone, Debug)]
+pub struct Extern {
+    /// `c`, `rust`, `js`, `swift`, `kotlin`, `wasm`.
+    pub lang: Ident,
+    /// The header, crate or package.
+    pub source: StrLit,
+    /// `version "…"`, `link "…"`, `sandbox true` and similar, in order.
+    pub options: Vec<(Ident, Expr)>,
+    /// Types and functions.
+    pub items: Vec<ExternItem>,
+}
+
+/// Something declared in an extern block.
+#[derive(Clone, Debug)]
+pub enum ExternItem {
+    /// `type T = "foreign name" close f`
+    Type {
+        /// `///` lines.
+        docs: Option<String>,
+        /// Its name.
+        name: Ident,
+        /// Foreign spelling.
+        foreign: Option<StrLit>,
+        /// The function that frees it.
+        close: Option<Ident>,
+    },
+    /// `struct S { … }`, passed by value.
+    Struct(Option<String>, Struct),
+    /// `const N: int`
+    Const(Option<String>, Ident, Type),
+    /// A function; the string is the foreign spelling after `=`.
+    Func(Func, Option<StrLit>),
+}
+
+/// A plain string literal without interpolation.
+#[derive(Clone, Debug)]
+pub struct StrLit {
+    /// Its value.
+    pub value: String,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// `kernel k(…) -> T { … }`
+#[derive(Clone, Debug)]
+pub struct Kernel {
+    /// Its name.
+    pub name: Ident,
+    /// Parameters.
+    pub params: Vec<Param>,
+    /// Result type.
+    pub ret: Type,
+    /// The definition.
+    pub reference: Option<FuncBody>,
+    /// `impl avx2 { … }`
+    pub impls: Vec<(Ident, Block)>,
+    /// `verify exhaustive`, `verify sampled(1000)`
+    pub verify: Option<Expr>,
+    /// `keep if e`
+    pub keep: Option<Expr>,
+}
+
+/// `test "name" { … }`
+#[derive(Clone, Debug)]
+pub struct Test {
+    /// Its name.
+    pub name: StrLit,
+    /// What it does.
+    pub body: Block,
+}
+
+/// `explore C { … }`
+#[derive(Clone, Debug)]
+pub struct Explore {
+    /// What to explore.
+    pub target: Path,
+    /// `vary x in list`
+    pub vary: Vec<(Expr, Expr)>,
+    /// `across x in list`
+    pub across: Vec<(Expr, Expr)>,
+    /// `judge e`
+    pub judge: Option<Expr>,
+}
+
+/// `app A { … }`
+#[derive(Clone, Debug)]
+pub struct App {
+    /// Its name.
+    pub name: Ident,
+    /// `title = "Notes"` and similar.
+    pub settings: Vec<(Ident, Expr)>,
+    /// `targets { web, linux }`
+    pub targets: Vec<Ident>,
+    /// `route "/x/:id" => View(id: route.id)`
+    pub routes: Vec<(StrLit, Expr)>,
+    /// `provide payments = StripePayments()`
+    pub provides: Vec<(Ident, Expr)>,
+    /// `window Main(…) { … }`
+    pub windows: Vec<Window>,
+}
+
+/// `window Main(title: …) { … }`
+#[derive(Clone, Debug)]
+pub struct Window {
+    /// Its name.
+    pub name: Ident,
+    /// Arguments.
+    pub args: Vec<Arg>,
+    /// Its content.
+    pub body: Block,
+}
+
+/// A written type.
+#[derive(Clone, Debug)]
+pub struct Type {
+    /// Where it is.
+    pub span: Span,
+    /// What it is.
+    pub kind: TypeKind,
+}
+
+/// The kinds of [`Type`].
+#[derive(Clone, Debug)]
+pub enum TypeKind {
+    /// `a.B<C>`
+    Named(Path, Vec<Type>),
+    /// `T?`
+    Optional(Box<Type>),
+    /// `(A, B)`
+    Tuple(Vec<Type>),
+    /// `(A) -> B`, `async (A) -> B`
+    Func {
+        /// Has `async`.
+        is_async: bool,
+        /// Parameter types.
+        params: Vec<Type>,
+        /// Result type.
+        ret: Box<Type>,
+    },
+    /// Didn't parse.
+    Error,
+}
+
+/// `{ … }` or, for `=> s`, one statement without braces.
+#[derive(Clone, Debug)]
+pub struct Block {
+    /// With the braces.
+    pub span: Span,
+    /// Statements in order.
+    pub stmts: Vec<Stmt>,
+}
+
+/// A statement or a view.
+#[derive(Clone, Debug)]
+pub struct Stmt {
+    /// Where it is.
+    pub span: Span,
+    /// What it is.
+    pub kind: StmtKind,
+}
+
+/// The kinds of [`Stmt`].
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    /// `let p: T = e else { … }`, `var x = e`
+    Let {
+        /// `var`
+        mutable: bool,
+        /// Usually a name; may be a tuple pattern.
+        pattern: Pattern,
+        /// Written type.
+        ty: Option<Type>,
+        /// The value.
+        value: Expr,
+        /// `else { … }`, which must leave.
+        or_else: Option<Block>,
+    },
+    /// `x = e`, `x += e`
+    Assign {
+        /// What is assigned.
+        target: Expr,
+        /// `None` for `=`.
+        op: Option<BinaryOp>,
+        /// The value.
+        value: Expr,
+    },
+    /// An expression, `if`, `match` or a view.
+    Expr(Expr),
+    /// `return e`
+    Return(Option<Expr>),
+    /// `break`
+    Break,
+    /// `continue`
+    Continue,
+    /// `while e { … }`
+    While(Condition, Block),
+    /// `for p in e key k { … }`
+    For {
+        /// What each item is bound to.
+        pattern: Pattern,
+        /// The items.
+        iter: Expr,
+        /// `key e`
+        key: Option<Expr>,
+        /// What to do or show for each.
+        body: Block,
+    },
+    /// `provide c = e { … }`
+    Provide {
+        /// The context or service.
+        name: Path,
+        /// Its value.
+        value: Expr,
+        /// Views it applies to.
+        body: Block,
+    },
+    /// `defer e`; `defer { … }` holds a block expression.
+    Defer(Expr),
+    /// `expect e`
+    Expect(Expr),
+    /// `go tracking`
+    Go(Ident),
+}
+
+/// The condition of `if` or `while`: parts joined with `,` that must all hold.
+#[derive(Clone, Debug)]
+pub struct Condition {
+    /// At least one part.
+    pub parts: Vec<ConditionPart>,
+}
+
+/// One part of a [`Condition`].
+#[derive(Clone, Debug)]
+pub enum ConditionPart {
+    /// A `bool` expression.
+    Expr(Expr),
+    /// `let p = e`: a bare name unwraps an optional; another pattern must match.
+    Let(Pattern, Expr),
+}
+
+/// An expression.
+#[derive(Clone, Debug)]
+pub struct Expr {
+    /// Where it is.
+    pub span: Span,
+    /// What it is.
+    pub kind: ExprKind,
+}
+
+/// The kinds of [`Expr`].
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    /// A number, with its unit if any.
+    Number(Number),
+    /// `true`, `false`
+    Bool(bool),
+    /// `none`
+    None,
+    /// `'a'`
+    Char(char),
+    /// `"a $b ${c}"`. A string without interpolation has at most one part.
+    Str(Vec<StrPart>),
+    /// `#2bc0de` as `0xRRGGBBAA`
+    Color(u32),
+    /// A name.
+    Name(Symbol),
+    /// `self`
+    SelfValue,
+    /// `.name`, completed by the expected type.
+    Implied(Ident),
+    /// `[a, b]`
+    List(Vec<Expr>),
+    /// `[k: v]`, `[:]`
+    Map(Vec<(Expr, Expr)>),
+    /// `(a, b)`; `()` is not a tuple.
+    Tuple(Vec<Expr>),
+    /// `(e)`, kept so the formatter and `mosaic why` show what was written.
+    Paren(Box<Expr>),
+    /// `!e`, `-e`
+    Unary(UnaryOp, Box<Expr>),
+    /// `a + b` and other two-sided operators.
+    Binary(BinaryOp, Box<Expr>, Box<Expr>),
+    /// `a..b`, `a..<b`
+    Range {
+        /// `..<`
+        exclusive: bool,
+        /// First value.
+        start: Box<Expr>,
+        /// Last value, or one past it.
+        end: Box<Expr>,
+    },
+    /// `e is p`
+    Is(Box<Expr>, Pattern),
+    /// `a.b`, `a?.b`, `a.0`
+    Member {
+        /// The left side.
+        object: Box<Expr>,
+        /// The name, or a number for tuple fields.
+        name: Ident,
+        /// `?.`
+        optional: bool,
+    },
+    /// `a[i]`
+    Index(Box<Expr>, Box<Expr>),
+    /// `f(a, b: c) { … }`; also structs, enum cases and components.
+    Call(Box<Call>),
+    /// `e?`
+    Try(Box<Expr>),
+    /// `await e`
+    Await(Box<Expr>),
+    /// `spawn e`
+    Spawn(Box<Expr>),
+    /// `x => e`, `(a, b: T) => { … }`
+    Lambda(Box<Lambda>),
+    /// `if c { … } else { … }`; `else if` is an `else` block holding one `if` expression.
+    If(Box<If>),
+    /// `match e { … }`
+    Match(Box<Match>),
+    /// `{ … }` where a value is expected, as after `=>` or `defer`.
+    Block(Block),
+    /// `forall a, b in e where c { e }`
+    Quantifier(Box<Quantifier>),
+    /// `render C(…) with { … } at (w, h)`
+    Render(Box<Render>),
+    /// Didn't parse.
+    Error,
+}
+
+/// A number literal.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Number {
+    /// The value.
+    pub value: NumberValue,
+    /// Its suffix.
+    pub unit: Option<Unit>,
+}
+
+/// The digits of a [`Number`].
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum NumberValue {
+    /// Written without `.` or exponent.
+    Int(u64),
+    /// Written with one.
+    Float(f64),
+}
+
+/// Unit suffixes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[allow(missing_docs)]
+pub enum Unit {
+    Px,
+    Fr,
+    Deg,
+    Ms,
+    S,
+    Min,
+    H,
+    Percent,
+    Times,
+    Kb,
+    Mb,
+}
+
+/// A piece of a string literal.
+#[derive(Clone, Debug)]
+pub enum StrPart {
+    /// Text with escapes resolved.
+    Text(String),
+    /// `$name` or `${e}`
+    Expr(Expr),
+}
+
+/// Prefix operators.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[allow(missing_docs)]
+pub enum UnaryOp {
+    Not,
+    Neg,
+}
+
+/// Two-sided operators, except ranges and `is`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[allow(missing_docs)]
+pub enum BinaryOp {
+    Coalesce,
+    Or,
+    And,
+    Eq,
+    Ne,
+    Lt,
+    Gt,
+    Le,
+    Ge,
+    In,
+    BitOr,
+    BitXor,
+    BitAnd,
+    Shl,
+    Shr,
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
+/// Anything called with parentheses or given a children block.
+#[derive(Clone, Debug)]
+pub struct Call {
+    /// What is called: a name, `a.b`, `.case`, or any expression.
+    pub callee: Expr,
+    /// `<int>` before the parentheses.
+    pub type_args: Vec<Type>,
+    /// Arguments in order. `None` when there were no parentheses (`Row { … }`).
+    pub args: Option<Vec<Arg>>,
+    /// The parentheses.
+    pub args_span: Option<Span>,
+    /// `{ … }` after them.
+    pub children: Option<Block>,
+}
+
+/// One argument.
+#[derive(Clone, Debug)]
+pub struct Arg {
+    /// The whole argument.
+    pub span: Span,
+    /// What it is.
+    pub kind: ArgKind,
+}
+
+/// The kinds of [`Arg`].
+#[derive(Clone, Debug)]
+pub enum ArgKind {
+    /// `e`, `name: e`, `name: bind e`, `name: raw e`
+    Value {
+        /// The label.
+        name: Option<Ident>,
+        /// Prefix word.
+        mode: ArgMode,
+        /// The value.
+        value: Expr,
+    },
+    /// `on click => …`
+    On(Handler),
+    /// `use Primary`
+    Use(Use),
+    /// `when hovered { set … }`
+    When(Expr, Vec<Style>),
+}
+
+/// Words that change what an argument means.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ArgMode {
+    /// Nothing.
+    Plain,
+    /// `bind`: two-way.
+    Bind,
+    /// `raw`: a deliberate literal.
+    Raw,
+}
+
+/// `x => e`
+#[derive(Clone, Debug)]
+pub struct Lambda {
+    /// Has `async`.
+    pub is_async: bool,
+    /// Parameters, with optional types.
+    pub params: Vec<Param>,
+    /// An expression, or [`ExprKind::Block`]. An assignment `x => y = x` is a block with one statement.
+    pub body: Expr,
+}
+
+/// `if c { … } else { … }`
+#[derive(Clone, Debug)]
+pub struct If {
+    /// The condition.
+    pub cond: Condition,
+    /// When it holds.
+    pub then: Block,
+    /// Otherwise.
+    pub or_else: Option<Block>,
+}
+
+/// `match e { … }`
+#[derive(Clone, Debug)]
+pub struct Match {
+    /// The value examined.
+    pub value: Expr,
+    /// Arms in order.
+    pub arms: Vec<Arm>,
+}
+
+/// `case p if g => e` or `case p { … }`
+#[derive(Clone, Debug)]
+pub struct Arm {
+    /// The whole arm.
+    pub span: Span,
+    /// What it matches.
+    pub pattern: Pattern,
+    /// `if g`
+    pub guard: Option<Expr>,
+    /// The body; `=> e` is a block with one statement.
+    pub body: Block,
+    /// Written with `=>`.
+    pub arrow: bool,
+}
+
+/// A pattern.
+#[derive(Clone, Debug)]
+pub struct Pattern {
+    /// Where it is.
+    pub span: Span,
+    /// What it matches.
+    pub kind: PatternKind,
+}
+
+/// The kinds of [`Pattern`].
+#[derive(Clone, Debug)]
+pub enum PatternKind {
+    /// `_`
+    Any,
+    /// A bare name: a case of the expected enum if there is one with this name, otherwise a binding.
+    Name(Symbol),
+    /// `.failed`, `failed(e)`, `Load.failed(e)`. `args` is `None` without parentheses.
+    Case {
+        /// The enum, when written.
+        path: Option<Path>,
+        /// The case.
+        name: Ident,
+        /// Payload patterns.
+        args: Option<Vec<Pattern>>,
+    },
+    /// A number, string, char, bool, color or `none`, possibly negative.
+    Literal(Box<Expr>),
+    /// `1..5`
+    Range {
+        /// `..<`
+        exclusive: bool,
+        /// First value.
+        start: Box<Expr>,
+        /// Last value.
+        end: Box<Expr>,
+    },
+    /// `(a, b)`
+    Tuple(Vec<Pattern>),
+    /// `a | b`
+    Or(Vec<Pattern>),
+    /// Didn't parse.
+    Error,
+}
+
+/// `forall a, b in e where c { e }`
+#[derive(Clone, Debug)]
+pub struct Quantifier {
+    /// `exists` instead of `forall`.
+    pub exists: bool,
+    /// Bound names.
+    pub names: Vec<Ident>,
+    /// Where they come from.
+    pub domain: Expr,
+    /// `where e`
+    pub filter: Option<Expr>,
+    /// What must hold.
+    pub body: Expr,
+}
+
+/// `render C(…) with { clock, locale: "fr" } at (w, h)`
+#[derive(Clone, Debug)]
+pub struct Render {
+    /// The component call.
+    pub view: Expr,
+    /// Replaced services and contexts; `clock` alone means `clock: clock`.
+    pub with: Vec<(Ident, Option<Expr>)>,
+    /// `at (w, h)`
+    pub at: Option<Expr>,
+}
+
+impl BinaryOp {
+    /// The operator as written.
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::Coalesce => "??",
+            Self::Or => "||",
+            Self::And => "&&",
+            Self::Eq => "==",
+            Self::Ne => "!=",
+            Self::Lt => "<",
+            Self::Gt => ">",
+            Self::Le => "<=",
+            Self::Ge => ">=",
+            Self::In => "in",
+            Self::BitOr => "|",
+            Self::BitXor => "^",
+            Self::BitAnd => "&",
+            Self::Shl => "<<",
+            Self::Shr => ">>",
+            Self::Add => "+",
+            Self::Sub => "-",
+            Self::Mul => "*",
+            Self::Div => "/",
+            Self::Rem => "%",
+        }
+    }
+    /// Binding strength; larger binds tighter. Ranges are 5; `is` is 4.
+    pub const fn precedence(self) -> u8 {
+        match self {
+            Self::Coalesce => 1,
+            Self::Or => 2,
+            Self::And => 3,
+            Self::Eq | Self::Ne | Self::Lt | Self::Gt | Self::Le | Self::Ge | Self::In => 4,
+            Self::BitOr | Self::BitXor | Self::BitAnd => 6,
+            Self::Shl | Self::Shr => 7,
+            Self::Add | Self::Sub => 8,
+            Self::Mul | Self::Div | Self::Rem => 9,
+        }
+    }
+}
+
+impl Unit {
+    /// The suffix as written.
+    pub const fn text(self) -> &'static str {
+        match self {
+            Self::Px => "px",
+            Self::Fr => "fr",
+            Self::Deg => "deg",
+            Self::Ms => "ms",
+            Self::S => "s",
+            Self::Min => "min",
+            Self::H => "h",
+            Self::Percent => "%",
+            Self::Times => "x",
+            Self::Kb => "kb",
+            Self::Mb => "mb",
+        }
+    }
+}

@@ -1,0 +1,446 @@
+//! Expressions and statements.
+
+use mosaic_base::{BitSet, Span, Symbol, index::IndexVec};
+
+use crate::{
+    BlockId, CellId, CompId, FuncId, GlobalId, Local, LocalId, RefinedId, ServiceId, TokenId,
+    TraitId, TyId,
+};
+
+/// An expression with its own locals, evaluated in a component instance or on its own.
+#[derive(Clone, Debug)]
+pub struct Code {
+    /// Locals used inside.
+    pub locals: IndexVec<LocalId, Local>,
+    /// The expression.
+    pub expr: Expr,
+    /// Cells of the component it reads, directly or through functions and computed cells.
+    pub deps: BitSet,
+}
+
+/// An expression.
+#[derive(Clone, Debug)]
+pub struct Expr {
+    /// What it is.
+    pub kind: ExprKind,
+    /// Its type.
+    pub ty: TyId,
+    /// Where it was written.
+    pub span: Span,
+}
+
+/// A constant.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Const {
+    /// `bool`
+    Bool(bool),
+    /// Any integer type, and [`crate::Dim::Bytes`].
+    Int(i128),
+    /// `float`, `float32` and the other dimensions.
+    Float(f64),
+    /// `char`
+    Char(char),
+    /// `string`
+    Str(Symbol),
+    /// `Color` as `0xRRGGBBAA`
+    Color(u32),
+    /// `void`
+    Void,
+}
+
+/// The kinds of [`Expr`].
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    /// A constant of a primitive type.
+    Const(Const),
+    /// A local variable.
+    Local(LocalId),
+    /// A cell of the instance this code runs in.
+    Cell(CellId),
+    /// A module constant.
+    Global(GlobalId),
+    /// The current theme's value of a token.
+    Token(TokenId),
+
+    /// `!`, `-`
+    Unary(UnaryOp, Box<Expr>),
+    /// Arithmetic, comparison and bit operations. Both sides are evaluated, left first.
+    Binary(BinaryOp, Box<Expr>, Box<Expr>),
+    /// `&&`
+    And(Box<Expr>, Box<Expr>),
+    /// `||`
+    Or(Box<Expr>, Box<Expr>),
+    /// A conversion that can't fail.
+    Convert(Conversion, Box<Expr>),
+
+    /// Every field, in declaration order.
+    Struct(Vec<Expr>),
+    /// `a.field`, also tuple parts.
+    Field(Box<Expr>, u32),
+    /// `(a, b)`
+    Tuple(Vec<Expr>),
+    /// An enum case by number, with every payload part.
+    Variant(u32, Vec<Expr>),
+    /// `none`
+    None,
+    /// An optional holding a value.
+    Some(Box<Expr>),
+    /// `[a, b]`; also `Set` when the type is one.
+    List(Vec<Expr>),
+    /// `[k: v]`
+    Map(Vec<(Expr, Expr)>),
+    /// A string built from parts, each a `string`.
+    Concat(Vec<Expr>),
+
+    /// A call with every argument. Type arguments are empty after `mono`.
+    Call(FuncId, Vec<TyId>, Vec<Expr>),
+    /// Calls a function whose first parameter is changed in place ([`crate::Func::inout_self`]): a `mutating func`.
+    /// The path is evaluated once, before the arguments.
+    CallMut(FuncId, Vec<TyId>, Box<Place>, Vec<Expr>),
+    /// Calls a function value.
+    CallValue(Box<Expr>, Vec<Expr>),
+    /// Calls a trait function for the type given; replaced by `Call` in `mono`.
+    CallTrait {
+        /// The trait.
+        of: TraitId,
+        /// The trait's type arguments.
+        args: Vec<TyId>,
+        /// Which function.
+        method: u32,
+        /// The type whose implementation is used.
+        self_ty: TyId,
+        /// Type arguments of the function itself.
+        type_args: Vec<TyId>,
+        /// Arguments, starting with `self`.
+        values: Vec<Expr>,
+    },
+    /// Calls the service implementation in scope.
+    CallService(ServiceId, u32, Vec<Expr>),
+    /// Reads a cell of the service implementation in scope. In views, consumed cells are [`ExprKind::Cell`]s instead.
+    ServiceCell(ServiceId, u32),
+    /// Tells the parent. Does nothing when an optional event has no handler.
+    Emit(u32, Vec<Expr>),
+    /// `tracks.reload()` on an `async computed` cell.
+    Reload(CellId),
+    /// A function value. The captures are evaluated now.
+    Closure(FuncId, Vec<Expr>),
+
+    /// `{ … }` with an optional value at the end.
+    Block(Vec<Stmt>, Option<Box<Expr>>),
+    /// `if c { a } else { b }`; without `else`, the type is `void`.
+    If(Box<Expr>, Box<Expr>, Option<Box<Expr>>),
+    /// Tries arms in order. The checker has shown that one always matches.
+    Match(Box<Expr>, Vec<Arm>),
+    /// Tests a pattern. Names bound by it are set when it matches; used by `is` and `if let`.
+    Is(Box<Expr>, Box<Pattern>),
+    /// `e?`: gives the value inside, or returns early. `wrap` is the case of the function's error type that holds this error.
+    Try {
+        /// An optional or `Result`.
+        value: Box<Expr>,
+        /// Case that wraps the error, if its type differs.
+        wrap: Option<u32>,
+    },
+    /// Waits for a task. A tuple of tasks runs them all and gives a tuple.
+    Await(Box<Expr>),
+    /// Starts a call as a task owned by the current instance.
+    Spawn(Box<Expr>),
+    /// `panic(message)`, or anything else that always stops.
+    Panic(Box<Expr>),
+    /// Checks a value against a refinement type: gives an optional.
+    CheckRefined(RefinedId, Box<Expr>),
+    /// A view block of the current component as a value. With parameters it is a function value returning `View`.
+    ViewBlock(BlockId),
+    /// Makes an instance of a component as a view, outside of any block (used by functions that return `View`).
+    MakeView(Box<crate::CompUse>),
+    /// Makes an instance of a service implementation, as in `FakePayments(limit: 3)`.
+    MakeService(CompId, Vec<(CellId, Expr)>),
+    /// A value of any type as JSON, or JSON as a value; implemented structurally.
+    Json(JsonOp, Box<Expr>),
+
+    /// `render C(…) with { … } at (w, h)`, in tests.
+    Render(Box<Render>),
+    /// `forall`/`exists`, in specs.
+    Quantifier(Box<Quantifier>),
+    /// An attribute of a view, state or transition, in specs.
+    SpecAttr(Box<Expr>, Symbol),
+    /// A function of a view, state or transition, in specs: `overlaps`, `reaches`, `handles`, …
+    SpecCall(Box<Expr>, Symbol, Vec<Expr>),
+    /// `self` in a spec: the component's root view.
+    SpecSelf,
+    /// Tests the pattern against a state in a spec: `s is paid`. The cell says which state cell is meant.
+    SpecStateIs(Box<Expr>, CellId, Box<Pattern>),
+
+    /// Already reported.
+    Error,
+}
+
+/// Structural JSON operations.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JsonOp {
+    /// Value to `string`.
+    Encode,
+    /// `string` to `Result<T, JsonError>`.
+    Decode,
+}
+
+/// `!`, `-`
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum UnaryOp {
+    /// `bool`, or bits of an integer.
+    Not,
+    /// Integers stop on overflow.
+    Neg,
+}
+
+/// Two-sided operators. Both sides have the same type, except: shifts take an `int` on the right; `Mul` and `Div` may have a
+/// dimension on the left and `float` on the right (never the other way around); `Div` of equal dimensions gives `float`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum BinaryOp {
+    /// Structural equality, on every equatable type.
+    Eq,
+    /// Not equal.
+    Ne,
+    /// Ordered types.
+    Lt,
+    /// At most.
+    Le,
+    /// Greater.
+    Gt,
+    /// At least.
+    Ge,
+    /// Integers stop on overflow.
+    Add,
+    /// Integers stop on overflow.
+    Sub,
+    /// Integers stop on overflow.
+    Mul,
+    /// Integers truncate, and stop on zero and on overflow.
+    Div,
+    /// Sign of the left side; integers stop on zero.
+    Rem,
+    /// Integers.
+    BitAnd,
+    /// Integers.
+    BitOr,
+    /// Integers.
+    BitXor,
+    /// Integers. Stops when the amount is negative or not less than the width. Bits shifted out are lost.
+    Shl,
+    /// Integers; arithmetic for signed ones.
+    Shr,
+}
+
+/// Conversions that can't fail.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Conversion {
+    /// Between integer types, wider or known to fit.
+    IntToInt,
+    /// Integer to `float` or `float32`.
+    IntToFloat,
+    /// Between `float32` and `float`.
+    FloatToFloat,
+    /// A dimension stored as `f64` to `float`, or back. Same bits.
+    Retag,
+    /// `never` to anything.
+    FromNever,
+    /// A refinement type to its base, or a base to the refinement when it has been proved. Same bits.
+    Refine,
+    /// A primitive to `string`, as in interpolation.
+    ToString,
+    /// `string` to `View`.
+    TextView,
+    /// `T` to `T?`, when written implicitly.
+    Wrap,
+}
+
+/// A statement.
+#[derive(Clone, Debug)]
+pub struct Stmt {
+    /// What it does.
+    pub kind: StmtKind,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// The kinds of [`Stmt`].
+#[derive(Clone, Debug)]
+pub enum StmtKind {
+    /// Sets a new local.
+    Let(LocalId, Expr),
+    /// Binds the names in a pattern; runs the block, which leaves, when it doesn't match.
+    LetPattern(Pattern, Expr, Option<Expr>),
+    /// Replaces the value in a place.
+    Assign(Place, Expr),
+    /// `x += e`: reads the place, computes, writes it, evaluating the path once.
+    AssignOp(BinaryOp, Place, Expr),
+    /// Evaluates and drops the result.
+    Expr(Expr),
+    /// Leaves the function.
+    Return(Option<Expr>),
+    /// Leaves the innermost loop.
+    Break,
+    /// Starts the innermost loop's next round.
+    Continue,
+    /// `while c { … }`
+    While(Expr, Expr),
+    /// `for x in xs { … }`. The iterated value is a list, set, map (pairs), string (chars) or a range.
+    For {
+        /// Bound to each item; always matches.
+        pattern: Pattern,
+        /// What to go through.
+        iter: Iter,
+        /// What to do.
+        body: Expr,
+    },
+    /// Runs when the enclosing block ends.
+    Defer(Expr),
+    /// `expect e` in tests. When `e` is a comparison, both sides are shown on failure.
+    Expect(Expr),
+}
+
+/// What a `for` goes through.
+#[derive(Clone, Debug)]
+pub enum Iter {
+    /// A list, set, map or string.
+    Value(Expr),
+    /// Integers from the first to the last.
+    Range {
+        /// First.
+        start: Expr,
+        /// Last, or one past it.
+        end: Expr,
+        /// `..<`
+        exclusive: bool,
+    },
+}
+
+/// Something that can be assigned.
+#[derive(Clone, Debug)]
+pub struct Place {
+    /// Where the path starts.
+    pub root: PlaceRoot,
+    /// Steps from the root.
+    pub path: Vec<PlaceStep>,
+    /// Type of the place.
+    pub ty: TyId,
+}
+
+/// Where a [`Place`] starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PlaceRoot {
+    /// A `var`.
+    Local(LocalId),
+    /// A `state` cell.
+    Cell(CellId),
+}
+
+/// One step of a [`Place`].
+#[derive(Clone, Debug)]
+pub enum PlaceStep {
+    /// A struct field or tuple part.
+    Field(u32),
+    /// A list item; stops when out of range.
+    Index(Expr),
+    /// A map entry; assigning inserts.
+    Key(Expr),
+}
+
+/// `case p if g { … }`
+#[derive(Clone, Debug)]
+pub struct Arm {
+    /// What it matches.
+    pub pattern: Pattern,
+    /// Extra condition.
+    pub guard: Option<Expr>,
+    /// Its value.
+    pub body: Expr,
+}
+
+/// A pattern, with every name resolved.
+#[derive(Clone, Debug)]
+pub enum Pattern {
+    /// Matches everything.
+    Any,
+    /// Matches everything and names it.
+    Bind(PatternVar),
+    /// A constant.
+    Const(Const),
+    /// Numbers or chars from the first to the last.
+    Range(Const, Const, bool),
+    /// An enum case, with a pattern for every payload part.
+    Variant(u32, Vec<Pattern>),
+    /// `none`
+    None,
+    /// An optional holding a value that matches.
+    Some(Box<Pattern>),
+    /// A tuple.
+    Tuple(Vec<Pattern>),
+    /// Any of these. All bind the same names.
+    Or(Vec<Pattern>),
+}
+
+/// Where a pattern puts what it binds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PatternVar {
+    /// In a function or expression.
+    Local(LocalId),
+    /// In a view `match`, `if let` or `for`.
+    Cell(CellId),
+}
+
+/// `render C(…) with { … } at (w, h)`
+#[derive(Clone, Debug)]
+pub struct Render {
+    /// The component.
+    pub comp: CompId,
+    /// Property values.
+    pub props: Vec<(CellId, Expr)>,
+    /// Replaced services.
+    pub services: Vec<(ServiceId, Expr)>,
+    /// Replaced contexts.
+    pub contexts: Vec<(crate::ContextId, Expr)>,
+    /// Window size.
+    pub size: Option<(Expr, Expr)>,
+}
+
+/// `forall a, b in e where c { e }`
+#[derive(Clone, Debug)]
+pub struct Quantifier {
+    /// `exists`
+    pub exists: bool,
+    /// Bound names, all of the domain's item type.
+    pub names: Vec<LocalId>,
+    /// A list of things.
+    pub domain: Expr,
+    /// `where`
+    pub filter: Option<Expr>,
+    /// What must hold.
+    pub body: Expr,
+}
+
+/// A service made for a scope.
+#[derive(Clone, Debug)]
+pub struct Provided {
+    /// The implementation.
+    pub comp: CompId,
+    /// Property values.
+    pub props: Vec<(CellId, Code)>,
+}
+
+impl Expr {
+    /// Makes an expression.
+    pub const fn new(kind: ExprKind, ty: TyId, span: Span) -> Self {
+        Self { kind, ty, span }
+    }
+}
+
+impl Code {
+    /// An expression without locals or dependencies.
+    pub fn constant(expr: Expr) -> Self {
+        Self {
+            locals: IndexVec::new(),
+            expr,
+            deps: BitSet::new(),
+        }
+    }
+}

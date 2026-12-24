@@ -1,0 +1,208 @@
+//! Source files and positions in them.
+
+use std::sync::Arc;
+
+/// A file in a [`SourceMap`].
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Default)]
+pub struct FileId(pub u32);
+
+/// A byte range in one file.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
+pub struct Span {
+    /// The file.
+    pub file: FileId,
+    /// First byte.
+    pub start: u32,
+    /// One past the last byte.
+    pub end: u32,
+}
+
+impl std::fmt::Debug for Span {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}..{}", self.file.0, self.start, self.end)
+    }
+}
+
+impl Span {
+    /// Makes a span.
+    pub const fn new(file: FileId, start: u32, end: u32) -> Self {
+        Self { file, start, end }
+    }
+    /// The smallest span covering both. Both must be in the same file.
+    #[must_use]
+    pub fn to(self, other: Self) -> Self {
+        debug_assert_eq!(self.file, other.file);
+        Self {
+            file: self.file,
+            start: self.start.min(other.start),
+            end: self.end.max(other.end),
+        }
+    }
+    /// The empty span at the start.
+    #[must_use]
+    pub const fn at_start(self) -> Self {
+        Self {
+            end: self.start,
+            ..self
+        }
+    }
+    /// The empty span at the end.
+    #[must_use]
+    pub const fn at_end(self) -> Self {
+        Self {
+            start: self.end,
+            ..self
+        }
+    }
+    /// True when `offset` is inside or at either edge.
+    pub const fn touches(self, offset: u32) -> bool {
+        self.start <= offset && offset <= self.end
+    }
+    /// Length in bytes.
+    pub const fn len(self) -> u32 {
+        self.end - self.start
+    }
+    /// True when it covers nothing.
+    pub const fn is_empty(self) -> bool {
+        self.start == self.end
+    }
+}
+
+/// A position for people: both numbers start at 1 and columns count characters.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, PartialOrd, Ord)]
+pub struct LineCol {
+    /// Line, from 1.
+    pub line: u32,
+    /// Column in characters, from 1.
+    pub col: u32,
+}
+
+/// One source file.
+#[derive(Debug, Clone)]
+pub struct SourceFile {
+    /// Path as shown to people, relative to the package where possible.
+    pub path: String,
+    /// The whole text.
+    pub text: Arc<str>,
+    line_starts: Vec<u32>,
+}
+
+impl SourceFile {
+    /// Makes a file and indexes its lines.
+    pub fn new(path: impl Into<String>, text: impl Into<Arc<str>>) -> Self {
+        let text = text.into();
+        let mut line_starts = vec![0];
+        line_starts.extend(
+            text.bytes()
+                .enumerate()
+                .filter(|(_, b)| *b == b'\n')
+                .map(|(i, _)| i as u32 + 1),
+        );
+        Self {
+            path: path.into(),
+            text,
+            line_starts,
+        }
+    }
+    /// Number of lines.
+    pub fn line_count(&self) -> usize {
+        self.line_starts.len()
+    }
+    /// The zero-based line holding `offset`.
+    pub fn line_index(&self, offset: u32) -> usize {
+        self.line_starts.partition_point(|s| *s <= offset) - 1
+    }
+    /// Byte offset where zero-based `line` starts.
+    pub fn line_start(&self, line: usize) -> u32 {
+        self.line_starts[line]
+    }
+    /// The text of zero-based `line`, without its line break.
+    pub fn line_text(&self, line: usize) -> &str {
+        let start = self.line_starts[line] as usize;
+        let end = self
+            .line_starts
+            .get(line + 1)
+            .map_or(self.text.len(), |e| *e as usize);
+        self.text[start..end].trim_end_matches(['\n', '\r'])
+    }
+    /// Line and column of `offset`.
+    pub fn line_col(&self, offset: u32) -> LineCol {
+        let offset = offset.min(self.text.len() as u32);
+        let line = self.line_index(offset);
+        let start = self.line_starts[line] as usize;
+        let mut end = offset as usize;
+        while !self.text.is_char_boundary(end) {
+            end -= 1;
+        }
+        LineCol {
+            line: line as u32 + 1,
+            col: self.text[start..end].chars().count() as u32 + 1,
+        }
+    }
+}
+
+/// Every file in a compilation.
+#[derive(Debug, Clone, Default)]
+pub struct SourceMap {
+    files: Vec<SourceFile>,
+}
+
+impl SourceMap {
+    /// An empty map.
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Adds a file.
+    pub fn add(&mut self, path: impl Into<String>, text: impl Into<Arc<str>>) -> FileId {
+        self.files.push(SourceFile::new(path, text));
+        FileId(self.files.len() as u32 - 1)
+    }
+    /// Replaces the text of a file.
+    pub fn update(&mut self, id: FileId, text: impl Into<Arc<str>>) {
+        let path = std::mem::take(&mut self.files[id.0 as usize].path);
+        self.files[id.0 as usize] = SourceFile::new(path, text);
+    }
+    /// A file.
+    pub fn file(&self, id: FileId) -> &SourceFile {
+        &self.files[id.0 as usize]
+    }
+    /// Finds a file by its shown path.
+    pub fn find(&self, path: &str) -> Option<FileId> {
+        self.files
+            .iter()
+            .position(|f| f.path == path)
+            .map(|i| FileId(i as u32))
+    }
+    /// Every file.
+    pub fn iter(&self) -> impl Iterator<Item = (FileId, &SourceFile)> {
+        self.files
+            .iter()
+            .enumerate()
+            .map(|(i, f)| (FileId(i as u32), f))
+    }
+    /// The text a span covers.
+    pub fn slice(&self, span: Span) -> &str {
+        &self.file(span.file).text[span.start as usize..span.end as usize]
+    }
+    /// `path:line:col` of the start of a span.
+    pub fn locate(&self, span: Span) -> String {
+        let file = self.file(span.file);
+        let at = file.line_col(span.start);
+        format!("{}:{}:{}", file.path, at.line, at.col)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lines_and_columns() {
+        let file = SourceFile::new("a.mos", "ab\ncdé f\n");
+        assert_eq!(file.line_col(0), LineCol { line: 1, col: 1 });
+        assert_eq!(file.line_col(3), LineCol { line: 2, col: 1 });
+        assert_eq!(file.line_col(8), LineCol { line: 2, col: 5 });
+        assert_eq!(file.line_text(1), "cdé f");
+        assert_eq!(file.line_col(100), LineCol { line: 3, col: 1 });
+    }
+}

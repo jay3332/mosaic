@@ -1,0 +1,231 @@
+//! Views implemented by each target. Everything else in `ui` is written with these.
+
+/// Arguments every view accepts, including your own components.
+export intrinsic component View {
+  // Size
+  property width: Extent = .auto
+  property height: Extent = .auto
+  /// Sets `width` and `height`.
+  property size: Extent = .auto
+  property min_width: px = 0px
+  property max_width: px = 0px
+  property min_height: px = 0px
+  property max_height: px = 0px
+  /// `true` or a weight such as `2fr`: takes a share of the free space along the parent's main axis.
+  property fill: fr = 0fr
+  /// Width divided by height.
+  property aspect: float = 0.0
+  // Place in parent
+  property align_self: Align = .start
+  /// Moves toward the end without affecting layout.
+  property offset_x: px = 0px
+  /// Moves down without affecting layout.
+  property offset_y: px = 0px
+  /// Higher is in front of its siblings.
+  property z: int = 0
+  property column_span: int = 1
+  property row_span: int = 1
+  property sticky: Sticky = .off
+  // Space inside
+  property pad: Insets = Insets()
+  property pad_x: px = 0px
+  property pad_y: px = 0px
+  property pad_top: px = 0px
+  property pad_bottom: px = 0px
+  property pad_start: px = 0px
+  property pad_end: px = 0px
+  // Look
+  property background: Paint = .clear
+  property border: Border = .off
+  property border_top: Border = .off
+  property border_bottom: Border = .off
+  property border_start: Border = .off
+  property border_end: Border = .off
+  property radius: Corners = Corners()
+  property shadow: Shadow = .off
+  property opacity: Ratio = 100%
+  property blur: px = 0px
+  property backdrop_blur: px = 0px
+  /// Cuts content at the rounded edge.
+  property clip: bool = false
+  property cursor: Cursor = .auto
+  property blend: Blend = .normal
+  property scale: float = 1.0
+  property rotate: deg = 0deg
+  property transform_origin: Align = .center
+  // Text defaults for everything inside
+  property color: Color = #000000
+  property font: Font = Font()
+  property text_align: TextAlign = .start
+  // Motion
+  /// How changes to this view's own size and look move.
+  property animate: Motion = .instant
+  property enter: Transition = Transition()
+  property exit: Transition = Transition()
+  /// A view that disappears in one place and appears in another with the same name moves between them.
+  property shared: string = ""
+  // Meaning
+  property role: Role = .generic
+  property label: Label = .text("")
+  property hint: string = ""
+  property value_text: string = ""
+  property value_now: float = 0.0
+  property value_min: float = 0.0
+  property value_max: float = 0.0
+  property level: int = 0
+  property checked: Tristate = .unset
+  property selected: bool = false
+  property expanded: Tristate = .unset
+  property disabled: bool = false
+  property live: Live = .off
+  /// Skipped by assistive technology.
+  property hidden: bool = false
+  /// Makes it a link to a route or web address.
+  property href: string = ""
+  // Focus
+  property focusable: bool = false
+  property autofocus: bool = false
+  property tab_index: int = 0
+  /// One tab stop, with arrow keys moving inside.
+  property focus_group: Axis = .vertical
+  /// Name for tests and tools.
+  property id: string = ""
+
+  event click(p: Pointer)
+  event double_click(p: Pointer)
+  event long_press(p: Pointer)
+  event context_menu(p: Pointer)
+  event hover(inside: bool)
+  event pointer_down(p: Pointer)
+  event pointer_move(p: Pointer)
+  event pointer_up(p: Pointer)
+  event pointer_cancel(p: Pointer)
+  event drag(d: Drag)
+  event wheel(w: Wheel)
+  event key(k: Key)
+  event focus()
+  event blur()
+  event appear()
+  event disappear()
+  event resize(size: Size)
+  event drop(items: List<DropItem>)
+  event increment()
+  event decrement()
+}
+
+/// Children side by side.
+export intrinsic component Row {
+  property children: View
+  property gap: px = 0px
+  property align: Align = .center
+  property justify: Justify = .start
+}
+
+/// Children from top to bottom.
+export intrinsic component Column {
+  property children: View
+  property gap: px = 0px
+  property align: Align = .stretch
+  property justify: Justify = .start
+  /// Creates children only when they are near the visible part of the enclosing `Scroll`.
+  property lazy: bool = false
+}
+
+/// Children on top of each other, the last in front. Without children, a plain rectangle.
+export intrinsic component Box {
+  property children: View
+  property align: Align = .stretch
+}
+
+/// Children in rows and columns.
+export intrinsic component Grid {
+  property children: View
+  property columns: Tracks
+  property gap: px = 0px
+  /// Space between rows; the same as `gap` unless set.
+  property line_gap: px = 0px
+  property align: Align = .stretch
+}
+
+/// Children side by side, continuing on the next line when there is no room.
+export intrinsic component Flow {
+  property children: View
+  property gap: px = 0px
+  /// Space between lines; the same as `gap` unless set.
+  property line_gap: px = 0px
+  property align: Align = .center
+  property justify: Justify = .start
+}
+
+/// A window onto content that may be larger.
+export intrinsic component Scroll {
+  property children: View
+  property axis: Axis = .vertical
+  event scroll(position: ScrollPosition)
+}
+
+/// Text. Strings in a children block become this.
+export intrinsic component Text {
+  property text: string = ""
+  /// `Span`s, instead of `text`.
+  property children: View
+  property overflow: Overflow = .wrap
+  /// 0 is unlimited, except that `.ellipsis` alone means 1.
+  property max_lines: int = 0
+  property underline: bool = false
+  property strikethrough: bool = false
+  property selectable: bool = false
+}
+
+/// Part of a `Text` with its own color, font or link.
+export intrinsic component Span {
+  property text: string
+  property underline: bool = false
+  property strikethrough: bool = false
+}
+
+/// Text editing without any decoration. `TextField` is the finished control.
+export intrinsic component TextInput {
+  property value: string
+  property placeholder: string = ""
+  property multiline: bool = false
+  /// Shows dots instead of characters.
+  property secure: bool = false
+  property input: InputKind = .text
+  property read_only: bool = false
+  /// 0 is unlimited.
+  property max_length: int = 0
+  property caret_color: Color = #00000000
+  property selection_color: Color = #00000000
+  property placeholder_color: Color = #00000000
+  event change(value: string)
+  event submit?()
+}
+
+/// A picture. `label` says what it shows, or is `.decorative`.
+export intrinsic component Image {
+  property source: image
+  property label: Label
+  property fit: Fit = .cover
+}
+
+/// A vector icon in the text color. Decorative unless it has a `label`.
+export intrinsic component Icon {
+  property data: IconData
+  /// Thickness of its lines; the icon's own unless set.
+  property stroke_width: float = 0.0
+}
+
+/// Content above everything else. Shown while it exists, so put it in an `if`.
+export intrinsic component Layer {
+  property children: View
+  property anchor: Anchor = .window
+  /// Blocks what is behind, and keeps the keyboard focus inside.
+  property modal: bool = false
+  /// Fill between a modal layer and what is behind it.
+  property scrim: Paint = .clear
+  /// Space between the layer and what it is anchored to.
+  property gap: px = 0px
+  /// Escape, or a click outside.
+  event dismiss?()
+}

@@ -1,0 +1,84 @@
+//! For `draw` and `layout`.
+
+/// How a line is drawn.
+export struct Stroke {
+  width: px
+  color: Color
+  cap: LineCap = .butt
+  /// Lengths of dashes and gaps; empty is a continuous line.
+  dash: List<px> = []
+}
+/// Ends of a line. (abi)
+export enum LineCap { case butt  case round  case square }
+
+/// A shape made of lines and curves.
+export struct Path {
+  commands: List<PathCommand> = []
+
+  mutating func move_to(p: Point) { commands.push(.move(p)) }
+  mutating func line_to(p: Point) { commands.push(.line(p)) }
+  mutating func quad_to(control: Point, p: Point) { commands.push(.quad(control, p)) }
+  mutating func cubic_to(control1: Point, control2: Point, p: Point) { commands.push(.cubic(control1, control2, p)) }
+  mutating func close() { commands.push(.close) }
+}
+/// One step of a [Path].
+export enum PathCommand {
+  case move(Point)
+  case line(Point)
+  case quad(Point, Point)
+  case cubic(Point, Point, Point)
+  case close
+}
+
+/// What a `draw` paints on. Later calls cover earlier ones.
+export intrinsic type Canvas
+export extend Canvas {
+  intrinsic func fill_rect(rect: Rect, paint: Paint, radius: px = 0px)
+  intrinsic func stroke_rect(rect: Rect, stroke: Stroke, radius: px = 0px)
+  intrinsic func fill_circle(center: Point, radius: px, paint: Paint)
+  intrinsic func stroke_circle(center: Point, radius: px, stroke: Stroke)
+  intrinsic func line(from: Point, to: Point, stroke: Stroke)
+  /// Part of a circle. 0deg points right and angles grow clockwise.
+  intrinsic func arc(center: Point, radius: px, start: deg, sweep: deg, stroke: Stroke)
+  intrinsic func fill_path(path: Path, paint: Paint)
+  intrinsic func stroke_path(path: Path, stroke: Stroke)
+  /// Text with its baseline starting at `at`.
+  intrinsic func text(text: string, at: Point, font: Font, color: Color, align: TextAlign = .start)
+  /// Width of a line of text.
+  intrinsic func measure(text: string, font: Font) -> px
+  intrinsic func image(source: image, rect: Rect)
+  /// Saves position, turn, size and clip until `restore`.
+  intrinsic func save()
+  intrinsic func restore()
+  intrinsic func translate(by: Point)
+  intrinsic func rotate(by: deg)
+  intrinsic func scale(by: float)
+  intrinsic func clip(rect: Rect, radius: px = 0px)
+}
+
+/// The size a `layout` may use. A side without a limit is `px.unlimited`.
+export struct Limits {
+  width: px
+  height: px
+}
+
+/// A child of a `layout`.
+export intrinsic type Child
+export extend Child {
+  /// Measures and places the child. Without `width` or `height` it takes its natural size.
+  intrinsic func place(x: px, y: px, width: px? = none, height: px? = none)
+  /// Size at the given width, without placing it.
+  intrinsic func measure(width: px? = none) -> Size
+  /// Size after `place`.
+  intrinsic computed width: px
+  /// Size after `place`.
+  intrinsic computed height: px
+  /// Width without wrapping.
+  intrinsic computed natural_width: px
+}
+/// The children of a `layout`, in order.
+export type Children = List<Child>
+export extend px {
+  /// More than any size.
+  const unlimited: px = 1000000000px
+}

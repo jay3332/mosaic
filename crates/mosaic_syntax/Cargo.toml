@@ -1,0 +1,14 @@
+[package]
+name = "mosaic_syntax"
+description = "Lexer, parser, syntax tree and formatter for Mosaic"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license-file.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_base.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,451 @@
+//! Typed intermediate representation.
+//!
+//! The checker produces a [`Program`]; every later stage (interpreter, C and JavaScript backends, prover, tools)
+//! reads it and nothing else. Everything implicit in the source is explicit here: conversions, resolved names,
+//! payload wrapping in `?`, flattened style, captured values, and the cells each piece of code reads.
+//!
+//! A program goes through [`mono`] after checking, which removes type parameters and trait calls, and through
+//! [`opt`], which folds constants and drops unreachable code. Backends only accept the result of [`mono`].
+//!
+//! # Components
+//!
+//! Everything with instances is a [`Component`]: view components, services, gestures, layouts, draws and platform
+//! views. An instance owns one value per [`Cell`]. Code that runs in an instance ([`Code`], and [`Func`]s with
+//! [`Func::owner`]) reads cells directly and always sees current values.
+//!
+//! View code is a tree of [`Block`]s. A block is instantiated once (root, `if` branch, `match` arm, slot) or per item
+//! (`for`). Cells introduced by a block ([`Cell::block`]) have one value per block instance, and code nested
+//! inside that block reads the value of the instance it belongs to.
+//!
+//! # Updating
+//!
+//! [`Code::deps`] is the set of cells an expression reads, directly or through functions and computed cells. After
+//! cells change, a backend re-evaluates exactly the code whose `deps` contain one of them. Code with empty
+//! `deps` never changes after creation.
+#![forbid(unsafe_code)]
+
+pub mod expr;
+pub mod types;
+pub mod view;
+
+use mosaic_base::index::IndexVec;
+use mosaic_base::{Span, Symbol, define_index};
+
+pub use expr::*;
+pub use types::*;
+pub use view::*;
+
+define_index! {
+    /// An interned type in [`TypeTable`].
+    TyId;
+    /// A struct declaration.
+    StructId;
+    /// An enum declaration.
+    EnumId;
+    /// A refinement type declaration.
+    RefinedId;
+    /// An opaque type declared in an extern block, or built in.
+    OpaqueId;
+    /// A trait declaration.
+    TraitId;
+    /// A function.
+    FuncId;
+    /// A module-level constant.
+    GlobalId;
+    /// A component, service, gesture, layout, draw or platform view.
+    CompId;
+    /// A service interface.
+    ServiceId;
+    /// A context.
+    ContextId;
+    /// A theme token, or a value computed from tokens.
+    TokenId;
+    /// A theme.
+    ThemeId;
+    /// A foreign library.
+    ExternId;
+    /// A kernel.
+    KernelId;
+    /// A local variable of a [`Func`] or [`Code`].
+    LocalId;
+    /// A cell of a [`Component`].
+    CellId;
+    /// A view block of a [`Component`].
+    BlockId;
+}
+
+/// A whole program.
+#[derive(Clone, Debug, Default)]
+pub struct Program {
+    /// Every type.
+    pub types: TypeTable,
+    /// Structs.
+    pub structs: IndexVec<StructId, Struct>,
+    /// Enums.
+    pub enums: IndexVec<EnumId, Enum>,
+    /// Refinement types.
+    pub refined: IndexVec<RefinedId, Refined>,
+    /// Opaque types.
+    pub opaques: IndexVec<OpaqueId, Opaque>,
+    /// Traits. Not used after [`mono`].
+    pub traits: IndexVec<TraitId, Trait>,
+    /// Trait implementations. Not used after [`mono`].
+    pub impls: Vec<Impl>,
+    /// Constants.
+    pub globals: IndexVec<GlobalId, Global>,
+    /// Functions, including closures and handlers.
+    pub funcs: IndexVec<FuncId, Func>,
+    /// Everything with instances.
+    pub comps: IndexVec<CompId, Component>,
+    /// Service interfaces.
+    pub services: IndexVec<ServiceId, Service>,
+    /// Contexts.
+    pub contexts: IndexVec<ContextId, Context>,
+    /// Tokens. Every theme has a value for each.
+    pub tokens: IndexVec<TokenId, Token>,
+    /// Themes that can be used at run time.
+    pub themes: IndexVec<ThemeId, Theme>,
+    /// Foreign libraries.
+    pub externs: IndexVec<ExternId, Extern>,
+    /// Kernels.
+    pub kernels: IndexVec<KernelId, Kernel>,
+    /// Tests.
+    pub tests: Vec<Test>,
+    /// Explorations.
+    pub explores: Vec<Explore>,
+    /// What to run.
+    pub app: Option<App>,
+    /// Types and functions the compiler or a runtime needs by name.
+    pub lang: Lang,
+}
+
+/// Well-known declarations of the standard library, by name: `Result`, `Load`, `Font`, `Pointer`, …
+#[derive(Clone, Debug, Default)]
+pub struct Lang {
+    /// Structs by name.
+    pub structs: Vec<(Symbol, StructId)>,
+    /// Enums by name.
+    pub enums: Vec<(Symbol, EnumId)>,
+}
+
+/// A module-level constant.
+#[derive(Clone, Debug)]
+pub struct Global {
+    /// Its name.
+    pub name: Symbol,
+    /// Its type.
+    pub ty: TyId,
+    /// Its value. [`opt`] replaces it with [`ExprKind::Const`]-only trees where it can.
+    pub value: Code,
+    /// Where it is declared.
+    pub span: Span,
+}
+
+/// A function, method, closure or event handler.
+#[derive(Clone, Debug)]
+pub struct Func {
+    /// Its name; closures and handlers get a descriptive one such as `Counter.on_click`.
+    pub name: Symbol,
+    /// Where it is declared.
+    pub span: Span,
+    /// The instance it runs in, and the block whose cells it can also read.
+    pub owner: Option<(CompId, BlockId)>,
+    /// Type parameters, with trait bounds. Empty after [`mono`].
+    pub generics: Vec<GenericParam>,
+    /// Every local. The first ones are the captures, then the parameters.
+    pub locals: IndexVec<LocalId, Local>,
+    /// How many of the first locals are captured values.
+    pub captures: u32,
+    /// How many locals after the captures are parameters.
+    pub params: u32,
+    /// Default values of parameters, indexed like parameters. Calls already include them; kept for tools.
+    pub defaults: Vec<Option<Code>>,
+    /// The first parameter (after captures) is `self`, changed in place: its last value is stored back where it came from.
+    pub inout_self: bool,
+    /// Result type.
+    pub ret: TyId,
+    /// Can wait. Calling one gives a task; [`ExprKind::Await`] waits for it.
+    pub is_async: bool,
+    /// What runs.
+    pub body: FuncBody,
+    /// Services it uses, directly or through calls.
+    pub needs: Vec<ServiceId>,
+    /// Cells of its owner it reads, directly or through calls and computed cells.
+    pub reads: mosaic_base::BitSet,
+    /// Cells of its owner it may write, directly or through calls.
+    pub writes: mosaic_base::BitSet,
+    /// Has no effects: same result for the same arguments and cells.
+    pub is_pure: bool,
+}
+
+/// Where a function's behavior comes from.
+#[derive(Clone, Debug)]
+pub enum FuncBody {
+    /// Written in Mosaic.
+    Expr(Expr),
+    /// Implemented by each backend, named `type.function`, such as `list.push`.
+    Intrinsic(Symbol),
+    /// In a foreign library.
+    Extern(ExternId, u32),
+    /// A kernel: the reference is an ordinary function, versions are chosen by the backend.
+    Kernel(KernelId),
+    /// Interface of a service or trait; has no behavior.
+    None,
+}
+
+/// A type parameter.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GenericParam {
+    /// Its name.
+    pub name: Symbol,
+    /// Traits it must implement, with their type arguments.
+    pub bounds: Vec<(TraitId, Vec<TyId>)>,
+}
+
+/// A local variable.
+#[derive(Clone, Debug)]
+pub struct Local {
+    /// Its name; compiler-made ones are empty.
+    pub name: Symbol,
+    /// Its type.
+    pub ty: TyId,
+    /// `var`
+    pub mutable: bool,
+    /// Where it is declared.
+    pub span: Span,
+}
+
+/// A service interface.
+#[derive(Clone, Debug)]
+pub struct Service {
+    /// Its name.
+    pub name: Symbol,
+    /// Where it is declared.
+    pub span: Span,
+    /// Functions callers can use. Bodies are [`FuncBody::None`].
+    pub methods: Vec<FuncId>,
+    /// `state` and `computed` that consumers can read.
+    pub cells: Vec<(Symbol, TyId)>,
+    /// The implementation used when nothing provides another.
+    pub default: Option<CompId>,
+}
+
+/// How a component implements a service.
+#[derive(Clone, Debug)]
+pub struct Implements {
+    /// The service.
+    pub service: ServiceId,
+    /// The function for each [`Service::methods`] entry.
+    pub methods: Vec<FuncId>,
+    /// The cell for each [`Service::cells`] entry.
+    pub cells: Vec<CellId>,
+}
+
+/// A context.
+#[derive(Clone, Debug)]
+pub struct Context {
+    /// Its name.
+    pub name: Symbol,
+    /// Its type.
+    pub ty: TyId,
+    /// The value outside any `provide`.
+    pub default: Code,
+    /// Where it is declared.
+    pub span: Span,
+}
+
+/// A theme token, or a pure expression over tokens such as `color.accent.lighter(0.05)`.
+#[derive(Clone, Debug)]
+pub struct Token {
+    /// `color.accent`; derived ones have a made-up unique name.
+    pub name: Symbol,
+    /// Its type.
+    pub ty: TyId,
+    /// The expression, for derived tokens.
+    pub derived: Option<Expr>,
+}
+
+/// A theme.
+#[derive(Clone, Debug)]
+pub struct Theme {
+    /// Its name.
+    pub name: Symbol,
+    /// Values, indexed by [`TokenId`].
+    pub values: IndexVec<TokenId, Expr>,
+    /// Where each value is written.
+    pub spans: IndexVec<TokenId, Span>,
+    /// Where it is declared.
+    pub span: Span,
+}
+
+/// A foreign library.
+#[derive(Clone, Debug)]
+pub struct Extern {
+    /// `c`, `rust`, `js`, `swift`, `kotlin`, `wasm`.
+    pub lang: Symbol,
+    /// Header, crate or package.
+    pub source: String,
+    /// `version`, `link`, `sandbox` and other options as text.
+    pub options: Vec<(Symbol, String)>,
+    /// Its functions.
+    pub funcs: Vec<ExternFunc>,
+    /// Where it is declared.
+    pub span: Span,
+}
+
+/// A function in a foreign library.
+#[derive(Clone, Debug)]
+pub struct ExternFunc {
+    /// Its [`Func`].
+    pub func: FuncId,
+    /// Foreign spelling, when it differs from the name.
+    pub foreign: Option<String>,
+    /// For each foreign argument, whether it is an `out` parameter. `out` values are part of the result.
+    pub outs: Vec<bool>,
+}
+
+/// A kernel.
+#[derive(Clone, Debug)]
+pub struct Kernel {
+    /// The function callers see, whose body is this kernel.
+    pub func: FuncId,
+    /// The definition.
+    pub reference: FuncId,
+    /// Target-specific versions: `avx2`, `neon`, …
+    pub impls: Vec<(Symbol, FuncId)>,
+    /// How versions are checked.
+    pub verify: Verify,
+    /// Least speedup needed to keep a version.
+    pub keep: Option<f64>,
+}
+
+/// How kernel versions are checked against the reference.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Verify {
+    /// Every input.
+    Exhaustive,
+    /// A bit-vector proof.
+    Solver,
+    /// This many random inputs; reported as tested, not proved.
+    Sampled(u64),
+}
+
+/// A test.
+#[derive(Clone, Debug)]
+pub struct Test {
+    /// Its name.
+    pub name: String,
+    /// An async function without parameters.
+    pub func: FuncId,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// An exploration.
+#[derive(Clone, Debug)]
+pub struct Explore {
+    /// What to render.
+    pub comp: CompId,
+    /// Things that make a new variant.
+    pub vary: Vec<Dimension>,
+    /// Conditions every variant is shown under.
+    pub across: Vec<Dimension>,
+    /// How to rank.
+    pub judge: Option<Code>,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// One `vary` or `across` line.
+#[derive(Clone, Debug)]
+pub struct Dimension {
+    /// What changes.
+    pub what: DimensionKind,
+    /// A list of values.
+    pub values: Code,
+}
+
+/// What an exploration changes.
+#[derive(Clone, Debug)]
+pub enum DimensionKind {
+    /// The whole theme.
+    Theme,
+    /// One token, or every token of a group.
+    Token(Symbol),
+    /// The width given to the component.
+    Width,
+    /// A property.
+    Property(CellId),
+}
+
+/// The program's entry point.
+#[derive(Clone, Debug)]
+pub struct App {
+    /// Its name.
+    pub name: Symbol,
+    /// Reverse-DNS identifier.
+    pub id: String,
+    /// Title for people.
+    pub title: String,
+    /// Version for people.
+    pub version: String,
+    /// Icon, as a path to an image.
+    pub icon: Option<String>,
+    /// Names of the targets it supports; empty is all.
+    pub targets: Vec<Symbol>,
+    /// Light theme.
+    pub theme: ThemeId,
+    /// Dark theme.
+    pub dark_theme: ThemeId,
+    /// Theme for terminals.
+    pub terminal_theme: ThemeId,
+    /// How alike targets must be.
+    pub fidelity: Fidelity,
+    /// What release builds favor.
+    pub optimize: Optimize,
+    /// A component without required properties holding the whole interface, one per window. The first is the main one.
+    pub windows: Vec<Window>,
+    /// Routes: pattern, and a component whose string properties are the pattern's parameters.
+    pub routes: Vec<(String, CompId)>,
+    /// Service implementations for the whole app, as calls that make instances.
+    pub provides: Vec<(ServiceId, Provided)>,
+    /// Where it is.
+    pub span: Span,
+}
+
+/// A window.
+#[derive(Clone, Debug)]
+pub struct Window {
+    /// Its name.
+    pub name: Symbol,
+    /// Its content.
+    pub comp: CompId,
+    /// `title`, `width`, `min_width`, … as constant expressions.
+    pub args: Vec<(Symbol, Expr)>,
+}
+
+/// How alike targets must be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Fidelity {
+    /// Follow each platform.
+    Native,
+    /// Same theme and layout, platform text rendering.
+    #[default]
+    Balanced,
+    /// Same pixels.
+    Exact,
+}
+
+/// What release builds favor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Optimize {
+    /// A bit of everything.
+    #[default]
+    Balanced,
+    /// Running speed.
+    Speed,
+    /// Size of the program.
+    Size,
+    /// Memory while running.
+    Memory,
+}
