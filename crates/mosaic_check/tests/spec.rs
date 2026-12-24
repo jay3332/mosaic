@@ -66,9 +66,7 @@ fn examples_are_right() {
             for (_, earlier) in GO_ON.iter().filter(|(own, _)| code.contains(own)) {
                 let blocks = text[..at].split("```mosaic\n").skip(1);
                 let mut blocks = blocks.map(|b| b.split("```").next().unwrap());
-                let earlier = blocks
-                    .find(|b| b.contains(earlier))
-                    .expect("an earlier one");
+                let earlier = blocks.find(|b| b.contains(earlier)).expect("an earlier one");
                 code.insert_str(0, earlier);
             }
             compare(&name, &code, &mut wrong);

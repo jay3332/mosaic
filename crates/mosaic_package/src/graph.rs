@@ -1,0 +1,672 @@
+//! From the package that is built to all packages of the program.
+
+use std::collections::{HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
+use std::{env, fs, io, thread};
+
+use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, Span};
+
+use super::Problem;
+use super::lock::{Lock, LockedVersion};
+use super::manifest::{Dependency, Manifest, Source, read_manifest};
+use super::resolve::{Choice, Wanted, choose};
+use super::store::{Files, Needed, Store, replace, same_repository};
+use super::toml::{CODE, quote};
+use super::version::Version;
+
+/// How many repositories are fetched at once.
+const MOST_AT_ONCE: usize = 8;
+
+/// Finds the packages of a program.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Resolver {
+    /// Where versions from repositories are kept.
+    pub store: Store,
+    /// Write `mosaic.lock` when it has changed.
+    pub save_lock: bool,
+}
+
+/// Keeps the texts of files, so that messages can show them.
+pub trait Sources {
+    /// Adds a file. `shown` is its path as messages should have it.
+    fn add(&mut self, place: &Path, shown: &str, text: &str) -> FileId;
+}
+
+/// All packages of a program, except for the standard library.
+#[derive(Clone, Debug, Default)]
+pub struct Packages {
+    /// The first one is the one that is built.
+    pub list: Vec<Package>,
+    /// What is in `mosaic.lock`, or will be.
+    pub lock: Lock,
+    /// What is wrong.
+    pub diagnostics: Vec<Diagnostic>,
+}
+
+/// A package of a program.
+#[derive(Clone, Debug)]
+pub struct Package {
+    /// The folder with `mosaic.toml`.
+    pub folder: PathBuf,
+    /// The folder with its modules, which may be missing.
+    pub source: PathBuf,
+    /// What `mosaic.toml` says.
+    pub manifest: Manifest,
+    /// `mosaic.toml` among the [`Sources`], unless the package comes from a repository.
+    pub file: Option<FileId>,
+    /// Where it comes from, if it isn't one of the user.
+    pub origin: Option<Origin>,
+    /// The packages that imports find under a name, by position in the list.
+    pub dependencies: Vec<(String, usize)>,
+}
+
+/// Where a package comes from that isn't one of the user.
+#[derive(Clone, Debug)]
+pub struct Origin {
+    /// The address of the repository, as it was written first.
+    pub url: String,
+    /// All files of the repository.
+    pub checkout: PathBuf,
+    /// The dependency of the user that led here. Mistakes in packages of others are reported there.
+    pub span: Span,
+}
+
+impl Resolver {
+    /// Finds all packages that the one in a folder needs. The folder has a `mosaic.toml`.
+    pub fn packages(&self, folder: &Path, sources: &mut dyn Sources) -> Packages {
+        let mut finding = Finding {
+            store: &self.store,
+            sources,
+            here: Here::now(),
+            out: Packages::default(),
+            by_folder: HashMap::new(),
+            versions: HashMap::new(),
+            failed: false,
+        };
+        finding.all(folder, self.save_lock);
+        finding.out
+    }
+}
+
+/// The current folder, from which paths in messages are seen.
+#[derive(Clone, Debug)]
+pub struct Here(PathBuf);
+
+impl Here {
+    /// The current folder of the process.
+    pub fn now() -> Self {
+        let folder = env::current_dir().and_then(|here| canonical(&here));
+        Self(folder.unwrap_or_default())
+    }
+
+    /// A path as in messages: seen from here, if that isn't far away.
+    pub fn show(&self, place: &Path) -> String {
+        let common = place
+            .components()
+            .zip(self.0.components())
+            .take_while(|(a, b)| a == b)
+            .count();
+        let up = self.0.components().count() - common;
+        let is_near = up <= 3
+            && place
+                .components()
+                .take(common)
+                .any(|part| matches!(part, Component::Normal(_)));
+        let shown = if is_near {
+            let mut path: PathBuf = std::iter::repeat_n("..", up).collect();
+            path.extend(place.components().skip(common));
+            path.to_string_lossy().into_owned()
+        } else {
+            place.to_string_lossy().into_owned()
+        };
+        if cfg!(windows) {
+            shown.replace('\\', "/")
+        } else {
+            shown
+        }
+    }
+
+    /// The same for a folder, with `/` at the end.
+    pub fn show_folder(&self, folder: &Path) -> String {
+        let shown = self.show(folder);
+        if shown.is_empty() || shown.ends_with('/') {
+            shown
+        } else {
+            shown + "/"
+        }
+    }
+}
+
+/// A version that somebody asks for.
+struct Asked {
+    /// The address as it was written first.
+    url: String,
+    /// The name of the dependency.
+    name: String,
+    /// Which package of a repository asks, if it isn't one of the user.
+    by: Option<String>,
+    /// The version in the file of the user, or the dependency that led to it.
+    span: Span,
+    files: Option<Files>,
+}
+
+struct Finding<'a> {
+    store: &'a Store,
+    sources: &'a mut dyn Sources,
+    here: Here,
+    out: Packages,
+    by_folder: HashMap<PathBuf, usize>,
+    versions: HashMap<Wanted, Asked>,
+    /// A version isn't there, so the lock isn't complete.
+    failed: bool,
+}
+
+impl Finding<'_> {
+    fn all(&mut self, folder: &Path, save_lock: bool) {
+        self.local(folder);
+        let lock_place = folder.join("mosaic.lock");
+        let old_lock = self.read_lock(&lock_place);
+        let choice = self.choose_versions();
+        self.connect(&choice);
+        self.find_cycles();
+
+        // The lock has everything that was asked for, not only what was chosen: to choose again, one has to know what
+        // the other versions ask for.
+        let mut versions: Vec<LockedVersion> = self
+            .versions
+            .iter()
+            .filter_map(|((_, version), asked)| {
+                let files = asked.files.as_ref()?;
+                Some(LockedVersion {
+                    git: asked.url.clone(),
+                    version: *version,
+                    commit: files.commit.clone(),
+                    hash: files.hash.clone(),
+                })
+            })
+            .collect();
+        versions.sort();
+        let has_changed = versions != self.out.lock.versions;
+        if self.failed || !has_changed {
+            return;
+        }
+        self.out.lock.versions = versions;
+        let text = self.out.lock.write();
+        if !save_lock || old_lock.as_ref() == Some(&text) {
+            return;
+        }
+        // If it is a link, what it leads to is written.
+        let place = canonical(&lock_place).unwrap_or_else(|_| lock_place.clone());
+        if let Err(error) = replace(&place, text.as_bytes()) {
+            let shown = self.here.show(&lock_place);
+            let start = Span::new(self.sources.add(&lock_place, &shown, ""), 0, 0);
+            let message = format!("`mosaic.lock` can't be written: {error}");
+            self.out
+                .diagnostics
+                .push(Diagnostic::new(Severity::Warning, CODE, start, message));
+        }
+    }
+
+    fn read_lock(&mut self, place: &Path) -> Option<String> {
+        let text = fs::read_to_string(place).ok()?;
+        let (lock, errors) = Lock::read(FileId(0), &text);
+        self.out.lock = lock;
+        if !errors.is_empty() {
+            // Again with the right places.
+            let file = self.sources.add(place, &self.here.show(place), &text);
+            self.out.diagnostics.extend(Lock::read(file, &text).1);
+            self.failed = true;
+        }
+        Some(text)
+    }
+
+    // Packages of the user.
+
+    /// Adds a package and all that its paths lead to.
+    fn local(&mut self, folder: &Path) -> usize {
+        if let Some(known) = self.by_folder.get(folder) {
+            return *known;
+        }
+        let place = folder.join("mosaic.toml");
+        let bytes = fs::read(&place).unwrap_or_default();
+        let text = String::from_utf8_lossy(&bytes);
+        let file = self.sources.add(&place, &self.here.show(&place), &text);
+        let (manifest, mut errors) = read_manifest(file, &text);
+        if let Err(error) = mosaic_syntax::decode(file, &bytes) {
+            errors = vec![Diagnostic::error(CODE, error.span, error.message)];
+        }
+        self.out.diagnostics.append(&mut errors);
+
+        let package = self.add(folder, manifest, None);
+        self.out.list[package].file = Some(file);
+        for dependency in self.out.list[package].manifest.dependencies.clone() {
+            if let Source::Path { path, span } = &dependency.source {
+                match find_package(&folder.join(path), path) {
+                    Ok(folder) => {
+                        self.local(&folder);
+                    }
+                    Err(message) => self
+                        .out
+                        .diagnostics
+                        .push(Diagnostic::error(CODE, *span, message)),
+                }
+            }
+        }
+        package
+    }
+
+    fn add(&mut self, folder: &Path, manifest: Manifest, origin: Option<Origin>) -> usize {
+        let source = folder.join(&manifest.source);
+        self.out.list.push(Package {
+            folder: folder.to_owned(),
+            source: canonical(&source).unwrap_or(source),
+            manifest,
+            file: None,
+            origin,
+            dependencies: Vec::new(),
+        });
+        let at = self.out.list.len() - 1;
+        self.by_folder.insert(folder.to_owned(), at);
+        at
+    }
+
+    // Versions.
+
+    fn choose_versions(&mut self) -> Choice {
+        let mut start = Vec::new();
+        for package in 0..self.out.list.len() {
+            for dependency in self.out.list[package].manifest.dependencies.clone() {
+                start.extend(self.ask(&dependency, None));
+            }
+        }
+        let locked: HashMap<Wanted, LockedVersion> = self
+            .out
+            .lock
+            .versions
+            .iter()
+            .map(|locked| {
+                (
+                    (same_repository(&locked.git), locked.version),
+                    locked.clone(),
+                )
+            })
+            .collect();
+        choose(start, |wanted| {
+            let files = self.get(wanted, &locked);
+            let found = wanted.iter().zip(files);
+            found
+                .flat_map(|(wanted, files)| self.asks_for(wanted, files, locked.get(wanted)))
+                .collect()
+        })
+    }
+
+    /// Notes who asks for a version, if the dependency has one.
+    fn ask(&mut self, dependency: &Dependency, by: Option<(&str, Span)>) -> Option<Wanted> {
+        let Source::Git { url, version, span } = &dependency.source else {
+            return None;
+        };
+        let wanted = (same_repository(url), *version);
+        self.versions
+            .entry(wanted.clone())
+            .or_insert_with(|| Asked {
+                url: url.clone(),
+                name: dependency.name.clone(),
+                by: by.map(|(name, _)| name.to_owned()),
+                span: by.map_or(*span, |(_, span)| span),
+                files: None,
+            });
+        Some(wanted)
+    }
+
+    /// Gets the files of versions, those of different repositories at once.
+    fn get(
+        &self,
+        wanted: &[Wanted],
+        locked: &HashMap<Wanted, LockedVersion>,
+    ) -> Vec<Result<Files, Problem>> {
+        /// The versions of a repository, with their positions in the list.
+        struct Group<'a> {
+            url: &'a str,
+            needed: Vec<Needed<'a>>,
+            positions: Vec<usize>,
+        }
+        let mut groups: Vec<Group> = Vec::new();
+        let mut by_repository: HashMap<&str, usize> = HashMap::new();
+        for (at, one) in wanted.iter().enumerate() {
+            let group = *by_repository.entry(&one.0).or_insert_with(|| {
+                groups.push(Group {
+                    url: &self.versions[one].url,
+                    needed: Vec::new(),
+                    positions: Vec::new(),
+                });
+                groups.len() - 1
+            });
+            groups[group].needed.push((one.1, locked.get(one)));
+            groups[group].positions.push(at);
+        }
+
+        let mut results: Vec<Option<Result<Files, Problem>>> = vec![None; wanted.len()];
+        // Most of the time all of them are there, and then no thread is needed.
+        groups.retain(|group| {
+            let known = self.store.known(group.url, &group.needed);
+            let is_complete = known.iter().all(Option::is_some);
+            for (at, known) in group.positions.iter().zip(known) {
+                results[*at] = known;
+            }
+            !is_complete
+        });
+        for some in groups.chunks(MOST_AT_ONCE) {
+            let fetched: Vec<_> = thread::scope(|scope| {
+                let threads: Vec<_> = some
+                    .iter()
+                    .map(|group| scope.spawn(|| self.store.get(group.url, &group.needed)))
+                    .collect();
+                threads.into_iter().map(|thread| thread.join()).collect()
+            });
+            for (group, fetched) in some.iter().zip(fetched) {
+                let fetched = fetched.unwrap_or_else(|panic| std::panic::resume_unwind(panic));
+                for (at, files) in group.positions.iter().zip(fetched) {
+                    results[*at] = Some(files);
+                }
+            }
+        }
+        results
+            .into_iter()
+            .map(|result| result.unwrap_or(Err(Problem::Offline)))
+            .collect()
+    }
+
+    /// Reads what a version asks for.
+    fn asks_for(
+        &mut self,
+        wanted: &Wanted,
+        files: Result<Files, Problem>,
+        locked: Option<&LockedVersion>,
+    ) -> Vec<Wanted> {
+        let Some(asked) = self.versions.get_mut(wanted) else {
+            return Vec::new();
+        };
+        let span = asked.span;
+        let files = match files {
+            Ok(files) => files,
+            Err(problem) => {
+                self.failed = true;
+                let error = describe(&problem, asked, wanted.1, locked);
+                self.out.diagnostics.push(error);
+                return Vec::new();
+            }
+        };
+        let name = format!("{} {}", asked.name, wanted.1);
+        let is_far = !asked.url.starts_with("file://");
+        let checkout = canonical(&files.folder).unwrap_or_else(|_| files.folder.clone());
+        asked.files = Some(files);
+
+        // The package at the root, and those that its paths lead to.
+        let mut wants = Vec::new();
+        let mut open = vec![checkout.clone()];
+        let mut seen = HashSet::new();
+        while let Some(folder) = open.pop() {
+            if !seen.insert(folder.clone()) {
+                continue;
+            }
+            let manifest = match read_remote(&folder) {
+                Ok(manifest) => manifest,
+                Err(message) => {
+                    self.remote_error(span, &name, &message);
+                    continue;
+                }
+            };
+            for dependency in &manifest.dependencies {
+                match &dependency.source {
+                    Source::Path { path, .. } => match find_package(&folder.join(path), path) {
+                        Ok(inner) if inner.starts_with(&checkout) => open.push(inner),
+                        Ok(_) => {
+                            let message = format!("its path `{path}` leads out of the repository");
+                            self.remote_error(span, &name, &message);
+                        }
+                        Err(message) => self.remote_error(span, &name, &message),
+                    },
+                    // On Windows, such an address can also make this computer sign in to another one.
+                    Source::Git { url, .. } if is_far && url.starts_with("file://") => {
+                        let message = format!("its dependency `{}` is a folder", dependency.name);
+                        self.failed = true;
+                        self.remote_error(span, &name, &message);
+                    }
+                    Source::Git { .. } => wants.extend(self.ask(dependency, Some((&name, span)))),
+                }
+            }
+        }
+        wants
+    }
+
+    fn remote_error(&mut self, span: Span, name: &str, message: &str) {
+        let error = Diagnostic::error(CODE, span, format!("`{name}` can't be used: {message}"));
+        if !self.out.diagnostics.contains(&error) {
+            self.out.diagnostics.push(error);
+        }
+    }
+
+    // The packages together.
+
+    /// Finds the package that each dependency means, and adds the ones from repositories.
+    fn connect(&mut self, choice: &Choice) {
+        // Packages that are added here come to the end, and get their own dependencies in turn.
+        let mut at = 0;
+        while at < self.out.list.len() {
+            for dependency in self.out.list[at].manifest.dependencies.clone() {
+                if let Some(target) = self.target(at, &dependency, choice) {
+                    let found = (dependency.name, target);
+                    self.out.list[at].dependencies.push(found);
+                }
+            }
+            at += 1;
+        }
+    }
+
+    /// The package that a dependency means. Without one, something was reported.
+    fn target(&mut self, of: usize, dependency: &Dependency, choice: &Choice) -> Option<usize> {
+        let origin = self.out.list[of].origin.clone();
+        let (folder, origin) = match &dependency.source {
+            Source::Path { path, .. } => {
+                let folder = find_package(&self.out.list[of].folder.join(path), path).ok()?;
+                if let Some(origin) = &origin
+                    && !folder.starts_with(&origin.checkout)
+                {
+                    return None;
+                }
+                (folder, origin)
+            }
+            Source::Git { url, version, .. } => {
+                let repository = same_repository(url);
+                let chosen = choice.get(&repository, *version)?;
+                let asked = &self.versions.get(&(repository, chosen))?;
+                let checkout = canonical(&asked.files.as_ref()?.folder).ok()?;
+                let origin = Origin {
+                    url: asked.url.clone(),
+                    checkout: checkout.clone(),
+                    span: origin.map_or(dependency.span, |origin| origin.span),
+                };
+                (checkout, Some(origin))
+            }
+        };
+        if let Some(known) = self.by_folder.get(&folder) {
+            return Some(*known);
+        }
+        let manifest = read_remote(&folder).ok()?;
+        Some(self.add(&folder, manifest, origin))
+    }
+
+    fn find_cycles(&mut self) {
+        let packages = self.out.list.iter();
+        let edges: Vec<Vec<(String, usize)>> = packages
+            .map(|package| package.dependencies.clone())
+            .collect();
+        let mut done = vec![false; edges.len()];
+        for start in 0..edges.len() {
+            // The way to the package that is looked at, with the next dependency to follow for each.
+            let mut way = vec![(start, 0)];
+            while let Some((at, next)) = way.last_mut() {
+                let at = *at;
+                let Some((name, target)) = edges[at].get(*next).filter(|_| !done[at]) else {
+                    done[at] = true;
+                    way.pop();
+                    continue;
+                };
+                *next += 1;
+                if let Some(first) = way.iter().position(|(on_way, _)| on_way == target) {
+                    let circle: Vec<usize> = way[first..].iter().map(|(at, _)| *at).collect();
+                    self.cycle(&circle, at, name);
+                } else if !done[*target] {
+                    way.push((*target, 0));
+                }
+            }
+        }
+    }
+
+    /// Reports that the last package on a way depends on the first one, by the dependency `name`.
+    fn cycle(&mut self, circle: &[usize], last: usize, name: &str) {
+        let node = &self.out.list[last];
+        let own = node
+            .manifest
+            .dependencies
+            .iter()
+            .find(|dependency| dependency.name == name);
+        let span = match (&node.origin, own) {
+            (Some(origin), _) => origin.span,
+            (None, Some(own)) => own.span,
+            (None, None) => return,
+        };
+        let names: Vec<&str> = circle
+            .iter()
+            .map(|at| &*self.out.list[*at].manifest.name)
+            .collect();
+        let first = names[0];
+        let message = match &names[1..] {
+            [] => format!("`{first}` depends on itself"),
+            [second] => format!("`{first}` depends on itself through `{second}`"),
+            others => format!(
+                "`{first}` depends on itself through {} other packages",
+                others.len()
+            ),
+        };
+        let mut error = Diagnostic::error("package.cycle", span, message);
+        if names.len() > 2 {
+            error = error.note(format!("The circle is {} → {first}.", names.join(" → ")));
+        }
+        self.out.diagnostics.push(error);
+    }
+}
+
+/// The folder of a package, or what is wrong with the path to it.
+fn find_package(place: &Path, written: &str) -> Result<PathBuf, String> {
+    let folder = canonical(place).map_err(|_| format!("there is no folder `{written}`"))?;
+    if folder.join("mosaic.toml").is_file() {
+        Ok(folder)
+    } else {
+        Err(format!(
+            "`{written}` has no `mosaic.toml`, so it isn't a package"
+        ))
+    }
+}
+
+/// Reads the `mosaic.toml` of a package that the user can't change, or gives the first thing that is wrong with it.
+fn read_remote(folder: &Path) -> Result<Manifest, String> {
+    let text = fs::read_to_string(folder.join("mosaic.toml"))
+        .map_err(|_| "it has no `mosaic.toml` that can be read".to_owned())?;
+    let (manifest, errors) = read_manifest(FileId(0), &text);
+    match errors.first() {
+        Some(error) => Err(format!("in its `mosaic.toml`, {}", error.message)),
+        None => Ok(manifest),
+    }
+}
+
+fn describe(
+    problem: &Problem,
+    asked: &Asked,
+    version: Version,
+    locked: Option<&LockedVersion>,
+) -> Diagnostic {
+    let name = &asked.name;
+    let error = |message: String| Diagnostic::error("package.version", asked.span, message);
+    let mut result = match problem {
+        Problem::NoTag(versions) => {
+            let mut result = error(format!("`{name}` has no version {version}"));
+            let same = versions.iter().rfind(|other| other.major == version.major);
+            match (same.or(versions.last()), &versions[..]) {
+                (None, _) => {
+                    result = result
+                        .note("The repository has no tags such as `v1.0.0`, which name versions.");
+                }
+                (Some(better), all) => {
+                    let last: Vec<String> =
+                        all.iter().rev().take(5).map(Version::to_string).collect();
+                    let more = if all.len() > last.len() {
+                        ", and older ones"
+                    } else {
+                        ""
+                    };
+                    result = result.note(format!("Its versions are {}{more}.", last.join(", ")));
+                    if asked.by.is_none() {
+                        let title = format!("use {better}");
+                        result = result.fix(
+                            FixStatus::Likely,
+                            title,
+                            asked.span,
+                            quote(&better.to_string()),
+                        );
+                    }
+                }
+            }
+            result
+        }
+        Problem::TwoTags(a, b) => error(format!(
+            "it isn't clear what version {version} of `{name}` is: the tags `{a}` and `{b}` name different commits"
+        )),
+        Problem::Offline => error(format!(
+            "version {version} of `{name}` isn't in the cache, and nothing is fetched while offline"
+        )),
+        Problem::NoGit => error(format!(
+            "`{name}` comes from a repository, and `git` isn't installed"
+        )),
+        Problem::Git(message) => error(format!("version {version} of `{name}` can't be fetched"))
+            .note(format!("`git` says: {message}")),
+        Problem::Refused(why) => error(format!(
+            "version {version} of `{name}` can't be used: {why}"
+        )),
+        Problem::CommitGone(commit) => {
+            let commit = commit.get(..12).unwrap_or(commit);
+            error(format!(
+                "the commit {commit} of `{name}` {version} in `mosaic.lock` isn't in the repository any more"
+            ))
+            .note("Remove its entry from `mosaic.lock` to use the commit that the tag names now.")
+        }
+        Problem::Changed(found) => {
+            let message =
+                format!("the files of `{name}` {version} aren't the ones in `mosaic.lock`");
+            let wanted = locked.map_or("", |locked| &locked.hash);
+            Diagnostic::error("package.changed", asked.span, message)
+                .note(format!(
+                    "They have the hash {found}, and it should be {wanted}."
+                ))
+                .note("If the change is wanted, remove the entry from `mosaic.lock`.")
+        }
+        Problem::Cache(place, message) => error(format!(
+            "the files of `{name}` can't be kept in `{}`: {message}",
+            place.display()
+        )),
+    };
+    if let Some(by) = &asked.by {
+        result = result.note(format!("`{by}` asks for it."));
+    }
+    result
+}
+
+/// The one path to a file or folder that is there.
+pub fn canonical(path: &Path) -> io::Result<PathBuf> {
+    let path = fs::canonicalize(path)?;
+    // The form that Windows gives isn't understood by all programs.
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(plain) if plain.as_bytes().get(1) == Some(&b':') => Ok(plain.into()),
+        _ => Ok(path),
+    }
+}

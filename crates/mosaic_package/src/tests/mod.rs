@@ -1,5 +1,8 @@
 //! The parts by themselves: the reader for TOML, manifests, versions, choosing, the lock, and hashes.
 
+mod settings;
+mod stores;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
 
@@ -8,7 +11,7 @@ use mosaic_base::{Diagnostic, FileId};
 use super::manifest::{Source, read_manifest};
 use super::resolve::{Wanted, choose};
 use super::toml::{Kind, Value};
-use super::{git, lock, names, sha256, toml, version::Version};
+use super::{lock, names, sha256, store, toml, version::Version};
 
 const FILE: FileId = FileId(0);
 
@@ -452,7 +455,8 @@ fn newest_version_asked_for() {
         (repo("c", "1.4"), vec![repo("a", "2.0")]),
     ]);
     let choice = choose([repo("a", "1.0"), repo("b", "1.0")], |wanted| {
-        asks.get(wanted).cloned().unwrap_or_default()
+        let asked = wanted.iter().filter_map(|one| asks.get(one));
+        asked.flatten().cloned().collect()
     });
     assert_eq!(choice.get("c", v("1.2")), Some(v("1.4")));
     assert_eq!(choice.get("d", v("1")), Some(v("1.7")));
@@ -503,8 +507,10 @@ fn choosing_is_what_the_specification_says() {
         let mut calls = BTreeSet::new();
         let mut reversed = start.clone();
         let choice = choose(start, |wanted| {
-            assert!(calls.insert(wanted.clone()), "asked twice");
-            asks[wanted].clone()
+            for one in wanted {
+                assert!(calls.insert(one.clone()), "asked twice");
+            }
+            wanted.iter().flat_map(|one| asks[one].clone()).collect()
         });
         assert_eq!(choice.collected, all);
         for (repository, version) in &all {
@@ -514,7 +520,10 @@ fn choosing_is_what_the_specification_says() {
         }
         // The order doesn't matter.
         reversed.reverse();
-        assert_eq!(choose(reversed, |wanted| asks[wanted].clone()), choice);
+        let again = choose(reversed, |wanted| {
+            wanted.iter().flat_map(|one| asks[one].clone()).collect()
+        });
+        assert_eq!(again, choice);
     }
 }
 
@@ -599,7 +608,7 @@ fn hashes_are_sha_256() {
 
 #[test]
 fn addresses_of_the_same_repository() {
-    let same = git::same_repository;
+    let same = store::same_repository;
     assert_eq!(
         same("https://GitHub.com/ana/charts.git"),
         same("https://github.com/ana/charts/")

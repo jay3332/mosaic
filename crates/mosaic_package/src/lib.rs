@@ -1,27 +1,40 @@
 //! Packages: what `mosaic.toml` says, versions from Git repositories, and `mosaic.lock`.
 //!
-//! Chapter 7 of the specification has the rules; the parts are:
+//! [`Resolver::packages`] reads the `mosaic.toml` of a package, chooses and fetches its dependencies, and gives all packages
+//! of the program with the folders where they are. Chapter 7 of the specification has the rules; the parts are:
 //!
 //! - `toml`: the part of TOML that `mosaic.toml` and `mosaic.lock` need, with places for errors,
 //! - `manifest`: what `mosaic.toml` says,
 //! - `version`: versions and their tags,
 //! - `resolve`: minimal version selection with major versions side by side,
-//! - `git`: fetching versions into the cache,
+//! - `graph`: the packages together,
+//! - `store`: the folder where versions are kept, for all projects of a user,
+//! - `git`: getting them from repositories,
+//! - `tree`: which files a version has, and which repositories can't be used,
 //! - `lock`: `mosaic.lock`.
+//!
+//! Nothing is fetched while everything that is needed is in the store and `mosaic.lock` agrees.
 #![forbid(unsafe_code)]
 
-pub mod git;
+mod git;
+mod graph;
 mod lock;
 mod manifest;
 mod names;
-pub mod resolve;
+mod problem;
+mod resolve;
 mod sha256;
+mod store;
 #[cfg(test)]
 mod tests;
 pub mod toml;
+mod tree;
 mod version;
 
+pub use graph::{Here, Origin, Package, Packages, Resolver, Sources, canonical};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{Dependency, Link, LinkSettings, Manifest, Source, read_manifest};
 pub use names::{is_module_name, is_package_name, snake_case};
+pub use problem::Problem;
+pub use store::{Files, Needed, Store, default_cache, same_repository};
 pub use version::Version;

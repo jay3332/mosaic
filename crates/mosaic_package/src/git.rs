@@ -1,336 +1,276 @@
-//! Versions of packages in git repositories, and the cache where their files are kept.
+//! Talking to repositories with the `git` command.
 //!
-//! Everything goes through the `git` command, so addresses, keys and proxies work as they do elsewhere. Files are taken
-//! out of the repository byte by byte: filters, line endings and other settings of the user change nothing, so their
-//! hash is the same everywhere.
+//! Addresses, keys and proxies work as they do elsewhere, because it is the user's own `git` with its settings. It never
+//! asks for anything: several of them run at once, and there may be nobody who could answer.
 //!
-//! ```text
-//! packages/charts-1f0c2b9a4d11/2.1.0-9b1d6c3a5e7f/…   the files
-//! packages/charts-1f0c2b9a4d11/2.1.0                  the commit that the tag named, and the hash of the files
-//! ```
+//! What comes from a repository isn't trusted. Files are taken out of it byte by byte, so nothing in it can run, and
+//! filters, line endings and other settings of the user change nothing. Whatever it sends has a limit.
 
 use std::collections::BTreeMap;
-use std::ffi::OsStr;
+use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::{env, fs, io};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::OnceLock;
+use std::time::Duration;
+use std::{env, fs, io, thread};
 
-use super::lock::LockedVersion;
+use super::Problem;
 use super::sha256;
+use super::tree::{Entry, Tree, show};
 use super::version::Version;
-
-/// The files of a version.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Files {
-    pub folder: PathBuf,
-    pub commit: String,
-    pub hash: String,
-}
-
-/// Why there are no files.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub enum Problem {
-    /// The repository has only these versions.
-    NoTag(Vec<Version>),
-    /// Two tags for the version name different commits.
-    TwoTags(String, String),
-    /// They would have to be fetched, but that isn't wanted.
-    Offline,
-    /// `git` isn't installed.
-    NoGit,
-    /// `git` failed and says this.
-    Git(String),
-    /// The commit in `mosaic.lock` isn't there any more.
-    CommitGone(String),
-    /// The files don't have the hash in `mosaic.lock`, but this one.
-    Changed(String),
-    /// The cache can't be used.
-    Cache(PathBuf, String),
-}
 
 type Get<T> = Result<T, Problem>;
 
-pub struct Store {
-    pub cache: PathBuf,
-    pub offline: bool,
+/// The most that a repository can send for the versions that are fetched together.
+const MOST_DOWNLOADED: u64 = 512 << 20;
+/// The most that the list of its tags can have.
+const MOST_LISTED: u64 = 32 << 20;
+
+/// The tags of a repository that name versions, with the commit of each.
+pub(crate) struct Tags(BTreeMap<String, String>);
+
+impl Tags {
+    pub fn of(url: &str) -> Get<Self> {
+        let output = run(git(url).args(["ls-remote", "--tags", "--", url]), None)?;
+        let mut tags = BTreeMap::new();
+        for line in String::from_utf8_lossy(&output).lines() {
+            let Some((object, name)) = line.split_once('\t') else {
+                continue;
+            };
+            let name = name.strip_prefix("refs/tags/").unwrap_or(name);
+            // A tag with a message is an object of its own, and `^{}` stands for the commit behind it. It comes later.
+            let name = name.strip_suffix("^{}").unwrap_or(name);
+            if Version::of_tag(name).is_some() {
+                tags.insert(name.to_owned(), object.to_owned());
+            }
+        }
+        Ok(Self(tags))
+    }
+
+    /// All versions, from the oldest to the newest.
+    pub fn versions(&self) -> Vec<Version> {
+        let mut versions: Vec<Version> = self
+            .0
+            .keys()
+            .filter_map(|tag| Version::of_tag(tag))
+            .collect();
+        versions.sort_unstable();
+        versions.dedup();
+        versions
+    }
+
+    /// The tag for a version, and the object that it names.
+    pub fn find(&self, version: Version) -> Get<(&str, &str)> {
+        let mut found = self
+            .0
+            .iter()
+            .filter(|(tag, _)| Version::of_tag(tag) == Some(version));
+        let Some((tag, commit)) = found.next() else {
+            return Err(Problem::NoTag(self.versions()));
+        };
+        match found.find(|(_, other)| *other != commit) {
+            Some((other, _)) => Err(Problem::TwoTags(tag.clone(), other.clone())),
+            None => Ok((tag, commit)),
+        }
+    }
 }
 
-impl Store {
-    /// The files of a version. They are only fetched if they aren't in the cache.
-    pub fn get(&self, url: &str, version: Version, locked: Option<&LockedVersion>) -> Get<Files> {
-        let place = self.cache.join("packages").join(folder_name(url));
-        let record = place.join(version.to_string());
-        let known = match locked {
-            Some(locked) => Some((locked.commit.clone(), locked.hash.clone())),
-            None => fs::read_to_string(&record).ok().and_then(|text| {
-                let (commit, hash) = text.trim().split_once(' ')?;
-                Some((commit.to_owned(), hash.to_owned()))
-            }),
-        };
-        let mut changed = None;
-        if let Some((commit, hash)) = known {
-            let folder = place.join(checkout_name(version, &commit));
-            if folder.is_dir() {
-                let found = hash_files(&folder).map_err(|error| cache_problem(&folder, &error))?;
-                if found == hash {
-                    return Ok(Files {
-                        folder,
-                        commit,
-                        hash,
-                    });
+/// A new repository for a moment, with some commits of another one and without their history.
+pub(crate) struct Clone<'a> {
+    folder: PathBuf,
+    url: &'a str,
+}
+
+impl<'a> Clone<'a> {
+    /// `like`: the name of any object in the other repository.
+    pub fn new(folder: PathBuf, url: &'a str, like: &str) -> Get<Self> {
+        let mut command = git(url);
+        command.args(["init", "--quiet", "--bare", "--template="]);
+        if like.len() == 64 {
+            command.arg("--object-format=sha256");
+        }
+        run(command.arg(&folder), None)?;
+        Ok(Self { folder, url })
+    }
+
+    /// Fetches the commits that tags name.
+    pub fn fetch_tags(&self, tags: &[&str]) -> Get<Vec<String>> {
+        let what: Vec<String> = tags
+            .iter()
+            .enumerate()
+            .map(|(at, tag)| format!("+refs/tags/{tag}:refs/wanted/{at}"))
+            .collect();
+        self.fetch(&what, true)?;
+        let commits = (0..tags.len()).map(|at| {
+            let name = format!("refs/wanted/{at}^{{commit}}");
+            let commit = run(
+                self.git().args(["rev-parse", "--verify", "--quiet", &name]),
+                None,
+            );
+            let commit = commit.map_err(|_| {
+                Problem::Refused(format!("its tag {} doesn't name a commit", show(tags[at])))
+            })?;
+            Ok(String::from_utf8_lossy(&commit).trim().to_owned())
+        });
+        commits.collect()
+    }
+
+    /// Fetches commits, whether tags still name them or not. Those that are gone are missing afterwards.
+    pub fn fetch_commits(&self, commits: &[&str]) -> Get<()> {
+        let what: Vec<String> = commits.iter().map(|&commit| commit.to_owned()).collect();
+        if self.fetch(&what, true).is_ok() {
+            return Ok(());
+        }
+        // One of them is gone, or the server doesn't give out any commit. All of them give out branches and tags.
+        let all = ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"];
+        self.fetch(&all.map(str::to_owned), false)
+    }
+
+    pub fn has(&self, commit: &str) -> bool {
+        let name = format!("{commit}^{{commit}}");
+        is_object_name(commit) && run(self.git().args(["cat-file", "-e", &name]), None).is_ok()
+    }
+
+    /// `shallow`: without the history.
+    fn fetch(&self, what: &[String], shallow: bool) -> Get<()> {
+        let mut command = self.git();
+        command.args(["fetch", "--quiet", "--no-tags", "--no-recurse-submodules"]);
+        if shallow {
+            command.arg("--depth=1");
+        }
+        command.arg("--").arg(self.url).args(what);
+        run(&mut command, Some((&self.folder, MOST_DOWNLOADED))).map(drop)
+    }
+
+    /// Lists the files of a commit.
+    pub fn list(&self, commit: &str) -> Get<Vec<Entry>> {
+        let mut child = self
+            .git()
+            .args(["ls-tree", "-r", "-l", "-z", "--full-tree", commit])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| cannot_start(&error))?;
+        let mut output = BufReader::new(child.stdout.take().expect("it is piped"));
+        let mut tree = Tree::default();
+        let mut line = Vec::new();
+        // A few small trees that contain each other can stand for billions of files, so the list isn't read as a whole.
+        let read = loop {
+            line.clear();
+            let len = (&mut output).take(1 << 16).read_until(0, &mut line);
+            match len {
+                Ok(0) => break Ok(()),
+                Ok(_) if line.pop() == Some(0) => {
+                    if let Err(why) = tree.add(&line) {
+                        break Err(Problem::Refused(why));
+                    }
                 }
-                // Somebody has changed the cache. The repository still has the right files, if there are any.
-                changed = Some(found);
-            }
-        }
-        if self.offline {
-            return Err(changed
-                .filter(|_| locked.is_some())
-                .map_or(Problem::Offline, Problem::Changed));
-        }
-
-        let work = self.work_folder()?;
-        let result = self.fetch(url, version, locked, &place, &work);
-        let _ = fs::remove_dir_all(&work);
-        let files = result?;
-        if let Some(locked) = locked
-            && files.hash != locked.hash
-        {
-            return Err(Problem::Changed(files.hash));
-        }
-        // Without it, the tag is looked up again next time.
-        let _ = fs::write(&record, format!("{} {}\n", files.commit, files.hash));
-        Ok(files)
-    }
-
-    fn fetch(
-        &self,
-        url: &str,
-        version: Version,
-        locked: Option<&LockedVersion>,
-        place: &Path,
-        work: &Path,
-    ) -> Get<Files> {
-        let repository = work.join("git");
-        run(git()
-            .args(["init", "--quiet", "--bare", "--template="])
-            .arg(&repository))?;
-        let commit = match locked {
-            Some(locked) => {
-                fetch_commit(&repository, url, &locked.commit)?;
-                locked.commit.clone()
-            }
-            None => {
-                let tag = find_tag(url, version)?;
-                fetch_into(&repository, url, &[&format!("refs/tags/{tag}")], true)?;
-                let commit = run(git_in(&repository).args(["rev-parse", "FETCH_HEAD^{commit}"]))?;
-                String::from_utf8_lossy(&commit).trim().to_owned()
+                Ok(_) => {
+                    let why = "a path in it has no end".to_owned();
+                    break Err(Problem::Refused(why));
+                }
+                Err(error) => break Err(Problem::Git(error.to_string())),
             }
         };
+        let ended = end(child, read.is_err());
+        read?;
+        if !ended {
+            return Err(Problem::Git("the files of a commit can't be listed".into()));
+        }
+        Ok(tree.files)
+    }
 
-        let files = work.join("files");
-        write_files(&repository, &commit, &files)?;
-        let hash = hash_files(&files).map_err(|error| cache_problem(&files, &error))?;
-        let folder = place.join(checkout_name(version, &commit));
-        let moved = fs::create_dir_all(place).and_then(|()| {
-            if folder.exists() {
-                fs::remove_dir_all(&folder)?;
+    /// Writes files into a new folder, and gives the hash of all of them.
+    pub fn write(&self, mut files: Vec<Entry>, folder: &Path) -> Get<String> {
+        files.sort_by(|a, b| a.path.cmp(&b.path));
+        fs::create_dir_all(folder).map_err(|error| Problem::cache(folder, &error))?;
+        let mut child = self
+            .git()
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|error| cannot_start(&error))?;
+        let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
+        let objects: String = files
+            .iter()
+            .map(|file| file.object.clone() + "\n")
+            .collect();
+        let written = thread::scope(|scope| {
+            // From another thread, because `git` stops reading while nobody takes what it writes.
+            scope.spawn(move || {
+                if let Some(mut stdin) = stdin {
+                    let _ = stdin.write_all(objects.as_bytes());
+                }
+            });
+            // Taken in here, so that it is closed after a mistake. Otherwise the other thread could wait forever.
+            let mut output = BufReader::new(stdout.expect("it is piped"));
+            let mut list = HashList::default();
+            let mut made = PathBuf::new();
+            for file in &files {
+                let content = read_object(&mut output, file.size)?;
+                let place = folder.join(&file.path);
+                let parent = place.parent().unwrap_or(folder);
+                let mut write = || {
+                    if made != parent {
+                        fs::create_dir_all(parent)?;
+                        made = parent.to_owned();
+                    }
+                    write_new(&place, &content)
+                };
+                match write() {
+                    Ok(()) => list.add(&file.path, &content),
+                    // The folder is new, so the file system takes two names for the same one.
+                    Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+                        let why = format!(
+                            "its file {} is there twice, with names that are the same on this system",
+                            show(&file.path)
+                        );
+                        return Err(Problem::Refused(why));
+                    }
+                    Err(error) => return Err(Problem::cache(&place, &error)),
+                }
             }
-            fs::rename(&files, &folder)
+            Ok(list.hash())
         });
-        if let Err(error) = moved {
-            // Another process may have been faster.
-            if hash_files(&folder).ok().as_ref() != Some(&hash) {
-                return Err(cache_problem(&folder, &error));
-            }
-        }
-        Ok(Files {
-            folder,
-            commit,
-            hash,
-        })
+        end(child, true);
+        written
     }
 
-    /// A new folder that no other process uses.
-    fn work_folder(&self) -> Get<PathBuf> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
-        let next = NEXT.fetch_add(1, Ordering::Relaxed);
-        let folder = self
-            .cache
-            .join("work")
-            .join(format!("{}-{next}", std::process::id()));
-        // One can be left from a process that was stopped.
-        let _ = fs::remove_dir_all(&folder);
-        fs::create_dir_all(&folder).map_err(|error| cache_problem(&folder, &error))?;
-        Ok(folder)
+    fn git(&self) -> Command {
+        let mut command = git(self.url);
+        command.arg("--git-dir").arg(&self.folder);
+        command
     }
 }
 
-/// Where the cache is unless something else is wanted: `$MOSAIC_CACHE`, or the place that the system has for this.
-pub fn default_cache() -> PathBuf {
-    let folder = |name: &str| {
-        env::var_os(name)
-            .filter(|path| !path.is_empty())
-            .map(PathBuf::from)
-    };
-    if let Some(cache) = folder("MOSAIC_CACHE") {
-        return cache;
+/// Writes a file that wasn't there. Nobody should change it by accident.
+fn write_new(place: &Path, content: &[u8]) -> io::Result<()> {
+    let mut file = fs::File::create_new(place)?;
+    file.write_all(content)?;
+    // On Windows, folders with such files are hard to remove.
+    if cfg!(unix) {
+        let mut permissions = file.metadata()?.permissions();
+        permissions.set_readonly(true);
+        file.set_permissions(permissions)?;
     }
-    let base = if cfg!(windows) {
-        folder("LOCALAPPDATA")
-    } else if cfg!(target_os = "macos") {
-        folder("HOME").map(|home| home.join("Library/Caches"))
-    } else {
-        folder("XDG_CACHE_HOME").or_else(|| folder("HOME").map(|home| home.join(".cache")))
-    };
-    base.unwrap_or_else(env::temp_dir).join("mosaic")
-}
-
-/// The same for two ways to write the same address.
-pub fn same_repository(url: &str) -> String {
-    let url = url.trim_end_matches('/');
-    let url = url.strip_suffix(".git").unwrap_or(url);
-    // Hosts don't care about upper and lower case, paths can.
-    match url.split_once("://") {
-        Some((scheme, rest)) => {
-            let (host, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
-            format!("{scheme}://{}{path}", host.to_lowercase())
-        }
-        None => url.to_owned(),
-    }
-}
-
-/// The last part of an address, for people, and a hash of all of it.
-fn folder_name(url: &str) -> String {
-    let url = same_repository(url);
-    let name = url.rsplit(['/', ':']).next().unwrap_or_default();
-    let is_plain = |c: &char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_');
-    let name: String = name.chars().filter(is_plain).take(40).collect();
-    format!("{name}-{}", &sha256::hex(url.as_bytes())[..12])
-}
-
-fn checkout_name(version: Version, commit: &str) -> String {
-    // The commit can come from a file that somebody has written.
-    let commit: String = commit
-        .chars()
-        .filter(char::is_ascii_hexdigit)
-        .take(12)
-        .collect();
-    format!("{version}-{commit}")
-}
-
-fn cache_problem(place: &Path, error: &io::Error) -> Problem {
-    Problem::Cache(place.to_owned(), error.to_string())
-}
-
-// The files.
-
-/// The hash of all files in a folder: of a list with the hash and path of each, sorted by path.
-pub fn hash_files(folder: &Path) -> io::Result<String> {
-    fn collect(
-        folder: &Path,
-        prefix: &str,
-        found: &mut BTreeMap<String, PathBuf>,
-    ) -> io::Result<()> {
-        for entry in fs::read_dir(folder)? {
-            let entry = entry?;
-            let path = format!("{prefix}{}", entry.file_name().to_string_lossy());
-            if entry.file_type()?.is_dir() {
-                collect(&entry.path(), &format!("{path}/"), found)?;
-            } else {
-                found.insert(path, entry.path());
-            }
-        }
-        Ok(())
-    }
-    let mut files = BTreeMap::new();
-    collect(folder, "", &mut files)?;
-    let mut list = String::new();
-    for (path, place) in files {
-        list.push_str(&format!("{}  {path}\n", sha256::hex(&fs::read(place)?)));
-    }
-    Ok(format!("sha256:{}", sha256::hex(list.as_bytes())))
-}
-
-/// Writes the files of a commit into a new folder. Links and other repositories inside of it are left out: they could
-/// lead anywhere.
-fn write_files(repository: &Path, commit: &str, folder: &Path) -> Get<()> {
-    let tree = run(git_in(repository).args(["ls-tree", "-r", "-z", "--full-tree", commit]))?;
-    let mut files: Vec<(String, PathBuf)> = Vec::new();
-    for entry in tree.split(|byte| *byte == 0) {
-        let entry = String::from_utf8_lossy(entry);
-        let Some((about, path)) = entry.split_once('\t') else {
-            continue;
-        };
-        let mut about = about.split(' ');
-        let (mode, kind, object) = (about.next(), about.next(), about.next());
-        let is_file = kind == Some("blob") && mode.is_some_and(|mode| mode.starts_with("100"));
-        let path = Path::new(path);
-        let is_inside = path
-            .components()
-            .all(|part| matches!(part, Component::Normal(_)));
-        if let Some(object) = object
-            && is_file
-            && is_inside
-        {
-            files.push((object.to_owned(), folder.join(path)));
-        }
-    }
-    fs::create_dir_all(folder).map_err(|error| cache_problem(folder, &error))?;
-
-    let mut child = git_in(repository)
-        .args(["cat-file", "--batch"])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| Problem::NoGit)?;
-    let (stdin, stdout) = (child.stdin.take(), child.stdout.take());
-    let objects: String = files
-        .iter()
-        .map(|(object, _)| format!("{object}\n"))
-        .collect();
-    let written = std::thread::scope(|scope| {
-        // From another thread, because `git` stops reading while nobody takes what it writes.
-        scope.spawn(move || {
-            if let Some(mut stdin) = stdin {
-                let _ = stdin.write_all(objects.as_bytes());
-            }
-        });
-        let mut output = BufReader::new(stdout.expect("it is piped"));
-        for (_, place) in &files {
-            let content = read_object(&mut output)?;
-            let folder = place.parent().unwrap_or(folder);
-            fs::create_dir_all(folder)
-                .and_then(|()| fs::write(place, content))
-                .map_err(|error| cache_problem(place, &error))?;
-        }
-        Ok(())
-    });
-    let _ = child.kill();
-    let _ = child.wait();
-    written
+    Ok(())
 }
 
 /// Reads `<object> blob <size>`, the content, and a line break.
-fn read_object(output: &mut impl BufRead) -> Get<Vec<u8>> {
+fn read_object(output: &mut impl BufRead, size: u64) -> Get<Vec<u8>> {
     let mut read = || -> io::Result<Vec<u8>> {
         let mut line = String::new();
-        output.read_line(&mut line)?;
-        let size = line
-            .trim()
-            .rsplit(' ')
-            .next()
-            .and_then(|size| size.parse().ok());
-        let size: usize = size.ok_or_else(|| io::Error::other(format!("unexpected: {line}")))?;
+        output.by_ref().take(256).read_line(&mut line)?;
+        if !line.trim_end().ends_with(&format!(" blob {size}")) {
+            let message = format!("a file can't be read: {}", show(line.trim()));
+            return Err(io::Error::other(message));
+        }
         let mut content = Vec::new();
-        output
-            .by_ref()
-            .take(size as u64 + 1)
-            .read_to_end(&mut content)?;
-        if content.pop().is_none() || content.len() != size {
+        output.by_ref().take(size + 1).read_to_end(&mut content)?;
+        if content.pop().is_none() || content.len() as u64 != size {
             return Err(io::ErrorKind::UnexpectedEof.into());
         }
         Ok(content)
@@ -338,74 +278,28 @@ fn read_object(output: &mut impl BufRead) -> Get<Vec<u8>> {
     read().map_err(|error| Problem::Git(error.to_string()))
 }
 
+/// The hash of files: of a list with the hash and path of each, sorted by path.
+#[derive(Default)]
+pub(crate) struct HashList(String);
+
+impl HashList {
+    pub fn add(&mut self, path: &str, content: &[u8]) {
+        self.0 += &format!("{}  {path}\n", sha256::hex(content));
+    }
+
+    pub fn hash(&self) -> String {
+        format!("sha256:{}", sha256::hex(self.0.as_bytes()))
+    }
+}
+
+/// Whether a text can be the name of a commit, and nothing else to `git`.
+pub(crate) fn is_object_name(text: &str) -> bool {
+    matches!(text.len(), 40 | 64) && text.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
 // The command.
 
-/// The tag for a version.
-fn find_tag(url: &str, version: Version) -> Get<String> {
-    let output = run(git().args(["ls-remote", "--tags", "--", url]))?;
-    let mut tags: BTreeMap<String, String> = BTreeMap::new();
-    for line in String::from_utf8_lossy(&output).lines() {
-        let Some((object, name)) = line.split_once('\t') else {
-            continue;
-        };
-        let name = name.strip_prefix("refs/tags/").unwrap_or(name);
-        // A tag with a message is an object of its own, and `^{}` stands for the commit behind it. It comes later.
-        let name = name.strip_suffix("^{}").unwrap_or(name);
-        tags.insert(name.to_owned(), object.to_owned());
-    }
-    let mut found = tags
-        .iter()
-        .filter(|(tag, _)| Version::of_tag(tag) == Some(version));
-    let Some((tag, commit)) = found.next() else {
-        let mut versions: Vec<Version> =
-            tags.keys().filter_map(|tag| Version::of_tag(tag)).collect();
-        versions.sort_unstable();
-        versions.dedup();
-        return Err(Problem::NoTag(versions));
-    };
-    match found.find(|(_, other)| *other != commit) {
-        Some((other, _)) => Err(Problem::TwoTags(tag.clone(), other.clone())),
-        None => Ok(tag.clone()),
-    }
-}
-
-/// Brings a commit into a repository, whether a tag still names it or not.
-fn fetch_commit(repository: &Path, url: &str, commit: &str) -> Get<()> {
-    let is_there = || {
-        let name = format!("{commit}^{{commit}}");
-        run(git_in(repository).args(["cat-file", "-e", &name])).is_ok()
-    };
-    let is_name = commit.len() >= 40 && commit.bytes().all(|b| b.is_ascii_hexdigit());
-    // Not every server gives out any commit, but all of them give out branches and tags.
-    if is_name && fetch_into(repository, url, &[commit], true).is_ok() && is_there() {
-        return Ok(());
-    }
-    let all = ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"];
-    fetch_into(repository, url, &all, false)?;
-    if is_name && is_there() {
-        return Ok(());
-    }
-    Err(Problem::CommitGone(commit.to_owned()))
-}
-
-/// `shallow`: without the history.
-fn fetch_into(repository: &Path, url: &str, what: &[&str], shallow: bool) -> Get<()> {
-    let mut command = git_in(repository);
-    command.args(["fetch", "--quiet", "--no-tags"]);
-    if shallow {
-        command.arg("--depth=1");
-    }
-    run(command.arg("--").arg(url).args(what))?;
-    Ok(())
-}
-
-fn git_in(repository: &Path) -> Command {
-    let mut command = git();
-    command.arg("--git-dir").arg(repository);
-    command
-}
-
-fn git() -> Command {
+fn git(url: &str) -> Command {
     let mut command = Command::new("git");
     // When this runs inside of a hook, `git` has told its own programs where the repository is.
     let own = |name: &OsStr| {
@@ -415,37 +309,169 @@ fn git() -> Command {
             "GIT_INDEX_FILE",
             "GIT_PREFIX",
             "GIT_COMMON_DIR",
+            "GIT_NAMESPACE",
+            "GIT_SHALLOW_FILE",
         ];
         names.iter().any(|own| name == *own)
             || name.to_str().is_some_and(|name| {
-                name.starts_with("GIT_OBJECT") || name.starts_with("GIT_ALTERNATE")
+                name.starts_with("GIT_OBJECT")
+                    || name.starts_with("GIT_ALTERNATE")
+                    || name.starts_with("GIT_TRACE")
             })
     };
     for (name, _) in env::vars_os().filter(|(name, _)| own(name)) {
         command.env_remove(name);
     }
     command
+        // Neither cleans up in the background, in a folder that is about to go, nor runs hooks of the user in it.
+        .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
+        .args(["-c", "core.hooksPath=/dev/null"])
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file")
         .env("LC_ALL", "C")
         .stdin(Stdio::null());
+    // Without these, a server that says nothing more is waited for until somebody stops it.
+    for (name, value) in [
+        ("GIT_HTTP_LOW_SPEED_LIMIT", "100"),
+        ("GIT_HTTP_LOW_SPEED_TIME", "60"),
+    ] {
+        if env::var_os(name).is_none() {
+            command.env(name, value);
+        }
+    }
+    let is_ssh = url.starts_with("ssh://") || !url.contains("://");
+    if is_ssh && uses_plain_ssh() {
+        let ssh = "ssh -oBatchMode=yes -oConnectTimeout=60 -oServerAliveInterval=30";
+        command.env("GIT_SSH_COMMAND", ssh);
+    }
     command
 }
 
-fn run(command: &mut Command) -> Get<Vec<u8>> {
-    let output = command.output().map_err(|error| match error.kind() {
+/// Whether the user hasn't chosen another program for SSH, or other options.
+fn uses_plain_ssh() -> bool {
+    static PLAIN: OnceLock<bool> = OnceLock::new();
+    *PLAIN.get_or_init(|| {
+        let has = |name| env::var_os(name).is_some_and(|value: OsString| !value.is_empty());
+        let setting = Command::new("git")
+            .args(["config", "--get", "core.sshCommand"])
+            .stdin(Stdio::null())
+            .output();
+        !has("GIT_SSH_COMMAND")
+            && !has("GIT_SSH")
+            && setting.is_ok_and(|output| output.stdout.trim_ascii().is_empty())
+    })
+}
+
+/// Runs `git` and gives what it writes. If a folder gets larger than is allowed meanwhile, it is stopped.
+pub(crate) fn run(command: &mut Command, watched: Option<(&Path, u64)>) -> Get<Vec<u8>> {
+    let mut child = command
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| cannot_start(&error))?;
+    let (stdout, stderr) = (child.stdout.take(), child.stderr.take());
+    let read = |from: Option<Box<dyn Read + Send>>, most: u64| {
+        let mut text = Vec::new();
+        if let Some(from) = from {
+            let _ = from.take(most).read_to_end(&mut text);
+        }
+        text
+    };
+    thread::scope(|scope| {
+        let output = scope.spawn(move || {
+            let text = read(stdout.map(|out| Box::new(out) as _), MOST_LISTED + 1);
+            (text.len() as u64 <= MOST_LISTED).then_some(text)
+        });
+        // The end says what went wrong, but nobody has to write megabytes for that.
+        let errors = scope.spawn(move || read(stderr.map(|out| Box::new(out) as _), 1 << 20));
+        let mut wait = Duration::from_millis(1);
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => {}
+                Err(error) => return Err(Problem::Git(error.to_string())),
+            }
+            thread::sleep(wait);
+            wait = (wait * 3 / 2).min(Duration::from_millis(100));
+            if let Some((folder, most)) = watched
+                && size_of(folder) > most
+            {
+                end(child, true);
+                let most = most >> 20;
+                return Err(Problem::Refused(format!("it sends more than {most} MB")));
+            }
+        };
+        let (output, errors) = (output.join(), errors.join());
+        let Some(output) = output.ok().flatten() else {
+            return Err(Problem::Refused("it has too many tags".into()));
+        };
+        if status.success() {
+            return Ok(output);
+        }
+        Err(Problem::Git(first_error(&errors.unwrap_or_default())))
+    })
+}
+
+/// Waits for the end, and says whether it was a good one.
+fn end(mut child: Child, stop: bool) -> bool {
+    if stop {
+        let _ = child.kill();
+    }
+    child.wait().is_ok_and(|status| status.success())
+}
+
+fn cannot_start(error: &io::Error) -> Problem {
+    match error.kind() {
         io::ErrorKind::NotFound => Problem::NoGit,
         _ => Problem::Git(error.to_string()),
-    })?;
-    if output.status.success() {
-        return Ok(output.stdout);
     }
-    let text = String::from_utf8_lossy(&output.stderr);
-    // The first line says what is wrong, and others what to try with `git`.
-    let line = text.lines().map(str::trim).find(|line| !line.is_empty());
+}
+
+/// The line that says what is wrong. Others say what to try with `git`, or come from the server.
+pub(crate) fn first_error(text: &[u8]) -> String {
+    let text = String::from_utf8_lossy(text);
+    let lines = || text.lines().map(str::trim).filter(|line| !line.is_empty());
+    let mark = |line: &&str| line.starts_with("fatal: ") || line.starts_with("error: ");
+    // What SSH says comes first, and `git` only adds that it could not read.
+    let reason = lines().find(|line| {
+        line.contains("Permission denied") || line.contains("Host key verification failed")
+    });
+    let line = reason
+        .or_else(|| lines().find(mark))
+        .or_else(|| lines().next());
     let line = line.unwrap_or("it stopped without a message");
     let line = line
         .trim_start_matches("fatal: ")
         .trim_start_matches("error: ");
-    Err(Problem::Git(line.to_owned()))
+    let plain: String = line.chars().filter(|c| !c.is_control()).take(400).collect();
+    without_password(&plain)
+}
+
+/// Takes names and passwords out of the addresses in a text.
+pub(crate) fn without_password(text: &str) -> String {
+    let mut result = String::new();
+    let mut rest = text;
+    while let Some(at) = rest.find("://") {
+        let (before, after) = rest.split_at(at + 3);
+        result.push_str(before);
+        let end = after
+            .find(|c: char| c == '/' || c.is_whitespace() || "'\"`".contains(c))
+            .unwrap_or(after.len());
+        let host = &after[..end];
+        result.push_str(host.rsplit_once('@').map_or(host, |(_, host)| host));
+        rest = &after[end..];
+    }
+    result + rest
+}
+
+/// The size of all files in a folder.
+fn size_of(folder: &Path) -> u64 {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| match entry.metadata() {
+            Ok(about) if about.is_dir() => size_of(&entry.path()),
+            Ok(about) => about.len(),
+            Err(_) => 0,
+        })
+        .sum()
 }

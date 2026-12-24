@@ -520,11 +520,18 @@ fn a_changed_cache_is_repaired() {
     folder.package("app", "1.0.0", &folder.on("charts", "1"));
     let loaded = folder.load("app");
     let file = loaded.packages[1].source.join("charts.mos");
+    // The files are only for reading, so somebody has to take trouble.
+    fs::remove_file(&file).unwrap();
     fs::write(&file, "changed").unwrap();
     let offline = folder.load_offline("app");
     assert_eq!(offline.diagnostics[0].code, "package.changed");
-    assert_eq!(codes(&folder.load("app")), []);
-    assert!(fs::read_to_string(&file).unwrap().contains("1.0.0"));
+    let loaded = folder.load("app");
+    assert_eq!(codes(&loaded), []);
+    // Others may be reading the wrong files at this moment, so the right ones are somewhere else.
+    let repaired = loaded.packages[1].source.join("charts.mos");
+    assert!(fs::read_to_string(&repaired).unwrap().contains("1.0.0"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "changed");
+    assert_eq!(codes(&folder.load_offline("app")), []);
 }
 
 #[test]
