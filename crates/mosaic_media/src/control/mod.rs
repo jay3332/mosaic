@@ -1,5 +1,7 @@
 //! Lock screens, media keys and the buttons of headphones: what they show, and what people ask for with them.
 
+#[cfg(target_vendor = "apple")]
+pub(crate) mod apple;
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 mod linux;
 #[cfg(windows)]
@@ -117,6 +119,9 @@ impl Panel for Nowhere {
 }
 
 /// The controls of one player outside the window. They belong to the thread that has the windows.
+///
+/// On a phone, they also stop what other programs play as long as this one does. A player that shall be heard together with
+/// others has no controls.
 pub struct Controls {
     panel: Box<dyn Panel>,
     told: Option<(Shown, Instant)>,
@@ -166,6 +171,8 @@ impl Drop for Controls {
 fn panel(program: Program<'_>, ask: Ask) -> Box<dyn Panel> {
     #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
     return Box::new(linux::Mpris::new(program, ask));
+    #[cfg(target_vendor = "apple")]
+    return Box::new(apple::NowPlaying::new(ask));
     #[cfg(windows)]
     if let Some(transport) = program
         .window

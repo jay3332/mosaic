@@ -501,7 +501,10 @@ dependencies = [
 name = "mosaic_media"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "libc",
+ "objc2",
+ "objc2-foundation",
  "windows-link 0.2.1",
  "windows-sys",
 ]

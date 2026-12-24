@@ -201,6 +201,8 @@ unsafe impl Send for Speaker {}
 
 impl Speaker {
     fn open(fill: impl FnOnce() -> Fill) -> Option<Self> {
+        #[cfg(not(target_os = "macos"))]
+        crate::control::apple::session::prepare();
         let description = ComponentDescription {
             kind: code(b"auou"),
             sub_kind: code(if cfg!(target_os = "macos") {
@@ -302,7 +304,10 @@ impl Speaker {
 
     #[cfg(not(target_os = "macos"))]
     fn way(&self) -> u32 {
-        0
+        let latency = crate::control::apple::session::latency();
+        // SAFETY: before anything asks for the latency, nothing is there.
+        let rate = unsafe { self.asked.as_ref() }.map_or(48000, |asked| asked.rate);
+        (latency.clamp(0.0, 2.0) * f64::from(rate)) as u32
     }
 }
 
