@@ -39,8 +39,8 @@
 //! The environment variable `MOSAIC_RENDERER` overrides what the program wants: `cpu` never uses a graphics processor, and `gpu` also uses one that
 //! is only emulated, which tests do.
 //!
-//! This is for Linux, BSD and Windows. On macOS and iOS there is no renderer for Metal yet, and on Android it was never tried, so windows there
-//! always have pixels.
+//! It paints with Metal on macOS and iOS, and with OpenGL on Linux, BSD and Windows. On Android it was never tried, so windows there always have
+//! pixels.
 
 pub use mosaic_gpu::mosaic_paint::{IRect, Painter};
 pub use mosaic_gpu::{Canvas, Stats, mosaic_paint};
@@ -65,7 +65,7 @@ pub enum Choice {
     Best,
     /// Never the graphics processor.
     Cpu,
-    /// OpenGL, even if it is emulated.
+    /// The graphics processor, even if it is emulated.
     Gpu,
 }
 
@@ -113,11 +113,7 @@ impl Graphics {
             // OpenGL has no transparent windows there.
             !options.transparent
         } else {
-            cfg!(all(
-                unix,
-                not(target_vendor = "apple"),
-                not(target_os = "android")
-            ))
+            cfg!(all(unix, not(target_os = "android")))
         };
         let wanted = match self.choice {
             Choice::Best => window::has_processor(),
