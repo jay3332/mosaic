@@ -166,14 +166,17 @@ fn words(html: &mut String, words: &Words) {
     }
 }
 
-/// A GIF of this size with one pixel in it. Browsers don't agree about the natural size of an SVG file.
+/// A GIF of this size with one pixel in it. That is the last one, because on systems of Apple the size is how far the pixels reach. Browsers don't
+/// agree about the natural size of an SVG file.
 fn picture(size: Size) -> String {
+    let (width, height) = (size.width as u16, size.height as u16);
     let mut bytes = b"GIF89a".to_vec();
-    bytes.extend((size.width as u16).to_le_bytes());
-    bytes.extend((size.height as u16).to_le_bytes());
-    bytes.extend([
-        0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2c, 0, 0, 0, 0, 1, 0, 1, 0, 0,
-    ]);
+    bytes.extend(width.to_le_bytes());
+    bytes.extend(height.to_le_bytes());
+    bytes.extend([0x80, 0, 0, 0, 0, 0, 255, 255, 255, 0x2c]);
+    bytes.extend(width.saturating_sub(1).to_le_bytes());
+    bytes.extend(height.saturating_sub(1).to_le_bytes());
+    bytes.extend([1, 0, 1, 0, 0]);
     bytes.extend([2, 2, 0x44, 1, 0, 0x3b]);
     bytes
         .iter()
