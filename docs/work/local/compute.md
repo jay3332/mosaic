@@ -1,6 +1,6 @@
 # Functions on the graphics card
-Status: working
-Updated: 2026-12-24 23:14 UTC
+Status: ready
+Updated: 2026-12-24 23:25 UTC
 Paths: as on the board: the new crate `crates/mosaic_compute`, `crates/mosaic_shader`, `crates/mosaic_gpu` where it is needed, and `Cargo.lock` as a consequence. Outside of them: `crates/mosaic_paint`, `crates/mosaic_3d`, one function in `crates/mosaic_tui`, `.github/workflows/ci.yml`, each named under *For others*
 
 ## Done
@@ -38,14 +38,14 @@ Paths: as on the board: the new crate `crates/mosaic_compute`, `crates/mosaic_sh
 | with a function that paints | 513,972 | 460,432 | 173,698 |
 | with kernels | 544,308 | 482,577 | 179,822 |
 
-So kernels add 45 kB (15 kB compressed) and `web/compute.js` with 22 kB (7 kB compressed), a function that paints adds 10 to 21 kB (4 to 9 kB compressed). A program with none of it doesn't stay the same to the byte: it grows by 0.6 to 1.7 kB, 0.3 to 0.7 kB compressed, because `Painter` has one more function and renderers ask whether there are shaders. The files for macOS are the same size to within 160 bytes, because they are filled up to whole pages.
+So kernels add 43 to 45 kB of WebAssembly (15 kB compressed) and `web/compute.js` with 22 kB (7 kB compressed), or 46 to 51 kB of code for macOS. A function that paints adds 10 to 21 kB (4 to 9 kB compressed), or 7 to 15 kB for macOS. The shaders themselves aren't counted. **A program with none of it still grows a little**, which the board doesn't want: WebAssembly by 0.6 kB, or 1.7 kB with `mosaic_gpu` (0.3 and 0.7 kB compressed), and code for macOS by 0.7 kB, or 5.4 kB with `mosaic_gpu`. `Painter` has one more function, renderers ask whether there are shaders, and `mosaic_gpu` has `Canvas::texture` and passes without colors. The files for macOS are the same size to within 160 bytes, because they are filled up to whole pages.
 
-**Speed**, measured while other work ran (load 17 to 50), so only the order of magnitude counts. One kernel with about 1000 rounds for each item, M1 Max:
+**Speed**, provisional: other work ran at the same time, with a load of 17 and more. One kernel with about 1000 rounds for each item, M1 Max, printed by the tests `lists` and `browser` of `mosaic_compute` with `--release`:
 
 | | 400,000 items on the card | The card is chosen from about |
 | --- | ---: | ---: |
 | Metal | 3 to 6 ms | 10,000 items |
-| WebGPU in Chrome | 5 to 8 ms | 3,000 items |
+| WebGPU in Chrome | about 5 ms | 1,000 to 3,000 items |
 | WebGL 2 in Chrome | 9 ms | not looked at |
 
 ## How it was tested
@@ -54,13 +54,15 @@ The interpreter is always the reference for kernels and shaders, the software re
 
 | Part | How |
 | --- | --- |
-| Kernels | 138 functions with 44,870 runs of which 277 stop, and random functions, on Metal, WebGPU, WebGL 2 and OpenGL ES 3.1 (ANGLE with SwiftShader). Long lists up to 1.5 million items, chains of kernels, cards lost at any time, the limits of loops. On WebGL not the limit of 16,777,216 rounds: a browser takes the context away after about a second |
-| Kernels and painting in one context | `tests/painting.rs`, only on Linux with Mesa, in CI |
-| Pixels and effects | 16 scenes with clips, layers, turned, in part, effects on effects, stops and refused shaders. On Metal and WebGL at most 2 of 255 off. I looked at the pictures |
+| Kernels | 138 functions with 44,870 runs of which 277 stop, and random functions, on Metal, WebGPU, WebGL 2, OpenGL ES 3.1 (ANGLE with SwiftShader), and in CI OpenGL ES 3.2 and OpenGL 4.6 of Mesa, which computes on the processor. Long lists up to 1.5 million items, chains of kernels, cards lost at any time, the limits of loops. On WebGL not the limit of 16,777,216 rounds: a browser takes the context away after about a second |
+| Kernels and painting in one context | `tests/painting.rs`, only on Linux with Mesa, in CI, with both kinds of OpenGL |
+| Pixels and effects | 16 scenes with clips, layers, turned, in part, effects on effects, stops and refused shaders. On Metal and WebGL at most 2 of 255 off. They also pass with OpenGL of Mesa in CI. I looked at the pictures |
 | Shaders for them | Metal, OpenGL 3.3 and WebGL 2, both directions of rows, every stop with its place |
 | `Canvas::texture` | 7 scenes, with a texture that was written and one that was painted on: Metal and WebGL, at most 2 of 255 off |
 | Passes without colors | The same distances as with colors, and nothing else is touched: Metal and WebGL. The pictures of `mosaic_3d` are the same as those without a card |
 | Metal's own checks | `MTL_DEBUG_LAYER=1 MTL_SHADER_VALIDATION=1` for all tests of `mosaic_gpu` and for the pictures of `mosaic_3d` |
+
+On a Mac with an M1 Max, macOS 26.3, the tests of the five crates pass, and `fmt` and `clippy` have nothing to say. In CI, the tests pass on Linux and Windows for `d50380d`. The machine for Windows has no graphics card, so only the way without one ran there.
 
 ```sh
 cargo test -p mosaic_compute -p mosaic_shader -p mosaic_gpu -p mosaic_paint -p mosaic_3d
@@ -73,9 +75,9 @@ Mistakes that this found and that are corrected: the shader for 3D materials wit
 
 **A test that expects less now.** Mesa makes `min`, `max` and `clamp` of comparisons in a way that gives NaN if one of both is NaN, where the interpreter gives the other one. GLSL allows it, and the documentation of `mosaic_shader` said that a comparison with NaN can give anything there. The tests knew that only for functions that return `bool`. Now they also leave out these three with NaN, and colors mixed with NaN or infinity, for GLSL and WGSL. With Metal nothing is left out.
 
-**Not tested:** a real graphics card other than this M1 Max; kernels on Windows and Android; phones; Safari and Firefox; a card that the system takes away by itself (the tests only simulate it, except for contexts of browsers); CUDA and HLSL, which stay text.
+**Not tested:** a real graphics card other than this M1 Max; kernels on a graphics card with Windows or Android; phones; Safari and Firefox; a card that the system takes away by itself (the tests only simulate it, except for contexts of browsers); CUDA and HLSL, which stay text.
 
-These fail in the same way on the shared branch without this work: `a_screen_reader` in `mosaic_rt` and the lints for `mosaic_interp`, both in CI; on the Mac, 10 tests of `ends` in `mosaic_tui`, and one lint for it (`manual_slice_fill`).
+These fail in the same way on the shared branch without this work: `a_screen_reader` and `services` in `mosaic_rt` and the lints for `mosaic_interp`, all in CI; on the Mac, 10 tests of `ends` in `mosaic_tui`, and one lint for it (`manual_slice_fill`). Tests in `mosaic_js` (`src/css/motion.rs`) don't compile, which this work doesn't touch.
 
 ## Questions
 
