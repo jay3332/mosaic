@@ -296,6 +296,7 @@ impl<'a> Checker<'a> {
             self.stale_lambdas();
             self.lost_changes();
             self.component_rules();
+            self.primitives();
         }
         self.index.finish();
         self.finish_diagnostics();

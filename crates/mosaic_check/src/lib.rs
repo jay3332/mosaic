@@ -26,6 +26,7 @@ mod names;
 mod needed;
 pub mod package;
 pub mod patterns;
+mod primitives;
 mod project;
 pub mod refine;
 pub mod services;

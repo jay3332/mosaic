@@ -430,6 +430,25 @@ component Name {
 }
 "#,
     ),
+    error(
+        "layout.function",
+        "The layout or drawing has no function that does it",
+        "A `draw` paints with `func paint(canvas: Canvas, size: Size)`, and a `layout` places its children with `func arrange(children: Children, limits: Limits) -> Size`. Without this function, or with another name or other parameters, nothing would be there.",
+        r#"
+draw Bar(part: Ratio, tint: Color) {
+  func painting(canvas: Canvas, size: Size) {
+    canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
+  }
+}
+"#,
+        r#"
+draw Bar(part: Ratio, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
+  }
+}
+"#,
+    ),
     warning(
         "layout.overflow",
         "The children can stick out",
