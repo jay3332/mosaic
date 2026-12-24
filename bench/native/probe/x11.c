@@ -1,9 +1,14 @@
 // Starts a program on an X display, gives it real input, and watches from outside when its window has a new picture.
+// The program doesn't know of it. BENCH in the environment says what is done:
 //
-//   x11 <program> [arguments]
+// BENCH=start   prints when the first complete picture was there, and ends
+// BENCH=idle    the same, and goes on with steps
+// BENCH=scroll  scrolls the list for 600 frames, 100 points each, prints their times, and goes on with steps
+// BENCH=type    types into the filter, prints the times per key, and ends
+// BENCH=steps   does what comes in as JSON, one line each, and answers in the same way. Ends with its input
 //
-// It writes one line of JSON when the window has settled after the start, and one for each command that it reads from
-// its input, until `close`. README.md lists the commands. mac.swift does the same on macOS.
+// Every line that it prints is `bench ` and an object in JSON. Times are in milliseconds. mac.swift does the same on
+// macOS, and what apps/appkit/shared/probe.m links into programs with AppKit and SwiftUI has the same form.
 //
 // When the window has a new picture comes from the Damage extension: that is how a compositor hears of it, so it works
 // for every toolkit, and none of them has to do anything for it. Input comes from the XTEST extension, so for the
@@ -16,33 +21,33 @@
 #include <X11/extensions/XShm.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/Xdamage.h>
-#include <ctype.h>
-#include <dirent.h>
 #include <errno.h>
 #include <poll.h>
 #include <png.h>
 #include <signal.h>
 #include <stdarg.h>
-#include <stdbool.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/ipc.h>
 #include <sys/shm.h>
 #include <sys/wait.h>
-#include <time.h>
 #include <unistd.h>
+
+#include "processes.h"
 
 // What every program shows in its window, without borders, shadows and a title bar that some draw themselves.
 enum { WIDTH = 800, HEIGHT = 600 };
 // Two pictures are the same if fewer pixels than this differ: a blinking caret doesn't count.
-enum { CARET = 100, MOST_PROCESSES = 256, MOST_PICTURES = 400, MOST_FRAMES = 100000 };
+enum { CARET = 100, MOST_PICTURES = 400, MOST_FRAMES = 100000 };
 // Everything that is drawn within this time after the last drawing belongs to the same frame.
 static const double SAME_FRAME = 0.002;
+// The input that is the same for every program.
+enum { SCROLL_FRAMES = 600, POINTS = 100, REFRESH = 60, KEYS = 10 };
+static const char *const TEXT = "red chair";
 
 typedef struct { int x, y, w, h; } Box;
 typedef unsigned Pixels[HEIGHT][WIDTH];
-typedef struct { double time; Pixels *pixels; } Picture;
+// Where the filter is in the program with the rows, and the list, without its right side, where scroll bars fade in and out.
+static const Box FIELD = { 300, 33, 0, 0 }, LIST = { 0, 96, 700, 504 };
+typedef struct { double time, processor; Pixels *pixels; } Picture;
 
 static Display *display;
 static Window root, window;
@@ -69,7 +74,7 @@ static void stop_program(void);
 static void fail(const char *format, ...) {
     va_list list;
     va_start(list, format);
-    printf("{\"error\": \"");
+    printf("bench {\"event\": \"error\", \"text\": \"");
     vprintf(format, list);
     printf("\"}\n");
     fflush(stdout);
@@ -87,40 +92,8 @@ static int ignore(Display *d, XErrorEvent *e) {
 
 // ---- The processes of the program
 
-/// All processes that belong to the program: what it started, and what is in its session.
 static int processes(pid_t *found) {
-    static struct { pid_t id, parent, session; bool ours; } all[32768];
-    int count = 0, ours = 0;
-    DIR *dir = opendir("/proc");
-    for (struct dirent *entry; (entry = readdir(dir));) {
-        if (!isdigit((unsigned char)entry->d_name[0]) || count == 32768) continue;
-        char path[300], line[1024];
-        snprintf(path, sizeof path, "/proc/%s/stat", entry->d_name);
-        FILE *file = fopen(path, "r");
-        if (!file) continue;
-        size_t length = fread(line, 1, sizeof line - 1, file);
-        fclose(file);
-        line[length] = 0;
-        // The name is in parentheses and may contain anything, so read on after the last one.
-        char *rest = strrchr(line, ')'), state;
-        int parent, group, session;
-        if (!rest || sscanf(rest + 1, " %c %d %d %d", &state, &parent, &group, &session) != 4 || state == 'Z') continue;
-        all[count].id = atoi(entry->d_name);
-        all[count].parent = parent;
-        all[count].session = session;
-        all[count].ours = all[count].id == program || session == program;
-        count++;
-    }
-    closedir(dir);
-    for (bool more = true; more;) {
-        more = false;
-        for (int i = 0; i < count; i++)
-            for (int j = 0; !all[i].ours && j < count; j++)
-                if (all[j].ours && all[i].parent == all[j].id) more = all[i].ours = true;
-    }
-    for (int i = 0; i < count && ours < MOST_PROCESSES; i++)
-        if (all[i].ours) found[ours++] = all[i].id;
-    return ours;
+    return processes_of(program, found);
 }
 
 static void stop_program(void) {
@@ -142,33 +115,7 @@ static void interrupted(int signal) {
 /// Milliseconds of processor time that all threads of all its processes have used until now.
 static double processor_time(void) {
     pid_t ids[MOST_PROCESSES];
-    int count = processes(ids);
-    double sum = 0;
-    for (int i = 0; i < count; i++) {
-        clockid_t clock;
-        struct timespec t;
-        if (!clock_getcpuclockid(ids[i], &clock) && !clock_gettime(clock, &t)) sum += t.tv_sec * 1e3 + t.tv_nsec / 1e6;
-    }
-    return sum;
-}
-
-/// Kilobytes of memory. Pages that several processes share count once.
-static void memory(double *all, double *without_files) {
-    pid_t ids[MOST_PROCESSES];
-    int count = processes(ids);
-    *all = *without_files = 0;
-    for (int i = 0; i < count; i++) {
-        char path[64], line[256];
-        snprintf(path, sizeof path, "/proc/%d/smaps_rollup", ids[i]);
-        FILE *file = fopen(path, "r");
-        if (!file) continue;
-        while (fgets(line, sizeof line, file)) {
-            long value;
-            if (sscanf(line, "Pss: %ld", &value) == 1) *all += value;
-            if (sscanf(line, "Pss_Anon: %ld", &value) == 1 || sscanf(line, "Pss_Shmem: %ld", &value) == 1) *without_files += value;
-        }
-        fclose(file);
-    }
+    return processor_time_of(ids, processes(ids));
 }
 
 // ---- The window
@@ -347,8 +294,11 @@ static int shift(Pixels before) {
 static void key(KeySym symbol) {
     KeyCode code = XKeysymToKeycode(display, symbol);
     if (!code) fail("the keyboard has no key %s", XKeysymToString(symbol));
+    KeyCode shift = symbol >= XK_A && symbol <= XK_Z ? XKeysymToKeycode(display, XK_Shift_L) : 0;
+    if (shift) XTestFakeKeyEvent(display, shift, True, CurrentTime);
     XTestFakeKeyEvent(display, code, True, CurrentTime);
     XTestFakeKeyEvent(display, code, False, CurrentTime);
+    if (shift) XTestFakeKeyEvent(display, shift, False, CurrentTime);
     XFlush(display);
 }
 
@@ -378,15 +328,34 @@ static void move(int x, int y) {
     XFlush(display);
 }
 
-// ---- What the commands do
+// ---- What is done
+
+static double begin; // when the program was started
+
+/// Writes the start of a line. The caller goes on with more names and values, and `end` closes it.
+static void say(const char *event) {
+    printf("bench {\"event\": \"%s\"", event);
+}
+
+static void end(void) {
+    printf("}\n");
+    fflush(stdout);
+}
+
+static void say_times(const char *name, const double *times, int count) {
+    printf(", \"%s\": [", name);
+    for (int i = 0; i < count; i++) times[i] < 0 ? printf("%snull", i ? ", " : "") : printf("%s%.3f", i ? ", " : "", times[i]);
+    printf("]");
+}
 
 static void start(char **command) {
-    double begin = now();
+    begin = now();
     program = fork();
     if (!program) {
         // Its own session, so that all of its processes can be found again. What it says goes to the errors of this program.
         setsid();
         for (int i = 0; i < 3; i++) signal((int[]){ SIGHUP, SIGINT, SIGTERM }[i], SIG_DFL);
+        unsetenv("BENCH");
         close(ConnectionNumber(display));
         dup2(2, 1);
         execvp(command[0], command);
@@ -412,68 +381,127 @@ static void start(char **command) {
     look = (Box){ 0, 0, WIDTH, HEIGHT };
     static Picture pictures[MOST_PICTURES];
     int count = 0;
-    double since = now(), found = since;
+    double since = now();
     // The first picture may have been there before the window was found, so look at it at once.
     drawn = true;
     frames[frame_count++] = since;
     while (now() - since < 1 || (count && is_blank(*pictures[count - 1].pixels) && now() - begin < 60)) {
         if (!drawn) listen(now() + 0.1, true);
         if (!drawn) continue;
-        double time = frames[frame_count - 1];
+        double time = frames[frame_count - 1], processor = processor_time();
         if (!take_picture() || (count && !difference(last, 1)) || count == MOST_PICTURES) continue;
         keep(last);
         // A caret that blinks must not keep this waiting.
         if (!count || difference(*pictures[count - 1].pixels, CARET) == CARET) since = time;
-        pictures[count] = (Picture){ time, malloc(sizeof(Pixels)) };
+        pictures[count] = (Picture){ time, processor, malloc(sizeof(Pixels)) };
         memcpy(pictures[count++].pixels, last, sizeof last);
     }
     if (!count) fail("no picture of the window could be taken");
     int first = 0, complete = count - 1;
     while (first < count - 1 && is_blank(*pictures[first].pixels)) first++;
     while (complete > 0 && difference(*pictures[complete - 1].pixels, CARET) < CARET) complete--;
-    printf("{\"window\": %.3f, \"first\": %.3f, \"complete\": %.3f, \"pictures\": %d, \"width\": %d, \"height\": %d}\n", (found - begin) * 1e3,
-           (pictures[first].time - begin) * 1e3, (pictures[complete].time - begin) * 1e3, count, width, height);
+    say("start");
+    printf(", \"pid\": %d, \"first\": %.3f, \"ms\": %.3f, \"cpu\": %.3f, \"frames\": %d, \"width\": %d, \"height\": %d, \"scale\": 1", program,
+           (pictures[first].time - begin) * 1e3, (pictures[complete].time - begin) * 1e3, pictures[complete].processor, complete + 1, width, height);
+    end();
     for (int i = 0; i < count; i++) free(pictures[i].pixels);
 }
 
-static void print_changes(double begin, Changes c, double used) {
-    if (c.changes) printf("{\"first\": %.3f, \"last\": %.3f, ", (c.first - begin) * 1e3, (c.last - begin) * 1e3);
-    else printf("{\"first\": null, \"last\": null, ");
-    printf("\"changes\": %d, \"processor\": %.3f", c.changes, used);
-}
-
-/// Sends notches of a wheel at an even rate, and waits until the window has come to rest.
-static void scroll(double seconds, double rate) {
-    double used = processor_time(), begin = now();
-    frame_count = 0;
-    int count = (int)(seconds * rate);
-    for (int i = 0; i < count; i++) {
-        listen(begin + i / rate, false);
-        button(5);
+/// Turns the wheel by single notches, down and up again, and returns how many points one is.
+static double measure_notch(void) {
+    int distances[6];
+    for (int i = 0; i < 6; i++) {
+        static Pixels before;
+        memcpy(before, last, sizeof last);
+        button(i % 2 ? 4 : 5);
+        if (!settle(now(), 0.3).changes || !take_picture()) fail("the list doesn't move");
+        distances[i] = abs(shift(before));
     }
-    double end = now();
-    while (now() - (frame_count ? frames[frame_count - 1] : end) < 0.3 && now() - end < 20) listen(now() + 0.3, false);
-    printf("{\"notches\": %d, \"processor\": %.3f, \"duration\": %.3f, \"frames\": [", count, processor_time() - used, (end - begin) * 1e3);
-    for (int i = 0; i < frame_count; i++) printf(i ? ", %.3f" : "%.3f", (frames[i] - begin) * 1e3);
-    printf("]}\n");
+    for (int i = 1; i < 6; i++)
+        for (int j = i; j && distances[j] < distances[j - 1]; j--) {
+            int other = distances[j];
+            distances[j] = distances[j - 1], distances[j - 1] = other;
+        }
+    return (distances[2] + distances[3]) / 2.0;
+}
+
+/// Turns the wheel as if there was one event per refresh of a display with 60 Hz, each for 100 points. A notch isn't 100
+/// points, but another distance in every toolkit, so there are more or fewer of them, evenly spread over the same time.
+static void scroll(void) {
+    look = LIST;
+    move(LIST.x + 300, LIST.y + LIST.h / 2);
+    settle(now(), 0.3);
     if (take_picture()) keep(last);
-}
-
-static void idle(double seconds) {
-    double used = processor_time(), begin = now();
-    frame_count = 0;
-    listen(begin + seconds, false);
-    printf("{\"processor\": %.3f, \"duration\": %.3f, \"frames\": %d}\n", processor_time() - used, (now() - begin) * 1e3, frame_count);
-}
-
-static void usage(void) {
-    double all, without_files;
-    memory(&all, &without_files);
+    double notch = measure_notch();
+    if (notch < 1) fail("the list doesn't move");
+    static double processor[SCROLL_FRAMES], turned[SCROLL_FRAMES * POINTS];
     pid_t ids[MOST_PROCESSES];
-    int count = processes(ids);
-    printf("{\"memory\": %.0f, \"withoutFiles\": %.0f, \"processor\": %.3f, \"processes\": [", all * 1024, without_files * 1024, processor_time());
-    for (int i = 0; i < count; i++) printf(i ? ", %d" : "%d", ids[i]);
-    printf("]}\n");
+    int processes_there = processes(ids), notches = (int)(SCROLL_FRAMES * POINTS / notch), sent = 0;
+    listen(now(), false);
+    frame_count = 0;
+    double from = now(), used = processor_time_of(ids, processes_there);
+    for (int i = 0; i < SCROLL_FRAMES; i++) {
+        double until = from + (double)(i + 1) / REFRESH;
+        for (double next; sent < notches && (next = from + sent * notch / POINTS / REFRESH) < until; sent++) {
+            listen(next, false);
+            turned[sent] = now();
+            button(5);
+        }
+        listen(until, false);
+        double time = processor_time_of(ids, processes_there);
+        processor[i] = time - used, used = time;
+    }
+    double to = now();
+    while (now() - (frame_count ? frames[frame_count - 1] : to) < 0.3 && now() - to < 20) listen(now() + 0.3, false);
+    // The time from each notch to the next picture. It is late if a picture could have come before.
+    int late = 0;
+    for (int i = 0, f = 0; i < notches; i++) {
+        while (f < frame_count && frames[f] < turned[i]) f++;
+        turned[i] = f < frame_count ? (frames[f] - turned[i]) * 1e3 : -1;
+        late += turned[i] < 0 || turned[i] > 1.5e3 / REFRESH;
+    }
+    for (int i = 0; i < frame_count; i++) frames[i] = (frames[i] - from) * 1e3;
+    say("scroll");
+    printf(", \"ms\": %.3f, \"interval\": %.3f, \"notch\": %.1f, \"late\": %d, \"of\": %d", (to - from) * 1e3, 1e3 / REFRESH, notch, late, notches);
+    say_times("process", processor, SCROLL_FRAMES);
+    say_times("shown", turned, notches);
+    say_times("pictures", frames, frame_count);
+    end();
+}
+
+/// Types a word and deletes it again, three times, ten keys a second.
+static void type(void) {
+    int length = strlen(TEXT), all = 3 * 2 * length;
+    double processor[256], shown[256];
+    move(FIELD.x, FIELD.y);
+    settle(now(), 0.3);
+    button(1);
+    settle(now(), 0.3);
+    look = LIST;
+    if (take_picture()) keep(last);
+    listen(now() + 0.7, false);
+    double from = now(), used = processor_time();
+    for (int i = 0; i < all; i++) {
+        double sent = now(), until = from + (double)(i + 1) / KEYS;
+        int at = i % (2 * length);
+        key(at < length ? (KeySym)(unsigned char)TEXT[at] : XK_BackSpace);
+        shown[i] = -1;
+        while (now() < until) {
+            listen(until, true);
+            if (!drawn) continue;
+            double time = frames[frame_count - 1];
+            if (!take_picture() || !difference(last, 1)) continue;
+            keep(last);
+            shown[i] = (time - sent) * 1e3;
+        }
+        frame_count = 0;
+        double time = processor_time();
+        processor[i] = time - used, used = time;
+    }
+    say("type");
+    say_times("process", processor, all);
+    say_times("shown", shown, all);
+    end();
 }
 
 static void save(const char *path) {
@@ -485,9 +513,76 @@ static void save(const char *path) {
             unsigned p = pixel(x, y);
             *to++ = p >> 16, *to++ = p >> 8, *to++ = p;
         }
-    png_image file = { .version = PNG_IMAGE_VERSION, .width = WIDTH, .height = HEIGHT, .format = PNG_FORMAT_RGB };
-    if (!png_image_write_to_file(&file, path, 0, bytes, 0, NULL)) fail("%s can't be written", path);
-    printf("{\"picture\": true}\n");
+    png_image png = { .version = PNG_IMAGE_VERSION, .width = WIDTH, .height = HEIGHT, .format = PNG_FORMAT_RGB };
+    if (!png_image_write_to_file(&png, path, 0, bytes, 0, NULL)) fail("%s can't be written", path);
+}
+
+/// What follows a name in a line of JSON, as JSON.stringify writes it.
+static const char *value(const char *line, const char *name) {
+    char start[64];
+    snprintf(start, sizeof start, "\"%s\":", name);
+    const char *at = strstr(line, start);
+    return at ? at + strlen(start) : "";
+}
+
+static const char *text(const char *line, const char *name) {
+    static char found[4096];
+    if (sscanf(value(line, name), "\"%4095[^\"]", found) != 1) found[0] = 0;
+    return found;
+}
+
+static int number(const char *line, const char *name) {
+    return atoi(value(line, name));
+}
+
+/// Steps for tests: `click` and `move` with x and y, `type` with a text, `key` with a name as in X11, `wheel` with notches,
+/// down or up, `look` with x, y, width and height of the part in which changes count from now on, `picture` with a path,
+/// and `wait` with milliseconds. Points are counted from the corner of the content. Each is answered when the window has
+/// come to rest: with the time until the first and the last new picture, and for the wheel how far the picture moved up.
+static void steps(void) {
+    char line[8192];
+    while (fgets(line, sizeof line, stdin)) {
+        char what[32];
+        snprintf(what, sizeof what, "%s", text(line, "do"));
+        static Pixels before;
+        // What was drawn since the last step doesn't belong to this one.
+        listen(now(), false);
+        frame_count = 0;
+        drawn = false;
+        double from = now(), used = processor_time();
+        int moved = 0;
+        Changes c = { 0, 0, 0 };
+        if (!strcmp(what, "look")) {
+            look = (Box){ number(line, "x"), number(line, "y"), number(line, "width"), number(line, "height") };
+            if (take_picture()) keep(last);
+        } else if (!strcmp(what, "picture")) save(text(line, "path"));
+        else if (!strcmp(what, "wait")) listen(now() + number(line, "wait") / 1e3, false);
+        else if (!strcmp(what, "wheel")) {
+            int notches = number(line, "notches");
+            memcpy(before, last, sizeof last);
+            for (int i = 0; i < abs(notches); i++) button(notches > 0 ? 5 : 4);
+            c = settle(from, 0.3);
+            if (take_picture()) moved = shift(before);
+        } else {
+            if (!strcmp(what, "move")) move(number(line, "x"), number(line, "y"));
+            else if (!strcmp(what, "click")) {
+                move(number(line, "x"), number(line, "y"));
+                listen(now() + 0.05, false);
+                button(1);
+            } else if (!strcmp(what, "key")) key(XStringToKeysym(text(line, "name")));
+            else if (!strcmp(what, "type")) {
+                for (const char *letter = text(line, "text"); *letter; letter++) {
+                    key((KeySym)(unsigned char)*letter);
+                    listen(now() + 0.02, false);
+                }
+            } else fail("%s isn't a step", what);
+            c = settle(from, 0.3);
+        }
+        say("step");
+        printf(", \"cpu\": %.3f, \"changes\": %d, \"moved\": %d", processor_time() - used, c.changes, moved);
+        if (c.changes) printf(", \"first\": %.3f, \"last\": %.3f", (c.first - from) * 1e3, (c.last - from) * 1e3);
+        end();
+    }
 }
 
 /// Closes the window as a person would, and stops what is still there after two seconds.
@@ -506,11 +601,11 @@ static void finish(void) {
     }
     for (int j = 0; j < count; j++) kill(ids[j], SIGKILL);
     program = 0;
-    printf("{\"closed\": %s}\n", alive ? "false" : "true");
 }
 
 int main(int count, char **arguments) {
-    if (count < 2) return fprintf(stderr, "x11 <program> [arguments]\n"), 2;
+    const char *mode = getenv("BENCH");
+    if (count < 2 || !mode) return fprintf(stderr, "BENCH=start|idle|scroll|type|steps x11 <program> [arguments]\n"), 2;
     if (!(display = XOpenDisplay(NULL))) fail("there is no X display");
     XSetErrorHandler(ignore);
     for (int i = 0; i < 3; i++) signal((int[]){ SIGHUP, SIGINT, SIGTERM }[i], interrupted);
@@ -524,63 +619,9 @@ int main(int count, char **arguments) {
     XSelectInput(display, root, SubstructureNotifyMask | PropertyChangeMask);
     XSync(display, False);
     start(arguments + 1);
-    fflush(stdout);
-
-    char line[4096], text[4096];
-    while (program && fgets(line, sizeof line, stdin)) {
-        line[strcspn(line, "\n")] = 0;
-        int x, y, w, h, notches;
-        double seconds, rate, used = processor_time(), begin = now();
-        frame_count = 0;
-        // What was drawn since the last command doesn't belong to this one.
-        listen(begin, false);
-        frame_count = 0;
-        drawn = false;
-        if (sscanf(line, "look %d %d %d %d", &x, &y, &w, &h) == 4) {
-            look = (Box){ x, y, w, h };
-            if (take_picture()) keep(last);
-            printf("{\"look\": true}\n");
-        } else if (sscanf(line, "move %d %d", &x, &y) == 2) {
-            move(x, y);
-            print_changes(begin, settle(begin, 0.3), processor_time() - used);
-            printf("}\n");
-        } else if (!strcmp(line, "click")) {
-            begin = now();
-            button(1);
-            Changes c = settle(begin, 0.3);
-            print_changes(begin, c, processor_time() - used);
-            printf("}\n");
-        } else if (sscanf(line, "key %s", text) == 1) {
-            KeySym symbol = XStringToKeysym(text);
-            begin = now();
-            key(symbol);
-            Changes c = settle(begin, 0.3);
-            print_changes(begin, c, processor_time() - used);
-            printf("}\n");
-        } else if (!strncmp(line, "type ", 5)) {
-            for (char *c = line + 5; *c; c++) {
-                key((KeySym)(unsigned char)*c);
-                listen(now() + 0.02, false);
-            }
-            Changes c = settle(begin, 0.3);
-            print_changes(begin, c, processor_time() - used);
-            printf("}\n");
-        } else if (sscanf(line, "wheel %d", &notches) == 1) {
-            static Pixels before;
-            memcpy(before, last, sizeof last);
-            begin = now();
-            for (int i = 0; i < abs(notches); i++) button(notches > 0 ? 5 : 4);
-            Changes c = settle(begin, 0.3);
-            print_changes(begin, c, processor_time() - used);
-            printf(", \"distance\": %d}\n", take_picture() ? shift(before) : 0);
-        } else if (sscanf(line, "scroll %lf %lf", &seconds, &rate) == 2) scroll(seconds, rate);
-        else if (sscanf(line, "idle %lf", &seconds) == 1) idle(seconds);
-        else if (!strcmp(line, "usage")) usage();
-        else if (sscanf(line, "picture %4095[^\n]", text) == 1) save(text);
-        else if (!strcmp(line, "close")) finish();
-        else fail("%s isn't a command", line);
-        fflush(stdout);
-    }
-    stop_program();
+    if (!strcmp(mode, "type")) type();
+    if (!strcmp(mode, "scroll")) scroll();
+    if (strcmp(mode, "start") && strcmp(mode, "type")) steps();
+    finish();
     return 0;
 }

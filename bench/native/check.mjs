@@ -7,7 +7,7 @@ export const rows = build(10000, (id, label) => ({ id, label }));
 export const matching = text => rows.filter(row => row.label.includes(text));
 /** The part of the window with the list, its first row, and the height of a row. */
 export const list = { y: 96, height: 504, row: 32 };
-export const typed = 'tall blue';
+const typed = 'red chair';
 
 class User {
   constructor(program, path, best) {
@@ -26,15 +26,14 @@ class User {
   }
 
   async look() {
-    await this.program.send(`picture ${this.path}`);
+    await this.program.send({ do: 'picture', path: this.path });
     return this.lines = readText(this.path);
   }
 
   async click(x, y) {
-    await this.program.send(`move ${Math.round(x)} ${Math.round(y)}`);
-    await this.program.send('click');
+    await this.program.send({ do: 'click', x: Math.round(x), y: Math.round(y) });
     // Buttons that change their color slowly must be done with it before the next picture.
-    await this.program.send('idle 0.3');
+    await this.program.send({ do: 'wait', wait: 300 });
   }
 
   /** Clicks on a word, in the line that `where` accepts. */
@@ -45,11 +44,11 @@ class User {
   }
 
   async type(text) {
-    await this.program.send(`type ${text}`);
+    await this.program.send({ do: 'type', text });
   }
 
   async press(key, times = 1) {
-    for (let i = 0; i < times; i++) await this.program.send(`key ${key}`);
+    for (let i = 0; i < times; i++) await this.program.send({ do: 'key', name: key });
   }
 }
 
@@ -169,8 +168,10 @@ export function scrolled(lines, fail) {
 async function rowsProgram(user) {
   const expect = async (text, after) => {
     await user.look();
-    const wanted = matching(text), count = user.lines.find(line => line.y < list.y && /\d+ of/.test(line.text))?.text ?? 'nothing';
-    if (!count.includes(`${wanted.length} of ${rows.length}`)) user.fail(`it said "${count}" instead of "${wanted.length} of ${rows.length}" ${after}`);
+    const wanted = matching(text), found = user.lines.map(line => line.y < list.y && /(\w+) of (\w+)/.exec(line.text)).find(Boolean);
+    // Tesseract takes some digits for letters that look like them.
+    const count = found ? found.slice(1).map(word => word.replace(/[AOlISB]/g, letter => ({ A: 4, O: 0, l: 1, I: 1, S: 5, B: 8 })[letter])).join(' of ') : 'nothing';
+    if (count !== `${wanted.length} of ${rows.length}`) user.fail(`it said "${count}" instead of "${wanted.length} of ${rows.length}" ${after}`);
     for (let i = 0; i < 15; i++) {
       const line = user.lines.find(line => Math.abs(line.y - (list.y + (i + 0.5) * list.row)) < 8)?.text ?? '';
       const right = i < wanted.length ? `${wanted[i].id} ${wanted[i].label}` : '';
@@ -178,14 +179,14 @@ async function rowsProgram(user) {
     }
   };
   await expect('', 'at the start');
-  await user.program.send(`look 0 ${list.y} 800 ${list.height}`);
-  await user.program.send(`move 300 ${list.y + list.height / 2}`);
-  const { distance } = await user.program.send('wheel 1');
+  await user.program.send({ do: 'look', x: 0, y: list.y, width: 800, height: list.height });
+  await user.program.send({ do: 'move', x: 300, y: list.y + list.height / 2 });
+  const { moved } = await user.program.send({ do: 'wheel', notches: 1 });
   await user.look();
   const offset = scrolled(user.lines, text => user.fail(`${text} after scrolling`));
-  if (Math.abs(offset - distance) > 4) user.fail(`the picture moved by ${distance} and the rows by ${offset}`);
+  if (Math.abs(offset - moved) > 4) user.fail(`the picture moved by ${moved} and the rows by ${offset}`);
   user.keep();
-  await user.program.send('wheel -3');
+  await user.program.send({ do: 'wheel', notches: -3 });
   await expect('', 'after going back to the start');
 
   await user.click(300, 33);
@@ -196,11 +197,15 @@ async function rowsProgram(user) {
   await user.press('BackSpace', typed.length - 1);
   await expect(typed[0], `after going back to "${typed[0]}"`);
 
-  await user.program.send(`move 300 ${list.y + list.height / 2}`);
-  await user.program.send('wheel 40');
+  await user.program.send({ do: 'move', x: 300, y: list.y + list.height / 2 });
+  await user.program.send({ do: 'wheel', notches: 40 });
   await user.click(300, 33);
   await user.press('BackSpace');
   await expect('', 'after emptying the field in a list that was scrolled, which should go back to its start');
+  await user.type('BLUE');
+  await expect('blue', 'with the filter "BLUE" in capitals');
+  await user.type('zz');
+  await expect('bluezz', 'with a filter that nothing matches');
 }
 
 const steps = { counter, todo, rows: rowsProgram };

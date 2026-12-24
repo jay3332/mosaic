@@ -8,7 +8,7 @@ export function quantile(values, part) {
   return sorted[below] + (sorted[Math.ceil(at)] - sorted[below]) * (at - below);
 }
 export const median = values => quantile(values, 0.5);
-const mean = values => values.reduce((a, b) => a + b, 0) / values.length;
+export const mean = values => values.reduce((a, b) => a + b, 0) / values.length;
 
 const digits = (value, places) => value.toLocaleString('en-US', { minimumFractionDigits: places, maximumFractionDigits: places });
 /** The median of all rounds, and behind it the lowest and the highest, so that everybody sees how far they are apart. */
@@ -18,9 +18,8 @@ function spread(values, places = 0) {
   const [low, middle, high] = [0, 0.5, 1].map(part => digits(quantile(real, part), places));
   return low === high ? middle : `${middle} <sub>${low} – ${high}</sub>`;
 }
-const megabytes = bytes => bytes / 1e6;
-/** Processor time in a second of something that took longer. */
-const perSecond = part => part && part.processor / part.duration * 1000;
+const megabytes = bytes => bytes && bytes / 1e6;
+const size = bytes => digits(megabytes(bytes), bytes < 1e6 ? 2 : 1);
 
 function table(head, lines) {
   const row = cells => `| ${cells.join(' | ')} |`;
@@ -62,53 +61,55 @@ ${measured ? `- Display: ${results.display}${results.scale ? `, ${results.scale}
 ${mac ? 'The whole program.' : `The whole program${loads ? ', and what else it loads from the system: libraries that are not part of every desktop' : ''}.`}
 
 ${table(['', ...kinds.map(kind => titles[kind]), ...loads ? [`Loaded from the system (${titles[kinds.at(-1)]})`] : []],
-    names.map(([title, name]) => [title, ...kinds.map(kind => find(name, kind)?.size ? digits(megabytes(find(name, kind).size), 1) : '–'),
+    names.map(([title, name]) => [title, ...kinds.map(kind => find(name, kind)?.size ? size(find(name, kind).size) : '–'),
       ...loads ? [find(name, kinds.at(-1))?.libraries ? digits(megabytes(Object.values(find(name, kinds.at(-1)).libraries).reduce((a, b) => a + b, 0)), 1) : '–'] : []]))}`);
   }
   if (measured) {
+    const inside = mac && programs.some(run => run.hasProbe);
+    const rows = kinds.includes('rows'), inRows = (read, places) => ['rows', read, places];
     parts.push(`## Time from the start to a picture, in ms
 
-First to one that isn't empty, then to the complete one, after which nothing appears, moves or fades any more.
+First to one that isn't empty, then to the complete one, after which nothing appears, moves or fades any more. The third is the processor time of the program until then.${inside ? " For SwiftUI and AppKit, it is the time when the program gave the picture away, which is one or two refreshes of the display before it is shown." : ''}
 
-${table(['', ...kinds.flatMap(kind => [`${titles[kind]}, first`, `${titles[kind]}, complete`])],
-    names.map(([title, name]) => [title, ...kinds.flatMap(kind => ['first', 'complete'].map(which => spread(find(name, kind)?.starts.map(start => start[which]) ?? [])))]))}`);
+${table(['', ...kinds.flatMap(kind => ['first', 'complete', 'processor'].map(what => `${titles[kind]}, ${what}`))],
+    names.map(([title, name]) => [title, ...kinds.flatMap(kind => ['first', 'ms', 'cpu'].map(which => spread(find(name, kind)?.starts.map(start => start[which]) ?? [])))]))}`);
 
     parts.push(`## Memory, in MB
 
 Of all processes of the program. ${mac ? '' : 'The columns "own" leave out files that are mapped into memory, such as code, which the system can throw away.'}
 
-${table(['', ...kinds.map(kind => `${titles[kind]}, idle`), ...kinds.includes('rows') ? ['Rows, after scrolling'] : [], ...mac ? [] : kinds.includes('rows') ? ['Rows, idle, own', 'Rows, after scrolling, own'] : [], 'Processes'],
-    names.map(([title, name]) => {
-      const take = (kind, read) => spread(find(name, kind)?.sessions.map(read) ?? [], 0), all = kinds.includes('rows');
-      return [title, ...kinds.map(kind => take(kind, one => megabytes(one.memory.memory))), ...all ? [take('rows', one => megabytes(one.memoryAfter.memory))] : [],
-        ...mac || !all ? [] : [take('rows', one => megabytes(one.memory.withoutFiles)), take('rows', one => megabytes(one.memoryAfter.withoutFiles))], take(kinds.at(-1), one => one.processes)];
-    }))}`);
-
-    parts.push(`## Processor time when idle, in ms per second
-
-${table(['', ...kinds.map(kind => titles[kind]), ...kinds.includes('rows') ? ['Rows, with a caret in the filter'] : []],
-    lines([...kinds.map(kind => [kind, one => perSecond(one.idle), 1]), ...kinds.includes('rows') ? [['rows', one => perSecond(one.caret), 1]] : []]))}`);
-  }
-  if (measured && kinds.includes('rows')) {
-    const changing = one => one.keys.filter(key => key.time !== null);
-    parts.push(`## Typing into the filter, in ms
-
-From a key to the last change of the list, only for keys that change what it shows. Processor time is the mean of them.
-
-${table(['', 'Median', '95th percentile', 'Processor time per key'], lines([
-    ['rows', one => median(changing(one).map(key => key.time)), 1],
-    ['rows', one => quantile(changing(one).map(key => key.time), 0.95), 1],
-    ['rows', one => mean(changing(one).map(key => key.processor)), 1],
+${table(['', ...kinds.map(kind => `${titles[kind]}, idle`), ...rows ? ['Rows, after scrolling'] : [], ...mac || !rows ? [] : ['Rows, idle, own', 'Rows, after scrolling, own'], 'Processes'], lines([
+    ...kinds.map(kind => [kind, one => megabytes(one.idle.memory)]), ...rows ? [inRows(one => megabytes(one.scroll.memory))] : [],
+    ...mac || !rows ? [] : [inRows(one => megabytes(one.idle.own)), inRows(one => megabytes(one.scroll.own))], [kinds.at(-1), one => one.idle.processes],
   ]))}`);
-    parts.push(`## Scrolling
 
-With as many notches of the wheel as are needed for ${digits(results.pace, 0)} points per second, because a notch is not the same way in every toolkit.
+    parts.push(`## When idle, per second
 
-${table(['', 'Points per second', 'Pictures per second', 'Time between pictures, median, ms', '95th percentile, ms', 'Processor time per picture, ms', 'Processor time per second, ms', 'First picture after a single notch, ms', 'A notch, points'], lines([
-    ['rows', one => one.scroll.reached && one.scroll.reached / one.scroll.duration * 1000], ['rows', one => one.scroll.perSecond], ['rows', one => one.scroll.median, 1], ['rows', one => one.scroll.high, 1],
-    ['rows', one => one.scroll.processor / one.scroll.frames, 1], ['rows', one => perSecond(one.scroll)],
-    ['rows', one => median(one.notches.map(notch => notch.first)), 1], ['rows', one => median(one.notches.map(notch => notch.distance))],
-  ]))}`);
+Processor time in ms, and how often ${mac ? 'the processor was woken up' : 'threads woke up'}.
+
+${table(['', ...kinds.flatMap(kind => [`${titles[kind]}, ms`, `${titles[kind]}, woken up`]), ...rows ? ['Rows, with a caret in the filter, ms'] : []],
+    lines([...kinds.flatMap(kind => [[kind, one => one.idle.cpu, 1], [kind, one => one.idle.wakeups]]), ...rows ? [inRows(one => one.idle.caret?.cpu, 1)] : []]))}`);
+
+    if (rows) {
+      parts.push(`## Typing into the filter, in ms
+
+"red chair" is typed and deleted three times, ten keys a second. Processor time is that of a key and everything that follows from it, in all threads and processes. ${inside ? 'SwiftUI and AppKit say how long their main thread was awake for a key. For the others, it is known when the list has changed on the display. These two are not the same, so they are in columns of their own.' : 'The time to the list goes from a key to the last picture in which the list changed, only for keys that change it.'}
+
+${table(['', 'Processor time per key, mean', '95th percentile', 'Until the list has changed, median', '95th percentile', 'Changes later than the next key', ...inside ? ['Main thread, median', '95th percentile'] : []], lines([
+        inRows(one => one.type.process.mean, 1), inRows(one => one.type.process.high, 1), inRows(one => one.type.shown?.median, 1), inRows(one => one.type.shown?.high, 1), inRows(one => one.type.missed),
+        ...inside ? [inRows(one => one.type.busy?.median, 1), inRows(one => one.type.busy?.high, 1)] : [],
+      ]))}`);
+
+      parts.push(`## Scrolling
+
+600 times, once per refresh of the display, the wheel goes on by 100 points.${mac ? '' : ' A notch of a wheel under X11 is another distance in every toolkit, so there are as many of them as it takes, evenly spread over the same time.'} All values in ms, but for counts and points.
+
+${table(['', 'Processor time per refresh, mean', '95th percentile', 'Pictures per second', 'Between pictures, median', '95th percentile', 'Late, %', 'Points in all', ...mac ? [] : ['A notch, points'], ...inside ? ['Main thread per refresh, median', '95th percentile'] : []], lines([
+        inRows(one => one.scroll.process.mean, 1), inRows(one => one.scroll.process.high, 1), inRows(one => one.scroll.perSecond), inRows(one => one.scroll.between?.median, 1), inRows(one => one.scroll.between?.high, 1),
+        inRows(one => one.scroll.late / one.scroll.of * 100, 1), inRows(one => one.scroll.points), ...mac ? [] : [inRows(one => one.scroll.notch)],
+        ...inside ? [inRows(one => one.scroll.busy?.median, 1), inRows(one => one.scroll.busy?.high, 1)] : [],
+      ]))}`);
+    }
   }
   return `${parts.join('\n\n')}\n`;
 }

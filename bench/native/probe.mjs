@@ -1,5 +1,5 @@
-// Starts programs through probe/x11.c or probe/mac.swift, and gives them what they need to run: a display, a session bus,
-// and a home folder of their own.
+// Starts programs and tells them, or the probe that watches them, what to do. Also gives them what they need to run: a
+// display, a session bus, and a home folder of their own.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === 'darwin';
 const work = join(here, 'build');
-const file = join(work, 'probe');
+const probe = join(work, 'probe'), counter = join(work, 'usage');
 const helpers = [];
 /** What programs get to know. Settings for proxies, Node or languages on this machine must not change what they do. */
 let environment = {};
@@ -19,15 +19,19 @@ function fail(text) {
 }
 const there = command => spawnSync('sh', ['-c', `command -v ${command}`]).status === 0;
 
-function compile() {
-  const source = join(here, 'probe', mac ? 'mac.swift' : 'x11.c');
-  if (existsSync(file) && statSync(file).mtimeMs > statSync(source).mtimeMs) return;
-  mkdirSync(work, { recursive: true });
-  const command = mac
-    ? `xcrun swiftc -O -parse-as-library -swift-version 5 -target ${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos14.0 '${source}' -o '${file}'`
-    : `cc -O2 -std=gnu17 '${source}' -o '${file}' $(pkg-config --cflags --libs x11 xext xtst xdamage xres libpng)`;
-  const { status, stderr } = spawnSync('sh', ['-c', command], { encoding: 'utf8' });
+/** Compiles something if its sources are newer than what is there. */
+function compile(sources, to, command) {
+  sources = sources.map(name => join(here, 'probe', name));
+  if (existsSync(to) && sources.every(source => statSync(to).mtimeMs > statSync(source).mtimeMs)) return;
+  const { status, stderr } = spawnSync('sh', ['-c', command(sources[0], to)], { encoding: 'utf8' });
   if (status) fail(`probe/ can't be compiled${mac ? '' : ' (apt install gcc pkg-config libx11-dev libxext-dev libxtst-dev libxdamage-dev libxres-dev libpng-dev)'}:\n${stderr}`);
+}
+
+function compileAll() {
+  mkdirSync(work, { recursive: true });
+  compile(mac ? ['usage.c'] : ['usage.c', 'processes.h'], counter, (from, to) => `cc -O2 -std=gnu17 '${from}' -o '${to}'`);
+  if (mac) compile(['mac.swift'], probe, (from, to) => `xcrun swiftc -O -parse-as-library -swift-version 5 -target ${process.arch === 'arm64' ? 'arm64' : 'x86_64'}-apple-macos14.0 '${from}' -o '${to}'`);
+  else compile(['x11.c', 'processes.h'], probe, (from, to) => `cc -O2 -std=gnu17 '${from}' -o '${to}' $(pkg-config --cflags --libs x11 xext xtst xdamage xres libpng)`);
 }
 
 /** Starts a helper that says one line when it is ready. */
@@ -43,7 +47,7 @@ function helper(command, args, descriptor) {
 
 /** Prepares everything, and says what programs are shown on. */
 export async function prepare(virtual) {
-  compile();
+  compileAll();
   for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM']) process.once(signal, () => {
     tidy();
     process.exit(1);
@@ -78,43 +82,59 @@ export function renderer() {
   return /OpenGL renderer string: (.*)/.exec(stdout ?? '')?.[1] ?? null;
 }
 
-/** A program that runs. `send` gives the probe a command and returns what it answers. */
+/** Memory in bytes and processor time in milliseconds of a program with all its processes, until now. See probe/usage.c. */
+export function usage(id) {
+  const { status, stdout, stderr } = spawnSync(counter, [String(id)], { encoding: 'utf8' });
+  if (status) fail(stderr.trim());
+  return JSON.parse(stdout);
+}
+
+/**
+ * A program that runs, in one of the modes that the header of probe/x11.c lists. The probe starts it and watches it from
+ * outside, or it is a copy that has a probe inside. Both say what they find in lines with an event.
+ */
 export class Program {
-  static async start(name, command) {
+  static async start(name, command, mode, hasProbe = false) {
     const program = new Program();
     program.name = name;
+    program.hasProbe = hasProbe;
     program.errors = '';
-    program.child = spawn(file, command, { env: environment, stdio: ['pipe', 'pipe', 'pipe'] });
+    const [file, ...args] = hasProbe ? command : [probe, ...command];
+    program.child = spawn(file, args, { env: { ...environment, BENCH: mode }, stdio: ['pipe', 'pipe', 'pipe'] });
+    program.ended = new Promise(done => {
+      program.child.once('close', done);
+      program.child.once('error', done);
+    });
     program.child.stderr.on('data', data => program.errors = (program.errors + data).slice(-4000));
     program.child.stdin.on('error', () => {});
     program.lines = createInterface({ input: program.child.stdout })[Symbol.asyncIterator]();
-    program.started = await program.answer('start');
+    program.started = await program.next('start');
+    program.id = program.started.pid ?? program.child.pid;
     return program;
   }
 
-  async answer(to) {
-    const { value, done } = await this.lines.next();
-    const reply = done ? { error: 'the probe ended' } : JSON.parse(value);
-    if (reply.error) {
-      this.stop(new Error(`${this.name}: ${reply.error} (at "${to}")${this.errors ? `\n${this.errors.trim()}` : ''}`));
+  /** What it says next, which has to be this event. */
+  async next(event) {
+    for (;;) {
+      const { value, done } = await this.lines.next();
+      if (!done && !value.startsWith('bench ')) continue;
+      const line = done ? { event: 'error', text: `it ended before "${event}"` } : JSON.parse(value.slice('bench '.length));
+      if (line.event === event) return line;
+      await this.stop();
+      throw new Error(`${this.name}: ${line.text ?? `"${line.event}" came instead of "${event}"`}${this.errors ? `\n${this.errors.trim()}` : ''}`);
     }
-    return reply;
   }
 
-  send(command) {
-    this.child.stdin.write(`${command}\n`);
-    return this.answer(command);
+  /** Does a step, and returns what came of it. */
+  send(step) {
+    this.child.stdin.write(`${JSON.stringify(step)}\n`);
+    return this.next('step');
   }
 
-  /** Ends it because of an error. */
-  stop(error) {
+  /** Ends it. The probe closes the window as a person does, once there are no more steps. */
+  stop() {
     this.child.stdin.end();
-    throw error;
-  }
-
-  async close() {
-    const reply = await this.send('close');
-    this.child.stdin.end();
-    return reply;
+    if (this.hasProbe) this.child.kill('SIGKILL');
+    return this.ended;
   }
 }

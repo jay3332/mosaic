@@ -1,4 +1,4 @@
-// Builds the same three programs with every toolkit, looks whether they do the same, and measures them from outside.
+// Builds the same three programs with every toolkit, looks whether they do the same, and measures them.
 // See README.md.
 import { spawnSync } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -7,21 +7,21 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { build, command, folder, jobs, missing, programs, toolkits } from './build.mjs';
-import { check, list, matching, scrolled, typed } from './check.mjs';
-import { prepare, Program, renderer, tidy } from './probe.mjs';
-import { median, quantile, report } from './report.mjs';
+import { check, matching, scrolled } from './check.mjs';
+import { prepare, Program, renderer, tidy, usage } from './probe.mjs';
+import { mean, median, quantile, report } from './report.mjs';
 import { canRead, readText } from './screen.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const mac = process.platform === 'darwin';
 
-const usage = `node run.mjs [options]
+const help = `node run.mjs [options]
 
   --toolkits a,b    which to compare (default: all that this machine can build)
                     ${Object.keys(toolkits).join(', ')}
   --programs a,b    counter, todo, rows (default: all)
   --only a,b        size, check, speed (default: all)
-  --samples n       times each program is measured (default 5). Its start is taken three times each
+  --samples n       rounds (default 5). In each, every program is started three times and measured once
   --jobs n          how many processes compilers may use (default: as they like)
   --virtual         use a display of its own (Xvfb), even if there is a real one. Only on Linux
   --note text       a sentence about the circumstances for the report
@@ -45,7 +45,7 @@ function choose(name, all, chosen = options[name]?.split(',') ?? all) {
   return all.filter(one => chosen.includes(one));
 }
 if (options.help) {
-  console.log(usage);
+  console.log(help);
   process.exit();
 }
 if (options.list) {
@@ -75,11 +75,11 @@ for (const name of choose('toolkits', Object.keys(toolkits))) {
     try {
       const start = performance.now();
       if (!options['no-build']) {
-        build(name, program);
+        await build(name, program);
         console.log(`${title} ${program}: built in ${Math.round((performance.now() - start) / 1000)} s`);
       }
       const started = command(name, program);
-      if (started) runs.push({ toolkit: name, title, program, name: `${title} ${program}`, command: started, starts: [], sessions: [] });
+      if (started) runs.push({ toolkit: name, title, program, name: `${title} ${program}`, command: started, hasProbe: !!toolkits[name].measured, starts: [], sessions: [] });
       else console.log(`${title} ${program}: skipped, it isn't built`);
     } catch (error) {
       problems.push(`${title} ${program} can't be built`);
@@ -126,61 +126,93 @@ function systemLibraries(processes, own) {
 /** Milliseconds that the cores of this computer have worked, for whatever program. */
 const busy = () => cpus().reduce((sum, { times: { idle, ...times } }) => sum + Object.values(times).reduce((a, b) => a + b), 0);
 const wait = seconds => new Promise(done => setTimeout(done, seconds * 1000));
-/** How fast the list should go by, in points per second. A notch moves it by another distance in every toolkit. */
-const pace = 7200;
 const reading = canRead();
 
-/** Everything that is measured in one program that has just been started. */
-async function session(run, program) {
-  const result = {};
-  const send = text => program.send(text);
+/** Starts a program in a mode, does something with it, and ends it, whatever happens. */
+async function running(run, mode, action = () => {}) {
+  const program = await Program.start(run.name, run.command, mode, run.hasProbe);
+  try {
+    return await action(program);
+  } finally {
+    await program.stop();
+  }
+}
+
+/** Numbers of a window that is hidden or has another size are worth nothing. */
+function look(run, line) {
+  if (line.visible === false) throw new Error('its window was covered');
+  if (line.active) throw new Error('it had the keyboard');
+  if (line.width !== 800 || line.height !== 600) throw new Error(`its window had ${line.width} × ${line.height} points`);
+  return line;
+}
+
+/** What the program uses per second while nothing happens. */
+async function rest(program) {
+  const before = usage(program.id), from = performance.now();
+  await wait(5);
+  const after = usage(program.id), seconds = (performance.now() - from) / 1000;
+  const wakeups = mac ? after.wakeups - before.wakeups : Object.entries(after.wakeups).reduce((sum, [thread, count]) => sum + count - (before.wakeups[thread] ?? 0), 0);
+  return { ...after, cpu: (after.cpu - before.cpu) / seconds, wakeups: wakeups / seconds };
+}
+
+const idle = run => running(run, 'idle', async program => {
   // Until scroll bars have faded away.
   await wait(5);
-  result.idle = await send('idle 5');
-  const { processes, ...memory } = await send('usage');
-  result.memory = memory;
+  const { processes, ...result } = await rest(program);
   result.processes = processes.length;
   if (!mac && !run.libraries) run.libraries = systemLibraries(processes, folder(run.toolkit, run.program));
-  if (run.program !== 'rows') return result;
-
-  // The caret blinks from here on.
-  await send('move 300 33');
-  await send('click');
-  result.caret = await send('idle 5');
-  // Without the right side of the list, where scroll bars fade in and out.
-  await send(`look 0 ${list.y} 700 ${list.height}`);
-  const visible = text => matching(text).slice(0, 15).map(row => row.id).join();
-  const steps = [...Array.from(typed, (letter, i) => [letter === ' ' ? 'space' : letter, typed.slice(0, i), typed.slice(0, i + 1)]),
-    ...Array.from(typed, (_, i) => ['BackSpace', typed.slice(0, typed.length - i), typed.slice(0, typed.length - i - 1)])];
-  result.keys = [];
-  for (const [key, before, after] of steps) {
-    const { last, processor } = await send(`key ${key}`);
-    const changes = visible(before) !== visible(after);
-    if (changes !== (last !== null)) throw new Error(`the list ${changes ? "didn't change" : 'changed'} from "${before}" to "${after}"`);
-    result.keys.push({ time: last, processor });
+  if (run.program === 'rows' && !run.hasProbe) {
+    // The caret blinks from here on.
+    await program.send({ do: 'click', x: 300, y: 33 });
+    const { cpu, wakeups } = await rest(program);
+    result.caret = { cpu, wakeups };
   }
+  return result;
+});
 
-  await send(`move 300 ${list.y + list.height / 2}`);
-  result.notches = [];
-  for (const notch of [1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1, -1]) {
-    const { first, last, processor, distance } = await send(`wheel ${notch}`);
-    if (first === null) throw new Error("the list didn't move");
-    result.notches.push({ first, last, processor, distance: Math.abs(distance) });
+const summary = values => values.length ? { mean: mean(values), median: median(values), high: quantile(values, 0.95), highest: Math.max(...values) } : null;
+
+const scroll = run => running(run, 'scroll', async program => {
+  const { event, busy, process: each, shown, pictures, ...result } = await program.next('scroll');
+  if (run.hasProbe) look(run, result);
+  result.of ??= each.length;
+  result.process = summary(each);
+  if (busy) result.busy = summary(busy);
+  if (pictures) {
+    // Lists that glide go on after the last notch, but not at full speed.
+    const steady = pictures.filter(time => time < result.ms);
+    result.between = summary(steady.slice(1).map((time, i) => time - steady[i]));
+    result.perSecond = steady.length / result.ms * 1000;
   }
-  const seconds = 3, { frames, ...scroll } = await send(`scroll ${seconds} ${pace / median(result.notches.map(notch => notch.distance))}`);
-  // Lists that glide go on after the last notch, but not at full speed.
-  const steady = frames.filter(time => time < seconds * 1000), between = steady.slice(1).map((time, i) => time - steady[i]);
-  result.scroll = { ...scroll, frames: frames.length, perSecond: steady.length / seconds, median: median(between), high: quantile(between, 0.95), highest: Math.max(...between) };
-  if (reading) {
+  if (!run.hasProbe && reading) {
     const picture = join(here, 'build', `${run.toolkit}-scrolled.png`);
-    await send(`picture ${picture}`);
-    result.scroll.reached = scrolled(readText(picture), text => { throw new Error(`${text} after scrolling`); });
+    await program.send({ do: 'picture', path: picture });
+    result.points = scrolled(readText(picture), text => { throw new Error(`${text} after scrolling`); });
     rmSync(picture);
   }
   await wait(5);
-  delete (result.memoryAfter = await send('usage')).processes;
+  const { memory, own, highest } = usage(program.id);
+  return { ...result, memory, own, highestMemory: highest };
+});
+
+/** The filter before and after each key of BENCH=type. */
+const filters = Array.from({ length: 3 }, () => [...Array.from('red chair', (_, i) => 'red chair'.slice(0, i)), ...Array.from('red chair', (_, i) => 'red chair'.slice(0, 9 - i))]).flat();
+const inWindow = filters.map(text => matching(text).slice(0, 15).map(row => row.id).join());
+
+const type = run => running(run, 'type', async program => {
+  const { process: each, busy, shown, ...line } = await program.next('type');
+  if (run.hasProbe) look(run, line);
+  const result = { process: summary(each) };
+  if (busy) result.busy = summary(busy);
+  if (shown) {
+    // Not every key changes what the window shows, but which ones do is known.
+    const changing = shown.filter((_, i) => inWindow[i] !== inWindow[(i + 1) % inWindow.length]);
+    result.shown = summary(changing.filter(time => time !== null));
+    result.missed = changing.filter(time => time === null).length;
+    result.of = changing.length;
+  }
   return result;
-}
+});
 
 function shuffle(items) {
   const result = [...items];
@@ -197,7 +229,7 @@ const results = {
   date: new Date().toISOString().slice(0, 16).replace('T', ' ') + ' UTC',
   system: `${mac ? `macOS ${ask('sw_vers', '-productVersion')}` : /PRETTY_NAME="(.*)"/.exec(existsSync('/etc/os-release') ? readFileSync('/etc/os-release', 'utf8') : '')?.[1] ?? 'Linux'}, ${release()}, ${arch()}`,
   processor: `${cpus().length} × ${cpus()[0].model.trim()}`,
-  memory: totalmem(), note: options.note ?? null, samples, pace, versions, skipped,
+  memory: totalmem(), note: options.note ?? null, samples, versions, skipped,
 };
 function ask(name, ...args) {
   return spawnSync(name, args, { encoding: 'utf8' }).stdout?.trim();
@@ -215,9 +247,14 @@ if (parts.includes('check') || parts.includes('speed')) {
     if (parts.includes('check')) {
       if (!reading) fail('Checking needs Tesseract to read what windows show (apt install tesseract-ocr, brew install tesseract), or leave it out with --only size,speed');
       for (const run of runs) {
-        const program = await Program.start(run.name, run.command);
         try {
-          await check(run.program, program, join(pictures, `${run.toolkit}-${run.program}-last.png`), join(pictures, `${run.toolkit}-${run.program}.png`));
+          if (run.hasProbe) {
+            // They have a check of their own, which asks the program instead of reading its window.
+            const { status, stdout, stderr } = spawnSync(process.execPath, [join(here, 'apps/appkit/shared/check.mjs'), '--pictures', pictures, run.toolkit, run.program], { encoding: 'utf8', env: { ...process.env, NO_BUILD: '1' } });
+            if (status) throw new Error(`${run.name}: ${stdout}${stderr}`.trim());
+          } else {
+            await running(run, 'steps', program => check(run.program, program, join(pictures, `${run.toolkit}-${run.program}-last.png`), join(pictures, `${run.toolkit}-${run.program}.png`)));
+          }
           run.right = true;
           console.log(`${run.name}: right`);
         } catch (error) {
@@ -225,7 +262,6 @@ if (parts.includes('check') || parts.includes('speed')) {
           problems.push(`${run.name} is wrong`);
           console.error(error.message);
         }
-        await program.close().catch(() => {});
       }
     }
     if (parts.includes('speed')) {
@@ -239,24 +275,22 @@ if (parts.includes('check') || parts.includes('speed')) {
         }
       };
       // The first start fills caches of files, fonts and shaders. It isn't measured.
-      for (const run of right) await attempt(run, 'at the first start', async () => (await Program.start(run.name, run.command)).close());
+      for (const run of right) await attempt(run, 'at the first start', () => running(run, 'start'));
       for (let sample = 1; sample <= samples; sample++) {
         for (const run of shuffle(right)) {
           await attempt(run, `in round ${sample}`, async () => {
-            for (let i = 1; i <= 3; i++) {
-              const program = await Program.start(run.name, run.command);
-              run.starts.push(program.started);
-              if (i === 3) run.sessions.push(await session(run, program).catch(error => program.stop(error)));
-              await program.close();
-              const before = busy();
-              await wait(1);
-              others.push((busy() - before) / 10);
-            }
+            for (let i = 0; i < 3; i++) await running(run, 'start', program => run.starts.push(look(run, program.started)));
+            const session = { idle: await idle(run) };
+            if (run.program === 'rows') Object.assign(session, { scroll: await scroll(run), type: await type(run) });
+            run.sessions.push(session);
+            const before = busy();
+            await wait(1);
+            others.push((busy() - before) / 10);
           });
         }
         console.log(`Measured ${sample} of ${samples}`);
       }
-      results.others = { median: median(others), highest: Math.max(...others) };
+      if (others.length) results.others = { median: median(others), highest: Math.max(...others) };
       results.scale = right.flatMap(run => run.starts)[0]?.scale;
     }
   } finally {

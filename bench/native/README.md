@@ -6,7 +6,7 @@ The same three programs made with several toolkits, in the way people who know e
 node run.mjs
 ```
 
-This builds everything into `dist/`, which takes a while the first time, and then measures for about an hour. It writes `results/<system>.json` for programs and `results/<system>.md` for people. It needs Node 22 and nothing from npm. On Linux it needs X11 (or Xwayland), or Xvfb when there is no display; on macOS it needs version 14. Toolkits that a machine doesn't have are skipped, and it says what to install.
+This builds everything into `dist/`, which takes a while the first time, and then measures for one to two hours. It writes `results/<system>.json` for programs and `results/<system>.md` for people. It needs Node 22 and nothing from npm. On Linux it needs X11 (or Xwayland), or Xvfb when there is no display; on macOS it needs version 14, and for SwiftUI and AppKit a Mac with Apple's processor and version 15. Toolkits that a machine doesn't have are skipped, and it says what to install.
 
 ```sh
 node run.mjs --list                                  # what can be built here, and what is missing for the rest
@@ -17,11 +17,13 @@ node run.mjs --jobs 2                                # leaves cores for others w
 node run.mjs --help
 ```
 
-**Nobody has run it on macOS yet.** The programs for SwiftUI and AppKit and `probe/mac.swift` were written without a Mac, and nobody has compiled them. A parser found no wrong syntax in them, and that is all.
+**There are no numbers here yet.** They count once they were taken three times on a computer that nobody uses, with a graphics card and a display.
+
+**`run.mjs` hasn't run on macOS yet.** The programs with SwiftUI and AppKit were built, checked and tried on a Mac with [their own scripts](apps/appkit/README.md), but before they were moved to this folder. `probe/mac.swift`, which is for the other toolkits, was never compiled. A parser found no wrong syntax in it, and that is all.
 
 ## The programs
 
-Every window has a content of 800 × 600 points. All else looks as the toolkit makes it when nobody asks for more, so buttons and fields differ. Browsers make hardly anything, so the web pages have the style sheets of `bench/web`. All programs have the same behaviour, which `check.mjs` tests with real clicks and keys, reading what the window shows.
+Every window has a content of 800 × 600 points. All else looks as the toolkit makes it when nobody asks for more, so buttons and fields differ. Browsers make hardly anything, so the web pages have the style sheets of `bench/web`. All programs have the same behaviour, which `check.mjs` tests with real clicks and keys, reading what the window shows. (SwiftUI and AppKit have [a check of their own](apps/appkit/README.md) with the same steps as `bench/web`.)
 
 - **counter** (title "Counter"): a number that starts at 0, in 40 points, a button "Less" that is disabled at 0, and a button "More", in the middle of the window, or of its upper end in the web pages.
 - **todo** ("To do"): the same as [in bench/web](../web/apps/mosaic/README.md#what-the-programs-do). A field ("What needs doing?") and "Add", which is disabled without text; spaces around it are dropped, and Enter does the same. The filters "All", "Open" and "Done", and "n left". Every item has a box, its text, "Edit" and "Delete". A click on the text is one on the box. "Edit" shows a field with the keyboard instead of the item: Enter saves, or deletes the item when nothing is left; Escape and leaving the field cancel. "Nothing here" is there when no item is shown, and "Clear done" when an item is done. The column is 520 points wide.
@@ -32,8 +34,8 @@ Every window has a content of 800 × 600 points. All else looks as the toolkit m
 | | | |
 |---|---|---|
 | `mosaic` | Mosaic | Whatever is [in `apps/mosaic`](apps/mosaic/README.md) |
-| `swiftui` | SwiftUI | `List`, which macOS makes out of a table that uses its rows again. Only for macOS |
-| `appkit` | AppKit | `NSTableView` with cells that are used again, Auto Layout, no storyboards. Only for macOS |
+| `swiftui` | SwiftUI | `LazyVStack` in a `ScrollView`. [Its README](apps/swiftui/README.md) says why not a `List`. Only for macOS |
+| `appkit` | AppKit | `NSTableView` with views that are used again, no storyboards. Only for macOS |
 | `gtk` | GTK 4 | C, with `GtkBuilder` templates and `GtkListView` over a `GtkFilterListModel`. Only for Linux |
 | `qt` | Qt Quick | QML compiled ahead of time by `qt_add_qml_module`, models in C++, Qt Quick Controls, `ListView` |
 | `flutter` | Flutter | Material, `ListView.builder` with a fixed extent |
@@ -49,29 +51,40 @@ Everything is a release build as its makers recommend it: link-time optimization
 
 ## How numbers are taken
 
-**Everything is taken from outside, and nothing in the programs is there for measuring.** Toolkits do have ways to say that a frame is done, but they mean different things: that commands were given to the graphics card, that buffers were swapped, or that the compositor has shown it. Some have none, and code for it would make a program that nobody ships. Helper processes, such as those of Electron and WebKit, would be missing too. So a small program, the probe, starts each program, gives it real input, and watches its window like a compositor does. What it does is the same for every toolkit, also for the ones that come later.
+**No program that somebody would get has anything in it for measuring.** Toolkits do have ways to say that a frame is done, but they mean different things: that commands were given to the graphics card, that buffers were swapped, or that the compositor has shown it. Some have none, and code for it would make a program that nobody ships. So another program, the probe, does it. There are two kinds:
 
-- **Input** goes to the display server, not to the program: the XTEST extension on Linux, `CGEvent` on macOS. The program can't tell it from a mouse and a keyboard.
+- **From outside**, for everything on Linux, and on macOS for all but SwiftUI and AppKit. The probe (`probe/x11.c`, `probe/mac.swift`) starts the program, gives it real input, and watches its window like a compositor does. What it does is the same for every toolkit, also for the ones that come later.
+- **From inside**, for SwiftUI and AppKit: `apps/appkit/shared/probe.m` is linked into a second copy of the program, and only that one is measured. It needs no permissions and doesn't take the keyboard and the pointer from anybody. It also knows how long the main thread was busy, which nobody can see from outside, but not when a picture was shown.
+
+Both are told what to do in the same way, give the same input, and answer in the same form (see [below](#the-probe)). Processor time and memory come from the kernel in both cases, so these can be compared across all toolkits. What only one kind knows has columns of its own in the report.
+
+What it uses:
+
+- **Input**, from outside, goes to the display server, not to the program: the XTEST extension on Linux, `CGEvent` on macOS. The program can't tell it from a mouse and a keyboard. From inside, events go to the program's own window.
 - **Pictures**: on Linux, the Damage extension tells when something was drawn into the window, which is how a compositor knows that it has something to do. What is drawn within 2 ms belongs to one picture. On macOS, ScreenCaptureKit gives every picture of the display with the time when it was shown. Then the pixels are compared, so a program that draws the same again has not changed anything. While scrolling on Linux, every drawing counts as a picture.
-- **Processor time** is that of all threads of all processes of the program, in user mode and in the kernel, from the clocks of the system (`clock_getcpuclockid`, `proc_pid_rusage`). It is finer than what `top` shows, and includes threads that have ended. The probe and the display server are not in it.
+- **Processor time and memory** are those of all processes of the program, so the helpers of Electron and WebKit are in them. `probe/usage.c` asks the kernel. The time is that of all threads, in user mode and in the kernel, and includes threads that have ended. The probe from outside and the display server are not in it. The probe inside does hardly more than write down times.
 
-What is measured, in this order:
+What is measured:
 
-- **Size**: all files of a program as a person gets it, not compressed. On Linux, the report also names the libraries it loads from the system, apart from those that every program with a window has (the C and C++ libraries, X11 and Wayland, OpenGL and Vulkan, fonts): somebody who doesn't have the toolkit has to install them.
-- **Start**: from the start of the process to the first picture that isn't empty, and to the complete one. That is the first picture that differs in fewer than 100 pixels (a caret) from the one that stays for a second. If a toolkit lets something fade in, such as the ring around a field that has the keyboard, it is complete after that. The files are in the caches of the system: each program was started once before.
-- **Memory**: the first time after 10 seconds without any input, and in `rows` again 5 seconds after scrolling. It is the proportional set size on Linux: memory that processes share is divided among them. So libraries that other programs use at the same time count less, and with few programs open, all of it counts. The report also has it without files that are mapped into memory. On macOS it is the footprint, as in Activity Monitor.
-- **Idle**: processor time in 5 seconds in which nothing happens, from 5 seconds after the last new picture on. WebKitGTK needs that long to let its scroll bar fade away. In `rows` also with the caret blinking in the filter, which is something to draw twice a second or, where it fades, all the time.
-- **Typing**: "tall blue" is typed into the filter and deleted again, one key after the other when the window has come to rest. The time goes from the key to the last picture in which the list changed. Which keys must change it is known from the data, and it is an error if the list does something else.
-- **Scrolling**: first single notches of the wheel, to learn how far one goes, because every toolkit has its own opinion. Then 3 seconds with as many notches per second as are needed for 7,200 points per second. So all have the same rows to show in the same time, and none looks fast because it moves less. That fast, there are at least 60 notches per second, so also a toolkit that doesn't glide between them has something new to show in every picture. At the end, the rows in the window are read to see that they are right, and how far the list came. Lists of Qt Quick have a highest speed and come about half as far. The report has pictures per second, how even they are, and the processor time for each.
+- **Size**: all files of a program as a person gets it, not compressed, and without a probe. On Linux, the report also names the libraries it loads from the system, apart from those that every program with a window has (the C and C++ libraries, X11 and Wayland, OpenGL and Vulkan, fonts): somebody who doesn't have the toolkit has to install them.
+- **Start**: from the start of the process to the first picture that isn't empty, and to the complete one. That is the first picture that differs in fewer than 100 pixels (a caret) from the one that stays for a second. If a toolkit lets something fade in, such as the ring around a field that has the keyboard, it is complete after that. The files are in the caches of the system: each program was started once before. From inside, it is the time when the complete picture was given to the window server, so one or two refreshes of the display are missing.
+- **Idle**: memory, processor time, and how often threads woke up, in 5 seconds in which nothing happens, from 5 seconds after the last new picture on. WebKitGTK needs that long to let its scroll bar fade away. In `rows` also with the caret blinking in the filter, which is something to draw twice a second or, where it fades, all the time. On Linux, memory is the proportional set size: memory that processes share is divided among them. So libraries that other programs use at the same time count less, and with few programs open, all of it counts. The report also has it without files that are mapped into memory. On macOS it is the footprint, as in Activity Monitor.
+- **Typing**: "red chair" is typed into the filter and deleted again, three times, ten keys a second, however long the program takes. From 10,000 rows down to 54 and back, there are easy and hard ones among them. The report has the processor time from one key to the next, and from outside also the time from a key to the last picture in which the list changed. Which keys must change what the window shows is known from the data. If no such picture came before the next key, that is counted.
+- **Scrolling**: 600 times, once per refresh of the display (60 a second on Linux), the wheel goes on by 100 points, which brings about three new rows into the window. The report has the processor time from one to the next, pictures per second and how even they are, and how many came late: more than one and a half refreshes after the wheel, or, from inside, after the one before. At the end, the rows in the window are read to see that they are right, and how far the list came.
+  - Under X11, a wheel only has notches, and how far one goes is up to the toolkit. So the probe first turns it by single ones and looks how far the picture moves. Then it sends as many as it takes for the same 60,000 points in the same 10 seconds, evenly spread. So all have the same rows to show in the same time, and none looks fast because it moves less.
+  - Lists of Qt Quick have a highest speed, so they don't come as far. The report shows it.
+- **Memory after scrolling**: 5 seconds after it.
 
-Each round starts every program three times and does everything else in the third start. The programs take turns, in another random order every round, so that a machine that gets slower or busier meets all of them. The report has the median of 5 rounds with the lowest and the highest. Between programs, it measures how busy the machine is with other things.
+Each round starts every program three times for its start, and then once for each of the others. The programs take turns, in another random order every round, so that a machine that gets slower or busier meets all of them. The report has the median of 5 rounds with the lowest and the highest. Between programs, it measures how busy the machine is with other things.
 
 ### What it takes for numbers that count
+
+Run `node run.mjs` three times, and compare the reports. If they don't agree, something of this is missing:
 
 - A computer with a graphics card and a display. Without a card, the processor paints, which is a comparison of something else: the time then goes to a software renderer, and programs that would leave work to the card pay for it. Xvfb has no refresh rate either, so programs draw as often as they like. The report warns of both.
 - Nothing else to do, the power supply connected, and no other window in front. Keep the mouse and keyboard still while it runs.
 - On Linux, a compositor that doesn't hold programs back. Variable refresh rates make intervals vary for reasons outside the program.
-- On macOS, the program with your command line needs two permissions in System Settings, Privacy & Security: Screen & System Audio Recording, and Accessibility. The probe says so if one is missing.
+- On macOS, for all but SwiftUI and AppKit, the program with your command line needs two permissions in System Settings, Privacy & Security: Screen & System Audio Recording, and Accessibility. The probe says so if one is missing.
 
 ### What it doesn't measure
 
@@ -98,33 +111,34 @@ Numbers alone would be unfair in both directions, so keep this in mind.
 ## Files
 
 ```
-apps/<toolkit>/     sources of the programs
-shared/             the rows for Rust and Swift, and the page with the rows for Electron and Tauri
+apps/<toolkit>/     sources of the programs. For SwiftUI and AppKit also how they are built, checked and measured alone
+shared/             the rows for Rust, and the page with the rows for Electron and Tauri
 build.mjs           makes dist/<toolkit>/<program>/, and knows what each toolkit needs
 check.mjs           uses programs and says whether they are right
 run.mjs             what you start
 report.mjs          writes the tables
-probe.mjs           starts the probe, the virtual display and a session bus
+probe.mjs           starts programs, the virtual display and a session bus
 probe/x11.c         the probe for Linux
 probe/mac.swift     the probe for macOS
+probe/usage.c       memory and processor time, for both. It uses probe/processes.h on Linux
 screen.mjs          reads text out of pictures of windows, with Tesseract
 results/            what was measured, on which machine
 ```
 
 After a check, `pictures/` has a picture of every program in use, and one at the end. Look at them: a program can be right and look wrong.
 
-The probe takes one command per line, and answers each with a line of JSON when the window has come to rest. Points are counted from the corner of the content, and times are in milliseconds. This makes it easy to try something by hand: `DISPLAY=:0 build/probe dist/qt/rows/rows`.
+### The probe
 
-| | |
+`BENCH` in the environment says what it does, and every line that it prints is `bench ` and an object in JSON with an `event`. Times are in milliseconds.
+
+| `BENCH=` | |
 |---|---|
-| `look x y width height` | Only changes in this part of the window count from now on |
-| `move x y`, `click` | Moves the pointer, clicks |
-| `key name`, `type text` | Presses a key, called as in X11 (`a`, `space`, `Return`, `BackSpace`, `Escape`, `End`), or types a text |
-| `wheel n` | n notches at once, down or up. Also answers by how many points the picture has moved |
-| `scroll seconds n` | n notches per second, and the time of every picture |
-| `idle seconds` | Only waits |
-| `usage` | Memory in bytes, processor time until now, and the processes |
-| `picture file` | Writes a PNG file |
-| `close` | Closes the window as a person does, and ends |
+| `start` | Prints when the first complete picture was there, and ends |
+| `idle` | The same, and stays open |
+| `scroll` | Scrolls 600 times by 100 points, prints the times, and stays open |
+| `type` | Types into the filter, prints the times per key, and ends |
+| `steps` | Does what comes in as JSON, one line each, and answers in the same way |
+
+This makes it easy to try something by hand: `BENCH=type build/probe dist/qt/rows/rows`. The steps are in the header of the function `steps` in `probe/x11.c`. Those of `probe.m` are other ones, because it finds things by what they are called for screen readers.
 
 To add a toolkit, put its programs into `apps/<name>` and say in `build.mjs` how they are built and what they need. Nothing else has to know about it. Then run `--only check` and look at the pictures.

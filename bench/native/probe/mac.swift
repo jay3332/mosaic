@@ -1,12 +1,12 @@
-// Does on macOS what x11.c does on Linux, with the same commands and answers: it starts a program, gives it real input,
-// and watches from outside when its window has a new picture.
-//
-//   mac <program> [arguments]
+// Does on macOS what x11.c does on Linux, in the same form: it starts a program, gives it real input, and watches from
+// outside when its window has a new picture. The header of x11.c says what BENCH and the steps are.
 //
 // Pictures come from ScreenCaptureKit. It records the whole display from before the program starts, but leaves out all
 // programs that ran already, so the window can be seen from its first picture on, and nothing is ever in front of it.
 // Times are those at which the window server showed a picture. Input comes from CGEvent, so for the program it is the
 // same as that of a mouse and a keyboard. Both need a permission: see README.md.
+//
+// AppKit and SwiftUI are measured by apps/appkit/shared/probe.m instead, which needs none.
 import AppKit
 import ApplicationServices
 import CoreImage
@@ -19,6 +19,8 @@ import UniformTypeIdentifiers
 let width = 800, height = 600
 /// Two pictures are the same if fewer points than this differ: a blinking caret doesn't count.
 let caret = 100
+/// The input that is the same for every program.
+let scrollFrames = 600, points = 100, typed = "red chair", keysPerSecond = 10.0
 
 struct Failure: Error {
     let text: String
@@ -28,9 +30,14 @@ struct Failure: Error {
     }
 }
 
-func answer(_ text: String) {
-    print(text)
+/// Writes a line. The values are JSON already.
+func say(_ event: String, _ values: KeyValuePairs<String, String> = [:]) {
+    print("bench {\"event\": \"\(event)\"\(values.map { ", \"\($0.key)\": \($0.value)" }.joined())}")
     fflush(stdout)
+}
+
+func list(_ values: [String]) -> String {
+    "[\(values.joined(separator: ", "))]"
 }
 
 // ---- Time
@@ -114,20 +121,15 @@ final class Program {
         }
     }
 
-    /// Seconds of processor time that all its processes have used until now, and the bytes of memory that are theirs, which
-    /// is what Activity Monitor shows.
-    func usage(of processes: [pid_t]? = nil) -> (processor: Double, memory: UInt64) {
-        var processor = 0.0, memory: UInt64 = 0
-        for process in processes ?? self.processes() {
+    /// Seconds of processor time that all its processes have used until now.
+    func processorTime() -> Double {
+        processes().reduce(0) { sum, process in
             var info = rusage_info_v4()
             let status = withUnsafeMutablePointer(to: &info) {
                 $0.withMemoryRebound(to: rusage_info_t?.self, capacity: 1) { proc_pid_rusage(process, RUSAGE_INFO_V4, $0) }
             }
-            guard status == 0 else { continue }
-            processor += seconds(info.ri_user_time + info.ri_system_time)
-            memory += info.ri_phys_footprint
+            return status == 0 ? sum + seconds(info.ri_user_time + info.ri_system_time) : sum
         }
-        return (processor, memory)
     }
 
     /// Where the window is on the display, without its title bar.
@@ -147,8 +149,8 @@ final class Program {
         AXUIElementSetAttributeValue(AXUIElementCreateApplication(id), kAXFrontmostAttribute as CFString, kCFBooleanTrue)
     }
 
-    /// Asks it to quit, and stops it after two seconds. Returns whether it has quit by itself.
-    func close() -> Bool {
+    /// Asks it to quit, and stops it after two seconds.
+    func close() {
         let processes = self.processes()
         NSRunningApplication(processIdentifier: id)?.terminate()
         var alive = true
@@ -158,7 +160,6 @@ final class Program {
         }
         for process in processes where kill(process, 0) == 0 { kill(process, SIGKILL) }
         running = 0
-        return !alive
     }
 }
 
@@ -348,10 +349,10 @@ struct Input {
     let source = CGEventSource(stateID: .hidSystemState)
 
     func press(_ name: String) throws {
-        guard let code = keys[name] else { throw Failure("there is no key \(name)") }
+        guard let code = keys[name] ?? keys[name.lowercased()] else { throw Failure("there is no key \(name)") }
         for down in [true, false] {
             let event = CGEvent(keyboardEventSource: source, virtualKey: code, keyDown: down)
-            event?.flags = name == "End" ? .maskCommand : []
+            event?.flags = name == "End" ? .maskCommand : name.count == 1 && name != name.lowercased() ? .maskShift : []
             if name.count == 1 || name == "space" {
                 let letter = Array((name == "space" ? " " : name).utf16)
                 event?.keyboardSetUnicodeString(stringLength: letter.count, unicodeString: letter)
@@ -372,18 +373,30 @@ struct Input {
         }
     }
 
+    /// Moves on by some points, as a touchpad does.
+    func scroll(_ points: Int) {
+        CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 1, wheel1: Int32(-points), wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
+    }
+
     /// One notch of a wheel, down or up.
     func notch(down: Bool) {
         CGEvent(scrollWheelEvent2Source: source, units: .line, wheelCount: 1, wheel1: down ? -1 : 1, wheel2: 0, wheel3: 0)?.post(tap: .cghidEventTap)
     }
 }
 
-// ---- Commands
+// ---- What is done
 
 struct Changes {
     var first: Double?
     var last: Double?
     var count = 0
+}
+
+/// A step for tests. The header of x11.c says what there is.
+struct Step: Decodable {
+    let `do`: String
+    var x: Int?, y: Int?, width: Int?, height: Int?, notches: Int?, wait: Double?
+    var text: String?, name: String?, path: String?
 }
 
 final class Session {
@@ -395,7 +408,6 @@ final class Session {
     /// The last picture that was different there, and the last of all.
     var last: Pixels
     var newest: Pixels
-    var pointer = CGPoint.zero
 
     init(_ command: [String], on screen: Screen) throws {
         self.screen = screen
@@ -403,7 +415,7 @@ final class Session {
         self.program = program
         screen.find = { program.place() }
         let box = Box()
-        var pictures: [Frame] = [], since = program.begin, isActive = false
+        var pictures: [Frame] = [], processor: [Double] = [], since = program.begin, isActive = false
         while pictures.isEmpty || now() - since < 1 || (isBlank(pictures.last!.pixels) && now() - program.begin < 60) {
             guard program.isAlive else { throw Failure("the program ended before its window was there") }
             if pictures.isEmpty && now() - program.begin > 60 { throw Failure("the program has no window after 60 seconds") }
@@ -417,6 +429,7 @@ final class Session {
             // A caret that blinks must not keep this waiting.
             if changed == caret { since = frame.time }
             pictures.append(frame)
+            processor.append(program.processorTime())
         }
         let settled = pictures.last!.pixels
         last = settled
@@ -425,8 +438,10 @@ final class Session {
         var complete = pictures.count - 1
         while complete > 0 && difference(pictures[complete - 1].pixels, settled, in: box, most: caret) < caret { complete -= 1 }
         screen.findAgain()
-        let times = [0, first, complete].map { milliseconds(pictures[$0].time - program.begin) }
-        answer("{\"window\": \(times[0]), \"first\": \(times[1]), \"complete\": \(times[2]), \"pictures\": \(pictures.count), \"width\": \(width), \"height\": \(height), \"scale\": \(screen.scale)}")
+        say("start", [
+            "pid": "\(program.id)", "first": milliseconds(pictures[first].time - program.begin), "ms": milliseconds(pictures[complete].time - program.begin),
+            "cpu": milliseconds(processor[complete]), "frames": "\(complete + 1)", "width": "\(width)", "height": "\(height)", "scale": "\(screen.scale)",
+        ])
     }
 
     /// Whether the picture has something new in the part that counts.
@@ -460,80 +475,109 @@ final class Session {
         return changes
     }
 
-    /// Does something, and says when the picture has changed.
-    private func measure(_ action: () throws -> Void, more: () -> String = { "" }) throws {
-        let used = program.usage().processor, begin = now()
-        try action()
-        let changes = try settle(begin), processor = program.usage().processor - used
-        let times = [changes.first, changes.last].map { $0.map { milliseconds($0 - begin) } ?? "null" }
-        answer("{\"first\": \(times[0]), \"last\": \(times[1]), \"changes\": \(changes.count), \"processor\": \(milliseconds(processor))\(more())}")
-    }
-
-    /// Sends notches of a wheel at an even rate, and waits until the window has come to rest.
-    private func scroll(_ length: Double, _ rate: Double) throws {
-        let used = program.usage().processor, begin = now(), count = Int(length * rate)
-        var times: [Double] = []
-        for i in 0..<count {
-            times += try listen(until: begin + Double(i) / rate)
-            input.notch(down: true)
+    /// One event of the wheel per refresh of the display, 100 points each.
+    func scroll() throws {
+        look = Box(x: 0, y: 96, w: 700, h: 504)
+        input.move(to: try screen.onDisplay(300, 348))
+        _ = try settle(now())
+        last = newest
+        let refresh = CGDisplayCopyDisplayMode(CGMainDisplayID())?.refreshRate ?? 0, interval = 1 / (refresh > 0 ? refresh : 60)
+        var times: [Double] = [], sent: [Double] = [], processor: [Double] = [], used = program.processorTime()
+        let begin = now()
+        for i in 0..<scrollFrames {
+            sent.append(now())
+            input.scroll(points)
+            times += try listen(until: begin + Double(i + 1) * interval)
+            let time = program.processorTime()
+            processor.append(time - used)
+            used = time
         }
         let end = now()
         while now() - (times.last ?? end) < 0.3 && now() - end < 20 { times += try listen(until: now() + 0.3) }
-        let processor = program.usage().processor - used
-        answer("{\"notches\": \(count), \"processor\": \(milliseconds(processor)), \"duration\": \(milliseconds(end - begin)), \"frames\": [\(times.map { milliseconds($0 - begin) }.joined(separator: ", "))]}")
+        // The time from each event to the next picture. It is late if a picture could have come before.
+        var next = 0
+        let shown = sent.map { time -> Double? in
+            while next < times.count && times[next] < time { next += 1 }
+            return next < times.count ? times[next] - time : nil
+        }
+        let late = shown.filter { ($0 ?? .infinity) > 1.5 * interval }.count
+        let waited = shown.map { time -> String in time.map(milliseconds) ?? "null" }, pictures = times.map { milliseconds($0 - begin) }
+        say("scroll", [
+            "ms": milliseconds(end - begin), "interval": milliseconds(interval), "notch": "\(points)",
+            "late": "\(late)", "of": "\(sent.count)",
+            "process": list(processor.map(milliseconds)), "shown": list(waited), "pictures": list(pictures),
+        ])
     }
 
-    /// Follows a command. Returns false after the last one.
-    func follow(_ line: String) throws -> Bool {
-        let words = line.split(separator: " ", maxSplits: 1).map { String($0) }
-        let name = words.first ?? "", rest = words.count > 1 ? words[1] : ""
-        let numbers = rest.split(separator: " ").compactMap { Double($0) }
-        // What was drawn since the last command doesn't belong to this one.
-        _ = try listen(until: 0)
-        switch (name, numbers.count) {
-        case ("look", 4):
-            look = Box(x: Int(numbers[0]), y: Int(numbers[1]), w: Int(numbers[2]), h: Int(numbers[3]))
-            last = newest
-            answer("{\"look\": true}")
-        case ("move", 2):
-            pointer = try screen.onDisplay(Int(numbers[0]), Int(numbers[1]))
-            try measure { input.move(to: pointer) }
-        case ("click", _):
-            try measure { input.click(at: pointer) }
-        case ("key", _):
-            try measure { try input.press(rest) }
-        case ("type", _):
-            // Spaces at the start and the end count.
-            try measure {
-                for letter in line.dropFirst("type ".count) {
+    /// Types a word and deletes it again, three times, ten keys a second.
+    func type() throws {
+        let field = try screen.onDisplay(300, 33)
+        input.move(to: field)
+        _ = try settle(now())
+        input.click(at: field)
+        _ = try settle(now())
+        look = Box(x: 0, y: 96, w: 700, h: 504)
+        last = newest
+        _ = try listen(until: now() + 0.7)
+        let once = typed.map { $0 == " " ? "space" : String($0) } + typed.map { _ in "BackSpace" }
+        var shown: [Double?] = [], processor: [Double] = [], used = program.processorTime()
+        let begin = now()
+        for (i, key) in (once + once + once).enumerated() {
+            let sent = now()
+            try input.press(key)
+            shown.append(try listen(until: begin + Double(i + 1) / keysPerSecond).last.map { $0 - sent })
+            let time = program.processorTime()
+            processor.append(time - used)
+            used = time
+        }
+        let waited = shown.map { time -> String in time.map(milliseconds) ?? "null" }
+        say("type", ["process": list(processor.map(milliseconds)), "shown": list(waited)])
+    }
+
+    /// Does what comes in, one step each line, until nothing comes any more.
+    func steps() throws {
+        while let line = readLine() {
+            let step = try JSONDecoder().decode(Step.self, from: Data(line.utf8))
+            // What was drawn since the last step doesn't belong to this one.
+            _ = try listen(until: 0)
+            let before = last, used = program.processorTime(), begin = now()
+            var changes = Changes(), moved = 0
+            switch step.do {
+            case "look":
+                look = Box(x: step.x ?? 0, y: step.y ?? 0, w: step.width ?? width, h: step.height ?? height)
+                last = newest
+            case "picture":
+                try screen.save(to: step.path ?? "")
+            case "wait":
+                _ = try listen(until: begin + (step.wait ?? 0) / 1000)
+            case "move", "click":
+                let point = try screen.onDisplay(step.x ?? 0, step.y ?? 0)
+                input.move(to: point)
+                if step.do == "click" {
+                    usleep(50_000)
+                    input.click(at: point)
+                }
+                changes = try settle(begin)
+            case "key":
+                try input.press(step.name ?? "")
+                changes = try settle(begin)
+            case "type":
+                for letter in step.text ?? "" {
                     try input.press(letter == " " ? "space" : String(letter))
                     usleep(20_000)
                 }
+                changes = try settle(begin)
+            case "wheel":
+                let notches = step.notches ?? 0
+                for _ in 0..<abs(notches) { input.notch(down: notches > 0) }
+                changes = try settle(begin)
+                moved = shift(from: before, to: last, in: look)
+            default:
+                throw Failure("\(step.do) isn't a step")
             }
-        case ("wheel", 1):
-            let before = last
-            try measure({
-                for _ in 0..<abs(Int(numbers[0])) { input.notch(down: numbers[0] > 0) }
-            }, more: { ", \"distance\": \(shift(from: before, to: last, in: look))" })
-        case ("scroll", 2):
-            try scroll(numbers[0], numbers[1])
-        case ("idle", 1):
-            let used = program.usage().processor, begin = now()
-            let frames = try listen(until: begin + numbers[0]).count
-            answer("{\"processor\": \(milliseconds(program.usage().processor - used)), \"duration\": \(milliseconds(now() - begin)), \"frames\": \(frames)}")
-        case ("usage", _):
-            let processes = program.processes(), usage = program.usage(of: processes)
-            answer("{\"memory\": \(usage.memory), \"processor\": \(milliseconds(usage.processor)), \"processes\": [\(processes.map { String($0) }.joined(separator: ", "))]}")
-        case ("picture", _):
-            try screen.save(to: rest)
-            answer("{\"picture\": true}")
-        case ("close", _):
-            answer("{\"closed\": \(program.close())}")
-            return false
-        default:
-            throw Failure("\(line) isn't a command")
+            let times = [changes.first, changes.last].map { time -> String in time.map { milliseconds($0 - begin) } ?? "null" }
+            say("step", ["cpu": milliseconds(program.processorTime() - used), "changes": "\(changes.count)", "moved": "\(moved)", "first": times[0], "last": times[1]])
         }
-        return true
     }
 }
 
@@ -548,7 +592,8 @@ struct Main {
         }
         do {
             let command = Array(CommandLine.arguments.dropFirst())
-            guard !command.isEmpty else { throw Failure("mac <program> [arguments]") }
+            guard !command.isEmpty, let mode = ProcessInfo.processInfo.environment["BENCH"] else { throw Failure("BENCH=start|idle|scroll|type|steps mac <program> [arguments]") }
+            unsetenv("BENCH")
             guard CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() else {
                 throw Failure("allow the program with your command line to record the screen (System Settings, Privacy & Security, Screen & System Audio Recording), and start it again")
             }
@@ -559,19 +604,21 @@ struct Main {
             let activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "measuring")
             defer { ProcessInfo.processInfo.endActivity(activity) }
             let screen = try await Screen.start()
-            try run(command, on: screen)
+            try run(command, mode, on: screen)
         } catch {
             let text = (error as? Failure)?.text ?? error.localizedDescription
-            if let line = try? JSONEncoder().encode(["error": text]) { answer(String(decoding: line, as: UTF8.self)) }
+            if let quoted = try? JSONEncoder().encode(text) { say("error", ["text": String(decoding: quoted, as: UTF8.self)]) }
             if running > 0 { kill(running, SIGKILL) }
             exit(1)
         }
     }
 
     /// Everything here waits, which functions that are asynchronous must not.
-    static func run(_ command: [String], on screen: Screen) throws {
+    static func run(_ command: [String], _ mode: String, on screen: Screen) throws {
         let session = try Session(command, on: screen)
-        while let line = readLine(), try session.follow(line) {}
-        if running > 0 { _ = session.program.close() }
+        if mode == "type" { try session.type() }
+        if mode == "scroll" { try session.scroll() }
+        if mode != "start" && mode != "type" { try session.steps() }
+        session.program.close()
     }
 }
