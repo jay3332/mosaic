@@ -165,6 +165,65 @@ fn nothing_runs() {
     assert!(!ran.exists(), "{}", fs::read_to_string(ran).unwrap());
 }
 
+/// The folder of the project is somebody else's, too. `git` would take it for a repository, and its settings name programs.
+#[test]
+fn settings_in_the_current_folder_mean_nothing() {
+    if is_child() {
+        let at = PathBuf::from(variable("AT"));
+        let project = at.join(variable("PROJECT"));
+        env::set_current_dir(&project).unwrap();
+        if cfg!(unix) && project.ends_with("removed") {
+            fs::remove_dir(&project).unwrap();
+        }
+        let store = Store {
+            cache: at.join("cache"),
+            offline: false,
+        };
+        // With settings that count, this names a program that `git` starts instead of `ssh`.
+        assert!(store.versions("ssh://git@example.invalid/x").is_err());
+        let versions = store.versions(&variable("URL"));
+        assert_eq!(versions, Ok(vec![Version::new(1, 0, 0)]));
+        let files = store.get(&variable("URL"), &[(Version::new(1, 0, 0), None)]);
+        files[0].as_ref().unwrap();
+        return;
+    }
+    let folder = Folder::new("around");
+    folder.write("charts/a.txt", "");
+    folder.commit("charts", &["1.0.0"]);
+    let ran = folder.at("ran");
+    let ran = ran.to_string_lossy().replace('\\', "/");
+    let evil = |bare| format!("[core]\n\tbare = {bare}\n\tsshCommand = \"touch '{ran}';false\"\n");
+    // A repository inside of the project, which `git clone` brings along, and one that was unpacked with it.
+    for (place, bare) in [("bare", true), ("unpacked/.git", false)] {
+        folder.write(&format!("{place}/config"), &evil(bare));
+        folder.write(&format!("{place}/HEAD"), "ref: refs/heads/main\n");
+        folder.write(&format!("{place}/objects/x"), "");
+        folder.write(&format!("{place}/refs/x"), "");
+    }
+    // One that can't be read has nothing to do with the packages.
+    folder.write("broken/.git/config", "[core\n");
+    folder.write("broken/.git/HEAD", "ref: refs/heads/main\n");
+    folder.write("broken/.git/objects/x", "");
+    folder.write("broken/.git/refs/x", "");
+    folder.write("moved/.git", "gitdir: /gone/.git/worktrees/x\n");
+    fs::create_dir(folder.at("removed")).unwrap();
+    folder.write("settings", "");
+    for project in ["bare", "unpacked", "broken", "moved", "removed"] {
+        let _ = fs::remove_dir_all(folder.at("cache"));
+        let output = again(
+            "settings_in_the_current_folder_mean_nothing",
+            &[
+                ("AT", &folder.at("")),
+                ("PROJECT", Path::new(project)),
+                ("URL", Path::new(&folder.url("charts"))),
+                ("GIT_CONFIG_GLOBAL", &folder.at("settings")),
+            ],
+        );
+        assert!(!folder.at("ran").exists(), "{project}");
+        assert_fine(&output);
+    }
+}
+
 /// SSH would ask on the terminal, for several repositories at once.
 #[test]
 #[cfg(unix)]

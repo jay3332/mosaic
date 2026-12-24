@@ -38,6 +38,8 @@ resolver.remove(folder, &["charts"], &mut sources)?;
 
 It is a stranger's. `git` gets it with the settings of the user, so signing in just works, but nothing that belongs to a repository runs: no hooks, no filters, no submodules, no other protocols than `https`, `http`, `ssh`, `git` and `file`. It never asks for a password.
 
+The project that is built can be a stranger's, too: its `.git/config` could name programs. So `git` runs outside of it, and settings there don't count. The same holds for settings with `includeIf "gitdir:…"`.
+
 | Limit | |
 |---|---|
 | Files in a version | 20,000 |

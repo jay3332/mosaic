@@ -3,13 +3,16 @@
 //! Addresses, keys and proxies work as they do elsewhere, because it is the user's own `git` with its settings. It never
 //! asks for anything: several of them run at once, and there may be nobody who could answer.
 //!
+//! Settings of the user and the system count, but not those of the project that is built: it can be somebody else's, too, and
+//! settings can name programs. So `git` runs as if it weren't in any repository.
+//!
 //! What comes from a repository isn't trusted. Files are taken out of it byte by byte, so nothing in it can run, and
 //! filters, line endings and other settings of the user change nothing. Whatever it sends has a limit.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::{self, Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -90,6 +93,7 @@ impl<'a> Clone<'a> {
         if like.len() == 64 {
             command.arg("--object-format=sha256");
         }
+        let folder = path::absolute(&folder).map_err(|error| Problem::cache(&folder, &error))?;
         run(command.arg(&folder), None)?;
         Ok(Self { folder, url })
     }
@@ -299,12 +303,26 @@ pub(crate) fn is_object_name(text: &str) -> bool {
 
 // The command.
 
-fn git(url: &str) -> Command {
+/// `git` in no repository, whatever the current folder is.
+fn plain_git() -> Command {
+    // Nothing can be there, because our own program isn't a folder.
+    let program = env::current_exe().unwrap_or_else(|_| "/dev/null".into());
     let mut command = Command::new("git");
+    command
+        .env("GIT_DIR", program.join("no-repository"))
+        .stdin(Stdio::null());
+    // It stops at once in a folder that somebody has removed, which can only happen here.
+    if cfg!(unix) {
+        command.current_dir("/");
+    }
+    command
+}
+
+fn git(url: &str) -> Command {
+    let mut command = plain_git();
     // When this runs inside of a hook, `git` has told its own programs where the repository is.
     let own = |name: &OsStr| {
         let names = [
-            "GIT_DIR",
             "GIT_WORK_TREE",
             "GIT_INDEX_FILE",
             "GIT_PREFIX",
@@ -328,8 +346,7 @@ fn git(url: &str) -> Command {
         .args(["-c", "core.hooksPath=/dev/null"])
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file")
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null());
+        .env("LC_ALL", "C");
     // Without these, a server that says nothing more is waited for until somebody stops it.
     for (name, value) in [
         ("GIT_HTTP_LOW_SPEED_LIMIT", "100"),
@@ -352,9 +369,8 @@ fn uses_plain_ssh() -> bool {
     static PLAIN: OnceLock<bool> = OnceLock::new();
     *PLAIN.get_or_init(|| {
         let has = |name| env::var_os(name).is_some_and(|value: OsString| !value.is_empty());
-        let setting = Command::new("git")
+        let setting = plain_git()
             .args(["config", "--get", "core.sshCommand"])
-            .stdin(Stdio::null())
             .output();
         !has("GIT_SSH_COMMAND")
             && !has("GIT_SSH")
