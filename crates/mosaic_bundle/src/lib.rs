@@ -28,12 +28,13 @@ mod icon;
 mod linux;
 mod macos;
 mod program;
+mod tool;
 mod tree;
 mod windows;
 mod xml;
 mod zip;
 
-pub use android::Signing;
+pub use android::{Signing, classes_dex};
 pub use app::{App, Category, File, FileType, Permission};
 pub use error::Error;
 pub use program::{Arch, Program, System};
@@ -94,6 +95,16 @@ impl Kind {
 pub struct Options {
     /// With what packages for Android are signed.
     pub signing: Signing,
+    /// The name or the hash of a "Developer ID Application" certificate in the keychain, with which `codesign` signs for macOS. It needs a Mac
+    /// and asks Apple for the time. `-` is a signature without an identity, but with the hardened runtime that notarizing needs, to try whether
+    /// the program works with it. Without one, the signature is made here and is only good for this computer.
+    pub mac_identity: Option<String>,
+    /// The name that `notarytool store-credentials` has given to an account. With it, packages for macOS are sent to Apple to be notarized.
+    pub notary_profile: Option<String>,
+    /// The hash (SHA-1) or the name of a certificate in the user's store of Windows, with which `signtool` signs programs and installers.
+    pub windows_certificate: Option<String>,
+    /// The server that says when something was signed for Windows, so that the signature stays good when the certificate ends.
+    pub windows_timestamp: Option<String>,
     /// The folder with the programs `runtime-x86_64` and `runtime-aarch64` of the AppImage project, which start an AppImage. When one is
     /// missing, the error has the command that gets it.
     pub appimage_runtimes: PathBuf,
@@ -105,12 +116,19 @@ pub struct Options {
 }
 
 impl Default for Options {
-    /// Signs for Android with the key that the environment names, or else with a test key. Files that are kept between builds are in the
-    /// user's folder for caches.
+    /// Signs with what the environment names: `MOSAIC_MACOS_IDENTITY`, `MOSAIC_MACOS_NOTARY_PROFILE`, `MOSAIC_WINDOWS_CERTIFICATE`,
+    /// `MOSAIC_WINDOWS_TIMESTAMP`, and what [`Signing::from_env`] reads. Files that are kept between builds are in the user's folder for
+    /// caches.
     fn default() -> Options {
         let cache = cache();
+        let text = |name| var(name).map(|v| v.to_string_lossy().into_owned());
+        let server = || "http://timestamp.digicert.com".to_owned();
         Options {
             signing: Signing::from_env(&cache),
+            mac_identity: text("MOSAIC_MACOS_IDENTITY"),
+            notary_profile: text("MOSAIC_MACOS_NOTARY_PROFILE"),
+            windows_certificate: text("MOSAIC_WINDOWS_CERTIFICATE"),
+            windows_timestamp: text("MOSAIC_WINDOWS_TIMESTAMP").or_else(|| Some(server())),
             appimage_runtimes: cache,
             android_dex: None,
             // The first day of 2026.
@@ -119,8 +137,11 @@ impl Default for Options {
     }
 }
 
+fn var(name: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(name).filter(|v| !v.is_empty())
+}
+
 fn cache() -> PathBuf {
-    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty());
     let home = || var("HOME").map(PathBuf::from);
     let base = if cfg!(windows) {
         var("LOCALAPPDATA").map(PathBuf::from)
@@ -170,7 +191,7 @@ pub fn bundle(
     match kind {
         Kind::MacApp => macos::app(app, &programs, options, out),
         Kind::Dmg => macos::dmg(app, &programs, options, out),
-        Kind::Exe => windows::exe(app, &programs, out),
+        Kind::Exe => windows::exe(app, &programs, options, out),
         Kind::Msi => windows::msi(app, &programs, options, out),
         Kind::Deb => linux::deb(app, &programs, options, out),
         Kind::AppImage => linux::appimage(app, &programs, options, out),
