@@ -47,8 +47,8 @@ pub fn int_op(op: BinaryOp, ty: IntTy, a: i128, b: i128) -> Result<i128, Stop> {
     match op {
         BinaryOp::Add => fits(ty, a + b),
         BinaryOp::Sub => fits(ty, a - b),
-        // Two 64-bit factors always fit in 128 bits.
-        BinaryOp::Mul => fits(ty, a * b),
+        // Two `uint64` can have a product that doesn't even fit an `i128`.
+        BinaryOp::Mul => fits(ty, a.checked_mul(b).ok_or(Stop::Overflow)?),
         BinaryOp::Div if b == 0 => Err(Stop::DivisionByZero),
         BinaryOp::Div => fits(ty, a / b),
         BinaryOp::Rem if b == 0 => Err(Stop::DivisionByZero),
@@ -206,6 +206,11 @@ mod tests {
             Err(Stop::Overflow)
         );
         assert_eq!(int_op(BinaryOp::Rem, IntTy::I64, least, -1), Ok(0));
+        let greatest = i128::from(u64::MAX);
+        assert_eq!(
+            int_op(BinaryOp::Mul, IntTy::U64, greatest, greatest),
+            Err(Stop::Overflow)
+        );
     }
 
     #[test]

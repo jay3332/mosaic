@@ -160,6 +160,7 @@ export component Avatar {
       Text(
         name.initials(),
         hidden: true,
+        overflow: .ellipsis,
         color: raw if dark { oklch(0.90, 0.06, hue) } else { oklch(0.36, 0.09, hue) },
         font: font.label.with(size: diameter * 0.38, line: diameter * 0.5, weight: 600),
       )

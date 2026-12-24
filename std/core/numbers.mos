@@ -16,7 +16,10 @@ export extend int {
   /// -1, 0 or 1.
   func sign() -> int = if self < 0 { -1 } else if self > 0 { 1 } else { 0 }
   /// Remainder that is never negative, for wrapping positions around.
-  func modulo(by: int) -> int = ((self % by) + by) % by
+  func modulo(by: int) -> int {
+    let rest = self % by
+    return if rest >= 0 { rest } else if by < 0 { rest - by } else { rest + by }
+  }
   /// Moved to the nearest end when outside `low` to `high`.
   func clamp(low: int, high: int) -> int = max(low, min(self, high))
   /// This number `exponent` times itself. `exponent` must not be negative.
