@@ -212,6 +212,8 @@ pub(super) struct Header<'a> {
     pub sizes: Sizes,
     /// What couldn't be read.
     pub unread: Vec<Unread<'a>>,
+    /// Words in declarations and structs that should be types, and aren't.
+    pub no_types: Vec<(&'a str, At)>,
 }
 
 /// A type without names from `typedef` around it.

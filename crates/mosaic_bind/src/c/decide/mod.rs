@@ -375,7 +375,8 @@ impl<'h> Decide<'h> {
             let what = format!("nothing defines `{name}` when the program is compiled");
             out.push(Problem::new(what).hint("Write a header of your own that defines it and then includes this one, and take that."));
         }
-        if let Some(ty) = self.unread().find_map(|it| it.no_type) {
+        let mut no_types = tree.no_types.iter();
+        if let Some((ty, _)) = no_types.find(|(_, at)| self.own.contains(&at.file)) {
             let what = format!("nothing declares `{ty}`, which `{}` needs", self.header);
             out.push(Problem::new(what).hint("Write a header of your own that first includes what declares it and then this one, and take that."));
         }
