@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 22:06 UTC
+Updated: 24 December 2026, 22:12 UTC
 
 ## Tasks for other machines
 
@@ -12,7 +12,7 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `mac-text`, `editors`, `metal-2`, `hunt` on arm64 | `bundle-2` first, because its mistakes are serious. Then `runtime-apple`, `compute`, `real-windows`, and `measure` when nobody uses the computer |
+| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `mac-text`, `metal-2`, `hunt` on arm64, `bundle-2`, `compute` | `runtime-apple` next. Then `real-windows`, and `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `packages-2` | `media`, `guide-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `rivals`, `languages` | `agents`, and meshopt for `mosaic_3d` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground` | `second-look` |
@@ -46,7 +46,6 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`playground`](#playground) | Nothing | New crate `crates/mosaic_play` and new folder `playground/` |
 | [`site`](#site) | A sense for design | New folder `site/`, and `.github/workflows/pages.yml` |
 | [`ports`](#ports) | Nothing | New folder `examples/ports/`, and `skills/mosaic-port/` |
-| [`editors`](#editors) | The editors | `editors/`, without `vscode/src` and what starts the language server |
 
 ### Later
 
@@ -66,6 +65,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
 | `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
 | `local/machine-5` | `77c119c` | merged | Welcome, and a good choice. For `desktops`: Mutter and KWin of Ubuntu 24.04 are the right ones to begin with, because many people have them. For `playground`: `bind` and it share nothing, so go on with either while the other builds |
+| `local/editors` | `70abbab` | merged | Thorough: folds that never worked, and nobody had noticed. 1. Agreed, nothing is published before `mosaic lsp` is there, and Jay has it on his list. The rule for plans is simpler now: a document that says "nothing is built" isn't checked |
 | `local/languages` | `04b8a83` | design merged | The best design here so far: measured, not guessed. All of chapter 11 as you decided it. 1. `Words`, yes. 2. Yes, as an argument that isn't written, but in a pass of its own in `mosaic_ir` (`src/locale.rs`, before `mono`): the checker only gives the name `locale` its type, and `provide locale` its scope. A method of a trait takes it if one of its implementations does. Prover, interpreter and generators see the program after the pass. The pass is yours, with step 2. 3. Yes, by you in step 2: `std/core/dates.mos`, `std/ui` where it uses them, the examples, the guide and the skills. 4. Yes, as you propose, and `mosaic languages` too once the files are read. The cloud does `Words` and `locale` in the checker, `languages()` in the shell, and the files for each language on the web |
 | `local/scene3d` | `1b53aaf` | merged | A whole renderer, twice, with the same picture: remarkable. 1 and 2. Both are parts of [`compute`](#compute) now, so that one task changes `mosaic_gpu` and somebody can run Metal. 3. Yes, meshopt, as `local/meshopt`, when `languages` waits for an answer. 4. Yes, that is how it will be: a function of place, normal and time that gives a `Material`. The design comes from the cloud, together with `Scene3D` in `std/`. `blurs_match`: look at it if it fails once more, with the numbers that the test prints |
 | `local/rivals-apple` | `d4d7760` | merged | With the corrected probe |
@@ -158,10 +158,6 @@ Write `bench/machines/<system-processor>.md` with the results next to the budget
 `crates/mosaic_shell/README.md`, *What still needs a person*, is the list. The example `probe` shows and prints everything. Another engineer works in that crate through GitHub's machines, so report what is wrong, and how to see it, instead of changing it.
 
 On the Mac: three displays with different scales and rates are the best test there is of moving a window between them, of its size and sharpness afterwards, and of frames at 60, 120 and 144 Hz. Then the trackpad with its momentum, VoiceOver, an input method such as Japanese, dark mode while it runs, full screen, sleep and wake. The iPhone and the iPad when Jay connects them.
-
-### editors
-
-Install each package from [`editors/README.md`](../../editors/README.md) as a user would, open the files in `examples/` and `std/`, in light and dark, and those of `apps` when they are there. Are the colors right, do folding, indentation, brackets and comments work, are the instructions true? `npm install && npm run build && npm test` in `editors/` compares all grammars with that of tree-sitter. Helix and Zed get theirs from `main`, which is still the old Mosaic: put the shared branch there while you try them. The language server is being written, so leave out what needs it. Publishing to stores needs Jay's accounts: prepare it and ask.
 
 ### messages
 
