@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 20:03 UTC
+Updated: 24 December 2026, 20:14 UTC
 
 ## Tasks for other machines
 
@@ -13,7 +13,7 @@ Three machines take tasks now:
 | Machine | Has | Then |
 | --- | --- | --- |
 | The Mac ([`machine.md`](local/machine.md)) | `metal`, `shaders`, `safari`, `mac-text` | `signing`, `real-windows`, SwiftUI and AppKit for `rivals`, and in between `editors`. `measure` when nobody uses the computer |
-| The third ([`machine-3.md`](local/machine-3.md)), a container | `apps`, `packages`, `hunt` | `first-steps`, `guide` |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | `packages`, `hunt`, `apps` (done) | `messages`, `first-steps`, `guide` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `scene3d`, `rivals` | `languages`, `agents` |
 
 Whoever comes next takes `languages`, `agents`, `desktops` or `bind`. If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
@@ -30,7 +30,7 @@ Whoever comes next takes `languages`, `agents`, `desktops` or `bind`. If one of 
 | [`shaders`](#shaders) | A graphics card. Without one from NVIDIA, CUDA is only written and compared as text | New crate `crates/mosaic_shader` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
-| [`apps`](#apps) | Nothing | New folders in `examples/apps/` |
+| [`messages`](#messages) | Having done `apps` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
 | [`safari`](#safari) | A Mac | `tests/css/`, `docs/design/css-mapping.md` |
 | [`mac-text`](#mac-text) | A Mac | `crates/mosaic_text` |
 | [`packages`](#packages) | A network that reaches GitHub or GitLab | New crate `crates/mosaic_package`, `crates/mosaic_check/src/package`, and `Cargo.toml` of the workspace and the checker |
