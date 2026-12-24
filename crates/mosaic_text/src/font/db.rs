@@ -275,6 +275,16 @@ impl FontDb {
         self.loader = loader;
     }
 
+    /// Limits the memory for words that were shaped before, in bytes, and empties it. Laying out text with known words
+    /// is about ten times as fast. The default is 256 kB, enough for some 2,000 words, and it is only taken as words
+    /// are used. Without the feature `shaping` there is no such memory.
+    pub fn set_word_cache(&mut self, bytes: usize) {
+        #[cfg(feature = "shaping")]
+        self.shaper.set_limit(bytes);
+        #[cfg(not(feature = "shaping"))]
+        let _ = bytes;
+    }
+
     /// Changes whenever text could look different than before, because a font was added for example. Paragraphs check
     /// it by themselves; caches of whole layouts should too. Fonts that were handed out stay valid.
     pub fn generation(&self) -> u32 {

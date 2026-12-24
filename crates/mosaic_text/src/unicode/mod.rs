@@ -158,6 +158,11 @@ impl Script {
             .position(|t| *t == tag)
             .map(|i| Self(i as u8))
     }
+    /// A small number that stands for it.
+    #[cfg(feature = "shaping")]
+    pub(crate) const fn index(self) -> u8 {
+        self.0
+    }
     /// True for a script of its own, not shared, inherited or unknown.
     pub const fn is_real(self) -> bool {
         self.0 > 2

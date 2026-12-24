@@ -51,6 +51,17 @@ impl Char {
     pub const fn is_space(self) -> bool {
         self.0 & Self::SPACE != 0
     }
+    /// What shaping sees of it: the character, and whether a cluster starts with it.
+    #[cfg(feature = "shaping")]
+    pub const fn shaped(self) -> u32 {
+        self.0 & (Self::CODE | Self::CLUSTER)
+    }
+    /// U+0020 without marks on it.
+    #[cfg(feature = "shaping")]
+    pub const fn is_blank(self) -> bool {
+        const BLANK: u32 = 0x20 | Char::CLUSTER | Char::SPACE;
+        self.0 & (Self::CODE | Self::CLUSTER | Self::SPACE) == BLANK
+    }
     /// Cutting the text before it doesn't change any glyph.
     pub const fn is_safe(self) -> bool {
         self.0 & Self::SAFE != 0

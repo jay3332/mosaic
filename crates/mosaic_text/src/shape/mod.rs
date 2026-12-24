@@ -4,6 +4,8 @@
 mod complex;
 #[cfg(any(not(feature = "shaping"), test))]
 mod simple;
+#[cfg(feature = "shaping")]
+mod words;
 
 #[cfg(feature = "shaping")]
 pub(crate) use complex::Shaper;

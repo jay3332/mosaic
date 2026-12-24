@@ -17,6 +17,7 @@ mod cells;
 mod cleanup;
 mod constants;
 mod eval;
+pub mod evaluate;
 mod facts;
 mod inline;
 mod intrinsic;

@@ -5,6 +5,9 @@
 
 use std::rc::Rc;
 
+use mosaic_base::Span;
+
+use super::evaluate::Why;
 use super::intrinsic;
 use super::value::{Value, from_const, is_set};
 use crate::{
@@ -44,6 +47,12 @@ pub(super) struct Eval<'a> {
     pub tokens: Option<&'a dyn Fn(crate::TokenId) -> Option<Value>>,
     /// Work that may still be done.
     pub fuel: u64,
+    /// After [`Stop::Trap`], where the program would stop, and what that is in, innermost first.
+    pub trap: Vec<Span>,
+    /// Why it would.
+    pub why: Option<Why>,
+    /// Something was left because it depends on type arguments.
+    pub generic: bool,
     calls: u32,
 }
 
@@ -58,6 +67,9 @@ impl<'a> Eval<'a> {
             cells: &[],
             tokens: None,
             fuel,
+            trap: Vec::new(),
+            why: None,
+            generic: false,
             calls: 0,
         }
     }
@@ -92,7 +104,10 @@ impl<'a> Eval<'a> {
             return Err(Stop::Unknown);
         }
         match &func.body {
-            FuncBody::Intrinsic(name) => intrinsic::call(self, name.as_str(), args),
+            FuncBody::Intrinsic(name) => {
+                let result = intrinsic::call(self, name.as_str(), args);
+                self.explain(name.as_str(), result)
+            }
             FuncBody::Kernel(kernel) => self.call(self.program.kernels[*kernel].reference, args),
             FuncBody::Expr(body) => {
                 let mut locals = self.enter(func, captures, args)?;
@@ -102,6 +117,15 @@ impl<'a> Eval<'a> {
             }
             _ => Err(Stop::Unknown),
         }
+    }
+
+    /// Notes why a function of the library stops.
+    fn explain<T>(&mut self, name: &str, result: Result<T>) -> Result<T> {
+        if let Err(Stop::Trap) = result {
+            let is_list = name.starts_with("list.") || name.starts_with("List.");
+            self.why = Some(if is_list { Why::Outside } else { Why::Overflow });
+        }
+        result
     }
 
     fn enter(&mut self, func: &Func, captures: &[Value], args: Vec<Value>) -> Result<Locals> {
@@ -142,6 +166,14 @@ impl<'a> Eval<'a> {
     }
 
     fn expr(&mut self, e: &Expr, locals: &mut Locals) -> Result {
+        let result = self.value(e, locals);
+        if let Err(Stop::Trap) = result {
+            self.trap.push(e.span);
+        }
+        result
+    }
+
+    fn value(&mut self, e: &Expr, locals: &mut Locals) -> Result {
         self.work(1)?;
         let program = self.program;
         Ok(match &e.kind {
@@ -290,8 +322,16 @@ impl<'a> Eval<'a> {
                 }
             }
             ExprKind::Panic(message) => {
-                self.expr(message, locals)?;
+                let message = self.expr(message, locals)?;
+                self.why = Some(match message {
+                    Value::Str(message) => Why::Panic(message.to_string()),
+                    _ => Why::Panic(String::new()),
+                });
                 return Err(Stop::Trap);
+            }
+            ExprKind::CallTrait { .. } => {
+                self.generic = true;
+                return Err(Stop::Unknown);
             }
             _ => return Err(Stop::Unknown),
         })
@@ -316,8 +356,15 @@ impl<'a> Eval<'a> {
             }
             _ => {}
         }
-        let trap =
-            |r: std::result::Result<i128, c::Stop>| r.map(Value::Int).map_err(|_| Stop::Trap);
+        let is_zero = matches!(b, Value::Int(0));
+        let why = &mut self.why;
+        let mut trap = |r: std::result::Result<i128, c::Stop>| {
+            r.map(Value::Int).map_err(|_| {
+                let is_division = matches!(op, Div | Rem) && is_zero;
+                *why = Some(if is_division { Why::DividesByZero } else { Why::Overflow });
+                Stop::Trap
+            })
+        };
         match (a, b, program.types.get(ty)) {
             (Value::Int(a), Value::Int(b), Ty::Int(ty)) => trap(c::int_op(op, *ty, *a, *b)),
             (Value::Int(a), Value::Int(b), Ty::Dim(Dim::Bytes)) => match op {
@@ -391,7 +438,11 @@ impl<'a> Eval<'a> {
                 let path = self.path(place, locals)?;
                 let old = self.target(place, &path, false, locals)?.clone();
                 let right = self.expr(value, locals)?;
-                let new = self.binary(*op, place.ty, &old, &right)?;
+                let new = self.binary(*op, place.ty, &old, &right);
+                if let Err(Stop::Trap) = new {
+                    self.trap.push(s.span);
+                }
+                let new = new?;
                 *self.target(place, &path, false, locals)? = new;
             }
             StmtKind::Expr(e) => {
@@ -617,7 +668,10 @@ impl<'a> Eval<'a> {
             return Err(Stop::Unknown);
         }
         let (this, result) = match &func.body {
-            FuncBody::Intrinsic(name) => intrinsic::call_mut(self, name.as_str(), this, args)?,
+            FuncBody::Intrinsic(name) => {
+                let result = intrinsic::call_mut(self, name.as_str(), this, args);
+                self.explain(name.as_str(), result)?
+            }
             FuncBody::Expr(body) => {
                 let mut all = vec![this];
                 all.extend(args);

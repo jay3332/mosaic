@@ -119,7 +119,7 @@ impl Work<'_> {
 /// Evaluates module constants, each after those it needs.
 fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
     let mut values = vec![None; program.globals.len()];
-    for id in global_order(program) {
+    for id in global_order(program, program.globals.indices()) {
         let code = &program.globals[id].value;
         let value = if is_constant(&code.expr) {
             from_expr(program, &code.expr)
@@ -141,8 +141,11 @@ fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
     values
 }
 
-/// Constants, each after those it uses, directly or through functions.
-fn global_order(program: &Program) -> Vec<GlobalId> {
+/// Constants and everything that they use, directly or through functions, each after those it needs.
+pub(super) fn global_order(
+    program: &Program,
+    roots: impl IntoIterator<Item = GlobalId>,
+) -> Vec<GlobalId> {
     #[derive(Clone, Copy)]
     enum Node {
         Global(GlobalId),
@@ -173,7 +176,7 @@ fn global_order(program: &Program) -> Vec<GlobalId> {
     };
     let (mut globals, mut funcs) = (BitSet::new(), BitSet::new());
     let mut order = Vec::with_capacity(program.globals.len());
-    for root in program.globals.indices() {
+    for root in roots {
         if !globals.insert(root.index()) {
             continue;
         }
