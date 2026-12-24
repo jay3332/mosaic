@@ -1,0 +1,105 @@
+//! Task 5: names that can be added, changed, deleted and filtered.
+
+struct Name {
+  first: string
+  last: string
+  computed text: string = "$last, $first"
+}
+
+export component Crud {
+  state names = [Name("Hans", "Emil"), Name("Max", "Mustermann"), Name("Roman", "Tisch")]
+  state prefix = ""
+  state first = ""
+  state last = ""
+  /// The place in `names` of the one that was clicked.
+  state clicked: int? = none
+  /// The places of all names that the filter lets through.
+  computed shown = names.indices.filter(i => names[i].text.starts_with(prefix))
+  /// A name that isn't shown can't be changed.
+  computed chosen = shown.find(i => i == clicked)
+
+  Column(gap: space.md) {
+    TextField(label: "Filter prefix", value: bind prefix)
+    Row(fill: true, gap: space.md, align: .stretch) {
+      Scroll(
+        role: .list_box,
+        label: "Names",
+        fill: true,
+        pad: space.xs,
+        border: color.line_strong,
+        radius: radius.md,
+        focus_group: .vertical,
+      ) {
+        for i in shown {
+          Text(
+            names[i].text,
+            role: .option,
+            selected: i == chosen,
+            pad: space.xs,
+            font: font.small,
+            overflow: .ellipsis,
+            radius: radius.sm,
+            cursor: .pointer,
+            when hovered { set background = color.hover },
+            when selected { set background = color.accent_soft  set color = color.on_accent_soft },
+            on click => clicked = i,
+            // So the arrow keys choose, as in the lists of most systems.
+            on focus => clicked = i,
+          )
+        }
+      }
+      Column(fill: true, gap: space.md) {
+        TextField(label: "Name", value: bind first)
+        TextField(label: "Surname", value: bind last)
+      }
+    }
+    Row(gap: space.sm) {
+      Button(on click => names.push(Name(first, last))) { "Create" }
+      Button(disabled: chosen == none, on click => if let i = chosen { names[i] = Name(first, last) }) {
+        "Update"
+      }
+      Button(
+        disabled: chosen == none,
+        on click => if let i = chosen {
+          names.remove(at: i)
+          clicked = none
+        },
+      ) { "Delete" }
+    }
+  }
+}
+
+test "creates, updates and deletes" {
+  let view = render Crud()
+  expect view.find(.button, "Update").disabled
+  view.find(.text_field, "Name").type("Ana")
+  view.find(.text_field, "Surname").type("Silva")
+  view.find(.button, "Create").click()
+  expect view.find_all(.option).map(o => o.label)
+    == ["Emil, Hans", "Mustermann, Max", "Tisch, Roman", "Silva, Ana"]
+  view.find(.option, "Emil, Hans").click()
+  view.find(.button, "Update").click()
+  view.find(.option, "Tisch, Roman").click()
+  view.find(.button, "Delete").click()
+  expect view.find_all(.option).map(o => o.label) == ["Silva, Ana", "Mustermann, Max", "Silva, Ana"]
+  expect view.find(.button, "Delete").disabled
+}
+
+test "the arrow keys choose" {
+  let view = render Crud()
+  view.find(.option, "Emil, Hans").focus()
+  view.press(.down)
+  expect view.find(.option, "Mustermann, Max").selected
+}
+
+test "changes the chosen name when others are filtered out, and none that is hidden" {
+  let view = render Crud()
+  view.find(.text_field, "Filter prefix").type("T")
+  view.find(.option, "Tisch, Roman").click()
+  view.find(.button, "Delete").click()
+  view.find(.text_field, "Filter prefix").type("")
+  expect view.find_all(.option).map(o => o.label) == ["Emil, Hans", "Mustermann, Max"]
+  view.find(.option, "Emil, Hans").click()
+  view.find(.text_field, "Filter prefix").type("M")
+  expect view.find(.button, "Delete").disabled
+}
