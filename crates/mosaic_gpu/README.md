@@ -26,6 +26,12 @@ Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics
   painted directly.
 - What blurs or blends with its backdrop interrupts the pass for a copy of what is there. Blurs work on smaller copies: a whole window blurred by 30
   pixels touches 5% as many pixels as it has.
+- Shaders of the program (`draw` with `pixel`, and `effect`: `Painter::computed` with `runner: &SHADERS`) paint on a sheet before the rest, and what they gave
+  is painted like a large picture, with clips, edges and layers. Effects run in the middle, because they look at a copy of what is behind them. Shaders are
+  compiled when they are first used, on the thread that paints, and stay until nothing has used them for 1000 frames. If the device refuses one, the
+  processor computes the pixels, but an effect changes nothing, and `Renderer::refused` says why. After `Renderer::watch`, `Renderer::stops` gives the
+  stops of functions, one for every 8 by 8 pixels at most: this paints twice, so it is for developing.
+- `Canvas::texture` paints a texture of the same device among all of this, for 3D views.
 - Only what changed is painted: rectangles become disjoint, few enough to be worth it, and larger where a blur would otherwise be cut. The buffers of
   windows are of different ages, so the last frames count too. Where buffers forget, the picture is kept in a texture.
 - Nothing is allocated or sent when a frame is like the one before, and only instances are sent when things move.
@@ -106,7 +112,8 @@ CARGO_TARGET_AARCH64_APPLE_IOS_SIM_RUNNER="xcrun simctl spawn booted" cargo test
 | --- | --- |
 | `pictures` | Compares all scenes of `mosaic_paint` and random pictures with the software renderer |
 | `frames` | Paints parts of windows, counts allocations, loses the context |
-| `device` | Uses what 3D views need |
+| `device` | Uses what 3D views need, and textures of the program among other views |
+| `programs` | Compares functions as shaders with the interpreter: clips, layers, turned, effects, stops, refused shaders. `programs.glsl` has the texts for browsers, and `MOSAIC_BLESS=1` writes it again after `mosaic_shader` has changed |
 | `torture` | Compares random sequences of all calls, with awkward numbers. What is wrong is made as short as possible and printed |
 | `limits` | Full atlases, thousands of clips and layers, all sizes, NaN, a context lost at any call, leaks over thousands of frames |
 | `x11` | Changes the size of a window before the program knows. Needs `Xvfb` |
