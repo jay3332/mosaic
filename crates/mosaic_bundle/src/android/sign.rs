@@ -12,8 +12,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum Signing {
-    /// With a key that only exists for tests. It is made and written into this file when that doesn't exist. App stores don't take it, and an
-    /// app can only be updated by one with the same key.
+    /// With a key that only exists for tests. It is made and written into this file when that doesn't exist. Nothing that is signed with it
+    /// should be given to others: an app can only be updated by one with the same key.
     Test(PathBuf),
     /// With the RSA key and the certificates in this file, in the form of PEM: `-----BEGIN PRIVATE KEY-----` and `-----BEGIN CERTIFICATE-----`.
     Pem(PathBuf),
@@ -32,8 +32,8 @@ pub(super) const KEY_PASSWORD: &str = "MOSAIC_ANDROID_KEY_PASSWORD";
 
 impl Signing {
     /// What the environment says: `MOSAIC_ANDROID_KEY` is a file for [`Signing::Pem`], `MOSAIC_ANDROID_KEYSTORE` with
-    /// `MOSAIC_ANDROID_KEY_ALIAS` a store for [`Signing::Keystore`]. Without them, a test key in the folder `cache`.
-    pub fn from_env(cache: &Path) -> Signing {
+    /// `MOSAIC_ANDROID_KEY_ALIAS` a store for [`Signing::Keystore`]. Without them, a test key in this folder.
+    pub fn from_env(folder: &Path) -> Signing {
         let var = |name| std::env::var_os(name).filter(|v| !v.is_empty());
         if let Some(path) = var("MOSAIC_ANDROID_KEY") {
             return Signing::Pem(path.into());
@@ -45,7 +45,7 @@ impl Signing {
                 alias: alias.to_string_lossy().into_owned(),
             };
         }
-        Signing::Test(cache.join("android-test-key.pem"))
+        Signing::Test(folder.join("android-test-key.pem"))
     }
 }
 
@@ -108,6 +108,9 @@ impl Signer {
 
     /// The test key in this file, or a new one.
     pub fn test(path: &Path) -> Result<Signer, Error> {
+        eprintln!(
+            "Signs with a test key, so don't give this package to others. MOSAIC_ANDROID_KEY or MOSAIC_ANDROID_KEYSTORE names your own key"
+        );
         if path.exists() {
             return Signer::read(path);
         }
@@ -144,8 +147,16 @@ fn certificate(key: &Key) -> Result<Vec<u8>, Error> {
     let mut number = sha256(&public)[..8].to_vec();
     number[0] = number[0] & 0x7f | 1;
     let algorithm = der::sequence(&[der::RSA_SHA256.to_vec(), der::NULL.to_vec()]);
-    let name = der::sequence(&[der::COMMON_NAME.to_vec(), der::tagged(12, b"Android Test")]);
-    let name = der::sequence(&[der::tagged(0x31, &name)]);
+    // The name that the test keys of Android's own tools have, by which people and stores know them.
+    let part = |kind: &[u8], tag, text: &str| {
+        let part = der::sequence(&[kind.to_vec(), der::tagged(tag, text.as_bytes())]);
+        der::tagged(0x31, &part)
+    };
+    let name = der::sequence(&[
+        part(der::COUNTRY, 19, "US"),
+        part(der::ORGANIZATION, 12, "Android"),
+        part(der::COMMON_NAME, 12, "Android Debug"),
+    ]);
     let content = der::sequence(&[
         // Version 3.
         der::tagged(0xa0, &der::integer(&[2])),

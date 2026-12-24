@@ -123,21 +123,24 @@ pub struct Options {
 
 impl Default for Options {
     /// Signs with what the environment names: `MOSAIC_MACOS_IDENTITY`, `MOSAIC_MACOS_NOTARY_PROFILE`, `MOSAIC_WINDOWS_CERTIFICATE`,
-    /// `MOSAIC_WINDOWS_DLIB`, `MOSAIC_WINDOWS_METADATA`, `MOSAIC_WINDOWS_TIMESTAMP`, and what [`Signing::from_env`] reads. Files that are kept between builds are in the user's folder for
-    /// caches.
+    /// `MOSAIC_WINDOWS_DLIB`, `MOSAIC_WINDOWS_METADATA`, `MOSAIC_WINDOWS_TIMESTAMP`, and what [`Signing::from_env`] reads. The test key for
+    /// Android is in the user's folder for data, and what can be had again in that for caches.
     fn default() -> Options {
-        let cache = cache();
         let text = |name| var(name).map(|v| v.to_string_lossy().into_owned());
         let server = || "http://timestamp.digicert.com".to_owned();
         Options {
-            signing: Signing::from_env(&cache),
+            signing: Signing::from_env(&folder(
+                "Library/Application Support",
+                "XDG_DATA_HOME",
+                ".local/share",
+            )),
             mac_identity: text("MOSAIC_MACOS_IDENTITY"),
             notary_profile: text("MOSAIC_MACOS_NOTARY_PROFILE"),
             windows_certificate: text("MOSAIC_WINDOWS_CERTIFICATE"),
             windows_dlib: var("MOSAIC_WINDOWS_DLIB").map(PathBuf::from),
             windows_metadata: var("MOSAIC_WINDOWS_METADATA").map(PathBuf::from),
             windows_timestamp: text("MOSAIC_WINDOWS_TIMESTAMP").or_else(|| Some(server())),
-            appimage_runtimes: cache,
+            appimage_runtimes: folder("Library/Caches", "XDG_CACHE_HOME", ".cache"),
             android_dex: None,
             // The first day of 2026.
             time: 1_767_225_600,
@@ -149,16 +152,17 @@ fn var(name: &str) -> Option<std::ffi::OsString> {
     std::env::var_os(name).filter(|v| !v.is_empty())
 }
 
-fn cache() -> PathBuf {
+/// A folder of the user for files of Mosaic: on macOS and Linux below the home folder, if no variable names another one.
+fn folder(mac: &str, name: &str, linux: &str) -> PathBuf {
     let home = || var("HOME").map(PathBuf::from);
     let base = if cfg!(windows) {
         var("LOCALAPPDATA").map(PathBuf::from)
     } else if cfg!(target_os = "macos") {
-        home().map(|h| h.join("Library/Caches"))
+        home().map(|h| h.join(mac))
     } else {
-        var("XDG_CACHE_HOME")
+        var(name)
             .map(PathBuf::from)
-            .or_else(|| home().map(|h| h.join(".cache")))
+            .or_else(|| home().map(|h| h.join(linux)))
     };
     base.unwrap_or_else(std::env::temp_dir).join("mosaic")
 }

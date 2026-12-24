@@ -829,6 +829,20 @@ mod stand_ins {
         for kind in [Kind::Apk, Kind::Aab] {
             let (said, _) = tools.make(kind, &[]);
             assert!(said.contains("it is made"), "{said}");
+            assert!(said.contains("Signs with a test key"), "{said}");
+            // Nothing cleans this folder up by itself.
+            let folder = if cfg!(target_os = "macos") {
+                "Library/Application Support"
+            } else {
+                ".local/share"
+            };
+            let key = tools.0.0.join(folder).join("mosaic/android-test-key.pem");
+            let own = ("MOSAIC_ANDROID_KEY", key.to_str().unwrap());
+            let (said, _) = tools.make(kind, &[own]);
+            assert!(
+                said.contains("it is made") && !said.contains("test key"),
+                "{said}"
+            );
         }
     }
 }

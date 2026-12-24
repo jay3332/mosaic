@@ -70,7 +70,7 @@ When something is missing, `Error::Missing` has its name and the command that in
 | --- | --- | --- |
 | macOS | Ad hoc. That is enough to start on the computer that made it, and elsewhere macOS warns | Apple's `codesign`, `notarytool` and `stapler`, on a Mac |
 | Windows | None, and SmartScreen warns | Microsoft's `signtool`, on Windows |
-| Android | A test key, which stores don't accept | Your key, on every system |
+| Android | A test key. Never publish with it | Your key, on every system |
 | iOS | By Xcode, with the team that it is given | |
 
 | Variable | |
@@ -101,7 +101,8 @@ line before, and so does getting the beginning of an AppImage. Nothing else goes
 
 Passwords are never read here. `codesign`, `notarytool` and `signtool` have them in the keychain or the store. `apksigner` and `jarsigner` get the
 name of the variable and look for themselves, so passwords are in no command, no file and no message. Android's test key is made once and kept in
-the user's folder for caches. An app can only be updated by one with the same key.
+the user's folder for data. It has the name that the test keys of Android's own tools have, and every use of it is said in one line. An app can only
+be updated by one with the same key.
 
 ## Sizes
 
