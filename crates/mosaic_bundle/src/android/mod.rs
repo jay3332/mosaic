@@ -133,7 +133,7 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
         }
         // Without this, stores would hide the app from devices that don't have these.
         let parts: &[&str] = match permission {
-            Permission::Camera => &["camera"],
+            Permission::Camera => &["camera", "camera.autofocus"],
             Permission::Microphone => &["microphone"],
             Permission::Location => &["location"],
             Permission::Bluetooth => &["bluetooth"],
@@ -487,6 +487,12 @@ mod tests {
         assert!(!has(r".*\.txt") && !has(".txt"));
         let has = in_manifest(|app| app.file_types = vec![kind("txt", "text/plain", false)]);
         assert!(!has("application/octet-stream"));
+    }
+
+    #[test]
+    fn devices_without_a_part_get_the_app_too() {
+        let has = in_manifest(|app| app.permissions = vec![(Permission::Camera, String::new())]);
+        assert!(has("android.hardware.camera") && has("android.hardware.camera.autofocus"));
     }
 
     #[test]
