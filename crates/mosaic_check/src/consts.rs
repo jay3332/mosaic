@@ -151,7 +151,9 @@ impl<'a> Checker<'a> {
     }
 
     fn has_view_or_action(&mut self, ty: TyId, seen: &mut Vec<TyId>, bad: &mut Option<TyId>) {
-        if bad.is_some() || seen.contains(&ty) {
+        /// A generic type that contains itself with ever larger types never ends. That is reported elsewhere.
+        const MOST: usize = 1000;
+        if bad.is_some() || seen.contains(&ty) || seen.len() >= MOST {
             return;
         }
         seen.push(ty);

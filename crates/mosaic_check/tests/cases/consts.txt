@@ -56,6 +56,14 @@ const d = Holder(act: () => { })
 >> type.void 4:11 `nothing()`: `nothing` doesn't give a value
 >> const.type 6:7 `d`: a constant can't have the type `Holder`: it holds a `() -> void`, which can have effects
 
+## a constant of a type that needs itself with larger types
+struct Nest<T> { value: T, more: List<Nest<T?>> }
+const a = Nest(1, [])
+>> generic.infinite 1:8 `Nest`: `Nest` needs itself with ever larger types: with `T?` for `T`, and so on
+>>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+>> type.unknown 2:19 `[]`: nothing here says which type the items of `[]` has
+>>   note: write the type where the value goes, as in `let names: List<string> = []`
+
 ## what is computed
 const sorted_numbers = [3, 1, 2].sorted()
 const total = sorted_numbers.sum()
