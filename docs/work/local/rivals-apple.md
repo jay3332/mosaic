@@ -18,7 +18,7 @@ On the Mac (M1 Max, macOS 26.3.1, Xcode 26.6, Swift 6.3.3, Node 26.8.2), after t
 
 - `node bench/native/appkit/shared/check.mjs`: 5 steps for the counter, 28 for the to-do list, 5 for the rows, all right in both versions. In the rows, what is around row 500 is compared too. While I wrote them, this found a SwiftUI version that didn't go back to the first row.
 - I looked at pictures of both next to each other. They are drawn by the program out of its own layers, never from the screen, so what the window server adds isn't in them.
-- `node bench/native/appkit/shared/measure.mjs`: runs through in about 80 s with building. **No valid numbers exist yet.** The computer was in use, with a load between 20 and 200 on 10 cores, so the script says `Not valid`. That only shows that the script works. The README has no numbers.
+- `node bench/native/appkit/shared/measure.mjs`: runs through in about 80 s with building. **No valid numbers exist yet.** The computer was in use, with a load between 20 and 250 on 10 cores, so the script says `Not valid`. That only shows that the script works. The README has no numbers.
 - That the first frame is complete: a picture of the first pass in which the window was there was the same, pixel by pixel, as one at least 0.3 s later, for all six. This was done with a changed probe that isn't in the repository. It paid off: the probe had made the window light only after AppKit had drawn it dark, which counted against AppKit and is corrected.
 - Once, during a measurement, the SwiftUI rows became the active program, so they had the keyboard for a moment. I don't know what caused it. It hasn't come back since the probe takes the program out of the Dock before it opens its window. `measure.mjs` notices it and says `Not valid`.
 
@@ -32,7 +32,7 @@ Not tested: the copies without the probe were built and weighed, but never opene
 
 For `local/rivals`, about commit `5218452`. I compiled its versions here and ran them with the probe, outside of the repository:
 
-- `rows` compiles for neither toolkit: `swiftc` refuses two files with the name `rows.swift`, `apps/*/rows.swift` and `shared/rows.swift`. With another name for the shared one, AppKit works. SwiftUI still doesn't: in `apps/swiftui/rows.swift`, line 15, `rows(10_000)` means the property `rows` of `Found` and not the function. Another name for the function helps.
+- `rows` compiles for neither toolkit: `swiftc` refuses two files with the name `rows.swift`, `apps/*/rows.swift` and `shared/rows.swift`. With another name for the shared one, AppKit works. SwiftUI still doesn't: in `apps/swiftui/rows.swift`, line 15, `rows(10_000)` means the property `rows` of `Found` and not the function. Another name for the function should help, but I did not try that.
 - `counter` and `todo` compile and open for both.
 - `apps/appkit/rows.swift` took about four times as long for a key as the one here, on the same busy computer. There are two reasons. `reloadData` makes all cells anew, so none is used again. And `range(of:options: .caseInsensitive)` took about five times as long for 10,000 labels as making the text small once and `contains`, which is what the Rust and web versions do.
 - In SwiftUI, a `List` took far longer than a `LazyVStack` when the filter let many rows in again. `swiftui/README.md` says more.
