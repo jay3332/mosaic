@@ -756,7 +756,15 @@ fn scroll(arena: &Arena, id: u32, mut look: Look, html: &mut String, gaps: Size)
     } else {
         *html += &container.open("div", " data-in");
         for &child in children {
+            let own_box =
+                one && style.axis == Axis::Both && follows_wide(&arena.nodes[child as usize]);
+            if own_box {
+                *html += "<div class=\"C Z\">";
+            }
             element(arena, child, gaps, html);
+            if own_box {
+                *html += "</div>";
+            }
         }
         *html += "</div>";
     }
@@ -765,6 +773,20 @@ fn scroll(arena: &Arena, id: u32, mut look: Look, html: &mut String, gaps: Size)
     } else {
         "</div></div>"
     };
+}
+
+/// Whether the height of a view follows from a width that may be larger than the visible part of a scroll.
+fn follows_wide(node: &Node) -> bool {
+    let style = &node.style;
+    let icon = node.kind == Some(NodeKind::Icon);
+    has_ratio(node)
+        && !icon
+        && own(style.height)
+        && style.fill <= 0.0
+        && matches!(style.width, Extent::Auto | Extent::Hug | Extent::Fill(_))
+        && style.align_self.is_none()
+        && style.min_width.is_nan()
+        && style.sticky == Sticky::Off
 }
 
 /// Whether there is only one view, a `Column` that is as wide as what it is in and as high as its content or that.

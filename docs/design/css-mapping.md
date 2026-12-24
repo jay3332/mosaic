@@ -20,7 +20,7 @@ The `<body>` has the class `C` and is as large as the window, so the outermost v
 
 The class of a container must be on the parent element of its children's elements. Nothing may stand between them, except where this document says so. Comments and empty text nodes are fine.
 
-Most views are one element. A few are two or three: text that is cut, `TextInput`, `Scroll`, and a `Grid` with `.fit` and limits. Then *the view* is the outermost one. It has the classes and values of the tables below, and everything that its parent looks at.
+Most views are one element. A few are two or three: text that is cut, `TextInput`, `Scroll`, a `Grid` with `.fit` and limits, and [some pictures and canvases](#pictures-of-two-elements). Then *the view* is the outermost one. It has the classes and values of the tables below, and everything that its parent looks at.
 
 ## Stylesheet
 
@@ -125,6 +125,8 @@ img.ratio { width: fit-content; }
 .cover, .C > .pic.fl:not(.rel), .B > .pic.fl { contain: size; }
 .C > .pic.fl:not(.w, .icon), .C > .pic.fl.wr:not(.icon) { width: 100% !important; }
 .icon { contain: size; contain-intrinsic-size: var(--icon); }
+
+/* Icons of two elements. With `by` the height is `--by`, which follows from the width. */
 .icon.rel { contain: layout; display: grid; grid-template: var(--icon) / minmax(var(--least, 0px), var(--icon)); min-height: 0; }
 .icon.by { display: block; height: fit-content; }
 .by::before { content: ""; display: grid; grid-template-columns: minmax(var(--least, 0px), var(--icon)); padding-block-start: var(--by); }
@@ -203,7 +205,9 @@ Words used in the tables:
 |---|---|---|---|
 | own | `Image` without `aspect` | `hy` | |
 | own | `Icon` with a width that is own or px, and no `fill` | `h` | `height: calc(W / ratio)`. `W` is the width after `max_width` and `min_width`, and at least the frame. The ratio is `aspect` or 1 |
-| own | has a ratio | `hy ratio` | `--ratio:` `aspect`, or 1 for an `Icon` |
+| own | `Icon`, not filled y | `hy by` | `--by: calc((100% + X) / ratio - Y)`. `X` and `Y` are the frame across and down |
+| own | `Icon` | `hy` | |
+| own | has a ratio | `hy ratio` | `--ratio:` `aspect` |
 | `.auto` | content fills y | `fy` | |
 | `.auto` | content holds a scroll, and neither `align_self` nor `max_height` is set | `st` | |
 | `.auto` | | | |
@@ -221,7 +225,8 @@ Words used in the tables:
 | `fill` | `fl` | `--fl:` the weight |
 | `Image` or `Icon` | `pic` | |
 | `Image` that covers | `cover` | |
-| `Icon` | `icon` | `--icon:` its size |
+| `Icon` | `icon` | `--icon:` its size, or more [with `by`](#pictures-of-two-elements) |
+| `Image` without `aspect`, height is px and not more than the frame, and neither is `min_height` | | `min-height:` the frame |
 | `min_width`, `max_width`, `min_height`, `max_height` | | The CSS properties of the same names |
 | `align_self` | `as`, `am` for `.start` and `.end`, `ab` for `.baseline` | `--ax` and `--ay`: the words of the [alignment](#alignment), `--ay` as in a `Row`. With `.baseline` and a height in `%`, `--ay: start` |
 | `column_span: n` above 1 | `sp` | `--span: n` |
@@ -297,9 +302,23 @@ The field inherits the padding and so covers all of the view, and a click anywhe
 
 **Image** is an `<img>`. It says how the picture fits into its box with `object-fit`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
 
-**Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes.
+**Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes. Some are two elements, see below.
 
 **Canvas** is a `<canvas>`. The style sheet has the rules that make it ask for no room, whatever its `width` and `height` attributes are. With `aspect` it is two elements, because browsers size replaced elements with a ratio by other rules: the view is a `<div>` that also has the class `rel`, and the `<canvas>` in it has the class `over`.
+
+#### Pictures of two elements
+
+Browsers size replaced elements by rules of their own, and Safari by others than Chromium and Firefox. Where that shows, the view is a `<div>` that also has the class `rel`, and what is drawn is in it and has the class `over`, as for a `Canvas` with `aspect`:
+
+```html
+<div class="m fx hy pic icon rel by" style="--icon: 24px; --by: calc((100% + 8px) / 1 - 8px); padding: 4px"><svg class="over" viewBox="0 0 24 24">…</svg></div>
+```
+
+- An `Icon`, unless its height is in px, or is own while the width is own or px. With `fill` it always is. So the usual icons are one element.
+- An `Image` that covers or is filled, and a `Canvas`, in a `Grid`: when the height is in `%` and not filled, or when it fills or is filled and `max_height` is set.
+
+An `Icon` with `by` has its natural width in `--icon`, without the frame, and limits of the height count for it: `H * ratio - X`, but at least 0. `H` is `(size + X) / ratio` after `max_height` and `min_height`, and at least `Y`.
+An `Icon` of two elements that fills or is filled along a `Row`, `Flow` or horizontal `Scroll` and has a `max_width` also gets `--least: var(--icon)`.
 
 **Platform** views are a `<div>` with the class `cut` around whatever the native component makes.
 
@@ -354,6 +373,8 @@ In both, a `Column` that is the only child can be the content itself: `<div clas
 - in the same cases for a child that fills y and has a `min_height`, or is an `Icon`, or is a `Box` that has a child with a `min_height` or an `Icon`;
 - in a horizontal `Scroll` for a child that fills x and has a `min_width`;
 - with `.both`, also when there is more than one child, or one with `align_self` or `min_width`.
+
+With `.both`, a child whose height follows from its width gets a container of its own, `<div class="C Z">`, because Safari finds the height before it makes the child as wide as its content. That is an `Image`, or a view with `aspect` that isn't an `Icon`, with an own height, a width that is own or `.fill`, and without `fill`, `min_width`, `align_self` and `sticky`.
 
 Here views would stick to the padding instead of the edge. So the element gets the padding as negative numbers too: `--kt: -12px` for the top and `--kb` for the bottom unless the axis is `.horizontal`, `--ks` and `--ke` for start and end unless it is `.vertical`. Edges without padding are left out.
 
@@ -470,6 +491,10 @@ Rules in the style sheet that look odd, and what goes wrong without them.
 - **`calc(H * ratio)`** for a width that follows from the height: with `aspect-ratio` alone, padding, limits and flex each change which side wins.
 - **A `Layer` has `width: max-content`.** With `auto` its width would depend on how far from the edge of the window it starts.
 - **`cover` has `contain: size`**: a picture that fills its place must not make the place larger. Without it, the height of a row would follow from the picture that is meant to follow the row.
+- **Icons of two elements.** Safari applies `aspect-ratio` to an `<svg>` without its padding and border, and takes 0 for a height in `%` or a filled one while the parent looks for its own. A `<div>` has neither problem, but would count its size as its least width, so the size is in the track of a grid, `minmax(0, 24px)`.
+  With `by`, the height is a padding in `%`, because `aspect-ratio` would let `min_height` make the least width larger.
+- **`.grid > img`** and `canvas`: where the rows of a grid hug, Safari takes the height of the whole grid for `100%`. Stretching gives the height of the cell, but `max_height` would then put the view at the start of it whatever `align` is, so that case has two elements.
+- **`img.ratio` has `width: fit-content`**: with `auto` Safari takes the height of the picture itself, or that for `max_width`.
 - **`!important`** after `fl`: `fill` wins over `width` and `height` along the main axis, which the child can't know. The other one, on `.box > .m`, wins over spans.
 - **`--kt` and the like.** Where the content scrolls itself, a browser subtracts its padding, so without `--kt: -12px` a view would stick 12px below the edge. They are custom properties because a sticky view can be anywhere in the scroll, and each scroll sets all of them again so that nothing comes from one further out.
   `auto`, for the axis along which it doesn't scroll, keeps a view from being moved when it sticks out there.
@@ -489,10 +514,17 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
 - **Text** breaks into lines by the browser's own rules and font metrics, unless the program is built with `.exact`.
 - **Custom layouts** run after the browser's layout, so a program that makes one depend on its own size settles one step later. It is done before anything is painted.
 
-**In numbers.** The random trees have about 40 views each and are six levels deep. In Chromium 159 all of them agree. In Firefox 162 at least one box differs in 24 of 3,000 trees, and in WebKitGTK 2.52, which has the layout engine of Safari, in 156 of 1,500. Such trees have far more unusual combinations than programs do. What differs, for example:
+**In numbers.** The random trees have about 40 views each and are six levels deep. In Chromium 161 all of them agree. Of 3,000 trees, at least one box differs in 21 in Firefox 162, in 82 in Safari 26.3 on macOS, and in 83 in Safari 26.5 on iOS. A newer WebKit (27.2, as Playwright has it) differs in 37. Such trees have far more unusual combinations than programs do. What differs, for example:
 
 - *Firefox:* heights that follow from a limit, which are a `%` or the content of a horizontal `Scroll` in a view with `max_height` or in a `Flow`; the least width of columns that contain a view with `aspect`.
-- *Safari:* an `Icon` or `Image` that has `aspect` or `.fill` and also padding or a border: the ratio is applied without these. An `Image` with only a height and `min_width`, in a `Box` or `Grid`. An `Icon` that fills the height of a `Column` that hugs. A height in `%` in a `Column` with a limited height.
+- *Safari:*
+  - A `Row` with too little room, in which a view with an own width is wider by nature than its `max_width`: the browser shrinks it from the limit and not from the natural width, so the views beside it are a few pixels wider or narrower.
+  - A height in `%` in a view with `aspect`: it is of the height with padding and border, and before `max_height`.
+  - A view with a ratio and a width in `%`, in a `Column`, that is narrower than the padding of the `Column`: it is as high as if it had the width of that padding.
+  - An `Image` with a height in px and `min_width`, in a `Box` or `Grid`: it is as wide as the picture itself. The same in a horizontal `Scroll` when it fills.
+  - An `Image` with `max_height` and padding or a border: the ratio is applied without these.
+  - On iOS, one scroll of one tree (seed 1570) ends 12px earlier than on macOS. Nobody knows why yet.
+  - Where the content of a `Scroll` scrolls itself and has padding: a width of `100%` with `aspect` is that without the padding.
 
 **Older versions.** The browsers of the last two years (since Chrome 131, Firefox 133, Safari 18.2) have everything that the style sheet uses except `field-sizing`, which came with Firefox 152 and Safari 26.2. Before, a script has to set the height of a `<textarea>` to that of its text: `scrollHeight` minus the padding, after setting it to `auto`.
 In still older ones, the first to be missing are `popover` (Chrome 114, Firefox 125, Safari 17) and `safe` in alignments (Chrome 115, Safari 17.6): without it the browser ignores the whole value, and `.center` and `.end` of `justify` do nothing.
