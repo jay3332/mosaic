@@ -120,11 +120,13 @@ pub struct Options {
     /// higher than the picture itself: enlarging is left to whoever paints it. An SVG drawing has no pixels of its own,
     /// so it always gets this size, and `max_pixels` applies to it.
     pub target: Option<(u32, u32)>,
-    /// The frame of an animation, counted from 0.
+    /// The frame of an animation, counted from 0. All frames before it have to be decoded, too, which can take long for large
+    /// files from strangers.
     pub frame: u32,
     /// The numbers of a still picture exactly as the file has them, for pictures that aren't colors, such as the normals
     /// of a surface: neither turned nor converted from a color profile nor multiplied with opacity, and in their own
-    /// size whatever `target` says. Drawings don't change by it.
+    /// size whatever `target` says. Drawings don't change by it, and neither does anything that is made of frames, which
+    /// every GIF is.
     pub raw: bool,
 }
 
@@ -156,11 +158,19 @@ impl Pixels {
         self.data.chunks(4096).all(color::is_opaque)
     }
 
+    /// A copy, or an error where `clone` would abort the program.
+    pub(crate) fn try_clone(&self) -> Result<Pixels, Error> {
+        let mut data = reserved(self.data.len())?;
+        data.extend_from_slice(&self.data);
+        Ok(Pixels { data, ..*self })
+    }
+
     /// Whether `data` has the length that the size asks for.
     pub(crate) fn is_valid(&self) -> bool {
-        self.width > 0
-            && self.height > 0
-            && u64::from(self.width) * u64::from(self.height) * 4 == self.data.len() as u64
+        let (pixels, rest) = self.data.as_chunks::<4>();
+        rest.is_empty()
+            && !pixels.is_empty()
+            && u64::from(self.width) * u64::from(self.height) == pixels.len() as u64
     }
 }
 
@@ -265,12 +275,18 @@ pub(crate) fn check_size(width: u32, height: u32, options: &Options) -> Result<(
         return Err(Error::Corrupt("the size is zero"));
     }
     let pixels = u64::from(width) * u64::from(height);
-    // The second bound keeps every later size computation, at most 16 bytes per pixel, inside `usize` on 32-bit targets.
-    if pixels > options.max_pixels || pixels > (isize::MAX as u64) / 32 {
+    if pixels > options.max_pixels || pixels > MOST_PIXELS {
+        return Err(Error::TooLarge);
+    }
+    // Buffers for single rows take up to 104 bytes for each column. That is nothing, unless the picture is nearly all width.
+    if width > 1 << 16 && u64::from(width) * 104 > options.max_pixels.saturating_mul(16) {
         return Err(Error::TooLarge);
     }
     Ok(())
 }
+
+/// Keeps every later size computation, at most 16 bytes per pixel, inside `usize` on 32-bit targets, where it is 2^26.
+pub(crate) const MOST_PIXELS: u64 = (isize::MAX as u64 + 1) / 32;
 
 /// A zeroed buffer, or an error where `vec!` would abort the program.
 pub(crate) fn zeroed<T: Clone + Default>(len: usize) -> Result<Vec<T>, Error> {
