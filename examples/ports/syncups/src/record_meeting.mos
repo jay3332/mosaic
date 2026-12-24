@@ -1,0 +1,273 @@
+//! A meeting that is going on: the time, who speaks, and what is said.
+
+import dependencies.{sounds, speech}
+import fakes.{FakeSpeech}
+import meeting_card.{MeetingCard}
+import meeting_clock.{MeetingClock}
+import models.{Attendee, Id, SyncUp}
+
+/// A question during the meeting. The time stands still while it is open.
+export enum Question {
+  case end_meeting(can_discard: bool)
+  case speech_failed
+}
+
+export component RecordMeeting {
+  property sync_up: SyncUp
+  event finish(transcript: string)
+  event discard()
+  consume clock
+  consume sounds
+  consume speech
+
+  state time = MeetingClock(speakers: sync_up.attendees.count, duration: sync_up.duration)
+  state question: Question? = none
+  state transcript = ""
+
+  mount {
+    sounds.load("ding.wav")
+    if speech.authorization is .not_determined { await speech.request_authorization() }
+    if speech.authorization is .authorized { spawn listen() }
+    await keep_time()
+  }
+
+  async func listen() {
+    if let .error(_) = await speech.transcribe(text => transcript = text) {
+      if transcript != "" { transcript += " ❌" }
+      question = .speech_failed
+    }
+  }
+
+  async func keep_time() {
+    var due = clock.now()
+    while true {
+      // Waiting for a moment and not for a second: timers come a little late, and in half an hour that adds up.
+      due = due.plus(1s)
+      let wait = due.since(clock.now())
+      if wait > 0s { await clock.sleep(wait) } else { due = clock.now() }
+      if question != none { continue }
+      match time.tick() {
+        case nothing {}
+        case next_speaker => sounds.play()
+        case finished {
+          finish(transcript)
+          return
+        }
+      }
+    }
+  }
+
+  func next_speaker() {
+    if time.skip() {
+      sounds.play()
+    } else {
+      question = .end_meeting(can_discard: false)
+    }
+  }
+
+  func save() {
+    question = none
+    finish(transcript)
+  }
+
+  func throw_away() {
+    question = none
+    discard()
+  }
+
+  Column(width: .fill, height: .fill) {
+    Row(pad: space.sm) {
+      Button(use Quiet, on click => question = .end_meeting(can_discard: true)) { "End meeting" }
+    }
+    Scroll(fill: true, pad_x: space.lg, pad_bottom: space.lg, role: .main) {
+      MeetingCard(
+        time: time,
+        name: sync_up.attendees.get(time.speaker)?.shown_name ?? "Someone",
+        tint: sync_up.theme,
+        fill: true,
+        on next => next_speaker(),
+      )
+    }
+    match question {
+      case none {}
+      case end_meeting(can_discard) =>
+        Dialog(
+          title: "End meeting?",
+          cancel: "Resume",
+          on close => question = none,
+          actions: Row(gap: space.sm) {
+            if can_discard {
+              Button(color: color.text_danger, on click => throw_away()) { "Discard" }
+            }
+            Button(use Primary, on click => save()) { "Save and end" }
+          },
+        ) {
+          "You are ending the meeting early. What would you like to do?"
+        }
+      case speech_failed =>
+        Dialog(
+          title: "Speech recognition failure",
+          cancel: "Continue meeting",
+          on close => question = none,
+          actions: Button(use Danger, on click => throw_away()) { "Discard meeting" },
+        ) {
+          "The speech recognizer has failed for some reason and so your meeting will no longer be recorded. What do you want to do?"
+        }
+    }
+  }
+}
+
+/// Three people with a second each.
+const short: SyncUp = SyncUp(
+  id: Id("a"),
+  attendees: [Attendee(Id("1")), Attendee(Id("2")), Attendee(Id("3"))],
+  duration: 3s,
+  title: "Engineering",
+)
+/// One person with three seconds.
+const alone: SyncUp = short.with(attendees: [Attendee(Id("1"))])
+
+test "let timer run out until meeting ends" {
+  let clock = TestClock()
+  let bell = sounds()
+  let view =
+    render RecordMeeting(sync_up: short) with { clock, sounds: bell, speech: FakeSpeech(may: .denied) }
+  expect bell.loaded == "ding.wav"
+  expect view.text.contains("Speaker 1 of 3") && view.text.contains("3 sec")
+  clock.advance(1s)
+  expect view.text.contains("Speaker 2 of 3") && view.text.contains("2 sec")
+  expect bell.played == 1
+  clock.advance(1s)
+  expect view.text.contains("No more speakers.")
+  expect bell.played == 2
+  expect view.events.is_empty
+  clock.advance(1s)
+  expect view.events == [.finish("")]
+  expect bell.played == 2
+}
+
+test "finish meeting with speech recognition transcript" {
+  let clock = TestClock()
+  let view =
+    render RecordMeeting(sync_up: alone) with { clock, speech: FakeSpeech(says: "I completed the project") }
+  clock.advance(3s)
+  expect view.events == [.finish("I completed the project")]
+}
+
+test "end meeting explicitly and save" {
+  let clock = TestClock()
+  let view = render RecordMeeting(sync_up: short) with { clock, speech: FakeSpeech(may: .denied) }
+  view.find(.button, "End meeting").click()
+  expect view.has(.dialog, "End meeting?") && view.has(.button, "Discard")
+  clock.advance(5s)
+  expect view.events.is_empty
+  view.find(.button, "Save and end").click()
+  expect view.events == [.finish("")]
+}
+
+test "end meeting explicitly and discard" {
+  let view = render RecordMeeting(sync_up: short) with { speech: FakeSpeech(may: .denied) }
+  view.find(.button, "End meeting").click()
+  view.find(.button, "Discard").click()
+  expect view.events == [.discard]
+}
+
+test "tap next button until ending meeting and save" {
+  let clock = TestClock()
+  let bell = sounds()
+  let view =
+    render RecordMeeting(sync_up: short) with { clock, sounds: bell, speech: FakeSpeech(may: .denied) }
+  view.find(.button, "Next speaker").click()
+  expect view.text.contains("Speaker 2 of 3")
+  expect view.find(.progress, "Time elapsed").value == "1 sec"
+  expect bell.played == 1
+  view.find(.button, "Next speaker").click()
+  expect view.text.contains("No more speakers.")
+  expect view.find(.progress, "Time elapsed").value == "2 sec"
+  expect bell.played == 2
+  view.find(.button, "Next speaker").click()
+  expect view.has(.dialog, "End meeting?") && !view.has(.button, "Discard")
+  clock.advance(5s)
+  expect view.events.is_empty
+  view.find(.button, "Save and end").click()
+  expect view.events == [.finish("")]
+  expect bell.played == 2
+}
+
+test "speech recognizer fails mid-meeting, user continues anyway" {
+  let clock = TestClock()
+  let speech = FakeSpeech(says: "I completed the project", fails: true)
+  let view = render RecordMeeting(sync_up: alone) with { clock, speech }
+  clock.advance(1s)
+  expect view.has(.dialog, "Speech recognition failure")
+  view.find(.button, "Continue meeting").click()
+  clock.advance(3s)
+  expect view.events == [.finish("I completed the project ❌")]
+}
+
+test "speech recognizer fails mid-meeting, user abandons meeting" {
+  let clock = TestClock()
+  let view = render RecordMeeting(sync_up: alone) with { clock, speech: FakeSpeech(fails: true) }
+  clock.advance(0s)
+  view.find(.button, "Discard meeting").click()
+  expect view.events == [.discard]
+}
+
+test "a failure before the first word leaves no mark" {
+  let clock = TestClock()
+  let view = render RecordMeeting(sync_up: alone) with { clock, speech: FakeSpeech(fails: true) }
+  clock.advance(0s)
+  view.find(.button, "Continue meeting").click()
+  clock.advance(3s)
+  expect view.events == [.finish("")]
+}
+
+test "a failure takes the place of the question that is open" {
+  let clock = TestClock()
+  let view = render RecordMeeting(sync_up: alone) with { clock, speech: FakeSpeech(after: 1s, fails: true) }
+  view.find(.button, "End meeting").click()
+  clock.advance(1s)
+  expect !view.has(.dialog, "End meeting?") && view.has(.dialog, "Speech recognition failure")
+}
+
+test "the time stands still while a question is open" {
+  let clock = TestClock()
+  let view =
+    render RecordMeeting(sync_up: short.with(duration: 1min)) with { clock, speech: FakeSpeech(may: .denied) }
+  clock.advance(5s)
+  view.find(.button, "End meeting").click()
+  clock.advance(10s)
+  view.find(.button, "Resume").click()
+  expect view.find(.progress, "Time elapsed").value == "5 sec"
+  clock.advance(1s)
+  expect view.find(.progress, "Time elapsed").value == "6 sec"
+}
+
+test "asks for permission, and listens only with it" {
+  let clock = TestClock()
+  let speech = FakeSpeech(may: .not_determined, answer: .denied, says: "Hello")
+  let view = render RecordMeeting(sync_up: short) with { clock, speech }
+  clock.advance(3s)
+  expect speech.authorization is .denied
+  expect view.events == [.finish("")]
+}
+
+test "someone without a name, and the names of the others" {
+  let sync_up = short.with(attendees: [Attendee(Id("1"), "Blob"), Attendee(Id("2"))])
+  let view = render RecordMeeting(sync_up: sync_up) with { speech: FakeSpeech(may: .denied) }
+  expect view.text.contains("Blob")
+  view.find(.button, "Next speaker").click()
+  expect view.text.contains("Someone")
+}
+
+test "Speech failure after 2 secs" {
+  let clock = TestClock()
+  let view =
+    render RecordMeeting(sync_up: SyncUp.mock(Instant(0.0))) with { clock, speech: speech(fail_after: 2s) }
+  clock.advance(1s)
+  expect !view.has(.dialog)
+  clock.advance(2s)
+  expect view.has(.dialog, "Speech recognition failure")
+  view.find(.button, "Continue meeting").click()
+  expect view.text.contains("Speaker 1 of 6")
+}
