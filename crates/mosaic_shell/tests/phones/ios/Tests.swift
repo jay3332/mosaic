@@ -17,6 +17,8 @@ final class Tests: XCTestCase {
     }
 
     override func tearDown() {
+        let focus = lines().filter { $0.hasPrefix("event 1 Focus(") }
+        XCTAssert(zip(focus, focus.dropFirst()).allSatisfy { $0 != $1 }, "the focus comes or goes twice: \(focus)")
         if let run = testRun, run.totalFailureCount > 0 || Date().timeIntervalSince(run.startDate ?? Date()) > 120 {
             picture("failed")
             let known = lines().filter { !$0.hasPrefix("frame ") && !$0.hasPrefix("wake ") }
@@ -363,13 +365,17 @@ final class Tests: XCTestCase {
         try XCTSkipUnless(isPad, "only iPads have windows")
         start()
         let (width, height) = (app.frame.width, app.frame.height)
-        at(width - 6, height - 6).press(forDuration: 0.5, thenDragTo: at(width - 300, height - 400))
-        waitFor("Resized")
+        // The grip is the system's, which sometimes ignores it soon after the start. The program doesn't hear of the touch either way.
+        let tries = (1...3).first { _ in
+            at(width - 6, height - 6).press(forDuration: 0.5, thenDragTo: at(width - 300, height - 400))
+            return find(["Resized"], 6) != nil
+        }
+        guard let tries else { return XCTFail("the window keeps its size") }
         Thread.sleep(forTimeInterval: 2)
         picture("smaller")
         // It goes on a little after the finger, and has sizes that it prefers.
         let window = app.windows.firstMatch
-        print("a window of \(window.frame), before \(width) x \(height)")
+        print("a window of \(window.frame), before \(width) x \(height), after \(tries) drags")
         XCTAssertLessThan(number("width", in: metrics()), width - 200)
         XCTAssertLessThan(number("height", in: metrics()), height - 200)
         XCTAssertEqual(number("width", in: metrics()), window.frame.width, accuracy: 1)
