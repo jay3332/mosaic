@@ -152,7 +152,7 @@ test "goes from week to week and back to today" {
 
 test "adds an event with the keyboard" {
   let clock = TestClock(at: Date(2026, 3, 4).start())
-  let view = render Main() at (1180px, 820px) with { clock }
+  let view = render Main() with { clock } at (1180px, 820px)
   view.type("n")
   view.find(.text_field, "Title").type("Choir")
   view.press(.enter)
