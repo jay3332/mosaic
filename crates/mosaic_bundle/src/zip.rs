@@ -26,7 +26,7 @@ pub(crate) fn gzip(data: &[u8]) -> Vec<u8> {
 /// How a file is put into a ZIP file.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Pack {
-    /// Smaller, if that helps.
+    /// Smaller, if that helps. If not, it begins at a multiple of 4, as Android wants it for everything that isn't packed.
     Small,
     /// As it is, beginning at a multiple of this, so that it can be used without unpacking.
     Aligned(u16),
@@ -58,8 +58,12 @@ impl Zip {
         let content = packed.as_deref().unwrap_or(data);
         let start = self.files.len();
         // The field that Android's own tools use for this: its size, the alignment, and zeros.
-        let extra = match pack {
-            Pack::Aligned(to) => {
+        let align = match pack {
+            Pack::Aligned(to) => Some(to),
+            Pack::Small => packed.is_none().then_some(4),
+        };
+        let extra = match align {
+            Some(to) => {
                 let end = start + 30 + name.len() + 6;
                 let fill = end.next_multiple_of(to.into()) - end;
                 let mut extra = 0xd935u16.to_le_bytes().to_vec();
@@ -68,7 +72,7 @@ impl Zip {
                 extra.resize(6 + fill, 0);
                 extra
             }
-            Pack::Small => Vec::new(),
+            None => Vec::new(),
         };
         let mut common = Vec::with_capacity(26);
         // Version 2.0, names in UTF-8, the first day of 1980, which is the earliest that there is.
@@ -129,6 +133,9 @@ mod tests {
         zip.add("a.txt", &long, Pack::Small);
         zip.add("lib/x.so", &long, Pack::Aligned(16384));
         zip.add("resources.arsc", b"abc", Pack::Aligned(4));
+        // Neither gets smaller.
+        zip.add("odd", b"xyz", Pack::Small);
+        zip.add("empty", b"", Pack::Small);
         let starts: Vec<usize> = zip
             .files
             .windows(4)
@@ -136,15 +143,19 @@ mod tests {
             .filter(|(_, w)| *w == b"PK\x03\x04")
             .map(|(i, _)| i)
             .collect();
-        assert_eq!(starts.len(), 3);
+        assert_eq!(starts.len(), 5);
         let content = |i: usize| {
             let half =
                 |at: usize| usize::from(zip.files[at]) + usize::from(zip.files[at + 1]) * 256;
             starts[i] + 30 + half(starts[i] + 26) + half(starts[i] + 28)
         };
         assert_eq!(content(1), 16384);
-        assert_eq!(content(2) % 4, 0);
-        assert_eq!(&zip.files[content(2)..], b"abc");
+        for i in [2, 3, 4] {
+            assert_eq!(content(i) % 4, 0);
+        }
+        assert_eq!(&zip.files[content(2)..][..3], b"abc");
+        assert_eq!(&zip.files[content(3)..][..3], b"xyz");
+        assert_eq!(content(0), starts[0] + 30 + "a.txt".len());
         let packed = &zip.files[content(0)..starts[1]];
         assert_eq!(decompress_to_vec(packed).unwrap(), long);
         let file = zip.finish().unwrap();
