@@ -137,6 +137,10 @@ fn a_picture_without_a_display() {
     assert_eq!((large.width(), large.height()), (600, 200));
     let (left2, _, right2, _) = ink(&large);
     assert!(left2.abs_diff(left * 2) <= 2 && right2.abs_diff(right * 2) <= 2);
+    // Behind everything is `color.surface`, light or dark.
+    assert_eq!(small.get(0, 0).to_le_bytes(), [0xfd, 0xfd, 0xff, 0xff]);
+    let dark = picture("300x100", true);
+    assert_eq!(dark.get(0, 0).to_le_bytes(), [0x0f, 0x12, 0x16, 0xff]);
 }
 
 #[test]

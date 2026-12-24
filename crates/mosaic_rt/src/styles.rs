@@ -135,12 +135,17 @@ impl Sheet {
         } else {
             self.app.enter_motion
         };
-        let value = token
-            .checked_sub(1)
-            .map(|token| self.value(theme, Use::Token(token, ValueKind::Motion)));
-        match value {
-            Some(Value::Motion(motion)) => *motion,
+        match self.named(theme, token, ValueKind::Motion) {
+            Value::Motion(motion) => *motion,
             _ => Motion::Instant,
+        }
+    }
+
+    /// The value of a token that the program names in `mos_app`, where 0 is none and 1 the first one.
+    fn named(&mut self, theme: u8, token: u16, kind: ValueKind) -> Value {
+        match token.checked_sub(1) {
+            Some(token) => self.value(theme, Use::Token(token, kind)),
+            None => Value::Unset,
         }
     }
 
@@ -260,6 +265,13 @@ impl Sheet {
         known.theme = theme;
         known.uses = self.uses.len();
         scene.set_theme(self.values(theme), self.is_dark(theme));
+        let (surface, settle) = (self.app.surface_token, self.app.settle_token);
+        if let Value::Color(surface) = self.named(theme, surface, ValueKind::Color) {
+            scene.set_backdrop(surface);
+        }
+        if let Value::Motion(settle) = self.named(theme, settle, ValueKind::Motion) {
+            scene.set_settle_motion(*settle);
+        }
     }
 
     /// What a scene calls a theme for a part of it.

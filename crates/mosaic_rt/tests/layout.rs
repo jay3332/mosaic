@@ -287,7 +287,9 @@ fn structs_are_the_same_in_c() {
         optimize,
         renderer,
         enter_motion,
-        exit_motion
+        exit_motion,
+        surface_token,
+        settle_token
     );
     same!(
         out,

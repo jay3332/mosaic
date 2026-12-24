@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 2 // changes whenever something here changes
+#define MOS_INTERFACE 3 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -390,6 +390,8 @@ typedef struct mos_app {
   uint8_t renderer; // auto, cpu, gpu
   // 1 + the number of the tokens `motion.enter` and `motion.exit`, or 0: how transitions move whose motion is MOS_NO_CASE.
   uint16_t enter_motion, exit_motion;
+  // The same for `color.surface`, which is behind everything in a window, and `motion.settle`, for views with `shared` without `animate`.
+  uint16_t surface_token, settle_token;
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.
