@@ -57,4 +57,4 @@ mod wasm;
 
 pub use changes::{Change, changes};
 pub use compile::Page;
-pub use play::{INTERFACE, Play};
+pub use play::{INTERFACE, NewText, Play, Result};

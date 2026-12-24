@@ -181,25 +181,42 @@ fn the_most_basic_problems_first_and_not_too_many() {
 #[test]
 fn everything_that_is_certain() {
     let mut play = Play::new();
-    let before =
-        "// 😀\nimport std.list.{x}\nexport const word = 1\r\nexport const b = wrod  +  1\n";
-    let answer = about(&mut play, "fix", &[("main.mos", before)], Json::Null);
-    let all = about(
+    // `function` is certain, and that leads to a missing `return`. `wrod` is only a guess.
+    let before = "// 😀\nexport function total(items: List<int>) -> int {\n  let sum = items.sum()\n  sum\n}\r\n\
+                  export const word = 1\nexport const b = wrod  +  1\n";
+    let sure = before
+        .replace("function", "func")
+        .replace("  sum\n", "  return sum\n");
+    let files = [("main.mos", before), ("other.mos", "export const c = 1\n")];
+
+    let answer = about(&mut play, "fix", &files, Json::Null);
+    assert!(!is_ok(&answer), "{answer}");
+    assert!(list(&answer, "fixed").len() >= 2, "{answer}");
+    assert_eq!(string(&answer, "diagnostics.0.code"), "name.unknown");
+    assert_eq!(list(&answer, "changed").len(), 1);
+    assert_eq!(string(&answer, "changed.0.file"), "main.mos");
+    assert_eq!(string(&answer, "changed.0.text"), sure);
+    assert_eq!(changed(before, &list(&answer, "changed")[0]), sure);
+    assert_eq!(answer.get("files"), None);
+
+    let answer = about(&mut play, "fix", &files, obj! { "likely" => true });
+    assert!(is_ok(&answer), "{answer}");
+    assert_eq!(
+        string(&answer, "changed.0.text"),
+        sure.replace("wrod", "word")
+    );
+
+    // And then there is nothing left to do.
+    let text = string(&answer, "changed.0.text").to_owned();
+    let answer = about(
         &mut play,
         "fix",
-        &[("main.mos", before)],
+        &[("main.mos", &text)],
         obj! { "likely" => true },
     );
-    for answer in [answer, all] {
-        for file in list(&answer, "changed") {
-            assert_eq!(changed(before, file), string(file, "text"));
-        }
-        assert_eq!(answer.get("files"), None);
-        assert_eq!(
-            list(&answer, "fixed").is_empty(),
-            list(&answer, "changed").is_empty()
-        );
-    }
+    assert!(
+        is_ok(&answer) && list(&answer, "fixed").is_empty() && list(&answer, "changed").is_empty()
+    );
 }
 
 #[test]

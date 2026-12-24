@@ -1,12 +1,12 @@
 //! From the program to a page.
 
 use mosaic_base::json::Json;
-use mosaic_base::{Span, obj};
-use mosaic_tools::View;
+use mosaic_base::{Diagnostic, Span, obj};
+use mosaic_tools::{Report, View};
 
 use crate::play::{Play, place, problems};
 
-/// What a browser gets: the files that `mosaic build --target web` writes, each as a text.
+/// What a browser gets.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Page {
     /// What is in the `<body>` before the script runs: the first screen.
@@ -15,19 +15,56 @@ pub struct Page {
     pub css: String,
     /// The script, an ES module.
     pub js: String,
-    /// All three as one document that needs nothing else, for the `srcdoc` of a frame.
-    pub page: String,
-    /// Names of packages and addresses of files of others that the script imports.
+    /// Names of packages and addresses of files that the script imports.
     pub packages: Vec<String>,
 }
 
-/// Why there is no page, although nothing is wrong with the program.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct NotYet {
-    /// One sentence for people, starting lower-case, without a period.
-    pub reason: String,
-    /// What in the program can't be generated yet, each with its place.
-    pub missing: Vec<(String, Span)>,
+impl Page {
+    /// All of it as one document that needs nothing else, for the `srcdoc` of a frame.
+    ///
+    /// ```
+    /// let page = mosaic_play::Page { js: "log('</script>')".into(), ..Default::default() };
+    /// assert!(page.document().contains(r"log('<\/script>')"));
+    /// ```
+    pub fn document(&self) -> String {
+        // What would end the element comes only in texts, where a backslash before these characters says nothing.
+        let css = self.css.replace("</", "<\\/");
+        let js = self
+            .js
+            .replace("</script", "<\\/script")
+            .replace("<!--", "<\\!--");
+        format!(
+            "<!doctype html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\
+             <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
+             <style>{css}</style>\n</head>\n<body>{}<script type=\"module\">{js}</script></body>\n</html>\n",
+            self.html
+        )
+    }
+
+    fn json(&self) -> Json {
+        obj! {
+            "ok" => true,
+            "html" => self.html.as_str(),
+            "css" => self.css.as_str(),
+            "js" => self.js.as_str(),
+            "page" => self.document(),
+            "packages" => self.packages.clone(),
+            "sizes" => obj! {
+                "html" => self.html.len(),
+                "css" => self.css.len(),
+                "js" => self.js.len(),
+            },
+        }
+    }
+}
+
+/// Why there is no page, although checking has found no errors.
+#[cfg_attr(not(feature = "web"), allow(dead_code))]
+enum NoPage {
+    /// An error that only shows when copies are made for types.
+    Wrong(Box<Diagnostic>),
+    /// One sentence for people, starting lower-case, without a period, and what in the program is meant.
+    NotYet(&'static str, Vec<(String, Span)>),
 }
 
 impl Play {
@@ -37,42 +74,81 @@ impl Play {
         if !report.is_ok() {
             return problems(&report);
         }
-        match generate(self, dev) {
-            Ok(page) => obj! {
-                "ok" => true,
-                "html" => page.html.as_str(),
-                "css" => page.css.as_str(),
-                "js" => page.js.as_str(),
-                "page" => page.page.as_str(),
-                "packages" => page.packages,
-                "sizes" => obj! {
-                    "html" => page.html.len(),
-                    "css" => page.css.len(),
-                    "js" => page.js.len(),
-                },
-            },
-            Err(not_yet) => {
-                let missing = not_yet.missing.iter().map(|(what, at)| {
-                    let mut json = place(self.workspace.sources(), *at);
+        let sources = self.workspace.sources();
+        match self.page(dev) {
+            Ok(page) => page.json(),
+            Err(NoPage::Wrong(error)) => {
+                let can_edit = |file| self.workspace.can_edit(file);
+                problems(&Report::new(
+                    sources,
+                    "",
+                    [&*error],
+                    &can_edit,
+                    View::default(),
+                ))
+            }
+            Err(NoPage::NotYet(reason, missing)) => {
+                let missing = missing.iter().map(|(what, at)| {
+                    // What is about the whole program has no place.
+                    let is_somewhere = *at != Span::default();
+                    let mut json = if is_somewhere {
+                        place(sources, *at)
+                    } else {
+                        obj! {}
+                    };
                     if let Json::Obj(fields) = &mut json {
-                        fields.push(("what".into(), what.as_str().into()));
+                        fields.insert(0, ("what".into(), what.as_str().into()));
                     }
                     json
                 });
-                obj! {
-                    "ok" => false,
-                    "reason" => not_yet.reason.as_str(),
-                    "missing" => Json::Arr(missing.collect()),
-                }
+                obj! { "ok" => false, "reason" => reason, "missing" => Json::Arr(missing.collect()) }
             }
         }
     }
-}
 
-/// The door to the generator for the web, `mosaic_js`. It goes from the checked program over `mono` and `opt` to the texts.
-fn generate(_: &Play, _: bool) -> Result<Page, NotYet> {
-    Err(NotYet {
-        reason: "programs can't run here yet, because the part of the compiler that makes web pages isn't finished".into(),
-        missing: Vec::new(),
-    })
+    #[cfg(not(feature = "web"))]
+    fn page(&self, _: bool) -> Result<Page, NoPage> {
+        Err(NoPage::NotYet(
+            "programs can't run here yet, because the part of the compiler that makes web pages isn't finished",
+            Vec::new(),
+        ))
+    }
+
+    /// The way to the generator, which is the one that `mosaic build --target web` takes.
+    #[cfg(feature = "web")]
+    fn page(&self, dev: bool) -> Result<Page, NoPage> {
+        use mosaic_ir::mono::{MonoOptions, mono_with};
+        use mosaic_ir::opt::{OptLevel, OptOptions, opt};
+        use mosaic_js::{Entry, Options, generate};
+
+        let program = self.workspace.checked().program.clone();
+        let program = mono_with(program, &MonoOptions::app()).map_err(NoPage::Wrong)?;
+        let (level, options) = if dev {
+            (OptLevel::Dev, Options::dev(Entry::App))
+        } else {
+            (OptLevel::Release, Options::release(Entry::App))
+        };
+        let program = opt(
+            program,
+            &OptOptions {
+                level,
+                ..OptOptions::default()
+            },
+        );
+        let output = generate(&program, None, &options).map_err(|missing| {
+            let missing = missing
+                .into_iter()
+                .map(|missing| (missing.what, missing.at));
+            let reason = "this program has something that can't run here yet";
+            NoPage::NotYet(reason, missing.collect())
+        })?;
+        let text = |path| output.text(path).unwrap_or_default().to_owned();
+        Ok(Page {
+            // The generator doesn't make them yet.
+            html: String::new(),
+            css: text("app.css"),
+            js: text("app.js"),
+            packages: output.packages.iter().map(ToString::to_string).collect(),
+        })
+    }
 }
