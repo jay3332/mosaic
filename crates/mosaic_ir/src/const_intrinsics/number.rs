@@ -27,8 +27,34 @@ pub fn float_to_string(value: f64) -> String {
 fn shortest_digits(value: f64) -> (String, i32) {
     let text = format!("{value:e}");
     let (mantissa, exponent) = text.split_once('e').unwrap_or((&text, "0"));
-    let digits = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let digits: String = mantissa.chars().filter(char::is_ascii_digit).collect();
+    let digits = even_digits(value, &digits, exponent).unwrap_or(digits);
     (digits, exponent.parse().unwrap_or(0))
+}
+
+/// Of two texts that are as near and as short, such as `900719925474099.2` and `….3` for a number in the middle, everybody takes the one whose
+/// last digit is even. The library of Rust doesn't. Gives the other digits if it took the odd one.
+fn even_digits(value: f64, digits: &str, exponent: &str) -> Option<String> {
+    // Numbers in the middle of two short texts have many digits.
+    if digits.len() < 15 || digits.as_bytes()[digits.len() - 1].is_multiple_of(2) {
+        return None;
+    }
+    let written = |digits: &str| format!("{}.{}e{exponent}", &digits[..1], &digits[1..]);
+    // Far more digits than any other number needs to differ from the middle.
+    let exact = format!("{value:.*e}", digits.len() + 60);
+    let exact: String = exact.chars().filter(char::is_ascii_digit).collect();
+    let rest = &exact[digits.len()..digits.len() + 60];
+    if !rest.starts_with('5') || rest[1..].contains(|c| c != '0') {
+        return None;
+    }
+    let below = &exact[..digits.len()];
+    let other = if below == digits {
+        (below.parse::<u64>().ok()? + 1).to_string()
+    } else {
+        below.to_owned()
+    };
+    let is_right = other.len() == digits.len() && written(&other).parse() == Ok(value);
+    is_right.then_some(other)
 }
 
 /// Writes digits whose first one stands for `10^exponent`, by the rules of JavaScript.
@@ -242,6 +268,11 @@ mod tests {
             (5e-324, "5e-324"),
             (f64::MAX, "1.7976931348623157e+308"),
             (4.35, "4.35"),
+            // In the middle of two texts.
+            (900_719_925_474_099.25, "900719925474099.2"),
+            (900_719_925_474_099.75, "900719925474099.8"),
+            (-900_719_925_474_098.25, "-900719925474098.2"),
+            (900_719_925_474_098.75, "900719925474098.8"),
             (f64::from(0.1f32), "0.10000000149011612"),
             (f64::NAN, "NaN"),
             (f64::NEG_INFINITY, "-Infinity"),

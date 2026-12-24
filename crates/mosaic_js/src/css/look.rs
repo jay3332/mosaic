@@ -6,6 +6,7 @@ use mosaic_ir::Expr;
 use super::layout::Look;
 use super::length::Length;
 use super::motion::Transition;
+use super::print::two;
 use super::rules::{Classes, split_list};
 use super::slot::{Format, Part, Test};
 use super::state::{Hole, Size, State, Val};
@@ -77,6 +78,8 @@ pub(crate) struct Setting {
     pub has_figures: bool,
     /// The view has an element for a gradient that goes outward.
     pub has_helper: bool,
+    /// The same, and it says how far that one reaches under the border.
+    pub has_edges: bool,
     /// Children have a `z`, which counts only among themselves.
     pub isolates: bool,
     /// Views in it ask for its width: names for the components whose root it is.
@@ -88,6 +91,10 @@ pub(crate) struct Setting {
     /// Something in it can show its exit when it is gone, and is placed in it then.
     pub is_left: bool,
 }
+
+/// Widths of the border.
+pub(crate) const EDGES: [PropId; 4] =
+    [PropId::BorderTop, PropId::BorderEnd, PropId::BorderBottom, PropId::BorderStart];
 
 const RADII: [(PropId, &str); 4] = [
     (PropId::RadiusTopStart, "border-start-start-radius"),
@@ -248,18 +255,18 @@ fn background(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, setting: &
         look.set("--paint", paint.unwrap_or_else(|| "0 0".into()));
         look.set("position", "relative");
         look.set("isolation", "isolate");
+        if setting.has_edges {
+            let [top, end, bottom, start] =
+                EDGES.map(|edge| state.length(edge).times(Length::Px(-1.0)).text());
+            look.set("--edge-y", two(&top, &bottom));
+            look.set("--edge-x", two(&start, &end));
+        }
         return;
     }
     let Some(paint) = paint else {
         return;
     };
-    let edges = [
-        PropId::BorderTop,
-        PropId::BorderEnd,
-        PropId::BorderBottom,
-        PropId::BorderStart,
-    ];
-    let has_border = edges.iter().any(|edge| !state.length(*edge).is_zero());
+    let has_border = EDGES.iter().any(|edge| !state.length(*edge).is_zero());
     let is_color = |e: &Expr| matches!(case(e), None | Some((0, _)));
     let can_be_spread = match state.get(PropId::Background) {
         Some(Val::Const(constant)) => !is_color(constant.expr()),

@@ -278,6 +278,10 @@ impl Scene {
             self.dirty_children(ix, dirty::MEANING);
         }
         crate::access::changed(self, ix);
+        if self.in_cells() && matches!(self.nodes[ix].kind, NodeKind::Text | NodeKind::Span) {
+            // Terminals open links themselves, so where one leads is a part of what is painted.
+            self.repaint_text(ix);
+        }
         state
     }
 

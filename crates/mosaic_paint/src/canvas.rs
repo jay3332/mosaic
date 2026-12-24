@@ -197,7 +197,9 @@ impl Canvas<'_> {
 
     /// The rectangle of whole pixels that a shape is after the transform, if it is one.
     fn whole_pixels(&self, shape: &RRect) -> Option<IRect> {
-        shape.is_rect().then(|| self.state.m.whole_pixels(&shape.rect))?
+        shape
+            .is_rect()
+            .then(|| self.state.m.whole_pixels(&shape.rect))?
     }
 
     /// A shadow by painting a shape and blurring the picture, for shapes that are turned or have very large corners.
@@ -445,9 +447,7 @@ impl Painter for Canvas<'_> {
             return;
         }
         let m = self.state.m;
-        self.state
-            .clip
-            .intersect_rect(&m.pixels(&shape.rect));
+        self.state.clip.intersect_rect(&m.pixels(&shape.rect));
         let Tools { raster, arc, .. } = &mut self.r.tools;
         self.state.clip.intersect_shape(self.r.k, |area, sink| {
             raster.begin(area, &m);
@@ -458,9 +458,7 @@ impl Painter for Canvas<'_> {
 
     fn clip_path(&mut self, path: &Path, rule: FillRule) {
         let m = self.state.m;
-        self.state
-            .clip
-            .intersect_rect(&m.pixels(&path.bounds()));
+        self.state.clip.intersect_rect(&m.pixels(&path.bounds()));
         let raster = &mut self.r.tools.raster;
         self.state.clip.intersect_shape(self.r.k, |area, sink| {
             raster.begin(area, &m);

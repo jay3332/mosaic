@@ -263,9 +263,9 @@ impl Children {
 
     /// Those that layout works with.
     pub fn for_layout(&self) -> &[u32] {
-        self.0.as_ref().map_or(&[], |kids| {
-            kids.staying.as_deref().unwrap_or(kids.all())
-        })
+        self.0
+            .as_ref()
+            .map_or(&[], |kids| kids.staying.as_deref().unwrap_or(kids.all()))
     }
 
     pub fn insert(&mut self, at: usize, child: u32) {

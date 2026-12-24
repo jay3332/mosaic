@@ -6,10 +6,10 @@ mod system;
 #[cfg(windows)]
 #[path = "tell/windows.rs"]
 mod system;
-#[cfg(target_vendor = "apple")]
-use super::apple as system;
 #[cfg(target_os = "android")]
 use super::android as system;
+#[cfg(target_vendor = "apple")]
+use super::apple as system;
 
 #[cfg(target_family = "wasm")]
 use crate::front::web as system;

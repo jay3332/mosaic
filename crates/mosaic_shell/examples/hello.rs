@@ -22,7 +22,11 @@ impl App for Hello {
     }
 
     fn frame(&mut self, cx: &mut Shell, _: WindowId, target: Target<'_>) -> Damage {
-        target.pixels.fill(0xff20_60ff);
+        // The same blue in both orders of the channels.
+        target.pixels.fill(match target.format {
+            PixelFormat::Bgra => 0xff20_60ff,
+            PixelFormat::Rgba => 0xffff_6020,
+        });
         if std::env::var_os("HELLO_ONCE").is_some() {
             cx.quit();
         }

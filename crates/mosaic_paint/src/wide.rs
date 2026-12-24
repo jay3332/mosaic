@@ -89,10 +89,7 @@ impl Map {
     /// What a distance becomes.
     #[inline]
     pub fn turn(&self, p: Pos) -> Pos {
-        Pos::new(
-            self.a * p.x + self.c * p.y,
-            self.b * p.x + self.d * p.y,
-        )
+        Pos::new(self.a * p.x + self.c * p.y, self.b * p.x + self.d * p.y)
     }
 
     /// Where the origin goes.

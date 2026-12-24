@@ -1,0 +1,47 @@
+//! Covers, drawn from the hue and the pattern of an album.
+
+import music.{Album, Pattern}
+
+export component Cover {
+  property album: Album
+  Picture(hue: album.hue, pattern: album.pattern, role: .image, label: "Cover of ${album.title}")
+}
+
+draw Picture(hue: float, pattern: Pattern) {
+  func paint(canvas: Canvas, size: Size) {
+    let paper = oklch(0.88, 0.06, hue)
+    let ink = oklch(0.42, 0.16, hue)
+    let spot = oklch(0.68, 0.19, (hue + 40.0) % 360.0)
+    let unit = size.shortest / 12.0
+    canvas.fill_rect(Rect(0px, 0px, size.width, size.height), paper)
+    match pattern {
+      case rings {
+        for i in 1..7 {
+          canvas.stroke_circle(
+            Point(size.width * 0.38, size.height * 0.62),
+            unit * i,
+            Stroke(unit * 0.32, ink),
+          )
+        }
+        canvas.fill_circle(Point(size.width * 0.78, size.height * 0.24), unit * 1.5, spot)
+      }
+      case stairs {
+        for i in 0..<8 {
+          let step = unit * i * 1.5
+          canvas.fill_rect(Rect(step, size.height - step - unit * 1.5, size.width - step, unit * 1.1), ink)
+        }
+        canvas.fill_rect(Rect(unit, unit, unit * 2.6, unit * 2.6), spot)
+      }
+      case sun {
+        canvas.fill_circle(size.center, unit * 3.0, spot)
+        for i in 0..<12 {
+          canvas.save()
+          canvas.translate(size.center)
+          canvas.rotate(30deg * i)
+          canvas.fill_rect(Rect(unit * 3.8, -unit * 0.25, unit * 1.7, unit * 0.5), ink)
+          canvas.restore()
+        }
+      }
+    }
+  }
+}

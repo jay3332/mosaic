@@ -31,7 +31,7 @@ function look(properties) {
   try { CSS.registerProperty({ name: '--ring', syntax: '<color>', inherits: true, initialValue: '#0000' }); } catch {}
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
-  const short = (name, text, css) => name.endsWith('-gap') ? text.replace('normal', '0px') : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  const short = (name, text, css) => name.endsWith('-gap') ? text.replace('normal', '0px') : name === 'translate' && text === '0px' ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {
@@ -40,12 +40,12 @@ function look(properties) {
     const r = view.getBoundingClientRect(), box = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10);
     const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(css.getPropertyValue(name)), css)); });
     const g = view.querySelector(':scope > .g');
-    // The element for a gradient doesn't reach under the border.
+    const covers = !g || ['x', 'y', 'width', 'height'].every(side => Math.abs(g.getBoundingClientRect()[side] - r[side]) < .1);
     const hasBorder = !g && ['top', 'right', 'bottom', 'left'].some(side => getComputedStyle(view)[`border-${side}-width`] !== '0px');
     const paint = css => ['color', 'image', 'size', 'position', ...hasBorder ? ['origin'] : [], 'repeat'].map(name => round(css.getPropertyValue('background-' + name))).join(' ').replace(/ none auto .*/, '');
     // A single color can be on either element.
     const own = paint(getComputedStyle(view)), inside = g && paint(getComputedStyle(g, '::before')), isEmpty = own === 'rgba(0, 0, 0, 0)';
-    return { box, styles, parent: view.parentElement.closest('[data-v]')?.dataset.v, hasGradient: !!g, background: g && isEmpty ? inside : own };
+    return { kind: view.dataset.k, box, styles, parent: view.parentElement.closest('[data-v]')?.dataset.v, hasGradient: !!g, covers, background: g && isEmpty ? inside : own };
   });
 }
 
@@ -147,10 +147,15 @@ async function record(browser, folder, files) {
 
 async function compare(browser, folder, files) {
   const looks = JSON.parse(fs.readFileSync('looks.json', 'utf8')), facts = JSON.parse(fs.readFileSync('facts.json', 'utf8'));
-  const show = Number(process.env.MOSAIC_SHOW || 5), page = await browser.newPage(), wrong = [];
+  const show = Number(process.env.MOSAIC_SHOW || 5), wrong = [];
   const seen = { hovered: 0, pressed: 0, focused: 0, visible: 0 };
-  let states = 0, compared = 0;
-  for (const file of files) {
+  let states = 0, compared = 0, page;
+  for (const [i, file] of files.entries()) {
+    // One that lives for long needs more and more memory.
+    if (i % 20 === 0) {
+      await page?.close();
+      page = await browser.newPage();
+    }
     const [seed, k] = file.match(/\d+/g), { scene, look: got } = looks[seed][k];
     if (!facts[seed][k].isSettled) continue;
     await page.setViewportSize({ width: scene.width, height: 700 });
@@ -159,26 +164,40 @@ async function compare(browser, folder, files) {
     await page.addScriptTag({ content: String(look) });
     const want = await page.evaluate(properties => look(properties), PROPERTIES);
     const lines = [];
+    // Which elements there are depends on what a program can do, and not only on what it does.
+    const scrolls = list => ['overflow-x', 'overflow-y'].some(name => ['auto', 'scroll'].includes(list[PROPERTIES.indexOf(name)]));
+    const form = view => view.styles.map(scrolls).join(), hasSameForm = i => form(want[i]) === form(got[i]);
     want.forEach((view, i) => {
+      const { kind, hasGradient } = got[i], isSame = hasSameForm(i) && (!view.parent || hasSameForm(view.parent));
+      const mayDiffer = (name, element, value) =>
+        // In the window it has another parent.
+        kind === 'Layer' && name.startsWith('flex-')
+        // Nothing of the view changes.
+        || value === '' && name.startsWith('transition')
+        || !isSame && (element || !LOOK.includes(name))
+        || hasGradient && HOLDER.includes(name)
+        || name === 'isolation' && value === 'isolate';
       compared++;
       const say = (what, a, b) => lines.push(`  view ${i}: ${what} is ${a} and should be ${b}`);
       if (view.box.some((v, j) => Math.abs(v - got[i].box[j]) > .6)) say('box', got[i].box, view.box);
-      // Which elements there are depends on what a program can do, and not only on what it does.
-      const form = styles => styles.map(list => ['overflow-x', 'overflow-y'].some(name => ['auto', 'scroll'].includes(list[PROPERTIES.indexOf(name)]))).join(), has = i => form(want[i].styles) === form(got[i].styles), isSame = has(i) && (!view.parent || has(view.parent));
       view.styles.forEach((styles, j) => styles.forEach((v, n) => {
         const name = PROPERTIES[n], old = got[i].styles[j]?.[n];
-        // A view of which nothing changes has no transition.
-        if (v === old || old === '' && name.startsWith('transition') || !isSame && (j || !LOOK.includes(name)) || got[i].hasGradient && HOLDER.includes(name) || name === 'isolation' && old === 'isolate') return;
+        if (v === old || mayDiffer(name, j, old)) return;
         say(`${name} of element ${j}`, old, v);
       }));
-      if (view.background.replace(/ (border|padding)-box/, got[i].hasGradient ? '' : '$&') !== got[i].background) say('background', got[i].background, view.background);
+      const background = hasGradient ? view.background.replace(/ (border|padding)-box/, '') : view.background;
+      if (!got[i].covers) say('the place of the gradient', 'another', 'that of the view');
+      if (background !== got[i].background) say('background', got[i].background, background);
     });
     states++;
     for (const name in seen) seen[name] += facts[seed][k][name].length;
     if (lines.length) wrong.push({ seed, k, size: want.length, lines, scene });
   }
   wrong.sort((a, b) => a.size - b.size || a.lines.length - b.lines.length);
-  for (const { seed, k, lines, scene, size } of wrong.slice(0, show)) console.log(`\npage ${seed}, state ${k}, ${size} views: ${JSON.stringify(scene)}\n  ${JSON.stringify(facts[seed][k])}\n${lines.slice(0, process.env.MOSAIC_LINES || 12).join('\n')}`);
+  for (const { seed, k, lines, scene, size } of wrong.slice(0, show)) {
+    console.log(`\npage ${seed}, state ${k}, ${size} views: ${JSON.stringify(scene)}\n  ${JSON.stringify(facts[seed][k])}`);
+    console.log(lines.slice(0, process.env.MOSAIC_LINES || 12).join('\n'));
+  }
   console.log(`${states} states, ${compared} views, ${JSON.stringify(seen)}, ${wrong.length} states differ`);
   return wrong.length || !states ? 1 : 0;
 }

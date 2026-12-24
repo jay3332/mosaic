@@ -22,7 +22,6 @@ use mosaic_abi::{EventId, Interaction, NodeKind, PropId, Role, Tristate};
 
 pub use problems::{Checks, Problem, ProblemKind};
 
-
 use crate::access::is_named_by_texts;
 use crate::geometry::When;
 use crate::node::{Content, Flags, Node};

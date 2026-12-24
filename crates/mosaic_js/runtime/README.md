@@ -549,3 +549,15 @@ What several modules use counts for none of them. Everything together is 23.9 kB
   So both are fine for hundreds of views. Longer lists should be `lazy`, which leaves some dozens of them. `enter` costs only for what is new, and a list that doesn't change costs nothing.
 - An icon is an `<svg>` with a `<path>`, which costs the browser more than a character of a font does. In `rows`, that is the whole difference to the hand-written page when 1,000 rows are made (6 of 40 ms), and most of it when one is selected.
 - An element with `container-type` makes `focus()` and removing the element that has the focus wait for layout.
+
+## 18. Not in the generator yet
+
+Remove a line when it is done.
+
+- `FOLLOW` in `../src/runtime.rs` lacks `DEEP` -> `EXIT` and `THEME` -> `SCOPE`.
+- `ELEMENT_NAMES` in `../src/js/names.rs` has only `x y z r d`. Names of two letters are made too, and `id`, `at`, `as`, `cx` and others clash with elements, lists, sets and maps. The list `reserved` in `names.js` is complete.
+- Classes of components must not be one of `m s h w p R C B X Y Z L`.
+- Tokens inside of values that come from outside of a part with another theme have to be set by the program.
+- There is no helper for classes of a parent that follow from children that change (`fx`, `fy`, `s`): see *Classes that change* in [`CSS.md`](CSS.md).
+- A `Text` that is the only child of a `Box` needs no element of its own.
+- A program that starts with `turn(App, top)` instead of `run` and has `enter`, `exit` or `animate` calls `freshNodes().add(document)` first. With `EXIT` it needs the part `exit` of `reset.css`, and blocks with `exit` or `animate` the class `rel` on the element around them.

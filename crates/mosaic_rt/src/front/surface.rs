@@ -41,6 +41,7 @@ impl Surface {
     }
 
     /// Frees what can be made again.
+    #[cfg(feature = "desktop")]
     pub fn trim(&mut self) {
         self.renderer = Renderer::new();
     }

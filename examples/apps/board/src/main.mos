@@ -1,0 +1,29 @@
+//! Quay, a board with cards for a small team. Cards are dragged, or moved with the keyboard.
+
+import columns.{Columns}
+
+theme Quay {
+  look {
+    hue = 200.0
+    accent_hue = 195.0
+    vividness = 1.1
+    tint = 1.3
+    roundness = 1.3
+    density = 0.95
+    title_font = "system_rounded"
+  }
+}
+
+app Board {
+  id = "com.example.quay"
+  title = "Quay"
+  theme = Quay
+  window Main(width: 1240px, height: 800px, min_width: 360px) { Main() }
+}
+
+export component Main {
+  Box(width: .fill, height: .fill) {
+    Columns()
+    Toasts()
+  }
+}

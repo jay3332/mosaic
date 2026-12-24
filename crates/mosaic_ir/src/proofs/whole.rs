@@ -2,8 +2,9 @@
 //!
 //! Three steps. First every function on its own, those that are called before those that call them, with nothing known about what
 //! others store: that gives results, and most answers. Then, for fields, cells and parameters that only this program writes, everything
-//! that is stored in them, starting with nothing and going over the bodies that read them again until nothing new comes. Last, those
-//! bodies once more that read one of them.
+//! that is stored in them, starting with nothing and going over the bodies that read them again until nothing new comes. When that took
+//! a jump to the ends of a type, what is stored given all that is often less, and just as true. Last, those bodies once more that read
+//! one of them.
 
 use mosaic_base::{Idx, IndexVec};
 
@@ -109,14 +110,18 @@ pub(super) const SMALL: u32 = 60;
 /// Of a body that is never looked into.
 const TOO_LARGE: u32 = u32::MAX;
 
-/// After a place has been given new values this often, any can be in it.
-const MOST_CHANGES: u8 = 8;
+/// After readers of a place had to look at more values this often, it goes straight to the ends of the type.
+const PATIENCE: u8 = 8;
 
-/// Which of the three steps it is.
+/// After this often, any value can be in it.
+const MOST_CHANGES: u8 = 16;
+
+/// Which of the steps it is.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Step {
     Alone,
     Storing,
+    Shrinking,
     Last,
 }
 
@@ -179,7 +184,11 @@ pub(super) struct Whole {
     step: Step,
     /// What the program stores, by slot; [`Loose::Any`] for those that others can write.
     values: Vec<Loose>,
+    /// What is stored when `values` is what can be read. For [`Step::Shrinking`].
+    stored: Vec<Loose>,
+    /// How often there was more than what a body had read, by slot.
     changes: Vec<u8>,
+    has_jumped: bool,
     /// Bodies that read it, by slot.
     readers: Vec<Vec<u32>>,
     results: Vec<Loose>,
@@ -252,7 +261,9 @@ impl Whole {
             globals: vec![Loose::Any; program.globals.len()],
             cell_sizes: cell_sizes.collect(),
             step: Step::Alone,
+            stored: Vec::new(),
             changes: vec![0; layout.count],
+            has_jumped: false,
             readers: vec![Vec::new(); layout.count],
             layout,
             values,
@@ -283,6 +294,7 @@ impl Whole {
                 }
                 self.values[at].clone()
             }
+            Step::Shrinking => self.values[at].clone(),
             // Nothing is ever stored there, so this isn't reached in any run.
             Step::Last if self.values[at] == Loose::Never => Loose::Any,
             Step::Last => self.values[at].clone(),
@@ -293,27 +305,46 @@ impl Whole {
     pub fn wants(&mut self, slot: Slot) -> bool {
         let is_open = self.values[self.layout.at(slot)] == Loose::Any;
         self.is_storing |= !is_open;
-        !is_open && self.step == Step::Storing
+        !is_open && matches!(self.step, Step::Storing | Step::Shrinking)
     }
 
     pub fn write(&mut self, slot: Slot, value: &Loose) {
         let at = self.layout.at(slot);
+        if self.step == Step::Shrinking {
+            if !State::is_within(value, &self.stored[at]) {
+                self.stored[at] = self.stored[at].or(value);
+            }
+            return;
+        }
         if State::is_within(value, &self.values[at]) {
+            return;
+        }
+        let new = self.values[at].or(value);
+        if self.readers[at].is_empty() {
+            // Nobody has to look at it again.
+            self.values[at] = new;
             return;
         }
         let changes = &mut self.changes[at];
         *changes += 1;
-        self.values[at] = if *changes > MOST_CHANGES {
-            Loose::Any
-        } else {
-            let new = self.values[at].or(value);
-            if *changes > 2 {
+        self.values[at] = match *changes {
+            0..=PATIENCE => new,
+            ..=MOST_CHANGES => {
+                self.has_jumped = true;
                 new.beyond(&self.values[at])
-            } else {
-                new
             }
+            _ => Loose::Any,
         };
         self.again.append(&mut self.readers[at]);
+    }
+
+    /// Takes what is stored for what can be there, where that is less.
+    fn shrink(&mut self) {
+        for (value, stored) in self.values.iter_mut().zip(std::mem::take(&mut self.stored)) {
+            if *value != Loose::Any && State::is_within(&stored, value) {
+                *value = stored;
+            }
+        }
     }
 
     pub fn result(&self, func: FuncId) -> Loose {
@@ -440,6 +471,15 @@ pub(super) fn analyze(program: &Program) -> Record<'_> {
         }
     }
 
+    if walker.whole.has_jumped {
+        walker.whole.step = Step::Shrinking;
+        walker.whole.stored = vec![Loose::Never; walker.whole.values.len()];
+        for i in (0..bodies.len()).filter(|i| is_storing[*i]) {
+            walker.go(i, bodies[i], false);
+        }
+        walker.whole.shrink();
+    }
+
     // With all of that.
     walker.whole.step = Step::Last;
     for i in (0..bodies.len()).filter(|i| is_reading[*i]) {
@@ -543,9 +583,20 @@ impl<'p> Walker<'p> {
                 let this = grow(&self.whole.these[func.index()], this);
                 self.set_result(*func, value, this);
             }
-            if is_done {
-                return;
+            if !is_done {
+                continue;
             }
+            // What they give when the others give that is just as true, and often less.
+            for (i, func) in &funcs {
+                let (value, this) = self.go(*i, bodies[*i], false);
+                let less = |new: Loose, old: &Loose| {
+                    if State::is_within(&new, old) { new } else { old.clone() }
+                };
+                let value = less(value, &self.whole.results[func.index()]);
+                let this = less(this, &self.whole.these[func.index()]);
+                self.set_result(*func, value, this);
+            }
+            return;
         }
         for (_, func) in &funcs {
             self.set_result(*func, Loose::Any, Loose::Any);

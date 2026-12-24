@@ -1,0 +1,95 @@
+//! The form for a new event, and for changing one.
+
+import agenda.{Event, Kind, Rhythm, time_text}
+
+/// The quarters of an hour of a day.
+const quarters = (0..96).map(q => q * 15)
+
+export component Editor {
+  property event: Event
+  event save(changed: Event)
+  event remove()
+  event close()
+
+  state draft: Event = event
+  state tried = false
+  computed is_new = event.id == ""
+  computed no_title = draft.title.trim().is_empty
+
+  func finish() {
+    tried = true
+    if !no_title { save(draft.with(title: draft.title.trim())) }
+  }
+
+  /// Moving the start keeps the length.
+  func begin(start: int) {
+    let length = draft.length
+    draft.start = start
+    draft.end = min(start + length, 1440)
+  }
+
+  Dialog(
+    title: if is_new { "New event" } else { "Change event" },
+    on close => close(),
+    actions: Row(gap: space.sm) {
+      if !is_new {
+        Button(use Quiet, icon: .trash, on click => remove()) { "Delete" }
+      }
+      Button(use Primary, on click => finish()) {
+        if is_new { "Add event" } else { "Save changes" }
+      }
+    },
+  ) {
+    Column(gap: space.lg, width: .fill, min_width: 300px) {
+      TextField(
+        label: "Title",
+        value: bind draft.title,
+        error: if tried && no_title { "Give it a name, so that you find it again" } else { "" },
+        autofocus: true,
+        on submit => finish(),
+      )
+      DateField(label: "Day", value: draft.day, on change(day) => draft.day = day)
+      Row(gap: space.md, align: .start) {
+        Combobox(
+          label: "From",
+          options: quarters.take(96),
+          name: time_text,
+          value: draft.start,
+          fill: true,
+          on change(v) => begin(v),
+        )
+        Combobox(
+          label: "To",
+          options: quarters.filter(q => q > draft.start),
+          name: time_text,
+          value: draft.end,
+          fill: true,
+          on change(v) => draft.end = v,
+        )
+      }
+      Segments(label: "Belongs to", options: Kind.cases, name: k => k.title, value: bind draft.kind)
+      Select(label: "Repeats", options: Rhythm.cases, name: r => r.title, value: bind draft.rhythm)
+      TextField(label: "Place", value: bind draft.place, icon: .map_pin)
+    }
+  }
+}
+
+const sample = Event(id: "", title: "", day: Date(2026, 3, 2), start: 600, end: 660)
+
+test "needs a title" {
+  let view = render Editor(event: sample)
+  expect !view.text.contains("Give it a name")
+  view.find(.button, "Add event").click()
+  expect view.text.contains("Give it a name")
+  expect view.events.is_empty
+  view.find(.text_field, "Title").type("  Choir ")
+  view.find(.button, "Add event").click()
+  expect view.events == [.save(sample.with(title: "Choir"))]
+}
+
+test "only something that exists can be deleted" {
+  expect !(render Editor(event: sample)).has(.button, "Delete")
+  let view = render Editor(event: sample.with(id: "a", title: "Choir"))
+  view.find(.button, "Delete").click()
+  expect view.events == [.remove]
+}

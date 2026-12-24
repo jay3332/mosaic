@@ -1,0 +1,38 @@
+> tree
+Column at 0 0 size 800 600
+  Text text="0" at 383.9 246 size 32.1 56
+  Row at 306.1 318 size 187.8 36
+    Row at 306.1 318 size 89.2 36
+      Icon at 323.1 328 size 16 16
+      Text text="Less" at 347.1 326 size 31.2 20
+    Row at 403.3 318 size 90.6 36
+      Icon at 419.3 328 size 16 16
+      Text text="More" at 443.3 326 size 34.6 20
+> click Less
+> click More
+> click More
+> hover Less
+> click Less
+> tree
+Column at 0 0 size 800 600
+  Text text="1" at 383.9 246 size 32.1 56
+  Row at 306.1 318 size 187.8 36
+    Row at 306.1 318 size 89.2 36 focused
+      Icon at 323.1 328 size 16 16
+      Text text="Less" at 347.1 326 size 31.2 20
+    Row at 403.3 318 size 90.6 36
+      Icon at 419.3 328 size 16 16
+      Text text="More" at 443.3 326 size 34.6 20
+> dark on
+> key tab
+> key enter
+> tree
+Column at 0 0 size 800 600
+  Text text="2" at 383.9 246 size 32.1 56
+  Row at 306.1 318 size 187.8 36
+    Row at 306.1 318 size 89.2 36
+      Icon at 323.1 328 size 16 16
+      Text text="Less" at 347.1 326 size 31.2 20
+    Row at 403.3 318 size 90.6 36 focused
+      Icon at 419.3 328 size 16 16
+      Text text="More" at 443.3 326 size 34.6 20

@@ -1,0 +1,224 @@
+//! The cells on the screen: choosing them with keys and pointer, and typing into them.
+
+import formula.{Place, column_name}
+import sheet.{Area, Cell, Value, columns, rows, sheet}
+
+const line_height = 28px
+const number_width = 48px
+
+/// Where an arrow key goes from here, or `none` for other keys.
+func way(k: Key) -> (int, int)? = match k.named {
+  case left => (-1, 0)
+  case right => (1, 0)
+  case up => (0, -1)
+  case down => (0, 1)
+  case _ => none
+}
+
+func inside(place: Place) -> Place = Place(place.column.clamp(0, columns - 1), place.row.clamp(0, rows - 1))
+
+export component CellGrid {
+  property area: Area
+  /// What is being typed into the cell, or `none` while nobody types there.
+  property typing: string?
+  event area_change(area: Area)
+  event typing_change(text: string?)
+  event finish(text: string, columns: int, rows: int)
+  consume sheet
+  consume focus
+
+  state widths: Map<int, px> = [0: 168px]
+
+  func width(column: int) -> px = widths[column] ?? 96px
+
+  func widen(column: int, by: px) { widths[column] = (width(column) + by).clamp(48px, 480px) }
+
+  func go(to: Place, keep: bool) {
+    let next = inside(to)
+    area_change(Area(from: if keep { area.from } else { next }, to: next))
+    focus.to(next.name)
+  }
+
+  Scroll(
+    axis: .both,
+    width: .fill,
+    height: .fill,
+    role: .table,
+    label: "Cells",
+    on key(k) {
+      if typing != none { return false }
+      if let (x, y) = way(k) {
+        go(area.to.moved(x, y), keep: k.modifiers.shift)
+      } else if k.is(.enter) {
+        typing_change(sheet.cells[area.from]?.text ?? "")
+      } else if k.is(.tab) {
+        go(area.from.moved(if k.modifiers.shift { -1 } else { 1 }, 0), keep: false)
+      } else if k.is(.home) {
+        go(Place(0, area.to.row), keep: k.modifiers.shift)
+      } else if k.is(.page_down) || k.is(.page_up) {
+        go(area.to.moved(0, if k.is(.page_down) { 15 } else { -15 }), keep: k.modifiers.shift)
+      } else if k.is(.delete) || k.is(.backspace) {
+        sheet.clear(area)
+      } else if k.named == .character && !k.command && !k.text.is_empty {
+        typing_change(k.text)
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Column(lazy: true, align: .start) {
+      Row(sticky: .top, z: 2, background: color.surface_sunken, border_bottom: color.line_strong) {
+        Box(width: number_width, height: line_height, sticky: .start, background: color.surface_sunken)
+        for column in 0..<columns key column {
+          ColumnHead(
+            name: column_name(column),
+            width: width(column),
+            chosen: column >= min(area.from.column, area.to.column)
+              && column <= max(area.from.column, area.to.column),
+            on click => area_change(Area(from: Place(column, 0), to: Place(column, rows - 1))),
+            on widen(by) => widen(column, by),
+          )
+        }
+      }
+      for row in 0..<rows key row {
+        Row(role: .table_row) {
+          Text(
+            "${row + 1}",
+            width: number_width,
+            height: line_height,
+            sticky: .start,
+            z: 1,
+            pad_end: space.sm,
+            pad_top: space.xs,
+            text_align: .end,
+            font: font.caption.numeric,
+            background: color.surface_sunken,
+            color: if row == area.to.row { color.text_accent } else { color.text_muted },
+          )
+          for column in 0..<columns key column {
+            CellView(
+              place: Place(column, row),
+              cell: sheet.cells[Place(column, row)],
+              value: sheet.values[Place(column, row)] ?? .empty,
+              shown: sheet.shown(Place(column, row)),
+              width: width(column),
+              cursor_here: area.from == Place(column, row),
+              chosen: area.contains(Place(column, row)),
+              typing: if area.from == Place(column, row) { typing } else { none },
+              on choose(keep) => go(Place(column, row), keep: keep),
+              on typing_change(text) => typing_change(text),
+              on finish(text, x, y) => finish(text, x, y),
+            )
+          }
+        }
+      }
+    }
+  }
+}
+
+component ColumnHead {
+  property name: string
+  property chosen: bool
+  event click()
+  event widen(by: px)
+
+  Box(height: line_height, align: .center, border_end: color.line) {
+    Text(
+      name,
+      role: .button,
+      label: "Column $name",
+      width: 100%,
+      text_align: .center,
+      font: font.caption.semibold,
+      color: if chosen { color.text_accent } else { color.text_muted },
+      on click => click(),
+    )
+    Box(
+      role: .slider,
+      label: "Width of column $name",
+      focusable: true,
+      width: 8px,
+      height: 100%,
+      align_self: .top_end,
+      cursor: .resize_horizontal,
+      when hovered { set background = color.accent },
+      when focus_visible { set background = color.accent },
+      on drag(d) => widen(d.delta.x),
+      on increment => widen(8px),
+      on decrement => widen(-8px),
+    )
+  }
+}
+
+component CellView {
+  property place: Place
+  property cell: Cell?
+  property value: Value
+  property shown: string
+  property cursor_here: bool
+  property chosen: bool
+  property typing: string?
+  event choose(keep: bool)
+  event typing_change(text: string?)
+  event finish(text: string, columns: int, rows: int)
+
+  Box(
+    id: place.name,
+    role: .cell,
+    label: "${place.name}, ${if shown == "" { "empty" } else { shown }}",
+    selected: chosen,
+    focusable: true,
+    tab_index: if cursor_here { 0 } else { -1 },
+    height: line_height,
+    align: .center,
+    border_end: color.line,
+    border_bottom: color.line,
+    background: if chosen && !cursor_here { color.accent_soft } else { .clear },
+    focus_ring: .clear,
+    on pointer_down(p) => choose(p.modifiers.shift),
+    on double_click => typing_change(cell?.text ?? ""),
+  ) {
+    if let text = typing {
+      TextInput(
+        label: "Contents of ${place.name}",
+        value: text,
+        width: 100%,
+        pad_x: space.xs,
+        font: font.small,
+        autofocus: true,
+        on change(v) => typing_change(v),
+        on submit => finish(text, 0, 1),
+        on key(k) {
+          if k.is(.escape) {
+            typing_change(none)
+          } else if k.is(.tab) {
+            finish(text, 1, 0)
+          } else {
+            return false
+          }
+          return true
+        },
+      )
+    } else {
+      Text(
+        shown,
+        width: 100%,
+        pad_x: space.xs,
+        overflow: .ellipsis,
+        text_align: if value is .number { .end } else { .start },
+        font: if cell?.bold ?? false { font.small.numeric.semibold } else { font.small.numeric },
+        color: if value is .problem { color.text_danger } else { color.text },
+      )
+    }
+    if cursor_here {
+      Box(width: 100%, height: 100%, border: Border(color.accent, 2px), hidden: true)
+    }
+  }
+}
+
+test "arrow keys become steps" {
+  expect way(Key(named: .left)) == (-1, 0)
+  expect way(Key(named: .enter)) == none
+  expect inside(Place(-3, 400)) == Place(0, rows - 1)
+}

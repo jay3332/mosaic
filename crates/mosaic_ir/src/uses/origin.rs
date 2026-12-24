@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use mosaic_base::{BitSet, Idx, IndexVec};
 
-use super::{effect::Table, keep::{each_local, each_name}};
+use super::{effect::Table, keep::each_name};
 use crate::{
     Arm, CellId, CompUse, Conversion, Expr, ExprKind, FuncBody, Iter, Local, LocalId, Pattern,
     Place, PlaceRoot, ServiceId, Stmt, StmtKind, Ty, TyId, intrinsics,
@@ -100,7 +100,7 @@ struct Finder<'a, 'p> {
 }
 
 impl Finder<'_, '_> {
-    /// Sets a new local. `since`: when the evaluation of its value began.
+    /// Sets a new local.
     fn set(&mut self, id: LocalId, origin: Option<Origin>) {
         self.order[id] = self.next;
         self.next += 1;
@@ -252,9 +252,4 @@ impl Visitor for Finder<'_, '_> {
 
     // Not when this body runs.
     fn comp_use(&mut self, _: &CompUse) {}
-}
-
-/// Every mention of a local in something that is evaluated now.
-pub(super) fn each_read(e: &Expr, f: &mut dyn FnMut(LocalId)) {
-    each_local(e, f);
 }
