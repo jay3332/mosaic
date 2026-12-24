@@ -168,3 +168,17 @@ fn packages_on_another_disk() {
     fs::remove_dir_all(&other).unwrap();
     assert!(found.is_ok() && is_other, "{found:?}");
 }
+
+/// `cp -p`, `rsync -a` and backups put the time back.
+#[test]
+#[cfg(unix)]
+fn a_change_with_the_old_time() {
+    let (folder, files) = Folder::with_charts("time");
+    let place = files.folder.join("a.txt");
+    let time = fs::metadata(&place).unwrap().modified().unwrap();
+    rewrite(&place, "2");
+    let file = fs::File::options().write(true).open(&place).unwrap();
+    file.set_modified(time).unwrap();
+    let found = folder.look_offline();
+    assert_eq!(found, Err(Problem::Offline));
+}

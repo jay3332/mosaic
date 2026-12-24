@@ -619,6 +619,13 @@ fn stamp(folder: &Path) -> io::Result<u64> {
             let mut own = mix(name, &about.len().to_le_bytes());
             own = mix(own, &time.to_le_bytes());
             own = mix(own, &[u8::from(about.is_file())]);
+            // Programs can put the time back, but not the one of this. It is set by any change.
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::MetadataExt;
+                own = mix(own, &about.ctime().to_le_bytes());
+                own = mix(own, &about.ctime_nsec().to_le_bytes());
+            }
             // Folders come in any order.
             *sum = sum.wrapping_add(own);
         }
