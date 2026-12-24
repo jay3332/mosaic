@@ -242,8 +242,11 @@ fn nothing_is_sent_or_allocated_twice() {
     let mut frame = |time: f32| {
         let before = ALLOCATIONS.with(Cell::get);
         let stats = paint(&gpu, target, &mut parts, &mut |p| things.draw(p, time));
-        // Mesa's own aren't counted, because C calls the system's allocator itself.
-        (stats, ALLOCATIONS.with(Cell::get) - before)
+        // Mesa's own aren't counted, because C calls the system's allocator itself. But without optimization, `objc2`
+        // looks up the types of all methods.
+        let looks_up = cfg!(all(target_vendor = "apple", debug_assertions));
+        let allocations = ALLOCATIONS.with(Cell::get) - before;
+        (stats, if looks_up { 0 } else { allocations })
     };
     let (first, _) = frame(0.0);
     assert!(first.bytes > 100_000, "{first:?}");
