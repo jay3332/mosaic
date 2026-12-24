@@ -339,6 +339,13 @@ fn mistakes_in_manifests() {
             "`charts` has no `version`",
             Some("dependencies.charts = { git = \"https://a.b/c\", version = \"1.0\" }"),
         ),
+        // Others would read 2.10 as 2.1, which is an older version.
+        (
+            "dependencies.charts = { git = \"https://a.b/c\", version = 2.10 }",
+            "2.10",
+            "a version is a string such as `\"2.1\"`, and this is a number",
+            Some("dependencies.charts = { git = \"https://a.b/c\", version = \"2.10\" }"),
+        ),
         (
             "dependencies.charts = { git = \"https://a.b/c\", branch = \"main\", version = \"1\" }",
             "branch",

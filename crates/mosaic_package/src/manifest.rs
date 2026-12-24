@@ -117,16 +117,17 @@ pub struct LinkSettings {
 /// Reads a `mosaic.toml`. What is missing or wrong is reported, and has a value that lets the rest go on.
 pub fn read_manifest(file: FileId, text: &str) -> (Manifest, Vec<Diagnostic>) {
     let (table, errors) = toml::read(file, text);
-    let mut reader = Reader { errors };
+    let mut reader = Reader { text, errors };
     let manifest = reader.manifest(&table, Span::new(file, 0, 0));
     (manifest, reader.errors)
 }
 
-struct Reader {
+struct Reader<'t> {
+    text: &'t str,
     errors: Vec<Diagnostic>,
 }
 
-impl Reader {
+impl Reader<'_> {
     fn manifest(&mut self, table: &Table, start: Span) -> Manifest {
         let has_errors = !self.errors.is_empty();
         let mut manifest = Manifest {
@@ -233,17 +234,19 @@ impl Reader {
     /// `whole`: all three numbers are needed.
     fn version(&mut self, value: &Value, whole: bool) -> Option<Version> {
         let text = match &value.kind {
-            toml::Kind::Str(text) => text.clone(),
-            toml::Kind::Int(number) => number.to_string(),
-            toml::Kind::Float(number) => format!("{number:?}"),
-            _ => String::new(),
+            toml::Kind::Str(text) => text,
+            // As it is written: the numbers 2.10 and 2.1 are the same, and the versions aren't.
+            toml::Kind::Int(_) | toml::Kind::Float(_) => {
+                &self.text[value.span.start as usize..value.span.end as usize]
+            }
+            _ => "",
         };
         let form = if whole { "`\"2.1.0\"`" } else { "`\"2.1\"`" };
         let read = Version::parse_short(text.trim());
         let is_string = value.as_str().is_some();
         if let Some(version) = read
             && is_string
-            && (!whole || Version::parse(&text).is_some())
+            && (!whole || Version::parse(text).is_some())
         {
             return Some(version);
         }
