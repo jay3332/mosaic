@@ -133,11 +133,16 @@ impl Prepared {
     /// Does it, which takes from a few milliseconds to a second. If `stop` becomes true meanwhile, it ends early with an
     /// error, after the shader that is being compiled.
     ///
+    /// For a processor that software only emulates, shaders are compiled if `emulated` is true. Otherwise the result just
+    /// says that it is one.
+    ///
     /// # Errors
     /// If there is no driver that is good enough, with the reason.
-    pub fn new(stop: &AtomicBool) -> Result<Self, String> {
+    pub fn new(emulated: bool, stop: &AtomicBool) -> Result<Self, String> {
         #[cfg(target_vendor = "apple")]
         {
+            // There is none that is emulated.
+            let _ = emulated;
             let gpu = Gpu::offscreen()?;
             let info = gpu.info();
             gpu.with_renderer(|renderer| renderer.prepare(stop))
@@ -155,7 +160,7 @@ impl Prepared {
             let context = unsafe { Context::new(display, None) }?;
             let gpu = Gpu::with(context, &programs, |device| device)?;
             let info = gpu.info();
-            if !info.software {
+            if emulated || !info.software {
                 gpu.with_renderer(|renderer| renderer.prepare(stop))
                     .map_err(|lost| lost.to_string())??;
             }
@@ -595,5 +600,34 @@ impl Drop for Window {
             // The surface can't go away while it is current.
             let _ = self.gpu.enter(None, |_| ());
         }
+    }
+}
+
+#[cfg(all(test, not(any(target_arch = "wasm32", target_vendor = "apple"))))]
+mod tests {
+    use super::*;
+
+    /// Painting the same wouldn't show it, because a context compiles again what it can't take.
+    #[test]
+    fn another_context_takes_all_compiled_programs() {
+        let stop = AtomicBool::new(false);
+        let prepared = match Prepared::new(true, &stop) {
+            Ok(prepared) => prepared,
+            Err(reason) => return eprintln!("skipped: {reason}"),
+        };
+        let count = prepared.programs.len();
+        if count == 0 {
+            return eprintln!("skipped: this driver doesn't give compiled programs away");
+        }
+        let programs = Rc::new(RefCell::new(prepared.programs));
+        programs.borrow_mut().collects = false;
+        let display = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
+        // SAFETY: this handle stands for the only display there is, or for none.
+        let context = unsafe { Context::new(display, None) }.unwrap();
+        let gpu = Gpu::with(context, &programs, |device| device).unwrap();
+        gpu.with_renderer(|renderer| renderer.prepare(&stop))
+            .unwrap()
+            .unwrap();
+        assert_eq!(programs.borrow().taken.get(), count);
     }
 }

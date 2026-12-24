@@ -100,7 +100,7 @@ struct Preparation {
 }
 
 impl Preparation {
-    fn start(cx: &Shell) -> io::Result<Self> {
+    fn start(cx: &Shell, emulated: bool) -> io::Result<Self> {
         let waker = cx.waker();
         let (sender, result) = channel();
         let stop = Arc::new(AtomicBool::new(false));
@@ -109,7 +109,7 @@ impl Preparation {
             .name("graphics".into())
             .spawn(move || {
                 // Nobody waits for it if the program has ended.
-                let _ = sender.send(Prepared::new(&stopped));
+                let _ = sender.send(Prepared::new(emulated, &stopped));
                 waker.wake();
             })?;
         Ok(Self {
@@ -184,7 +184,7 @@ impl Graphics {
         let wanted = self.is_wanted(&options);
         if wanted && !self.ready && self.preparation.is_none() {
             // Without another thread it has to be done here, with the first frame.
-            self.preparation = Preparation::start(cx).ok();
+            self.preparation = Preparation::start(cx, self.emulated).ok();
             self.ready = self.preparation.is_none();
         }
         options.presentation = if wanted && self.ready {

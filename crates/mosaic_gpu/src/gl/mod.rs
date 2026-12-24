@@ -55,6 +55,16 @@ pub(crate) struct Programs {
     all: Vec<(u64, Enum, Vec<u8>)>,
     /// Whether what is compiled is added.
     pub collects: bool,
+    /// How often one was taken instead of compiling it.
+    #[cfg(test)]
+    pub taken: std::cell::Cell<usize>,
+}
+
+#[cfg(all(test, not(any(target_arch = "wasm32", target_vendor = "apple"))))]
+impl Programs {
+    pub fn len(&self) -> usize {
+        self.all.len()
+    }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -348,6 +358,8 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         }
         gl!(self.glGetProgramiv(program, c::LINK_STATUS, &raw mut ok));
         if ok != 0 {
+            #[cfg(test)]
+            programs.taken.set(programs.taken.get() + 1);
             return Some(program);
         }
         gl!(self.glDeleteProgram(program));
