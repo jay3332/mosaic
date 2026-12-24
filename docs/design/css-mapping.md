@@ -84,6 +84,8 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 .C > .fx, .B > .fx { width: 100%; }
 .C > .hx, .B > .hx { width: fit-content; }
 
+img.ratio { width: fit-content; }
+
 .R > .Sy:not(.w), .R > .Sy.fl { min-width: min-content; }
 
 /* Heights. A picture's follows from its width, in Safari only with `auto`. That would be stretched in a row with `str`. */
@@ -120,9 +122,12 @@ Most views are one element. A few are two or three: text that is cut, `TextInput
 .pic.w { max-width: none; }
 .R > .pic.fl, .B > .pic.fl { max-width: 100%; }
 .X > .pic.m, .Z > .pic.m { max-width: none; }
-.cover, .C > .pic.fl, .B > .pic.fl { contain: size; }
+.cover, .C > .pic.fl:not(.rel), .B > .pic.fl { contain: size; }
 .C > .pic.fl:not(.w, .icon), .C > .pic.fl.wr:not(.icon) { width: 100% !important; }
 .icon { contain: size; contain-intrinsic-size: var(--icon); }
+.icon.rel { contain: layout; display: grid; grid-template: var(--icon) / minmax(var(--least, 0px), var(--icon)); min-height: 0; }
+.icon.by { display: block; height: fit-content; }
+.by::before { content: ""; display: grid; grid-template-columns: minmax(var(--least, 0px), var(--icon)); padding-block-start: var(--by); }
 
 /* Canvases: the view itself, or `.over` in it. `.rel` is what elements that don't take part in layout are placed in. */
 .rel { position: relative; }
@@ -135,6 +140,9 @@ canvas { display: block; contain: size; }
 .B > .wr { min-width: auto; }
 .C:not(.al) > .wr:not(.as) { align-self: start; }
 .B:not(.al) > .wr:not(.as) { justify-self: start; }
+
+/* In a grid, Safari takes the height of all of it for 100%. */
+.grid > :is(img, canvas):is(.fy, .fl) { height: auto !important; align-self: stretch !important; }
 
 /* Firefox measures these wrong where they are stretched, as they are without `al` around them. */
 .C:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .pic:not(.w, .hx, .as) { width: 100%; }

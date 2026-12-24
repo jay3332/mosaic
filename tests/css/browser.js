@@ -28,6 +28,8 @@ function run([url]) {
   app.setActivationPolicy($.NSApplicationActivationPolicyProhibited);
   const configuration = $.WKWebViewConfiguration.alloc.init;
   configuration.websiteDataStore = $.WKWebsiteDataStore.nonPersistentDataStore;
+  // WKInactiveSchedulingPolicyNone. Otherwise the page is suspended after a while, because nobody sees it.
+  configuration.preferences.inactiveSchedulingPolicy = 2;
   const view = $.WKWebView.alloc.initWithFrameConfiguration($.NSMakeRect(0, 0, 1280, 900), configuration);
   view.loadRequest($.NSURLRequest.requestWithURL($.NSURL.URLWithString(url)));
   app.run;

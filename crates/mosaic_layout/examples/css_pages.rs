@@ -222,9 +222,9 @@ fn height(node: &Node, inside: Facts, look: &mut Look) {
     match style.height {
         Extent::Auto | Extent::Hug if has_ratio(node) => {
             look.add("hy");
-            if given || node.kind == Some(NodeKind::Icon) {
+            if given && node.kind != Some(NodeKind::Icon) {
                 look.add("ratio");
-                look.set("--ratio", if given { style.aspect } else { 1.0 });
+                look.set("--ratio", style.aspect);
             }
         }
         Extent::Auto if inside.fills_y => look.add("fy"),
@@ -349,6 +349,13 @@ fn outside(node: &Node, parent: Option<NodeKind>, inside: Facts) -> Look {
     ] {
         if !limit.is_nan() {
             look.set(name, format_args!("{limit}px"));
+        }
+    }
+
+    if let (true, Extent::Px(h)) = (image && style.aspect <= 0.0, style.height) {
+        let frame = style.pad.top + style.pad.bottom + style.border.top + style.border.bottom;
+        if h.max(style.min_height) <= frame {
+            look.set("min-height", format_args!("{frame}px"));
         }
     }
 
@@ -573,6 +580,24 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
     }
 }
 
+/// Whether a picture or canvas has a height that comes from its cell in a grid, but isn't just that of the cell. Then it is two elements.
+fn asks_cell(arena: &Arena, node: &Node) -> bool {
+    let style = &node.style;
+    let in_grid = node
+        .parent
+        .is_some_and(|p| arena.nodes[p as usize].kind == Some(NodeKind::Grid));
+    let filled = style.fill > 0.0 || matches!(style.height, Extent::Fill(_));
+    in_grid
+        && ((filled && !style.max_height.is_nan())
+            || (style.fill <= 0.0 && matches!(style.height, Extent::Ratio(_))))
+}
+
+/// Whether the height of an icon is a length. Otherwise it is two elements.
+fn has_plain_height(style: &LayoutStyle) -> bool {
+    let known = own(style.width) || matches!(style.width, Extent::Px(_));
+    style.fill <= 0.0 && (matches!(style.height, Extent::Px(_)) || (own(style.height) && known))
+}
+
 /// Browsers derive the number of columns that fit from such limits while they measure, whatever the width becomes.
 fn has_width_limits(style: &LayoutStyle) -> bool {
     let set = |limit: f32| !limit.is_nan();
@@ -785,14 +810,65 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
     // Some views are two elements: the outer one has the size, the inner one the children.
     let mut inner = None;
     match kind {
+        NodeKind::Image | NodeKind::Canvas if asks_cell(arena, node) => {
+            look.add("rel");
+            *html += &look.open("div", "");
+            *html += &if kind == NodeKind::Image {
+                format!(
+                    "<img class=\"over\" src=\"{}\"></div>",
+                    picture(node.picture)
+                )
+            } else {
+                "<canvas class=\"over\"></canvas></div>".to_string()
+            };
+            return;
+        }
         NodeKind::Image => {
             let source = format!(" src=\"{}\"", picture(node.picture));
             *html += &look.open("img", &source);
             return;
         }
-        NodeKind::Icon => {
+        NodeKind::Icon if has_plain_height(style) => {
             *html += &look.open("svg", " viewBox=\"0 0 24 24\"");
             *html += "</svg>";
+            return;
+        }
+        NodeKind::Icon => {
+            look.add("rel");
+            let main = node
+                .parent
+                .map_or('y', |p| main_axis(&arena.nodes[p as usize]));
+            let filled_y = style.fill > 0.0 && main != 'x';
+            if own(style.height) && !filled_y {
+                look.add("by");
+                let aspect = if style.aspect > 0.0 {
+                    style.aspect
+                } else {
+                    1.0
+                };
+                let (pad, border) = (style.pad, style.border);
+                let x = pad.start + pad.end + border.start + border.end;
+                let y = pad.top + pad.bottom + border.top + border.bottom;
+                look.set(
+                    "--by",
+                    format_args!("calc((100% + {x}px) / {aspect} - {y}px)"),
+                );
+                // Limits of the height count for the natural width too.
+                let natural = (node.picture.width + x) / aspect;
+                let natural = natural.min(style.max_height).max(style.min_height).max(y);
+                look.set(
+                    "--icon",
+                    format_args!("{}px", (natural * aspect - x).max(0.0)),
+                );
+            }
+            // An icon that fills a row gives way, unless a limit in px takes the place of the one in percent.
+            let fills_row =
+                main == 'x' && (style.fill > 0.0 || matches!(style.width, Extent::Fill(_)));
+            if fills_row && !style.max_width.is_nan() {
+                look.set("--least", "var(--icon)");
+            }
+            *html += &look.open("div", "");
+            *html += "<svg class=\"over\" viewBox=\"0 0 24 24\"></svg></div>";
             return;
         }
         NodeKind::Scroll => {
