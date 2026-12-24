@@ -567,8 +567,6 @@ def main():
     print(len(bases), "languages,", len(text.encode()), "bytes")
     (OUT / "names.txt").write_text(own_names(bases, regions), encoding="utf-8")
     (OUT / "shared.txt").write_text(shared(), encoding="utf-8")
-    script = "// Made by tools/cldr.py: data/shared.txt for browsers.\nexport const shared = `" + shared() + "`;\n"
-    (OUT.parent / "web/shared.js").write_text(script, encoding="utf-8")
     (OUT / "matching.txt").write_text(matching(bases, regions), encoding="utf-8")
 
 

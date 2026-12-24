@@ -220,14 +220,70 @@ pub fn names(languages: &[&str]) -> String {
     out
 }
 
-/// Languages with everything that there is about them, for programs that run without being built. Those without a table are left
-/// out, and with none at all it is English.
-pub fn whole(languages: &[&str]) -> Languages {
-    let mut tags: Vec<&str> = languages.to_vec();
+/// What a finished program has of its languages.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Packed {
+    /// The rules for [`Languages::new`].
+    pub rules: String,
+    /// Lines about regions, which the functions for browsers want behind the rules. Those of this crate have them already.
+    pub regions: String,
+    /// The tag and the table of each language. The first one is the program's own.
+    pub tables: Vec<(String, String)>,
+}
+
+/// Packs what a program needs. `functions` are those of the standard library that it calls, by their names there. The units that it
+/// uses are among `words`, which may have any other text too. A language without a table is left out, and with none it is English.
+pub fn packed(languages: &[&str], functions: &[&str], words: &[&str]) -> Packed {
+    let mut uses: Vec<Use> = Vec::new();
+    for function in functions {
+        uses.extend(uses_of(function));
+    }
+    if functions.contains(&"unit_text") {
+        uses.extend(words.iter().map(|word| Use::Unit(word)));
+    }
+    let tags = known(languages);
+    let mut rules = rules(&tags);
+    if functions.contains(&"locale_name") {
+        rules += &names(&tags);
+    }
+    let mut regions = String::new();
+    for line in crate::region::SHARED.lines() {
+        let (kind, names) = line.split_once(' ').unwrap_or((line, ""));
+        let (kind, value) = kind.split_once('-').unwrap_or((kind, "12"));
+        let used = match kind {
+            "digits" => functions.contains(&"money_digits"),
+            "twelve" => uses.iter().any(|u| u.parts().contains('t')),
+            "first" => functions.contains(&"locale_first_weekday"),
+            _ => functions.contains(&"locale_is_weekend"),
+        };
+        if used {
+            regions += &[kind, " ", value, " ", names, "\n"].concat();
+        }
+    }
+    let tables = tags
+        .iter()
+        .filter_map(|tag| Some((String::from(*tag), pack(tag, &uses)?)));
+    Packed {
+        rules,
+        regions,
+        tables: tables.collect(),
+    }
+}
+
+/// Those that have a table, or English.
+fn known<'a>(languages: &[&'a str]) -> Vec<&'a str> {
+    let mut tags = languages.to_vec();
     tags.retain(|tag| table(tag).is_some());
     if tags.is_empty() {
         tags.push("en");
     }
+    tags
+}
+
+/// Languages with everything that there is about them, for programs that run without being built. Those without a table are left
+/// out, and with none at all it is English.
+pub fn whole(languages: &[&str]) -> Languages {
+    let tags = known(languages);
     let tables = tags
         .iter()
         .filter_map(|tag| Some((String::from(*tag).into(), table(tag)?)));

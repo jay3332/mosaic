@@ -143,7 +143,7 @@ impl Languages {
     pub fn locale_is_weekend(&self, day: i32, tag: &str) -> bool {
         let (first, last) = self.locale(tag).weekend();
         // It can begin on Sunday and end on Monday.
-        (day - first as i32).rem_euclid(7) <= (last as i32 - first as i32).rem_euclid(7)
+        (i64::from(day) - first as i64).rem_euclid(7) <= (last as i64 - first as i64).rem_euclid(7)
     }
 
     pub fn date_text(&self, year: i32, month: i32, day: i32, style: i32, tag: &str) -> String {

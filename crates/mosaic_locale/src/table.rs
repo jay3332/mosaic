@@ -151,8 +151,10 @@ pub(crate) fn region(tag: &str) -> Option<&str> {
     tag.split('-')
         .skip(1)
         .take_while(|part| part.len() > 1)
-        .find(|part| {
-            part.len() == 2 || (part.len() == 3 && part.bytes().all(|b| b.is_ascii_digit()))
+        .find(|part| match part.len() {
+            2 => part.bytes().all(|b| b.is_ascii_alphabetic()),
+            3 => part.bytes().all(|b| b.is_ascii_digit()),
+            _ => false,
         })
 }
 
