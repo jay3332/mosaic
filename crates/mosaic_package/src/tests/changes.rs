@@ -647,6 +647,30 @@ fn unfinished_files() {
     assert_eq!(names, expected);
 }
 
+/// `mosaic.toml` can only have Unicode.
+#[test]
+#[cfg(target_os = "linux")]
+fn folders_with_other_names() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+    let folder = Folder::new("unicode");
+    folder.app("");
+    let other = folder.at("").join(OsStr::from_bytes(b"caf\xe9"));
+    fs::create_dir(&other).unwrap();
+    fs::write(
+        other.join("mosaic.toml"),
+        "name = \"cafe\"\nversion = \"1.0.0\"\n",
+    )
+    .unwrap();
+    let place = Place::Folder(other);
+    let added = folder
+        .resolver()
+        .add(&folder.at("app"), &place, None, &mut texts());
+    let message = why(added);
+    let expected = "has a name that isn't Unicode, which `mosaic.toml` can't have";
+    assert!(message.ends_with(expected), "{message}");
+}
+
 /// A link stays one, and what it leads to is changed.
 #[cfg(unix)]
 #[test]

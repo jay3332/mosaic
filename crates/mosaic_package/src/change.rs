@@ -138,9 +138,7 @@ impl Resolver {
                 if folder == target {
                     return Err("a package can't depend on itself".to_owned().into());
                 }
-                let path = relative(&folder, &target).ok_or_else(|| {
-                    format!("`{shown}` is on another drive, and the path of a dependency is relative to the package")
-                })?;
+                let path = relative(&folder, &target).map_err(|why| format!("`{shown}` {why}"))?;
                 let span = nowhere();
                 (manifest.name, Source::Path { path, span }, String::new())
             }
@@ -469,19 +467,20 @@ fn by_hand() -> NotChanged {
     NotChanged::Because(message.into())
 }
 
-/// The way from one folder to another, as it is written in `mosaic.toml`. Nothing if there is none.
-fn relative(from: &Path, to: &Path) -> Option<String> {
+/// The way from one folder to another, as it is written in `mosaic.toml`, or why there is none.
+fn relative(from: &Path, to: &Path) -> Result<String, &'static str> {
     let (from, to): (Vec<_>, Vec<_>) = (from.components().collect(), to.components().collect());
     let common = from.iter().zip(&to).take_while(|(a, b)| a == b).count();
     let is_name = |part: &&Component| matches!(part, Component::Normal(_));
     if !from[common..].iter().all(|part| is_name(&part))
         || !to[common..].iter().all(|part| is_name(&part))
     {
-        return None;
+        return Err("is on another drive, and the path of a dependency is relative to the package");
     }
-    let mut parts = vec!["..".to_owned(); from.len() - common];
+    let mut parts = vec![".."; from.len() - common];
     for part in &to[common..] {
-        parts.push(part.as_os_str().to_str()?.to_owned());
+        let name = part.as_os_str().to_str();
+        parts.push(name.ok_or("has a name that isn't Unicode, which `mosaic.toml` can't have")?);
     }
-    Some(parts.join("/"))
+    Ok(parts.join("/"))
 }
