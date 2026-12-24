@@ -13,7 +13,7 @@ The frame of the crate and one thin way through each side. [Its README](../../..
 - JavaScript: finds the package and the file with its types, and reads it with a parser of our own. Functions with several forms, structs, enums, optional fields, handles, classes with constructors and methods, callbacks, promises.
 - `examples/bind.rs` has the options that `mosaic bind` will have, and shows doubts and mistakes as it would.
 
-`-C` for the preprocessor turned out to be worse than reading the headers a second time: the comments behind `#define` are lost or in the wrong place. So comments come from the original file, by line.
+`-C` for the preprocessor turned out to be worse than reading the headers a second time: gcc and clang both lose the comments behind `#define`. So comments come from the original file, by line.
 
 Missing, and next: for C, structs, handles as constants, callbacks that can be `none`, and functions with any number of arguments. For JavaScript, packages with more than one file (`export * from`), so date-fns, chart.js, zod and zustand give nothing yet, only a warning; properties and static methods; `export =` and `declare module`.
 
