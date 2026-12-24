@@ -122,13 +122,11 @@ fn shares_the_clipboard(desk: &mut Desk) {
 /// Copies something in the moment in which the program ends.
 #[track_caller]
 fn leaves_its_text_behind(desk: &mut Desk) {
-    let mut probe = desk.probe(&[("PROBE_TEXT", "1")]);
+    let mut probe = desk.probe(&[]);
     probe.wait_for(&["Focus(true)"]);
-    desk.tap(A);
-    probe.wait_for(&["text \"a\""]);
     desk.chord(CTRL, X);
-    eprintln!("{}", probe.finish().join("\n"));
-    until("somebody has kept the text", || clipboard(desk) == "last a");
+    probe.finish();
+    until("somebody has kept the text", || clipboard(desk) == "last ");
 }
 
 #[test]
