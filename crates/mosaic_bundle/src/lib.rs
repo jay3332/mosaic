@@ -28,6 +28,7 @@ mod hash;
 mod icon;
 mod linux;
 mod macos;
+mod out;
 mod program;
 mod tool;
 mod tree;
@@ -246,7 +247,9 @@ pub fn bundle(
 
 /// Writes a package that is one file.
 fn write(path: PathBuf, data: &[u8], mut parts: Vec<Part>) -> Result<Package, Error> {
-    std::fs::write(&path, data).map_err(|e| Error::file(&path, e))?;
+    // An AppImage is started itself.
+    let is_program = path.extension().is_some_and(|e| e == "AppImage");
+    out::file(&path, data, is_program)?;
     parts.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
     Ok(Package::new(path, data.len() as u64, parts))
 }

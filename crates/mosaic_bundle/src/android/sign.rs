@@ -4,7 +4,7 @@ use super::der;
 use super::rsa::{Key, pem};
 use crate::Error;
 use crate::hash::{base64, from_base64, sha256};
-use crate::tool::random;
+use crate::out::{clean, part};
 use crate::zip::{Pack, Zip};
 use std::fmt;
 use std::io::ErrorKind;
@@ -143,7 +143,9 @@ impl Signer {
             std::fs::create_dir_all(folder).map_err(|e| Error::file(folder, e))?;
         }
         // Another build can do this right now. The first one's key stays, and it gets its name when it is complete.
-        let part = path.with_extension(format!("{}.part", random()?));
+        let folder = path.parent().unwrap_or(Path::new(""));
+        clean(folder);
+        let part = part(folder)?;
         let written = write_secret(&part, text.as_bytes()).and_then(|()| {
             let linked = std::fs::hard_link(&part, path);
             match linked {

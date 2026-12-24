@@ -61,12 +61,13 @@ impl Tree {
         folders.into_iter().collect()
     }
 
-    /// Writes everything below a folder, which must not exist yet.
+    /// Writes everything below a folder, which must not exist yet. What the user allows for new files doesn't count, because others get this.
     pub fn write(&self, to: &Path) -> Result<(), Error> {
-        std::fs::create_dir(to).map_err(|e| Error::file(to, e))?;
-        for folder in self.folders() {
-            let path = to.join(folder);
-            std::fs::create_dir(&path).map_err(|e| Error::file(&path, e))?;
+        let folders = self.folders();
+        for path in std::iter::once(to.to_owned()).chain(folders.iter().map(|f| to.join(f))) {
+            std::fs::create_dir(&path)
+                .and_then(|()| make_program(&path, true))
+                .map_err(|e| Error::file(&path, e))?;
         }
         for (name, node) in &self.0 {
             let path = to.join(name);
@@ -95,6 +96,7 @@ fn is_program(data: &[u8]) -> bool {
     }
 }
 
+/// Gives a file the rights that it has in packages. Folders have those of programs.
 #[cfg(unix)]
 pub(crate) fn make_program(path: &Path, is_program: bool) -> std::io::Result<()> {
     use std::os::unix::fs::PermissionsExt;

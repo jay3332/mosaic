@@ -281,6 +281,32 @@ fn packages_for_apple_say_the_oldest_system() {
 }
 
 #[test]
+fn only_the_same_app_is_replaced() {
+    let folder = Folder::new("replaced");
+    let (one, options) = (app(&folder), options(&folder));
+    let programs = programs(&folder);
+    let out = folder.0.join("out");
+    let make = |app: &App| bundle(app, &programs, Kind::MacApp, &options, &out);
+    let made = make(&one).unwrap();
+    let before = read_all(&out);
+    let other = App {
+        id: "org.example.hello2".into(),
+        ..one.clone()
+    };
+    let why = make(&other).unwrap_err().to_string();
+    assert!(why.contains("org.example.hello2"), "{why}");
+    assert!(read_all(&out) == before);
+    let newer = App {
+        version: "2".into(),
+        ..one
+    };
+    make(&newer).unwrap();
+    let info = std::fs::read(made[0].path.join("Contents/Info.plist")).unwrap();
+    assert!(contains(&info, b"<string>2</string>"));
+    assert_eq!(std::fs::read_dir(&out).unwrap().count(), 1);
+}
+
+#[test]
 fn an_exe_does_not_leave_out_files_silently() {
     let folder = Folder::new("files");
     let (app, options, programs) = (app(&folder), options(&folder), programs(&folder));

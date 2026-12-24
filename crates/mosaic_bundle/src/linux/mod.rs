@@ -317,7 +317,6 @@ fn image(
         libraries,
         ..crate::write(path, &data, parts)?
     };
-    crate::tree::make_program(&package.path, true).map_err(|e| Error::file(&package.path, e))?;
     Ok(package)
 }
 

@@ -10,7 +10,7 @@ pub(crate) use ios::ios_project;
 
 use crate::decompose::decompose;
 use crate::icon::Icon;
-use crate::tree::{Tree, clear};
+use crate::tree::Tree;
 use crate::xml::{Dict, Plist};
 use crate::{App, Error, FileType, Options, Package, Permission, Program};
 use identity::Identity;
@@ -28,8 +28,7 @@ pub(crate) fn app(
         identity.app(app, &mut tree, true)?;
     }
     let path = out.join(app.file_name() + ".app");
-    clear(&path, "Contents/Info.plist")?;
-    tree.write(&path)?;
+    crate::out::folder(&path, &tree, |old| is_this(old, &app.id))?;
     let parts = tree.parts();
     let size = parts.iter().map(|p| p.size).sum();
     Ok(vec![Package::new(path, size, parts)])
@@ -60,6 +59,25 @@ pub(crate) fn dmg(
         image = identity.image(&file, &image)?;
     }
     Ok(vec![crate::write(out.join(file), &image, parts)?])
+}
+
+/// Only this app is replaced, not one of the same name.
+fn is_this(path: &Path, id: &str) -> Result<(), Error> {
+    if !path.exists() && !path.is_symlink() {
+        return Ok(());
+    }
+    let info = std::fs::read(path.join("Contents/Info.plist")).unwrap_or_default();
+    let info = String::from_utf8_lossy(&info);
+    let found = info.split_once("<key>CFBundleIdentifier</key>");
+    let wanted = format!("<string>{id}</string>");
+    if found.is_some_and(|f| f.1.trim_start().starts_with(&wanted)) {
+        return Ok(());
+    }
+    let why = format!("is there already and isn't the app `{id}`, so it is not replaced");
+    Err(Error::file(
+        path,
+        std::io::Error::new(std::io::ErrorKind::AlreadyExists, why),
+    ))
 }
 
 /// Everything in the `.app`, with an ad-hoc signature.

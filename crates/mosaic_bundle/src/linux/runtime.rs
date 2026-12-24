@@ -2,7 +2,8 @@
 
 use crate::Error;
 use crate::hash::sha256;
-use crate::tool::{random, run};
+use crate::out::{clean, part};
+use crate::tool::run;
 use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
@@ -62,7 +63,8 @@ fn get(folder: &Path, name: &str, arch: &str) -> Result<Vec<u8>, Error> {
     let path = folder.join(name);
     let from = format!("{FROM}/{name}");
     // It gets its name when it is complete and right, also when two of these run at once.
-    let part = folder.join(format!("{name}.{}.part", random()?));
+    clean(folder);
+    let part = part(folder)?;
     eprintln!("Gets the start of an AppImage from {from}");
     let mut curl = Command::new("curl");
     curl.args(["-fsSL", "--proto", "=https", "--connect-timeout", "20"]);
