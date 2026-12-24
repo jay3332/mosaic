@@ -1,0 +1,27 @@
+// The library that `foreign.mos` uses.
+export const start_counter = n => ({ n });
+export const stop = c => { c.stopped = true };
+export const say = (what, many, mode, tint, letter) => [what, typeof many, many + 1n, mode, tint.toString(16), letter].join('|');
+export const move = (points, by) => {
+  const moved = points.map(p => ({ x: p.x + by[0], y: p.y + by[1], more: 1 }));
+  // Nobody minds what happens to what was made for the call.
+  points.length = 0;
+  return moved;
+};
+export const countAll = words => words.reduce((m, w) => m.set(w, (m.get(w) ?? 0) + 1), new Map);
+export const maybe = n => n === undefined ? null : `<${n}>`;
+export const bytes = data => {
+  if (!(data instanceof Uint8Array)) throw Error('no bytes');
+  return data.map(b => b + 1);
+};
+export const parse = text => {
+  if (!/^\d+$/.test(text)) throw Error(`"${text}" has no digits`);
+  return +text;
+};
+export const fail = text => { throw Error(text) };
+export const each = (items, change) => items.map(n => change(n));
+export const later = async n => {
+  await new Promise(done => setTimeout(done, 5 / n));
+  if (n < 0) throw Error('too late');
+  return n;
+};

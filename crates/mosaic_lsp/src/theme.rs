@@ -112,14 +112,6 @@ impl<'a> Look<'a> {
         }
     }
 
-    /// The color that an expression in a program has with this theme.
-    fn color_of(&self, value: &Expr) -> Option<u32> {
-        match self.value(value, &Names::new(), 0)? {
-            Value::Color(color) => Some(color),
-            _ => None,
-        }
-    }
-
     fn value(&self, e: &Expr, names: &Names, depth: usize) -> Option<Value> {
         if depth > DEEPEST {
             return None;

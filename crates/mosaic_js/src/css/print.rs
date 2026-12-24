@@ -2,8 +2,7 @@
 
 use std::collections::BTreeMap;
 
-/// A property with its value.
-type Decl = (String, String);
+use super::rules::Decl;
 
 /// How declarations can be put together.
 #[derive(Clone, Copy, Debug)]
@@ -26,7 +25,11 @@ fn four(parts: [&str; 4]) -> String {
 }
 
 pub(super) fn two(first: &str, last: &str) -> String {
-    if first == last { first.into() } else { format!("{first} {last}") }
+    if first == last {
+        first.into()
+    } else {
+        format!("{first} {last}")
+    }
 }
 
 /// Names of four sides: those that depend on the direction of text, those that don't, and those for two sides together.
@@ -40,20 +43,40 @@ struct Sides {
 
 const SIDES: [Sides; 4] = [
     Sides {
-        logical: ["padding-block-start", "padding-inline-end", "padding-block-end", "padding-inline-start"],
-        physical: ["padding-top", "padding-right", "padding-bottom", "padding-left"],
+        logical: [
+            "padding-block-start",
+            "padding-inline-end",
+            "padding-block-end",
+            "padding-inline-start",
+        ],
+        physical: [
+            "padding-top",
+            "padding-right",
+            "padding-bottom",
+            "padding-left",
+        ],
         pairs: Some(["padding-block", "padding-inline"]),
         all: "padding",
     },
     Sides {
-        logical: ["margin-block-start", "margin-inline-end", "margin-block-end", "margin-inline-start"],
+        logical: [
+            "margin-block-start",
+            "margin-inline-end",
+            "margin-block-end",
+            "margin-inline-start",
+        ],
         physical: ["margin-top", "margin-right", "margin-bottom", "margin-left"],
         pairs: Some(["margin-block", "margin-inline"]),
         all: "margin",
     },
     Sides {
         logical: super::rules::BORDER_WIDTHS,
-        physical: ["border-top-width", "border-right-width", "border-bottom-width", "border-left-width"],
+        physical: [
+            "border-top-width",
+            "border-right-width",
+            "border-bottom-width",
+            "border-left-width",
+        ],
         pairs: Some(["border-block-width", "border-inline-width"]),
         all: "border-width",
     },
@@ -144,11 +167,16 @@ fn combine_sides(all: &mut BTreeMap<String, String>, sides: &Sides, style: Style
     }
     let names: [&str; 4] = std::array::from_fn(|i| {
         let is_down = sides.pairs.is_some() && i % 2 == 0;
-        if is_down || !style.can_mirror { sides.physical[i] } else { sides.logical[i] }
+        if is_down || !style.can_mirror {
+            sides.physical[i]
+        } else {
+            sides.logical[i]
+        }
     });
     let single = |given: &[Option<String>; 4]| -> Vec<Decl> {
         let each = names.iter().zip(given);
-        each.filter_map(|(name, value): (&&str, _)| Some(((*name).into(), value.clone()?))).collect()
+        each.filter_map(|(name, value): (&&str, _)| Some(((*name).into(), value.clone()?)))
+            .collect()
     };
     let mut forms = vec![single(&sides.logical.map(|name| all.get(name).cloned()))];
     if let [Some(top), Some(end), Some(bottom), Some(start)] = &given {
@@ -160,7 +188,10 @@ fn combine_sides(all: &mut BTreeMap<String, String>, sides: &Sides, style: Style
             forms.push(vec![(sides.all.into(), four([top, end, bottom, start]))]);
         }
         if let Some([down, across]) = sides.pairs {
-            forms.push(vec![(down.into(), two(top, bottom)), (across.into(), two(start, end))]);
+            forms.push(vec![
+                (down.into(), two(top, bottom)),
+                (across.into(), two(start, end)),
+            ]);
         }
     }
     if let (Some([down, across]), [top, end, bottom, start]) = (sides.pairs, &given) {
@@ -178,9 +209,16 @@ fn combine_sides(all: &mut BTreeMap<String, String>, sides: &Sides, style: Style
         }
         forms.push(form);
     }
-    let length = |form: &Vec<Decl>| form.iter().map(|(n, v)| n.len() + v.len() + 2).sum::<usize>();
+    let length = |form: &Vec<Decl>| {
+        form.iter()
+            .map(|(n, v)| n.len() + v.len() + 2)
+            .sum::<usize>()
+    };
     let best = forms.into_iter().min_by_key(length).unwrap_or_default();
-    sides.logical.iter().for_each(|name| drop(all.remove(*name)));
+    sides
+        .logical
+        .iter()
+        .for_each(|name| drop(all.remove(*name)));
     all.extend(best);
 }
 
@@ -188,7 +226,8 @@ fn combine_sides(all: &mut BTreeMap<String, String>, sides: &Sides, style: Style
 fn border(all: &mut BTreeMap<String, String>, style: Style) {
     let line = all.get("border-style").cloned();
     let line = line.or_else(|| style.is_first.then(|| "solid".to_string()));
-    if let (Some(width), Some(line), Some(color)) = (all.get("border-width"), line, all.get("border-color"))
+    if let (Some(width), Some(line), Some(color)) =
+        (all.get("border-width"), line, all.get("border-color"))
         && !width.contains(' ')
         && !color.contains(' ')
     {
@@ -231,13 +270,22 @@ impl Writer {
 
     /// Opens and closes queries until exactly these are around.
     pub fn inside(&mut self, queries: &[String]) {
-        let same = self.open.iter().zip(queries).take_while(|(a, b)| a == b).count();
+        let same = self
+            .open
+            .iter()
+            .zip(queries)
+            .take_while(|(a, b)| a == b)
+            .count();
         while self.open.len() > same {
             self.open.pop();
             self.line("}");
         }
         for query in &queries[same..] {
-            let text = if self.is_readable { format!("{query} {{") } else { format!("{query}{{") };
+            let text = if self.is_readable {
+                format!("{query} {{")
+            } else {
+                format!("{query}{{")
+            };
             self.line(&text);
             self.open.push(query.clone());
         }
@@ -260,7 +308,11 @@ impl Writer {
         }
         if self.is_readable {
             let decls: Vec<String> = decls.iter().map(|(n, v)| format!("{n}: {v};")).collect();
-            self.line(&format!("{} {{ {} }}", selector.replace(',', ", "), decls.join(" ")));
+            self.line(&format!(
+                "{} {{ {} }}",
+                selector.replace(',', ", "),
+                decls.join(" ")
+            ));
         } else {
             let decls: Vec<String> = decls.iter().map(|(n, v)| format!("{n}:{v}")).collect();
             self.line(&format!("{selector}{{{}}}", decls.join(";")));
@@ -278,35 +330,80 @@ mod tests {
     use super::*;
 
     fn text(values: &[(&str, &str)], can_mirror: bool, is_first: bool) -> String {
-        let values: Vec<Decl> = values.iter().map(|(n, v)| ((*n).into(), (*v).into())).collect();
-        let decls = combined(&values, Style { can_mirror, is_first });
-        decls.iter().map(|(n, v)| format!("{n}:{v}")).collect::<Vec<_>>().join(";")
+        let values: Vec<Decl> = values
+            .iter()
+            .map(|(n, v)| ((*n).into(), (*v).into()))
+            .collect();
+        let decls = combined(
+            &values,
+            Style {
+                can_mirror,
+                is_first,
+            },
+        );
+        decls
+            .iter()
+            .map(|(n, v)| format!("{n}:{v}"))
+            .collect::<Vec<_>>()
+            .join(";")
     }
 
-    const PADDING: [&str; 4] =
-        ["padding-block-start", "padding-inline-end", "padding-block-end", "padding-inline-start"];
+    const PADDING: [&str; 4] = [
+        "padding-block-start",
+        "padding-inline-end",
+        "padding-block-end",
+        "padding-inline-start",
+    ];
 
     fn padding(values: [&str; 4], can_mirror: bool, is_first: bool) -> String {
-        let values: Vec<(&str, &str)> = PADDING.into_iter().zip(values).filter(|v| !v.1.is_empty()).collect();
+        let values: Vec<(&str, &str)> = PADDING
+            .into_iter()
+            .zip(values)
+            .filter(|v| !v.1.is_empty())
+            .collect();
         text(&values, can_mirror, is_first)
     }
 
     #[test]
     fn sides_are_short_and_right() {
-        assert_eq!(padding(["8px", "8px", "8px", "8px"], true, false), "padding:8px");
-        assert_eq!(padding(["8px", "12px", "8px", "12px"], true, false), "padding:8px 12px");
-        assert_eq!(padding(["1px", "2px", "3px", "4px"], false, false), "padding:1px 2px 3px 4px");
+        assert_eq!(
+            padding(["8px", "8px", "8px", "8px"], true, false),
+            "padding:8px"
+        );
+        assert_eq!(
+            padding(["8px", "12px", "8px", "12px"], true, false),
+            "padding:8px 12px"
+        );
+        assert_eq!(
+            padding(["1px", "2px", "3px", "4px"], false, false),
+            "padding:1px 2px 3px 4px"
+        );
         assert_eq!(
             padding(["1px", "2px", "3px", "4px"], true, false),
             "padding-block:1px 3px;padding-inline:4px 2px"
         );
         assert_eq!(padding(["1px", "", "", ""], true, false), "padding-top:1px");
-        assert_eq!(padding(["", "1px", "", ""], true, false), "padding-inline-end:1px");
-        assert_eq!(padding(["", "1px", "", ""], false, false), "padding-right:1px");
+        assert_eq!(
+            padding(["", "1px", "", ""], true, false),
+            "padding-inline-end:1px"
+        );
+        assert_eq!(
+            padding(["", "1px", "", ""], false, false),
+            "padding-right:1px"
+        );
         // What isn't said is 0 only where nothing came before.
-        assert_eq!(padding(["8px", "", "", "8px"], false, true), "padding:8px 0 0 8px");
-        assert_eq!(padding(["8px", "", "", "8px"], false, false), "padding-left:8px;padding-top:8px");
-        assert_eq!(padding(["", "8px", "", "8px"], true, false), "padding-inline:8px");
+        assert_eq!(
+            padding(["8px", "", "", "8px"], false, true),
+            "padding:8px 0 0 8px"
+        );
+        assert_eq!(
+            padding(["8px", "", "", "8px"], false, false),
+            "padding-left:8px;padding-top:8px"
+        );
+        assert_eq!(
+            padding(["", "8px", "", "8px"], true, false),
+            "padding-inline:8px"
+        );
     }
 
     #[test]
@@ -315,7 +412,10 @@ mod tests {
         let mut all = widths.to_vec();
         all.push(("border-color", "#abc"));
         assert_eq!(text(&all, true, true), "border:1px solid #abc");
-        assert_eq!(text(&all, true, false), "border-color:#abc;border-width:1px");
+        assert_eq!(
+            text(&all, true, false),
+            "border-color:#abc;border-width:1px"
+        );
         all.push(("border-style", "dashed"));
         assert_eq!(text(&all, true, false), "border:1px dashed #abc");
         let corners = SIDES[3].logical;
@@ -324,15 +424,25 @@ mod tests {
             text(&values, mirror, false)
         };
         assert_eq!(radius(["8px"; 4], true), "border-radius:8px");
-        assert_eq!(radius(["8px", "8px", "0", "0"], true), "border-radius:8px 8px 0 0");
-        assert_eq!(radius(["8px", "0", "0", "8px"], false), "border-radius:8px 0 0 8px");
+        assert_eq!(
+            radius(["8px", "8px", "0", "0"], true),
+            "border-radius:8px 8px 0 0"
+        );
+        assert_eq!(
+            radius(["8px", "0", "0", "8px"], false),
+            "border-radius:8px 0 0 8px"
+        );
         assert!(radius(["8px", "0", "0", "8px"], true).starts_with("border-end-end-radius:0;"));
     }
 
     #[test]
     fn flex_and_others() {
         let flex = |grow, shrink, basis| {
-            let values = [("flex-grow", grow), ("flex-shrink", shrink), ("flex-basis", basis)];
+            let values = [
+                ("flex-grow", grow),
+                ("flex-shrink", shrink),
+                ("flex-basis", basis),
+            ];
             text(&values, true, false)
         };
         assert_eq!(flex("1", "1", "0%"), "flex:1");
@@ -340,8 +450,18 @@ mod tests {
         assert_eq!(flex("0", "1", "auto"), "flex:0 auto");
         assert_eq!(flex("2", "1", "0px"), "flex:2 0px");
         assert_eq!(flex("2", "0", "auto"), "flex:2 0 auto");
-        assert_eq!(text(&[("row-gap", "4px"), ("column-gap", "8px")], true, false), "gap:4px 8px");
-        assert_eq!(text(&[("overflow-x", "clip"), ("overflow-y", "clip")], true, false), "overflow:clip");
+        assert_eq!(
+            text(&[("row-gap", "4px"), ("column-gap", "8px")], true, false),
+            "gap:4px 8px"
+        );
+        assert_eq!(
+            text(
+                &[("overflow-x", "clip"), ("overflow-y", "clip")],
+                true,
+                false
+            ),
+            "overflow:clip"
+        );
     }
 
     #[test]

@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use mosaic_base::json::Json;
 use mosaic_base::{Span, obj};
-use mosaic_check::{Definition, DefinitionKind};
+use mosaic_check::{Definition, DefinitionKind, Meaning};
 use mosaic_syntax::ast::{ExprKind, ItemKind, ThemeEntry};
 use mosaic_syntax::token::TokenKind;
 use mosaic_tools::position::to_editor;
@@ -164,7 +164,7 @@ fn meaning(analysis: &Analysis, definition: &Definition) -> (u32, u32) {
         DefinitionKind::Trait => ("interface", 0),
         DefinitionKind::Const if is_member => ("property", READONLY),
         DefinitionKind::Const => ("variable", READONLY),
-        DefinitionKind::Func if is_member => ("method", 0),
+        DefinitionKind::Func if is_member || has_self(analysis, definition) => ("method", 0),
         DefinitionKind::Func => ("function", 0),
         DefinitionKind::Computed | DefinitionKind::Field => ("property", 0),
         DefinitionKind::Case => ("enumMember", 0),
@@ -185,6 +185,16 @@ fn meaning(analysis: &Analysis, definition: &Definition) -> (u32, u32) {
         DefinitionKind::Other => ("class", 0),
     };
     (number(name), modifiers)
+}
+
+/// Whether a function belongs to values, also of types that have no declaration, such as lists.
+fn has_self(analysis: &Analysis, definition: &Definition) -> bool {
+    let Meaning::Func(id) = definition.meaning else {
+        return false;
+    };
+    let func = &analysis.checked.program.funcs[id];
+    let first = func.locals.raw.get(func.captures as usize);
+    func.params > 0 && first.is_some_and(|param| param.name == "self")
 }
 
 /// Writes places as the protocol wants them: each relative to the one before.

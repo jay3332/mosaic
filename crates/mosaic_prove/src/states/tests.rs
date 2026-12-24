@@ -15,7 +15,7 @@ use super::Explored;
 use super::decide::Spot;
 use super::follow::Act;
 use super::graph::Edge;
-use super::plan::{World, seen};
+use super::plan::{World, is_clock, seen};
 use super::stage::random::{By, Called, Random, Seen};
 use super::stage::view_named;
 use super::turns::Cause;
@@ -221,6 +221,7 @@ impl Follower<'_, '_, '_> {
         }
         for done in &acts {
             if let Act::Call(call) = &done.act
+                && !is_clock(m.program, call.method)
                 && !calls.iter().any(|called| called.method == call.method)
             {
                 all.push(!&done.when);
@@ -382,7 +383,9 @@ fn everything_that_random_programs_do_is_in_the_graph() {
     for seed in first..first + all {
         let mut random = Random(seed.wrapping_mul(0x1234_5678_9abc_def1));
         let source = generate::component(&mut random);
+        let begin = std::time::Instant::now();
         let outcome = follow(&source, "C", &mut random, 3);
+        println!("{seed}: {:?}, {outcome:?}", begin.elapsed());
         open += u64::from(outcome.is_open);
         steps += outcome.steps;
     }
