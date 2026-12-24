@@ -1,0 +1,305 @@
+//! What stands in the cells, what comes out of it, and how it is changed and taken back.
+
+import formula.{Expr, Place, Problem, cells, evaluate, parse}
+
+/// How a number is written.
+export enum Format {
+  case plain
+  case money
+  case percent
+
+  computed title: string = match self {
+    case plain => "Number"
+    case money => "Money"
+    case percent => "Percent"
+  }
+
+  func write(value: float) -> string = match self {
+    case plain => short(value)
+    case money {
+      let cents = (value.abs() * 100.0).round()
+      return "${if value < 0.0 { "-" } else { "" }}€${(cents / 100).grouped()}.${(cents % 100).padded(2)}"
+    }
+    case percent => "${short(value * 100.0)}%"
+  }
+}
+
+/// Up to six decimals, without zeros at the end.
+func short(value: float) -> string {
+  if value.is_nan() || value.abs() == float.infinity { return "#NUM" }
+  var text = value.fixed(6)
+  while text.ends_with("0") { text = text.slice(0, text.count - 1) }
+  return text.trim_suffix(".")
+}
+
+export struct Cell {
+  text: string = ""
+  format: Format = .plain
+  bold: bool = false
+
+  computed is_formula: bool = text.starts_with("=")
+}
+
+export enum Value {
+  case empty
+  case number(float)
+  case text(string)
+  case problem(Problem)
+
+  computed number: Result<float?, Problem> = match self {
+    case empty => .ok(none)
+    case number(n) => .ok(n)
+    case text(_) => .ok(none)
+    case problem(p) => .error(p)
+  }
+}
+
+/// Works out cells one after the other, those that a formula needs first.
+struct Solver {
+  sheet: Map<Place, Cell>
+  values: Map<Place, Value> = [:]
+  busy: Set<Place> = []
+
+  mutating func visit(place: Place) {
+    if values.contains(place) { return }
+    let cell = sheet[place] else { return }
+    if !cell.is_formula {
+      values[place] = plain(cell.text)
+      return
+    }
+    if !busy.insert(place) {
+      values[place] = .problem(.circle)
+      return
+    }
+    match parse(cell.text.slice(1)) {
+      case error(problem) => values[place] = .problem(problem)
+      case ok(expr) {
+        for needed in references(expr) { visit(needed) }
+        // Somebody on the way needed this cell, and has said so.
+        if values.contains(place) { return }
+        let known = values
+        let result = evaluate(expr, (p, alone) => number_in(known, p, alone))
+        values[place] = match result {
+          case ok(n) => .number(n)
+          case error(problem) => .problem(problem)
+        }
+      }
+    }
+  }
+}
+
+/// The number in a cell. Words are an error when a formula names the cell itself, and are left out
+/// when it is one of a range.
+func number_in(values: Map<Place, Value>, place: Place, alone: bool) -> Result<float?, Problem> {
+  let value = values[place] ?? .empty
+  if alone && value is .text { return .error(.not_a_number(place.name)) }
+  return value.number
+}
+
+func references(expr: Expr) -> List<Place> = match expr {
+  case number(_) => []
+  case cell(place) => [place]
+  case range(from, to) => cells(from, to)
+  case negative(inner) => references(inner)
+  case binary(_, left, right) => references(left).concat(references(right))
+  case call(_, arguments) => arguments.flat_map(references)
+}
+
+/// What somebody typed that isn't a formula: `1200`, `€12.50`, `21%`, or words.
+func plain(text: string) -> Value {
+  let words = text.trim()
+  if words.is_empty { return .empty }
+  if let n = float.parse(words.trim_prefix("€").replace(",", with: "")) { return .number(n) }
+  if words.ends_with("%"), let n = float.parse(words.trim_suffix("%")) { return .number(n / 100.0) }
+  return .text(text)
+}
+
+export func solve(sheet: Map<Place, Cell>) -> Map<Place, Value> {
+  var solver = Solver(sheet: sheet)
+  for place in sheet.keys { solver.visit(place) }
+  return solver.values
+}
+
+/// A rectangle of cells. `from` is where the selection began, and stays when it grows.
+export struct Area {
+  from: Place
+  to: Place
+
+  computed places: List<Place> = cells(from, to)
+  computed name: string = if from == to { from.name } else { "${from.name}:${to.name}" }
+
+  func contains(place: Place) -> bool =
+    place.column >= min(from.column, to.column)
+    && place.column <= max(from.column, to.column)
+    && place.row >= min(from.row, to.row)
+    && place.row <= max(from.row, to.row)
+}
+
+export const columns = 16
+export const rows = 60
+
+export service sheet {
+  consume storage
+
+  state cells: Map<Place, Cell> = kept() ?? example()
+  state past: List<Map<Place, Cell>> = []
+  state future: List<Map<Place, Cell>> = []
+
+  computed values: Map<Place, Value> = solve(cells)
+  computed can_undo = !past.is_empty
+  computed can_redo = !future.is_empty
+
+  func kept() -> Map<Place, Cell>? {
+    let saved = json.decode<List<(Place, Cell)>>(storage.get("sheet") ?? "").value else { return none }
+    var out: Map<Place, Cell> = [:]
+    for (place, cell) in saved { out[place] = cell }
+    return out
+  }
+
+  func show(next: Map<Place, Cell>) {
+    cells = next
+    storage.set("sheet", json.encode(next.entries))
+  }
+
+  func change(next: Map<Place, Cell>) {
+    if next == cells { return }
+    past = past.concat([cells]).slice(max(past.count - 99, 0))
+    future = []
+    show(next)
+  }
+
+  func undo() {
+    let last = past.pop() else { return }
+    future.push(cells)
+    show(last)
+  }
+
+  func redo() {
+    let next = future.pop() else { return }
+    past.push(cells)
+    show(next)
+  }
+
+  func write(place: Place, text: string) {
+    var next = cells
+    if text.trim().is_empty {
+      next.remove(place)
+    } else {
+      next[place] = (cells[place] ?? Cell()).with(text: text)
+    }
+    change(next)
+  }
+
+  /// Changes every cell of an area that holds something.
+  func restyle(area: Area, by: (Cell) -> Cell) {
+    var next = cells
+    for place in area.places {
+      if let cell = next[place] { next[place] = by(cell) }
+    }
+    change(next)
+  }
+
+  func clear(area: Area) {
+    var next = cells
+    for place in area.places { next.remove(place) }
+    change(next)
+  }
+
+  /// Puts rows of words into cells, beginning at `place`, as they come from other programs.
+  func paste(text: string, place: Place) {
+    var next = cells
+    for (row, line) in text.trim_suffix("\n").split("\n").enumerated() {
+      for (column, word) in line.split("\t").enumerated() {
+        let target = place.moved(column, row)
+        if target.column < columns && target.row < rows { next[target] = Cell(text: word) }
+      }
+    }
+    change(next)
+  }
+
+  func shown(place: Place) -> string = match values[place] ?? .empty {
+    case empty => ""
+    case number(n) => (cells[place]?.format ?? .plain).write(n)
+    case text(words) => words
+    case problem(p) => p.short
+  }
+
+  /// The cells of an area as other programs want them, with `separator` between columns.
+  func text(area: Area, separator: string = "\t") -> string {
+    let first = min(area.from.column, area.to.column)
+    let last = max(area.from.column, area.to.column)
+    return (min(area.from.row, area.to.row)..max(area.from.row, area.to.row))
+      .map(row => (first..last).map(column => quoted(shown(Place(column, row)), separator)).join(separator))
+      .join("\n")
+  }
+}
+
+func quoted(text: string, separator: string) -> string = if text.contains(separator) || text.contains("\"") {
+  "\"${text.replace("\"", with: "\"\"")}\""
+} else {
+  text
+}
+
+/// What a small bakery sells in a week.
+func example() -> Map<Place, Cell> {
+  let lines = [
+    ["Bakery, week 12", "Price", "Sold", "Income", "Share"],
+    ["Rye bread", "4.20", "118", "=B2*C2", "=D2/D7"],
+    ["Baguette", "1.90", "240", "=B3*C3", "=D3/D7"],
+    ["Cinnamon roll", "2.60", "175", "=B4*C4", "=D4/D7"],
+    ["Apple cake", "3.40", "64", "=B5*C5", "=D5/D7"],
+    ["", "", "", "", ""],
+    ["Total", "", "=SUM(C2:C5)", "=SUM(D2:D5)", "=SUM(E2:E5)"],
+    ["Flour and butter", "", "", "=ROUND(D7*0.31, 2)", ""],
+    ["Left over", "", "", "=D7-D8", "=D9/D7"],
+  ]
+  var out: Map<Place, Cell> = [:]
+  for (row, line) in lines.enumerated() {
+    for (column, text) in line.enumerated() {
+      if text.is_empty { continue }
+      out[Place(column, row)] = Cell(
+        text: text,
+        format: match column {
+          case 1 | 3 => .money
+          case 4 => .percent
+          case _ => .plain
+        },
+        bold: row == 0 || row == 6,
+      )
+    }
+  }
+  return out
+}
+
+func sheet_of(texts: Map<string, string>) -> Map<Place, Cell> {
+  var out: Map<Place, Cell> = [:]
+  for (name, text) in texts {
+    if let place = Place.parse(name) { out[place] = Cell(text: text) }
+  }
+  return out
+}
+
+test "works out cells in the order in which they need each other" {
+  let values = solve(sheet_of(["A1": "=A2*2", "A2": "=A3+1", "A3": "4"]))
+  expect values[Place(0, 0)] == .number(10.0)
+}
+
+test "finds circles" {
+  let values = solve(sheet_of(["A1": "=B1", "B1": "=A1+1", "C1": "=1+1"]))
+  expect values[Place(0, 0)] == .problem(.circle)
+  expect values[Place(1, 0)] == .problem(.circle)
+  expect values[Place(2, 0)] == .number(2.0)
+}
+
+test "words are left out of a sum, and wrong anywhere else" {
+  let values = solve(sheet_of(["A1": "Price", "A2": "3", "B1": "=SUM(A1:A2)", "B2": "=A1*2"]))
+  expect values[Place(1, 0)] == .number(3.0)
+  expect values[Place(1, 1)] == .problem(.not_a_number("A1"))
+}
+
+test "writes numbers" {
+  expect Format.plain.write(2.5) == "2.5"
+  expect Format.plain.write(120.0) == "120"
+  expect Format.money.write(-1234.5) == "-€1,234.50"
+  expect Format.percent.write(0.256) == "25.6%"
+}

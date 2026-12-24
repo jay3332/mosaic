@@ -1,0 +1,304 @@
+//! Formulas such as `=SUM(B2:B8) * 1.21`: reading them, and working them out.
+
+/// The place of a cell, both counted from 0.
+export struct Place {
+  column: int
+  row: int
+
+  /// `B3`, as people write it.
+  computed name: string = "${column_name(column)}${row + 1}"
+
+  func moved(columns: int, rows: int) -> Place = Place(column + columns, row + rows)
+
+  static func parse(text: string) -> Place? {
+    let chars = text.upper().chars()
+    let split = chars.find_index(c => !(c >= 'A' && c <= 'Z'))?
+    if split < 1 || split > 2 { return none }
+    let row = int.parse(text.slice(split))?
+    if row < 1 { return none }
+    let column = chars.take(split).fold(0, (sum, c) => sum * 26 + c.code - 64)
+    return Place(column - 1, row - 1)
+  }
+}
+
+/// `A` to `Z`, then `AA`, `AB` and so on.
+export func column_name(column: int) -> string {
+  var rest = column
+  var out = ""
+  while rest >= 0 {
+    out = "${char.from_code(65 + rest % 26) ?? '?'}$out"
+    rest = rest / 26 - 1
+  }
+  return out
+}
+
+/// What a formula can end in besides a number.
+export enum Problem {
+  case syntax(string)
+  case unknown_name(string)
+  case not_a_number(string)
+  case division
+  case circle
+  case arguments(name: string)
+
+  /// Shown in the cell.
+  computed short: string = match self {
+    case syntax(_) => "#ERROR"
+    case unknown_name(_) => "#NAME"
+    case not_a_number(_) => "#VALUE"
+    case division => "#DIV/0"
+    case circle => "#CIRCLE"
+    case arguments(_) => "#ARGS"
+  }
+
+  /// Shown below the sheet.
+  computed long: string = match self {
+    case syntax(what) => "The formula can't be read: $what"
+    case unknown_name(name) => "There is no function $name. SUM, AVG, MIN, MAX, COUNT, ROUND and IF exist"
+    case not_a_number(where) => "$where holds words, and the formula needs a number"
+    case division => "Something is divided by 0"
+    case circle => "The cell needs its own value"
+    case arguments(name) => "$name needs other values in its parentheses"
+  }
+}
+
+enum Token {
+  case number(float)
+  case name(string)
+  case sign(string)
+}
+
+export enum Sign {
+  case plus
+  case minus
+  case times
+  case over
+  case power
+  case less
+  case greater
+  case equal
+}
+
+/// A formula that was read.
+export enum Expr {
+  case number(float)
+  case cell(Place)
+  case range(from: Place, to: Place)
+  case negative(Expr)
+  case binary(Sign, Expr, Expr)
+  case call(name: string, arguments: List<Expr>)
+}
+
+func tokens(text: string) -> Result<List<Token>, Problem> {
+  let chars = text.chars()
+  var out: List<Token> = []
+  var i = 0
+  while i < chars.count {
+    let c = chars[i]
+    if c.is_space() {
+      i += 1
+    } else if c.is_digit() || c == '.' {
+      let start = i
+      while i < chars.count && (chars[i].is_digit() || chars[i] == '.') { i += 1 }
+      let word = string.from_chars(chars.slice(start, i))
+      let value = float.parse(word) else { return .error(.syntax("“$word” isn't a number")) }
+      out.push(.number(value))
+    } else if c.is_letter() {
+      let start = i
+      while i < chars.count && (chars[i].is_letter() || chars[i].is_digit()) { i += 1 }
+      out.push(.name(string.from_chars(chars.slice(start, i)).upper()))
+    } else if "+-*/^<>=(),:".contains("$c") {
+      out.push(.sign("$c"))
+      i += 1
+    } else {
+      return .error(.syntax("“$c” means nothing here"))
+    }
+  }
+  return .ok(out)
+}
+
+/// The signs between two values, those that bind least first.
+const levels: List<Map<string, Sign>> = [
+  ["<": .less, ">": .greater, "=": .equal],
+  ["+": .plus, "-": .minus],
+  ["*": .times, "/": .over],
+  ["^": .power],
+]
+
+/// Reads tokens from left to right.
+struct Parser {
+  tokens: List<Token>
+  at: int = 0
+
+  mutating func takes(sign: string) -> bool {
+    if tokens.get(at) == .sign(sign) {
+      at += 1
+      return true
+    }
+    return false
+  }
+
+  mutating func expect_sign(sign: string) -> Result<void, Problem> {
+    if takes(sign) { return .ok() }
+    return .error(.syntax("a “$sign” is missing"))
+  }
+
+  /// Reads what the signs of this level and of all after it bind together.
+  mutating func level(number: int) -> Result<Expr, Problem> {
+    if number == levels.count { return value() }
+    var left = level(number + 1)?
+    while let .sign(text) = tokens.get(at), let sign = levels[number][text] {
+      at += 1
+      let right = level(if sign is .power { number } else { number + 1 })?
+      left = .binary(sign, left, right)
+    }
+    return .ok(left)
+  }
+
+  mutating func value() -> Result<Expr, Problem> {
+    if takes("-") { return .ok(.negative(value()?)) }
+    if takes("(") {
+      let inner = level(0)?
+      expect_sign(")")?
+      return .ok(inner)
+    }
+    let token = tokens.get(at)
+    at += 1
+    match token {
+      case number(n) => return .ok(.number(n))
+      case name(word) if takes("(") => return .ok(.call(name: word, arguments: arguments()?))
+      case name(word) {
+        let from = Place.parse(word) else { return .error(.unknown_name(word)) }
+        if !takes(":") { return .ok(.cell(from)) }
+        if let .name(last) = tokens.get(at), let to = Place.parse(last) {
+          at += 1
+          return .ok(.range(from: from, to: to))
+        }
+        return .error(.syntax("a range needs two cells, such as A1:B3"))
+      }
+      case sign(s) => return .error(.syntax("“$s” stands in the wrong place"))
+      case none => return .error(.syntax("something is missing at the end"))
+    }
+  }
+
+  mutating func arguments() -> Result<List<Expr>, Problem> {
+    var out: List<Expr> = []
+    if takes(")") { return .ok(out) }
+    while true {
+      out.push(level(0)?)
+      if takes(")") { return .ok(out) }
+      expect_sign(",")?
+    }
+  }
+}
+
+/// Reads what stands after the `=`.
+export func parse(text: string) -> Result<Expr, Problem> {
+  var parser = Parser(tokens: tokens(text)?)
+  let expr = parser.level(0)?
+  if parser.at < parser.tokens.count { return .error(.syntax("something is left over at the end")) }
+  return .ok(expr)
+}
+
+/// All cells of a rectangle, row by row.
+export func cells(from: Place, to: Place) -> List<Place> {
+  let columns = min(from.column, to.column)..max(from.column, to.column)
+  return (min(from.row, to.row)..max(from.row, to.row)).flat_map(
+    row => columns.map(column => Place(column, row)),
+  )
+}
+
+/// Gives the number in a cell, or `none` for an empty one. When the cell isn't one of many in a
+/// range, the second argument is true.
+export type Look = (Place, bool) -> Result<float?, Problem>
+
+/// Works out a formula.
+export func evaluate(expr: Expr, look: Look) -> Result<float, Problem> = match expr {
+  case number(n) => .ok(n)
+  case cell(place) => .ok(look(place, true)? ?? 0.0)
+  case range(_, _) => .error(.syntax("a range only works inside of a function"))
+  case negative(inner) => .ok(-evaluate(inner, look)?)
+  case binary(sign, left, right) => calculate(sign, evaluate(left, look)?, evaluate(right, look)?)
+  case call("IF", arguments) => choose(arguments, look)
+  case call(name, arguments) => apply(name, numbers(arguments, look)?)
+}
+
+func calculate(sign: Sign, a: float, b: float) -> Result<float, Problem> = match sign {
+  case plus => .ok(a + b)
+  case minus => .ok(a - b)
+  case times => .ok(a * b)
+  case over if b == 0.0 => .error(.division)
+  case over => .ok(a / b)
+  case power => .ok(a.pow(b))
+  case less => .ok(if a < b { 1.0 } else { 0.0 })
+  case greater => .ok(if a > b { 1.0 } else { 0.0 })
+  case equal => .ok(if a == b { 1.0 } else { 0.0 })
+}
+
+/// Only the branch that is chosen is worked out, so the other one may fail.
+func choose(arguments: List<Expr>, look: Look) -> Result<float, Problem> {
+  if arguments.count != 3 { return .error(.arguments(name: "IF")) }
+  let test = evaluate(arguments[0], look)?
+  return evaluate(if test != 0.0 { arguments[1] } else { arguments[2] }, look)
+}
+
+/// The numbers that a function gets. Empty cells of a range are left out.
+func numbers(arguments: List<Expr>, look: Look) -> Result<List<float>, Problem> {
+  var out: List<float> = []
+  for argument in arguments {
+    if let .range(from, to) = argument {
+      for place in cells(from, to) {
+        if let n = look(place, false)? { out.push(n) }
+      }
+    } else {
+      out.push(evaluate(argument, look)?)
+    }
+  }
+  return .ok(out)
+}
+
+func apply(name: string, values: List<float>) -> Result<float, Problem> = match name {
+  case "SUM" => .ok(values.sum())
+  case "COUNT" => .ok(float(values.count))
+  case "AVG" if values.is_empty => .error(.division)
+  case "AVG" => .ok(values.sum() / float(values.count))
+  case "MIN" | "MAX" if values.is_empty => .error(.arguments(name: name))
+  case "MIN" => .ok(values.min())
+  case "MAX" => .ok(values.max())
+  case "ROUND" if values.count == 1 => .ok(rounded(values[0], 0))
+  case "ROUND" if values.count == 2 => .ok(rounded(values[0], values[1].round()))
+  case "ROUND" => .error(.arguments(name: name))
+  case _ => .error(.unknown_name(name))
+}
+
+func rounded(value: float, digits: int) -> float = float.parse(value.fixed(digits.clamp(0, 12))) ?? value
+
+func result(text: string) -> Result<float, Problem> {
+  return evaluate(parse(text)?, (p, _) => .ok(if p.column == 0 { float(p.row + 1) } else { none }))
+}
+
+test "keeps the order of operations" {
+  expect result("1 + 2 * 3") == .ok(7.0)
+  expect result("(1 + 2) * 3") == .ok(9.0)
+  expect result("2 ^ 3 ^ 2") == .ok(512.0)
+  expect result("-2 ^ 2") == .ok(4.0)
+  expect result("10 - 4 - 3") == .ok(3.0)
+}
+
+test "reads cells and ranges" {
+  expect Place.parse("AB12") == Place(27, 11)
+  expect Place.parse("A0") == none
+  expect Place(27, 11).name == "AB12"
+  expect result("A1 + A2") == .ok(3.0)
+  expect result("SUM(A1:A4)") == .ok(10.0)
+  expect result("sum(a1:b4)") == .ok(10.0)
+  expect result("AVG(A1:A3, 10)") == .ok(4.0)
+}
+
+test "says what is wrong" {
+  expect result("1 / 0") == .error(.division)
+  expect result("FOO(1)") == .error(.unknown_name("FOO"))
+  expect result("1 +") == .error(.syntax("something is missing at the end"))
+  expect result("IF(1, 2)") == .error(.arguments(name: "IF"))
+  expect result("IF(1 > 0, 5, 1 / 0)") == .ok(5.0)
+}
