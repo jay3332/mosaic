@@ -1,0 +1,15 @@
+[package]
+name = "mosaic_shader"
+description = "Turns functions of Mosaic into shaders, and says which ones can't be"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+mosaic_base.workspace = true
+mosaic_ir.workspace = true
+
+[lints]
+workspace = true

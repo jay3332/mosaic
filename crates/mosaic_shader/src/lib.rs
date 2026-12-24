@@ -1,0 +1,246 @@
+//! Turns functions of Mosaic into shaders, and says which ones can't be.
+//!
+//! The input is a [`Program`] after [`mono`](mosaic_ir::mono), best with [`OptLevel::Dev`](mosaic_ir::opt::OptLevel): functions such as
+//! `float.sin` are recognized by their names, so they must not have been put in place of their calls.
+//!
+//! - [`check`] gives an error `gpu.unsupported` for everything in a function, and in what it calls, that graphics cards can't do.
+//! - [`translate`] writes functions in one of the [`Language`]s.
+//! - [`Pixel`] is a whole shader for the devices of `mosaic_gpu`, made of a function from a position to a color.
+//!
+//! The check is the translation without its result, so what passes it can be translated, into every language.
+//!
+//! # What is the same as in the interpreter
+//!
+//! - Integers of up to 32 bits, bit for bit, and whether, why and where something stops the program. A graphics card can't stop, so the
+//!   first stop is noted in `run.stop`, and what is computed after that doesn't count. [`Module::stop`] says what the number means.
+//! - `bool`, structures, tuples, lists whose count is known when translating, and enums whose cases hold nothing.
+//! - The order in which things happen, as far as it can be noticed.
+//!
+//! # What isn't
+//!
+//! - `float` has 32 bits there. So has everything that is stored like one: lengths, times, angles, shares.
+//! - `float32` is what the language says, as far as the graphics card computes like that. `+ - *` and `%` do on all that follow IEEE 754,
+//!   but many of them take numbers below about 1.2e-38 for 0, and `/` and roots may differ in the last digits, because GLSL, WGSL and HLSL
+//!   allow it.
+//! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one.
+//! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds. Otherwise it could hang the graphics card,
+//!   and the screen with it.
+#![forbid(unsafe_code)]
+
+mod dialect;
+mod library;
+mod lower;
+
+mod shape;
+
+use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_ir::{CellId, CompId, FuncId, IntTy, Program, TokenId};
+
+pub use dialect::Language;
+
+/// How many rounds the loops of one run can take together. Loops with a small count that is known when translating aren't counted.
+pub const MOST_ROUNDS: u32 = 65_536;
+
+/// Why a run stopped. The number is what `run.stop` has in its last three bits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+#[repr(u32)]
+pub enum Stop {
+    /// The result of integer arithmetic doesn't fit its type.
+    Overflow = 1,
+    /// An integer was divided by zero.
+    DivideByZero = 2,
+    /// A shift by a negative number of bits or by too many.
+    Shift = 3,
+    /// Rounding gave a number that isn't an `int`.
+    FloatToInt = 4,
+    /// A position that the list doesn't have.
+    ListIndex = 5,
+    /// `panic`
+    Panic = 6,
+    /// More than [`MOST_ROUNDS`]. The only reason that the processor doesn't have.
+    TooLong = 7,
+}
+
+impl Stop {
+    const ALL: [Self; 7] = [
+        Self::Overflow,
+        Self::DivideByZero,
+        Self::Shift,
+        Self::FloatToInt,
+        Self::ListIndex,
+        Self::Panic,
+        Self::TooLong,
+    ];
+
+    /// The code as shown to people, the same as in appendix E of the specification: `int.overflow`.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Overflow => "int.overflow",
+            Self::DivideByZero => "int.divide_by_zero",
+            Self::Shift => "int.shift",
+            Self::FloatToInt => "float.to_int",
+            Self::ListIndex => "list.index",
+            Self::Panic => "program.panic",
+            Self::TooLong => "gpu.too_long",
+        }
+    }
+}
+
+/// A stop of a run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Stopped {
+    /// Why.
+    pub reason: Stop,
+    /// Where in the source.
+    pub span: Span,
+    /// What `panic` was given.
+    pub message: Option<Symbol>,
+}
+
+/// Somewhere that a run can stop.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Site {
+    pub span: Span,
+    pub message: Option<Symbol>,
+}
+
+/// Functions in some language.
+#[derive(Clone, Debug)]
+pub struct Module {
+    /// Types, the variable or type `run`, helpers and functions, each after everything that it uses. Entry points go after it.
+    pub text: String,
+    /// The functions that were asked for, in that order.
+    pub functions: Vec<Function>,
+    /// Values that all runs have in common, which functions read from their instance or from the theme. They are members of `run`.
+    pub inputs: Vec<Input>,
+    sites: Vec<Site>,
+}
+
+impl Module {
+    /// What the number in `run.stop` means. Nothing if it is 0: then the run went to its end.
+    pub fn stop(&self, stop: u32) -> Option<Stopped> {
+        let reason = *Stop::ALL.get((stop & 7).checked_sub(1)? as usize)?;
+        let site = self.sites.get((stop >> 3) as usize)?;
+        Some(Stopped {
+            reason,
+            span: site.span,
+            message: site.message,
+        })
+    }
+}
+
+/// A function in a [`Module`].
+#[derive(Clone, Debug)]
+pub struct Function {
+    /// What it is called there.
+    pub name: String,
+    /// Whether it takes `run` first: `RUN` in the [dialect](Language::spell). `run.stop` and `run.rounds` have to be 0 before the
+    /// first call, and `run.stop` says after it whether the result counts.
+    pub takes_run: bool,
+    /// Types of the parameters.
+    pub params: Vec<Type>,
+    /// Type of the result. A function that changes its first parameter gives a structure with its last value and the result, or only that
+    /// value if there is no result.
+    pub result: Type,
+}
+
+/// Something that a function reads and that isn't an argument.
+#[derive(Clone, Debug)]
+pub struct Input {
+    /// The member of `run`.
+    pub name: String,
+    /// Its type.
+    pub ty: Type,
+    /// Where it comes from.
+    pub source: Source,
+}
+
+/// Where an [`Input`] comes from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum Source {
+    /// A cell of the instance: for a `draw`, one of its parameters.
+    Cell(CompId, CellId),
+    /// A token of the theme.
+    Token(TokenId),
+}
+
+/// How a type looks in a shader.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Type {
+    /// No value.
+    Void,
+    /// `bool`
+    Bool,
+    /// `uint` for [`IntTy::U32`], and otherwise `int`.
+    Int(IntTy),
+    /// `float`: also `float32` and dimensions.
+    Float,
+    /// `0xRRGGBBAA` in a `uint`.
+    Color,
+    /// The number of a case in a `uint`.
+    Case,
+    /// A struct or tuple.
+    Struct {
+        /// The type there. `make_` before it gives a function that takes a value for each field.
+        name: String,
+        /// Names and types of the fields.
+        fields: Vec<(String, Self)>,
+    },
+    /// A list.
+    List {
+        /// The type there: a structure with an array `at`. `make_` before it gives a function that fills it with one value.
+        name: String,
+        /// Type of the items.
+        item: Box<Self>,
+        /// How many there are.
+        count: u32,
+    },
+}
+
+impl Type {
+    /// What it is called there.
+    pub fn name(&self) -> &str {
+        match self {
+            Self::Void => "void",
+            Self::Bool => "bool",
+            Self::Int(IntTy::U32) | Self::Color | Self::Case => "uint",
+            Self::Int(_) => "int",
+            Self::Float => "float",
+            Self::Struct { name, .. } | Self::List { name, .. } => name,
+        }
+    }
+}
+
+/// Says what in a function can't run on a graphics card, and why: errors with the code `gpu.unsupported`, none if it can.
+///
+/// Each names the construct and is where that is written, with the calls that lead there as labels.
+pub fn check(program: &Program, func: FuncId) -> Vec<Diagnostic> {
+    let mut lower = lower::Lower::new(program);
+    lower.entry(func);
+    lower.problems
+}
+
+/// Writes functions in a language, with everything that they use.
+///
+/// # Errors
+/// What [`check`] says about them.
+pub fn translate(
+    program: &Program,
+    funcs: &[FuncId],
+    language: Language,
+) -> Result<Module, Vec<Diagnostic>> {
+    let mut lower = lower::Lower::new(program);
+    let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
+    if !lower.problems.is_empty() {
+        return Err(lower.problems);
+    }
+    Ok(Module {
+        text: lower.text(language),
+        functions: functions
+            .into_iter()
+            .map(|f| f.expect("there are no problems"))
+            .collect(),
+        inputs: lower.inputs(),
+        sites: lower.sites,
+    })
+}
