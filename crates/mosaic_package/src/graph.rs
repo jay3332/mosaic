@@ -18,6 +18,8 @@ use super::version::Version;
 
 /// How many repositories are fetched at once.
 pub(crate) const MOST_AT_ONCE: usize = 8;
+/// How many circles are reported. A few packages that all depend on each other have thousands.
+const MOST_CIRCLES: usize = 10;
 
 /// Finds the packages of a program.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -285,10 +287,20 @@ impl Finding<'_> {
     // Packages of the user.
 
     /// Adds a package and all that its paths lead to.
-    fn local(&mut self, folder: &Path) -> usize {
-        if let Some(known) = self.by_folder.get(folder) {
-            return *known;
+    fn local(&mut self, folder: &Path) {
+        // The next one is at the end. A chain of them can be longer than a stack.
+        let mut open = vec![folder.to_owned()];
+        while let Some(folder) = open.pop() {
+            if !self.by_folder.contains_key(&folder) {
+                let mut next = self.local_package(&folder);
+                next.reverse();
+                open.append(&mut next);
+            }
         }
+    }
+
+    /// Adds a package, and gives the folders that its paths lead to.
+    fn local_package(&mut self, folder: &Path) -> Vec<PathBuf> {
         let place = folder.join("mosaic.toml");
         let read = match self.instead.take() {
             Some(text) => Ok(Some(text.as_bytes().to_vec())),
@@ -311,12 +323,11 @@ impl Finding<'_> {
 
         let package = self.add(folder, manifest, None);
         self.out.list[package].file = Some(file);
+        let mut next = Vec::new();
         for dependency in self.out.list[package].manifest.dependencies.clone() {
             if let Source::Path { path, span } = &dependency.source {
                 match find_package(&folder.join(path), path) {
-                    Ok(folder) => {
-                        self.local(&folder);
-                    }
+                    Ok(folder) => next.push(folder),
                     Err(message) => self
                         .out
                         .diagnostics
@@ -324,7 +335,7 @@ impl Finding<'_> {
                 }
             }
         }
-        package
+        next
     }
 
     fn add(&mut self, folder: &Path, manifest: Manifest, origin: Option<Origin>) -> usize {
@@ -573,21 +584,31 @@ impl Finding<'_> {
             .map(|package| package.dependencies.clone())
             .collect();
         let mut done = vec![false; edges.len()];
+        let mut is_on_way = vec![false; edges.len()];
+        let mut count = 0;
         for start in 0..edges.len() {
             // The way to the package that is looked at, with the next dependency to follow for each.
             let mut way = vec![(start, 0)];
+            is_on_way[start] = true;
             while let Some((at, next)) = way.last_mut() {
                 let at = *at;
                 let Some((name, target)) = edges[at].get(*next).filter(|_| !done[at]) else {
                     done[at] = true;
+                    is_on_way[at] = false;
                     way.pop();
                     continue;
                 };
                 *next += 1;
-                if let Some(first) = way.iter().position(|(on_way, _)| on_way == target) {
-                    let circle: Vec<usize> = way[first..].iter().map(|(at, _)| *at).collect();
+                if is_on_way[*target] {
+                    let circle = way.iter().map(|(at, _)| *at);
+                    let circle: Vec<usize> = circle.skip_while(|at| at != target).collect();
                     self.cycle(&circle, at, name);
+                    count += 1;
+                    if count == MOST_CIRCLES {
+                        return;
+                    }
                 } else if !done[*target] {
+                    is_on_way[*target] = true;
                     way.push((*target, 0));
                 }
             }
@@ -622,7 +643,8 @@ impl Finding<'_> {
         };
         let mut error = Diagnostic::error("package.cycle", span, message);
         if names.len() > 2 {
-            error = error.note(format!("The circle is {} → {first}.", names.join(" → ")));
+            let circle = format!("The circle is {} → {first}.", names.join(" → "));
+            error = error.note(brief(&circle));
         }
         self.out.diagnostics.push(error);
     }
