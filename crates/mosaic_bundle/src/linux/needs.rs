@@ -108,6 +108,8 @@ pub(super) struct Needs<'a> {
     libraries: BTreeMap<String, &'a Path>,
     /// The versions that they have to have, each with the library and the file.
     versions: BTreeMap<String, (String, &'a Path)>,
+    /// A program for systems with another library than glibc.
+    musl: Option<&'a Path>,
 }
 
 /// They are in the package that every system has.
@@ -158,6 +160,7 @@ impl<'a> Needs<'a> {
         let mut needs = Needs {
             libraries: BTreeMap::new(),
             versions: BTreeMap::new(),
+            musl: None,
         };
         let main = Elf::new(&program.data).and_then(|e| e.needs());
         let main = main.ok_or_else(|| Error::program(&program.path, "is damaged"))?;
@@ -189,6 +192,13 @@ impl<'a> Needs<'a> {
             let is_own = |library: &str| {
                 has(folder, &links.search, library) || links.starter.is_none() && is_loaded(library)
             };
+            if links
+                .starter
+                .as_ref()
+                .is_some_and(|s| s.contains("/ld-musl-"))
+            {
+                needs.musl = Some(path);
+            }
             for library in &links.libraries {
                 if is_glibc(library) || is_own(library) {
                     continue;
@@ -248,6 +258,11 @@ impl<'a> Needs<'a> {
 
     /// The field `Depends`.
     pub fn depends(&self, app: &App) -> Result<Vec<String>, Error> {
+        if let Some(path) = self.musl {
+            let why = "is linked with musl, which Debian and Ubuntu don't have and which can't load their libraries. Build it for glibc, \
+                       `…-linux-gnu`, or statically if it has no window";
+            return Err(Error::program(path, why));
+        }
         let mut depends = Vec::new();
         let oldest = self.packages("")?;
         if let Some((major, minor)) = oldest.get("libc6") {
@@ -370,6 +385,22 @@ mod tests {
         };
         let needs = Needs::new(&app, &files, &program).unwrap();
         assert_eq!(needs.glibc().unwrap(), Some((2, 34)));
+    }
+
+    #[test]
+    fn debian_cannot_start_programs_for_musl() {
+        let app = App::new("Time", "com.example.time", "1");
+        let program = || Sample {
+            libraries: &["libc.so"],
+            starter: "/lib/ld-musl-x86_64.so.1",
+            ..Sample::default()
+        };
+        let why = depends_of(&app, program()).unwrap_err();
+        assert!(why.contains("musl"), "{why}");
+        // Alpine can start it, so it is no error for an AppImage.
+        let libraries = with_files(&app, program(), &[], |n| Ok(n?.libraries()));
+        assert_eq!(libraries, Ok(vec!["libc.so".to_owned()]));
+        assert_eq!(depends_of(&app, Sample::default()), Ok(String::new()));
     }
 
     #[test]
