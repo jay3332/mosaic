@@ -381,7 +381,7 @@ impl Parser<'_> {
                         let before = p.pos;
                         p.beside(|p| member(p, before));
                         if p.pos == before {
-                            p.expected(what);
+                            p.no_member(what);
                             p.skip_one();
                             p.skip_line();
                         }
@@ -411,7 +411,7 @@ impl Parser<'_> {
                 let before = p.pos;
                 p.beside(|p| member(p, open));
                 if p.pos == before {
-                    p.expected(what);
+                    p.no_member(what);
                     p.skip_one();
                     p.skip_line();
                 }

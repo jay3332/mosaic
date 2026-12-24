@@ -47,6 +47,7 @@ component A {
   Text("$siz $size_ ${self.size_} ${self.siz}")
 }
 >> name.unknown 3:10 `siz`: there is no name `siz` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
 >> type.unknown_member 3:42 `siz`: `A` has no member `siz`
 
 ## members named like token groups
@@ -587,3 +588,16 @@ layout Same(gap: px) {
 component A { Same(gap: space.sm) { Dot(level: 1.0) } }
 >> warning name.unused 4:8 `third`: nothing in `Dot` uses the function `third`
 >>   fix (likely): remove it: 4:3 `func third() -> px = 1px * level / 3…` -> ``
+
+## a drawing with properties
+draw Bars {
+  property levels: List<float>
+  property gap: px = 2px
+  func paint(canvas: Canvas, size: Size) {
+    for level in levels { canvas.fill_rect(Rect(0px, 0px, gap, size.height * level), #000000) }
+  }
+}
+component A { Bars(levels: [1.0], gap: 3px) }
+>> syntax.misplaced 2:3 `property`: what a `draw` takes stands in its parentheses: `draw Bars(levels: List<float>, gap: px = 2px)`
+>>   3:3 `property`: and this
+>>   fix (certain): move it there: 1:10 `` -> `(levels: List<float>, gap: px = 2px)`, 2:1 `  property levels: List<float>…` -> ``, 3:1 `  property gap: px = 2px…` -> ``

@@ -120,6 +120,17 @@ impl Parser<'_> {
         });
     }
 
+    /// Reports the current token, which is no member of the block that it stands in, also at the start of a line.
+    pub(super) fn no_member(&mut self, what: &str) {
+        self.structural(|p| {
+            Diagnostic::error(
+                "syntax.expected",
+                p.tok.span,
+                format!("expected {what}, but found {}", p.found_token()),
+            )
+        });
+    }
+
     /// Where to point for something missing before the current token.
     pub(super) fn here(&self) -> Span {
         if self.tok.newline_before || self.at(T::Eof) {
@@ -134,14 +145,20 @@ impl Parser<'_> {
         match self.tok.kind {
             T::Eof => "the file ends".to_owned(),
             _ if self.tok.newline_before && self.prev.kind != T::Eof => "the line ends".to_owned(),
-            T::StrStart => "found a string".to_owned(),
-            T::StrClose | T::StrEnd => format!("found {}", self.tok.kind.describe()),
+            _ => format!("found {}", self.found_token()),
+        }
+    }
+
+    fn found_token(&self) -> String {
+        match self.tok.kind {
+            T::StrStart => "a string".to_owned(),
+            T::StrClose | T::StrEnd => self.tok.kind.describe().to_owned(),
             _ => {
                 let text = self.word();
                 if text.len() <= 40 && !text.contains('`') {
-                    format!("found `{text}`")
+                    format!("`{text}`")
                 } else {
-                    format!("found {}", self.tok.kind.describe())
+                    self.tok.kind.describe().to_owned()
                 }
             }
         }

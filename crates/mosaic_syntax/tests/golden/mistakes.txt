@@ -3172,3 +3172,34 @@ func f() -> int {
     fix (Likely): put the block into `run`
 20:11 error syntax.block_value at `{`: a block is not a value here
     note: A value that needs several statements is `run(() => { … })`; `if` and `match` give values too.
+
+=== properties of drawings and layouts
+draw Bars {
+  property levels: List<float>
+  property gap: px = 2px
+  func paint(canvas: Canvas, size: Size) {}
+}
+layout Steps(gap: px) {
+  property indent: px = 8px
+  func arrange(children: Children, limits: Limits) -> Size = limits.max
+}
+layout Rows() { property gap: px  func arrange(children: Children, limits: Limits) -> Size = limits.max }
+draw Dots {
+  /// How many.
+  property count: int
+  func paint(canvas: Canvas, size: Size) {}
+}
+draw Lines {
+  state x = 1
+  func paint(canvas: Canvas, size: Size) {}
+}
+---
+2:3 error syntax.misplaced at `property`: what a `draw` takes stands in its parentheses: `draw Bars(levels: List<float>, gap: px = 2px)`
+    3:3 and this
+    fix (Certain): move it there
+7:3 error syntax.misplaced at `property`: what a `layout` takes stands in its parentheses: `layout Steps(gap: px, indent: px = 8px)`
+    fix (Certain): move it there
+10:17 error syntax.misplaced at `property`: what a `layout` takes stands in its parentheses: `layout Rows(gap: px)`
+    fix (Certain): move it there
+13:3 error syntax.misplaced at `property`: what a `draw` takes stands in its parentheses: `draw Dots(count: int)`
+17:3 error syntax.expected at `state`: expected `func`, `spec` or `}`, but found `state`
