@@ -663,7 +663,10 @@ impl<'v, 'a> Body<'v, 'a> {
             (Const::Int(i), Ty::Dim(Dim::Bytes)) => i64::try_from(*i).is_ok(),
             (Const::Int(i), Ty::Opaque(id)) => {
                 let program = self.v.program;
-                program.opaques.get(*id).is_some_and(|o| o.name.as_str() == "Theme")
+                program
+                    .opaques
+                    .get(*id)
+                    .is_some_and(|o| o.name.as_str() == "Theme")
                     && usize::try_from(*i).is_ok_and(|i| i < program.themes.len())
             }
             (Const::Float(_), Ty::Float) => true,
