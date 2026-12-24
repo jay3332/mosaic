@@ -54,7 +54,7 @@ component TrackRow {
     when hovered { set background = color.hover },
     on hover(inside) => hot = inside, on click => play(),
   ) {
-    Icon(if hot { .play } else { .music }, size: 18px, color: color.text_muted)
+    Icon(if hot { .play } else { .eighth_notes }, size: 18px, color: color.text_muted)
     Text(track.title, fill: true, overflow: .ellipsis)
     Text(track.length.clock_text(), font: font.small.numeric, color: color.text_muted)
   }

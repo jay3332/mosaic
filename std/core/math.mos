@@ -9,21 +9,21 @@
 export extend float {
   const e: float = 2.718281828459045
 
-  /// Sine of an angle in radians.
+  /// Sine of an angle in radians. Precise for angles up to about 1e15.
   func sin() -> float {
-    if !(self.abs() < infinity) { return self - self }
+    if !(self.abs() < float.infinity) { return self - self }
     let (quadrant, a, b) = quarter_turns(self)
     return sin_of_quadrant(quadrant, a, b)
   }
   /// Cosine of an angle in radians.
   func cos() -> float {
-    if !(self.abs() < infinity) { return self - self }
+    if !(self.abs() < float.infinity) { return self - self }
     let (quadrant, a, b) = quarter_turns(self)
     return sin_of_quadrant(quadrant + 1, a, b)
   }
   /// Tangent of an angle in radians.
   func tan() -> float {
-    if !(self.abs() < infinity) { return self - self }
+    if !(self.abs() < float.infinity) { return self - self }
     let (quadrant, a, b) = quarter_turns(self)
     return sin_of_quadrant(quadrant, a, b) / sin_of_quadrant(quadrant + 1, a, b)
   }
@@ -58,9 +58,9 @@ export extend float {
       0.0
     } else if x == 0.0 {
       1.5707963267948966
-    } else if x.abs() == infinity {
-      if y.abs() == infinity { 0.7853981633974483 } else { 0.0 }
-    } else if y.abs() == infinity {
+    } else if x.abs() == float.infinity {
+      if y.abs() == float.infinity { 0.7853981633974483 } else { 0.0 }
+    } else if y.abs() == float.infinity {
       1.5707963267948966
     } else {
       (y / x).abs().atan()
@@ -68,7 +68,7 @@ export extend float {
     let result = if ahead || angle == 1.5707963267948966 {
       angle
     } else {
-      pi - (angle - 1.2246467991473532e-16)
+      float.pi - (angle - 1.2246467991473532e-16)
     }
     return if up { result } else { -result }
   }
@@ -77,8 +77,8 @@ export extend float {
   func exp() -> float = exp_sum(self, 0.0)
   /// Natural logarithm. Minus infinity for 0, and not a number below 0.
   func ln() -> float {
-    if !(self > 0.0) { return if self == 0.0 { -infinity } else { (self - self) / 0.0 } }
-    if self == infinity { return self }
+    if !(self > 0.0) { return if self == 0.0 { -float.infinity } else { (self - self) / 0.0 } }
+    if self == float.infinity { return self }
     let (m, k) = split_exponent(self)
     let n = float(k)
     let f = m - 1.0
@@ -88,13 +88,13 @@ export extend float {
   }
   /// Logarithm to base 2. Exact for powers of 2.
   func log2() -> float {
-    if !(self > 0.0 && self < infinity) { return ln() }
+    if !(self > 0.0 && self < float.infinity) { return ln() }
     let (m, k) = split_exponent(self)
     return float(k) + m.ln() * 1.4426950408889634
   }
   /// Logarithm to base 10. Exact for powers of 10.
   func log10() -> float {
-    if !(self > 0.0 && self < infinity) { return ln() }
+    if !(self > 0.0 && self < float.infinity) { return ln() }
     let (m, k) = split_exponent(self)
     let n = float(k)
     return n * 0.30102999566361177 + (n * 3.694239077158931e-13 + 0.4342944819032518 * m.ln())
@@ -110,28 +110,28 @@ export extend float {
     let whole = y.abs() >= 9007199254740992.0 || y.floored() == y
     let odd = whole && y.abs() < 9007199254740992.0 && (y % 2.0) != 0.0
     let sign = if odd && is_negative(self) { -1.0 } else { 1.0 }
-    if x == 0.0 || x == infinity {
-      return if (x == 0.0) == (y > 0.0) { sign * 0.0 } else { sign * infinity }
+    if x == 0.0 || x == float.infinity {
+      return if (x == 0.0) == (y > 0.0) { sign * 0.0 } else { sign * float.infinity }
     }
     if self < 0.0 && !whole { return (self - self) / 0.0 }
     if x == 1.0 { return sign }
-    if y.abs() == infinity { return if (x > 1.0) == (y > 0.0) { infinity } else { 0.0 } }
+    if y.abs() == float.infinity { return if (x > 1.0) == (y > 0.0) { float.infinity } else { 0.0 } }
     let (high, low) = ln_pair(x)
     let rough = y * high
-    if rough > 710.0 { return sign * infinity }
+    if rough > 710.0 { return sign * float.infinity }
     if rough < -746.0 { return sign * 0.0 }
-    let (p, e) = times(y, high)
-    return sign * exp_sum(p, e + y * low)
+    let (product, lost) = times(y, high)
+    return sign * exp_sum(product, lost + y * low)
   }
   /// Cube root, also of negative numbers.
   func cbrt() -> float {
     let x = self.abs()
-    if x == 0.0 || !(x < infinity) { return self }
+    if x == 0.0 || !(x < float.infinity) { return self }
     let (m, k) = split_exponent(x)
     let part = k.modulo(3)
     let a = m * power_of_two(part)
-    var t = 0.6 + a * (0.42 - a * 0.026)
-    for _ in 0..<3 {
+    var t = 0.655 + a * (0.354 - a * 0.0273)
+    for _ in 0..<2 {
       let cube = t * t * t
       t = t * (cube + 2.0 * a) / (2.0 * cube + a)
     }
@@ -145,7 +145,7 @@ export extend float {
   func hypot(other: float) -> float {
     let x = self.abs()
     let y = other.abs()
-    if x == infinity || y == infinity { return infinity }
+    if x == float.infinity || y == float.infinity { return float.infinity }
     let long = if x < y { y } else { x }
     if long > 1e150 {
       let (a, b) = (x * 1e-160, y * 1e-160)
@@ -257,7 +257,7 @@ func split_exponent(x: float) -> (float, int) {
 }
 
 /// The number of quarter turns nearest to `x`, up to a multiple of 4, and what is left as a pair between -π/4 and π/4.
-/// Precise up to about 1e25.
+/// Precise up to about 1e15.
 func quarter_turns(x: float) -> (int, float, float) {
   if x.abs() < 0.7853981633974483 { return (0, x, 0.0) }
   var high = x
@@ -267,7 +267,7 @@ func quarter_turns(x: float) -> (int, float, float) {
   while more {
     // `count * size` has at most 21 significant bits, so multiplying it by 33 bits of π/2 is exact.
     var size = 1.0
-    while high.abs() / size > 1000000.0 { size *= 1048576.0 }
+    while high.abs() / size > 1000000.0 { size *= 1024.0 }
     let count = (high / size * 0.6366197723675814 + 0.5).floored()
     let turns = count * size
     let (a1, b1) = pair_plus(high, low, -(turns * 1.5707963267341256))

@@ -1,0 +1,115 @@
+//! A settings screen that restyles itself: changing the look changes the theme of everything inside.
+
+enum Appearance {
+  case system
+  case light
+  case dark
+  computed title: string = match self { case system => "Same as device"  case light => "Light"  case dark => "Dark" }
+}
+
+struct Settings {
+  name: string = ""
+  email: string = ""
+  appearance: Appearance = .system
+  text_size: float = 16.0
+  notify: bool = true
+  digest: bool = false
+  language: string? = none
+}
+
+const languages: List<string> = ["English", "Deutsch", "Español", "Français", "日本語", "Português", "Türkçe"]
+
+service settings {
+  consume storage
+  state saved: Settings = json.decode<Settings>(storage.get("settings") ?? "{}").or(Settings())
+  func save(next: Settings) {
+    saved = next
+    storage.set("settings", json.encode(next))
+  }
+}
+
+/// What is wrong with an address, or nothing.
+func email_problem(email: string) -> string {
+  let parts = email.split("@")
+  if email == "" { return "Enter your email address" }
+  if parts.count != 2 || parts[0] == "" || !parts[1].contains(".") { return "This doesn't look like an email address" }
+  return ""
+}
+
+export component App {
+  consume settings, toasts
+  state draft: Settings = settings.saved
+  state checked = false
+  state leaving = false
+  computed changed = draft != settings.saved
+  computed problem = if checked { email_problem(draft.email) } else { "" }
+
+  func save() {
+    checked = true
+    if email_problem(draft.email) != "" { return }
+    settings.save(draft)
+    toasts.show("Settings saved", tone: .success)
+  }
+
+  Scroll(width: .fill, height: .fill) {
+    Page(
+      title: "Settings",
+      actions: Row(gap: space.sm) {
+        if changed { Button(use Quiet, on click => draft = settings.saved) { "Undo changes" } }
+        Button(use Primary, disabled: !changed, on click => save()) { "Save" }
+      },
+    ) {
+      Section(title: "Profile") {
+        Card {
+          Grid(columns: .fit(min: 260px), gap: space.lg, align: .start) {
+            TextField(label: "Name", value: bind draft.name, input: .name)
+            TextField(label: "Email", value: bind draft.email, input: .email, error: problem, hint: "Only used to sign in")
+          }
+          Select(label: "Language", options: languages, name: l => l, value: bind draft.language, placeholder: "Same as device")
+        }
+      }
+      Section(title: "Look") {
+        Card {
+          RadioGroup(label: "Appearance", options: Appearance.all, name: a => a.title, value: bind draft.appearance)
+          Divider()
+          Slider(label: "Text size", low: 12.0, high: 24.0, value: bind draft.text_size, name: v => "${v.round()} px")
+          Text("The quick brown fox jumps over the lazy dog", font: font.body.with(size: 1px * draft.text_size, line: 1.5px * draft.text_size))
+        }
+      }
+      Section(title: "Notifications") {
+        Card {
+          Switch(label: "Notify me", hint: "When someone writes to you", value: bind draft.notify)
+          Divider()
+          Switch(label: "Weekly summary", hint: "Every Monday morning", value: bind draft.digest, disabled: !draft.notify)
+        }
+      }
+      Section(title: "Account") {
+        Row { Button(use Danger, icon: .trash, on click => leaving = true) { "Delete account" } }
+      }
+    }
+    if leaving {
+      Dialog(
+        title: "Delete your account?", on close => leaving = false,
+        actions: Button(
+          use Danger,
+          on click {
+            leaving = false
+            toasts.show("Account deleted", action: "Undo")
+          },
+        ) { "Delete" },
+      ) { "All your notes and files are removed. This can't be undone after 30 days." }
+    }
+    Toasts()
+  }
+}
+
+test "explains what is wrong with the email" {
+  let view = render App()
+  view.find(.text_field, "Email").type("ana")
+  view.find(.button, "Save").click()
+  expect view.text.contains("doesn't look like an email address")
+  view.find(.text_field, "Email").type("ana@example.com")
+  view.find(.button, "Save").click()
+  expect view.text.contains("Settings saved")
+  expect view.find(.button, "Save").disabled
+}

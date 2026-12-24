@@ -1,0 +1,32 @@
+//! What the app knows, and what can be done with it.
+
+export struct Letter {
+  id: string
+  folder: string = "inbox"
+  from: string
+  subject: string
+  text: string
+  read: bool = false
+}
+
+export service mail {
+  consume random
+  state letters: List<Letter> = samples
+  computed unread: int = letters.count_where(l => l.folder == "inbox" && !l.read)
+
+  func find(id: string) -> Letter? = letters.find(l => l.id == id)
+  func change(id: string, by: (Letter) -> Letter) { letters = letters.map(l => if l.id == id { by(l) } else { l }) }
+  func mark_read(id: string) { change(id, by: l => l.with(read: true)) }
+  func move(id: string, to: string) { change(id, by: l => l.with(folder: to)) }
+  func send(to: string, subject: string, text: string) {
+    letters.push(Letter(id: random.id(), folder: "sent", from: "To $to", subject: subject, text: text, read: true))
+  }
+}
+
+const samples: List<Letter> = [
+  Letter(id: "a1", from: "Mina Okafor", subject: "Photos from the harbor", text: "The light was perfect on Sunday. I picked the twelve best ones for you.\n\nTell me which should go on the wall."),
+  Letter(id: "a2", from: "Theo Lindqvist", subject: "Dinner on Friday?", text: "We found a small place by the canal. Eight o'clock works for everyone except Sam."),
+  Letter(id: "a3", from: "City Library", subject: "Two books are due", text: "“The Overstory” and “Piranesi” are due on Thursday. You can extend them once.", read: true),
+  Letter(id: "a4", from: "Ravi Menon", subject: "Notes on the draft", text: "Chapter three is much better now. I left comments in the margin.", read: true),
+  Letter(id: "a5", folder: "archive", from: "Rail Europe", subject: "Your ticket to Ghent", text: "Coach 12, seat 48. Have a good trip.", read: true),
+]

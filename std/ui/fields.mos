@@ -71,9 +71,11 @@ export component TextArea {
   property error: string = ""
   /// Lines shown at first. It grows with the text.
   property rows: int = 3
+  /// Keeps the label for assistive technology only.
+  property hide_label: bool = false
   event change(value: string)
 
-  Field(label: label, hint: hint, error: error) {
+  Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
     Box(
       pad_x: space.md, pad_y: space.sm, background: color.surface_raised,
       border: Border(if error == "" { color.line_strong } else { color.danger }), radius: radius.md, animate: motion.quick, focus_ring: .clear,

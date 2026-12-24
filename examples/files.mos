@@ -1,0 +1,64 @@
+//! A file browser that is at home in a terminal, and works everywhere else too.
+
+app Files {
+  title = "Files"
+  targets { terminal, linux, macos, windows }
+  window Main(width: 900px, height: 600px) { App() }
+}
+
+export component App {
+  consume files
+  state folder = "."
+  state chosen = 0
+  async computed names = files.list(folder)
+  computed shown: List<string> = names.value ?? []
+  computed name: string = shown.get(chosen) ?? ""
+  async computed preview = files.read("$folder/$name")
+
+  func open(name: string) {
+    folder = "$folder/$name"
+    chosen = 0
+  }
+  func up() {
+    folder = if folder.contains("/") { folder.split("/").slice(0, folder.split("/").count - 1).join("/") } else { "." }
+    chosen = 0
+  }
+
+  Column(
+    width: .fill, height: .fill,
+    on key(k) {
+      if k.is(.down) || k.text == "j" { chosen = min(chosen + 1, max(shown.count - 1, 0)) }
+      else if k.is(.up) || k.text == "k" { chosen = max(chosen - 1, 0) }
+      else if k.is(.enter) || k.is(.right) { open(name) }
+      else if k.is(.left) || k.is(.backspace) { up() }
+      else { return false }
+      return true
+    },
+  ) {
+    Row(pad_x: space.sm, gap: space.sm, background: color.surface_sunken) { Icon(.folder, size: 16px)  Text(folder, font: font.label, overflow: .ellipsis) }
+    Row(fill: true, align: .stretch, gap: space.sm) {
+      Scroll(width: 40%, border_end: color.line) {
+        match names {
+          case loading => Skeleton(rows: 8)
+          case failed(_) => Callout(text: "This folder can't be read", tone: .danger)
+          case ready(_) => Column(role: .list_box, label: "Files") {
+            for (i, name) in shown.enumerated() key name {
+              Text(
+                name, role: .option, selected: i == chosen, pad_x: space.sm, overflow: .ellipsis,
+                background: if i == chosen { color.accent } else { .clear }, color: if i == chosen { color.on_accent } else { color.text }, on click => chosen = i,
+              )
+            }
+          }
+        }
+      }
+      Scroll(fill: true) {
+        match preview {
+          case loading => ""
+          case failed(_) => Text("Nothing to show", color: color.text_muted)
+          case ready(text) => Text(text, font: font.code, overflow: .clip)
+        }
+      }
+    }
+    Text("↑↓ choose   ⏎ open   ← back", font: font.caption, color: color.text_muted, pad_x: space.sm)
+  }
+}

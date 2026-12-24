@@ -1,0 +1,23 @@
+//! Hot code with a plain definition and faster versions that must match it.
+
+/// Adds two colors with 8 bits per channel, stopping at white.
+kernel add_light(a: uint8, b: uint8) -> uint8 {
+  reference = uint8.clamped(int(a) + int(b))
+  verify exhaustive
+}
+
+/// How much of the way from `a` to `b`, as in fading one picture into another. `t` goes from 0 to 256.
+kernel fade(a: uint8, b: uint8, t: int) -> uint8 {
+  reference {
+    let sum = int(a) * (256 - t) + int(b) * t
+    return uint8.clamped((sum + 128) >> 8)
+  }
+  impl portable = uint8.clamped((int(a) * 256 + (int(b) - int(a)) * t + 128) >> 8)
+  verify exhaustive
+  keep if self.speedup >= 1.05x
+}
+
+test "fading ends where it should" {
+  expect fade(10, 250, 0) == 10
+  expect fade(10, 250, 256) == 250
+}

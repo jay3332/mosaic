@@ -1,0 +1,89 @@
+//! A conversation with an assistant that answers word by word.
+
+enum Who { case me  case assistant }
+
+struct Message {
+  id: int
+  who: Who
+  text: string
+}
+
+/// Something that answers. The app gives a real one; the default repeats what it hears.
+service assistant {
+  consume clock
+  /// Calls `more` with each new piece of the answer.
+  async func answer(question: string, more: (string) -> void) {
+    for word in "You said: $question. I can only repeat it, because this is a demo.".words() {
+      await clock.sleep(40ms)
+      more("$word ")
+    }
+  }
+}
+
+export component App {
+  consume assistant
+  state messages: List<Message> = [Message(0, who: .assistant, text: "Hi! What are you working on?")]
+  state draft = ""
+  state answering = false
+
+  async func send() {
+    let question = draft.trim()
+    if question == "" || answering { return }
+    draft = ""
+    answering = true
+    defer answering = false
+    messages.push(Message(messages.count, who: .me, text: question))
+    let index = messages.count
+    messages.push(Message(index, who: .assistant, text: ""))
+    await assistant.answer(question, more: part => messages[index].text += part)
+  }
+
+  Column(width: .fill, height: .fill, align: .center) {
+    Scroll(fill: true, width: 100%, stick_to_end: true) {
+      Column(width: 100%, max_width: 720px, align_self: .center, pad: space.xl, gap: space.lg, live: .polite) {
+        for message in messages key message.id {
+          Bubble(message: message, waiting: message.text == "", enter: .slide_up)
+        }
+      }
+    }
+    Row(width: 100%, max_width: 720px, pad_x: space.xl, pad_bottom: space.xl, gap: space.sm, align: .end) {
+      TextArea(
+        label: "Message", hide_label: true, placeholder: "Write a message", value: bind draft, rows: 1, autofocus: true, fill: true,
+        on key(k) {
+          if !k.is(.enter) || k.modifiers.shift { return false }
+          send()
+          return true
+        },
+      )
+      Button(use Primary, icon: .arrow_up, busy: answering, disabled: draft.trim() == "", on click => send()) { "Send" }
+    }
+  }
+}
+
+component Bubble {
+  property message: Message
+  property waiting: bool
+  if message.who is .me {
+    Text(message.text, align_self: .end, max_width: 520px, pad_x: space.lg, pad_y: space.md, radius: radius.xl, background: color.surface_sunken)
+  } else if waiting {
+    Row(gap: space.xs, height: 24px, role: .status, label: "Thinking") {
+      for i in 0..<3 {
+        Box(size: 7px, radius: radius.full, background: color.text_muted, enter: Transition(opacity: 20%, motion: ease_in_out(500ms), repeats: .back_and_forth, delay: 160ms * i))
+      }
+    }
+  } else {
+    Text(message.text, selectable: true)
+  }
+}
+
+test "shows the answer as it arrives" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.text_field, "Message").type("hello")
+  view.press(.enter)
+  clock.advance(80ms)
+  expect view.text.contains("You said:")
+  expect !view.text.contains("hello. I can")
+  clock.advance(2s)
+  expect view.text.contains("this is a demo.")
+}

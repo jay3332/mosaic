@@ -35,7 +35,7 @@ export component App {
     title: "Harbor",
     navigation: Column(gap: space.xxs) {
       NavItem("Overview", to: "/", icon: .layout_dashboard)
-      NavItem("Accounts", to: "/accounts", icon: .building_2, count: accounts.count)
+      NavItem("Accounts", to: "/accounts", icon: .building, count: accounts.count)
       NavItem("Reports", to: "/reports", icon: .chart_line)
       NavItem("Settings", to: "/settings", icon: .settings)
     },

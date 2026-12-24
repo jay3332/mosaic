@@ -59,6 +59,11 @@ export extend int64 {
   func abs() -> int64 = if self < 0 { -self } else { self }
 }
 
+export extend uint8 {
+  /// The nearest value from 0 to 255.
+  static intrinsic func clamped(value: int) -> uint8
+}
+
 export extend float {
   const pi: float = 3.141592653589793
   const infinity: float = 1.0 / 0.0

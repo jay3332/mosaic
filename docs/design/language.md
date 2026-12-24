@@ -450,7 +450,7 @@ Row's default `align` is `.center`; Column's is `.stretch`. In a Column, only `S
 
 **Text** wraps at word boundaries by default. `overflow: .ellipsis` limits it to `max_lines` (default 1). `overflow: .wrap` is the default, `.clip` cuts. A word longer than the line breaks anywhere.
 
-**Scroll** gives its content unlimited space along `axis` and the available space across it.
+**Scroll** gives its content unlimited space along `axis` and the available space across it. With `stick_to_end: true` it follows new content while it is scrolled to the end.
 
 **Layer** takes no space in its parent. It is placed next to its parent (its anchor) or the window, moves to the other side when it would leave the window, and hugs its content up to the window's size.
 Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to.
@@ -632,7 +632,7 @@ kernel blend(dst: Pixel, src: Pixel) -> Pixel {
 }
 ```
 
-`reference` defines the result. Each `impl` must match it, established by `verify exhaustive`, `verify solver` or `verify sampled(n)` (reported as tested, not proved). The best version for the running CPU is picked at startup.
+`reference` defines the result. Each `impl` (`avx2`, `sse4`, `neon`, `wasm_simd`, or `portable` for one that works everywhere) must match it, established by `verify exhaustive`, `verify solver` or `verify sampled(n)` (reported as tested, not proved). The best version for the running CPU is picked at startup.
 
 ## 16 Interop
 

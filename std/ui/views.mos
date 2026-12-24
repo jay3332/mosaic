@@ -163,6 +163,8 @@ export intrinsic component Flow {
 export intrinsic component Scroll {
   property children: View
   property axis: Axis = .vertical
+  /// Follows new content at the end while it is scrolled to the end, as in a conversation.
+  property stick_to_end: bool = false
   event scroll(position: ScrollPosition)
 }
 

@@ -1,0 +1,98 @@
+//! Drawing with a finger, mouse or pen: raw pointer input, a gesture, and a canvas.
+
+struct Line {
+  points: List<Point>
+  color: Color
+  width: px
+}
+
+draw Sketch(lines: List<Line>) {
+  func paint(canvas: Canvas, size: Size) {
+    for line in lines { canvas.stroke_path(smooth(line.points), Stroke(line.width, line.color, cap: .round)) }
+  }
+}
+
+/// A curve through the middles between points, which hides the corners of quick movements.
+func smooth(points: List<Point>) -> Path {
+  var path = Path()
+  let start = points.first else { return path }
+  path.move_to(start)
+  if points.count == 1 { path.line_to(start.plus(Point(0.01px, 0px))) }
+  for i in 1..<points.count {
+    let (a, b) = (points[i - 1], points[i])
+    path.quad_to(a, Point((a.x + b.x) / 2, (a.y + b.y) / 2))
+  }
+  return path
+}
+
+/// Follows one pointer from press to release.
+gesture Trace {
+  event start(at: Point, pressure: float)
+  event add(at: Point)
+  state id = 0
+
+  when idle {
+    on pointer_down(p) {
+      id = p.id
+      start(p.position, p.pressure)
+      go tracing
+    }
+  }
+  when tracing {
+    on pointer_move(p) => if p.id == id { add(p.position) }
+    on pointer_up(p) => if p.id == id { go idle }
+    on pointer_cancel => go idle
+  }
+}
+
+export component App {
+  state lines: List<Line> = []
+  state undone: List<Line> = []
+  state ink = 0
+  state width: px = 4px
+  computed inks = [color.text, color.accent, color.danger, color.success, color.warning]
+
+  func undo() { if let line = lines.pop() { undone.push(line) } }
+  func redo() { if let line = undone.pop() { lines.push(line) } }
+
+  Column(
+    width: .fill, height: .fill,
+    on key(k) {
+      if k.shortcut("z") {
+        undo()
+        return true
+      }
+      if k.shortcut("y") {
+        redo()
+        return true
+      }
+    },
+  ) {
+    Row(role: .toolbar, label: "Tools", height: 56px, pad_x: space.md, gap: space.sm, border_bottom: color.line) {
+      for (i, tint) in inks.enumerated() {
+        Box(
+          role: .radio, label: "Ink ${i + 1}", checked: ink == i, size: 28px, radius: radius.full, background: tint, cursor: .pointer, animate: motion.quick,
+          border: Border(if ink == i { color.surface } else { .clear }, 3px), shadow: if ink == i { Shadow([ShadowLayer(0px, 0px, 0px, 2px, color: tint)]) } else { .off },
+          on click => ink = i,
+        )
+      }
+      Slider(label: "Width", low: 1.0, high: 24.0, value: width / 1px, width: 160px, name: v => "${v.round()} px", on change(v) => width = 1px * v)
+      Spacer()
+      IconButton(icon: .undo_2, label: "Undo", disabled: lines.is_empty, on click => undo())
+      IconButton(icon: .redo_2, label: "Redo", disabled: undone.is_empty, on click => redo())
+    }
+    Box(
+      fill: true, background: color.surface_raised, cursor: .crosshair, clip: true, role: .image, label: "Drawing with ${lines.count} lines",
+      use Trace(
+        on start(at, pressure) {
+          undone = []
+          lines.push(Line([at], color: inks[ink], width: width * (0.5 + pressure / 2.0)))
+        },
+        on add(at) => lines[lines.count - 1].points.push(at),
+      ),
+    ) {
+      Sketch(lines: lines)
+      if lines.is_empty { Text("Draw something", align_self: .center, color: color.text_muted) }
+    }
+  }
+}

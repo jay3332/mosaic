@@ -1,0 +1,22 @@
+import data.{mail}
+
+export component Compose {
+  event close()
+  consume mail, toasts
+  state to = ""
+  state subject = ""
+  state text = ""
+  computed ready = to.trim() != "" && text.trim() != ""
+
+  func send() {
+    mail.send(to: to.trim(), subject: if subject == "" { "(no subject)" } else { subject }, text: text)
+    toasts.show("Sent to ${to.trim()}", tone: .success)
+    close()
+  }
+
+  Sheet(title: "New message", on close => close(), actions: Button(use Primary, icon: .send, disabled: !ready, on click => send()) { "Send" }) {
+    TextField(label: "To", value: bind to, input: .email, autofocus: true)
+    TextField(label: "Subject", value: bind subject)
+    TextArea(label: "Message", value: bind text, rows: 10)
+  }
+}

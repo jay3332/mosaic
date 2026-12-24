@@ -1,0 +1,40 @@
+//! An app of several files: routes, a shared service, a theme of its own, and screens.
+
+import screens.inbox.{Inbox}
+import screens.message.{MessageScreen}
+import screens.compose.{Compose}
+import data.{mail}
+
+theme Postcard {
+  look { hue = 45.0  accent_hue = 28.0  roundness = 1.4  title_font = "system_serif" }
+}
+
+app Mail {
+  id = "com.example.mail"
+  title = "Postcard"
+  theme = Postcard
+  route "/" => Inbox(folder: "inbox")
+  route "/folder/:name" => Inbox(folder: route.name)
+  route "/message/:id" => MessageScreen(id: route.id)
+  window Main(title: "Postcard", width: 1100px, height: 760px, min_width: 320px) { Shell() }
+}
+
+component Shell {
+  consume mail
+  state writing = false
+
+  SidebarLayout(
+    title: "Postcard",
+    navigation: Column(gap: space.xxs) {
+      Button(use Primary, icon: .pencil, on click => writing = true) { "Write" }
+      Box(height: space.sm)
+      NavItem("Inbox", to: "/", icon: .inbox, count: mail.unread)
+      NavItem("Sent", to: "/folder/sent", icon: .send)
+      NavItem("Archive", to: "/folder/archive", icon: .archive)
+    },
+  ) {
+    Router()
+    if writing { Compose(on close => writing = false) }
+    Toasts()
+  }
+}

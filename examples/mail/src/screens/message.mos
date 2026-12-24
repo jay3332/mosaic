@@ -1,0 +1,33 @@
+import data.{mail}
+
+export component MessageScreen {
+  property id: string
+  consume mail, router, toasts
+  computed letter = mail.find(id)
+
+  func archive() {
+    mail.move(id, to: "archive")
+    toasts.show("Moved to the archive", action: "Undo", run: () => mail.move(id, to: "inbox"))
+    router.back()
+  }
+
+  if let letter = letter {
+    Page(
+      title: letter.subject,
+      actions: Row(gap: space.xs) {
+        IconButton(icon: .archive, label: "Archive", on click => archive())
+        IconButton(icon: .arrow_left, label: "Back", on click => router.back())
+      },
+    ) {
+      Row(gap: space.md) {
+        Avatar(name: letter.from)
+        Text(letter.from, font: font.label)
+      }
+      Text(letter.text, max_width: 640px, selectable: true)
+    }
+  } else {
+    EmptyState(title: "This message is gone", icon: .mail_x) { Button(on click => router.push("/")) { "Go to the inbox" } }
+  }
+
+  mount { mail.mark_read(id) }
+}
