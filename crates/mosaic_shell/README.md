@@ -48,16 +48,17 @@ were made on Linux, those for Apple and Android without the SDKs, with every sym
 | | empty | without accessibility | with accessibility | start to first frame to end | bare window | memory, its own part |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,648 | 818,096 | 5.6 ms | | 6.6 MB, 3.0 |
-| Windows Server 2025 (msvc) | 103,936 | 178,176 | 360,960 | 58 ms | 77 ms | 23.3 MB, 5.4 |
+| Windows Server 2025 (msvc) | 103,936 | 178,176 | 361,984 | 58 ms | 77 ms | 23.3 MB, 5.4 |
 | macOS 26, arm64 | 285,904 | 389,168 | 527,904 | 302 ms | 267 ms | 82.0 MB, 17.6 |
 | iOS, arm64 | | 404,048 | 556,232 | | | |
-| Android, arm64 (`.so`) | | 437,816 | 578,120 | | | |
+| Android, arm64 (`.so`) | | 438,168 | 578,552 | | | |
 
 The start is the median of 20, with accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the
 system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and differ by half from run to run. From
-`App::start` to the first frame it takes 70 to 150 ms in the iOS simulator. An Android app of only this has 332,289 bytes for one processor, 33,680 of
-them Java; in the emulator it takes 0.5 s (Android 7) and 1.0 s (Android 15) from the launcher's intent to the first frame, and 36 and 28 MB of memory
-(PSS). Ten seconds of waiting cost 0.00 ms of processor time on Linux, Windows and Android, and 0.4 to 0.7 ms with 1 to 3 wake-ups on macOS.
+`App::start` to the first frame it takes 70 to 150 ms in the iOS simulator. An Android app of only this has 332,289 bytes for one processor, 33,704 of
+them Java; in the emulator it takes 0.5 to 1.0 s (Android 7) and 1.0 to 1.5 s (Android 15) from the launcher's intent to the first frame, and 36 and
+27 MB of memory (PSS). Ten seconds of waiting cost 0.00 ms of processor time on Linux, Windows and Android, and 0 to 2.3 ms with 0 to 3 wake-ups on
+macOS.
 
 | Linux, start to first frame to end (median of 40) | winit + softbuffer | mosaic_shell |
 | --- | ---: | ---: |
@@ -158,8 +159,9 @@ musl loader where it runs, so prefer glibc. The icon and name of a window in Way
 | `MOSAIC_SCALE=1.5` | Scale on X11, instead of that of the desktop. |
 | `MOSAIC_TITLE_BAR=own` | Draw the title bar in Wayland even if the desktop would. |
 
-**iOS.** `Info.plist` needs `UIApplicationSceneManifest` for scenes, `CADisableMinimumFrameDurationOnPhone` for 120 frames a second, and
-`UIApplicationSupportsIndirectInputEvents` for a mouse. `run` doesn't return.
+**iOS.** `Info.plist` needs `UIApplicationSceneManifest` for scenes, `CADisableMinimumFrameDurationOnPhone` for 120 frames a second,
+`UIApplicationSupportsIndirectInputEvents` for a mouse, and all four directions in `UISupportedInterfaceOrientations~ipad`: without them iPads scale a
+window that the user makes smaller, instead of giving it another size. `tests/phones/ios.sh` has a complete one. `run` doesn't return.
 
 **Android.** The program is a library (`crate-type = ["cdylib"]`) with `mosaic_shell::android_main!(main);`. The sources in `android/java` are part of the
 app, and its manifest has
