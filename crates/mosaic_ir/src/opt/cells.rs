@@ -458,6 +458,14 @@ fn needed_props(program: &Program, facts: &Facts) -> IndexVec<CompId, BitSet> {
             }
         }
     }
+    // Functions of the library that aren't written in Mosaic read the properties of their instance, as those of `TestClock(at: …)` do.
+    for func in program.funcs.iter() {
+        if let (Some((comp, _)), FuncBody::Intrinsic(_)) = (func.owner, &func.body) {
+            for prop in &program.comps[comp].props {
+                needed.needed[comp].insert(prop.cell.index());
+            }
+        }
+    }
     needed.needed
 }
 

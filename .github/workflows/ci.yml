@@ -18,7 +18,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   # The parts that are finished. The others join as they are, until this can be `--workspace`.
-  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package
+  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader
 
 jobs:
   lint:
@@ -100,6 +100,16 @@ jobs:
           cache-dependency-path: editors/package-lock.json
       - run: npm ci && npm run build && npm test
         working-directory: editors
+
+  examples:
+    name: Examples in the guide and the skills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p mosaic_cli
+      - run: python3 docs/guide/check.py
+      - run: python3 skills/check.py
 
   specification:
     name: Specification

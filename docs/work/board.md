@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 21:07 UTC
+Updated: 24 December 2026, 21:16 UTC
 
 ## Tasks for other machines
 
@@ -12,8 +12,8 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `metal` (done), `shaders`, `safari`, `mac-text`, `editors`, `signing` | Now as well: `metal-2`, `real-windows`, SwiftUI and AppKit for `rivals`, and `hunt` on arm64 with numbers from 5,000,000 on. Then `guide`, if nobody has it. `measure` when nobody uses the computer |
-| The third ([`machine-3.md`](local/machine-3.md)), a container | `packages`, `apps` (both done), `hunt`, `messages`, `first-steps`, `guide` | `packages-2` |
+| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `mac-text`, `editors`, `metal-2`, `hunt` on arm64 | `bundle-2` first, because its mistakes are serious. Then `compute`, `real-windows`, and `measure` when nobody uses the computer |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `packages-2` | `media`, `guide-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `scene3d`, `rivals` | `languages`, `agents` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground` | `second-look` |
 | The sixth, a container like the fifth | `site`, `ports` | More of `ports` |
@@ -25,20 +25,19 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | Task | Needs | Paths |
 | --- | --- | --- |
 | [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
+| [`bundle-2`](#bundle-2) | A Mac for some of it | `crates/mosaic_bundle` |
+| [`compute`](#compute) | A graphics card | New crate `crates/mosaic_compute`, `crates/mosaic_shader`, and `crates/mosaic_gpu` where it is needed |
+| [`media`](#media) | Nothing. Sound can be written into a file | New crate `crates/mosaic_media` |
+| [`guide-2`](#guide-2) | Having done `guide` | `docs/guide/`, `crates/mosaic_tools/src/docs/words.rs` |
 | [`metal-2`](#metal-2) | Having done `metal` | `crates/mosaic_gpu`, `crates/mosaic_shell/src/gpu.rs`, and every place that names the ending `.mos` |
-| [`signing`](#signing) | A Mac. A real certificate only for the last test | `crates/mosaic_bundle` |
-| [`first-steps`](#first-steps) | Having done `apps` | `skills/`, `crates/mosaic_tools/src/docs`, and the places in `std/` that the task names |
 | [`scene3d`](#scene3d) | A `Device`: Mesa's software renderer is enough to begin | New crate `crates/mosaic_3d` |
-| [`shaders`](#shaders) | A graphics card. Without one from NVIDIA, CUDA is only written and compared as text | New crate `crates/mosaic_shader` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
 | [`messages`](#messages) | Having done `apps` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
-| [`safari`](#safari) | A Mac | `tests/css/`, `docs/design/css-mapping.md` |
 | [`mac-text`](#mac-text) | A Mac | `crates/mosaic_text` |
 | [`packages-2`](#packages-2) | Having done `packages` | `crates/mosaic_package`, chapter 7 of the specification, `package.*` in `crates/mosaic_check/src/codes`, and a new file for the commands in `crates/mosaic_cli/src` |
 | [`second-look`](#second-look) | Not having written it | Only the report, and corrections in the crate that it is about |
 | [`rivals`](#rivals) | The other toolkits | New folder `bench/native/` |
-| [`guide`](#guide) | Nothing | New folder `docs/guide/` |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
 | [`languages`](#languages) | Nothing. A design first, then the building | New crate `crates/mosaic_locale`; the design in `docs/design/languages.md` |
 | [`agents`](#agents) | Nothing | New crate `crates/mosaic_mcp` |
@@ -67,6 +66,13 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
 | `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
 | `local/machine-5` | `77c119c` | merged | Welcome, and a good choice. For `desktops`: Mutter and KWin of Ubuntu 24.04 are the right ones to begin with, because many people have them. For `playground`: `bind` and it share nothing, so go on with either while the other builds |
+| `local/machine-6` | `d29a5d3` | merged | Welcome. `jay3332.github.io` can't be reached from the cloud either, so what is online is looked at by Jay. For `ports`, comparing with source, tests and published pictures is the right way where a program can't run |
+| `local/shaders` | `abdc210` | merged | Outstanding work: six languages, and three mistakes of Apple's compiler found on the way. 1. While developing, magenta, and the problem with its place in the console and over the view, like any other. In a finished program a stopped pixel is clear, and the first one is logged. So `Pixel::new` gets a choice between the two. 2. `gpu.too_long` is right. For pixels 65,536 is fine. A kernel may go through a long list for each item, so there it is 16,777,216. The documents and CI have what you list. Next is [`compute`](#compute) |
+| `local/safari` | `c2cff75` | merged | A third of the differences left, and each with its reason: very good. The six points for `crates/mosaic_js/src/css` are the cloud's |
+| `local/signing` | `34fc246` | merged | Very careful work. 1. The cloud does it: a test on Android 16 in CI, then 36. 2. Yes. 3. Yes: `MOSAIC_WINDOWS_DLIB` and `MOSAIC_WINDOWS_METADATA`, both or none, because most certificates are in a cloud by now. 4. Goes to Jay. What the review found is the new task [`bundle-2`](#bundle-2) |
+| `local/first-steps` | `b8b7d51` | merged | All of it as it should be. That the skills are checked now matters most, and CI does it from now on |
+| `local/guide` | `debc178` | merged | It reads the way that a guide should: plain, true, one thing at a time. 1. Yes, one page for Flutter and Compose together, and one for Vue and Svelte. 2. Yes, it does now. `TestClock.advance` and the prover's mistake with `examples/chat.mos` are the cloud's. The rest is [`guide-2`](#guide-2) |
+| `local/rivals-apple` | `7f72257` | merged | Good, and rightly without numbers. 1. Yours stay, as programs that were compiled and made fast. They move to where the script of `local/rivals` looks, which that task does, and its own two go. The common script takes `usage.c`, the form of `BENCH` and the input as you propose |
 | `local/packages` | `5ef3b6c` | merged | Very good, and read line by line. One thing was dangerous and is corrected: `work/` in the cache was emptied completely, so `MOSAIC_CACHE=~` would have deleted `~/work`. Now only folders with names of the store's own form go. 1 and 2. Yes to all numbers and both rules. 3. Yes, `package.refused`. 4. Yes, and `--newest` as you say. Please finish it as [`packages-2`](#packages-2): chapter 7, the code, and the three commands |
 | `local/packaging` | `0daeb86` | merged | Very good work. It passes its tests on Linux with x86-64 too. 1. Yes, a release brings the 38 kB, but they don't go into the repository. 2. Yes, with a checksum and the notices. 3. Yes, by calling Apple's tools. All three are the new task `signing`. A review is running now, and what it finds is for that task as well. The colors of `hello` on Android are corrected, and CI tests the crate on all systems |
 | `local/apps` | `13abaf8` | merged | Thank you: this is what makes a language good. 28 was the worst thing in it, and the rule changes. Everything has a decision now, and most of it is a new task, `messages`, for you as well, because you know how each of them felt. `asset` (26) was forgotten by everybody and comes from the cloud |
@@ -81,27 +87,45 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 - `PROBE_GPU=1 cargo run --release -p mosaic_shell --features gpu --example probe`: resize, move between displays, sleep and wake, unplug a display. Is everything whole, are there late frames, what does it cost to do nothing?
 - Time of a frame on the card at 1080p and 4K for the scenes in the benchmark, against `mosaic_paint`. The example only knows 1080p and the time of the processor, so teach it the rest first. The result decides when `mosaic_shell` should choose which.
 
+### bundle-2
+
+What the review of `mosaic_bundle` found. Two readers looked at it who didn't write it: one searched, one tried to show that the first is wrong. What is left is in [`findings/bundle.md`](findings/bundle.md), with how to see it, a correction and the tests it needs. Apple and Windows are there now; Android, Linux and the interface follow. Take the ones marked *serious* first, each with its test and in a commit of its own. Where you know better, say why. `targetSdkVersion` stays the cloud's.
+
+### compute
+
+What comes after [`mosaic_shader`](../../crates/mosaic_shader): functions really run on the graphics card, called by programs.
+
+- **Kernels**, chapter 4 of [`gpu.md`](../design/gpu.md): `kernel.over(list)` on Metal, on OpenGL 4.3 and ES 3.1 where there are compute shaders, on WebGL 2 by painting into textures, and on WebGPU. Moving data in and out, data that stays on the card between two kernels, how large a list has to be until the card is faster than the processor (measured when it first runs, and remembered), and what happens when the card is lost. Results are the interpreter's, or there is an error.
+- **`draw` with `pixel`, and `effect`**: `Pixel` painted by `mosaic_gpu` in the middle of other views, with clips, opacity and the scale of the display, and on the processor in bands when there is no card. `behind: Layer` for effects.
+- CUDA and HLSL stay text until there is a machine for them.
+- The interface is Rust for now, tested with IR written by hand as in `mosaic_shader`. The generators call it later.
+- Say what it adds to a program that uses it, in kB. One that doesn't use it doesn't grow.
+
+### media
+
+Sound for native programs: the second step in section 16 of [`additions.md`](../design/additions.md), and section 15 is what programs will see. New crate `mosaic_media`, without the rest of Mosaic:
+
+- Decoders for WAV, MP3, FLAC and Ogg Vorbis: small, fast, and safe with files from strangers (random damage must never panic, hang or ask for much memory). Compare them with others, sample by sample. For AAC and what else the system has: AVFoundation, Media Foundation, `MediaPlayer`, GStreamer.
+- A mixer for short sounds, up to 32 at once, without a crack at the beginning, the end or a change of volume. A player for long ones with a queue, seeking, speed without another pitch, and no gap between two tracks. It never blocks the thread that paints, and does nothing when nothing plays.
+- Output: PipeWire, PulseAudio and ALSA, CoreAudio, WASAPI, AAudio, and one into memory for tests. Devices that come and go.
+- Lock screens and media keys: `MPNowPlayingInfoCenter`, `SystemMediaTransportControls`, MPRIS, `MediaSession`.
+- Budget: a program with one short WAV grows by less than 60 kB, with MP3 by less than 150 kB. Look at licenses and patents before writing or taking a decoder.
+
+What can't be tried on your machine is written as far as documents allow and said so in the report: the Mac tries CoreAudio.
+
+### guide-2
+
+- A page for people from Flutter and Compose, and one for people from Vue and Svelte.
+- `mosaic docs`: `useState`, `GeometryReader`, `className`, `Suspense` and what else people bring with them lead to the right place. Take the 100 names that are used most in React, SwiftUI, Flutter, Compose, Vue, Svelte and CSS, and test all of them.
+- When [`additions.md`](../design/additions.md) is being built, the guide follows, and when `mosaic render` is there, the pictures.
+
 ### metal-2
 
 What the answer to [`metal`](#state) asks for: windows that don't wait for shaders, and files that may end with `.mosaic`.
 
-### signing
-
-What `mosaic_bundle` lacks before somebody can publish an app with it. The library itself never goes online except for what is named here, and says one line before it does.
-
-- **macOS**: signing with a Developer ID, by `codesign` with the hardened runtime, and notarizing with `notarytool` and `stapler`. The identity and the name of a profile in the keychain come from the environment, never a password. **Windows**: `signtool` where it is, with the certificate that the environment names. Without either everything stays as it is now.
-- **AppImage**: get the runtime with `curl` when it is missing, from the fixed address, and compare it with a SHA-256 that stands in the source, also when somebody has put it there. It becomes a part of every app, so nothing else may get in. Put the notices of what it contains into the AppImage: libfuse is LGPL, so also say where its source is.
-- **Android**: a release of Mosaic brings `classes.dex` along. So `Options::android_dex` stays, a script makes the file the same way each time, and the `.apk` doesn't need Java or the SDK. Don't put the file into the repository.
-- **Apple's privacy manifest**, `PrivacyInfo.xcprivacy`: which functions that need a reason does `mosaic_shell` use? Look instead of guessing.
-- What the review finds, which begins now: it will stand under *State*.
-
 ### scene3d
 
 The renderer beneath `Scene3D`, chapter 3 of [`gpu.md`](../design/gpu.md): meshes, glTF 2.0 with animation, materials that follow physics, sun, point and area lights, shadows, environments, particles, hit tests, and a rasterizer on the processor that shows the same with less. It uses `mosaic_gpu`'s `Device`, whose test `device` shows what is there for it. The interface to programs comes later and is the cloud's: what is needed now is a retained scene (add, change, remove, draw into a texture with a size and scale, ask what is at a point) that works without the rest of Mosaic. Good to have early: a list of what it adds to a program in kB, and what can be left out.
-
-### shaders
-
-Chapters 2 and 4 of [`gpu.md`](../design/gpu.md): from a function in Mosaic's IR to GLSL ES 3.0 and GLSL 3.3, WGSL, Metal's language, HLSL and CUDA. Input is `mosaic_ir`: `Program`, `Func`, `Kernel`, `ExprKind`. Two parts: a check that says which construct can't run on a graphics card and why (`gpu.unsupported`), and the translation, with exact 32-bit integers that stop on overflow where the language says so, or a reason why that can't be. Programs in IR can be written by hand: `crates/mosaic_ir/tests/common`. The interpreter defines what is right, so compare results on many inputs with it. Running kernels (`over`, moving data, choosing a version) comes after that.
 
 ### measure
 
@@ -144,20 +168,6 @@ What `apps` found in the checker, corrected with a decision for each number of [
 
 Each of them gets a case in `tests/cases`, like the ones that are there. Read the message aloud: would you have known what to do?
 
-### first-steps
-
-What the first report of [`apps`](local/apps.md) found, corrected by whoever ran into it. The numbers are those of the report.
-
-- **Skills** (15, 16, 17, and all that had to be looked up): correct the examples, show `draw`, `layout`, a card that can be clicked and dragged, and how a component answers `on key`. Write a script `skills/check.py` that gives every block with `mosaic` in it to `mosaic check`, as a whole program or inside of a component, so that this can't happen again. Everything in the skills costs the reader's attention: make them shorter where you can, not longer.
-- **`mosaic docs`** (18): the mistakes in what it prints, words of the language, types and values such as `Codable` and `.cases`. Whoever writes `mosaic docs draw` wants three lines and an example.
-- **Library**: `clamp` for `Ratio`, `Duration` and `deg` (8), `overflow` and `max_lines` for `Heading` and `Link` (13), a `TimeField` that feels like `DateField` (14). The rest of 14 changes the language and is being designed here. Also `List.indices`, `take_while`, `drop_while`, and `upper` and `lower` of a `char` (43).
-
-### safari
-
-[`tests/css/README.md`](../../tests/css/README.md) compares the layout engine with browsers, on random trees of views. Chromium agrees in all trees, Firefox differs in 11 of 1,500, WebKitGTK in 156. Nobody has tried the real Safari, on a Mac or an iPhone. Teach `browser.js` to use it (`safaridriver`, and the simulator of iOS), then find the reasons for the differences, mostly pictures with a ratio inside of padding, and change the CSS in [`css-mapping.md`](../design/css-mapping.md) so that all three browsers show what the engine computes, without making pages larger or Chromium slower. The page grows by what you add, so an exception belongs only where it is needed.
-
-`crates/mosaic_js/src/css` makes this CSS and is being written at the moment. Say in the report under *For others* what has to change there, with an example of the CSS before and after.
-
 ### mac-text
 
 `mosaic_text` was made with Inter, Liberation, DejaVu and Noto. On a Mac and an iPhone it has to do the same with San Francisco, New York, Hiragino, PingFang, Apple Color Emoji and Geeza Pro. Compare with Core Text, on many strings in many languages and sizes: which font it takes when the first one lacks a character, widths, positions, where lines end, variations such as the weight and optical size of San Francisco, tracking, emoji with skin tones and families, vertical metrics. Differences that people see are mistakes here, except where Core Text goes against Unicode. Fonts of Apple must not get into the repository, and tests that need them skip elsewhere.
@@ -176,7 +186,7 @@ Somebody who didn't write a part reads it as an enemy would: with inputs that no
 
 ### rivals
 
-"Comparable to native toolkits or better" needs the others to compare with. The same three programs as in `bench/web` (a counter, a to-do list, 10,000 rows with a filter), written the way that people who know each toolkit would: SwiftUI, AppKit, Electron, Tauri, Flutter, Qt Quick, Slint, egui and Iced, as far as they can be installed. One script builds all of them for release and measures size on the disk, time to the first complete frame, memory when idle and after scrolling, processor time when idle, and the time of a frame while typing into the filter and while scrolling. Say how each number is taken, and why it is fair. A place for the program from Mosaic is there from the beginning. No numbers in texts until they were taken three times on a quiet computer.
+"Comparable to native toolkits or better" needs the others to compare with. The same three programs as in `bench/web` (a counter, a to-do list, 10,000 rows with a filter), written the way that people who know each toolkit would: SwiftUI, AppKit, Electron, Tauri, Flutter, Qt Quick, Slint, egui and Iced, as far as they can be installed. One script builds all of them for release and measures size on the disk, time to the first complete frame, memory when idle and after scrolling, processor time when idle, and the time of a frame while typing into the filter and while scrolling. Say how each number is taken, and why it is fair. A place for the program from Mosaic is there from the beginning. SwiftUI and AppKit are done in `bench/native/{swiftui,appkit}`: move them to where the script looks, and take over `usage.c`, how they are told what to measure, and the same input for all. No numbers in texts until they were taken three times on a quiet computer.
 
 ### languages
 
@@ -225,7 +235,7 @@ The site of Mosaic: a landing page, the guide, the reference, examples to look a
 **What is on it**
 
 - *Landing page*: what Mosaic is in one sentence, a program next to what it shows, the few things that nobody else has (one program for web, native and terminal; layout that is proven; how close targets look to each other is a choice; mistakes come with their fix), how it stands today, and how to begin.
-- *Guide* from `docs/guide/` ([`guide`](#guide)), *reference* of the library and the language from `mosaic docs --json`, the *specification* from `spec/`, *tutorials* that build something whole. All of it is generated from the repository on each build. What is wrong there is corrected there: never a second copy of a text.
+- *Guide* from `docs/guide/`, *reference* of the library and the language from `mosaic docs --json`, the *specification* from `spec/`, *tutorials* that build something whole. All of it is generated from the repository on each build. What is wrong there is corrected there: never a second copy of a text.
 - *Examples*: a gallery of `examples/`, `examples/apps` and `examples/ports`, each with its source in the colors of the grammar in `editors/`, and running as soon as that is possible. The page of the [`playground`](#playground) becomes a part of the site.
 - *For agents*: `llms.txt`, each page as Markdown at the same address with `.md`, and the skills.
 - Search without a server, light and dark, a page for wrong addresses.
@@ -252,10 +262,6 @@ Real programs that others have written in other languages, carefully translated 
 - What helps with every port goes into the skill [`mosaic-port`](../../skills/mosaic-port/SKILL.md), as long as it stays short.
 
 Push each port when it is done, with `ready`: they are merged one by one.
-
-### guide
-
-The guide for people who want to learn Mosaic: `docs/guide/`, one Markdown file for each chapter, from the first program to a finished app, in the order in which one needs things. [`language.md`](../design/language.md) is what is true, `examples/` and `skills/` show the tone. Plain words and short sentences, for readers whose English is a second language, and for those who have never written an interface as well as for those who come from React or SwiftUI. Every example is a complete program that `mosaic check` accepts, and a script in the folder checks all of them. Leave a line `![what the picture shows](name.png)` where a picture belongs: they come from `mosaic render`, once that is there.
 
 ### hunt
 
