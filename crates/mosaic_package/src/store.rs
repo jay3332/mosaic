@@ -17,6 +17,7 @@
 //! names it. If somebody has changed files, the right ones get another folder, and then the note names that one. Those who
 //! write into the folder of a repository wait for each other, so nothing is fetched twice.
 
+use std::ffi::OsStr;
 use std::fs::TryLockError;
 use std::io::Write;
 use std::path::{self, Path, PathBuf};
@@ -655,11 +656,12 @@ fn stamp(folder: &Path) -> io::Result<u64> {
     fn collect(folder: &Path, prefix: u64, sum: &mut u64) -> io::Result<()> {
         for entry in fs::read_dir(folder)? {
             let entry = entry?;
-            if is_hidden(&entry) {
+            let name = entry.file_name();
+            if is_hidden(&name) {
                 continue;
             }
             let about = entry.metadata()?;
-            let name = mix(prefix, entry.file_name().as_encoded_bytes());
+            let name = mix(prefix, name.as_encoded_bytes());
             if about.is_dir() {
                 collect(&entry.path(), name, sum)?;
                 continue;
@@ -688,8 +690,8 @@ fn stamp(folder: &Path) -> io::Result<u64> {
 }
 
 /// A version has no such files, and nobody reads them. Programs that show folders write some, such as `.DS_Store`.
-fn is_hidden(entry: &fs::DirEntry) -> bool {
-    entry.file_name().as_encoded_bytes().starts_with(b".")
+fn is_hidden(name: &OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(b".")
 }
 
 /// Adds bytes to a hash that is fast and good enough to notice changes that nobody hides.
@@ -709,10 +711,11 @@ pub(crate) fn hash_files(folder: &Path) -> io::Result<String> {
     fn collect(folder: &Path, prefix: &str, found: &mut Vec<(String, PathBuf)>) -> io::Result<()> {
         for entry in fs::read_dir(folder)? {
             let entry = entry?;
-            if is_hidden(&entry) {
+            let name = entry.file_name();
+            if is_hidden(&name) {
                 continue;
             }
-            let path = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            let path = format!("{prefix}{}", name.to_string_lossy());
             if entry.file_type()?.is_dir() {
                 collect(&entry.path(), &format!("{path}/"), found)?;
             } else if entry.file_type()?.is_file() {

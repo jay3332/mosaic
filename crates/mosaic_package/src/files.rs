@@ -19,10 +19,11 @@ pub(crate) const REST: Duration = Duration::from_secs(24 * 60 * 60);
 pub(crate) fn read(place: &Path, most: u64) -> Result<Option<Vec<u8>>, String> {
     let read = || -> io::Result<Vec<u8>> {
         // A link in the project of a stranger can lead to anything. Some devices never end, and a pipe waits for somebody.
-        if !fs::metadata(place)?.is_file() {
+        let about = fs::metadata(place)?;
+        if !about.is_file() {
             return Err(io::Error::other("it isn't a file"));
         }
-        let mut bytes = Vec::new();
+        let mut bytes = Vec::with_capacity(about.len().min(most) as usize + 1);
         let file = fs::File::open(place)?;
         file.take(most + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > most {

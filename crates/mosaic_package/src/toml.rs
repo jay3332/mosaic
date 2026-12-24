@@ -597,11 +597,15 @@ impl Reader<'_> {
         self.at += 1;
         let mut text = String::new();
         loop {
+            let rest = self.rest();
+            let plain = rest.split(['"', '\\', '\n', '\r']).next();
+            let plain = plain.unwrap_or_default();
+            text.push_str(plain);
+            self.at += plain.len();
             match self.next_char() {
                 Some('"') => return Ok(text),
                 Some('\\') => self.escape(&mut text, false)?,
-                Some('\n' | '\r') | None => return self.unclosed(start, "`\"`"),
-                Some(c) => text.push(c),
+                _ => return self.unclosed(start, "`\"`"),
             }
         }
     }
