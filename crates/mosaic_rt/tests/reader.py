@@ -6,6 +6,7 @@ Needs PyGObject with Atspi, dbus-daemon and at-spi2-core. `reader.py check` says
 """
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import time
@@ -32,7 +33,9 @@ with open(f"{folder}/bus.conf", "w") as config:
 quiet = {"stderr": subprocess.DEVNULL}
 running = [subprocess.Popen(["dbus-daemon", "--print-address", f"--config-file={folder}/bus.conf"], stdout=subprocess.PIPE, text=True, **quiet)]
 os.environ["DBUS_SESSION_BUS_ADDRESS"] = running[0].stdout.readline().strip()
-running.append(subprocess.Popen([LAUNCHER, "--launch-immediately"], stdout=subprocess.DEVNULL, **quiet))
+# A group of its own: it starts another bus, which would be left when only the launcher ends.
+launcher = subprocess.Popen([LAUNCHER, "--launch-immediately"], stdout=subprocess.DEVNULL, start_new_session=True, **quiet)
+running.append(launcher)
 
 
 def bus(interface, method, *arguments):
@@ -99,6 +102,7 @@ try:
     until("a change", lambda: tree(app) != before)
     print(tree(app))
 finally:
+    os.killpg(launcher.pid, signal.SIGKILL)
     for process in reversed(running):
         process.kill()
         process.wait()

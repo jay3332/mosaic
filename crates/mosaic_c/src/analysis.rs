@@ -3,8 +3,8 @@
 
 use std::collections::HashMap;
 
+use crate::known::Known;
 use mosaic_base::{BitSet, Idx, IndexVec};
-use mosaic_ir::proofs::Proofs;
 use mosaic_ir::uses::{Body, Calls, Uses};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
@@ -51,7 +51,7 @@ struct Sites {
 
 struct Scan<'a, 'p> {
     program: &'p Program,
-    proofs: &'a Proofs<'p>,
+    proofs: &'a Known<'p>,
     layouts: &'a Layouts,
     services: &'a Services,
     sites: Sites,
@@ -165,7 +165,7 @@ impl Analysis {
     pub fn of(
         program: &Program,
         calls: &Calls,
-        proofs: &Proofs,
+        proofs: &Known,
         layouts: &Layouts,
         services: &Services,
         exports: &[FuncId],

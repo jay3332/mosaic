@@ -122,7 +122,7 @@ component A {
   }
 }
 >> token.unknown 2:21 `huge`: there is no token `huge` in the group `space`
->>   note: `space` has `group`, `lg`, `md`, `section`, `sm`, `xl`, `xs`, `xxl` and `xxs`
+>>   note: `space` has `group`, `lg`, `md`, `row`, `section`, `sm`, `xl`, `xs`, `xxl` and `xxs`
 >> token.unknown 2:45 `accnt`: there is no token `accnt` in the group `color`
 >>   fix (likely): use `accent`: 2:45 `accnt` -> `accent`
 >> name.not_a_value 3:5 `color`: `color` is a group of tokens, not a value

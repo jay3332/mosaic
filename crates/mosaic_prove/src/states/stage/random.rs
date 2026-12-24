@@ -184,7 +184,7 @@ impl Stage {
                     which: 0,
                     args,
                 },
-                By::Answer(method, value) => Does::Answer { method, value },
+                By::Answer(method, value) => Does::Answers(vec![(method, value)]),
                 By::Time => Does::Time,
             };
             let plan = Planned {
