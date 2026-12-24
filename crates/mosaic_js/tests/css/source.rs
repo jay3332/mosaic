@@ -1,13 +1,13 @@
 //! Style sheets of programs in Mosaic, with the standard library. It says of the tree what a generator does, but nothing of what views mean.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use mosaic_check::{Project, check};
 use mosaic_ir::mono::mono;
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::style::{Layer, Styles};
 use mosaic_ir::{BlockId, CompId, CompUse, ExprKind, Optimize, Program, ThemeId, View};
-use mosaic_js::css::{Css, Meaning, Options, Sheet, ViewId};
+use mosaic_js::css::{Css, Meaning, Options, Sheet, Target, ViewId};
 
 use super::browser;
 use super::program::Made;
@@ -41,10 +41,13 @@ pub fn sheet<'p>(program: &'p Program, options: Options<'p>) -> Sheet {
     for (id, views) in blocks() {
         each(views, &mut |view| {
             if let View::Comp(usage) = view {
-                let blocks = usage.props.iter().filter_map(|(_, code)| match code.expr.kind {
-                    ExprKind::ViewBlock(block) => Some((id, block)),
-                    _ => None,
-                });
+                let blocks = usage
+                    .props
+                    .iter()
+                    .filter_map(|(_, code)| match code.expr.kind {
+                        ExprKind::ViewBlock(block) => Some((id, block)),
+                        _ => None,
+                    });
                 walk.given.entry(usage.comp).or_default().extend(blocks);
             }
         });
@@ -52,7 +55,11 @@ pub fn sheet<'p>(program: &'p Program, options: Options<'p>) -> Sheet {
     for (id, views) in blocks() {
         each(views, &mut |view| {
             let View::Node(node) = view else { return };
-            for parent in walk.views(&Item { comp: id, view, always: true }) {
+            for parent in walk.views(&Item {
+                comp: id,
+                view,
+                always: true,
+            }) {
                 for item in walk.items(id, &node.children, true, 0) {
                     for child in walk.views(&item) {
                         walk.css.put(parent, child, item.always);
@@ -100,7 +107,12 @@ impl<'p> Walk<'p> {
     /// What can be in a place where these views are written.
     fn items(&self, comp: CompId, views: &'p [View], always: bool, depth: usize) -> Vec<Item<'p>> {
         let block = |comp: CompId, id: BlockId, always| {
-            self.items(comp, &self.program.comps[comp].blocks[id].views, always, depth + 1)
+            self.items(
+                comp,
+                &self.program.comps[comp].blocks[id].views,
+                always,
+                depth + 1,
+            )
         };
         let mut out = Vec::new();
         for view in views {
@@ -139,7 +151,13 @@ impl<'p> Walk<'p> {
                 let style = &self.styles[layer.style];
                 let name = node.kind.name();
                 let meaning = Meaning::default();
-                vec![self.css.view(node.kind, (style, &layer.slots), Some(item.comp), meaning, name)]
+                vec![self.css.view(
+                    node.kind,
+                    (style, &layer.slots),
+                    Some(item.comp),
+                    meaning,
+                    name,
+                )]
             }
             View::Comp(usage) => self.call(item.comp, usage),
             _ => Vec::new(),
@@ -155,7 +173,13 @@ impl<'p> Walk<'p> {
         let name = self.program.comps[usage.comp].name.to_string();
         let style = &self.styles[layer.style];
         let add = |root| {
-            let id = self.css.call(root, (style, &layer.slots), Some(comp), Meaning::default(), &name);
+            let id = self.css.call(
+                root,
+                (style, &layer.slots),
+                Some(comp),
+                Meaning::default(),
+                &name,
+            );
             self.css.root(usage.comp, id);
             id
         };
@@ -182,24 +206,49 @@ impl<'p> Walk<'p> {
 #[test]
 fn every_style_sheet_is_right() {
     let folder = browser::folder("css_valid");
+    // The sheet, and the custom properties that the program sets.
+    let text = |sheet: Sheet| {
+        let values = sheet.views.iter().flat_map(|view| &view.values);
+        let set = values.filter_map(|value| match &value.target {
+            Target::Variable(name) => Some(name.as_str()),
+            Target::Style(_) => None,
+        });
+        let set: BTreeSet<&str> = set.collect();
+        format!("{}/* set {set:?} */", sheet.text)
+    };
     let put = |name: &str, write: &dyn Fn(bool) -> String| {
         for is_readable in [true, false] {
             let text = write(is_readable);
-            assert_eq!(text, write(is_readable), "the style sheet of {name} isn't always the same");
+            assert_eq!(
+                text,
+                write(is_readable),
+                "the style sheet of {name} isn't always the same"
+            );
             let name = format!("{name}-{is_readable}.css");
             std::fs::write(folder.join(name), text).expect("a file");
         }
     };
     let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-    let mut paths: Vec<_> =
-        std::fs::read_dir(examples).expect("examples").map(|e| e.expect("a file").path()).collect();
+    let mut paths: Vec<_> = std::fs::read_dir(examples)
+        .expect("examples")
+        .map(|e| e.expect("a file").path())
+        .collect();
     paths.sort();
-    for path in paths.iter().filter(|path| path.extension().is_some_and(|e| e == "mos")) {
+    for path in paths
+        .iter()
+        .filter(|path| path.extension().is_some_and(|e| e == "mos"))
+    {
         let program = program(&std::fs::read_to_string(path).expect("source"));
-        put(&path.file_stem().expect("a name").to_string_lossy(), &|is_readable| {
-            let options = Options { is_readable, ..Options::default() };
-            sheet(&program, options).text
-        });
+        put(
+            &path.file_stem().expect("a name").to_string_lossy(),
+            &|is_readable| {
+                let options = Options {
+                    is_readable,
+                    ..Options::default()
+                };
+                text(sheet(&program, options))
+            },
+        );
     }
     for seed in 0..60 {
         let made = Made::new(&mut Rng(seed));
@@ -209,13 +258,17 @@ fn every_style_sheet_is_right() {
                 can_mirror: seed % 2 == 0,
                 sets_dark: seed % 3 == 0,
                 can_claim: seed % 5 == 0,
-                themes: if made.nights.is_empty() { Vec::new() } else { vec![ThemeId(2)] },
+                themes: if made.nights.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![ThemeId(2)]
+                },
                 ..Options::default()
             };
             let mut css = Css::new(&made.program, options);
             let root = Views::new(&made).component(&mut css, made.main);
             css.put_in_window(root);
-            css.finish().text
+            text(css.finish())
         });
     }
     if browser::is_there() {

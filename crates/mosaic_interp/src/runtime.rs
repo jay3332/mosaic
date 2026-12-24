@@ -3,10 +3,13 @@
 mod cells;
 mod changes;
 mod convert;
+mod drive;
 mod events;
 mod frames;
 mod items;
+mod keep;
 mod make;
+mod names;
 mod nodes;
 mod remove;
 mod routes;
@@ -15,6 +18,7 @@ mod tasks;
 mod tests;
 mod theme;
 mod time;
+mod trace;
 mod turns;
 mod update;
 mod windows;
@@ -45,6 +49,9 @@ use crate::{Trap, Value};
 
 pub(crate) use self::changes::Changes;
 pub(crate) use self::convert::wants_motion;
+pub(crate) use self::drive::Usual;
+pub use self::keep::{CellRole, CellState, InstanceState, Lost, Restored, Snapshot};
+pub use self::trace::{Change, Ran, Seen, Sent, Turn, Updated, Writer};
 pub use self::windows::{Look, WindowInfo};
 
 use self::cells::Global;
@@ -105,6 +112,8 @@ pub struct Runtime {
     dark_token: Option<TokenId>,
     enter_token: Option<TokenId>,
     exit_token: Option<TokenId>,
+    settle_token: Option<TokenId>,
+    outermost: theme::Outermost,
 
     // Turns
     is_in_turn: bool,
@@ -138,14 +147,25 @@ pub struct Runtime {
     is_sizing: bool,
     just_sized: Vec<Rc<Scope>>,
 
-    // Tests
+    // Tests and tools
+    usual: drive::Usual,
     /// The next task is the body of a test.
     is_body: bool,
+    /// Tasks without an instance: those that a test has started, which belong to it.
+    loose: Vec<Rc<Task>>,
     /// What tests have in place of the implementations of the library.
     stand_ins: Vec<(ServiceId, CompId)>,
     clock_service: Option<ServiceId>,
     test_clock_comp: Option<CompId>,
     warnings: Vec<Warning>,
+
+    // Tools
+    /// Paths for instances, once somebody wants them.
+    names: Option<Box<names::Names>>,
+    /// What new instances begin with, while the state of another run is brought back.
+    keeping: Option<Box<keep::Keeping>>,
+    /// Notes what happens, if somebody wants to know.
+    recorder: Option<Box<trace::Recorder>>,
 }
 
 /// Settings of a [`Runtime`].
@@ -234,7 +254,7 @@ impl Runtime {
     /// Prepares a program. Nothing of it runs yet.
     pub fn new(program: Rc<Program>, platform: Box<dyn Platform>, options: Options) -> Self {
         let (clock_service, test_clock_comp) = Self::find_clock(&program);
-        let token = |name| theme::token_named(&program, name);
+        let token = |name: &str| theme::token_named(&program, name);
         let look = options.look;
         Self {
             facts: Facts::new(&program),
@@ -278,6 +298,8 @@ impl Runtime {
             dark_token: token("look.dark"),
             enter_token: token("motion.enter"),
             exit_token: token("motion.exit"),
+            settle_token: token("motion.settle"),
+            outermost: theme::Outermost::new(token),
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
             has_worked: false,
@@ -296,11 +318,16 @@ impl Runtime {
             frame_rounds: 0,
             is_sizing: false,
             just_sized: Vec::new(),
+            usual: drive::Usual::default(),
             is_body: false,
+            loose: Vec::new(),
             stand_ins: Vec::new(),
             clock_service,
             test_clock_comp,
             warnings: Vec::new(),
+            names: None,
+            keeping: None,
+            recorder: None,
             program,
         }
     }

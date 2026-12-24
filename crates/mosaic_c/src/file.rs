@@ -264,25 +264,30 @@ impl<'a> Pieces<'a> {
         }
     }
 
-    /// Adds `mos_cases`, a table of functions that call each of these and write what they give as text.
+    /// Adds `mos_cases`, a table of functions that call each of these and write what they give as text. Whoever has the table waits for async ones.
     fn write_cases(&mut self, cx: &Cx, roots: &[FuncId]) {
         let mut names = String::new();
+        if roots.iter().any(|func| cx.program.funcs[*func].is_async) {
+            self.push("extern bool mos_case_wait(mos_task *call, void *result);\n");
+        }
         for func in roots {
             let func = crate::analysis::target(cx.program, *func);
             let f = &cx.program.funcs[func];
-            if f.params > 0 || f.is_async || cx.has_instance(func) {
+            if f.params > 0 || cx.has_instance(func) {
                 continue;
             }
             self.need(cx, Item::Func(func));
             let (name, ty) = (&cx.funcs[func], cx.layouts.base(f.ret));
             let mut needs = Needs::default();
             let text = if cx.is_unit(ty) || cx.is_never(ty) {
-                format!("  {name}();\n  MOS_EXTEND(to, MOS_C('_'));\n")
+                let call = if f.is_async { format!("if (!mos_case_wait({name}(), NULL)) return") } else { format!("{name}()") };
+                format!("  {call};\n  MOS_EXTEND(to, MOS_C('_'));\n")
             } else {
                 let c_type = cx.ty(&mut needs, ty).to_owned();
                 let show = cx.show_place(&mut needs, ty, "x");
                 let drop = cx.drop(&mut needs, ty, "x").map_or(String::new(), |drop| format!("  {drop};\n"));
-                format!("  {c_type} x = {name}();\n  {show};\n{drop}")
+                let call = if f.is_async { format!("{c_type} x;\n  if (!mos_case_wait({name}(&x), &x)) return") } else { format!("{c_type} x = {name}()") };
+                format!("  {call};\n  {show};\n{drop}")
             };
             self.need_all(cx, &needs);
             self.push_function(&format!("static void {name}_case(mos_str *to) {{\n{text}}}\n"));

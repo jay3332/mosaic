@@ -58,7 +58,8 @@ impl State {
         for (x, y) in [(a, b), (b, a)] {
             if let Origin::Difference(p, q) = self.origin(y.sym)
                 && q.sym == x.sym
-                && let Some(value) = p.plus(i128::from(y.plus) + i128::from(x.plus) - i128::from(q.plus))
+                && let Some(value) =
+                    p.plus(i128::from(y.plus) + i128::from(x.plus) - i128::from(q.plus))
             {
                 return value;
             }

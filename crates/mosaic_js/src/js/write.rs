@@ -85,6 +85,9 @@ pub fn write(script: &Script, style: Style) -> Text {
     }
     p.stmts(&script.start);
     if !script.exports.is_empty() {
+        if !script.start.is_empty() && !style.is_readable {
+            p.raw(";");
+        }
         p.new_line();
         p.raw("export");
         p.raw(if style.is_readable { " { " } else { "{" });

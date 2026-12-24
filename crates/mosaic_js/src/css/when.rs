@@ -180,7 +180,7 @@ impl When {
 
     /// The same as the view around sees it. `is_there` says that this view always is. `None` if the one around would have to ask for its own width,
     /// which `asks_itself` tells. `has_theme` says that this view can have another theme than the one around.
-    pub fn from_content(
+    pub fn seen_around(
         &self,
         this: Marker,
         is_there: bool,
@@ -190,7 +190,10 @@ impl When {
         let mut out = Self::never();
         for all in &self.0 {
             let (mut around, inside) = split(all, has_theme);
-            if around.iter().any(|t| matches!(t.fact, Fact::Container(c, _) if asks_itself(c))) {
+            if around
+                .iter()
+                .any(|t| matches!(t.fact, Fact::Container(c, _) if asks_itself(c)))
+            {
                 return None;
             }
             if depth(&inside) > DEEPEST {
@@ -208,7 +211,7 @@ impl When {
     }
 
     /// The same as a view sees it that is in this one. `has_theme` says that it can have another theme.
-    pub fn from_parent(&self, this: Marker, has_theme: bool) -> Self {
+    pub fn seen_inside(&self, this: Marker, has_theme: bool) -> Self {
         let mut out = Self::never();
         for all in &self.0 {
             let (mut around, inside) = split(all, has_theme);
@@ -263,7 +266,10 @@ fn add_term(mut all: All, term: &Term, out: &mut When) {
             (Fact::Container(a, _), Fact::Container(b, _)) => a == b,
             _ => false,
         };
-        let old = all.iter().position(|t| same(&t.fact)).map(|i| all.remove(i));
+        let old = all
+            .iter()
+            .position(|t| same(&t.fact))
+            .map(|i| all.remove(i));
         let old = match old {
             Some(Term {
                 fact: Fact::Window(range) | Fact::Container(_, range),
@@ -277,7 +283,10 @@ fn add_term(mut all: All, term: &Term, out: &mut When) {
             let (from, below) = (f32::NEG_INFINITY, f32::INFINITY);
             let (before, after) = (range.from, range.below);
             vec![
-                Widths { from, below: before },
+                Widths {
+                    from,
+                    below: before,
+                },
                 Widths { from: after, below },
             ]
         };
@@ -335,13 +344,18 @@ fn add_term(mut all: All, term: &Term, out: &mut When) {
 
 /// Whether a class can't be on because another one for the same value is.
 fn excluded(all: &All, term: &Term) -> bool {
-    let Fact::Switch(Switch { owner, what: What::Slot(slot, test) }) = &term.fact else {
+    let Fact::Switch(Switch {
+        owner,
+        what: What::Slot(slot, test),
+    }) = &term.fact
+    else {
         return false;
     };
     let excludes = |t: &Term| match &t.fact {
-        Fact::Switch(Switch { owner: other_owner, what: What::Slot(other, other_test) }) => {
-            t.holds && (other_owner, other) == (owner, slot) && other_test.excludes(*test)
-        }
+        Fact::Switch(Switch {
+            owner: other_owner,
+            what: What::Slot(other, other_test),
+        }) => t.holds && (other_owner, other) == (owner, slot) && other_test.excludes(*test),
         _ => false,
     };
     term.holds && all.iter().any(excludes)
@@ -399,31 +413,70 @@ mod tests {
         let inner = vec![of(Fact::State(Interaction::Hovered))];
         // What is true everywhere stays outside.
         let nothing = |_| false;
-        let seen = hovered.and(&small).from_content(7, true, false, &nothing);
-        let expected = [Fact::CanHover, Fact::Window(Widths { from: 0.0, below: 600.0 }), Fact::Content(7, inner)];
+        let seen = hovered.and(&small).seen_around(7, true, false, &nothing);
+        let expected = [
+            Fact::CanHover,
+            Fact::Window(Widths {
+                from: 0.0,
+                below: 600.0,
+            }),
+            Fact::Content(7, inner),
+        ];
         assert_eq!(seen, Some(When(vec![expected.map(of).into()])));
         // Something that isn't always there is a condition by itself.
-        assert_eq!(When::always().from_content(7, true, false, &nothing), Some(When::always()));
+        assert_eq!(
+            When::always().seen_around(7, true, false, &nothing),
+            Some(When::always())
+        );
         let there = When::fact(Fact::Content(7, vec![]));
-        assert_eq!(When::always().from_content(7, false, false, &nothing), Some(there));
+        assert_eq!(
+            When::always().seen_around(7, false, false, &nothing),
+            Some(there)
+        );
         // An element can't ask for its own width.
-        let narrow = When::fact(Fact::Container(1, Widths { from: 0.0, below: 600.0 }));
-        assert_eq!(narrow.from_content(7, true, false, &|c| c == 1), None);
-        assert!(narrow.from_content(7, true, false, &|c| c == 2).is_some());
+        let narrow = When::fact(Fact::Container(
+            1,
+            Widths {
+                from: 0.0,
+                below: 600.0,
+            },
+        ));
+        assert_eq!(narrow.seen_around(7, true, false, &|c| c == 1), None);
+        assert!(narrow.seen_around(7, true, false, &|c| c == 2).is_some());
     }
 
     #[test]
     fn a_view_is_in_one_other() {
         let (hovered, pressed) = (state(Interaction::Hovered), state(Interaction::Pressed));
-        assert!(hovered.from_parent(1, false).and(&pressed.from_parent(2, false)).is_never());
-        assert!(hovered.from_parent(1, false).and(&hovered.not().from_parent(1, false)).is_never());
+        assert!(
+            hovered
+                .seen_inside(1, false)
+                .and(&pressed.seen_inside(2, false))
+                .is_never()
+        );
+        assert!(
+            hovered
+                .seen_inside(1, false)
+                .and(&hovered.not().seen_inside(1, false))
+                .is_never()
+        );
         let both = hovered.clone().and(&pressed);
-        assert_eq!(hovered.from_parent(1, false).and(&pressed.from_parent(1, false)), both.from_parent(1, false));
+        assert_eq!(
+            hovered
+                .seen_inside(1, false)
+                .and(&pressed.seen_inside(1, false)),
+            both.seen_inside(1, false)
+        );
     }
 
     #[test]
     fn a_value_is_one_thing() {
-        let is = |test| When::fact(Fact::Switch(Switch { owner: 1, what: What::Slot(0, test) }));
+        let is = |test| {
+            When::fact(Fact::Switch(Switch {
+                owner: 1,
+                what: What::Slot(0, test),
+            }))
+        };
         assert!(is(Test::Tag(1)).and(&is(Test::Tag(2))).is_never());
         assert!(!is(Test::Tag(1)).and(&is(Test::Tag(2)).not()).is_never());
     }

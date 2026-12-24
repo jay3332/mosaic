@@ -628,7 +628,8 @@ impl Gen {
     /// An async function whose result a component shows.
     fn add_load(&mut self, part: usize) {
         let result = {
-            let ty = self.random_type(1);
+            // The component shows it.
+            let ty = self.matching_type(|g, t| g.is_describable(t) || g.is_codable(t));
             if self.chance(50) {
                 crate::program::result(ty, Type::Str)
             } else {

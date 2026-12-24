@@ -11,7 +11,7 @@ use mosaic_ir::{FuncId, Program};
 
 use super::check::Checker;
 use super::parts::panicked;
-use super::{Backend, Ending, Job, Outcome};
+use super::{Backend, Ending, Job, Outcome, window};
 
 /// A world with nothing but `print` and `storage`.
 #[derive(Default)]
@@ -60,10 +60,21 @@ pub struct Interpreter {
 }
 
 impl Interpreter {
-    /// Runs the test of a program that is checked already and whose code is in this file. Without
-    /// one, it calls the function that does everything.
+    /// Runs a program that is checked already and whose code is in this file: its test, or else the
+    /// function that does everything, or else its component in a window, as [`Self::show_program`]
+    /// does.
     pub fn run_program(program: &Rc<Program>, file: FileId, job: &Job) -> Outcome {
-        let printed = Rc::default();
+        Self::go(program, file, job, false)
+    }
+
+    /// Shows the component of a job in a window, and does there what its script says, with input as a
+    /// shell gives it. This gives the trees too. [`Raw`](crate::ui::Action::Raw) steps are left out.
+    pub fn show_program(program: &Rc<Program>, file: FileId, job: &Job) -> Outcome {
+        Self::go(program, file, job, true)
+    }
+
+    fn go(program: &Rc<Program>, file: FileId, job: &Job, in_window: bool) -> Outcome {
+        let printed: Rc<RefCell<Vec<String>>> = Rc::default();
         let world = World {
             printed: Rc::clone(&printed),
             storage: Vec::new(),
@@ -72,6 +83,7 @@ impl Interpreter {
             step_limit: Some(50_000_000),
             ..Options::default()
         };
+        let mut trees = Vec::new();
         let test = program.tests.iter().position(|t| t.span.file == file);
         let main = job.main.as_ref().and_then(|main| {
             program
@@ -82,9 +94,11 @@ impl Interpreter {
         let run = || {
             let mut runtime = Runtime::new(Rc::clone(program), Box::new(world), options);
             let result = match (test, main) {
-                (Some(test), _) => runtime.run_test(test),
-                (None, Some(main)) => runtime.call(FuncId(main as u32), &mut []).map(drop),
-                (None, None) => return Ending::Broken("the program has no test".to_string()),
+                (Some(test), _) if !in_window => runtime.run_test(test),
+                (None, Some(main)) if !in_window => {
+                    runtime.call(FuncId(main as u32), &mut []).map(drop)
+                }
+                _ => return window::show(runtime, program, file, job, &printed, &mut trees),
             };
             match result {
                 Ok(()) => Ending::Fine,
@@ -97,11 +111,7 @@ impl Interpreter {
         let end = catch_unwind(AssertUnwindSafe(run))
             .unwrap_or_else(|panic| Ending::Broken(panicked(&*panic).kind));
         let lines = std::mem::take(&mut *printed.borrow_mut());
-        Outcome {
-            lines,
-            trees: Vec::new(),
-            end,
-        }
+        Outcome { lines, trees, end }
     }
 }
 

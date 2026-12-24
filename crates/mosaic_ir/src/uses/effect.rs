@@ -12,8 +12,8 @@ use super::{
     keep::{self, Keep},
 };
 use crate::{
-    CellKind, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Place, PlaceRoot, Program,
-    ServiceId, Stmt, StmtKind, Ty, TyId,
+    CellKind, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Place, PlaceRoot,
+    Program, ServiceId, Stmt, StmtKind, Ty, TyId,
     effects::{self, Effects, components},
     intrinsics,
     visit::{Visitor, read},
@@ -92,7 +92,11 @@ impl<'p> Table<'p> {
                 .map(|(_, ty)| is_plain(program, ty))
                 .collect(),
         };
-        let edges: Vec<Vec<usize>> = program.funcs.indices().map(|f| called(program, f)).collect();
+        let edges: Vec<Vec<usize>> = program
+            .funcs
+            .indices()
+            .map(|f| called(program, f))
+            .collect();
         for group in components(&edges, |to| *to) {
             let is_circle = group.len() > 1 || edges[group[0]].contains(&group[0]);
             loop {
@@ -179,7 +183,10 @@ impl<'p> Table<'p> {
             return out;
         }
         if !out.services.is_empty() {
-            let service = cells.services.iter().filter(|(_, s)| out.services.contains(s));
+            let service = cells
+                .services
+                .iter()
+                .filter(|(_, s)| out.services.contains(s));
             out.cells.extend(service.map(|(cell, _)| *cell));
             out.cells.union_with(&cells.contexts);
         }

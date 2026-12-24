@@ -59,7 +59,9 @@ pub(super) fn find(
             changed: marks.changed,
             forever: marks.forever,
         },
-        order: (0..locals.len()).map(|i| if i < given { 1 } else { 0 }).collect(),
+        order: (0..locals.len())
+            .map(|i| if i < given { 1 } else { 0 })
+            .collect(),
         next: 2,
     };
     finder.expr(body);
@@ -104,7 +106,8 @@ impl Finder<'_, '_> {
     fn set(&mut self, id: LocalId, origin: Option<Origin>) {
         self.order[id] = self.next;
         self.next += 1;
-        let is_fixed = !self.out.changed.contains(id.index()) && !self.out.forever.contains(id.index());
+        let is_fixed =
+            !self.out.changed.contains(id.index()) && !self.out.forever.contains(id.index());
         let Some(origin) = origin.filter(|_| is_fixed) else {
             return;
         };
@@ -143,14 +146,20 @@ impl Finder<'_, '_> {
             }),
             ExprKind::Global(_) => Some(Origin::default()),
             // A cell of another instance.
-            ExprKind::Field(of, _) if matches!(self.table.program.types.get(of.ty), Ty::Service(..)) => None,
+            ExprKind::Field(of, _)
+                if matches!(self.table.program.types.get(of.ty), Ty::Service(..)) =>
+            {
+                None
+            }
             ExprKind::Field(of, _)
             | ExprKind::Some(of)
             | ExprKind::CheckRefined(_, of)
             | ExprKind::Convert(Conversion::Refine | Conversion::Wrap, of)
             | ExprKind::Try { value: of, .. } => self.origin(of, since),
             ExprKind::Call(func, _, args) => match &self.table.program.funcs[*func].body {
-                FuncBody::Intrinsic(name) if gives_part(name.as_str()) => self.origin(args.first()?, since),
+                FuncBody::Intrinsic(name) if gives_part(name.as_str()) => {
+                    self.origin(args.first()?, since)
+                }
                 _ => None,
             },
             ExprKind::Block(_, Some(value)) => self.origin(value, since),
@@ -178,7 +187,10 @@ impl Finder<'_, '_> {
     }
 
     fn has_items(&self, ty: TyId) -> bool {
-        matches!(self.table.program.types.get(ty), Ty::List(_) | Ty::Set(_) | Ty::Map(..))
+        matches!(
+            self.table.program.types.get(ty),
+            Ty::List(_) | Ty::Set(_) | Ty::Map(..)
+        )
     }
 }
 
@@ -195,7 +207,12 @@ impl Visitor for Finder<'_, '_> {
             ExprKind::Match(value, arms) => {
                 self.expr(value);
                 let origin = self.origin(value, since);
-                for Arm { pattern, guard, body } in arms {
+                for Arm {
+                    pattern,
+                    guard,
+                    body,
+                } in arms
+                {
                     self.set_all(pattern, origin.as_ref());
                     guard.iter().for_each(|guard| self.expr(guard));
                     self.expr(body);

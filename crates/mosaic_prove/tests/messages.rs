@@ -16,7 +16,9 @@ fn said(source: &str, options: Options) -> String {
     let prover = Prover::new(&program);
     let checker = Checker::new(&prover, &files, options);
     let all = checker.program().into_iter();
-    let all: Vec<_> = all.map(|found| render::text(&files, &found, false)).collect();
+    let all: Vec<_> = all
+        .map(|found| render::text(&files, &found, false))
+        .collect();
     all.join("\n")
 }
 
@@ -27,9 +29,15 @@ fn problems_are_told_in_these_words() {
     let only = std::env::var("MOSAIC_PROVE_ONLY").unwrap_or_default();
     let mut wrong = Vec::new();
     let mut count = 0;
-    let mut files: Vec<_> = std::fs::read_dir(&folder).unwrap().map(|f| f.unwrap().path()).collect();
+    let mut files: Vec<_> = std::fs::read_dir(&folder)
+        .unwrap()
+        .map(|f| f.unwrap().path())
+        .collect();
     files.sort();
-    for path in files.iter().filter(|path| path.extension().is_some_and(|e| e == "mos")) {
+    for path in files
+        .iter()
+        .filter(|path| path.extension().is_some_and(|e| e == "mos"))
+    {
         let name = path.file_stem().unwrap().to_string_lossy().into_owned();
         if !name.contains(&only) {
             continue;

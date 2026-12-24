@@ -351,6 +351,11 @@ fn change(world: &mut World, random: &mut Random) -> String {
                 world.screen.forget();
                 world.terminal.spoil();
             }
+            if random.one_in(3) {
+                let surface = *random.pick(&[None, Some(0xf8f8_f8ff), Some(0x1212_12ff)]);
+                world.put_surface(surface);
+                return format!("{surface:?} behind everything");
+            }
             "seen afresh".into()
         }
     }

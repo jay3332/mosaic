@@ -100,6 +100,7 @@ fn drawings_get_any_size() {
                     max_pixels,
                     target: Some((w, h)),
                     frame: 0,
+                    ..Options::default()
                 },
             )
             .map(|p| (p.width, p.height))
@@ -154,6 +155,7 @@ fn large_pictures_are_refused_before_decoding() {
                     max_pixels,
                     target: Some((1, 1)),
                     frame: 0,
+                    ..Options::default()
                 },
             )
         };
@@ -205,4 +207,45 @@ fn an_orientation_between_scans_does_not_count() {
         assert_eq!((pixels.width, pixels.height), size);
         assert_eq!(pixels == wanted, size == (43, 37));
     }
+}
+
+#[test]
+fn raw_numbers() {
+    let raw = Options {
+        raw: true,
+        target: Some((1, 1)),
+        ..Options::default()
+    };
+    let (mut same, mut turned, mut converted) = (0, 0, 0);
+    for (name, bytes) in files() {
+        let info = probe(&bytes).unwrap();
+        if info.frames > 1 {
+            continue;
+        }
+        let Ok(shown) = decode(&bytes, Options::default()) else {
+            continue;
+        };
+        let raw = decode(&bytes, raw).unwrap();
+        // Turned or not, it has as many pixels.
+        assert_eq!(raw.data.len(), shown.data.len(), "{name}");
+        if info.orientation != mosaic_image::Orientation::Normal {
+            turned += 1;
+            continue;
+        }
+        let pixels = raw.data.chunks(4).flat_map(|p| {
+            let k = |v: u8| ((u32::from(v) * u32::from(p[3]) + 127) / 255) as u8;
+            [k(p[0]), k(p[1]), k(p[2]), p[3]]
+        });
+        if ["p3", "adobe", "cicp"].iter().any(|n| name.contains(n)) {
+            converted += 1;
+            assert!(pixels.ne(shown.data), "{name}");
+        } else {
+            same += 1;
+            assert!(pixels.eq(shown.data), "{name}");
+        }
+    }
+    assert!(
+        same > 40 && turned > 0 && converted > 3,
+        "{same} {turned} {converted}"
+    );
 }

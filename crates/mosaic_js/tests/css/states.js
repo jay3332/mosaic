@@ -24,8 +24,14 @@ const HOLDER = 'position isolation top right bottom left'.split(' ');
 // What a view has when others of its elements do the rest.
 const LOOK = PROPERTIES.slice(PROPERTIES.indexOf('border-top-width')).filter(name => !name.startsWith('overflow') && name !== 'contain' && !HOLDER.includes(name));
 
+// Runs in the page: shows the layers, which the browser then places in the window and not in what is around them.
+function open() {
+  for (const el of document.querySelectorAll('[popover]:not(:popover-open)')) el.showPopover();
+}
+
 // Runs in the page.
 function look(properties) {
+  open();
   // Where the program computes a value, there is no other text for one that does nothing.
   const round = text => text.replace(/-?\d+\.\d+/g, n => +(+n).toFixed(2)).replace('blur(0px)', 'none').replace(/^span 1$/, 'auto').replace(/(?<=gradient\(.*) 0%(?=,)/, '').replace(/ 100%(?=\))/g, '');
   try { CSS.registerProperty({ name: '--ring', syntax: '<color>', inherits: true, initialValue: '#0000' }); } catch {}
@@ -52,6 +58,7 @@ function look(properties) {
 // Runs in the page: what the program would do for a state.
 function apply(k) {
   const scene = scenes[k], all = [...document.querySelectorAll('[data-v]')];
+  open();
   document.activeElement?.blur();
   if (scene.dark === null) delete document.documentElement.dataset.dark; else document.documentElement.dataset.dark = scene.dark;
   for (const name of ['disabled', 'selected', 'checked']) all.forEach((el, i) => el.setAttribute('aria-' + name, scene[name].includes(i)));
@@ -120,7 +127,7 @@ async function record(browser, folder, files) {
     const errors = [];
     page.on('pageerror', e => errors.push(e));
     await page.goto('file://' + path.join(folder, file), { timeout: PATIENCE });
-    await page.addScriptTag({ content: `${look}\n${apply}\n${settle}` });
+    await page.addScriptTag({ content: `${open}\n${look}\n${apply}\n${settle}` });
     if (errors.length) throw errors[0];
     facts[seed] = [], looks[seed] = [];
     for (let k = 0, count = await page.evaluate(() => scenes.length); k < count; k++) {
@@ -161,7 +168,7 @@ async function compare(browser, folder, files) {
     await page.setViewportSize({ width: scene.width, height: 700 });
     await page.emulateMedia(media(scene));
     await page.goto('file://' + path.join(folder, file), { timeout: PATIENCE });
-    await page.addScriptTag({ content: String(look) });
+    await page.addScriptTag({ content: `${open}\n${look}` });
     const want = await page.evaluate(properties => look(properties), PROPERTIES);
     const lines = [];
     // Which elements there are depends on what a program can do, and not only on what it does.

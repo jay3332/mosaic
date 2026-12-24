@@ -198,6 +198,30 @@ impl<'p> Printer<'p> {
         self.put(">");
     }
 
+    /// The pattern of an arm for something of a type. There, some cases have no dot.
+    fn arm_pat(&mut self, pat: &'p Pat, on: &Type) {
+        let of = if let Type::Optional(inner) = on { inner } else { on };
+        match pat {
+            Pat::Or(all) => {
+                for (i, one) in all.iter().enumerate() {
+                    if i > 0 {
+                        self.put(" | ");
+                    }
+                    self.arm_pat(one, on);
+                }
+            }
+            Pat::Case(def, case, None)
+                if case % 2 == 1 && matches!(of, Type::Named(is, _) if is == def) =>
+            {
+                let Shape::Enum(cases) = &self.program.types[*def].shape else {
+                    panic!("a pattern with a case of something that isn't an enum")
+                };
+                self.name(cases[*case].0);
+            }
+            _ => self.pat(pat),
+        }
+    }
+
     fn pat(&mut self, pat: &'p Pat) {
         match pat {
             Pat::Any => self.put("_"),
