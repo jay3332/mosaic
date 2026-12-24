@@ -560,13 +560,6 @@ mod tests {
                     worst.0 = worst.0.max(off);
                     let scale = 1.0 / Shader::new(s).base.whole.x;
                     let off = (is.mirrored.x - right.mirrored.x).abs() * scale;
-                    if off > worst.1 {
-                        println!(
-                            "{lamp:?} {view:?} {r}: {} {}",
-                            is.mirrored.x * scale,
-                            right.mirrored.x * scale
-                        );
-                    }
                     worst.1 = worst.1.max(off);
                 }
             }

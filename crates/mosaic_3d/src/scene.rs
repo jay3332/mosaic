@@ -1,0 +1,585 @@
+//! Things in space, which stay until they are changed or removed.
+
+use std::sync::Arc;
+
+use crate::environment::Environment;
+use crate::hit::{Prepared, Ray};
+use crate::light::Light;
+use crate::material::Material;
+use crate::math::{Bounds, Matrix, Place, Vec3};
+use crate::mesh::{Mesh, Vertex, new_id};
+use crate::view::View;
+
+/// The name of an object. Those that were removed are never used again.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
+pub struct Id {
+    index: u32,
+    round: u32,
+}
+
+/// What an object is.
+#[derive(Clone, Debug)]
+pub enum Thing {
+    /// Nothing by itself, but others can be in it.
+    Group,
+    /// A mesh, and what it is made of.
+    Mesh(Arc<Mesh>, Arc<Material>),
+    /// A light.
+    Light(Light),
+}
+
+impl From<Light> for Thing {
+    fn from(light: Light) -> Self {
+        Self::Light(light)
+    }
+}
+
+impl From<(Arc<Mesh>, Arc<Material>)> for Thing {
+    fn from((mesh, material): (Arc<Mesh>, Arc<Material>)) -> Self {
+        Self::Mesh(mesh, material)
+    }
+}
+
+/// Vertices of a mesh that was bent.
+pub(crate) struct Pose {
+    /// A number that nothing else has, also no earlier pose.
+    pub id: u64,
+    pub vertices: Vec<Vertex>,
+    pub bounds: Bounds,
+}
+
+/// One mesh to paint.
+#[derive(Clone)]
+pub(crate) struct Item {
+    pub object: Id,
+    /// Which part of the object it is.
+    pub part: u32,
+    pub mesh: Arc<Mesh>,
+    pub pose: Option<Arc<Pose>>,
+    pub material: Arc<Material>,
+    pub world: Matrix,
+    /// In the world.
+    pub bounds: Bounds,
+}
+
+impl Item {
+    pub fn vertices(&self) -> &[Vertex] {
+        self.pose
+            .as_ref()
+            .map_or(self.mesh.vertices(), |p| &p.vertices)
+    }
+
+    /// The positions of a triangle's corners, before they are moved into the world.
+    fn corners(&self, triangle: u32) -> [Vec3; 3] {
+        let (vertices, i) = (self.vertices(), triangle as usize * 3);
+        std::array::from_fn(|k| vertices[self.mesh.indices()[i + k] as usize].at)
+    }
+}
+
+struct Object {
+    thing: Thing,
+    place: Place,
+    visible: bool,
+    parent: Option<u32>,
+    children: Vec<u32>,
+    /// What follows from it is out of date, also for its children.
+    changed: bool,
+    world: Matrix,
+    items: Vec<Item>,
+}
+
+struct Slot {
+    round: u32,
+    object: Option<Object>,
+}
+
+/// Where a ray meets something.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Hit {
+    /// What it meets.
+    pub object: Id,
+    /// Which part, if it is a model.
+    pub part: u32,
+    /// How far away it is.
+    pub distance: f32,
+    /// Where, in the world.
+    pub at: Vec3,
+    /// Away from the surface there, with length 1.
+    pub normal: Vec3,
+    /// The place in textures.
+    pub uv: [f32; 2],
+    /// Which triangle of the mesh.
+    pub triangle: u32,
+}
+
+/// Things in space.
+pub struct Scene {
+    slots: Vec<Slot>,
+    free: Vec<u32>,
+    /// Objects that aren't in others.
+    roots: Vec<u32>,
+    /// Light from all around, if there is any.
+    environment: Option<Arc<Environment>>,
+    environment_strength: f32,
+    environment_turn: f32,
+    version: u64,
+    /// Something changed since `update`.
+    changed: bool,
+}
+
+impl Default for Scene {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Scene {
+    /// Nothing, in the dark.
+    pub fn new() -> Self {
+        Self {
+            slots: Vec::new(),
+            free: Vec::new(),
+            roots: Vec::new(),
+            environment: None,
+            environment_strength: 1.0,
+            environment_turn: 0.0,
+            version: new_id(),
+            changed: false,
+        }
+    }
+
+    /// A number that is different after every change, and in every scene.
+    pub fn version(&self) -> u64 {
+        self.version
+    }
+
+    fn touch(&mut self) {
+        self.version = new_id();
+        self.changed = true;
+    }
+
+    fn get(&self, id: Id) -> Option<&Object> {
+        let slot = self.slots.get(id.index as usize)?;
+        slot.object.as_ref().filter(|_| slot.round == id.round)
+    }
+
+    fn get_mut(&mut self, id: Id) -> Option<&mut Object> {
+        let slot = self.slots.get_mut(id.index as usize)?;
+        slot.object.as_mut().filter(|_| slot.round == id.round)
+    }
+
+    /// An object that is there, by its place in the list.
+    fn at(&self, index: u32) -> &Object {
+        let slot = &self.slots[index as usize];
+        slot.object.as_ref().expect("listed objects are there")
+    }
+
+    /// Adds something at the origin, or at a place.
+    pub fn add(&mut self, thing: impl Into<Thing>, place: impl Into<Place>) -> Id {
+        self.insert(None, thing.into(), place.into())
+    }
+
+    /// Adds something that moves, turns and grows with another object. Without that object, nothing is added.
+    pub fn add_to(
+        &mut self,
+        parent: Id,
+        thing: impl Into<Thing>,
+        place: impl Into<Place>,
+    ) -> Option<Id> {
+        self.get(parent)?;
+        Some(self.insert(Some(parent.index), thing.into(), place.into()))
+    }
+
+    fn insert(&mut self, parent: Option<u32>, thing: Thing, place: Place) -> Id {
+        let object = Object {
+            thing,
+            place,
+            visible: true,
+            parent,
+            children: Vec::new(),
+            changed: true,
+            world: Matrix::IDENTITY,
+            items: Vec::new(),
+        };
+        let index = self.free.pop().unwrap_or_else(|| {
+            self.slots.push(Slot {
+                round: 0,
+                object: None,
+            });
+            self.slots.len() as u32 - 1
+        });
+        let slot = &mut self.slots[index as usize];
+        slot.object = Some(object);
+        let round = slot.round;
+        self.siblings(parent).push(index);
+        self.touch();
+        Id { index, round }
+    }
+
+    /// The list that an object with this parent is in.
+    fn siblings(&mut self, parent: Option<u32>) -> &mut Vec<u32> {
+        match parent {
+            None => &mut self.roots,
+            Some(p) => {
+                let object = self.slots[p as usize].object.as_mut();
+                &mut object.expect("parents are there").children
+            }
+        }
+    }
+
+    /// Removes an object and everything in it.
+    pub fn remove(&mut self, id: Id) {
+        let Some(object) = self.get(id) else { return };
+        let parent = object.parent;
+        self.siblings(parent).retain(|&i| i != id.index);
+        let mut open = vec![id.index];
+        while let Some(i) = open.pop() {
+            let slot = &mut self.slots[i as usize];
+            if let Some(object) = slot.object.take() {
+                open.extend(object.children);
+                slot.round = slot.round.wrapping_add(1);
+                self.free.push(i);
+            }
+        }
+        self.touch();
+    }
+
+    /// Whether it is still there.
+    pub fn contains(&self, id: Id) -> bool {
+        self.get(id).is_some()
+    }
+
+    /// The number of objects.
+    pub fn len(&self) -> usize {
+        self.slots.len() - self.free.len()
+    }
+
+    /// Whether there are no objects.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// What an object is.
+    pub fn thing(&self, id: Id) -> Option<&Thing> {
+        self.get(id).map(|o| &o.thing)
+    }
+
+    /// Makes an object something else. It stays where it is, with everything in it.
+    pub fn set_thing(&mut self, id: Id, thing: impl Into<Thing>) {
+        if let Some(object) = self.get_mut(id) {
+            object.thing = thing.into();
+            object.changed = true;
+            self.touch();
+        }
+    }
+
+    /// Where an object is, seen from the one that it is in.
+    pub fn place(&self, id: Id) -> Option<Place> {
+        self.get(id).map(|o| o.place)
+    }
+
+    /// Moves an object, and everything in it.
+    pub fn set_place(&mut self, id: Id, place: impl Into<Place>) {
+        let place = place.into();
+        if let Some(object) = self.get_mut(id)
+            && object.place != place
+        {
+            object.place = place;
+            object.changed = true;
+            self.touch();
+        }
+    }
+
+    /// Shows or hides an object, and everything in it.
+    pub fn set_visible(&mut self, id: Id, visible: bool) {
+        if let Some(object) = self.get_mut(id)
+            && object.visible != visible
+        {
+            object.visible = visible;
+            self.touch();
+        }
+    }
+
+    /// Changes the light that comes from all around: what it is, how strong it is, and by how many degrees it is turned
+    /// around the axis that goes up.
+    pub fn set_environment(
+        &mut self,
+        environment: Option<Arc<Environment>>,
+        strength: f32,
+        turn: f32,
+    ) {
+        let id = |e: &Option<Arc<Environment>>| e.as_ref().map(|e| e.id());
+        let same = id(&self.environment) == id(&environment)
+            && self.environment_strength == strength
+            && self.environment_turn == turn;
+        if !same {
+            self.environment = environment;
+            self.environment_strength = strength;
+            self.environment_turn = turn;
+            self.touch();
+        }
+    }
+
+    /// Light from all around with its strength, if there is any, and how far it is turned.
+    pub(crate) fn environment(&self) -> Option<(&Environment, f32, f32)> {
+        let strength = self.environment_strength;
+        self.environment
+            .as_deref()
+            .filter(|_| strength > 0.0 && strength.is_finite())
+            .map(|e| (e, strength, self.environment_turn))
+    }
+
+    /// Computes what follows from changes. Painting and hits do this themselves.
+    pub fn update(&mut self) {
+        if !std::mem::take(&mut self.changed) {
+            return;
+        }
+        // Parents before children.
+        let mut open: Vec<(u32, Matrix, bool)> = self
+            .roots
+            .iter()
+            .map(|&i| (i, Matrix::IDENTITY, false))
+            .collect();
+        while let Some((index, parent, moved)) = open.pop() {
+            let slot = &mut self.slots[index as usize];
+            let id = Id {
+                index,
+                round: slot.round,
+            };
+            let Some(object) = &mut slot.object else {
+                continue;
+            };
+            let changed = std::mem::take(&mut object.changed) || moved;
+            if changed {
+                object.world = parent * object.place.matrix();
+                object.refresh(id);
+            }
+            let world = object.world;
+            open.extend(object.children.iter().map(|&c| (c, world, changed)));
+        }
+    }
+
+    /// Everything that isn't hidden, in the order of the scene. Needs `update` before.
+    fn visible(&self) -> impl Iterator<Item = &Object> {
+        let mut open: Vec<u32> = self.roots.iter().rev().copied().collect();
+        std::iter::from_fn(move || {
+            loop {
+                let object = self.at(open.pop()?);
+                if object.visible {
+                    open.extend(object.children.iter().rev());
+                    return Some(object);
+                }
+            }
+        })
+    }
+
+    /// All meshes to paint. Needs `update` before.
+    pub(crate) fn items(&self) -> impl Iterator<Item = &Item> {
+        self.visible().flat_map(|o| &o.items)
+    }
+
+    /// All lights, with their matrices. Needs `update` before.
+    pub(crate) fn lights(&self) -> impl Iterator<Item = (Light, &Matrix)> {
+        self.visible().filter_map(|o| match &o.thing {
+            Thing::Light(light) => Some((*light, &o.world)),
+            _ => None,
+        })
+    }
+
+    /// The box around everything that can be seen.
+    pub fn bounds(&mut self) -> Bounds {
+        self.update();
+        self.items()
+            .fold(Bounds::EMPTY, |b, item| b.union(item.bounds))
+    }
+
+    /// The first thing that a ray meets. Sides that can't be seen, and what has no opacity at all, are left out.
+    pub fn hit(&mut self, ray: &Ray) -> Option<Hit> {
+        self.update();
+        let to = ray.to.normalized();
+        if to == Vec3::ZERO || !ray.from.is_finite() {
+            return None;
+        }
+        let ray = Ray { to, ..*ray };
+        let world = Prepared::new(&ray, false);
+        let mut best: Option<Hit> = None;
+        for item in self.items() {
+            let farthest = best.map_or(f32::INFINITY, |h| h.distance);
+            if item.material.color[3] <= 0.0 || !world.meets(&item.bounds, farthest) {
+                continue;
+            }
+            best = item.hit(&ray, farthest).or(best);
+        }
+        best
+    }
+
+    /// What is at a point of a picture, counted in pixels from its upper left corner.
+    pub fn hit_in(&mut self, view: &View, x: f32, y: f32) -> Option<Hit> {
+        self.hit(&view.ray(x, y))
+    }
+}
+
+impl Item {
+    fn hit(&self, ray: &Ray, farthest: f32) -> Option<Hit> {
+        // In the space of the mesh, where the direction may have another length, so that distances stay the same.
+        let back = self.world.inverse()?;
+        let own = Ray {
+            from: back.point(ray.from),
+            to: back.vector(ray.to),
+        };
+        let one_side = !self.material.both_sides;
+        let prepared = Prepared::new(&own, one_side);
+        let meeting = if self.pose.is_some() {
+            let mut best = None;
+            let mut farthest = farthest;
+            for triangle in 0..self.mesh.triangles() as u32 {
+                let corners = self.corners(triangle);
+                if let Some((distance, shares)) = prepared.triangle(corners, farthest) {
+                    farthest = distance;
+                    best = Some((distance, triangle, shares));
+                }
+            }
+            best
+        } else {
+            let tree = self.mesh.tree();
+            tree.first(&prepared, farthest, |t| self.corners(t))
+                .map(|m| (m.distance, m.triangle, m.shares))
+        };
+        let (distance, triangle, [b, c]) = meeting?;
+        let (vertices, i) = (self.vertices(), triangle as usize * 3);
+        let v: [&Vertex; 3] =
+            std::array::from_fn(|k| &vertices[self.mesh.indices()[i + k] as usize]);
+        let shares = [1.0 - b - c, b, c];
+        let normal = v[0].normal * shares[0] + v[1].normal * b + v[2].normal * c;
+        let sign = self.world.determinant().signum();
+        let normal = (self.world.normals().vector(normal) * sign).normalized_or(-ray.to);
+        Some(Hit {
+            object: self.object,
+            part: self.part,
+            distance,
+            at: ray.at(distance),
+            // Of the side that was met.
+            normal: if normal.dot(ray.to) > 0.0 && !one_side {
+                -normal
+            } else {
+                normal
+            },
+            uv: [0, 1].map(|k| (0..3).map(|j| v[j].uv[k] * shares[j]).sum()),
+            triangle,
+        })
+    }
+}
+
+impl Object {
+    /// Makes the items anew.
+    fn refresh(&mut self, id: Id) {
+        self.items.clear();
+        if !self.world.is_finite() {
+            return;
+        }
+        if let Thing::Mesh(mesh, material) = &self.thing {
+            self.items.push(Item {
+                object: id,
+                part: 0,
+                mesh: mesh.clone(),
+                pose: None,
+                material: material.clone(),
+                world: self.world,
+                bounds: mesh.bounds().transformed(&self.world),
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::math::{Turn, vec3};
+    use crate::view::Camera;
+
+    fn ball() -> Thing {
+        Thing::Mesh(
+            Arc::new(Mesh::sphere(1.0)),
+            Arc::new(Material::new(0xff_ffff)),
+        )
+    }
+
+    fn down(x: f32) -> Ray {
+        Ray {
+            from: vec3(x, 10.0, 0.0),
+            to: -Vec3::Y,
+        }
+    }
+
+    #[test]
+    fn objects_move_with_others() {
+        let mut scene = Scene::new();
+        let group = scene.add(Thing::Group, vec3(5.0, 0.0, 0.0));
+        let a = scene.add_to(group, ball(), vec3(2.0, 0.0, 0.0)).unwrap();
+        let b = scene.add(ball(), vec3(0.0, 0.0, 0.0));
+        let object = |scene: &mut Scene, x| scene.hit(&down(x)).map(|h| h.object);
+        assert_eq!(object(&mut scene, 7.0), Some(a));
+        assert_eq!(object(&mut scene, 0.0), Some(b));
+        let turned = Place::at(5.0, 0.0, 0.0).turned(Turn::y(180.0));
+        scene.set_place(group, turned);
+        assert_eq!(object(&mut scene, 7.0), None);
+        assert_eq!(object(&mut scene, 3.0), Some(a));
+        scene.set_visible(group, false);
+        assert_eq!(object(&mut scene, 3.0), None);
+        scene.set_visible(group, true);
+        scene.remove(group);
+        assert!(!scene.contains(a) && !scene.contains(group) && scene.contains(b));
+        assert_eq!((scene.len(), object(&mut scene, 3.0)), (1, None));
+        // A new object doesn't get the name of an old one.
+        let c = scene.add(ball(), Place::ORIGIN);
+        assert!(c != a && c != group);
+        assert!(!scene.contains(a));
+        assert_eq!(scene.add_to(a, ball(), Place::ORIGIN), None);
+    }
+
+    #[test]
+    fn versions() {
+        let mut scene = Scene::new();
+        let id = scene.add(ball(), Place::ORIGIN);
+        let before = scene.version();
+        scene.update();
+        scene.set_place(id, Place::ORIGIN);
+        scene.set_visible(id, true);
+        assert_eq!(scene.version(), before);
+        scene.set_visible(id, false);
+        assert_ne!(scene.version(), before);
+    }
+
+    #[test]
+    fn what_is_met() {
+        let mut scene = Scene::new();
+        let place = Place {
+            at: vec3(1.0, 0.0, 0.0),
+            turn: Turn::z(20.0),
+            scale: vec3(-2.0, 1.0, 1.0),
+        };
+        let id = scene.add(ball(), place);
+        let view = View::new(200, 100, Camera::looking(vec3(1.0, 8.0, 0.1), Vec3::X));
+        let hit = scene.hit_in(&view, 100.0, 50.0).unwrap();
+        assert_eq!(hit.object, id);
+        assert!(hit.at.y > 0.9 && hit.normal.y > 0.3, "{hit:?}");
+        // The normal is that of the surface at this place: a bit farther along it there is nothing.
+        let from = hit.at + hit.normal * 1e-3;
+        let ray = Ray {
+            from,
+            to: hit.normal,
+        };
+        assert_eq!(scene.hit(&ray), None);
+        assert_eq!(scene.hit_in(&view, 1.0, 1.0), None);
+        // From inside nothing can be seen, unless it has two sides.
+        let inside = Ray {
+            from: vec3(1.0, 0.0, 0.0),
+            to: Vec3::Y,
+        };
+        assert_eq!(scene.hit(&inside), None);
+        let mut both = Material::new(0xff_ffff);
+        both.both_sides = true;
+        scene.set_thing(id, Thing::Mesh(Arc::new(Mesh::sphere(1.0)), Arc::new(both)));
+        assert!(scene.hit(&inside).unwrap().normal.y < 0.0);
+    }
+}

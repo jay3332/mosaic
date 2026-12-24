@@ -4,17 +4,23 @@
 mod environment;
 mod error;
 mod hit;
+mod light;
 mod material;
 pub mod math;
 mod mesh;
+mod scene;
 mod shade;
 mod shapes;
 mod texture;
+mod view;
 
 pub use environment::{Environment, Panorama};
 pub use error::Error;
 pub use hit::Ray;
+pub use light::{Light, Shape};
 pub use material::{Cover, Material};
 pub use math::{Bounds, Matrix, Place, Turn, Vec3, vec3};
 pub use mesh::{Bones, Form, Mesh, Parts, Vertex};
+pub use scene::{Hit, Id, Scene, Thing};
 pub use texture::{Laid, Look, Picture, Pictures, Texture, Textures};
+pub use view::{Background, Camera, Lens, Quality, View};
