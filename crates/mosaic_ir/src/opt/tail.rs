@@ -33,7 +33,9 @@ pub(super) fn leaves(e: &Expr) -> bool {
 fn stmt_leaves(s: &Stmt) -> bool {
     match &s.kind {
         StmtKind::Return(_) => true,
-        StmtKind::Let(_, e) | StmtKind::Expr(e) | StmtKind::Defer(e) | StmtKind::Expect(e) => leaves(e),
+        StmtKind::Let(_, e) | StmtKind::Expr(e) | StmtKind::Defer(e) | StmtKind::Expect(e) => {
+            leaves(e)
+        }
         _ => leaves(&Expr::new(
             ExprKind::Block(vec![s.clone()], None),
             TypeTable::VOID,
@@ -53,7 +55,11 @@ pub(super) fn can_be_part(body: &FuncBody) -> bool {
 /// The body of a function with the result type `ret`, with every `return` turned into the value of a branch. `None` when one is in a
 /// loop or somewhere else where that isn't possible without repeating code.
 pub(super) fn without_returns(body: Expr, ret: TyId) -> Option<Expr> {
-    if leaves(&body) { tail(body, ret) } else { Some(body) }
+    if leaves(&body) {
+        tail(body, ret)
+    } else {
+        Some(body)
+    }
 }
 
 /// Rewrites something in the place of the result.
@@ -78,7 +84,11 @@ fn tail(e: Expr, ret: TyId) -> Option<Expr> {
                 Some(e) => Some(Box::new(tail(*e, ret)?)),
                 None => None,
             };
-            Some(Expr::new(ExprKind::If(cond, Box::new(then), or_else), ret, span))
+            Some(Expr::new(
+                ExprKind::If(cond, Box::new(then), or_else),
+                ret,
+                span,
+            ))
         }
         ExprKind::Match(value, mut arms) => {
             if leaves(&value) || arms.iter().any(|a| a.guard.as_ref().is_some_and(leaves)) {
@@ -101,9 +111,7 @@ fn sequence(
     ret: TyId,
     span: mosaic_base::Span,
 ) -> Option<Expr> {
-    let block = |stmts, value: Option<Expr>| {
-        Some(super::shape::block(stmts, value, ret, span))
-    };
+    let block = |stmts, value: Option<Expr>| Some(super::shape::block(stmts, value, ret, span));
     let Some(first) = stmts.iter().position(stmt_leaves) else {
         let value = match value {
             Some(value) => Some(tail(value, ret)?),

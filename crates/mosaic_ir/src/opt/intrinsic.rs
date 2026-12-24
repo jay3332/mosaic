@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use super::eval::{Eval, Result, Stop};
 use super::value::Value;
-use crate::{BinaryOp, IntTy, const_intrinsics as c, intrinsics::normalized};
+use crate::{IntTy, const_intrinsics as c, intrinsics::normalized};
 
 /// Longest text and list made while compiling.
 const LONGEST: usize = 1 << 16;
@@ -19,6 +19,16 @@ fn i32_of(value: i128) -> Result<i32> {
 /// Clamps a position to `0..=count`.
 fn position(at: i128, count: usize) -> usize {
     at.clamp(0, count as i128) as usize
+}
+
+/// The number, unless it is out of range for `ty`.
+fn narrowed(ty: IntTy, value: i128) -> Value {
+    let (least, greatest) = ty.range();
+    Value::option(
+        (least..=greatest)
+            .contains(&value)
+            .then_some(Value::Int(value)),
+    )
 }
 
 fn channel(color: u32, shift: u32) -> Value {
@@ -51,7 +61,11 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>) -> Result 
         ("wrapping_mul", [Int(a), Int(b)]) => Ok(Int(c::arithmetic::wrap(IntTy::I32, a * b))),
         ("saturating_add" | "saturating_sub", [Int(a), Int(b)]) => {
             let (least, greatest) = IntTy::I32.range();
-            let value = if name == "saturating_add" { a + b } else { a - b };
+            let value = if name == "saturating_add" {
+                a + b
+            } else {
+                a - b
+            };
             Ok(Int(value.clamp(least, greatest)))
         }
         ("uint8.clamped", [Int(a)]) => Ok(Int((*a).clamp(0, 255))),
@@ -59,6 +73,17 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>) -> Result 
             let value = c::int_from_float(*f);
             Ok(Value::option(value.map(|v| Int(v.into()))))
         }
+        ("int64.from", [Float(f)]) => {
+            let value = c::int64_from_float(*f);
+            Ok(Value::option(value.map(|v| Int(v.into()))))
+        }
+        ("int8.from", [Int(a)]) => Ok(narrowed(IntTy::I8, *a)),
+        ("int16.from", [Int(a)]) => Ok(narrowed(IntTy::I16, *a)),
+        ("uint8.from", [Int(a)]) => Ok(narrowed(IntTy::U8, *a)),
+        ("uint16.from", [Int(a)]) => Ok(narrowed(IntTy::U16, *a)),
+        ("uint32.from", [Int(a)]) => Ok(narrowed(IntTy::U32, *a)),
+        ("uint64.from", [Int(a)]) => Ok(narrowed(IntTy::U64, *a)),
+        ("uint64.to_int64", [Int(a)]) => Ok(narrowed(IntTy::I64, *a)),
         ("int.parse", [Str(s)]) => {
             let value = c::parse_int(s, i32::MIN.into(), i32::MAX.into());
             Ok(Value::option(value.map(|v| Int(v.into()))))
@@ -67,10 +92,7 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>) -> Result 
             let value = c::parse_int(s, i64::MIN, i64::MAX);
             Ok(Value::option(value.map(|v| Int(v.into()))))
         }
-        ("int64.to_int", [Int(a)]) => {
-            let value = i32::try_from(*a).ok();
-            Ok(Value::option(value.map(|v| Int(v.into()))))
-        }
+        ("int64.to_int", [Int(a)]) => Ok(narrowed(IntTy::I32, *a)),
         ("int64.to_float", [Int(a)]) => Ok(Float(*a as f64)),
         ("float.parse", [Str(s)]) => Ok(Value::option(c::parse_float(s).map(Float))),
         ("float.round", [Float(f)]) => whole(c::round(*f)),
@@ -83,7 +105,9 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>) -> Result 
             text(c::fixed(*f, i32_of(*digits)?).ok_or(Stop::Trap)?)
         }
 
-        ("oklch", [Float(l), Float(ch), Float(h), Float(a)]) => Ok(Color(c::oklch(*l, *ch, *h, *a))),
+        ("oklch", [Float(l), Float(ch), Float(h), Float(a)]) => {
+            Ok(Color(c::oklch(*l, *ch, *h, *a)))
+        }
         ("color.from_channels", [Int(r), Int(g), Int(b), Int(a)]) => Ok(Color(
             c::color_from_channels(i32_of(*r)?, i32_of(*g)?, i32_of(*b)?, i32_of(*a)?),
         )),
@@ -187,11 +211,15 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>) -> Result 
         }
         ("map.keys", [Map(entries)]) => {
             eval.work(entries.len())?;
-            Ok(Value::list(entries.iter().map(|(k, _)| k.clone()).collect()))
+            Ok(Value::list(
+                entries.iter().map(|(k, _)| k.clone()).collect(),
+            ))
         }
         ("map.values", [Map(entries)]) => {
             eval.work(entries.len())?;
-            Ok(Value::list(entries.iter().map(|(_, v)| v.clone()).collect()))
+            Ok(Value::list(
+                entries.iter().map(|(_, v)| v.clone()).collect(),
+            ))
         }
         ("set.from", [List(items)]) => eval.set(items.to_vec()),
         ("set.to_list", [List(items)]) => Ok(List(items.clone())),
@@ -261,20 +289,4 @@ pub(super) fn call_mut(
         _ => return Err(Stop::Unknown),
     };
     Ok((this, result))
-}
-
-/// Whether evaluating `op` on integers of any value never stops.
-pub(super) const fn never_stops(op: BinaryOp) -> bool {
-    matches!(
-        op,
-        BinaryOp::BitAnd
-            | BinaryOp::BitOr
-            | BinaryOp::BitXor
-            | BinaryOp::Eq
-            | BinaryOp::Ne
-            | BinaryOp::Lt
-            | BinaryOp::Le
-            | BinaryOp::Gt
-            | BinaryOp::Ge
-    )
 }

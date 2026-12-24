@@ -3,19 +3,26 @@
 use mosaic_base::{Idx, IndexVec};
 
 use super::Cx;
-use super::facts::Uses;
-use super::shape::{block, has_defer, has_only_operands, operands, take};
+use super::facts::{Uses, never_stops};
+use super::shape::{binds, block, each_operand, has_defer, has_only_operands, take};
 use crate::{
-    Expr, ExprKind, Iter, Local, LocalId, Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Stmt, StmtKind,
-    TyId,
+    Expr, ExprKind, Iter, Local, LocalId, Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Stmt,
+    StmtKind, TyId, UnaryOp,
     visit::{Visitor, VisitorMut, read, write},
 };
 
 /// How many expressions to look through for the place where a local is read.
 const FARTHEST: u32 = 400;
 
-/// Cleans up a body. Its first `given` locals are set by whoever runs it, and are kept.
-pub(super) fn run(cx: &Cx<'_>, locals: &mut IndexVec<LocalId, Local>, given: usize, e: &mut Expr) {
+/// Cleans up a body. Its first `given` locals are set by whoever runs it, and are kept. The last value of `result` is needed after the
+/// body has run.
+pub(super) fn run(
+    cx: &Cx<'_>,
+    locals: &mut IndexVec<LocalId, Local>,
+    given: usize,
+    result: Option<LocalId>,
+    e: &mut Expr,
+) {
     // Each round can make more unused.
     for _ in 0..8 {
         let mut pass = Clean {
@@ -23,6 +30,9 @@ pub(super) fn run(cx: &Cx<'_>, locals: &mut IndexVec<LocalId, Local>, given: usi
             uses: Uses::of(cx.facts, locals.len(), e),
             changed: false,
         };
+        if let Some(id) = result {
+            pass.uses.locals[id.index()].reads += 1;
+        }
         pass.expr(e);
         if !pass.changed {
             break;
@@ -51,12 +61,12 @@ enum Next {
 
 impl Clean<'_> {
     fn droppable(&self, e: &Expr) -> bool {
-        self.cx.facts.droppable(self.cx.program, e)
+        self.cx.droppable(e)
     }
 
     /// Whether the value stays the same until the end of the body, wherever it is evaluated.
     fn stable(&self, e: &Expr) -> bool {
-        struct Stable<'a>(&'a Uses<'a>, bool);
+        struct Stable<'a>(&'a Uses<'a>, bool, &'a crate::Program);
         impl Visitor for Stable<'_> {
             fn local(&mut self, id: &LocalId) {
                 self.1 &= self.0.locals[id.index()].is_constant();
@@ -64,20 +74,18 @@ impl Clean<'_> {
             fn cell(&mut self, _: &crate::CellId) {
                 self.1 &= !self.0.changes;
             }
-            fn func_id(&mut self, _: &crate::FuncId, _: Option<&Vec<TyId>>) {
-                // It may read cells.
-                self.1 &= !self.0.changes;
+            fn func_id(&mut self, id: &crate::FuncId, _: Option<&Vec<TyId>>) {
+                let func = &self.2.funcs[*id];
+                self.1 &= !self.0.changes || (func.reads.is_empty() && func.needs.is_empty());
             }
             fn expr(&mut self, e: &Expr) {
                 self.1 &= !matches!(e.kind, ExprKind::ServiceCell(..)) || !self.0.changes;
-                // A name can only be given once, and in one place.
-                self.1 &= !matches!(e.kind, ExprKind::Block(..) | ExprKind::Match(..) | ExprKind::Is(..));
                 if self.1 {
                     read::walk_expr(self, e);
                 }
             }
         }
-        let mut stable = Stable(&self.uses, true);
+        let mut stable = Stable(&self.uses, true, self.cx.program);
         stable.expr(e);
         stable.1
     }
@@ -91,15 +99,19 @@ impl Clean<'_> {
                 }
                 return Next::Found;
             }
-            ExprKind::Local(other) if self.uses.locals[other.index()].is_constant() => return Next::Inert,
-            ExprKind::Const(_) | ExprKind::None | ExprKind::Global(_) | ExprKind::Token(_) => {
+            ExprKind::Local(other) if self.uses.locals[other.index()].is_constant() => {
                 return Next::Inert;
             }
-            ExprKind::Cell(_) if !self.uses.changes => return Next::Inert,
-            ExprKind::Block(stmts, value_) => {
+            ExprKind::Const(_) | ExprKind::None | ExprKind::Token(_) => return Next::Inert,
+            ExprKind::Global(_) if self.droppable(e) => return Next::Inert,
+            ExprKind::Cell(_) if !self.uses.changes && self.droppable(e) => return Next::Inert,
+            ExprKind::Block(..) => {
+                let ExprKind::Block(stmts, end) = &mut e.kind else {
+                    return Next::Stop;
+                };
                 // Blocks come apart where they can, so this one starts with something that stays.
                 let first = stmts.first_mut();
-                return match (first, value_) {
+                return match (first, end) {
                     (Some(first), _) => match self.first_read_in(first, id, value) {
                         Next::Found => Next::Found,
                         _ => Next::Stop,
@@ -110,13 +122,14 @@ impl Clean<'_> {
             }
             _ => {}
         }
-        let mut any = false;
-        for operand in operands(e) {
+        let (mut any, mut found) = (false, Next::Inert);
+        each_operand(e, |operand| {
             any = true;
-            match self.first_read(operand, id, value) {
-                Next::Inert => {}
-                other => return other,
-            }
+            found = self.first_read(operand, id, value);
+            found == Next::Inert
+        });
+        if found != Next::Inert {
+            return found;
         }
         if any && has_only_operands(e) && self.droppable(e) && self.stable(e) {
             Next::Inert
@@ -143,7 +156,9 @@ impl Clean<'_> {
             // The place is read before the value is evaluated, which nobody notices when that changes nothing.
             StmtKind::AssignOp(_, place, e)
                 if plain(place)
-                    && value.as_ref().is_some_and(|v| self.cx.facts.quiet(self.cx.program, v)) =>
+                    && value
+                        .as_ref()
+                        .is_some_and(|v| self.cx.facts.quiet(self.cx.program, v)) =>
             {
                 self.first_read(e, id, value)
             }
@@ -151,9 +166,67 @@ impl Clean<'_> {
         }
     }
 
+    /// Whether a local isn't changed by what follows. Doesn't look far.
+    fn stays(&self, id: LocalId, stmts: &[Stmt], end: &Option<Box<Expr>>) -> bool {
+        struct Changed {
+            id: LocalId,
+            left: u32,
+        }
+        impl Changed {
+            fn found(&mut self) {
+                self.left = 0;
+            }
+        }
+        impl Visitor for Changed {
+            fn place(&mut self, place: &Place) {
+                if matches!(place.root, PlaceRoot::Local(id) if id == self.id) {
+                    self.found();
+                }
+                read::walk_place(self, place);
+            }
+            fn expr(&mut self, e: &Expr) {
+                if self.left > 0 {
+                    self.left -= 1;
+                    read::walk_expr(self, e);
+                }
+            }
+        }
+        if self.uses.locals[id.index()].is_constant() {
+            return true;
+        }
+        let mut changed = Changed { id, left: FARTHEST };
+        stmts.iter().for_each(|s| changed.stmt(s));
+        if let Some(end) = end {
+            changed.expr(end);
+        }
+        changed.left > 0
+    }
+
     /// Puts the value of a local where it is read, if it is read once and that makes no difference.
-    fn forward(&mut self, id: LocalId, value: Expr, stmts: &mut [Stmt], end: &mut Option<Box<Expr>>) -> Option<Expr> {
+    fn forward(
+        &mut self,
+        id: LocalId,
+        value: Expr,
+        stmts: &mut [Stmt],
+        end: &mut Option<Box<Expr>>,
+    ) -> Option<Expr> {
         let uses = self.uses.locals[id.index()];
+        if let ExprKind::Local(other) = value.kind
+            && uses.is_constant()
+            && self.stays(other, stmts, end)
+        {
+            let mut rename = Rename(id, other);
+            stmts.iter_mut().for_each(|s| rename.stmt(s));
+            if let Some(end) = end {
+                rename.expr(end);
+            }
+            // Its own reads now are reads of the other one.
+            let other = &mut self.uses.locals[other.index()];
+            other.reads += uses.reads - 1;
+            other.parts += uses.parts;
+            other.read_region = uses.read_region;
+            return None;
+        }
         if !uses.is_constant() || uses.reads != 1 || uses.read_region != uses.set_region {
             return Some(value);
         }
@@ -179,6 +252,50 @@ impl Clean<'_> {
             (None, None) => Next::Stop,
         };
         value
+    }
+}
+
+impl Clean<'_> {
+    /// Adds what has to be left of an expression whose value nobody wants to statements that are kept last to first.
+    fn unused(&mut self, mut e: Expr, kept: &mut Vec<Stmt>) {
+        if self.droppable(&e) {
+            self.changed = true;
+            return;
+        }
+        let only_operands = match &e.kind {
+            ExprKind::Struct(_)
+            | ExprKind::Tuple(_)
+            | ExprKind::Variant(..)
+            | ExprKind::List(_)
+            | ExprKind::Some(_)
+            | ExprKind::Field(..)
+            | ExprKind::Convert(..)
+            | ExprKind::Concat(_)
+            | ExprKind::Closure(..)
+            | ExprKind::Unary(UnaryOp::Not, _) => true,
+            ExprKind::Is(_, p) => !binds(p),
+            ExprKind::Binary(op, a, _) => never_stops(self.cx.program, *op, a.ty),
+            ExprKind::If(_, then, or_else) => {
+                self.droppable(then) && or_else.as_ref().is_none_or(|e| self.droppable(e))
+            }
+            _ => false,
+        };
+        if only_operands {
+            self.changed = true;
+            let mut parts = Vec::new();
+            each_operand(&mut e, |part| {
+                parts.push(take(part));
+                true
+            });
+            for part in parts.into_iter().rev() {
+                self.unused(part, kept);
+            }
+            return;
+        }
+        kept.push(Stmt {
+            span: e.span,
+            kind: StmtKind::Expr(e),
+        });
     }
 }
 
@@ -223,13 +340,21 @@ impl VisitorMut for Clean<'_> {
                 }
                 _ => {}
             }
-            if let StmtKind::Expr(value) = &s.kind
-                && self.droppable(value)
-            {
-                self.changed = true;
-                continue;
+            match s.kind {
+                StmtKind::Expr(value) => self.unused(value, &mut kept),
+                StmtKind::Defer(value) if self.droppable(&value) => self.changed = true,
+                StmtKind::For { iter, body, .. } if self.droppable(&body) => {
+                    self.changed = true;
+                    match iter {
+                        Iter::Value(value) => self.unused(value, &mut kept),
+                        Iter::Range { start, end, .. } => {
+                            self.unused(end, &mut kept);
+                            self.unused(start, &mut kept);
+                        }
+                    }
+                }
+                _ => kept.push(s),
             }
-            kept.push(s);
         }
         kept.reverse();
         let end = end.take().map(|e| *e);
@@ -261,6 +386,17 @@ impl VisitorMut for Put {
             return;
         }
         write::walk_expr(self, e);
+    }
+}
+
+/// Reads another local instead.
+struct Rename(LocalId, LocalId);
+
+impl VisitorMut for Rename {
+    fn local(&mut self, id: &mut LocalId) {
+        if *id == self.0 {
+            *id = self.1;
+        }
     }
 }
 

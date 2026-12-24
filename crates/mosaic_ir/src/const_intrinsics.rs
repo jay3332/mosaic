@@ -15,11 +15,12 @@ pub use arithmetic::{
     Stop, bytes_op, bytes_ratio, bytes_scale, float_op, int_compare, int_negate, int_not, int_op,
 };
 pub use color::{
-    chroma, color_from_channels, color_hex, contrast, covered, hue, lightness, mix, oklch, parse_color,
+    chroma, color_from_channels, color_hex, contrast, covered, hue, lightness, mix, oklch,
+    parse_color,
 };
 pub use number::{
-    ceil, dimension_to_string, fixed, float_to_string, floor, int_from_float, parse_float,
-    parse_int, round, truncate,
+    ceil, dimension_to_string, fixed, float_to_string, floor, int_from_float, int64_from_float,
+    parse_float, parse_int, round, truncate,
 };
 pub use text::{
     count, index_of, is_letter, is_space, join, lower, replace, slice, split, trim, upper,

@@ -1,0 +1,277 @@
+//! Views and style rules whose conditions are constant.
+
+use mosaic_abi::PropId;
+use mosaic_base::{BitSet, Idx};
+
+use super::eval::Eval;
+use super::facts::Facts;
+use super::shape::{as_bool, binds, binds_cells, boolean};
+use super::value::from_expr;
+use crate::{
+    Attr, Block, BlockId, Code, CompId, CompUse, Component, Expr, ExprKind, Node, Pattern, Program,
+    Rule, StyleCond, Ty, View, mono,
+};
+
+/// Picks branches of views and drops rules that never apply. Blocks that this leaves unused are taken out by
+/// [`super::cells::remove_unused`].
+pub(super) fn simplify(program: &mut Program, facts: &Facts) {
+    // Where the contents of a block have moved, by component.
+    let mut moved: Vec<Vec<BlockId>> = Vec::with_capacity(program.comps.len());
+    for id in program.comps.indices() {
+        let empty = mono::empty_component(&program.comps[id]);
+        let mut comp = std::mem::replace(&mut program.comps[id], empty);
+        moved.push(component(program, facts, id, &mut comp));
+        program.comps[id] = comp;
+    }
+    for func in program.funcs.iter_mut() {
+        if let Some((comp, block)) = &mut func.owner
+            && let Some(new) = moved[comp.index()].get(block.index())
+        {
+            *block = *new;
+        }
+    }
+}
+
+fn component(program: &Program, facts: &Facts, id: CompId, comp: &mut Component) -> Vec<BlockId> {
+    let mut views = Views {
+        program,
+        facts,
+        comp: id,
+        moved: comp.blocks.indices().collect(),
+        blocks: std::mem::take(&mut comp.blocks.raw),
+        seen: BitSet::new(),
+    };
+    for i in 0..views.blocks.len() {
+        views.settle(BlockId::new(i));
+    }
+    let Views {
+        mut moved, blocks, ..
+    } = views;
+    comp.blocks.raw = blocks;
+    // A block may have moved into one that has moved itself.
+    for i in 0..moved.len() {
+        let mut at = moved[i];
+        while moved[at.index()] != at {
+            at = moved[at.index()];
+        }
+        moved[i] = at;
+    }
+    for (i, block) in comp.blocks.iter_mut().enumerate() {
+        if let Some(parent) = &mut block.parent
+            && moved[i].index() == i
+        {
+            *parent = moved[parent.index()];
+        }
+    }
+    for cell in comp.cells.iter_mut() {
+        if let Some(block) = &mut cell.block {
+            *block = moved[block.index()];
+        }
+    }
+    comp.watches
+        .retain(|w| !super::value::is_constant(&w.value.expr));
+    moved
+}
+
+struct Views<'a> {
+    program: &'a Program,
+    facts: &'a Facts,
+    comp: CompId,
+    /// The blocks of the component. One that has moved is left empty.
+    blocks: Vec<Block>,
+    moved: Vec<BlockId>,
+    seen: BitSet,
+}
+
+impl Views<'_> {
+    /// Simplifies the views of a block, after those of the blocks in it.
+    fn settle(&mut self, id: BlockId) {
+        if !self.seen.insert(id.index()) {
+            return;
+        }
+        let mut views = std::mem::take(&mut self.blocks[id.index()].views);
+        self.list(id, &mut views);
+        self.blocks[id.index()].views = views;
+    }
+
+    fn list(&mut self, id: BlockId, views: &mut Vec<View>) {
+        let mut out = Vec::with_capacity(views.len());
+        for mut view in views.drain(..) {
+            match &mut view {
+                View::Node(node) => self.node(id, node),
+                View::Comp(usage) => self.usage(usage),
+                _ => {}
+            }
+            match self.chosen(&view) {
+                Chosen::Itself => out.push(view),
+                Chosen::Nothing => {}
+                Chosen::Block(block) => {
+                    self.settle(block);
+                    if !self.blocks[block.index()].params.is_empty() {
+                        out.push(view);
+                        continue;
+                    }
+                    self.moved[block.index()] = id;
+                    let inner = &mut self.blocks[block.index()];
+                    out.append(&mut inner.views);
+                    let lets = std::mem::take(&mut inner.lets);
+                    self.blocks[id.index()].lets.extend(lets);
+                }
+            }
+        }
+        *views = out;
+    }
+
+    /// What a view with a constant condition always shows.
+    fn chosen(&self, view: &View) -> Chosen {
+        match view {
+            View::If {
+                cond,
+                then,
+                or_else,
+                ..
+            } => match as_bool(&cond.expr) {
+                Some(true) => Chosen::Block(*then),
+                Some(false) => or_else.map_or(Chosen::Nothing, Chosen::Block),
+                None => Chosen::Itself,
+            },
+            View::Match { value, arms, .. } => {
+                for arm in arms {
+                    match self.fits(&arm.pattern, &value.expr) {
+                        Some(false) => {}
+                        Some(true) if arm.guard.is_none() && !binds(&arm.pattern) => {
+                            return Chosen::Block(arm.body);
+                        }
+                        _ => return Chosen::Itself,
+                    }
+                }
+                Chosen::Itself
+            }
+            View::For { iter, .. } => match &iter.expr.kind {
+                ExprKind::List(items) if items.is_empty() => Chosen::Nothing,
+                ExprKind::Map(entries) if entries.is_empty() => Chosen::Nothing,
+                _ => Chosen::Itself,
+            },
+            _ => Chosen::Itself,
+        }
+    }
+
+    fn fits(&self, pattern: &Pattern, value: &Expr) -> Option<bool> {
+        let value = from_expr(self.program, value)?;
+        if binds_cells(pattern) {
+            return None;
+        }
+        let mut eval = Eval::new(self.program, &[], 1000);
+        eval.pattern(pattern, &value, &mut Vec::new()).ok()
+    }
+
+    fn node(&mut self, id: BlockId, node: &mut Node) {
+        self.list(id, &mut node.children);
+        self.rules(&mut node.attrs, &mut node.rules);
+        for usage in node
+            .comp
+            .iter_mut()
+            .map(|c| &mut **c)
+            .chain(&mut node.gestures)
+        {
+            self.usage(usage);
+        }
+    }
+
+    fn usage(&self, usage: &mut CompUse) {
+        self.rules(&mut usage.outer, &mut usage.outer_rules);
+    }
+}
+
+enum Chosen {
+    Itself,
+    Nothing,
+    Block(BlockId),
+}
+
+impl Views<'_> {
+    /// Drops rules that never apply, and makes those that always do part of the node where nothing in between could tell. Conditions and
+    /// values are evaluated whether a rule applies or not, so those that could stop the program stay.
+    fn rules(&self, attrs: &mut Vec<Attr>, rules: &mut Vec<Rule>) {
+        let mut earlier: Vec<PropId> = Vec::new();
+        rules.retain_mut(|rule| {
+            let known = self
+                .condition(&mut rule.cond)
+                .filter(|_| self.is_quiet(&rule.cond));
+            if known == Some(false) && rule.attrs.iter().all(|a| self.droppable(&a.value)) {
+                return false;
+            }
+            // One that is `none` leaves the property to what is below it.
+            let sets =
+                |a: &Attr| !matches!(self.program.types.get(a.value.expr.ty), Ty::Optional(_));
+            let replaces = |a: &Attr| {
+                let mut old = attrs.iter().filter(|old| old.prop == a.prop);
+                old.all(|old| self.droppable(&old.value))
+            };
+            let free = |a: &Attr| sets(a) && replaces(a) && !earlier.contains(&a.prop);
+            if known == Some(true) && rule.attrs.iter().all(free) {
+                for attr in rule.attrs.drain(..) {
+                    match attrs.iter_mut().find(|a| a.prop == attr.prop) {
+                        Some(old) => *old = attr,
+                        None => attrs.push(attr),
+                    }
+                }
+                return false;
+            }
+            if known == Some(true) {
+                let span = rule
+                    .attrs
+                    .first()
+                    .map_or_else(Default::default, |a| a.value.expr.span);
+                rule.cond = StyleCond::Code(Code::constant(boolean(true, span)));
+            }
+            earlier.extend(rule.attrs.iter().map(|a| a.prop));
+            true
+        });
+    }
+
+    fn droppable(&self, code: &Code) -> bool {
+        self.facts
+            .droppable(self.program, Some(self.comp), &code.expr)
+    }
+
+    /// Whether evaluating a condition can't be noticed.
+    fn is_quiet(&self, cond: &StyleCond) -> bool {
+        match cond {
+            StyleCond::Code(code) => self.droppable(code),
+            StyleCond::Not(cond) => self.is_quiet(cond),
+            StyleCond::All(all) | StyleCond::Any(all) => all.iter().all(|c| self.is_quiet(c)),
+            _ => true,
+        }
+    }
+
+    /// Simplifies a condition. Says whether it always or never holds.
+    fn condition(&self, cond: &mut StyleCond) -> Option<bool> {
+        // `decides` is what one part has to be so that the others don't matter.
+        let (parts, decides) = match cond {
+            StyleCond::Code(code) => return as_bool(&code.expr),
+            StyleCond::Not(inner) => return self.condition(inner).map(|known| !known),
+            StyleCond::All(all) => (all, false),
+            StyleCond::Any(any) => (any, true),
+            _ => return None,
+        };
+        let mut decided = false;
+        let mut open = false;
+        parts.retain_mut(|c| {
+            let known = self.condition(c);
+            decided |= known == Some(decides);
+            open |= known.is_none();
+            known.is_none() || known == Some(decides) || !self.is_quiet(c)
+        });
+        if decided {
+            return Some(decides);
+        }
+        if !open {
+            return Some(!decides);
+        }
+        if parts.len() == 1 {
+            *cond = parts.remove(0);
+        }
+        None
+    }
+}

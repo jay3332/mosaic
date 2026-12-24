@@ -1,0 +1,441 @@
+//! Evaluates what is constant as a whole: module constants, tokens in every theme, and codes of views.
+
+use std::cell::{Cell, RefCell};
+use std::collections::HashMap;
+
+use mosaic_base::{BitSet, Idx};
+
+use super::eval::Eval;
+use super::shape::binds_cells;
+use super::value::{Value, from_expr, is_constant, to_expr};
+use super::{Budget, OptLevel, OptOptions};
+use crate::{
+    Attr, Code, Component, Conversion, Expr, ExprKind, FuncBody, FuncId, GlobalId, Pattern,
+    Program, Spec, Token, TokenId, TyId, mono, print,
+    visit::{Visitor, VisitorMut, read, write},
+};
+
+/// Largest constant that is written down as data.
+const LARGEST: usize = 50_000;
+
+/// Values that are the same wherever they are used.
+pub(super) struct Constants {
+    /// By [`GlobalId`].
+    pub globals: Vec<Option<Value>>,
+    /// Tokens with the same value in every theme, by [`TokenId`].
+    pub tokens: Vec<Option<Value>>,
+}
+
+impl Constants {
+    /// Evaluates everything that is constant and writes the results into the program.
+    pub fn fold(program: &mut Program, options: &OptOptions, left: &Cell<u64>) -> Self {
+        let work = Work {
+            steps: options.steps,
+            left,
+        };
+        let globals = fold_globals(program, &work);
+        let themes = fold_themes(program, &globals, &work);
+        let count = program.tokens.len();
+        // An exploration can change tokens.
+        let fixed =
+            options.level == OptLevel::Release && program.explores.is_empty() && !themes.is_empty();
+        let mut tokens = vec![None; count];
+        if fixed {
+            for (i, token) in tokens.iter_mut().enumerate() {
+                let first = themes[0][i].as_ref().filter(|v| v.is_data());
+                let everywhere = |v: &&Value| {
+                    themes
+                        .iter()
+                        .all(|t| t[i].as_ref().is_some_and(|w| w.same(v)))
+                };
+                *token = first.filter(everywhere).cloned();
+            }
+        }
+        let mut constants = Self { globals, tokens };
+        let mut folder = Folder {
+            constants: &constants,
+            work: &work,
+            themes: &themes,
+            most: match options.level {
+                OptLevel::Release => Budget::new(options.favor).value,
+                _ => 256,
+            },
+            derived: HashMap::new(),
+            new: Vec::new(),
+            count,
+        };
+        for id in program.comps.indices() {
+            let empty = mono::empty_component(&program.comps[id]);
+            let mut comp = std::mem::replace(&mut program.comps[id], empty);
+            InComponent {
+                program,
+                folder: &mut folder,
+            }
+            .component(&mut comp);
+            program.comps[id] = comp;
+        }
+        let new = folder.new;
+        for (i, (expr, values)) in new.into_iter().enumerate() {
+            let (ty, span) = (expr.ty, expr.span);
+            for (theme, value) in program.themes.iter_mut().zip(values) {
+                theme.values.push(value);
+                theme.spans.push(span);
+            }
+            program.tokens.push(Token {
+                name: format!("derived.{}", count + i).as_str().into(),
+                ty,
+                derived: Some(expr),
+            });
+            constants.tokens.push(None);
+        }
+        constants
+    }
+}
+
+struct Work<'a> {
+    steps: u64,
+    left: &'a Cell<u64>,
+}
+
+impl Work<'_> {
+    fn eval(
+        &self,
+        program: &Program,
+        globals: &[Option<Value>],
+        tokens: Option<&dyn Fn(TokenId) -> Option<Value>>,
+        locals: usize,
+        e: &Expr,
+    ) -> Option<Value> {
+        let fuel = self.steps.min(self.left.get());
+        let mut eval = Eval::new(program, globals, fuel);
+        eval.tokens = tokens;
+        let value = eval.run(e, &mut vec![None; locals]).ok();
+        self.left
+            .set(self.left.get().saturating_sub(fuel - eval.fuel));
+        value
+    }
+}
+
+/// Evaluates module constants, each after those it needs.
+fn fold_globals(program: &mut Program, work: &Work<'_>) -> Vec<Option<Value>> {
+    let mut values = vec![None; program.globals.len()];
+    for id in global_order(program) {
+        let code = &program.globals[id].value;
+        let value = if is_constant(&code.expr) {
+            from_expr(program, &code.expr)
+        } else {
+            work.eval(program, &values, None, code.locals.len(), &code.expr)
+        };
+        let Some(value) = value else { continue };
+        if !is_constant(&code.expr) && value.size(LARGEST).is_some() {
+            let written = to_expr(program, &value, program.globals[id].ty, code.expr.span);
+            if let Some(e) = written {
+                program.globals[id].value = Code::constant(e);
+            }
+        }
+        // Function values are only good in the code that they were made for.
+        if value.is_data() {
+            values[id.index()] = Some(value);
+        }
+    }
+    values
+}
+
+/// Constants, each after those it uses, directly or through functions.
+fn global_order(program: &Program) -> Vec<GlobalId> {
+    #[derive(Clone, Copy)]
+    enum Node {
+        Global(GlobalId),
+        Func(FuncId),
+    }
+    #[derive(Default)]
+    struct Used(Vec<Node>);
+    impl Visitor for Used {
+        fn global_id(&mut self, id: &GlobalId) {
+            self.0.push(Node::Global(*id));
+        }
+        fn func_id(&mut self, id: &FuncId, _: Option<&Vec<TyId>>) {
+            self.0.push(Node::Func(*id));
+        }
+        fn refined_id(&mut self, _: &crate::RefinedId) {}
+    }
+    let used = |node: Node| {
+        let mut used = Used::default();
+        match node {
+            Node::Global(id) => used.expr(&program.globals[id].value.expr),
+            Node::Func(id) => {
+                if let FuncBody::Expr(body) = &program.funcs[id].body {
+                    used.expr(body);
+                }
+            }
+        }
+        used.0
+    };
+    let (mut globals, mut funcs) = (BitSet::new(), BitSet::new());
+    let mut order = Vec::with_capacity(program.globals.len());
+    for root in program.globals.indices() {
+        if !globals.insert(root.index()) {
+            continue;
+        }
+        let mut work = vec![(Node::Global(root), used(Node::Global(root)))];
+        while let Some((node, next)) = work.last_mut() {
+            match next.pop() {
+                Some(next) => {
+                    let new = match next {
+                        Node::Global(id) => globals.insert(id.index()),
+                        Node::Func(id) => funcs.insert(id.index()),
+                    };
+                    if new {
+                        let inner = used(next);
+                        work.push((next, inner));
+                    }
+                }
+                None => {
+                    if let Node::Global(id) = node {
+                        order.push(*id);
+                    }
+                    work.pop();
+                }
+            }
+        }
+    }
+    order
+}
+
+/// Values of tokens by theme and token.
+type Themes = Vec<Vec<Option<Value>>>;
+
+/// Evaluates every token in every theme.
+fn fold_themes(program: &mut Program, globals: &[Option<Value>], work: &Work<'_>) -> Themes {
+    /// A token whose value was looked for, and found or not.
+    type Seen = Option<Option<Value>>;
+    struct Theme<'a> {
+        program: &'a Program,
+        values: &'a [Expr],
+        globals: &'a [Option<Value>],
+        work: &'a Work<'a>,
+        seen: RefCell<Vec<Seen>>,
+    }
+    impl Theme<'_> {
+        fn value(&self, id: TokenId) -> Option<Value> {
+            if let Some(seen) = &self.seen.borrow()[id.index()] {
+                return seen.clone();
+            }
+            // One that needs itself is an error of the program, and must not hang here.
+            self.seen.borrow_mut()[id.index()] = Some(None);
+            let e = self.values.get(id.index())?;
+            let tokens = |id| self.value(id);
+            let value = self
+                .work
+                .eval(self.program, self.globals, Some(&tokens), 0, e);
+            self.seen.borrow_mut()[id.index()] = Some(value.clone());
+            value
+        }
+    }
+    let mut themes = Vec::with_capacity(program.themes.len());
+    for id in program.themes.indices() {
+        let theme = Theme {
+            program,
+            values: &program.themes[id].values.raw,
+            globals,
+            work,
+            seen: RefCell::new(vec![None; program.tokens.len()]),
+        };
+        let values: Vec<Option<Value>> = program.tokens.indices().map(|t| theme.value(t)).collect();
+        let written: Vec<Option<Expr>> = (values.iter().zip(theme.values))
+            .map(|(value, e)| match value {
+                Some(value) if !is_constant(e) => {
+                    value.size(LARGEST)?;
+                    to_expr(program, value, e.ty, e.span)
+                }
+                _ => None,
+            })
+            .collect();
+        for (e, new) in program.themes[id].values.iter_mut().zip(written) {
+            if let Some(new) = new {
+                *e = new;
+            }
+        }
+        themes.push(values);
+    }
+    themes
+}
+
+/// A new token: what it is made from, and its value in every theme.
+type NewToken = (Expr, Vec<Expr>);
+
+struct Folder<'a> {
+    constants: &'a Constants,
+    work: &'a Work<'a>,
+    themes: &'a Themes,
+    /// Largest value to write down in place of a computation.
+    most: usize,
+    /// Tokens made so far, by what they are made from and their type.
+    derived: HashMap<(String, TyId), TokenId>,
+    new: Vec<NewToken>,
+    /// Number of tokens the program had.
+    count: usize,
+}
+
+struct InComponent<'p, 'f, 'a> {
+    program: &'p Program,
+    folder: &'f mut Folder<'a>,
+}
+
+/// What an expression depends on.
+#[derive(Default)]
+struct Needs {
+    tokens: bool,
+    /// Something only known while running, or in some place.
+    others: bool,
+}
+
+impl Visitor for Needs {
+    fn token_id(&mut self, _: &TokenId) {
+        self.tokens = true;
+    }
+    fn local(&mut self, _: &crate::LocalId) {
+        self.others = true;
+    }
+    fn cell(&mut self, _: &crate::CellId) {
+        self.others = true;
+    }
+    fn expr(&mut self, e: &Expr) {
+        self.others |= matches!(
+            e.kind,
+            ExprKind::ServiceCell(..)
+                | ExprKind::CallService(..)
+                | ExprKind::ViewBlock(_)
+                | ExprKind::MakeView(_)
+                | ExprKind::MakeService(..)
+                | ExprKind::Emit(..)
+                | ExprKind::Closure(..)
+        );
+        if !self.others {
+            read::walk_expr(self, e);
+        }
+    }
+}
+
+/// Whether a test in this expression sets cells of a block, which needs it to stay even when it never holds.
+fn sets_cells(e: &Expr) -> bool {
+    struct Sets(bool);
+    impl Visitor for Sets {
+        fn pattern(&mut self, p: &Pattern) {
+            self.0 |= binds_cells(p);
+        }
+    }
+    let mut sets = Sets(false);
+    sets.expr(e);
+    sets.0
+}
+
+impl InComponent<'_, '_, '_> {
+    /// Replaces a whole code by its value.
+    fn fold(&mut self, code: &mut Code) -> bool {
+        if is_constant(&code.expr) || !code.deps.is_empty() || sets_cells(&code.expr) {
+            return false;
+        }
+        let constants = self.folder.constants;
+        let tokens = |id: TokenId| constants.tokens.get(id.index()).cloned().flatten();
+        let value = self.folder.work.eval(
+            self.program,
+            &constants.globals,
+            Some(&tokens),
+            code.locals.len(),
+            &code.expr,
+        );
+        let Some(value) = value.filter(|v| v.size(self.folder.most).is_some() && v.is_data())
+        else {
+            return false;
+        };
+        let Some(e) = to_expr(self.program, &value, code.expr.ty, code.expr.span) else {
+            return false;
+        };
+        *code = Code::constant(e);
+        true
+    }
+
+    /// Replaces an expression that only needs tokens by a token of its own.
+    fn derive(&mut self, e: &mut Expr) -> bool {
+        let mut needs = Needs::default();
+        needs.expr(e);
+        if !needs.tokens || needs.others || matches!(e.kind, ExprKind::Token(_)) {
+            return false;
+        }
+        let key = (
+            print::expr(self.program, None, &mosaic_base::IndexVec::new(), e),
+            e.ty,
+        );
+        if let Some(id) = self.folder.derived.get(&key) {
+            e.kind = ExprKind::Token(*id);
+            return true;
+        }
+        let globals = &self.folder.constants.globals;
+        let mut values = Vec::with_capacity(self.folder.themes.len());
+        for theme in self.folder.themes {
+            let tokens = |id: TokenId| theme.get(id.index()).cloned().flatten();
+            let value = (self.folder.work).eval(self.program, globals, Some(&tokens), 0, e);
+            let value = value
+                .filter(|v| v.is_data() && v.size(LARGEST).is_some())
+                .and_then(|v| to_expr(self.program, &v, e.ty, e.span));
+            match value {
+                Some(value) => values.push(value),
+                None => return false,
+            }
+        }
+        if values.is_empty() {
+            return false;
+        }
+        let id = TokenId::new(self.folder.count + self.folder.new.len());
+        let from = std::mem::replace(&mut e.kind, ExprKind::Token(id));
+        self.folder.new.push((
+            Expr {
+                kind: from,
+                ..e.clone()
+            },
+            values,
+        ));
+        self.folder.derived.insert(key, id);
+        true
+    }
+}
+
+impl VisitorMut for InComponent<'_, '_, '_> {
+    fn code(&mut self, code: &mut Code) {
+        self.fold(code);
+    }
+
+    fn attr(&mut self, attr: &mut Attr) {
+        let code = &mut attr.value;
+        if !self.fold(code) && !self.derive(&mut code.expr) {
+            Parts(self).expr(&mut code.expr);
+        }
+    }
+
+    fn spec(&mut self, _: &mut Spec) {}
+
+    fn component(&mut self, comp: &mut Component) {
+        write::walk_component(self, comp);
+    }
+}
+
+/// Derives tokens from parts of an expression that also depends on other things. Only for parts that take work: making an optional of
+/// a token doesn't.
+struct Parts<'b, 'p, 'f, 'a>(&'b mut InComponent<'p, 'f, 'a>);
+
+impl VisitorMut for Parts<'_, '_, '_, '_> {
+    fn expr(&mut self, e: &mut Expr) {
+        let works = match &e.kind {
+            ExprKind::Call(..)
+            | ExprKind::Binary(..)
+            | ExprKind::Unary(..)
+            | ExprKind::Concat(_) => true,
+            ExprKind::Convert(c, _) => matches!(c, Conversion::ToString),
+            _ => false,
+        };
+        if !works || !self.0.derive(e) {
+            write::walk_expr(self, e);
+        }
+    }
+}

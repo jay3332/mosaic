@@ -4,8 +4,8 @@ use mosaic_base::{BitSet, Diagnostic, IndexVec, Span};
 
 use super::{Args, Mono};
 use crate::{
-    Arm, BinaryOp, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId,
-    Pattern, TraitId, Ty, TyId, TypeTable, print,
+    Arm, BinaryOp, Conversion, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId, Pattern,
+    TraitId, Ty, TyId, TypeTable, print,
 };
 
 /// An implementation by its place in [`crate::Program::impls`], with what its type parameters are.
@@ -80,7 +80,8 @@ impl Mono<'_> {
                 .map(|g| g.bounds.clone())
                 .collect();
             let mut bound = vec![None; bounds.len()];
-            if !self.unify(pattern, ty, &mut bound) || !self.unify_all(&patterns, args, &mut bound) {
+            if !self.unify(pattern, ty, &mut bound) || !self.unify_all(&patterns, args, &mut bound)
+            {
                 continue;
             }
             let Some(params) = bound.into_iter().collect::<Option<Vec<TyId>>>() else {
@@ -90,17 +91,26 @@ impl Mono<'_> {
                 params,
                 self_ty: None,
             };
-            let holds = env.params.clone().iter().zip(&bounds).all(|(param, bounds)| {
-                bounds.iter().all(|(of, args)| {
-                    let args: Vec<TyId> = args
-                        .iter()
-                        .map(|a| self.ty(*a, &env, Span::default()))
-                        .collect();
-                    self.implements(*of, &args, *param)
-                })
-            });
+            let holds = env
+                .params
+                .clone()
+                .iter()
+                .zip(&bounds)
+                .all(|(param, bounds)| {
+                    bounds.iter().all(|(of, args)| {
+                        let args: Vec<TyId> = args
+                            .iter()
+                            .map(|a| self.ty(*a, &env, Span::default()))
+                            .collect();
+                        self.implements(*of, &args, *param)
+                    })
+                });
             // `extend List<string>` is meant before `extend<T> List<T>`.
-            if holds && best.as_ref().is_none_or(|(_, b)| env.params.len() < b.len()) {
+            if holds
+                && best
+                    .as_ref()
+                    .is_none_or(|(_, b)| env.params.len() < b.len())
+            {
                 best = Some((index, env.params));
             }
         }
@@ -127,17 +137,14 @@ impl Mono<'_> {
     }
 
     fn has_built_in(&self, of: TraitId, ty: &Ty) -> bool {
-        let known = matches!(self.old.traits[of].name.as_str(), "Comparable" | "Describable");
+        let known = matches!(
+            self.old.traits[of].name.as_str(),
+            "Comparable" | "Describable"
+        );
         known
             && matches!(
                 ty,
-                Ty::Int(_)
-                    | Ty::Float
-                    | Ty::Float32
-                    | Ty::Dim(_)
-                    | Ty::Str
-                    | Ty::Char
-                    | Ty::Bool
+                Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) | Ty::Str | Ty::Char | Ty::Bool
             )
     }
 
@@ -197,7 +204,10 @@ impl Mono<'_> {
                     e(kind, TypeTable::FLOAT)
                 };
                 let (func, _) = self.implementation(of, &[], 0, TypeTable::FLOAT, &[], at);
-                e(ExprKind::Call(func, Vec::new(), vec![wide(0), wide(1)]), ret)
+                e(
+                    ExprKind::Call(func, Vec::new(), vec![wide(0), wide(1)]),
+                    ret,
+                )
             }
             (_, true) => {
                 let test = |op, then, or_else| {

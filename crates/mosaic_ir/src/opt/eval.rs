@@ -8,10 +8,9 @@ use std::rc::Rc;
 use super::intrinsic;
 use super::value::{Value, from_const, is_set};
 use crate::{
-    BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, IntTy, Iter,
-    Pattern, PatternVar, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind, Ty, TyId, UnaryOp,
-    const_intrinsics as c,
-    types_util::underlying,
+    BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, IntTy, Iter, Pattern,
+    PatternVar, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind, Ty, TyId, UnaryOp,
+    const_intrinsics as c, types_util::underlying,
 };
 
 /// Why there is no value.
@@ -203,10 +202,10 @@ impl<'a> Eval<'a> {
                 for (k, v) in entries {
                     let key = self.expr(k, locals)?;
                     let value = self.expr(v, locals)?;
-                    if self.find_key(&map, &key)?.is_some() {
-                        return Err(Stop::Unknown);
+                    match self.find_key(&map, &key)? {
+                        Some(known) => map[known].1 = value,
+                        None => map.push((key, value)),
                     }
-                    map.push((key, value));
                 }
                 Value::Map(Rc::new(map))
             }
@@ -311,11 +310,14 @@ impl<'a> Eval<'a> {
                 return Ok(Value::Bool(same == (op == Eq)));
             }
             Lt | Le | Gt | Ge => {
-                return Value::compares(op, a, b).map(Value::Bool).ok_or(Stop::Unknown);
+                return Value::compares(op, a, b)
+                    .map(Value::Bool)
+                    .ok_or(Stop::Unknown);
             }
             _ => {}
         }
-        let trap = |r: std::result::Result<i128, c::Stop>| r.map(Value::Int).map_err(|_| Stop::Trap);
+        let trap =
+            |r: std::result::Result<i128, c::Stop>| r.map(Value::Int).map_err(|_| Stop::Trap);
         match (a, b, program.types.get(ty)) {
             (Value::Int(a), Value::Int(b), Ty::Int(ty)) => trap(c::int_op(op, *ty, *a, *b)),
             (Value::Int(a), Value::Int(b), Ty::Dim(Dim::Bytes)) => match op {
@@ -437,7 +439,7 @@ impl<'a> Eval<'a> {
         body: &Expr,
         locals: &mut Locals,
     ) -> Result<()> {
-        let mut run = |eval: &mut Self, item: Value, locals: &mut Locals| {
+        let run = |eval: &mut Self, item: Value, locals: &mut Locals| {
             if !eval.pattern(pattern, &item, locals)? {
                 return Err(Stop::Unknown);
             }
@@ -498,7 +500,11 @@ impl<'a> Eval<'a> {
                 value.equals(&constant).ok_or(Stop::Unknown)?
             }
             (Pattern::Range(low, high, exclusive), value) => {
-                let below = if *exclusive { BinaryOp::Lt } else { BinaryOp::Le };
+                let below = if *exclusive {
+                    BinaryOp::Lt
+                } else {
+                    BinaryOp::Le
+                };
                 let low = Value::compares(BinaryOp::Le, &pattern_const(low)?, value);
                 let high = Value::compares(below, value, &pattern_const(high)?);
                 low.zip(high).map(|(a, b)| a && b).ok_or(Stop::Unknown)?
@@ -509,7 +515,9 @@ impl<'a> Eval<'a> {
             (Pattern::None, Value::None) => true,
             (Pattern::None, Value::Some(_)) | (Pattern::Some(_), Value::None) => false,
             (Pattern::Some(part), Value::Some(value)) => self.pattern(part, value, locals)?,
-            (Pattern::Tuple(parts), Value::Parts(values)) => self.patterns(parts, values, locals)?,
+            (Pattern::Tuple(parts), Value::Parts(values)) => {
+                self.patterns(parts, values, locals)?
+            }
             (Pattern::Or(parts), value) => {
                 for part in parts {
                     if self.pattern(part, value, locals)? {
@@ -631,22 +639,24 @@ fn in_order(program: &Program, ty: TyId, seen: &mut Vec<TyId>) -> bool {
     if seen.contains(&ty) {
         return true;
     }
-    let mut all = |parts: &mut dyn Iterator<Item = TyId>| {
-        seen.push(ty);
-        parts.all(|part| in_order(program, part, seen))
-    };
-    match program.types.get(ty) {
-        Ty::Map(..) | Ty::Set(_) | Ty::Func { .. } => false,
-        Ty::Optional(t) | Ty::List(t) => all(&mut std::iter::once(*t)),
-        Ty::Tuple(ts) => all(&mut ts.iter().copied()),
-        Ty::Struct(id, _) => all(&mut program.structs[*id].fields.iter().map(|f| f.ty)),
+    let parts: Vec<TyId> = match program.types.get(ty) {
+        Ty::Map(..) | Ty::Set(_) | Ty::Func { .. } => return false,
+        Ty::Optional(t) | Ty::List(t) => vec![*t],
+        Ty::Tuple(ts) => ts.clone(),
+        Ty::Struct(id, _) => program.structs[*id].fields.iter().map(|f| f.ty).collect(),
         Ty::Enum(id, _) => {
             let cases = &program.enums[*id].cases;
-            all(&mut cases.iter().flat_map(|c| &c.payload).map(|(_, ty)| *ty))
+            cases
+                .iter()
+                .flat_map(|c| &c.payload)
+                .map(|(_, ty)| *ty)
+                .collect()
         }
-        Ty::Refined(id) => all(&mut std::iter::once(program.refined[*id].base)),
-        _ => true,
-    }
+        Ty::Refined(id) => vec![program.refined[*id].base],
+        _ => return true,
+    };
+    seen.push(ty);
+    parts.into_iter().all(|part| in_order(program, part, seen))
 }
 
 /// The value of a constant in a pattern. Its type isn't written down, so one that `float32` would round isn't known.

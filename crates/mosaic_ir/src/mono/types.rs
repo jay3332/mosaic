@@ -216,9 +216,7 @@ impl Mono<'_> {
             Ty::Optional(t) | Ty::List(t) | Ty::Set(t) | Ty::Task(t) => all(&[*t]),
             Ty::Map(k, v) => all(&[*k, *v]),
             Ty::Tuple(ts) => all(ts),
-            Ty::Func { params, ret, .. } => {
-                Extent::around([all(params), self.extent(*ret)])
-            }
+            Ty::Func { params, ret, .. } => Extent::around([all(params), self.extent(*ret)]),
             Ty::Struct(id, _) => self.origins.structs[*id].2,
             Ty::Enum(id, _) => self.origins.enums[*id].2,
             _ => Extent { depth: 1, size: 1 },
@@ -235,7 +233,9 @@ impl Mono<'_> {
         if extent.depth <= MOST_NESTED && extent.size <= LARGEST {
             return true;
         }
-        let mut example = params.first().map_or_else(String::new, |p| print::ty(&self.new, *p));
+        let mut example = params
+            .first()
+            .map_or_else(String::new, |p| print::ty(&self.new, *p));
         if let Some((end, _)) = example.char_indices().nth(60) {
             example.truncate(end);
             example.push('…');

@@ -31,6 +31,7 @@ pub mod expr;
 pub mod intrinsics;
 pub mod math;
 pub mod mono;
+pub mod opt;
 pub mod print;
 pub mod types;
 mod types_util;

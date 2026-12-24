@@ -341,11 +341,7 @@ struct Scan<'a> {
 }
 
 impl<'a> Scan<'a> {
-    fn new(
-        program: &'a Program,
-        comp: Option<CompId>,
-        cells: &IndexVec<CompId, usize>,
-    ) -> Self {
+    fn new(program: &'a Program, comp: Option<CompId>, cells: &IndexVec<CompId, usize>) -> Self {
         Self {
             program,
             comp,
@@ -452,10 +448,9 @@ impl Visitor for Scan<'_> {
             ExprKind::Reload(cell) => {
                 self.direct.writes.insert(cell.0 as usize);
             }
-            ExprKind::Emit(..)
-            | ExprKind::Await(_)
-            | ExprKind::Spawn(_)
-            | ExprKind::Render(_) => self.direct.impure = true,
+            ExprKind::Emit(..) | ExprKind::Await(_) | ExprKind::Spawn(_) | ExprKind::Render(_) => {
+                self.direct.impure = true
+            }
             _ => {}
         }
         read::walk_expr(self, e);

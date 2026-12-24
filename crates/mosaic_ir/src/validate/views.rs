@@ -3,7 +3,11 @@
 use mosaic_abi::{EventId, NodeKind, ValueKind};
 use mosaic_base::Idx;
 
-use super::{Stage, Validator, code::{At, Want, param_types}, repeated};
+use super::{
+    Stage, Validator,
+    code::{At, Want, param_types},
+    repeated,
+};
 use crate::{
     Attr, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Dim,
     Handler, HandlerEvent, Implements, Node, Rule, StyleCond, Ty, TyId, TypeTable, View,
@@ -22,7 +26,9 @@ impl<'a> Validator<'a> {
             "still has type parameters".into()
         });
         if c.blocks.is_empty() {
-            self.ensure(!matches!(c.kind, CompKind::View), || "has no root block".into());
+            self.ensure(!matches!(c.kind, CompKind::View), || {
+                "has no root block".into()
+            });
         } else if !self.blocks(c) {
             return;
         }
@@ -39,21 +45,35 @@ impl<'a> Validator<'a> {
         if let Some(implements) = &c.implements {
             self.implements(id, c, implements);
         }
-        let spec = At { spec: true, block: Some(BlockId(0)), ..at };
+        let spec = At {
+            spec: true,
+            block: Some(BlockId(0)),
+            ..at
+        };
         for s in &c.specs {
-            for code in s.givens.iter().chain(&s.asserts).chain(s.budgets.iter().map(|(c, _)| c)) {
+            for code in s
+                .givens
+                .iter()
+                .chain(&s.asserts)
+                .chain(s.budgets.iter().map(|(c, _)| c))
+            {
                 self.code(spec, code, TypeTable::BOOL);
             }
         }
         let mut shown = Shown(vec![0; c.blocks.len()]);
         for (block, decl) in c.blocks.iter_enumerated() {
-            let at = At { block: Some(block), ..at };
+            let at = At {
+                block: Some(block),
+                ..at
+            };
             for view in &decl.views {
                 self.view(at, view, &mut shown);
             }
         }
         for (block, times) in shown.0.iter().enumerate().skip(1) {
-            self.ensure(*times <= 1, || format!("block {block} is shown by {times} views"));
+            self.ensure(*times <= 1, || {
+                format!("block {block} is shown by {times} views")
+            });
         }
     }
 
@@ -62,9 +82,7 @@ impl<'a> Validator<'a> {
         let before = self.errors.len();
         for (id, block) in c.blocks.iter_enumerated() {
             match block.parent {
-                None => self.ensure(id == BlockId(0), || {
-                    format!("block {} has no parent", id.0)
-                }),
+                None => self.ensure(id == BlockId(0), || format!("block {} has no parent", id.0)),
                 Some(_) if id == BlockId(0) => self.error("the root block has a parent"),
                 Some(parent) => {
                     let mut at = parent;
@@ -89,7 +107,10 @@ impl<'a> Validator<'a> {
                             _ => false,
                         };
                     self.ensure(fits, || {
-                        format!("block {} lists cell `{}`, which isn't its own", id.0, decl.name)
+                        format!(
+                            "block {} lists cell `{}`, which isn't its own",
+                            id.0, decl.name
+                        )
                     });
                 }
             }
@@ -118,7 +139,10 @@ impl<'a> Validator<'a> {
             Some(_) => self.error(format!("member cell `{name}` is in a block")),
             None => self.ensure(!in_block, || format!("cell `{name}` has no block")),
         }
-        let at = At { block: cell.block, ..at };
+        let at = At {
+            block: cell.block,
+            ..at
+        };
         match &cell.kind {
             CellKind::Prop => {
                 let times = c.props.iter().filter(|p| p.cell == id).count();
@@ -137,7 +161,10 @@ impl<'a> Validator<'a> {
                         _ => false,
                     };
                     self.ensure(!later, || {
-                        format!("state `{name}` starts with `{}`, which has no value yet", other.name)
+                        format!(
+                            "state `{name}` starts with `{}`, which has no value yet",
+                            other.name
+                        )
                     });
                 }
             }
@@ -150,7 +177,10 @@ impl<'a> Validator<'a> {
                 let later = lets.and_then(|lets| lets.split(|l| *l == id).nth(1));
                 for other in later.into_iter().flatten() {
                     self.ensure(!code.deps.contains(other.index()), || {
-                        format!("`let {name}` uses `{}`, which comes after it", c.cells[*other].name)
+                        format!(
+                            "`let {name}` uses `{}`, which comes after it",
+                            c.cells[*other].name
+                        )
                     });
                 }
             }
@@ -174,11 +204,15 @@ impl<'a> Validator<'a> {
                             .is_none_or(|(value, _)| value == *inner),
                         _ => false,
                     };
-                self.ensure(fits, || format!("`{name}` isn't the last value of a `Load`"));
+                self.ensure(fits, || {
+                    format!("`{name}` isn't the last value of a `Load`")
+                });
             }
             CellKind::Context(context) => {
                 let ty = program.contexts[*context].ty;
-                self.ensure(cell.ty == ty, || format!("context `{name}` has another type"));
+                self.ensure(cell.ty == ty, || {
+                    format!("context `{name}` has another type")
+                });
             }
             CellKind::Service(service, i) => {
                 let service = &program.services[*service];
@@ -188,7 +222,9 @@ impl<'a> Validator<'a> {
                 });
             }
             CellKind::SelfWidth | CellKind::SelfHeight => {
-                self.ensure(cell.ty == TypeTable::PX, || format!("`{name}` isn't a length"));
+                self.ensure(cell.ty == TypeTable::PX, || {
+                    format!("`{name}` isn't a length")
+                });
             }
             CellKind::Environment(of) => {
                 let fits = match of.as_str() {
@@ -279,7 +315,9 @@ impl<'a> Validator<'a> {
             CompKind::Gesture { phase, phases } => {
                 let cell = &c.cells[*phase];
                 let fits = cell.ty == TypeTable::INT && matches!(cell.kind, CellKind::State(_));
-                self.ensure(fits, || "the phase isn't a number the gesture can change".into());
+                self.ensure(fits, || {
+                    "the phase isn't a number the gesture can change".into()
+                });
                 for handlers in phases {
                     self.handlers(at, None, handlers);
                 }
@@ -324,9 +362,14 @@ impl<'a> Validator<'a> {
 
     fn view(&mut self, at: At, view: &'a View, shown: &mut Shown) {
         let mut show = |v: &mut Self, block: BlockId| {
-            let parent = at.comp.and_then(|c| v.program.comps[c].blocks[block].parent);
+            let parent = at
+                .comp
+                .and_then(|c| v.program.comps[c].blocks[block].parent);
             v.ensure(parent == at.block, || {
-                format!("block {} is shown outside of the block it is nested in", block.0)
+                format!(
+                    "block {} is shown outside of the block it is nested in",
+                    block.0
+                )
             });
             shown.0[block.index()] += 1;
         };
@@ -353,7 +396,10 @@ impl<'a> Validator<'a> {
                     self.all_bound(at, *or_else, Vec::new());
                 }
                 // What the condition binds belongs to the branch.
-                let inside = At { block: Some(*then), ..at };
+                let inside = At {
+                    block: Some(*then),
+                    ..at
+                };
                 let bound = self.code(inside, cond, TypeTable::BOOL);
                 self.all_bound(at, *then, bound);
             }
@@ -362,7 +408,10 @@ impl<'a> Validator<'a> {
                 self.code(at, value, ty);
                 for arm in arms {
                     show(self, arm.body);
-                    let inside = At { block: Some(arm.body), ..at };
+                    let inside = At {
+                        block: Some(arm.body),
+                        ..at
+                    };
                     let bound = self.view_pattern(inside, &arm.pattern, ty);
                     self.all_bound(at, arm.body, bound);
                     if let Some(guard) = &arm.guard {
@@ -389,7 +438,10 @@ impl<'a> Validator<'a> {
                     (Some(_), _) => None,
                     (None, _) => self.item_type(ty),
                 };
-                let inside = At { block: Some(*body), ..at };
+                let inside = At {
+                    block: Some(*body),
+                    ..at
+                };
                 match item {
                     Some(item) => {
                         let bound = self.view_pattern(inside, pattern, item);
@@ -432,7 +484,10 @@ impl<'a> Validator<'a> {
         bound.sort_unstable();
         params.sort_unstable();
         self.ensure(bound == params, || {
-            format!("block {} has cells {params:?} but {bound:?} are set", block.0)
+            format!(
+                "block {} has cells {params:?} but {bound:?} are set",
+                block.0
+            )
         });
     }
 
@@ -511,14 +566,19 @@ impl<'a> Validator<'a> {
             let params = self.runs_in(handler.func, own, "handler");
             let f = &self.program.funcs[handler.func];
             if let Some((_, block)) = f.owner {
-                self.ensure(block == BlockId(0) || self.inside(own, at.block, block), || {
-                    format!("handler `{}` belongs to another block", f.name)
-                });
+                self.ensure(
+                    block == BlockId(0) || self.inside(own, at.block, block),
+                    || format!("handler `{}` belongs to another block", f.name),
+                );
             }
             match (handler.event, comp) {
                 (HandlerEvent::Scene(event), None) => {
                     self.ensure(self.scene_params(event, &params), || {
-                        format!("handler `{}` doesn't take what `{}` gives", f.name, event.name())
+                        format!(
+                            "handler `{}` doesn't take what `{}` gives",
+                            f.name,
+                            event.name()
+                        )
                     });
                     let ret = f.ret == TypeTable::VOID
                         || f.ret == TypeTable::NEVER
@@ -538,7 +598,10 @@ impl<'a> Validator<'a> {
                         && (event.params.iter().zip(&params))
                             .all(|((_, a), b)| matches(types, *a, env, *b));
                     self.ensure(fits, || {
-                        format!("handler `{}` doesn't take what `{}` gives", f.name, event.name)
+                        format!(
+                            "handler `{}` doesn't take what `{}` gives",
+                            f.name, event.name
+                        )
                     });
                 }
                 (event, _) => self.error(format!("{event:?} is handled in the wrong place")),
@@ -589,9 +652,10 @@ impl<'a> Validator<'a> {
     /// Checks everything about a use except its codes.
     pub(super) fn comp_use(&mut self, at: At, usage: &'a CompUse) {
         let decl = &self.program.comps[usage.comp];
-        self.ensure(self.stage != Stage::Mono || usage.type_args.is_empty(), || {
-            format!("`{}` still has type arguments", decl.path)
-        });
+        self.ensure(
+            self.stage != Stage::Mono || usage.type_args.is_empty(),
+            || format!("`{}` still has type arguments", decl.path),
+        );
         let given: Vec<CellId> = usage.props.iter().map(|(cell, _)| *cell).collect();
         if let Some(problem) = self.given_props(usage.comp, &given) {
             self.error(problem);
@@ -617,7 +681,10 @@ impl<'a> Validator<'a> {
     pub(super) fn given_props(&self, comp: CompId, given: &[CellId]) -> Option<String> {
         let decl = &self.program.comps[comp];
         let name = |cell: CellId| decl.cells[cell].name;
-        if let Some(cell) = given.iter().find(|c| !decl.props.iter().any(|p| p.cell == **c)) {
+        if let Some(cell) = given
+            .iter()
+            .find(|c| !decl.props.iter().any(|p| p.cell == **c))
+        {
             return Some(format!("`{}` has no property `{}`", decl.path, name(*cell)));
         }
         if let Some(cell) = repeated(given.iter().copied()) {
@@ -625,7 +692,11 @@ impl<'a> Validator<'a> {
         }
         let missing = |p: &&crate::Prop| p.default.is_none() && !given.contains(&p.cell);
         let missing = decl.props.iter().find(missing)?;
-        Some(format!("`{}` needs property `{}`", decl.path, name(missing.cell)))
+        Some(format!(
+            "`{}` needs property `{}`",
+            decl.path,
+            name(missing.cell)
+        ))
     }
 
     fn use_codes(&mut self, at: At, usage: &'a CompUse) {

@@ -2,7 +2,7 @@
 //!
 //! [`Visitor`] reads and [`VisitorMut`] changes. Both come from one definition, so they always visit the same things in
 //! the same order. Implement the methods you care about; each default goes on into the children, so call the matching
-//! `walk_*` function (from [`read`] or [`write`]) in an override to continue inside.
+//! `walk_*` function (from [`read`] or [`mod@write`]) in an override to continue inside.
 //!
 //! Every mention of an id goes through a hook (`ty`, `local`, `cell`, `func`, …), which makes renumbering passes short:
 //! override the hook and walk the program.
@@ -50,7 +50,7 @@ macro_rules! visitor {
                 /// A set of cells of the component being walked: dependencies, reads and writes.
                 fn cells(&mut self, set: &$($m)? BitSet) {}
                 /// A cell of another component, such as a property being given a value. `comp` is that component's id before
-                /// the [`Self::comp`] hook ran.
+                /// the [`Self::comp_id`] hook ran.
                 fn foreign_cell(&mut self, comp: CompId, id: &$($m)? CellId) {}
                 /// A block of the component being walked.
                 fn block_id(&mut self, id: &$($m)? BlockId) {}

@@ -237,21 +237,10 @@ impl Builder {
     }
     /// Adds a `state` cell.
     pub fn state(&mut self, comp: CompId, name: &str, value: Expr) -> CellId {
-        self.cell(
-            comp,
-            name,
-            value.ty,
-            CellKind::State(Code::constant(value)),
-        )
+        self.cell(comp, name, value.ty, CellKind::State(Code::constant(value)))
     }
     /// Adds a property.
-    pub fn prop(
-        &mut self,
-        comp: CompId,
-        name: &str,
-        ty: TyId,
-        default: Option<Expr>,
-    ) -> CellId {
+    pub fn prop(&mut self, comp: CompId, name: &str, ty: TyId, default: Option<Expr>) -> CellId {
         let cell = self.cell(comp, name, ty, CellKind::Prop);
         self.program.comps[comp].props.push(Prop {
             cell,
@@ -468,12 +457,9 @@ pub fn cell(id: CellId, ty: TyId) -> Expr {
 /// A two-sided operator. The type follows from the operator and the left side.
 pub fn binary(op: BinaryOp, a: Expr, b: Expr) -> Expr {
     let ty = match op {
-        BinaryOp::Eq
-        | BinaryOp::Ne
-        | BinaryOp::Lt
-        | BinaryOp::Le
-        | BinaryOp::Gt
-        | BinaryOp::Ge => TypeTable::BOOL,
+        BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge => {
+            TypeTable::BOOL
+        }
         BinaryOp::Div
             if a.ty == b.ty && (TypeTable::PX.0..=TypeTable::BYTES.0).contains(&a.ty.0) =>
         {

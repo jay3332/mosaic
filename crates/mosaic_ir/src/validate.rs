@@ -353,7 +353,9 @@ impl Visitor for Ids<'_, '_> {
     fn func(&mut self, func: &Func) {
         self.v.place = format!("function `{}#{}`", func.name, self.next_func);
         self.next_func += 1;
-        let owner = func.owner.and_then(|(comp, _)| self.v.program.comps.get(comp));
+        let owner = func
+            .owner
+            .and_then(|(comp, _)| self.v.program.comps.get(comp));
         // The owner's block is checked as a mention. Components without views have none, and own functions in block 0.
         self.cells = owner.map_or(0, |c| c.cells.len());
         self.blocks = owner.map_or(0, |c| c.blocks.len().max(1));

@@ -187,6 +187,13 @@ fn to_int(value: f64) -> Option<i32> {
         .then_some(value as i32)
 }
 
+/// `int64.from`: the value of a whole number in range. `-0.0` gives 0.
+pub fn int64_from_float(value: f64) -> Option<i64> {
+    // The greatest `int64` isn't a `float`; the next one is 2 to the power of 63.
+    let end = 9_223_372_036_854_775_808.0;
+    (value.floor() == value && (-end..end).contains(&value)).then_some(value as i64)
+}
+
 /// `int.from`: the same number as an `int`, or `None` (`none`) when it has a fraction, is out of range or isn't a number.
 pub fn int_from_float(value: f64) -> Option<i32> {
     to_int(value).filter(|i| f64::from(*i) == value)

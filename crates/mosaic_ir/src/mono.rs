@@ -28,8 +28,8 @@ use mosaic_base::{BitSet, Diagnostic, Idx, IndexVec, Span, Symbol};
 use crate::{
     App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, Extern,
     ExternFunc, ExternId, Func, FuncBody, FuncId, Global, GlobalId, JsonOp, Kernel, KernelId, Lang,
-    OpaqueId, Program, Refined, RefinedId, Service, ServiceId, Struct, StructId, Test, Token,
-    TyId, effects, visit::write,
+    OpaqueId, Program, Refined, RefinedId, Service, ServiceId, Struct, StructId, Test, Token, TyId,
+    effects, visit::write,
 };
 use rewrite::Rewrite;
 
@@ -106,7 +106,7 @@ pub fn mono_with(program: Program, options: &MonoOptions) -> Result<Program, Box
 /// What type parameters stand for in the copy being made.
 #[derive(Clone, Default, PartialEq, Eq, Hash)]
 struct Args {
-    /// Types in the new program, by [`Ty::Param`] number.
+    /// Types in the new program, by [`crate::Ty::Param`] number.
     params: Vec<TyId>,
     /// For default functions of traits.
     self_ty: Option<TyId>,
@@ -163,8 +163,11 @@ struct Mono<'a> {
     /// Structs whose fields' defaults are only needed when something is decoded.
     defaults: Vec<(StructId, StructId, Args)>,
     /// Which member functions a component had, for [`Component::funcs`].
-    members: Vec<(CompId, Args, Vec<(Symbol, FuncId)>)>,
+    members: Vec<(CompId, Args, Members)>,
 }
+
+/// Member functions by name, as in [`Component::funcs`].
+type Members = Vec<(Symbol, FuncId)>;
 
 /// Where types of the new program come from, with their type arguments, and how large they are.
 #[derive(Default)]
@@ -748,7 +751,7 @@ impl<'a> Mono<'a> {
 }
 
 /// A component with the name and place of another and nothing in it.
-fn empty_component(of: &Component) -> Component {
+pub(crate) fn empty_component(of: &Component) -> Component {
     Component {
         name: of.name,
         path: of.path,

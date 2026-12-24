@@ -1,5 +1,7 @@
 //! Values known while compiling.
 
+use std::collections::HashMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
@@ -65,11 +67,48 @@ impl Value {
             (Self::Color(a), Self::Color(b)) => Some(a == b),
             (Self::Parts(a), Self::Parts(b)) | (Self::List(a), Self::List(b)) => all(a, b),
             (Self::Variant(a, p), Self::Variant(b, q)) => {
-                if a == b { all(p, q) } else { Some(false) }
+                if a == b {
+                    all(p, q)
+                } else {
+                    Some(false)
+                }
             }
             (Self::Some(a), Self::Some(b)) => a.equals(b),
             (Self::Some(_), Self::None) | (Self::None, Self::Some(_)) => Some(false),
             _ => None,
+        }
+    }
+
+    /// Whether these can't be told apart, not even by the sign of a zero.
+    pub fn same(&self, other: &Self) -> bool {
+        let all =
+            |a: &[Self], b: &[Self]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same(b));
+        match (self, other) {
+            (Self::Float(a), Self::Float(b)) => a.to_bits() == b.to_bits(),
+            (Self::Parts(a), Self::Parts(b)) | (Self::List(a), Self::List(b)) => all(a, b),
+            (Self::Variant(a, p), Self::Variant(b, q)) => a == b && all(p, q),
+            (Self::Func(a, p), Self::Func(b, q)) => a == b && all(p, q),
+            (Self::Some(a), Self::Some(b)) => a.same(b),
+            (Self::Map(a), Self::Map(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .zip(b.iter())
+                        .all(|(a, b)| a.0.same(&b.0) && a.1.same(&b.1))
+            }
+            _ => self.equals(other) == Some(true),
+        }
+    }
+
+    /// Whether it holds no function values, and so means the same everywhere.
+    pub fn is_data(&self) -> bool {
+        match self {
+            Self::Func(..) => false,
+            Self::Parts(parts) | Self::Variant(_, parts) | Self::List(parts) => {
+                parts.iter().all(Self::is_data)
+            }
+            Self::Some(v) => v.is_data(),
+            Self::Map(entries) => entries.iter().all(|(k, v)| k.is_data() && v.is_data()),
+            _ => true,
         }
     }
 
@@ -96,6 +135,27 @@ impl Value {
             Self::Some(v) => v.is_plain_key(),
             _ => false,
         }
+    }
+
+    /// Hashes a plain key, the same for equal ones. Says whether it is one.
+    fn hash_plain(&self, hasher: &mut DefaultHasher) -> bool {
+        std::mem::discriminant(self).hash(hasher);
+        match self {
+            Self::Bool(b) => b.hash(hasher),
+            Self::Int(i) => i.hash(hasher),
+            Self::Char(c) => c.hash(hasher),
+            Self::Str(s) => s.hash(hasher),
+            Self::Color(c) => c.hash(hasher),
+            Self::None => {}
+            Self::Some(v) => return v.hash_plain(hasher),
+            Self::Parts(parts) => return parts.iter().all(|p| p.hash_plain(hasher)),
+            Self::Variant(case, parts) => {
+                case.hash(hasher);
+                return parts.iter().all(|p| p.hash_plain(hasher));
+            }
+            _ => return false,
+        }
+        true
     }
 
     /// How many expressions it takes to write this down, or `None` when it's more than `most`.
@@ -141,29 +201,57 @@ pub(super) fn from_expr(program: &Program, e: &Expr) -> Option<Value> {
         ExprKind::Closure(func, captures) => Value::Func(*func, Rc::new(all(captures)?)),
         ExprKind::List(items) => {
             let items = all(items)?;
-            if is_set(program, e.ty) && !all_different(&items) {
-                return None;
+            if is_set(program, e.ty) {
+                let firsts = firsts(&items)?;
+                let items = items.into_iter().zip(firsts).enumerate();
+                let kept = items.filter(|(i, (_, first))| i == first);
+                return Some(Value::list(kept.map(|(_, (item, _))| item).collect()));
             }
             Value::list(items)
         }
         ExprKind::Map(entries) => {
-            let keys: Vec<Value> = (entries.iter().map(|(k, _)| from_expr(k))).collect::<Option<_>>()?;
-            if !all_different(&keys) {
-                return None;
+            let keys: Vec<Value> =
+                (entries.iter().map(|(k, _)| from_expr(k))).collect::<Option<_>>()?;
+            let firsts = firsts(&keys)?;
+            // Where each one ended up.
+            let mut places = Vec::with_capacity(keys.len());
+            let mut map: Vec<(Value, Value)> = Vec::with_capacity(keys.len());
+            for (i, (key, (_, value))) in keys.into_iter().zip(entries).enumerate() {
+                let value = from_expr(value)?;
+                if firsts[i] == i {
+                    places.push(map.len());
+                    map.push((key, value));
+                } else {
+                    let place = places[firsts[i]];
+                    places.push(place);
+                    map[place].1 = value;
+                }
             }
-            let values = entries.iter().map(|(_, v)| from_expr(v));
-            let entries = keys.into_iter().zip(values).map(|(k, v)| Some((k, v?)));
-            Value::Map(Rc::new(entries.collect::<Option<_>>()?))
+            Value::Map(Rc::new(map))
         }
         _ => return None,
     })
 }
 
-/// Whether these can be the keys of a map: plain ones that all differ.
-fn all_different(keys: &[Value]) -> bool {
-    keys.iter().all(Value::is_plain_key)
-        && (keys.iter().enumerate())
-            .all(|(i, key)| keys[..i].iter().all(|k| k.equals(key) == Some(false)))
+/// For each key of a map or item of a set, the position of the first one equal to it. `None` when there is doubt about some.
+fn firsts(keys: &[Value]) -> Option<Vec<usize>> {
+    let mut known: HashMap<u64, Vec<usize>> = HashMap::with_capacity(keys.len());
+    let mut firsts = Vec::with_capacity(keys.len());
+    for (i, key) in keys.iter().enumerate() {
+        let mut hasher = DefaultHasher::new();
+        if !key.hash_plain(&mut hasher) {
+            return None;
+        }
+        let candidates = known.entry(hasher.finish()).or_default();
+        let first = candidates
+            .iter()
+            .find(|c| keys[**c].equals(key) == Some(true));
+        firsts.push(first.copied().unwrap_or(i));
+        if first.is_none() {
+            candidates.push(i);
+        }
+    }
+    Some(firsts)
 }
 
 pub(super) fn from_const(program: &Program, c: &Const, ty: TyId) -> Value {
@@ -239,8 +327,11 @@ pub(super) fn to_expr(program: &Program, value: &Value, ty: TyId, span: Span) ->
             e(ExprKind::Map(entries))
         }
         (Value::Func(func, captures), Ty::Func { .. }) => {
-            let types = program.funcs[*func].locals.raw.iter().map(|l| l.ty);
-            let captures = each(captures, &mut types.into_iter())?;
+            let locals = &program.funcs[*func].locals.raw;
+            if locals.len() < captures.len() {
+                return None;
+            }
+            let captures = each(captures, &mut locals.iter().map(|l| l.ty))?;
             e(ExprKind::Closure(*func, captures))
         }
         _ => None,
@@ -266,7 +357,9 @@ pub(super) fn is_constant(e: &Expr) -> bool {
         | ExprKind::Tuple(parts)
         | ExprKind::Variant(_, parts)
         | ExprKind::List(parts) => parts.iter().all(is_constant),
-        ExprKind::Map(entries) => entries.iter().all(|(k, v)| is_constant(k) && is_constant(v)),
+        ExprKind::Map(entries) => entries
+            .iter()
+            .all(|(k, v)| is_constant(k) && is_constant(v)),
         _ => false,
     }
 }

@@ -1,4 +1,28 @@
 //! Expressions and statements.
+//!
+//! # Order
+//!
+//! The parts of an expression are evaluated from left to right, each exactly once, before what the expression itself does. When something
+//! stops the program or leaves early, nothing after it happens. These need more words:
+//!
+//! - `place = e`: the positions and keys in the path, then `e`; then the path is followed, which is where a position out of range stops
+//!   the program, and the value is written.
+//! - `place += e`: the positions and keys, then the place is read, then `e`, then the operation, then the write.
+//! - [`ExprKind::CallMut`]: the positions and keys, then the arguments; then the place is read, the function runs, and what it leaves in its
+//!   first parameter is written to the place. The function never sees the place itself.
+//! - [`ExprKind::Match`]: the value once, then patterns and guards from the first arm on, up to the first that holds.
+//! - `for`: the value, or start and end, once. Changing a list while going through it doesn't change what is gone through.
+//! - [`StmtKind::Defer`]: when the block is left in any way but by stopping the program, after its value, the last one first.
+//! - `computed` and `let` cells run their code when they are read and something it depends on has changed, so that is when such code can
+//!   stop the program.
+//!
+//! Passes and backends may leave out, repeat or move code only where none of this can be noticed.
+//!
+//! # Locals
+//!
+//! Every local is introduced in exactly one place: as a parameter, or by one `let`, pattern or loop. It has a value from there to the end of
+//! the block, and in what an `is` guards. Only locals with [`crate::Local::mutable`] are changed later. Codes inside of
+//! [`ExprKind::MakeView`] use the locals of the function around them.
 
 use mosaic_base::{BitSet, Span, Symbol, index::IndexVec};
 
@@ -85,9 +109,9 @@ pub enum ExprKind {
     None,
     /// An optional holding a value.
     Some(Box<Expr>),
-    /// `[a, b]`; also `Set` when the type is one.
+    /// `[a, b]`; also `Set` when the type is one. In a set, equal items count once, at the place of the first.
     List(Vec<Expr>),
-    /// `[k: v]`
+    /// `[k: v]`, evaluated and added in order. Of equal keys, the place of the first and the value of the last count.
     Map(Vec<(Expr, Expr)>),
     /// A string built from parts, each a `string`.
     Concat(Vec<Expr>),
@@ -95,7 +119,7 @@ pub enum ExprKind {
     /// A call with every argument. Type arguments are empty after `mono`.
     Call(FuncId, Vec<TyId>, Vec<Expr>),
     /// Calls a function whose first parameter is changed in place ([`crate::Func::inout_self`]): a `mutating func`.
-    /// The path is evaluated once, before the arguments.
+    /// The positions in the path are evaluated once, before the arguments; the value is read after them.
     CallMut(FuncId, Vec<TyId>, Box<Place>, Vec<Expr>),
     /// Calls a function value.
     CallValue(Box<Expr>, Vec<Expr>),
@@ -122,7 +146,8 @@ pub enum ExprKind {
     Emit(u32, Vec<Expr>),
     /// `tracks.reload()` on an `async computed` cell.
     Reload(CellId),
-    /// A function value. The captures are evaluated now.
+    /// A function value. The captures are evaluated now. If the function has type parameters, they are the first ones of
+    /// the code around it.
     Closure(FuncId, Vec<Expr>),
 
     /// `{ … }` with an optional value at the end.
@@ -245,7 +270,7 @@ pub enum Conversion {
     FromNever,
     /// A refinement type to its base, or a base to the refinement when it has been proved. Same bits.
     Refine,
-    /// A primitive to `string`, as in interpolation.
+    /// A primitive to `string`, as in interpolation. A `float32` is written like the `float` of the same value.
     ToString,
     /// `string` to `View`.
     TextView,

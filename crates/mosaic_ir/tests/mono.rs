@@ -32,11 +32,22 @@ fn the_sample() {
         .collect();
     assert_eq!(clicks.len(), 2, "{clicks:?}");
     let enums: Vec<&str> = p.enums.iter().map(|e| e.name.as_str()).collect();
-    for name in ["Result<int, string>", "Result<string, string>", "Load<int, string>"] {
+    for name in [
+        "Result<int, string>",
+        "Result<string, string>",
+        "Load<int, string>",
+    ] {
         assert!(enums.contains(&name), "{name} in {enums:?}");
     }
     assert!(p.structs.iter().any(|s| s.name == "Pair<int, string>"));
-    assert_eq!(p.lang.enums.iter().filter(|(name, _)| *name == "Result").count(), 2);
+    assert_eq!(
+        p.lang
+            .enums
+            .iter()
+            .filter(|(name, _)| *name == "Result")
+            .count(),
+        2
+    );
     assert!(p.traits.is_empty() && p.impls.is_empty());
 }
 
@@ -49,7 +60,11 @@ fn traits_are_resolved() {
         print::func(&p, ids[0])
     };
     // The default function runs the implementation of the list, whose closure runs that of its items.
-    assert!(body("Describable.shout").contains("concat(List.describe<Track>#"), "{}", body("Describable.shout"));
+    assert!(
+        body("Describable.shout").contains("concat(List.describe<Track>#"),
+        "{}",
+        body("Describable.shout")
+    );
     assert!(body("List.describe.item<Track>").contains("Track.describe#"));
     // Another type has its own.
     assert_eq!(find(&p, "Track.shout").len(), 1);
@@ -65,11 +80,16 @@ fn leaves_out_what_is_not_used() {
     let used = b.global("used", int(4));
     let shown = b.component("Shown");
     b.state(shown, "x", make(ExprKind::Global(used), T::INT));
-    let helper = b.method(shown, BlockId(0), "helper", &[], T::INT, |f| f.call(one, vec![]));
-    let unused = b.method(shown, BlockId(0), "unused_member", &[], T::INT, |f| f.call(two, vec![]));
+    let helper = b.method(shown, BlockId(0), "helper", &[], T::INT, |f| {
+        f.call(one, vec![])
+    });
+    let unused = b.method(shown, BlockId(0), "unused_member", &[], T::INT, |f| {
+        f.call(two, vec![])
+    });
     let value = b.code(|f| f.call(helper, vec![]));
     b.cell(shown, "y", T::INT, CellKind::Computed(value));
-    b.program.comps[shown].funcs = vec![("helper".into(), helper), ("unused_member".into(), unused)];
+    b.program.comps[shown].funcs =
+        vec![("helper".into(), helper), ("unused_member".into(), unused)];
     let hidden = b.component("Hidden");
     b.program.comps[hidden].exported = false;
     b.strukt("Unused", &[], &[("x", T::INT)]);
@@ -88,13 +108,29 @@ fn leaves_out_what_is_not_used() {
     assert_eq!(p.globals.len(), 1);
     assert!(p.structs.is_empty());
 
-    let all = mono_with(program.clone(), &MonoOptions { keep_all: true, ..MonoOptions::default() }).unwrap();
+    let all = mono_with(
+        program.clone(),
+        &MonoOptions {
+            keep_all: true,
+            ..MonoOptions::default()
+        },
+    )
+    .unwrap();
     assert_valid(&all, Stage::Mono);
-    assert_eq!(names(&all), ["helper", "one", "two", "unused", "unused_member"]);
-    assert_eq!((all.comps.len(), all.globals.len(), all.structs.len()), (2, 2, 1));
+    assert_eq!(
+        names(&all),
+        ["helper", "one", "two", "unused", "unused_member"]
+    );
+    assert_eq!(
+        (all.comps.len(), all.globals.len(), all.structs.len()),
+        (2, 2, 1)
+    );
 
     // Without an app or exports, only what is asked for by name.
-    let options = MonoOptions { roots: vec!["Hidden".into()], ..MonoOptions::app() };
+    let options = MonoOptions {
+        roots: vec!["Hidden".into()],
+        ..MonoOptions::app()
+    };
     let p = mono_with(program, &options).unwrap();
     assert_eq!(p.comps.len(), 1);
     assert_eq!(p.comps.raw[0].path, "Hidden");
@@ -150,7 +186,10 @@ fn ever_larger_types_are_an_error() {
     });
     let c = b.component("C");
     let start = b.method(c, BlockId(0), "start", &[], T::VOID, |_| {
-        steps(vec![discard(make(ExprKind::Call(f, vec![T::INT], vec![int(1)]), T::VOID))])
+        steps(vec![discard(make(
+            ExprKind::Call(f, vec![T::INT], vec![int(1)]),
+            T::VOID,
+        ))])
     });
     b.program.funcs[start].is_async = true;
     b.program.comps[c].mounts.push(start);
@@ -184,12 +223,20 @@ fn recursion_with_the_same_types_is_fine() {
         let (most, declare) = f.var("most", int(0));
         let items = make(ExprKind::Field(Box::new(f.param(0)), 1), children);
         let deeper = make(ExprKind::Call(depth, vec![t], vec![f.get(child)]), T::INT);
-        block(vec![declare, for_each(child, items, vec![assign(most, deeper)])], add(f.get(most), int(1)))
+        block(
+            vec![declare, for_each(child, items, vec![assign(most, deeper)])],
+            add(f.get(most), int(1)),
+        )
     });
     let c = b.component("C");
     let tree_int = b.ty(Ty::Struct(tree, vec![T::INT]));
     let prop = b.prop(c, "tree", tree_int, None);
-    let value = b.code(|_| make(ExprKind::Call(depth, vec![T::INT], vec![cell(prop, tree_int)]), T::INT));
+    let value = b.code(|_| {
+        make(
+            ExprKind::Call(depth, vec![T::INT], vec![cell(prop, tree_int)]),
+            T::INT,
+        )
+    });
     b.cell(c, "depth", T::INT, CellKind::Computed(value));
     let p = mono(b.finish()).unwrap();
     assert_valid(&p, Stage::Mono);
@@ -199,17 +246,36 @@ fn recursion_with_the_same_types_is_fine() {
 
 /// `Comparable` with an implementation for `int` and `float`, as in the standard library.
 fn comparable(b: &mut Builder) -> (TraitId, TyId) {
-    let order = b.enumeration("Order", &[], &[("less", &[]), ("equal", &[]), ("greater", &[])]);
+    let order = b.enumeration(
+        "Order",
+        &[],
+        &[("less", &[]), ("equal", &[]), ("greater", &[])],
+    );
     let order = b.enum_ty(order);
     let this = b.ty(Ty::SelfTy);
-    let compare = b.declare("Comparable.compare", &[("self", this), ("other", this)], order);
-    let of = b.program.traits.push(Trait { name: "Comparable".into(), generics: vec![], methods: vec![compare], span: Span::default() });
+    let compare = b.declare(
+        "Comparable.compare",
+        &[("self", this), ("other", this)],
+        order,
+    );
+    let of = b.program.traits.push(Trait {
+        name: "Comparable".into(),
+        generics: vec![],
+        methods: vec![compare],
+        span: Span::default(),
+    });
     for ty in [T::INT, T::FLOAT] {
         let own = b.func("compare", &[("self", ty), ("other", ty)], order, |f| {
             let case = |i| make(ExprKind::Variant(i, vec![]), order);
             if_else(lt(f.param(0), f.param(1)), case(0), case(2))
         });
-        b.program.impls.push(Impl { of, args: vec![], generics: vec![], ty, methods: vec![own] });
+        b.program.impls.push(Impl {
+            of,
+            args: vec![],
+            generics: vec![],
+            ty,
+            methods: vec![own],
+        });
     }
     (of, order)
 }
@@ -218,8 +284,15 @@ fn comparable(b: &mut Builder) -> (TraitId, TyId) {
 fn tuples_and_refined_types_can_be_compared() {
     let mut b = Builder::new();
     let (of, order) = comparable(&mut b);
-    let positive = b.func("positive", &[("self", T::INT)], T::BOOL, |f| lt(int(0), f.param(0)));
-    let percent = b.program.refined.push(Refined { name: "Percent".into(), base: T::INT, condition: positive, span: Span::default() });
+    let positive = b.func("positive", &[("self", T::INT)], T::BOOL, |f| {
+        lt(int(0), f.param(0))
+    });
+    let percent = b.program.refined.push(Refined {
+        name: "Percent".into(),
+        base: T::INT,
+        condition: positive,
+        span: Span::default(),
+    });
     let percent = b.ty(Ty::Refined(percent));
     let byte = b.ty(Ty::Int(IntTy::U16));
     let tuple = b.tuple(&[percent, T::FLOAT32, byte]);
@@ -227,7 +300,14 @@ fn tuples_and_refined_types_can_be_compared() {
     let c = b.component("C");
     let x = b.prop(c, "x", nested, None);
     let value = b.code(|_| {
-        let kind = ExprKind::CallTrait { of, args: vec![], method: 0, self_ty: nested, type_args: vec![], values: vec![cell(x, nested), cell(x, nested)] };
+        let kind = ExprKind::CallTrait {
+            of,
+            args: vec![],
+            method: 0,
+            self_ty: nested,
+            type_args: vec![],
+            values: vec![cell(x, nested), cell(x, nested)],
+        };
         make(kind, order)
     });
     b.cell(c, "order", order, CellKind::Computed(value));
@@ -238,7 +318,10 @@ fn tuples_and_refined_types_can_be_compared() {
     let ids = find(&p, "(Percent, float32, uint16).compare");
     assert_eq!(ids.len(), 1);
     let text = print::func(&p, ids[0]);
-    assert!(text.contains("compare#") && text.contains("(self.0 as int, other.0 as int)"), "{text}");
+    assert!(
+        text.contains("compare#") && text.contains("(self.0 as int, other.0 as int)"),
+        "{text}"
+    );
 
     // Views can't be compared.
     let mut b = Builder::new();
@@ -246,7 +329,14 @@ fn tuples_and_refined_types_can_be_compared() {
     let c = b.component("C");
     let x = b.prop(c, "x", T::VIEW, None);
     let value = b.code(|_| {
-        let kind = ExprKind::CallTrait { of, args: vec![], method: 0, self_ty: T::VIEW, type_args: vec![], values: vec![cell(x, T::VIEW), cell(x, T::VIEW)] };
+        let kind = ExprKind::CallTrait {
+            of,
+            args: vec![],
+            method: 0,
+            self_ty: T::VIEW,
+            type_args: vec![],
+            values: vec![cell(x, T::VIEW), cell(x, T::VIEW)],
+        };
         make(kind, order)
     });
     b.cell(c, "order", order, CellKind::Computed(value));
@@ -258,17 +348,30 @@ fn rendering_a_generic_component() {
     let mut b = Builder::new();
     let t = b.param(0, "T");
     let c = b.component("Box");
-    b.program.comps[c].generics = vec![GenericParam { name: "T".into(), bounds: vec![] }];
+    b.program.comps[c].generics = vec![GenericParam {
+        name: "T".into(),
+        bounds: vec![],
+    }];
     let value = b.prop(c, "value", t, None);
     let rendered = b.ty(Ty::Rendered(c));
     let test = b.func("test", &[], T::VOID, |f| {
-        let render = Render { comp: c, props: vec![(value, int(1))], services: vec![], contexts: vec![], size: None };
+        let render = Render {
+            comp: c,
+            props: vec![(value, int(1))],
+            services: vec![],
+            contexts: vec![],
+            size: None,
+        };
         let (view, set) = f.bind("view", make(ExprKind::Render(Box::new(render)), rendered));
         let (_, copy) = f.bind("copy", f.get(view));
         steps(vec![set, copy])
     });
     b.program.funcs[test].is_async = true;
-    b.program.tests.push(Test { name: "t".into(), func: test, span: Span::default() });
+    b.program.tests.push(Test {
+        name: "t".into(),
+        func: test,
+        span: Span::default(),
+    });
     let p = mono(b.finish()).unwrap();
     assert_valid(&p, Stage::Mono);
     assert_eq!(p.comps.raw[0].path, "Box<int>");

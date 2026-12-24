@@ -40,11 +40,45 @@ const TOTAL: &[&str] = &[
     "image.url",
     "int.from",
     "int.parse",
+    "int16.from",
+    "int64.from",
     "int64.parse",
     "int64.to_float",
     "int64.to_int",
+    "int8.from",
     "json.decode",
     "json.encode",
+    "lanes.abs",
+    "lanes.add",
+    "lanes.all",
+    "lanes.and",
+    "lanes.average",
+    "lanes.bit_and",
+    "lanes.bit_or",
+    "lanes.bit_xor",
+    "lanes.div",
+    "lanes.equals",
+    "lanes.is_less",
+    "lanes.max",
+    "lanes.min",
+    "lanes.mul",
+    "lanes.multiply_high",
+    "lanes.not",
+    "lanes.or",
+    "lanes.saturating_add",
+    "lanes.saturating_sub",
+    "lanes.select",
+    "lanes.sqrt",
+    "lanes.sub",
+    "lanes.to_float32",
+    "lanes.to_int",
+    "lanes.to_int16",
+    "lanes.to_int16_clamped",
+    "lanes.to_int_clamped",
+    "lanes.to_uint8_clamped",
+    "lanes.wrapping_add",
+    "lanes.wrapping_mul",
+    "lanes.wrapping_sub",
     "list.concat",
     "list.count",
     "list.get",
@@ -78,7 +112,14 @@ const TOTAL: &[&str] = &[
     "string.to_bytes",
     "string.trim",
     "string.upper",
+    "theme.dark",
+    "theme.light",
+    "uint16.from",
+    "uint32.from",
+    "uint64.from",
+    "uint64.to_int64",
     "uint8.clamped",
+    "uint8.from",
     "wrapping_add",
     "wrapping_mul",
     "wrapping_sub",
@@ -91,6 +132,8 @@ const STOPPING: &[&str] = &[
     "float.floor",
     "float.round",
     "float.truncate",
+    "lanes.shift_left",
+    "lanes.shift_right",
     "list.at",
     "list.filled",
     "list.insert",
@@ -142,9 +185,9 @@ mod tests {
                     .strip_prefix("extend")
                     .or_else(|| declaration.strip_prefix("service "))
                 {
-                    let rest = rest.strip_prefix('<').map_or(rest, |r| {
-                        r.split_once("> ").map_or(r, |(_, rest)| rest)
-                    });
+                    let rest = rest
+                        .strip_prefix('<')
+                        .map_or(rest, |r| r.split_once("> ").map_or(r, |(_, rest)| rest));
                     owner = rest
                         .trim_start()
                         .chars()
@@ -164,9 +207,29 @@ mod tests {
                     .collect();
                 let name = format!("{owner}{name}");
                 let effects = [
-                    "Canvas.", "Child.", "TestView.", "Found.", "TestClock.", "TestRandom.",
-                    "clock.", "random.", "http.", "storage.", "files.", "clipboard.", "window.",
-                    "system.", "focus.", "print", "notifications.", "share.", "log.", "router.",
+                    "Canvas.",
+                    "Child.",
+                    "TestView.",
+                    "Found.",
+                    "TestClock.",
+                    "TestRandom.",
+                    "clock.",
+                    "random.",
+                    "http.",
+                    "storage.",
+                    "files.",
+                    "clipboard.",
+                    "window.",
+                    "system.",
+                    "focus.",
+                    "print",
+                    "notifications.",
+                    "share.",
+                    "log.",
+                    "router.",
+                    // Runs a function that waits.
+                    "List.map_async",
+                    "claim",
                 ]
                 .iter()
                 .any(|p| name.starts_with(p));

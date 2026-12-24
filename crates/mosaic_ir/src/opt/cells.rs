@@ -1,0 +1,528 @@
+//! Cells: which ones never change, and taking out those that nothing reads, with the properties and blocks that only they needed.
+
+use mosaic_base::{BitSet, Idx, IndexVec};
+
+use super::facts::Facts;
+use super::value::{Value, from_expr, is_constant};
+use crate::{
+    Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Expr,
+    ExprKind, Func, FuncBody, FuncId, Program, Provided, View,
+    visit::{Visitor, VisitorMut, read, write},
+};
+
+/// Components that something outside of the program gives properties to.
+fn open_comps(program: &Program) -> BitSet {
+    let own = program
+        .comps
+        .iter_enumerated()
+        // A native view reads its properties itself.
+        .filter(|(_, c)| c.exported || matches!(c.kind, CompKind::Platform(_)))
+        .map(|(id, _)| id);
+    let routes = program.app.iter().flat_map(|app| &app.routes);
+    own.chain(program.explores.iter().map(|x| x.comp))
+        .chain(routes.map(|(_, comp)| *comp))
+        .map(Idx::index)
+        .collect()
+}
+
+/// What a property is given in all uses of a component.
+#[derive(Clone)]
+enum Given {
+    /// There was no use yet.
+    Nothing,
+    /// Always this.
+    Always(Value),
+    /// Different things, or something that isn't constant.
+    Varies,
+}
+
+impl Given {
+    fn add(&mut self, value: Option<Value>) {
+        *self = match (&*self, value) {
+            (Self::Nothing, Some(value)) => Self::Always(value),
+            (Self::Always(old), Some(value)) if old.same(&value) => return,
+            _ => Self::Varies,
+        };
+    }
+}
+
+/// Goes through all uses of components.
+struct Uses<'a> {
+    program: &'a Program,
+    given: IndexVec<CompId, Vec<Given>>,
+}
+
+impl Uses<'_> {
+    fn constant(&self, e: &Expr) -> Option<Value> {
+        let value = is_constant(e).then(|| from_expr(self.program, e))??;
+        value.is_data().then_some(value)
+    }
+
+    fn usage<'e>(&mut self, comp: CompId, values: impl Iterator<Item = (CellId, &'e Expr)>) {
+        let values: Vec<_> = values.collect();
+        for prop in &self.program.comps[comp].props {
+            let given = values.iter().find(|(cell, _)| *cell == prop.cell);
+            let given = given.map(|(_, e)| *e);
+            let e = given.or(prop.default.as_ref().map(|d| &d.expr));
+            let value = e.and_then(|e| self.constant(e));
+            self.given[comp][prop.cell.index()].add(value);
+        }
+    }
+}
+
+impl Visitor for Uses<'_> {
+    fn comp_use(&mut self, usage: &CompUse) {
+        self.usage(
+            usage.comp,
+            usage.props.iter().map(|(cell, code)| (*cell, &code.expr)),
+        );
+        read::walk_comp_use(self, usage);
+    }
+    fn provided(&mut self, provided: &Provided) {
+        self.usage(
+            provided.comp,
+            provided
+                .props
+                .iter()
+                .map(|(cell, code)| (*cell, &code.expr)),
+        );
+        read::walk_provided(self, provided);
+    }
+    fn expr(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::MakeService(comp, props) => {
+                self.usage(*comp, props.iter().map(|(cell, e)| (*cell, e)));
+            }
+            ExprKind::Render(render) => {
+                self.usage(render.comp, render.props.iter().map(|(cell, e)| (*cell, e)));
+            }
+            _ => {}
+        }
+        read::walk_expr(self, e);
+    }
+}
+
+/// Values of the cells that never change, for every component. Needs up-to-date effects.
+pub(super) fn constant_cells(program: &Program) -> IndexVec<CompId, Vec<Option<Value>>> {
+    let mut written: IndexVec<CompId, BitSet> =
+        program.comps.iter().map(|_| BitSet::new()).collect();
+    for func in &program.funcs {
+        if let Some((comp, _)) = func.owner {
+            written[comp].union_with(&func.writes);
+        }
+    }
+    let mut uses = Uses {
+        program,
+        given: program
+            .comps
+            .iter()
+            .map(|c| vec![Given::Nothing; c.cells.len()])
+            .collect(),
+    };
+    read::walk_program(&mut uses, program);
+    let app = program
+        .app
+        .iter()
+        .flat_map(|app| &app.windows)
+        .map(|w| w.comp);
+    let services = program.services.iter().filter_map(|s| s.default);
+    for comp in app.chain(services) {
+        uses.usage(comp, std::iter::empty());
+    }
+    let open = open_comps(program);
+    let constant = |code: &Code| uses.constant(&code.expr);
+    program
+        .comps
+        .iter_enumerated()
+        .map(|(id, comp)| {
+            let value = |(cell, decl): (CellId, &Cell)| match &decl.kind {
+                CellKind::State(code) if !written[id].contains(cell.index()) => constant(code),
+                CellKind::Computed(code) | CellKind::Let(code) => constant(code),
+                CellKind::Prop if !open.contains(id.index()) => match &uses.given[id][cell.index()]
+                {
+                    Given::Always(value) => Some(value.clone()),
+                    _ => None,
+                },
+                _ => None,
+            };
+            comp.cells.iter_enumerated().map(value).collect()
+        })
+        .collect()
+}
+
+/// Finds what a component uses, starting from what it can't do without.
+struct Live<'a> {
+    comp: &'a Component,
+    /// Functions that run in each block.
+    funcs: &'a [Vec<&'a Func>],
+    blocks: BitSet,
+    cells: BitSet,
+    todo: Vec<Item>,
+}
+
+enum Item {
+    Block(BlockId),
+    Cell(CellId),
+}
+
+impl Visitor for Live<'_> {
+    fn cell(&mut self, id: &CellId) {
+        if self.cells.insert(id.index()) {
+            self.todo.push(Item::Cell(*id));
+        }
+    }
+    fn block_id(&mut self, id: &BlockId) {
+        if self.blocks.insert(id.index()) {
+            self.todo.push(Item::Block(*id));
+        }
+    }
+}
+
+impl Live<'_> {
+    fn run(&mut self) {
+        while let Some(item) = self.todo.pop() {
+            match item {
+                Item::Cell(id) => {
+                    let cell = &self.comp.cells[id];
+                    if let Some(block) = &cell.block {
+                        self.block_id(block);
+                    }
+                    read::walk_cell(self, cell);
+                    if let Some(prop) = self.comp.props.iter().find(|p| p.cell == id)
+                        && let Some(default) = &prop.default
+                    {
+                        self.code(default);
+                    }
+                }
+                Item::Block(id) => {
+                    let block = &self.comp.blocks[id];
+                    if let Some(parent) = &block.parent {
+                        self.block_id(parent);
+                    }
+                    for view in &block.views {
+                        self.view(id, view);
+                    }
+                    for func in &self.funcs[id.index()] {
+                        // Not its owner, since that is this block.
+                        if let FuncBody::Expr(body) = &func.body {
+                            self.expr(body);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// New numbers for the cells and blocks of a component; `None` for those that are gone.
+struct Renamed {
+    cells: Vec<Option<CellId>>,
+    blocks: Vec<Option<BlockId>>,
+}
+
+/// Takes out cells, properties and blocks that nothing uses.
+pub(super) fn remove_unused(program: &mut Program, facts: &Facts) {
+    let open = open_comps(program);
+    // A property can only go when nothing that computes it for any use could be noticed.
+    let needed = needed_props(program, facts);
+    let mut by_block: IndexVec<CompId, Vec<Vec<&Func>>> = program
+        .comps
+        .iter()
+        .map(|c| vec![Vec::new(); c.blocks.len().max(1)])
+        .collect();
+    for func in &program.funcs {
+        if let Some((comp, block)) = func.owner {
+            by_block[comp][block.index()].push(func);
+        }
+    }
+    let mut renamed: IndexVec<CompId, Option<Renamed>> = IndexVec::new();
+    for (id, comp) in program.comps.iter_enumerated() {
+        let mut live = Live {
+            comp,
+            funcs: &by_block[id],
+            blocks: BitSet::new(),
+            cells: BitSet::new(),
+            todo: Vec::new(),
+        };
+        if comp.blocks.is_empty() {
+            for func in &by_block[id][0] {
+                if let FuncBody::Expr(body) = &func.body {
+                    live.expr(body);
+                }
+            }
+        } else {
+            live.block_id(&BlockId(0));
+        }
+        members(&mut live, comp);
+        for prop in &comp.props {
+            if open.contains(id.index()) || needed[id].contains(prop.cell.index()) {
+                live.cell(&prop.cell);
+            }
+        }
+        for (cell, decl) in comp.cells.iter_enumerated() {
+            let stays = match &decl.kind {
+                // Has effects.
+                CellKind::Async { .. } => true,
+                CellKind::State(code) => !facts.droppable(program, Some(id), &code.expr),
+                _ => false,
+            };
+            if stays && decl.block.is_none() {
+                live.cell(&cell);
+            }
+        }
+        live.run();
+        // What a block is given is part of how it is made.
+        let blocks = live.blocks.clone();
+        for (i, block) in comp.blocks.iter().enumerate() {
+            if blocks.contains(i) {
+                block.params.iter().for_each(|cell| live.cell(cell));
+            }
+        }
+        live.run();
+        let all = live.cells.len() == comp.cells.len() && live.blocks.len() == comp.blocks.len();
+        renamed.push((!all).then(|| Renamed {
+            cells: numbered(comp.cells.len(), &live.cells, CellId),
+            blocks: numbered(comp.blocks.len(), &live.blocks, BlockId),
+        }));
+    }
+    if renamed.iter().all(Option::is_none) {
+        return;
+    }
+    // Functions of blocks that are gone are gone too; nothing else could mention them.
+    for func in program.funcs.iter_mut() {
+        if let Some((comp, block)) = func.owner
+            && let Some(names) = &renamed[comp]
+            && names.blocks.get(block.index()).is_some_and(Option::is_none)
+        {
+            func.owner = None;
+            func.locals
+                .raw
+                .truncate((func.captures + func.params) as usize);
+            func.body = FuncBody::None;
+        }
+    }
+    for (comp, names) in program.comps.iter_mut().zip(&renamed) {
+        if let Some(names) = names {
+            shrink(comp, names);
+        }
+    }
+    let mut rename = Rename {
+        renamed: &renamed,
+        inside: None,
+        next: 0,
+    };
+    write::walk_program(&mut rename, program);
+}
+
+/// Visits everything about a component except cells and blocks.
+fn members(live: &mut Live<'_>, comp: &Component) {
+    for watch in &comp.watches {
+        live.code(&watch.value);
+    }
+    if let CompKind::Gesture { phase, .. } = &comp.kind {
+        live.cell(phase);
+    }
+    if let Some(implements) = &comp.implements {
+        implements.cells.iter().for_each(|cell| live.cell(cell));
+    }
+    comp.specs.iter().for_each(|spec| live.spec(spec));
+}
+
+fn numbered<I: Idx>(count: usize, live: &BitSet, id: fn(u32) -> I) -> Vec<Option<I>> {
+    let mut next = 0;
+    (0..count)
+        .map(|i| {
+            live.contains(i).then(|| {
+                next += 1;
+                id(next - 1)
+            })
+        })
+        .collect()
+}
+
+/// Properties that are given a value whose evaluation might be noticed.
+fn needed_props(program: &Program, facts: &Facts) -> IndexVec<CompId, BitSet> {
+    struct Needed<'a> {
+        program: &'a Program,
+        facts: &'a Facts,
+        needed: IndexVec<CompId, BitSet>,
+        /// The component whose code this is.
+        inside: Option<CompId>,
+        next: u32,
+    }
+    impl Needed<'_> {
+        fn check(&mut self, comp: CompId, cell: CellId, e: &Expr) {
+            if !self.facts.droppable(self.program, self.inside, e) {
+                self.needed[comp].insert(cell.index());
+            }
+        }
+    }
+    impl Visitor for Needed<'_> {
+        fn comp_use(&mut self, usage: &CompUse) {
+            for (cell, code) in &usage.props {
+                self.check(usage.comp, *cell, &code.expr);
+            }
+            read::walk_comp_use(self, usage);
+        }
+        fn provided(&mut self, provided: &Provided) {
+            for (cell, code) in &provided.props {
+                self.check(provided.comp, *cell, &code.expr);
+            }
+            read::walk_provided(self, provided);
+        }
+        fn expr(&mut self, e: &Expr) {
+            let props = match &e.kind {
+                ExprKind::MakeService(comp, props) => Some((*comp, props)),
+                ExprKind::Render(render) => Some((render.comp, &render.props)),
+                _ => None,
+            };
+            if let Some((comp, props)) = props {
+                for (cell, value) in props {
+                    self.check(comp, *cell, value);
+                }
+            }
+            read::walk_expr(self, e);
+        }
+        fn component(&mut self, comp: &Component) {
+            self.inside = Some(CompId(self.next));
+            self.next += 1;
+            read::walk_component(self, comp);
+            self.inside = None;
+        }
+        fn func(&mut self, func: &Func) {
+            self.inside = func.owner.map(|(comp, _)| comp);
+            read::walk_func(self, func);
+            self.inside = None;
+        }
+    }
+    let mut needed = Needed {
+        program,
+        facts,
+        needed: program.comps.iter().map(|_| BitSet::new()).collect(),
+        inside: None,
+        next: 0,
+    };
+    read::walk_program(&mut needed, program);
+    // A default is evaluated by an instance that isn't given a value.
+    for (id, comp) in program.comps.iter_enumerated() {
+        for prop in &comp.props {
+            if let Some(default) = &prop.default
+                && !facts.droppable(program, Some(id), &default.expr)
+            {
+                needed.needed[id].insert(prop.cell.index());
+            }
+        }
+    }
+    needed.needed
+}
+
+/// Takes the cells and blocks that are gone out of the lists of a component.
+fn shrink(comp: &mut Component, names: &Renamed) {
+    let kept = |cell: &CellId| names.cells[cell.index()].is_some();
+    let mut i = 0;
+    comp.cells.raw.retain(|_| {
+        i += 1;
+        names.cells[i - 1].is_some()
+    });
+    let mut i = 0;
+    comp.blocks.raw.retain(|_| {
+        i += 1;
+        names.blocks[i - 1].is_some()
+    });
+    comp.props.retain(|p| kept(&p.cell));
+    for block in comp.blocks.iter_mut() {
+        block.params.retain(kept);
+        block.lets.retain(kept);
+    }
+}
+
+struct Rename<'a> {
+    renamed: &'a IndexVec<CompId, Option<Renamed>>,
+    /// The component whose code this is.
+    inside: Option<CompId>,
+    next: u32,
+}
+
+impl Rename<'_> {
+    fn names(&self) -> Option<&Renamed> {
+        self.renamed[self.inside?].as_ref()
+    }
+
+    /// Whether a property of a component is still there.
+    fn has(&self, comp: CompId, cell: CellId) -> bool {
+        self.renamed[comp]
+            .as_ref()
+            .is_none_or(|names| names.cells[cell.index()].is_some())
+    }
+}
+
+impl VisitorMut for Rename<'_> {
+    fn cell(&mut self, id: &mut CellId) {
+        if let Some(new) = self.names().and_then(|n| n.cells[id.index()]) {
+            *id = new;
+        }
+    }
+    fn cells(&mut self, set: &mut BitSet) {
+        if let Some(names) = self.names() {
+            let new = set
+                .iter()
+                .filter_map(|i| names.cells.get(i).copied().flatten());
+            *set = new.map(Idx::index).collect();
+        }
+    }
+    fn block_id(&mut self, id: &mut BlockId) {
+        if let Some(new) = self
+            .names()
+            .and_then(|n| n.blocks.get(id.index()).copied().flatten())
+        {
+            *id = new;
+        }
+    }
+    fn foreign_cell(&mut self, comp: CompId, id: &mut CellId) {
+        if let Some(new) = self.renamed[comp]
+            .as_ref()
+            .and_then(|n| n.cells[id.index()])
+        {
+            *id = new;
+        }
+    }
+    fn comp_use(&mut self, usage: &mut CompUse) {
+        let comp = usage.comp;
+        usage.props.retain(|(cell, _)| self.has(comp, *cell));
+        write::walk_comp_use(self, usage);
+    }
+    fn provided(&mut self, provided: &mut Provided) {
+        let comp = provided.comp;
+        provided.props.retain(|(cell, _)| self.has(comp, *cell));
+        write::walk_provided(self, provided);
+    }
+    fn expr(&mut self, e: &mut Expr) {
+        match &mut e.kind {
+            ExprKind::MakeService(comp, props) => props.retain(|(cell, _)| self.has(*comp, *cell)),
+            ExprKind::Render(render) => {
+                let comp = render.comp;
+                render.props.retain(|(cell, _)| self.has(comp, *cell));
+            }
+            _ => {}
+        }
+        write::walk_expr(self, e);
+    }
+    fn component(&mut self, comp: &mut Component) {
+        self.inside = Some(CompId(self.next));
+        self.next += 1;
+        write::walk_component(self, comp);
+        self.inside = None;
+    }
+    fn func(&mut self, func: &mut Func) {
+        self.inside = func.owner.map(|(comp, _)| comp);
+        write::walk_func(self, func);
+        self.inside = None;
+    }
+    fn view(&mut self, block: BlockId, view: &mut View) {
+        write::walk_view(self, block, view);
+    }
+    fn block(&mut self, block: &mut Block) {
+        write::walk_block(self, block);
+    }
+    fn func_id(&mut self, _: &mut FuncId, _: Option<&mut Vec<crate::TyId>>) {}
+}

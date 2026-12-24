@@ -288,7 +288,8 @@ pub struct Attr {
     /// Which property.
     pub prop: PropId,
     /// Its value, encoded as [`PropId::kind`] says: lengths are `float`-like, enums are the abi enum of the same name,
-    /// `Label.decorative` becomes `hidden`.
+    /// `Label.decorative` becomes `hidden`. Of an optional type, `none` leaves the property to what is below: earlier rules, the
+    /// node's own value, then the default.
     pub value: Code,
 }
 

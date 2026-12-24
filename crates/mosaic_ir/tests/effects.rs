@@ -19,14 +19,19 @@ fn dependencies_go_through_functions_and_computed_cells() {
     let step = b.prop(c, "step", T::INT, Some(int(1)));
     let unused = b.state(c, "unused", int(0));
     // computed twice = next() * 2, where next() = count + step
-    let next = b.method(c, root, "next", &[], T::INT, |_| add(cell(count, T::INT), cell(step, T::INT)));
+    let next = b.method(c, root, "next", &[], T::INT, |_| {
+        add(cell(count, T::INT), cell(step, T::INT))
+    });
     let twice_code = b.code(|f| mul(f.call(next, vec![]), int(2)));
     let twice = b.cell(c, "twice", T::INT, CellKind::Computed(twice_code));
     let label = b.code(|_| convert(Conversion::ToString, cell(twice, T::INT), T::STR));
     let mut text = Node {
         kind: NodeKind::Text,
         comp: None,
-        attrs: vec![Attr { prop: PropId::Text, value: label }],
+        attrs: vec![Attr {
+            prop: PropId::Text,
+            value: label,
+        }],
         rules: vec![],
         handlers: vec![],
         gestures: vec![],
@@ -37,11 +42,17 @@ fn dependencies_go_through_functions_and_computed_cells() {
     let click = b.method(c, root, "Counter.on_click", &[], T::VOID, |_| {
         steps(vec![assign_cell(count, add(cell(count, T::INT), int(1)))])
     });
-    text.handlers.push(Handler { event: HandlerEvent::Scene(EventId::Click), func: click, span: Span::default() });
+    text.handlers.push(Handler {
+        event: HandlerEvent::Scene(EventId::Click),
+        func: click,
+        span: Span::default(),
+    });
     b.view(c, root, View::Node(Box::new(text)));
     let p = b.finish();
 
-    let View::Node(node) = &p.comps[c].blocks[root].views[0] else { panic!() };
+    let View::Node(node) = &p.comps[c].blocks[root].views[0] else {
+        panic!()
+    };
     assert_eq!(node.attrs[0].value.deps, set(&[count, step, twice]));
     assert_eq!(p.funcs[next].reads, set(&[count, step]));
     assert!(p.funcs[next].is_pure);
@@ -134,13 +145,20 @@ fn closures_count_where_they_are_made() {
     let forward = b.method(c, root, "forward", &[("xs", ints)], T::VOID, |f| {
         f.call(each, vec![f.param(0), cell(act, act_ty)])
     });
-    let direct = b.method(c, root, "direct", &[], T::VOID, |f| f.call_value(cell(act, act_ty), vec![int(1)]));
-    let label = b.method(c, root, "label", &[], T::INT, |f| f.call_value(cell(format, change_ty), vec![int(1)]));
+    let direct = b.method(c, root, "direct", &[], T::VOID, |f| {
+        f.call_value(cell(act, act_ty), vec![int(1)])
+    });
+    let label = b.method(c, root, "label", &[], T::INT, |f| {
+        f.call_value(cell(format, change_ty), vec![int(1)])
+    });
     let p = b.finish();
     assert!(p.funcs[each].is_pure, "pure as long as what it is given is");
     assert_eq!(p.funcs[sum].writes, set(&[total]));
     assert!(!p.funcs[sum].is_pure);
-    assert!(!p.funcs[forward].is_pure, "a function from outside that returns nothing has effects");
+    assert!(
+        !p.funcs[forward].is_pure,
+        "a function from outside that returns nothing has effects"
+    );
     assert!(!p.funcs[direct].is_pure);
     assert!(p.funcs[label].is_pure);
     assert_eq!(p.funcs[label].reads, set(&[format]));
@@ -167,12 +185,21 @@ fn services() {
     let root = BlockId(0);
     let items = b.state(implementation, "items", int(0));
     let other = b.state(implementation, "other", int(0));
-    let count_of = b.method(implementation, root, "count_of", &[("n", T::INT)], T::INT, |f| mul(cell(items, T::INT), f.param(0)));
+    let count_of = b.method(
+        implementation,
+        root,
+        "count_of",
+        &[("n", T::INT)],
+        T::INT,
+        |f| mul(cell(items, T::INT), f.param(0)),
+    );
     let add_item = b.method(implementation, root, "add", &[], T::VOID, |_| {
         steps(vec![assign_cell(items, add(cell(items, T::INT), int(1)))])
     });
     let print = b.intrinsic("print", &[("value", T::STR)], T::VOID);
-    let log = b.method(implementation, root, "log", &[], T::VOID, |f| f.call(print, vec![string("hi")]));
+    let log = b.method(implementation, root, "log", &[], T::VOID, |f| {
+        f.call(print, vec![string("hi")])
+    });
     b.program.comps[implementation].kind = CompKind::Service;
     b.program.comps[implementation].implements = Some(Implements {
         service: cart,
@@ -184,9 +211,15 @@ fn services() {
     let _unrelated = b.state(user, "unrelated", int(0));
     let connected = b.cell(user, "items", T::INT, CellKind::Service(cart, 1));
     let call = |method, args, ty| make(ExprKind::CallService(cart, method, args), ty);
-    let count = b.method(user, root, "count", &[], T::INT, |_| call(0, vec![int(3)], T::INT));
-    let buy = b.method(user, root, "buy", &[], T::VOID, |_| call(1, vec![], T::VOID));
-    let chat = b.method(user, root, "chat", &[], T::VOID, |_| call(2, vec![], T::VOID));
+    let count = b.method(user, root, "count", &[], T::INT, |_| {
+        call(0, vec![int(3)], T::INT)
+    });
+    let buy = b.method(user, root, "buy", &[], T::VOID, |_| {
+        call(1, vec![], T::VOID)
+    });
+    let chat = b.method(user, root, "chat", &[], T::VOID, |_| {
+        call(2, vec![], T::VOID)
+    });
     // A free function that needs the service, called from the component.
     let free = b.func("free", &[], T::INT, |_| call(0, vec![int(1)], T::INT));
     let through = b.method(user, root, "through", &[], T::INT, |f| f.call(free, vec![]));
@@ -219,9 +252,14 @@ fn waiting_and_starting_tasks_are_effects() {
     let task = b.ty(Ty::Task(T::INT));
     let work = b.func("work", &[], T::INT, |_| int(1));
     b.program.funcs[work].is_async = true;
-    let start = b.func("start", &[], task, |_| make(ExprKind::Call(work, vec![], vec![]), task));
+    let start = b.func("start", &[], task, |_| {
+        make(ExprKind::Call(work, vec![], vec![]), task)
+    });
     let wait = b.func("wait", &[], T::INT, |_| {
-        make(ExprKind::Await(Box::new(make(ExprKind::Call(work, vec![], vec![]), task))), T::INT)
+        make(
+            ExprKind::Await(Box::new(make(ExprKind::Call(work, vec![], vec![]), task))),
+            T::INT,
+        )
     });
     let p = b.finish();
     assert!(p.funcs[work].is_pure);

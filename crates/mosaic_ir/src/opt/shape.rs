@@ -3,7 +3,7 @@
 use mosaic_base::Span;
 
 use crate::{
-    Const, Conversion, Expr, ExprKind, Pattern, PatternVar, PlaceStep, Stmt, StmtKind, TyId, TypeTable,
+    Const, Expr, ExprKind, Pattern, PatternVar, PlaceStep, Stmt, StmtKind, TyId, TypeTable,
 };
 
 /// Leaves nothing behind.
@@ -23,14 +23,6 @@ pub(super) fn boolean(value: bool, span: Span) -> Expr {
 pub(super) const fn as_bool(e: &Expr) -> Option<bool> {
     match &e.kind {
         ExprKind::Const(Const::Bool(b)) => Some(*b),
-        _ => None,
-    }
-}
-
-/// The value inside of an optional that is known to hold one.
-pub(super) fn inside(e: &Expr) -> Option<&Expr> {
-    match &e.kind {
-        ExprKind::Some(v) | ExprKind::Convert(Conversion::Wrap, v) => Some(v),
         _ => None,
     }
 }
@@ -83,8 +75,9 @@ pub(super) fn block(mut stmts: Vec<Stmt>, mut value: Option<Expr>, ty: TyId, spa
     }
 }
 
-/// The parts of an expression that are evaluated whenever it is, before anything else in it happens, in order.
-pub(super) fn operands(e: &mut Expr) -> Vec<&mut Expr> {
+/// Goes through the parts of an expression that are evaluated whenever it is, before anything else in it happens, in order, until `f` says
+/// `false`. Says whether it got to the end.
+pub(super) fn each_operand<'e>(e: &'e mut Expr, mut f: impl FnMut(&'e mut Expr) -> bool) -> bool {
     match &mut e.kind {
         ExprKind::Unary(_, a)
         | ExprKind::Convert(_, a)
@@ -100,8 +93,8 @@ pub(super) fn operands(e: &mut Expr) -> Vec<&mut Expr> {
         | ExprKind::Match(a, _)
         | ExprKind::If(a, ..)
         | ExprKind::And(a, _)
-        | ExprKind::Or(a, _) => vec![a],
-        ExprKind::Binary(_, a, b) => vec![a, b],
+        | ExprKind::Or(a, _) => f(a),
+        ExprKind::Binary(_, a, b) => f(a) && f(b),
         ExprKind::Struct(parts)
         | ExprKind::Tuple(parts)
         | ExprKind::Variant(_, parts)
@@ -110,24 +103,22 @@ pub(super) fn operands(e: &mut Expr) -> Vec<&mut Expr> {
         | ExprKind::Emit(_, parts)
         | ExprKind::Call(_, _, parts)
         | ExprKind::CallService(_, _, parts)
-        | ExprKind::Closure(_, parts) => parts.iter_mut().collect(),
-        ExprKind::Map(entries) => entries.iter_mut().flat_map(|(k, v)| [k, v]).collect(),
-        ExprKind::CallValue(callee, args) => {
-            std::iter::once(&mut **callee).chain(args).collect()
-        }
+        | ExprKind::Closure(_, parts) => parts.iter_mut().all(f),
+        ExprKind::Map(entries) => entries.iter_mut().all(|(k, v)| f(k) && f(v)),
+        ExprKind::CallValue(callee, args) => f(callee) && args.iter_mut().all(f),
         ExprKind::CallMut(_, _, place, args) => {
             let indexes = place.path.iter_mut().filter_map(|step| match step {
                 PlaceStep::Field(_) => None,
                 PlaceStep::Index(e) | PlaceStep::Key(e) => Some(e),
             });
-            indexes.chain(args).collect()
+            indexes.chain(args).all(f)
         }
-        ExprKind::MakeService(_, props) => props.iter_mut().map(|(_, e)| e).collect(),
-        _ => Vec::new(),
+        ExprKind::MakeService(_, props) => props.iter_mut().all(|(_, e)| f(e)),
+        _ => true,
     }
 }
 
-/// Whether everything there is to an expression, besides what the node itself does, is in its [`operands`].
+/// Whether everything there is to an expression, besides what the node itself does, is in its operands.
 pub(super) const fn has_only_operands(e: &Expr) -> bool {
     !matches!(
         e.kind,
@@ -171,7 +162,9 @@ pub(super) fn binds_cells(p: &Pattern) -> bool {
     match p {
         Pattern::Bind(var) => matches!(var, PatternVar::Cell(_)),
         Pattern::Some(p) => binds_cells(p),
-        Pattern::Variant(_, ps) | Pattern::Tuple(ps) | Pattern::Or(ps) => ps.iter().any(binds_cells),
+        Pattern::Variant(_, ps) | Pattern::Tuple(ps) | Pattern::Or(ps) => {
+            ps.iter().any(binds_cells)
+        }
         _ => false,
     }
 }

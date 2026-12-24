@@ -8,16 +8,22 @@ use mosaic_base::{Idx, IndexVec, Span, Symbol};
 use super::eval::Eval;
 use super::facts::Uses;
 use super::shape::{
-    always_fits, as_bool, binds, block, boolean, has_defer, has_only_operands, operands, splice, take, void,
+    always_fits, as_bool, binds, block, boolean, each_operand, has_defer, has_only_operands,
+    splice, take, void,
 };
 use super::tail::{never_goes_on, stmt_never_goes_on};
 use super::value::{Value, from_expr, is_constant, is_scalar, to_expr};
 use super::{Cx, inline::Inlined};
 use crate::{
-    Arm, BinaryOp, Conversion, Expr, ExprKind, FuncId, Iter, Local, LocalId, Pattern, Place, PlaceRoot,
-    PlaceStep, Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp,
+    Arm, BinaryOp, Conversion, Expr, ExprKind, FuncId, Iter, Local, LocalId, Pattern, Place,
+    PlaceRoot, PlaceStep, Stmt, StmtKind, Ty, TyId, TypeTable, UnaryOp,
     visit::{VisitorMut, write},
 };
+
+mod branches;
+mod operators;
+
+use branches::{Fit, never_holds};
 
 /// What is known about a local that never changes.
 #[derive(Clone, Default)]
@@ -72,9 +78,13 @@ impl<'a> Body<'a> {
     /// Adds what has to be known about `count` more locals, used in `e` by numbers from 0.
     pub fn look_at(&mut self, e: &Expr, count: usize) {
         let uses = Uses::of(self.cx.facts, count, e);
-        self.fixed.extend(uses.locals.iter().map(|u| u.is_constant()));
-        self.projected
-            .extend(uses.locals.iter().map(|u| u.reads > 0 && u.reads == u.parts));
+        self.fixed
+            .extend(uses.locals.iter().map(|u| u.is_constant()));
+        self.projected.extend(
+            uses.locals
+                .iter()
+                .map(|u| u.reads > 0 && u.reads == u.parts),
+        );
         self.known.resize(self.fixed.len(), Known::Nothing);
         self.values.resize(self.fixed.len(), None);
     }
@@ -106,6 +116,13 @@ impl<'a> Body<'a> {
             StmtKind::LetPattern(pattern, mut value, or_else) => {
                 self.expr(&mut value);
                 splice(&mut value, out);
+                if value.ty == TypeTable::NEVER {
+                    out.push(Stmt {
+                        kind: StmtKind::Expr(value),
+                        span,
+                    });
+                    return;
+                }
                 self.make_plain(&mut value);
                 if self.fit(&pattern, &value) == Fit::Yes {
                     self.take_apart(pattern, value, span, out);
@@ -163,6 +180,10 @@ impl<'a> Body<'a> {
                 if as_bool(&cond) == Some(false) {
                     return;
                 }
+                if never_holds(&cond) {
+                    push(StmtKind::Expr(cond));
+                    return;
+                }
                 self.expr(&mut body);
                 push(StmtKind::While(cond, body));
             }
@@ -178,6 +199,13 @@ impl<'a> Body<'a> {
                         if is_empty(value) {
                             return;
                         }
+                        if value.ty == TypeTable::NEVER {
+                            out.push(Stmt {
+                                kind: StmtKind::Expr(take(value)),
+                                span,
+                            });
+                            return;
+                        }
                     }
                     Iter::Range {
                         start,
@@ -190,8 +218,23 @@ impl<'a> Body<'a> {
                         if self.is_inert(start) {
                             splice(end, out);
                         }
+                        if start.ty == TypeTable::NEVER
+                            || (self.is_inert(start) && end.ty == TypeTable::NEVER)
+                        {
+                            let never = if start.ty == TypeTable::NEVER {
+                                start
+                            } else {
+                                end
+                            };
+                            out.push(Stmt {
+                                kind: StmtKind::Expr(take(never)),
+                                span,
+                            });
+                            return;
+                        }
                         let constant = |e: &Expr| self.value(e);
-                        if let (Some(Value::Int(a)), Some(Value::Int(b))) = (constant(start), constant(end))
+                        if let (Some(Value::Int(a)), Some(Value::Int(b))) =
+                            (constant(start), constant(end))
                             && (a > b || (a == b && *exclusive))
                         {
                             return;
@@ -213,13 +256,10 @@ impl<'a> Body<'a> {
                 push(StmtKind::Defer(e));
             }
             StmtKind::Expect(mut e) => {
-                // A failure shows both sides of a comparison, so that has to stay one.
+                // What a failure shows depends on how it is written, so that stays the same.
                 match &mut e.kind {
-                    ExprKind::Binary(_, a, b) => {
-                        self.expr(a);
-                        self.expr(b);
-                    }
-                    _ => self.expr(&mut e),
+                    ExprKind::Local(_) | ExprKind::Field(..) => self.expr(&mut e),
+                    _ => write::walk_expr(self, &mut e),
                 }
                 push(StmtKind::Expect(e));
             }
@@ -239,15 +279,17 @@ impl<'a> Body<'a> {
         let i = id.index();
         if self.fixed[i] {
             self.values[i] = self.value(&value);
+            if is_scalar(&value) {
+                self.known[i] = Known::Scalar(value.clone());
+            }
             match &mut value.kind {
-                _ if is_scalar(&value) => self.known[i] = Known::Scalar(value.clone()),
                 ExprKind::Local(other) if self.fixed[other.index()] => {
                     self.known[i] = Known::Copy(*other);
                 }
                 ExprKind::Closure(func, captures) => {
                     for capture in captures.iter_mut() {
                         if !self.is_inert(capture) {
-                            let local = self.fresh(Symbol::default(), capture.ty, capture.span);
+                            let local = self.fresh("".into(), capture.ty, capture.span);
                             let new = Expr::new(ExprKind::Local(local), capture.ty, capture.span);
                             let old = std::mem::replace(capture, new);
                             self.bind(local, old, span, out);
@@ -296,7 +338,11 @@ impl<'a> Body<'a> {
         let (stmts, value) = (std::mem::take(stmts), value.take());
         let mut out = Vec::with_capacity(stmts.len());
         if self.stmts(stmts, &mut out) {
-            let ty = if ty == TypeTable::VOID && value.is_none() { ty } else { TypeTable::NEVER };
+            let ty = if ty == TypeTable::VOID && value.is_none() {
+                ty
+            } else {
+                TypeTable::NEVER
+            };
             *e = Expr::new(ExprKind::Block(out, None), ty, span);
             return;
         }
@@ -340,7 +386,7 @@ impl<'a> Body<'a> {
     }
 
     pub fn droppable(&self, e: &Expr) -> bool {
-        self.cx.facts.droppable(self.cx.program, e)
+        self.cx.droppable(e)
     }
 
     /// The value of an expression that is a constant, or stands for one.
@@ -372,7 +418,7 @@ impl<'a> Body<'a> {
             ExprKind::Convert(c, _) => !matches!(c, Conversion::Refine | Conversion::TextView),
             _ => false,
         };
-        if !worth_it || !operands(e).iter().all(|a| self.is_known(a)) {
+        if !worth_it || !each_operand(e, |a| self.is_known(a)) {
             return false;
         }
         let mut eval = Eval::new(self.cx.program, self.cx.globals, self.cx.fuel());
@@ -419,397 +465,23 @@ impl<'a> Body<'a> {
     /// Moves statements in front of an expression out of its operands, as far as nothing is evaluated before them.
     fn hoist(&self, e: &mut Expr) {
         let mut out = Vec::new();
-        for operand in operands(e) {
+        let mut never = None;
+        each_operand(e, |operand| {
             splice(operand, &mut out);
-            if !self.is_inert(operand) {
-                break;
+            if operand.ty == TypeTable::NEVER {
+                never = Some(take(operand));
+                return false;
             }
+            self.is_inert(operand)
+        });
+        if never.is_some() {
+            // Nothing came before it that matters, and nothing comes after it.
+            *e = block(out, never, e.ty, e.span);
+            return;
         }
         if !out.is_empty() {
             let (ty, span) = (e.ty, e.span);
             *e = block(out, Some(take(e)), ty, span);
-        }
-    }
-
-    fn logic(&mut self, e: &mut Expr) {
-        let (ExprKind::And(a, b) | ExprKind::Or(a, b)) = &mut e.kind else {
-            return;
-        };
-        // What is the result of `a` when `b` doesn't count.
-        let decides = matches!(e.kind, ExprKind::Or(..));
-        let (ExprKind::And(a, b) | ExprKind::Or(a, b)) = &mut e.kind else {
-            return;
-        };
-        self.expr(a);
-        match as_bool(a) {
-            Some(known) if known == decides => {
-                *e = take(a);
-                return;
-            }
-            Some(_) => {
-                self.expr(b);
-                *e = take(b);
-                return;
-            }
-            None => self.expr(b),
-        }
-        match as_bool(b) {
-            Some(known) if known != decides => *e = take(a),
-            Some(_) if self.droppable(a) => *e = take(b),
-            _ => self.hoist(e),
-        }
-    }
-
-    /// Simplifies a condition, and moves what it always does first to `out`.
-    fn condition(&mut self, cond: &mut Expr, out: &mut Vec<Stmt>) {
-        splice(cond, out);
-        match &mut cond.kind {
-            ExprKind::And(a, b) => {
-                self.condition(a, out);
-                if as_bool(a) == Some(true) {
-                    // What `a` binds may say more about `b`.
-                    self.expr(b);
-                    *cond = take(b);
-                    self.condition(cond, out);
-                }
-            }
-            ExprKind::Is(value, pattern) if binds(pattern) => {
-                self.make_plain(value);
-                if self.fit(pattern, value) == Fit::Yes {
-                    let (value, span) = (take(value), cond.span);
-                    let pattern = std::mem::replace(&mut **pattern, Pattern::Any);
-                    self.take_apart(pattern, value, span, out);
-                    *cond = boolean(true, span);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn branch(&mut self, e: &mut Expr) {
-        let (ty, span) = (e.ty, e.span);
-        let ExprKind::If(cond, then, or_else) = &mut e.kind else {
-            return;
-        };
-        let mut before = Vec::new();
-        self.expr(cond);
-        self.condition(cond, &mut before);
-        if let ExprKind::Unary(UnaryOp::Not, inner) = &mut cond.kind
-            && let Some(or_else) = or_else
-        {
-            **cond = take(inner);
-            std::mem::swap(then, or_else);
-        }
-        if let Some(known) = as_bool(cond) {
-            let taken = if known { Some(take(then)) } else { or_else.take().map(|e| *e) };
-            let mut taken = taken.unwrap_or_else(|| void(span));
-            self.expr(&mut taken);
-            *e = block(before, Some(taken), ty, span);
-            return;
-        }
-        // A test of something that is made right here in one of two ways.
-        if let ExprKind::Is(value, pattern) = &mut cond.kind
-            && matches!(value.kind, ExprKind::If(..))
-        {
-            let mut other = or_else.take().unwrap_or_else(|| Box::new(void(span)));
-            let arms = vec![
-                Arm { pattern: std::mem::replace(&mut **pattern, Pattern::Any), guard: None, body: take(then) },
-                Arm { pattern: Pattern::Any, guard: None, body: take(&mut other) },
-            ];
-            let mut value = take(value);
-            let mut arms: Vec<Option<Arm>> = arms.into_iter().map(Some).collect();
-            if self.each_leaf_fits(&value, &arms) {
-                self.push_into(&mut value, &mut arms, ty);
-                *e = value;
-                self.expr(e);
-                let e_ = take(e);
-                *e = block(before, Some(e_), ty, span);
-                return;
-            }
-            let mut arms = arms.into_iter().flatten();
-            let (Some(first), Some(second)) = (arms.next(), arms.next()) else {
-                return;
-            };
-            **cond = Expr::new(ExprKind::Is(Box::new(value), Box::new(first.pattern)), TypeTable::BOOL, cond.span);
-            **then = first.body;
-            *or_else = Some(Box::new(second.body));
-        }
-        self.expr(then);
-        if let Some(e) = or_else {
-            self.expr(e);
-            if ty == TypeTable::VOID && matches!(e.kind, ExprKind::Const(_)) {
-                *or_else = None;
-            }
-        }
-        let same = match (as_bool(then), or_else.as_deref().and_then(as_bool)) {
-            (Some(true), Some(false)) => Some(take(cond)),
-            (Some(false), Some(true)) => Some(not(take(cond))),
-            _ => {
-                let empty = or_else.is_none() && matches!(then.kind, ExprKind::Const(_));
-                let equal = or_else.as_ref().is_some_and(|o| same_scalar(self, then, o));
-                ((empty || equal) && self.droppable(cond)).then(|| take(then))
-            }
-        };
-        let new = same.unwrap_or_else(|| take(e));
-        *e = block(before, Some(new), ty, span);
-    }
-
-    fn cases(&mut self, e: &mut Expr) {
-        let (ty, span) = (e.ty, e.span);
-        let ExprKind::Match(value, arms) = &mut e.kind else {
-            return;
-        };
-        let mut before = Vec::new();
-        self.expr(value);
-        splice(value, &mut before);
-        self.make_plain(value);
-        if matches!(value.kind, ExprKind::If(..)) {
-            let mut taken: Vec<Option<Arm>> = arms.drain(..).map(Some).collect();
-            if self.each_leaf_fits(value, &taken) {
-                let mut new = take(value);
-                self.push_into(&mut new, &mut taken, ty);
-                self.expr(&mut new);
-                *e = block(before, Some(new), ty, span);
-                return;
-            }
-            arms.extend(taken.into_iter().flatten());
-        }
-        let mut left = Vec::with_capacity(arms.len());
-        for mut arm in arms.drain(..) {
-            let fit = self.fit(&arm.pattern, value);
-            if fit == Fit::No {
-                continue;
-            }
-            if fit == Fit::Yes && arm.guard.is_none() && left.is_empty() {
-                self.take_apart(arm.pattern, take(value), span, &mut before);
-                self.expr(&mut arm.body);
-                *e = block(before, Some(arm.body), ty, span);
-                return;
-            }
-            if let Some(guard) = &mut arm.guard {
-                self.expr(guard);
-                match as_bool(guard) {
-                    Some(true) => arm.guard = None,
-                    Some(false) => continue,
-                    None => {}
-                }
-            }
-            self.expr(&mut arm.body);
-            let last = arm.guard.is_none() && (fit == Fit::Yes || always_fits(&arm.pattern));
-            left.push(arm);
-            if last {
-                break;
-            }
-        }
-        *arms = left;
-        *e = block(before, Some(take(e)), ty, span);
-    }
-
-    /// Simplifies `value is pattern`.
-    fn test(&mut self, e: &mut Expr) {
-        let span = e.span;
-        let ExprKind::Is(value, pattern) = &mut e.kind else {
-            return;
-        };
-        self.expr(value);
-        let named = binds(pattern);
-        // Names keep the value they were given; writing it down twice would only cost.
-        if !named {
-            self.make_plain(value);
-        }
-        let fit = self.fit(pattern, value);
-        let known = fit == Fit::No || (fit == Fit::Yes && !named);
-        if known && self.droppable(value) {
-            *e = boolean(fit == Fit::Yes, span);
-            return;
-        }
-        if !named && matches!(value.kind, ExprKind::If(..)) {
-            let arm = |pattern, known| {
-                Some(Arm {
-                    pattern,
-                    guard: None,
-                    body: boolean(known, span),
-                })
-            };
-            let mut arms = [arm((**pattern).clone(), true), arm(Pattern::Any, false)];
-            if self.each_leaf_fits(value, &arms) {
-                let mut new = take(value);
-                self.push_into(&mut new, &mut arms, TypeTable::BOOL);
-                self.expr(&mut new);
-                *e = new;
-                return;
-            }
-        }
-        self.hoist(e);
-    }
-
-    /// Whether every value that this chain of `if`s can give is known to belong to an arm of its own, or to one that can be repeated.
-    fn each_leaf_fits(&self, value: &Expr, arms: &[Option<Arm>]) -> bool {
-        fn go(body: &Body<'_>, value: &Expr, arms: &[Option<Arm>], used: &mut Vec<usize>) -> bool {
-            match &value.kind {
-                _ if value.ty == TypeTable::NEVER => true,
-                ExprKind::If(_, then, Some(or_else)) => {
-                    go(body, then, arms, used) && go(body, or_else, arms, used)
-                }
-                ExprKind::Block(stmts, Some(value)) if !has_defer(stmts) => {
-                    go(body, value, arms, used)
-                }
-                _ => match body.arm_for(value, arms) {
-                    Some(i) => {
-                        let again = used.contains(&i);
-                        used.push(i);
-                        !again || arms[i].as_ref().is_some_and(|a| !binds(&a.pattern) && is_scalar(&a.body))
-                    }
-                    None => false,
-                },
-            }
-        }
-        go(self, value, arms, &mut Vec::new())
-    }
-
-    /// The arm that is certain to be the first that takes this value.
-    fn arm_for(&self, value: &Expr, arms: &[Option<Arm>]) -> Option<usize> {
-        for (i, arm) in arms.iter().enumerate() {
-            // One that was used up can't be asked, but then this value was asked about before too.
-            let arm = arm.as_ref()?;
-            match self.fit(&arm.pattern, value) {
-                Fit::No => {}
-                Fit::Yes if arm.guard.is_none() => return Some(i),
-                _ => return None,
-            }
-        }
-        None
-    }
-
-    /// Puts the arms in place of the values they belong to, after [`Self::each_leaf_fits`] has said yes.
-    fn push_into(&mut self, value: &mut Expr, arms: &mut [Option<Arm>], ty: TyId) {
-        // Which arm each value takes has to be known before the first one is moved.
-        fn choose(body: &Body<'_>, value: &Expr, arms: &[Option<Arm>], out: &mut Vec<usize>) {
-            match &value.kind {
-                _ if value.ty == TypeTable::NEVER => {}
-                ExprKind::If(_, then, Some(or_else)) => {
-                    choose(body, then, arms, out);
-                    choose(body, or_else, arms, out);
-                }
-                ExprKind::Block(_, Some(value)) => choose(body, value, arms, out),
-                _ => out.extend(body.arm_for(value, arms)),
-            }
-        }
-        fn put(body: &mut Body<'_>, value: &mut Expr, arms: &mut [Option<Arm>], chosen: &mut std::vec::IntoIter<usize>, ty: TyId) {
-            if value.ty == TypeTable::NEVER {
-                return;
-            }
-            match &mut value.kind {
-                ExprKind::If(_, then, Some(or_else)) => {
-                    put(body, then, arms, chosen, ty);
-                    put(body, or_else, arms, chosen, ty);
-                    value.ty = ty;
-                }
-                ExprKind::Block(_, Some(inner)) => {
-                    put(body, inner, arms, chosen, ty);
-                    value.ty = ty;
-                }
-                _ => {
-                    let Some(slot) = chosen.next().map(|i| &mut arms[i]) else { return };
-                    let repeated = slot.as_ref().is_some_and(|a| is_scalar(&a.body));
-                    let arm = if repeated { slot.clone() } else { slot.take() };
-                    let Some(arm) = arm else { return };
-                    let span = value.span;
-                    let mut out = Vec::new();
-                    body.take_apart(arm.pattern, take(value), span, &mut out);
-                    *value = block(out, Some(arm.body), ty, span);
-                }
-            }
-        }
-        let mut chosen = Vec::new();
-        choose(self, value, arms, &mut chosen);
-        put(self, value, arms, &mut chosen.into_iter(), ty);
-    }
-
-    // Patterns
-
-    /// Whether a value is certain to match, or not to.
-    pub fn fit(&self, p: &Pattern, v: &Expr) -> Fit {
-        let all = |ps: &[Pattern], vs: &[Expr]| {
-            let mut fit = Fit::Yes;
-            for (p, v) in ps.iter().zip(vs) {
-                match self.fit(p, v) {
-                    Fit::No => return Fit::No,
-                    Fit::Maybe => fit = Fit::Maybe,
-                    Fit::Yes => {}
-                }
-            }
-            fit
-        };
-        match (p, &v.kind) {
-            (Pattern::Any, _) => Fit::Yes,
-            (Pattern::Bind(var), _) => match var {
-                crate::PatternVar::Local(_) => Fit::Yes,
-                crate::PatternVar::Cell(_) => Fit::Maybe,
-            },
-            (Pattern::Or(ps), _) => {
-                for p in ps {
-                    match self.fit(p, v) {
-                        Fit::No => {}
-                        other => return other,
-                    }
-                }
-                Fit::No
-            }
-            (Pattern::Const(_) | Pattern::Range(..), _) => {
-                let Some(value) = self.value(v) else {
-                    return Fit::Maybe;
-                };
-                let mut eval = Eval::new(self.cx.program, self.cx.globals, 100);
-                match eval.pattern(p, &value, &mut Vec::new()) {
-                    Ok(true) => Fit::Yes,
-                    Ok(false) => Fit::No,
-                    Err(_) => Fit::Maybe,
-                }
-            }
-            (Pattern::Variant(case, ps), ExprKind::Variant(actual, vs)) => {
-                if case == actual { all(ps, vs) } else { Fit::No }
-            }
-            (Pattern::None, ExprKind::None) => Fit::Yes,
-            (Pattern::None, ExprKind::Some(_) | ExprKind::Convert(Conversion::Wrap, _))
-            | (Pattern::Some(_), ExprKind::None) => Fit::No,
-            (Pattern::Some(p), ExprKind::Some(v) | ExprKind::Convert(Conversion::Wrap, v)) => self.fit(p, v),
-            (Pattern::Tuple(ps), ExprKind::Tuple(vs)) => all(ps, vs),
-            _ => Fit::Maybe,
-        }
-    }
-
-    /// Sets the names in a pattern that is certain to match, evaluating the value just as before.
-    fn take_apart(&mut self, p: Pattern, v: Expr, span: Span, out: &mut Vec<Stmt>) {
-        match (p, v.kind) {
-            (Pattern::Bind(crate::PatternVar::Local(id)), kind) => {
-                self.bind(id, Expr { kind, ..v }, span, out);
-            }
-            (Pattern::Variant(_, ps), ExprKind::Variant(_, vs))
-            | (Pattern::Tuple(ps), ExprKind::Tuple(vs)) => {
-                for (p, v) in ps.into_iter().zip(vs) {
-                    self.take_apart(p, v, span, out);
-                }
-            }
-            (Pattern::Some(p), ExprKind::Some(v) | ExprKind::Convert(Conversion::Wrap, v)) => {
-                self.take_apart(*p, *v, span, out);
-            }
-            (Pattern::Or(ps), kind) => {
-                let v = Expr { kind, ..v };
-                if let Some(p) = ps.into_iter().find(|p| self.fit(p, &v) == Fit::Yes) {
-                    self.take_apart(p, v, span, out);
-                }
-            }
-            (_, kind) => {
-                let mut v = Expr { kind, ..v };
-                splice(&mut v, out);
-                if !self.droppable(&v) {
-                    out.push(Stmt {
-                        kind: StmtKind::Expr(v),
-                        span,
-                    });
-                }
-            }
         }
     }
 
@@ -840,7 +512,10 @@ impl<'a> Body<'a> {
             return self.hoist(e);
         };
         let args = match take(e) {
-            Expr { kind: ExprKind::Call(_, _, args) | ExprKind::CallValue(_, args), .. } => args,
+            Expr {
+                kind: ExprKind::Call(_, _, args) | ExprKind::CallValue(_, args),
+                ..
+            } => args,
             other => {
                 *e = other;
                 return;
@@ -876,169 +551,6 @@ impl<'a> Body<'a> {
             _ => None,
         }
     }
-
-    // Everything else
-
-    fn field(&mut self, e: &mut Expr) {
-        if let ExprKind::Field(a, i) = &mut e.kind {
-            if let ExprKind::Local(id) = &a.kind
-                && let Known::Parts(parts) = &self.known[id.index()]
-            {
-                e.kind = ExprKind::Local(parts[*i as usize]);
-                self.replace_local(e);
-                return;
-            }
-            self.expr(a);
-            let i = *i as usize;
-            if let ExprKind::Struct(parts) | ExprKind::Tuple(parts) = &mut a.kind {
-                let others = |parts: &[Expr]| {
-                    let mut others = parts.iter().enumerate().filter(|(j, _)| *j != i);
-                    others.all(|(_, p)| self.cx.facts.droppable(self.cx.program, p))
-                };
-                if others(parts) {
-                    *e = parts.swap_remove(i);
-                    return;
-                }
-            }
-        }
-        if !self.fold(e) {
-            self.hoist(e);
-        }
-    }
-
-    fn text(&mut self, e: &mut Expr) {
-        let ExprKind::Concat(parts) = &mut e.kind else {
-            return;
-        };
-        let mut out: Vec<Expr> = Vec::with_capacity(parts.len());
-        let mut add = |part: Expr| {
-            if let ExprKind::Const(crate::Const::Str(b)) = &part.kind {
-                if b.as_str().is_empty() {
-                    return;
-                }
-                if let Some(ExprKind::Const(crate::Const::Str(a))) = out.last_mut().map(|e| &mut e.kind) {
-                    *a = Symbol::new(&format!("{a}{b}"));
-                    return;
-                }
-            }
-            out.push(part);
-        };
-        for part in parts.drain(..) {
-            match part.kind {
-                ExprKind::Concat(inner) => inner.into_iter().for_each(&mut add),
-                _ => add(part),
-            }
-        }
-        if out.len() == 1 {
-            *e = out.remove(0);
-        } else if out.is_empty() {
-            e.kind = ExprKind::Const(crate::Const::Str("".into()));
-        } else {
-            *parts = out;
-        }
-    }
-
-    /// Rules about operators that hold for every value, including NaN and negative zero, and that never leave out something that
-    /// could stop the program.
-    fn operator(&self, e: &mut Expr) {
-        match &mut e.kind {
-            ExprKind::Unary(UnaryOp::Not, a) if a.ty == TypeTable::BOOL => {
-                let inner = take(a);
-                *e = not(inner);
-            }
-            ExprKind::Convert(Conversion::ToString, a) if a.ty == TypeTable::STR => *e = take(a),
-            ExprKind::Convert(c @ (Conversion::Refine | Conversion::Retag), a) => {
-                if let ExprKind::Convert(d, b) = &mut a.kind
-                    && c == d
-                    && b.ty == e.ty
-                {
-                    *e = take(b);
-                }
-            }
-            ExprKind::Convert(Conversion::Wrap, a) => e.kind = ExprKind::Some(Box::new(take(a))),
-            ExprKind::Try { value, .. } => match &mut value.kind {
-                ExprKind::Some(inner) => *e = take(inner),
-                ExprKind::Variant(0, parts) if parts.len() == 1 => *e = parts.remove(0),
-                _ => {}
-            },
-            ExprKind::Binary(op, a, b) => {
-                let types = &self.cx.program.types;
-                let int = matches!(types.get(a.ty), Ty::Int(_));
-                let is = |e: &Expr, n: i32| match &e.kind {
-                    ExprKind::Const(crate::Const::Int(i)) => int && *i == i128::from(n),
-                    ExprKind::Const(crate::Const::Float(f)) => !int && *f == f64::from(n) && f.is_sign_positive(),
-                    _ => false,
-                };
-                let (first, second) = match op {
-                    BinaryOp::Add if int => (is(b, 0), is(a, 0)),
-                    // `x - 0.0` keeps the sign of zero; `x + 0.0` doesn't.
-                    BinaryOp::Sub => (is(b, 0), false),
-                    BinaryOp::Mul => (is(b, 1), is(a, 1) && a.ty == b.ty),
-                    BinaryOp::Div => (is(b, 1) && a.ty == e.ty && !self.is_dim(b.ty), false),
-                    BinaryOp::BitOr | BinaryOp::BitXor => (is(b, 0), is(a, 0)),
-                    BinaryOp::Shl | BinaryOp::Shr => (is(b, 0), false),
-                    BinaryOp::Eq | BinaryOp::Ne if a.ty == TypeTable::BOOL => {
-                        let keeps = *op == BinaryOp::Eq;
-                        let (known, other) = match (as_bool(a), as_bool(b)) {
-                            (Some(known), _) => (known, b),
-                            (_, Some(known)) => (known, a),
-                            _ => return,
-                        };
-                        let other = take(other);
-                        *e = if known == keeps { other } else { not(other) };
-                        return;
-                    }
-                    _ => return,
-                };
-                // Scaling a size in bytes rounds, even by one, only when it doesn't fit a double.
-                if first && !(self.is_bytes(a.ty) && a.ty != b.ty) {
-                    *e = take(a);
-                } else if second {
-                    *e = take(b);
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn is_dim(&self, ty: TyId) -> bool {
-        matches!(self.cx.program.types.get(ty), Ty::Dim(_))
-    }
-
-    fn is_bytes(&self, ty: TyId) -> bool {
-        *self.cx.program.types.get(ty) == Ty::Dim(crate::Dim::Bytes)
-    }
-}
-
-/// Whether two results are the same constant.
-fn same_scalar(body: &Body<'_>, a: &Expr, b: &Expr) -> bool {
-    let bits = |e: &Expr| match &e.kind {
-        ExprKind::Const(crate::Const::Float(f)) => Some(f.to_bits()),
-        _ => None,
-    };
-    is_scalar(a)
-        && is_scalar(b)
-        && a.ty == b.ty
-        && bits(a) == bits(b)
-        && (bits(a).is_some()
-            || match (body.value(a), body.value(b)) {
-                (Some(a), Some(b)) => a.equals(&b) == Some(true),
-                _ => false,
-            })
-}
-
-/// `!e`, without two in a row.
-fn not(mut e: Expr) -> Expr {
-    match &mut e.kind {
-        ExprKind::Unary(UnaryOp::Not, inner) => return take(inner),
-        ExprKind::Binary(op @ BinaryOp::Eq, ..) => *op = BinaryOp::Ne,
-        ExprKind::Binary(op @ BinaryOp::Ne, ..) => *op = BinaryOp::Eq,
-        _ => {
-            let span = e.span;
-            return Expr::new(ExprKind::Unary(UnaryOp::Not, Box::new(e)), TypeTable::BOOL, span);
-        }
-    }
-    e
 }
 
 /// Whether there is certainly nothing to go through.
@@ -1049,14 +561,6 @@ fn is_empty(e: &Expr) -> bool {
         ExprKind::Const(crate::Const::Str(s)) => s.as_str().is_empty(),
         _ => false,
     }
-}
-
-/// Whether a value matches a pattern.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum Fit {
-    Yes,
-    No,
-    Maybe,
 }
 
 /// Adds a number to every local.

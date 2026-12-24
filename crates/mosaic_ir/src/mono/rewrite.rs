@@ -141,7 +141,13 @@ impl<'m, 'a> Rewrite<'m, 'a> {
             values = values
                 .into_iter()
                 .zip(is_self)
-                .map(|(v, is_self)| if is_self { self.m.unrefined(v, found) } else { v })
+                .map(|(v, is_self)| {
+                    if is_self {
+                        self.m.unrefined(v, found)
+                    } else {
+                        v
+                    }
+                })
                 .collect();
         }
         e.kind = ExprKind::Call(func, Vec::new(), values);
@@ -200,7 +206,11 @@ impl VisitorMut for Rewrite<'_, '_> {
 
     fn func_id(&mut self, id: &mut FuncId, args: Option<&mut Vec<TyId>>) {
         // Closures and handlers are part of the code around them, with the same `Self`.
-        let self_ty = if args.is_none() { self.args.self_ty } else { None };
+        let self_ty = if args.is_none() {
+            self.args.self_ty
+        } else {
+            None
+        };
         let declared = self.m.old.funcs[*id].generics.len();
         let params = self.complete(declared, args);
         *id = self.m.func_id(*id, &Args { params, self_ty }, self.at);

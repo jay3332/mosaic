@@ -175,9 +175,7 @@ pub(crate) fn converts(program: &Program, c: Conversion, from: TyId, to: TyId) -
         Conversion::FloatToFloat => {
             matches!((a, b), (Ty::Float, Ty::Float32) | (Ty::Float32, Ty::Float))
         }
-        Conversion::Retag => {
-            (plain_dim(a) && *b == Ty::Float) || (*a == Ty::Float && plain_dim(b))
-        }
+        Conversion::Retag => (plain_dim(a) && *b == Ty::Float) || (*a == Ty::Float && plain_dim(b)),
         Conversion::FromNever => *a == Ty::Never,
         Conversion::Refine => {
             matches!(a, Ty::Refined(id) if program.refined[*id].base == to)
@@ -201,4 +199,3 @@ pub(crate) fn converts(program: &Program, c: Conversion, from: TyId, to: TyId) -
         Conversion::Wrap => matches!(b, Ty::Optional(inner) if *inner == from),
     }
 }
-

@@ -2,10 +2,14 @@
 
 use mosaic_base::Idx;
 
-use super::{Stage, Validator, code::{At, param_types}, repeated};
+use super::{
+    Stage, Validator,
+    code::{At, param_types},
+    repeated,
+};
 use crate::{
-    BlockId, CompId, CompKind, DimensionKind, Expr, ExternId, Func, FuncBody, FuncId,
-    KernelId, Provided, Ty, TyId, TypeTable,
+    BlockId, CompId, CompKind, DimensionKind, Expr, ExternId, Func, FuncBody, FuncId, KernelId,
+    Provided, Ty, TyId, TypeTable,
     types_util::{Env, matches},
     visit::{Visitor, read},
 };
@@ -137,7 +141,9 @@ impl<'a> Validator<'a> {
             Ty::Infer(_) => true,
             _ => false,
         };
-        self.ensure(!bad, || format!("uses the type {:?}", self.program.types.get(ty)));
+        self.ensure(!bad, || {
+            format!("uses the type {:?}", self.program.types.get(ty))
+        });
     }
 
     /// Constants are values, so none can be made from itself.
@@ -261,9 +267,10 @@ impl<'a> Validator<'a> {
             self.place = format!("service `{}`", s.name);
             for method in &s.methods {
                 let f = &program.funcs[*method];
-                self.ensure(matches!(f.body, FuncBody::None) && f.owner.is_none(), || {
-                    format!("interface function `{}` has a body or an owner", f.name)
-                });
+                self.ensure(
+                    matches!(f.body, FuncBody::None) && f.owner.is_none(),
+                    || format!("interface function `{}` has a body or an owner", f.name),
+                );
             }
             for (_, ty) in &s.cells {
                 self.value_type(*ty);
@@ -290,7 +297,10 @@ impl<'a> Validator<'a> {
                 let body = &program.funcs[f.func].body;
                 let fine = matches!(body, FuncBody::Extern(e, j) if *e == id && *j as usize == i);
                 self.ensure(fine, || {
-                    format!("`{}` isn't this foreign function", program.funcs[f.func].name)
+                    format!(
+                        "`{}` isn't this foreign function",
+                        program.funcs[f.func].name
+                    )
                 });
             }
         }
@@ -485,7 +495,10 @@ impl<'a> Validator<'a> {
     /// A component made without any properties must not have required ones.
     fn nothing_required(&mut self, comp: CompId) {
         if let Some(problem) = self.given_props(comp, &[]) {
-            self.error(format!("makes `{}`: {problem}", self.program.comps[comp].path));
+            self.error(format!(
+                "makes `{}`: {problem}",
+                self.program.comps[comp].path
+            ));
         }
     }
 
@@ -494,7 +507,10 @@ impl<'a> Validator<'a> {
         let decl = &self.program.comps[p.comp];
         let implements = decl.implements.as_ref().map(|i| i.service);
         self.ensure(implements == Some(service), || {
-            format!("provides `{}`, which doesn't implement the service", decl.path)
+            format!(
+                "provides `{}`, which doesn't implement the service",
+                decl.path
+            )
         });
         let given: Vec<_> = p.props.iter().map(|(cell, _)| *cell).collect();
         if let Some(problem) = self.given_props(p.comp, &given) {
@@ -523,9 +539,10 @@ impl<'a> Validator<'a> {
         self.ensure(!f.inout_self || f.params > 0, || {
             "changes `self` but has no parameters".into()
         });
-        self.ensure(f.defaults.is_empty() || f.defaults.len() == f.params as usize, || {
-            "doesn't have a default for each parameter".into()
-        });
+        self.ensure(
+            f.defaults.is_empty() || f.defaults.len() == f.params as usize,
+            || "doesn't have a default for each parameter".into(),
+        );
         let at = At {
             comp: f.owner.map(|(comp, _)| comp),
             block: f.owner.map(|(_, block)| block),
@@ -558,7 +575,9 @@ impl<'a> Validator<'a> {
         self.ensure(f.captures == 0, || {
             format!("{what} `{}` has captured values", f.name)
         });
-        self.ensure(!f.inout_self, || format!("{what} `{}` changes `self`", f.name));
+        self.ensure(!f.inout_self, || {
+            format!("{what} `{}` changes `self`", f.name)
+        });
         param_types(f, 0)
     }
 }

@@ -1,0 +1,840 @@
+//! What the optimizer achieves, and what it leaves alone.
+
+mod common;
+
+use common::{ROOT, column, sample, text_node};
+use mosaic_abi::{Interaction, NodeKind, PropId};
+use mosaic_base::{Idx, Span};
+use mosaic_ir::{
+    builder::*,
+    mono::mono,
+    opt::{OptLevel, OptOptions, opt},
+    validate::{Stage, assert_valid},
+    *,
+};
+
+type T = TypeTable;
+
+fn release() -> OptOptions {
+    OptOptions::release(Optimize::Balanced)
+}
+
+/// The same, for functions that nothing calls.
+fn keeping() -> OptOptions {
+    OptOptions {
+        keep_unused: true,
+        ..release()
+    }
+}
+
+/// Optimizes and checks the result.
+#[track_caller]
+fn run(program: Program, options: &OptOptions) -> Program {
+    assert_valid(&program, Stage::Mono);
+    let after = opt(program, options);
+    assert_valid(&after, Stage::Mono);
+    after
+}
+
+/// The body of a function as text, after everything that is still there has been found by name.
+#[track_caller]
+fn body(program: &Program, name: &str) -> String {
+    let found = program.funcs.iter().find(|f| f.name.as_str() == name);
+    let func = found.unwrap_or_else(|| panic!("no {name} in\n{}", print::program(program)));
+    match &func.body {
+        FuncBody::Expr(e) => print::expr(program, func.owner.map(|(c, _)| c), &func.locals, e),
+        other => format!("{other:?}"),
+    }
+}
+
+/// Optimizes one function and shows its body.
+#[track_caller]
+fn check(
+    params: &[(&str, TyId)],
+    ret: TyId,
+    expected: &str,
+    make: impl FnOnce(&mut Body<'_>) -> Expr,
+) {
+    let mut b = Builder::new();
+    b.func("f", params, ret, make);
+    assert_eq!(body(&run(b.finish(), &keeping()), "f"), expected);
+}
+
+/// The parts of a standard library that tests need, specialized for `int`.
+struct Std {
+    ints: TyId,
+    map: FuncId,
+    filter: FuncId,
+}
+
+fn std(b: &mut Builder) -> Std {
+    let ints = b.list(T::INT);
+    let push = b.intrinsic("list.push", &[("self", ints), ("item", T::INT)], T::VOID);
+    b.program.funcs[push].inout_self = true;
+    let change = b.func_ty(&[T::INT], T::INT);
+    let map = b.func(
+        "List.map",
+        &[("self", ints), ("change", change)],
+        ints,
+        |f| {
+            let empty = make(ExprKind::List(vec![]), ints);
+            let (out, declare) = f.var("out", empty);
+            let x = f.name("x", T::INT);
+            let changed = f.call_value(f.param(1), vec![f.get(x)]);
+            let push = f.call_mut(push, out, vec![changed]);
+            block(
+                vec![declare, for_each(x, f.param(0), vec![discard(push)])],
+                f.get(out),
+            )
+        },
+    );
+    let test = b.func_ty(&[T::INT], T::BOOL);
+    let filter = b.func(
+        "List.filter",
+        &[("self", ints), ("keep", test)],
+        ints,
+        |f| {
+            let empty = make(ExprKind::List(vec![]), ints);
+            let (out, declare) = f.var("out", empty);
+            let x = f.name("x", T::INT);
+            let kept = f.call_value(f.param(1), vec![f.get(x)]);
+            let push = f.call_mut(push, out, vec![f.get(x)]);
+            let body = if_only(kept, steps(vec![discard(push)]));
+            block(
+                vec![declare, for_each(x, f.param(0), vec![discard(body)])],
+                f.get(out),
+            )
+        },
+    );
+    Std { ints, map, filter }
+}
+
+/// A function made for a closure: its first parameters are captured.
+fn lambda(
+    b: &mut Builder,
+    captures: u32,
+    params: &[(&str, TyId)],
+    ret: TyId,
+    body: impl FnOnce(&mut Body<'_>) -> Expr,
+) -> FuncId {
+    let id = b.func("closure", params, ret, body);
+    let func = &mut b.program.funcs[id];
+    func.captures = captures;
+    func.params -= captures;
+    id
+}
+
+// Functions
+
+#[test]
+fn closures_of_small_loops_disappear() {
+    let mut b = Builder::new();
+    let std = std(&mut b);
+    let scaled = lambda(&mut b, 1, &[("n", T::INT), ("x", T::INT)], T::INT, |f| {
+        mul(f.param(1), f.param(0))
+    });
+    let positive = lambda(&mut b, 0, &[("x", T::INT)], T::BOOL, |f| {
+        lt(int(0), f.param(0))
+    });
+    b.func("f", &[("xs", std.ints), ("n", T::INT)], std.ints, |f| {
+        let positive = f.closure(positive, vec![]);
+        let scaled = f.closure(scaled, vec![f.param(1)]);
+        let some = f.call(std.filter, vec![f.param(0), positive]);
+        f.call(std.map, vec![some, scaled])
+    });
+    let after = run(b.finish(), &keeping());
+    assert_eq!(
+        body(&after, "f"),
+        "{
+  var out.2 = []
+  for x.3 in xs {
+    if 0 < x.3 then {
+      list.push#0(inout out.2, x.3)
+    }
+  }
+  var out.4 = []
+  for x.5 in out.2 {
+    list.push#0(inout out.4, x.5 * n)
+  }
+  out.4
+}"
+    );
+}
+
+#[test]
+fn small_functions_become_part_of_their_callers() {
+    let mut b = Builder::new();
+    let square = b.func("square", &[("x", T::INT)], T::INT, |f| {
+        mul(f.param(0), f.param(0))
+    });
+    let absolute = b.func("absolute", &[("x", T::INT)], T::INT, |f| {
+        let negative = lt(f.param(0), int(0));
+        let leave = steps(vec![ret(unary(UnaryOp::Neg, f.param(0)))]);
+        block(vec![discard(if_only(negative, leave))], f.param(0))
+    });
+    b.func("f", &[("a", T::INT), ("b", T::INT)], T::INT, |f| {
+        let sum = add(f.param(0), f.param(1));
+        add(
+            f.call(square, vec![sum]),
+            f.call(absolute, vec![f.param(1)]),
+        )
+    });
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "f"),
+        "{
+  let x = a + b
+  (x * x) + (if b < 0 then -b else b)
+}"
+    );
+}
+
+#[test]
+fn options_and_variants_that_are_only_looked_into_are_never_made() {
+    let mut b = Builder::new();
+    let maybe = b.optional(T::INT);
+    let half = b.func("half", &[("x", T::INT)], maybe, |f| {
+        let even = eq(binary(BinaryOp::Rem, f.param(0), int(2)), int(0));
+        let half = f.some(binary(BinaryOp::Div, f.param(0), int(2)));
+        if_else(even, half, make(ExprKind::None, maybe))
+    });
+    b.func("f", &[("x", T::INT)], T::INT, |f| {
+        let n = f.name("n", T::INT);
+        let value = f.call(half, vec![f.param(0)]);
+        let found = make(
+            ExprKind::Is(Box::new(value), Box::new(Pattern::Some(Box::new(bound(n))))),
+            T::BOOL,
+        );
+        if_else(found, f.get(n), int(-1))
+    });
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "f"),
+        "if (x % 2) == 0 then x / 2 else -1"
+    );
+}
+
+#[test]
+fn structs_that_stay_inside_are_split() {
+    let mut b = Builder::new();
+    let point = b.strukt("Point", &[], &[("x", T::INT), ("y", T::INT)]);
+    let point = b.struct_ty(point);
+    let moved = b.func("moved", &[("p", point), ("by", T::INT)], point, |f| {
+        let x = add(f.field(f.param(0), 0), f.param(1));
+        let y = add(f.field(f.param(0), 1), f.param(1));
+        make(ExprKind::Struct(vec![x, y]), point)
+    });
+    b.func("f", &[("a", T::INT), ("b", T::INT)], T::INT, |f| {
+        let start = make(ExprKind::Struct(vec![f.param(0), f.param(1)]), point);
+        let (p, first) = f.bind("p", f.call(moved, vec![start, int(1)]));
+        let (q, second) = f.bind("q", f.call(moved, vec![f.get(p), int(2)]));
+        block(
+            vec![first, second],
+            sub(f.field(f.get(q), 0), f.field(f.get(q), 1)),
+        )
+    });
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "f"),
+        "{
+  let p.2 = a + 1
+  let p.3 = b + 1
+  (p.2 + 2) - (p.3 + 2)
+}"
+    );
+}
+
+#[test]
+fn what_could_stop_the_program_stays() {
+    // An unused division, and an unused sum that may overflow.
+    let ab: &[(&str, TyId)] = &[("a", T::INT), ("b", T::INT)];
+    check(
+        ab,
+        T::INT,
+        "{
+  a / b
+  a + b
+  1
+}",
+        |f| {
+            let (_, first) = f.bind("x", binary(BinaryOp::Div, f.param(0), f.param(1)));
+            let (_, second) = f.bind("y", binary(BinaryOp::BitAnd, f.param(0), f.param(1)));
+            let (_, third) = f.bind("z", add(f.param(0), f.param(1)));
+            block(vec![first, second, third], int(1))
+        },
+    );
+    check(&[], T::INT, "1 / 0", |_| {
+        binary(BinaryOp::Div, int(1), int(0))
+    });
+    check(&[], T::INT, "2147483647 + 1", |_| {
+        add(int(i32::MAX), int(1))
+    });
+    check(&[], T::INT, "-2147483648 - 1", |f| {
+        let ints = f.list(T::INT, vec![int(1), int(2)]);
+        make(
+            ExprKind::Match(
+                Box::new(ints),
+                vec![Arm {
+                    pattern: Pattern::Any,
+                    guard: None,
+                    body: sub(int(i32::MIN), int(1)),
+                }],
+            ),
+            T::INT,
+        )
+    });
+}
+
+#[test]
+fn floats_keep_every_bit() {
+    let a: &[(&str, TyId)] = &[("a", T::FLOAT)];
+    check(a, T::FLOAT, "a + 0.0", |f| add(f.param(0), float(0.0)));
+    check(a, T::FLOAT, "a", |f| sub(f.param(0), float(0.0)));
+    check(a, T::FLOAT, "a - -0.0", |f| sub(f.param(0), float(-0.0)));
+    check(a, T::FLOAT, "a", |f| mul(f.param(0), float(1.0)));
+    check(a, T::FLOAT, "a * 0.0", |f| mul(f.param(0), float(0.0)));
+    check(a, T::BOOL, "a == a", |f| eq(f.param(0), f.param(0)));
+    check(a, T::FLOAT, "a + (a + 1.0)", |f| {
+        add(f.param(0), add(f.param(0), float(1.0)))
+    });
+    check(&[], T::FLOAT, "0.30000000000000004", |_| {
+        add(float(0.1), float(0.2))
+    });
+    check(&[], T::BOOL, "false", |_| {
+        let nan = || binary(BinaryOp::Div, float(0.0), float(0.0));
+        eq(nan(), nan())
+    });
+    check(&[], T::FLOAT, "-inf", |_| {
+        binary(BinaryOp::Div, float(1.0), unary(UnaryOp::Neg, float(0.0)))
+    });
+}
+
+#[test]
+fn evaluation_has_a_limit() {
+    let mut b = Builder::new();
+    let forever = b.func("forever", &[("n", T::INT)], T::INT, |f| {
+        let (i, declare) = f.var("i", f.param(0));
+        let more = lt(int(0), f.get(i));
+        block(
+            vec![declare, while_loop(more, vec![assign(i, int(1))])],
+            f.get(i),
+        )
+    });
+    let deep = b.declare("deep", &[("n", T::INT)], T::INT);
+    b.define(deep, |f| f.call(deep, vec![sub(f.param(0), int(0))]));
+    let sum = b.func("sum", &[("n", T::INT)], T::INT, |f| {
+        let (total, declare) = f.var("total", int(0));
+        let i = f.name("i", T::INT);
+        let add_up = assign_op(BinaryOp::Add, total, f.get(i));
+        block(
+            vec![declare, for_range(i, int(0), f.param(0), vec![add_up])],
+            f.get(total),
+        )
+    });
+    b.func("f", &[], T::INT, |f| f.call(forever, vec![int(3)]));
+    b.func("g", &[], T::INT, |f| f.call(deep, vec![int(3)]));
+    b.func("h", &[], T::INT, |f| f.call(sum, vec![int(1000)]));
+    let after = run(b.finish(), &keeping());
+    assert_eq!(body(&after, "h"), "499500");
+    assert_ne!(body(&after, "f"), "1");
+    assert!(body(&after, "g").contains("deep"));
+}
+
+// Constants, tokens and styles
+
+/// A component with one text node, with this color and size.
+fn styled(b: &mut Builder, name: &str, attrs: Vec<Attr>) -> CompId {
+    let comp = b.component(name);
+    let mut node = text_node(Code::constant(string("Hi")));
+    node.is_root = true;
+    node.attrs.extend(attrs);
+    b.view(comp, ROOT, View::Node(Box::new(node)));
+    comp
+}
+
+fn attrs(program: &Program, comp: CompId) -> Vec<String> {
+    let View::Node(node) = &program.comps[comp].blocks[ROOT].views[0] else {
+        panic!("no node")
+    };
+    let show = |a: &Attr| {
+        format!(
+            "{:?}: {}",
+            a.prop,
+            print::expr(program, Some(comp), &a.value.locals, &a.value.expr)
+        )
+    };
+    node.attrs.iter().map(show).collect()
+}
+
+/// Tokens `accent` and `space` in two themes, and a function that makes colors lighter.
+fn themed(b: &mut Builder) -> (TokenId, TokenId, FuncId) {
+    let accent = b.program.tokens.push(Token {
+        name: "color.accent".into(),
+        ty: T::COLOR,
+        derived: None,
+    });
+    let space = b.program.tokens.push(Token {
+        name: "space.small".into(),
+        ty: T::PX,
+        derived: None,
+    });
+    let mix = b.intrinsic(
+        "color.mix",
+        &[
+            ("self", T::COLOR),
+            ("other", T::COLOR),
+            ("amount", T::RATIO),
+        ],
+        T::COLOR,
+    );
+    let lighter = b.func("lighter", &[("color", T::COLOR)], T::COLOR, |f| {
+        let half = make(ExprKind::Const(Const::Float(0.5)), T::RATIO);
+        f.call(mix, vec![f.param(0), color(0xffff_ffff), half])
+    });
+    for (name, value) in [("Light", 0x2060_c0ff), ("Dark", 0x80b0_ffff)] {
+        b.program.themes.push(Theme {
+            name: name.into(),
+            values: [color(value), add(px(2.0), px(2.0))].into_iter().collect(),
+            spans: [Span::default(); 2].into_iter().collect(),
+            span: Span::default(),
+        });
+    }
+    (accent, space, lighter)
+}
+
+#[test]
+fn static_styles_are_constants() {
+    for options in [OptOptions::default(), release()] {
+        let mut b = Builder::new();
+        let (accent, space, lighter) = themed(&mut b);
+        let base = b.global("base", mul(px(2.0), float(2.0)));
+        let token = |id, ty| make(ExprKind::Token(id), ty);
+        let light = make(
+            ExprKind::Call(lighter, vec![], vec![token(accent, T::COLOR)]),
+            T::COLOR,
+        );
+        let white = make(
+            ExprKind::Call(lighter, vec![], vec![color(0x0000_00ff)]),
+            T::COLOR,
+        );
+        let size = add(make(ExprKind::Global(base), T::PX), px(12.0));
+        let first = styled(
+            &mut b,
+            "A",
+            vec![
+                Attr::constant(PropId::Color, light.clone()),
+                Attr::constant(PropId::PadTop, size),
+                Attr::constant(PropId::PadStart, token(space, T::PX)),
+            ],
+        );
+        let second = styled(
+            &mut b,
+            "B",
+            vec![
+                Attr::constant(PropId::Color, light),
+                Attr::constant(PropId::BorderColor, white),
+            ],
+        );
+        let after = run(b.finish(), &options);
+        // The same color is only derived once, and has a constant in every theme.
+        assert_eq!(after.tokens.len(), 3);
+        assert_eq!(after.tokens[TokenId(2)].name.as_str(), "derived.2");
+        assert!(after.tokens[TokenId(2)].derived.is_some());
+        for theme in &after.themes {
+            assert!(
+                theme
+                    .values
+                    .iter()
+                    .all(|v| matches!(v.kind, ExprKind::Const(_))),
+                "{theme:?}"
+            );
+            assert_eq!(theme.values.len(), theme.spans.len());
+        }
+        let space = if options.level == OptLevel::Release {
+            "PadStart: 4.0px"
+        } else {
+            "PadStart: space.small"
+        };
+        assert_eq!(
+            attrs(&after, first),
+            ["Text: \"Hi\"", "Color: derived.2", "PadTop: 16.0px", space]
+        );
+        assert_eq!(
+            attrs(&after, second),
+            ["Text: \"Hi\"", "Color: derived.2", "BorderColor: #636363ff"]
+        );
+    }
+}
+
+#[test]
+fn explorations_can_change_tokens() {
+    let mut b = Builder::new();
+    let (_, space, _) = themed(&mut b);
+    let comp = styled(
+        &mut b,
+        "A",
+        vec![Attr::constant(
+            PropId::PadStart,
+            make(ExprKind::Token(space), T::PX),
+        )],
+    );
+    b.program.explores.push(Explore {
+        comp,
+        vary: vec![],
+        across: vec![],
+        judge: None,
+        span: Span::default(),
+    });
+    let after = run(b.finish(), &release());
+    assert_eq!(attrs(&after, comp)[1], "PadStart: space.small");
+}
+
+#[test]
+fn tokens_that_need_each_other_in_a_circle_do_not_hang() {
+    let mut b = Builder::new();
+    let one = b.program.tokens.push(Token {
+        name: "one".into(),
+        ty: T::PX,
+        derived: None,
+    });
+    let two = b.program.tokens.push(Token {
+        name: "two".into(),
+        ty: T::PX,
+        derived: None,
+    });
+    let token = |id| add(make(ExprKind::Token(id), T::PX), px(1.0));
+    b.program.themes.push(Theme {
+        name: "Loop".into(),
+        values: [token(two), token(one)].into_iter().collect(),
+        spans: [Span::default(); 2].into_iter().collect(),
+        span: Span::default(),
+    });
+    let comp = styled(
+        &mut b,
+        "A",
+        vec![Attr::constant(PropId::PadStart, token(one))],
+    );
+    // The validator would complain; an editor may still ask for a preview.
+    let after = opt(b.finish(), &OptOptions::default());
+    assert_eq!(attrs(&after, comp)[1], "PadStart: one + 1.0px");
+}
+
+#[test]
+fn constants_wait_for_those_they_need() {
+    let mut b = Builder::new();
+    // `a` uses `b` through a function.
+    let first = b.global("a", int(0));
+    let second = b.global("b", mul(int(6), int(7)));
+    let next = b.func("next", &[], T::INT, |_| {
+        add(make(ExprKind::Global(second), T::INT), int(1))
+    });
+    let value = b.code(|f| f.call(next, vec![]));
+    b.program.globals[first].value = value;
+    let comp = b.component("A");
+    b.state(comp, "s", make(ExprKind::Global(first), T::INT));
+    let after = run(b.finish(), &OptOptions::default());
+    let text = print::program(&after);
+    assert!(text.contains(": int = 43"), "{text}");
+    assert!(text.contains("state @s: int = 43"), "{text}");
+}
+
+// Components
+
+#[test]
+fn cells_and_properties_that_nothing_reads_are_gone() {
+    let mut b = Builder::new();
+    let child = b.component("Child");
+    b.program.comps[child].exported = false;
+    let title = b.prop(child, "title", T::STR, None);
+    let size = b.prop(child, "size", T::INT, Some(int(3)));
+    let unused = b.prop(child, "unused", T::INT, Some(int(1)));
+    let risky = b.prop(child, "risky", T::INT, None);
+    let label = b.code(|_| {
+        let parts = vec![
+            cell(title, T::STR),
+            convert(Conversion::ToString, cell(size, T::INT), T::STR),
+        ];
+        make(ExprKind::Concat(parts), T::STR)
+    });
+    b.view(child, ROOT, View::Node(Box::new(text_node(label))));
+
+    let page = b.component("Page");
+    let ghost = b.state(page, "ghost", int(5));
+    let count = b.state(page, "count", int(2));
+    let fixed = b.state(page, "fixed", string("Title"));
+    let doubled = b.code(|_| add(cell(ghost, T::INT), int(1)));
+    b.cell(page, "doubled", T::INT, CellKind::Computed(doubled));
+    let grow = b.method(page, ROOT, "grow", &[], T::VOID, |_| {
+        steps(vec![assign_cell(count, add(cell(count, T::INT), int(1)))])
+    });
+    b.program.funcs[grow].is_async = true;
+    b.program.comps[page].mounts.push(grow);
+    let usage = |size_of: Option<Expr>| {
+        let mut usage = instance(
+            child,
+            vec![
+                (title, cell(fixed, T::STR)),
+                (unused, cell(count, T::INT)),
+                // May overflow, so it has to be computed.
+                (risky, mul(cell(count, T::INT), int(1000))),
+            ],
+        );
+        usage
+            .props
+            .extend(size_of.map(|e| (size, Code::constant(e))));
+        View::Comp(Box::new(usage))
+    };
+    let views = vec![usage(None), usage(Some(int(3)))];
+    b.view(page, ROOT, View::Node(Box::new(column(views))));
+    let after = run(b.finish(), &release());
+    let text = |id: CompId| print::component(&after, id);
+    let find = |name: &str| {
+        after
+            .comps
+            .iter_enumerated()
+            .find(|(_, c)| c.name.as_str() == name)
+            .unwrap()
+            .0
+    };
+    assert_eq!(
+        text(find("Child")),
+        r#"component Child {
+  property @risky: int
+  block 0() {
+    Text {
+      text = "Title3"
+    }
+  }
+}
+"#
+    );
+    assert_eq!(
+        text(find("Page")),
+        "component Page export {
+  state @count: int = 2
+  mount grow#0
+  block 0() {
+    Column {
+      Child {
+        @risky: @count * 1000 deps {@count}
+      }
+      Child {
+        @risky: @count * 1000 deps {@count}
+      }
+    }
+  }
+}
+"
+    );
+}
+
+#[test]
+fn views_with_constant_conditions() {
+    let mut b = Builder::new();
+    let page = b.component("Page");
+    let debug = b.state(page, "debug", boolean(false));
+    let count = b.state(page, "count", int(0));
+    let grow = b.method(page, ROOT, "grow", &[], T::VOID, |_| {
+        steps(vec![assign_cell(count, int(9))])
+    });
+    b.program.funcs[grow].is_async = true;
+    b.program.comps[page].mounts.push(grow);
+    let text = |e: Expr| View::Node(Box::new(text_node(Code::constant(e))));
+    let (yes, no) = (b.block(page, ROOT), b.block(page, ROOT));
+    let inner = b.block(page, no);
+    let shown = b.code(|_| {
+        convert(
+            Conversion::ToString,
+            add(cell(count, T::INT), int(1)),
+            T::STR,
+        )
+    });
+    let shown = b.block_cell(page, no, "shown", T::STR, CellKind::Let(shown));
+    b.view(page, yes, text(string("debugging")));
+    b.view(page, inner, text(cell(shown, T::STR)));
+    let positive = Code::constant(lt(int(0), cell(count, T::INT)));
+    b.view(
+        page,
+        no,
+        View::If {
+            cond: positive,
+            then: inner,
+            or_else: None,
+            span: Span::default(),
+        },
+    );
+    let mut root = column(vec![
+        text(string("first")),
+        View::If {
+            cond: Code::constant(cell(debug, T::BOOL)),
+            then: yes,
+            or_else: Some(no),
+            span: Span::default(),
+        },
+        text(string("last")),
+    ]);
+    root.attrs.push(Attr::constant(PropId::PadTop, px(1.0)));
+    let rule = |cond, prop, value: f64| Rule {
+        cond,
+        attrs: vec![Attr::constant(prop, px(value))],
+    };
+    let is_debug = || StyleCond::Code(Code::constant(cell(debug, T::BOOL)));
+    let hovered = || StyleCond::Interaction(Interaction::Hovered);
+    root.rules = vec![
+        rule(is_debug(), PropId::PadTop, 2.0),
+        rule(StyleCond::Not(Box::new(is_debug())), PropId::PadTop, 3.0),
+        rule(
+            StyleCond::All(vec![hovered(), StyleCond::Not(Box::new(is_debug()))]),
+            PropId::PadStart,
+            4.0,
+        ),
+        // Comes after one that sets the same, so it has to stay a rule.
+        rule(StyleCond::Not(Box::new(is_debug())), PropId::PadStart, 5.0),
+        rule(
+            StyleCond::Any(vec![is_debug(), hovered()]),
+            PropId::PadBottom,
+            6.0,
+        ),
+    ];
+    b.view(page, ROOT, View::Node(Box::new(root)));
+    let watched = b.code(|_| if_else(cell(debug, T::BOOL), cell(count, T::INT), int(0)));
+    let react = b.method(page, ROOT, "react", &[], T::VOID, |_| {
+        steps(vec![assign_cell(count, int(1))])
+    });
+    b.program.funcs[react].is_async = true;
+    b.program.comps[page].watches.push(Watch {
+        value: watched,
+        func: react,
+    });
+    let after = run(b.finish(), &release());
+    assert_eq!(
+        print::component(&after, CompId(0)),
+        r#"component Page export {
+  state @count: int = 0
+  let @shown: string in 0 = text(@count + 1) deps {@count}
+  mount grow#0
+  block 0() let @shown {
+    Column {
+      pad_top = 3.0px
+      when hovered {
+        pad_start = 4.0px
+      }
+      when true {
+        pad_start = 5.0px
+      }
+      when hovered {
+        pad_bottom = 6.0px
+      }
+      Text {
+        text = "first"
+      }
+      if 0 < @count deps {@count} => block 1
+      Text {
+        text = "last"
+      }
+    }
+  }
+  block 1 in 0() {
+    Text {
+      text = @shown deps {@count, @shown}
+    }
+  }
+}
+"#
+    );
+}
+
+// Everything
+
+#[test]
+fn the_sample_stays_correct() {
+    let program = mono(sample().program).unwrap();
+    for level in [OptLevel::None, OptLevel::Dev, OptLevel::Release] {
+        for favor in [
+            Optimize::Balanced,
+            Optimize::Speed,
+            Optimize::Size,
+            Optimize::Memory,
+        ] {
+            let options = OptOptions {
+                level,
+                favor,
+                ..OptOptions::default()
+            };
+            let once = run(program.clone(), &options);
+            assert_eq!(
+                print::program(&once),
+                print::program(&run(program.clone(), &options))
+            );
+            run(once, &options);
+        }
+    }
+}
+
+#[test]
+fn generic_programs_and_no_level_change_nothing() {
+    let program = sample().program;
+    let before = print::program(&program);
+    assert_eq!(print::program(&opt(program, &release())), before);
+    let program = mono(sample().program).unwrap();
+    let before = print::program(&program);
+    let none = OptOptions {
+        level: OptLevel::None,
+        ..release()
+    };
+    assert_eq!(print::program(&opt(program, &none)), before);
+}
+
+#[test]
+fn unused_functions_stay_when_asked_for() {
+    let make_program = || {
+        let mut b = Builder::new();
+        b.func("unused", &[], T::INT, |_| int(1));
+        b.finish()
+    };
+    let names = |p: Program| {
+        p.funcs
+            .iter()
+            .map(|f| f.name.to_string())
+            .collect::<Vec<_>>()
+    };
+    assert!(names(opt(make_program(), &release())).is_empty());
+    let keep = OptOptions {
+        keep_unused: true,
+        ..release()
+    };
+    assert_eq!(names(opt(make_program(), &keep)), ["unused"]);
+}
+
+/// Deep nesting must not make anything take quadratic time or more.
+#[test]
+fn long_code_is_fast_enough() {
+    let mut b = Builder::new();
+    b.func("f", &[("x", T::INT), ("on", T::BOOL)], T::INT, |f| {
+        let (total, declare) = f.var("total", int(0));
+        let mut stmts = vec![declare];
+        for i in 0..3000 {
+            let (y, bind) = f.bind("y", binary(BinaryOp::BitXor, f.param(0), int(i)));
+            stmts.push(bind);
+            stmts.push(assign_op(BinaryOp::Add, total, f.get(y)));
+            let set = steps(vec![assign(total, int(i))]);
+            stmts.push(discard(if_only(f.param(1), set)));
+        }
+        block(stmts, f.get(total))
+    });
+    let start = std::time::Instant::now();
+    run(b.finish(), &keeping());
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}
+
+#[test]
+fn nothing_of_a_node_is_lost() {
+    // Kinds of nodes that only have attributes keep them all.
+    let mut b = Builder::new();
+    let comp = b.component("A");
+    let view = node(
+        NodeKind::Row,
+        vec![(PropId::PadTop, px(1.0)), (PropId::Opacity, float(0.5))],
+        vec![],
+    );
+    b.view(comp, ROOT, view);
+    let after = run(b.finish(), &release());
+    assert_eq!(attrs(&after, CompId::new(0)).len(), 2);
+}
