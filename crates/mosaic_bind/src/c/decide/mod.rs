@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use super::comments::Sources;
 use super::known::Known;
 use super::lexer::At;
-use super::tree::{Header, Kind, Sizes, Ty};
+use super::tree::{Header, Kind, Sizes, Ty, Unread};
 use super::value::Value;
 use crate::docs::{Docs, tidy};
 use crate::model::{
@@ -171,6 +171,16 @@ impl<'h> Decide<'h> {
                     item: self.frees(known, text),
                 });
             }
+        }
+        let is_shown = |it: &&Unread<'_>| !it.is_typedef && !it.name.is_empty();
+        for it in self.unread().filter(is_shown) {
+            left_out.push(LeftOut {
+                name: it.name.to_owned(),
+                reason: match it.no_type {
+                    Some(ty) => format!("needs `{ty}`, which nothing declares"),
+                    None => "is written in a way that isn't understood".to_owned(),
+                },
+            });
         }
         funcs.sort_by_key(|it| it.index);
         let is_all = self.options.wanted.only.is_empty();
@@ -365,6 +375,10 @@ impl<'h> Decide<'h> {
             let what = format!("nothing defines `{name}` when the program is compiled");
             out.push(Problem::new(what).hint("Write a header of your own that defines it and then includes this one, and take that."));
         }
+        if let Some(ty) = self.unread().find_map(|it| it.no_type) {
+            let what = format!("nothing declares `{ty}`, which `{}` needs", self.header);
+            out.push(Problem::new(what).hint("Write a header of your own that first includes what declares it and then this one, and take that."));
+        }
         for (ty, close) in self
             .options
             .close
@@ -378,6 +392,15 @@ impl<'h> Decide<'h> {
             }
         }
         out
+    }
+
+    /// The declarations of the library that couldn't be read.
+    fn unread(&self) -> impl Iterator<Item = &'h Unread<'h>> {
+        let own = self.own;
+        self.tree
+            .unread
+            .iter()
+            .filter(|it| own.contains(&it.at.file))
     }
 
     /// Documentation, as much as is wanted.

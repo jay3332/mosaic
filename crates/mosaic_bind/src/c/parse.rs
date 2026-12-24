@@ -23,6 +23,7 @@ pub(super) fn parse<'a>(read: &Tokens<'a>) -> Header<'a> {
         at: 0,
         depth: 0,
         steps: 0,
+        no_type: None,
         records: HashMap::new(),
         enums: HashMap::new(),
         funcs: HashMap::new(),
@@ -67,6 +68,8 @@ struct Parser<'t, 'a> {
     depth: u32,
     /// `*`, `[]` and `()` on the type that is being read, with those of the types that it is in.
     steps: u32,
+    /// The last word that should have been a type and isn't one.
+    no_type: Option<&'a str>,
     /// Places in the header, by tag.
     records: HashMap<&'a str, usize>,
     enums: HashMap<&'a str, usize>,
@@ -281,12 +284,18 @@ impl<'a> Parser<'_, 'a> {
             }
             let start = self.at;
             (self.depth, self.steps) = (0, 0);
+            self.no_type = None;
             if self.declaration().is_err() {
                 self.at = start;
                 self.skip_declaration();
                 let name = self.likely_name(start);
                 let at = self.place_of(start);
-                self.out.unread.push(Unread { name, at });
+                self.out.unread.push(Unread {
+                    name,
+                    is_typedef: self.read.tokens[start].text == "typedef",
+                    no_type: self.no_type,
+                    at,
+                });
             }
         }
     }
@@ -546,7 +555,13 @@ impl<'a> Parser<'_, 'a> {
             }
             self.at += 1;
         }
-        let kind = words.kind(self.out.sizes).ok_or(Strange)?;
+        let is_empty = words.is_empty();
+        let Some(kind) = words.kind(self.out.sizes) else {
+            if is_empty && self.is_word(0) {
+                self.no_type = Some(self.text());
+            }
+            return Err(Strange);
+        };
         let ty = Ty {
             kind,
             is_const,
