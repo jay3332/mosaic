@@ -69,7 +69,7 @@ fn usr(
             tree.file(format!("{share}/icons/hicolor/scalable/apps/{id}.svg"), svg);
         }
     }
-    if let Some(types) = mime_types(app) {
+    if let Some(types) = mime_types(app, icon.is_some()) {
         tree.file(format!("{share}/mime/packages/{id}.xml"), types);
     }
     Ok(tree)
@@ -103,7 +103,7 @@ fn desktop(app: &App, exec: &str, has_icon: bool) -> String {
 }
 
 /// The kinds of files that the app has invented.
-fn mime_types(app: &App) -> Option<String> {
+fn mime_types(app: &App, has_icon: bool) -> Option<String> {
     let mut out = String::new();
     for kind in app.file_types.iter().filter(|t| t.is_own) {
         out.push_str(&format!(
@@ -111,6 +111,9 @@ fn mime_types(app: &App) -> Option<String> {
             escape(&kind.mime),
             escape(&kind.name)
         ));
+        if has_icon {
+            out.push_str(&format!("    <icon name=\"{}\"/>\n", app.id));
+        }
         for extension in &kind.extensions {
             out.push_str(&format!("    <glob pattern=\"*.{extension}\"/>\n"));
         }
@@ -329,7 +332,7 @@ mod tests {
     fn menus_learn_what_it_opens() {
         let mut app = App::new("To-do", "com.example.todo", "1");
         assert!(desktop(&app, "to-do", true).contains("\nExec=to-do\nIcon=com.example.todo\n"));
-        assert_eq!(mime_types(&app), None);
+        assert_eq!(mime_types(&app, true), None);
         app.url_schemes = vec!["todo".into()];
         app.file_types = vec![FileType {
             name: "List & more".into(),
@@ -341,8 +344,13 @@ mod tests {
         let text = desktop(&app, "to-do", false);
         assert!(text.contains("\nExec=to-do %U\n") && !text.contains("Icon"));
         assert!(text.contains("\nMimeType=application/x-todo;x-scheme-handler/todo;\n"));
-        let types = mime_types(&app).unwrap();
+        let types = mime_types(&app, true).unwrap();
         assert!(types.contains("List &amp; more") && types.contains("*.todo"));
+        let icon = "<icon name=\"com.example.todo\"/>";
+        assert!(types.contains(icon));
+        assert!(!mime_types(&app, false).unwrap().contains("<icon"));
+        app.file_types[0].is_own = false;
+        assert_eq!(mime_types(&app, true), None);
     }
 
     #[test]
