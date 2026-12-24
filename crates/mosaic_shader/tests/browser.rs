@@ -11,11 +11,14 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use common::Judge;
 use common::entries;
 use common::pictures::{HEIGHT, WIDTH, picture};
+use common::random::{random_cases, seeds};
+use common::{Case, Judge};
+use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 
 const PAGE: &str = include_str!("browser.html");
@@ -131,8 +134,12 @@ fn answer(stream: &mut TcpStream, kind: &str, body: &str) {
     );
 }
 
+/// One browser at a time.
+static BROWSER: Mutex<()> = Mutex::new(());
+
 /// Has the browser do all jobs, and gives the bytes or the error for each.
 fn run(jobs: &[String]) -> Vec<Result<Vec<u8>, String>> {
+    let _alone = BROWSER.lock().unwrap_or_else(PoisonError::into_inner);
     let listener = TcpListener::bind("127.0.0.1:0").expect("a port");
     listener.set_nonblocking(true).expect("it can");
     let _browser = browser(&format!(
@@ -210,11 +217,24 @@ fn to_words(bytes: &[u8]) -> Vec<u32> {
 #[ignore = "needs a browser"]
 fn functions_do_the_same_as_in_the_interpreter() {
     let (program, cases) = common::cases();
+    compare(&program, &cases);
+}
+
+#[test]
+#[ignore = "needs a browser"]
+fn random_functions_do_the_same() {
+    for seed in seeds() {
+        println!("seed {seed}");
+        let (program, cases) = random_cases(seed, 60, false);
+        compare(&program, &cases);
+    }
+}
+
+fn compare(program: &Program, cases: &[Case]) {
     let picture = picture();
     let mut jobs = Vec::new();
     let modules = |language| {
-        let of =
-            |case: &common::Case| translate(&program, &[case.func], language).expect("it could be");
+        let of = |case: &Case| translate(program, &[case.func], language).expect("it could be");
         cases.iter().map(of).collect::<Vec<_>>()
     };
     let (glsl, wgsl) = (modules(Language::Glsl), modules(Language::Wgsl));

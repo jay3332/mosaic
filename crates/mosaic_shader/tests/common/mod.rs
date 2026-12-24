@@ -3,6 +3,7 @@
 
 pub mod entries;
 pub mod pictures;
+pub mod random;
 
 use std::rc::Rc;
 
@@ -245,19 +246,24 @@ pub fn setting(name: &str, otherwise: usize) -> usize {
     std::env::var(name).map_or(otherwise, |text| text.parse().expect("a number"))
 }
 
-/// Everything in `cases.mos`, with arguments.
+/// Everything in `cases.mos`, with arguments, or in the file that `MOSAIC_SOURCE` names.
 pub fn cases() -> (Program, Vec<Case>) {
-    let source = include_str!("../cases.mos");
-    let mut program = compile(source);
-    let [func, reference] = ["fade", "fade_reference"].map(|name| find(&program, name));
-    let kernel = program.kernels.push(Kernel {
-        func,
-        reference,
-        impls: Vec::new(),
-        verify: Verify::Sampled(1),
-        keep: None,
-    });
-    program.funcs[func].body = FuncBody::Kernel(kernel);
+    let source = std::env::var("MOSAIC_SOURCE").map_or_else(
+        |_| include_str!("../cases.mos").to_owned(),
+        |path| std::fs::read_to_string(path).expect("a source"),
+    );
+    let mut program = compile(&source);
+    if source.contains("func fade_reference") {
+        let [func, reference] = ["fade", "fade_reference"].map(|name| find(&program, name));
+        let kernel = program.kernels.push(Kernel {
+            func,
+            reference,
+            impls: Vec::new(),
+            verify: Verify::Sampled(1),
+            keep: None,
+        });
+        program.funcs[func].body = FuncBody::Kernel(kernel);
+    }
     let names = source
         .lines()
         .filter_map(|line| line.strip_prefix("export func ")?.split('(').next());

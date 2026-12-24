@@ -13,6 +13,8 @@ const weights: List<float> = [0.25, 0.5, 0.25]
 const primes: List<int> = [2, 3, 5, 7, 11, 13]
 const table: List<List<int>> = [[1, 2], [3, 4], [5, 6]]
 const big: int = 2147483647
+const bits_of_3: uint32 = 3
+const most_bits: uint32 = 4294967295
 const huge: float = 1.0 / 0.0
 
 // Integers
@@ -43,6 +45,20 @@ export func mul_u32(a: uint32, b: uint32) -> uint32 = a * b
 export func div_u32(a: uint32, b: uint32) -> uint32 = a / b
 export func rem_u32(a: uint32, b: uint32) -> uint32 = a % b
 export func not_u32(a: uint32) -> uint32 = !a
+// Metal's compiler gets divisions of constants wrong that are almost 2^32 if they are written as such.
+export func divides_most(a: uint32) -> (uint32, uint32) = (most_bits / a, most_bits % a)
+export func divides_almost_most(a: uint32) -> (uint32, uint32, uint32) = ((most_bits - 1) / a, (most_bits - 1) % a, (most_bits - 127) / a)
+export func divides_most_in_a_loop(a: uint32, b: int) -> uint32 {
+  var x = b
+  for i in 0..<(b & 3) { x = x ^ (i + 1) }
+  return if x == 0 { 0 } else { most_bits % a }
+}
+// Metal's compiler gets `%` by a constant wrong for an upper half if it is written as such.
+export func rem_of_upper_half(a: uint32) -> uint32 = (a >> 16) % 10
+export func upper_half_is_divisible(a: uint32) -> bool = (a >> 16) % 3 == 0
+export func parts_of_halves(a: uint32) -> (uint32, uint32, uint32, uint32) = ((a >> 16) / 10, (a & 65535) % 10, (a & 65535) / 7, (a >> 8) % 100)
+export func parts_of_upper_half(a: uint32) -> (uint32, uint32, uint32) = ((a >> 16) % 3, (a >> 16) % 1000, (a >> 16) % 70000)
+export func parts_of_signed_half(a: int) -> (int, int, int) = ((a >> 16) % 10, (a >> 16) / 10, (a >> 16) % -3)
 export func shl_u32(a: uint32, b: int) -> uint32 = a << b
 export func shr_u32(a: uint32, b: int) -> uint32 = a >> b
 export func less_u32(a: uint32, b: uint32) -> bool = a < b
@@ -269,3 +285,9 @@ export func small_color_aurora(at: Point, size: Size, time: Duration, low: Color
   let wave = (x * 6.0 + time / 1s).sin() * 0.1
   return low.mix(high, 100% * (y + wave).clamp(0.0, 1.0))
 }
+
+// Constants that a compiler computes itself, and has opinions about
+
+export func constant_bits(a: uint32) -> (uint32, uint32, int) = (bits_of_3 & a, !bits_of_3 ^ a, -3 >> 1)
+export func constant_shifts(a: int) -> (int, int, int) = ((-3 << 4) ^ a, (1 << 31) ^ a, (-1 >> 31) ^ a)
+export func constant_range(a: int) -> (int, bool, bool) = (-2147483648 ^ a, a == -2147483648, -2147483648 < a)

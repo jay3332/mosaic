@@ -23,6 +23,26 @@ uint mo_size(int x) {
   return uint(x);
 }
 
+// `a / b`, in a way that Metal's compiler gets right on macOS 26.3 with an M1, also for WebGL.
+// - If it knows that both have 16 bits, it computes with 16, and takes the wrong half of `x` in `(x >> 16u) / 10u`. Adding `b` 65536 times
+//   takes more bits and makes the result larger by that.
+// - If it knows that `a` is a number so large that it becomes 2^32 as a `float`, the result can be one too large, as in
+//   `4294967294u / 3u`. So those are halved first.
+uint mo_quotient(uint a, uint b) {
+  if ((a < 65536u) && (b < 65536u)) { return ((a + (b << 16u)) / b) - 65536u; }
+  if (a < 4294967168u) { return a / b; }
+  uint q = ((a >> 1u) / b) * 2u;
+  if ((a - (q * b)) >= b) { q = q + 1u; }
+  return q;
+}
+
+// `a % b`, in the same way.
+uint mo_left(uint a, uint b) {
+  if ((a < 65536u) && (b < 65536u)) { return (a + (b << 16u)) % b; }
+  if (a < 4294967168u) { return a % b; }
+  return a - (mo_quotient(a, b) * b);
+}
+
 int mo_add_int(RUN, int a, int b, uint site) {
   int r = int(uint(a) + uint(b));
   if (((a ^ r) & (b ^ r)) < 0) { mo_stop(RUN, site + 1u); }
@@ -69,7 +89,7 @@ int mo_div_int(RUN, int a, int b, uint site) {
     mo_stop(RUN, site + 2u);
     y = 1u;
   }
-  uint q = mo_size(a) / y;
+  uint q = mo_quotient(mo_size(a), y);
   if ((a < 0) != (b < 0)) { return int(0u - q); }
   if (q > 2147483647u) { mo_stop(RUN, site + 1u); }
   return int(q);
@@ -81,7 +101,7 @@ int mo_rem_int(RUN, int a, int b, uint site) {
     mo_stop(RUN, site + 2u);
     y = 1u;
   }
-  uint r = mo_size(a) % y;
+  uint r = mo_left(mo_size(a), y);
   if (a < 0) { return int(0u - r); }
   return int(r);
 }
@@ -115,7 +135,7 @@ uint mo_div_uint(RUN, uint a, uint b, uint site) {
     mo_stop(RUN, site + 2u);
     return 0u;
   }
-  return a / b;
+  return mo_quotient(a, b);
 }
 
 uint mo_rem_uint(RUN, uint a, uint b, uint site) {
@@ -123,7 +143,7 @@ uint mo_rem_uint(RUN, uint a, uint b, uint site) {
     mo_stop(RUN, site + 2u);
     return 0u;
   }
-  return a % b;
+  return mo_left(a, b);
 }
 
 // Smaller types are computed with 32 bits. What doesn't fit those doesn't fit the smaller type either.
@@ -231,12 +251,12 @@ float mo_rem_float(float a, float b) {
   if (xe == 0u) { xe = 1u; } else { xm = xm | 8388608u; }
   if (ye == 0u) { ye = 1u; } else { ym = ym | 8388608u; }
   uint left = xe - ye;
-  xm = xm % ym;
+  xm = mo_left(xm, ym);
   for (uint k = 0u; k < 32u; k++) {
     if ((left == 0u) || (xm == 0u)) { break; }
     uint some = left;
     if (some > 8u) { some = 8u; }
-    xm = (xm << some) % ym;
+    xm = mo_left(xm << some, ym);
     left = left - some;
   }
   if (xm == 0u) { return mo_float(negative); }

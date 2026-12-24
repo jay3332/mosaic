@@ -8,7 +8,9 @@ use std::ptr::{null, null_mut};
 
 use common::entries::{GLSL_VERTEX, TEXTURE_WIDTH, from_pixels, glsl, results};
 use common::pictures::{HEIGHT, WIDTH, picture};
+use common::random::{random_cases, seeds};
 use common::{Case, Judge};
+use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 
 // From <OpenGL/OpenGL.h> and <OpenGL/gl3.h>.
@@ -245,20 +247,33 @@ impl Drop for Context {
 
 const VERSION: &str = "#version 330 core\n";
 
-#[test]
-fn functions_do_the_same_as_in_the_interpreter() {
-    let (program, cases) = common::cases();
+fn compare(program: &Program, cases: &[Case]) {
     let Some(context) = Context::new() else {
         println!("there is no OpenGL");
         return;
     };
     let mut judge = Judge::new("OpenGL", false);
-    for case in &cases {
-        let module = translate(&program, &[case.func], Language::Glsl).expect("it could be");
+    for case in cases {
+        let module = translate(program, &[case.func], Language::Glsl).expect("it could be");
         let words = run(&context, &module, case);
         judge.compare(case, &module, 0, &words);
     }
     judge.finish();
+}
+
+#[test]
+fn functions_do_the_same_as_in_the_interpreter() {
+    let (program, cases) = common::cases();
+    compare(&program, &cases);
+}
+
+#[test]
+fn random_functions_do_the_same() {
+    for seed in seeds() {
+        println!("seed {seed}");
+        let (program, cases) = random_cases(seed, 60, false);
+        compare(&program, &cases);
+    }
 }
 
 fn run(context: &Context, module: &mosaic_shader::Module, case: &Case) -> Vec<u32> {

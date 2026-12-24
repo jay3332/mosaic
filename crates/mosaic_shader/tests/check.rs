@@ -1,16 +1,175 @@
-//! What can't be on a graphics card, and texts of shaders.
+//! What can't be on a graphics card and how that is said, and what a shader says about a run that stopped.
 
 mod common;
+
+use common::{compile, find};
+use mosaic_shader::{Language, Pixel, Stop, check, translate};
 
 #[test]
 fn all_cases_can_be_translated() {
     let (program, cases) = common::cases();
     let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
-    for language in mosaic_shader::Language::ALL {
-        let module =
-            mosaic_shader::translate(&program, &funcs, language).expect("every one could be");
+    for language in Language::ALL {
+        let module = translate(&program, &funcs, language).expect("every one could be");
+        // The same every time.
+        let again = translate(&program, &funcs, language).expect("it was a moment ago");
+        assert_eq!(module.text, again.text);
         if let Ok(to) = std::env::var("MOSAIC_WRITE") {
             std::fs::write(format!("{to}/all.{}", language.name()), &module.text).unwrap();
         }
     }
+}
+
+/// A program in which the function `it` has something that no graphics card can do, what the message has to say, and the source it has to
+/// be at.
+const REFUSED: &[(&str, &str, &str)] = &[
+    ("export func it(a: int) -> string = \"a\"", "text", "\"a\""),
+    ("export func it(a: string) -> int = 1", "text", "a"),
+    ("export func it(a: int) -> int = \"{a}\".count", "text", ""),
+    ("export func it(a: int64) -> int = 1", "`int64`", "a"),
+    ("export func it(a: uint64) -> int = 1", "`uint64`", ""),
+    (
+        "export func it(a: int) -> int = if int64(a) > 1 { 1 } else { 2 }",
+        "`int64`",
+        "",
+    ),
+    ("export func it(a: ByteSize) -> int = 1", "`ByteSize`", ""),
+    ("export func it(a: int?) -> int = a ?? 1", "an optional", ""),
+    (
+        "export func it(a: List<int>) -> int = a.count",
+        "a list of unknown length",
+        "",
+    ),
+    (
+        "export func it(a: int) -> int = List.filled(a, 1).count",
+        "a list of unknown length",
+        "",
+    ),
+    (
+        "export func it(a: int) -> int {\n  var xs = [a]\n  xs.push(a)\n  return xs[0]\n}",
+        "",
+        "xs.push(a)",
+    ),
+    (
+        "export func it(a: int) -> int = [1, 2].map(x => x * a)[0]",
+        "",
+        "",
+    ),
+    ("export func it(a: Map<int, int>) -> int = 1", "a `Map`", ""),
+    ("export func it(a: Set<int>) -> int = 1", "a `Set`", ""),
+    (
+        "export func it(f: (int) -> int) -> int = f(1)",
+        "a function value",
+        "",
+    ),
+    (
+        "export enum E { case one(int)  case two }\nexport func it(e: E) -> int = 1",
+        "the enum `E`",
+        "",
+    ),
+    (
+        "export func it(a: int) -> int {\n  var b = a\n  while b > 3 { b -= 1 }\n  return b\n}",
+        "`while`",
+        "while b > 3 { b -= 1 }",
+    ),
+    (
+        "export func it(a: int) -> int = if a < 1 { 1 } else { it(a - 1) }",
+        "a call of `it` inside of itself",
+        "it(a - 1)",
+    ),
+    ("export func it(a: int) -> int = random.int(0..a)", "", ""),
+    (
+        "export func it(a: int) -> int {\n  print(\"{a}\")\n  return a\n}",
+        "",
+        "",
+    ),
+];
+
+#[test]
+fn everything_else_is_refused() {
+    for (source, what, place) in REFUSED {
+        let program = compile(source);
+        let problems = check(&program, find(&program, "it"));
+        assert!(!problems.is_empty(), "nothing is said about\n{source}");
+        for problem in &problems {
+            println!("{}\n  {}", problem.message, problem.notes.join(" "));
+            assert_eq!(problem.code, "gpu.unsupported");
+            assert!(
+                problem
+                    .message
+                    .ends_with(" can't be used on a graphics card")
+            );
+            assert!(!problem.notes.is_empty());
+        }
+        let first = &problems[0];
+        assert!(
+            first.message.contains(what),
+            "{} for\n{source}",
+            first.message
+        );
+        let at = &source[first.span.start as usize..first.span.end as usize];
+        assert!(place.is_empty() || at == *place, "at `{at}` for\n{source}");
+        for language in Language::ALL {
+            let refused = translate(&program, &[find(&program, "it")], language);
+            assert_eq!(refused.expect_err("it was refused").len(), problems.len());
+        }
+    }
+}
+
+#[test]
+fn a_problem_says_which_calls_lead_there() {
+    let source = "func inner(a: int) -> int = \"{a}\".count
+func middle(a: int) -> int = inner(a) + 1
+export func it(a: int) -> int = middle(a * 2)";
+    let program = compile(source);
+    let problems = check(&program, find(&program, "it"));
+    let calls: Vec<_> = problems[0]
+        .labels
+        .iter()
+        .map(|label| &source[label.span.start as usize..label.span.end as usize])
+        .collect();
+    assert_eq!(calls, ["inner(a)", "middle(a * 2)"]);
+}
+
+#[test]
+fn a_stop_says_why_and_where() {
+    let source = "export func it(a: int) -> int {
+  if a > 3 { panic(\"no more than 3\") }
+  return 6 / a
+}";
+    let program = compile(source);
+    let module = translate(&program, &[find(&program, "it")], Language::Wgsl).unwrap();
+    let all: Vec<_> = (0..=u32::from(u16::MAX))
+        .filter_map(|n| module.stop(n))
+        .collect();
+    let panic = all
+        .iter()
+        .find(|s| s.message.is_some())
+        .expect("there is one");
+    assert_eq!(panic.message.unwrap().as_str(), "no more than 3");
+    assert!(all.iter().any(|s| s.reason == Stop::Panic));
+    let division = all
+        .iter()
+        .find(|s| s.reason == Stop::DivideByZero && s.message.is_none());
+    let span = division.expect("there is one").span;
+    assert_eq!(&source[span.start as usize..span.end as usize], "6 / a");
+    assert!(module.stop(0).is_none());
+}
+
+#[test]
+fn shaders_need_a_position_a_size_and_a_color() {
+    let refused = |source: &str, why: &str| {
+        let program = compile(source);
+        let problems = Pixel::new(&program, find(&program, "it")).expect_err(source);
+        assert_eq!(problems.len(), 1);
+        assert_eq!(problems[0].code, "gpu.unsupported");
+        assert!(problems[0].notes.join("").contains(why), "{problems:?}");
+    };
+    let form = "pixel(at: Point, size: Size) -> Color";
+    refused("export func it(at: Point) -> Color = #ffffff", form);
+    refused("export func it(at: Point, size: Size) -> int = 1", form);
+    refused(
+        "export func it(at: int, size: Size) -> Color = #ffffff",
+        form,
+    );
 }

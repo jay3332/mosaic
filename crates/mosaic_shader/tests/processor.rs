@@ -6,10 +6,13 @@
 mod common;
 
 use std::fmt::Write as _;
+use std::panic::AssertUnwindSafe;
 use std::path::Path;
 use std::process::Command;
 
-use common::Judge;
+use common::random::{random_cases, seeds};
+use common::{Case, Judge};
+use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
 
 const BOTH: &str = "#include <cmath>
@@ -63,15 +66,14 @@ fn short_numbers(text: &str) -> String {
     out
 }
 
-fn run(language: Language, folder: &Path) -> Option<()> {
+fn run(language: Language, folder: &Path, program: &Program, cases: &[Case]) {
     let compiler = std::env::var("CXX").unwrap_or_else(|_| "c++".into());
     if Command::new(&compiler).arg("--version").output().is_err() {
         println!("there is no compiler for C++");
-        return None;
+        return;
     }
-    let (program, cases) = common::cases();
     let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
-    let module = translate(&program, &funcs, language).expect("every one could be");
+    let module = translate(program, &funcs, language).expect("every one could be");
     let mut text = String::from(BOTH);
     let mut functions = module.text.clone();
     let mut calls = String::new();
@@ -181,17 +183,17 @@ return fwrite(results.data(), 4, {gives}, file) != {gives} || fclose(file) != 0;
         rest = after;
     }
     judge.finish();
-    Some(())
 }
 
-fn in_folder(language: Language) {
+fn in_folder(language: Language, program: &Program, cases: &[Case]) {
     let folder = std::env::temp_dir().join(format!(
         "mosaic-shader-{}-{}",
         language.name(),
         std::process::id()
     ));
     std::fs::create_dir_all(&folder).expect("a folder");
-    let result = std::panic::catch_unwind(|| run(language, &folder));
+    let result =
+        std::panic::catch_unwind(AssertUnwindSafe(|| run(language, &folder, program, cases)));
     std::fs::remove_dir_all(&folder).expect("it is there");
     if let Err(panic) = result {
         std::panic::resume_unwind(panic);
@@ -201,6 +203,13 @@ fn in_folder(language: Language) {
 /// One after the other, because compilers are slow.
 #[test]
 fn hlsl_and_cuda_compute_the_same() {
-    in_folder(Language::Hlsl);
-    in_folder(Language::Cuda);
+    let (program, cases) = common::cases();
+    in_folder(Language::Hlsl, &program, &cases);
+    in_folder(Language::Cuda, &program, &cases);
+    for seed in seeds() {
+        println!("seed {seed}");
+        let (program, cases) = random_cases(seed, 60, true);
+        in_folder(Language::Hlsl, &program, &cases);
+        in_folder(Language::Cuda, &program, &cases);
+    }
 }

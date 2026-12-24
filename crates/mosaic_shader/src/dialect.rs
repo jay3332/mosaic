@@ -151,6 +151,9 @@ impl Language {
         let is_float = !number.ends_with('u') && number.contains(['.', 'e']);
         if is_float && matches!(self, Self::Metal | Self::Cuda) {
             format!("{number}f")
+        } else if self == Self::Wgsl && !is_float && !number.ends_with('u') {
+            // Without a type, `u32(-3)` is an error there.
+            format!("{number}i")
         } else {
             number.into()
         }
@@ -352,9 +355,9 @@ void h(RUN) { run.stop = native_as_uint(2.0); }
             "struct A { x: f32, at: array<i32, 3>, }
 fn f(a: f32, b: A) -> i32 {
 var x: i32 = i32(floor(a));
-for (var i: u32 = 0u; i < 3u; i++) { x = g(x, 1.5) + g(2, 1e-7); }
-if (x > 1) { return x; } else { h(); }
-return b.at[1];
+for (var i: u32 = 0u; i < 3u; i++) { x = g(x, 1.5) + g(2i, 1e-7); }
+if (x > 1i) { return x; } else { h(); }
+return b.at[1i];
 }
 fn h() { run.stop = bitcast<u32>(2.0); }
 "

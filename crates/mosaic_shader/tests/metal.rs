@@ -10,6 +10,7 @@ use std::fmt::Write;
 use std::ptr::NonNull;
 
 use common::pictures::{HEIGHT, WIDTH, picture};
+use common::random::{random_cases, seeds};
 use common::{Case, Judge};
 use mosaic_ir::Program;
 use mosaic_shader::{Language, translate};
@@ -135,6 +136,17 @@ fn functions_do_the_same_as_in_the_interpreter() {
     let (program, cases) = common::cases();
     if let Some(judge) = compare(&program, &cases, false) {
         judge.finish();
+    }
+}
+
+#[test]
+fn random_functions_do_the_same() {
+    for seed in seeds() {
+        let (program, cases) = random_cases(seed, 60, true);
+        if let Some(judge) = compare(&program, &cases, false) {
+            println!("seed {seed}");
+            judge.finish();
+        }
     }
 }
 
