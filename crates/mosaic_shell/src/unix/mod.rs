@@ -132,6 +132,13 @@ impl Common {
         }
     }
 
+    /// Gets files that were dropped as keys.
+    fn retrieve(&mut self, dropped: &mut Vec<portal::Keyed>) {
+        for files in dropped.drain(..) {
+            self.portal.retrieve_files(files, &mut self.queue);
+        }
+    }
+
     /// Whether [`App::wake`] is due. Asking resets it.
     fn take_wake(&mut self) -> bool {
         let mut due = self.wake.take();

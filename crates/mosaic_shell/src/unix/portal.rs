@@ -8,8 +8,9 @@ use std::sync::{Arc, Mutex};
 use super::bus::{Bus, DAEMON, Kind, Message, Reader, Writer};
 use super::settings::{self, Changed, Settings};
 use super::{Item, Wake, uri};
-use crate::event::{Appearance, Notice, RequestId};
-use crate::options::{Dialog, DialogKind};
+use crate::event::{Appearance, Drop, Event, Notice, RequestId};
+use crate::geometry::Point;
+use crate::options::{Dialog, DialogKind, WindowId};
 
 const PORTAL: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_PATH: &str = "/org/freedesktop/portal/desktop";
@@ -19,6 +20,8 @@ const KDE_NEWS: &str = "org.kde.kconfig.notify";
 /// GNOME's news about its settings.
 const GNOME_NEWS: &str = "ca.desrt.dconf.Writer";
 const FILE_CHOOSER: &str = "org.freedesktop.portal.FileChooser";
+/// The type under which other programs offer files to those that may not open them otherwise. The content is a key.
+pub(super) const FILE_TRANSFER: &str = "application/vnd.portal.filetransfer";
 #[cfg(feature = "accessibility")]
 const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 #[cfg(feature = "accessibility")]
@@ -30,10 +33,19 @@ const A11Y_PATH: &str = "/org/a11y/bus";
 /// doesn't, nobody waits for it.
 const PATIENCE: f64 = 150.0;
 
+/// Files that were dropped at a place in a window, but only as a key.
+pub(super) struct Keyed {
+    pub(super) window: WindowId,
+    pub(super) position: Point,
+    pub(super) key: String,
+}
+
 /// A call without an answer yet.
 enum Pending {
     Settings,
     Dialog(RequestId, Dialog),
+    /// Files that were dropped here.
+    Files(WindowId, Point),
     #[cfg(feature = "accessibility")]
     A11yRunning,
     #[cfg(feature = "accessibility")]
@@ -301,6 +313,20 @@ impl Portal {
                     self.dialog_program(request, dialog);
                 }
             }
+            Pending::Files(window, position) => {
+                let files = ok.then(|| strings(&mut answer.body())).flatten();
+                let files: Vec<_> = files.into_iter().flatten().map(PathBuf::from).collect();
+                let drop = if files.is_empty() {
+                    Drop::Left
+                } else {
+                    Drop::Dropped {
+                        position,
+                        files,
+                        text: None,
+                    }
+                };
+                queue.push_back(Item::Event(window, Event::Drop(drop)));
+            }
             #[cfg(feature = "accessibility")]
             Pending::A11yRunning => {
                 if ok && answer.body().bool() == Some(true) {
@@ -324,8 +350,7 @@ impl Portal {
 
     /// Opens an address with the user's program for it.
     pub(super) fn open_url(&mut self, parent: &str, url: &str, token: Option<&str>) -> bool {
-        let sandboxed = std::path::Path::new("/.flatpak-info").exists();
-        if !sandboxed {
+        if !is_sandboxed() {
             let mut command = Command::new("xdg-open");
             command.arg(url);
             if let Some(token) = token {
@@ -350,6 +375,31 @@ impl Portal {
             });
         });
         true
+    }
+
+    /// Asks for files that were dropped. The answer is an event of the window.
+    pub(super) fn retrieve_files(&mut self, dropped: Keyed, queue: &mut VecDeque<Item>) {
+        let Keyed {
+            window,
+            position,
+            key,
+        } = dropped;
+        let Some(bus) = &mut self.bus else {
+            queue.push_back(Item::Event(window, Event::Drop(Drop::Left)));
+            return;
+        };
+        let call = bus.call(
+            "org.freedesktop.portal.Documents",
+            "/org/freedesktop/portal/documents",
+            "org.freedesktop.portal.FileTransfer",
+            "RetrieveFiles",
+            "sa{sv}",
+            |w| {
+                w.string(&key);
+                w.array(8, |_| {});
+            },
+        );
+        self.pending.push((call, Pending::Files(window, position)));
     }
 
     /// Opens a file dialog. `parent` names the window it belongs to, in the form that portals define.
@@ -426,6 +476,11 @@ impl Portal {
             self.pending.push((call, Pending::A11yAddress));
         }
     }
+}
+
+/// Whether the program runs in a Flatpak, where it can start no programs of the desktop and see few files.
+pub(super) fn is_sandboxed() -> bool {
+    std::env::var_os("FLATPAK_ID").is_some() || std::path::Path::new("/.flatpak-info").exists()
 }
 
 fn has_owner(bus: &mut Bus, name: &str) -> u32 {
@@ -518,16 +573,26 @@ fn chosen_files(mut body: Reader<'_>) -> Option<Vec<PathBuf>> {
         let name = entries.string()?;
         let signature = entries.signature()?;
         if name == "uris" && signature == "as" {
-            let mut uris = entries.array(4)?;
-            let mut files = Vec::new();
-            while !uris.is_empty() {
-                files.extend(uri::path(uris.string()?.as_bytes()));
-            }
-            return Some(files);
+            let uris = strings(&mut entries)?;
+            return Some(
+                uris.iter()
+                    .filter_map(|u| uri::path(u.as_bytes()))
+                    .collect(),
+            );
         }
         entries.skip(signature)?;
     }
     None
+}
+
+/// An array of strings.
+fn strings<'a>(body: &mut Reader<'a>) -> Option<Vec<&'a str>> {
+    let mut array = body.array(4)?;
+    let mut strings = Vec::new();
+    while !array.is_empty() {
+        strings.push(array.string()?);
+    }
+    Some(strings)
 }
 
 /// Where the result of a dialog program goes.

@@ -1,6 +1,7 @@
 //! The clipboard, and files dragged in from other programs.
 
 use std::collections::VecDeque;
+use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::os::fd::{AsRawFd as _, FromRawFd as _};
@@ -9,12 +10,14 @@ use std::rc::Rc;
 use super::Wayland;
 use super::ffi::{Arg, Connection, Incoming, Proxy};
 use super::protocol::*;
+use super::window::text as c_text;
 use crate::event::{Drop, Event, Notice, RequestId};
 use crate::geometry::Point;
 use crate::options::WindowId;
+use crate::platform::portal::{self, Keyed};
 use crate::platform::{Item, now, uri};
 
-/// Names for text, the best first.
+/// Names for text, the best first. Some programs write them in capitals.
 const TEXT: [&str; 5] = [
     "text/plain;charset=utf-8",
     "UTF8_STRING",
@@ -27,6 +30,9 @@ const FILES: &str = "text/uri-list";
 const PATIENCE: f64 = 5000.0;
 /// More than anybody means to paste.
 const MAX_BYTES: usize = 256 << 20;
+/// How long the program lives on when it ends, so that a clipboard manager gets what was copied just now, in milliseconds: after copying, after
+/// somebody has asked for it (they ask several times), and for those that are still reading.
+const LINGER: [f64; 3] = [500.0, 200.0, 2000.0];
 
 struct Offer {
     proxy: Proxy,
@@ -37,7 +43,19 @@ struct Offer {
 struct Drag {
     window: WindowId,
     offer: Option<Proxy>,
+    /// The number of its arrival, and what we want of it.
+    entered: u32,
+    content: Option<(Content, CString)>,
     position: Point,
+}
+
+/// What is asked for when something is dropped.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Content {
+    Files,
+    /// A key with which the desktop gives files to a program that may not open those of others.
+    Transfer,
+    Text,
 }
 
 enum Purpose {
@@ -46,7 +64,7 @@ enum Purpose {
         window: WindowId,
         position: Point,
         offer: Proxy,
-        files: bool,
+        content: Content,
     },
 }
 
@@ -73,8 +91,12 @@ pub(super) struct Data {
     source: Option<(Proxy, Rc<str>)>,
     /// The server only takes it as the answer to a key or a button, and there was none yet.
     waiting: Option<Rc<str>>,
+    /// Until when somebody may want what we copied.
+    wanted: f64,
     reads: Vec<Read>,
     writes: Vec<Write>,
+    /// Dropped files that the portal has to give us.
+    pub(super) keyed: Vec<Keyed>,
 }
 
 impl Data {
@@ -109,9 +131,23 @@ impl Data {
     }
 
     /// The best name for text that is offered.
-    fn text_type(&self, offer: Option<Proxy>) -> Option<&'static str> {
+    fn text_type(&self, offer: Option<Proxy>) -> Option<&str> {
         let types = self.types(offer);
-        TEXT.into_iter().find(|t| types.iter().any(|o| o == t))
+        let offered = |t: &str| types.iter().find(|o| o.eq_ignore_ascii_case(t));
+        TEXT.into_iter().find_map(offered).map(String::as_str)
+    }
+
+    /// What we want of something that is dragged over a window, and its name.
+    fn content(&self, offer: Option<Proxy>) -> Option<(Content, CString)> {
+        let has = |name: &str| self.types(offer).iter().any(|t| t == name);
+        let (content, name) = if portal::is_sandboxed() && has(portal::FILE_TRANSFER) {
+            (Content::Transfer, portal::FILE_TRANSFER)
+        } else if has(FILES) {
+            (Content::Files, FILES)
+        } else {
+            (Content::Text, self.text_type(offer)?)
+        };
+        Some((content, c_text(name)))
     }
 
     /// Destroys an offer, unless something is still read from it.
@@ -121,12 +157,11 @@ impl Data {
         }
     }
 
-    fn receive(&mut self, c: &Connection, offer: Proxy, kind: &str, purpose: Purpose) -> bool {
+    fn receive(&mut self, c: &Connection, offer: Proxy, kind: &CStr, purpose: Purpose) -> bool {
         let Some((pipe, theirs)) = pipe() else {
             return false;
         };
-        let kind = super::window::text(kind);
-        let args = [Arg::Text(&kind), Arg::Int(theirs.as_raw_fd())];
+        let args = [Arg::Text(kind), Arg::Int(theirs.as_raw_fd())];
         c.call(offer, wl_data_offer::RECEIVE, &args);
         self.reads.push(Read {
             pipe,
@@ -151,8 +186,9 @@ impl Data {
             )));
             return;
         }
-        let asked = match (self.selection, self.text_type(self.selection)) {
-            (Some(offer), Some(kind)) => self.receive(c, offer, kind, Purpose::Clipboard(request)),
+        let kind = self.text_type(self.selection).map(c_text);
+        let asked = match (self.selection, kind) {
+            (Some(offer), Some(kind)) => self.receive(c, offer, &kind, Purpose::Clipboard(request)),
             _ => false,
         };
         if !asked {
@@ -203,30 +239,49 @@ impl Data {
                     window,
                     position,
                     offer,
-                    files,
+                    content,
                 } => {
                     if complete && c.version(offer) >= 3 {
                         c.call(offer, wl_data_offer::FINISH, &[]);
                     }
                     self.forget_offer(c, Some(offer));
-                    let paths = if files {
-                        uri::files(&bytes)
-                    } else {
-                        Vec::new()
-                    };
-                    let text = (!files && complete).then(|| decode(bytes));
-                    let drop = if paths.is_empty() && text.is_none() {
-                        Drop::Left
-                    } else {
-                        Drop::Dropped {
-                            position,
-                            files: paths,
-                            text,
+                    let drop = match content {
+                        _ if !complete => Drop::Left,
+                        Content::Text => uri::text_dropped(position, decode(bytes)),
+                        Content::Files => uri::dropped(position, &bytes),
+                        Content::Transfer => {
+                            let key = decode(bytes);
+                            self.keyed.push(Keyed {
+                                window,
+                                position,
+                                key,
+                            });
+                            continue;
                         }
                     };
                     queue.push_back(Item::Event(window, Event::Drop(drop)));
                 }
             }
+        }
+    }
+}
+
+impl Drag {
+    /// Tells the other program whether we want something of it.
+    fn answer(&self, c: &Connection) {
+        const COPY: u32 = 1;
+        let Some(offer) = self.offer else { return };
+        let (kind, action) = match &self.content {
+            Some((_, name)) => (Arg::Text(name), COPY),
+            None => (Arg::Null, 0),
+        };
+        c.call(
+            offer,
+            wl_data_offer::ACCEPT,
+            &[Arg::Uint(self.entered), kind],
+        );
+        if c.version(offer) >= 3 {
+            c.call(offer, wl_data_offer::SET_ACTIONS, &[Arg::Uint(action); 2]);
         }
     }
 }
@@ -316,16 +371,47 @@ impl Wayland {
         let opcode = wl_data_device_manager::CREATE_DATA_SOURCE;
         let source = c.create(manager, opcode, &WL_DATA_SOURCE, &[Arg::New]);
         for kind in TEXT {
-            c.call(
-                source,
-                wl_data_source::OFFER,
-                &[Arg::Text(&super::window::text(kind))],
-            );
+            c.call(source, wl_data_source::OFFER, &[Arg::Text(&c_text(kind))]);
         }
         let args = [Arg::Object(source), Arg::Uint(serial)];
         c.call(device, wl_data_device::SET_SELECTION, &args);
+        self.data.wanted = now() + LINGER[0];
         if let Some((old, _)) = self.data.source.replace((source, text)) {
             c.end(old, wl_data_source::DESTROY);
+        }
+    }
+
+    /// Waits until others have read what was copied just before the program ends.
+    pub(super) fn hand_over_copy(&mut self) {
+        let start = now();
+        // Nobody would get these any more.
+        self.data.reads.clear();
+        loop {
+            self.handle_events();
+            let data = &mut self.data;
+            data.writes.retain_mut(|w| !w.finished());
+            let end = match &data.source {
+                _ if !data.writes.is_empty() => start + LINGER[2],
+                Some(_) => data.wanted,
+                None => return,
+            };
+            let left = end - now();
+            if left <= 0.0 {
+                return;
+            }
+            self.c.flush();
+            let mut fds = self.data.transfers();
+            fds.push(libc::pollfd {
+                fd: self.c.descriptor(),
+                events: libc::POLLIN,
+                revents: 0,
+            });
+            let (count, left) = (fds.len() as libc::nfds_t, left.ceil() as i32);
+            // SAFETY: `fds` is valid for its length.
+            unsafe { libc::poll(fds.as_mut_ptr(), count, left) };
+            if !self.c.read() {
+                return;
+            }
         }
     }
 
@@ -350,6 +436,7 @@ impl Wayland {
                         text: text.clone(),
                         done: 0,
                     });
+                    self.data.wanted = now() + LINGER[1];
                 }
             }
             // Something else was copied.
@@ -397,32 +484,23 @@ impl Wayland {
                     data.forget_offer(c, offer);
                     return;
                 };
-                let position = Point::new(e.fixed(2), e.fixed(3));
-                if let Some(offer) = offer {
-                    let files = data.types(Some(offer)).iter().any(|t| t == FILES);
-                    let kind = if files {
-                        Some(FILES)
-                    } else {
-                        data.text_type(Some(offer))
-                    };
-                    let kind = kind.map(super::window::text);
-                    let kind = kind.as_ref().map_or(Arg::Null, |k| Arg::Text(k));
-                    c.call(offer, wl_data_offer::ACCEPT, &[Arg::Uint(e.uint(0)), kind]);
-                    if c.version(offer) >= 3 {
-                        const COPY: u32 = 1;
-                        c.call(offer, wl_data_offer::SET_ACTIONS, &[Arg::Uint(COPY); 2]);
-                    }
-                }
-                self.common.event(w.id, Event::Drop(Drop::Over(position)));
-                data.drag = Some(Drag {
+                let drag = Drag {
                     window: w.id,
                     offer,
-                    position,
-                });
+                    entered: e.uint(0),
+                    content: data.content(offer),
+                    position: Point::new(e.fixed(2), e.fixed(3)),
+                };
+                drag.answer(c);
+                let over = Drop::Over(drag.position);
+                self.common.event(drag.window, Event::Drop(over));
+                data.drag = Some(drag);
             }
             wl_data_device::ON_MOTION => {
                 if let Some(drag) = &mut data.drag {
                     drag.position = Point::new(e.fixed(1), e.fixed(2));
+                    // Every time, because GNOME also takes a late answer from the window where it was before.
+                    drag.answer(c);
                     let over = Drop::Over(drag.position);
                     self.common.event(drag.window, Event::Drop(over));
                 }
@@ -435,19 +513,13 @@ impl Wayland {
             }
             wl_data_device::ON_DROP => {
                 let Some(drag) = data.drag.take() else { return };
-                let files = data.types(drag.offer).iter().any(|t| t == FILES);
-                let kind = if files {
-                    Some(FILES)
-                } else {
-                    data.text_type(drag.offer)
-                };
-                let asked = match (drag.offer, kind) {
-                    (Some(offer), Some(kind)) => {
+                let asked = match (drag.offer, &drag.content) {
+                    (Some(offer), Some((content, kind))) => {
                         let purpose = Purpose::Drop {
                             window: drag.window,
                             position: drag.position,
                             offer,
-                            files,
+                            content: *content,
                         };
                         data.receive(c, offer, kind, purpose)
                     }

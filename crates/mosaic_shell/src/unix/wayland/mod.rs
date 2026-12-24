@@ -488,6 +488,7 @@ impl Desktop for Wayland {
         }
         self.handle_events();
         self.data.pump(&self.c, &mut self.common.queue);
+        self.common.retrieve(&mut self.data.keyed);
         Ok(())
     }
 
@@ -615,6 +616,7 @@ impl Desktop for Wayland {
             w.destroy(&self.c);
         }
         self.c.round_trip();
+        self.hand_over_copy();
     }
 }
 

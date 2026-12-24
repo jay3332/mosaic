@@ -73,6 +73,7 @@ atoms! {
     TEXT_PLAIN = c"text/plain",
     TEXT_PLAIN_UTF8 = c"text/plain;charset=utf-8",
     TEXT_URI_LIST = c"text/uri-list",
+    FILE_TRANSFER = c"application/vnd.portal.filetransfer",
     TARGETS = c"TARGETS",
     MULTIPLE = c"MULTIPLE",
     ATOM_PAIR = c"ATOM_PAIR",
