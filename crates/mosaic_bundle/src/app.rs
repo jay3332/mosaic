@@ -54,7 +54,8 @@ pub struct App {
     /// Files that go with the program. Most programs need none, because Mosaic puts them into the program. Scripts and programs among them can be
     /// run on macOS and Linux.
     pub files: Vec<File>,
-    /// Packages for Debian that it needs, apart from those whose libraries it is linked with, which are found by themselves.
+    /// Packages for Debian that it needs, apart from those whose libraries it is linked with. Those of common libraries are found by themselves,
+    /// others get an entry with the name of the library: `libpng16.so.16=libpng16-16t64 | libpng16-16`.
     pub debian_depends: Vec<String>,
     /// Only for programs that work in a terminal. Windows and menus open one for it, and a `.deb` makes it a command.
     pub has_console: bool,
@@ -391,7 +392,10 @@ impl App {
             }
         }
         for one in &self.debian_depends {
-            if one.trim().is_empty() || one.contains(|c: char| c.is_control() || c == ',') {
+            if one.trim().is_empty()
+                || one.trim().ends_with('=')
+                || one.contains(|c: char| c.is_control() || c == ',')
+            {
                 let why = "has to have one package in each entry";
                 return Err(wrong("debian_depends", why));
             }

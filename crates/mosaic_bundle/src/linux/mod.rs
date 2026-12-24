@@ -5,11 +5,12 @@ mod squashfs;
 mod tar;
 
 use crate::icon::Icon;
-use crate::program::Elf;
+use crate::program::{Elf, Needs};
 use crate::tree::Tree;
 use crate::xml::escape;
 use crate::zip::gzip;
 use crate::{App, Arch, Error, Options, Package, Program};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 /// What the shell of Mosaic loads when it runs, if it is there. A desktop has these.
@@ -140,13 +141,28 @@ pub(crate) fn deb(
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
     let name = package(app);
+    let needs = programs.iter().map(|p| {
+        let needs = Elf::new(&p.data).and_then(|e| e.needs());
+        needs.ok_or_else(|| Error::program(&p.path, "is damaged"))
+    });
+    let needs = needs.collect::<Result<Vec<_>, _>>()?;
+    let named = app.debian_depends.iter().filter_map(|d| entry(d).0);
+    for library in named {
+        if !needs
+            .iter()
+            .any(|n| n.libraries.iter().any(|l| l == library))
+        {
+            let why = format!("names {library}, with which the program isn't linked");
+            return Err(Error::invalid("debian_depends", &why));
+        }
+    }
     if app.email.is_empty() {
         let why = "is empty, and packages for Debian have to name an address";
         return Err(Error::invalid("email", why));
     }
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
-    for program in programs {
+    for (program, needs) in programs.iter().zip(needs) {
         let arch = match program.arch {
             Arch::X86 => "i386",
             Arch::X86_64 => "amd64",
@@ -161,7 +177,8 @@ pub(crate) fn deb(
         let parts = tree.parts();
         let size: u64 = parts.iter().map(|p| p.size).sum();
         let mut control = Tree::default();
-        control.file("control", control_file(app, &name, arch, program, size)?);
+        let depends = depends(app, program, &needs)?;
+        control.file("control", control_file(app, &name, arch, &depends, size));
 
         let mut data = b"!<arch>\n".to_vec();
         for (member, content) in [
@@ -188,15 +205,18 @@ pub(crate) fn deb(
     Ok(all)
 }
 
-fn control_file(
-    app: &App,
-    name: &str,
-    arch: &str,
-    program: &Program,
-    size: u64,
-) -> Result<String, Error> {
-    let elf = Elf::new(&program.data).and_then(|e| e.needs());
-    let needs = elf.ok_or_else(|| Error::program(&program.path, "is damaged"))?;
+/// An entry of `debian_depends`: a package, and the library that is in it if it names one.
+fn entry(text: &str) -> (Option<&str>, &str) {
+    match text.split_once('=') {
+        // Versions have a `=` too: `foo (= 1.2)`.
+        Some((library, package)) if library.contains(".so") && !library.trim().contains(' ') => {
+            (Some(library.trim()), package.trim())
+        }
+        _ => (None, text.trim()),
+    }
+}
+
+fn depends(app: &App, program: &Program, needs: &Needs) -> Result<Vec<String>, Error> {
     let mut depends = Vec::new();
     if let Some((major, minor)) = needs.glibc {
         depends.push(format!("libc6 (>= {major}.{minor})"));
@@ -209,22 +229,25 @@ fn control_file(
         {
             continue;
         }
-        let package = LIBRARIES.iter().find(|l| l.0 == library);
-        match package {
-            Some((_, package)) => depends.push((*package).to_owned()),
-            // It is named by hand.
-            None if !app.debian_depends.is_empty() => {}
-            None => {
-                let why = format!(
-                    "is linked with {library}. Name the package of Debian that has it in `debian_depends`"
-                );
-                return Err(Error::program(&program.path, why));
-            }
-        }
+        let mut by_hand = app.debian_depends.iter().map(|d| entry(d));
+        let by_hand = by_hand.find(|e| e.0 == Some(library)).map(|e| e.1);
+        let known = || LIBRARIES.iter().find(|l| l.0 == library).map(|l| l.1);
+        let Some(package) = by_hand.or_else(known) else {
+            let why = format!(
+                "is linked with {library}. Name the package of Debian that has it in `debian_depends`: `{library}=…`"
+            );
+            return Err(Error::program(&program.path, why));
+        };
+        depends.push(package.to_owned());
     }
-    depends.extend(app.debian_depends.iter().map(|d| d.trim().to_owned()));
-    depends.dedup();
+    let others = app.debian_depends.iter().map(|d| entry(d));
+    depends.extend(others.filter(|e| e.0.is_none()).map(|e| e.1.to_owned()));
+    let mut known = BTreeSet::new();
+    depends.retain(|d| known.insert(d.clone()));
+    Ok(depends)
+}
 
+fn control_file(app: &App, name: &str, arch: &str, depends: &[String], size: u64) -> String {
     let publisher = match app.publisher.trim() {
         "" => app.name.trim(),
         name => name,
@@ -267,7 +290,7 @@ fn control_file(
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
         out.push_str(&format!(" {}\n", if text.is_empty() { "." } else { &text }));
     }
-    Ok(out)
+    out
 }
 
 pub(crate) fn appimage(
@@ -346,7 +369,62 @@ fn image(
 mod tests {
     use super::*;
     use crate::FileType;
+    use crate::program::sample::Sample;
     use crate::tree::Node;
+
+    fn linux(data: Vec<u8>) -> Program {
+        Program {
+            path: "program".into(),
+            system: crate::System::Linux,
+            arch: Arch::X86_64,
+            oldest: None,
+            data,
+        }
+    }
+
+    /// The field `Depends` of the package, or why there is none.
+    fn depends_of(app: &App, sample: Sample) -> Result<String, String> {
+        let folder = crate::tool::Folder::new().unwrap();
+        let app = App {
+            email: "a@example.com".into(),
+            ..app.clone()
+        };
+        let program = linux(sample.file());
+        let made = deb(&app, &[&program], &Options::default(), folder.path());
+        let made = std::fs::read(&made.map_err(|e| e.to_string())?[0].path).unwrap();
+        // After the first member with its 4 bytes and the head of the second.
+        let control = miniz_oxide::inflate::decompress_to_vec(&made[8 + 64 + 60 + 10..]);
+        let control = control.unwrap_or_else(|e| e.output);
+        let text = String::from_utf8_lossy(&control);
+        let line = text.lines().find_map(|l| l.strip_prefix("Depends: "));
+        Ok(line.unwrap_or_default().to_owned())
+    }
+
+    #[test]
+    fn an_unknown_library_needs_a_package_of_its_own() {
+        let mut app = App::new("Time", "com.example.time", "1");
+        let mut with = |entries: &[&str]| {
+            app.debian_depends = entries.iter().map(|e| (*e).to_owned()).collect();
+            let sample = Sample {
+                libraries: &["libfoo.so.1", "libssl.so.3", "libcrypto.so.3"],
+                ..Sample::default()
+            };
+            depends_of(&app, sample)
+        };
+        let ssl = "libssl3t64 | libssl3";
+        for entries in [&[][..], &["xdg-utils"]] {
+            let why = with(entries).unwrap_err();
+            assert!(why.contains("`libfoo.so.1=…`"), "{why}");
+        }
+        let foo = "libfoo.so.1=libfoo1 | libfoo1t64";
+        assert_eq!(with(&[foo]), Ok(format!("libfoo1 | libfoo1t64, {ssl}")));
+        assert_eq!(
+            with(&[foo, "foo (= 1.2)", ssl, "foo (= 1.2)"]),
+            Ok(format!("libfoo1 | libfoo1t64, {ssl}, foo (= 1.2)"))
+        );
+        let why = with(&[foo, "libbar.so.2=libbar2"]).unwrap_err();
+        assert!(why.contains("libbar.so.2"), "{why}");
+    }
 
     #[test]
     fn menus_learn_what_it_opens() {

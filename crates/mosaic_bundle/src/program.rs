@@ -330,3 +330,71 @@ impl<'a> Elf<'a> {
         usize::try_from(address - segment.address + segment.offset).ok()
     }
 }
+
+/// Programs for tests, with nothing in them but what they say about themselves.
+#[cfg(test)]
+pub(crate) mod sample {
+    /// A program for Linux with 64 bits.
+    #[derive(Default)]
+    pub struct Sample<'a> {
+        pub libraries: &'a [&'a str],
+        /// Names of versions, as if all were of one library.
+        pub versions: &'a [&'a str],
+    }
+
+    impl Sample<'_> {
+        pub fn file(&self) -> Vec<u8> {
+            let mut names = vec![0];
+            let mut name = |text: &str| {
+                let at = names.len() as u64;
+                names.extend(text.as_bytes());
+                names.push(0);
+                at
+            };
+            let mut dynamic: Vec<(u64, u64)> =
+                self.libraries.iter().map(|l| (1, name(l))).collect();
+            let mut versions = Vec::new();
+            for v in [1 | (self.versions.len() as u32) << 16, 0, 16, 0] {
+                versions.extend(v.to_le_bytes());
+            }
+            for version in self.versions {
+                for v in [0, 0, name(version) as u32, 16] {
+                    versions.extend(u32::to_le_bytes(v));
+                }
+            }
+            // The header, two segments, then the versions, the names and the dynamic section.
+            let start = 64 + 2 * 56;
+            let table = start + versions.len();
+            let end = table + names.len();
+            dynamic.push((5, table as u64));
+            if !self.versions.is_empty() {
+                dynamic.extend([(0x6fff_fffe, start as u64), (0x6fff_ffff, 1)]);
+            }
+            dynamic.push((0, 0));
+            let size = end + dynamic.len() * 16;
+
+            let mut out = b"\x7fELF\x02\x01\x01\0\0\0\0\0\0\0\0\0".to_vec();
+            out.extend([2, 0, 62, 0, 1, 0, 0, 0]);
+            for v in [start as u64, 64, 0] {
+                out.extend(v.to_le_bytes());
+            }
+            for v in [0, 0, 64, 56, 2, 0, 0, 0] {
+                out.extend(u16::to_le_bytes(v));
+            }
+            for (kind, at, size) in [(1u32, 0, size), (2, end, size - end)] {
+                out.extend(kind.to_le_bytes());
+                out.extend([0; 4]);
+                for v in [at, at, at, size, size, 1] {
+                    out.extend((v as u64).to_le_bytes());
+                }
+            }
+            out.extend(versions);
+            out.extend(names);
+            for (tag, value) in dynamic {
+                out.extend(tag.to_le_bytes());
+                out.extend(value.to_le_bytes());
+            }
+            out
+        }
+    }
+}
