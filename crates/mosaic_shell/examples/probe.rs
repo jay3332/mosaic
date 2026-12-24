@@ -4,6 +4,7 @@
 //!
 //! - `PROBE_SECONDS=2`, `PROBE_FRAMES=60`: end after that long, or after that many frames.
 //! - `PROBE_ANIMATE=1`: ask for a new frame all the time.
+//! - `PROBE_THREAD=500`: another thread wakes the program so often, in milliseconds, and it asks for a new frame then.
 //! - `PROBE_SAVE=shot.ppm`: write what was presented last when it ends. `PROBE_SAVE=shot.png` writes a PNG.
 //! - `PROBE_WINDOWS=2`: open that many windows.
 //! - `PROBE_SIZE=400x300`, `PROBE_FIXED=1`, `PROBE_BARE=1`, `PROBE_CLEAR=1`, `PROBE_FULL=1`, `PROBE_MAX=1`: size, not resizable, no title bar,
@@ -11,6 +12,7 @@
 //! - `PROBE_AT=100,80`: where the content of the windows goes.
 //! - `PROBE_TEXT=1`: act as if a text field had the focus.
 //! - `PROBE_COPY=text`, `PROBE_COPY=@file`: put text on the clipboard. `PROBE_PASTE=1`: read the clipboard.
+//! - `PROBE_FOLDER=path`: where dialogs start.
 //! - `PROBE_LOG=file`: write the log there, too.
 //! - `PROBE_EXTERNAL=1`: don't draw, only print the window handle.
 //! - `PROBE_GPU=1`: draw with a graphics processor if there is one, which needs the feature `gpu`. `PROBE_GPU=2` opens windows as if there was one.
@@ -258,7 +260,7 @@ impl Probe {
             title: "Probe".into(),
             filters: vec![("Pictures".into(), vec!["png".into(), "ppm".into()])],
             name: "probe.png".into(),
-            ..Dialog::default()
+            folder: variable("PROBE_FOLDER").map(Into::into),
         };
         match key {
             "c" => cx.write_clipboard(&format!("copied {}", self.text)),
@@ -410,8 +412,10 @@ impl App for Probe {
         if let Some(ms) = number("PROBE_THREAD") {
             let waker = cx.waker();
             std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(ms as u64));
-                waker.wake();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(ms as u64));
+                    waker.wake();
+                }
             });
         }
     }
@@ -568,6 +572,9 @@ impl App for Probe {
 
     fn wake(&mut self, cx: &mut Shell) {
         log!("wake {:.1}", cx.now() - self.start);
+        if flag("PROBE_THREAD") {
+            self.windows.iter().for_each(|w| cx.request_frame(w.id));
+        }
         if self.end.is_some_and(|end| end <= cx.now()) {
             self.quit(cx);
         }

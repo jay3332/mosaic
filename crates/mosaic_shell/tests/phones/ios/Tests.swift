@@ -214,6 +214,40 @@ final class Tests: XCTestCase {
         }
     }
 
+    /// A keyboard with real keys.
+    func testKeys() {
+        start(["PROBE_TEXT": "1"])
+        app.typeKey("a", modifierFlags: [])
+        waitFor("Key(", "physical: KeyA")
+        until("the text is there") { lines().last { $0.hasPrefix("text ") }?.lowercased() == "text \"a\"" }
+        app.typeKey(.leftArrow, modifierFlags: [])
+        waitFor("Key(", "pressed: true, named: Left")
+        app.typeKey("c", modifierFlags: .command)
+        waitFor("Key(", "character: \"c\"", "shortcut: true")
+        app.typeKey("v", modifierFlags: .command)
+        waitFor("notice Clipboard", "copied ")
+    }
+
+    func testDialogs() {
+        start()
+        for (key, name) in [("o", "open"), ("s", "save")] {
+            app.typeKey(key, modifierFlags: .command)
+            waitFor("dialog RequestId")
+            let cancel = app.buttons["Cancel"].firstMatch
+            let there = cancel.waitForExistence(timeout: 20)
+            Thread.sleep(forTimeInterval: 1)
+            picture(name)
+            guard there else {
+                print(app.debugDescription)
+                return XCTFail("no button to cancel it")
+            }
+            cancel.tap()
+            waitFor("notice Dialog", "[]")
+        }
+        Thread.sleep(forTimeInterval: 1)
+        shows("after the dialogs")
+    }
+
     func testTurning() {
         start()
         let (width, height) = (app.frame.width, app.frame.height)
@@ -232,7 +266,8 @@ final class Tests: XCTestCase {
     }
 
     func testBackground() {
-        start(["PROBE_ANIMATE": "1", "PROBE_LOG_FRAMES": "1"])
+        // Not an animation, because this waits minutes for programs to have nothing to do before it presses anything.
+        start(["PROBE_THREAD": "500", "PROBE_LOG_FRAMES": "1"])
         XCTAssertFalse(lines().contains("notice Resumed"), "it wasn't away")
         XCUIDevice.shared.press(.home)
         waitFor("notice Suspended")

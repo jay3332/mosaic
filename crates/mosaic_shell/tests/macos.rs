@@ -333,8 +333,16 @@ fn an_input_method_composes() {
     mac::tap(code(' '));
     std::thread::sleep(Duration::from_secs(1));
     look("candidates");
-    mac::tap(code('\r'));
-    let line = probe.wait_for(&["Commit"]);
+    // Once for the list, and once for the text.
+    let mut line = None;
+    for _ in 0..3 {
+        mac::tap(code('\r'));
+        line = probe.wait(&["Commit"], Duration::from_secs(2));
+        if line.is_some() {
+            break;
+        }
+    }
+    let line = line.expect("the composition doesn't end");
     let text = line.split('"').nth(1).unwrap().to_owned();
     assert!(!text.is_empty(), "{line}");
     probe.wait_for(&[&format!("text \"{text}\"")]);
@@ -512,25 +520,34 @@ fn screen_readers_see_and_act() {
 #[test]
 fn files_are_chosen_in_dialogs() {
     let _alone = alone();
-    let Some(mut probe) = used(&[]) else { return };
     let folder = Folder::new("mac-dialog");
-    let file = std::fs::canonicalize(&folder.0).unwrap().join("probe.png");
+    let place = std::fs::canonicalize(&folder.0).unwrap();
+    let file = place.join("probe.png");
     std::fs::write(&file, "").unwrap();
+    // Otherwise it starts with the user's documents, which takes long the first time.
+    let Some(mut probe) = used(&[("PROBE_FOLDER", place.to_str().unwrap())]) else {
+        return;
+    };
     mac::with(COMMAND, code('o'));
     probe.wait_for(&["dialog RequestId"]);
     std::thread::sleep(Duration::from_secs(2));
-    // This opens a field for a path.
-    mac::type_text(file.to_str().unwrap());
-    std::thread::sleep(Duration::from_secs(1));
     let look = |name: &str| {
         if let Some(image) = screenshot(&folder) {
             image.keep(name);
         }
     };
-    look("path");
-    // Once for the field and once for the dialog, but it takes no notice while it still looks for the file.
     let mut line = None;
-    for _ in 0..10 {
+    for i in 0..12 {
+        if i % 4 == 0 {
+            // This opens a field for a path. What is typed until it is there may get lost, so then all of it again.
+            mac::type_text("/");
+            std::thread::sleep(Duration::from_secs(2));
+            mac::select_line();
+            mac::type_text(file.to_str().unwrap());
+            std::thread::sleep(Duration::from_secs(1));
+            look("path");
+        }
+        // Once for the field and once for the dialog, but it takes no notice while it still looks for the file.
         mac::tap(code('\r'));
         line = probe.wait(&["notice Dialog"], Duration::from_secs(2));
         if line.is_some() {
@@ -614,7 +631,10 @@ fn displays_with_many_pixels() {
         ("PROBE_SECONDS", "3"),
     ]);
     let rate = rate(&probe.finish());
-    eprintln!("{rate:.1} frames per second on a display with 120");
+    eprintln!(
+        "{rate:.1} frames per second on a display with {}",
+        display.rate()
+    );
     assert!((20.0..125.0).contains(&rate), "{rate} frames per second");
 }
 

@@ -3,7 +3,7 @@
 use std::ptr::null_mut;
 use std::rc::Rc;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::UI::HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi};
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -123,6 +123,14 @@ fn handle_message(
         WM_NCACTIVATE if this.hides_frame() => {
             // SAFETY: -1 keeps the system from drawing the frame that isn't there.
             return Some(unsafe { DefWindowProcW(this.handle, message, w, -1) });
+        }
+        WM_GETDPISCALEDSIZE => {
+            let Some((cx, cy)) = this.size_at(w as u32) else {
+                return default();
+            };
+            // SAFETY: the message wants the size there.
+            unsafe { *(l as *mut SIZE) = SIZE { cx, cy } };
+            return Some(1);
         }
         WM_DPICHANGED => {
             // SAFETY: the message carries the rectangle that fits the new scale.

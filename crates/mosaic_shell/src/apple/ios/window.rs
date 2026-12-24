@@ -6,8 +6,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use objc2::rc::Retained;
-use objc2::runtime::NSObjectProtocol;
-use objc2::{DeclaredClass, msg_send, sel};
+use objc2::{DeclaredClass, sel};
 use objc2_foundation::{CGRect, CGSize, MainThreadMarker, NSSet};
 use objc2_quartz_core::CADisplayLink;
 use objc2_ui_kit::{UICoordinateSpace, UIPress, UIScreen, UITouch, UIWindow, UIWindowScene};
@@ -150,23 +149,8 @@ impl Window {
         let link = unsafe {
             CADisplayLink::displayLinkWithTarget_selector(&self.view, sel!(mosaicFrame:))
         };
-        // From iOS 15 on, which needs an entry in `Info.plist` too, screens with 120 pictures a second show them only to those who ask.
-        #[repr(C)]
-        struct Rates(f32, f32, f32);
-        // SAFETY: this is how the structure is defined.
-        unsafe impl objc2::encode::Encode for Rates {
-            const ENCODING: objc2::Encoding = objc2::Encoding::Struct(
-                "CAFrameRateRange",
-                &[f32::ENCODING, f32::ENCODING, f32::ENCODING],
-            );
-        }
-        let most = self.rate();
-        if link.respondsToSelector(sel!(setPreferredFrameRateRange:)) && most > 60.0 {
-            // SAFETY: the method exists and has this type.
-            let () =
-                unsafe { msg_send![&link, setPreferredFrameRateRange: Rates(60.0, most, most)] };
-        }
         self.frames.set_link(link);
+        self.frames.set_rate(self.rate());
     }
 
     /// Pictures per second.

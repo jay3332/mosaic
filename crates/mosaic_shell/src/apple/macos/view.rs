@@ -385,7 +385,7 @@ declare_class!(
 
         #[method(windowDidChangeScreen:)]
         fn did_change_screen(&self, _: &NSNotification) {
-            self.with(Window::on_resize);
+            self.with(Window::on_screen);
         }
 
         #[method(windowDidBecomeKey:)]

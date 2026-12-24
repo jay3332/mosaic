@@ -520,8 +520,12 @@ public final class Tests extends Instrumentation {
     }
 
     @SuppressWarnings("deprecation")
+    private float display() {
+        return ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRefreshRate();
+    }
+
     private void animation() throws Exception {
-        float display = ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRefreshRate();
+        float display = display();
         float is = rate();
         say(is + " frames per second on a display with " + display);
         check(is > 10 && is < display * 1.05f, "not at the rhythm of the display");
@@ -533,7 +537,19 @@ public final class Tests extends Instrumentation {
             is = rate();
             say(is + " when it is small");
             check(is > 10 && is < display * 1.05f, "not at the rhythm of the display");
+            if (Build.VERSION.SDK_INT >= 30) {
+                // What the user sets for smooth pictures. Programs get 60 otherwise, also when the display can do more.
+                shell("settings put system peak_refresh_rate 120.0");
+                shell("settings put system min_refresh_rate 120.0");
+                SystemClock.sleep(1000);
+                display = display();
+                is = rate();
+                say(is + " frames per second on a display with " + display);
+                check(is > 10 && is < display * 1.05f, "not at the rhythm of the display");
+            }
         } finally {
+            shell("settings delete system peak_refresh_rate");
+            shell("settings delete system min_refresh_rate");
             shell("wm size reset");
             shell("wm density reset");
         }
@@ -878,12 +894,15 @@ public final class Tests extends Instrumentation {
         describe(ui.getRootInActiveWindow(), "", tree);
         Log.i("Tests", tree.toString());
         until("it is saved", () -> {
-            if (anywhere("Recent") != null) {
-                // Nothing can be saved there.
-                tapOnFirst("Downloads", "Show roots");
-            } else {
-                tapOnFirst("Save");
+            AccessibilityNodeInfo recent = anywhere("Recent");
+            if (recent != null && recent.isVisibleToUser()) {
+                // Nothing can be saved there. The menu may stay open, until somebody taps next to it.
+                tapOnFirst("Show roots");
+                tapOnFirst("Downloads");
+                tap(screen().x - 20, screen().y / 3f);
+                SystemClock.sleep(1500);
             }
+            tapOnFirst("Save");
             return last("notice Dialog").contains("probe.png");
         });
         waitFor("Focus(true)");
