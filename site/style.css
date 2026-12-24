@@ -195,3 +195,7 @@ dialog.search::backdrop{background:#05060C99}
 .gallery a{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr;height:100%;padding:0 0 18px}.gallery a>:is(b,span){padding-inline:var(--pad)}.gallery a b{padding-top:12px}
 .gallery :is(img,svg){border-bottom:var(--g) solid var(--j)}.gallery .piece{width:100%;height:auto;aspect-ratio:8/5;box-sizing:content-box}
 @media(min-width:768px){.shots{grid-template-columns:1280fr 390fr}.shots figcaption{grid-column:span 2}}
+
+/* What a component looks like, above its program. */
+.preview{padding:36px var(--pad);display:grid;justify-items:center}.preview img{max-width:100%;height:auto;vertical-align:top}.preview .wide{display:none}.window img{outline:var(--g) solid var(--j)}
+@media(min-width:768px){.preview .narrow{display:none}.preview .wide{display:block}}

@@ -106,7 +106,7 @@ mosaic new garden --template app
 mosaic check garden</pre>
 <a class="t in show y3" href="${href('guide/')}">Read the guide</a>
 <svg class="t y4" viewBox=".24 0 2.76 2" preserveAspectRatio="xMaxYMid slice" aria-hidden=true><path class=green d="M-1 3l2-2h1l-2 2z"/><path class=cyan d="M-1-1l2 2h1l-2-2zM0 3l2-2h1l-2 2z"/><path class=indigo d="M0-1l2 2h1l-2-2z"/><path class=joint d="M-1-1l2 2-2 2M0-1l2 2-2 2M1-1l2 2-2 2M1 1h2"/></svg>
-<a class="t c turn z" href="${href('tutorials/timer')}"><small>Tutorials</small>Build something small</a>
+<a class="t c turn z" href="${href('tutorials/')}"><small>Tutorials</small>Build something small</a>
 <a class="t c turn z" href="${href('examples/')}"><small>Examples</small>Read real programs</a>
 <a class="t c turn z" href="${href('agents/')}"><small>Coding agents</small>Teach yours Mosaic</a>
 </section>

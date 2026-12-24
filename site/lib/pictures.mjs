@@ -21,6 +21,12 @@ export function picture(folder, name, text, address, scale = 2) {
   }).join('');
 }
 
+/** What a component or a small program looks like. Some have a second picture for pages with more room. */
+export function preview(folder, name, text, address) {
+  const one = (part, size) => `<div${size}>${picture(folder, `previews/${name}${part}`, text, address)}</div>`;
+  return existsSync(join(folder, `previews/${name}-wide.webp`)) ? one('', ' class=narrow') + one('-wide', ' class=wide') : one('', '');
+}
+
 /** A program in a large window and in one as wide as a phone. */
 export function shots(folder, name, title, address) {
   const one = (part, words) => `<div class=t>${picture(folder, `shots/${name}${part}`, `${title} in a window ${words}`, address, 1.25)}</div>`;

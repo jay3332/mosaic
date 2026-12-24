@@ -70,9 +70,10 @@ ${foot(page, href)}
     if (!section) return '';
     const many = section.groups.length > 6;
     const item = p => `<li><a href="${href(p.path) || './'}"${p === page ? ' aria-current=page' : p === page.up ? ' aria-current=true' : ''}>${p.number ? `${p.number} ` : ''}${name(p)}</a></li>`;
+    const overview = p => item({ ...p, title: 'Overview' }).replace('<a ', p === page ? '<a aria-current=page ' : '<a ');
     const groups = section.groups.map(group => {
       const first = !group.title;
-      const list = `<ul>${group.pages.map(p => (first && p === section.groups[0].pages[0] ? item({ ...p, title: 'Overview', path: p.path }).replace(/<a /, p === page ? '<a aria-current=page ' : '<a ') : item(p))).join('')}</ul>`;
+      const list = `<ul>${group.pages.map(p => (p.list || (first && p === group.pages[0]) ? overview(p) : item(p))).join('')}</ul>`;
       if (first) return list;
       const open = group.pages.includes(page) || group.pages.includes(page.up);
       return many ? `<details${open ? ' open' : ''}><summary>${escape(group.title)}</summary>${list}</details>` : `<h2>${escape(group.title)}</h2>${list}`;
@@ -95,20 +96,20 @@ ${foot(page, href)}
 
   const gallery = group => group.pages.some(p => p.shot);
 
-  /** Lists of pages with a few words about each, on the first page of a section. */
-  const lists = (page, href) =>
-    page.section.groups
-      .filter(g => g.title)
-      .map(g => `<section class=group><h2 id="${attribute(anchor(g.title))}">${escape(g.title)}</h2><ul class="pages${gallery(g) ? ' gallery' : ''}">\n${g.pages.map(p => `<li><a href="${href(p.path)}">${p.shot ? picture(join(root, 'site/files'), `shots/${p.shot}-card`, '', href, 2) : gallery(g) ? piece(numberOf(p)) : ''}<b>${name(p)}</b><span>${words(p.summary ?? p.description)}</span></a></li>`).join('\n')}\n</ul></section>`)
+  /** Lists of pages with a few words about each. The first page of a section has all of them, and the one of the tutorials its own. */
+  const lists = (groups, href) =>
+    groups
+      .map(g => `<section class=group>${g.title ? `<h2 id="${attribute(anchor(g.title))}">${escape(g.title)}</h2>` : ''}<ul class="pages${gallery(g) ? ' gallery' : ''}">\n${g.pages.map(p => `<li><a href="${href(p.path)}">${p.shot ? picture(join(root, 'site/files'), `shots/${p.shot}-card`, '', href, 2) : gallery(g) ? piece(numberOf(p)) : ''}<b>${name(p)}</b><span>${words(p.summary ?? p.description)}</span></a></li>`).join('\n')}\n</ul></section>`)
       .join('\n');
   const anchor = title => title.toLowerCase().replace(/[^a-z]+/g, '-');
 
   const page = (page, content, { href }) => {
     if (page.kind === 'landing') return frame(page, page.body({ root, command, repository, highlight, href, picture: (name, text, scale) => picture(join(root, 'site/files'), name, text, href, scale) }), { href, title: page.title, landing: true });
     const first = page.section?.groups[0].pages[0] === page;
-    const word = page.kindName ?? (page.number && page.path.startsWith('guide/') ? `Chapter ${page.number}` : page.kind === 'program' ? count(page) : (page.kind ?? page.severity ?? (first ? '' : (page.section?.groups.find(g => g.pages.includes(page))?.title ?? ''))));
+    const word = page.kindName ?? (page.number && page.path.startsWith('guide/') ? `Chapter ${page.number}` : page.kind === 'program' ? count(page) : (page.kind ?? page.severity ?? (first || page.list ? '' : (page.section?.groups.find(g => g.pages.includes(page))?.title ?? ''))));
     const long = page.title.length > 22;
-    const pictures = first && page.section.groups.some(gallery);
+    const groups = page.list ? [{ pages: page.list }] : first && page.path !== 'guide/' ? page.section.groups.filter(g => g.title) : [];
+    const pictures = groups.some(gallery);
     const main = `<div class="f book">
 ${side(page, href)}
 ${page.section ? `<button class="t menu" type=button popovertarget=the-pages>${escape(page.section.title)} <span>All pages</span></button>` : ''}
@@ -117,7 +118,7 @@ ${page.section ? `<button class="t menu" type=button popovertarget=the-pages>${e
 ${piece(numberOf(page))}
 <article class=text>
 ${page.lead ? `<div class="t c"><p class=lead>${words(page.lead)}</p></div>` : ''}${content}
-${first && page.path !== 'guide/' ? lists(page, href) : ''}
+${lists(groups, href)}
 </article>
 ${page.kind === 'program' || !page.section || pictures ? '' : contents(page)}
 ${turn(page, href)}

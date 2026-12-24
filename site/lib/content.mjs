@@ -118,7 +118,19 @@ export async function content({ root, command, cache }) {
     if (rest.length) throw new Error(`docs/guide/README.md doesn't have ${rest.map(p => p.source).join(', ')} in its lists`);
     if (from.length) groups.splice(1, 0, { title: 'If you come from somewhere else', pages: from });
     const tutorials = globSync('site/tutorials/*.md', { cwd: root }).sort();
-    if (tutorials.length) groups.push({ title: 'Tutorials', pages: tutorials.map(file => document(file, { path: `tutorials/${basename(file, '.md').replace(/^\d+-/, '')}` })) });
+    if (tutorials.length) {
+      const pages = tutorials.map(file => {
+        const name = basename(file, '.md').replace(/^\d+-/, '');
+        const page = document(file, { path: `tutorials/${name}` });
+        // What it will look like comes after the first words.
+        if (existsSync(join(root, `site/files/previews/tutorial-${name}.webp`))) {
+          page.blocks.splice(1, 0, { type: 'preview', name: `tutorial-${name}`, alt: `${page.title}, as it is at the end`, window: true });
+          page.shot = `tutorials-${name}`;
+        }
+        return page;
+      });
+      groups.push({ title: 'Tutorials', pages: [document('site/pages/tutorials.md', { path: 'tutorials/', list: pages }), ...pages] });
+    }
     // What the person who changes the guide has to know isn't for the one who reads it.
     const end = overview.blocks.findLastIndex(b => b.type === 'rule');
     if (end > 0) overview.blocks.length = end;
@@ -232,6 +244,13 @@ export async function content({ root, command, cache }) {
     const docs = shown.declarations.filter(d => d.docs).map(d => d.docs);
     if (own) docs.unshift(own.docs);
     for (const d of docs) blocks.push(...parse(d).blocks);
+    const seen_as = shown.kind === 'component' && preview(shown.name);
+    if (seen_as) {
+      // The picture and its program say more than the first line of the declaration.
+      if (!first.signature.includes('<')) blocks.shift();
+      const after = blocks.findIndex((b, i) => i && b.type !== 'paragraph' && b.type !== 'list');
+      blocks.splice(after < 0 ? blocks.length : after, 0, { type: 'preview', name: seen_as.name, alt: `${shown.name}, painted from the program below` }, program(seen_as.text));
+    }
     if (own?.example) blocks.push(program(own.example.text));
     if (shown.example) {
       const { file, line, text: source } = shown.example;
@@ -264,6 +283,14 @@ export async function content({ root, command, cache }) {
     });
     const summary = docs[0] ? plain(parse(docs[0]).blocks[0].inline) : '';
     return { path, title: shown.name, code: true, kind: shown.kind, blocks, description: summary ? shorten(summary, 170) : `${first.signature.replace(/^extend(<[^>]*>)? /, `${shown.kind} `)} of Mosaic's library${first.parts ? `, with ${shorten(first.parts.map(p => p.name).join(', '), 120)}` : ''}.`, summary: shorten(summary, 90), declared: `${first.file}#L${first.line}` };
+  }
+
+  /** The small program in `site/previews` that shows a component. Its first lines say how it is painted. */
+  function preview(component) {
+    const name = component.replace(/(?<=[a-z])(?=[A-Z])/g, '_').toLowerCase();
+    const file = `site/previews/src/${name}.mos`;
+    if (!existsSync(join(root, file)) || !existsSync(join(root, `site/files/previews/${name}.webp`))) return;
+    return { name, text: read(file).replace(/^(\/\/! .*\n)+\n*/, '') };
   }
 
   // --- Programs

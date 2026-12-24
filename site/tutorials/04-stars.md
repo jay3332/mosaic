@@ -1,10 +1,10 @@
 # Stars for others to use
 
-At the end of this tutorial you have stars that ask for a rating, from 0 to 5 and with halves. They work with a mouse, a finger, the keyboard and a screen reader, in light and in dark, and they lie in a package that other programs can use.
+At the end of this tutorial you have stars that ask for a rating, from 0 to 5 and with halves. They work with a mouse, a finger, the keyboard and a screen reader, in light and in dark, and they are in a package that other programs can use.
 
 Plan about an hour and a half. Three chapters of the guide help before: [State](../../docs/guide/03-state.md), [Components](../../docs/guide/05-components.md) and [Input](../../docs/guide/09-input.md).
 
-The library already has a component `Rating`. Use that one when whole stars are enough. We build our own because it is a good way to see how the library is made: with the same language, and with nothing that you couldn't write. When you are done, compare yours with [the source of `Rating`](../../std/ui/panes.mos).
+The library already has a component `Rating`. Use that one when whole stars are enough. Building our own shows how the library is made: in the same language, and with nothing that you couldn't write. At the end, compare yours with [the source of `Rating`](../../std/ui/panes.mos).
 
 ## Draw one star
 
@@ -56,9 +56,9 @@ func outline_in(size: Size) -> Path {
 
 You see three stars: an empty one, a half one and a full one.
 
-`draw` makes a view that you paint yourself ([Drawing](../../docs/guide/16-drawing.md)). `outline_in` walks once around the middle, 36 degrees at a time. A corner far from the middle is a point of the star, and one near to it lies between two points.
+`draw` makes a view that you paint yourself ([Drawing](../../docs/guide/16-drawing.md)). `outline_in` walks once around the middle, 36 degrees at a time. The corners far from the middle are the points of the star. It reaches further up than down, so its middle is a little below that of the view, at 0.53 of the height.
 
-`paint` first draws the outline in gray. Then `clip` allows paint only in the left part of the view, and the same star is painted again in color. So any part of a star can be filled, not only a half. `save` and `restore` make sure that the limit ends there.
+`paint` first draws the outline in gray. Then `clip` allows paint only in the left part of the view, and the same star is painted again in color. `restore` goes back to how the canvas was at `save`, without this limit.
 
 ## Put five in a row
 
@@ -88,13 +88,13 @@ component Stars {
 }
 ```
 
-The stars have the numbers 0 to 4. Of the rating 4.3, the first star gets 4.3 less 0. That is more than a star can hold, so `clamp` makes it 1. The last one gets 4.3 less 4, which is 0.3, and is filled by about a third. `1x *` makes a `Ratio` of the number, because `part` asks for one.
+The stars have the numbers 0 to 4. Of the rating 4.3, the first star gets 4.3 less 0. That is more than a star can hold, so `clamp` makes it 1. The last one gets 4.3 less 4, so color covers 0.3 of its width. `1x *` makes a `Ratio` of the number, because `part` asks for one.
 
-`value` is a [property](../../docs/guide/05-components.md): `Stars` is told what to show, and remembers nothing. `large` has a default, so you only write it where you need it.
+`Stars` is told what to show, and remembers nothing.
 
 ## Press them
 
-Now a second component, for asking. We don't add this to `Stars`, because a list of restaurants shows many ratings and asks for none. `StarField` uses `Stars` and adds a label, a press and words. This is the whole program so far:
+Now a second component, for asking. `Stars` stays as it is, because a list of restaurants shows many ratings and asks for none. `StarField` uses `Stars` and adds a label, a press and words. `Page`, from the library, puts a title above it. This is the whole program so far:
 
 ```mosaic
 export component App {
@@ -179,9 +179,9 @@ func outline_in(size: Size) -> Path {
 Press on the left half of the third star, and the words say "2.5 of 5 stars".
 
 - **Who remembers the rating?** `App` does, in `food`. `StarField` only says `change(…)` when a person wants another one. With `bind food`, `App` gives the value and takes the change in one go ([Changing something for the parent](../../docs/guide/05-components.md#changing-something-for-the-parent)).
-- **Where was the press?** `p.position` is a place in the view and `p.view_size` its size, so the first by the second is a part of the whole width. `rating_at` cuts this width into ten halves and rounds up: whoever presses on a half gets it.
+- **Where was the press?** `on click(p)` knows. `p.position.x / p.view_size.width` is its place as a part of the whole width. `rating_at` cuts the width into ten halves and rounds up: whoever presses on a half gets it.
 - **Why `label: label`?** Whatever can be pressed needs a name for people who don't see it. Leave this line out, and `mosaic check` asks for it.
-- **Why the words?** Between 3.5 and 4 stars there is little to see. The words say it, also to people who can't tell the two colors apart.
+- **Why the words?** It takes a second look to tell 3.5 stars from 4. The words say it at once.
 
 `Stars` declares no `label`, no `cursor` and no `click`. Every view takes these, and what you give to a component goes to the view that it consists of.
 
@@ -254,18 +254,20 @@ component StarField {
 }
 ```
 
-A `drag` begins with the press, so a short press still works. While the finger moves, the stars follow it, but only `held` changes. The event comes once, when the finger is lifted. A program that sends the rating over the network then sends one, and not ten. `cancelled` comes when the press turns out to be something else, for example when the finger scrolls the page. Then nothing has happened.
+A `drag` begins with the press, so a short press still works. `d.x_ratio` says where the finger is: 0 at the start of the stars, 1 at their end, and never less or more. `started | moved` means one of these two.
+
+While the finger moves, the stars follow it, but only `held` changes. The event comes once, when the finger is lifted, so a program that sends the rating over the network does it only once. `cancelled` comes when the system takes the press away, for example to switch to another window. Then nothing changes.
 
 Now put the mouse aside. With `focusable: true`, Tab leads to the stars, and a ring shows that they have the focus.
 
 - The arrow keys give `increment` and `decrement`, half a star more or less. Screen readers send the same two, so both are done at once.
-- `use_key` adds Home, End and the digits 0 to 5. It answers whether it had a use for the key. A key that it doesn't want goes on to the views around it.
+- `use_key` adds Home, End and the digits 0 to 5. `int.parse` gives the number that a key types, or `none`. With `false`, a key goes on to the views around the stars.
 
-There is one more reason to leave `click`. Enter on a view with the focus counts as a click in its middle. For a button that is right. Here it would give two and a half stars that nobody asked for.
+There is one more reason to give up `click`. Enter counts as a click in the middle of the view. For a button that is right. Here it would give two and a half stars that nobody asked for.
 
 ## Say it in words
 
-What does a person hear who can't see the stars? So far, that there is something called "Food". A screen reader also has to say what it is, and which value it has now. Then we write down how that should sound, as a test. Here is the whole program with both:
+What does a person hear who can't see the stars? So far, that there is something called "Food". A screen reader should also say what it is, and which value it has now. Here is the whole program with that, and with tests:
 
 ```mosaic
 export component App {
@@ -419,19 +421,19 @@ test "works with keys" {
 }
 ```
 
-- **A role for each use.** `Stars` that only show a rating are one picture, called "4.3 of 5 stars". In `StarField` they are a slider. What you give when you use a component wins over what the component says about itself, so the same `Stars` can be both.
+- **A role for each use.** `Stars` that only show a rating are one picture, called "4.3 of 5 stars". In `StarField` they are a slider. What you write where you use a component wins over what it says about itself, so the same `Stars` can be both.
 - **A name and a value.** `label` is the name, and `value_text` is what is read as the value. `value_now` and `value_max` say the same in numbers.
-- **Not twice.** The two texts are there for the eyes. With `hidden: true` they are still seen, but no longer read, because the slider already says the same.
+- **Not twice.** The slider already says what the two texts say. With `hidden: true` they are still seen, but no longer read.
 
-`view.spoken` is what a screen reader reads, one line for each thing ([For everybody](../../docs/guide/09-input.md#for-everybody)). `view.find(.slider, "Food")` finds the stars in the same way as such a person does: if your test finds them, they can too.
+Run the tests with `mosaic test`. `render` puts the stars on a screen that nobody sees, and `expect` says what must be true ([Tests](../../docs/guide/14-tests.md)). `view.spoken` is what a screen reader reads, one line for each thing ([For everybody](../../docs/guide/09-input.md#for-everybody)). `view.find(.slider, "Food")` looks for a role and a name. If your test finds the stars in this way, a person with a screen reader can too.
 
-`click()` presses in the middle, so it gives 2.5 stars. `drag` begins in the middle as well. The stars are 220 px wide, so 80 px further is in the ninth of the ten halves.
+`click()` presses in the middle, so it gives 2.5 stars. `drag` begins there as well. The stars are 220 px wide, so 80 px to the right is in the ninth of the ten halves. 200 px to the left is outside, and counts as the start.
 
-In the last test, each key begins from 3 again, although the key before asked for something else. Nobody is there who takes the change: `value` belongs to the parent, and here the parent is the test. [Tests](../../docs/guide/14-tests.md#what-a-component-says) says more about events.
+`view.events` has everything that `StarField` told its parent. In the last test, each key begins from 3 again, because nobody takes the change: here the parent is the test ([What a component says](../../docs/guide/14-tests.md#what-a-component-says)).
 
 ## Give the stars a color of their own
 
-So far the stars have the color of buttons. In a form with a button they should look different, and a program should be able to choose their color. So we need a token that Mosaic doesn't have yet. Put this at the top of the file, in place of `App`:
+So far the stars have the color of buttons. Each program should be able to give them another one, and for that we need a token of our own. Put this at the top of the file, in place of `App`:
 
 ```mos
 theme StarLook {
@@ -455,9 +457,9 @@ component Review {
 
 In `Star`, write `color.star` in the two places where `color.accent` stands.
 
-A theme takes over everything that Mosaic's own has, and adds or changes what stands in it ([Your own theme](../../docs/guide/08-look.md#your-own-theme)). `star` has a type, because it is new. The three numbers of `oklch` are how light the color is, how strong, and its hue. In the dark, the same color has to be lighter to stand out as much, and `look.dark` says when that is.
+`app` describes the program as a whole. Its window shows `Review`, which does what `App` did.
 
-Since this token belongs to the theme and not to the drawing, somebody else can change it later without touching your component.
+A theme takes over everything that Mosaic's own has, and adds or changes what stands in it ([Your own theme](../../docs/guide/08-look.md#your-own-theme)). `star` has a type, because it is new. The three numbers of `oklch` are how light the color is, how strong, and its hue. On a dark ground it has to be lighter to stand out as much, and `look.dark` says when that is. Since the token belongs to the theme, others can change it without touching your component.
 
 ## Turn them off
 
@@ -470,18 +472,20 @@ component Review {
   state is_sent = false
   computed is_ready = food > 0.0 && service > 0.0
 
-  Page(title: "How was your dinner?") {
-    Column(gap: space.xl) {
-      StarField(label: "Food", value: bind food, disabled: is_sent)
-      StarField(label: "Service", value: bind service, disabled: is_sent)
-      if is_sent {
-        Row(gap: space.sm, live: .polite) {
-          Stars(value: (food + service) / 2.0)
-          Text("Thank you. The kitchen will read it tonight.", fill: true)
-        }
-      } else {
-        Row {
-          Button(use Primary, disabled: !is_ready, on click => is_sent = true) { "Send" }
+  Scroll(width: .fill, height: .fill) {
+    Page(title: "How was your dinner?") {
+      Column(gap: space.xl) {
+        StarField(label: "Food", value: bind food, disabled: is_sent)
+        StarField(label: "Service", value: bind service, disabled: is_sent)
+        if is_sent {
+          Row(gap: space.sm, live: .polite) {
+            Stars(value: (food + service) / 2.0)
+            Text("Thank you. The kitchen will read it tonight.", fill: true)
+          }
+        } else {
+          Row {
+            Button(use Primary, disabled: !is_ready, on click => is_sent = true) { "Send" }
+          }
         }
       }
     }
@@ -489,9 +493,11 @@ component Review {
 }
 ```
 
-`disabled` is something that every view has. You didn't write a property for it, and nothing in `slide` or `use_key` has to ask for it: in a view that is disabled, no press and no key arrives, and Tab passes it by.
+The `Scroll` is for windows that are lower than the page.
 
-Only the look is still yours to decide. In `StarField`, the `Column` gets a rule, and the `Stars` get another one:
+`disabled` is something that every view has, so nothing in `slide` or `use_key` has to ask for it. Whatever is inside of a disabled view gets no press and no key, and Tab passes it by.
+
+Only the look is yours to decide. `when` changes arguments as long as something is true ([Under the pointer](../../docs/guide/08-look.md#under-the-pointer)). In `StarField`, the `Column` gets a rule, and the `Stars` get another one:
 
 ```mos
   Column(gap: space.xs, when disabled { set opacity = 50% }) {
@@ -503,7 +509,7 @@ Only the look is still yours to decide. In `StarField`, the `Column` gets a rule
         when disabled { set cursor = .not_allowed },
 ```
 
-`live: .polite` belongs to the thanks. A screen reader reads them when they appear, without being asked. The small stars beside them are the first component again, now with the mean of both ratings.
+`live: .polite` is for the thanks: a screen reader reads them as soon as they appear. The small stars beside them show the mean of both ratings.
 
 Add a test, so that this stays:
 
@@ -518,7 +524,7 @@ test "nothing happens while it is disabled" {
 
 ## Promise that it fits
 
-You don't know where others will put your stars: into a wide window, a narrow column, beside a very long word. Tests try a few cases. A `spec` makes a promise for all of them, and `mosaic prove` looks for a case that breaks it ([Specs](../../docs/guide/15-specs.md)). Write this at the end of `StarField`, behind the `Column`:
+Others will put your stars into wide windows and narrow columns, with short names and long ones. Tests try a few cases. A `spec` makes a promise for all of them, and `mosaic prove` looks for a case that breaks it ([Promises](../../docs/guide/15-specs.md)). Write this at the end of `StarField`, behind the `Column`:
 
 ```mos
   spec {
@@ -537,21 +543,29 @@ You don't know where others will put your stars: into a wide window, a narrow co
 
 1. Nothing sticks out, and no text is cut off without a sign.
 2. The slider is large enough for a finger, 44 px for each star. It has a name and can be reached with the keyboard.
-3. The stars stand out from the ground, with a contrast of at least 3 to 1. That is what the rules for the web (WCAG) ask of parts of controls. For its own text colors, Mosaic checks the contrast without being asked. It can't know what `star` is for, so we say it.
+3. The stars stand out from the ground, in light and in dark, with a contrast of at least 3 to 1. That is what the rules for the web (WCAG) ask of parts of controls. Mosaic checks the colors of texts without being asked, but it can't know what `star` is for.
 
-The first promise is broken. Five stars need 220 px. In a column of 240 px, 20 px are left for the gap and the words, and "stars" alone is wider than that. That isn't far from what a small phone has left between its margins.
+The first promise is broken. The stars need 220 px and the gap 8, so a column of 240 px leaves 12 px for the words. A text can go on in the next line, but only between two words, and "stars" alone is wider than 12 px. It sticks out.
 
-The correction is one word. Where the stars and the words stand side by side, write `Flow` instead of `Row`:
+Where the stars and the words stand side by side, write `Flow` instead of `Row`:
 
 ```mos
     Flow(gap: space.sm) {
 ```
 
-A `Flow` puts its children side by side as long as there is room, and continues on the next line when there isn't. In a wide window nothing looks different.
+A `Flow` puts its children side by side as long as there is room, and continues on the next line when there isn't.
+
+On a line of their own, the words have 240 px. That is enough in the usual fonts, but a proof is about every font, also one with very wide letters. `min_width: 0px` allows a line break inside of a word when nothing else helps:
+
+```mos
+      Text(in_words(shown), font: font.small.numeric, color: color.text_muted, min_width: 0px, hidden: true)
+```
+
+The name above the stars doesn't need this. It is as wide as the `Column`, and there long words break by themselves.
 
 ## Look at it in many forms
 
-Whether something fits can be proved. Whether it is beautiful can't. For that, `explore` shows many forms of a component beside each other. It stands on its own, behind `StarField`:
+That something fits can be proved. That it is beautiful can't, so `explore` shows many forms of a component beside each other. It stands on its own, behind `StarField`:
 
 ```mos
 explore StarField {
@@ -561,18 +575,19 @@ explore StarField {
 }
 ```
 
-`mosaic explore` makes one picture of it. `vary` lists the forms to choose from: stars in amber, red and violet. `across` lists where each of them has to look good: without a rating and with one, narrow and wide. For each form you see the edit that would make it the real one.
+`mosaic explore StarField` makes one picture of it. `vary` lists the forms to choose from: stars in amber, red and violet. `across` lists where each of them has to look good: without a rating and with one, narrow and wide. For `label`, Mosaic takes a sample. For each form you see the edit that would make it the real one.
 
-Nothing in your program changes, and an `explore` never becomes a part of what you ship. It can stay in the file for the next time that somebody asks how the stars would look in red.
+An `explore` never becomes a part of what you ship.
 
 ## Give it away
 
-Everything is in one file, and half of it is about a dinner. Others only need the stars. Move them into `src/stars.mos`, and leave the dinner in `src/main.mos`. Some things are new:
+Others need the stars, and not the dinner. So move the stars into `src/stars.mos`, and leave the dinner in `src/main.mos`. Some things are new:
 
-- `export` stands before `Stars`, `StarField` and `StarLook`. What isn't exported, such as `Star` and `rating_at`, stays your own business, and you can change it at any time.
-- `//!` at the top describes the whole file, and `///` the thing below it. In both, an example helps more than a sentence.
-- In `src/main.mos`, a theme of its own builds on yours. That is what a program that uses your stars would do.
+- `export` stands before `Stars`, `StarField` and `StarLook`. What isn't exported, such as `Star` and `rating_at`, you can change at any time.
+- `//!` at the top describes the whole file, and `///` the thing below it.
+- In `src/main.mos`, a theme `Bistro` builds on yours, as a program that uses your stars would do. It changes the colors of buttons and grounds, and takes `color.star` as it is.
 - Two more tests: the rating stops at both ends, and the form can be sent when both ratings are there.
+- The version is 1.0.0, because from now on others rely on it.
 
 ```toml mosaic.toml
 name = "stars"
@@ -676,7 +691,7 @@ export component StarField {
         on decrement => rate(value - 0.5),
         on key(k) => use_key(k),
       )
-      Text(in_words(shown), font: font.small.numeric, color: color.text_muted, hidden: true)
+      Text(in_words(shown), font: font.small.numeric, color: color.text_muted, min_width: 0px, hidden: true)
     }
   }
 
@@ -802,18 +817,20 @@ component Review {
   state is_sent = false
   computed is_ready = food > 0.0 && service > 0.0
 
-  Page(title: "How was your dinner?") {
-    Column(gap: space.xl) {
-      StarField(label: "Food", value: bind food, disabled: is_sent)
-      StarField(label: "Service", value: bind service, disabled: is_sent)
-      if is_sent {
-        Row(gap: space.sm, live: .polite) {
-          Stars(value: (food + service) / 2.0)
-          Text("Thank you. The kitchen will read it tonight.", fill: true)
-        }
-      } else {
-        Row {
-          Button(use Primary, disabled: !is_ready, on click => is_sent = true) { "Send" }
+  Scroll(width: .fill, height: .fill) {
+    Page(title: "How was your dinner?") {
+      Column(gap: space.xl) {
+        StarField(label: "Food", value: bind food, disabled: is_sent)
+        StarField(label: "Service", value: bind service, disabled: is_sent)
+        if is_sent {
+          Row(gap: space.sm, live: .polite) {
+            Stars(value: (food + service) / 2.0)
+            Text("Thank you. The kitchen will read it tonight.", fill: true)
+          }
+        } else {
+          Row {
+            Button(use Primary, disabled: !is_ready, on click => is_sent = true) { "Send" }
+          }
         }
       }
     }
@@ -832,18 +849,16 @@ test "sends when both are rated" {
 }
 ```
 
-`Bistro` changes the colors of buttons and grounds, and takes `color.star` as it is.
+Now read your package as a stranger would. `mosaic docs StarField` shows your comment, the example, the properties and the event, and `mosaic outline` shows all files at a glance.
 
-Now read your package as a stranger would: `mosaic docs StarField` shows your comment, the example, the properties and the event, and `mosaic outline` shows all files at a glance. What you miss there, others will miss too.
-
-Put the folder into a repository and give the commit a tag, `v1.0.0` ([Give something away](../../docs/guide/17-packages.md#give-something-away)). Another program then names it in its `mosaic.toml`:
+Put the folder into a repository, with the tag `v1.0.0` ([Give something away](../../docs/guide/17-packages.md#give-something-away)). Another program then names it in its `mosaic.toml`:
 
 ```toml
 [dependencies]
 stars = { git = "https://github.com/ana/stars", version = "1.0" }
 ```
 
-It uses the stars like a file of its own. `src/main.mos` doesn't get in its way, because the `app` of a package that is used doesn't count.
+Then it uses the stars like a file of its own: `import stars` finds `src/stars.mos`, because that file has the name of the package. The dinner doesn't get in the way: only the `app` of the program itself counts.
 
 ```mos
 import stars.{StarField, StarLook}
@@ -857,6 +872,6 @@ With `theme = Cafe` in its `app`, the stars of that program are red.
 
 ## Go on
 
-- **Take a rating back with a press.** Many people press once more on the last star to take it away. In `slide`, the case `ended` can ask whether the finger has stayed where it was, with `d.offset`, and whether the rating is already there. Then it calls `rate(0.0)`. Write the test first. See [Pointer](../../docs/guide/09-input.md#pointer).
-- **Show what a press would give.** While the mouse is above the stars, they could already be filled up to it. `on pointer_move` tells you where it is and `on hover` when it has gone, and `held` has shown you how to keep a value for a while. See [Pointer](../../docs/guide/09-input.md#pointer).
-- **Other languages.** "3.5 of 5 stars" is English. Give both components a property `words: (float) -> string = in_words`, and use it wherever `in_words` stands now. A program can then bring its own sentences. See [Components](../../docs/guide/05-components.md).
+- **Take a rating back with a press.** Many people press the last star once more to take it away. In `slide`, the case `ended` can ask whether the finger has hardly moved (`d.offset`) and gives the rating that is there. Then it calls `rate(0.0)`. See [Pointer](../../docs/guide/09-input.md#pointer).
+- **Show what a press would give.** While the mouse is above the stars, they could already be filled up to it. `on pointer_move` tells you where it is, and `on hover` when it has gone. Keep the value in a state, like `held`. A finger never hovers, so ask `p.kind` whether it is a mouse. See `mosaic docs Pointer`.
+- **Other languages.** "3.5 of 5 stars" is English. Give both components a property `words: (float) -> string = in_words`, and use it wherever `in_words` stands now. A program can then bring its own sentences ([Components](../../docs/guide/05-components.md)). In Arabic, the stars run from right to left by themselves, but half a star is still filled on its left, because a drawing isn't mirrored. `Star` needs a second value for that.
