@@ -1,5 +1,5 @@
 use eframe::NativeOptions;
-use eframe::egui::{Align, CentralPanel, Frame, Layout, Margin, Panel, ScrollArea, TextEdit, Ui, ViewportBuilder, vec2};
+use eframe::egui::{Align, CentralPanel, Frame, Layout, Margin, Panel, ScrollArea, TextEdit, Ui, Vec2, ViewportBuilder, vec2};
 
 #[path = "../../../../shared/rows.rs"]
 mod shared;
@@ -41,7 +41,7 @@ impl eframe::App for App {
             ui.label(format!("{} of {}", self.shown.len(), self.rows.len()));
         });
         CentralPanel::default().frame(panel.inner_margin(Margin { left: 16, ..Margin::ZERO })).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 0.0;
+            ui.spacing_mut().item_spacing = Vec2::ZERO;
             list.show_rows(ui, ROW_HEIGHT, self.shown.len(), |ui, range| {
                 for &i in &self.shown[range] {
                     let row = &self.rows[i];
