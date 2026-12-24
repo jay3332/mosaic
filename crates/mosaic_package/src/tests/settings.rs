@@ -1,5 +1,7 @@
 //! What depends on the settings of the user. Each test starts itself again with other variables.
 
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::time::Duration;
@@ -21,7 +23,9 @@ fn again(test: &str, variables: &[(&str, &Path)]) -> Output {
             "--nocapture",
         ])
         .env("CHILD", "1")
-        .env("GIT_CONFIG_NOSYSTEM", "1");
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_ASKPASS")
+        .env_remove("SSH_ASKPASS");
     for (name, value) in variables {
         command.env(name, value);
     }
@@ -238,6 +242,8 @@ fn ssh_never_asks() {
         for url in [
             "git@example.invalid:ana/charts",
             "ssh://git@example.invalid/ana/charts",
+            // The settings below send it over SSH, as many have it for private repositories.
+            "https://example.invalid/ana/charts",
         ] {
             let found = store.versions(url);
             assert_eq!(found, Err(Problem::Git(expected.to_owned())));
@@ -257,7 +263,8 @@ fn ssh_never_asks() {
         .into_iter()
         .chain(env::split_paths(&path));
     let path = env::join_paths(folders).unwrap();
-    folder.write("settings", "");
+    let over_ssh = "[url \"git@example.invalid:\"]\n\tinsteadOf = https://example.invalid/\n";
+    folder.write("settings", over_ssh);
     let settings = folder.at("settings");
     let run = |own: &[(&str, &Path)]| {
         let _ = fs::remove_file(folder.at("calls"));
@@ -272,7 +279,7 @@ fn ssh_never_asks() {
         fs::read_to_string(folder.at("calls")).unwrap()
     };
     let calls = run(&[]);
-    assert_eq!(calls.lines().count(), 2);
+    assert_eq!(calls.lines().count(), 3);
     assert!(
         calls.lines().all(|line| line.contains("-oBatchMode=yes")),
         "{calls}"
@@ -285,7 +292,10 @@ fn ssh_never_asks() {
             .all(|line| line.contains("-v") && !line.contains("Batch")),
         "{calls}"
     );
-    folder.write("settings", "[core]\n\tsshCommand = ssh -4\n");
+    folder.write(
+        "settings",
+        &format!("{over_ssh}[core]\n\tsshCommand = ssh -4\n"),
+    );
     let calls = run(&[]);
     assert!(
         calls
@@ -293,6 +303,74 @@ fn ssh_never_asks() {
             .all(|line| line.contains("-4") && !line.contains("Batch")),
         "{calls}"
     );
+}
+
+/// A server that wants a password for everything.
+fn locked_server(count: usize) -> (String, thread::JoinHandle<()>) {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/ana/charts", server.local_addr().unwrap());
+    let answer = "HTTP/1.1 401 Unauthorized\r\nWWW-Authenticate: Basic realm=\"x\"\r\n\
+                  Content-Length: 0\r\nConnection: close\r\n\r\n";
+    let thread = thread::spawn(move || {
+        for connection in server.incoming().take(count) {
+            let mut connection = connection.unwrap();
+            let mut lines = BufReader::new(connection.try_clone().unwrap()).lines();
+            while lines
+                .next()
+                .is_some_and(|line| line.is_ok_and(|line| !line.is_empty()))
+            {}
+            connection.write_all(answer.as_bytes()).unwrap();
+        }
+    });
+    (url, thread)
+}
+
+/// Desktops and editors have programs that ask in a window, and which server wants a password is up to a stranger.
+#[test]
+#[cfg(unix)]
+fn no_window_asks() {
+    use std::os::unix::fs::PermissionsExt;
+    if is_child() {
+        let store = Store {
+            cache: PathBuf::from(variable("AT")).join("cache"),
+            offline: false,
+        };
+        let found = store.versions(&variable("URL"));
+        assert!(matches!(found, Err(Problem::Git(_))), "{found:?}");
+        return;
+    }
+    let folder = Folder::new("window");
+    let asked = folder.at("asked");
+    let script = format!("#!/bin/sh\necho \"$1\" >> '{}'\n", asked.display());
+    folder.write("ask", &script);
+    let ask = folder.at("ask");
+    fs::set_permissions(&ask, fs::Permissions::from_mode(0o755)).unwrap();
+    let setting = format!("[core]\n\taskPass = {}\n", ask.display());
+    for (name, setting) in [
+        ("SSH_ASKPASS", ""),
+        ("GIT_ASKPASS", ""),
+        ("OTHER", &*setting),
+    ] {
+        folder.write("settings", setting);
+        // Once, because nobody has a password.
+        let (url, server) = locked_server(1);
+        let output = again(
+            "no_window_asks",
+            &[
+                ("AT", &folder.at("")),
+                ("URL", Path::new(&url)),
+                ("GIT_CONFIG_GLOBAL", &folder.at("settings")),
+                (name, &ask),
+                ("DISPLAY", Path::new(":0")),
+                ("NO_PROXY", Path::new("*")),
+                ("no_proxy", Path::new("*")),
+            ],
+        );
+        let questions = fs::read_to_string(&asked).unwrap_or_default();
+        assert_eq!(questions, "", "{name}");
+        assert_fine(&output);
+        server.join().unwrap();
+    }
 }
 
 #[test]

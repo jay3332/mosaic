@@ -35,7 +35,7 @@ pub(crate) struct Tags(BTreeMap<String, String>);
 
 impl Tags {
     pub fn of(url: &str) -> Get<Self> {
-        let output = run(git(url).args(["ls-remote", "--tags", "--", url]), None)?;
+        let output = run(git().args(["ls-remote", "--tags", "--", url]), None)?;
         let mut tags = BTreeMap::new();
         for line in String::from_utf8_lossy(&output).lines() {
             let Some((object, name)) = line.split_once('\t') else {
@@ -88,7 +88,7 @@ pub(crate) struct Clone<'a> {
 impl<'a> Clone<'a> {
     /// `like`: the name of any object in the other repository.
     pub fn new(folder: PathBuf, url: &'a str, like: &str) -> Get<Self> {
-        let mut command = git(url);
+        let mut command = git();
         command.args(["init", "--quiet", "--bare", "--template="]);
         if like.len() == 64 {
             command.arg("--object-format=sha256");
@@ -244,7 +244,7 @@ impl<'a> Clone<'a> {
     }
 
     fn git(&self) -> Command {
-        let mut command = git(self.url);
+        let mut command = git();
         command.arg("--git-dir").arg(&self.folder);
         command
     }
@@ -318,7 +318,7 @@ fn plain_git() -> Command {
     command
 }
 
-fn git(url: &str) -> Command {
+fn git() -> Command {
     let mut command = plain_git();
     // When this runs inside of a hook, `git` has told its own programs where the repository is.
     let own = |name: &OsStr| {
@@ -344,7 +344,12 @@ fn git(url: &str) -> Command {
         // Neither cleans up in the background, in a folder that is about to go, nor runs hooks of the user in it.
         .args(["-c", "gc.auto=0", "-c", "maintenance.auto=false"])
         .args(["-c", "core.hooksPath=/dev/null"])
+        // Nobody is asked, neither on the terminal nor in a window. `git` takes the first program for that which is set, and
+        // an empty one is none. They would show up for any server that a package of a stranger names, and a script that
+        // always gives the same answer would give it to all of them. Helpers for credentials know which server they are for.
         .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_ASKPASS", "")
+        .env("GCM_INTERACTIVE", "never")
         .env("GIT_ALLOW_PROTOCOL", "https:http:ssh:git:file")
         .env("LC_ALL", "C");
     // Without these, a server that says nothing more is waited for until somebody stops it.
@@ -356,8 +361,8 @@ fn git(url: &str) -> Command {
             command.env(name, value);
         }
     }
-    let is_ssh = url.starts_with("ssh://") || !url.contains("://");
-    if is_ssh && uses_plain_ssh() {
+    // Settings can send any address over SSH.
+    if uses_plain_ssh() {
         let ssh = "ssh -oBatchMode=yes -oConnectTimeout=60 -oServerAliveInterval=30";
         command.env("GIT_SSH_COMMAND", ssh);
     }
