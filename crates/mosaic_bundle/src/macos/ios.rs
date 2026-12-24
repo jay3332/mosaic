@@ -2,7 +2,7 @@
 
 use super::{common_info, declaration, document, oldest, sign, type_id};
 use crate::icon::Icon;
-use crate::tree::{Tree, clear};
+use crate::tree::Tree;
 use crate::xml::{Dict, Plist};
 use crate::{App, Error, FileType, Package, Program, System};
 use std::collections::BTreeSet;
@@ -67,8 +67,7 @@ pub(crate) fn ios_project(
     );
 
     let path = out.join(format!("{name}-ios"));
-    clear(&path, "Info.plist")?;
-    tree.write(&path)?;
+    super::project::write(&path, &mut tree)?;
     let parts = tree.parts();
     let size = parts.iter().map(|p| p.size).sum();
     Ok(vec![Package::new(path, size, parts)])
@@ -256,11 +255,12 @@ fn project(app: &App, platforms: &[&str], (major, minor): (u32, u32), has_icon: 
     format!(
         r#"// !$*UTF8*$!
 {{
-	/* The program in this project is finished: `mosaic build` makes the whole folder again. To make an .ipa:
+	/* The program in this project is finished. `mosaic build` replaces the files that it has made here, and stops when one of them was changed.
+	   So give it your team like this. To make an .ipa:
 
 	   xcodebuild archive -project {name}.xcodeproj -scheme {name} -destination generic/platform=iOS \
-	     -archivePath App.xcarchive -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM"
-	   xcodebuild -exportArchive -archivePath App.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath . \
+	     -archivePath ../App.xcarchive -allowProvisioningUpdates DEVELOPMENT_TEAM="$TEAM"
+	   xcodebuild -exportArchive -archivePath ../App.xcarchive -exportOptionsPlist ExportOptions.plist -exportPath .. \
 	     -allowProvisioningUpdates
 	*/
 	archiveVersion = 1;

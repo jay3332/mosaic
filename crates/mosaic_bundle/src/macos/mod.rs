@@ -4,6 +4,7 @@ mod dmg;
 mod hfs;
 mod identity;
 mod ios;
+mod project;
 mod sign;
 
 pub(crate) use ios::ios_project;

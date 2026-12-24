@@ -55,19 +55,19 @@ When something is missing, `Error::Missing` has its name and the command that in
   questions. The entry in the start menu has the name of the app: when two apps with the same name are installed, the second one's replaces the
   first one's, and is gone when one of them is removed.
 - **AppImage** holds only the program and its files, no libraries of the system. It starts where glibc is at least as new as on the system on which
-  the program was linked, so build releases on the oldest one that they are for. `Package::glibc` and `Package::libraries` say what it needs.
-  It begins with a program of the AppImage project, 940 kB, which
-  `curl` gets from a fixed address when it is missing. Only the four files whose SHA-256 is in `src/linux/runtime.rs` get into a package, no
-  matter who has put them there. What they contain and where its source is stands in `src/linux/runtime-notices.txt`, which goes into every
-  AppImage, because a part of it, libfuse, is under the LGPL.
+  the program was linked, so build releases on the oldest one that they are for. `Package::glibc` and `Package::libraries` say what it needs. It
+  begins with a program of the AppImage project, 940 kB, which `curl` gets from a fixed address when it is missing. Only the four files whose SHA-256
+  is in `src/linux/runtime.rs` get into a package, no matter who has put them there. What they contain and where its source is stands in
+  `src/linux/runtime-notices.txt`, which goes into every AppImage, because a part of it, libfuse, is under the LGPL.
 - **`classes.dex`** is the Java part of `mosaic_shell`. [`tools/dex.sh`](tools/dex.sh) makes it for a release, with fixed versions of the tools and
   so always the same. It isn't in the repository. With it, `Options::android_dex`, no `.apk` needs Java or Android's SDK.
 - **Kinds of files** that others have invented are known to iOS by identifiers instead of endings. Those of common ones are in `src/macos/ios.rs`,
   and `FileType::identifier` names any other one. Android can't learn a new kind. The app is offered for its own kinds when the address of the file
   ends with the name in lower case, which some apps, such as the list of downloads, don't give.
-- **The project for iOS** has a `PrivacyInfo.xcprivacy`, in which Apple's store wants reasons for some functions of the system. Of those, what
-  Mosaic puts into a program only calls `stat`, `lstat`, `fstat` and `fstatat`, for files of the app (`C617.1`) and files that the user has chosen
-  (`3B52.1`). An app that collects data or has other libraries in it needs its own: a file with this name in `App::files` replaces it.
+- **The project for iOS** can stay where it is: only files that were made here are replaced or removed, and none that somebody has changed.
+  `.mosaic-bundle` in it is the list of them. It has a `PrivacyInfo.xcprivacy`, in which Apple's store wants reasons for some functions of the system.
+  Of those, what Mosaic puts into a program only calls `stat`, `lstat`, `fstat` and `fstatat`, for files of the app (`C617.1`) and files that the user
+  has chosen (`3B52.1`). An app that collects data or has other libraries in it needs its own: a file with this name in `App::files` replaces it.
   Apple doesn't ask for it on macOS, so an `.app` has none.
 
 ## Signatures
@@ -95,7 +95,7 @@ When something is missing, `Error::Missing` has its name and the command that in
 
 With the hardened runtime, macOS only lets an app ask for the camera, the microphone, the place, photos, contacts and calendars when its signature
 says so. That follows from `App::permissions`. A `.dmg` is notarized as a whole, with the `.app` in it, and carries the answer. In an `.exe` or `.msi`,
-the program is signed before it is packed. When something fails there is no package.
+the program is signed before it is packed. When something fails there is no new package, and an older one stays.
 
 A signature has to be in the program before the package is made around it. So a `.dmg` that was made without a certificate can't be notarized later,
 and signing an `.msi` afterwards leaves the program in it without a signature. A program that comes with somebody's signature needs a new one,

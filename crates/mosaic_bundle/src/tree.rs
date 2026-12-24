@@ -109,21 +109,6 @@ pub(crate) fn make_program(_: &Path, _: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Removes a folder that an earlier run has made, which `mark` in it shows. Anything else stays, and is an error.
-pub(crate) fn clear(folder: &Path, mark: &str) -> Result<(), Error> {
-    if !folder.exists() {
-        return Ok(());
-    }
-    if !folder.join(mark).exists() {
-        let why = "is there already and isn't a package, so it is not replaced";
-        return Err(Error::file(
-            folder,
-            std::io::Error::new(std::io::ErrorKind::AlreadyExists, why),
-        ));
-    }
-    std::fs::remove_dir_all(folder).map_err(|e| Error::file(folder, e))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
