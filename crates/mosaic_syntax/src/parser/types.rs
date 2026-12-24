@@ -50,12 +50,12 @@ impl Parser<'_> {
             match self.tok.kind {
                 T::Question if self.same_line() => {
                     self.bump();
-                    ty = self.optional(ty);
+                    ty = self.optional(ty, start);
                 }
                 T::QuestionQuestion if self.same_line() => {
                     self.bump();
-                    let inner = self.optional(ty);
-                    ty = self.optional(inner);
+                    let inner = self.optional(ty, start);
+                    ty = self.optional(inner, start);
                 }
                 T::LBracket if self.touching() && self.nth(1) == T::RBracket => {
                     ty = self.array_suffix(ty, start);
@@ -68,12 +68,13 @@ impl Parser<'_> {
         }
     }
 
-    fn optional(&mut self, ty: Type) -> Type {
+    /// `start` is where the whole type begins: `ty` doesn't know the parenthesis around it.
+    fn optional(&mut self, ty: Type, start: u32) -> Type {
         if !self.wrap() {
             return ty;
         }
         Type {
-            span: self.span_from(ty.span.start),
+            span: self.span_from(start),
             kind: TypeKind::Optional(Box::new(ty)),
         }
     }
