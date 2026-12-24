@@ -1,7 +1,7 @@
 //! What an app is, independent of the system.
 
 use crate::Error;
-use crate::decompose::decompose;
+use mosaic_base::decompose;
 use std::path::PathBuf;
 
 /// The description of an app. [`App::new`] fills in what most don't need.

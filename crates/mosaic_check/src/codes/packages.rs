@@ -68,6 +68,33 @@ source = "."
 "#,
     ),
     error(
+        "package.refused",
+        "The version breaks a rule for packages of others",
+        "Anybody can publish a package, so there are rules that keep it from doing harm. A version has at most 20,000 files, together 256 MB, and paths of at most 160 bytes. The names of its files mean the same on every system. Its own dependencies don't lead out of its repository, except to other repositories. The message says which rule is broken. Only the author of the package can correct that, with a new version. Until then, an older one may be good.",
+        r#"
+# file: mosaic.toml
+# In the repository of `charts`. Where it is used, the folder beside it is missing.
+name = "charts"
+version = "2.1.0"
+
+[dependencies]
+shapes = { path = "../shapes" }
+"#,
+        r#"
+# file: mosaic.toml
+name = "charts"
+version = "2.1.0"
+source = "."
+
+[dependencies]
+shapes = { path = "shapes" }
+# file: shapes/mosaic.toml
+name = "shapes"
+version = "1.0.0"
+source = "."
+"#,
+    ),
+    error(
         "package.version",
         "The version can't be found",
         "A version is a tag in the repository of the package, such as `2.1.0` or `v2.1`. The message says which there are, or why the repository can't be read. Versions that were fetched once are kept, so nothing is asked for them again.",

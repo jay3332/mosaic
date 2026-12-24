@@ -14,6 +14,9 @@ use super::store::{Files, Needed, Store, replace, same_repository};
 use super::toml::{CODE, quote};
 use super::version::Version;
 
+/// The code for versions that break a rule for packages of others.
+const REFUSED: &str = "package.refused";
+
 /// How many repositories are fetched at once.
 pub(crate) const MOST_AT_ONCE: usize = 8;
 
@@ -65,6 +68,8 @@ pub struct Package {
 pub struct Origin {
     /// The address of the repository, as it was written first.
     pub url: String,
+    /// The version that its tag names. Its `mosaic.toml` can say something else.
+    pub version: Version,
     /// All files of the repository.
     pub checkout: PathBuf,
     /// The dependency of the user that led here. Mistakes in packages of others are reported there.
@@ -457,7 +462,7 @@ impl Finding<'_> {
             let manifest = match read_remote(&folder) {
                 Ok(manifest) => manifest,
                 Err(message) => {
-                    self.remote_error(span, &name, &message);
+                    self.remote_error(CODE, span, &name, &message);
                     continue;
                 }
             };
@@ -467,15 +472,15 @@ impl Finding<'_> {
                         Ok(inner) if inner.starts_with(&checkout) => open.push(inner),
                         Ok(_) => {
                             let message = format!("its path `{path}` leads out of the repository");
-                            self.remote_error(span, &name, &message);
+                            self.remote_error(REFUSED, span, &name, &message);
                         }
-                        Err(message) => self.remote_error(span, &name, &message),
+                        Err(message) => self.remote_error(CODE, span, &name, &message),
                     },
                     // On Windows, such an address can also make this computer sign in to another one.
                     Source::Git { url, .. } if is_far && url.starts_with("file://") => {
                         let message = format!("its dependency `{}` is a folder", dependency.name);
                         self.failed = true;
-                        self.remote_error(span, &name, &message);
+                        self.remote_error(REFUSED, span, &name, &message);
                     }
                     Source::Git { .. } => wants.extend(self.ask(dependency, Some((&name, span)))),
                 }
@@ -484,8 +489,8 @@ impl Finding<'_> {
         wants
     }
 
-    fn remote_error(&mut self, span: Span, name: &str, message: &str) {
-        let error = Diagnostic::error(CODE, span, format!("`{name}` can't be used: {message}"));
+    fn remote_error(&mut self, code: &'static str, span: Span, name: &str, message: &str) {
+        let error = Diagnostic::error(code, span, format!("`{name}` can't be used: {message}"));
         if !self.out.diagnostics.contains(&error) {
             self.out.diagnostics.push(error);
         }
@@ -528,6 +533,7 @@ impl Finding<'_> {
                 let checkout = canonical(&asked.files.as_ref()?.folder).ok()?;
                 let origin = Origin {
                     url: asked.url.clone(),
+                    version: chosen,
                     checkout: checkout.clone(),
                     span: origin.map_or(dependency.span, |origin| origin.span),
                 };
@@ -675,9 +681,10 @@ fn describe(
         )),
         Problem::Git(message) => error(format!("version {version} of `{name}` can't be fetched"))
             .note(format!("`git` says: {message}")),
-        Problem::Refused(why) => error(format!(
-            "version {version} of `{name}` can't be used: {why}"
-        )),
+        Problem::Refused(why) => {
+            let message = format!("version {version} of `{name}` can't be used: {why}");
+            Diagnostic::error(REFUSED, asked.span, message)
+        }
         Problem::CommitGone(commit) => {
             let commit = commit.get(..12).unwrap_or(commit);
             error(format!(

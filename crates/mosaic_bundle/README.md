@@ -115,5 +115,5 @@ a certificate that is made for the test.
 
 ## Dependencies
 
-`mosaic_image` draws the icon, `miniz_oxide` compresses, and `getrandom` makes the test key. The tables in `src/decompose.txt` are from the Unicode
-Character Database, see [`LICENSE-UNICODE`](src/LICENSE-UNICODE). The Java part of Android's activity is taken from `mosaic_shell`.
+`mosaic_image` draws the icon, `miniz_oxide` compresses, and `getrandom` makes the test key. `mosaic_base` knows what letters with accents
+consist of. The Java part of Android's activity is taken from `mosaic_shell`.
