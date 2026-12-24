@@ -20,6 +20,7 @@ mod map;
 mod metal;
 #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
 mod names;
+mod programs;
 mod record;
 mod renderer;
 mod sheet;

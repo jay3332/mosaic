@@ -455,7 +455,12 @@ name = "mosaic_gpu"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_interp",
+ "mosaic_ir",
  "mosaic_paint",
+ "mosaic_shader",
  "objc2",
  "objc2-foundation",
  "objc2-metal",

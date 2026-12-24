@@ -9,6 +9,7 @@ use crate::device::{
     Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Filter, Format, Info, Layout, Load,
     Mix, Pass, Pipeline, PipelineInfo, Primitive, Shader, Target, Texture, TextureInfo,
 };
+use crate::programs::{Results, effects};
 use crate::record::{Combine, Extra, Layer, Plain, Quad, Recorder, Uses, bytes};
 use crate::sheet::Sheet;
 
@@ -146,6 +147,7 @@ pub struct Renderer {
     data: Ring<[f32; 4], Texture>,
     layers: [Sheet; 2],
     behind: Sheet,
+    results: Results,
     blurs: blur::Sheets,
     jobs: Vec<Job>,
     /// For each depth, the jobs that blur its layers.
@@ -213,6 +215,7 @@ impl Renderer {
             data: Ring::new(),
             layers: Default::default(),
             behind: Sheet::default(),
+            results: Results::default(),
             blurs: Default::default(),
             jobs: Vec::new(),
             rounds: Vec::new(),
@@ -245,6 +248,23 @@ impl Renderer {
     /// Whether to count [`Stats::pixels`] from now on.
     pub fn count_pixels(&mut self, on: bool) {
         self.counts = on;
+    }
+
+    /// Whether to find out from now on where functions of [`Computed`](mosaic_paint::Computed) stop. That takes as long as computing the
+    /// pixels once more.
+    pub fn watch(&mut self, on: bool) {
+        self.results.watches = on;
+    }
+
+    /// Where functions stopped in the last frame, after [`Renderer::watch`]: the keys of the shaders, and what `mosaic_shader::Pixel::stop` takes.
+    /// Of each eight by eight pixels, one tells. This waits for the device.
+    pub fn stops(&mut self) -> Vec<(u64, u32)> {
+        self.results.stops(&mut *self.device)
+    }
+
+    /// What the device said about a shader for [`Computed`](mosaic_paint::Computed) that it refused, once.
+    pub fn refused(&mut self) -> Option<String> {
+        self.r.programs.problem.take()
     }
 
     /// Starts a picture of `width` by `height` pixels, of which only `area` will be painted.
@@ -309,6 +329,7 @@ impl Renderer {
         if !parts.is_empty() {
             self.plan();
             self.send();
+            self.run();
             for depth in (1..self.starts.len() - 1).rev() {
                 self.paint_layers(depth);
                 self.blur(self.rounds[depth].clone());
@@ -317,6 +338,7 @@ impl Renderer {
         }
         self.parts = parts;
         self.r.pictures.next(&mut *self.device);
+        self.r.programs.next(&mut *self.device);
         self.r.forget();
         self.stats
     }
@@ -339,6 +361,7 @@ impl Renderer {
         for sheet in [a, b, c, d, &mut self.behind] {
             sheet.clear(device);
         }
+        self.results.clear(device);
         device.rest();
     }
 
@@ -483,6 +506,9 @@ impl Renderer {
                 }
             }
         }
+        let size = (self.size.0, limit);
+        self.results
+            .plan(&mut r.programs.runs, &mut r.data, size, &mut *self.device);
         let format = self.device.info().window;
         let [a, b] = sheets;
         let [c, d] = blurs;
@@ -739,7 +765,8 @@ impl Renderer {
             .cuts
             .get(cut + 1)
             .map_or(layer.captures.len(), |c| c.capture as usize);
-        let captures = &layer.captures[layer.cuts[cut].capture as usize..end];
+        let range = layer.cuts[cut].capture as usize..end;
+        let captures = &layer.captures[range.clone()];
         let has = if layer.depth == 0 {
             layer.bounds
         } else {
@@ -781,6 +808,24 @@ impl Renderer {
             let last = jobs.next_back().unwrap_or(first);
             self.blur(first as usize..last as usize + 1);
         }
+        let captures = &self.r.layers[i].captures[range];
+        if captures.iter().any(|c| c.run.is_some()) {
+            let programs = &self.r.programs;
+            let runs = effects(&programs.runs, captures, &self.behind);
+            self.results
+                .paint(runs, &programs.values, &mut *self.device, &mut self.stats);
+        }
+    }
+
+    /// Computes everything that doesn't need what is behind it.
+    fn run(&mut self) {
+        let programs = &self.r.programs;
+        let runs = programs.runs.iter().filter(|r| r.to_picture.is_none());
+        if runs.clone().next().is_some() {
+            let runs = runs.map(|r| (r, None));
+            self.results
+                .paint(runs, &programs.values, &mut *self.device, &mut self.stats);
+        }
     }
 
     fn textures(&self, uses: &Uses, combine: Combine, layer: usize) -> [Option<Texture>; 5] {
@@ -801,6 +846,7 @@ impl Renderer {
                     self.layers[from.depth as usize % 2].texture(from.place.page)
                 }
             }
+            Extra::Run(i) => self.results.texture(&self.r.programs.runs[i as usize]),
             Extra::Behind(i, c) => result(self.r.layers[i as usize].captures[c as usize].blur),
         };
         let second = match combine {
