@@ -16,12 +16,13 @@ else
 	$(PYTHON) build.py --output $@
 endif
 
-# The grammar against the library, the examples and the text itself; the model of chapter 14 with its scenarios; the generated tables; then
+# The grammar against the library, the examples and the text itself; the models of chapters 11 and 14; the generated tables; then
 # references and warnings.
 check:
 	$(PYTHON) check_grammar.py
 	$(PYTHON) check_grammar.py model/scenarios/*.mos
 	$(PYTHON) model/check_turns.py
+	$(PYTHON) model/check_layout.py
 	$(PYTHON) properties.py --check
 	$(PYTHON) diagnostics.py --check
 	$(PYTHON) build.py --check
