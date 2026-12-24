@@ -45,7 +45,7 @@ pub(crate) fn msi(
             picture.map(|p| ico(&p)),
             options.time,
         )
-        .ok_or_else(|| Error::invalid("files", "are too large for an installer"))?;
+        .ok_or_else(|| Error::invalid("files", "are too many or too large for an installer"))?;
         let name = format!("{}-{}-{}.msi", app.command, app.version, arch(program.arch));
         let data = sign(data, &name, &app.name, options)?;
         let parts = files.iter().map(|(name, data)| crate::Part {
@@ -194,15 +194,17 @@ struct Texts {
 }
 
 impl Texts {
-    fn number(&mut self, text: &str) -> u16 {
-        let next = self.all.len() as u16 + 1;
+    /// `None` when there are too many.
+    fn number(&mut self, text: &str) -> Option<u16> {
+        let next = u16::try_from(self.all.len() + 1);
+        let next = next.ok().or_else(|| self.numbers.get(text).copied())?;
         let number = *self.numbers.entry(text.to_owned()).or_insert(next);
         if number == next {
             self.all.push((text.to_owned(), 0));
         }
         let uses = &mut self.all[usize::from(number) - 1].1;
         *uses = uses.saturating_add(1);
-        number
+        Some(number)
     }
 }
 
@@ -234,11 +236,11 @@ fn stream_name(name: &str, is_table: bool) -> Vec<u16> {
     out
 }
 
-/// The tables as streams.
+/// The tables as streams. `None` when they have too many texts.
 fn database(
     mut tables: Vec<(&'static str, Vec<Vec<Cell>>)>,
     streams: &mut Vec<(Vec<u16>, Vec<u8>)>,
-) {
+) -> Option<()> {
     tables.retain(|(_, rows)| !rows.is_empty());
     let mut texts = Texts::default();
     let layout = |name: &str| {
@@ -265,20 +267,19 @@ fn database(
                 Cell::Text(text) => text.clone(),
                 _ => String::new(),
             };
-            let one = cells
-                .into_iter()
-                .zip(&columns)
-                .map(|(cell, column)| match cell {
+            let one = cells.into_iter().zip(&columns).map(|(cell, column)| {
+                Some(match cell {
                     Cell::Null => 0,
                     Cell::Int(v) if column.kind & 0xff == 4 => v as u32 ^ 0x8000_0000,
                     Cell::Int(v) => u32::from(v as u16 ^ 0x8000),
-                    Cell::Text(text) => texts.number(&text).into(),
+                    Cell::Text(text) => texts.number(&text)?.into(),
                     Cell::Stream(data) => {
                         streams.push((stream_name(&format!("{name}.{key}"), false), data));
                         1
                     }
-                });
-            encoded.push(one.collect());
+                })
+            });
+            encoded.push(one.collect::<Option<_>>()?);
         }
         // Windows looks for rows by their keys, as they are stored.
         let keys = columns.iter().filter(|c| c.is_key).count();
@@ -291,21 +292,21 @@ fn database(
                 data.extend(&bytes[..if is_wide { 4 } else { 2 }]);
             }
         }
-        data
+        Some(data)
     };
     let mut stored = vec![
-        ("_Tables", store("_Tables", columns("Name*s64"), names)),
+        ("_Tables", store("_Tables", columns("Name*s64"), names)?),
         (
             "_Columns",
             store(
                 "_Columns",
                 columns("Table*s64 Number*i2 Name:s64 Type:i2"),
                 fields,
-            ),
+            )?,
         ),
     ];
     for (name, rows) in tables {
-        stored.push((name, store(name, layout(name), rows)));
+        stored.push((name, store(name, layout(name), rows)?));
     }
     // UTF-8, which Windows Installer reads although its documentation doesn't promise it.
     let mut pool = 65001u32.to_le_bytes().to_vec();
@@ -327,6 +328,7 @@ fn database(
             .into_iter()
             .map(|(name, data)| (stream_name(name, true), data)),
     );
+    Some(())
 }
 
 /// What the properties of the installer's file show, and what Windows needs to know before it opens the database.
@@ -677,7 +679,7 @@ fn installer(
             summary(app, template, &guid(&["package", &hash]), schema, time),
         ),
     ];
-    database(tables, &mut streams);
+    database(tables, &mut streams)?;
     let total: usize = streams.iter().map(|s| s.1.len()).sum();
     // The class of installers: 000C1084-0000-0000-C000-000000000046.
     let class = [
@@ -718,6 +720,16 @@ mod tests {
         let has = |text: &[u8]| made.windows(text.len()).any(|w| w == text);
         assert!(has(b"N0000001.DLL|b.dll3.0.65535.01033"));
         assert!(has(b"REINSTALLMODEamus"));
+    }
+
+    #[test]
+    fn too_many_texts_are_noticed() {
+        let mut texts = Texts::default();
+        for i in 1..=u16::MAX {
+            assert_eq!(texts.number(&i.to_string()), Some(i));
+        }
+        assert_eq!(texts.number("one more"), None);
+        assert_eq!(texts.number("7"), Some(7));
     }
 
     #[test]
