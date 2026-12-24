@@ -6,8 +6,8 @@ use std::time::{Duration, SystemTime};
 use std::{fs, thread};
 
 use super::stores::Folder;
-use crate::Files;
 use crate::store::move_to;
+use crate::{Files, Problem};
 
 impl Folder {
     /// Puts a repository with a version there, and gets it.
@@ -68,6 +68,21 @@ fn a_folder_stays_for_a_day_after_its_time() {
     let third = folder.get("charts", "1").unwrap();
     assert_eq!(folders(&first.folder), [&*second.folder, &*third.folder]);
     assert!(!mark.exists());
+}
+
+/// Otherwise each try would leave all files behind.
+#[test]
+fn a_note_that_cannot_be_written() {
+    let (folder, files) = Folder::with_charts("unwritable");
+    let note = beside(&files.folder, "commit");
+    fs::remove_file(&note).unwrap();
+    fs::create_dir(&note).unwrap();
+    fs::write(note.join("x"), "").unwrap();
+    for _ in 0..3 {
+        let found = folder.get("charts", "1");
+        assert!(matches!(found, Err(Problem::Cache(_, _))), "{found:?}");
+    }
+    assert_eq!(folders(&files.folder), [files.folder, note]);
 }
 
 /// Where files can't be locked, others can take a name in the moment between looking and moving.

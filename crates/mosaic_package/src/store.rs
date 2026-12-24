@@ -402,8 +402,11 @@ fn keep(
         stamp,
     };
     let note_place = place.join(note_name(version, &note.commit));
-    note.write(&note_place)
-        .map_err(|error| Problem::cache(&note_place, &error))?;
+    if let Err(error) = note.write(&note_place) {
+        // Nobody would ever find it.
+        let _ = fs::remove_dir_all(&folder);
+        return Err(Problem::cache(&note_place, &error));
+    }
     Ok(Files {
         folder,
         commit: note.commit,
