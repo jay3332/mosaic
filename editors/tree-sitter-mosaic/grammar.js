@@ -328,12 +328,12 @@ export default grammar({
       optional($._initializer),
     ),
     consume_declaration: $ => seq('consume', commaSep1NoTrailing($._lower_name)),
-    watch_declaration: $ => seq(
+    watch_declaration: $ => prec.right(seq(
       'watch',
       field('value', $.expression),
       optional($.needs_clause),
-      field('body', $.block),
-    ),
+      $._arrow_body,
+    )),
     mount_declaration: $ => seq('mount', optional($.needs_clause), field('body', $.block)),
     semantics_declaration: $ => seq('semantics', field('arguments', $.arguments)),
 
