@@ -29,7 +29,7 @@ fn everything_with_other_words_exists() {
     for (name, _) in words::WORDS {
         assert!(
             !library.named(name).is_empty(),
-            "the standard library has no `{name}` any more, so take it out of `src/docs/words.rs`"
+            "neither the language nor its library has `{name}` any more, so take it out of `src/docs/words.rs`"
         );
     }
 }
@@ -83,6 +83,15 @@ fn questions_find_what_they_mean() {
         ("error message", "ErrorNote"),
         ("fade in", "Transition.fade"),
         ("bouncy animation", "spring"),
+        ("time picker", "TimeField"),
+        ("loop", "for"),
+        ("switch statement", "match"),
+        ("closure", "lambda"),
+        ("null", "none"),
+        ("custom drawing", "draw"),
+        ("cleanup", "defer"),
+        ("percentage", "Ratio"),
+        ("serializable", "Codable"),
     ] {
         let found = names(&library, question);
         if !found.iter().take(3).any(|name| name == expected) {
@@ -115,6 +124,124 @@ fn a_component_has_everything_about_it() {
     // However the name is written.
     assert_eq!(text(&library, "button"), page);
     assert_eq!(text(&library, "text field"), text(&library, "TextField"));
+}
+
+#[test]
+fn a_word_of_the_language_has_an_explanation_and_an_example() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let page = text(&library, "draw");
+    assert!(
+        page.starts_with("draw built into the language\nPaints what views can't show"),
+        "{page}"
+    );
+    assert!(page.contains("\nfor example\n  draw Ring("), "{page}");
+    for (question, expected) in [
+        ("while", "while, break, continue"),
+        ("Codable", "Codable"),
+        (".cases", ".cases, .name"),
+        ("cases", ".cases, .name"),
+        ("async computed", "async computed"),
+        ("Hashable", "Equatable, Hashable"),
+        ("fr", "fr"),
+        ("key", "for, in, key"),
+    ] {
+        let page = text(&library, question);
+        let start = format!("{expected} built into the language\n");
+        assert!(page.starts_with(&start), "{question}:\n{page}");
+    }
+    // A test uses one of them, and a struct has the other.
+    let page = text(&library, "with");
+    assert!(
+        page.contains("test, render, expect, with, at built") && page.contains("\n.with built"),
+        "{page}"
+    );
+    // What the library adds to a type comes after it, and `Set` isn't `set`.
+    let page = text(&library, "Ratio");
+    assert!(page.starts_with("Ratio built"), "{page}");
+    assert!(page.contains("\nextend Ratio\n  func clamp("), "{page}");
+    assert!(!page.contains("examples/"), "{page}");
+    assert!(!text(&library, "Set").contains("built into the language"));
+
+    let json = library.answer("draw").unwrap().json();
+    let get = |path: &str| json.at(path).and_then(Json::as_str);
+    assert_eq!(get("shown.0.name"), Some("draw"));
+    assert_eq!(get("shown.0.kind"), Some("word"));
+    assert!(get("shown.0.example.text").is_some_and(|text| text.starts_with("draw Ring(")));
+}
+
+/// The specification lists all words. What isn't one of them must not be explained as if it were.
+#[test]
+fn every_word_of_the_language_is_explained() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../spec/src/chapters/02-lexical.typ"
+    );
+    let chapter = std::fs::read_to_string(path).unwrap();
+    let (_, chapter) = chapter.split_once("\nhard-keyword ").unwrap();
+    let (hard, chapter) = chapter.split_once("```").unwrap();
+    let (_, table) = chapter.split_once("[Contextual keywords]").unwrap();
+    let (contextual, _) = table.split_once("\n)").unwrap();
+    let words = |text: &str| -> Vec<String> {
+        let words = text.split('"').skip(1).step_by(2);
+        words.map(str::to_owned).collect()
+    };
+    let mut words = [words(hard), words(contextual)].concat();
+    assert!(words.len() > 80, "{words:?}");
+    words.push("self".into());
+
+    let known: Vec<_> = language::ENTRIES
+        .iter()
+        .flat_map(|entry| &entry.names)
+        .collect();
+    let missing: Vec<_> = words
+        .iter()
+        .filter(|word| !known.contains(&&word.as_str()))
+        .collect();
+    assert!(
+        missing.is_empty(),
+        "`src/docs/language.md` doesn't explain {missing:?}"
+    );
+    for entry in language::ENTRIES.iter().filter(|e| e.kind == "word") {
+        for word in entry.names.iter().flat_map(|name| name.split(' ')) {
+            assert!(words.iter().any(|known| known == word), "`{word}`");
+        }
+    }
+}
+
+#[test]
+fn examples_of_the_language_are_right() {
+    for entry in language::ENTRIES.iter() {
+        let name = entry.names[0];
+        assert!(["word", "type", "trait", "member"].contains(&entry.kind));
+        // Somebody who asks for a word wants an answer, not a chapter.
+        let length = entry.docs.chars().count();
+        assert!((20..=360).contains(&length), "{name} has {length}");
+        assert!(!entry.docs.contains('\n'), "{name}");
+        let Some(example) = entry.example else {
+            assert_eq!(name, "intrinsic");
+            continue;
+        };
+        assert!(example.lines().count() <= 18, "{name}");
+        let text = format!("{example}\n");
+        assert_eq!(crate::format::format_text(&text).as_ref(), Ok(&text));
+        let project = Project::single("example.mos", text.as_str());
+        let problems = mosaic_check::check(&project).diagnostics;
+        assert!(problems.is_empty(), "{name}: {problems:#?}");
+    }
+}
+
+#[test]
+fn signatures_and_descriptions_are_whole() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    for page in &library.pages {
+        let text = text(&library, &page.name);
+        assert!(!text.contains('\u{fffd}'), "{text}");
+    }
+    let page = text(&library, "TableColumn");
+    assert!(page.contains("view: ((T) -> View)? = none"), "{page}");
+    assert!(page.contains("order: ((T, T) -> Order)? = none"), "{page}");
 }
 
 #[test]
@@ -218,7 +345,15 @@ fn an_overview_of_everything() {
     let project = Project::new();
     let library = Library::new(&project);
     let page = text(&library, "");
-    for name in ["Button", "clock", "List", "gradient", "json.decode"] {
+    for name in [
+        "Button",
+        "clock",
+        "List",
+        "gradient",
+        "json.decode",
+        "gesture",
+        "Codable",
+    ] {
         assert!(page.contains(name), "{name} is missing in\n{page}");
     }
     assert!(!page.contains("arrow_down"), "{page}");

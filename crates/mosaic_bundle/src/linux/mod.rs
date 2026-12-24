@@ -1,72 +1,66 @@
 //! Packages for Linux: Debian's, and AppImage.
 
+mod needs;
+
+pub(crate) use needs::package_of;
+mod runtime;
 mod squashfs;
 mod tar;
 
 use crate::icon::Icon;
-use crate::program::Elf;
 use crate::tree::Tree;
 use crate::xml::escape;
 use crate::zip::gzip;
 use crate::{App, Arch, Error, Options, Package, Program};
+use needs::Needs;
 use std::path::Path;
 
-/// What the shell of Mosaic loads when it runs, if it is there. A desktop has these.
+/// What Mosaic loads when a program with a window runs, if it is there: for windows, for painting with a graphics card, for the network and for
+/// messages. And letters, without which all text is boxes. A desktop has these, but not every small installation.
 const LOADED: &str = "libwayland-client0, libwayland-cursor0, libxkbcommon0, libx11-6, libx11-xcb1, libxcb1, libxcb-present0, libxcursor1, \
-                      libxext6, libxi6, xdg-desktop-portal";
+                      libxext6, libxi6, libegl1, libgles2, libwayland-egl1, libdbus-1-3, \
+                      libcurl4t64 | libcurl4 | libcurl3t64-gnutls | libcurl3-gnutls, fonts-dejavu-core | fonts-noto-core, xdg-desktop-portal";
 
-/// Debian's packages of the libraries with which programs are linked most often.
-const LIBRARIES: &[(&str, &str)] = &[
-    ("libgcc_s.so.1", "libgcc-s1"),
-    ("libstdc++.so.6", "libstdc++6"),
-    ("libz.so.1", "zlib1g"),
-    ("libX11.so.6", "libx11-6"),
-    ("libxcb.so.1", "libxcb1"),
-    ("libxkbcommon.so.0", "libxkbcommon0"),
-    ("libwayland-client.so.0", "libwayland-client0"),
-    ("libfontconfig.so.1", "libfontconfig1"),
-    ("libfreetype.so.6", "libfreetype6"),
-    ("libGL.so.1", "libgl1"),
-    ("libEGL.so.1", "libegl1"),
-    ("libasound.so.2", "libasound2t64 | libasound2"),
-    ("libdbus-1.so.3", "libdbus-1-3"),
-    ("libssl.so.3", "libssl3t64 | libssl3"),
-    ("libcrypto.so.3", "libssl3t64 | libssl3"),
-    ("libsqlite3.so.0", "libsqlite3-0"),
-    ("libcurl.so.4", "libcurl4t64 | libcurl4"),
-];
+/// Without one of these there is no window.
+const WINDOWS: &str = "libx11-6 | libwayland-client0";
+
+/// The name of the package. The command could be the name of one of Debian's own, which `apt` would then replace, or be replaced by.
+fn package(app: &App) -> String {
+    app.id.to_ascii_lowercase()
+}
+
+/// Where the program is.
+fn place(app: &App) -> String {
+    format!("usr/lib/{}/{}", package(app), app.command)
+}
 
 /// The folders of `/usr`: the program, its files, the entry in menus, icons and licenses.
-fn usr(app: &App, program: &Program, icon: Option<&Icon>, root: &str) -> Result<Tree, Error> {
+fn usr(
+    app: &App,
+    files: &[(&str, Vec<u8>)],
+    program: &Program,
+    icon: Option<&Icon>,
+    exec: &str,
+) -> Result<Tree, Error> {
     let mut tree = Tree::default();
-    let name = &app.command;
-    let files = app.read_files()?;
-    if files.is_empty() {
-        tree.program(format!("{root}usr/bin/{name}"), program.data.clone());
-    } else {
-        // Files are beside the program, as on Windows, so they have a folder of their own.
-        let folder = format!("{root}usr/lib/{name}");
-        for (file, data) in files {
-            if file == name {
-                return Err(Error::invalid(
-                    "files",
-                    "has one with the name of the program",
-                ));
-            }
-            tree.file(format!("{folder}/{file}"), data);
-        }
-        tree.program(format!("{folder}/{name}"), program.data.clone());
-        tree.link(
-            format!("{root}usr/bin/{name}"),
-            format!("../lib/{name}/{name}"),
-        );
+    // Files are beside the program, as on Windows.
+    let folder = format!("usr/lib/{}", package(app));
+    for (file, data) in files {
+        tree.given(format!("{folder}/{file}"), data.clone());
     }
-    let share = format!("{root}usr/share");
+    tree.program(place(app), program.data.clone());
+    // Another package can have the same name there, and then neither can be installed next to the other. So only what needs one has it.
+    if app.has_console {
+        let name = &app.command;
+        let to = format!("../lib/{}/{name}", package(app));
+        tree.link(format!("usr/bin/{name}"), to);
+    }
+    let share = "usr/share";
     // Named like the identifier, with which Wayland finds the icon of a window.
     let id = &app.id;
     tree.file(
         format!("{share}/applications/{id}.desktop"),
-        desktop(app, icon.is_some()),
+        desktop(app, exec, icon.is_some()),
     );
     if let Some(icon) = icon {
         for size in [16, 24, 32, 48, 64, 128, 256] {
@@ -77,14 +71,14 @@ fn usr(app: &App, program: &Program, icon: Option<&Icon>, root: &str) -> Result<
             tree.file(format!("{share}/icons/hicolor/scalable/apps/{id}.svg"), svg);
         }
     }
-    if let Some(types) = mime_types(app) {
+    if let Some(types) = mime_types(app, icon.is_some()) {
         tree.file(format!("{share}/mime/packages/{id}.xml"), types);
     }
     Ok(tree)
 }
 
 /// The entry in menus.
-fn desktop(app: &App, has_icon: bool) -> String {
+fn desktop(app: &App, exec: &str, has_icon: bool) -> String {
     let mut out = String::from("[Desktop Entry]\nType=Application\n");
     let mut line = |key: &str, value: &str| {
         if !value.is_empty() {
@@ -97,7 +91,7 @@ fn desktop(app: &App, has_icon: bool) -> String {
     let schemes = app.url_schemes.iter();
     types.extend(schemes.map(|s| format!("x-scheme-handler/{s}")));
     let opens = if types.is_empty() { "" } else { " %U" };
-    line("Exec", &(app.command.clone() + opens));
+    line("Exec", &format!("{exec}{opens}"));
     if has_icon {
         line("Icon", &app.id);
     }
@@ -111,7 +105,7 @@ fn desktop(app: &App, has_icon: bool) -> String {
 }
 
 /// The kinds of files that the app has invented.
-fn mime_types(app: &App) -> Option<String> {
+fn mime_types(app: &App, has_icon: bool) -> Option<String> {
     let mut out = String::new();
     for kind in app.file_types.iter().filter(|t| t.is_own) {
         out.push_str(&format!(
@@ -119,6 +113,9 @@ fn mime_types(app: &App) -> Option<String> {
             escape(&kind.mime),
             escape(&kind.name)
         ));
+        if has_icon {
+            out.push_str(&format!("    <icon name=\"{}\"/>\n", app.id));
+        }
         for extension in &kind.extensions {
             out.push_str(&format!("    <glob pattern=\"*.{extension}\"/>\n"));
         }
@@ -138,25 +135,27 @@ pub(crate) fn deb(
     options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    let name = app.command.to_ascii_lowercase().replace('_', "-");
-    if name.len() < 2 {
-        let why = "needs at least two letters for a package of Debian";
-        return Err(Error::invalid("command", why));
-    }
-    if app.email.is_empty() {
-        let why = "is empty, and packages for Debian have to name an address";
-        return Err(Error::invalid("email", why));
-    }
+    let name = package(app);
+    let files = app.read_files()?;
+    let needs = programs.iter().map(|p| Needs::new(app, &files, p));
+    let needs = needs.collect::<Result<Vec<_>, _>>()?;
+    needs::check_entries(app, &needs)?;
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
-    for program in programs {
+    for (program, needs) in programs.iter().zip(needs) {
         let arch = match program.arch {
             Arch::X86 => "i386",
             Arch::X86_64 => "amd64",
             Arch::Arm => "armhf",
             Arch::Arm64 => "arm64",
         };
-        let mut tree = usr(app, program, icon.as_ref(), "")?;
+        let mut tree = usr(
+            app,
+            &files,
+            program,
+            icon.as_ref(),
+            &format!("/{}", place(app)),
+        )?;
         let licenses = app.licenses();
         if !licenses.is_empty() {
             tree.file(format!("usr/share/doc/{name}/copyright"), licenses);
@@ -164,7 +163,11 @@ pub(crate) fn deb(
         let parts = tree.parts();
         let size: u64 = parts.iter().map(|p| p.size).sum();
         let mut control = Tree::default();
-        control.file("control", control_file(app, &name, arch, program, size)?);
+        let mut depends = needs.depends(app)?;
+        if !app.has_console && !depends.iter().any(|d| d == WINDOWS) {
+            depends.push(WINDOWS.to_owned());
+        }
+        control.file("control", control_file(app, &name, arch, &depends, size));
 
         let mut data = b"!<arch>\n".to_vec();
         for (member, content) in [
@@ -191,43 +194,7 @@ pub(crate) fn deb(
     Ok(all)
 }
 
-fn control_file(
-    app: &App,
-    name: &str,
-    arch: &str,
-    program: &Program,
-    size: u64,
-) -> Result<String, Error> {
-    let elf = Elf::new(&program.data).and_then(|e| e.needs());
-    let needs = elf.ok_or_else(|| Error::program(&program.path, "is damaged"))?;
-    let mut depends = Vec::new();
-    if let Some((major, minor)) = needs.glibc {
-        depends.push(format!("libc6 (>= {major}.{minor})"));
-    }
-    for library in &needs.libraries {
-        // Parts of glibc.
-        let base = library.split(".so").next().unwrap_or("");
-        if matches!(base, "libc" | "libm" | "libdl" | "libpthread" | "librt")
-            || base.starts_with("ld-")
-        {
-            continue;
-        }
-        let package = LIBRARIES.iter().find(|l| l.0 == library);
-        match package {
-            Some((_, package)) => depends.push((*package).to_owned()),
-            // It is named by hand.
-            None if !app.debian_depends.is_empty() => {}
-            None => {
-                let why = format!(
-                    "is linked with {library}. Name the package of Debian that has it in `debian_depends`"
-                );
-                return Err(Error::program(&program.path, why));
-            }
-        }
-    }
-    depends.extend(app.debian_depends.iter().map(|d| d.trim().to_owned()));
-    depends.dedup();
-
+fn control_file(app: &App, name: &str, arch: &str, depends: &[String], size: u64) -> String {
     let publisher = match app.publisher.trim() {
         "" => app.name.trim(),
         name => name,
@@ -270,7 +237,7 @@ fn control_file(
         let text: String = text.chars().filter(|c| !c.is_control()).collect();
         out.push_str(&format!(" {}\n", if text.is_empty() { "." } else { &text }));
     }
-    Ok(out)
+    out
 }
 
 pub(crate) fn appimage(
@@ -288,88 +255,212 @@ pub(crate) fn appimage(
             Arch::Arm => "armhf",
             Arch::Arm64 => "aarch64",
         };
-        let start = runtime(&options.appimage_runtimes, arch)?;
-        let mut tree = usr(app, program, icon.as_ref(), "")?;
-        let id = &app.id;
-        tree.link("AppRun", format!("usr/bin/{}", app.command));
-        tree.file(format!("{id}.desktop"), desktop(app, icon.is_some()));
-        if let Some(icon) = &icon {
-            tree.file(format!("{id}.png"), icon.png(256)?);
-            tree.link(".DirIcon", format!("{id}.png"));
-        }
-        let licenses = app.licenses();
-        if !licenses.is_empty() {
-            tree.file(format!("usr/share/doc/{}/copyright", app.command), licenses);
-        }
-        let mut parts = tree.parts();
-        parts.push(crate::Part {
-            name: "start of an AppImage".to_owned(),
-            size: start.len() as u64,
-        });
-        let mut data = start;
-        data.extend(
-            squashfs::image(&tree, options.time)
-                .ok_or_else(|| Error::invalid("files", "are too large for an AppImage"))?,
-        );
-        let path = out.join(format!("{}-{}-{arch}.AppImage", app.command, app.version));
-        let package = crate::write(path, &data, parts)?;
-        crate::tree::make_program(&package.path, true)
-            .map_err(|e| Error::file(&package.path, e))?;
-        all.push(package);
+        let start = runtime::read(&options.appimage_runtimes, arch)?;
+        all.push(image(
+            app,
+            program,
+            icon.as_ref(),
+            start,
+            arch,
+            options,
+            out,
+        )?);
     }
     Ok(all)
 }
 
-/// The program that an AppImage begins with. It is that of the AppImage project, because it has to be linked statically with parts for FUSE.
-fn runtime(folder: &Path, arch: &str) -> Result<Vec<u8>, Error> {
-    let name = format!("runtime-{arch}");
-    let path = folder.join(&name);
-    let mut data = match std::fs::read(&path) {
-        Ok(data) => data,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // A fixed version, so that packages don't change by themselves.
-            let from = "https://github.com/AppImage/type2-runtime/releases/download/20251108";
-            let install = format!(
-                "This gets it: curl -fL --create-dirs -o \"{}\" {from}/{name}",
-                path.display()
-            );
-            let tool = format!("The program `{name}`, which starts an AppImage,");
-            return Err(Error::Missing { tool, install });
-        }
-        Err(e) => return Err(Error::file(&path, e)),
-    };
-    // It looks for the files where its own header says that it ends.
-    let size = Elf::new(&data).map(|e| e.size as usize);
-    match size {
-        Some(size) if data.get(8..11) == Some(b"AI\x02") && size >= data.len() => {
-            data.resize(size, 0);
-            Ok(data)
-        }
-        _ => Err(Error::program(&path, "isn't the start of an AppImage")),
+/// An AppImage with the program with which it begins.
+fn image(
+    app: &App,
+    program: &Program,
+    icon: Option<&Icon>,
+    start: Vec<u8>,
+    arch: &str,
+    options: &Options,
+    out: &Path,
+) -> Result<Package, Error> {
+    let files = app.read_files()?;
+    let needs = Needs::new(app, &files, program)?;
+    let mut tree = usr(app, &files, program, icon, &app.command)?;
+    let id = &app.id;
+    tree.link("AppRun", place(app));
+    tree.file(
+        format!("{id}.desktop"),
+        desktop(app, &app.command, icon.is_some()),
+    );
+    if let Some(icon) = icon {
+        tree.file(format!("{id}.png"), icon.png(256)?);
+        tree.link(".DirIcon", format!("{id}.png"));
     }
+    let folder = format!("usr/share/doc/{}", package(app));
+    let licenses = app.licenses();
+    if !licenses.is_empty() {
+        tree.file(format!("{folder}/copyright"), licenses);
+    }
+    tree.file(format!("{folder}/copyright-appimage"), runtime::NOTICES);
+    let mut parts = tree.parts();
+    parts.push(crate::Part {
+        name: "start of an AppImage".to_owned(),
+        size: start.len() as u64,
+    });
+    let mut data = start;
+    data.extend(
+        squashfs::image(&tree, options.time)
+            .ok_or_else(|| Error::invalid("files", "are too large for an AppImage"))?,
+    );
+    let path = out.join(format!("{}-{}-{arch}.AppImage", app.command, app.version));
+    let (glibc, libraries) = (needs.glibc()?, needs.libraries());
+    let package = Package {
+        glibc,
+        libraries,
+        ..crate::write(path, &data, parts)?
+    };
+    Ok(package)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::FileType;
+    use crate::program::sample::Sample;
+    use crate::tree::Node;
 
     #[test]
     fn menus_learn_what_it_opens() {
         let mut app = App::new("To-do", "com.example.todo", "1");
-        assert!(desktop(&app, true).contains("\nExec=to-do\nIcon=com.example.todo\n"));
-        assert_eq!(mime_types(&app), None);
+        assert!(desktop(&app, "to-do", true).contains("\nExec=to-do\nIcon=com.example.todo\n"));
+        assert_eq!(mime_types(&app, true), None);
         app.url_schemes = vec!["todo".into()];
         app.file_types = vec![FileType {
             name: "List & more".into(),
             extensions: vec!["todo".into()],
             mime: "application/x-todo".into(),
             is_own: true,
+            ..FileType::default()
         }];
-        let text = desktop(&app, false);
+        let text = desktop(&app, "to-do", false);
         assert!(text.contains("\nExec=to-do %U\n") && !text.contains("Icon"));
         assert!(text.contains("\nMimeType=application/x-todo;x-scheme-handler/todo;\n"));
-        let types = mime_types(&app).unwrap();
+        let types = mime_types(&app, true).unwrap();
         assert!(types.contains("List &amp; more") && types.contains("*.todo"));
+        let icon = "<icon name=\"com.example.todo\"/>";
+        assert!(types.contains(icon));
+        assert!(!mime_types(&app, false).unwrap().contains("<icon"));
+        app.file_types[0].is_own = false;
+        assert_eq!(mime_types(&app, true), None);
+    }
+
+    #[test]
+    fn what_is_loaded_later_is_named_too() {
+        let program = Program {
+            path: "program".into(),
+            system: crate::System::Linux,
+            arch: Arch::X86_64,
+            oldest: None,
+            data: Sample::default().file(),
+        };
+        let folder = crate::tool::Folder::new().unwrap();
+        for has_console in [false, true] {
+            let app = App {
+                email: "a@example.com".into(),
+                has_console,
+                ..App::new("Time", "com.example.time", "1")
+            };
+            let made = deb(&app, &[&program], &Options::default(), folder.path()).unwrap();
+            let made = std::fs::read(&made[0].path).unwrap();
+            // After the first member, and the heads of the second and of gzip.
+            let control = miniz_oxide::inflate::decompress_to_vec(&made[8 + 64 + 60 + 10..]);
+            let control = control.unwrap_or_else(|e| e.output);
+            let control = String::from_utf8_lossy(&control);
+            for field in [
+                "\nDepends: libx11-6 | libwayland-client0\n",
+                "\nRecommends: ",
+                " fonts-dejavu-core | ",
+                " libcurl4t64 | ",
+            ] {
+                assert_eq!(control.contains(field), !has_console, "{field}");
+            }
+        }
+    }
+
+    #[test]
+    fn packages_do_not_take_the_place_of_others() {
+        let program = Program {
+            path: "time".into(),
+            system: crate::System::Linux,
+            arch: Arch::X86_64,
+            oldest: None,
+            data: b"program".to_vec(),
+        };
+        let mut app = App {
+            license: "Free".into(),
+            ..App::new("Time", "com.example.Time", "2.0")
+        };
+        let lib = "usr/lib/com.example.time/time";
+        assert_eq!(
+            (package(&app).as_str(), &*place(&app)),
+            ("com.example.time", lib)
+        );
+        let exec = format!("/{lib}");
+        let tree = usr(&app, &[], &program, None, &exec).unwrap();
+        assert!(tree.0.contains_key(lib));
+        assert!(!tree.0.keys().any(|p| p.starts_with("usr/bin")));
+        let entry = &tree.0["usr/share/applications/com.example.Time.desktop"];
+        let Node::File { data, .. } = entry else {
+            panic!("a link");
+        };
+        assert!(
+            str::from_utf8(data)
+                .unwrap()
+                .contains("\nExec=/usr/lib/com.example.time/time\n")
+        );
+
+        app.has_console = true;
+        let tree = usr(&app, &[], &program, None, &exec).unwrap();
+        let Node::Link(to) = &tree.0["usr/bin/time"] else {
+            panic!("a file");
+        };
+        assert_eq!(to, "../lib/com.example.time/time");
+    }
+
+    #[test]
+    fn an_appimage_begins_with_a_program_and_has_its_notices() {
+        let app = App::new("To-do", "com.example.todo", "1");
+        let program = Program {
+            path: "todo".into(),
+            system: crate::System::Linux,
+            arch: Arch::Arm64,
+            oldest: None,
+            data: Sample {
+                libraries: &["libc.so.6", "libbz2.so.1.0"],
+                versions: &[("libc.so.6", "GLIBC_2.39")],
+                ..Sample::default()
+            }
+            .file(),
+        };
+        let folder = crate::tool::Folder::new().unwrap();
+        let make = || {
+            let options = Options::default();
+            let start = b"start".to_vec();
+            let made = image(
+                &app,
+                &program,
+                None,
+                start,
+                "aarch64",
+                &options,
+                folder.path(),
+            );
+            let made = made.unwrap();
+            (std::fs::read(&made.path).unwrap(), made)
+        };
+        let (data, made) = make();
+        assert!(data.starts_with(b"starthsqs"));
+        assert_eq!(made.glibc, Some((2, 39)));
+        assert_eq!(made.libraries, ["libbz2.so.1.0"]);
+        assert_eq!((data, made.clone()), make());
+        let notices =
+            |p: &crate::Part| p.name == "usr/share/doc/com.example.todo/copyright-appimage";
+        assert!(made.parts.iter().any(notices));
     }
 }

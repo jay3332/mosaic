@@ -278,6 +278,16 @@ impl Lower {
     }
 
     fn view_call(&mut self, env: &Env, call: &ast::Call) -> View {
+        let mut view = self.view_of_call(env, call);
+        match &mut view {
+            View::Node(node) => node.span = call.callee.span,
+            View::Comp(usage) => usage.span = call.callee.span,
+            _ => {}
+        }
+        view
+    }
+
+    fn view_of_call(&mut self, env: &Env, call: &ast::Call) -> View {
         let ast::ExprKind::Name(name) = call.callee.kind else {
             unreachable!()
         };

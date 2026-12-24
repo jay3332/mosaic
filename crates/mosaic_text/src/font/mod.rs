@@ -1,18 +1,26 @@
 //! Fonts: finding them, their metrics, and the shapes of their glyphs.
 
+mod cascade;
 mod color;
 mod db;
+mod emjc;
+mod hvgl;
 mod info;
 mod outline;
 mod system;
+mod tracking;
 
+use cascade::Signs;
 pub use color::{
     BitmapPixels, ColorSink, ColorStop, Composite, Extend, Fill, GlyphBitmap, Transform,
 };
 pub use db::{Family, FontDb, FontError, Loader};
+use hvgl::Hvgl;
 pub use outline::OutlineSink;
+use tracking::Tracking;
 
 use read_fonts::{
+    TableProvider,
     model::{self, Blob, metrics::LineBox},
     types::{F48Dot16, GlyphId, Tag},
 };
@@ -132,6 +140,51 @@ const SLANT: f32 = 0.249_328;
 /// Share of the em added to strokes to make a font without a bold look bold.
 const EMBOLDEN: f32 = 1.0 / 28.0;
 
+/// Turns the widths of the glyphs of a font into those at some size.
+#[derive(Clone, Copy)]
+pub(crate) struct Spacing {
+    size: f32,
+    /// What every glyph with a width gets more, as a fraction of the em: the font's own tracking, and what thicker
+    /// strokes need.
+    extra: f32,
+    /// They are pictures of Apple's, which are drawn larger and are a whole number of px wide.
+    whole: bool,
+}
+
+impl Spacing {
+    pub fn of(font: &Font, size: f32) -> Self {
+        let bold = if font.emboldened { EMBOLDEN } else { 0.0 };
+        Self {
+            size: font.picture(size).map_or(size, |p| p.size),
+            extra: font.tracking(size) + bold,
+            whole: font.has_pictures,
+        }
+    }
+
+    /// What every glyph with a width gets more, in px. None if it isn't as simple as that.
+    pub fn extra(&self) -> Option<f32> {
+        (!self.whole).then_some(self.extra * self.size)
+    }
+
+    /// The advance in px of a glyph that is so many em wide.
+    pub fn advance(&self, em: f32) -> f32 {
+        if em == 0.0 {
+            return 0.0;
+        }
+        let advance = (em + self.extra) * self.size;
+        if self.whole { advance.round() } else { advance }
+    }
+}
+
+/// How large Core Text draws a color emoji among text of some size.
+#[derive(Clone, Copy)]
+struct Picture {
+    size: f32,
+    /// How far it is moved to the right and down.
+    right: f32,
+    down: f32,
+}
+
 /// A font ready for use.
 pub struct Font {
     /// None for the font that stands in when the machine has no fonts at all. See [`Font::model`].
@@ -145,8 +198,32 @@ pub struct Font {
     ascii: u128,
     has_color: bool,
     has_bitmaps: bool,
+    /// Shapes in a format that `model` doesn't know.
+    hvgl: Option<Hvgl>,
+    tracking: Option<Tracking>,
+    /// It is the font of Apple's with color emoji.
+    has_pictures: bool,
+    /// It has accents without saying where they go. See [`Font::places_marks`].
+    places_marks: bool,
+    /// Characters that it has, but that are taken from another font.
+    signs: Signs,
     /// It stands for the font of a terminal: every character is its own glyph.
     is_terminal: bool,
+}
+
+/// True if the font has rules for where marks go.
+fn knows_marks(font: &model::Font) -> bool {
+    let tables = font.tables();
+    let gpos = tables.gpos().and_then(|t| t.feature_list());
+    tables.kerx().is_ok()
+        || gpos.is_ok_and(|list| {
+            let mut records = list.feature_records().iter();
+            records.any(|r| {
+                [b"mark", b"abvm", b"blwm"]
+                    .map(Tag::new)
+                    .contains(&r.feature_tag())
+            })
+        })
 }
 
 fn axis(tag: &[u8; 4]) -> Tag {
@@ -157,22 +234,90 @@ fn axis(tag: &[u8; 4]) -> Tag {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub(crate) struct Setup {
     pub weight: u16,
+    /// The weights are those that the font has names for: 600 is the one called Semibold, whatever its number is.
+    pub named: bool,
     /// Optical size in half px.
     pub optical: u16,
     /// Use the slant axis.
     pub slant_axis: bool,
     pub slanted: bool,
     pub emboldened: bool,
+    /// Characters to take from another font.
+    pub signs: Signs,
+}
+
+/// Names of the weights 100 to 900.
+const WEIGHTS: [&[&str]; 9] = [
+    &["Ultralight"],
+    &["Thin"],
+    &["Light"],
+    &["Regular"],
+    &["Medium"],
+    &["Semibold"],
+    &["Bold"],
+    &["Heavy", "ExtraBold"],
+    &["Black"],
+];
+
+/// Where a font has a weight, going by the names of its instances. All axes but the optical size are set.
+fn named(font: &model::Font, weight: u16) -> Vec<(Tag, f32)> {
+    let mut found: [Option<Vec<(Tag, f32)>>; 9] = Default::default();
+    for instance in font.named_instances().iter() {
+        let name = font.names().get(instance.subfamily_name());
+        let Some(name) = name.and_then(|n| n.english_or_first()) else {
+            continue;
+        };
+        let name: String = name.name().chars().collect();
+        // Other widths and grades have more words, but "RegularText" is the regular one of a font for text.
+        let is = |weight: &&str| {
+            name.strip_prefix(weight)
+                .is_some_and(|rest| rest == " Italic" || !rest.contains(' '))
+        };
+        if let Some(n) = WEIGHTS.iter().position(|names| names.iter().any(is))
+            && found[n].is_none()
+        {
+            let values = (instance.variations()).map(|v| (v.tag, v.value));
+            found[n] = Some(values.filter(|v| v.0 != axis(b"opsz")).collect());
+        }
+    }
+    // A weight that is missing is the next one further away from the regular one.
+    let nearest = |n: usize| {
+        let (lighter, heavier) = (0..=n, n..9);
+        let has = |n: &usize| found[*n].is_some();
+        let n = if n < 3 {
+            lighter
+                .rev()
+                .find(has)
+                .or_else(|| heavier.clone().find(has))
+        } else {
+            heavier
+                .clone()
+                .find(has)
+                .or_else(|| lighter.rev().find(has))
+        };
+        n.and_then(|n| found[n].as_ref())
+    };
+    let at = f32::from(weight.clamp(100, 900)) / 100.0 - 1.0;
+    let (low, high) = (nearest(at.floor() as usize), nearest(at.ceil() as usize));
+    let (Some(low), Some(high)) = (low, high) else {
+        return Vec::new();
+    };
+    let mix = |(a, b): (&(Tag, f32), &(Tag, f32))| (a.0, a.1 + (b.1 - a.1) * at.fract());
+    low.iter().zip(high).map(mix).collect()
 }
 
 impl Font {
     pub(crate) fn new(base: &model::Font, setup: Setup) -> Self {
         let axes = base.axes();
-        let mut settings: Vec<(Tag, f32)> = Vec::new();
+        let mut settings: Vec<(Tag, f32)> = if setup.named {
+            named(base, setup.weight)
+        } else {
+            Vec::new()
+        };
         for a in axes.iter() {
             let value = match a.tag() {
-                t if t == axis(b"wght") => f32::from(setup.weight),
-                t if t == axis(b"opsz") => f32::from(setup.optical) / 2.0,
+                t if t == axis(b"wght") && !setup.named => f32::from(setup.weight),
+                t if t == axis(b"opsz") && setup.optical > 0 => f32::from(setup.optical) / 2.0,
                 t if t == axis(b"ital") => f32::from(u8::from(setup.slant_axis)),
                 // The slant axis counts degrees against the clock.
                 t if t == axis(b"slnt") && setup.slant_axis => a.min_value(),
@@ -224,7 +369,9 @@ impl Font {
         let charmap = model.charmap();
         let mut ascii = 0;
         for c in 0..128u32 {
-            if charmap.map_unicode(c).is_some_and(|g| g != GlyphId::NOTDEF) {
+            if charmap.map_unicode(c).is_some_and(|g| g != GlyphId::NOTDEF)
+                && !setup.signs.have(c as u8 as char)
+            {
                 ascii |= 1 << c;
             }
         }
@@ -238,9 +385,24 @@ impl Font {
             ascii,
             has_color,
             has_bitmaps,
+            hvgl: None,
+            tracking: Tracking::of(&model),
+            has_pictures: model.tables().sbix().is_ok() && model.tables().trak().is_ok(),
+            places_marks: setup.named && !knows_marks(&model),
+            signs: setup.signs,
             is_terminal: false,
             model: Some(model),
         }
+    }
+
+    /// Uses the shapes in a part of the file.
+    pub(crate) fn set_hvgl(&mut self, data: FontData, table: std::ops::Range<usize>) {
+        let coords = self.model.iter().flat_map(|m| m.normalized_coords());
+        self.hvgl = Some(Hvgl {
+            data,
+            table,
+            coords: coords.map(|c| c.to_f32()).collect(),
+        });
     }
 
     /// Stands for the font of a terminal.
@@ -274,6 +436,11 @@ impl Font {
             ascii: 0,
             has_color: false,
             has_bitmaps: false,
+            hvgl: None,
+            tracking: None,
+            has_pictures: false,
+            places_marks: false,
+            signs: Signs::Plain,
             is_terminal: false,
         }
     }
@@ -321,12 +488,13 @@ impl Font {
         (glyph != GlyphId::NOTDEF).then_some(glyph.to_u32())
     }
 
-    /// True when it has a glyph for the character.
+    /// True when the character is to be shown with it, because it has a glyph and there is no better font for the
+    /// language of the user.
     pub fn has(&self, c: char) -> bool {
         if c.is_ascii() {
             self.ascii & 1 << c as u32 != 0
         } else {
-            self.glyph(c).is_some()
+            self.glyph(c).is_some() && !self.signs.have(c)
         }
     }
 
@@ -340,21 +508,68 @@ impl Font {
     pub fn advance(&self, glyph: u32, size: f32) -> f32 {
         match self.model() {
             Some(m) => {
-                m.glyph_metrics().h_advance(GlyphId::new(glyph)) * size
-                    / f32::from(m.units_per_em())
-                    + self.extra_advance(size)
+                let units = m.glyph_metrics().h_advance(GlyphId::new(glyph));
+                let em = units / f32::from(m.units_per_em());
+                Spacing::of(self, size).advance(em)
             }
             None => size * 0.6,
         }
     }
 
-    /// What making strokes thicker adds to every advance.
-    pub(crate) fn extra_advance(&self, size: f32) -> f32 {
-        if self.emboldened {
-            size * EMBOLDEN
+    /// What the font wants for its letters to be further apart, as a fraction of the em.
+    fn tracking(&self, size: f32) -> f32 {
+        self.tracking.as_ref().map_or(0.0, |t| t.at(size))
+    }
+
+    fn picture(&self, size: f32) -> Option<Picture> {
+        // From being a quarter larger in small text to no difference at 24 px.
+        let larger = (24.0 - size.max(16.0)).max(0.0) / 8.0;
+        // All hang below the baseline, and small ones a little more.
+        let (all, small) = if cfg!(target_os = "ios") {
+            (0.15, 0.0875)
         } else {
-            0.0
-        }
+            (0.125, 0.09375)
+        };
+        self.has_pictures.then(|| {
+            let drawn = size + size.min(16.0) * larger / 4.0;
+            Picture {
+                size: drawn,
+                right: self.tracking(size) * drawn * 0.4,
+                down: drawn * all + size.min(16.0) * larger * small,
+            }
+        })
+    }
+
+    /// True for a picture that is drawn onto the one before it, such as the second person of a couple.
+    #[cfg(feature = "shaping")]
+    pub(crate) fn is_overlay(&self, glyph: GlyphId) -> bool {
+        const MARK: u32 = 3;
+        let model = self.model().filter(|_| self.has_pictures);
+        model.is_some_and(|m| {
+            let classes = m
+                .tables()
+                .gdef()
+                .ok()
+                .and_then(|gdef| gdef.glyph_class_def());
+            classes.is_some_and(|c| c.is_ok_and(|c| c.get(glyph.to_u32() as u16) == MARK))
+        })
+    }
+
+    /// The shaper adds tracking too, though not where Core Text does. This is the size for which it adds least, and how
+    /// much that is in px for text of another size.
+    #[cfg(feature = "shaping")]
+    pub(crate) fn shaper_tracking(&self, size: f32) -> (f32, f32) {
+        let tracking = self.tracking.as_ref().filter(|t| t.shared);
+        tracking.map_or((size, 0.0), |tracking| {
+            let (at, least) = tracking.least();
+            (at, least * size)
+        })
+    }
+
+    /// True for fonts of Apple's that have accents, but leave it to Core Text to find a place for them.
+    #[cfg(feature = "shaping")]
+    pub(crate) const fn places_marks(&self) -> bool {
+        self.places_marks
     }
 
     /// What a glyph is made of.
@@ -364,9 +579,11 @@ impl Font {
             Some(m) if self.has_color && m.color_glyphs().get(id).is_some() => GlyphFormat::Color,
             Some(m)
                 if self.has_bitmaps
-                    && m.bitmap_strikes_with(color::BITMAPS)
+                    && (m
+                        .bitmap_strikes_with(color::BITMAPS)
                         .select_bitmap(id, None)
-                        .is_some() =>
+                        .is_some()
+                        || self.has_pictures && color::apple_picture(m, id, 0.0).is_some()) =>
             {
                 GlyphFormat::Bitmap
             }

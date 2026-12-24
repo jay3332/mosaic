@@ -1,0 +1,60 @@
+//! Services for tests.
+
+import dependencies.{Authorization, SpeechError, settings, speech}
+
+/// Identifiers in order: `0`, `1`, `2`.
+export service Counting for random {
+  state next = 0
+  func float() -> float = 0.0
+  func id() -> string {
+    next += 1
+    return "${next - 1}"
+  }
+}
+
+/// Says one text after a while, and then ends or fails.
+export service FakeSpeech for speech {
+  consume clock
+  property may: Authorization = .authorized
+  /// What people answer when they are asked.
+  property answer: Authorization = .authorized
+  property says: string = ""
+  property after: Duration = 0s
+  property fails: bool = false
+  state authorization: Authorization = may
+
+  async func request_authorization() { authorization = answer }
+
+  async func transcribe(heard: (string) -> void) -> Result<void, SpeechError> {
+    await clock.sleep(after)
+    if says != "" { heard(says) }
+    return if fails { .error(.failed) } else { .ok }
+  }
+}
+
+export service FakeSettings for settings {
+  state opened = 0
+  func open() { opened += 1 }
+}
+
+/// Files in memory, with something in them at the start, or without room for more.
+export service FakeFiles for files {
+  property texts: Map<string, string> = [:]
+  property is_full: bool = false
+  state written: Map<string, string> = [:]
+
+  async func read(path: string) -> Result<string, FileError> =
+    if let text = written[path] ?? texts[path] { .ok(text) } else { .error(.not_found) }
+
+  async func write(path: string, text: string) -> Result<void, FileError> {
+    if is_full { return .error(.failed("The disk is full")) }
+    written[path] = text
+    return .ok
+  }
+}
+
+/// Starts somewhere else than at the first screen.
+export service DeepLink for router {
+  property places: List<string>
+  state history: List<string> = places
+}

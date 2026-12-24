@@ -9,9 +9,7 @@ use std::collections::{HashMap, HashSet};
 use mosaic_base::Symbol;
 
 use super::Script;
-use super::tree::{
-    Binding, Expr, Func, Name, Prop, Stmt, StmtKind, Var, Vars,
-};
+use super::tree::{Binding, Expr, Func, Name, Prop, Stmt, StmtKind, Var, Vars};
 use super::walk::{Visit, declared, read};
 
 /// Property names that elements have, so that ours can't be the same: `x`, `y`, `r`, `d` and `z` of SVG shapes.
@@ -19,12 +17,62 @@ const ELEMENT_NAMES: [&str; 5] = ["x", "y", "z", "r", "d"];
 
 /// Words that can't be names of variables.
 const KEYWORDS: &[&str] = &[
-    "arguments", "as", "async", "await", "break", "case", "catch", "class", "const", "continue",
-    "debugger", "default", "delete", "do", "else", "enum", "eval", "export", "extends", "false",
-    "finally", "for", "function", "get", "if", "implements", "import", "in", "instanceof",
-    "interface", "let", "new", "null", "of", "package", "private", "protected", "public",
-    "return", "set", "static", "super", "switch", "this", "throw", "true", "try", "typeof",
-    "undefined", "var", "void", "while", "with", "yield", "NaN", "Infinity",
+    "arguments",
+    "as",
+    "async",
+    "await",
+    "break",
+    "case",
+    "catch",
+    "class",
+    "const",
+    "continue",
+    "debugger",
+    "default",
+    "delete",
+    "do",
+    "else",
+    "enum",
+    "eval",
+    "export",
+    "extends",
+    "false",
+    "finally",
+    "for",
+    "function",
+    "get",
+    "if",
+    "implements",
+    "import",
+    "in",
+    "instanceof",
+    "interface",
+    "let",
+    "new",
+    "null",
+    "of",
+    "package",
+    "private",
+    "protected",
+    "public",
+    "return",
+    "set",
+    "static",
+    "super",
+    "switch",
+    "this",
+    "throw",
+    "true",
+    "try",
+    "typeof",
+    "undefined",
+    "var",
+    "void",
+    "while",
+    "with",
+    "yield",
+    "NaN",
+    "Infinity",
 ];
 
 /// The names in a text.

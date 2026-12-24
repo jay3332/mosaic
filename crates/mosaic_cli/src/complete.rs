@@ -5,6 +5,7 @@
 
 use std::ffi::OsString;
 
+use mosaic_tools::dependencies::Dependencies;
 use mosaic_tools::docs::Library;
 use mosaic_tools::{Exit, Failure, Loader, Project, Workspace};
 
@@ -145,6 +146,16 @@ pub fn commands() -> Vec<(String, String)> {
 pub fn codes() -> Vec<(String, String)> {
     let all = mosaic_tools::explain::all();
     all.map(|entry| (entry.code.into(), entry.title.into()))
+        .collect()
+}
+
+/// The dependencies of the package around the current folder.
+pub fn dependencies() -> Vec<(String, String)> {
+    let dependencies = Dependencies::of(".".as_ref());
+    let names = dependencies.map_or(Vec::new(), |dependencies| dependencies.names());
+    names
+        .into_iter()
+        .map(|name| (name, String::new()))
         .collect()
 }
 

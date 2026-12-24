@@ -18,6 +18,8 @@ mod convert;
 mod core;
 #[cfg(feature = "runtime")]
 mod events;
+#[cfg(all(any(feature = "desktop", feature = "headless"), any(unix, windows)))]
+mod fonts;
 #[cfg(feature = "runtime")]
 mod front;
 #[cfg(feature = "runtime")]

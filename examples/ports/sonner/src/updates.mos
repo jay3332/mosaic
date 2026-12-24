@@ -1,0 +1,146 @@
+//! The tests of `test/tests/updates.spec.ts`: what happens to a toast whose id is used again.
+
+import state.{toast}
+import toast.{Action}
+import toaster.{Toaster}
+
+const frame = 16ms
+
+enum Exit { case auto_close  case dismiss  case dismiss_all  case close_button }
+
+/// Shows a toast with the id `job`, lets it go in some way, and shows another one with the same id.
+component Job {
+  property exit: Exit
+  consume toast
+  state called: List<string> = []
+
+  Toaster(close_button: true) {
+    Column(gap: space.sm) {
+      Button(on click => begin()) { "Begin" }
+      Button(on click => leave()) { "Leave" }
+      Button(on click => toast.success("Complete", t => t.with(lifetime: .lasts(5s)), id: "job")) {
+        "Complete"
+      }
+      Text("Called: ${called.join(", ")}")
+      Text("Active: ${toast.active.map(t => t.id).join(", ")}")
+    }
+  }
+
+  func begin() {
+    toast.show(
+      "Pending",
+      t => t.with(
+        lifetime: if exit is .auto_close { .lasts(500ms) } else { .forever },
+        action: Action("Stop"),
+        dismissed: _ => called.push("dismiss"),
+        expired: _ => called.push("auto-close"),
+      ),
+      id: "job",
+    )
+  }
+  func leave() {
+    match exit {
+      case dismiss => toast.dismiss("job")
+      case dismiss_all => toast.dismiss_all()
+      case auto_close | close_button {}
+    }
+  }
+}
+
+func word(exit: Exit) -> string = if exit is .auto_close { "auto-close" } else { "dismiss" }
+
+test "reusing an id during any exit gives the replacement its own lifetime" {
+  for exit in Exit.cases {
+    let clock = TestClock()
+    let view = render Job(exit: exit) with { clock }
+    view.find(.button, "Begin").click()
+    expect view.text.contains("Pending")
+    clock.advance(frame)
+    if exit is .close_button {
+      view.find(.button, "Close toast").click()
+    } else {
+      view.find(.button, "Leave").click()
+    }
+    clock.advance(500ms + frame)
+    expect view.find_all(.list_item).is_empty
+    view.find(.button, "Complete").click()
+    expect !view.has(.button, "Stop")
+    clock.advance(5s)
+    expect view.find_all(.list_item).count == 1
+    expect view.text.contains("Active: job")
+    expect view.text.contains("Called: ${word(exit)}") && !view.text.contains(",")
+    clock.advance(frame)
+    expect view.find_all(.list_item).is_empty
+  }
+}
+
+component Chain {
+  consume toast
+  Toaster {
+    Button(
+      on click => toast.show(
+        "First",
+        t => t.with(lifetime: .lasts(300ms), description: "Old description", expired: _ => second()),
+        id: "chain",
+      ),
+    ) { "Begin" }
+  }
+  func second() {
+    toast.show("Second", t => t.with(lifetime: .lasts(1s)), id: "chain")
+  }
+}
+
+test "a replacement created inside onAutoClose gets fresh props and expires on its own" {
+  let clock = TestClock()
+  let view = render Chain() with { clock }
+  view.find(.button, "Begin").click()
+  clock.advance(300ms + frame)
+  expect view.text.contains("Second") && !view.text.contains("Old description")
+  clock.advance(1s)
+  expect view.find_all(.list_item).count == 1
+  clock.advance(frame)
+  expect view.find_all(.list_item).is_empty
+}
+
+component Sending {
+  consume toast
+  Toaster {
+    Button(
+      on click {
+        toast.show("Sending", id: "job")
+        toast.success("Sent", id: "job")
+      },
+    ) { "Send" }
+  }
+  mount { toast.show("Ready", id: "job") }
+}
+
+test "the last update wins when a polling callback is followed by a message" {
+  let clock = TestClock()
+  let view = render Sending() with { clock }
+  expect view.text.contains("Ready")
+  view.find(.button, "Send").click()
+  clock.advance(100ms)
+  expect view.text.contains("Sent") && !view.text.contains("Sending")
+  expect view.find_all(.list_item).count == 1
+}
+
+component Uploading {
+  consume toast
+  Toaster {
+    Button(on click => toast.custom(id => Text("Custom done"), id: "file")) { "Finish" }
+  }
+  mount { toast.loading("Loading", id: "file") }
+}
+
+test "toast.custom() clears the loading state of a toast with the same id" {
+  let clock = TestClock()
+  let view = render Uploading() with { clock }
+  clock.advance(1min)
+  expect view.text.contains("Loading")
+  view.find(.button, "Finish").click()
+  expect view.text.contains("Custom done") && !view.text.contains("Loading")
+  // Now it has a time like any other toast.
+  clock.advance(4s)
+  expect view.find_all(.list_item).is_empty
+}

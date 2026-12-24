@@ -2,30 +2,37 @@
 
 mod dmg;
 mod hfs;
+mod identity;
 mod ios;
+mod project;
 mod sign;
 
 pub(crate) use ios::ios_project;
 
 use crate::icon::Icon;
-use crate::tree::{Tree, clear};
+use crate::tree::Tree;
 use crate::xml::{Dict, Plist};
 use crate::{App, Error, FileType, Options, Package, Permission, Program};
+use identity::Identity;
+use mosaic_base::decompose;
 use std::path::Path;
 
 pub(crate) fn app(
     app: &App,
     programs: &[&Program],
-    _: &Options,
+    options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    let tree = contents(app, programs)?;
+    let identity = Identity::new(options)?;
+    let mut tree = contents(app, programs, identity.is_some())?;
+    if let Some(identity) = &identity {
+        identity.app(app, &mut tree, true)?;
+    }
     let path = out.join(app.file_name() + ".app");
-    clear(&path, "Contents/Info.plist")?;
-    tree.write(&path)?;
+    crate::out::folder(&path, &tree, |old| is_this(old, &app.id))?;
     let parts = tree.parts();
     let size = parts.iter().map(|p| p.size).sum();
-    Ok(vec![Package { path, size, parts }])
+    Ok(vec![Package::new(path, size, parts)])
 }
 
 pub(crate) fn dmg(
@@ -34,7 +41,11 @@ pub(crate) fn dmg(
     options: &Options,
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
-    let bundle = contents(app, programs)?;
+    let identity = Identity::new(options)?;
+    let mut bundle = contents(app, programs, identity.is_some())?;
+    if let Some(identity) = &identity {
+        identity.app(app, &mut bundle, false)?;
+    }
     let parts = bundle.parts();
     let name = app.file_name();
     let mut tree = Tree::default();
@@ -43,24 +54,50 @@ pub(crate) fn dmg(
     }
     tree.link("Applications", "/Applications");
     let volume = hfs::volume(&name, &tree, options.time)?;
-    let image = dmg::image(&volume);
-    let path = out.join(format!("{name}-{}.dmg", app.version));
-    Ok(vec![crate::write(path, &image, parts)?])
+    let mut image = dmg::image(&volume);
+    let file = format!("{name}-{}.dmg", app.version);
+    if let Some(identity) = &identity {
+        image = identity.image(&file, &image)?;
+    }
+    Ok(vec![crate::write(out.join(file), &image, parts)?])
 }
 
-/// Everything in the `.app`, signed.
-fn contents(app: &App, programs: &[&Program]) -> Result<Tree, Error> {
+/// Only this app is replaced, not one of the same name.
+fn is_this(path: &Path, id: &str) -> Result<(), Error> {
+    if !path.exists() && !path.is_symlink() {
+        return Ok(());
+    }
+    let info = std::fs::read(path.join("Contents/Info.plist")).unwrap_or_default();
+    let info = String::from_utf8_lossy(&info);
+    let found = info.split_once("<key>CFBundleIdentifier</key>");
+    let wanted = format!("<string>{id}</string>");
+    if found.is_some_and(|f| f.1.trim_start().starts_with(&wanted)) {
+        return Ok(());
+    }
+    let why = format!("is there already and isn't the app `{id}`, so it is not replaced");
+    Err(Error::file(
+        path,
+        std::io::Error::new(std::io::ErrorKind::AlreadyExists, why),
+    ))
+}
+
+/// Everything in the `.app`, with an ad-hoc signature.
+fn contents(app: &App, programs: &[&Program], is_signed_later: bool) -> Result<Tree, Error> {
     let icon = Icon::new(app)?;
     let mut tree = Tree::default();
-    // The oldest system on which all of the programs run.
-    let oldest = programs.iter().filter_map(|p| p.oldest).max();
-    let mut info = common_info(app);
+    let documents = |t: &FileType| match t.is_own {
+        true => document(t).with("LSItemContentTypes", vec![type_id(app, t)]),
+        false => document(t)
+            .with("CFBundleTypeExtensions", t.extensions.clone())
+            .with("CFBundleTypeMIMETypes", vec![t.mime.as_str()]),
+    };
+    let documents = app.file_types.iter().map(|t| documents(t).into());
+    let mut info = common_info(app, documents.collect());
     if icon.is_some() {
         info.set("CFBundleIconFile", "AppIcon");
     }
-    if let Some((major, minor)) = oldest {
-        info.set("LSMinimumSystemVersion", format!("{major}.{minor}"));
-    }
+    let (major, minor) = oldest(programs.iter().copied(), (11, 0));
+    info.set("LSMinimumSystemVersion", format!("{major}.{minor}"));
     let category = app.category.names().0;
     info.set(
         "LSApplicationCategoryType",
@@ -78,7 +115,8 @@ fn contents(app: &App, programs: &[&Program]) -> Result<Tree, Error> {
         tree.file("Contents/Resources/AppIcon.icns", icon.icns()?);
     }
     for (name, data) in app.read_files()? {
-        tree.file(format!("Contents/Resources/{name}"), data);
+        // As a disk image has it, or the file there wouldn't be the one that is in the signature.
+        tree.given(format!("Contents/Resources/{}", decompose(name)), data);
     }
     let licenses = app.licenses();
     if !licenses.is_empty() {
@@ -88,10 +126,8 @@ fn contents(app: &App, programs: &[&Program]) -> Result<Tree, Error> {
 
     let mut signed = Vec::new();
     for program in programs {
-        let one = sign::program(&program.data, &app.id, &info, &resources).ok_or_else(|| {
-            let why = "has no room for a signature. Link it with `-headerpad 0x100`";
-            Error::program(&program.path, why)
-        })?;
+        let one = sign::program(&program.data, &app.id, &info, &resources, is_signed_later)
+            .map_err(|why| Error::program(&program.path, why))?;
         signed.push((program.arch, one));
     }
     tree.program(
@@ -104,8 +140,14 @@ fn contents(app: &App, programs: &[&Program]) -> Result<Tree, Error> {
     Ok(tree)
 }
 
-/// What the property lists of macOS and iOS have in common.
-fn common_info(app: &App) -> Dict {
+/// The oldest system on which all of these programs run, and also the shell of Mosaic, whose README names the version. A program can say an
+/// older one, because linkers have their own that they take when they aren't told any.
+fn oldest<'a>(programs: impl Iterator<Item = &'a Program>, shell: (u32, u32)) -> (u32, u32) {
+    programs.filter_map(|p| p.oldest).fold(shell, Ord::max)
+}
+
+/// What the property lists of macOS and iOS have in common. `documents` are the kinds of files that it opens.
+fn common_info(app: &App, documents: Vec<Plist>) -> Dict {
     let mut info = Dict::new()
         .with("CFBundleDevelopmentRegion", app.languages[0].as_str())
         .with("CFBundleDisplayName", app.name.as_str())
@@ -118,29 +160,10 @@ fn common_info(app: &App) -> Dict {
         .with("CFBundleShortVersionString", app.version.as_str())
         .with("CFBundleVersion", app.build.to_string());
     if !app.file_types.is_empty() {
-        let own: Vec<Plist> = app
-            .file_types
-            .iter()
-            .filter(|t| t.is_own)
-            .map(|t| declaration(app, t).into())
+        let own = app.file_types.iter().filter(|t| t.is_own);
+        let own: Vec<Plist> = own
+            .map(|t| declaration(t, &type_id(app, t), &t.extensions).into())
             .collect();
-        let documents = |t: &FileType| {
-            let mut dict = Dict::new()
-                .with("CFBundleTypeName", t.name.as_str())
-                .with("CFBundleTypeRole", "Editor")
-                .with(
-                    "LSHandlerRank",
-                    if t.is_own { "Owner" } else { "Alternate" },
-                );
-            if t.is_own {
-                dict.set("LSItemContentTypes", vec![type_id(app, t)]);
-            } else {
-                dict.set("CFBundleTypeExtensions", t.extensions.clone());
-                dict.set("CFBundleTypeMIMETypes", vec![t.mime.as_str()]);
-            }
-            Plist::from(dict)
-        };
-        let documents: Vec<Plist> = app.file_types.iter().map(documents).collect();
         info.set("CFBundleDocumentTypes", documents);
         if !own.is_empty() {
             info.set("UTExportedTypeDeclarations", own);
@@ -174,17 +197,29 @@ fn common_info(app: &App) -> Dict {
     info
 }
 
-fn type_id(app: &App, kind: &FileType) -> String {
-    format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase())
+/// What an entry for a kind of file says on both systems.
+fn document(kind: &FileType) -> Dict {
+    let rank = if kind.is_own { "Owner" } else { "Alternate" };
+    Dict::new()
+        .with("CFBundleTypeName", kind.name.as_str())
+        .with("CFBundleTypeRole", "Editor")
+        .with("LSHandlerRank", rank)
 }
 
-/// Tells the system about a kind of file that the app has invented.
-fn declaration(app: &App, kind: &FileType) -> Dict {
+fn type_id(app: &App, kind: &FileType) -> String {
+    match kind.identifier.is_empty() {
+        true => format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase()),
+        false => kind.identifier.clone(),
+    }
+}
+
+/// Tells the system about a kind of file.
+fn declaration(kind: &FileType, id: &str, extensions: &[String]) -> Dict {
     let tags = Dict::new()
-        .with("public.filename-extension", kind.extensions.clone())
+        .with("public.filename-extension", extensions.to_vec())
         .with("public.mime-type", vec![kind.mime.as_str()]);
     Dict::new()
-        .with("UTTypeIdentifier", type_id(app, kind))
+        .with("UTTypeIdentifier", id)
         .with("UTTypeDescription", kind.name.as_str())
         .with("UTTypeConformsTo", vec!["public.data", "public.content"])
         .with("UTTypeTagSpecification", tags)

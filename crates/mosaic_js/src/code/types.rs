@@ -107,7 +107,10 @@ impl<'p> Types<'p> {
 
     /// Whether an enum is a number.
     pub fn is_plain(&self, id: EnumId) -> bool {
-        self.program.enums[id].cases.iter().all(|c| c.payload.is_empty())
+        self.program.enums[id]
+            .cases
+            .iter()
+            .all(|c| c.payload.is_empty())
     }
 
     /// Whether `===` is the equality that keys have, and texts don't have to stand for them.

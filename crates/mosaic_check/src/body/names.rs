@@ -2,7 +2,7 @@
 
 use mosaic_abi::Interaction;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{CellId, ExprKind, GlobalId, ServiceId, Ty, TyId};
+use mosaic_ir::{CellId, Expr, ExprKind, GlobalId, ServiceId, Ty, TyId};
 use mosaic_syntax::ast::{self, Ident};
 
 use super::instance::FACTS;
@@ -224,6 +224,7 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
+        self.values_here(name.span);
         match self.find(name.name) {
             None => {
                 self.unknown(name);
@@ -306,11 +307,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The value that a context has for the code: it is passed along like an argument.
-    pub(super) fn context(
-        &mut self,
-        id: mosaic_ir::ContextId,
-        span: Span,
-    ) -> Option<mosaic_ir::Expr> {
+    pub(super) fn context(&mut self, id: mosaic_ir::ContextId, span: Span) -> Option<Expr> {
         if let Some((_, var)) = self.contexts.iter().find(|(c, _)| *c == id) {
             return Some(self.read(*var, span));
         }
@@ -322,7 +319,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// A fact about the window or the instance.
-    pub(super) fn fact(&mut self, name: &'static str, span: Span) -> mosaic_ir::Expr {
+    pub(super) fn fact(&mut self, name: &'static str, span: Span) -> Expr {
         let Some(comp) = self.comp() else {
             return self.error(span);
         };
@@ -336,7 +333,7 @@ impl<'a> Body<'_, 'a> {
         }
         self.effect(EffectKind::Read(Symbol::new(name)), span);
         let ty = self.c.program.comps[comp].cells[cell].ty;
-        mosaic_ir::Expr::new(ExprKind::Cell(cell), ty, span)
+        Expr::new(ExprKind::Cell(cell), ty, span)
     }
 
     /// `color` without a token after it.
@@ -369,6 +366,7 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
+        self.tokens_here(name.span, group);
         let Some(id) = self.c.tokens.groups[&group].get(&name.name).copied() else {
             // The member that the group hides may be meant.
             self.c.unknown_token(group, name);
@@ -381,7 +379,7 @@ impl<'a> Body<'_, 'a> {
         }
         let ty = self.c.token_type(id);
         self.effect(EffectKind::Token(id), name.span);
-        Target::Value(mosaic_ir::Expr::new(ExprKind::Token(id), ty, name.span))
+        Target::Value(Expr::new(ExprKind::Token(id), ty, name.span))
     }
 
     pub(super) fn instance_member(&mut self, member: &InstanceName, span: Span) -> Target<'a> {
@@ -408,7 +406,7 @@ impl<'a> Body<'_, 'a> {
                 let ty = self.type_of_cell(*cell, span);
                 self.track_cell(*cell, name, ty, *change);
                 self.effect(EffectKind::Read(name), span);
-                Target::Value(mosaic_ir::Expr::new(ExprKind::Cell(*cell), ty, span))
+                Target::Value(Expr::new(ExprKind::Cell(*cell), ty, span))
             }
             InstanceKind::Func(func) => {
                 // It has the type parameters of the component.
@@ -443,9 +441,10 @@ impl<'a> Body<'_, 'a> {
                 self.not_consumed(name, "service");
                 Target::Error
             }
-            Def::Context(_) => {
+            Def::Context(id) => {
                 self.not_consumed(name, "context");
-                Target::Error
+                let ty = self.c.program.contexts[id].ty;
+                Target::Value(Expr::new(ExprKind::Error, ty, name.span))
             }
             other => Target::NotAValue(other),
         }
@@ -461,7 +460,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The value of a constant.
-    pub(super) fn global(&mut self, id: GlobalId, span: Span) -> mosaic_ir::Expr {
+    pub(super) fn global(&mut self, id: GlobalId, span: Span) -> Expr {
         self.mention(Mention::Const(id), span);
         if self.c.program.globals[id].ty == mosaic_ir::TypeTable::ERROR
             && self.c.globals[id].state == GlobalState::New
@@ -469,7 +468,7 @@ impl<'a> Body<'_, 'a> {
             self.c.global(id);
         }
         let ty = self.c.program.globals[id].ty;
-        mosaic_ir::Expr::new(ExprKind::Global(id), ty, span)
+        Expr::new(ExprKind::Global(id), ty, span)
     }
 
     /// What stands before a `.`, if it isn't a value.
@@ -570,9 +569,14 @@ impl<'a> Body<'_, 'a> {
             Def::Module(module) => Prefix::Module(module),
             Def::Type(def) => Prefix::Type(self.type_named(def)),
             Def::Error => Prefix::Error,
-            Def::Service(_) => {
+            Def::Service(id) => {
                 self.not_consumed(name, "service");
-                Prefix::Error
+                // Then other mistakes in what the code does with it are found at once.
+                if self.is_constant || self.role == Some(CodeRole::Default) {
+                    Prefix::Error
+                } else {
+                    Prefix::Service(id)
+                }
             }
             Def::Trait(_) => {
                 self.not_a_value(entry.def, name.span);

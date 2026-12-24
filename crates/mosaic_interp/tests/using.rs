@@ -153,6 +153,46 @@ test "services" {
 }
 "#;
 
+const AROUND: &str = r#"
+context size: int = 1
+context dark: bool = false
+component Shows {
+  consume clock
+  consume size
+  state line = "nothing yet"
+  state at: float = clock.now().ms
+  computed mode: string = if dark { "dark" } else { "light" }
+  Column {
+    Text("size $size, $mode, $at")
+    Button(on click { await clock.sleep(1s); line = "waited" }) { "wait" }
+    Text(line)
+  }
+}
+func now() -> string needs { clock } = "at ${clock.now().ms}"
+
+test "with" with { clock: TestClock(at: Instant(5000.0)), size: 3, dark: true } {
+  print(now())
+  let view = render Shows()
+  print(view.text)
+  let other = render Shows() with { clock: TestClock(at: Instant(7.0)), dark: false }
+  print(other.text)
+  print(now())
+}
+
+test "without" {
+  print(now())
+  print((render Shows()).text)
+}
+"#;
+
+#[test]
+fn a_test_has_services_of_its_own() {
+    check(
+        AROUND,
+        "at 5000\nsize 3, dark, 5000\nwait\nnothing yet\nsize 3, light, 7\nwait\nnothing yet\nat 5000\nat 0\nsize 1, light, 0\nwait\nnothing yet",
+    );
+}
+
 #[test]
 fn services_that_a_program_uses() {
     let names = ["storage", "clipboard", "system", "log", "window"];

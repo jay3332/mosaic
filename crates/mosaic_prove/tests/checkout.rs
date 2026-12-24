@@ -101,7 +101,7 @@ fn charging_from_the_wrong_state() {
         steps,
         [
             "click button \"Pay\"",
-            "payments.charge answers .ok(Order(id: \"a\"))",
+            "payments.charge answers .ok(Order(number: \"a\"))",
             "click button \"Done\"",
         ]
     );

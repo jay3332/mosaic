@@ -2,6 +2,7 @@
 
 use std::sync::{Arc, LazyLock, OnceLock};
 
+use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, IndexVec, SourceMap, define_index};
 use mosaic_syntax::Parsed;
 
@@ -110,7 +111,7 @@ impl Project {
         } else {
             format!("{folder}/")
         };
-        let name = file.trim_end_matches(".mos");
+        let name = without_ending(file).unwrap_or(file);
         let package = project.add_package(name, folder);
         project.add_file(package, file, text);
         project
@@ -191,6 +192,24 @@ impl Project {
         &self.packages[package].name
     }
 
+    /// How a file is written in the imports of another one: `cards.track_row`, or `charts.axis` in a package that is found
+    /// under the name `charts`. `None` if it can't be imported there, and for the standard library, which needs no import.
+    pub fn import_path(&self, file: FileId, from: FileId) -> Option<String> {
+        let (to, from) = (&self.files[FileIx(file.0)], &self.files[FileIx(from.0)]);
+        let path = without_ending(&to.path).unwrap_or(&to.path);
+        let path = path.replace('/', ".");
+        if to.package == from.package {
+            return Some(path);
+        }
+        let mut dependencies = self.packages[from.package].dependencies.iter();
+        let (name, _) = dependencies.find(|(_, on)| *on == to.package)?;
+        // A package can have a module with its own name, which stands for all of it.
+        Some(match path == *name {
+            true => path,
+            false => format!("{name}.{path}"),
+        })
+    }
+
     /// Whether a file belongs to the standard library.
     pub fn is_std(&self, file: FileId) -> bool {
         self.files[FileIx(file.0)].package == STD_PACKAGE
@@ -214,7 +233,7 @@ impl Project {
     }
 
     /// Parses every file that hasn't been, on several threads when that pays off.
-    pub(crate) fn parse_all(&self) {
+    pub fn parse_all(&self) {
         let mut todo: Vec<(usize, FileId)> = self
             .files()
             .filter(|f| self.files[FileIx(f.0)].parsed.get().is_none())

@@ -1,0 +1,240 @@
+//! The cursor, the cells it selects, and what can be done with them.
+
+import client.{Client, opened}
+import orca.{is_allowed}
+
+/// Where an arrow key goes.
+export func way(k: Key) -> (int, int)? = match k.named {
+  case left => (-1, 0)
+  case right => (1, 0)
+  case up => (0, -1)
+  case down => (0, 1)
+  case _ => none
+}
+
+export struct Cursor {
+  x: int = 0
+  y: int = 0
+  /// How far the selection reaches from the cursor, also to the left or up: 0 is one cell.
+  width: int = 0
+  height: int = 0
+  /// Typing moves on to the right.
+  inserts: bool = false
+
+  computed left: int = min(x, x + width)
+  computed top: int = min(y, y + height)
+  computed columns: int = width.abs() + 1
+  computed rows: int = height.abs() + 1
+  computed is_single: bool = width == 0 && height == 0
+
+  func selects(column: int, row: int) -> bool =
+    column >= left && column < left + columns && row >= top && row < top + rows
+}
+
+export extend Client {
+  computed selection: string = orca.block(cursor.left, cursor.top, cursor.columns, cursor.rows)
+
+  /// Puts the cursor somewhere inside of the grid. What is left out stays as it is.
+  mutating func select(x: int? = none, y: int? = none, width: int? = none, height: int? = none) {
+    let next = cursor.with(
+      x: (x ?? cursor.x).clamp(0, orca.width - 1),
+      y: (y ?? cursor.y).clamp(0, orca.height - 1),
+      width: (width ?? cursor.width).clamp(-cursor.x, orca.width - 1),
+      height: (height ?? cursor.height).clamp(-cursor.y, orca.height - 1),
+    )
+    if next == cursor { return }
+    cursor = next
+    guide = false
+  }
+
+  mutating func select_all() {
+    select(0, 0, orca.width, orca.height)
+    cursor.inserts = false
+  }
+
+  mutating func move(x: int, y: int) { select(cursor.x + x, cursor.y + y) }
+
+  mutating func scale(x: int, y: int) { select(width: cursor.width + x, height: cursor.height + y) }
+
+  /// Back to one cell.
+  mutating func reset_cursor() {
+    select(width: 0, height: 0)
+    cursor.inserts = false
+  }
+
+  /// Moves the selected letters.
+  mutating func drag(x: int, y: int) {
+    cursor.inserts = false
+    let block = selection
+    clear_selection()
+    move(x, y)
+    orca.write_block(cursor.left, cursor.top, block)
+    history.record(orca.cells)
+  }
+
+  /// Types a letter. While inserting, only a letter that changes something moves the cursor.
+  mutating func type_glyph(glyph: char) {
+    if !is_allowed(glyph) { return }
+    if orca.write(cursor.x, cursor.y, glyph) && cursor.inserts { move(1, 0) }
+    history.record(orca.cells)
+  }
+
+  mutating func clear_selection() {
+    for y in 0..<cursor.rows {
+      for x in 0..<cursor.columns { orca.write(cursor.left + x, cursor.top + y, '.') }
+    }
+  }
+
+  mutating func erase() {
+    clear_selection()
+    history.record(orca.cells)
+  }
+
+  mutating func cut() {
+    wishes.push(.copy(selection))
+    erase()
+  }
+
+  /// Empties the selection. While inserting, it goes back by one cell.
+  mutating func backspace() {
+    erase()
+    if cursor.inserts { move(-1, 0) }
+  }
+
+  /// Selects the first place with these letters.
+  mutating func find(text: string) {
+    if text == "" { return }
+    let at = string.from_chars(orca.cells).index_of(text) else { return }
+    select(at % orca.width, at / orca.width, text.count - 1, 0)
+  }
+
+  /// Puts `#` at both ends of each selected line, or takes it away.
+  mutating func toggle_comment() {
+    let mark = if selection.starts_with("#") { "." } else { "#" }
+    let lines = selection.trim().lines().map(line => "$mark${line.slice(1, line.count - 1)}$mark")
+    replace_selection(lines.join("\n"))
+  }
+
+  mutating func replace_selection(text: string) {
+    orca.write_block(cursor.left, cursor.top, text)
+    history.record(orca.cells)
+  }
+
+  /// Writes text at the cursor and selects it. While inserting, `.` leaves what is there.
+  mutating func paste(text: string) {
+    let block = text.trim()
+    if block == "" { return }
+    orca.write_block(cursor.left, cursor.top, block, overlap: cursor.inserts)
+    history.record(orca.cells)
+    let lines = block.lines()
+    select(cursor.left, cursor.top, lines[0].count - 1, lines.count - 1)
+  }
+
+  mutating func undo() {
+    if let cells = history.undo() { orca.cells = cells }
+  }
+
+  mutating func redo() {
+    if let cells = history.redo() { orca.cells = cells }
+  }
+}
+
+const letters = """
+abcd
+efgh
+ijkl
+"""
+
+test "the cursor stays inside of the grid" {
+  var client = opened(letters)
+  client.move(-1, -1)
+  expect (client.cursor.x, client.cursor.y) == (0, 0)
+  client.move(9, 9)
+  expect (client.cursor.x, client.cursor.y) == (3, 2)
+}
+
+test "a selection reaches to both sides" {
+  var client = opened(letters)
+  client.select(1, 1, 1, 1)
+  expect client.selection == "fg\njk\n"
+  client.select(2, 1, -1, -1)
+  expect client.selection == "bc\nfg\n"
+  expect client.cursor.selects(1, 0) && client.cursor.selects(2, 1) && !client.cursor.selects(3, 1)
+  client.scale(-9, 0)
+  expect client.cursor.width == -2
+  client.select_all()
+  expect client.selection == "abcd\nefgh\nijkl\n"
+  client.reset_cursor()
+  expect client.selection == "a\n"
+}
+
+test "only a change of the cursor hides the guide" {
+  var client = opened(letters)
+  client.move(-1, 0)
+  expect client.guide
+  client.move(1, 0)
+  expect !client.guide
+}
+
+test "typing" {
+  var client = opened(letters)
+  client.type_glyph('X')
+  client.type_glyph('@')
+  expect client.orca.text == "Xbcd\nefgh\nijkl" && client.cursor.x == 0
+  client.cursor.inserts = true
+  client.type_glyph('Y')
+  // The same letter again doesn't change anything, so the cursor stays.
+  client.type_glyph('b')
+  expect client.orca.text == "Ybcd\nefgh\nijkl" && client.cursor.x == 1
+}
+
+test "dragging takes the letters along" {
+  var client = opened("ab..\n....")
+  client.select(0, 0, 1, 0)
+  client.drag(2, 1)
+  expect client.orca.text == "....\n..ab"
+  client.undo()
+  expect client.orca.text == "ab..\n...."
+}
+
+test "comments" {
+  var client = opened("1a2\n.b.")
+  client.select(0, 0, 2, 1)
+  client.toggle_comment()
+  expect client.orca.text == "#a#\n#b#"
+  client.toggle_comment()
+  expect client.orca.text == ".a.\n.b."
+}
+
+test "finding" {
+  var client = opened(letters)
+  client.find("fg")
+  expect client.selection == "fg\n"
+  client.find("xx")
+  client.find("")
+  expect client.selection == "fg\n"
+}
+
+test "pasting" {
+  var client = opened(letters)
+  client.select(1, 1)
+  client.paste("X.\n.Y\n")
+  expect client.orca.text == "abcd\neX.h\ni.Yl" && client.selection == "X.\n.Y\n"
+  client.cursor.inserts = true
+  client.select(0, 0, 0, 0)
+  client.paste(".Z")
+  expect client.orca.text == "aZcd\neX.h\ni.Yl"
+}
+
+test "the first change can be undone" {
+  var client = opened(letters)
+  client.type_glyph('X')
+  client.erase()
+  client.undo()
+  expect client.orca.glyph_at(0, 0) == 'X'
+  client.undo()
+  client.undo()
+  expect client.orca.glyph_at(0, 0) == 'a'
+  client.redo()
+  expect client.orca.glyph_at(0, 0) == 'X'
+}

@@ -54,31 +54,26 @@ impl<'a> Body<'_, 'a> {
                 self.error(e.span)
             }
             Ty::Task(result) => {
-                let shown = self.show(result);
-                let mut diagnostic = Diagnostic::error(
+                let diagnostic = Diagnostic::error(
                     "async.task_value",
                     e.span,
                     "a task can only be named, awaited or left alone, not used as a value",
                 );
-                if self.can_wait() {
-                    diagnostic = diagnostic.fix(
-                        FixStatus::Likely,
-                        format!("wait for its result, a `{shown}`"),
-                        e.span.at_start(),
-                        "await ",
-                    );
+                let diagnostic = if self.can_wait() {
+                    self.with_await(diagnostic, e, result)
                 } else if let Some(word) = self.computed_word(e) {
-                    diagnostic = diagnostic.fix(
+                    diagnostic.fix(
                         FixStatus::Likely,
                         "load it with `async computed`",
                         word,
                         "async ",
-                    );
+                    )
                 } else {
-                    diagnostic = diagnostic.note(format!(
-                        "its result, a `{shown}`, is there after `await`, which `async` functions and handlers can do"
-                    ));
-                }
+                    diagnostic.note(format!(
+                        "its result, a `{}`, is there after `await`, which `async` functions and handlers can do",
+                        self.show(result)
+                    ))
+                };
                 self.report(diagnostic);
                 self.error(e.span)
             }

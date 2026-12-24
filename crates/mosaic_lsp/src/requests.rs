@@ -63,22 +63,24 @@ pub fn reply<W: Write>(
             _ => Err(unknown(method)),
         };
     };
+    let plain = PLAIN.iter().find(|(name, _)| *name == method);
+    let checked = CHECKED.iter().find(|(name, _)| *name == method);
+    let is_tokens = matches!(method, "semanticTokens/full" | "semanticTokens/full/delta");
+    if plain.is_none() && checked.is_none() && !is_tokens && method != "completion" {
+        return Err(unknown(&format!("textDocument/{method}")));
+    }
     let target = target(server, params)?;
     if method == "completion" {
+        let before = std::mem::take(&mut server.offered);
         let (reply, offered) = {
             let question = question(server, target, params, stop);
-            completion::reply(&question, &mut server.icons)?
+            completion::reply(&question, &before)?
         };
         server.offered = offered;
         return Ok(reply);
     }
-    if let Some((_, answer)) = PLAIN.iter().find(|(name, _)| *name == method) {
+    if let Some((_, answer)) = plain {
         return answer(&question(server, target, params, stop));
-    }
-    let checked = CHECKED.iter().find(|(name, _)| *name == method);
-    let is_tokens = matches!(method, "semanticTokens/full" | "semanticTokens/full/delta");
-    if checked.is_none() && !is_tokens {
-        return Err(unknown(&format!("textDocument/{method}")));
     }
     let analysis = server.packages.at(target).near(target.file, stop)?;
     if let Some((_, answer)) = checked {

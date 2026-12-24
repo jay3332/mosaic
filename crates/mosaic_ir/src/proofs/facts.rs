@@ -1,8 +1,8 @@
 //! Numbers that aren't known, and what is known about them.
 //!
 //! Every number that comes up while a body is looked at gets a *symbol*: one number that never changes. Variables only point to
-//! symbols, so an assignment takes nothing away from what is known, and a copy knows the same. About a symbol there are bounds, and
-//! differences to other symbols: `x <= y + c`.
+//! symbols, so an assignment takes nothing away from what is known, and a copy knows the same. About a symbol there are bounds,
+//! and differences to other symbols: `x <= y + c`.
 
 use super::value::Val;
 
@@ -38,8 +38,9 @@ impl Lin {
     }
 }
 
-/// One side of a difference: the other symbol, and the constant.
+/// One side of a difference: the other symbol, and the constant. Without gaps, because these are copied a lot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(Rust, packed(4))]
 pub(super) struct Edge {
     pub to: Sym,
     pub by: i64,
@@ -101,6 +102,8 @@ impl Edges {
 pub(super) struct Bounds {
     pub lo: i128,
     pub hi: i128,
+    /// A number in between that it isn't, which is mostly 0.
+    pub not: Option<i64>,
     /// `x <= to + by`
     pub above: Edges,
     /// `to <= x + by`
@@ -112,6 +115,7 @@ impl Bounds {
         Self {
             lo,
             hi,
+            not: None,
             above: Edges::NONE,
             below: Edges::NONE,
         }
@@ -123,7 +127,31 @@ impl Bounds {
     }
     /// Without what it says about symbols.
     pub fn closed(&self) -> Self {
-        Self::within(self.lo, self.hi)
+        Self {
+            not: self.not,
+            ..Self::within(self.lo, self.hi)
+        }
+    }
+    /// Whether it is never this number.
+    pub fn excludes(&self, value: i64) -> bool {
+        self.not == Some(value) || i128::from(value) < self.lo || i128::from(value) > self.hi
+    }
+    /// The number that neither of two is.
+    pub fn not_either(a: &Self, b: &Self) -> Option<i64> {
+        let of = |a: &Self, b: &Self| a.not.filter(|value| b.excludes(*value));
+        of(a, b).or_else(|| of(b, a))
+    }
+    /// The same, with ends that it can have.
+    fn tightened(mut self) -> Self {
+        let Some(not) = self.not.map(i128::from) else {
+            return self;
+        };
+        self.lo += i128::from(self.lo == not);
+        self.hi -= i128::from(self.hi == not);
+        if not < self.lo || not > self.hi {
+            self.not = None;
+        }
+        self
     }
     /// The symbol and difference that it is equal to.
     pub fn exact(&self) -> Option<Lin> {
@@ -214,22 +242,10 @@ impl State {
         }
     }
 
-    /// Goes back to a mark, and gives what was different. Symbols made since stay.
+    /// Goes back to a mark, and gives what was different, in order. Symbols made since stay.
     pub fn take(&mut self, mark: Mark) -> Delta {
-        let mut delta = Delta::default();
-        for (sym, old) in self.old_facts.drain(mark.facts..).rev() {
-            let now = std::mem::replace(&mut self.facts[sym as usize], old);
-            delta.facts.push((sym, now));
-        }
-        for (var, old) in self.old_vars.drain(mark.vars..).rev() {
-            let now = std::mem::replace(&mut self.vars[var as usize], old);
-            delta.vars.push((var, now));
-        }
-        // The first one of each came last in time.
-        delta.facts.sort_by_key(|(sym, _)| *sym);
-        delta.facts.dedup_by_key(|(sym, _)| *sym);
-        delta.vars.sort_by_key(|(var, _)| *var);
-        delta.vars.dedup_by_key(|(var, _)| *var);
+        let delta = self.since(mark);
+        self.undo(mark);
         delta
     }
 
@@ -243,22 +259,26 @@ impl State {
         }
     }
 
-    /// What is different since a mark, without going back.
+    /// What is different since a mark, in order, without going back.
     pub fn since(&self, mark: Mark) -> Delta {
-        let mut delta = Delta::default();
-        let mut syms: Vec<Sym> = self.old_facts[mark.facts..].iter().map(|f| f.0).collect();
-        syms.sort_unstable();
-        syms.dedup();
-        delta
-            .facts
-            .extend(syms.iter().map(|s| (*s, self.facts[*s as usize])));
-        let mut vars: Vec<u32> = self.old_vars[mark.vars..].iter().map(|v| v.0).collect();
-        vars.sort_unstable();
-        vars.dedup();
-        delta
-            .vars
-            .extend(vars.iter().map(|v| (*v, self.vars[*v as usize].clone())));
-        delta
+        fn changed<T>(log: &[(u32, T)]) -> Vec<u32> {
+            let mut all: Vec<u32> = log.iter().map(|(at, _)| *at).collect();
+            all.sort_unstable();
+            all.dedup();
+            all
+        }
+        let syms = changed(&self.old_facts[mark.facts..]);
+        let vars = changed(&self.old_vars[mark.vars..]);
+        Delta {
+            facts: syms
+                .iter()
+                .map(|sym| (*sym, self.facts[*sym as usize]))
+                .collect(),
+            vars: vars
+                .iter()
+                .map(|var| (*var, self.vars[*var as usize].clone()))
+                .collect(),
+        }
     }
 
     pub fn apply(&mut self, delta: &Delta) {
@@ -326,6 +346,7 @@ impl State {
             return lin;
         }
         let new = self.fresh(bounds.lo, bounds.hi);
+        self.assume_not(new, bounds.not);
         for e in bounds.above.as_slice() {
             self.assume_le(new, Lin::of(e.to), e.by.into());
         }
@@ -405,13 +426,20 @@ impl State {
             let edges = if up { &fact.above } else { &fact.below };
             for e in edges.as_slice() {
                 let by = by + i128::from(e.by);
-                let is_known = found[..count].iter().any(|(s, b, _)| *s == e.to && *b <= by);
+                let is_known = found[..count]
+                    .iter()
+                    .any(|(s, b, _)| *s == e.to && *b <= by);
                 if !is_known && f(e.to, by) && count < MOST {
                     found[count] = (e.to, by, steps + 1);
                     count += 1;
                 }
             }
         }
+    }
+
+    /// The number that it is known not to be, besides those out of its bounds.
+    pub fn is_not(&self, x: Lin) -> Option<i64> {
+        self.facts[x.sym as usize].not?.checked_add(x.plus)
     }
 
     // Learning
@@ -443,6 +471,7 @@ impl State {
                 is_new |= fact.below.add(Edge { to: a.sym, by });
             }
             if is_new {
+                let fact = fact.tightened();
                 self.is_reached &= fact.lo <= fact.hi;
                 self.set_fact(b.sym, fact);
             }
@@ -461,6 +490,7 @@ impl State {
                 is_new |= fact.above.add(Edge { to: b.sym, by });
             }
             if is_new {
+                let fact = fact.tightened();
                 self.is_reached &= fact.lo <= fact.hi;
                 self.set_fact(a.sym, fact);
             }
@@ -490,6 +520,7 @@ impl State {
         } else {
             return;
         }
+        let fact = fact.tightened();
         let other = if is_least {
             self.hi(Lin::of(x.sym))
         } else {
@@ -503,6 +534,25 @@ impl State {
         self.set_fact(x.sym, fact);
     }
 
+    /// From here on, `x` isn't this number. Only one is remembered, and 0 goes first.
+    pub fn assume_not(&mut self, x: Lin, value: Option<i64>) {
+        let Some(not) = value.and_then(|value| value.checked_sub(x.plus)) else {
+            return;
+        };
+        if x.sym == ZERO {
+            self.is_reached &= not != 0;
+            return;
+        }
+        let mut fact = self.facts[x.sym as usize];
+        if fact.excludes(not) || (fact.not.is_some() && value != Some(0)) {
+            return;
+        }
+        fact.not = Some(not);
+        let fact = fact.tightened();
+        self.is_reached &= fact.lo <= fact.hi;
+        self.set_fact(x.sym, fact);
+    }
+
     pub fn assume_eq(&mut self, a: Lin, b: Lin) {
         self.assume_le(a, b, 0);
         self.assume_le(b, a, 0);
@@ -513,8 +563,13 @@ impl State {
             self.is_reached &= a.plus != b.plus;
             return;
         }
+        for (x, other) in [(a, b), (b, a)] {
+            if other.sym == ZERO {
+                self.assume_not(x, Some(other.plus));
+            }
+        }
         // At the end of what is possible, being different means being further inside.
-        if self.gap(a, b) == 0 {
+        if self.is_reached && self.gap(a, b) == 0 {
             self.assume_le(a, b, -1);
         }
         if self.is_reached && self.gap(b, a) == 0 {

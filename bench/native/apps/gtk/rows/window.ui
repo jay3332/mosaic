@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<interface>
+  <object class="GtkFilterListModel" id="shown">
+    <property name="filter">
+      <object class="GtkStringFilter">
+        <property name="expression">
+          <lookup name="label" type="Row"/>
+        </property>
+        <binding name="search">
+          <lookup name="text">filter</lookup>
+        </binding>
+      </object>
+    </property>
+    <signal name="notify::n-items" handler="show_count" swapped="yes" object="RowsWindow"/>
+  </object>
+  <template class="RowsWindow" parent="GtkApplicationWindow">
+    <property name="title">Rows</property>
+    <property name="default-width">800</property>
+    <property name="default-height">600</property>
+    <child>
+      <object class="GtkBox">
+        <property name="orientation">vertical</property>
+        <child>
+          <object class="GtkBox">
+            <property name="orientation">vertical</property>
+            <property name="spacing">8</property>
+            <style>
+              <class name="head"/>
+            </style>
+            <child>
+              <object class="GtkSearchEntry" id="filter">
+                <property name="placeholder-text">Filter</property>
+                <signal name="changed" handler="go_to_top" swapped="yes"/>
+              </object>
+            </child>
+            <child>
+              <object class="GtkLabel" id="count">
+                <property name="xalign">0</property>
+              </object>
+            </child>
+          </object>
+        </child>
+        <child>
+          <object class="GtkScrolledWindow">
+            <property name="vexpand">1</property>
+            <property name="hscrollbar-policy">never</property>
+            <child>
+              <object class="GtkListView" id="list">
+                <property name="model">
+                  <object class="GtkNoSelection">
+                    <property name="model">shown</property>
+                  </object>
+                </property>
+                <property name="factory">
+                  <object class="GtkSignalListItemFactory">
+                    <signal name="setup" handler="set_up_row"/>
+                    <signal name="bind" handler="bind_row"/>
+                  </object>
+                </property>
+                <style>
+                  <class name="rows"/>
+                </style>
+              </object>
+            </child>
+          </object>
+        </child>
+      </object>
+    </child>
+  </template>
+</interface>

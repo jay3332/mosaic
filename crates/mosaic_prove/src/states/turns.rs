@@ -76,6 +76,8 @@ pub(super) struct Turns<'p> {
     /// Code that decides what can happen isn't followed.
     pub outside: Vec<Issue>,
     pub givens: Vec<Code>,
+    /// What brings about the turn that is made now.
+    pub cause: Cause,
     /// Holds in the turn that is made now.
     pub given: Formula,
     pub changes_outside: Formula,
@@ -95,6 +97,7 @@ impl<'p> Turns<'p> {
             all: Vec::new(),
             has_mount: false,
             givens: givens.to_vec(),
+            cause: Cause::Start,
             given: Formula::TRUE,
             changes_outside: Formula::FALSE,
         };
@@ -121,11 +124,11 @@ impl<'p> Turns<'p> {
             let mut log = self.follow.0.borrow_mut();
             log.prefix = format!("~{number}");
             log.acts.clear();
-            log.set_before = 0;
             log.others.clear();
             log.reloads.clear();
             log.inputs.clear();
         }
+        self.cause = cause;
         self.given = Formula::TRUE;
         self.changes_outside = Formula::FALSE;
         let m = self.m();
@@ -144,9 +147,6 @@ impl<'p> Turns<'p> {
             let stops = issues.iter().filter(|i| matches!(i.kind, IssueKind::Stop(_)));
             self.given = !Formula::or(stops.map(|issue| issue.when.clone()));
             f(self);
-            if matches!(cause, Cause::GoOn(_)) {
-                due.touched = self.log().set_before;
-            }
             self.settle(&mut due);
         }
         let m = self.m();
@@ -192,24 +192,27 @@ impl<'p> Turns<'p> {
         self.turn(Cause::Start, span, Formula::TRUE, |t| {
             let scope = t.case.scope.clone();
             let comp = t.component();
-            let mut loads = Vec::new();
-            for (id, cell) in comp.cells.iter_enumerated() {
+            // They are loading before the first of them is started.
+            let (loads, others): (Vec<_>, Vec<_>) = comp
+                .cells
+                .iter_enumerated()
+                .partition(|(_, cell)| matches!(cell.kind, CellKind::Async { .. }));
+            for (id, cell) in loads.into_iter().chain(others) {
                 let value = match &cell.kind {
-                    CellKind::State(code) => t.m().code(code, Some(&scope)),
-                    CellKind::Async { .. } => {
-                        loads.push(id);
-                        Value::case(0, Vec::new())
+                    CellKind::State(code) => {
+                        if t.needs_size(&code.expr) {
+                            let what = "a `state` whose first value needs the size of the component";
+                            t.outside_if(Formula::TRUE, what);
+                        }
+                        t.m().code(code, Some(&scope))
                     }
+                    CellKind::Async { .. } => Value::case(0, Vec::new()),
                     CellKind::LastValue(_) => Value::none(),
                     _ => continue,
                 };
                 t.m().set_cell(&scope, id, value);
             }
-            let mut due = t.due();
-            for id in loads {
-                t.run(RootCode::Load(id), Some(&scope), Vec::new());
-            }
-            t.settle(&mut due);
+            t.first();
         });
     }
 
@@ -430,7 +433,8 @@ impl<'p> Turns<'p> {
         let disabled = seen.disabled.clone();
         let settings = seen.settings.clone();
         let mut can = there & !disabled;
-        if matches!(event, Change | Submit) && m.g.node(node).kind == NodeKind::TextInput {
+        if event == Change && m.g.node(node).kind == NodeKind::TextInput {
+            // Enter still submits what stands there.
             can = can & !m.flag(&settings, PropId::ReadOnly);
         }
         can & !front_of(m, node).surely

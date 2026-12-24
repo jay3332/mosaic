@@ -190,11 +190,11 @@ func g() -> int {
 >> assign.mutating 5:3 `c`: `c` is a `let`, so it can't be changed by `add`
 >>   fix (certain): make `c` a `var`: 4:3 `let` -> `var`
 >> assign.mutating 8:22 `c`: `c` is a parameter, so it can't be changed by `add`
->>   note: a `var` can start with its value: `var new = c`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = c`
 >> assign.mutating 9:12 `Counter(1)`: `add` changes the value it is called on, and this is the result of an expression
 >>   note: only a `var`, a `state` or a part of one can change
->> assign.mutating 11:17 `x`: `x` is bound by a pattern, so it can't be changed by `add`
->>   note: a `var` can start with its value: `var new = x`
+>> assign.mutating 11:17 `x`: `x` is a copy of the item, so changing it would be lost
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = x`
 >> assign.map_entry 16:3 `m["a"]`: an entry of a map can't be changed in its place, because it may be missing
 >>   16:10 `add`: this would change it
 >>   note: take it out, change it and put it back: `var entry = m["a"] ?? …`, and `m["a"] = entry` in the end
@@ -253,14 +253,14 @@ func e() { for i in 0..3 { i = 2 } }
 func f() { Point2(1, 2).x = 3 }
 func g(s: string) { s.count = 2 }
 >> assign.target 3:21 `p.x`: `p` is a parameter, so it can't be assigned to
->>   note: a `var` can start with its value: `var new = p`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = p`
 >> assign.target 4:44 `p.x`: `p` is a `let`, so it can't be assigned to
 >>   fix (certain): make `p` a `var`: 4:22 `let` -> `var`
 >> assign.target 5:12 `origin.x`: this is a constant, so nothing can be assigned to it
 >> assign.target 6:25 `n`: `n` is a parameter, so it can't be assigned to
->>   note: a `var` can start with its value: `var new = n`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = n`
 >> assign.target 7:28 `i`: `i` is bound by a pattern, so it can't be assigned to
->>   note: a `var` can start with its value: `var new = i`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = i`
 >> assign.target 8:12 `Point2(1, 2).x`: this is the result of an expression, so nothing can be assigned to it
 >> assign.target 9:21 `s.count`: this is a computed value, so nothing can be assigned to it
 
@@ -302,7 +302,7 @@ func e(s: string) -> string = s.toUpperCase()
 >> type.unknown_member 1:30 `length`: `string` has no member `length`
 >>   fix (certain): use `count`: 1:30 `length` -> `count`
 >> assign.mutating 2:25 `xs`: `xs` is a parameter, so it can't be changed by `append`
->>   note: a `var` can start with its value: `var new = xs`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = xs`
 >> type.mismatch 2:35 `1`: this is an `int`, and a `List<int>` is expected
 >>   note: `append` adds all items of another list
 >>   fix (certain): add one item with `push`: 2:28 `append` -> `push`

@@ -1,4 +1,4 @@
-//! Values that change while the component is there. Without the state graph every value of their type is possible.
+//! Values that could change while the component is there.
 
 component Counter {
   state count = 0
@@ -13,9 +13,9 @@ component Counter {
     assert self.height <= 74px  // proved
     // Wrong from the start.
     assert open  // refuted
-    // Only wrong later, if at all.
-    assert !open  // unknown
-    assert count < 100  // unknown
+    // Nothing changes them.
+    assert !open  // proved
+    assert count < 100  // proved
     assert self.children.count >= 1  // proved
   }
 }

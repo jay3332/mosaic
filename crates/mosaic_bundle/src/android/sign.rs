@@ -4,16 +4,18 @@ use super::der;
 use super::rsa::{Key, pem};
 use crate::Error;
 use crate::hash::{base64, from_base64, sha256};
+use crate::out::{clean, part};
 use crate::zip::{Pack, Zip};
 use std::fmt;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
 /// With what packages for Android are signed.
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub enum Signing {
-    /// With a key that only exists for tests. It is made and written into this file when that doesn't exist. App stores don't take it, and an
-    /// app can only be updated by one with the same key.
+    /// With a key that only exists for tests. It is made and written into this file when that doesn't exist. Nothing that is signed with it
+    /// should be given to others: an app can only be updated by one with the same key.
     Test(PathBuf),
     /// With the RSA key and the certificates in this file, in the form of PEM: `-----BEGIN PRIVATE KEY-----` and `-----BEGIN CERTIFICATE-----`.
     Pem(PathBuf),
@@ -32,8 +34,9 @@ pub(super) const KEY_PASSWORD: &str = "MOSAIC_ANDROID_KEY_PASSWORD";
 
 impl Signing {
     /// What the environment says: `MOSAIC_ANDROID_KEY` is a file for [`Signing::Pem`], `MOSAIC_ANDROID_KEYSTORE` with
-    /// `MOSAIC_ANDROID_KEY_ALIAS` a store for [`Signing::Keystore`]. Without them, a test key in the folder `cache`.
-    pub fn from_env(cache: &Path) -> Signing {
+    /// `MOSAIC_ANDROID_KEY_ALIAS` a store for [`Signing::Keystore`]. Without them, a test key in this folder. When its name
+    /// is empty, signing is an error.
+    pub fn from_env(folder: &Path) -> Signing {
         let var = |name| std::env::var_os(name).filter(|v| !v.is_empty());
         if let Some(path) = var("MOSAIC_ANDROID_KEY") {
             return Signing::Pem(path.into());
@@ -45,7 +48,10 @@ impl Signing {
                 alias: alias.to_string_lossy().into_owned(),
             };
         }
-        Signing::Test(cache.join("android-test-key.pem"))
+        Signing::Test(match folder.as_os_str().is_empty() {
+            true => PathBuf::new(),
+            false => folder.join("android-test-key.pem"),
+        })
     }
 }
 
@@ -63,16 +69,26 @@ impl fmt::Debug for Signer {
 
 impl Signer {
     pub fn read(path: &Path) -> Result<Signer, Error> {
-        let text = std::fs::read_to_string(path).map_err(|e| Error::file(path, e))?;
-        Signer::parse(&text)
+        let data = std::fs::read(path).map_err(|e| Error::file(path, e))?;
+        let text = match str::from_utf8(&data) {
+            Ok(text) => Signer::parse(text),
+            Err(_) if matches!(data[..], [0xff, 0xfe, ..] | [0xfe, 0xff, ..]) => {
+                Err("is in UTF-16, which PowerShell writes. Save the file as UTF-8")
+            }
+            Err(_) => Err(
+                "isn't in the form of PEM. For a store (.jks, .p12), set MOSAIC_ANDROID_KEYSTORE instead, MOSAIC_ANDROID_KEY_ALIAS and \
+                 MOSAIC_ANDROID_KEYSTORE_PASSWORD",
+            ),
+        };
+        text.map_err(|why| Error::Key(format!("in {} {why}", path.display())))
     }
 
-    fn parse(text: &str) -> Result<Signer, Error> {
-        let wrong = |why: &str| Error::Key(why.to_owned());
+    /// The error never says anything from the text.
+    fn parse(text: &str) -> Result<Signer, &'static str> {
         let (mut key, mut certificates) = (None, Vec::new());
         let mut rest = text;
         while let Some((_, after)) = rest.split_once("-----BEGIN ") {
-            let damaged = || wrong("is damaged");
+            let damaged = || "is damaged";
             let (kind, after) = after.split_once("-----").ok_or_else(damaged)?;
             let (body, after) = after.split_once("-----END ").ok_or_else(damaged)?;
             rest = after;
@@ -80,48 +96,76 @@ impl Signer {
                 "PRIVATE KEY" | "RSA PRIVATE KEY" if !body.contains(':') => {
                     let data = from_base64(body).ok_or_else(damaged)?;
                     let read = Key::read(&data);
-                    key = Some(read.ok_or_else(|| {
-                        wrong("isn't one for RSA with at least 1024 bits, or is damaged")
-                    })?);
+                    key = Some(
+                        read.ok_or("isn't one for RSA with at least 1024 bits, or is damaged")?,
+                    );
                 }
                 "CERTIFICATE" => certificates.push(from_base64(body).ok_or_else(damaged)?),
                 "ENCRYPTED PRIVATE KEY" | "PRIVATE KEY" | "RSA PRIVATE KEY" => {
-                    return Err(wrong(
+                    return Err(
                         "needs a password in this form. Use a store of `keytool` for it, with MOSAIC_ANDROID_KEYSTORE",
-                    ));
+                    );
+                }
+                "EC PRIVATE KEY" | "DSA PRIVATE KEY" => {
+                    return Err(
+                        "isn't one for RSA. Another kind needs a store, with MOSAIC_ANDROID_KEYSTORE",
+                    );
                 }
                 _ => {}
             }
         }
-        let key = key.ok_or_else(|| wrong("isn't in its file"))?;
+        let key = key.ok_or("isn't there: the file has no `BEGIN PRIVATE KEY`")?;
         let first = certificates
             .first()
-            .ok_or_else(|| wrong("has no certificate in its file"))?;
-        let public = Certificate::read(first).ok_or_else(|| wrong("has a damaged certificate"))?;
+            .ok_or("has no certificate, which has to be in the same file")?;
+        let public = Certificate::read(first).ok_or("has a damaged certificate")?;
         if public.key != key.public() {
-            return Err(wrong(
-                "and the first certificate in its file don't belong together",
-            ));
+            return Err("doesn't belong to the first certificate in the file");
         }
         Ok(Signer { key, certificates })
     }
 
     /// The test key in this file, or a new one.
     pub fn test(path: &Path) -> Result<Signer, Error> {
-        if path.exists() {
-            return Signer::read(path);
+        if path.as_os_str().is_empty() {
+            return Err(crate::no_folder("the test key for Android"));
+        }
+        eprintln!(
+            "Signs with a test key, so don't give this package to others. MOSAIC_ANDROID_KEY or MOSAIC_ANDROID_KEYSTORE names your own key"
+        );
+        match Signer::read(path) {
+            Err(Error::File(_, e)) if e.kind() == ErrorKind::NotFound => {}
+            Err(Error::Key(why)) => {
+                return Err(Error::Key(format!(
+                    "{why}. It is only for tests, so you can delete it. Devices then want apps that were signed with it to be removed first"
+                )));
+            }
+            read => return read,
         }
         let (key, data) = Key::generate()?;
-        let certificate = certificate(&key)?;
+        let text = pem("PRIVATE KEY", &data) + &pem("CERTIFICATE", &certificate(&key)?);
         if let Some(folder) = path.parent() {
             std::fs::create_dir_all(folder).map_err(|e| Error::file(folder, e))?;
         }
-        let text = pem("PRIVATE KEY", &data) + &pem("CERTIFICATE", &certificate);
-        write_secret(path, text.as_bytes()).map_err(|e| Error::file(path, e))?;
-        Ok(Signer {
-            key,
-            certificates: vec![certificate],
-        })
+        // Another build can do this right now. The first one's key stays, and it gets its name when it is complete.
+        let folder = path.parent().unwrap_or(Path::new(""));
+        clean(folder);
+        let part = part(folder)?;
+        let written = write_secret(&part, text.as_bytes()).and_then(|()| {
+            let linked = std::fs::hard_link(&part, path);
+            match linked {
+                Err(e) if e.kind() != ErrorKind::AlreadyExists => {
+                    // Not every disk has a second name for a file.
+                    write_secret(path, text.as_bytes())
+                }
+                other => other,
+            }
+        });
+        let _ = std::fs::remove_file(&part);
+        match written {
+            Err(e) if e.kind() != ErrorKind::AlreadyExists => Err(Error::file(path, e)),
+            _ => Signer::read(path),
+        }
     }
 }
 
@@ -144,8 +188,16 @@ fn certificate(key: &Key) -> Result<Vec<u8>, Error> {
     let mut number = sha256(&public)[..8].to_vec();
     number[0] = number[0] & 0x7f | 1;
     let algorithm = der::sequence(&[der::RSA_SHA256.to_vec(), der::NULL.to_vec()]);
-    let name = der::sequence(&[der::COMMON_NAME.to_vec(), der::tagged(12, b"Android Test")]);
-    let name = der::sequence(&[der::tagged(0x31, &name)]);
+    // The name that the test keys of Android's own tools have, by which people and stores know them.
+    let part = |kind: &[u8], tag, text: &str| {
+        let part = der::sequence(&[kind.to_vec(), der::tagged(tag, text.as_bytes())]);
+        der::tagged(0x31, &part)
+    };
+    let name = der::sequence(&[
+        part(der::COUNTRY, 19, "US"),
+        part(der::ORGANIZATION, 12, "Android"),
+        part(der::COMMON_NAME, 12, "Android Debug"),
+    ]);
     let content = der::sequence(&[
         // Version 3.
         der::tagged(0xa0, &der::integer(&[2])),
@@ -284,8 +336,11 @@ fn sized(parts: &[Vec<u8>]) -> Vec<u8> {
     out
 }
 
-/// Finishes the file with version 2 of Android's signature, which covers every byte of it. `None` when it is too large.
+/// Finishes the file with version 2 of Android's signature, which covers every byte of it. `None` when it is too large or has too many files.
 pub(super) fn sign_package(mut zip: Zip, signer: &Signer) -> Result<Option<Vec<u8>>, Error> {
+    if !zip.is_good() {
+        return Ok(None);
+    }
     // RSA with SHA-256 as in PKCS #1.
     const ALGORITHM: u32 = 0x0103;
     // The block begins at a page, so that the files can be checked page by page.
@@ -348,6 +403,24 @@ mod tests {
     }
 
     #[test]
+    fn builds_at_the_same_time_share_one_test_key() {
+        let folder = crate::tool::Folder::new().unwrap();
+        let path = folder.path().join("new/key.pem");
+        let make = || Signer::test(&path).unwrap().certificates;
+        let all: Vec<_> = std::thread::scope(|scope| {
+            let threads = [(); 4].map(|()| scope.spawn(make));
+            threads.map(|t| t.join().unwrap()).into()
+        });
+        assert!(all.windows(2).all(|two| two[0] == two[1]));
+        assert_eq!(
+            std::fs::read_dir(folder.path().join("new"))
+                .unwrap()
+                .count(),
+            1
+        );
+    }
+
+    #[test]
     fn a_test_key_is_kept_and_stays_secret() {
         let folder = std::env::temp_dir().join(format!("mosaic-bundle-key-{}", std::process::id()));
         let path = folder.join("deep/key.pem");
@@ -371,7 +444,43 @@ mod tests {
             text.replacen("MII", "AAA", 1),
         ] {
             let error = Signer::parse(&wrong).unwrap_err();
-            assert!(!format!("{error} {error:?}").contains(secret));
+            assert!(!error.contains(secret));
+        }
+    }
+
+    #[test]
+    fn messages_say_which_file_and_what_to_do() {
+        let folder = crate::tool::Folder::new().unwrap();
+        let path = folder.path().join("my key.pem");
+        let units: Vec<u8> = "\u{feff}-----BEGIN"
+            .encode_utf16()
+            .flat_map(u16::to_le_bytes)
+            .collect();
+        for (data, wanted) in [
+            (&b""[..], "BEGIN PRIVATE KEY"),
+            (
+                b"-----BEGIN EC PRIVATE KEY-----\nSECRET\n-----END EC PRIVATE KEY-----",
+                "KEYSTORE",
+            ),
+            (
+                b"-----BEGIN PRIVATE KEY-----\nSECRET\n-----END PRIVATE KEY-----",
+                "RSA",
+            ),
+            (b"0\x82\x0a\xf0SECRET", "KEYSTORE"),
+            (&units, "UTF-8"),
+        ] {
+            std::fs::write(&path, data).unwrap();
+            let error = Signer::read(&path).unwrap_err().to_string();
+            let test = Signer::test(&path).unwrap_err().to_string();
+            assert!(
+                test.starts_with(&error) && test.contains("delete"),
+                "{test}"
+            );
+            assert!(
+                error.contains("my key.pem") && error.contains(wanted),
+                "{error}"
+            );
+            assert!(!error.contains("SECRET"), "{error}");
         }
     }
 }

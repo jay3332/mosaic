@@ -26,10 +26,9 @@ pub fn copies(stmts: &mut Vec<Stmt>, counts: &mut Counts) {
                 counts.copy(var, of);
                 Some((var, Expr::Var(of)))
             }
-            Some((
-                var,
-                value @ (Expr::Undefined | Expr::Null | Expr::Bool(_) | Expr::Num(_)),
-            )) => Some((var, value.clone())),
+            Some((var, value @ (Expr::Undefined | Expr::Null | Expr::Bool(_) | Expr::Num(_)))) => {
+                Some((var, value.clone()))
+            }
             _ => None,
         };
         let Some((var, value)) = value else {
@@ -68,10 +67,9 @@ pub fn values(stmts: &mut Vec<Stmt>, counts: &mut Counts) {
         let class = counts.class(value);
         match counts.reads(var) {
             0 => {
-                let StmtKind::Let(_, mut parts) = std::mem::replace(
-                    &mut stmts[i].kind,
-                    StmtKind::Return(None),
-                ) else {
+                let StmtKind::Let(_, mut parts) =
+                    std::mem::replace(&mut stmts[i].kind, StmtKind::Return(None))
+                else {
                     unreachable!("it declares something");
                 };
                 let value = parts.pop().and_then(|(_, value)| value).expect("a value");

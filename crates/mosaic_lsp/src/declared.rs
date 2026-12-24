@@ -11,6 +11,9 @@ use crate::walk::{Node, path_to};
 /// More parts of a declaration aren't shown at once.
 const MOST_PARTS: usize = 16;
 
+/// Default values that are longer than this are left out: they would hide the rest.
+const LONGEST: usize = 24;
+
 /// The keyword that a member of a component or service is declared with, or `token` for one of a theme.
 pub fn member_word(project: &Project, name: Span) -> Option<&'static str> {
     let path = path_to(&project.parsed(name.file).module, name)?;
@@ -48,6 +51,29 @@ pub fn declaration(project: &Project, name: Span) -> Option<Declaration> {
     let found = declarations(project.sources(), name.file, &module);
     found.into_iter().find(|declaration| {
         declaration.span == name || declaration.parts.iter().any(|part| part.span == name)
+    })
+}
+
+/// A default value where there is little room for it.
+pub fn short(value: &str) -> &str {
+    match value.len() <= LONGEST && !value.contains('\n') {
+        true => value,
+        false => "…",
+    }
+}
+
+/// The value of a parameter, property or field that is left out.
+pub fn default_of(project: &Project, name: Span) -> Option<Span> {
+    let module = &project.parsed(name.file).module;
+    if let ItemKind::Struct(it) = &item_at(&module.items, name.start)?.kind
+        && let Some(field) = it.fields.iter().find(|field| field.name.span == name)
+    {
+        return field.default.as_ref().map(|value| value.span);
+    }
+    let path = path_to(module, name)?;
+    path.iter().rev().find_map(|node| match node {
+        Node::Param(param) => Some(param.default.as_ref()?.span),
+        _ => None,
     })
 }
 
@@ -97,13 +123,14 @@ pub fn signature(analysis: &Analysis, id: DefinitionId) -> String {
             };
             whole(&found)
         }
-        DefinitionKind::Refinement | DefinitionKind::Const | DefinitionKind::Alias => {
-            match declaration(project, definition.span) {
-                Some(found) if found.span == definition.span => typed(&found.head, &plain),
-                Some(found) => part_or(&found, definition, plain),
-                None => plain,
-            }
-        }
+        DefinitionKind::Func
+        | DefinitionKind::Refinement
+        | DefinitionKind::Const
+        | DefinitionKind::Alias => match declaration(project, definition.span) {
+            Some(found) if found.span == definition.span => typed(&found.head, &plain),
+            Some(found) => part_or(&found, definition, plain),
+            None => plain,
+        },
         DefinitionKind::Field | DefinitionKind::Case | DefinitionKind::Computed => {
             match declaration(project, definition.span) {
                 Some(found) => part_or(&found, definition, plain),
@@ -122,11 +149,13 @@ pub fn signature(analysis: &Analysis, id: DefinitionId) -> String {
                     None => plain,
                 };
             }
-            format!("{word} {plain}").trim_start().to_owned()
+            let default = default_of(project, definition.span).filter(|_| word == "property");
+            let default = default.map(|span| format!(" = {}", short(analysis.text(span))));
+            let default = default.unwrap_or_default();
+            format!("{word} {plain}{default}").trim_start().to_owned()
         }
         DefinitionKind::Param
         | DefinitionKind::TypeParam
-        | DefinitionKind::Func
         | DefinitionKind::Context
         | DefinitionKind::Let
         | DefinitionKind::Var

@@ -44,14 +44,7 @@ impl<'a> Body<'_, 'a> {
     /// Checks both sides of a `bind`.
     pub(super) fn bound(&mut self, call: &Use<'a>, of: &Value<'a>, own: bool) -> Option<Bound<'a>> {
         let span = self.bind_word(of.value.span).to(of.value.span);
-        let events = call.sig.events.iter();
-        let events: Vec<_> = events
-            .map(|e| {
-                let params = e.sig.params.iter().map(|p| p.name);
-                (e.sig.name, params.collect())
-            })
-            .collect();
-        let event = reports(&events, of.name).filter(|_| own);
+        let event = reports(&call.events(), of.name).filter(|_| own);
         let Some(event) = event else {
             self.not_bindable(call, of, own);
             return None;
@@ -144,8 +137,36 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic.fix(FixStatus::Likely, "only pass the value", whole, ""));
     }
 
-    /// Whether changes can go to a place, which is reported if they can't.
-    fn bind_target(&mut self, e: &'a ast::Expr) -> Option<Goal> {
+    /// The value that is given for the property whose changes an event reports.
+    pub(super) fn value_of_event<'c>(
+        &self,
+        call: &'c Use<'a>,
+        event: usize,
+    ) -> Option<&'c Value<'a>> {
+        let events = call.events();
+        let mut plain = call.own.iter().filter(|v| v.mode == ast::ArgMode::Plain);
+        plain.find(|v| reports(&events, v.name) == Some(event))
+    }
+
+    /// Whether `bind` could stand before the value of a property.
+    pub(super) fn is_bindable(&mut self, call: &Use<'a>, of: &Value<'a>) -> bool {
+        let (_, found, is_part) = self.bind_root(of.value);
+        let Root::Instance(member) = found else {
+            return false;
+        };
+        let can_change = match member.kind {
+            InstanceKind::Cell(_, Change::Assigned) => true,
+            InstanceKind::Cell(cell, Change::Property) => {
+                !is_part && self.event_of_property(cell).is_some()
+            }
+            _ => false,
+        };
+        // The type must fit in both directions.
+        can_change && self.type_at(of.value.span) == Some(call.types[of.prop])
+    }
+
+    /// The name at the start of a place, what it is, and whether the place is only a part of that.
+    fn bind_root(&mut self, e: &'a ast::Expr) -> (&'a ast::Expr, Root, bool) {
         let mut root = e;
         let mut is_part = false;
         let found = loop {
@@ -170,6 +191,12 @@ impl<'a> Body<'_, 'a> {
                 _ => break Root::Other,
             }
         };
+        (root, found, is_part)
+    }
+
+    /// Whether changes can go to a place, which is reported if they can't.
+    fn bind_target(&mut self, e: &'a ast::Expr) -> Option<Goal> {
+        let (root, found, is_part) = self.bind_root(e);
         let name = self.c.text(root.span);
         let is_service = matches!(found, Root::Service(_));
         let diagnostic = match found {
@@ -219,18 +246,21 @@ impl<'a> Body<'_, 'a> {
         Diagnostic::error("bind.target", e.span, message)
     }
 
+    /// The event of the component around that reports changes of one of its properties.
+    fn event_of_property(&self, cell: CellId) -> Option<usize> {
+        let (comp, _) = self.here();
+        let of = &self.c.program.comps[comp];
+        let events = of.events.iter();
+        let events = events.map(|e| (e.name, e.params.iter().map(|p| p.0).collect()));
+        reports(&events.collect::<Vec<_>>(), of.cells[cell].name)
+    }
+
     /// `p: bind q`, where `q` is a property of the component around.
     fn bind_property(&mut self, e: &'a ast::Expr, cell: CellId, is_part: bool) -> Option<Goal> {
         let (comp, _) = self.here();
         let of = &self.c.program.comps[comp];
         let name = of.cells[cell].name;
-        let events: Vec<_> = of
-            .events
-            .iter()
-            .map(|e| (e.name, e.params.iter().map(|p| p.0).collect()))
-            .collect();
-        let event = reports(&events, name);
-        match event {
+        match self.event_of_property(cell) {
             Some(event) if !is_part => {
                 let ty = of.events[event].params[0].1;
                 Some(Goal::Event(event as u32, ty))

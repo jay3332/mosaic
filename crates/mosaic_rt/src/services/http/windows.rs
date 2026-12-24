@@ -72,6 +72,8 @@ fn limit(handle: &Handle, start: Instant, timeout: f64) -> Result<(), HttpProble
     }
     // 0 is no limit.
     let ms = left.clamp(1.0, f64::from(i32::MAX)) as i32;
+    // The time until the answer begins has a limit of its own, which is usually 90 s.
+    set_option(handle, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, ms as u32);
     // SAFETY: the handle is open.
     check(unsafe { WinHttpSetTimeouts(handle.0, ms, ms, ms, ms) })
 }

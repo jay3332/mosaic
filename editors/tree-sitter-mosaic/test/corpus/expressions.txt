@@ -467,8 +467,10 @@ Render
 
 render Button("a")
 let a = render App with { net: fake, theme: Dark } at (800px, 600px)
+let d = render App at (800px, 600px) with { net }
 expect render Text("a") at (1px, 2px) == b
 let c = render
+let d = render App at (1px, 2px) with { net }
 
 --------------------------------------------------------------------------------
 
@@ -497,6 +499,20 @@ let c = render
         (quantity
           (integer)
           (unit)))))
+  (let_statement
+    (identifier)
+    (render_expression
+      (type_identifier)
+      (tuple
+        (quantity
+          (integer)
+          (unit))
+        (quantity
+          (integer)
+          (unit)))
+      (with_clause
+        (with_entry
+          (identifier)))))
   (expect_statement
     (binary_expression
       (render_expression
@@ -515,4 +531,18 @@ let c = render
       (identifier)))
   (let_statement
     (identifier)
-    (identifier)))
+    (identifier))
+  (let_statement
+    (identifier)
+    (render_expression
+      (type_identifier)
+      (tuple
+        (quantity
+          (integer)
+          (unit))
+        (quantity
+          (integer)
+          (unit)))
+      (with_clause
+        (with_entry
+          (identifier))))))

@@ -133,7 +133,9 @@ impl Background {
                         ..Look::default()
                     };
                     let is_stopped = job.stop.load(Ordering::Relaxed);
-                    let looked = (!is_stopped).then(|| look(&job.project, &look_at)).flatten();
+                    let looked = (!is_stopped)
+                        .then(|| look(&job.project, &look_at))
+                        .flatten();
                     let analysis = looked.map(|looked| Analysis {
                         project: job.project.clone(),
                         checked: looked.checked,

@@ -77,13 +77,16 @@ fn values_move() {
             "a => { const b = a.x; return b(1) }",
             "a=>{let b=a.x;return b(1)}",
         ),
-        ("a => { const b = a, c = 1; return b + c }", "a=>{let b=a,c=1;return b+c}"),
-        ("a => { const b = a; return b + b }", "a=>a+a"),
         (
-            "a => { let b = a; b = g(b); return b }",
-            "a=>g(a)",
+            "a => { const b = a, c = 1; return b + c }",
+            "a=>{let b=a,c=1;return b+c}",
         ),
-        ("a => { const b = g(a); const c = a.x; return 1 }", "a=>(g(a),1)"),
+        ("a => { const b = a; return b + b }", "a=>a+a"),
+        ("a => { let b = a; b = g(b); return b }", "a=>g(a)"),
+        (
+            "a => { const b = g(a); const c = a.x; return 1 }",
+            "a=>(g(a),1)",
+        ),
     ]);
 }
 
@@ -100,7 +103,22 @@ fn statements_join() {
             "a => { let b; if (a) b = 1; else b = 2; g(b, b) }",
             "a=>{let b=a?1:2;g(b,b)}",
         ),
-        ("a => { if (a) { g(); return } h() }", "a=>{if(a){g();return}h()}"),
+        (
+            "a => { if (a) { g(); return } h() }",
+            "a=>{if(a){g();return}h()}",
+        ),
+        (
+            "a => { if (a) return 1; else if (g()) { const b = h(); return b * b } else g() }",
+            "a=>{if(a)return 1;if(g()){let b=h();return b*b}g()}",
+        ),
+        (
+            "a => { for (;;) if (a) h(); else { g(); break } }",
+            "a=>{for(;;){if(!a){g();break}h()}}",
+        ),
+        (
+            "a => { if (!false) g(a); else h(); if (true && !true) h(); return false || a ? 1 : 2 }",
+            "a=>(g(a),a?1:2)",
+        ),
         ("a => { a = a + 1; a -= 2; return a }", "a=>(++a,a-2)"),
         (
             "a => { let b; const c = g(a); if (c) b = c.x; else b = 2; b = b * b; return b }",
@@ -117,6 +135,9 @@ fn statements_join() {
         ),
         ("a => { { g() } return a; h() }", "a=>(g(),a)"),
         ("a => a > 1 ? true : false", "a=>a>1"),
-        ("a => { let b = 0; for (const c of a) b += c; return b }", "a=>{let b=0;for(let c of a)b+=c;return b}"),
+        (
+            "a => { let b = 0; for (const c of a) b += c; return b }",
+            "a=>{let b=0;for(let c of a)b+=c;return b}",
+        ),
     ]);
 }

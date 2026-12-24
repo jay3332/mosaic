@@ -1,0 +1,460 @@
+//! Adding, removing and updating, with real repositories.
+
+use std::fs;
+use std::path::Path;
+
+use mosaic_base::{FileId, SourceMap};
+
+use super::settings::Texts;
+use super::stores::Folder;
+use crate::manifest::{Source, is_address};
+use crate::{Changed, NotChanged, Place, Resolver, Sources, Store, Version};
+
+const APP: &str = "name = \"app\"\nversion = \"1.0.0\"\n\n[dependencies]\n";
+
+impl Folder {
+    /// Commits a package with this in its `mosaic.toml` after the version.
+    fn release(&self, name: &str, version: &str, more: &str) {
+        let text = format!("name = \"{name}\"\nversion = \"{version}\"\n{more}");
+        self.write(&format!("{name}/mosaic.toml"), &text);
+        self.commit(name, &[&format!("v{version}")]);
+    }
+
+    fn app(&self, dependencies: &str) {
+        self.write("app/mosaic.toml", &format!("{APP}{dependencies}"));
+    }
+
+    /// What stands under `[dependencies]` now.
+    fn dependencies(&self) -> String {
+        let text = fs::read_to_string(self.at("app/mosaic.toml")).unwrap();
+        text.strip_prefix(APP).unwrap().to_owned()
+    }
+
+    fn lock(&self) -> String {
+        fs::read_to_string(self.at("app/mosaic.lock")).unwrap_or_default()
+    }
+
+    fn resolver(&self) -> Resolver {
+        Resolver {
+            store: self.store(),
+            save_lock: true,
+        }
+    }
+
+    fn add(&self, what: &str, name: Option<&str>) -> Result<Changed, NotChanged> {
+        let place = Place::parse(what).unwrap();
+        self.resolver()
+            .add(&self.at("app"), &place, name, &mut texts())
+    }
+
+    fn remove(&self, names: &[&str]) -> Result<Changed, NotChanged> {
+        self.resolver().remove(&self.at("app"), names, &mut texts())
+    }
+
+    fn update(&self, names: &[&str], newest: bool) -> Result<Changed, NotChanged> {
+        self.resolver()
+            .update(&self.at("app"), names, newest, &mut texts())
+    }
+}
+
+fn texts() -> Texts {
+    Texts(SourceMap::new())
+}
+
+/// The changes as `charts 1.0.0 → 1.2.0 (2.0.0)`.
+#[track_caller]
+fn show(changed: Result<Changed, NotChanged>) -> Vec<String> {
+    let changed = changed.unwrap();
+    assert_eq!(changed.packages.diagnostics, []);
+    let show = |source: Option<Source>| match source {
+        None => "-".to_owned(),
+        Some(Source::Path { path, .. }) => path,
+        Some(Source::Git { version, .. }) => version.to_string(),
+    };
+    let changes = changed.changes.into_iter().map(|change| {
+        let newer = change.newer.map(|version| format!(" ({version})"));
+        format!(
+            "{} {} → {}{}",
+            change.name,
+            show(change.before),
+            show(change.after),
+            newer.unwrap_or_default()
+        )
+    });
+    changes.collect()
+}
+
+#[track_caller]
+fn why(changed: Result<Changed, NotChanged>) -> String {
+    match changed.unwrap_err() {
+        NotChanged::Name(message) | NotChanged::Asked(message) | NotChanged::Because(message) => {
+            message
+        }
+        NotChanged::Mistakes(mistakes) => {
+            let messages: Vec<&str> = mistakes.iter().map(|one| &*one.message).collect();
+            messages.join("; ")
+        }
+    }
+}
+
+#[test]
+fn places() {
+    let repository = |url: &str, version: Option<&str>| {
+        let (url, version) = (url.to_owned(), version.map(str::to_owned));
+        Ok(Place::Repository { url, version })
+    };
+    for (written, expected) in [
+        ("https://a.b/c", repository("https://a.b/c", None)),
+        (
+            "https://a.b/c@2.1",
+            repository("https://a.b/c", Some("2.1")),
+        ),
+        ("https://me@a.b/c", repository("https://me@a.b/c", None)),
+        (
+            " github.com/ana/charts@v2 ",
+            repository("https://github.com/ana/charts", Some("2")),
+        ),
+        (
+            "git@github.com:ana/charts",
+            repository("git@github.com:ana/charts", None),
+        ),
+        (
+            "git@github.com:ana/charts@1.0.2",
+            repository("git@github.com:ana/charts", Some("1.0.2")),
+        ),
+        (
+            "ssh://git@10.0.0.1/c",
+            repository("ssh://git@10.0.0.1/c", None),
+        ),
+        ("../charts", Ok(Place::Folder("../charts".into()))),
+        ("./charts@2", Ok(Place::Folder("./charts@2".into()))),
+        ("src", Ok(Place::Folder("src".into()))),
+    ] {
+        assert_eq!(Place::parse(written), expected, "{written}");
+    }
+    for written in [
+        "",
+        "charts",
+        "charts@2",
+        "ana/charts",
+        "ext::sh -c x",
+        "--upload-pack=x",
+        "-a.b/c",
+        "https://-oProxyCommand=x/c",
+        "ssh://me@-oProxyCommand=x/c",
+        "-x@a:c",
+        "me@-x:c",
+    ] {
+        assert!(Place::parse(written).is_err(), "{written}");
+        assert!(!is_address(written), "{written}");
+    }
+    // Only names of computers are a danger, not those of folders.
+    assert!(is_address("https://a.b/-c@-d"));
+}
+
+#[test]
+fn adding() {
+    let folder = Folder::new("adding");
+    for version in ["1.0.0", "1.2.0", "2.0.0", "2.0.1", "10.0.0"] {
+        folder.release("charts", version, "");
+    }
+    folder.app("");
+    let url = folder.url("charts");
+
+    // The newest one, and the newest that begins as somebody wants it.
+    assert_eq!(show(folder.add(&url, None)), ["charts - → 10.0.0"]);
+    let line = |name: &str, version: &str| {
+        format!("{name} = {{ git = \"{url}\", version = \"{version}\" }}\n")
+    };
+    assert_eq!(folder.dependencies(), line("charts", "10.0"));
+    assert!(
+        folder.lock().contains("version = \"10.0.0\""),
+        "{}",
+        folder.lock()
+    );
+    assert_eq!(
+        show(folder.add(&format!("{url}@2"), Some("old"))),
+        ["old - → 2.0.1"]
+    );
+    assert_eq!(
+        folder.dependencies(),
+        line("charts", "10.0") + &line("old", "2.0.1")
+    );
+
+    // Again: only the version changes, whatever the name is.
+    assert_eq!(
+        show(folder.add(&format!("{url}/@2.0.0"), None)),
+        ["old 2.0.1 → 2.0.0"]
+    );
+    assert_eq!(show(folder.add(&url, None)), [""; 0]);
+
+    // The name of the package is taken, or there is no such version.
+    let before = folder.dependencies();
+    assert_eq!(
+        why(folder.add(&format!("{url}@1"), None)),
+        "there is another dependency `charts`, so this one needs another name"
+    );
+    assert_eq!(
+        why(folder.add(&format!("{url}@1.1"), Some("x"))),
+        format!("`{url}` can't be used: it has no version 1.1, but 10.0, 2.0.1, 2.0, 1.2, 1.0")
+    );
+    assert_eq!(
+        why(folder.add(&url, Some("Charts"))),
+        "imports can't use the name `Charts`"
+    );
+    assert_eq!(folder.dependencies(), before);
+}
+
+#[test]
+fn adding_folders() {
+    let folder = Folder::new("adding-folders");
+    folder.write(
+        "libs/shared/mosaic.toml",
+        "name = \"match\"\nversion = \"1.0.0\"\n",
+    );
+    folder.write("empty/x", "");
+    folder.app("");
+    let place = folder.at("libs/shared");
+    let place = place.to_str().unwrap();
+    assert_eq!(
+        why(folder.add(place, None)),
+        "the package is called `match`, which imports can't use, so it needs another name"
+    );
+    assert_eq!(
+        show(folder.add(place, Some("shared"))),
+        ["shared - → ../libs/shared"]
+    );
+    assert_eq!(
+        folder.dependencies(),
+        "shared = { path = \"../libs/shared\" }\n"
+    );
+    // A path has no version, so there is nothing to lock.
+    assert_eq!(folder.lock(), "");
+
+    let app = folder.at("app");
+    assert_eq!(
+        why(folder.add(app.to_str().unwrap(), None)),
+        "a package can't depend on itself"
+    );
+    let empty = folder.at("empty");
+    let empty = empty.to_str().unwrap();
+    assert_eq!(
+        why(folder.add(empty, None)),
+        format!("`{empty}` has no `mosaic.toml`, so it isn't a package")
+    );
+}
+
+/// What can't be used changes nothing.
+#[test]
+fn adding_something_broken() {
+    let folder = Folder::new("adding-broken");
+    folder.release("base", "1.0.0", "");
+    let base = folder.url("base");
+    folder.release(
+        "charts",
+        "1.0.0",
+        &format!("[dependencies]\nbase = {{ git = \"{base}\", version = \"1\" }}\n"),
+    );
+    folder.release(
+        "charts",
+        "1.1.0",
+        &format!("[dependencies]\nbase = {{ git = \"{base}\", version = \"7\" }}\n"),
+    );
+    folder.release("charts", "1.2.0", "[dependencies\n");
+    folder.app("# Nothing yet.\n");
+    let charts = folder.url("charts");
+    assert_eq!(
+        why(folder.add(&format!("{charts}@1.1"), None)),
+        "`base` has no version 7.0.0"
+    );
+    let message = why(folder.add(&charts, None));
+    assert_eq!(
+        message,
+        format!(
+            "`{charts}` can't be used: in its `mosaic.toml`, expected `]` at the end of the header"
+        )
+    );
+    assert_eq!(folder.dependencies(), "# Nothing yet.\n");
+    assert_eq!(folder.lock(), "");
+
+    // Updating doesn't go there either.
+    assert_eq!(
+        show(folder.add(&format!("{charts}@1.0"), None)),
+        ["charts - → 1.0.0"]
+    );
+    let (before, lock) = (folder.dependencies(), folder.lock());
+    assert!(why(folder.update(&[], false)).starts_with("`charts 1.2.0` can't be used"));
+    assert_eq!((folder.dependencies(), folder.lock()), (before, lock));
+
+    // A repository without versions, and none at all.
+    folder.write("plain/mosaic.toml", APP);
+    folder.commit("plain", &[]);
+    let plain = folder.url("plain");
+    assert_eq!(
+        why(folder.add(&plain, None)),
+        format!("`{plain}` can't be used: it has no tags such as `v1.0.0`, which name versions")
+    );
+    assert!(why(folder.add(&folder.url("nowhere"), None)).contains("can't be used: `git` says: "));
+}
+
+#[test]
+fn removing() {
+    let folder = Folder::new("removing");
+    folder.release("base", "1.0.0", "");
+    let base = folder.url("base");
+    folder.release(
+        "charts",
+        "1.0.0",
+        &format!("[dependencies]\nbase = {{ git = \"{base}\", version = \"1\" }}\n"),
+    );
+    folder.app("gone = { path = \"../gone\" }\n");
+    folder.add(&folder.url("charts"), None).unwrap();
+    folder.add(&base, None).unwrap();
+    assert_eq!(folder.lock().matches("[[package]]").count(), 2);
+
+    assert_eq!(
+        why(folder.remove(&["base", "chart"])),
+        "there is no dependency `chart`, but `charts`"
+    );
+    // The folder that isn't there is no reason to keep the others.
+    let changed = folder.remove(&["base", "charts"]).unwrap();
+    assert_eq!(changed.changes.len(), 2);
+    assert_eq!(changed.packages.diagnostics.len(), 1);
+    assert_eq!(folder.dependencies(), "gone = { path = \"../gone\" }\n");
+    assert_eq!(folder.lock().matches("[[package]]").count(), 0);
+    // No network is needed.
+    let mut resolver = folder.resolver();
+    resolver.store.offline = true;
+    let changed = resolver.remove(&folder.at("app"), &["gone"], &mut texts());
+    assert_eq!(show(changed), ["gone ../gone → -"]);
+    assert_eq!(folder.dependencies(), "");
+}
+
+#[test]
+fn updating() {
+    let folder = Folder::new("updating");
+    for version in ["1.0.0", "1.2.0"] {
+        folder.release("charts", version, "");
+        folder.release("icons", version, "");
+    }
+    let (charts, icons) = (folder.url("charts"), folder.url("icons"));
+    folder.write(
+        "shared/mosaic.toml",
+        "name = \"shared\"\nversion = \"1.0.0\"\n",
+    );
+    folder.app(&format!(
+        "charts = {{ git = \"{charts}\", version = \"1\" }} # Draws.\nicons = {{ git = \"{icons}\", version = \"1.0\" }}\nshared = {{ path = \"../shared\" }}\n"
+    ));
+    assert_eq!(
+        show(folder.update(&["icons"], false)),
+        ["icons 1.0.0 → 1.2.0"]
+    );
+    folder.release("charts", "2.0.0", "");
+    assert_eq!(
+        show(folder.update(&[], false)),
+        ["charts 1.0.0 → 1.2.0 (2.0.0)"]
+    );
+    // Nothing changes, but there is something to say.
+    assert_eq!(
+        show(folder.update(&[], false)),
+        ["charts 1.2.0 → 1.2.0 (2.0.0)"]
+    );
+    assert_eq!(
+        show(folder.update(&["charts"], true)),
+        ["charts 1.2.0 → 2.0.0"]
+    );
+    assert_eq!(show(folder.update(&[], true)), [""; 0]);
+    assert_eq!(
+        folder.dependencies(),
+        format!(
+            "charts = {{ git = \"{charts}\", version = \"2.0\" }} # Draws.\nicons = {{ git = \"{icons}\", version = \"1.2\" }}\nshared = {{ path = \"../shared\" }}\n"
+        )
+    );
+    assert!(folder.lock().contains("version = \"2.0.0\""));
+    assert!(!folder.lock().contains("version = \"1.0.0\""));
+    assert_eq!(
+        why(folder.update(&["shared"], false)),
+        "`shared` is a folder, which has no versions"
+    );
+
+    let mut resolver = folder.resolver();
+    resolver.store.offline = true;
+    let changed = resolver.update(&folder.at("app"), &["icons"], false, &mut texts());
+    assert!(why(changed).ends_with("nothing is fetched while offline"));
+}
+
+/// Changes the file while packages are being found.
+struct Meddler<'a>(&'a Folder, u32);
+
+impl Sources for Meddler<'_> {
+    fn add(&mut self, _: &Path, _: &str, text: &str) -> FileId {
+        if self.1 > 0 && text.contains("shared") {
+            self.1 -= 1;
+            self.0.app(&format!("# {}\n", self.1));
+        }
+        FileId(0)
+    }
+}
+
+#[test]
+fn somebody_else_changes_the_file() {
+    let folder = Folder::new("meddler");
+    folder.write(
+        "shared/mosaic.toml",
+        "name = \"shared\"\nversion = \"1.0.0\"\n",
+    );
+    folder.app("");
+    let place = Place::Folder(folder.at("shared"));
+    let add = |times| {
+        folder.resolver().add(
+            &folder.at("app"),
+            &place,
+            None,
+            &mut Meddler(&folder, times),
+        )
+    };
+    add(2).unwrap();
+    assert_eq!(
+        folder.dependencies(),
+        "# 0\nshared = { path = \"../shared\" }\n"
+    );
+    folder.app("");
+    assert_eq!(why(add(u32::MAX)), "`mosaic.toml` keeps changing");
+}
+
+/// A link stays one, and what it leads to is changed.
+#[cfg(unix)]
+#[test]
+fn a_linked_file() {
+    let folder = Folder::new("linked");
+    folder.write(
+        "shared/mosaic.toml",
+        "name = \"shared\"\nversion = \"1.0.0\"\n",
+    );
+    folder.write("real/mosaic.toml", APP);
+    fs::create_dir_all(folder.at("app")).unwrap();
+    std::os::unix::fs::symlink("../real/mosaic.toml", folder.at("app/mosaic.toml")).unwrap();
+    folder
+        .add(folder.at("shared").to_str().unwrap(), None)
+        .unwrap();
+    assert!(folder.at("app/mosaic.toml").is_symlink());
+    let text = fs::read_to_string(folder.at("real/mosaic.toml")).unwrap();
+    assert!(text.ends_with("shared = { path = \"../shared\" }\n"));
+}
+
+#[test]
+fn versions_from_a_repository() {
+    let folder = Folder::new("versions");
+    folder.release("charts", "1.0.0", "");
+    folder.commit("charts", &["2.1", "v2.0.0", "nightly", "v3.0.0-beta"]);
+    let store: Store = folder.store();
+    let versions = store.versions(&folder.url("charts")).unwrap();
+    assert_eq!(
+        versions,
+        [
+            Version::new(1, 0, 0),
+            Version::new(2, 0, 0),
+            Version::new(2, 1, 0)
+        ]
+    );
+}

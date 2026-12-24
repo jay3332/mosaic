@@ -13,7 +13,7 @@ use mosaic_ir::Expr;
 
 use super::layout::{Form, Look, looks};
 use super::look::{self, Setting};
-use super::rules::{Classes, Place, layout};
+use super::rules::{Classes, Decl, Place, layout};
 use super::state::Val;
 use super::view::{Block, Change, ViewId};
 use super::web::Web;
@@ -244,9 +244,16 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let web = self.web;
         let is_layer = matches!(web.kind(node), NodeKind::Layer | NodeKind::Span);
         for view in &web.group[&node] {
-            for parent in web.parents.get(view).into_iter().flatten().filter(|_| !is_layer) {
+            for parent in web
+                .parents
+                .get(view)
+                .into_iter()
+                .flatten()
+                .filter(|_| !is_layer)
+            {
                 let all = &web.group[parent];
-                let is_used = |view: &&ViewId| web.window.contains(view) || web.parents.contains_key(view);
+                let is_used =
+                    |view: &&ViewId| web.window.contains(view) || web.parents.contains_key(view);
                 let some_used = all.iter().any(|view| is_used(&view));
                 for parent in all.iter().filter(|view| !some_used || is_used(view)) {
                     add(self.context_in(*parent, web.has_theme(node)));
@@ -295,14 +302,17 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
         let mut rows: Vec<usize> = (1..1 << whens.len()).collect();
         rows.sort_by_key(|row| row.count_ones());
         for row in rows {
-            let on: Vec<&When> = (0..whens.len()).filter(|i| row >> i & 1 == 1).map(|i| &whens[i]).collect();
+            let on: Vec<&When> = (0..whens.len())
+                .filter(|i| row >> i & 1 == 1)
+                .map(|i| &whens[i])
+                .collect();
             let when = on.iter().fold(When::always(), |a, b| a.and(b));
             if when.is_never() {
                 continue;
             }
             let place = place(&|block| on.contains(&&block.when()));
             if place != usual || !changes.is_empty() {
-                changes.push((when.from_parent(parent.marker(), has_theme), place));
+                changes.push((when.seen_inside(parent.marker(), has_theme), place));
             }
         }
         Context {
@@ -316,7 +326,9 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
     fn layered(&self, classes: Classes, place: Place) -> Layered {
         let mut known = self.layered.borrow_mut();
         let found = known.entry((classes, place));
-        found.or_insert_with(|| Rc::new(layout(classes, place))).clone()
+        found
+            .or_insert_with(|| Rc::new(layout(classes, place)))
+            .clone()
     }
 
     /// The rules of a view, and classes that keep them from doing what they should.
@@ -344,7 +356,7 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                 .filter(|i| blocks[*i].is_always() || on.contains(i))
                 .map(|i| &blocks[i])
                 .collect();
-            let mut found: Vec<Vec<(usize, Vec<(String, String)>)>> = vec![Vec::new(); classes.len()];
+            let mut found: Vec<Vec<(usize, Vec<Decl>)>> = vec![Vec::new(); classes.len()];
             for (number, context) in contexts.iter().enumerate() {
                 if own_context.is_some_and(|own| *own != number) {
                     continue;
@@ -363,7 +375,10 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     let applies = |rule: &&Rule| {
                         rule.element == element
                             && rule.blocks.iter().all(|block| on.contains(block))
-                            && rule.contexts.as_ref().is_none_or(|all| all.contains(&number))
+                            && rule
+                                .contexts
+                                .as_ref()
+                                .is_none_or(|all| all.contains(&number))
                     };
                     let now = self.layered(classes[element], place_now);
                     let target = self.layered(look.classes, place);
@@ -372,20 +387,28 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
                     let wanted = look.values.iter().map(|(n, v)| (*n, v.as_str()));
                     let wanted = Given::new(&target, wanted);
                     let values = difference(&given, &wanted, look.classes == classes[element]);
-                    let is_blocked = |(name, _): &(String, String)| now.get(name).is_some_and(|v| v.1);
+                    let is_blocked =
+                        |(name, _): &(String, String)| now.get(name).is_some_and(|v| v.1);
                     if values.iter().any(is_blocked) {
                         blocking = blocking.with(classes[element].both(C::FL.with(C::LY)));
                     }
                     found[element].push((number, values));
                     // What is inside of this element.
-                    place = Place { parent: look.classes, outer: place.parent };
-                    place_now = Place { parent: classes[element], outer: place_now.parent };
+                    place = Place {
+                        parent: look.classes,
+                        outer: place.parent,
+                    };
+                    place_now = Place {
+                        parent: classes[element],
+                        outer: place_now.parent,
+                    };
                 }
             }
             for (element, found) in found.into_iter().enumerate() {
                 let is_same = found.windows(2).all(|pair| pair[0].1 == pair[1].1);
-                let everywhere = is_same && (own_context.is_some() || found.len() == contexts.len());
-                let mut groups: Vec<(Vec<usize>, Vec<(String, String)>)> = Vec::new();
+                let everywhere =
+                    is_same && (own_context.is_some() || found.len() == contexts.len());
+                let mut groups: Vec<(Vec<usize>, Vec<Decl>)> = Vec::new();
                 for (number, values) in found {
                     match groups.iter_mut().find(|(_, other)| *other == values) {
                         Some((numbers, _)) => numbers.push(number),
@@ -411,11 +434,16 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
     /// Sets of blocks that can apply together and depend on each other, in the order in which their rules have to be written.
     fn combinations(&self, view: ViewId, blocks: &[Block]) -> Vec<Vec<usize>> {
         let joint = joint(self.web.kind(view), self.web.form(view), blocks);
-        let some: Vec<usize> = (0..blocks.len()).filter(|i| !blocks[*i].is_always()).collect();
-        let is_next = |on: &[usize], i: usize| !on.contains(&i) && on.iter().any(|j| joint[i] & joint[*j] != 0);
+        let some: Vec<usize> = (0..blocks.len())
+            .filter(|i| !blocks[*i].is_always())
+            .collect();
+        let is_next = |on: &[usize], i: usize| {
+            !on.contains(&i) && on.iter().any(|j| joint[i] & joint[*j] != 0)
+        };
         let mut all: Vec<Vec<usize>> = vec![Vec::new()];
         let mut seen: HashSet<Vec<usize>> = HashSet::new();
-        let mut open: Vec<(Vec<usize>, When)> = some.iter().map(|i| (vec![*i], blocks[*i].when())).collect();
+        let mut open: Vec<(Vec<usize>, When)> =
+            some.iter().map(|i| (vec![*i], blocks[*i].when())).collect();
         while let Some((on, when)) = open.pop() {
             if when.is_never() || all.len() > MOST || !seen.insert(on.clone()) {
                 continue;
@@ -442,7 +470,11 @@ impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
 /// For each block the groups of properties that it changes, as bits. The CSS of properties in a group depends on all of them.
 fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
     use PropId as P;
-    let has = |prop: P| blocks.iter().any(|b| b.values.iter().any(|(p, _)| *p == prop));
+    let has = |prop: P| {
+        blocks
+            .iter()
+            .any(|b| b.values.iter().any(|(p, _)| *p == prop))
+    };
     let mut size = vec![
         P::Width,
         P::Height,
@@ -474,7 +506,10 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
         NodeKind::Image => size.push(P::Source),
         _ => {}
     }
-    if blocks.iter().any(|b| matches!(b.change, Some(Change::Place(_)))) {
+    if blocks
+        .iter()
+        .any(|b| matches!(b.change, Some(Change::Place(_))))
+    {
         size.push(P::ColumnSpan);
     }
     let mut lines = vec![P::Overflow, P::MaxLines];
@@ -491,7 +526,11 @@ fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u128> {
         vec![P::Underline, P::Strikethrough],
         vec![P::OffsetX, P::OffsetY],
         vec![P::Data, P::StrokeWidth],
-        if has(P::Background) { paint } else { Vec::new() },
+        if has(P::Background) {
+            paint
+        } else {
+            Vec::new()
+        },
         vec![P::Font],
         vec![P::Columns, P::Align],
     ];
@@ -588,9 +627,16 @@ fn substituted(value: &str, all: &BTreeMap<&str, &str>) -> String {
         Some((name, usual)) => (name, Some(usual)),
         None => (&inside[..end], None),
     };
-    let own = all.get(name).filter(|value| HELPERS.contains(&name) && **value != "initial");
-    let own = own.copied().or_else(|| usual.filter(|_| HELPERS.contains(&name)));
-    let own = own.map_or_else(|| value[start..start + 5 + end].to_string(), |own| substituted(own, all));
+    let own = all
+        .get(name)
+        .filter(|value| HELPERS.contains(&name) && **value != "initial");
+    let own = own
+        .copied()
+        .or_else(|| usual.filter(|_| HELPERS.contains(&name)));
+    let own = own.map_or_else(
+        || value[start..start + 5 + end].to_string(),
+        |own| substituted(own, all),
+    );
     let rest = substituted(&inside[end + 1..], all);
     least(&format!("{}{own}{rest}", &value[..start]))
 }
@@ -610,7 +656,8 @@ fn least(value: &str) -> String {
 /// What has to be written so that an element has the wanted values.
 fn difference(given: &Given<'_>, wanted: &Given<'_>, same_classes: bool) -> Vec<(String, String)> {
     let mut out: Values = BTreeMap::new();
-    let names: std::collections::BTreeSet<&String> = given.plain.keys().chain(wanted.plain.keys()).collect();
+    let names: std::collections::BTreeSet<&String> =
+        given.plain.keys().chain(wanted.plain.keys()).collect();
     for name in names {
         let (old, new) = (given.plain.get(name), wanted.plain.get(name));
         let usual = initial(name);
@@ -632,7 +679,10 @@ fn difference(given: &Given<'_>, wanted: &Given<'_>, same_classes: bool) -> Vec<
             }
             continue;
         }
-        out.insert(name.clone(), new.map_or_else(|| usual.to_string(), Clone::clone));
+        out.insert(
+            name.clone(),
+            new.map_or_else(|| usual.to_string(), Clone::clone),
+        );
     }
     out.into_iter().collect()
 }
@@ -640,15 +690,45 @@ fn difference(given: &Given<'_>, wanted: &Given<'_>, same_classes: bool) -> Vec<
 /// The value of a property for which nothing is said.
 fn initial(name: &str) -> &'static str {
     match name {
-        "width" | "height" | "min-width" | "min-height" | "align-self" | "justify-self"
-        | "aspect-ratio" | "cursor" | "z-index" | "isolation" | "flex-basis" | "grid-row"
-        | "grid-column" | "inset-block-start" | "inset-block-end" | "inset-inline-start"
-        | "inset-inline-end" | "grid-auto-rows" | "pointer-events" | "user-select"
+        "width"
+        | "height"
+        | "min-width"
+        | "min-height"
+        | "align-self"
+        | "justify-self"
+        | "aspect-ratio"
+        | "z-index"
+        | "isolation"
+        | "flex-basis"
+        | "grid-row"
+        | "grid-column"
+        | "inset-block-start"
+        | "inset-block-end"
+        | "inset-inline-start"
+        | "inset-inline-end"
+        | "grid-auto-rows"
+        | "pointer-events"
+        | "user-select"
         | "-webkit-user-select" => "auto",
-        "max-width" | "max-height" | "box-shadow" | "contain" | "translate" | "rotate" | "scale"
-        | "filter" | "backdrop-filter" | "-webkit-backdrop-filter" | "text-decoration-line"
-        | "grid-template-columns" | "grid-template-rows" | "-webkit-line-clamp" | "fill"
-        | "animation" | "~animation" | "contain-intrinsic-size" | "container" => "none",
+        "max-width"
+        | "max-height"
+        | "box-shadow"
+        | "contain"
+        | "translate"
+        | "rotate"
+        | "scale"
+        | "filter"
+        | "backdrop-filter"
+        | "-webkit-backdrop-filter"
+        | "text-decoration-line"
+        | "grid-template-columns"
+        | "grid-template-rows"
+        | "-webkit-line-clamp"
+        | "fill"
+        | "animation"
+        | "~animation"
+        | "contain-intrinsic-size"
+        | "container" => "none",
         "opacity" | "flex-shrink" => "1",
         "display" => "block",
         "position" => "static",
@@ -658,10 +738,24 @@ fn initial(name: &str) -> &'static str {
         "border-color" | "stroke" => "currentColor",
         "stroke-linecap" | "stroke-linejoin" => "round",
         "stroke-width" => "2",
-        "color" | "font" | "text-align" | "letter-spacing" | "font-variant-numeric" | "--ring"
-        | "--caret" | "--hint" | "--picked" | "--paint" | "--scrim" | "--edge-x" | "--edge-y" | "white-space" => "inherit",
-        "mix-blend-mode" | "align-items" | "justify-items" | "align-content" | "justify-content"
-        | "word-break" => "normal",
+        "cursor"
+        | "color"
+        | "font"
+        | "text-align"
+        | "letter-spacing"
+        | "font-variant-numeric"
+        | "--ring"
+        | "--caret"
+        | "--hint"
+        | "--picked"
+        | "--paint"
+        | "--scrim"
+        | "--edge-x"
+        | "--edge-y"
+        | "--fade"
+        | "white-space" => "inherit",
+        "mix-blend-mode" | "align-items" | "justify-items" | "align-content"
+        | "justify-content" | "word-break" => "normal",
         "transform-origin" => "50%",
         "object-fit" => "cover",
         "container-type" => "normal",

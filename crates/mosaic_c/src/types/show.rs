@@ -20,7 +20,9 @@ impl Cx<'_> {
             Repr::Int(IntTy::U64) => format!("MOS_EXTEND(to, MOS_U({place}))"),
             Repr::Int(_) | Repr::Case { .. } => format!("MOS_EXTEND(to, MOS_I({place}))"),
             Repr::F32 | Repr::F64 => {
-                format!("({place} == 0 && 1 / {place} < 0 ? MOS_EXTEND(to, MOS_C('-'), MOS_C('0')) : MOS_EXTEND(to, MOS_F({place})))")
+                format!(
+                    "({place} == 0 && 1 / {place} < 0 ? MOS_EXTEND(to, MOS_C('-'), MOS_C('0')) : MOS_EXTEND(to, MOS_F({place})))"
+                )
             }
             Repr::Char | Repr::Color => format!("MOS_EXTEND(to, MOS_C('#'), MOS_U({place}))"),
             Repr::Str => format!("MOS_EXTEND(to, MOS_C('\"'), MOS_S({place}), MOS_C('\"'))"),
@@ -43,16 +45,26 @@ impl Cx<'_> {
                 text.push_str(&put(if is_set { '{' } else { '[' }));
                 let item = self.show_place(needs, *of, if is_set { "e->key" } else { "*e" });
                 if is_set {
-                    _ = writeln!(text, "  MOS_ENTRIES({}, e, *x) {{\n    {item}, MOS_EXTEND(to, MOS_C(','));\n  }}", layout.name);
+                    _ = writeln!(
+                        text,
+                        "  MOS_ENTRIES({}, e, *x) {{\n    {item}, MOS_EXTEND(to, MOS_C(','));\n  }}",
+                        layout.name
+                    );
                 } else {
                     let of = self.layouts.name(*of);
-                    _ = writeln!(text, "  MOS_EACH({of}, e, *x) {{\n    {item}, MOS_EXTEND(to, MOS_C(','));\n  }}");
+                    _ = writeln!(
+                        text,
+                        "  MOS_EACH({of}, e, *x) {{\n    {item}, MOS_EXTEND(to, MOS_C(','));\n  }}"
+                    );
                 }
                 text.push_str(&put(if is_set { '}' } else { ']' }));
             }
             Repr::Map(k, v) => {
                 text.push_str(&put('{'));
-                let (k, v) = (self.show_place(needs, *k, "e->key"), self.show_place(needs, *v, "e->value"));
+                let (k, v) = (
+                    self.show_place(needs, *k, "e->key"),
+                    self.show_place(needs, *v, "e->value"),
+                );
                 _ = writeln!(
                     text,
                     "  MOS_ENTRIES({}, e, *x) {{\n    {k}, MOS_EXTEND(to, MOS_C(':')), {v}, MOS_EXTEND(to, MOS_C(','));\n  }}",
@@ -60,11 +72,21 @@ impl Cx<'_> {
                 );
                 text.push_str(&put('}'));
             }
-            Repr::Fn { .. } | Repr::Handle(_) | Repr::Image | Repr::Foreign(_) | Repr::View | Repr::OptView | Repr::Lanes(_) => {
+            Repr::Fn { .. }
+            | Repr::Handle(_)
+            | Repr::Image
+            | Repr::Foreign(_)
+            | Repr::View
+            | Repr::OptView
+            | Repr::Lanes(_) => {
                 text.push_str("  MOS_UNUSED(x);\n");
                 text.push_str(&put('?'));
             }
-            Repr::OptBool | Repr::OptCase { .. } | Repr::OptPointer(_) | Repr::OptBox(_) | Repr::Opt(_) => {
+            Repr::OptBool
+            | Repr::OptCase { .. }
+            | Repr::OptPointer(_)
+            | Repr::OptBox(_)
+            | Repr::Opt(_) => {
                 let (of, place) = match (&layout.repr, self.program.types.get(ty)) {
                     (Repr::OptBox(of), _) => (*of, "(*x)->value"),
                     (Repr::Opt(of), _) => (*of, "x->value"),
@@ -77,12 +99,22 @@ impl Cx<'_> {
             }
             _ => match self.places(ty) {
                 Places::Cases(cases) => {
-                    text.push_str("  MOS_EXTEND(to, MOS_C('.'), MOS_I(x->tag));\n  switch (x->tag) {\n");
+                    text.push_str(
+                        "  MOS_EXTEND(to, MOS_C('.'), MOS_I(x->tag));\n  switch (x->tag) {\n",
+                    );
                     for (case, parts) in cases {
                         _ = writeln!(text, "    case {case}:");
                         for part in parts {
-                            let place = if part.boxed.is_some() { format!("{}->value", part.place) } else { part.place };
-                            _ = writeln!(text, "      MOS_EXTEND(to, MOS_C('(')), {}, MOS_EXTEND(to, MOS_C(')'));", self.show_place(needs, part.ty, &place));
+                            let place = if part.boxed.is_some() {
+                                format!("{}->value", part.place)
+                            } else {
+                                part.place
+                            };
+                            _ = writeln!(
+                                text,
+                                "      MOS_EXTEND(to, MOS_C('(')), {}, MOS_EXTEND(to, MOS_C(')'));",
+                                self.show_place(needs, part.ty, &place)
+                            );
                         }
                         text.push_str("      break;\n");
                     }
@@ -91,7 +123,11 @@ impl Cx<'_> {
                 Places::All(places) => {
                     text.push_str(&put('('));
                     for (ty, place) in places {
-                        _ = writeln!(text, "  {}, MOS_EXTEND(to, MOS_C(','));", self.show_place(needs, ty, &place));
+                        _ = writeln!(
+                            text,
+                            "  {}, MOS_EXTEND(to, MOS_C(','));",
+                            self.show_place(needs, ty, &place)
+                        );
                     }
                     text.push_str("  MOS_UNUSED(x);\n");
                     text.push_str(&put(')'));

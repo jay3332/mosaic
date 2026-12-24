@@ -361,8 +361,8 @@ fn pixel(
     // One color can be declared transparent.
     let hidden = |n: usize| {
         alpha.is_some_and(|key| {
-            let mut channels = key.chunks_exact(2).take(n).enumerate();
-            key.len() >= 2 * n && channels.all(|(i, k)| u16::from_be_bytes([k[0], k[1]]) == raw(i))
+            let mut channels = key.as_chunks::<2>().0.iter().take(n).enumerate();
+            key.len() >= 2 * n && channels.all(|(i, k)| u16::from_be_bytes(*k) == raw(i))
         })
     };
     let opacity = |n: usize| if hidden(n) { 0 } else { 255 };

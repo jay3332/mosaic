@@ -1,0 +1,432 @@
+//! What can be done about something: fixes of mistakes, and changes that keep the meaning.
+
+use std::sync::Arc;
+
+use mosaic_base::json::Json;
+use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, obj};
+use mosaic_ir::TypeTable;
+use mosaic_syntax::ast::{Call, Expr, ExprKind, ItemKind, MemberKind, StmtKind};
+use mosaic_syntax::format::format_range;
+
+use crate::analysis::Analysis;
+use crate::formatting::edits;
+use crate::hints::can_be_written;
+use crate::protocol::{Problem, Reply, read_range, text_edit};
+use crate::question::Question;
+use crate::rename::workspace_edit;
+use crate::walk::{Node, parts, path_to, visit};
+
+/// The kinds of actions, as the protocol names them.
+pub const KINDS: &[&str] = &[
+    "quickfix",
+    "refactor.rewrite",
+    "source.organizeImports",
+    "source.fixAll",
+];
+
+/// Containers that a view can be put into.
+const CONTAINERS: &[&str] = &["Row", "Column", "Box"];
+
+/// Answers `textDocument/codeAction`.
+pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
+    let within = question.span()?;
+    let mut actions = Actions {
+        question,
+        analysis,
+        out: Vec::new(),
+    };
+    let only = question.params.at("context.only").and_then(Json::as_arr);
+    let is_wanted = |kind: &str| {
+        only.is_none_or(|only| {
+            let mut only = only.iter().filter_map(Json::as_str);
+            // `refactor` also asks for `refactor.rewrite`.
+            only.any(|only| {
+                let rest = kind.strip_prefix(only);
+                only.is_empty() || rest.is_some_and(|r| r.is_empty() || r.starts_with('.'))
+            })
+        })
+    };
+    if is_wanted("quickfix") {
+        actions.fixes(within);
+    }
+    if is_wanted("refactor.rewrite") {
+        actions.changes(within);
+    }
+    // These are for commands of an editor, not for its list.
+    if only.is_some() && is_wanted("source.organizeImports") {
+        actions.imports()?;
+    }
+    if only.is_some() && is_wanted("source.fixAll") {
+        actions.fix_all();
+    }
+    Ok(actions.out.into())
+}
+
+struct Actions<'a> {
+    question: &'a Question<'a>,
+    analysis: &'a Analysis,
+    out: Vec<Json>,
+}
+
+impl Actions<'_> {
+    fn own_diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
+        let file = self.question.file();
+        let all = self.analysis.checked.diagnostics.iter();
+        all.filter(move |diagnostic| diagnostic.span.file == file)
+    }
+
+    fn add(&mut self, title: &str, kind: &str, edit: Json, more: Vec<(&str, Json)>) {
+        let mut action = obj! { "title" => title, "kind" => kind, "edit" => edit };
+        if let Json::Obj(fields) = &mut action {
+            fields.extend(more.into_iter().map(|(key, value)| (key.to_owned(), value)));
+        }
+        self.out.push(action);
+    }
+
+    /// The changes of one file, which is that of the question.
+    fn here(&self, edits: Vec<Json>) -> Json {
+        let uri = self
+            .question
+            .packages
+            .uri(self.question.package(), self.question.file());
+        workspace_edit(uri.map(|uri| (uri, edits)).into_iter())
+    }
+
+    fn fixes(&mut self, within: Span) {
+        let touches = |d: &&Diagnostic| d.span.start <= within.end && within.start <= d.span.end;
+        let found: Vec<Diagnostic> = self.own_diagnostics().filter(touches).cloned().collect();
+        let shown = self.question.params.at("context.diagnostics");
+        let shown = shown.and_then(Json::as_arr).unwrap_or_default();
+        for diagnostic in &found {
+            let about = shown.iter().filter(|shown| {
+                shown.get("code").and_then(Json::as_str) == Some(diagnostic.code)
+                    && shown.get("range").is_some_and(|range| {
+                        let file = self.question.source();
+                        read_range(range, file, diagnostic.span.file) == Ok(diagnostic.span)
+                    })
+            });
+            let about: Vec<Json> = about.cloned().collect();
+            for (i, fix) in diagnostic.fixes.iter().enumerate() {
+                let Some(edit) = self.edit_of(fix) else {
+                    continue;
+                };
+                let mut more = vec![("diagnostics", about.clone().into())];
+                if i == 0 && fix.status != FixStatus::Likely {
+                    more.push(("isPreferred", true.into()));
+                }
+                self.add(&capital(&fix.title), "quickfix", edit, more);
+            }
+        }
+    }
+
+    /// The changes of a fix. `None` if some are in files that nobody should change.
+    fn edit_of(&self, fix: &Fix) -> Option<Json> {
+        let package = self.question.package();
+        let mut files: Vec<(mosaic_base::FileId, Vec<Json>)> = Vec::new();
+        for Edit { span, text } in &fix.edits {
+            if !package.can_edit(span.file) {
+                return None;
+            }
+            let edit = text_edit(self.question.project.sources().file(span.file), *span, text);
+            match files.iter_mut().find(|(file, _)| *file == span.file) {
+                Some((_, edits)) => edits.push(edit),
+                None => files.push((span.file, vec![edit])),
+            }
+        }
+        let files: Option<Vec<_>> = files
+            .into_iter()
+            .map(|(file, edits)| Some((self.question.packages.uri(package, file)?, edits)))
+            .collect();
+        Some(workspace_edit(files?.into_iter()))
+    }
+
+    /// All fixes that surely keep the meaning, at once.
+    fn fix_all(&mut self) {
+        let file = self.question.file();
+        let safe = self.own_diagnostics().filter_map(|diagnostic| {
+            let fix = diagnostic.fixes.first()?;
+            let is_here = fix.edits.iter().all(|edit| edit.span.file == file);
+            (fix.status != FixStatus::Likely && is_here).then_some(&fix.edits)
+        });
+        let mut all: Vec<&Edit> = Vec::new();
+        for edits in safe {
+            // What overlaps waits for the next time.
+            let is_free = edits.iter().all(|edit| {
+                all.iter().all(|other| {
+                    edit.span.end < other.span.start || other.span.end < edit.span.start
+                })
+            });
+            if is_free {
+                all.extend(edits);
+            }
+        }
+        all.sort_by_key(|edit| edit.span.start);
+        if !all.is_empty() {
+            let file = self.question.source();
+            let edits = all
+                .iter()
+                .map(|edit| text_edit(file, edit.span, &edit.text));
+            let edit = self.here(edits.collect());
+            self.add(
+                "Fix everything that is safe to fix",
+                "source.fixAll",
+                edit,
+                Vec::new(),
+            );
+        }
+    }
+
+    /// Takes out imports that nothing uses, joins those of the same module and sorts them.
+    fn imports(&mut self) -> Result<(), Problem> {
+        let mut unused: Vec<&Edit> = self
+            .own_diagnostics()
+            .filter(|diagnostic| diagnostic.code == "import.unused")
+            .filter_map(|diagnostic| Some(&diagnostic.fixes.first()?.edits))
+            .flatten()
+            .collect();
+        unused.sort_by_key(|edit| edit.span.start);
+        let old = self.question.text();
+        let mut text = String::with_capacity(old.len());
+        let mut done = 0;
+        for edit in unused {
+            let start = edit.span.start as usize;
+            if start >= done {
+                text.push_str(&old[done..start]);
+                text.push_str(&edit.text);
+                done = edit.span.end as usize;
+            }
+        }
+        text.push_str(&old[done..]);
+        let parsed = mosaic_syntax::parse(self.question.file(), &text);
+        let imports = parsed.module.items.iter();
+        let mut imports = imports.filter(|item| matches!(item.kind, ItemKind::Import(_)));
+        if let Some(first) = imports.next() {
+            let last = imports.next_back().unwrap_or(first);
+            if let Ok(Some(edit)) = format_range(&text, first.span.start..last.span.end) {
+                let (start, end) = (edit.span.start as usize, edit.span.end as usize);
+                text.replace_range(start..end, &edit.text);
+            }
+        }
+        self.question.go_on()?;
+        if let Json::Arr(edits) = edits(self.question, &text)
+            && !edits.is_empty()
+        {
+            let edit = self.here(edits);
+            self.add(
+                "Sort the imports",
+                "source.organizeImports",
+                edit,
+                Vec::new(),
+            );
+        }
+        Ok(())
+    }
+
+    /// Changes of what is selected or under the cursor.
+    fn changes(&mut self, within: Span) {
+        self.write_type(within);
+        self.views(within);
+    }
+
+    /// Writes down the type of a variable or member.
+    fn write_type(&mut self, within: Span) {
+        let mut names: Vec<Span> = Vec::new();
+        visit(&self.question.parsed().module, &mut |node| match node {
+            Node::Stmt(stmt) => {
+                if let StmtKind::Let {
+                    pattern, ty: None, ..
+                } = &stmt.kind
+                {
+                    names.extend(Node::Pattern(pattern).name().map(|(_, span)| span));
+                }
+            }
+            Node::Member(member) => {
+                if let MemberKind::State(decl) | MemberKind::Computed { decl, .. } = &member.kind
+                    && decl.ty.is_none()
+                {
+                    names.push(decl.name.span);
+                }
+            }
+            Node::Item(item) => {
+                if let ItemKind::Const(decl) = &item.kind
+                    && decl.ty.is_none()
+                {
+                    names.push(decl.name.span);
+                }
+            }
+            _ => {}
+        });
+        let mut names = names.into_iter();
+        let name = names.find(|name| name.start <= within.start && within.end <= name.end);
+        let found = name.and_then(|name| {
+            let id = self.analysis.index().definition_at(name.file, name.start)?;
+            Some((name, self.analysis.type_of(id)?))
+        });
+        if let Some((name, ty)) = found
+            && can_be_written(self.analysis, ty)
+        {
+            let ty = self.analysis.show(ty);
+            let edit = text_edit(self.question.source(), name.at_end(), &format!(": {ty}"));
+            let edit = self.here(vec![edit]);
+            let title = format!("Write the type of `{}`", self.analysis.text(name));
+            self.add(&title, "refactor.rewrite", edit, Vec::new());
+        }
+    }
+
+    /// Puts a view into a container, or takes one away.
+    fn views(&mut self, within: Span) {
+        let question = self.question;
+        let Some((view, call)) = view_at(question, self.analysis, within) else {
+            return;
+        };
+        let file = self.question.source();
+        let text = self.analysis.text(view.span);
+        let start = file.line_start(file.line_index(view.span.start));
+        let before = &self.question.text()[start as usize..view.span.start as usize];
+        // Only a view with nothing before it on its line can go into lines of its own.
+        let indent: String = before.chars().take_while(|c| c.is_whitespace()).collect();
+        let is_alone = before.trim().is_empty();
+        let more = self.deeper(view.span);
+        for container in CONTAINERS {
+            let new = match is_alone && !more.is_empty_in(text) {
+                true => {
+                    let inside = more.shift(text, 2);
+                    format!("{container} {{\n{indent}  {inside}\n{indent}}}")
+                }
+                false => format!("{container} {{ {text} }}"),
+            };
+            let edit = self.here(vec![text_edit(file, view.span, &new)]);
+            let title = format!("Put `{}` into a `{container}`", callee(call));
+            self.add(&title, "refactor.rewrite", edit, Vec::new());
+        }
+        let Some(children) = &call.children else {
+            return;
+        };
+        if let (Some(first), Some(last)) = (children.stmts.first(), children.stmts.last())
+            && (children.stmts.len() == 1 || has_room(question, view, call))
+        {
+            let inside = first.span.to(last.span);
+            let old = self.analysis.text(inside);
+            let shift = i64::from(self.column(view.span)) - i64::from(self.column(first.span));
+            let new = self.deeper(inside).shift(old, shift);
+            let edit = self.here(vec![text_edit(file, view.span, &new)]);
+            let title = format!("Take away `{}` around its children", callee(call));
+            self.add(&title, "refactor.rewrite", edit, Vec::new());
+        }
+    }
+
+    fn column(&self, span: Span) -> u32 {
+        let file = self.question.source();
+        span.start - file.line_start(file.line_index(span.start))
+    }
+
+    /// The lines of a part of the source whose spaces mean nothing.
+    fn deeper(&self, span: Span) -> Lines {
+        let file = self.question.source();
+        let (first, last) = (file.line_index(span.start), file.line_index(span.end));
+        let tokens = &self.question.parsed().tokens;
+        let free = (first + 1..=last).map(|line| {
+            let start = file.line_start(line);
+            // Not inside of a text with several lines.
+            let at = tokens.partition_point(|token| token.span.end <= start);
+            tokens.get(at).is_none_or(|token| token.span.start >= start)
+        });
+        Lines(free.collect())
+    }
+}
+
+/// The innermost view whose name is at a place, or that is selected.
+fn view_at<'a>(
+    question: &'a Question,
+    analysis: &Analysis,
+    within: Span,
+) -> Option<(&'a Expr, &'a Call)> {
+    let mut found = None;
+    let mut todo: Vec<Node> = Vec::new();
+    todo.extend(question.parsed().module.items.iter().map(Node::Item));
+    while let Some(node) = todo.pop() {
+        if let Node::Expr(expr) = node
+            && let ExprKind::Call(call) = &expr.kind
+        {
+            let name = call.callee.span;
+            let is_named = name.start <= within.start && within.end <= name.end;
+            let is_view = analysis.index().type_of(expr.span) == Some(TypeTable::VIEW);
+            if (is_named || expr.span == within) && is_view {
+                found = Some((expr, &**call));
+            }
+        }
+        parts(node, &mut |part| {
+            let is_around = |s: Span| s.start <= within.start && within.end <= s.end;
+            if part.span().is_none_or(is_around) {
+                todo.push(part);
+            }
+        });
+    }
+    found
+}
+
+/// Whether several views can stand in the place of one: it is among the children of another.
+fn has_room(question: &Question, view: &Expr, call: &Call) -> bool {
+    let name = Node::Expr(&call.callee).name().map(|(_, span)| span);
+    let path = name.and_then(|name| path_to(&question.parsed().module, name));
+    let path = path.unwrap_or_default();
+    let mut above = path.iter().rev();
+    above.find(|node| matches!(node, Node::Expr(e) if e.span == view.span));
+    let around = above.find_map(|node| match node {
+        Node::Expr(e) => match e.kind {
+            ExprKind::Call(_) => Some(true),
+            ExprKind::If(_) | ExprKind::Match(_) | ExprKind::Block(_) => None,
+            _ => Some(false),
+        },
+        Node::Member(_) | Node::Func(_) | Node::Item(_) | Node::Arg(_) => Some(false),
+        _ => None,
+    });
+    around == Some(true)
+}
+
+/// Which lines after the first one can be moved.
+struct Lines(Vec<bool>);
+
+impl Lines {
+    /// Whether a text has nothing that lines of its own would help.
+    fn is_empty_in(&self, text: &str) -> bool {
+        self.0.is_empty() && text.len() < 40
+    }
+
+    /// Moves lines to the right, or to the left with a negative number.
+    fn shift(&self, text: &str, by: i64) -> String {
+        let mut out = String::with_capacity(text.len());
+        for (i, line) in text.split('\n').enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            let is_free = i > 0 && self.0.get(i - 1).copied().unwrap_or(true);
+            if !is_free || line.trim().is_empty() {
+                out.push_str(line);
+            } else if by >= 0 {
+                out.push_str(&" ".repeat(by as usize));
+                out.push_str(line);
+            } else {
+                let spaces = line.len() - line.trim_start_matches(' ').len();
+                out.push_str(&line[spaces.min(by.unsigned_abs() as usize)..]);
+            }
+        }
+        out
+    }
+}
+
+fn callee(call: &Call) -> &str {
+    match &call.callee.kind {
+        ExprKind::Name(name) => name.as_str(),
+        ExprKind::Member { name, .. } => name.name.as_str(),
+        _ => "it",
+    }
+}
+
+fn capital(title: &str) -> String {
+    let mut chars = title.chars();
+    match chars.next() {
+        Some(first) => first.to_uppercase().chain(chars).collect(),
+        None => String::new(),
+    }
+}

@@ -109,7 +109,8 @@ impl Machine<'_> {
             (IN_LINE, Value::Node(other)) => {
                 let is_layer = self.g.node(id).kind == NodeKind::Layer;
                 let around = self.g.node(*other).kind;
-                if is_layer || !matches!(around, NodeKind::Row | NodeKind::Column | NodeKind::Flow) {
+                if is_layer || !matches!(around, NodeKind::Row | NodeKind::Column | NodeKind::Flow)
+                {
                     return Some(Formula::TRUE);
                 }
                 self.is_inside(id, *other)

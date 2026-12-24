@@ -24,6 +24,51 @@ harfrust = { version = "0.16.2", default-features = false, features = ["std"], o
 # Character classes come from our own tables.
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["std"], optional = true }
 
+# To compare with what the system does. Not part of any program.
+[target.'cfg(target_vendor = "apple")'.dev-dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = [
+    "std",
+    "CFArray",
+    "CFAttributedString",
+    "CFCGTypes",
+    "CFData",
+    "CFDictionary",
+    "CFNumber",
+    "CFPreferences",
+    "CFString",
+    "CFURL",
+] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std",
+    "CGBitmapContext",
+    "CGColorSpace",
+    "CGContext",
+    "CGFont",
+    "CGImage",
+    "CGPath",
+] }
+objc2-core-text = { version = "0.3", default-features = false, features = [
+    "std",
+    "CTDefines",
+    "CTFont",
+    "CTFontDescriptor",
+    "CTFontTraits",
+    "CTLine",
+    "CTRun",
+    "CTStringAttributes",
+    "CTTypesetter",
+    "objc2-core-graphics",
+] }
+
+[[test]]
+name = "core_text"
+harness = false
+required-features = ["shaping"]
+
+[[example]]
+name = "core_text"
+required-features = ["shaping"]
+
 [[test]]
 name = "editing"
 required-features = ["fonts"]

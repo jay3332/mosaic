@@ -106,8 +106,8 @@ func parse(s: string) -> Result<int, string> = if let n = int.parse(s) { .ok(n) 
 func twice(s: string) -> Result<int, Problem> { let n = parse(s)?; return .ok(n * 2) }
 func text(r: Result<int, Problem>) -> string = match r {
   case ok(n) => "${n}"
-  case error(parsing(s)) => s
-  case error(missing(n)) => "missing ${n}"
+  case error(.parsing(s)) => s
+  case error(.missing(n)) => "missing ${n}"
 }
 const t1 = eq(text(twice("4")) + " " + text(twice("x")), "8 bad x")
 

@@ -1,6 +1,6 @@
 # Style
 
-Look comes from the theme through tokens. `mosaic docs tokens` lists all with their values.
+Look comes from the theme through tokens. `mosaic docs tokens` lists them all.
 
 | Group | Tokens |
 |---|---|
@@ -12,11 +12,11 @@ Look comes from the theme through tokens. `mosaic docs tokens` lists all with th
 | `motion` | `quick settle enter exit page` |
 | `control` | `small height large icon` |
 
-**Pairs are safe.** `on_x` is readable on `x`, and every `text*` on every `surface*`, in light and dark. The compiler checks it for your own colors too. Other combinations are up to you, and `mosaic tree` reports the ones that can't be read.
+**Pairs are safe.** `on_x` is readable on `x`, and every `text*` on every `surface*`, in light and dark, also with your own colors. `mosaic tree` reports other combinations that can't be read.
 
 ## A theme
 
-Change the look with a few knobs instead of listing colors:
+A few knobs change the look:
 
 ```mosaic
 theme Orchard {
@@ -38,8 +38,7 @@ app Garden {
 }
 ```
 
-Set single tokens where the knobs aren't enough: `color { accent = oklch(0.62, 0.19, 30.0) }`. Everything made from a token follows it.
-Add your own: `space { gutter: px = 20px }`, then `space.gutter`.
+Single tokens can be set too, `color { accent = oklch(0.62, 0.19, 30.0) }`, and everything made from them follows. Add your own with `space { gutter: px = 20px }`, then `space.gutter`.
 One part of a screen can use another theme: `Column(theme: Orchard.dark) { … }`.
 
 ## States and variants
@@ -60,11 +59,11 @@ component Filter {
 }
 ```
 
-- `when` conditions: `hovered pressed focused focus_visible disabled selected checked`, `self.width < 480px`, `dark`, and the component's own properties, joined with `&& || !`.
-- What is written at the call wins over templates, and templates win over the component itself.
-- A style used twice is a template. A structure used twice is a component.
-- Library variants: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
-- `raw` in front of a color or spacing literal says "on purpose". Rare in good code.
+- `when` knows `hovered pressed focused focus_visible disabled selected checked`, `self.width < 480px`, `dark` and the component's properties, joined with `&& || !`.
+- The call wins over templates, and templates win over the component itself.
+- A look used twice is a template. A structure used twice is a component.
+- Of the library: `Button(use Primary)`, `Danger`, `Quiet`, `Small`, `Large`.
+- `raw` in front of a color or spacing literal says "on purpose". Look for a token first.
 
 ## Motion
 
@@ -81,6 +80,27 @@ component Notice {
 }
 ```
 
-- `animate:` moves changes of this view's own size, place and look. `enter:` and `exit:` are for views that come and go: `.fade .slide_up .slide_down .grow .expand`.
-- Short for answers to the pointer (`motion.quick`), springs for things that move (`motion.settle`). Lists: `enter: .slide_up.after(30ms * index)` for the first few items only.
+- `animate:` moves changes of this view's own size, place and look, `enter:` and `exit:` views that come and go: `.fade .slide_up .slide_down .grow .expand`.
+- `motion.quick` for answers to the pointer, `motion.settle`, a spring, for things that move. Lists: `enter: .slide_up.after(30ms * index)` for the first few items only.
 - `Transition(…, repeats: .forever)` runs without any code. People who prefer less motion automatically get none.
+- What follows the pointer has `animate: if dragging { .instant } else { motion.settle }`, and glides when the finger lets go.
+- `animate`, `enter` and `exit` have one motion for everything. Two speeds need two views, one in the other, and the inner one says `with_parent: true` in its `exit`.
+
+## Drawing
+
+A `draw` paints what views can't show, and is used like a component. `mosaic docs Canvas` lists what it can paint.
+
+```mosaic
+/// A ring that fills up.
+draw Ring(part: Ratio, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let line = Stroke(4px, tint, cap: .round)
+    canvas.arc(center: size.center, radius: size.shortest / 2 - 2px, start: -90deg, sweep: 360deg * part, stroke: line)
+  }
+}
+
+component Upload {
+  property part: Ratio
+  Ring(part: part, tint: color.accent, size: 48px, label: "Uploading")
+}
+```

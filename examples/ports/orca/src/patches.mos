@@ -1,0 +1,228 @@
+//! Small patches, and what becomes of them. Each operator has at least one, with what it does at the edges.
+
+import client.{after, opened}
+
+/// The letter in one cell after each of some frames. Without a place, below the second letter.
+func series(patch: string, frames: int, x: int = 1, y: int = 1) -> string {
+  var client = opened(patch)
+  var out = ""
+  for _ in 0..<frames {
+    client.run()
+    out += "${client.orca.glyph_at(x, y) ?? ' '}"
+  }
+  return out
+}
+
+/// The second row after one frame of a patch with one row.
+func below(patch: string) -> string = after("$patch\n${".".repeated(patch.count)}").lines()[1]
+
+test "A adds" {
+  expect below("1A2") == ".3." && below("zA1") == ".0." && below(".A.") == ".0."
+  // The letter to the right decides about capitals.
+  expect below("aA1") == ".b." && below("1Aa") == ".b." && below("1AA") == ".B."
+}
+
+test "B gives the distance" {
+  expect below("2B5") == ".3." && below("5B2") == ".3." && below("3BD") == ".A."
+}
+
+test "C counts frames" {
+  expect series("1C4\n...", 6) == "012301"
+  expect series(".C4\n...", 5) == "01230"
+  expect series("2C4\n...", 9) == "001122330"
+  expect series("1C.\n...", 3) == "..."
+}
+
+test "D bangs" {
+  expect series("1D4\n...", 9) == "*...*...*"
+  expect series("2D2\n...", 5) == "*...*"
+  expect series(".D1\n...", 3) == "***"
+}
+
+test "E, N, S and W move, and bang at a wall" {
+  expect series("E..", 4, x: 2, y: 0) == ".E*."
+  expect after("E.1") == ".E1" && after("E.1", 2) == ".*1" && after("E.1", 3) == "..1"
+  expect after("..W") == ".W." && after("S\n.\n.") == ".\nS\n." && after(".\n.\nN") == ".\nN\n."
+  // Small ones wait for a bang, and stay small.
+  expect after("e..\n...") == "e..\n..." && after("D1.\n.e.\n...") == "D1.\n*.e\n..."
+}
+
+test "F compares letters" {
+  expect below("1F1") == ".*." && below("1F2") == "..." && below("aFA") == "..." && below(".F.") == ".*."
+  // A place outside isn't a free cell.
+  expect after("F.\n..") == "F.\n.."
+}
+
+test "G writes with an offset" {
+  expect after("..2Gab\n......") == "..2Gab\n...ab."
+  expect after("112Gab\n......\n......") == "112Gab\n......\n....ab"
+}
+
+test "H holds the letter below" {
+  expect after("H.\nC2\n..") == "H.\nC2\n.." && after("H\nE") == "H\nE"
+}
+
+test "I counts itself" {
+  expect series("1I4\n...", 6) == "123012" && series("3I8\n...", 4) == "3614"
+  expect series("1I.\n...", 2) == "00"
+  expect after("1I4\n.b.") == "1I4\n.0."
+}
+
+test "J and Y carry a letter over their own kind" {
+  expect after("a\nJ\nJ\n.") == "a\nJ\nJ\na"
+  expect after("aYY.") == "aYYa"
+  // A free cell is carried too, and a small one ends a row of capitals.
+  expect after(".\nJ\n3") == ".\nJ\n." && after("aYy.") == "aYa."
+}
+
+test "V keeps letters for one frame, and K reads several" {
+  expect after("aV3..Va\n.......") == "aV3..Va\n.....3."
+  expect after("Va..aV3\n.......") == "Va..aV3\n......."
+  expect after("aV1bV2.2Kab\n...........") == "aV1bV2.2Kab\n.........12"
+  expect after("aV1.3Ka.b\n.........") == "aV1.3Ka.b\n......1.."
+  // In the first column, the name is what is outside of the grid, and nothing is written.
+  expect after("Vq.\n...") == "Vq.\n..."
+}
+
+test "L takes the smaller one, and M multiplies" {
+  expect below("3L5") == ".3." && below("5L3") == ".3." && below(".L3") == ".0."
+  expect below("3M5") == ".f." && below("6M6") == ".0." && below("zMz") == ".1."
+}
+
+test "O reads and X writes somewhere else" {
+  expect after("..O4\n....") == "..O4\n..4."
+  expect after("21O..7\n......\n..") == "21O..7\n......\n......"
+  expect after("20O..7\n......") == "20O..7\n..7..."
+  expect after("01X5\n....\n....") == "01X5\n....\n..5."
+}
+
+test "P and T are a sequencer" {
+  expect after("14Pa\n......") == "14Pa..\n...a.."
+  expect after("54Pa\n......") == "54Pa..\n...a.."
+  expect after("14Tabcd\n.......") == "14Tabcd\n..b...."
+  expect after("54Tabcd\n.......") == "54Tabcd\n..b...."
+  // The letters that T reads don't work by themselves.
+  expect after("04TEEEE\n.......") == "04TEEEE\n..E...."
+}
+
+test "Q brings letters back" {
+  expect after("..2Qab\n......") == "..2Qab\n..ab.."
+  expect after("103Q..abc\n.........") == "103Q..abc\n..ab....."
+}
+
+test "R stays between its two inputs, also turned around" {
+  for seed in 1..40 {
+    let found = after("bRZ\n...", seed: int64(seed) * 7654321).slice(5, 6)
+    expect found >= "B" && found <= "Z"
+  }
+  expect below("4R4") == ".4."
+  let all = (1..200).map(seed => after("3R0\n...", seed: int64(seed) * 7654321).slice(5, 6))
+  expect all.unique().sorted() == ["0", "1", "2", "3"]
+}
+
+test "U bangs in a rhythm" {
+  expect series("3U8\n...", 16) == "*..*..*.*..*..*."
+  expect series("5U8\n...", 8) == "*.*.**.*"
+  expect series("8U8\n...", 4) == "****" && series(".U8\n...", 4) == "...."
+}
+
+test "Z goes to a target step by step" {
+  expect series("1Z4\n...", 6) == "123444" && series("3Z8\n...", 4) == "3688"
+  expect after("2Z1\n.9.", 3) == "2Z1\n.3."
+}
+
+test "a bang lasts for one frame" {
+  expect after("*.") == ".." && after("*a1\n...") == ".a1\n..."
+  expect after("D1.\n.a2\n...") == "D1.\n*a2\n.2."
+}
+
+test "comments hold a line" {
+  expect after("#C4#C4\n......") == "#C4#C4\n....0."
+  expect after("#C4.C4\n......") == "#C4.C4\n......"
+}
+
+test "the patches of the tutorial" {
+  // 6 modulo 4.
+  expect after("1X.\n6I4\n...", 5) == "1X.\n6I4\n.2."
+  // An upper case and a lower case C.
+  expect after("cA1.\n.dAZ\n....") == "cA1.\n.dAZ\n..C."
+  expect after("H..\nCM1\n...") == "H..\nCM1\n.c."
+  // Bangs when something is there.
+  expect after(".L0.\n..F0\n....") == ".L0.\n.0F0\n..*."
+  expect after("3L0.\n..F0\n....") == "3L0.\n.0F0\n..*."
+}
+
+test "D bangs every 24 frames, and small letters are the same numbers" {
+  let bangs = series(".Do\n...", 49).chars().enumerated().filter(pair => pair.1 == '*').map(pair => pair.0)
+  expect bangs == [0, 24, 48]
+}
+
+/// What an operator sends when a bang is beside it, with the ends of notes that take no time.
+func sends(operator: string) -> List<string> {
+  var client = opened("D1\n.$operator")
+  client.run()
+  return client.io.out.map(message => message.text)
+}
+
+test "the messages of the manual" {
+  // The C of the fifth octave on the third channel, and a C sharp on the first one.
+  expect sends(":25C..") == ["92 54 77"] && sends(":04c..") == ["90 49 77"]
+  expect sends(":25Cg4") == ["92 54 7F"] && sends(":25C04") == ["92 54 00"]
+  expect sends("%25C..") == ["92 54 77"]
+  expect sends("!008.") == ["B0 40 1E"] && sends("?008.") == ["E0 00 1E"]
+  expect sends("=1abc.") == ["osc:49162 /1 10 11 12"] && sends("=a123.") == ["osc:49162 /a 1 2 3"]
+  expect sends(";hello.") == ["udp:49161 hello"]
+}
+
+test "a note lasts for 32 frames at most, and is never louder than 127" {
+  var client = opened("1Dz.....\n..:03Czz")
+  for _ in 0..<32 { client.run() }
+  expect client.io.out.map(message => message.text) == ["90 3C 7F"]
+  client.run()
+  expect client.io.out.map(message => message.text) == ["90 3C 7F", "80 3C 7F"]
+}
+
+test "what isn't complete isn't sent" {
+  for text in [
+    ":", ":2", ":25", ":25.", ":.5C", ":2.C", ":254", ":g5C", "%25.", "!.08", "!0.8", "!g08", "?.08", "?0.8",
+    "=.abc",
+  ] {
+    expect sends("$text...") == []
+  }
+  // Without a value, it is 0. A channel that is too high is another one for a bend, and none for the rest.
+  expect sends("!00..") == ["B0 40 00"] && sends("?z08.") == ["EF 00 1E"]
+  expect sends(";.") == ["udp:49161 "] && sends("=1.") == ["osc:49162 /1 "]
+}
+
+test "without a bang nothing is sent" {
+  var client = opened(":03C..\n......")
+  client.run()
+  expect client.io.out == []
+  // Enter sends it.
+  client.enter()
+  expect client.io.out.map(message => message.text) == ["90 3C 77"]
+}
+
+/// Dense patches, with what a model of the original's rules made of them. The model was written separately.
+test "patches from a machine" {
+  expect after(
+    "...l%hg....B..b....C7PH...\nN....8.hK.F..0.....a.%...p\nY6#......7.G...Y=J........\n.6.:i.*Y.DE..9Q..*t..Q..y.\n.K.9.......N.0S5.4.=..5...",
+    7,
+  )
+    == "...l%hg....B..b....C7PH...\n.....8.hK.F0.0.....6.%...p\nY6#......7.....Y=J........\n.6.:i.*Y.DE..9Q..*t..Q..y.\n.K.9....*t..Q..5.4.=..5..."
+  expect after(
+    ".Z!.k4...D5.NN.xI..#.3LCYZ\nI...Gz%....*M.......n.?.2.\nYc.ne:UF.V6.a.!.HL.F.E.3Q.\n..1.5..\$.A..P.A.=.jQw5..*.\n.89...2...G.886LA.oXK.5i#.",
+    7,
+  )
+    == ".Z!.k4...D5....xI..#.3LCYZ\nI0..Gz%....*M...0...n.?.2.\n0c.nz:UF.V6.0.!.HL.F...3Q.\n..1.5..\$.A..P.A.=.j*w5..*.\n.89...2..0G..80LA.oXK.5i#."
+  expect after(
+    "....P%jI.=j.*.dU.K.11.*.0:\no.!*.%3.6C0l9A4D*Cjvn2.=?.\n..P..O.5..7.X.!f.V4E9*bG.p\n..D.k5APP*..5oWGWh....!.f.\nmX...3....?.PIEC.h.*!!uz%A",
+    7,
+  )
+    == "....P%jI.=j...dU.K.11...0:\no.!*%%306C0l9A4*.Cjvn2.=?.\n..P..O.5..7.Xd!f.64.9.bG.p\n....k.APP*..5o.GWh.d..!.f.\nmX...3P...?.PIEC.h**!!uz%A"
+  expect after(
+    "f:8M?.pF*7Y5:*6G;6Iq.g5b;.\n=!=qYM5K*5.jw.2YK3d7P..N.B\ncT.FL*N.0!0U:.G6;Nn1I3.1SK\n.;.*nEi%e7.\$3..Qy6AC..=.VV\n...lBC9.LI#k8..?oQBuKs=?M*",
+    7,
+  )
+    == "f:8M?.pF*7Y7:*6G;6Iq.g5b;.\n=!=qYM5..5.jw.2Y2337P..5.B\ncT.FL*N.0!0U:.G6;Nn1I3...0\n......i%e7.\$3..Qy6AC..=.VV\n...lBC0.LI#k8..CoQIuKs=?M*"
+}

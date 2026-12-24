@@ -13,11 +13,11 @@ use mosaic_base::obj;
 use mosaic_check::package::Loader;
 
 use crate::analysis::{Background, Done, Job};
+use crate::completion::Offered;
 use crate::diagnostics::Published;
 use crate::documents::{self, Document, Place};
 use crate::library::Library;
 use crate::packages::Packages;
-use crate::completion::{Icons, Offered};
 use crate::protocol::{Client, Problem, uri as uri_of};
 use crate::tokens::Colored;
 use crate::{capabilities, requests, transport, uri};
@@ -88,7 +88,6 @@ pub fn serve(input: impl BufRead + Send + 'static, output: impl Write) -> io::Re
         packages: Packages::new(Library::Asked),
         published: Published::default(),
         offered: Offered::default(),
-        icons: Icons::default(),
         colored: Colored::default(),
         sent: 0,
         state: State::New,
@@ -102,7 +101,10 @@ fn listen(mut input: impl BufRead, events: &Sender<Event>, waiting: &Waiting) {
     loop {
         let event = match transport::read(&mut input) {
             Ok(Some(message)) => {
-                if let Some(id) = message.get("id").filter(|_| message.get("method").is_some()) {
+                if let Some(id) = message
+                    .get("id")
+                    .filter(|_| message.get("method").is_some())
+                {
                     waiting.add(id);
                 }
                 // This is heard while the server still works on the request.
@@ -148,7 +150,6 @@ pub(crate) struct Server<W> {
     published: Published,
     /// What completion has offered last.
     pub offered: Offered,
-    pub icons: Icons,
     pub colored: Colored,
     /// How many requests were sent to the client.
     sent: u64,
@@ -274,8 +275,8 @@ impl<W: Write> Server<W> {
                     let error = obj! { "code" => -32002, "message" => "`initialize` comes first" };
                     return self.answer(id, "error", error);
                 }
-                (_, State::Ending) => Err(Problem::Invalid("the server is ending".into())),
-                ("initialize", _) => Err(Problem::Invalid("the server is running".into())),
+                (_, State::Ending) => Err(Problem::Misplaced("the server is ending".into())),
+                ("initialize", _) => Err(Problem::Misplaced("the server is running".into())),
                 _ => requests::reply(self, method, params, &stop),
             }
         };
@@ -359,6 +360,8 @@ impl<W: Write> Server<W> {
                     .ok()
                     .and_then(|uri| self.documents.remove(uri))
                 {
+                    self.published.close(&document.uri);
+                    self.colored.forget(&document.uri);
                     let others: Vec<&Document> = self.documents.values().collect();
                     let gone = self.packages.close(&document, &others);
                     for package in gone {
@@ -413,7 +416,11 @@ impl<W: Write> Server<W> {
                 _ => false,
             })
         };
-        let changed: Vec<_> = uris.iter().filter(is_new).filter_map(|u| uri::to_path(u)).collect();
+        let changed: Vec<_> = uris
+            .iter()
+            .filter(is_new)
+            .filter_map(|u| uri::to_path(u))
+            .collect();
         if changed.is_empty() {
             return;
         }
@@ -435,7 +442,7 @@ impl<W: Write> Server<W> {
             return Ok(());
         }
         let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => "**/{*.mos,mosaic.toml}" }],
+            "watchers" => vec![obj! { "globPattern" => "**/{*.mos,*.mosaic,mosaic.toml}" }],
         };
         let registration = obj! {
             "id" => "mosaic-files",
@@ -449,14 +456,19 @@ impl<W: Write> Server<W> {
     }
 
     fn log(&mut self, message: &str) -> io::Result<()> {
-        self.notify("window/logMessage", obj! { "type" => 1, "message" => message })
+        self.notify(
+            "window/logMessage",
+            obj! { "type" => 1, "message" => message },
+        )
     }
 
     // Checking
 
     /// When the next check is due.
-    fn next_check(&mut self) -> Option<Instant> {
-        let packages = self.packages.iter_mut();
+    fn next_check(&self) -> Option<Instant> {
+        let packages = self.packages.iter();
+        // One that waits for the end of another check is started when that is done.
+        let packages = packages.filter(|p| p.running.is_none() || p.fresh.elapsed() <= OLD);
         packages.filter_map(|p| Some(p.due? + PAUSE)).min()
     }
 
@@ -503,7 +515,11 @@ impl<W: Write> Server<W> {
         let Some(package) = self.packages.numbered(done.package) else {
             return Ok(());
         };
-        if package.running.as_ref().is_some_and(|(c, _)| *c == done.changes) {
+        if package
+            .running
+            .as_ref()
+            .is_some_and(|(c, _)| *c == done.changes)
+        {
             package.running = None;
         }
         let Some(analysis) = done.analysis else {
@@ -511,14 +527,15 @@ impl<W: Write> Server<W> {
         };
         package.set_full(done.changes, analysis);
         let is_current = package.full().is_some();
-        let messages = self.published.update(
-            &self.packages,
-            done.package,
-            &self.documents,
-            &self.client,
-        );
+        // An editor asks about a document again when that has changed, but not when another one has.
+        let is_other = is_current && std::mem::take(&mut package.is_other);
+        let messages =
+            self.published
+                .update(&self.packages, done.package, &self.documents, &self.client);
         self.publish(messages)?;
-        if !is_current {
+        let documents = self.documents.values();
+        let own = documents.filter(|d| self.packages.number_of(d) == Some(done.package));
+        if !is_current || !is_other && own.count() < 2 {
             return Ok(());
         }
         if self.client.refresh_tokens {

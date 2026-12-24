@@ -14,9 +14,10 @@ use super::when::What;
 const CLASSES_OF_RUNTIME: [&str; 6] = ["away", "drag", "g", "e", "leaves", "ad"];
 
 /// Custom properties with a meaning of their own.
-const PROPERTIES: [&str; 28] = [
-    "ring", "caret", "hint", "picked", "scrim", "dir", "paint", "fx", "fy", "fl", "ax", "ay", "ratio", "icon", "span", "in", "col", "n", "gx",
-    "gy", "aw", "ah", "kt", "kb", "ks", "ke", "x", "y",
+const PROPERTIES: [&str; 32] = [
+    "no", "ring", "caret", "hint", "picked", "scrim", "dir", "paint", "edge-x", "edge-y", "fade",
+    "fx", "fy", "fl", "ax", "ay", "ratio", "icon", "span", "in", "col", "n", "gx", "gy", "aw",
+    "ah", "kt", "kb", "ks", "ke", "x", "y",
 ];
 
 /// The names that everything got.
@@ -76,7 +77,9 @@ impl Free {
     fn readable(&mut self, name: &str) -> String {
         let name = kebab(name);
         let mut names = std::iter::once(name.clone()).chain((2..).map(|n| format!("{name}-{n}")));
-        let name = names.find(|name| !self.taken.contains(name)).unwrap_or_default();
+        let name = names
+            .find(|name| !self.taken.contains(name))
+            .unwrap_or_default();
         self.taken.insert(name.clone());
         name
     }
@@ -136,7 +139,10 @@ impl Names {
             })
         };
         for &id in &entries.order {
-            for symbol in entries.all[id].texts().flat_map(|text| symbols.numbers(text)) {
+            for symbol in entries.all[id]
+                .texts()
+                .flat_map(|text| symbols.numbers(text))
+            {
                 let named = match symbols.get(symbol) {
                     Symbol::Class => Named::Entry(id),
                     Symbol::View(view) => {
@@ -186,7 +192,11 @@ impl Names {
                 _ if !dev => free.short(),
                 Named::Entry(id) => free.readable(&view_name(id)),
                 Named::Toggle(id, number) => {
-                    let entry = names.entries.get(&id).cloned().unwrap_or_else(|| view_name(id));
+                    let entry = names
+                        .entries
+                        .get(&id)
+                        .cloned()
+                        .unwrap_or_else(|| view_name(id));
                     let what = toggles(id).nth(number).map(word).unwrap_or_default();
                     free.readable(&format!("{entry}-{what}"))
                 }
@@ -231,7 +241,11 @@ impl Names {
                 Symbol::Keyframes(_) => (&mut animations, "move".into()),
                 _ => (&mut containers, "part".into()),
             };
-            let name = if dev { free.readable(&name) } else { free.short() };
+            let name = if dev {
+                free.readable(&name)
+            } else {
+                free.short()
+            };
             self.others.insert(symbol, name);
         }
     }
@@ -242,10 +256,15 @@ impl Names {
             let entry = &entries.all[id];
             let all_others = entry.others.iter().flat_map(|other| {
                 let set = &entries.all[*other].set;
-                set.iter().filter_map(|set| self.values.get(&(*other, set.clone())))
+                set.iter()
+                    .filter_map(|set| self.values.get(&(*other, set.clone())))
             });
             let mut taken: HashSet<String> = all_others.cloned().collect();
-            for set in entry.set.iter().filter(|set| !entry.inline.contains_key(*set)) {
+            for set in entry
+                .set
+                .iter()
+                .filter(|set| !entry.inline.contains_key(*set))
+            {
                 let SetBy::Value(slot, reading) = set else {
                     continue;
                 };
@@ -259,7 +278,9 @@ impl Names {
                         .chain((2..).map(|n| format!("its-{first}-{n}")));
                     names.find(|name| !taken.contains(name))
                 } else {
-                    (0..).map(|n: u32| n.to_string()).find(|name| !taken.contains(name))
+                    (0..)
+                        .map(|n: u32| n.to_string())
+                        .find(|name| !taken.contains(name))
                 };
                 let name = name.unwrap_or_default();
                 taken.insert(name.clone());
@@ -270,7 +291,10 @@ impl Names {
 
     /// The class that says which view it is.
     fn marker(&self, view: ViewId) -> String {
-        let own = self.views.get(&view).or_else(|| self.entries.get(&self.of[&view]));
+        let own = self
+            .views
+            .get(&view)
+            .or_else(|| self.entries.get(&self.of[&view]));
         own.cloned().unwrap_or_default()
     }
 
@@ -292,9 +316,13 @@ impl Names {
         })
     }
 
-    /// Everything that isn't about a view, by the names, which are in the order of the alphabet.
-    pub fn others(&self) -> BTreeMap<&str, usize> {
-        self.others.iter().map(|(symbol, name)| (name.as_str(), *symbol)).collect()
+    /// Everything that isn't about a view, in the order of the alphabet. A token, an animation and a container can have the same name.
+    pub fn others(&self) -> Vec<(&str, usize)> {
+        let all = self.others.iter();
+        let mut all: Vec<(&str, usize)> =
+            all.map(|(symbol, name)| (name.as_str(), *symbol)).collect();
+        all.sort_unstable();
+        all
     }
 }
 
@@ -330,6 +358,9 @@ mod tests {
         assert_eq!(kebab("2 columns"), "_2-columns");
         assert_eq!(kebab("…"), "view");
         let mut free = Free::new(["row"].into_iter());
-        assert_eq!([free.readable("Row"), free.readable("Row")], ["row-2", "row-3"]);
+        assert_eq!(
+            [free.readable("Row"), free.readable("Row")],
+            ["row-2", "row-3"]
+        );
     }
 }

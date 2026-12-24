@@ -430,6 +430,25 @@ component Name {
 }
 "#,
     ),
+    error(
+        "layout.function",
+        "The layout or drawing has no function that does it",
+        "A `draw` paints with `func paint(canvas: Canvas, size: Size)`, and a `layout` places its children with `func arrange(children: Children, limits: Limits) -> Size`. Without this function, or with another name or other parameters, nothing would be there.",
+        r#"
+draw Bar(part: Ratio, tint: Color) {
+  func painting(canvas: Canvas, size: Size) {
+    canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
+  }
+}
+"#,
+        r#"
+draw Bar(part: Ratio, tint: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    canvas.fill_rect(Rect(0px, 0px, size.width * part, size.height), tint)
+  }
+}
+"#,
+    ),
     warning(
         "layout.overflow",
         "The children can stick out",
@@ -605,6 +624,42 @@ component Count {
 component Count {
   property count: int
   Row { "$count" }
+}
+"#,
+    ),
+    warning(
+        "watch.stops_itself",
+        "A `watch` stops itself",
+        "When the watched value changes, the `watch` starts again, and what is left of the old run stops at its next `await`. If the block changes the value itself and waits after that, it stops itself. Change the value as the last thing, or watch something that the block doesn't change, such as a number that counts what is new.",
+        r#"
+component Search {
+  consume clock
+  state query = ""
+  state shown = ""
+  Column {
+    TextField(label: "Search", value: bind query)
+    Text(shown)
+  }
+  watch query {
+    query = query.trim()
+    await clock.sleep(300ms)
+    shown = query
+  }
+}
+"#,
+        r#"
+component Search {
+  consume clock
+  state query = ""
+  state shown = ""
+  Column {
+    TextField(label: "Search", value: bind query)
+    Text(shown)
+  }
+  watch query {
+    await clock.sleep(300ms)
+    shown = query.trim()
+  }
 }
 "#,
     ),

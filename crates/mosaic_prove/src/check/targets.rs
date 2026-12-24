@@ -6,8 +6,8 @@ use mosaic_abi::{EventId, NodeKind, PropId, Role};
 use mosaic_base::Diagnostic;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Attr, BinaryOp, CompId, CompUse, Const, Expr, ExprKind, HandlerEvent, Node, Program, Theme, UnaryOp,
-    View,
+    Attr, BinaryOp, CompId, CompUse, Const, Expr, ExprKind, HandlerEvent, Node, Program, Theme,
+    UnaryOp, View,
 };
 
 use super::words::px;
@@ -115,7 +115,10 @@ fn is_control_node(node: &Node) -> bool {
     has_role
         || node.kind == NodeKind::TextInput
         || node.attrs.iter().any(|attr| attr.prop == PropId::Href)
-        || node.handlers.iter().any(|h| h.event == HandlerEvent::Scene(EventId::Click))
+        || node
+            .handlers
+            .iter()
+            .any(|h| h.event == HandlerEvent::Scene(EventId::Click))
 }
 
 /// The size that is given, in the theme in which it is largest. `None` if it isn't always the same.
@@ -124,7 +127,10 @@ fn largest(program: &Program, attr: &Attr) -> Option<f64> {
     if program.themes.is_empty() {
         return constant(None, value);
     }
-    let sizes = program.themes.iter().map(|theme| constant(Some(theme), value));
+    let sizes = program
+        .themes
+        .iter()
+        .map(|theme| constant(Some(theme), value));
     sizes.reduce(|a, b| Some(a?.max(b?))).flatten()
 }
 

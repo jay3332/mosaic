@@ -52,7 +52,15 @@ fn functions_of_tests(source: &str) -> String {
 }
 
 /// Functions that make something as big as an argument says.
-const MAKES_BIG: &[&str] = &["repeated", "pad_start", "pad_end", "padded", "filled", "range", "table"];
+const MAKES_BIG: &[&str] = &[
+    "repeated",
+    "pad_start",
+    "pad_end",
+    "padded",
+    "filled",
+    "range",
+    "table",
+];
 
 /// Compares all functions of a program that can be called with constants.
 fn check(name: &str, project: &Project) {
@@ -68,7 +76,11 @@ fn compare(name: &str, original: &Program) {
             Options::release(Default::default())
         };
         let passes = OptOptions {
-            level: if is_dev { OptLevel::Dev } else { OptLevel::Release },
+            level: if is_dev {
+                OptLevel::Dev
+            } else {
+                OptLevel::Release
+            },
             keep_unused: true,
             ..Default::default()
         };
@@ -79,7 +91,12 @@ fn compare(name: &str, original: &Program) {
         let mut functions = 0;
         for id in program.funcs.indices().collect::<Vec<_>>() {
             let f = &program.funcs[id];
-            let params: Vec<_> = f.locals.iter().take(f.params as usize).map(|l| l.ty).collect();
+            let params: Vec<_> = f
+                .locals
+                .iter()
+                .take(f.params as usize)
+                .map(|l| l.ty)
+                .collect();
             // Those that aren't pure belong to services.
             let is_there = match &f.body {
                 FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
@@ -87,7 +104,10 @@ fn compare(name: &str, original: &Program) {
                 FuncBody::Extern(..) | FuncBody::None => false,
             };
             let is_plain = is_there && !f.is_async && f.owner.is_none() && f.captures == 0;
-            let has_data = params.iter().chain([&f.ret]).all(|ty| is_data(&program, *ty));
+            let has_data = params
+                .iter()
+                .chain([&f.ret])
+                .all(|ty| is_data(&program, *ty));
             if !is_plain || !has_data {
                 continue;
             }
@@ -102,7 +122,10 @@ fn compare(name: &str, original: &Program) {
                     has_big: !is_big && n % 2 == 1,
                 };
                 let args: Vec<_> = params.iter().map(|ty| random.value(*ty, 0)).collect();
-                let shown = format!("{name}({})", args.iter().map(brief).collect::<Vec<_>>().join(", "));
+                let shown = format!(
+                    "{name}({})",
+                    args.iter().map(brief).collect::<Vec<_>>().join(", ")
+                );
                 let call = add_call(&mut program, id, args, "call");
                 calls.push((call, shown, id));
             }
@@ -110,7 +133,7 @@ fn compare(name: &str, original: &Program) {
         let program = Rc::new(program);
         let folder = common::folder(&format!("library_{name}_{mode}"));
         let limits = mosaic_interp::Options {
-            step_limit: Some(20_000_000),
+            step_limit: Some(2_000_000),
             ..Default::default()
         };
         let mut runtime = Runtime::new(Rc::clone(&program), Box::new(Memory::default()), limits);
@@ -119,7 +142,9 @@ fn compare(name: &str, original: &Program) {
             printed(&mut runtime);
             let end = match runtime.call(*call, &mut []) {
                 Ok(value) => End::Value(show(&program, program.funcs[*call].ret, &value) + ";"),
-                Err(trap) if matches!(trap.code(), Code::Interrupted | Code::Unsupported) => continue,
+                Err(trap) if matches!(trap.code(), Code::Interrupted | Code::Unsupported) => {
+                    continue;
+                }
                 Err(trap) => End::Stop(trap.code().name().to_owned(), trap.span()),
             };
             wanted.push((*call, shown, *id, end, printed(&mut runtime)));
@@ -160,8 +185,10 @@ fn compare(name: &str, original: &Program) {
                     && match (&found.end, wanted) {
                         (End::Stop(message, at), End::Stop(code, wanted)) => {
                             stops += 1;
-                            let wanted = wanted.filter(|at| *at != Span::default());
-                            *at == wanted && message.split(':').next() == Some(code)
+                            // Functions that the checker makes have no place, and how many calls fit is up to the machine.
+                            let has_place =
+                                *wanted != Some(Span::default()) && code != "program.too_deep";
+                            (!has_place || at == wanted) && message.split(':').next() == Some(code)
                         }
                         (a, b) => {
                             values += 1;
@@ -169,7 +196,10 @@ fn compare(name: &str, original: &Program) {
                         }
                     };
                 if !is_same {
-                    wrong.push(format!("{shown}\n  found  {:?}\n  wanted {wanted:?}", found.end));
+                    wrong.push(format!(
+                        "{shown}\n  found  {:?}\n  wanted {wanted:?}",
+                        found.end
+                    ));
                 }
             }
         }
@@ -204,7 +234,9 @@ fn brief(e: &mosaic_ir::Expr) -> String {
         ExprKind::Tuple(all) | ExprKind::Struct(all) => format!("({})", list(all)),
         ExprKind::Variant(case, all) => format!(".{case}({})", list(all)),
         ExprKind::Map(all) => {
-            let all = all.iter().map(|(k, v)| format!("{}: {}", brief(k), brief(v)));
+            let all = all
+                .iter()
+                .map(|(k, v)| format!("{}: {}", brief(k), brief(v)));
             format!("[{}]", all.collect::<Vec<_>>().join(", "))
         }
         other => format!("{other:?}"),

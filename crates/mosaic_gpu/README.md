@@ -12,6 +12,10 @@ window.paint(width, height, &changed, &mut |p| scene.paint(p))?;  // Err(Lost): 
 
 Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics` does this and goes back to pixels when it doesn't work.
 
+Loading a driver and compiling the shaders can take half a second. `Prepared::new` does both on any thread, and `Gpu::prepared` uses the result, so that
+`mosaic_shell` can open windows with pixels at once and change them when it is done. With Metal the result is the graphics processor itself; with OpenGL it is
+the compiled programs, if the driver gives them away.
+
 ## How it paints
 
 - A `Canvas` only writes down what to paint. Nearly everything is an instance of one rectangle, 48 bytes each, for one shader that computes rounded
@@ -131,7 +135,7 @@ The mean difference over the random pictures is 0.006 of 255 with Mesa, and 0.02
 - Graphics processors blend colors that aren't rounded yet, so that one channel in 40 is off by 1. Mesa rounds them before, as the software renderer does.
 - A line exactly between two pixels may fall on the other one.
 - Corners of shapes hardly larger than a pixel differ by up to 25 of 255.
-- Blurs differ by up to 5 of 255, and by more where a strong one mixes very different colors: both renderers approximate it.
+- Blurs differ by up to 4 of 255: both renderers approximate it.
 
 The only real graphics processor that has run this is that of an M1 Max. The others were llvmpipe, SwiftShader and the simulator of iOS. Look at one from every
 vendor first: gaps between neighboring shapes, text while it
