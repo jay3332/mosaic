@@ -35,7 +35,7 @@ component Header {
 ```
 
 - Push things to the ends with `Spacer()` between them, or `justify: .between`.
-- Rows shrink text, never fixed sizes. Give text in a tight row `overflow: .ellipsis`, and `max_lines: 2` if it may have two.
+- Rows shrink text, never fixed sizes. Give a `Text`, `Heading` or `Link` in a tight row `overflow: .ellipsis`, and `max_lines: 2` if it may have two.
 - A window-sized screen: `Column(width: .fill, height: .fill)` with a fixed header and `Scroll(fill: true) { … }` below.
 - Long text reads best at `max_width: 640px`. `Page(title: …) { … }` does that and the outer padding.
 

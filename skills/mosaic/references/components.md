@@ -15,7 +15,7 @@
 | A setting that acts at once | `Switch` | A switch that needs "Save" |
 | One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining | `Select` |
 | One of up to about 15, one of many | `Select`, `Combobox` | `Select` with 200 entries |
-| A date | `DateField`, `Calendar` | Three number fields |
+| A date, a time of day | `DateField`, `Calendar`, `TimeField` | Number fields |
 | An amount where the exact number doesn't matter | `Slider` | |
 | Several actions behind one button | `MenuButton`, `Menu` with `MenuItem` | |
 | Something needs an answer first | `Dialog` | |

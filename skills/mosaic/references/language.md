@@ -9,7 +9,7 @@ func demo() -> string {
   var names = ["Ana", "Ben"]             // List<string>
   let ages = ["Ana": 31, "Ben": 28]      // Map<string, int>
   names.push("Cleo")
-  for i in 0..<names.count { names[i] = names[i].upper() }   // `for name in names` gives copies
+  for i in names.indices { names[i] = names[i].upper() }   // `for name in names` gives copies
   let age = ages["Ana"] ?? 0             // a map gives an optional
   let first = names.get(9) ?? "nobody"   // names[9] would stop the program
   let point = (3, "three")               // tuple: point.0, point.1
@@ -56,7 +56,7 @@ func first_even(numbers: List<int>) -> int? {
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
 - `text?.count` is `none` when `text` is. `value?` at the end of an expression returns early with the `none` or the error.
 - A value that needs several statements: `run(() => { … return x })`.
-- List tools: `map filter find any all count_where fold sum join sorted sorted(by: x => x.name) reversed take drop enumerated zip grouped min_by unique chunked compact_map`. `mosaic docs List` shows all.
+- List tools: `map filter find any all count_where fold sum join sorted sorted(by: x => x.name) reversed take drop take_while enumerated zip grouped min_by unique chunked compact_map`. `mosaic docs List` shows all.
 
 ## Your own types
 
