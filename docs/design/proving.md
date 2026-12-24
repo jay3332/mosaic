@@ -69,7 +69,7 @@ Images have their declared sizes or unknown natural ones.
 
 **Row, main axis.** With available width *A* after padding, border and gaps, children *i* with base *bᵢ*, limits *loᵢ ≤ hiᵢ*, weight *gᵢ*:
 
-- If the bases within their limits fit, a child that fills has width `clamp(bᵢ + gᵢ·λ)` with one unknown λ ≥ 0 per row, and the sum is exactly *A* unless λ has reached the space that was free at first. This is the same as the engine's freezing loop, because freezing violators only ever moves λ toward its final value. Weights that add up to less than 1 only share that part of the space.
+- If the bases within their limits fit, a child that fills has width `clamp(bᵢ + gᵢ·λ)` with one unknown λ ≥ 0 per row, and the sum is exactly *A* unless λ has reached the space that was free at first. This is the same as the engine's freezing loop, because freezing violators only ever moves λ toward its final value. Weights that add up to less than 1 only share that part of the space. A weight that is a variable makes *gᵢ·λ* a product of two unknowns, of which only limits are known. Three facts about these products are added, since weights are mostly parts of a whole such as `x` and `1.0 - x`: their sum is λ·Σ*gᵢ*, it is λ (within 2⁻²⁰) if the weights are 1 together, and a larger weight gets more.
 - Otherwise shrinking: a child has width `clamp(bᵢ - σ·iᵢ)` with one unknown 0 ≤ σ ≤ 1 per row, where *iᵢ* is the base without padding and border. Its product with an unknown base is a product of two unknowns, see above. Either the sum is *A*, or everything has its least width.
 - Positions are sums. `justify` spreads the rest exactly, since counts are constant (or see lists).
 
@@ -127,7 +127,8 @@ Each turn is run once, symbolically, from a state about which nothing is known. 
 | Something outside changes | Properties, contexts, cells of services, size and theme get any other values that meet the `given`s |
 
 - **Answers at once.** A function of a service may answer before anybody waits. The turn has both ways. A foreign function never does, and neither does `clock`.
-- **Watches and loads** run again until nothing is due, at most 8 rounds. A second start cancels the task of the first. Whether something that a load reads has changed is exact for cells that it reads for sure, and open for the others.
+- **Watches and loads** run again until nothing is due, at most 8 rounds. A second start cancels the task of the first. The inputs of a load are those that `mosaic_ir::text` finds, as for the backends. Which tasks a turn starts and ends is put into a normal form (first all ends, then what is still there), so a load that starts twice in a turn makes no more outcomes than one.
+- **Before the first layout** the size is that of the window. A load or a first value that needs the size, and a `watch` that reads it in such an early turn, make the graph open.
 - **Components inside** are entered like the library's controls: `TextField` is what a person can do with the `TextInput` in it. Their cells have any value of their type at the start of a turn, so an event that they send is one that they could send in some state.
 - What isn't followed (a function that is given away and changes cells, `defer` in a task that is cancelled, several items of a list that appear in one turn) makes the graph *open* where the solver finds that it can happen. With an open graph nothing is *proved* about "never", and the reason is in the answer.
 
@@ -139,13 +140,15 @@ A step from class *A* to *B* is **possible** if the solver finds a state in *A* 
 
 ### Statements
 
-`forall s in self.states`, `exists`, and two of them inside each other are decided class by class, with the statement itself as a formula about the state. So `t.to.count == t.from.count + 1` is exact, although `count` has no end. `s == t.from` compares the values of all cells.
+`forall s in self.states`, `exists`, and two of them inside each other are decided class by class, with the statement itself as a formula about the state. So `t.to.count == t.from.count + 1` is exact, although `count` has no end. `s == t.from` compares the values of all cells. An inner `forall u in self.transitions where u.from == t.to` (or `== t.from`, `== s`) means the turns that can come next, so "a second click does nothing" can be said and is decided from the possible steps.
+
+Outside of a quantifier over time, `count` is the value that the component has now. Inside of one it still is, and not that of `s`: a statement that mixes both, such as `s.count == count`, is *unknown*, and the reason says to write `s.count`.
 
 What the IR of these facts looks like: `s is p` is `SpecStateIs(s, cell, pattern)`, and `s.reaches(p)` is `SpecCall(s, "reaches", [SpecStateIs(s, cell, pattern)])`, a condition about the later state written as one about *s*. In `t.calls(payments.charge)`, the argument is `Closure(f, [])` with the function of the service's interface. In `s.handles(click)`, it is the constant string `"click"`, and `t.event` is a string.
 
 ### Runs
 
-*Refuted* needs a run. The graph only says that there may be one, since a state of a class isn't every state of it. So a search goes from the start with known values: in each step the solver gets the values of all cells, says what a turn makes of them, and chooses what comes from outside with the next class in mind. The way that is shortest in turns comes first; an answer at once counts as a turn, plus a little, because nobody expects it. What it finds is a plan, and `mosaic_interp` runs it in a world that does what the plan says: services with the answers of the plan, a clock, a person who clicks. After each step, calls and cells have to be those of the plan. At the end the assertion is asked again with the values of the run.
+*Refuted* needs a run. The graph only says that there may be one, since a state of a class isn't every state of it. So a search goes from the start with known values: in each step the solver gets the values of all cells, says what a turn makes of them, and chooses what comes from outside with the next class in mind. The way that is shortest in turns comes first; an answer at once counts as a turn, plus a little, because nobody expects it. What it finds is a plan, and `mosaic_interp` runs it in a world that does what the plan says: services with the answers of the plan, a clock, a person who clicks. After each step, calls and cells have to be those of the plan. At the end the assertion is asked again with the values of the run. If it is wrong because of what can come next, the run makes that turn as well.
 
 ```text
 refuted
@@ -193,7 +196,7 @@ The graph is evaluated on columns of 1,024 inputs, with numbers of 32 or 64 bits
 
 1. **Form.** Sums and products are written as polynomials with whole coefficients, also modulo 2ⁿ, in one order. If the condition becomes *false*, the versions are the same calculation.
 2. **Few inputs.** Up to 2²⁴ inputs are tried.
-3. **Circuits.** The condition becomes gates: adders, multipliers, shifts, comparisons, tables. 512 random inputs sort the gates into groups that may be equal. Going from the inputs up, each gate is compared with the first one of its group by a CDCL search (watched literals, first unique implication point, activities, restarts) and replaced by it when they are equal. Then the search looks at the condition itself. Its steps are a list of clauses, each of which follows by unit propagation. `kernel::proof` checks that on its own, against the gates as they were before anything was replaced. Without that, the answer isn't *proved*.
+3. **Circuits.** The condition becomes gates: adders, multipliers, shifts, comparisons, tables. 512 random inputs sort the gates into groups that may be equal. Going from the inputs up, each gate is compared with the first one of its group by a CDCL search (watched literals, first unique implication point, activities, restarts) and replaced by it when they are equal. Then the search looks at the condition itself. Its steps are a list of clauses, each of which follows by unit propagation. `kernel::proof` checks that on its own, against the gates as they were before anything was replaced. Without that, the answer isn't *proved*. The search gives up after a fixed number of steps and not after some time, so the answer doesn't depend on the machine.
 4. **Many inputs.** Up to 2³² inputs are tried.
 
 Operations on floats aren't taken apart in circuits. A result stands for any number, except that equal operands give equal results. So *proved* is right, and an example that uses this freedom fails its run and isn't shown.
@@ -202,11 +205,11 @@ Functions with strings and lists can't be proved this way. For them the solver a
 
 ### Sampling
 
-`verify sampled(n)` tries every combination of the least and the greatest value, zero and one of each number, then values that are mixed from all, small ones, those near the ends and near powers of two. The numbers come from a fixed seed, so the answer is the same each time. Strings and lists are made and run one by one. All other ways to verify start with 4,096 such inputs, because that is where most mistakes show.
+`verify sampled(n)` tries every combination of the least and the greatest value, zero and one of each number (for floats also infinity, NaN, ±0.5, the smallest ones and the limits of integers), then values that are mixed from all, small ones, those near the ends and near powers of two. The numbers come from a fixed seed, so the answer is the same each time. Strings and lists are made and run one by one. All other ways to verify start with 4,096 such inputs, because that is where most mistakes show.
 
 ### Examples
 
-An input that shows a difference is made simpler: each number goes toward zero, and strings and lists lose items, as long as the versions differ. Then both versions are run, and only what comes out of these runs is shown.
+An input that shows a difference is made simpler: each number goes toward zero or loses digits, and strings and lists lose items, as long as the versions differ. Then both versions are run, and only what comes out of these runs is shown.
 
 ## Taking apart
 
@@ -227,7 +230,7 @@ error[spec.refuted]: `Text` sticks out of its `Row` by 23px when `self.width` is
 ```
 
 - Sizes are named with the property whose text has them, not with a variable of the solver. A text from outside is shown as a string that has about this width in a usual font, made of names, words and sentences, and the shortest that still fails.
-- Of the inputs, those are named that decide the answer: an input that can be left out without changing what fails isn't mentioned.
+- Of the inputs, those are named that decide the answer. An input that can go back to the smallest value of its type (0, `false`, an empty text or list) without changing what fails isn't mentioned, and one with that value is only if another value would help: *`TextInput` has no label when `hint` is ""*.
 - A contradiction in the `given`s points at a smallest set of them that excludes each other.
 - *unknown* says at which expression the model gives up, and what to write to help.
 
@@ -235,7 +238,7 @@ error[spec.refuted]: `Text` sticks out of its `Row` by 23px when `self.width` is
 
 ## Fixes
 
-For a refuted layout assertion the prover tries a fixed list of small edits at the views involved, nearest first: `overflow: .ellipsis` for a text, or for all texts of a line; `min_width: 0px`; `width: 200px` → `width: .fill, max_width: 200px`; `height` → `min_height`; `Row` → `Flow`; the next smaller token for `gap` and `pad`; wrapping in `Scroll`. It offers the first two with which the assertion **is proved** and every assertion of the component that was proved before still is, so a fix is never a guess about the component. It says nothing about other components that use this one; `mosaic check` does when it runs again.
+For a refuted layout assertion the prover tries a fixed list of small edits at the views involved, nearest first: `overflow: .ellipsis` for a text, or for all texts of a line; `min_width: 0px`; `width: 200px` → `width: .fill, max_width: 200px`; `height` → `min_height`; `Row` → `Flow`; the next smaller token for `gap` and `pad`; wrapping in `Scroll`. It offers the first two with which the assertion **is proved** and every assertion of the component that was proved before still is, so a fix is never a guess about the component. The second is another remedy than the first, not the same one for the view beside it. It says nothing about other components that use this one; `mosaic check` does when it runs again.
 
 A fix is found on a copy of the IR and written as an edit of the source. `tests/fixes.rs` applies the edits, compiles the result and asks again, so the two can't drift apart. At most 16 edits are tried, with a tenth of the usual number of steps for the solver.
 
@@ -250,7 +253,7 @@ Independent of specs, and cheap because it asks the same model:
 | Labels, required events, exhaustive matches | By the checker, no solver |
 | Contrast of theme pairs | By the checker, exact |
 | Target size of library controls | `access.small_target`: a call that sets a constant size below 24 px. No solver, since the size is in the IR |
-| Lines that overflow | `layout.overflow`, a warning: a child of a `Row`, `Column` or `Flow` sticks out, for widths 320 px to 7680 px and with words of usual length. Only what has an example is reported, never *unknown* |
+| Lines that overflow | `layout.overflow`, a warning: a child of a `Row`, `Column` or `Flow` sticks out, for widths 320 px to 7680 px and with words of usual length. Only what has an example is reported, never *unknown*. After the first finding the same is asked without the line that it is about, up to four times |
 | `mosaic check --strict` | `fits(self)` for each component without a `given` for its width: no child is outside its parent, and no text is cut without a sign, for widths 320 px to 7680 px and any text. *refuted* and *unknown* are errors |
 
 The last two take for granted that what is passed as `children` fits where the component puts it. Whoever passes it is asked as well, with its real size.
@@ -274,8 +277,8 @@ The hash is that of the meaning of the new specs, so an approval ends with the n
 
 ## Testing
 
-- **Containment** (keeps *proved* right): random trees with random styles are laid out by `mosaic_layout`; the resulting boxes, put into the constraints, must satisfy them, for known texts and for texts of unknown width. Random functions run in the reference evaluator of `mosaic_ir`; what they give, change, and where they stop must be among what the model allows. Same for steps against the state graph.
+- **Containment** (keeps *proved* right): random trees with random styles are laid out by `mosaic_layout`; the resulting boxes, put into the constraints, must satisfy them, for known texts and for texts of unknown width. Random functions run in the reference evaluator of `mosaic_ir`; what they give, change, and where they stop must be among what the model allows. For the state graph, hand-made and random components run in `mosaic_interp` with random events, answers and times: every step has to be in the graph, with its calls and cells, and every step that the graph calls certain is made.
 - **Agreement**: a *proved* assertion must hold in random runs of the component (150 per assertion by default, any number on request), and a *refuted* one comes with a replay that fails. Answers about random functions are compared with the reference evaluator.
-- **Precision**: about 180 assertions on hand-made components, each with the answer that a person would give. *unknown* there is a failure, unless a person would say so too.
+- **Precision**: about 370 assertions on 105 hand-made components, each with the answer that a person would give. *unknown* there is a failure, unless a person would say so too.
 - **Kernels**: the simplifying graph, its columns, the normal form, the bits that a part depends on, circuits and the search are each compared with trying all inputs of random calculations. The checker of proofs gets wrong ones. Runs of random functions are compared with the reference evaluator, and the graph for all inputs with single runs. Each function of `Lanes` is compared with the table in the specification. Every kernel of the examples gets mistakes, and each has to be found.
 - **Speed**: `InviteRow` with its five assertions in under 10 ms, any component in the library with `fits` in under 100 ms.

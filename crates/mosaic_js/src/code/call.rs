@@ -59,12 +59,26 @@ impl<'p> Gen<'p> {
     }
 
     /// Calls a function with values that are there already. An async one gives its steps.
-    pub(super) fn call_with(&mut self, id: FuncId, mut args: Vec<js::Expr>, ret: TyId, at: Span) -> js::Expr {
+    pub(super) fn call_with(
+        &mut self,
+        id: FuncId,
+        mut args: Vec<js::Expr>,
+        ret: TyId,
+        at: Span,
+    ) -> js::Expr {
         let func = &self.program.funcs[id];
         match &func.body {
             FuncBody::Intrinsic(name) => {
-                let types: Vec<TyId> = (func.locals.iter().take(args.len()).map(|local| local.ty)).collect();
-                self.intrinsic(name.as_str(), args, &types, ret, super::intrinsics::Known::NOTHING, at)
+                let types: Vec<TyId> =
+                    (func.locals.iter().take(args.len()).map(|local| local.ty)).collect();
+                self.intrinsic(
+                    name.as_str(),
+                    args,
+                    &types,
+                    ret,
+                    super::intrinsics::Known::NOTHING,
+                    at,
+                )
             }
             FuncBody::Kernel(kernel) => {
                 let reference = self.program.kernels[*kernel].reference;

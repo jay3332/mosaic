@@ -468,7 +468,7 @@ fn first_value(m: &mut Machine<'_>, cell: &Own) -> Value {
 }
 
 /// `clock` passes time by itself.
-fn is_clock(program: &Program, method: mosaic_ir::FuncId) -> bool {
+pub(super) fn is_clock(program: &Program, method: mosaic_ir::FuncId) -> bool {
     let mut services = program.services.iter();
     services.any(|service| service.name == "clock" && service.methods.contains(&method))
 }

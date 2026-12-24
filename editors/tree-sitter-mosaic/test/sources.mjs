@@ -32,6 +32,13 @@ export function snippets(path) {
   return found.map(b => ({ line: b.line, text: `${b.lines.join('\n')}\n` }));
 }
 
+/**
+ * Whether the examples of a document, by its path from the root, are Mosaic of today. Reports show mistakes, too, and
+ * designs that nobody has built say so.
+ */
+export const isCurrent = (/** @type {string} */ path) =>
+  !/^docs[\\/]work[\\/]/.test(path) && !readFileSync(join(root, path), 'utf8').includes('nothing is built');
+
 function main(args) {
   const inputs = args.length > 0 ? args.map(a => resolve(a)) : ['std', 'examples', 'docs/design'].map(d => join(root, d));
   const files = inputs.flatMap(path => statSync(path).isDirectory()
@@ -47,6 +54,7 @@ function main(args) {
         labels.set(file, label);
         continue;
       }
+      if (args.length === 0 && !isCurrent(label)) continue;
       for (const { line, text } of snippets(file)) {
         const copy = join(scratch, `${labels.size}.mos`);
         writeFileSync(copy, text);

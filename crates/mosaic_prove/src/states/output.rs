@@ -1,5 +1,6 @@
 //! The state graph for tools: as data, and as text that others draw.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use mosaic_abi::EventId;
@@ -130,6 +131,9 @@ impl StepCause {
     }
 }
 
+/// How often to ask whether a step is certain. Others count as only possible.
+const MOST_QUESTIONS: usize = 4_000;
+
 /// An edge between groups of classes: from, turn, to.
 type Way = (usize, usize, usize);
 
@@ -148,15 +152,26 @@ impl Explored<'_> {
             }
         }
         let mut ways: Vec<(Way, Vec<usize>)> = Vec::new();
+        let mut known: HashMap<Way, usize> = HashMap::new();
         for (index, edge) in self.edges.iter().enumerate() {
             let way = (groups[edge.from], edge.turn, groups[edge.to]);
-            match ways.iter_mut().find(|(known, _)| *known == way) {
-                Some((_, edges)) => edges.push(index),
-                None => ways.push((way, vec![index])),
-            }
+            let at = *known.entry(way).or_insert_with(|| {
+                ways.push((way, Vec::new()));
+                ways.len() - 1
+            });
+            ways[at].1.push(index);
         }
-        let steps = ways.into_iter();
-        let steps = steps.map(|(way, edges)| self.step(way, &edges, &groups)).collect();
+        let mut members = vec![Vec::new(); states.len()];
+        for (class, group) in groups.iter().enumerate() {
+            members[*group].push(class);
+        }
+        let mut questions = 0;
+        let mut steps = Vec::new();
+        for (way, edges) in ways {
+            questions += members[way.0].len();
+            let is_asked = questions <= MOST_QUESTIONS;
+            steps.push(self.step(way, &edges, &groups, &members[way.0], is_asked));
+        }
         let mut starts: Vec<usize> = self.starts.iter().map(|start| groups[*start]).collect();
         starts.sort();
         starts.dedup();
@@ -189,8 +204,15 @@ impl Explored<'_> {
         }
     }
 
-    /// The step that some edges are.
-    fn step(&mut self, (from, turn, to): Way, edges: &[usize], groups: &[usize]) -> Step {
+    /// The step that some edges are. `is_asked` says whether to find out if it is certain for each class that it comes from.
+    fn step(
+        &mut self,
+        (from, turn, to): Way,
+        edges: &[usize],
+        groups: &[usize],
+        members: &[usize],
+        is_asked: bool,
+    ) -> Step {
         let mut step = Step {
             from,
             to,
@@ -200,7 +222,7 @@ impl Explored<'_> {
             calls: Vec::new(),
             at_once: Vec::new(),
             emits: Vec::new(),
-            certain: true,
+            certain: false,
         };
         let known = self.on_edges(turn, edges);
         for done in self.turns.all[turn].acts.clone() {
@@ -224,10 +246,9 @@ impl Explored<'_> {
         }
         step.answers = self.answers(turn, &known);
         let goal: Vec<bool> = groups.iter().map(|group| *group == to).collect();
-        for class in 0..groups.len() {
-            step.certain &= groups[class] != from
-                || self.turn_surely_leads(class, turn, &Goal::Classes(&goal));
-        }
+        let mut from = members.iter();
+        step.certain =
+            is_asked && from.all(|c| self.turn_surely_leads(*c, turn, &Goal::Classes(&goal)));
         step
     }
 

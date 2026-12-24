@@ -35,6 +35,8 @@ for _, name in ipairs({ 'highlights', 'folds', 'indents', 'injections', 'locals'
 end
 
 check('a component folds', vim.treesitter.foldexpr(3), '>1')
+vim.cmd('setlocal foldmethod=expr')
+check('folds show', vim.wait(5000, function() return vim.fn.foldlevel(3) == 1 end, 10), true)
 
 -- Files whose indentation is gone get it back, line by line.
 for _, file in ipairs(vim.fn.globpath(root .. '/examples,' .. root .. '/std', '**/*.mos', false, true)) do

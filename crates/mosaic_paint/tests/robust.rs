@@ -7,6 +7,8 @@ use mosaic_paint::{IRect, Painter, Pixmap, Renderer};
 use random::{Random, draw, things};
 
 const AREA: IRect = IRect::new(0, 0, 80, 64);
+/// Renderers keep memory, and some of these pictures need a lot. After this many, new ones are made.
+const PICTURES: u64 = 400;
 
 fn paint(renderer: &mut Renderer, area: IRect, draw: &dyn Fn(&mut dyn Painter)) -> Pixmap {
     let mut pixmap = Pixmap::new(AREA.width() as u32, AREA.height() as u32);
@@ -18,8 +20,11 @@ fn paint(renderer: &mut Renderer, area: IRect, draw: &dyn Fn(&mut dyn Painter)) 
 #[test]
 fn all_kernels_agree_and_nothing_panics() {
     let things = things();
-    let mut renderers: Vec<Renderer> = Kernels::available().map(Renderer::with_kernels).collect();
+    let mut renderers = Vec::new();
     for seed in 0..4000 {
+        if seed % PICTURES == 0 {
+            renderers = Kernels::available().map(Renderer::with_kernels).collect();
+        }
         let mut expected: Option<Pixmap> = None;
         for renderer in &mut renderers {
             let draw = |p: &mut dyn Painter| draw(p, seed, seed % 2 == 0, true, &things);
@@ -44,6 +49,9 @@ fn parts_equal_the_whole() {
     let things = things();
     let (mut a, mut b) = (Renderer::new(), Renderer::new());
     for seed in 0..3000 {
+        if seed % PICTURES == 0 {
+            (a, b) = (Renderer::new(), Renderer::new());
+        }
         let draw = |p: &mut dyn Painter| draw(p, seed, seed % 4 == 0, false, &things);
         let whole = paint(&mut a, AREA, &draw);
         let mut parts = Pixmap::new(AREA.width() as u32, AREA.height() as u32);

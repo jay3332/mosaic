@@ -12,7 +12,7 @@ default = ["syntax", "check", "interp"]
 # Each one brings in a part of Mosaic to compare. Writing programs needs none of them.
 syntax = ["dep:mosaic_base", "dep:mosaic_syntax"]
 check = ["syntax", "dep:mosaic_check", "dep:mosaic_ir"]
-interp = ["check", "dep:mosaic_interp", "dep:mosaic_abi"]
+interp = ["check", "dep:mosaic_interp", "dep:mosaic_abi", "dep:mosaic_scene"]
 
 [dependencies]
 mosaic_abi = { workspace = true, optional = true }
@@ -20,6 +20,7 @@ mosaic_base = { workspace = true, optional = true }
 mosaic_check = { workspace = true, optional = true }
 mosaic_interp = { path = "../mosaic_interp", optional = true }
 mosaic_ir = { workspace = true, optional = true }
+mosaic_scene = { workspace = true, optional = true }
 mosaic_syntax = { workspace = true, optional = true }
 unicode-ident = "1"
 

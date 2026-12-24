@@ -5,7 +5,7 @@ use std::collections::{BTreeSet, HashMap};
 use super::widths::{NONE, WIDE};
 
 /// A color of a cell.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Color {
     /// Whatever the terminal has.
     #[default]
@@ -232,7 +232,13 @@ impl Emulator {
             for (at, (cell, theirs)) in row.iter_mut().zip(theirs).enumerate() {
                 if at >= end && theirs.text == " " {
                     *cell = theirs.clone();
-                } else if is_xterm && theirs.pen == (Pen { link: theirs.pen.link.clone(), ..Pen::default() }) {
+                } else if is_xterm
+                    && theirs.pen
+                        == (Pen {
+                            link: theirs.pen.link.clone(),
+                            ..Pen::default()
+                        })
+                {
                     cell.pen = theirs.pen.clone();
                 } else if cell.pen.link.is_none() {
                     cell.pen.link.clone_from(&theirs.pen.link);
@@ -703,7 +709,6 @@ impl Emulator {
             (b']', Some(("2", title))) => self.title = title.to_owned(),
             (b']', Some((n, "?"))) => self.asked.push(format!("]{n}")),
             (b']', Some(("52", data))) => match data.split_once(';') {
-                Some((_, "?")) => self.asked.push("]52".into()),
                 Some((_, "?")) => self.asked.push("]52".into()),
                 Some((_, data)) => self.clipboard = decode(data),
                 None => panic!("a broken clipboard"),

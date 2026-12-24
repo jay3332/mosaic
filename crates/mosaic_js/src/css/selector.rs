@@ -25,14 +25,20 @@ pub(crate) struct Selector {
     pub class: String,
     /// More that has to be true of it.
     pub after: String,
-    /// The way to the element: `>*` for each step.
+    /// The way to the element: `>*` for each step. The element for a gradient isn't one of those.
     pub steps: String,
 }
 
 impl Selector {
     /// The text, with everything but the class in `:where()` if it has to be weak.
     pub fn text(&self, is_weak: bool) -> String {
-        let Self { before, class, after, steps, .. } = self;
+        let Self {
+            before,
+            class,
+            after,
+            steps,
+            ..
+        } = self;
         if !is_weak {
             return format!("{before}{class}{after}{steps}");
         }
@@ -86,7 +92,10 @@ pub(crate) fn strength(selector: &str) -> u32 {
                 if chars.get(i) == Some(&'(') {
                     let end = closing(&chars, i, '(', ')');
                     let inside: String = chars[i + 1..end].iter().collect();
-                    let most = super::rules::split_list(&inside).map(strength).max().unwrap_or(0);
+                    let most = super::rules::split_list(&inside)
+                        .map(strength)
+                        .max()
+                        .unwrap_or(0);
                     sum += match name.as_str() {
                         "where" => 0,
                         "is" | "not" | "has" => most,
@@ -147,7 +156,10 @@ impl Said {
     fn text(self) -> String {
         match self {
             Self::Own(text) | Self::Field(_, text) => text,
-            Self::Except(own, inside) => match own.strip_suffix(')').and_then(|own| own.split_once(":not(")) {
+            Self::Except(own, inside) => match own
+                .strip_suffix(')')
+                .and_then(|own| own.split_once(":not("))
+            {
                 Some((state, not)) => format!("{state}:not({not},:has({inside}))"),
                 None => format!("{own}:not(:has({inside}))"),
             },
@@ -216,7 +228,11 @@ pub(crate) struct GroupMeaning {
 fn one_of(mut all: Vec<String>) -> String {
     all.sort();
     all.dedup();
-    if all.len() == 1 { all.remove(0) } else { format!(":is({})", all.join(",")) }
+    if all.len() == 1 {
+        all.remove(0)
+    } else {
+        format!(":is({})", all.join(","))
+    }
 }
 
 impl Selectors<'_, '_, '_> {
@@ -229,7 +245,12 @@ impl Selectors<'_, '_, '_> {
         contexts: Option<&[usize]>,
         switch: SymbolOf<'_>,
     ) -> Vec<Selector> {
-        let all_contexts = &self.cascade.contexts[&self.web.node(view)];
+        let node = self.web.node(view);
+        let all_contexts = &self.cascade.contexts[&node];
+        let mut steps = ">*".repeat(element);
+        if element > 0 && self.cascade.settings[&node].has_helper {
+            steps.replace_range(1..2, ":not(i)");
+        }
         let arounds = match contexts {
             None => vec![String::new()],
             Some(some) => self.arounds(some, all_contexts),
@@ -246,14 +267,18 @@ impl Selectors<'_, '_, '_> {
             };
             for around in &arounds {
                 let mut before = page(all);
-                before += if compound.before.is_empty() { around } else { &compound.before };
+                before += if compound.before.is_empty() {
+                    around
+                } else {
+                    &compound.before
+                };
                 let mut selector = Selector {
                     media: media(all),
                     container: self.container(all),
                     before,
                     class: format!(".{}", self.symbols.mark(Symbol::Class)),
                     after: compound.after.clone(),
-                    steps: ">*".repeat(element),
+                    steps: steps.clone(),
                 };
                 self.shorten(&mut selector, all, switch);
                 if !out.contains(&selector) {
@@ -266,10 +291,15 @@ impl Selectors<'_, '_, '_> {
 
     /// A class that is switched on for this view alone says which view it is.
     fn shorten(&self, selector: &mut Selector, all: &All, switch: SymbolOf<'_>) {
-        let own = all.iter().filter(|term| term.holds).find_map(|term| match &term.fact {
-            Fact::Switch(s) => Some(switch(s)).filter(|s| matches!(s, Symbol::Toggle(Owner::Own, _))),
-            _ => None,
-        });
+        let own = all
+            .iter()
+            .filter(|term| term.holds)
+            .find_map(|term| match &term.fact {
+                Fact::Switch(s) => {
+                    Some(switch(s)).filter(|s| matches!(s, Symbol::Toggle(Owner::Own, _)))
+                }
+                _ => None,
+            });
         if let Some(own) = own {
             let class = format!(".{}", self.symbols.mark(own));
             selector.after = selector.after.replacen(&class, "", 1);
@@ -280,16 +310,21 @@ impl Selectors<'_, '_, '_> {
     /// What only one view has. What calls make of it are other views, which have its classes too.
     fn marker(&self, view: ViewId) -> String {
         let of = |id: ViewId| format!(".{}", self.symbols.mark(Symbol::View(id)));
-        let is_used = |id: ViewId| {
-            self.web.window.contains(&id) || self.web.parents.contains_key(&id)
-        };
+        let is_used =
+            |id: ViewId| self.web.window.contains(&id) || self.web.parents.contains_key(&id);
         let group = &self.web.group[&self.web.node(view)];
-        let more = group.iter().filter(|id| self.web.views[**id].base == Some(view));
+        let more = group
+            .iter()
+            .filter(|id| self.web.views[**id].base == Some(view));
         let more: Vec<String> = more
             .filter(|id| is_used(**id) || self.web.views.iter().any(|v| v.base == Some(**id)))
             .map(|id| of(*id))
             .collect();
-        let not = if more.is_empty() { String::new() } else { format!(":not({})", more.join(",")) };
+        let not = if more.is_empty() {
+            String::new()
+        } else {
+            format!(":not({})", more.join(","))
+        };
         of(view) + &not
     }
 
@@ -318,7 +353,11 @@ impl Selectors<'_, '_, '_> {
                 | Fact::Page(_) => continue,
                 Fact::Around(attribute) => {
                     let list = format!("{attribute},{attribute} *");
-                    out.after += &if term.holds { format!(":is({list})") } else { format!(":not({list})") };
+                    out.after += &if term.holds {
+                        format!(":is({list})")
+                    } else {
+                        format!(":not({list})")
+                    };
                     continue;
                 }
                 Fact::State(what) => self.state(*what, form, &meaning).text(),
@@ -347,7 +386,11 @@ impl Selectors<'_, '_, '_> {
                     continue;
                 }
             };
-            out.after += &if term.holds { text } else { format!(":not({text})") };
+            out.after += &if term.holds {
+                text
+            } else {
+                format!(":not({text})")
+            };
         }
         if let Some((id, terms)) = parent {
             let around = self.compound(id, &terms, None, switch)?;
@@ -403,7 +446,10 @@ impl Selectors<'_, '_, '_> {
                     return vec![(way, both)];
                 }
                 both.has.push(format!("{way} {inside}"));
-                vec![(format!("{way}:not({own})"), more.clone()), (way.clone(), both)]
+                vec![
+                    (format!("{way}:not({own})"), more.clone()),
+                    (way.clone(), both),
+                ]
             };
             ways = ways.iter().flat_map(each).collect();
         }
@@ -418,7 +464,12 @@ impl Selectors<'_, '_, '_> {
             for &(child, all, holds) in &deeper {
                 let inside = self.inside(to, child, all, switch)?;
                 if holds {
-                    let both = |a: &Inside| inside.iter().map(|b| a.and(&b.after(&way))).collect::<Vec<_>>();
+                    let both = |a: &Inside| {
+                        inside
+                            .iter()
+                            .map(|b| a.and(&b.after(&way)))
+                            .collect::<Vec<_>>()
+                    };
                     each = each.iter().flat_map(both).collect();
                     continue;
                 }
@@ -426,7 +477,8 @@ impl Selectors<'_, '_, '_> {
                     let ([not], []) = (one.has.as_slice(), one.has_not.as_slice()) else {
                         return None;
                     };
-                    each.iter_mut().for_each(|a| a.has_not.push(format!("{way}>{not}")));
+                    each.iter_mut()
+                        .for_each(|a| a.has_not.push(format!("{way}>{not}")));
                 }
             }
             for mut one in each {
@@ -455,7 +507,10 @@ impl Selectors<'_, '_, '_> {
             Interaction::Hovered => outside(":hover"),
             Interaction::Pressed if self.can_claim => {
                 let layer = if meaning.has_layer { ",.L:active" } else { "" };
-                Said::Except(":active:not([data-held] *)".into(), format!("[data-held]{layer}"))
+                Said::Except(
+                    ":active:not([data-held] *)".into(),
+                    format!("[data-held]{layer}"),
+                )
             }
             Interaction::Pressed => outside(":active"),
             Interaction::Focused if form == Form::Field || any(|m| m.focus_inside) => {
@@ -480,15 +535,23 @@ impl Selectors<'_, '_, '_> {
                 ":is(:disabled,[aria-disabled=true],:disabled *,[aria-disabled=true] *)".into(),
             ),
             Interaction::Disabled => {
-                let of = |m: &Meaning| if m.has_disabled { ":disabled" } else { "[aria-disabled=true]" };
-                Said::Own(one_of(meaning.all.iter().map(|m| of(m).to_string()).collect()))
+                let of = |m: &Meaning| {
+                    if m.has_disabled {
+                        ":disabled"
+                    } else {
+                        "[aria-disabled=true]"
+                    }
+                };
+                Said::Own(one_of(
+                    meaning.all.iter().map(|m| of(m).to_string()).collect(),
+                ))
             }
-            Interaction::Selected => {
-                Said::Own(one_of(meaning.all.iter().map(|m| m.selected.to_string()).collect()))
-            }
-            Interaction::Checked => {
-                Said::Own(one_of(meaning.all.iter().map(|m| m.checked.to_string()).collect()))
-            }
+            Interaction::Selected => Said::Own(one_of(
+                meaning.all.iter().map(|m| m.selected.to_string()).collect(),
+            )),
+            Interaction::Checked => Said::Own(one_of(
+                meaning.all.iter().map(|m| m.checked.to_string()).collect(),
+            )),
         }
     }
 
@@ -500,9 +563,11 @@ impl Selectors<'_, '_, '_> {
         match all.iter().find_map(query) {
             None => String::new(),
             Some((comp, widths)) => {
-                let name = self.cascade.settings.values().any(|s| {
-                    s.container.as_ref().is_some_and(|names| !names.is_empty())
-                });
+                let name = self
+                    .cascade
+                    .settings
+                    .values()
+                    .any(|s| s.container.as_ref().is_some_and(|names| !names.is_empty()));
                 let name = name.then(|| self.symbols.mark(Symbol::Container(comp)) + " ");
                 name.unwrap_or_default() + &range(widths)
             }
@@ -521,7 +586,11 @@ impl Selectors<'_, '_, '_> {
         };
         let (mut ours, mut others) = (Vec::new(), Vec::new());
         for (i, context) in all.iter().enumerate() {
-            let list = if some.contains(&i) { &mut ours } else { &mut others };
+            let list = if some.contains(&i) {
+                &mut ours
+            } else {
+                &mut others
+            };
             list.extend(classes(context));
         }
         let is_in = |class: Classes, all: &[Classes]| all.iter().all(|c| c.has(class));
@@ -558,7 +627,11 @@ fn page(all: &All) -> String {
     for term in all {
         if let Fact::Page(attribute) = &term.fact {
             has_not |= !term.holds;
-            out += &if term.holds { attribute.clone() } else { format!(":not({attribute})") };
+            out += &if term.holds {
+                attribute.clone()
+            } else {
+                format!(":not({attribute})")
+            };
         }
     }
     match (out.is_empty(), has_not) {
@@ -629,24 +702,43 @@ mod tests {
         let hovered = Said::Except(":hover".into(), ".L:hover".into());
         assert_eq!(hovered.text(), ":hover:not(:has(.L:hover))");
         let pressed = Said::Except(":active:not([data-held] *)".into(), "[data-held]".into());
-        assert_eq!(pressed.text(), ":active:not([data-held] *,:has([data-held]))");
+        assert_eq!(
+            pressed.text(),
+            ":active:not([data-held] *,:has([data-held]))"
+        );
         let inner = Inside {
             has: vec![".b:hover".into()],
             has_not: vec![".b:hover .L:hover".into()],
         };
-        let outer = Inside { has: vec![".a".into()], has_not: Vec::new() }.and(&inner.after(".a"));
-        assert_eq!(outer.text(), ":has(>.a):has(>.a>.b:hover):not(:has(>.a>.b:hover .L:hover))");
+        let outer = Inside {
+            has: vec![".a".into()],
+            has_not: Vec::new(),
+        }
+        .and(&inner.after(".a"));
+        assert_eq!(
+            outer.text(),
+            ":has(>.a):has(>.a>.b:hover):not(:has(>.a>.b:hover .L:hover))"
+        );
     }
 
     #[test]
     fn queries() {
         let of = |fact, holds| Term { fact, holds };
-        let small = Widths { from: f32::NEG_INFINITY, below: 600.0 };
+        let small = Widths {
+            from: f32::NEG_INFINITY,
+            below: 600.0,
+        };
         let all = vec![of(Fact::CanHover, true), of(Fact::Window(small), true)];
         assert_eq!(media(&all), "(hover:hover) and (width<600px)");
         assert_eq!(media(&vec![of(Fact::CanHover, false)]), "not (hover:hover)");
-        let between = Widths { from: 600.0, below: 900.0 };
+        let between = Widths {
+            from: 600.0,
+            below: 900.0,
+        };
         assert_eq!(range(between), "(600px<=width<900px)");
-        assert_eq!(page(&vec![of(Fact::Page("[a]".into()), false)]), ":root:not([a]) ");
+        assert_eq!(
+            page(&vec![of(Fact::Page("[a]".into()), false)]),
+            ":root:not([a]) "
+        );
     }
 }

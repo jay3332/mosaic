@@ -94,7 +94,10 @@ fn flat(symbol: &Symbol, around: Option<&str>, question: &Question, out: &mut Ve
         "containerName" => around.map_or(Json::Null, Json::from),
     });
     let name = symbol.name.as_str();
-    symbol.parts.iter().for_each(|part| flat(part, Some(name), question, out));
+    symbol
+        .parts
+        .iter()
+        .for_each(|part| flat(part, Some(name), question, out));
 }
 
 fn symbols_of(item: &Item) -> Vec<Symbol> {
@@ -147,7 +150,10 @@ fn symbols_of(item: &Item) -> Vec<Symbol> {
             one(kind::CLASS, parts)
         }
         ItemKind::Template(_) | ItemKind::Context(_) => one(kind::VARIABLE, Vec::new()),
-        ItemKind::Theme(it) => one(kind::NAMESPACE, it.entries.iter().filter_map(entry).collect()),
+        ItemKind::Theme(it) => one(
+            kind::NAMESPACE,
+            it.entries.iter().filter_map(entry).collect(),
+        ),
         ItemKind::App(it) => {
             let settings = it.settings.iter();
             let mut parts: Vec<Symbol> = settings
@@ -222,7 +228,11 @@ fn type_member(member: &TypeMember) -> Symbol {
         TypeMember::Const(_, it) => Symbol::new(&it.name, kind::CONSTANT, it.value.span),
         TypeMember::Computed {
             name, ty, value, ..
-        } => Symbol::new(name, kind::PROPERTY, value.as_ref().map_or(ty.span, |v| v.span)),
+        } => Symbol::new(
+            name,
+            kind::PROPERTY,
+            value.as_ref().map_or(ty.span, |v| v.span),
+        ),
         TypeMember::Func(func) => method(func),
     }
 }
@@ -283,7 +293,9 @@ pub fn of_workspace<W: Write>(server: &mut Server<W>, params: &Json, stop: &Atom
     }
     found.sort_by_key(|(score, _)| -score);
     found.truncate(MOST);
-    Ok(Json::Arr(found.into_iter().map(|(_, shown)| shown).collect()))
+    Ok(Json::Arr(
+        found.into_iter().map(|(_, shown)| shown).collect(),
+    ))
 }
 
 /// The best symbols of a package for a question.
@@ -339,13 +351,20 @@ fn members_of(item: &Item, found: &mut dyn FnMut(Ident)) {
     match &item.kind {
         ItemKind::Struct(it) => {
             it.fields.iter().for_each(|field| found(field.name));
-            it.members.iter().for_each(|member| found(type_member(member)));
+            it.members
+                .iter()
+                .for_each(|member| found(type_member(member)));
         }
         ItemKind::Enum(it) => {
             it.cases.iter().for_each(|case| found(case.name));
-            it.members.iter().for_each(|member| found(type_member(member)));
+            it.members
+                .iter()
+                .for_each(|member| found(type_member(member)));
         }
-        ItemKind::Extend(it) => it.members.iter().for_each(|member| found(type_member(member))),
+        ItemKind::Extend(it) => it
+            .members
+            .iter()
+            .for_each(|member| found(type_member(member))),
         ItemKind::Trait(it) => it.funcs.iter().for_each(|func| found(func.name)),
         ItemKind::Component(it) => components(&it.members, found),
         ItemKind::Service(it) => components(&it.members, found),

@@ -77,6 +77,7 @@ MOS_LIST(List_Todo, Todo, Todo_type) // List_Todo, a pointer
 | enum without payloads | `uint8_t` and numbers of the cases |
 | enum with payloads | `struct { uint8_t tag; union { … } as; }`. When only a part of `as` is filled, start with `= {0}`: compilers warn otherwise |
 | a part of a type that contains the type itself | `MOS_BOX(Box_Expr, Expr)`, a counted pointer. Also makes dropping long chains safe for the stack |
+| a type with a condition | its base. `MOS_TRY` makes a test out of a condition that could stop: then the value isn't of the type |
 | `T?` | null for pointers, `MOS_NO_CASE` for enums without payloads, `MOS_NO_BOOL` for `bool`, null `kind` for `View`, and else `MOS_OPTIONAL(Opt_T, T)` with `has`. `mosaic.h` has those of numbers |
 
 **Numbers.** `mos_add_i32(a, b, at)` and so on for `add sub mul neg div rem shl shr` and `i8 i16 i32 i64 u8 u16 u32 u64`. Leave the check out where the ranges prove it, and write C's operator then. `float` uses C's operators; `%` is `mos_fmod`. `round`, `floor`, `ceil` and `truncate` give an `int`: `mos_round`, `mos_floor_i32`, `mos_ceil` and `mos_truncate`, which stop when it is out of range. `floored` is `mos_floor`, `to_float32` a cast. `int.from(x)` is `mos_i32_from`.
@@ -358,8 +359,44 @@ The library must provide everything declared in `mosaic.h` above "What the libra
 - JSON takes 19 instructions for each byte to write and 50 to read when texts are a few characters long, and 7 and 14 when they are long.
 - `clang -O2` compiles about 4,000 generated lines a second, `tcc` 250,000. `MOS_LIST` as a macro and as a header that is included for each type make the same code; the macro compiles faster.
 
-## 14. Not here
+## 14. Kernels
 
-- `Lanes<T>` and data-parallel kernels, which need headers of their own.
+`lanes.h` is included only by files that have a kernel. `Lanes<T>` is `mos_lanes16_i32` and so on: 16 values, whatever the registers hold, with a function for each operation of `std/core/simd.mos`, such as `mos_lanes16_saturating_add_u8(x, y)`. Clang and GCC get vectors and know the best instruction; other compilers get loops over 16 values.
+
+```c
+MOS_LANES mos_lanes16_u8 f_add_light_simd(mos_lanes16_u8 a, mos_lanes16_u8 b) { return mos_lanes16_saturating_add_u8(a, b); }
+```
+
+- A function on lanes is always inline (`MOS_LANES`). It is written a second time for 32 lanes and AVX2, with `mos_lanes32_` and `MOS_WIDE_LANES`, inside of `#if defined(MOS_WIDE)`.
+- `Kernel.over(…)` is a loop on 32 lanes where `mos_has_avx2()` says yes, else on 16, and then the reference function for what is left at the end. `mos_stop_counts` stops the program when lists aren't equally long.
+- `MOS_NARROW` leaves AVX2 out, and `MOS_NO_BUILTINS` the vectors too. Tests use both.
+
+## 15. Foreign libraries
+
+`foreign.h` has what crosses the border.
+
+**C.** A library gets a C file of its own, which includes its header, so that its names can't clash with those of the program. That file has a small function for each foreign one with types that need no header, and the program declares these. Before the call `mos_foreign_text` checks for zeros in texts, and after it `mos_foreign_string` copies and checks what came back. `mos_stop_result` says what is wrong.
+
+**Handles** are `mos_foreign`: a counted block with the pointer. It is closed when the last owner is gone, when the program closes it itself (`mos_foreign_take`), or in `mos_foreign_end` at the end of the program, the newest first.
+
+**Rust and JavaScript** get their arguments packed, one after the other in a block of bytes, and give a `mos_answer` with the packed result or a message:
+
+```c
+mos_pack args, *p = &args;
+mos_pack_start(p);
+mos_pack_str(p, text);
+mos_answer answer = {0};
+mos_rust0_decode(args.at, args.count, &answer);   // or mos_js_call(&mos_js0_parse, args.at, args.count, &answer)
+mos_pack_end(p);
+mos_unpack given = mos_answer_given(&answer, "decode", "Bitmap", at), *u = &given;   // stops unless there is a result
+if (!Bitmap_unpack(u, &result)) mos_stop_result("decode", "a value", "Bitmap", at);
+mos_answer_end(&answer);
+```
+
+`rust/border.rs` is the other side for Rust. For JavaScript, whoever brings an engine provides `mos_js_call` and `mos_js_release`; the signature in `mos_js_function` says which types the bytes are.
+
+## 16. Not here
+
+- An engine for JavaScript.
 - `test` blocks and what `std/core/test.mos` offers (`render`, the clock of tests). The interpreter runs them; `tests/order.c` and `tests/fake_scene.c` show what a build that runs them natively would need.
 - Text that isn't ASCII in `upper`, `lower`, `graphemes` and `is_letter`, colors as people see them, and everything of the scene and platform: the library provides them. `tests/fake_scene.c` has simple ones that aren't right for all languages.

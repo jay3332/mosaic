@@ -129,6 +129,39 @@ fn all_printed(runtime: &mut Runtime) -> String {
 
 const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
 
+/// The `test` blocks of a file, without the rest of it.
+fn blocks(source: &str) -> String {
+    let mut inside = false;
+    let mut found = String::new();
+    for line in source.lines() {
+        inside |= line.starts_with("test \"");
+        if inside {
+            found += &format!("{line}\n");
+        }
+        inside &= line != "}";
+    }
+    found
+}
+
+/// The `test` blocks in the library and the examples that only call functions. `tests/components` has the others.
+#[test]
+fn blocks_of_the_sources() {
+    let dates = include_str!("../../../std/core/dates.mos");
+    check_functions("dates_test.mos", &blocks(dates), "");
+    let pickers = blocks(include_str!("../../../std/ui/pickers.mos"));
+    let (search, _) = pickers
+        .split_once("test \"the arrow keys")
+        .expect("the second one renders something");
+    check_functions("pickers_test.mos", search, "");
+}
+
+#[test]
+#[ignore = "the checker can't compile kernels yet"]
+fn blocks_about_kernels() {
+    let kernels = include_str!("../../../examples/kernels.mos");
+    check_functions("kernels.mos", kernels, "");
+}
+
 #[test]
 fn text() {
     check_functions("text.mos", include_str!("library/text.mos"), TEXT);

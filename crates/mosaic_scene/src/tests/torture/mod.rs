@@ -344,7 +344,8 @@ impl Stage {
             if let Some(what) = difference_beyond(&here, &there, 0) {
                 save("wrong", &here);
                 save("right", &there);
-                return Err(format!("from scratch: {what}"));
+                let moved = facts::moved(&self.scene, &new, &same);
+                return Err(format!("from scratch: {what}\n{moved}"));
             }
         }
         self.go_on(reduced)

@@ -2,17 +2,16 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{
-    Align, Anchor, EventId, Interaction, Justify, LineStyle, NodeKind, PropId, TextAlign,
-};
+use mosaic_abi::{Align, Anchor, EventId, LineStyle, NodeKind, PropId, TextAlign};
 use mosaic_scene::{
-    Cap, Font, ImageRef, Input, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect, Size, Stroke, Value,
+    Cap, Font, ImageRef, Input, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect, Size,
+    Stroke, Value,
 };
 
 use mosaic_tui::{Capabilities, Depth};
 
-use super::emulator::Abilities;
-use super::kit::{DARK, LIGHT, Look, View, boxed, column, gradient, icon, px, row, string, text, view};
+use super::emulator::{Abilities, Color};
+use super::kit::{DARK, LIGHT, Look, View, boxed, column, gradient, icon, row, string, text, view};
 use super::picture::{DARK as DARK_COLORS, LIGHT as LIGHT_COLORS};
 use super::world::World;
 
@@ -126,7 +125,11 @@ fn other_colors() {
             thumb(off).map(looks).collect::<Vec<_>>(),
             "{name}"
         );
-        let palette = if is_light { &LIGHT_COLORS } else { &DARK_COLORS };
+        let palette = if is_light {
+            &LIGHT_COLORS
+        } else {
+            &DARK_COLORS
+        };
         world.save_with(&format!("controls_{name}"), palette);
     }
 }
@@ -346,6 +349,28 @@ fn files(look: &Look) -> View {
         .with([column().with(rows)])
 }
 
+/// A program that is only light in a dark terminal gets a light background, and any other keeps the terminal's.
+#[test]
+fn surfaces() {
+    let mut world = World::show(30, 6, &column().with([text("Dark on light")]));
+    let behind = |world: &World| {
+        let cells = world.terminal.cells().iter().map(|c| c.pen.bg);
+        cells.collect::<std::collections::HashSet<_>>()
+    };
+    world.put_surface(Some(0x1010_12ff));
+    world.check();
+    assert_eq!(behind(&world), [Color::Own].into());
+    world.put_surface(Some(0xfcfc_fdff));
+    world.check();
+    assert_eq!(behind(&world), [Color::Rgb(0xfc_fcfd)].into());
+    world.add(&text("One more").fill(0xff00_00ff));
+    world.check();
+    assert_eq!(behind(&world).len(), 2);
+    world.put_surface(None);
+    world.check();
+    assert!(behind(&world).contains(&Color::Own));
+}
+
 /// A page with a side panel, a list, a line of keys, and a dialog over it.
 #[test]
 fn page() {
@@ -441,6 +466,39 @@ fn page() {
     ])]));
     world.check();
     world.save("menu");
+}
+
+/// Lines of a grid take one row of dots, wherever they are.
+#[test]
+fn lines_of_a_grid() {
+    let mut world = World::new(12, 9);
+    world.host.draw = Some(Box::new(|_, canvas, size: Size| {
+        let line = || Stroke {
+            width: 1.0,
+            color: 0xffff_ffff,
+            cap: Cap::Butt,
+            dash: Vec::new(),
+        };
+        // Every line of cells has one at another height, and the last columns have one upright.
+        for n in 0..8 {
+            let y = n as f32 * 17.0 + 2.0;
+            canvas.line(Point::new(0.0, y), Point::new(64.0, y), line());
+        }
+        let x = size.width - 4.0;
+        canvas.line(Point::new(x, 0.0), Point::new(x, size.height), line());
+    }));
+    world.add(&view(NodeKind::Canvas).size(96.0, 144.0));
+    world.check();
+    let dots = |x, y| {
+        let letter = world.terminal.cell(x, y).text.chars().next();
+        let letter = letter.map_or(0, u32::from);
+        assert!((0x2800..0x2900).contains(&letter), "{letter:x} at {x}, {y}");
+        (letter - 0x2800).count_ones()
+    };
+    for y in 0..8 {
+        assert_eq!(dots(3, y), 2, "line {y}");
+        assert_eq!(dots(11, y), 4, "the upright one in line {y}");
+    }
 }
 
 #[test]
@@ -613,10 +671,60 @@ fn layers_and_opacity() {
     ]);
     let world = World::show(70, 20, &page);
     world.save("layers");
-    let _ = (
-        Interaction::Hovered,
-        Justify::Center,
-        px(1.0),
-        Paint::Solid(0),
-    );
+}
+
+/// A box of one line has no room for a border above and below. A hairline around a button becomes its color, and the
+/// strong one of a field stays at its ends.
+#[test]
+fn borders_of_one_line() {
+    for look in [DARK, LIGHT] {
+        let page = look
+            .window()
+            .with([look.button("Go"), look.field("name", "Name", "Ana", "")]);
+        let world = World::show(30, 6, &page);
+        let screen = &world.terminal;
+        let (x, y) = screen.find("Go").expect("the button");
+        let (_, field) = screen.find("Ana").expect("the field");
+        let line = |y: usize| screen.line(y);
+        assert!(!line(y).contains(['▏', '▕']), "{}", line(y));
+        assert!(line(field).starts_with('▏'), "{}", line(field));
+        assert!(line(field).trim_end().ends_with('▕'), "{}", line(field));
+        let (button, input) = (screen.cell(x, y).pen.bg, screen.cell(1, field).pen.bg);
+        assert_ne!(button, input, "a button in the color of a field");
+        assert_ne!(
+            button,
+            screen.cell(29, 5).pen.bg,
+            "a button that nobody sees"
+        );
+    }
+}
+
+/// The frame of what floats covers what is behind it, and the frame of what is in the window shows it.
+#[test]
+fn frames_that_float() {
+    let look = DARK;
+    let card = || look.card().size(80.0, 64.0);
+    let floating = view(NodeKind::Layer)
+        .p(PropId::Anchor, Value::Enum(Anchor::Below as u8))
+        .with([card()]);
+    let red = 0xc020_20ff;
+    let page = column().fill(red).with([
+        card(),
+        row()
+            .height(16.0)
+            .with([boxed().size(16.0, 16.0).with([floating])]),
+        boxed().size(160.0, 96.0),
+    ]);
+    let world = World::show(20, 14, &page);
+    let screen = &world.terminal;
+    let frames: Vec<_> = (0..14)
+        .filter(|y| screen.line(*y).starts_with('╭'))
+        .collect();
+    let [inside, floats] = frames[..] else {
+        panic!("not two frames in\n{}", screen.text());
+    };
+    let bg = |y: usize| screen.cell(0, y).pen.bg;
+    assert_eq!(bg(inside), Color::Rgb(0xc0_2020));
+    assert_ne!(bg(floats), Color::Rgb(0xc0_2020));
+    assert_eq!(bg(floats), screen.cell(2, floats + 1).pen.bg);
 }

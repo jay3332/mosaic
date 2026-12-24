@@ -363,6 +363,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_3d"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_gpu",
+ "mosaic_image",
+ "mosaic_paint",
+]
+
+[[package]]
 name = "mosaic_abi"
 version = "0.1.0"
 
@@ -408,6 +418,7 @@ name = "mosaic_cli"
 version = "0.1.0"
 dependencies = [
  "mosaic_base",
+ "mosaic_lsp",
  "mosaic_tools",
 ]
 
@@ -420,6 +431,7 @@ dependencies = [
  "mosaic_check",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_scene",
  "mosaic_syntax",
  "unicode-ident",
 ]

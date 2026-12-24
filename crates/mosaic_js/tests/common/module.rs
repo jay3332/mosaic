@@ -102,12 +102,14 @@ impl Texts {
 }
 
 fn put(script: &mut Script, items: Vec<(Var, E)>) {
-    script.items.extend(items.into_iter().map(|(var, value)| Item {
-        var,
-        value,
-        at: Span::default(),
-        pure: true,
-    }));
+    script
+        .items
+        .extend(items.into_iter().map(|(var, value)| Item {
+            var,
+            value,
+            at: Span::default(),
+            pure: true,
+        }));
 }
 
 /// The text of a module with these functions to run.

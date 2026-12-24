@@ -48,12 +48,18 @@ pub(crate) fn parse(css: &str) -> Vec<Rule> {
 }
 
 fn minified(value: &str) -> String {
-    let value = value.replace(", ", ",").replace(" * ", "*").replace(" !", "!");
+    let value = value
+        .replace(", ", ",")
+        .replace(" * ", "*")
+        .replace(" !", "!");
     value.replace(" / ", "/").replace("0.", ".")
 }
 
 fn minified_selector(selector: &str) -> String {
-    selector.replace(", ", ",").replace(" > ", ">").replace(",\n", ",")
+    selector
+        .replace(", ", ",")
+        .replace(" > ", ">")
+        .replace(",\n", ",")
 }
 
 macro_rules! classes {
@@ -87,7 +93,10 @@ pub(crate) struct Classes {
 }
 
 impl Classes {
-    pub const NONE: Self = Self { bits: 0, columns: 0 };
+    pub const NONE: Self = Self {
+        bits: 0,
+        columns: 0,
+    };
 
     const ELEMENTS: Self = Self {
         bits: Self::CANVAS.bits | Self::INPUT.bits | Self::TEXTAREA.bits,
@@ -95,14 +104,21 @@ impl Classes {
     };
 
     pub const fn columns(count: u32) -> Self {
-        Self { bits: 0, columns: count }
+        Self {
+            bits: 0,
+            columns: count,
+        }
     }
 
     #[must_use]
     pub const fn with(self, other: Self) -> Self {
         Self {
             bits: self.bits | other.bits,
-            columns: if other.columns > 0 { other.columns } else { self.columns },
+            columns: if other.columns > 0 {
+                other.columns
+            } else {
+                self.columns
+            },
         }
     }
 
@@ -115,7 +131,11 @@ impl Classes {
     pub const fn without(self, other: Self) -> Self {
         Self {
             bits: self.bits & !other.bits,
-            columns: if other.columns == self.columns { 0 } else { self.columns },
+            columns: if other.columns == self.columns {
+                0
+            } else {
+                self.columns
+            },
         }
     }
 
@@ -124,7 +144,11 @@ impl Classes {
     pub const fn both(self, other: Self) -> Self {
         Self {
             bits: self.bits & other.bits,
-            columns: if other.columns == self.columns { self.columns } else { 0 },
+            columns: if other.columns == self.columns {
+                self.columns
+            } else {
+                0
+            },
         }
     }
 
@@ -137,27 +161,35 @@ impl Classes {
     }
 
     pub const fn has(self, other: Self) -> bool {
-        self.bits & other.bits == other.bits && (other.columns == 0 || other.columns == self.columns)
+        self.bits & other.bits == other.bits
+            && (other.columns == 0 || other.columns == self.columns)
     }
 
     /// Each by itself.
     pub fn each(self) -> impl Iterator<Item = Self> {
-        let bits = (0..u64::BITS).map(|i| 1 << i).filter(move |bit| self.bits & bit != 0);
+        let bits = (0..u64::BITS)
+            .map(|i| 1 << i)
+            .filter(move |bit| self.bits & bit != 0);
         let columns = (self.columns > 0).then(|| Self::columns(self.columns));
         bits.map(|bits| Self { bits, columns: 0 }).chain(columns)
     }
 
     /// Names of the classes, without those of elements.
     pub fn names(self) -> impl Iterator<Item = String> {
-        self.without(Self::ELEMENTS).each().map(|class| match class.columns {
-            0 => NAMES[class.bits.trailing_zeros() as usize].to_string(),
-            n => format!("c{n}"),
-        })
+        self.without(Self::ELEMENTS)
+            .each()
+            .map(|class| match class.columns {
+                0 => NAMES[class.bits.trailing_zeros() as usize].to_string(),
+                n => format!("c{n}"),
+            })
     }
 
     fn named(name: &str) -> Self {
         let number = NAMES.iter().position(|known| *known == name);
-        assert!(number.is_some(), "layout.css has a class {name} that isn't known here");
+        assert!(
+            number.is_some(),
+            "layout.css has a class {name} that isn't known here"
+        );
         Self {
             bits: 1 << number.unwrap_or(0),
             columns: 0,
@@ -193,7 +225,9 @@ impl Compound {
                 continue;
             }
             let start = usize::from(rest.starts_with('.'));
-            let end = rest[start..].find(['.', ':']).map_or(rest.len(), |i| i + start);
+            let end = rest[start..]
+                .find(['.', ':'])
+                .map_or(rest.len(), |i| i + start);
             let name = &rest[start..end];
             rest = &rest[end..];
             match name {
@@ -235,11 +269,14 @@ pub(crate) struct Place {
     pub outer: Classes,
 }
 
+/// A property, its value, and whether that is `!important`.
+type Weighted = (String, String, bool);
+
 struct LayoutRule {
     rule: Rule,
     selectors: Vec<Selector>,
     /// With shorthands taken apart. The last part says whether it is `!important`.
-    decls: Vec<(String, String, bool)>,
+    decls: Vec<Weighted>,
 }
 
 static LAYOUT_RULES: LazyLock<Vec<LayoutRule>> = LazyLock::new(|| {
@@ -320,7 +357,7 @@ impl Place {
 
 /// What the layout style sheet gives an element: values by property, and whether they are `!important`.
 pub(crate) fn layout(this: Classes, place: Place) -> BTreeMap<String, (String, bool)> {
-    let mut found: Vec<(bool, (u32, u32), &(String, String, bool))> = Vec::new();
+    let mut found: Vec<(bool, (u32, u32), &Weighted)> = Vec::new();
     for rule in LAYOUT_RULES.iter() {
         if let Some(weight) = weight_for(rule, this, place) {
             found.extend(rule.decls.iter().map(|decl| (decl.2, weight, decl)));
@@ -340,7 +377,8 @@ pub(crate) fn layout(this: Classes, place: Place) -> BTreeMap<String, (String, b
 
 fn weight_for(rule: &LayoutRule, this: Classes, place: Place) -> Option<(u32, u32)> {
     let matching = rule.selectors.iter().filter(|s| {
-        let fits = |compound: Option<Compound>, classes| compound.is_none_or(|c| c.matches(classes));
+        let fits =
+            |compound: Option<Compound>, classes| compound.is_none_or(|c| c.matches(classes));
         s.this.matches(this) && fits(s.parent, place.parent) && fits(s.outer, place.outer)
     });
     let weigh = |s: &Selector| {
@@ -366,7 +404,11 @@ impl Used {
             if weight_for(rule, this, place).is_none() {
                 continue;
             }
-            if rule.selectors.iter().any(|s| s.parent.is_some_and(|p| p.any_columns)) {
+            if rule
+                .selectors
+                .iter()
+                .any(|s| s.parent.is_some_and(|p| p.any_columns))
+            {
                 // Only spans ask for the number of columns.
                 if this.has(Classes::SPAN) {
                     self.columns.insert(place.parent.columns);
@@ -381,9 +423,14 @@ impl Used {
     pub fn classes(&self) -> Classes {
         let mut out = Classes::NONE;
         for (used, rule) in self.rules.iter().zip(LAYOUT_RULES.iter()) {
-            let compounds = rule.selectors.iter().flat_map(|s| [Some(s.this), s.parent, s.outer]);
+            let compounds = rule
+                .selectors
+                .iter()
+                .flat_map(|s| [Some(s.this), s.parent, s.outer]);
             if *used {
-                out = compounds.flatten().fold(out, |out, c| out.with(c.has).with(c.not));
+                out = compounds
+                    .flatten()
+                    .fold(out, |out, c| out.with(c.has).with(c.not));
             }
         }
         // Any number stands for all of them.
@@ -395,7 +442,11 @@ impl Used {
     pub fn rules(&self) -> Vec<Rule> {
         let mut out = Vec::new();
         for (used, rule) in self.rules.iter().zip(LAYOUT_RULES.iter()) {
-            if rule.selectors.iter().any(|s| s.parent.is_some_and(|p| p.any_columns)) {
+            if rule
+                .selectors
+                .iter()
+                .any(|s| s.parent.is_some_and(|p| p.any_columns))
+            {
                 out.extend(self.columns.iter().map(|n| Rule {
                     selector: format!(".c{n}>.m"),
                     decls: vec![("--in".into(), n.to_string())],
@@ -420,27 +471,56 @@ pub(crate) fn longhands(name: &str, value: &str) -> Vec<Decl> {
             (n, _) => words[if n > 3 { 3 } else { 1 }],
         };
         let decls = names.iter().enumerate();
-        decls.map(|(i, name)| ((*name).to_string(), at(i).to_string())).collect()
+        decls
+            .map(|(i, name)| ((*name).to_string(), at(i).to_string()))
+            .collect()
     };
     let pair = |names: [&str; 2]| -> Vec<Decl> {
         let last = words.last().copied().unwrap_or_default();
-        vec![(names[0].into(), words[0].into()), (names[1].into(), last.into())]
+        vec![
+            (names[0].into(), words[0].into()),
+            (names[1].into(), last.into()),
+        ]
     };
     match name {
         "flex" if value == "none" => longhands("flex", "0 0 auto"),
         "flex" if words.len() == 3 => {
             let names = ["flex-grow", "flex-shrink", "flex-basis"];
-            names.iter().zip(&words).map(|(n, w)| ((*n).into(), (*w).into())).collect()
+            names
+                .iter()
+                .zip(&words)
+                .map(|(n, w)| ((*n).into(), (*w).into()))
+                .collect()
         }
-        "padding" => sides(["padding-block-start", "padding-inline-end", "padding-block-end", "padding-inline-start"]),
-        "margin" => sides(["margin-block-start", "margin-inline-end", "margin-block-end", "margin-inline-start"]),
-        "inset" => sides(["inset-block-start", "inset-inline-end", "inset-block-end", "inset-inline-start"]),
+        "padding" => sides([
+            "padding-block-start",
+            "padding-inline-end",
+            "padding-block-end",
+            "padding-inline-start",
+        ]),
+        "margin" => sides([
+            "margin-block-start",
+            "margin-inline-end",
+            "margin-block-end",
+            "margin-inline-start",
+        ]),
+        "inset" => sides([
+            "inset-block-start",
+            "inset-inline-end",
+            "inset-block-end",
+            "inset-inline-start",
+        ]),
         "inset-block" => pair(["inset-block-start", "inset-block-end"]),
         "inset-inline" => pair(["inset-inline-start", "inset-inline-end"]),
         "overflow" => pair(["overflow-x", "overflow-y"]),
         "border" => {
-            let mut out: Vec<Decl> = BORDER_WIDTHS.map(|name| (name.to_string(), words[0].to_string())).into();
-            out.push(("border-style".into(), (*words.get(1).unwrap_or(&"none")).into()));
+            let mut out: Vec<Decl> = BORDER_WIDTHS
+                .map(|name| (name.to_string(), words[0].to_string()))
+                .into();
+            out.push((
+                "border-style".into(),
+                (*words.get(1).unwrap_or(&"none")).into(),
+            ));
             out
         }
         "grid-template" => match value.split_once('/') {
@@ -475,14 +555,26 @@ mod tests {
     #[test]
     fn is_the_sheet_of_the_document() {
         let document = include_str!("../../../../docs/design/css-mapping.md");
-        let sheet = document.split_once("## Stylesheet").and_then(|(_, rest)| rest.split_once("```css\n"));
-        let sheet = sheet.and_then(|(_, rest)| rest.split_once("```")).map(|(css, _)| css);
-        assert!(sheet == Some(LAYOUT), "copy the style sheet of css-mapping.md to layout.css");
+        let sheet = document
+            .split_once("## Stylesheet")
+            .and_then(|(_, rest)| rest.split_once("```css\n"));
+        let sheet = sheet
+            .and_then(|(_, rest)| rest.split_once("```"))
+            .map(|(css, _)| css);
+        assert!(
+            sheet == Some(LAYOUT),
+            "copy the style sheet of css-mapping.md to layout.css"
+        );
     }
 
     fn get(this: Classes, parent: Classes, name: &str) -> Option<String> {
-        let place = Place { parent, outer: Classes::NONE };
-        layout(this, place).get(name).map(|(value, _)| value.clone())
+        let place = Place {
+            parent,
+            outer: Classes::NONE,
+        };
+        layout(this, place)
+            .get(name)
+            .map(|(value, _)| value.clone())
     }
 
     #[test]
@@ -495,26 +587,49 @@ mod tests {
         assert_eq!(get(view, C::COLUMN, "width").as_deref(), Some("100%"));
         // `!important` wins, and is known as such.
         let filled = view.with(C::FL);
-        let place = Place { parent: C::ROW, outer: C::NONE };
+        let place = Place {
+            parent: C::ROW,
+            outer: C::NONE,
+        };
         assert_eq!(layout(filled, place)["width"], ("auto".into(), true));
         // `:not` with a list.
         let scroll = C::M.with(C::S);
         assert_eq!(get(scroll, C::COLUMN, "flex-shrink").as_deref(), Some("1"));
-        assert_eq!(get(scroll.with(C::H), C::COLUMN, "flex-shrink").as_deref(), Some("0"));
+        assert_eq!(
+            get(scroll.with(C::H), C::COLUMN, "flex-shrink").as_deref(),
+            Some("0")
+        );
         // Two levels.
-        let inner = Place { parent: C::COLUMN.with(C::Y), outer: C::SY };
+        let inner = Place {
+            parent: C::COLUMN.with(C::Y),
+            outer: C::SY,
+        };
         assert_eq!(layout(C::M.with(C::FY), inner)["flex-basis"].0, "0px");
-        assert_eq!(get(C::M, C::CELLS.with(C::columns(7)), "--in").as_deref(), Some("7"));
+        assert_eq!(
+            get(C::M, C::CELLS.with(C::columns(7)), "--in").as_deref(),
+            Some("7")
+        );
     }
 
     #[test]
     fn only_used_rules_are_written() {
         let mut used = Used::default();
-        let grid = Place { parent: Classes::CELLS.with(Classes::GRID).with(Classes::columns(3)), outer: Classes::NONE };
+        let grid = Place {
+            parent: Classes::CELLS.with(Classes::GRID).with(Classes::columns(3)),
+            outer: Classes::NONE,
+        };
         used.add(Classes::M.with(Classes::W), grid);
-        let selectors = |used: &Used| used.rules().into_iter().map(|r| r.selector).collect::<Vec<_>>();
+        let selectors = |used: &Used| {
+            used.rules()
+                .into_iter()
+                .map(|r| r.selector)
+                .collect::<Vec<_>>()
+        };
         assert_eq!(selectors(&used), [".m", ".grid:not(.fit)>.m"]);
         used.add(Classes::M.with(Classes::SPAN), grid);
-        assert_eq!(selectors(&used), [".m", ".B>.sp", ".c3>.m", ".grid:not(.fit)>.m"]);
+        assert_eq!(
+            selectors(&used),
+            [".m", ".B>.sp", ".c3>.m", ".grid:not(.fit)>.m"]
+        );
     }
 }

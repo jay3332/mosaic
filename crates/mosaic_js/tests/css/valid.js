@@ -3,7 +3,7 @@
 const { chromium } = require('playwright'), fs = require('fs');
 
 function check(text) {
-  const wrong = [], sheet = new CSSStyleSheet(), counts = { rules: 0, decls: 0 };
+  const wrong = [], names = new Set(), uses = new Set(), sheet = new CSSStyleSheet(), counts = { rules: 0, decls: 0 };
   // For other browsers, and what Chromium on a computer has no use for.
   const foreign = /^(-webkit-.*|text-size-adjust|field-sizing|interpolate-size)$/;
   // Every pair of braces, by what is in front of them.
@@ -20,6 +20,8 @@ function check(text) {
     return i;
   };
   const group = (head, from) => {
+    if (/^@keyframes/.test(head)) names.add(head);
+    for (const name of head.match(/^@container (?!not )[\w-]+/) ?? []) uses.add(name);
     const query = head.match(/^@(media|container|supports|layer|keyframes)\s*(.*)$/s);
     if (!query) wrong.push(head);
     else if (query[1] === 'media' && matchMedia(query[2]).media === 'not all') wrong.push(head);
@@ -38,12 +40,19 @@ function check(text) {
       const colon = decl.indexOf(':'), name = decl.slice(0, colon).trim(), value = decl.slice(colon + 1).replace('!important', '').trim();
       if (!decl.trim()) continue;
       counts.decls++;
+      if (name.startsWith('--')) names.add(name);
+      // A view can have a class of the layout style sheet of which it has something else for each value.
+      for (const [, used] of inside === 'layer' ? [] : value.matchAll(/var\((--[\w-]+)\)/g)) uses.add(used);
+      if (name === 'animation' && value !== 'none') value.replace(/\([^)]*\)/g, '').split(',').forEach(one => uses.add('@keyframes ' + one.trim().split(' ').at(-1)));
+      if (name === 'container') value.split('/')[0].trim().split(' ').forEach(one => names.add('@container ' + one));
       if (!name.startsWith('--') && !foreign.test(name) && !CSS.supports(name, value) || !value) wrong.push(`${head} { ${decl} }`);
     }
     return end;
   };
   const end = read(0);
   if (end < text.length) wrong.push(`something is after the end: ${text.slice(end, end + 50)}`);
+  for (const [name] of text.slice(text.lastIndexOf('/* set')).matchAll(/--[\w-]+/g)) names.add(name);
+  for (const name of uses) if (!names.has(name)) wrong.push(`${name} is nowhere`);
   sheet.replaceSync(text);
   const all = rules => [...rules].reduce((n, rule) => n + (rule.cssRules && !rule.selectorText && !rule.keyText ? all(rule.cssRules) : 1), 0);
   if (all(sheet.cssRules) !== counts.rules) wrong.push(`${counts.rules} rules, but the browser has ${all(sheet.cssRules)}`);

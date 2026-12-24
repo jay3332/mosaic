@@ -351,6 +351,11 @@ fn change(world: &mut World, random: &mut Random) -> String {
                 world.screen.forget();
                 world.terminal.spoil();
             }
+            if random.one_in(3) {
+                let surface = *random.pick(&[None, Some(0xf8f8_f8ff), Some(0x1212_12ff)]);
+                world.put_surface(surface);
+                return format!("{surface:?} behind everything");
+            }
             "seen afresh".into()
         }
     }
@@ -378,7 +383,11 @@ pub fn play(seed: u64, real: Option<Abilities>) -> World {
     let (columns, rows) = (10 + random.below(40) as i32, 4 + random.below(16) as i32);
     let mut capabilities = capabilities(can);
     capabilities.colors = depth;
-    capabilities.graphics = if real.is_some() { Graphics::None } else { graphics };
+    capabilities.graphics = if real.is_some() {
+        Graphics::None
+    } else {
+        graphics
+    };
     let in_lines = random.one_in(6) && real.is_none();
     let mut world = World::make(columns, rows, can, capabilities, in_lines);
     world.is_fixed |= real.is_some();

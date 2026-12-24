@@ -38,7 +38,11 @@ fn program<const N: usize>(tokens: &[(&str, [Expr; N])]) -> Program {
     }
     for (name, values) in tokens {
         let (name, ty) = (Symbol::new(name), values[0].ty);
-        program.tokens.push(Token { name, ty, derived: None });
+        program.tokens.push(Token {
+            name,
+            ty,
+            derived: None,
+        });
     }
     program
 }
@@ -84,10 +88,22 @@ fn only_used_tokens_that_differ_are_custom_properties() {
     );
 
     let three = program(&[
-        ("color.text", colors([0x1122_33ff, 0xffff_ffff, 0xffff_ffff])),
-        ("color.line", colors([0xff00_00ff, 0x00ff_00ff, 0xff00_00ff])),
-        ("color.accent", colors([0x0000_ff80, 0x0000_ff80, 0x0000_ff80])),
-        ("color.unused", colors([0x0102_03ff, 0x0302_01ff, 0x0302_01ff])),
+        (
+            "color.text",
+            colors([0x1122_33ff, 0xffff_ffff, 0xffff_ffff]),
+        ),
+        (
+            "color.line",
+            colors([0xff00_00ff, 0x00ff_00ff, 0xff00_00ff]),
+        ),
+        (
+            "color.accent",
+            colors([0x0000_ff80, 0x0000_ff80, 0x0000_ff80]),
+        ),
+        (
+            "color.unused",
+            colors([0x0102_03ff, 0x0302_01ff, 0x0302_01ff]),
+        ),
         ("look.dark", [false, true, true].map(boolean)),
     ]);
     let text = sheet(&three, Options::default(), &colored());
@@ -98,6 +114,27 @@ fn only_used_tokens_that_differ_are_custom_properties() {
          body{color:var(--b)}\
          .a{background:var(--a)}@media(hover:hover){.a:hover{background:#0000ff80}}"
     );
+    // Animations can have the names of tokens.
+    let turning = vec![(
+        PropId::Enter,
+        value(&transition(1.0, 1.0, -360.0, 1, false)),
+    )];
+    let mut views = colored();
+    views.push((
+        NodeKind::Icon,
+        Style {
+            base: turning,
+            rules: Vec::new(),
+        },
+    ));
+    let text = sheet(&three, Options::default(), &views);
+    for part in [
+        ":root{--a:red;--b:#123;",
+        "background:var(--a)",
+        "@keyframes a{",
+    ] {
+        assert!(own(&text).contains(part), "{part} in {}", own(&text));
+    }
     let options = Options {
         sets_dark: true,
         themes: vec![ThemeId(2)],
@@ -127,7 +164,13 @@ body { color: var(--color-text); }
 fn transition(opacity: f64, scale: f64, rotate: f64, repeats: u32, with_parent: bool) -> Expr {
     let motion = variant(1, [300.0, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec());
     let mut parts = [opacity, 0.0, 0.0, scale, rotate].map(float).to_vec();
-    parts.extend([boolean(false), motion, float(0.0), variant(repeats, vec![]), boolean(with_parent)]);
+    parts.extend([
+        boolean(false),
+        motion,
+        float(0.0),
+        variant(repeats, vec![]),
+        boolean(with_parent),
+    ]);
     structure(parts)
 }
 
@@ -141,15 +184,30 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
     let none = make(ExprKind::None, TypeTable::VOID);
     let views = [
         // Turns forever.
-        (NodeKind::Icon, with(vec![(PropId::Enter, transition(1.0, 1.0, -360.0, 1, false))])),
+        (
+            NodeKind::Icon,
+            with(vec![(
+                PropId::Enter,
+                transition(1.0, 1.0, -360.0, 1, false),
+            )]),
+        ),
         // Fades, back and forth. The sheet has these keyframes twice.
-        (NodeKind::Box, with(vec![(PropId::Enter, transition(0.5, 1.0, 0.0, 2, false))])),
-        (NodeKind::Row, with(vec![(PropId::Enter, transition(0.5, 1.0, 0.0, 0, true))])),
+        (
+            NodeKind::Box,
+            with(vec![(PropId::Enter, transition(0.5, 1.0, 0.0, 2, false))]),
+        ),
+        (
+            NodeKind::Row,
+            with(vec![(PropId::Enter, transition(0.5, 1.0, 0.0, 0, true))]),
+        ),
         // The runtime has to see when it comes and goes.
         (
             NodeKind::Column,
             with(vec![
-                (PropId::Animate, variant(1, [120.0, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec())),
+                (
+                    PropId::Animate,
+                    variant(1, [120.0, 0.0, 0.0, 1.0, 1.0, 0.0].map(float).to_vec()),
+                ),
                 (PropId::Enter, transition(0.0, 1.0, 0.0, 0, false)),
                 (PropId::Exit, transition(0.0, 0.5, 0.0, 0, true)),
             ]),
@@ -168,7 +226,9 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
          @keyframes a{0%{opacity:.5}}@keyframes b{0%{transform:rotate(-360deg)}}"
     );
     let played = |view: &ViewCss| [&view.enter, &view.exit, &view.animate].map(Clone::clone);
-    let [first @ .., column, last] = sheet.views.raw.as_slice() else { panic!("five views") };
+    let [first @ .., column, last] = sheet.views.raw.as_slice() else {
+        panic!("five views")
+    };
     for view in first.iter().chain([last]) {
         assert_eq!(played(view), [None, None, None]);
     }
@@ -183,7 +243,10 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
         [
             script("opacity:0", false),
             script("opacity:0,transform:'scale(.5)'", true),
-            Some(Played::Script { text: animate, with_parent: false }),
+            Some(Played::Script {
+                text: animate,
+                with_parent: false
+            }),
         ]
     );
 }
@@ -192,7 +255,10 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
 fn equal_rules_are_shared() {
     let program = Program::default();
     let style = |list: &[(PropId, f64)]| Style {
-        base: list.iter().map(|(prop, v)| (*prop, value(&float(*v)))).collect(),
+        base: list
+            .iter()
+            .map(|(prop, v)| (*prop, value(&float(*v))))
+            .collect(),
         rules: Vec::new(),
     };
     let padded = [
@@ -204,16 +270,32 @@ fn equal_rules_are_shared() {
     let mut pressed = style(&padded);
     pressed.rules.push(when(
         Cond::Interaction(Interaction::Pressed),
-        vec![(PropId::PadTop, value(&float(6.0))), (PropId::Opacity, value(&float(0.5)))],
+        vec![
+            (PropId::PadTop, value(&float(6.0))),
+            (PropId::Opacity, value(&float(0.5))),
+        ],
     ));
     let views = [
         (NodeKind::Row, style(&padded)),
         (NodeKind::Column, style(&padded)),
         (NodeKind::Row, pressed),
-        (NodeKind::Row, Style { base: Vec::new(), rules: Vec::new() }),
+        (
+            NodeKind::Row,
+            Style {
+                base: Vec::new(),
+                rules: Vec::new(),
+            },
+        ),
     ];
     let sheet = sheet(&program, Options::default(), &views);
-    assert_eq!(own(&sheet), ".a,.b{padding:4px 8px}.b:active{opacity:.5;padding-top:6px}");
-    let classes: Vec<&str> = sheet.views.iter().map(|view| view.classes[0].as_str()).collect();
+    assert_eq!(
+        own(&sheet),
+        ".a,.b{padding:4px 8px}.b:active{opacity:.5;padding-top:6px}"
+    );
+    let classes: Vec<&str> = sheet
+        .views
+        .iter()
+        .map(|view| view.classes[0].as_str())
+        .collect();
     assert_eq!(classes, ["m R a", "m C a", "m R b", "m R"]);
 }
