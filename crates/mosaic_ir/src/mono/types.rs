@@ -88,7 +88,16 @@ impl Mono<'_> {
                 Ty::Enum(self.enum_id(id, params, at), Vec::new())
             }
             Ty::Refined(id) => Ty::Refined(self.refined_id(id)),
-            Ty::Opaque(id) => Ty::Opaque(self.opaque_id(id)),
+            Ty::Opaque(id) => {
+                let name = self.old.opaques[id].name;
+                let named = self.with_args(name, args);
+                open = named != name;
+                Ty::Opaque(if open {
+                    self.opaque_named(id, named)
+                } else {
+                    self.opaque_id(id)
+                })
+            }
             Ty::Service(service, comp) => {
                 let service = self.service_id(service);
                 Ty::Service(service, self.instance(comp, args, &mut open, at))
@@ -250,6 +259,29 @@ impl Mono<'_> {
             .note("Generic code is copied for every type it is used with. A function or type that uses itself must do so with the same type arguments, or with ones from a fixed set."),
         );
         false
+    }
+
+    /// `Lanes<int>` for `Lanes<T>`. Opaque types have their type arguments only in their names.
+    fn with_args(&self, name: Symbol, args: &Args) -> Symbol {
+        let text = name.as_str();
+        let Some(start) = text.find('<').filter(|_| !args.params.is_empty()) else {
+            return name;
+        };
+        let mut out = text[..start].to_owned();
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        for part in text[start..].split_inclusive(|c| !is_part(c)) {
+            let word = part.trim_end_matches(|c| !is_part(c));
+            match self
+                .names
+                .iter()
+                .position(|n| n.as_str() == word)
+                .and_then(|i| args.params.get(i))
+            {
+                Some(ty) => out.extend([print::ty(&self.new, *ty).as_str(), &part[word.len()..]]),
+                None => out.push_str(part),
+            }
+        }
+        Symbol::new(&out)
     }
 
     /// `Pair<int, string>`

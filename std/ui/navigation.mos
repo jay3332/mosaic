@@ -12,7 +12,7 @@ export component Tabs<T: Equatable> {
   event change(value: T)
 
   Column(gap: space.lg) {
-    Scroll(axis: .horizontal, border_bottom: color.line) {
+    Scroll(axis: .horizontal, border_bottom: if look.ruled { Border(color.line) } else { .off }) {
       Row(role: .tab_list, label: label, gap: space.lg, focus_group: .horizontal) {
         for option in options key option {
           let chosen = option == value
@@ -20,9 +20,8 @@ export component Tabs<T: Equatable> {
             role: .tab,
             label: name(option),
             selected: chosen,
-            height: control.line,
-            justify: .end,
-            gap: raw 9px,
+            min_height: control.line,
+            justify: .between,
             cursor: .pointer,
             radius: radius.xs,
             font: font.label,
@@ -31,6 +30,8 @@ export component Tabs<T: Equatable> {
             when hovered { set color = color.text },
             on click => change(option),
           ) {
+            // It has the same room above it as below, and none where lines are cells.
+            Box(height: 0px)
             Text(name(option), overflow: .clip)
             if chosen {
               Box(height: 2px, background: color.accent, shared: "tab-line")
@@ -45,7 +46,7 @@ export component Tabs<T: Equatable> {
   }
 }
 
-/// An entry of a `Sidebar`. Highlighted while the app is at `to` or below it.
+/// An entry of a `SidebarLayout`. Highlighted while the app is at `to` or below it.
 export component NavItem {
   property text: string
   property to: string

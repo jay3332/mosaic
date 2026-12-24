@@ -7,9 +7,11 @@ on:
     paths-ignore: [crates/mosaic_shell/**, .github/workflows/shell.yml, docs/work/**]
   pull_request:
 
+# A run of the shared branch or of `main` goes on to its end, and then the newest commit is next: `main` only moves to
+# commits that were tested on all systems.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/local/') }}
 
 permissions:
   contents: read
@@ -18,7 +20,7 @@ env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   # The parts that are finished. The others join as they are, until this can be `--workspace`.
-  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle
+  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_syntax -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_bundle -p mosaic_package -p mosaic_shader -p mosaic_3d
 
 jobs:
   lint:
@@ -36,7 +38,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
+        # Few Macs are free at a time, so branches that aren't merged yet do without.
+        os: ${{ fromJSON(startsWith(github.ref, 'refs/heads/local/') && '["ubuntu-latest", "windows-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest", "windows-latest"]') }}
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -55,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+        os: ${{ fromJSON(startsWith(github.ref, 'refs/heads/local/') && '["ubuntu-latest"]' || '["ubuntu-latest", "ubuntu-24.04-arm", "macos-latest"]') }}
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +75,18 @@ jobs:
         run: |
           cl /nologo /std:c11 /W3 /O2 /Iinclude /Itests /Feorder.exe tests\order.c tests\fake_scene.c src\*.c || exit /b 1
           order.exe
+
+  # macOS and Windows follow when somebody has seen it run there.
+  native-runtime:
+    name: Runtime library
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y clang lld xvfb xdotool valgrind at-spi2-core python3-gi gir1.2-atspi-2.0
+      - run: cargo test -p mosaic_rt --features test-host --no-fail-fast
+      # The licenses of everything that ends up in a program.
+      - run: cargo fetch && python3 crates/mosaic_rt/tools/notices.py --check
 
   js-runtime:
     name: Browser runtime
@@ -99,6 +114,16 @@ jobs:
           cache-dependency-path: editors/package-lock.json
       - run: npm ci && npm run build && npm test
         working-directory: editors
+
+  examples:
+    name: Examples in the guide and the skills
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build -p mosaic_cli
+      - run: python3 docs/guide/check.py
+      - run: python3 skills/check.py
 
   specification:
     name: Specification

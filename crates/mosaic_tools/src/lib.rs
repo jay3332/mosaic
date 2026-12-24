@@ -10,6 +10,7 @@
 
 pub mod answer;
 pub mod declarations;
+pub mod dependencies;
 pub mod docs;
 pub mod doctor;
 pub mod explain;

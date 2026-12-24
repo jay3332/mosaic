@@ -59,7 +59,13 @@ pub fn page(roots: &[Static], options: Options<'_>) -> (String, Vec<String>) {
 /// Adds a view and what is in it. The numbers are in the order in which the elements are written.
 fn add(css: &mut Css<'_>, node: &Static, ids: &mut Vec<ViewId>) -> ViewId {
     let name = format!("{:?}", node.kind);
-    let id = css.view(node.kind, (&node.style, &[]), None, Meaning::default(), &name);
+    let id = css.view(
+        node.kind,
+        (&node.style, &[]),
+        None,
+        Meaning::default(),
+        &name,
+    );
     ids.push(id);
     for child in &node.children {
         let child = add(css, child, ids);
@@ -102,7 +108,11 @@ fn write(
     for child in &node.children {
         write(child, views, ids, out);
     }
-    for name in names.iter().rev().filter(|name| !matches!(**name, "img" | "input")) {
+    for name in names
+        .iter()
+        .rev()
+        .filter(|name| !matches!(**name, "img" | "input"))
+    {
         let _ = write!(out, "</{name}>");
     }
 }

@@ -28,9 +28,16 @@ impl List<'_> {
                 continue;
             }
             let kind = Kind::of(choice.kind, choice.origin);
-            let mut entry = Entry::new(choice.name.as_str(), kind, self.rank(&analysis, choice, in_view));
+            let mut entry = Entry::new(
+                choice.name.as_str(),
+                kind,
+                self.rank(&analysis, choice, in_view),
+            );
             entry.definition = choice.definition;
-            if let Some(ty) = choice.ty.filter(|ty| *ty != TypeTable::VOID && *ty != TypeTable::VIEW) {
+            if let Some(ty) = choice
+                .ty
+                .filter(|ty| *ty != TypeTable::VOID && *ty != TypeTable::VIEW)
+            {
                 entry.detail = analysis.show(ty);
             }
             entry.color = match (choice.kind, before) {
@@ -62,9 +69,10 @@ impl List<'_> {
     /// Whether something that has a name in the place makes no sense there.
     fn is_wrong(&self, choice: &Choice) -> bool {
         match self.place {
-            Place::Service => {
-                !matches!(choice.kind, ChoiceKind::Service | ChoiceKind::Context | ChoiceKind::Module)
-            }
+            Place::Service => !matches!(
+                choice.kind,
+                ChoiceKind::Service | ChoiceKind::Context | ChoiceKind::Module
+            ),
             Place::Implemented => !matches!(
                 choice.kind,
                 ChoiceKind::Trait | ChoiceKind::Service | ChoiceKind::Module
@@ -81,6 +89,12 @@ impl List<'_> {
             Origin::Module => 20,
             Origin::Library => 30,
         };
+        // Nothing begins with a group of tokens but a value.
+        if choice.kind == ChoiceKind::Group
+            && matches!(self.place, Place::Statement { .. } | Place::Member(_))
+        {
+            rank += 40;
+        }
         if in_view {
             rank += match choice.kind {
                 ChoiceKind::Component => -15,
@@ -105,7 +119,12 @@ impl List<'_> {
     /// How something is written: with parentheses if it is called.
     fn call_of(&self, analysis: &Analysis, choice: &Choice) -> String {
         let name = choice.name.as_str();
-        if self.is_called() || matches!(self.place, Place::Type | Place::Implemented | Place::Service) {
+        if self.is_called()
+            || matches!(
+                self.place,
+                Place::Type | Place::Implemented | Place::Service
+            )
+        {
             return name.to_owned();
         }
         let has_call = |params: Option<bool>| match params {
@@ -120,12 +139,22 @@ impl List<'_> {
                 let wants_func = wanted.is_some_and(|ty| {
                     matches!(analysis.checked.program.types.get(ty), Ty::Func { .. })
                 });
-                if wants_func && !choice.ty.is_some_and(|ty| Some(below(analysis, ty)) == wanted) {
+                if wants_func
+                    && !choice
+                        .ty
+                        .is_some_and(|ty| Some(below(analysis, ty)) == wanted)
+                {
                     return name.to_owned();
                 }
-                has_call(choice.definition.and_then(|id| takes_something(analysis, id)))
+                has_call(
+                    choice
+                        .definition
+                        .and_then(|id| takes_something(analysis, id)),
+                )
             }
-            ChoiceKind::Event => has_call(choice.definition.and_then(|id| event_takes(analysis, id))),
+            ChoiceKind::Event => {
+                has_call(choice.definition.and_then(|id| event_takes(analysis, id)))
+            }
             ChoiceKind::Component => {
                 let item = choice.definition.and_then(|id| item_of(analysis, id));
                 item.map_or_else(|| has_call(None), |item| component(item, name))
@@ -152,12 +181,19 @@ impl List<'_> {
             return;
         };
         let look = Look::of(&self.probe.project);
+        let text = self.question.text();
         let param = self.param_name();
         for (i, choice) in std::mem::take(&mut self.here.implied).iter().enumerate() {
             let name = choice.name.as_str();
-            let mut entry = Entry::new(format!(".{name}"), Kind::of(choice.kind, Origin::Member), -10);
+            let mut entry = Entry::new(
+                format!(".{name}"),
+                Kind::of(choice.kind, Origin::Member),
+                -10,
+            );
             entry.filter = Some(name.to_owned());
             entry.rank += i32::from(i >= 40);
+            // Functions that make a value are needed much less often than cases and constants.
+            entry.rank += i32::from(choice.kind == ChoiceKind::Func) * 25;
             entry.definition = choice.definition;
             entry.insert = format!(".{}", self.call_of(&analysis, choice));
             entry.color = choice.definition.and_then(|id| color_of(&analysis, id));
@@ -167,17 +203,30 @@ impl List<'_> {
             self.entries.push(entry);
         }
         for (group, choice) in &std::mem::take(&mut self.here.tokens) {
-            let rank = if goes_with(param.as_deref(), group.as_str()) { -14 } else { -4 };
+            let rank = if goes_with(param.as_deref(), group.as_str()) {
+                -14
+            } else {
+                -4
+            };
             // `look` has what other tokens are made from, not what views use.
             let rank = if group.as_str() == "look" { 40 } else { rank };
-            let mut entry = Entry::new(format!("{group}.{}", choice.name), Kind::Property, rank);
+            let label = format!("{group}.{}", choice.name);
+            // Most documents use a few of them again and again.
+            let uses = text.matches(&label).take(5).count() as i32;
+            let mut entry = Entry::new(label, Kind::Property, rank - uses);
             entry.definition = choice.definition;
             entry.color = look.color(*group, choice.name);
             if entry.color.is_some() {
                 entry.kind = Kind::Color;
             } else if let Some(value) = look.value_span(*group, choice.name) {
                 let value = self.probe.project.sources().slice(value);
-                entry.detail = value.lines().next().unwrap_or_default().chars().take(40).collect();
+                entry.detail = value
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+                    .chars()
+                    .take(40)
+                    .collect();
             }
             self.entries.push(entry);
         }
@@ -209,11 +258,15 @@ impl List<'_> {
                 continue;
             }
             if i == call.own_params {
-                rank = 32;
+                rank = 4;
             }
             // Children stand in braces.
             let is_children = is_view && param.name == "children";
-            let needed = if param.is_optional || i >= call.own_params { 0 } else { -15 };
+            let needed = if param.is_optional || i >= call.own_params {
+                0
+            } else {
+                -15
+            };
             let mut entry = self.parameter(&analysis, param, rank + needed);
             entry.rank += i32::from(is_children) * 60;
             if !has_value {
@@ -231,7 +284,7 @@ impl List<'_> {
             let rank = match (i < call.own_events, event.is_optional) {
                 (true, false) => -34,
                 (true, true) => -18,
-                _ => 35,
+                _ => 8,
             };
             let mut entry = self.event(&analysis, event, rank);
             entry.label = format!("on {}", event.name);
@@ -259,7 +312,9 @@ impl List<'_> {
         };
         let after = self.probe.around.after.map(|token| token.kind);
         entry.insert = match after {
-            Some(TokenKind::FatArrow | TokenKind::LBrace | TokenKind::LParen) => entry.label.clone(),
+            Some(TokenKind::FatArrow | TokenKind::LBrace | TokenKind::LParen) => {
+                entry.label.clone()
+            }
             _ => format!("{}{names} => $0", entry.label),
         };
         entry.detail = names;
@@ -285,7 +340,9 @@ impl List<'_> {
         let Some(analysis) = self.analysis.clone() else {
             return;
         };
-        let own = of.filter(|name| *name != "View").and_then(|name| component_called(&analysis, name));
+        let own = of
+            .filter(|name| *name != "View")
+            .and_then(|name| component_called(&analysis, name));
         let every = component_called(&analysis, Symbol::new("View"));
         for (i, item) in [own, every].into_iter().enumerate() {
             for (name, ty, member) in item.into_iter().flat_map(properties_of) {
@@ -311,7 +368,10 @@ impl List<'_> {
             Some(Symbol::new(name.rsplit('.').next().unwrap_or(name)))
         });
         let mut known = std::collections::HashSet::new();
-        for file in project.files().filter(|file| *file == own || project.is_std(*file)) {
+        for file in project
+            .files()
+            .filter(|file| *file == own || project.is_std(*file))
+        {
             for item in &project.parsed(file).module.items {
                 if let Some(entry) = template(&project, item, of, 0) {
                     if file == own || item.exported {
@@ -368,7 +428,10 @@ fn template(
 }
 
 fn is_called(probe: &Probe) -> bool {
-    let after = probe.around.after.filter(|token| token.span.start == probe.name.end);
+    let after = probe
+        .around
+        .after
+        .filter(|token| token.span.start == probe.name.end);
     after.is_some_and(|token| matches!(token.kind, TokenKind::LParen | TokenKind::Lt))
 }
 
@@ -384,9 +447,10 @@ pub fn call_of_item(item: &Item, name: &str, probe: &Probe, place: &Place) -> St
     match &item.kind {
         ItemKind::Func(func) if func.params.is_empty() => format!("{name}()"),
         ItemKind::Func(_) | ItemKind::Kernel(_) | ItemKind::Struct(_) => format!("{name}($0)"),
-        ItemKind::Component(_) | ItemKind::Layout(_) | ItemKind::Draw(_) | ItemKind::Platform(_) => {
-            component(item, name)
-        }
+        ItemKind::Component(_)
+        | ItemKind::Layout(_)
+        | ItemKind::Draw(_)
+        | ItemKind::Platform(_) => component(item, name),
         _ => name.to_owned(),
     }
 }
@@ -452,9 +516,12 @@ fn event_params(analysis: &Analysis, id: DefinitionId) -> Option<Vec<String>> {
         _ => return None,
     };
     members.iter().find_map(|member| match &member.kind {
-        MemberKind::Event { name, params, .. } if name.span == span => {
-            Some(params.iter().map(|param| param.name.name.to_string()).collect())
-        }
+        MemberKind::Event { name, params, .. } if name.span == span => Some(
+            params
+                .iter()
+                .map(|param| param.name.name.to_string())
+                .collect(),
+        ),
         _ => None,
     })
 }
@@ -466,11 +533,16 @@ fn event_takes(analysis: &Analysis, id: DefinitionId) -> Option<bool> {
 /// The component with a name, in the file or the library first.
 fn component_called(analysis: &Analysis, name: Symbol) -> Option<&Item> {
     let project = &analysis.project;
-    let all = project.files().flat_map(|file| &project.parsed(file).module.items);
+    let all = project
+        .files()
+        .flat_map(|file| &project.parsed(file).module.items);
     let mut all = all.filter(|item| {
         matches!(
             item.kind,
-            ItemKind::Component(_) | ItemKind::Layout(_) | ItemKind::Draw(_) | ItemKind::Platform(_)
+            ItemKind::Component(_)
+                | ItemKind::Layout(_)
+                | ItemKind::Draw(_)
+                | ItemKind::Platform(_)
         ) && name_of(item).is_some_and(|own| own.name == name)
     });
     all.next()
@@ -493,7 +565,8 @@ fn properties_of(item: &Item) -> Vec<(Symbol, mosaic_base::Span, Option<&str>)> 
             .collect(),
         ItemKind::Layout(it) | ItemKind::Draw(it) => {
             let params = it.params.iter();
-            let params = params.filter_map(|param| Some((param.name.name, param.ty.as_ref()?.span, None)));
+            let params =
+                params.filter_map(|param| Some((param.name.name, param.ty.as_ref()?.span, None)));
             params.collect()
         }
         _ => Vec::new(),
@@ -532,12 +605,16 @@ fn goes_with(argument: Option<&str>, group: &str) -> bool {
         return false;
     };
     match group {
-        "space" => argument.contains("gap") || argument.contains("pad") || argument.contains("offset"),
+        "space" => {
+            argument.contains("gap") || argument.contains("pad") || argument.contains("offset")
+        }
         "radius" => argument.contains("radius"),
         "color" => true,
         "font" => argument.contains("font"),
         "shadow" => argument.contains("shadow"),
-        "motion" => argument.contains("motion") || argument.contains("enter") || argument.contains("exit"),
+        "motion" => {
+            argument.contains("motion") || argument.contains("enter") || argument.contains("exit")
+        }
         "control" => argument.contains("height") || argument.contains("size"),
         _ => argument == group,
     }

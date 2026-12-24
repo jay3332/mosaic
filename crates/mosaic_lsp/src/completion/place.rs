@@ -121,9 +121,14 @@ impl Probe {
         let parsed = question.parsed();
         let is_inside = |span: Span| span.start < offset && offset < span.end;
         let is_comment = parsed.comments.iter().any(|comment| {
-            // A comment to the end of the line goes on when something is added to it.
-            let text = question.project.sources().slice(comment.span);
-            is_inside(comment.span) || (comment.span.end == offset && !text.ends_with("*/"))
+            // A comment to the end of the line goes on when something is added to it, also after spaces.
+            let sources = question.project.sources();
+            let after = question
+                .text()
+                .get(comment.span.end as usize..offset as usize);
+            is_inside(comment.span)
+                || !sources.slice(comment.span).ends_with("*/")
+                    && after.is_some_and(|after| !after.contains('\n'))
         });
         if is_comment {
             return None;
@@ -307,7 +312,10 @@ impl Probe {
             Node::Type(ty) => match above.iter().nth_back(2) {
                 Some(Node::Item(item)) => match &item.kind {
                     ItemKind::Extend(extend)
-                        if extend.implements.as_ref().is_some_and(|i| i.span == ty.span) =>
+                        if extend
+                            .implements
+                            .as_ref()
+                            .is_some_and(|i| i.span == ty.span) =>
                     {
                         Place::Implemented
                     }
@@ -385,9 +393,8 @@ impl Probe {
             start -= 1;
         }
         let words = tokens[start..open].iter();
-        let mut words = words.skip_while(|token| {
-            matches!(token.kind, TokenKind::Export | TokenKind::Intrinsic)
-        });
+        let mut words = words
+            .skip_while(|token| matches!(token.kind, TokenKind::Export | TokenKind::Intrinsic));
         let inside = match words.next().map(|token| token.kind) {
             Some(TokenKind::Component | TokenKind::Platform) => Inside::Component,
             Some(TokenKind::Service) => Inside::Service,
@@ -402,13 +409,19 @@ impl Probe {
             Some(TokenKind::Layout | TokenKind::Draw) => Inside::Primitive,
             Some(TokenKind::Kernel) => Inside::Kernel,
             Some(TokenKind::Import) => {
-                let words = tokens[start..open].iter().filter(|t| t.kind.is_word()).skip(1);
+                let words = tokens[start..open]
+                    .iter()
+                    .filter(|t| t.kind.is_word())
+                    .skip(1);
                 return Place::ImportName(words.map(text).collect());
             }
             Some(TokenKind::Ident) if self.is_in_theme(&tokens[..start]) => {
                 return Place::Token(text(&tokens[start]));
             }
-            _ if tokens[start..open].iter().any(|t| t.kind == TokenKind::Match) => {
+            _ if tokens[start..open]
+                .iter()
+                .any(|t| t.kind == TokenKind::Match) =>
+            {
                 return Place::Arm;
             }
             _ => return Place::Statement { in_view: false },
@@ -514,10 +527,17 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
     let empty = Span::new(question.file(), offset, offset);
     let text = question.text();
     let mut found = empty;
+    // Where a number ends to which a dot was just added: a decimal is more likely than a member.
+    let mut number = None;
     for token in &question.parsed().tokens {
         let span = token.span;
         if span.start > offset {
             break;
+        }
+        match token.kind {
+            TokenKind::Number => number = Some(span.end),
+            TokenKind::Dot if number == Some(span.start) && span.end == offset => return None,
+            _ => {}
         }
         if !span.touches(offset) {
             continue;
@@ -528,7 +548,9 @@ fn word_at(question: &Question, offset: u32) -> Option<Span> {
                 found = Span::new(span.file, span.start + 1, span.end);
             }
             TokenKind::Str | TokenKind::StrStart | TokenKind::StrText | TokenKind::StrEnd
-                if is_inside || (token.broken && span.end == offset) || token.kind == TokenKind::StrText =>
+                if is_inside
+                    || (token.broken && span.end == offset)
+                    || token.kind == TokenKind::StrText =>
             {
                 // A `$` that nothing follows yet is text.
                 let before = &text[..offset as usize];

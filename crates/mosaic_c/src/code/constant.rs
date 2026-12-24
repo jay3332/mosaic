@@ -16,7 +16,12 @@ pub(crate) fn float(value: f64) -> String {
     if value.is_nan() {
         "MOS_NAN".into()
     } else if value.is_infinite() {
-        (if value > 0.0 { "MOS_INFINITY" } else { "-MOS_INFINITY" }).into()
+        (if value > 0.0 {
+            "MOS_INFINITY"
+        } else {
+            "-MOS_INFINITY"
+        })
+        .into()
     } else {
         format!("{value:?}")
     }
@@ -25,7 +30,11 @@ pub(crate) fn float(value: f64) -> String {
 /// A `float`.
 pub(crate) fn float32(value: f64) -> String {
     let value = value as f32;
-    if value.is_finite() { format!("{value:?}f") } else { format!("(float){}", float(value.into())) }
+    if value.is_finite() {
+        format!("{value:?}f")
+    } else {
+        format!("(float){}", float(value.into()))
+    }
 }
 
 /// An integer of a type.
@@ -85,14 +94,19 @@ impl Cx<'_> {
         let text = text.as_str();
         let (bytes, chars) = (text.len(), text.chars().count());
         if bytes <= LONGEST_QUOTED {
-            return format!("static MOS_LITERAL({name}, {bytes}, {chars}, {});\n", quoted(text));
+            return format!(
+                "static MOS_LITERAL({name}, {bytes}, {chars}, {});\n",
+                quoted(text)
+            );
         }
         let mut numbers = String::from("{");
         for (i, byte) in text.bytes().enumerate() {
             _ = write!(numbers, "{}{byte},", if i % 32 == 0 { "\n  " } else { "" });
         }
         numbers.push_str("0}");
-        format!("static const struct {{\n  uint32_t owners, bytes, chars;\n  uint8_t text[{bytes} + 1];\n}} {name} = {{MOS_STATIC, {bytes}, {chars}, {numbers}}};\n")
+        format!(
+            "static const struct {{\n  uint32_t owners, bytes, chars;\n  uint8_t text[{bytes} + 1];\n}} {name} = {{MOS_STATIC, {bytes}, {chars}, {numbers}}};\n"
+        )
     }
 
     /// A constant of a primitive type.
@@ -125,10 +139,14 @@ impl Cx<'_> {
     pub(crate) fn is_static(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Const(_) | ExprKind::None => true,
-            ExprKind::Struct(parts) | ExprKind::Tuple(parts) => parts.iter().all(|p| self.is_static(p)),
+            ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
+                parts.iter().all(|p| self.is_static(p))
+            }
             ExprKind::Variant(case, parts) => {
                 let boxes = match self.program.types.get(self.layouts.base(e.ty)) {
-                    Ty::Enum(id, _) => (0..parts.len()).any(|p| self.layouts.is_boxed(*id, *case, p as u32)),
+                    Ty::Enum(id, _) => {
+                        (0..parts.len()).any(|p| self.layouts.is_boxed(*id, *case, p as u32))
+                    }
                     _ => true,
                 };
                 !boxes && parts.iter().all(|p| self.is_static(p))
@@ -136,21 +154,32 @@ impl Cx<'_> {
             ExprKind::Some(of) | ExprKind::Convert(mosaic_ir::Conversion::Wrap, of) => {
                 !matches!(self.layouts.get(e.ty).repr, Repr::OptBox(_)) && self.is_static(of)
             }
-            ExprKind::Convert(mosaic_ir::Conversion::Retag | mosaic_ir::Conversion::Refine, of) => self.is_static(of),
+            ExprKind::Convert(mosaic_ir::Conversion::Retag | mosaic_ir::Conversion::Refine, of) => {
+                self.is_static(of)
+            }
             ExprKind::List(items) => {
-                matches!(self.layouts.get(e.ty).repr, Repr::List(_)) && items.iter().all(|p| self.is_static(p))
+                matches!(self.layouts.get(e.ty).repr, Repr::List(_))
+                    && items.iter().all(|p| self.is_static(p))
                     || items.is_empty()
             }
             ExprKind::Map(entries) => entries.is_empty(),
             ExprKind::Closure(func, captures) => {
-                captures.is_empty() && !self.has_instance(*func) && !matches!(self.program.funcs[*func].body, FuncBody::None)
+                captures.is_empty()
+                    && !self.has_instance(*func)
+                    && !matches!(self.program.funcs[*func].body, FuncBody::None)
             }
             _ => false,
         }
     }
 
     /// The initializer of static data. Lists in it are declared first, in `before`, with names that start with `name`.
-    pub(crate) fn initial(&self, needs: &mut Needs, before: &mut Vec<String>, name: &str, e: &Expr) -> String {
+    pub(crate) fn initial(
+        &self,
+        needs: &mut Needs,
+        before: &mut Vec<String>,
+        name: &str,
+        e: &Expr,
+    ) -> String {
         let layout = self.layouts.get(e.ty);
         match &e.kind {
             ExprKind::Const(value) => self.literal(needs, e.ty, value).0,
@@ -160,11 +189,16 @@ impl Cx<'_> {
             },
             ExprKind::Struct(parts) if parts.is_empty() => "{0}".into(),
             ExprKind::Struct(parts) | ExprKind::Tuple(parts) => {
-                let parts: Vec<String> = parts.iter().map(|p| self.initial(needs, before, name, p)).collect();
+                let parts: Vec<String> = parts
+                    .iter()
+                    .map(|p| self.initial(needs, before, name, p))
+                    .collect();
                 format!("{{{}}}", parts.join(", "))
             }
             ExprKind::Variant(case, parts) => {
-                let Ty::Enum(id, _) = self.program.types.get(self.layouts.base(e.ty)) else { return "0".into() };
+                let Ty::Enum(id, _) = self.program.types.get(self.layouts.base(e.ty)) else {
+                    return "0".into();
+                };
                 let tag = self.layouts.case_name(*id, *case);
                 if !layout.is_aggregate() {
                     needs.add(Item::Cases(*id));
@@ -174,22 +208,36 @@ impl Cx<'_> {
                     return format!("{{.tag = {tag}}}");
                 }
                 let all = &self.program.enums[*id].cases;
-                let member = layout::members(all.iter().map(|c| c.name.as_str())).swap_remove(*case as usize);
-                let values: Vec<String> = parts.iter().map(|p| self.initial(needs, before, name, p)).collect();
+                let member = layout::members(all.iter().map(|c| c.name.as_str()))
+                    .swap_remove(*case as usize);
+                let values: Vec<String> = parts
+                    .iter()
+                    .map(|p| self.initial(needs, before, name, p))
+                    .collect();
                 if let [value] = values.as_slice() {
                     return format!("{{.tag = {tag}, .as.{member} = {value}}}");
                 }
                 let fields = payload_names(&all[*case as usize]);
-                let values: Vec<String> = fields.iter().zip(values).map(|(f, v)| format!(".{f} = {v}")).collect();
+                let values: Vec<String> = fields
+                    .iter()
+                    .zip(values)
+                    .map(|(f, v)| format!(".{f} = {v}"))
+                    .collect();
                 format!("{{.tag = {tag}, .as.{member} = {{{}}}}}", values.join(", "))
             }
             ExprKind::Some(of) | ExprKind::Convert(mosaic_ir::Conversion::Wrap, of) => {
                 let value = self.initial(needs, before, name, of);
-                if matches!(layout.repr, Repr::Opt(_)) { format!("{{{value}, true}}") } else { value }
+                if matches!(layout.repr, Repr::Opt(_)) {
+                    format!("{{{value}, true}}")
+                } else {
+                    value
+                }
             }
             ExprKind::Convert(_, of) => self.initial(needs, before, name, of),
             ExprKind::List(items) if !items.is_empty() => {
-                let Repr::List(of) = layout.repr else { return "0".into() };
+                let Repr::List(of) = layout.repr else {
+                    return "0".into();
+                };
                 let list = format!("{name}_{}", before.len() + 1);
                 let text = self.static_list(needs, before, &list, of, items);
                 before.push(text);
@@ -211,14 +259,31 @@ impl Cx<'_> {
     }
 
     /// A function without captures as a value.
-    pub(crate) fn func_value(&self, needs: &mut Needs, ty: TyId, func: mosaic_ir::FuncId) -> String {
+    pub(crate) fn func_value(
+        &self,
+        needs: &mut Needs,
+        ty: TyId,
+        func: mosaic_ir::FuncId,
+    ) -> String {
         needs.add(Item::FuncValue(func));
         format!("(({})&{}_value)", self.ty(needs, ty), self.funcs[func])
     }
 
     /// `static MOS_LIST_LITERAL(primes, int32_t, 3) = MOS_ITEMS(3, 2, 3, 5);`
-    pub(crate) fn static_list(&self, needs: &mut Needs, before: &mut Vec<String>, name: &str, of: TyId, items: &[Expr]) -> String {
-        let mut text = format!("static MOS_LIST_LITERAL({name}, {}, {}) = MOS_ITEMS({},", self.ty(needs, of), items.len(), items.len());
+    pub(crate) fn static_list(
+        &self,
+        needs: &mut Needs,
+        before: &mut Vec<String>,
+        name: &str,
+        of: TyId,
+        items: &[Expr],
+    ) -> String {
+        let mut text = format!(
+            "static MOS_LIST_LITERAL({name}, {}, {}) = MOS_ITEMS({},",
+            self.ty(needs, of),
+            items.len(),
+            items.len()
+        );
         let mut column = text.len();
         for (i, item) in items.iter().enumerate() {
             let value = self.initial(needs, before, name, item);
@@ -227,7 +292,11 @@ impl Cx<'_> {
                 column = 0;
             }
             column += value.len() + 2;
-            _ = write!(text, " {value}{}", if i + 1 < items.len() { "," } else { "" });
+            _ = write!(
+                text,
+                " {value}{}",
+                if i + 1 < items.len() { "," } else { "" }
+            );
         }
         text.push_str(");\n");
         text
@@ -278,11 +347,17 @@ impl<'p> Fun<'_, 'p> {
     pub(crate) fn global(&mut self, id: mosaic_ir::GlobalId) -> Val {
         let global = &self.cx.program.globals[id];
         let (value, layout) = (&global.value.expr, self.cx.layouts.get(global.ty));
-        let own = if layout.counted { Own::Static } else { Own::Plain };
+        let own = if layout.counted {
+            Own::Static
+        } else {
+            Own::Plain
+        };
         let name = &self.cx.globals[id];
         match &value.kind {
             ExprKind::Const(value) => self.constant(global.ty, value),
-            ExprKind::List(items) if self.cx.is_static(value) && matches!(layout.repr, Repr::List(_)) => {
+            ExprKind::List(items)
+                if self.cx.is_static(value) && matches!(layout.repr, Repr::List(_)) =>
+            {
                 if items.is_empty() {
                     return Val::constant(self.cx.empty(&mut self.needs, global.ty), Own::Static);
                 }
@@ -295,14 +370,23 @@ impl<'p> Fun<'_, 'p> {
                 Val::place(name.clone(), own, super::value::Fx::NONE)
             }
             _ if self.cx.is_static(value) => {
-                let text = self.cx.initial(&mut self.needs, &mut Vec::new(), name, value);
+                let text = self
+                    .cx
+                    .initial(&mut self.needs, &mut Vec::new(), name, value);
                 Val::constant(text, Own::Static)
             }
             _ => {
                 self.needs.add(Item::Global(id));
-                let fx = super::value::Fx { stops: super::value::Stops::Any, ..super::value::Fx::NONE };
+                let fx = super::value::Fx {
+                    stops: super::value::Stops::Any,
+                    ..super::value::Fx::NONE
+                };
                 // It is made when it is needed first, so what is in it is counted like anything else.
-                let own = if layout.counted { Own::Lent } else { Own::Plain };
+                let own = if layout.counted {
+                    Own::Lent
+                } else {
+                    Own::Plain
+                };
                 Val::place(format!("*{name}()"), own, fx)
             }
         }
@@ -320,21 +404,42 @@ impl<'p> Fun<'_, 'p> {
         }
         let (name, _) = self.temp();
         let mut before = Vec::new();
-        let own = if layout.counted { Own::Static } else { Own::Plain };
+        let own = if layout.counted {
+            Own::Static
+        } else {
+            Own::Plain
+        };
         let (text, val) = match (&e.kind, &layout.repr) {
             (ExprKind::List(items), Repr::List(of)) => {
-                let text = self.cx.static_list(&mut self.needs, &mut before, &name, *of, items);
+                let text = self
+                    .cx
+                    .static_list(&mut self.needs, &mut before, &name, *of, items);
                 let ty = self.cx.ty(&mut self.needs, e.ty);
-                (text, Val::constant(format!("MOS_LIST_OF({ty}, {name})"), Own::Static))
+                (
+                    text,
+                    Val::constant(format!("MOS_LIST_OF({ty}, {name})"), Own::Static),
+                )
             }
             _ => {
                 let initial = self.cx.initial(&mut self.needs, &mut before, &name, e);
                 let ty = self.cx.ty(&mut self.needs, e.ty);
-                (format!("static const {ty} {name} = {initial};\n"), Val::place(name, own, super::value::Fx::NONE))
+                (
+                    format!("static const {ty} {name} = {initial};\n"),
+                    Val::place(name, own, super::value::Fx::NONE),
+                )
             }
         };
-        let text: String = before.iter().map(String::as_str).chain([text.as_str()]).map(|t| format!("{}{t}", "  ".repeat(self.indent))).collect();
-        self.put(&Aside { text, declares: true, ..Aside::default() });
+        let text: String = before
+            .iter()
+            .map(String::as_str)
+            .chain([text.as_str()])
+            .map(|t| format!("{}{t}", "  ".repeat(self.indent)))
+            .collect();
+        self.put(&Aside {
+            text,
+            declares: true,
+            ..Aside::default()
+        });
         Some(val)
     }
 }

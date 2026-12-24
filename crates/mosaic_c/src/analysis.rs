@@ -3,12 +3,13 @@
 
 use std::collections::HashMap;
 
+use crate::known::Known;
 use mosaic_base::{BitSet, Idx, IndexVec};
-use mosaic_ir::proofs::Proofs;
 use mosaic_ir::uses::{Body, Calls, Uses};
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{
-    Arm, BinaryOp, Expr, ExprKind, FuncBody, FuncId, GlobalId, Iter, JsonOp, PlaceStep, Program, Stmt, StmtKind, TyId, UnaryOp, intrinsics,
+    Arm, BinaryOp, Expr, ExprKind, FuncBody, FuncId, GlobalId, Iter, JsonOp, PlaceStep, Program,
+    Stmt, StmtKind, TyId, UnaryOp, intrinsics,
 };
 
 use crate::context::Param;
@@ -50,7 +51,7 @@ struct Sites {
 
 struct Scan<'a, 'p> {
     program: &'p Program,
-    proofs: &'a Proofs<'p>,
+    proofs: &'a Known<'p>,
     layouts: &'a Layouts,
     services: &'a Services,
     sites: Sites,
@@ -73,7 +74,9 @@ impl Visitor for Scan<'_, '_> {
         match &e.kind {
             ExprKind::Call(func, ..) | ExprKind::CallMut(func, ..) => {
                 match &self.program.funcs[*func].body {
-                    FuncBody::Intrinsic(name) if intrinsics::info(name.as_str()).stops => self.check(self.proofs.is_safe(e)),
+                    FuncBody::Intrinsic(name) if intrinsics::info(name.as_str()).stops => {
+                        self.check(self.proofs.is_safe(e))
+                    }
                     FuncBody::Intrinsic(_) => {}
                     FuncBody::Expr(_) | FuncBody::Kernel(_) => {}
                     _ => self.sites.stops = true,
@@ -86,7 +89,9 @@ impl Visitor for Scan<'_, '_> {
             }
             ExprKind::Closure(func, _) => self.sites.values.push((*func, e.ty)),
             ExprKind::Global(id) => self.sites.globals.push(*id),
-            ExprKind::Unary(UnaryOp::Neg, _) if self.is_int(e.ty) => self.check(self.proofs.is_safe(e)),
+            ExprKind::Unary(UnaryOp::Neg, _) if self.is_int(e.ty) => {
+                self.check(self.proofs.is_safe(e))
+            }
             ExprKind::Binary(op, a, _) if self.is_int(a.ty) => {
                 let can_stop = !matches!(
                     op,
@@ -106,9 +111,13 @@ impl Visitor for Scan<'_, '_> {
             }
             ExprKind::CallService(service, method, _) => {
                 self.sites.stops = true;
-                self.sites.calls.extend(self.services.function(self.program, *service, *method));
+                self.sites
+                    .calls
+                    .extend(self.services.function(self.program, *service, *method));
             }
-            ExprKind::CheckRefined(id, _) => self.sites.calls.push(self.program.refined[*id].condition),
+            ExprKind::CheckRefined(id, _) => {
+                self.sites.calls.push(self.program.refined[*id].condition)
+            }
             ExprKind::Json(JsonOp::Encode | JsonOp::Decode, _)
             | ExprKind::Panic(_)
             | ExprKind::Await(_)
@@ -125,7 +134,9 @@ impl Visitor for Scan<'_, '_> {
     }
     fn stmt(&mut self, s: &Stmt) {
         match &s.kind {
-            StmtKind::AssignOp(_, place, _) if self.is_int(place.ty) => self.check(self.proofs.is_update_safe(s)),
+            StmtKind::AssignOp(_, place, _) if self.is_int(place.ty) => {
+                self.check(self.proofs.is_update_safe(s))
+            }
             StmtKind::While(..) => self.sites.stops = true, // it may never end
             _ => {}
         }
@@ -151,26 +162,61 @@ pub fn target(program: &Program, func: FuncId) -> FuncId {
 
 impl Analysis {
     /// Looks at every function. `exports` are called from outside.
-    pub fn of(program: &Program, calls: &Calls, proofs: &Proofs, layouts: &Layouts, services: &Services, exports: &[FuncId]) -> Self {
+    pub fn of(
+        program: &Program,
+        calls: &Calls,
+        proofs: &Known,
+        layouts: &Layouts,
+        services: &Services,
+        exports: &[FuncId],
+    ) -> Self {
         let scan = |body: Option<&Expr>| {
-            let mut scan = Scan { program, proofs, layouts, services, sites: Sites::default() };
+            let mut scan = Scan {
+                program,
+                proofs,
+                layouts,
+                services,
+                sites: Sites::default(),
+            };
             if let Some(body) = body {
                 scan.expr(body);
             }
             scan.sites
         };
-        let funcs: IndexVec<FuncId, Sites> =
-            program.funcs.iter().map(|f| scan(if let FuncBody::Expr(e) = &f.body { Some(e) } else { None })).collect();
-        let globals: IndexVec<GlobalId, Sites> = program.globals.iter().map(|g| scan(Some(&g.value.expr))).collect();
+        let funcs: IndexVec<FuncId, Sites> = program
+            .funcs
+            .iter()
+            .map(|f| {
+                scan(if let FuncBody::Expr(e) = &f.body {
+                    Some(e)
+                } else {
+                    None
+                })
+            })
+            .collect();
+        let globals: IndexVec<GlobalId, Sites> = program
+            .globals
+            .iter()
+            .map(|g| scan(Some(&g.value.expr)))
+            .collect();
 
         let mut values = HashMap::new();
         let mut called: IndexVec<FuncId, bool> = program.funcs.iter().map(|_| false).collect();
         let mut others = Sites::default();
-        let mut rest = Scan { program, proofs, layouts, services, sites: Sites::default() };
+        let mut rest = Scan {
+            program,
+            proofs,
+            layouts,
+            services,
+            sites: Sites::default(),
+        };
         for field in program.structs.iter().flat_map(|s| s.fields.iter()) {
             field.default.iter().for_each(|code| rest.expr(&code.expr));
         }
-        program.contexts.iter().for_each(|context| rest.expr(&context.default.expr));
+        program
+            .contexts
+            .iter()
+            .for_each(|context| rest.expr(&context.default.expr));
         program.comps.iter().for_each(|comp| rest.component(comp));
         others.calls.append(&mut rest.sites.calls);
         others.values.append(&mut rest.sites.values);
@@ -184,22 +230,50 @@ impl Analysis {
         exports.iter().for_each(|f| called[*f] = true);
 
         let edges = edges(program, layouts, &funcs, &globals, &values);
-        let recursive: IndexVec<FuncId, bool> = crate::types::layout::circles(edges.clone()).into_iter().map(|g| g != 0).collect();
+        let recursive: IndexVec<FuncId, bool> = crate::types::circles::circles(edges.clone())
+            .into_iter()
+            .map(|g| g != 0)
+            .collect();
         let stops = stops(program, &funcs, &globals, &recursive, &edges);
-        let relies = funcs.iter().map(|sites| sites.relies || sites.globals.iter().any(|g| globals[*g].relies)).collect();
+        let relies = funcs
+            .iter()
+            .map(|sites| sites.relies || sites.globals.iter().any(|g| globals[*g].relies))
+            .collect();
         let relies = spread(program, relies, &edges);
         let params = params(program, calls, layouts, &values, &called);
         let names = |sites: &Sites| {
-            let mut all: Vec<usize> = sites.calls.iter().map(|f| target(program, *f).index()).collect();
-            all.extend(sites.values.iter().map(|(f, _)| target(program, *f).index()));
+            let mut all: Vec<usize> = sites
+                .calls
+                .iter()
+                .map(|f| target(program, *f).index())
+                .collect();
+            all.extend(
+                sites
+                    .values
+                    .iter()
+                    .map(|(f, _)| target(program, *f).index()),
+            );
             all.sort_unstable();
             all.dedup();
             all
         };
         let mentions = funcs.iter().map(names).collect();
-        let by_global = globals.iter().map(|sites| (names(sites), sites.globals.clone())).collect();
+        let by_global = globals
+            .iter()
+            .map(|sites| (names(sites), sites.globals.clone()))
+            .collect();
         let globals = funcs.iter().map(|sites| sites.globals.clone()).collect();
-        Self { params, recursive, stops, relies, values, called, mentions, by_global, globals }
+        Self {
+            params,
+            recursive,
+            stops,
+            relies,
+            values,
+            called,
+            mentions,
+            by_global,
+            globals,
+        }
     }
 
     /// Every function that `roots` may need, in the order of the program.
@@ -241,20 +315,39 @@ fn edges(
 ) -> Vec<Vec<usize>> {
     let mut of_type: HashMap<TyId, Vec<usize>> = HashMap::new();
     for (func, ty) in values {
-        of_type.entry(layouts.base(*ty)).or_default().push(target(program, *func).index());
+        of_type
+            .entry(layouts.base(*ty))
+            .or_default()
+            .push(target(program, *func).index());
     }
     // Constants are computed where they are used first.
     let mut by_global: Vec<Vec<usize>> = Vec::new();
     let mut later = Vec::new();
     for sites in globals.iter() {
-        let mut list: Vec<usize> = sites.calls.iter().map(|f| target(program, *f).index()).collect();
-        sites.calls_values.iter().filter_map(|ty| of_type.get(ty)).for_each(|all| list.extend(all));
+        let mut list: Vec<usize> = sites
+            .calls
+            .iter()
+            .map(|f| target(program, *f).index())
+            .collect();
+        sites
+            .calls_values
+            .iter()
+            .filter_map(|ty| of_type.get(ty))
+            .for_each(|all| list.extend(all));
         by_global.push(list);
         later.push(sites.globals.clone());
     }
     let all = |sites: &Sites| {
-        let mut list: Vec<usize> = sites.calls.iter().map(|f| target(program, *f).index()).collect();
-        sites.calls_values.iter().filter_map(|ty| of_type.get(ty)).for_each(|all| list.extend(all));
+        let mut list: Vec<usize> = sites
+            .calls
+            .iter()
+            .map(|f| target(program, *f).index())
+            .collect();
+        sites
+            .calls_values
+            .iter()
+            .filter_map(|ty| of_type.get(ty))
+            .for_each(|all| list.extend(all));
         let mut seen = BitSet::new();
         let mut waiting = sites.globals.clone();
         while let Some(global) = waiting.pop() {
@@ -279,12 +372,19 @@ fn stops(
     recursive: &IndexVec<FuncId, bool>,
     edges: &[Vec<usize>],
 ) -> IndexVec<FuncId, bool> {
-    let by_global = |sites: &Sites| sites.globals.iter().any(|g| globals[*g].stops || !globals[*g].calls.is_empty());
+    let by_global = |sites: &Sites| {
+        sites
+            .globals
+            .iter()
+            .any(|g| globals[*g].stops || !globals[*g].calls.is_empty())
+    };
     let stops = program
         .funcs
         .iter_enumerated()
         .map(|(id, f)| match &f.body {
-            FuncBody::Expr(_) => funcs[id].stops || recursive[id] || f.is_async || by_global(&funcs[id]),
+            FuncBody::Expr(_) => {
+                funcs[id].stops || recursive[id] || f.is_async || by_global(&funcs[id])
+            }
             FuncBody::Kernel(_) => false,
             FuncBody::Intrinsic(name) => intrinsics::info(name.as_str()).stops,
             _ => true,
@@ -294,13 +394,25 @@ fn stops(
 }
 
 /// What is true for a function is true for everyone who calls it.
-fn spread(program: &Program, mut found: IndexVec<FuncId, bool>, edges: &[Vec<usize>]) -> IndexVec<FuncId, bool> {
+fn spread(
+    program: &Program,
+    mut found: IndexVec<FuncId, bool>,
+    edges: &[Vec<usize>],
+) -> IndexVec<FuncId, bool> {
     let mut from: Vec<Vec<usize>> = vec![Vec::new(); edges.len()];
     for (caller, callees) in edges.iter().enumerate() {
         // Whether a call of a library function can stop is known for each call.
-        callees.iter().filter(|c| matches!(program.funcs[FuncId(**c as u32)].body, FuncBody::Expr(_))).for_each(|c| from[*c].push(caller));
+        callees
+            .iter()
+            .filter(|c| matches!(program.funcs[FuncId(**c as u32)].body, FuncBody::Expr(_)))
+            .for_each(|c| from[*c].push(caller));
     }
-    let mut waiting: Vec<usize> = found.iter().enumerate().filter(|(_, s)| **s).map(|(i, _)| i).collect();
+    let mut waiting: Vec<usize> = found
+        .iter()
+        .enumerate()
+        .filter(|(_, s)| **s)
+        .map(|(i, _)| i)
+        .collect();
     while let Some(callee) = waiting.pop() {
         for caller in &from[callee] {
             let caller_id = FuncId(*caller as u32);
@@ -335,7 +447,11 @@ fn params(
     values: &HashMap<FuncId, TyId>,
     called: &IndexVec<FuncId, bool>,
 ) -> IndexVec<FuncId, Vec<Param>> {
-    let mut params: IndexVec<FuncId, Vec<Param>> = program.funcs.iter().map(|f| vec![Param::Lent; f.params as usize]).collect();
+    let mut params: IndexVec<FuncId, Vec<Param>> = program
+        .funcs
+        .iter()
+        .map(|f| vec![Param::Lent; f.params as usize])
+        .collect();
     let mut open = Vec::new();
     for (id, f) in program.funcs.iter_enumerated() {
         let is_lambda = values.contains_key(&id) && (!called[id] || f.captures > 0);
@@ -357,16 +473,32 @@ fn params(
             open.push(id);
         }
     }
-    let uses: Vec<Uses> = open.iter().map(|id| Uses::of(calls, Body::Func(*id))).collect();
+    let uses: Vec<Uses> = open
+        .iter()
+        .map(|id| Uses::of(calls, Body::Func(*id)))
+        .collect();
     loop {
         let mut found = Vec::new();
         for (id, uses) in open.iter().zip(&uses) {
             let f = &program.funcs[*id];
-            let FuncBody::Expr(body) = &f.body else { continue };
-            let mut owners = Owners { program, uses, params: &params, captures: f.captures, count: f.params, given: BitSet::new() };
+            let FuncBody::Expr(body) = &f.body else {
+                continue;
+            };
+            let mut owners = Owners {
+                program,
+                uses,
+                params: &params,
+                captures: f.captures,
+                count: f.params,
+                given: BitSet::new(),
+            };
             owners.go(body, true);
             for p in owners.given.iter() {
-                if params[*id][p] == Param::Lent && layouts.get(f.locals[mosaic_ir::LocalId(f.captures + p as u32)].ty).counted {
+                if params[*id][p] == Param::Lent
+                    && layouts
+                        .get(f.locals[mosaic_ir::LocalId(f.captures + p as u32)].ty)
+                        .counted
+                {
                     found.push((*id, p));
                 }
             }
@@ -398,7 +530,9 @@ impl Owners<'_, '_> {
     fn call(&mut self, func: FuncId, args: &[Expr], first: usize) {
         for (i, arg) in args.iter().enumerate() {
             let own = match &self.program.funcs[func].body {
-                FuncBody::Intrinsic(name) => takes_over(&intrinsics::normalized(name.as_str()), i + first),
+                FuncBody::Intrinsic(name) => {
+                    takes_over(&intrinsics::normalized(name.as_str()), i + first)
+                }
                 _ => self.params[func].get(i + first) == Some(&Param::Given),
             };
             self.go(arg, own);
@@ -409,7 +543,11 @@ impl Owners<'_, '_> {
     fn go(&mut self, e: &Expr, own: bool) {
         match &e.kind {
             ExprKind::Local(id) => {
-                if own && id.0 >= self.captures && id.0 < self.captures + self.count && self.uses.is_last(e) {
+                if own
+                    && id.0 >= self.captures
+                    && id.0 < self.captures + self.count
+                    && self.uses.is_last(e)
+                {
                     self.given.insert((id.0 - self.captures) as usize);
                 }
             }
@@ -429,13 +567,18 @@ impl Owners<'_, '_> {
                     self.go(body, own);
                 }
             }
-            ExprKind::Struct(parts) | ExprKind::Tuple(parts) | ExprKind::Variant(_, parts) | ExprKind::List(parts) => self.all(parts, true),
+            ExprKind::Struct(parts)
+            | ExprKind::Tuple(parts)
+            | ExprKind::Variant(_, parts)
+            | ExprKind::List(parts) => self.all(parts, true),
             ExprKind::Map(entries) => entries.iter().for_each(|(k, v)| {
                 self.go(k, false);
                 self.go(v, true);
             }),
             ExprKind::Some(of) => self.go(of, own),
-            ExprKind::Convert(how, of) => self.go(of, own || *how == mosaic_ir::Conversion::TextView),
+            ExprKind::Convert(how, of) => {
+                self.go(of, own || *how == mosaic_ir::Conversion::TextView)
+            }
             ExprKind::Try { value, .. } => self.go(value, own),
             ExprKind::CheckRefined(_, of) => self.go(of, true),
             ExprKind::Call(func, _, args) => self.call(*func, args, 0),

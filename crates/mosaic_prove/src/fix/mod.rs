@@ -103,6 +103,7 @@ pub(crate) fn fixes(
         r,
     };
     let mut tried = 0;
+    let mut program = prover.program.clone();
     for candidate in search.candidates() {
         if offered.iter().any(|other| candidate.is_like(other)) {
             continue;
@@ -111,7 +112,7 @@ pub(crate) fn fixes(
             break;
         }
         tried += 1;
-        if !helps(prover, wanted, &candidate.changes) {
+        if !helps(prover, &mut program, wanted, &candidate.changes) {
             continue;
         }
         found.push(Fix {
@@ -127,17 +128,22 @@ pub(crate) fn fixes(
     found
 }
 
-/// Whether a changed program says what is wanted.
-fn helps(prover: &Prover<'_>, wanted: &Wanted<'_>, changes: &[(String, Change)]) -> bool {
-    let mut program = prover.program.clone();
+/// Whether the program says what is wanted after some changes. `program` is a copy of it that may have been changed before.
+fn helps(
+    prover: &Prover<'_>,
+    program: &mut Program,
+    wanted: &Wanted<'_>,
+    changes: &[(String, Change)],
+) -> bool {
+    program.comps[wanted.comp] = prover.program.comps[wanted.comp].clone();
     // Strings become a `Text` of their own, which would give the others new numbers.
     let (strings, others): (Vec<_>, _) = changes.iter().partition(|(view, _)| is_string(view));
     for (view, change) in others.into_iter().chain(strings) {
-        if !apply(&mut program, wanted.comp, view, change) {
+        if !apply(program, wanted.comp, view, change) {
             return false;
         }
     }
-    let mut changed = Prover::new(&program).assuming(wanted.assumed);
+    let mut changed = Prover::new(program).assuming(wanted.assumed);
     changed.options = prover.options.clone();
     changed.options.steps = changed.options.steps.min(STEPS);
     // What is known about states is about the program as it was.
@@ -213,11 +219,20 @@ impl Search<'_> {
         all.extend(texts.iter().take(1).map(|text| ellipsis(text)));
         if sideways {
             all.extend(texts.iter().take(1).map(|text| {
-                let title = format!("let long words of {} break with `min_width: 0px`", self.text(text));
+                let title = format!(
+                    "let long words of {} break with `min_width: 0px`",
+                    self.text(text)
+                );
                 one(text, Change::MayBeNarrow, title)
             }));
         }
-        all.extend(texts.iter().take(MOST_ALONE).skip(1).map(|text| ellipsis(text)));
+        all.extend(
+            texts
+                .iter()
+                .take(MOST_ALONE)
+                .skip(1)
+                .map(|text| ellipsis(text)),
+        );
         if (2..=MOST_TOGETHER).contains(&texts.len()) {
             let each = texts.iter().map(|text| ellipsis(text));
             all.push(each.collect::<Option<Vec<_>>>().map(|each| {
@@ -263,7 +278,8 @@ impl Search<'_> {
         for target in &around {
             for (what, props) in [("gap", GAP), ("pad", PAD), ("pad_x", PAD_X)] {
                 if let Some((token, name)) = self.smaller(target, props) {
-                    let title = format!("use a smaller `{what}` for the `{}`: `{name}`", target.kind);
+                    let title =
+                        format!("use a smaller `{what}` for the `{}`: `{name}`", target.kind);
                     all.push(one(target, Change::Token(props, token), title));
                 }
             }
@@ -352,8 +368,16 @@ impl Search<'_> {
         for view in views {
             let is_own = self.places.is_own(view);
             let mut steps = view.path.split('/');
-            let step = if is_own { steps.next_back() } else { steps.next() };
-            let name = step.unwrap_or_default().split('[').next().unwrap_or_default();
+            let step = if is_own {
+                steps.next_back()
+            } else {
+                steps.next()
+            };
+            let name = step
+                .unwrap_or_default()
+                .split('[')
+                .next()
+                .unwrap_or_default();
             let name = match name {
                 "text" => name_of_string(view.span),
                 name => name.to_owned(),

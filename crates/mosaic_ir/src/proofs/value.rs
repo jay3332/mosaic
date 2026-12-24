@@ -20,7 +20,10 @@ pub(super) enum Val {
     Num(Lin),
     Truth(bool),
     /// A list, set, map or string.
-    Items { count: Lin, item: Rc<Loose> },
+    Items {
+        count: Lin,
+        item: Rc<Loose>,
+    },
     /// Struct fields or tuple parts.
     Parts(Rc<[Val]>),
     /// An optional (0 is `none`) or an enum: what is in it for every case that it can be.
@@ -30,8 +33,8 @@ pub(super) enum Val {
 /// For every case that is possible, its parts.
 pub(super) type Cases = Rc<[Option<Rc<[Loose]>>]>;
 
-/// What is known about something that isn't one value at hand: every item of a list, or what is in an optional if there is something.
-/// Numbers in it have no symbols of their own, since there may be none or many.
+/// What is known about something that isn't one value at hand: every item of a list, or what is in an optional if there is
+/// something. Numbers in it have no symbols of their own, since there may be none or many.
 #[derive(Clone, PartialEq, Debug)]
 pub(super) enum Loose {
     /// There is no such value.
@@ -97,11 +100,10 @@ impl Loose {
                 count: Rc::new(count.closed()),
                 item: Rc::new(item.closed(depth - 1)),
             },
-            Self::Parts(parts) => {
-                Self::Parts(parts.iter().map(|p| p.closed(depth - 1)).collect())
-            }
+            Self::Parts(parts) => Self::Parts(parts.iter().map(|p| p.closed(depth - 1)).collect()),
             Self::Cases(cases) => {
-                let parts = |parts: &Rc<[Self]>| parts.iter().map(|p| p.closed(depth - 1)).collect();
+                let parts =
+                    |parts: &Rc<[Self]>| parts.iter().map(|p| p.closed(depth - 1)).collect();
                 Self::Cases(cases.iter().map(|c| c.as_ref().map(parts)).collect())
             }
         }
@@ -176,7 +178,10 @@ impl Loose {
             Rc::new(out)
         };
         let parts = |new: &Rc<[Self]>, old: &Rc<[Self]>| -> Rc<[Self]> {
-            new.iter().zip(&**old).map(|(new, old)| new.beyond(old)).collect()
+            new.iter()
+                .zip(&**old)
+                .map(|(new, old)| new.beyond(old))
+                .collect()
         };
         match (self, old) {
             (Self::Num(new), Self::Num(old)) => Self::Num(number(new, old)),
@@ -255,7 +260,8 @@ impl State {
         }
     }
 
-    /// Whether a value is one of those that `Loose` stands for at least by its bounds, and the same for all inside. Without symbols.
+    /// Whether a value is one of those that `Loose` stands for at least by its bounds, and the same for all inside. Without
+    /// symbols.
     pub fn is_within(value: &Loose, limit: &Loose) -> bool {
         let inside = |a: &Bounds, b: &Bounds| {
             b.lo <= a.lo && a.hi <= b.hi && b.not.is_none_or(|not| a.excludes(not))
@@ -400,7 +406,11 @@ impl<'p> Types<'p> {
     pub fn part_types(&self, ty: TyId) -> Vec<TyId> {
         match self.program.types.get(underlying(self.program, ty)) {
             Ty::Tuple(parts) => parts.clone(),
-            Ty::Struct(id, _) => self.program.structs[*id].fields.iter().map(|f| f.ty).collect(),
+            Ty::Struct(id, _) => self.program.structs[*id]
+                .fields
+                .iter()
+                .map(|f| f.ty)
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -471,7 +481,10 @@ fn acting(program: &Program) -> Vec<bool> {
                 }
                 Ty::Enum(id, _) => {
                     let cases = &program.enums[*id].cases;
-                    cases.iter().flat_map(|c| &c.payload).any(|(_, ty)| is_acting(ty))
+                    cases
+                        .iter()
+                        .flat_map(|c| &c.payload)
+                        .any(|(_, ty)| is_acting(ty))
                 }
                 Ty::Refined(id) => is_acting(&program.refined[*id].base),
                 Ty::Opaque(_) | Ty::Service(..) | Ty::Param(..) | Ty::SelfTy => true,

@@ -69,7 +69,11 @@ fn definitions() {
     ] {
         let answer = session.at("definition", part);
         assert!(matches!(&answer, Json::Arr(_)), "nothing for {part}");
-        assert_eq!(target(&session, &answer), (file.into(), name.into()), "{part}");
+        assert_eq!(
+            target(&session, &answer),
+            (file.into(), name.into()),
+            "{part}"
+        );
     }
     assert_eq!(session.at("definition", "// 🦊 co‸mes"), Json::Null);
     let answer = session.at("definition", "shape.cor‸ners }");
@@ -86,7 +90,11 @@ fn definitions_of_types() {
         ("property sha‸pe:", "Shape"),
     ] {
         let answer = session.at("typeDefinition", part);
-        assert_eq!(target(&session, &answer), ("shapes.mos".into(), name.into()), "{part}");
+        assert_eq!(
+            target(&session, &answer),
+            ("shapes.mos".into(), name.into()),
+            "{part}"
+        );
     }
 }
 
@@ -96,26 +104,41 @@ fn the_library_can_be_read() {
     let answer = session.at("definition", "Te‸xt(");
     let uri = text(&list(&answer, "")[0], "targetUri").to_owned();
     assert!(uri.starts_with("mosaic-std:"), "{uri}");
-    let content = session.client.request("workspace/textDocumentContent", obj! { "uri" => uri.as_str() });
+    let content = session.client.request(
+        "workspace/textDocumentContent",
+        obj! { "uri" => uri.as_str() },
+    );
     let content = content.expect("the text");
     let library = text(&content, "text").to_owned();
-    let range = list(&answer, "")[0].get("targetSelectionRange").expect("a range");
+    let range = list(&answer, "")[0]
+        .get("targetSelectionRange")
+        .expect("a range");
     assert_eq!(slice(&library, range), "Text");
     // It is a document like others, with everything that only reads.
     session.client.open(&uri, &library);
     let at = range.get("start").expect("a start").clone();
     let hover = session.client.at("hover", &uri, &at).expect("a hover");
     assert!(text(&hover, "contents.value").contains("Text"), "{hover}");
-    let symbols = session.client.about("documentSymbol", &uri).expect("symbols");
+    let symbols = session
+        .client
+        .about("documentSymbol", &uri)
+        .expect("symbols");
     assert!(!list(&symbols, "").is_empty());
     let params = obj! {
         "textDocument" => obj! { "uri" => uri.as_str() },
         "position" => at,
         "newName" => "Words",
     };
-    assert!(session.client.request("textDocument/rename", params).is_err());
+    assert!(
+        session
+            .client
+            .request("textDocument/rename", params)
+            .is_err()
+    );
     let nowhere = obj! { "uri" => "mosaic-std:/std/nothing.mos" };
-    let nowhere = session.client.request("workspace/textDocumentContent", nowhere);
+    let nowhere = session
+        .client
+        .request("workspace/textDocumentContent", nowhere);
     assert!(nowhere.is_err());
 }
 
@@ -150,7 +173,10 @@ fn uses(session: &mut Session, part: &str, with_declaration: bool) -> Vec<String
         .iter()
         .map(|place| {
             let uri = text(place, "uri");
-            let line = place.at("range.start.line").and_then(Json::as_i64).expect("a line");
+            let line = place
+                .at("range.start.line")
+                .and_then(Json::as_i64)
+                .expect("a line");
             let source = if *uri == session.uri { MAIN } else { SHAPES };
             let name = slice(source, place.get("range").expect("a range"));
             let file = uri.rsplit('/').next().expect("a name");
@@ -178,11 +204,20 @@ fn references() {
     assert_eq!(uses(&mut session, "shape.cor‸ners }", false).len(), 4);
     assert_eq!(
         uses(&mut session, "var cor‸ners", false),
-        ["main.mos:6 corners", "main.mos:7 $corners", "main.mos:7 corners", "main.mos:8 corners"]
+        [
+            "main.mos:6 corners",
+            "main.mos:7 corners",
+            "main.mos:7 corners",
+            "main.mos:8 corners"
+        ]
     );
     assert_eq!(
         uses(&mut session, "event clo‸se", true),
-        ["main.mos:14 close", "main.mos:16 close", "main.mos:20 close"]
+        [
+            "main.mos:14 close",
+            "main.mos:16 close",
+            "main.mos:20 close"
+        ]
     );
 }
 
@@ -201,7 +236,13 @@ fn highlights() {
     // It is written at the declaration and where it is counted.
     assert_eq!(
         found,
-        [("$corners", 2), ("corners", 2), ("corners", 2), ("corners", 3), ("corners", 3)]
+        [
+            ("corners", 2),
+            ("corners", 2),
+            ("corners", 2),
+            ("corners", 3),
+            ("corners", 3)
+        ]
     );
 }
 
@@ -212,17 +253,27 @@ fn renamed(session: &mut Session, part: &str, name: &str) -> Result<(String, Str
     let answer = answer.map_err(|error| text(&error, "message").to_owned())?;
     let edits = |uri: &str| {
         let changes = answer.get("changes").expect("changes");
-        changes.get(uri).and_then(Json::as_arr).unwrap_or_default().to_vec()
+        changes
+            .get(uri)
+            .and_then(Json::as_arr)
+            .unwrap_or_default()
+            .to_vec()
     };
     let shapes = session.folder.uri("src/shapes.mos");
-    Ok((apply(SHAPES, &edits(&shapes)), apply(MAIN, &edits(&session.uri))))
+    Ok((
+        apply(SHAPES, &edits(&shapes)),
+        apply(MAIN, &edits(&session.uri)),
+    ))
 }
 
 #[test]
 fn renaming_changes_every_file() {
     let mut session = session();
     let (shapes, main) = renamed(&mut session, "shape.cor‸ners }", "points").expect("edits");
-    assert!(!shapes.contains("corners:") && shapes.contains("points: int"), "{shapes}");
+    assert!(
+        !shapes.contains("corners:") && shapes.contains("points: int"),
+        "{shapes}"
+    );
     assert!(shapes.contains("Shape(points: 3)") && shapes.contains("= points == 0"));
     // The variable with the same name stays.
     assert!(main.contains("corners += shape.points"), "{main}");
@@ -239,7 +290,10 @@ fn renaming_changes_every_file() {
         "position" => at,
         "newName" => "with_three",
     };
-    let answer = session.client.request("textDocument/rename", params).expect("edits");
+    let answer = session
+        .client
+        .request("textDocument/rename", params)
+        .expect("edits");
     let changes = answer.get("changes").expect("changes");
     let main = apply(MAIN, list(changes.get(&session.uri).expect("edits"), ""));
     assert!(main.contains("{Shape, with_three as three}"), "{main}");
@@ -278,9 +332,14 @@ fn renaming_says_what_it_would_rename() {
     let mut session = session();
     let answer = session.at("prepareRename", "🦊 $cor‸ners");
     assert_eq!(text(&answer, "placeholder"), "corners");
-    assert_eq!(slice(MAIN, answer.get("range").expect("a range")), "corners");
+    assert_eq!(
+        slice(MAIN, answer.get("range").expect("a range")),
+        "corners"
+    );
     let at = session.place("ret‸urn");
-    let answer = session.client.at("prepareRename", &session.uri.clone(), &at);
+    let answer = session
+        .client
+        .at("prepareRename", &session.uri.clone(), &at);
     assert!(matches!(answer, Ok(Json::Null) | Err(_)), "{answer:?}");
 }
 
@@ -288,13 +347,23 @@ fn renaming_says_what_it_would_rename() {
 fn symbols_of_the_package() {
     let mut session = session();
     let mut find = |query: &str| -> Vec<String> {
-        let answer = session.client.request("workspace/symbol", obj! { "query" => query });
+        let answer = session
+            .client
+            .request("workspace/symbol", obj! { "query" => query });
         let answer = answer.expect("symbols");
-        list(&answer, "").iter().map(|s| text(s, "name").to_owned()).collect()
+        list(&answer, "")
+            .iter()
+            .map(|s| text(s, "name").to_owned())
+            .collect()
     };
     assert_eq!(find("Shape")[0], "Shape");
     assert_eq!(find("isro")[0], "is_round");
     assert_eq!(find("card"), ["Card"]);
     assert!(find("nothing_like_that").is_empty());
-    assert!(find("").len() > 8);
+    // Without a question only what modules declare.
+    let all = find("");
+    for name in ["Shape", "triangle", "count", "Card"] {
+        assert!(all.iter().any(|one| one == name), "{all:?}");
+    }
+    assert!(!all.iter().any(|one| one == "corners"), "{all:?}");
 }

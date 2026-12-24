@@ -224,6 +224,7 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
+        self.values_here(name.span);
         match self.find(name.name) {
             None => {
                 self.unknown(name);
@@ -306,11 +307,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The value that a context has for the code: it is passed along like an argument.
-    pub(super) fn context(
-        &mut self,
-        id: mosaic_ir::ContextId,
-        span: Span,
-    ) -> Option<Expr> {
+    pub(super) fn context(&mut self, id: mosaic_ir::ContextId, span: Span) -> Option<Expr> {
         if let Some((_, var)) = self.contexts.iter().find(|(c, _)| *c == id) {
             return Some(self.read(*var, span));
         }
@@ -369,6 +366,7 @@ impl<'a> Body<'_, 'a> {
         if name.name == Symbol::EMPTY {
             return Target::Error;
         }
+        self.tokens_here(name.span, group);
         let Some(id) = self.c.tokens.groups[&group].get(&name.name).copied() else {
             // The member that the group hides may be meant.
             self.c.unknown_token(group, name);

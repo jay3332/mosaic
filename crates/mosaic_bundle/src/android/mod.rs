@@ -7,9 +7,12 @@ mod rsa;
 mod sign;
 mod xml;
 
+pub use dex::classes_dex;
+pub(crate) use dex::java;
 pub use sign::Signing;
 
 use crate::program::Elf;
+use crate::tool::{Folder, run};
 use crate::zip::{Pack, Zip};
 use crate::{App, Arch, Error, Options, Package, Part, Permission, Program};
 use resources::Resources;
@@ -57,7 +60,7 @@ impl Contents {
         }
         let dex = match &options.android_dex {
             Some(path) => std::fs::read(path).map_err(|e| Error::file(path, e))?,
-            None => dex::compile()?,
+            None => dex::classes_dex()?,
         };
         let resources = Resources::new(app)?;
         let library = app.command.replace('-', "_");
@@ -281,7 +284,7 @@ pub(crate) fn apk(
         let data = sign::sign_package(zip, &signer)?.ok_or_else(too_large)?;
         return Ok(vec![crate::write(path, &data, parts(&files))?]);
     }
-    let folder = dex::Folder::new()?;
+    let folder = Folder::new()?;
     let unsigned = folder.path().join("unsigned.apk");
     crate::write(
         unsigned.clone(),
@@ -289,7 +292,7 @@ pub(crate) fn apk(
         Vec::new(),
     )?;
     if let Signing::Keystore { path: store, alias } = &options.signing {
-        let mut command = Command::new(dex::tool("apksigner")?);
+        let mut command = Command::new(dex::build_tool("apksigner")?);
         command
             .arg("sign")
             .arg("--ks")
@@ -303,7 +306,7 @@ pub(crate) fn apk(
             .args(["--v4-signing-enabled", "false", "--out"])
             .arg(&path)
             .arg(&unsigned);
-        dex::run(&mut command, "`apksigner` of Android's SDK", &dex::java())?;
+        run(&mut command, "`apksigner` of Android's SDK", &java())?;
     }
     finished(path, parts(&files))
 }
@@ -388,7 +391,7 @@ pub(crate) fn aab(
         let data = zip.finish().ok_or_else(too_large)?;
         return Ok(vec![crate::write(path, &data, parts(&files))?]);
     }
-    let folder = dex::Folder::new()?;
+    let folder = Folder::new()?;
     let unsigned = folder.path().join("unsigned.aab");
     crate::write(
         unsigned.clone(),
@@ -412,7 +415,7 @@ pub(crate) fn aab(
             "-signedjar",
         ]);
         command.arg(&path).arg(&unsigned).arg(alias);
-        dex::run(&mut command, "`jarsigner` of a JDK", &dex::java())?;
+        run(&mut command, "`jarsigner` of a JDK", &java())?;
     }
     finished(path, parts(&files))
 }

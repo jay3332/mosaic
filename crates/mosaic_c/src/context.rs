@@ -2,9 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::known::Known;
 use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::effects::{self, Effects};
-use mosaic_ir::proofs::Proofs;
 use mosaic_ir::uses::Calls;
 use mosaic_ir::{Code, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
 
@@ -41,11 +41,23 @@ pub struct Options {
 impl Options {
     /// For a program that is finished.
     pub fn release(target: Target, optimize: Optimize) -> Self {
-        Self { target, optimize, develop: false, sanitize: false, check_core: false, exports: Vec::new(), without: Vec::new(), show_results: false }
+        Self {
+            target,
+            optimize,
+            develop: false,
+            sanitize: false,
+            check_core: false,
+            exports: Vec::new(),
+            without: Vec::new(),
+            show_results: false,
+        }
     }
     /// For a program that is being written.
     pub fn develop(target: Target) -> Self {
-        Self { develop: true, ..Self::release(target, Optimize::Balanced) }
+        Self {
+            develop: true,
+            ..Self::release(target, Optimize::Balanced)
+        }
     }
 }
 
@@ -77,7 +89,7 @@ pub struct Cx<'p> {
     /// What calls do.
     pub calls: Calls<'p>,
     /// Checks that can be left out.
-    pub proofs: Proofs<'p>,
+    pub proofs: Known<'p>,
     /// What functions read and change.
     pub effects: Effects,
     /// Who calls whom, and who takes what over.
@@ -92,11 +104,55 @@ pub struct Cx<'p> {
     pub lane_names: HashSet<String>,
 }
 
-/// Endings of names that are made for types. Functions of the program with such a name get a `_`.
+/// Endings of names that are made for types and functions. Functions of the program with such a name get a `_`.
 const MADE: &[&str] = &[
-    "at", "change", "close", "concat", "contains", "copy", "cut", "data", "decode", "drop", "drop_all", "drop_at", "entry", "eq", "eq_at", "find",
-    "free", "get", "hash", "hash_at", "insert", "keep", "keep_all", "keep_at", "keys", "kind", "list", "names", "new", "open", "order", "own", "push",
-    "put", "read", "read_key", "remove", "same", "same_at", "same_key", "same_key_at", "set", "show", "slice", "type", "values", "write",
+    "at",
+    "change",
+    "close",
+    "concat",
+    "contains",
+    "copy",
+    "cut",
+    "data",
+    "decode",
+    "drop",
+    "drop_all",
+    "drop_at",
+    "entry",
+    "eq",
+    "eq_at",
+    "find",
+    "free",
+    "get",
+    "hash",
+    "hash_at",
+    "insert",
+    "keep",
+    "keep_all",
+    "keep_at",
+    "keys",
+    "kind",
+    "list",
+    "names",
+    "new",
+    "open",
+    "order",
+    "own",
+    "push",
+    "put",
+    "read",
+    "read_key",
+    "remove",
+    "same",
+    "same_at",
+    "same_key",
+    "same_key_at",
+    "set",
+    "show",
+    "slice",
+    "type",
+    "values",
+    "write",
     "write_key",
 ];
 
@@ -105,19 +161,50 @@ impl<'p> Cx<'p> {
     pub fn new(program: &'p Program, sources: &'p SourceMap, options: &'p Options) -> Self {
         let mut names = Names::default();
         let layouts = Layouts::new(program, &mut names);
-        let funcs = program.funcs.iter().map(|f| names.unique(func_name(f.name.as_str()))).collect();
-        let globals = program.globals.iter().map(|g| names.unique(func_name(g.name.as_str()))).collect();
+        let funcs = func_names(program, &mut names);
+        let globals = program
+            .globals
+            .iter()
+            .map(|g| names.unique(func_name(g.name.as_str())))
+            .collect();
         let calls = Calls::of(program);
-        let proofs = Proofs::of(program);
+        let proofs = Known::of(program, !options.develop);
         let effects = effects::analyze(program);
         let services = Services::of(program);
-        let analysis = Analysis::of(program, &calls, &proofs, &layouts, &services, &options.exports);
+        let analysis = Analysis::of(
+            program,
+            &calls,
+            &proofs,
+            &layouts,
+            &services,
+            &options.exports,
+        );
         let wrappers = function::wrappers(program, &analysis);
         let values_fx = HashMap::new();
-        let mut cx = Self { program, sources, options, layouts, funcs, globals, calls, proofs, effects, analysis, services, wrappers, values_fx, lane_names: HashSet::new() };
+        let mut cx = Self {
+            program,
+            sources,
+            options,
+            layouts,
+            funcs,
+            globals,
+            calls,
+            proofs,
+            effects,
+            analysis,
+            services,
+            wrappers,
+            values_fx,
+            lane_names: HashSet::new(),
+        };
         cx.values_fx = closure::values_fx(&cx);
         if program.kernels.iter().any(|k| !k.impls.is_empty()) {
-            cx.lane_names = program.funcs.iter_enumerated().filter(|(id, _)| cx.has_lanes(*id)).map(|(id, _)| cx.funcs[id].clone()).collect();
+            cx.lane_names = program
+                .funcs
+                .iter_enumerated()
+                .filter(|(id, _)| cx.has_lanes(*id))
+                .map(|(id, _)| cx.funcs[id].clone())
+                .collect();
         }
         cx
     }
@@ -125,6 +212,11 @@ impl<'p> Cx<'p> {
     /// Whether a function gets the instance of the component or service that it belongs to.
     pub fn has_instance(&self, func: FuncId) -> bool {
         self.services.has_instance(&self.program.funcs[func])
+    }
+
+    /// Whether a function is the built-in one with this name.
+    pub fn is_intrinsic(&self, func: FuncId, name: &str) -> bool {
+        matches!(&self.program.funcs[func].body, FuncBody::Intrinsic(of) if of.as_str().eq_ignore_ascii_case(name))
     }
 
     /// `MOS_AT(3, 14)`: a place in the source for messages.
@@ -153,7 +245,11 @@ impl<'p> Cx<'p> {
     /// The names of the functions that give default values of fields.
     pub fn default_name(&self, of: StructId, field: u32) -> String {
         let name = names::plain(self.program.structs[of].name.as_str());
-        format!("{name}_{}_default_{}", of.0, self.layouts.field_name(of, field))
+        format!(
+            "{name}_{}_default_{}",
+            of.0,
+            self.layouts.field_name(of, field)
+        )
     }
 
     /// The name of a string that is written in the program.
@@ -161,7 +257,11 @@ impl<'p> Cx<'p> {
         let text = text.as_str();
         let mut short: String = text.chars().take(24).collect();
         short = names::plain(&short);
-        if short == text { format!("s_{text}") } else { format!("s_{short}_{:x}", names::hash(text) as u32) }
+        if short == text {
+            format!("s_{text}")
+        } else {
+            format!("s_{short}_{:x}", names::hash(text) as u32)
+        }
     }
 
     /// Whether functions give nothing for this type.
@@ -180,6 +280,51 @@ impl<'p> Cx<'p> {
             FuncBody::Expr(body) => Some(body),
             FuncBody::Kernel(kernel) => self.body(self.program.kernels[*kernel].reference),
             _ => None,
+        }
+    }
+}
+
+/// Endings of names that are made for one function.
+const PARTS: &[&str] = &[
+    "accepts",
+    "cancel",
+    "case",
+    "data",
+    "drop",
+    "frame",
+    "kind",
+    "run",
+    "task_kind",
+    "value",
+];
+
+/// The name of each function.
+fn func_names(program: &Program, names: &mut Names) -> IndexVec<FuncId, String> {
+    let mut all: IndexVec<FuncId, String> = program
+        .funcs
+        .iter()
+        .map(|f| names.unique(func_name(f.name.as_str())))
+        .collect();
+    // A function `load_run` beside an async function `load`.
+    loop {
+        let known: HashSet<&str> = all.iter().map(String::as_str).collect();
+        let is_part = |name: &str| {
+            PARTS.iter().any(|part| {
+                name.strip_suffix(part)
+                    .and_then(|n| n.strip_suffix('_'))
+                    .is_some_and(|of| known.contains(of))
+            })
+        };
+        let taken: Vec<FuncId> = all
+            .iter_enumerated()
+            .filter(|(_, name)| is_part(name))
+            .map(|(id, _)| id)
+            .collect();
+        if taken.is_empty() {
+            return all;
+        }
+        for id in taken {
+            all[id] = names.unique(all[id].clone());
         }
     }
 }

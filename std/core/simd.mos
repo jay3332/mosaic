@@ -5,7 +5,7 @@
 /// As many values as the kernel works on at once.
 export intrinsic type Lanes<T>
 
-extend<T> Lanes<T> {
+export extend<T> Lanes<T> {
   /// The same value in every lane.
   static intrinsic func all(value: T) -> Lanes<T>
   intrinsic func min(other: Lanes<T>) -> Lanes<T>
@@ -16,7 +16,7 @@ extend<T> Lanes<T> {
   func clamp(low: Lanes<T>, high: Lanes<T>) -> Lanes<T> = max(low).min(high)
 }
 
-extend Lanes<bool> {
+export extend Lanes<bool> {
   /// `yes` in lanes that hold `true`, `no` in the others.
   intrinsic func select<T>(yes: Lanes<T>, no: Lanes<T>) -> Lanes<T>
   intrinsic func and(other: Lanes<bool>) -> Lanes<bool>
@@ -24,7 +24,7 @@ extend Lanes<bool> {
   intrinsic func not() -> Lanes<bool>
 }
 
-extend Lanes<uint8> {
+export extend Lanes<uint8> {
   intrinsic func wrapping_add(other: Lanes<uint8>) -> Lanes<uint8>
   intrinsic func wrapping_sub(other: Lanes<uint8>) -> Lanes<uint8>
   /// Stops at 255.
@@ -40,7 +40,7 @@ extend Lanes<uint8> {
   intrinsic func to_int() -> Lanes<int>
 }
 
-extend Lanes<int16> {
+export extend Lanes<int16> {
   intrinsic func wrapping_add(other: Lanes<int16>) -> Lanes<int16>
   intrinsic func wrapping_sub(other: Lanes<int16>) -> Lanes<int16>
   intrinsic func wrapping_mul(other: Lanes<int16>) -> Lanes<int16>
@@ -56,7 +56,7 @@ extend Lanes<int16> {
   intrinsic func to_uint8_clamped() -> Lanes<uint8>
 }
 
-extend Lanes<int> {
+export extend Lanes<int> {
   intrinsic func wrapping_add(other: Lanes<int>) -> Lanes<int>
   intrinsic func wrapping_sub(other: Lanes<int>) -> Lanes<int>
   intrinsic func wrapping_mul(other: Lanes<int>) -> Lanes<int>
@@ -73,7 +73,7 @@ extend Lanes<int> {
   intrinsic func to_uint8_clamped() -> Lanes<uint8>
 }
 
-extend Lanes<float32> {
+export extend Lanes<float32> {
   intrinsic func add(other: Lanes<float32>) -> Lanes<float32>
   intrinsic func sub(other: Lanes<float32>) -> Lanes<float32>
   intrinsic func mul(other: Lanes<float32>) -> Lanes<float32>

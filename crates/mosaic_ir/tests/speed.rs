@@ -232,41 +232,73 @@ fn speed() {
             );
         }
     }
-        facts(&special);
-    }
+}
+
+#[test]
+#[ignore = "measures time"]
+fn speed_of_facts() {
+    let count = std::env::var("COUNT").map_or(5000, |s| s.parse().unwrap());
+    let program = mono(large(count)).unwrap();
+    let size = nodes(&program);
+    println!(
+        "{count} components, {size} nodes, {} lines",
+        print::program(&program).lines().count()
+    );
+    timed("proofs", size, || Proofs::of(&program).runs(&int(0)));
+    timed("calls", size, || drop(Calls::of(&program)));
+    timed("uses", size, || all_uses(&program));
     // Loops, conditions and arithmetic, which is what proofs are about.
-    let programs: Vec<Program> = (0..400).map(|seed| numbers(seed).program).collect();
+    let programs: Vec<Program> = (0..count as u64 / 10)
+        .map(|seed| numbers(seed).program)
+        .collect();
     let size = programs.iter().map(nodes).sum();
-    println!("400 programs about numbers, {size} nodes");
-    timed("proofs", size, || programs.iter().map(|p| usize::from(Proofs::of(p).runs(&int(0)))).sum::<usize>());
-    timed("uses", size, || programs.iter().map(all_uses).sum::<usize>());
+    let lines: usize = programs
+        .iter()
+        .map(|p| print::program(p).lines().count())
+        .sum();
+    println!(
+        "{} programs about numbers, {size} nodes, {lines} lines",
+        programs.len()
+    );
+    timed("proofs", size, || {
+        programs
+            .iter()
+            .map(|p| usize::from(Proofs::of(p).runs(&int(0))))
+            .sum::<usize>()
+    });
+    timed("uses", size, || {
+        programs.iter().map(all_uses).sum::<usize>()
+    });
 }
 
 /// What a generator asks for about a whole program.
-fn facts(program: &Program) {
-    let size = nodes(program);
-    timed("proofs", size, || Proofs::of(program).runs(&int(0)));
-    timed("calls", size, || drop(Calls::of(program)));
-    timed("uses", size, || all_uses(program));
-}
-
 fn all_uses(program: &Program) -> usize {
     let calls = Calls::of(program);
     let mut count = 0;
     for func in program.funcs.indices() {
         let uses = Uses::of(&calls, Of::Func(func));
-        count += program.funcs[func].locals.indices().filter(|id| uses.local(*id).borrows).count();
+        count += program.funcs[func]
+            .locals
+            .indices()
+            .filter(|id| uses.local(*id).borrows)
+            .count();
     }
     let mut codes = Vec::new();
     for (id, comp) in program.comps.iter_enumerated() {
         codes.extend(comp.cells.iter().filter_map(|cell| match &cell.kind {
-            CellKind::Computed(code) | CellKind::Let(code) | CellKind::State(code) => Some((Some(id), code)),
+            CellKind::Computed(code) | CellKind::Let(code) | CellKind::State(code) => {
+                Some((Some(id), code))
+            }
             _ => None,
         }));
     }
     for (comp, code) in codes {
         let uses = Uses::of(&calls, Of::Code(comp, code));
-        count += code.locals.indices().filter(|id| uses.local(*id).borrows).count();
+        count += code
+            .locals
+            .indices()
+            .filter(|id| uses.local(*id).borrows)
+            .count();
     }
     count
 }

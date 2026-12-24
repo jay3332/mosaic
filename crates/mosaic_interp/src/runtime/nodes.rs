@@ -272,6 +272,9 @@ impl Runtime {
         value: &Value,
         scope: Option<&Rc<Scope>>,
     ) -> Result<(), Trap> {
+        if self.is_traced() {
+            self.trace_slot(window, node, layer, slot.index, value);
+        }
         if let Some(some) = slot.some {
             let is_there = !matches!(value, Value::None);
             self.scene_of(window)

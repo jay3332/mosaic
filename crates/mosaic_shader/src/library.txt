@@ -1,0 +1,549 @@
+// Helpers in the dialect of `dialect.rs`. Only those that a shader uses become part of it. Each is one block without empty lines, and comes
+// after everything that it uses. The least digits of a stop say why: see `Stop` in `lib.rs`.
+
+// The first thing that stops counts. Nothing that is computed afterwards does, but it still has to end.
+void mo_stop(RUN, uint code) {
+  if (run.stop == 0u) { run.stop = code; }
+}
+
+// Counts the rounds of loops, so that none can hang the graphics card.
+bool mo_round(RUN, uint site) {
+  if (run.stop != 0u) { return false; }
+  if (run.rounds >= MOST_ROUNDSu) {
+    run.stop = site + 7u;
+    return false;
+  }
+  run.rounds = run.rounds + 1u;
+  return true;
+}
+
+// Distance from zero, which for the least `int` is no `int`.
+uint mo_size(int x) {
+  if (x < 0) { return 0u - uint(x); }
+  return uint(x);
+}
+
+// Nothing is ever divided by 0, not even where the result doesn't count: compilers may do a division before the check that guards it, and
+// then conclude that the check isn't needed.
+// `a / b`, in a way that Metal's compiler gets right on macOS 26.3 with an M1, also for WebGL.
+// - If it knows that both have 16 bits, it computes with 16, and takes the wrong half of `x` in `(x >> 16u) / 10u`. Adding `b` 65536 times
+//   takes more bits and makes the result larger by that.
+// - If it knows that `a` is a number so large that it becomes 2^32 as a `float`, the result can be one too large, as in
+//   `4294967294u / 3u`. So those are halved first.
+uint mo_quotient(uint a, uint b) {
+  if ((a < 65536u) && (b < 65536u)) { return ((a + (b << 16u)) / b) - 65536u; }
+  if (a < 4294967168u) { return a / b; }
+  uint q = ((a >> 1u) / b) * 2u;
+  if ((a - (q * b)) >= b) { q = q + 1u; }
+  return q;
+}
+
+// `a % b`, in the same way.
+uint mo_left(uint a, uint b) {
+  if ((a < 65536u) && (b < 65536u)) { return (a + (b << 16u)) % b; }
+  if (a < 4294967168u) { return a % b; }
+  return a - (mo_quotient(a, b) * b);
+}
+
+int mo_add_int(RUN, int a, int b, uint site) {
+  int r = int(uint(a) + uint(b));
+  if (((a ^ r) & (b ^ r)) < 0) { mo_stop(RUN, site + 1u); }
+  return r;
+}
+
+int mo_sub_int(RUN, int a, int b, uint site) {
+  int r = int(uint(a) - uint(b));
+  if (((a ^ b) & (a ^ r)) < 0) { mo_stop(RUN, site + 1u); }
+  return r;
+}
+
+// Multiplies halves of 16 bits, because not every language gives the upper half of a product.
+int mo_mul_int(RUN, int a, int b, uint site) {
+  uint x = mo_size(a);
+  uint y = mo_size(b);
+  uint x1 = x >> 16u;
+  uint y1 = y >> 16u;
+  uint x0 = x & 65535u;
+  uint y0 = y & 65535u;
+  uint middle = (x1 * y0) + (x0 * y1);
+  uint bottom = x0 * y0;
+  uint r = bottom + (middle << 16u);
+  bool fits = ((x1 == 0u) || (y1 == 0u)) && ((middle < 65536u) && (r >= bottom));
+  uint most = 2147483647u;
+  if ((a < 0) != (b < 0)) {
+    most = 2147483648u;
+  }
+  if (!fits || (r > most)) { mo_stop(RUN, site + 1u); }
+  return int(uint(a) * uint(b));
+}
+
+// The same where there is an instruction for it.
+int mo_mul_int_high(RUN, int a, int b, uint site) {
+  int r = int(uint(a) * uint(b));
+  if (native_mulhi(a, b) != (r >> 31u)) { mo_stop(RUN, site + 1u); }
+  return r;
+}
+
+// Divides without signs, because GLSL leaves open what happens with them.
+int mo_div_int(RUN, int a, int b, uint site) {
+  uint y = mo_size(b);
+  if (y == 0u) {
+    mo_stop(RUN, site + 2u);
+    y = 1u;
+  }
+  uint q = mo_quotient(mo_size(a), y);
+  if ((a < 0) != (b < 0)) { return int(0u - q); }
+  if (q > 2147483647u) { mo_stop(RUN, site + 1u); }
+  return int(q);
+}
+
+int mo_rem_int(RUN, int a, int b, uint site) {
+  uint y = mo_size(b);
+  if (y == 0u) {
+    mo_stop(RUN, site + 2u);
+    y = 1u;
+  }
+  uint r = mo_left(mo_size(a), y);
+  if (a < 0) { return int(0u - r); }
+  return int(r);
+}
+
+uint mo_add_uint(RUN, uint a, uint b, uint site) {
+  uint r = a + b;
+  if (r < a) { mo_stop(RUN, site + 1u); }
+  return r;
+}
+
+uint mo_sub_uint(RUN, uint a, uint b, uint site) {
+  if (a < b) { mo_stop(RUN, site + 1u); }
+  return a - b;
+}
+
+uint mo_mul_uint(RUN, uint x, uint y, uint site) {
+  uint x1 = x >> 16u;
+  uint y1 = y >> 16u;
+  uint x0 = x & 65535u;
+  uint y0 = y & 65535u;
+  uint middle = (x1 * y0) + (x0 * y1);
+  uint bottom = x0 * y0;
+  uint r = bottom + (middle << 16u);
+  bool fits = ((x1 == 0u) || (y1 == 0u)) && ((middle < 65536u) && (r >= bottom));
+  if (!fits) { mo_stop(RUN, site + 1u); }
+  return r;
+}
+
+uint mo_div_uint(RUN, uint a, uint b, uint site) {
+  uint y = b;
+  if (y == 0u) {
+    mo_stop(RUN, site + 2u);
+    y = 1u;
+  }
+  return mo_quotient(a, y);
+}
+
+uint mo_rem_uint(RUN, uint a, uint b, uint site) {
+  uint y = b;
+  if (y == 0u) {
+    mo_stop(RUN, site + 2u);
+    y = 1u;
+  }
+  return mo_left(a, y);
+}
+
+// Smaller types are computed with 32 bits. What doesn't fit those doesn't fit the smaller type either.
+int mo_fit(RUN, int x, int least, int most, uint site) {
+  if ((x < least) || (x > most)) { mo_stop(RUN, site + 1u); }
+  return x;
+}
+
+// The amount of a shift.
+uint mo_amount(RUN, int amount, int bits, uint site) {
+  if ((amount < 0) || (amount >= bits)) {
+    mo_stop(RUN, site + 3u);
+    return 0u;
+  }
+  return uint(amount);
+}
+
+int mo_index(RUN, int i, int count, uint site) {
+  if ((i < 0) || (i >= count)) {
+    mo_stop(RUN, site + 5u);
+    return 0;
+  }
+  return i;
+}
+
+int mo_wrapping_add(int a, int b) {
+  return int(uint(a) + uint(b));
+}
+
+int mo_wrapping_sub(int a, int b) {
+  return int(uint(a) - uint(b));
+}
+
+int mo_wrapping_mul(int a, int b) {
+  return int(uint(a) * uint(b));
+}
+
+int mo_saturating_add(int a, int b) {
+  int r = int(uint(a) + uint(b));
+  if (((a ^ r) & (b ^ r)) >= 0) { return r; }
+  if (a < 0) { return -2147483647 - 1; }
+  return 2147483647;
+}
+
+int mo_saturating_sub(int a, int b) {
+  int r = int(uint(a) - uint(b));
+  if (((a ^ b) & (a ^ r)) >= 0) { return r; }
+  if (a < 0) { return -2147483647 - 1; }
+  return 2147483647;
+}
+
+int mo_clamp(int x, int least, int most) {
+  if (x < least) { return least; }
+  if (x > most) { return most; }
+  return x;
+}
+
+// Numbers that can't be written: infinities, NaN and the zero below zero. WGSL refuses them in constants, but not in what a function gives.
+float mo_float(uint bits) {
+  return native_as_float(bits);
+}
+
+// Looks at the bits, because compilers may assume that every number is one.
+bool mo_is_nan(float x) {
+  return (native_as_uint(x) & 2147483647u) > 2139095040u;
+}
+
+bool mo_is_finite(float x) {
+  return (native_as_uint(x) & 2147483647u) < 2139095040u;
+}
+
+// `x` is a whole number, or none at all.
+int mo_whole(RUN, float x, uint site) {
+  if (mo_is_nan(x) || ((x < -2147483648.0) || (x >= 2147483648.0))) {
+    mo_stop(RUN, site + 4u);
+    return 0;
+  }
+  return int(x);
+}
+
+// Halves go away from zero. `x - t` is exact.
+float mo_rounded(float x) {
+  float t = native_trunc(x);
+  float rest = x - t;
+  if (rest >= 0.5) { return t + 1.0; }
+  if (rest <= -0.5) { return t - 1.0; }
+  return t;
+}
+
+float mo_ceiling(float x) {
+  return -native_floor(-x);
+}
+
+// The exact remainder with the sign of `a`, by long division of the digits, 8 bits at a time.
+float mo_rem_float(float a, float b) {
+  uint x = native_as_uint(a) & 2147483647u;
+  uint y = native_as_uint(b) & 2147483647u;
+  uint negative = native_as_uint(a) & 2147483648u;
+  if ((x >= 2139095040u) || ((y > 2139095040u) || (y == 0u))) { return mo_float(2143289344u); }
+  if (x < y) { return a; }
+  uint xe = x >> 23u;
+  uint ye = y >> 23u;
+  uint xm = x & 8388607u;
+  uint ym = y & 8388607u;
+  if (xe == 0u) { xe = 1u; } else { xm = xm | 8388608u; }
+  if (ye == 0u) { ye = 1u; } else { ym = ym | 8388608u; }
+  uint left = xe - ye;
+  xm = mo_left(xm, ym);
+  for (uint k = 0u; k < 32u; k++) {
+    if ((left == 0u) || (xm == 0u)) { break; }
+    uint some = left;
+    if (some > 8u) { some = 8u; }
+    xm = mo_left(xm << some, ym);
+    left = left - some;
+  }
+  if (xm == 0u) { return mo_float(negative); }
+  for (uint k = 0u; k < 24u; k++) {
+    if ((xm >= 8388608u) || (ye == 1u)) { break; }
+    xm = xm << 1u;
+    ye = ye - 1u;
+  }
+  if (xm < 8388608u) { return mo_float(negative | xm); }
+  return mo_float((negative | (ye << 23u)) | (xm & 8388607u));
+}
+
+float mo_sin(float x) {
+  if (!mo_is_finite(x)) { return mo_float(2143289344u); }
+  return native_sin(x);
+}
+
+float mo_cos(float x) {
+  if (!mo_is_finite(x)) { return mo_float(2143289344u); }
+  return native_cos(x);
+}
+
+float mo_tan(float x) {
+  if (!mo_is_finite(x)) { return mo_float(2143289344u); }
+  return native_tan(x);
+}
+
+float mo_exp(float x) {
+  if (mo_is_nan(x)) { return x; }
+  if (x > 88.72284) { return mo_float(2139095040u); }
+  if (x < -104.0) { return 0.0; }
+  return native_exp(x);
+}
+
+float mo_ln(float x) {
+  if (x == 0.0) { return mo_float(4286578688u); }
+  if (mo_is_nan(x) || (x < 0.0)) { return mo_float(2143289344u); }
+  if (!mo_is_finite(x)) { return x; }
+  return native_log(x);
+}
+
+float mo_log2(float x) {
+  if (x == 0.0) { return mo_float(4286578688u); }
+  if (mo_is_nan(x) || (x < 0.0)) { return mo_float(2143289344u); }
+  if (!mo_is_finite(x)) { return x; }
+  return native_log2(x);
+}
+
+float mo_log10(float x) {
+  return mo_log2(x) * 0.30103;
+}
+
+// Languages only define it for numbers above zero.
+float mo_pow(float v, float y) {
+  if ((y == 0.0) || (v == 1.0)) { return 1.0; }
+  if (mo_is_nan(v) || mo_is_nan(y)) { return mo_float(2143289344u); }
+  if (y == 1.0) { return v; }
+  if (y == 2.0) { return v * v; }
+  float x = native_abs(v);
+  float infinity = mo_float(2139095040u);
+  bool is_whole = native_floor(y) == y;
+  bool is_odd = is_whole && ((native_abs(y) < 16777216.0) && (native_floor(y * 0.5) != (y * 0.5)));
+  float r = 1.0;
+  if ((x == 0.0) || (x == infinity)) {
+    r = infinity;
+    if ((x == 0.0) == (y > 0.0)) { r = 0.0; }
+  } else if ((v < 0.0) && !is_whole) {
+    return mo_float(2143289344u);
+  } else if (x != 1.0) {
+    if (native_abs(y) == infinity) {
+      r = 0.0;
+      if ((x > 1.0) == (y > 0.0)) { r = infinity; }
+    } else {
+      r = native_pow(x, y);
+    }
+  }
+  if (is_odd && (native_as_uint(v) >= 2147483648u)) { return -r; }
+  return r;
+}
+
+float mo_cbrt(float v) {
+  float x = native_abs(v);
+  if ((x == 0.0) || !mo_is_finite(x)) { return v; }
+  float r = native_pow(x, 0.33333334);
+  // One step of Newton's method, written so that nothing gets too large.
+  r = r - ((r - ((x / r) / r)) * 0.33333334);
+  if (v < 0.0) { return -r; }
+  return r;
+}
+
+float mo_hypot(float a, float b) {
+  float x = native_abs(a);
+  float y = native_abs(b);
+  float infinity = mo_float(2139095040u);
+  if ((x == infinity) || (y == infinity)) { return infinity; }
+  if (mo_is_nan(x) || mo_is_nan(y)) { return mo_float(2143289344u); }
+  float most = x;
+  float other = y;
+  if (x < y) {
+    most = y;
+    other = x;
+  }
+  if (most == 0.0) { return 0.0; }
+  float part = other / most;
+  return most * native_sqrt(1.0 + (part * part));
+}
+
+// Colors: `mosaic_ir::const_intrinsics::color` with 32 bits and the functions that the graphics card has for powers. A channel can be off
+// by one, where the exact value is close to the middle between two.
+struct mo_Lab { float l; float a; float b; };
+
+mo_Lab mo_make_lab(float l, float a, float b) {
+  mo_Lab r;
+  r.l = l;
+  r.a = a;
+  r.b = b;
+  return r;
+}
+
+// Written so that NaN gives 0.
+float mo_unit(float x) {
+  if (mo_is_nan(x) || (x <= 0.0)) { return 0.0; }
+  if (x < 1.0) { return x; }
+  return 1.0;
+}
+
+float mo_cube_root(float x) {
+  if (x <= 0.0) { return 0.0; }
+  return native_pow(x, 0.33333334);
+}
+
+float mo_channel(uint color, uint by) {
+  return float((color >> by) & 255u);
+}
+
+float mo_decode(uint color, uint by) {
+  float x = mo_channel(color, by) / 255.0;
+  if (x <= 0.04045) { return x / 12.92; }
+  return native_pow((x + 0.055) / 1.055, 2.4);
+}
+
+uint mo_byte(float x) {
+  return uint(native_floor((x * 255.0) + 0.5));
+}
+
+uint mo_encode(float value) {
+  float x = mo_unit(value);
+  if (x <= 0.0031308) { return mo_byte(12.92 * x); }
+  return mo_byte((1.055 * native_pow(x, 0.41666666)) - 0.055);
+}
+
+mo_Lab mo_lab(uint color) {
+  float r = mo_decode(color, 24u);
+  float g = mo_decode(color, 16u);
+  float b = mo_decode(color, 8u);
+  float l = mo_cube_root(((0.41222147 * r) + (0.53633254 * g)) + (0.051445993 * b));
+  float m = mo_cube_root(((0.2119035 * r) + (0.68069955 * g)) + (0.10739696 * b));
+  float s = mo_cube_root(((0.08830246 * r) + (0.28171884 * g)) + (0.6299787 * b));
+  return mo_make_lab(
+    ((0.21045426 * l) + (0.7936178 * m)) - (0.004072047 * s),
+    ((1.9779985 * l) - (2.4285922 * m)) + (0.4505937 * s),
+    ((0.025904037 * l) + (0.78277177 * m)) - (0.80867577 * s));
+}
+
+// Linear light: red, green and blue.
+mo_Lab mo_light(mo_Lab c) {
+  float l = (c.l + (0.39633778 * c.a)) + (0.21580376 * c.b);
+  float m = (c.l - (0.105561346 * c.a)) - (0.06385417 * c.b);
+  float s = (c.l - (0.08948418 * c.a)) - (1.2914855 * c.b);
+  l = (l * l) * l;
+  m = (m * m) * m;
+  s = (s * s) * s;
+  return mo_make_lab(
+    ((4.0767417 * l) - (3.3077116 * m)) + (0.23096994 * s),
+    ((-1.268438 * l) + (2.6097574 * m)) - (0.3413194 * s),
+    ((-0.0041960864 * l) - (0.7034186 * m)) + (1.7076147 * s));
+}
+
+bool mo_in_range(mo_Lab c) {
+  if ((c.l < -0.0001) || (c.l > 1.0001)) { return false; }
+  if ((c.a < -0.0001) || (c.a > 1.0001)) { return false; }
+  return (c.b >= -0.0001) && (c.b <= 1.0001);
+}
+
+// With less chroma, if the screen can't show the color otherwise.
+uint mo_pack(mo_Lab c, float alpha) {
+  mo_Lab light = mo_light(c);
+  if (!mo_in_range(light)) {
+    float least = 0.0;
+    float most = 1.0;
+    for (uint k = 0u; k < 24u; k++) {
+      float middle = (least + most) / 2.0;
+      if (mo_in_range(mo_light(mo_make_lab(c.l, c.a * middle, c.b * middle)))) {
+        least = middle;
+      } else {
+        most = middle;
+      }
+    }
+    light = mo_light(mo_make_lab(c.l, c.a * least, c.b * least));
+  }
+  return ((mo_encode(light.l) << 24u) | (mo_encode(light.a) << 16u)) | ((mo_encode(light.b) << 8u) | mo_byte(mo_unit(alpha)));
+}
+
+uint mo_mix(uint a, uint b, float amount) {
+  float t = mo_unit(amount);
+  if (t == 0.0) { return a; }
+  if (t == 1.0) { return b; }
+  float a1 = (mo_channel(a, 0u) / 255.0) * (1.0 - t);
+  float a2 = (mo_channel(b, 0u) / 255.0) * t;
+  float alpha = a1 + a2;
+  if (alpha == 0.0) { return 0u; }
+  mo_Lab x = mo_lab(a);
+  mo_Lab y = mo_lab(b);
+  return mo_pack(
+    mo_make_lab(
+      ((x.l * a1) + (y.l * a2)) / alpha,
+      ((x.a * a1) + (y.a * a2)) / alpha,
+      ((x.b * a1) + (y.b * a2)) / alpha),
+    alpha);
+}
+
+uint mo_covered_channel(uint below, uint above, float a1, float a2, uint by) {
+  float x = (mo_channel(above, by) * a1) + (mo_channel(below, by) * a2);
+  return uint(native_floor((x / (a1 + a2)) + 0.5)) << by;
+}
+
+uint mo_covered(uint below, uint above) {
+  float a1 = mo_channel(above, 0u) / 255.0;
+  float a2 = (mo_channel(below, 0u) / 255.0) * (1.0 - a1);
+  if ((a1 + a2) == 0.0) { return 0u; }
+  uint r = mo_covered_channel(below, above, a1, a2, 24u);
+  uint g = mo_covered_channel(below, above, a1, a2, 16u);
+  uint b = mo_covered_channel(below, above, a1, a2, 8u);
+  return ((r | g) | b) | mo_byte(a1 + a2);
+}
+
+uint mo_from_channels(int r, int g, int b, int a) {
+  uint high = (uint(mo_clamp(r, 0, 255)) << 24u) | (uint(mo_clamp(g, 0, 255)) << 16u);
+  return high | ((uint(mo_clamp(b, 0, 255)) << 8u) | uint(mo_clamp(a, 0, 255)));
+}
+
+uint mo_oklch(float lightness, float chroma, float hue, float alpha) {
+  float c = mo_unit(chroma);
+  float turn = 0.0;
+  if (mo_is_finite(hue)) { turn = mo_rem_float(hue, 360.0) * 0.017453292; }
+  return mo_pack(mo_make_lab(mo_unit(lightness), c * native_cos(turn), c * native_sin(turn)), alpha);
+}
+
+bool mo_is_gray(uint color) {
+  uint r = color >> 24u;
+  uint g = (color >> 16u) & 255u;
+  uint b = (color >> 8u) & 255u;
+  return (r == g) && (g == b);
+}
+
+float mo_lightness(uint color) {
+  return mo_unit(mo_lab(color).l);
+}
+
+float mo_chroma(uint color) {
+  if (mo_is_gray(color)) { return 0.0; }
+  mo_Lab c = mo_lab(color);
+  return native_sqrt((c.a * c.a) + (c.b * c.b));
+}
+
+float mo_hue(uint color) {
+  if (mo_is_gray(color)) { return 0.0; }
+  mo_Lab c = mo_lab(color);
+  float degrees = 90.0;
+  if (c.a != 0.0) { degrees = native_atan(native_abs(c.b / c.a)) * 57.29578; }
+  if (c.a < 0.0) { degrees = 180.0 - degrees; }
+  if (c.b < 0.0) { degrees = 360.0 - degrees; }
+  if (degrees >= 360.0) { return 0.0; }
+  return degrees;
+}
+
+float mo_luminance(uint color) {
+  return ((0.2126 * mo_decode(color, 24u)) + (0.7152 * mo_decode(color, 16u))) + (0.0722 * mo_decode(color, 8u));
+}
+
+float mo_contrast(uint a, uint b) {
+  float x = mo_luminance(a) + 0.05;
+  float y = mo_luminance(b) + 0.05;
+  if (x > y) { return x / y; }
+  return y / x;
+}

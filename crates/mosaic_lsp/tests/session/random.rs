@@ -41,10 +41,67 @@ test "it rains" {
 
 /// What is put in: pieces that people type, and some that nobody would.
 const PIECES: &[&str] = &[
-    "", "", "", "", " ", "\n", ".", ",", "(", ")", "{", "}", "[", "]", "\"", "$", "${", "}\"", ":", "=", "=>", "//", "/*",
-    "\"\"\"", "#", "#ff", "<", ">", "?", "!", "-", "0", "1.5", "x", "seed", "total", "weather.", "Text(\"a\")", "Seed(",
-    "on ", "use ", "case ", "match ", "if ", "let a = ", "func f() {", "component X {", "import helper.{", "🦊", "é",
-    "\r\n", "\u{0}", "\u{feff}", "struct S { a: S }", "_", "self", "key ", "for a in ", "return ", "some", "none",
+    "",
+    "",
+    "",
+    "",
+    " ",
+    "\n",
+    ".",
+    ",",
+    "(",
+    ")",
+    "{",
+    "}",
+    "[",
+    "]",
+    "\"",
+    "$",
+    "${",
+    "}\"",
+    ":",
+    "=",
+    "=>",
+    "//",
+    "/*",
+    "\"\"\"",
+    "#",
+    "#ff",
+    "<",
+    ">",
+    "?",
+    "!",
+    "-",
+    "0",
+    "1.5",
+    "x",
+    "seed",
+    "total",
+    "weather.",
+    "Text(\"a\")",
+    "Seed(",
+    "on ",
+    "use ",
+    "case ",
+    "match ",
+    "if ",
+    "let a = ",
+    "func f() {",
+    "component X {",
+    "import helper.{",
+    "🦊",
+    "é",
+    "\r\n",
+    "\u{0}",
+    "\u{feff}",
+    "struct S { a: S }",
+    "_",
+    "self",
+    "key ",
+    "for a in ",
+    "return ",
+    "some",
+    "none",
 ];
 
 /// Numbers that look random and are always the same.
@@ -94,7 +151,10 @@ fn answers(client: &mut Client, uri: &str, text: &str, at: usize) -> BTreeMap<St
     let here = || ("position", position.clone());
     let range = || {
         let end = crate::client::position(text, text.len());
-        ("range", obj! { "start" => obj! { "line" => 0, "character" => 0 }, "end" => end })
+        (
+            "range",
+            obj! { "start" => obj! { "line" => 0, "character" => 0 }, "end" => end },
+        )
     };
     for method in [
         "hover",
@@ -110,12 +170,20 @@ fn answers(client: &mut Client, uri: &str, text: &str, at: usize) -> BTreeMap<St
     let context = obj! { "includeDeclaration" => true };
     ask("references", vec![here(), ("context", context)]);
     ask("rename", vec![here(), ("newName", "fresh".into())]);
-    ask("selectionRange", vec![("positions", vec![position.clone()].into())]);
+    ask(
+        "selectionRange",
+        vec![("positions", vec![position.clone()].into())],
+    );
     let context = obj! { "diagnostics" => Json::Arr(Vec::new()) };
     ask("codeAction", vec![range(), ("context", context)]);
     ask("inlayHint", vec![range()]);
     ask("semanticTokens/range", vec![range()]);
-    for method in ["documentSymbol", "foldingRange", "documentColor", "semanticTokens/full"] {
+    for method in [
+        "documentSymbol",
+        "foldingRange",
+        "documentColor",
+        "semanticTokens/full",
+    ] {
         ask(method, Vec::new());
     }
     ask("formatting", vec![("options", obj! {})]);
@@ -128,9 +196,11 @@ fn without_numbers(answer: Json) -> String {
         match json {
             Json::Obj(fields) => {
                 // The data of a completion is only for the server, while that of colors is a list of its own.
-                let is_tokens = fields.iter().any(|(key, _)| key == "resultId") || fields.len() == 1;
+                let is_tokens =
+                    fields.iter().any(|(key, _)| key == "resultId") || fields.len() == 1;
                 let fields = fields.into_iter();
-                let fields = fields.filter(|(key, _)| key != "resultId" && (key != "data" || is_tokens));
+                let fields =
+                    fields.filter(|(key, _)| key != "resultId" && (key != "data" || is_tokens));
                 Json::Obj(fields.map(|(key, value)| (key, clean(value))).collect())
             }
             Json::Arr(items) => Json::Arr(items.into_iter().map(clean).collect()),
@@ -158,12 +228,14 @@ fn run(seed: u64, rounds: usize) {
         let mut at = 0;
         for _ in 0..=random.next(3) {
             let start = random.place(&text);
-            let mut end = start + random.next(if random.next(8) == 0 { 60 } else { 6 });
+            let most = if random.next(8) == 0 { 60 } else { 6 };
+            let mut end = start + random.next(most);
             while !text.is_char_boundary(end.min(text.len())) {
                 end += 1;
             }
             let end = end.min(text.len());
-            let end = end + usize::from(text[..end].ends_with('\r') && text[end..].starts_with('\n'));
+            let end =
+                end + usize::from(text[..end].ends_with('\r') && text[end..].starts_with('\n'));
             let new = PIECES[random.next(PIECES.len())];
             let range = obj! { "start" => position(&text, start), "end" => position(&text, end) };
             changes.push(obj! { "range" => range, "text" => new });
@@ -190,7 +262,11 @@ fn run(seed: u64, rounds: usize) {
                     known.map(|known| Json::Arr(list(known, "diagnostics").to_vec()).to_string())
                 };
                 let expected = codes(&mut fresh).filter(|all| all != "[]");
-                assert_eq!(expected, codes(&mut client).filter(|all| all != "[]"), "{text}");
+                assert_eq!(
+                    expected,
+                    codes(&mut client).filter(|all| all != "[]"),
+                    "{text}"
+                );
             }
             assert!(fresh.end());
         }
@@ -217,7 +293,10 @@ fn every_prefix_can_be_worked_with() {
     let uri = folder.uri("src/main.mos");
     let mut client = Client::new(&[&folder]);
     client.open(&uri, "");
-    let ends = MAIN.char_indices().map(|(at, _)| at).filter(|at| at % 7 == 0);
+    let ends = MAIN
+        .char_indices()
+        .map(|(at, _)| at)
+        .filter(|at| at % 7 == 0);
     for end in ends {
         client.replace(&uri, &MAIN[..end]);
         let at = position(MAIN, end);

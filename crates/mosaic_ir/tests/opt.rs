@@ -517,7 +517,7 @@ fn explorations_can_change_tokens() {
         comp,
         vary: vec![],
         across: vec![],
-        judge: None,
+        judge: vec![],
         span: Span::default(),
     });
     let after = run(b.finish(), &release());
@@ -919,6 +919,37 @@ fn reads_of_a_service_stay_in_order() {
         "{\n  let clock = make Clock()\n  let before = get#3(clock)\n  advance#1(clock)\n  before\n}"
     );
     assert_eq!(body(&after, "stops"), "{\n  make Clock().1\n}");
+}
+
+/// What `TestClock(at: …)` is given is read by its functions, which are parts of the runtimes.
+#[test]
+fn intrinsics_of_a_service_keep_its_properties() {
+    let mut b = Builder::new();
+    let now = b.declare("clock.now", &[], T::INT);
+    let service = b.program.services.push(Service {
+        name: "clock".into(),
+        span: Span::default(),
+        methods: vec![now],
+        cells: vec![],
+        default: Some(CompId(0)),
+    });
+    let comp = b.component("TestClock");
+    let at = b.prop(comp, "at", T::INT, Some(int(0)));
+    let now = b.method(comp, ROOT, "now", &[], T::INT, |_| int(0));
+    b.program.funcs[now].body = FuncBody::Intrinsic("testclock.now".into());
+    b.program.comps[comp].kind = CompKind::Service;
+    b.program.comps[comp].implements = Some(Implements {
+        service,
+        methods: vec![now],
+        cells: vec![],
+    });
+    let clock = b.ty(Ty::Service(service, comp));
+    b.func("main", &[], T::INT, |_| {
+        let made = make(ExprKind::MakeService(comp, vec![(at, int(5))]), clock);
+        make(ExprKind::Call(now, vec![], vec![made]), T::INT)
+    });
+    let after = run(b.finish(), &keeping());
+    assert_eq!(body(&after, "main"), "now#1(make TestClock(@at: 5))");
 }
 
 /// Deep nesting must not make anything take quadratic time or more.

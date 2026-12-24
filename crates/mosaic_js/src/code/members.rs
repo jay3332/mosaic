@@ -48,7 +48,9 @@ impl Cells {
     }
 
     fn scope(&self) -> &Scope {
-        self.0.as_deref().expect("only the code of an instance uses its cells")
+        self.0
+            .as_deref()
+            .expect("only the code of an instance uses its cells")
     }
 
     /// The variable of a function that has been asked for.
@@ -399,9 +401,8 @@ impl<'p> Gen<'p> {
                 self.1.insert(id.index());
             }
             fn expr(&mut self, e: &Expr) {
-                if let ExprKind::Call(id, ..)
-                | ExprKind::CallMut(id, ..)
-                | ExprKind::Closure(id, _) = &e.kind
+                if let ExprKind::Call(id, ..) | ExprKind::CallMut(id, ..) | ExprKind::Closure(id, _) =
+                    &e.kind
                     && self.0.funcs[*id].owner.is_some()
                 {
                     self.1.union_with(&self.0.funcs[*id].reads);
@@ -442,8 +443,7 @@ impl<'p> Gen<'p> {
             self.out.push(Stmt::expr(mount));
         }
         for watch in &of.watches {
-            let (mut stmts, value) =
-                self.apart(|g| g.code(Some(comp), &watch.value, Want::Keep));
+            let (mut stmts, value) = self.apart(|g| g.code(Some(comp), &watch.value, Want::Keep));
             stmts.push(Stmt::new(Js::Return(Some(value))));
             let read = js::Func::arrow(Vec::new(), stmts).into();
             let run = self.effect(watch.func, false);
@@ -504,8 +504,18 @@ impl<'p> Gen<'p> {
             is_followed = self.members.followed.contains(service.index());
             let called = |i| self.members.called.contains(&(service, i));
             let read = |i| self.members.read.contains(&(service, i));
-            funcs.extend((0..).zip(&of.methods).filter(|(i, _)| called(*i)).map(|(_, id)| *id));
-            cells.extend((0..).zip(&of.cells).filter(|(i, _)| read(*i)).map(|(_, id)| *id));
+            funcs.extend(
+                (0..)
+                    .zip(&of.methods)
+                    .filter(|(i, _)| called(*i))
+                    .map(|(_, id)| *id),
+            );
+            cells.extend(
+                (0..)
+                    .zip(&of.cells)
+                    .filter(|(i, _)| read(*i))
+                    .map(|(_, id)| *id),
+            );
         }
         for (id, func) in program.funcs.iter_enumerated() {
             let is_own = func.owner.is_some_and(|(owner, _)| owner == comp);
@@ -551,7 +561,8 @@ impl<'p> Gen<'p> {
         if notices {
             let mut bit = 1_u32;
             for (id, cell) in of.cells.iter_enumerated() {
-                let is_derived = matches!(cell.kind, CellKind::Computed(_) | CellKind::LastValue(_));
+                let is_derived =
+                    matches!(cell.kind, CellKind::Computed(_) | CellKind::LastValue(_));
                 if is_own(cell) && !is_derived {
                     self.body.cells.set_bits(id, bit);
                     // The last one is for all the rest.
@@ -606,12 +617,24 @@ impl<'p> Gen<'p> {
         js::Func::arrow(params, stmts)
     }
 
+    /// A function that makes a service without giving it any properties: `up => instance`.
+    pub fn default_maker(&mut self, comp: CompId) -> js::Expr {
+        let maker = self.service_maker(comp);
+        if self.program.comps[comp].props.is_empty() {
+            return maker.into();
+        }
+        let up = self.var("up");
+        let mut args = vec![up.into()];
+        args.extend(self.properties(comp, &mut Vec::new()));
+        js::Func::giving(vec![up], js::Expr::call(maker.into(), args, self.at)).into()
+    }
+
     /// The implementation of a service in the scope of the code.
     pub(super) fn service_of(&mut self, id: ServiceId) -> js::Expr {
         let owner = self.owner();
         let mut args = vec![owner, js::Expr::Str(self.service_name(id).text)];
         if let Some(default) = self.defaults[id] {
-            args.push(self.service_maker(default).into());
+            args.push(self.default_maker(default));
         }
         self.call("service", args, self.at)
     }
@@ -635,7 +658,11 @@ impl<'p> Gen<'p> {
         let parts: Vec<_> = args.iter().map(|arg| (arg, Want::Keep)).collect();
         let values = self.values(&parts);
         let instance = self.service_of(id);
-        let name = super::short_name(self.program.funcs[service.methods[method as usize]].name.as_str());
+        let name = super::short_name(
+            self.program.funcs[service.methods[method as usize]]
+                .name
+                .as_str(),
+        );
         js::Expr::call(instance.named(Name::field(name)), values, self.at)
     }
 
@@ -672,28 +699,31 @@ impl<'p> Gen<'p> {
     }
 
     /// `FakePayments(limit: 3)`
-    pub(super) fn make_service(
-        &mut self,
-        comp: CompId,
-        given: &'p [(CellId, Expr)],
-    ) -> js::Expr {
-        let program = self.program;
+    pub(super) fn make_service(&mut self, comp: CompId, given: &'p [(CellId, Expr)]) -> js::Expr {
         let maker = self.service_maker(comp);
         let parts: Vec<_> = given.iter().map(|(_, e)| (e, Want::Keep)).collect();
-        let mut values: Vec<_> = self.values(&parts).into_iter().map(Some).collect();
-        let owner = self.owner();
-        let mut args = vec![owner];
+        let values = self.values(&parts);
+        let mut values: Vec<_> = given.iter().map(|(cell, _)| *cell).zip(values).collect();
+        let mut args = vec![self.owner()];
+        args.extend(self.properties(comp, &mut values));
+        js::Expr::call(maker.into(), args, self.at)
+    }
+
+    /// The values of all properties, from those that are given or their defaults. `null` is one that the instance computes itself.
+    fn properties(&mut self, comp: CompId, given: &mut Vec<(CellId, js::Expr)>) -> Vec<js::Expr> {
+        let program = self.program;
+        let mut values = Vec::with_capacity(program.comps[comp].props.len());
         for prop in &program.comps[comp].props {
             let at = given.iter().position(|(cell, _)| *cell == prop.cell);
-            args.push(match (at, &prop.default) {
-                (Some(i), _) => values[i].take().expect("a property is given once"),
+            values.push(match (at, &prop.default) {
+                (Some(i), _) => given.swap_remove(i).1,
                 (None, Some(default)) if !reads_cells(default) => {
                     self.code(None, default, Want::Keep)
                 }
                 _ => js::Expr::Null,
             });
         }
-        js::Expr::call(maker.into(), args, self.at)
+        values
     }
 
     /// Sends an event of the component to its user.

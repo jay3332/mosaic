@@ -1,8 +1,8 @@
 //! Numbers that aren't known, and what is known about them.
 //!
 //! Every number that comes up while a body is looked at gets a *symbol*: one number that never changes. Variables only point to
-//! symbols, so an assignment takes nothing away from what is known, and a copy knows the same. About a symbol there are bounds, and
-//! differences to other symbols: `x <= y + c`.
+//! symbols, so an assignment takes nothing away from what is known, and a copy knows the same. About a symbol there are bounds,
+//! and differences to other symbols: `x <= y + c`.
 
 use super::value::Val;
 
@@ -38,8 +38,9 @@ impl Lin {
     }
 }
 
-/// One side of a difference: the other symbol, and the constant.
+/// One side of a difference: the other symbol, and the constant. Without gaps, because these are copied a lot.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[repr(Rust, packed(4))]
 pub(super) struct Edge {
     pub to: Sym,
     pub by: i64,
@@ -241,22 +242,10 @@ impl State {
         }
     }
 
-    /// Goes back to a mark, and gives what was different. Symbols made since stay.
+    /// Goes back to a mark, and gives what was different, in order. Symbols made since stay.
     pub fn take(&mut self, mark: Mark) -> Delta {
-        let mut delta = Delta::default();
-        for (sym, old) in self.old_facts.drain(mark.facts..).rev() {
-            let now = std::mem::replace(&mut self.facts[sym as usize], old);
-            delta.facts.push((sym, now));
-        }
-        for (var, old) in self.old_vars.drain(mark.vars..).rev() {
-            let now = std::mem::replace(&mut self.vars[var as usize], old);
-            delta.vars.push((var, now));
-        }
-        // The first one of each came last in time.
-        delta.facts.sort_by_key(|(sym, _)| *sym);
-        delta.facts.dedup_by_key(|(sym, _)| *sym);
-        delta.vars.sort_by_key(|(var, _)| *var);
-        delta.vars.dedup_by_key(|(var, _)| *var);
+        let delta = self.since(mark);
+        self.undo(mark);
         delta
     }
 
@@ -270,22 +259,26 @@ impl State {
         }
     }
 
-    /// What is different since a mark, without going back.
+    /// What is different since a mark, in order, without going back.
     pub fn since(&self, mark: Mark) -> Delta {
-        let mut delta = Delta::default();
-        let mut syms: Vec<Sym> = self.old_facts[mark.facts..].iter().map(|f| f.0).collect();
-        syms.sort_unstable();
-        syms.dedup();
-        delta
-            .facts
-            .extend(syms.iter().map(|s| (*s, self.facts[*s as usize])));
-        let mut vars: Vec<u32> = self.old_vars[mark.vars..].iter().map(|v| v.0).collect();
-        vars.sort_unstable();
-        vars.dedup();
-        delta
-            .vars
-            .extend(vars.iter().map(|v| (*v, self.vars[*v as usize].clone())));
-        delta
+        fn changed<T>(log: &[(u32, T)]) -> Vec<u32> {
+            let mut all: Vec<u32> = log.iter().map(|(at, _)| *at).collect();
+            all.sort_unstable();
+            all.dedup();
+            all
+        }
+        let syms = changed(&self.old_facts[mark.facts..]);
+        let vars = changed(&self.old_vars[mark.vars..]);
+        Delta {
+            facts: syms
+                .iter()
+                .map(|sym| (*sym, self.facts[*sym as usize]))
+                .collect(),
+            vars: vars
+                .iter()
+                .map(|var| (*var, self.vars[*var as usize].clone()))
+                .collect(),
+        }
     }
 
     pub fn apply(&mut self, delta: &Delta) {
@@ -433,7 +426,9 @@ impl State {
             let edges = if up { &fact.above } else { &fact.below };
             for e in edges.as_slice() {
                 let by = by + i128::from(e.by);
-                let is_known = found[..count].iter().any(|(s, b, _)| *s == e.to && *b <= by);
+                let is_known = found[..count]
+                    .iter()
+                    .any(|(s, b, _)| *s == e.to && *b <= by);
                 if !is_known && f(e.to, by) && count < MOST {
                     found[count] = (e.to, by, steps + 1);
                     count += 1;

@@ -12,6 +12,7 @@ mosaic_base.workspace = true
 mosaic_syntax.workspace = true
 mosaic_ir.workspace = true
 mosaic_check.workspace = true
+mosaic_package.workspace = true
 # Both are small, and have no unsafe code that we would have to write otherwise.
 terminal_size = "0.4"
 unicode-width = { version = "0.2", default-features = false }

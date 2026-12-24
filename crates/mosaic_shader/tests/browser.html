@@ -1,0 +1,128 @@
+<!doctype html>
+<meta charset="utf-8">
+<script>
+"use strict";
+const send = (path, body) => fetch(path, { method: "POST", body });
+
+function program(gl, vertex, fragment) {
+  const all = gl.createProgram();
+  for (const [kind, text] of [[gl.VERTEX_SHADER, vertex], [gl.FRAGMENT_SHADER, fragment]]) {
+    const shader = gl.createShader(kind);
+    gl.shaderSource(shader, text);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(all, shader);
+  }
+  gl.linkProgram(all);
+  if (!gl.getProgramParameter(all, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(all));
+  gl.useProgram(all);
+  return all;
+}
+
+function texture(gl, inside, format, type, width, height, data) {
+  const made = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, made);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D, 0, inside, width, height, 0, format, type, data);
+  return made;
+}
+
+function target(gl, made) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, made, 0);
+}
+
+function check(gl) {
+  const error = gl.getError();
+  if (error) throw new Error("WebGL error " + error);
+}
+
+function runGl(gl, job) {
+  const width = job.width;
+  program(gl, job.vertex, job.text);
+  const words = new Uint32Array(width * Math.ceil((job.words.length + 1) / width));
+  words.set(job.words);
+  target(gl, texture(gl, gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT, width, job.height, null));
+  texture(gl, gl.R32UI, gl.RED_INTEGER, gl.UNSIGNED_INT, width, words.length / width, words);
+  gl.viewport(0, 0, width, job.height);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+  const out = new Uint32Array(width * job.height * 4);
+  gl.readPixels(0, 0, width, job.height, gl.RGBA_INTEGER, gl.UNSIGNED_INT, out);
+  check(gl);
+  return out;
+}
+
+function runPicture(gl, job) {
+  const made = program(gl, job.vertex, job.text);
+  target(gl, texture(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, job.width, job.height, null));
+  gl.viewport(0, 0, job.width, job.height);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.uniform4f(gl.getUniformLocation(made, "target"), 2 / job.width, 2 / job.height, 1, job.height);
+  gl.uniform4fv(gl.getUniformLocation(made, "u"), new Float32Array(new Uint32Array(job.words).buffer));
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  const out = new Uint8Array(job.width * job.height * 4);
+  gl.readPixels(0, 0, job.width, job.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+  check(gl);
+  return out;
+}
+
+async function runGpu(device, job) {
+  device.pushErrorScope("validation");
+  const module = device.createShaderModule({ code: job.text });
+  const info = await module.getCompilationInfo();
+  const errors = info.messages.filter(m => m.type === "error").map(m => `${m.lineNum}: ${m.message}`);
+  if (errors.length) throw new Error(errors.join("\n"));
+  const pipeline = await device.createComputePipelineAsync({ layout: "auto", compute: { module, entryPoint: "main" } });
+  const words = new Uint32Array([...job.words, 0]);
+  const input = device.createBuffer({ size: words.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
+  device.queue.writeBuffer(input, 0, words);
+  const size = job.results * 4;
+  const output = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
+  const read = device.createBuffer({ size, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  // Functions without arguments don't use the first one, and then it isn't in the layout.
+  const buffers = [input, output].map((buffer, binding) => ({ binding, resource: { buffer } }));
+  const group = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries: buffers });
+  const encoder = device.createCommandEncoder();
+  const pass = encoder.beginComputePass();
+  pass.setPipeline(pipeline);
+  pass.setBindGroup(0, group);
+  pass.dispatchWorkgroups(Math.ceil(job.rows / 32));
+  pass.end();
+  encoder.copyBufferToBuffer(output, 0, read, 0, size);
+  device.queue.submit([encoder.finish()]);
+  const error = await device.popErrorScope();
+  if (error) throw new Error(error.message);
+  await read.mapAsync(GPUMapMode.READ);
+  return new Uint32Array(read.getMappedRange().slice(0));
+}
+
+async function all() {
+  const gl = document.createElement("canvas").getContext("webgl2");
+  const say = [];
+  if (gl) {
+    gl.getExtension("EXT_color_buffer_float");
+    const info = gl.getExtension("WEBGL_debug_renderer_info");
+    say.push("WebGL 2: " + gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+  }
+  const adapter = navigator.gpu && await navigator.gpu.requestAdapter();
+  const device = adapter && await adapter.requestDevice();
+  if (device) say.push("WebGPU: " + [adapter.info.vendor, adapter.info.architecture, adapter.info.description].join(" "));
+  await send("/devices", say.join("\n"));
+  const count = Number(await (await fetch("/count")).text());
+  for (let i = 0; i < count; i++) {
+    const job = await (await fetch("/job/" + i)).json();
+    try {
+      const has = job.kind === "wgsl" ? device : gl;
+      if (!has) throw new Error("the browser has nothing for " + job.kind);
+      const run = { glsl: runGl, picture: runPicture, wgsl: runGpu }[job.kind];
+      await send("/result/" + i, await run(has, job));
+    } catch (error) {
+      await send("/error/" + i, String(error.message || error));
+    }
+  }
+  await send("/done", "");
+}
+all().catch(error => send("/failed", String(error.stack || error)));
+</script>

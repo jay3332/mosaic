@@ -266,7 +266,8 @@ impl<'a> Parser<'a> {
         let then = self.assignment()?;
         self.expect(":")?;
         let or_else = self.assignment()?;
-        Ok(Expr::cond(test, then, or_else))
+        // Not `Expr::cond`: here a value can be `null`.
+        Ok(Expr::Cond(Box::new((test, then, or_else))))
     }
 
     fn binary(&mut self, least: u8) -> Result<Expr> {
@@ -361,10 +362,14 @@ impl<'a> Parser<'a> {
                         self.expect("]")?;
                         e = Expr::Index(Box::new((e, index)), true);
                     } else {
-                        e = Expr::Member(Box::new(e), {
-                        let text = self.next()?.text;
-                        self.prop_name(text)
-                    }, true);
+                        e = Expr::Member(
+                            Box::new(e),
+                            {
+                                let text = self.next()?.text;
+                                self.prop_name(text)
+                            },
+                            true,
+                        );
                     }
                 }
                 "[" => {
@@ -414,7 +419,7 @@ impl<'a> Parser<'a> {
                     Some("0o" | "0O") => 8,
                     _ => 10,
                 };
-                let is_big = token.text.ends_with('n') ;
+                let is_big = token.text.ends_with('n');
                 let digits = &token.text[if base == 10 { 0 } else { 2 }..];
                 let digits = digits.strip_suffix('n').unwrap_or(digits).replace('_', "");
                 Ok(if is_big && base == 10 {
@@ -495,9 +500,9 @@ impl<'a> Parser<'a> {
             let mut callee = self.primary()?;
             while self.take(".")? {
                 callee = callee.named({
-                        let text = self.next()?.text;
-                        self.prop_name(text)
-                    });
+                    let text = self.next()?.text;
+                    self.prop_name(text)
+                });
             }
             let args = if self.take("(")? {
                 self.arguments()?
@@ -581,9 +586,9 @@ impl<'a> Parser<'a> {
         }
         if token.text == "get" && self.token.kind == Kind::Word {
             let name = {
-                        let text = self.next()?.text;
-                        self.prop_name(text)
-                    };
+                let text = self.next()?.text;
+                self.prop_name(text)
+            };
             self.expect("(")?;
             self.expect(")")?;
             let func = Func {

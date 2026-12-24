@@ -16,6 +16,10 @@ const ellipsis = (n, text) => `<div class=ell style="${n > 1 ? `-webkit-line-cla
 const clip = (n, text) => `<div class=clip style="${n ? `max-height:${n}lh` : ''}">${text}</div>`;
 const pad = 'padding-block:8px 6px;padding-inline:12px 5px', out = 'margin-block:-8px -6px;margin-inline:-12px -5px';
 const custom = '<div id=v class="m rel" style="display:grid;grid-template-columns:minmax(50px,120px)"></div>';
+const icon = '<svg id=in class=over viewBox="0 0 24 24"></svg>';
+const gif = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAkQBADs=';
+// Two columns, much higher than its only row, which is 40px high.
+const grid = html => `<div class="m fy B grid c2" style="grid-template-columns:repeat(2,minmax(0,1fr))"><div class="m h" style="height:40px"></div>${html}</div>`;
 
 // The parent and its size, what is in it, and the size that the view with `id=v` has. `hits` are points in the view, from its corner, where a click
 // has to get to the element `id=in`.
@@ -42,6 +46,15 @@ const cases = [
   ['a canvas with a size', 'R', 400, '<canvas id=v class="m w h" style="width:70px;height:30px" width=700 height=100></canvas>', [70, 30]],
   ['a canvas that fills a row', 'R', 400, '<div class="m w h" style="width:100px;height:40px"></div><canvas id=v class="m fx fy"></canvas>', [300, 40]],
   ['a canvas with a ratio', 'C', 400, '<div id=v class="m hy ratio rel" style="--ratio:4;padding:5px"><canvas id=in class=over></canvas></div>', [400, 100], [[1, 1], [399, 99]]],
+  // Safari takes the height of the whole grid for a picture or canvas in one of its cells.
+  ['a canvas that fills a cell', 'C', 400, grid('<canvas id=v class="m fx fy"></canvas>'), [200, 40]],
+  ['a picture that covers a cell', 'C', 400, grid(`<img id=v class="m fx fy pic cover" src="${gif}">`), [200, 40]],
+  ['and is limited', 'C', 400, grid(`<div id=v class="m fx fy pic cover rel" style="max-height:20px;${pad}"><img id=in class=over src="${gif}"></div>`), [200, 20], [[1, 1], [199, 19]]],
+  ['a picture that covers half of a cell', 'C', 400, grid(`<div id=v class="m fx h p pic cover rel" style="height:50%"><img id=in class=over src="${gif}"></div>`), [200, 20], [[1, 1], [199, 19]]],
+  ['an icon with a ratio', 'C', 400, `<div id=v class="m w hy pic icon rel by" style="width:25%;--icon:16px;--by:calc((100% + 17px) / 2 - 14px);${pad}">${icon}</div>`, [100, 50], [[50, 25]]],
+  ['has the natural width of its size', 'R', 400, `<div class=m><div id=v class="m fx hy pic icon rel by" style="--icon:16px;--by:calc(100% / 2)">${icon}</div></div>`, [16, 8]],
+  ['an icon that fills a column', 'C', 400, `<div id=v class="m w fy pic icon rel" style="width:30px;--icon:16px">${icon}</div>`, [30, 200], [[15, 100]]],
+  ['or its size, where the column hugs', 'R', 400, `<div class="m C"><div id=v class="m w fy pic icon rel" style="width:30px;--icon:16px">${icon}</div></div>`, [30, 16]],
   ['a custom layout has its natural width', 'R', 400, custom, [120, 0]],
   ['and shrinks', 'R', 80, custom, [80, 0]],
   ['down to its least width', 'R', 30, custom, [50, 0]],

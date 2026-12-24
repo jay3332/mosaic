@@ -41,8 +41,13 @@ fn begins_and_ends() {
         assert!(offered.get(provider).is_some(), "no {provider}");
     }
     // It asks to be told about files, because this client can do that.
-    session.client.until("watching", |client| !client.said.is_empty());
-    assert_eq!(text(&session.client.said[0], "method"), "client/registerCapability");
+    session
+        .client
+        .until("watching", |client| !client.said.is_empty());
+    assert_eq!(
+        text(&session.client.said[0], "method"),
+        "client/registerCapability"
+    );
     assert!(session.client.end(), "it ended as it should");
 }
 
@@ -61,12 +66,17 @@ fn says_what_is_wrong_with_a_request() {
     // Nothing comes before the beginning.
     assert_eq!(code(client.request("textDocument/hover", obj! {})), -32002);
     let params = obj! { "capabilities" => obj! {} };
-    client.request("initialize", params.clone()).expect("it starts");
+    client
+        .request("initialize", params.clone())
+        .expect("it starts");
     assert_eq!(code(client.request("initialize", params)), -32600);
     client.notify("initialized", obj! {});
     // This one comes later. An editor hides its button while it isn't there.
     assert_eq!(code(client.request("mosaic/preview", obj! {})), -32601);
-    assert_eq!(code(client.request("textDocument/unheard", obj! {})), -32602);
+    assert_eq!(
+        code(client.request("textDocument/unheard", obj! {})),
+        -32601
+    );
     let about = obj! { "textDocument" => obj! { "uri" => "file:///nowhere.mos" } };
     assert_eq!(code(client.request("textDocument/hover", about)), -32602);
     client.request("shutdown", Json::Null).expect("it can end");
@@ -88,11 +98,19 @@ fn survives_what_is_not_a_message() {
     session.client.send_raw(head.as_bytes());
     session.client.send_raw(body.as_bytes());
     assert!(session.client.answer(99).is_err());
-    let broken = session.client.said.iter().find(|message| message.get("error").is_some());
+    let broken = session
+        .client
+        .said
+        .iter()
+        .find(|message| message.get("error").is_some());
     let broken = broken.expect("it says that something was no JSON");
     assert_eq!(broken.at("error.code").and_then(Json::as_i64), Some(-32700));
     // Notices without what they need change nothing.
-    for method in ["textDocument/didOpen", "textDocument/didChange", "textDocument/didClose"] {
+    for method in [
+        "textDocument/didOpen",
+        "textDocument/didChange",
+        "textDocument/didClose",
+    ] {
         session.client.notify(method, obj! {});
         session.client.notify(method, Json::Null);
     }
@@ -133,7 +151,9 @@ fn cancels_what_nobody_waits_for() {
     }
     assert!(canceled > 0, "none was canceled");
     // Something unknown can be canceled too.
-    session.client.notify("$/cancelRequest", obj! { "id" => "never" });
+    session
+        .client
+        .notify("$/cancelRequest", obj! { "id" => "never" });
     assert_eq!(session.codes(), [""; 0]);
 }
 
@@ -154,7 +174,11 @@ fn does_not_answer_what_is_out_of_date() {
         }
     }
     assert!(modified <= 30);
-    assert!(client.request("textDocument/semanticTokens/full", params).is_ok());
+    assert!(
+        client
+            .request("textDocument/semanticTokens/full", params)
+            .is_ok()
+    );
 }
 
 #[test]
@@ -166,7 +190,9 @@ fn offers_only_what_the_editor_can_use() {
     let at = obj! { "line" => 1, "character" => 12 };
     let answer = client.at("completion", &uri, &at).expect("a list");
     let mut items = list(&answer, "items").iter();
-    let g = items.find(|item| text(item, "label") == "g").expect("the function");
+    let g = items
+        .find(|item| text(item, "label") == "g")
+        .expect("the function");
     // No snippets, and no range to replace.
     assert!(g.get("insertTextFormat").is_none());
     assert!(!text(g, "textEdit.newText").contains('$'));

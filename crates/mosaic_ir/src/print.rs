@@ -464,6 +464,16 @@ impl<'a> Printer<'a> {
         let program = self.program;
         for t in &program.tests {
             put!(self, "test {:?} ", t.name);
+            for (id, code) in &t.services {
+                put!(self, "with {} = ", program.services[*id].name);
+                self.code(code);
+                self.out.push(' ');
+            }
+            for (id, code) in &t.contexts {
+                put!(self, "with {} = ", program.contexts[*id].name);
+                self.code(code);
+                self.out.push(' ');
+            }
             self.func_name(t.func);
             self.out.push('\n');
         }
@@ -477,14 +487,18 @@ impl<'a> Printer<'a> {
                     crate::DimensionKind::Theme => p.out.push_str("theme"),
                     crate::DimensionKind::Token(name) => put!(p, "token {name}"),
                     crate::DimensionKind::Width => p.out.push_str("width"),
+                    crate::DimensionKind::Height => p.out.push_str("height"),
+                    crate::DimensionKind::Dark => p.out.push_str("dark"),
+                    crate::DimensionKind::Direction => p.out.push_str("direction"),
+                    crate::DimensionKind::ReducedMotion => p.out.push_str("reduced_motion"),
                     crate::DimensionKind::Property(cell) => p.cell_of(x.comp, *cell),
                 }
                 p.out.push_str(" in ");
                 p.code(&d.values);
             });
-            if let Some(judge) = &x.judge {
-                self.out.push_str(" judge ");
-                self.code(judge);
+            if !x.judge.is_empty() {
+                let names: Vec<_> = x.judge.iter().map(|name| name.as_str()).collect();
+                put!(self, " judge {}", names.join(" && "));
             }
             self.out.push('\n');
         }

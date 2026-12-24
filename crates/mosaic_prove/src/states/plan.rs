@@ -280,7 +280,11 @@ impl Walk<'_, '_> {
                 let log = self.explored.turns.follow.0.borrow();
                 match log.points[point].waits {
                     Waits::Time => true,
-                    Waits::Service => log.points[point].methods.len() == 1,
+                    Waits::Service => {
+                        let program = self.explored.turns.case.machine.program;
+                        let methods = &log.points[point].methods;
+                        !methods.is_empty() && !methods.iter().any(|f| is_clock(program, *f))
+                    }
                     Waits::Outside | Waits::Tasks => false,
                 }
             }
@@ -317,10 +321,15 @@ impl Walk<'_, '_> {
                     args,
                 }
             }
-            Cause::GoOn(_) if !methods.is_empty() => Does::Answer {
-                method: methods[0],
-                value: args.next().unwrap_or(Fixed::Void),
-            },
+            Cause::GoOn(_) if !methods.is_empty() => {
+                let value = args.next().unwrap_or(Fixed::Void);
+                Does::Answers(match (&methods[..], value) {
+                    ([method], value) => vec![(*method, value)],
+                    // `await (a(), b())` gives a tuple.
+                    (_, Fixed::Parts(values)) => methods.into_iter().zip(values).collect(),
+                    _ => Vec::new(),
+                })
+            }
             Cause::GoOn(_) => Does::Time,
             _ => Does::Frame,
         };
@@ -468,7 +477,7 @@ fn first_value(m: &mut Machine<'_>, cell: &Own) -> Value {
 }
 
 /// `clock` passes time by itself.
-fn is_clock(program: &Program, method: mosaic_ir::FuncId) -> bool {
+pub(super) fn is_clock(program: &Program, method: mosaic_ir::FuncId) -> bool {
     let mut services = program.services.iter();
     services.any(|service| service.name == "clock" && service.methods.contains(&method))
 }

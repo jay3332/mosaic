@@ -264,8 +264,11 @@ impl Runtime {
     }
 
     /// A piece of code in a view has just run.
-    pub(crate) fn note_run(&self, scope: &Scope, at: u16) {
+    pub(crate) fn note_run(&self, scope: &Rc<Scope>, at: u16) {
         if let Some(ran) = scope.ran.get(at as usize) {
+            if self.is_traced() {
+                self.trace_run(scope, at, ran.seen.get());
+            }
             ran.seen.set(self.now.now());
             ran.due.set(crate::instance::Due::No);
         }

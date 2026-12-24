@@ -1,15 +1,18 @@
 //! Types in C, and the functions that are made for them.
 
+pub mod circles;
 mod define;
 pub mod json;
 pub mod layout;
 mod ops;
 pub mod owners;
+mod pack;
 mod show;
 
 use mosaic_ir::TyId;
 
 use crate::context::Cx;
+pub(crate) use define::Places;
 use layout::Repr;
 
 impl Cx<'_> {
@@ -29,7 +32,10 @@ impl Cx<'_> {
         Some(match &self.layouts.get(ty).repr {
             Repr::OptPointer(_) | Repr::OptBox(_) => format!("{place} != NULL"),
             Repr::OptBool => format!("{place} != MOS_NO_BOOL"),
-            Repr::OptCase { wide } => format!("{place} != {}", if *wide { "UINT16_MAX" } else { "MOS_NO_CASE" }),
+            Repr::OptCase { wide } => format!(
+                "{place} != {}",
+                if *wide { "UINT16_MAX" } else { "MOS_NO_CASE" }
+            ),
             Repr::OptView => format!("{place}.kind != NULL"),
             Repr::Opt(_) => {
                 if let Some(pointer) = place.strip_prefix('*') {

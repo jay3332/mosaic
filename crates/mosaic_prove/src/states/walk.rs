@@ -485,14 +485,6 @@ impl<'a, 'p> Walk<'a, 'p> {
         let options = &self.explored.classes[spot.class].options;
         let mut place = vec![self.explored.is_in(options)];
         place.extend(self.in_turn(spot));
-        if std::env::var_os("MOSAIC_TRACE").is_some() {
-            eprintln!("TRACE pins {}", self.explored.model_of(pins.clone()).is_some());
-            for f in &place {
-                if !self.explored.always(pins.clone(), f) {
-                    eprintln!("TRACE not implied: {f:?}");
-                }
-            }
-        }
         let is_there = self.explored.model_of(pins.clone()).is_some()
             && self.explored.always(pins.clone(), &Formula::and(place));
         let found = Found {
