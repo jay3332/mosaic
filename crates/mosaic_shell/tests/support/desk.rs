@@ -70,6 +70,8 @@ impl Person {
 pub const LEFT: u32 = 0x110;
 
 const SOCKET: &str = "wayland-desk";
+/// The first free name, which sway takes.
+const SWAY: &str = "wayland-1";
 
 /// A program that is named by a variable, or the usual one.
 fn program(variable: &str, usual: &str) -> PathBuf {
@@ -112,6 +114,7 @@ fn isolated(program: impl AsRef<std::ffi::OsStr>, folder: &Folder, desktop: &str
         .env("XDG_CURRENT_DESKTOP", desktop)
         .env("DBUS_SESSION_BUS_ADDRESS", bus("bus"))
         .env("DBUS_SYSTEM_BUS_ADDRESS", bus("system"))
+        .env("SWAYSOCK", folder.join("sway.sock"))
         // Settings in a file, so that a program hears when another one changes them.
         .env("GSETTINGS_BACKEND", "keyfile")
         .env("LC_ALL", "C.UTF-8");
@@ -175,13 +178,34 @@ impl Desk {
             "[KDE]\nAnimationDurationFactor=0\n",
         )
         .unwrap();
+        // Else the title bar's theme cuts off the lower corners of windows, too.
+        let square = "[Common]\nRoundedCorners=false\n";
+        std::fs::write(folder.join("config/breezerc"), square).unwrap();
         // The installed one has a capability, for which a container may not have the permission. A copy has none.
         let kwin = which(&kwin);
         let copy = folder.join("kwin_wayland");
         std::fs::copy(kwin, &copy).unwrap();
+        // Without a graphics device KWin 6 paints, but takes no pictures. In sway, sway can take them.
+        let version = version(&copy);
+        let nested = ((6, 4)..(6, 8)).contains(&version);
+        if nested && !installed(&["sway", "swaymsg", "grim"]) {
+            return None;
+        }
+        // Older ones have no fractional scales there, and newer ones don't paint there.
+        if version.0 >= 6 && !nested && !Path::new("/dev/dri").exists() {
+            let (major, minor) = version;
+            eprintln!("skipped: KWin {major}.{minor} takes no pictures without a graphics device");
+            return None;
+        }
         let mut command = isolated(copy, &folder, "KDE");
+        if nested {
+            running.push(sway(&folder, scales.len()));
+            command.args(["--wayland-display", SWAY]);
+        } else {
+            command.arg("--virtual");
+        }
         command
-            .args(["--virtual", "--no-lockscreen", "--no-global-shortcuts"])
+            .args(["--no-lockscreen", "--no-global-shortcuts"])
             .args(["--socket", SOCKET])
             .args(["--width", &SCREEN.0.to_string()])
             .args(["--height", &SCREEN.1.to_string()])
@@ -206,6 +230,11 @@ impl Desk {
             .arg(script())
             .arg(desktop.to_lowercase())
             .env("WAYLAND_DISPLAY", SOCKET);
+        if folder.join(SWAY).exists() {
+            command
+                .env("DESK_SWAY", SWAY)
+                .env("DESK_WIDTH", SCREEN.0.to_string());
+        }
         let mut person = Person::start(command);
         assert_eq!(person.listen(), "ready");
         let mut desk = Self {
@@ -405,6 +434,46 @@ fn log(folder: &Folder, program: &str) -> PathBuf {
     folder.join(&format!("{program}.log"))
 }
 
+/// The first two numbers of a program's version.
+fn version(program: &Path) -> (u32, u32) {
+    let said = output(Command::new(program).arg("--version"));
+    let numbers = said.split_whitespace().last().unwrap_or_default();
+    let mut numbers = numbers.split('.').map(str::parse);
+    let (Some(Ok(major)), Some(Ok(minor))) = (numbers.next(), numbers.next()) else {
+        panic!("no version: {said}");
+    };
+    (major, minor)
+}
+
+/// Sway with this many displays, for a window on each of them.
+fn sway(folder: &Folder, displays: usize) -> Running {
+    let mut config = String::from("xwayland disable\ndefault_border none\n");
+    for i in 0..displays {
+        let (name, place) = (i + 1, i as u32 * SCREEN.0 * 2);
+        let (width, height) = SCREEN;
+        config += &format!(
+            "output HEADLESS-{name} mode {width}x{height} position {place} 0\n\
+             workspace {name} output HEADLESS-{name}\n\
+             for_window [title=\"WL-{i}\"] move to workspace {name}\n",
+        );
+    }
+    let file = folder.join("sway.conf");
+    std::fs::write(&file, config).unwrap();
+    let mut command = isolated("sway", folder, "sway");
+    command
+        .arg("-c")
+        .arg(file)
+        .env("WLR_BACKENDS", "headless")
+        .env("WLR_HEADLESS_OUTPUTS", displays.to_string())
+        .env("WLR_RENDERER", "pixman")
+        .env("WLR_LIBINPUT_NO_DEVICES", "1");
+    let sway = start(folder, &mut command);
+    until("sway starts", || {
+        folder.join(SWAY).exists() && folder.join("sway.sock").exists()
+    });
+    sway
+}
+
 /// The file of a program.
 fn which(program: &Path) -> PathBuf {
     if program.is_absolute() {
@@ -450,17 +519,20 @@ fn points_exactly(desk: &mut Desk, probe: &mut Probe, window: Found) {
     // It hears of the first one, too, and of some places twice.
     loop {
         let line = probe.wait_for(&["phase: Move"]);
-        let number = |name: &str| -> f64 {
-            let rest = line.split(name).nth(1).unwrap();
-            let end = rest.find([',', ' ']).unwrap();
-            rest[..end].parse().unwrap()
-        };
+        let (x, y) = (number(&line, "x: "), number(&line, "y: "));
         // A pointer is on a whole pixel of the display.
-        if (number("x: ") - 300.0).abs() < 1.0 && (number("y: ") - 200.0).abs() < 1.0 {
+        if (x - 300.0).abs() < 1.0 && (y - 200.0).abs() < 1.0 {
             break;
         }
     }
     desk.away();
+}
+
+/// What a line of the probe says after the first of these names.
+fn number(line: &str, name: &str) -> f64 {
+    let rest = line.split(name).nth(1).unwrap();
+    let end = rest.find([',', ' ']).unwrap();
+    rest[..end].parse().unwrap()
 }
 
 /// Changes the scale while a window is open, and opens another one at each scale.
@@ -470,9 +542,15 @@ pub fn is_exact_at_every_scale(desk: &mut Desk) {
     desk.find(480.0, 320.0);
     for scale in [1.25, 1.5, 2.0, 1.0] {
         desk.set_scales(&[scale]);
-        probe.wait_for(&["Resized", "width: 480.0, height: 320.0", &says(scale)]);
-        let window = desk.find(480.0, 320.0);
-        points_exactly(desk, &mut probe, window);
+        let line = probe.wait_for(&["Resized", "width: 480.0, height: 3", &says(scale)]);
+        // KWin 6 puts the title bar on whole pixels, and asks for a little less height below it.
+        let height = number(&line, "height: ");
+        assert!((319.0..=320.0).contains(&height), "{line}");
+        // KWin 6 squeezes a row away where that isn't a whole pixel, when it paints without a graphics device.
+        if (height * scale).fract() == 0.0 {
+            let window = desk.find(480.0, height);
+            points_exactly(desk, &mut probe, window);
+        }
         let new = desk.probe(&[("PROBE_SIZE", "400x200"), ("PROBE_LOG_FRAMES", "1")]);
         desk.find(400.0, 200.0);
         // Already the first picture was right.

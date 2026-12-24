@@ -1,6 +1,6 @@
 """The eyes and hands of a person at GNOME or KDE, for the tests. Needs PyGObject.
 
-The argument is `gnome` or `kde`. It reads lines and answers each of them with a line that begins with `done` or `error`. Places are in logical
+The argument is `gnome` or `kde`. When KWin runs in sway, `DESK_SWAY` is the name of sway's socket and `DESK_WIDTH` the width of displays in pixels. It reads lines and answers each of them with a line that begins with `done` or `error`. Places are in logical
 pixels, from the corner of the first display. Numbers of buttons and keys are those of Linux.
 
 - `displays <scale>...` puts the displays next to each other with these scales, and answers with left, top, width, height and scale of each.
@@ -13,6 +13,7 @@ pixels, from the corner of the first display. Numbers of buttons and keys are th
 import os
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -298,6 +299,9 @@ class Kde:
 
     def start(self):
         patiently("KWin", lambda: get(self.EYES, "/org/kde/KWin/ScreenShot2", self.EYES, "Version"))
+        self.connect()
+
+    def connect(self):
         self.server = Wayland()
         self.hands = self.server.bind("org_kde_kwin_fake_input", 4)[0]
         self.server.send(self.hands, 0, "tests", "tests")
@@ -314,6 +318,7 @@ class Kde:
         self.server.sync()
         if not self.devices:
             raise RuntimeError("KWin has no displays")
+        self.screens = sorted(self.devices.values(), key=lambda d: d["name"])
 
     def listed(self, body):
         number, i = self.server.word(body, 0), len(self.devices)
@@ -340,7 +345,7 @@ class Kde:
         configuration = self.server.new({0: lambda _: done.update(result=True), 1: lambda _: done.update(result=False)})
         self.server.send(self.management, 0, configuration)
         left = 0
-        for scale, device in zip(scales, self.devices.values(), strict=True):
+        for scale, device in zip(scales, self.screens, strict=True):
             width, height = self.modes[device["mode"]][-1]
             self.server.send(configuration, 3, device["object"], left, 0)
             self.server.send(configuration, 4, device["object"], scale)
@@ -351,9 +356,14 @@ class Kde:
             self.server.sync()
         if not done["result"]:
             raise RuntimeError("KWin doesn't want these scales")
-        # Out of the way: it begins in the middle, where windows open.
-        self.point(left - 1.0, height / scale - 1)
-        return [d["place"] for d in self.devices.values()]
+        return self.places()
+
+    def places(self):
+        places = [s["place"] for s in self.screens]
+        # Out of the way: the pointer begins in the middle, where windows open.
+        left, top, width, height, _ = places[-1]
+        self.point(left + width - 1.0, top + height - 1.0)
+        return places
 
     def picture(self, i, file):
         ours, theirs = os.pipe()
@@ -367,7 +377,7 @@ class Kde:
         reader.start()
         with os.fdopen(theirs, "wb") as pipe:
             options = {"native-resolution": GLib.Variant("b", True)}
-            name = self.devices[i]["name"]
+            name = self.screens[i]["name"]
             said = call(self.EYES, "/org/kde/KWin/ScreenShot2", self.EYES + ".CaptureScreen", "(sa{sv}h)", name, options, pipe)[0]
         reader.join()
         # Numbers of QImage::Format.
@@ -404,6 +414,59 @@ class Kde:
         else:
             self.server.send(self.hands, 4 if phase == DOWN else 5, number, x, y)
         self.act(8)
+
+
+class KdeInSway(Kde):
+    """Where every display of KWin is a window that fills one of sway, which decides about the scale and takes the pictures."""
+
+    def start(self):
+        self.connect()
+        manager = self.server.bind("zxdg_output_manager_v1", 2)[0]
+        self.outputs = []
+        for number in self.server.bind("wl_output", 2):
+            self.outputs.append({})
+            self.server.send(manager, 1, self.server.new(self.output(self.outputs[-1])), number)
+        self.server.sync()
+        self.outputs.sort(key=lambda o: o["name"])
+        # It would miss a scale that changes while sway still puts the windows where they belong.
+        patiently("KWin fills its displays", lambda: self.has([1.0] * len(self.screens)))
+
+    def has(self, scales):
+        """Whether all displays have these. With a wrong one KWin paints less or more pixels, and sway stretches them."""
+        self.server.sync()
+        whole = int(os.environ["DESK_WIDTH"])
+        pixels = all(self.modes[s["mode"]][-1][0] == whole for s in self.screens)
+        return pixels and all(o["width"] == round(whole / s) for o, s in zip(self.outputs, scales, strict=True))
+
+    def output(self, output):
+        """The settings of a display don't hear of sway's scale. This is what programs hear."""
+        word = self.server.word
+        return {
+            0: lambda body: output.update(left=word(body, 0, "i"), top=word(body, 4, "i")),
+            1: lambda body: output.update(width=word(body, 0), height=word(body, 4)),
+            3: lambda body: output.update(name=self.server.text(body, 0)[0]),
+        }
+
+    def displays(self, scales):
+        def attempt():
+            # KWin only looks at the scale when the size changes, and sway doesn't always say the scale first. Then it takes another change.
+            for wanted in [1.0] * len(scales), scales:
+                for i, scale in enumerate(wanted):
+                    subprocess.run(["swaymsg", "output", f"HEADLESS-{i + 1}", "scale", str(scale)], check=True, stdout=subprocess.DEVNULL)
+                end = time.time() + 1
+                while not self.has(wanted) and time.time() < end:
+                    time.sleep(0.02)
+            return self.has(scales)
+
+        if not self.has(scales):
+            patiently("KWin hears of the scales", attempt)
+        for output, device, scale in zip(self.outputs, self.screens, scales):
+            device["place"] = output["left"], output["top"], output["width"], output["height"], scale
+        return self.places()
+
+    def picture(self, i, file):
+        environment = {**os.environ, "WAYLAND_DISPLAY": os.environ["DESK_SWAY"]}
+        subprocess.run(["grim", "-t", "ppm", "-o", f"HEADLESS-{i + 1}", file], check=True, env=environment)
 
 
 def do(words):
@@ -444,7 +507,7 @@ def line(source, _condition):
     return True
 
 
-desk = Gnome() if sys.argv[1] == "gnome" else Kde()
+desk = Gnome() if sys.argv[1] == "gnome" else KdeInSway() if "DESK_SWAY" in os.environ else Kde()
 if sys.argv[-1] == "check":
     sys.exit(0)
 touching = set()
