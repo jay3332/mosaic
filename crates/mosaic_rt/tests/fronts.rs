@@ -247,6 +247,8 @@ fn a_terminal() {
     let mut command = command(&program);
     command
         .env("TERM", "xterm-256color")
+        // On a Mac there always is one.
+        .envs(cfg!(target_os = "macos").then_some(("MOSAIC_RUN", "terminal")))
         .env("MOSAIC_DATA", &data);
     // There is no display, so nothing has to be said.
     let (mut terminal, mut running) = Terminal::new(&mut command);
@@ -268,6 +270,7 @@ fn a_terminal() {
 }
 
 #[test]
+#[cfg(not(target_os = "macos"))]
 fn without_a_terminal_and_a_display() {
     let Some(program) = example("hello") else {
         return;
