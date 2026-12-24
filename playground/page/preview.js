@@ -1,7 +1,7 @@
 // The program while it runs. It is in a frame that can't reach the page: `stage.html` says how. All that comes from it is only words, and is looked at
 // before it is used.
-import { get, icon, make, say, withCode } from './dom.js';
-import { getItem, setItem } from './keep.js';
+import { get, icon, make, say, segments, withCode } from './dom.js';
+import { getItem, names, newId, setItem } from './keep.js';
 
 /** Without an answer for so long, a program that is asked every second is called stuck. */
 const STUCK = 4000;
@@ -10,7 +10,7 @@ const MOST_LINES = 200;
 /** Where the runtime says a place in the program. */
 const PLACE = /\bmain\.mos:(\d+)(?::(\d+))?/;
 
-const widths = [{ name: 'Full', value: '' }, { name: '768', value: '768' }, { name: '390', value: '390' }];
+const widths = [{ name: 'Full', value: '' }, { name: '768', value: '768', label: '768 pixels' }, { name: '390', value: '390', label: '390 pixels' }];
 
 export class Preview {
   #pane = get('preview');
@@ -36,19 +36,21 @@ export class Preview {
     this.stage = make('div.stage');
     this.over = make('div.over');
     this.log = make('ol', { hidden: true, tabIndex: 0, id: 'console', 'aria-label': 'Console' });
-    this.toggle = make('button.quiet.small', { 'aria-expanded': 'false', 'aria-controls': 'console', onclick: () => this.#openConsole(this.log.hidden) }, icon('chevron_down'), make('span', {}, 'Console'));
+    this.toggle = make('button.quiet.small', { 'aria-expanded': 'false', 'aria-controls': 'console', onclick: () => this.openConsole(this.log.hidden) }, icon('chevron_down'), make('span', {}, 'Console'));
     this.#pane.classList.add('framed');
     this.#pane.replaceChildren(
       make('div.head', {},
         make('button.small', { id: 'run', title: 'Ctrl Enter', onclick: () => this.asks.again() }, icon('rotate_cw'), 'Run again'),
         this.words,
         make('div.tools', {}, this.size,
-          make('div.segments', { role: 'radiogroup', 'aria-label': 'Width' }, widths.map(({ name, value }) => make('label', {},
-            make('input', { type: 'radio', name: 'width', value, checked: value === width, 'aria-label': value ? `${value} pixels` : 'Full', onchange: () => this.#setWidth(value) }), name))))),
+          segments('Width', widths, width, value => this.#setWidth(value)))),
       this.stage,
       make('div.console', {}, make('div.head', {}, this.toggle, make('div.tools', {}, make('button.quiet.small', { onclick: () => this.#clear() }, 'Clear'))), this.log));
     this.#setWidth(width);
     addEventListener('message', event => this.#hear(event));
+    // In browsers that give the frame no process of its own, the page stops with the program. Then it goes away without a word, and what it has said last stays.
+    addEventListener('pagehide', () => mark(false));
+    document.addEventListener('visibilitychange', () => mark(!document.hidden && this.isRunning));
   }
 
   /** Says why nothing runs, instead of the program. @param {string} text @param {{ name: string, do: () => void }} [action] @param {boolean} [isAlone] Without all that is around a program. */
@@ -78,12 +80,11 @@ export class Preview {
     this.#page = page;
     this.#isDark = isDark;
     this.#heard = performance.now();
-    // If the browser doesn't come back from this, the page knows it when it is loaded again.
-    mark(true);
     if (this.#frame && this.#isReady) this.#start();
     else if (!this.#frame) this.#open();
     clearInterval(this.#clock);
     this.#clock = setInterval(() => this.#ask(), 1000);
+    mark(true);
   }
 
   stop() {
@@ -132,7 +133,8 @@ export class Preview {
 
   #ask() {
     const now = performance.now();
-    // Nobody hears a page that can't be seen, and nothing in it is in a hurry.
+    if (!document.hidden) mark(true);
+    // Browsers slow down a page that can't be seen.
     if (document.hidden || !this.#isReady) this.#heard = now;
     else if (now - this.#heard > STUCK) {
       this.explain("The program doesn't answer. It may be in a loop that never ends.", { name: 'Run again', do: () => this.asks.again() });
@@ -145,10 +147,7 @@ export class Preview {
   /** @param {MessageEvent} event */
   #hear({ source, data }) {
     if (!this.#frame || source !== this.#frame.contentWindow || typeof data !== 'object' || !data) return;
-    if (data.kind === 'here') {
-      this.#heard = performance.now();
-      mark(false);
-    }
+    if (data.kind === 'here') this.#heard = performance.now();
     if (data.kind !== 'said' || !Array.isArray(data.messages)) return;
     const lines = [];
     for (const message of data.messages.slice(0, 101)) {
@@ -188,7 +187,7 @@ export class Preview {
     this.#count();
   }
   /** @param {boolean} isOpen */
-  #openConsole(isOpen) {
+  openConsole(isOpen) {
     this.log.hidden = !isOpen;
     this.toggle.ariaExpanded = String(isOpen);
     this.log.scrollTop = this.log.scrollHeight;
@@ -202,18 +201,12 @@ export class Preview {
   }
 }
 
-/** Remembers that a program has begun, until it answers. @param {boolean} isRunning */
-const mark = isRunning => {
-  try {
-    if (isRunning) sessionStorage.setItem('mosaic-playground:running', '1');
-    else sessionStorage.removeItem('mosaic-playground:running');
-  } catch {}
-};
-/** Whether the page went away while a program was running that hadn't answered. */
-export const wasStuck = () => {
-  try {
-    return sessionStorage.getItem('mosaic-playground:running') === '1';
-  } catch {
-    return false;
-  }
-};
+const RUNNING = 'running:', tab = newId();
+/** Says every second that a program runs in this tab, and that the page is alive. @param {boolean} isRunning */
+const mark = isRunning => void setItem(RUNNING + tab, isRunning ? String(Date.now()) : undefined);
+/** Whether a page stopped while a program was running: it said so, and then nothing more. */
+export const wasStuck = (() => {
+  const stuck = names().filter(name => name.startsWith(RUNNING) && Date.now() - Number(getItem(name)) > STUCK);
+  for (const name of stuck) setItem(name, undefined);
+  return stuck.length > 0;
+})();

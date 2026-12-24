@@ -9,7 +9,7 @@ import { dropProgram, getItem, getProgram, getPrograms, keepProgram, newId, setI
 import { Preview, wasStuck } from './preview.js';
 import { ProblemList, summary } from './problems.js';
 import { ProgramMenu } from './programs.js';
-import { showCode, showFormatted, showOutline } from './result.js';
+import { showFormatted, showOutline, showOutput } from './result.js';
 import { makeSplit } from './split.js';
 
 /** @typedef {import('../compiler/index.js').Problem} Problem */
@@ -75,6 +75,8 @@ const openKept = id => {
   return true;
 };
 
+/** Once is enough. */
+let isWarned = false;
 /** Keeps the program in this browser, once somebody has changed it. */
 const keep = () => {
   clearTimeout(keeping);
@@ -87,7 +89,7 @@ const keep = () => {
     now.id = undefined;
     if (now.example) setItem('last', `example:${now.example}`);
   } else {
-    if (!keepProgram({ id: now.id, title: now.title, text, time: Date.now() })) notice("This browser doesn't keep programs. Copy the link if you want to come back to this one.");
+    if (!keepProgram({ id: now.id, title: now.title, text, time: Date.now() }) && !isWarned) isWarned = true, notice("This browser doesn't keep programs. Copy the link if you want to come back to this one.");
     setItem('last', now.id);
   }
   showName();
@@ -136,7 +138,11 @@ const menu = new ProgramMenu({
     open({ title: '', original: '' });
     editorFirst();
   },
-  now: () => now,
+  now: () => {
+    // What was written just now is in the list too.
+    keep();
+    return now;
+  },
 });
 /** After a choice the program is what counts, but on a phone the keyboard stays away. */
 const editorFirst = () => {
@@ -428,15 +434,17 @@ const editor = new Editor(get('editor'), {
 
 // ---- The right side
 
-const panes = ['preview', 'outline', 'formatted', 'html', 'css', 'js'];
+const panes = ['preview', 'outline', 'formatted', 'output'];
 /** The one on the right, and the only one on a phone if it isn't the program. */
 let pane = panes.includes(getItem('pane') ?? '') ? /** @type {string} */ (getItem('pane')) : web ? 'preview' : 'outline';
 let isProgram = true;
 /** The texts that each pane shows. @type {Map<string, string>} */
 const shown = new Map;
-/** The last program without errors, as the generator made it. @type {import('../compiler/index.js').Page | undefined} */
+/** The last program without errors that was made for the preview. @type {import('../compiler/index.js').Page | undefined} */
 let made;
 let isAllowed = false;
+/** Nothing begins by itself after the page has stopped, until somebody wants it to. */
+let isCareful = wasStuck;
 
 const tabs = /** @type {HTMLButtonElement[]} */ ([...document.querySelectorAll('[role=tab]')]);
 /** @param {string} name @param {boolean} [isFocused] */
@@ -483,8 +491,8 @@ isNarrow.addEventListener('change', () => {
   openList(isNarrow.matches ? false : getItem('list') !== 'closed');
   refresh();
 });
-for (const name of ['html', 'css', 'js']) get(`tab-${name}`).hidden = !web;
-if (!web && ['html', 'css', 'js'].includes(pane)) pane = 'outline';
+get('tab-output').hidden = !web;
+if (!web && pane === 'output') pane = 'outline';
 
 const preview = new Preview({
   go: (line, column) => {
@@ -520,12 +528,13 @@ const refresh = async () => {
     if (!answer) return;
     showFormatted(element, { text, changed: answer.changed[0], isWrong: !answer.changed.length && !answer.ok && answer.diagnostics.some(({ code }) => code.startsWith('syntax')) }, format);
   } else {
-    const answer = await ask(files => mosaic.compile(files));
+    // The one that runs can say where something went wrong. The one to look at is what people would get.
+    const answer = await ask(files => mosaic.compile(files, { dev: name === 'preview' }));
     if (!answer) return;
-    if (answer.ok) made = /** @type {import('../compiler/index.js').Page} */ (answer);
     if (name === 'preview') showProgram(answer);
-    else if (made) showCode(element, /** @type {any} */ ({ html: 'HTML', css: 'CSS', js: 'JavaScript' })[name], /** @type {any} */ (made)[name], /** @type {any} */ (made.sizes)[name]);
-    else element.replaceChildren(make('p.quietly', {}, 'reason' in answer ? sentence(answer) : 'The code is here when the program has no errors.'));
+    else if (answer.ok) showOutput(element, /** @type {import('../compiler/index.js').Page} */ (answer));
+    // With errors, what was there stays until they are gone.
+    else if ('reason' in answer || !element.querySelector('.listing')) element.className = 'pane', element.replaceChildren(make('p.quietly', {}, 'reason' in answer ? sentence(answer) : 'The code is here when the program has no errors.'));
   }
   shown.set(name, text);
 };
@@ -538,21 +547,30 @@ const sentence = ({ reason, missing }) => {
 /** @param {import('../compiler/index.js').Page | import('../compiler/index.js').NotYet | Problems} answer */
 const showProgram = answer => {
   if (answer.ok) {
-    const { page } = /** @type {import('../compiler/index.js').Page} */ (answer);
+    const { page } = made = /** @type {import('../compiler/index.js').Page} */ (answer);
     if (preview.isRunning && preview.page === page) preview.state('');
     // Somebody else's program isn't ours to start: it could be a loop that never ends, and in some browsers the page would stop with it, before anybody could
     // read what it is. It could also look like something that it isn't.
-    else if (now.isForeign && !isAllowed) preview.explain('This program came with the link. Have a look at it, and run it if you like. It can reach nothing outside of its frame.', { name: 'Run', do: runAgain });
-    else if (wasStuck()) preview.explain("This program didn't answer the last time.", { name: 'Run anyway', do: runAgain });
-    else preview.run(page, theme.isDark);
+    else if (now.isForeign && !isAllowed) preview.explain('This program came with the link. Have a look at it, and run it if you like. It can reach nothing outside of its frame.', { name: 'Run', do: runAgain }, true);
+    else if (isCareful) preview.explain('The page stopped the last time that a program ran. If it was this one, look for a loop that never ends.', { name: 'Run', do: runAgain }, true);
+    else run();
   } else if ('reason' in answer) preview.explain(sentence(answer), undefined, true);
   else if (preview.isRunning) preview.state('As it was before the errors');
   else preview.explain('The program runs here when it has no errors.', undefined, true);
 };
+const run = () => {
+  if (!made) return;
+  // Before anything can go wrong.
+  keep();
+  // A function shows nothing but what it prints.
+  if ('run' in made && made.run) preview.openConsole(true);
+  preview.run(made.page, theme.isDark);
+};
 const runAgain = () => {
   if (!made) return;
   isAllowed = true;
-  preview.run(made.page, theme.isDark);
+  isCareful = false;
+  run();
 };
 
 // ---- The address

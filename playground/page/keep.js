@@ -30,7 +30,7 @@ export const setItem = (name, value) => {
     return false;
   }
 };
-const names = () => {
+export const names = () => {
   const all = new Set(memory.keys());
   try {
     for (let i = 0; i < localStorage.length; i++) {

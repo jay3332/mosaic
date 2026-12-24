@@ -3,8 +3,8 @@
 <meta charset="utf-8">
 <!-- Where programs run. The page has this in a frame with `sandbox="allow-scripts"`, so it has an origin of its own: it can't reach the page, its storage or
      its cookies. The program is in another frame inside, which has the same rules: no network, nothing from anywhere else, and no way to another address.
-     This frame stays when a program begins again, and it passes on what the program says, a little at a time. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">
+     Scripts can be in `data:` addresses, because that is how a function is taken out of a module. This frame stays when a program begins again, and it passes on what the program says, a little at a time. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' data:; worker-src 'none'; style-src 'unsafe-inline'; img-src data: blob:; media-src data: blob:; font-src data: blob:; base-uri 'none'; form-action 'none'">
 <title>The program</title>
 <style>
   html, body { height: 100%; margin: 0; overflow: hidden; }
@@ -43,6 +43,11 @@
     const failed = (error, line = 0, column = 0) => say({ kind: 'error', text: (error instanceof Error ? `${error}` : words(error)).slice(0, MOST), line, column });
     addEventListener('error', ({ error, message, lineno, colno }) => failed(error ?? message, lineno, colno));
     addEventListener('unhandledrejection', ({ reason }) => failed(reason));
+    // A program begins again while somebody types in the editor, and must not take the focus from there. Once somebody is in the program, it can move it.
+    const { focus } = HTMLElement.prototype;
+    HTMLElement.prototype.focus = SVGElement.prototype.focus = function (options) {
+      if (document.hasFocus()) focus.call(this, options);
+    };
     const size = () => say({ kind: 'size', width: innerWidth, height: innerHeight });
     addEventListener('resize', size);
     size();

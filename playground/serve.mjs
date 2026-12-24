@@ -29,7 +29,7 @@ export const serve = ({ folder = here, port = 0, first } = {}) => new Promise((d
   server.listen(port, '127.0.0.1', () => done({ address: `http://127.0.0.1:${/** @type {any} */ (server.address()).port}/`, close: () => server.close() }));
 });
 
-if (pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const { values: { port }, positionals: [folder] } = parseArgs({ options: { port: { type: 'string', default: '8080' } }, allowPositionals: true });
   console.log((await serve({ folder, port: Number(port) })).address);
 }

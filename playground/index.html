@@ -47,9 +47,7 @@
     <button type="button" role="tab" id="tab-preview" data-pane="preview">Preview</button>
     <button type="button" role="tab" id="tab-outline" data-pane="outline">Outline</button>
     <button type="button" role="tab" id="tab-formatted" data-pane="formatted">Formatted</button>
-    <button type="button" role="tab" id="tab-html" data-pane="html" hidden>HTML</button>
-    <button type="button" role="tab" id="tab-css" data-pane="css" hidden>CSS</button>
-    <button type="button" role="tab" id="tab-js" data-pane="js" hidden>JavaScript</button>
+    <button type="button" role="tab" id="tab-output" data-pane="output" hidden>Output</button>
   </div>
   <div class="bar-end">
     <button id="share" class="quiet" type="button" aria-label="Copy link"><svg data-icon="link"></svg><span class="roomy" id="share-text">Copy link</span></button>
@@ -65,7 +63,7 @@
   <section id="program" class="program" aria-label="Program">
     <div class="editor-frame">
       <div id="editor" class="editor">
-        <textarea id="text" aria-label="Program" aria-describedby="keys-short" placeholder="Write a program here, or choose one above." spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" translate="no" wrap="off"></textarea>
+        <textarea id="text" aria-label="Program" aria-describedby="keys-short" placeholder="Write or choose a program." spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off" translate="no" wrap="off"></textarea>
       </div>
       <div id="tip" class="tip" role="tooltip" hidden></div>
     </div>
@@ -91,9 +89,7 @@
     <div id="preview" class="pane" role="tabpanel" aria-labelledby="tab-preview" hidden></div>
     <div id="outline" class="pane" role="tabpanel" aria-labelledby="tab-outline" tabindex="0" hidden></div>
     <div id="formatted" class="pane" role="tabpanel" aria-labelledby="tab-formatted" hidden></div>
-    <div id="html" class="pane" role="tabpanel" aria-labelledby="tab-html" hidden></div>
-    <div id="css" class="pane" role="tabpanel" aria-labelledby="tab-css" hidden></div>
-    <div id="js" class="pane" role="tabpanel" aria-labelledby="tab-js" hidden></div>
+    <div id="output" class="pane" role="tabpanel" aria-labelledby="tab-output" hidden></div>
   </section>
 </main>
 

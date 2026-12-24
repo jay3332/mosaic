@@ -4,24 +4,75 @@ A page where anybody tries Mosaic without installing it. Everything is computed 
 
 ```sh
 rustup target add wasm32-unknown-unknown
-node playground/build.mjs                    # makes playground/mosaic.wasm, in about a minute
-node --test playground/test/*.test.mjs       # tests it
+node playground/build.mjs                    # makes playground/mosaic.wasm and playground/made, in about a minute
+node playground/serve.mjs                    # http://127.0.0.1:8080
+node --test playground/test/*.test.mjs       # tests all of it
+node playground/page.mjs --out site          # puts what a server needs into the folder site
 ```
 
 | Place | What it is |
 |---|---|
 | `build.mjs` | Builds the module from [`crates/mosaic_play`](../crates/mosaic_play) and says how large it is. `--dev` builds faster, `--web` takes in the generator for the web, `--parts` says where the bytes are |
-| `parts.mjs` | Does the latter, for any module with names |
+| `page.mjs` | Makes `made/`, which the page takes from other folders: the colors from `editors/prism`, the icons from `std/icons`, the programs from `programs/` and `examples/`, the logo from `branding/`. `build.mjs` calls it. After a change in one of these, `node page.mjs` is enough |
+| `serve.mjs` | A small server for trying it |
+| `index.html`, `style.css`, `page/` | [The page](#the-page) |
+| `programs/` | The small programs to begin with, one idea each. The number in the name is their place in the list, and the first line says what they show |
+| `parts.mjs` | Says where the bytes are, for any module with names |
 | `mosaic.wasm` | The module. It isn't in the repository |
 | `compiler/index.js` | **What the page uses**: a class whose functions give promises. All types are in it, as JSDoc |
 | `compiler/worker.js` | The thread that the compiler runs on |
 | `compiler/module.js` | The module without a thread: `open(module).ask({ do: 'check', … })`. For tests, and for Node |
 | `speed.mjs` | Says how long checking 200 lines takes, in Node and in Chromium |
-| `test/` | Tests of the module and of `compiler/`, in Node and in Chromium |
+| `typing.mjs` | Says how long a key takes until it is painted, in Chromium |
+| `test/` | Tests of the module, of `compiler/` and of the page, in Node and in Chromium |
 
-Everything here is served as it is: there are no packages, and nothing has to be put together. The server should send `mosaic.wasm` as `application/wasm`, because Chromium keeps the optimized code for the next visit only then, which makes the first check take 50 ms instead of 250. And it should compress it with brotli. It works without both.
+Everything here is served as it is, from any folder: there are no packages. The server should send `mosaic.wasm` as `application/wasm`, because Chromium keeps the optimized code for the next visit only then, which makes the first check take 50 ms instead of 250. And it should compress it with brotli. It works without both.
 
-The tests in Chromium and the second half of `speed.mjs` need [Playwright](https://playwright.dev) with a Chromium, wherever it is: `NODE_PATH=<folder> node --test …`. Without it they are skipped, and the output says so.
+The tests in Chromium, `typing.mjs` and the second half of `speed.mjs` need [Playwright](https://playwright.dev) with a Chromium, wherever it is: `NODE_PATH=<folder> node --test …`. Without it they are skipped, and the output says so.
+
+## The page
+
+| File in `page/` | What it does |
+|---|---|
+| `main.js` | Puts everything together, and has what doesn't fit anywhere else |
+| `editor.js` | The editor: a text field with invisible letters over a colored copy. The copy only has the lines that can be seen, and some around them |
+| `text.js` | What keys do to a text: indentation, comments, brackets, moving lines. Functions without a page |
+| `history.js` | Undo. That of the browser forgets everything when a fix changes the text |
+| `colors.js` | Colors with the grammar for Prism. After a change it only looks at the lines that can be different |
+| `problems.js`, `fixes.js` | The list of problems, and what a fix changes, in one line |
+| `preview.js`, `stage.html` | The program that runs, and [the frame around it](#programs-in-their-frame) |
+| `result.js` | Outline, formatted text, and what the generator makes |
+| `programs.js`, `keep.js` | The menu of programs, and what stays in this browser |
+| `address.js` | Programs in the address |
+| `split.js`, `dom.js`, `theme.js` | Borders that can be moved, small helpers, light and dark |
+
+**When there is a generator**, nothing has to be done here: `node page.mjs` asks the module whether `compile` can make pages (`web`), and then the page begins with the preview and has the tab *Output*. The tests already do this with programs that were written by hand, in [`test/program.mjs`](test/program.mjs).
+
+**Typing** never waits for the compiler. The program is checked with every key, and the list and the lines under mistakes change 0.4 s after the last one, because half a word is always a mistake. Until then the marks move with the text. After a fix they change at once.
+
+**What stays in this browser** are the programs that somebody has changed, each with a name of its own in `localStorage`, at most 50, and the theme and the sizes of the panes. Opening an example or an address never replaces something that somebody wrote. Where the browser forbids `localStorage`, the page says so.
+
+**Rules for the page** are in its `Content-Security-Policy`: only files of its own folder, no scripts in the HTML, no addresses anywhere else. A server can send the same as a header, but has to leave out `page/stage.html`, which has other rules.
+
+### Programs in the address
+
+`#1.` and then the program, packed with zlib and written in the letters of base64url. `#0.` is the same without packing, for browsers that can't. `#todo` opens the example with this name. The number is the version, and a page that doesn't know it says so. Addresses are only made when somebody presses *Copy link*. Browsers don't send what is after `#`, so no server ever sees a program.
+
+Packed programs can have 64,000 characters, and unpacked ones 300,000. Unpacking stops there, so a small address can't fill the memory. zlib has a checksum, so an address that lost its end is noticed.
+
+**A program from an address is shown and checked, but it only runs after a press on *Run*.** It can't reach anything, but it could be a loop that never ends, and in some browsers the page would stop with it before anybody could read what it is. It could also look like something that it isn't, on a page that people trust. The visitor's own programs and the examples run by themselves.
+
+### Programs in their frame
+
+`preview.js` opens `stage.html` in a frame with `sandbox="allow-scripts"` and nothing else. So the frame has no origin: no storage, no cookies, no way to the page, no windows, no forms, and it can't lead the page to another address. `stage.html` has its own rules, which allow scripts and styles in the HTML and nothing from the network. The rules of the page can't do for both, because they forbid such scripts, and a frame with `srcdoc` would inherit them.
+
+The program is in a second frame inside, with the same `sandbox`. The outer one stays when a program begins again. It passes on what the program says, at most 100 messages at a time. The page takes only messages from this frame, looks at the type of each value, and only ever shows them as text.
+
+**Loops that never end.** The page asks the frame every second whether it is there, and after 4 seconds without an answer takes it away.
+
+- Chromium on a desktop gives such a frame a process of its own. The page goes on as if nothing had happened.
+- Without that, page and program share a thread, and both stop. The small Chromium of Playwright is like this, and the tests use it for that. Firefox, Safari and Chromium on phones with little memory probably are too, but nobody has tried it yet. There only the browser can help, by offering to stop the script, or by closing the tab. What was written is kept before each run, and the page notices the next time that it had stopped, and starts nothing by itself.
+- What would help everywhere is the generator: with `dev`, a loop could look at the clock every few thousand rounds, and stop the program with its place.
 
 ## The compiler in the page
 

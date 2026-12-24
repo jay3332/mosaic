@@ -117,7 +117,7 @@ export class Editor {
       text += this.#text.slice(at, change.from) + change.text;
       at = change.to;
     }
-    this.#edit({ from, to, text, start: movePlace(start, changes), end: movePlace(end, changes) });
+    this.#edit({ from, to, text, start: movePlace(start, changes), end: movePlace(end, changes) }, 'change');
   }
 
   /** Shows these places. @param {Mark[]} marks */
@@ -199,8 +199,8 @@ export class Editor {
     return parseFloat(getComputedStyle(this.#frame).lineHeight);
   }
 
-  /** Makes a change. @param {edits.Change | undefined} change @param {boolean} [isUndo] */
-  #edit(change, isUndo) {
+  /** Makes a change. @param {edits.Change | undefined} change @param {'keys' | 'undo' | 'change'} [how] `change` if it doesn't come from the keyboard. */
+  #edit(change, how = 'keys') {
     if (!change) return false;
     const { from, to, text, start, end } = change, { area } = this;
     this.#before = this.selection;
@@ -213,7 +213,7 @@ export class Editor {
     }
     area.setSelectionRange(start, end);
     this.#isEditing = false;
-    this.#sync(isUndo ? 'undo' : 'change');
+    this.#sync(how);
     if (this.isFocused) this.reveal(end);
     this.#look();
     return true;
@@ -226,7 +226,7 @@ export class Editor {
     if (isComposing || !cancelable) return;
     if (inputType === 'historyUndo' || inputType === 'historyRedo') {
       event.preventDefault();
-      this.#edit(inputType === 'historyUndo' ? this.#history.undo() : this.#history.redo(), true);
+      this.#edit(inputType === 'historyUndo' ? this.#history.undo() : this.#history.redo(), 'undo');
       return;
     }
     const change = inputType === 'insertLineBreak' || inputType === 'insertParagraph' ? edits.newLine(text, start, end)
@@ -242,7 +242,7 @@ export class Editor {
     const isLeaving = this.#isLeaving;
     if (key !== 'Shift') this.#isLeaving = key === 'Escape';
     const { start, end } = this.selection, text = this.#text;
-    if (command && (key === 'z' || key === 'y' && !event.metaKey)) this.#edit(key === 'y' || shiftKey ? this.#history.redo() : this.#history.undo(), true);
+    if (command && (key === 'z' || key === 'y' && !event.metaKey)) this.#edit(key === 'y' || shiftKey ? this.#history.redo() : this.#history.undo(), 'undo');
     else if (key === 'Tab' && !command && !altKey && !isLeaving) this.#edit((shiftKey ? edits.outdent : edits.indent)(text, start, end));
     else if (command && (key === '/' || event.code === 'Slash')) this.#edit(edits.comment(text, start, end));
     else if (altKey && !event.ctrlKey && !event.metaKey && !shiftKey && (key === 'ArrowUp' || key === 'ArrowDown')) this.#edit(edits.move(text, start, end, key === 'ArrowUp' ? -1 : 1));
@@ -250,12 +250,12 @@ export class Editor {
     event.preventDefault();
   }
 
-  /** Takes over what is in the text field now. @param {'type' | 'compose' | 'change' | 'undo'} how */
+  /** Takes over what is in the text field now. @param {'type' | 'compose' | 'keys' | 'change' | 'undo'} how */
   #sync(how) {
     const old = this.#text, text = this.area.value;
     if (text === old) return;
     const { from, to, text: put } = edits.difference(old, text), first = this.lineAt(from), last = this.lineAt(to), gone = last + 1 - first;
-    if (how !== 'undo') this.#history.add({ from, old: old.slice(from, to), text: put, before: this.#before, after: this.selection }, how);
+    if (how !== 'undo') this.#history.add({ from, old: old.slice(from, to), text: put, before: this.#before, after: this.selection }, how === 'keys' ? 'change' : how);
 
     const start = this.#starts[first], end = last + 1 < this.#starts.length ? this.#starts[last + 1] - 1 : old.length, by = text.length - old.length;
     const lines = text.slice(start, end + by).split('\n'), count = lines.length, starts = /** @type {number[]} */ ([]);
@@ -283,7 +283,7 @@ export class Editor {
     }
     this.#size();
     this.#fit(changed);
-    this.#heard.change({ from, to, text: put }, how === 'type' || how === 'compose');
+    this.#heard.change({ from, to, text: put }, how !== 'change');
   }
 
   #size() {

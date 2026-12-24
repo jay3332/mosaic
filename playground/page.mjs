@@ -20,7 +20,7 @@ const here = dirname(fileURLToPath(import.meta.url)), root = dirname(here), made
 /** @param {string} path */
 const read = path => readFileSync(join(root, path), 'utf8');
 
-/** The larger programs, from the easiest to the hardest. */
+/** The larger programs, from the easiest to the hardest. `hello` isn't one of them, because the first small one shows the same. */
 const larger = ['counter', 'invite_row', 'todo', 'pomodoro', 'checkout', 'files', 'album', 'chat', 'settings', 'dashboard', 'sketch', 'kernels'];
 const icons = ['arrow_down', 'arrow_up', 'check', 'chevron_down', 'chevron_up', 'circle_question_mark', 'link', 'monitor', 'moon', 'play', 'rotate_cw', 'sun', 'trash', 'x'];
 
@@ -38,7 +38,7 @@ export const make = () => {
   /** @param {string} name @param {string} from @param {string} text */
   const write = (name, from, text) => writeFileSync(join(made, name), `// Made by page.mjs out of ${from}. Change that, not this.\n${text}`);
 
-  write('grammar.js', 'editors/prism/mosaic.js', `const Prism = { languages: {} };\n${read('editors/prism/mosaic.js')}export default Prism.languages.mosaic;\n`);
+  write('grammar.js', 'editors/prism/mosaic.js', `// @ts-nocheck\n/** @type {any} */\nconst Prism = { languages: {} };\n${read('editors/prism/mosaic.js')}export default Prism.languages.mosaic;\n`);
 
   const all = read('std/icons/lucide.mos');
   write('icons.js', 'std/icons/lucide.mos', `/*\n${read('std/icons/LICENSE').trim()}\n*/\n/** @type {Record<string, string>} */\nexport const icons = {\n${icons.map(name => {
@@ -88,7 +88,7 @@ export const sizes = () => {
   });
 };
 
-if (pathToFileURL(process.argv[1]).href === import.meta.url) {
+if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const { values: { out } } = parseArgs({ options: { out: { type: 'string' } } });
   make();
   const all = sizes(), sum = (/** @type {'raw' | 'gzip' | 'brotli'} */ of) => `${(all.reduce((sum, file) => sum + file[of], 0) / 1000).toFixed(0)} kB`;
