@@ -404,7 +404,8 @@ impl Terminal {
             input: has_input,
             ..Woken::default()
         };
-        if !has_signal {
+        // One can come after the files were looked at.
+        if !has_signal && ARRIVED.load(Ordering::Acquire) == 0 {
             return Ok(out);
         }
         let mut buffer = [0_u8; 64];
@@ -414,6 +415,9 @@ impl Terminal {
         let arrived = ARRIVED.swap(0, Ordering::AcqRel);
         let has = |n: usize| arrived >> n & 1 != 0;
         (out.resized, out.suspend, out.resumed) = (has(0), has(1), has(2));
+        // What came while the program was stopped was for the shell, which has read it: to read now could wait forever. If there is more, it
+        // is still there the next time.
+        out.input &= !out.resumed;
         out.ended = (ENDS..NOTED.len()).find(|n| has(*n)).map(|n| NOTED[n]);
         Ok(out)
     }
