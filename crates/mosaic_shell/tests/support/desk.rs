@@ -139,9 +139,10 @@ impl Desk {
         }
         let python = bus::python_for(&script(), &["gnome"])?;
         let (folder, mut running) = Self::begin(name);
+        // The pointer of a test begins in a corner, and must not open the overview when it leaves.
         let settings = "[org/gnome/mutter]\nexperimental-features=['scale-monitor-framebuffer']\n\n\
              [org/gnome/shell]\nwelcome-dialog-last-shown-version='999'\n\n\
-             [org/gnome/desktop/interface]\nenable-animations=false\n\n\
+             [org/gnome/desktop/interface]\nenable-animations=false\nenable-hot-corners=false\n\n\
              [org/gnome/desktop/notifications]\nshow-banners=false\n";
         std::fs::write(folder.join("config/glib-2.0/settings/keyfile"), settings).unwrap();
         // Mutter knows a finger's place only as one in a recording of a display, and those go through PipeWire.

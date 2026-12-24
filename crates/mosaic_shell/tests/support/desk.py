@@ -271,7 +271,8 @@ class Wayland:
                 text = value.encode() + b"\0"
                 body += struct.pack("=I", len(text)) + text.ljust((len(text) + 3) // 4 * 4, b"\0")
             else:
-                body += struct.pack("=i", round(value * 256) if isinstance(value, float) else value)
+                number = round(value * 256) if isinstance(value, float) else value
+                body += struct.pack("=I", number & 0xFFFFFFFF)
         self.socket.sendall(struct.pack("=II", target, (len(body) + 8) << 16 | opcode) + body)
 
     def sync(self):
@@ -303,11 +304,21 @@ class Kde:
         self.devices = {}
         self.modes = {}
         self.management = self.server.bind("kde_output_management_v2", 2)[0]
-        objects = self.server.bind("kde_output_device_v2", 2, self.device)
-        for i, number in enumerate(objects):
-            self.devices[i]["object"] = number
+        if any(name[1] == "kde_output_device_v2" for name in self.server.names):
+            for i, number in enumerate(self.server.bind("kde_output_device_v2", 2, self.device)):
+                self.devices[i]["object"] = number
+        else:
+            # Newer ones have a list instead of a global for each display.
+            self.server.bind("kde_output_device_registry_v2", 21, lambda _: {1: self.listed})
         self.server.sync()
         self.server.sync()
+        if not self.devices:
+            raise RuntimeError("KWin has no displays")
+
+    def listed(self, body):
+        number, i = self.server.word(body, 0), len(self.devices)
+        self.server.listeners[number] = self.device(i)
+        self.devices[i]["object"] = number
 
     def device(self, i):
         word, device = self.server.word, self.devices.setdefault(i, {})
