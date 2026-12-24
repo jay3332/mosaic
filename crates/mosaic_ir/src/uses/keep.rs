@@ -159,8 +159,8 @@ impl<'a, 'p> Flow<'a, 'p> {
         }
     }
 
-    /// Goes through a body. Gives the function values that are gone when what they are made for is done, and the locals whose values
-    /// others still hold then.
+    /// Goes through a body. Gives the function values that are gone when what they are made for is done, and the locals whose
+    /// values others still hold then.
     pub fn body(mut self, body: &Expr) -> (HashSet<*const Expr>, BitSet) {
         self.give(body, Some(RESULT));
         let stays =
@@ -281,7 +281,8 @@ impl<'a, 'p> Flow<'a, 'p> {
                 self.args(&[*func], 1, args, to, Some(this));
             }
             ExprKind::CallValue(callee, args) => {
-                // A function value can give what it holds. What it holds isn't followed there, so that counts as the function value itself.
+                // A function value can give what it holds. What it holds isn't followed there, so that counts as the function
+                // value itself.
                 self.give(callee, to);
                 args.iter().for_each(|arg| self.give(arg, Some(AWAY)));
             }

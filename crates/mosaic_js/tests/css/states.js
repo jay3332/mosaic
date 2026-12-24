@@ -34,10 +34,12 @@ function look(properties) {
   open();
   // Where the program computes a value, there is no other text for one that does nothing.
   const round = text => text.replace(/-?\d+\.\d+/g, n => +(+n).toFixed(2)).replace('blur(0px)', 'none').replace(/^span 1$/, 'auto').replace(/(?<=gradient\(.*) 0%(?=,)/, '').replace(/ 100%(?=\))/g, '');
-  try { CSS.registerProperty({ name: '--ring', syntax: '<color>', inherits: true, initialValue: '#0000' }); } catch {}
+  // The browser gives the text of a custom property as it was written.
+  const probe = document.head.appendChild(document.createElement('i'));
+  const colorOf = text => { probe.style.color = '', probe.style.color = text; return text && getComputedStyle(probe).color; };
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
-  const short = (name, text, css) => name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {

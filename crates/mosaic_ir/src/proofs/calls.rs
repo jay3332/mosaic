@@ -104,7 +104,8 @@ impl<'p> Walker<'p> {
         Some(body)
     }
 
-    /// Goes through a function with these arguments. When it changes the first one in place, what that is in the end comes with the result.
+    /// Goes through a function with these arguments. When it changes the first one in place, what that is in the end comes with
+    /// the result.
     pub fn look_into(
         &mut self,
         func: FuncId,

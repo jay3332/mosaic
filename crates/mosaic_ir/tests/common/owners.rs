@@ -1,5 +1,5 @@
-//! Follows who owns each value while a program runs, as a backend would that uses every answer of [`mosaic_ir::uses`], and finds the
-//! moment where such a program would use something that is gone, or that has changed.
+//! Follows who owns each value while a program runs, as a backend would that uses every answer of [`mosaic_ir::uses`], and
+//! finds the moment where such a program would use something that is gone, or that has changed.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -273,7 +273,11 @@ fn holds(v: &V, func: FuncId) -> bool {
 fn is_joint(e: &Expr) -> bool {
     !matches!(
         e.kind,
-        ExprKind::And(..) | ExprKind::Or(..) | ExprKind::If(..) | ExprKind::Match(..) | ExprKind::Block(..)
+        ExprKind::And(..)
+            | ExprKind::Or(..)
+            | ExprKind::If(..)
+            | ExprKind::Match(..)
+            | ExprKind::Block(..)
     )
 }
 
@@ -287,7 +291,14 @@ impl<'p> Watcher<'p> for Owners<'p> {
                 let index = *state.by_func.entry(id).or_insert(next);
                 let this = f.inout_self.then_some(LocalId(f.captures));
                 let comp = f.owner.map(|(comp, _)| comp);
-                (comp, index, f.locals.len(), f.captures + f.params, f.captures, this)
+                (
+                    comp,
+                    index,
+                    f.locals.len(),
+                    f.captures + f.params,
+                    f.captures,
+                    this,
+                )
             }
             Running::Code(comp, code) => {
                 let index = *state.by_code.entry(code).or_insert(next);
@@ -348,7 +359,12 @@ impl<'p> Watcher<'p> for Owners<'p> {
         let uses = state.frames[at].uses;
         if count > op.changes_before {
             let known = state.uses[uses].changes(e);
-            self.check_changes(&state, op.changes_before, &known, "evaluating an expression");
+            self.check_changes(
+                &state,
+                op.changes_before,
+                &known,
+                "evaluating an expression",
+            );
             let is_call = matches!(
                 e.kind,
                 ExprKind::Call(..) | ExprKind::CallMut(..) | ExprKind::CallValue(..)
@@ -394,7 +410,10 @@ impl<'p> Watcher<'p> for Owners<'p> {
         let changes = state.changes.len();
         let is_joint = matches!(
             s.kind,
-            StmtKind::Assign(..) | StmtKind::AssignOp(..) | StmtKind::Return(_) | StmtKind::For { .. }
+            StmtKind::Assign(..)
+                | StmtKind::AssignOp(..)
+                | StmtKind::Return(_)
+                | StmtKind::For { .. }
         );
         let frame = state.frames.last_mut().unwrap();
         frame.ops.push(Op {
@@ -498,7 +517,12 @@ impl<'p> Owners<'p> {
             CellKind::Computed(code) | CellKind::Let(code) => Some(&code.deps),
             _ => None,
         };
-        let cells = deps.into_iter().flat_map(|deps| deps.iter()).map(|i| CellId(i as u32));
-        cells.map(|id| (Root::Cell(id), state.cells.get(&id).copied().unwrap_or(0))).collect()
+        let cells = deps
+            .into_iter()
+            .flat_map(|deps| deps.iter())
+            .map(|i| CellId(i as u32));
+        cells
+            .map(|id| (Root::Cell(id), state.cells.get(&id).copied().unwrap_or(0)))
+            .collect()
     }
 }

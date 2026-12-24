@@ -49,8 +49,7 @@ pub fn write(script: &Script, style: Style) -> Text {
         p.raw(";");
         p.new_line();
     }
-    let is_function =
-        |value: &Expr| matches!(value, Expr::Func(f) if f.kind != FuncKind::Arrow);
+    let is_function = |value: &Expr| matches!(value, Expr::Func(f) if f.kind != FuncKind::Arrow);
     if style.is_readable {
         let mut before = false;
         for (i, item) in script.items.iter().enumerate() {

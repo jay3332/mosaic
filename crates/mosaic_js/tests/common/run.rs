@@ -3,8 +3,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
-use mosaic_base::json::Json;
 use mosaic_base::Span;
+use mosaic_base::json::Json;
 use mosaic_js::js::print::Mapping;
 use mosaic_js::js::write::Text;
 
@@ -76,19 +76,34 @@ pub fn run(folder: &Path, modules: &[(String, Text)]) -> HashMap<String, Vec<Ran
     let results = Json::parse(&results).expect("JSON");
     (modules.iter())
         .map(|(name, text)| {
-            let runs = results.get(name).and_then(Json::as_arr).expect("results of each");
+            let runs = results
+                .get(name)
+                .and_then(Json::as_arr)
+                .expect("results of each");
             let runs = runs.iter().map(|run| {
-                let printed = run.get("printed").and_then(Json::as_arr).unwrap_or_default();
+                let printed = run
+                    .get("printed")
+                    .and_then(Json::as_arr)
+                    .unwrap_or_default();
                 let printed = printed.iter().map(|p| p.as_str().unwrap_or("?").to_owned());
                 let end = match run.get("stop").and_then(Json::as_str) {
-                    None => End::Value(run.get("value").and_then(Json::as_str).unwrap_or("").to_owned()),
+                    None => End::Value(
+                        run.get("value")
+                            .and_then(Json::as_str)
+                            .unwrap_or("")
+                            .to_owned(),
+                    ),
                     Some(message) => {
                         let stack = run.get("stack").and_then(Json::as_arr).unwrap_or_default();
                         let at = stack.iter().find_map(|frame| {
                             let [line, column] = frame.as_arr()? else {
                                 return None;
                             };
-                            place(&text.mappings, line.as_i64()? as u32, column.as_i64()? as u32)
+                            place(
+                                &text.mappings,
+                                line.as_i64()? as u32,
+                                column.as_i64()? as u32,
+                            )
                         });
                         End::Stop(message.to_owned(), at)
                     }

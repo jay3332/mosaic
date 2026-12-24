@@ -11,6 +11,7 @@
 //! [`Css::put`] says that a view can be directly in another one, whatever blocks and slots are between them, and [`Css::put_in_window`] that it is outermost.
 //! What the views around and in a view are decides which classes it gets, so all of them have to be known before anything can be written.
 //! A component that is used in several places has one view for each node, and is in all of these places.
+//! The window is `<body>`, which needs the class [`WINDOW_CLASS`]: what is in it is placed as in a `Column`.
 //!
 //! # Elements
 //!
@@ -22,6 +23,15 @@
 //!
 //! A [`Value`] says how what is in a slot becomes text, and where that goes. Where the expression of the slot is an `if` or a `match` (see [`each_result`]), the
 //! text for each constant and token in it is known already.
+//! [`Toggle`]s are the same for classes. One whose `what` is [`What::SelfWidth`] asks for the width of the component instead of a slot.
+//!
+//! # Limits
+//!
+//! - What the runtime plays (`enter`, `exit`, and `animate` for a new place among siblings) is that without conditions around it.
+//! - The distance of `enter` and `exit` is exact if the view's own `scale` and `rotate` are the same in all states.
+//! - If themes have different `motion.enter` or `motion.exit`, transitions without a motion of their own have that of the first theme.
+//! - Where themes set with `theme:` are in each other, tokens are always those of the nearest one. But a rule for `dark`, or for a token whose *kind* of value
+//!   differs between themes, asks only whether such a theme is anywhere around.
 //!
 //! [`Styles::node`]: mosaic_ir::style::Styles::node
 //! [`Styles::outer`]: mosaic_ir::style::Styles::outer
@@ -68,6 +78,9 @@ use state::Reader;
 use theme::Themes;
 use view::{Own, View};
 use web::Child;
+
+/// The class of `<body>`.
+pub const WINDOW_CLASS: &str = "C";
 
 /// What the sheet depends on besides the views.
 #[derive(Clone)]

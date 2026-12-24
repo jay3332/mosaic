@@ -142,7 +142,22 @@ const TEXTS: &[&str] = &[
     "zz",
 ];
 
-const CHARS: &[char] = &['a', 'b', 'Z', '0', '9', ' ', '\n', 'é', 'ß', '\u{3000}', '👩', '\u{ffff}', '\u{10ffff}', '\0'];
+const CHARS: &[char] = &[
+    'a',
+    'b',
+    'Z',
+    '0',
+    '9',
+    ' ',
+    '\n',
+    'é',
+    'ß',
+    '\u{3000}',
+    '👩',
+    '\u{ffff}',
+    '\u{10ffff}',
+    '\0',
+];
 
 impl Random<'_> {
     fn next(&mut self, below: usize) -> usize {

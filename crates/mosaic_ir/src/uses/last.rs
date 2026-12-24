@@ -42,8 +42,8 @@ pub(super) struct Walk<'a, 'p> {
     about: About<'a, 'p>,
     /// Locals whose value is needed from here on.
     live: BitSet,
-    /// How often each local was read by operands before this one, in all the operations around. A backend can have those reads still
-    /// before it.
+    /// How often each local was read by operands before this one, in all the operations around. A backend can have those reads
+    /// still before it.
     held: IndexVec<LocalId, u32>,
     /// The same reads in a row, to take them back.
     in_flight: Vec<LocalId>,
@@ -103,7 +103,8 @@ impl<'a, 'p> Walk<'a, 'p> {
         self.live.insert(id.index());
     }
 
-    /// Whether nobody needs the value of a local after this read. Locals with numbers in them that borrow from it get copies instead.
+    /// Whether nobody needs the value of a local after this read. Locals with numbers in them that borrow from it get copies
+    /// instead.
     fn is_last(&mut self, id: LocalId) -> bool {
         if id.0 < self.about.captures
             || self.live.contains(id.index())

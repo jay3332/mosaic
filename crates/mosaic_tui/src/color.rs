@@ -73,15 +73,6 @@ pub(crate) fn is_faint(line: u32, fill: u32) -> bool {
     is_within(line, fill, 70)
 }
 
-/// A color moved by a third of the way from one to another, so that what makes a button lighter does so in its new color.
-pub(crate) fn shifted(color: u32, from: u32, to: u32) -> u32 {
-    let (color, from, to) = (channels(color), channels(from), channels(to));
-    (0..3).fold(0xff, |out, n| {
-        let channel = (color[n] + (to[n] - from[n]) / 3).clamp(0, 255);
-        out | (channel as u32) << (24 - 8 * n)
-    })
-}
-
 fn is_within(a: u32, b: u32, most: i32) -> bool {
     let (a, b) = (channels(a), channels(b));
     (0..3).all(|n| (a[n] - b[n]).abs() <= most)

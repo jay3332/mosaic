@@ -528,8 +528,8 @@ impl<'a, 'p> Look<'a, 'p> {
                 calls: [id.index()].into_iter().collect(),
                 ..Effect::default()
             },
-            // Only parameters can be function values of a type that promises no effects, and still have some: a lambda that was written
-            // where a pure function is called.
+            // Only parameters can be function values of a type that promises no effects, and still have some: a lambda that was
+            // written where a pure function is called.
             ExprKind::Local(id) => (self.names.get(id).cloned()).unwrap_or_else(Effect::everything),
             _ if effects::acts(self.table.program, e.ty) => Effect::everything(),
             ExprKind::Cell(_)

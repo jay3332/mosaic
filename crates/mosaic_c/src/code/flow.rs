@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use mosaic_ir::visit::{Visitor, read};
 use mosaic_base::{BitSet, Idx};
+use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{Expr, ExprKind, LocalId, Pattern, Place, PlaceRoot, PlaceStep, Stmt, StmtKind};
 
 /// Returns from the function, also with `?`.
@@ -42,7 +42,11 @@ impl Flow {
     }
     /// What evaluating `e` can do.
     pub fn get(&self, e: &Expr) -> u8 {
-        if self.at.is_empty() { 0 } else { self.at.get(&std::ptr::from_ref(e)).copied().unwrap_or(0) }
+        if self.at.is_empty() {
+            0
+        } else {
+            self.at.get(&std::ptr::from_ref(e)).copied().unwrap_or(0)
+        }
     }
     /// Whether what comes after `e` may never run, or later.
     pub fn leaves(&self, e: &Expr) -> bool {
