@@ -27,7 +27,7 @@ Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](
 
 ## 2 Lexical structure
 
-Files are UTF-8 with extension `.mos`. A file is a module.
+Files are UTF-8 with extension `.mos`. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized.
 
 **Comments.** `// line`, `/* block, nests */`, `/// doc comment` for the next declaration,
 `//! doc comment` for the enclosing module (top of file).
@@ -37,12 +37,12 @@ templates and layouts are `UpperCamelCase`; everything else is `snake_case`. Cas
 exactly one place: a name starting with an upper-case letter may be followed by a children block.
 
 **Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
-import export struct enum trait extend const true false none async await defer is spawn`.
+import export struct enum trait extend const true false none async await defer is spawn`. Directly after `func`, `.` and `?.` any word is a name, as in `key.is(.enter)`.
 **Contextual keywords** (identifiers everywhere else): `component property event state computed consume
 watch mount semantics spec given assert budget provide template theme context service layout draw gesture
 platform extern kernel test explore app type where needs key on use when set bind raw go expect render with
-reference impl verify keep vary across judge route window targets forall exists self pure version intrinsic
-static mutating`.
+reference impl verify keep vary across judge route window targets forall exists self pure intrinsic
+static mutating as at out close`. Names start with an upper-case letter for types and a lower-case one for values (an error otherwise); the rest of the style is a warning (`naming.case`).
 
 **Literals**
 
@@ -52,7 +52,7 @@ static mutating`.
 | Float | `1.5` `2e-3` | `float` |
 | Unit | `16px` `1fr` `90deg` `300ms` `2s` `5min` `1h` `50%` `1.2x` `4kb` `1mb` | `px` `fr` `deg` `Duration` (four) `Ratio` (two) `ByteSize` (two) |
 | String | `"Hi $name, ${a + b}"` | `string` |
-| Multi-line string | `"""` … `"""` | `string`; common indentation and the first newline are removed |
+| Multi-line string | `"""` … `"""` | `string`; common indentation (that of the closing quotes counts, blank lines don't) and the first newline are removed |
 | Char | `'a'` `'\u{1F600}'` | `char` |
 | Color | `#2bc0de` `#2bc0dec0` | `Color` |
 | Bool, empty | `true` `false` `none` | `bool`, `T?` |
@@ -60,15 +60,17 @@ static mutating`.
 
 A unit suffix must touch its number. `50%` is the ratio 0.5 and `1.2x` is 1.2; `10 % 3` with spaces is remainder.
 A `%` directly after a number literal is always a ratio.
+`kb` is 1,000 bytes and `mb` 1,000,000. A member of a negative number needs parentheses: `-5.abs()` is an error, `(-5).abs()` and `-(5.abs())` are not.
 
 String escapes: `\n \r \t \\ \" \' \0 \$ \u{…}`. `$` starts interpolation only before a letter, `_` or `{`;
-`$name` takes one identifier, and anything longer needs `${…}`.
+`$name` takes one identifier that is not a keyword, and anything longer needs `${…}`, which stays on the line in a `"…"` string.
 
 **Line breaks.** A statement ends at a line break when the next token can't continue it. Continuing tokens on
-a new line are `.`, `?.`, `??`, `else`, and every binary operator except `-`. A call's `(`, an index's `[` and a
+a new line are `.`, `?.`, `??`, `else`, and every binary operator except `-` (inside `( )`, `[ ]` and `${ }` also `-`). A statement `if`
+or `match` ends at its last `}`. A call's `(`, an index's `[` and a
 children `{` must be on the same line as what they follow. `;` may separate statements on one line; the
 formatter removes it. Two statements may share a line without `;` when the first ends with `)`, `}` or a
-string, and the second starts with a keyword, an upper-case name or a string (this is what lets
+string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an upper-case name or a string (this is what lets
 `Row { Icon(.star) Text("Starred") }` work).
 
 ## 3 Types
@@ -121,7 +123,7 @@ struct Track {
 }
 ```
 
-Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
+Fields on one line are separated by commas: `struct Person { name: string, photo: image? = none }`. Construct with `Track(id: 1, title: "Intro")`. Arguments may be positional in declaration order, but names are
 idiomatic. `track.with(title: "Outro")` returns a changed copy. In a method, fields and other methods can be used without `self.`.
 `computed` members are read without parentheses. Only a `mutating func` may assign to `self` and its fields, and it can only be called on a `var` or `state`
 (or a path into one); it means "compute the new value and store it back", so other copies are unaffected. `Type.name` reaches constants and static functions, and `.name` does where the type is expected.
@@ -131,7 +133,7 @@ Write `.failed(e)` where the type is known, `Load.failed(e)` elsewhere. Enums wh
 `Step.all` and `step.name`.
 
 **Generics.** `struct Pair<A, B>`, `func first<T>(items: List<T>) -> T?`, constraints `<T: Comparable + Describable>`.
-Type arguments are inferred, or written `parse<int>("4")`. Generic code is specialized per type.
+Type arguments are inferred, or written `parse<int>("4")`: `<` directly after a name begins them when what follows reads as types, `>` and `(` or a children block. Generic code is specialized per type.
 
 **Traits** declare methods; `extend Track: Describable { … }` implements one, and `extend Track { … }` adds methods.
 Implementing a trait requires owning the trait or the type (package level). Built-in traits, implemented automatically when every
@@ -169,6 +171,7 @@ Precedence, loosest first. All binary operators are left-associative except comp
   branch is its last expression. An `if` without `else` has type `void`.
 - `a ?? b` gives `b` when `a` is `none`. `a?.b` gives `none` when `a` is. Postfix `e?` returns early from the enclosing function with the
   `none` or `.error(…)`. If the function's error type is an enum with exactly one case holding the inner error type, `?` wraps it.
+  A `?` at the end of what `await` waits for applies to the result: `await f()?` is `(await f())?`.
 - `x is .failed` and `x is .failed(_)` test a pattern. `x in list`, `x in 1..5` test membership.
 - `if let track = selected { … }` runs when an optional has a value; `if let .failed(e) = load { … }` matches a pattern. Conditions
   can be joined: `if let a = x, a > 3 { … }`.
@@ -186,7 +189,7 @@ func label(load: Load<int, HttpError>) -> string = match load {
 
   Patterns: literals, ranges, `_`, `none`, enum cases (with or without the dot), names (which bind), tuples, and `a | b`. A bare name that matches a
   case of the expected enum is that case. At the top level of an enum match, a bare name that is not a case is an error, so a misspelled case can't become a catch-all.
-  An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
+  A guard is never a lambda, so its `=>` starts the arm. An arm is `case p => expression` or `case p { … }`. `match` must cover every value.
 - Lambdas: `x => x + 1`, `(a, b) => a + b`, `() => 0`, `(x: int) => x`, `x => { let y = x * 2; return y }`. A lambda returning `View`
   has a view block as its body. Lambdas capture values, never `var` slots.
 - Integer `/` truncates toward zero and `%` has the sign of the left side. Dividing an integer by zero stops the program. `float` follows IEEE 754.
@@ -329,7 +332,7 @@ component Rows {
 
 - `for` needs `key` when anything in its body holds state, focus, or an enter or exit transition; otherwise position is the key. Duplicate keys stop the program in development and are
   resolved by occurrence number in release.
-- `provide locale = "fr" { … }` sets a context for everything inside.
+- `provide locale = "fr" { … }` sets a context for everything inside. The `{` after its value, also after a lambda, opens this block.
 - Views are data describing the screen. Building one twice makes two instances.
 
 **Built-in views** (implemented by each target; everything else in the standard library is Mosaic source):
@@ -408,6 +411,7 @@ component SaveBar {
 
 - **Tokens.** A theme holds groups of typed tokens, used as `color.accent`. Themes extend another theme, or the standard `Base` theme, so every
   standard token always has a value. A token an app adds must have a value in every theme the app uses.
+- `use StudioButton for Button` in a theme gives every button that template. Tokens stand in groups, and groups don't nest.
 - **Tokens from tokens.** A token's value may use other tokens, in any order but not in circles, and the theme's own `func`s, which are private to it and to themes that extend it. Replacing a token changes everything made from
   it, including inherited tokens: `theme Orchard { look { hue = 140.0 } }` recolors the whole of `Base`. The first theme to declare a token gives its type (`hue: float = 260.0`, or from the value).
 - **Dark.** `look.dark` is `true` in dark themes. When an app sets `theme` but not `dark_theme`, its dark theme is the same theme with `look.dark = true`.
@@ -417,7 +421,7 @@ component SaveBar {
 - **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. Templates for different components may share a name; `use Small` means the one for the component it is used on. `use` applies one; several can be used, later ones win.
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
   component's properties, `self.width`/`self.height` comparisons, `window.width`, `dark`, `reduced_motion` with `&& || !`. Later rules win over earlier ones.
-- **Precedence**, highest first: argument at the call site, then `when` rules and `set`s of templates (last `use` first), then the component's own root view, then the theme.
+- **Precedence**, highest first: argument at the call site, then `when` rules and `set`s of templates (last `use` first), then the theme's `use … for`, then the component's own root view.
 - `raw` marks deliberate exceptions so they are easy to find.
 
 ## 10 Layout model
@@ -580,6 +584,7 @@ component CartButton {
 }
 ```
 
+- A service may have properties, `state`, `computed`, `consume`, `watch`, `mount` (runs when the instance is made) and functions, but no views and events.
 - Service state is read by anyone who declares the service and written only by the service's own functions. Views that read it update when it changes.
 - Declare use with `consume x` (whole component) or `needs { x }` (one function, `watch` or `mount`). A function that calls a function with `needs` must declare them too. `needs` flows into a component from its members.
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
@@ -605,12 +610,14 @@ Ready tasks resume in the order they became ready. The order of everything above
 ## 14 Specs
 
 ```mosaic
-spec {
-  given self.width in 320px..7680px
-  assert forall v in self.children { v.left >= self.left + 16px && v.right <= self.right - 16px }
-  assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
-  assert forall s in self.states { s is paid || s.reaches(.paid) }
-  budget self.update_time <= 2ms on .mid_android
+component PayButton {
+  spec {
+    given self.width in 320px..7680px
+    assert forall v in self.children { v.left >= self.left + 16px && v.right <= self.right - 16px }
+    assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
+    assert forall s in self.states { s is paid || s.reaches(.paid) }
+    budget self.update_time <= 2ms on .mid_android
+  }
 }
 ```
 
