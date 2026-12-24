@@ -1,10 +1,10 @@
 # The runtime on macOS and iOS
-Status: working
-Updated: 2026-12-24 23:18 UTC
+Status: ready
+Updated: 2026-12-24 23:23 UTC
 Paths: as on the board
 
 ## Done
-The library is made for Macs with both processors and for the simulator, and the examples of the core are linked with it and run. What was wrong:
+The library is made for Macs with both processors and for the simulator, and the examples of the core are linked with it. On macOS they run. What was wrong:
 
 - **Messages of programs that aren't installed never appeared on a Mac.** The script for them had `words` as a name, which AppleScript doesn't allow. A test compiles the script now, without showing anything.
 - **Fonts of the system are mapped** (`crates/mosaic_rt/src/fonts.rs`), on all systems. Only what is really in a folder of the system, also when a link leads there: `/System/Library`, `/usr/share`, the stores of Nix and Guix, `/system` and others on Android, the folder of Windows. All other fonts are read as before.
@@ -38,7 +38,9 @@ The 17 MB that are Mosaic's are two pictures of the window with 9.8 MB each (960
 - `todo.c`, alone and in a signed `.app` of `mosaic_bundle`: light and dark while it runs, closing with the button, quitting from the menu.
 - Clippy for macOS, iOS, Windows and Linux.
 
-Not tested: whether a message is really seen, in an `.app` too, because macOS asks the user for permission; VoiceOver and input methods, which are on the list for Jay in `real-windows`; mapped fonts on Windows and Android, which only compile here; a Mac with an Intel processor (`hello.c` runs with Rosetta).
+**iOS is linked, and still hasn't run.** `todo.c` with `gpu` is linked for the simulator without a warning, 2.6 MB before anything is stripped. But a new device with iOS 26.5 never got past its first start here, and one with 26.3 started and then didn't install the app within 45 seconds, both while the computer had much to do. No program got as far as starting, so this says nothing about ours.
+
+Also not tested: whether a message is really seen, in an `.app` too, because macOS asks the user for permission; VoiceOver and input methods, which are on the list for Jay in `real-windows`; mapped fonts on Windows and Android, which only compile here; a Mac with an Intel processor (`hello.c` runs with Rosetta).
 
 ## Questions
 1. **In the dark, every program has a white window**, on all systems: light text on white. `color.surface` is "the background of a window" in `std/ui/theme.mos`, and the interpreter gives it to `Scene::set_backdrop`. The native library can't, because nothing in `mosaic.h` says which token that is. To see it: `MOSAIC_DARK=1 MOSAIC_PICTURE=a.png` with `todo.c`. Proposal: `mos_app` gets `uint16_t surface_token`, with 0xFFFF for none, and the library calls `set_backdrop` with the value whenever the theme of the window changes. The same for `motion.settle`, which the interpreter also gives to the scene. Shall I do it, or the cloud, which writes the generator? I haven't touched the contract.

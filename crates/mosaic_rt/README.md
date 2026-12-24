@@ -165,4 +165,5 @@ What has run where, up to now:
 | Web | `todo.c` in Chromium, with the same pixels |
 | macOS, ARM 64 | everything but the terminal in a real one, a screen reader and input methods |
 | macOS, x86-64 | the example `hello.c`, on ARM 64 with Rosetta |
-| iOS, Android | only compiled |
+| iOS | `todo.c` is linked for the simulator, and hasn't run |
+| Android | only compiled |
