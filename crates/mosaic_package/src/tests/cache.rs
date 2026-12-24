@@ -7,7 +7,7 @@ use std::{fs, thread};
 
 use super::stores::Folder;
 use crate::store::move_to;
-use crate::{Files, Problem};
+use crate::{Files, Problem, Store, Version};
 
 impl Folder {
     /// Puts a repository with a version there, and gets it.
@@ -18,6 +18,15 @@ impl Folder {
         folder.commit("charts", &["1.0.0"]);
         let files = folder.get("charts", "1").unwrap();
         (folder, files)
+    }
+
+    fn look_offline(&self) -> Result<Files, Problem> {
+        let offline = Store {
+            offline: true,
+            ..self.store()
+        };
+        let needed = [(Version::new(1, 0, 0), None)];
+        offline.get(&self.url("charts"), &needed).remove(0)
     }
 }
 
@@ -31,7 +40,7 @@ fn make_old(place: &Path) {
     let time = SystemTime::now() - Duration::from_secs(2 * 24 * 60 * 60);
     let file = fs::File::options()
         .read(true)
-        .write(place.is_file())
+        .write(cfg!(windows))
         .open(place);
     file.unwrap().set_modified(time).unwrap();
 }
@@ -68,6 +77,27 @@ fn a_folder_stays_for_a_day_after_its_time() {
     let third = folder.get("charts", "1").unwrap();
     assert_eq!(folders(&first.folder), [&*second.folder, &*third.folder]);
     assert!(!mark.exists());
+}
+
+/// A damaged disk, or a change of rights. Getting it again is better than a message that never goes away.
+#[test]
+#[cfg(unix)]
+fn a_file_that_cannot_be_read() {
+    use std::os::unix::fs::PermissionsExt;
+    let (folder, first) = Folder::with_charts("unreadable");
+    let place = first.folder.join("a.txt");
+    make_old(&place);
+    fs::set_permissions(&place, fs::Permissions::from_mode(0o000)).unwrap();
+    // Who is root can still read it, so there is nothing to see.
+    let is_root = fs::read(&place).is_ok();
+    let found = folder.look_offline();
+    assert!(
+        is_root || matches!(found, Err(Problem::Cache(_, _))),
+        "{found:?}"
+    );
+    let second = folder.get("charts", "1").unwrap();
+    assert_eq!(second.hash, first.hash);
+    assert!(is_root || second.folder != first.folder);
 }
 
 /// Otherwise each try would leave all files behind.

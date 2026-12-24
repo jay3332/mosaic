@@ -236,7 +236,11 @@ impl Store {
                 .map(|text| text.trim().to_owned()),
         };
         let known = match commit.filter(|commit| is_object_name(commit)) {
-            Some(commit) => find(place, version, &commit)?,
+            Some(commit) => match find(place, version, &commit) {
+                // A file that can't be read is as good as none, as long as there is another place to get it from.
+                Err(_) if !self.offline => Known::Missing(None),
+                found => found?,
+            },
             None => Known::Missing(None),
         };
         match (known, locked) {
