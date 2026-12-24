@@ -6,3 +6,14 @@ Decisions I made to keep moving. Each says what I chose; tell me if you want it 
 2. **32-bit `int`.** Kept from the handoff: same behavior and speed everywhere, checked for overflow. `int64` when needed.
 3. **Web output.** HTML and CSS by default, with Mosaic's layout rules defined so that CSS can express them exactly. `.exact` fidelity renders with WebAssembly instead.
 4. **Release builds go through C** and the system's C compiler (clang, gcc, MSVC, zig cc), linked with a prebuilt Rust runtime. Answered on 24 December 2026: C first. When everything else is done, generators for [Cranelift and LLVM](native.md#later-without-c) follow for the targets where they make sense.
+5. **What eight real programs asked for.** Eight programs of different kinds were written in Mosaic to find what is missing, and [`additions.md`](additions.md) says what gets built because of them. It ends with [nine decisions](additions.md#decisions-to-look-at), each with a recommendation. I follow the recommendations. The ones that you would notice most:
+   - The control that has the keyboard gets its keys before handlers around it.
+   - The words for dragging views are `carry`, `carried`, `targeted` and `grip`.
+   - `int / int` isn't converted to `float` silently: it is an error that says what to write.
+   - Sound stops while no window of the program is visible, unless a player has `background: true`.
+6. **Shaders that don't end.** A pixel stops after 65,536 rounds of its loops. It is magenta while a program is developed, and clear in a finished one.
+7. **The website** is served from `https://jay3332.github.io/mosaic/` for now, built from `main` only. A domain of its own can follow at any time.
+
+## Needed from you, but not yet
+
+- **Certificates.** Programs that others install need a signature: an Apple Developer ID for macOS and iOS, and a certificate for Windows. Mosaic signs with whatever the programmer has, so this matters only when Mosaic itself, or a program of yours, is published. Until then test signatures are used.
