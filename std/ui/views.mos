@@ -218,7 +218,8 @@ export intrinsic component Icon {
   property stroke_width: float = 0.0
 }
 
-/// Content above everything else. Shown while it exists, so put it in an `if`.
+/// Content above everything else, next to the view it is written in. Shown while it exists, so put it in an `if`.
+/// Events, hover and focus inside it don't reach the view it is attached to.
 export intrinsic component Layer {
   property children: View
   property anchor: Anchor = .window
@@ -226,8 +227,11 @@ export intrinsic component Layer {
   property modal: bool = false
   /// Fill between a modal layer and what is behind it.
   property scrim: Paint = .clear
-  /// Space between the layer and what it is anchored to.
+  /// Space between the layer and what it is anchored to, and least space to the edges of the window.
   property gap: px = 0px
+  /// Shown only while the pointer rests on its anchor or the anchor has keyboard focus. For tooltips.
+  property hover_only: bool = false
+  property align: Align = .stretch
   /// Escape, or a click outside.
   event dismiss?()
 }

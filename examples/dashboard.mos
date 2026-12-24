@@ -1,0 +1,82 @@
+//! Numbers at a glance: stats, charts and a sortable table that adapt to the width.
+
+struct Account {
+  name: string
+  plan: string
+  seats: int
+  revenue: float
+  change: float
+}
+
+const months: List<string> = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const accounts: List<Account> = [
+  Account("Northwind", plan: "Enterprise", seats: 420, revenue: 48200.0, change: 0.12),
+  Account("Halcyon Labs", plan: "Team", seats: 64, revenue: 9150.0, change: 0.31),
+  Account("Brightwater", plan: "Enterprise", seats: 233, revenue: 27900.0, change: -0.04),
+  Account("Osprey", plan: "Team", seats: 48, revenue: 6420.0, change: 0.08),
+  Account("Fable & Co", plan: "Starter", seats: 7, revenue: 540.0, change: 0.0),
+  Account("Quarry Street", plan: "Team", seats: 91, revenue: 12300.0, change: -0.11),
+]
+
+func money(value: float) -> string = "$${value.round().grouped()}"
+func signed(value: float) -> string = "${if value > 0.0 { "+" } else { "" }}${(value * 100.0).round()}%"
+
+theme Harbor { look { hue = 230.0  accent_hue = 255.0  roundness = 1.2 } }
+
+app Dashboard {
+  title = "Harbor"
+  theme = Harbor
+  window Main(width: 1200px, height: 860px, min_width: 320px) { App() }
+}
+
+export component App {
+  state year = "2026"
+  SidebarLayout(
+    title: "Harbor",
+    navigation: Column(gap: space.xxs) {
+      NavItem("Overview", to: "/", icon: .layout_dashboard)
+      NavItem("Accounts", to: "/accounts", icon: .building_2, count: accounts.count)
+      NavItem("Reports", to: "/reports", icon: .chart_line)
+      NavItem("Settings", to: "/settings", icon: .settings)
+    },
+    footer: ListRow(title: "Ana de Vries", text: "Admin", lead: Avatar(name: "Ana de Vries")),
+  ) {
+    Page(title: "Overview", subtitle: "How the year is going", actions: Segments(label: "Year", options: ["2025", "2026"], name: y => y, value: bind year)) {
+      Grid(columns: .fit(min: 200px), gap: space.lg) {
+        Card { Stat(label: "Revenue", value: "$104.5k", change: "+12%", tone: .success)  Sparkline([3.0, 4.0, 3.5, 5.0, 4.8, 6.1, 6.0, 7.2], height: 36px) }
+        Card { Stat(label: "Active accounts", value: "863", change: "+4%", tone: .success)  Sparkline([8.0, 8.1, 8.0, 8.4, 8.3, 8.5, 8.6, 8.63], height: 36px) }
+        Card { Stat(label: "Churn", value: "1.9%", change: "+0.3%", tone: .danger)  Sparkline([1.2, 1.4, 1.3, 1.5, 1.7, 1.6, 1.8, 1.9], tint: color.danger, height: 36px) }
+      }
+      Grid(columns: .fit(min: 340px), gap: space.lg) {
+        Card {
+          Heading("Revenue", level: 2)
+          Chart(
+            label: "Revenue per month", names: months, format: v => "$${v.round()}k",
+            series: [
+              Series("This year", values: [42.0, 46.0, 51.0, 49.0, 58.0, 63.0, 61.0, 70.0, 78.0, 84.0, 91.0, 104.0]),
+              Series("Last year", values: [35.0, 36.0, 40.0, 44.0, 43.0, 50.0, 52.0, 55.0, 60.0, 64.0, 66.0, 73.0]),
+            ],
+          )
+        }
+        Card {
+          Heading("Seats by plan", level: 2)
+          Donut(label: "Seats by plan", parts: [("Enterprise", 653.0), ("Team", 203.0), ("Starter", 7.0)], format: v => "${v.round()}") {
+            Column(align: .center) { Text("863", font: font.title.numeric)  Text("seats", font: font.caption, color: color.text_muted) }
+          }
+        }
+      }
+      Section(title: "Accounts", text: "Sorted by revenue unless you choose otherwise") {
+        Table(
+          label: "Accounts", rows: accounts.sorted(by: a => -a.revenue), key: a => a.name,
+          columns: [
+            TableColumn("Name", width: 2fr, text: a => a.name, order: (a, b) => a.name.compare(b.name)),
+            TableColumn("Plan", text: a => a.plan, view: a => Badge(a.plan, tone: if a.plan == "Enterprise" { .accent } else { .neutral })),
+            TableColumn("Seats", align: .end, text: a => "${a.seats}", order: (a, b) => a.seats.compare(b.seats)),
+            TableColumn("Revenue", align: .end, text: a => money(a.revenue), order: (a, b) => a.revenue.compare(b.revenue)),
+            TableColumn("Change", align: .end, text: a => signed(a.change), order: (a, b) => a.change.compare(b.change)),
+          ],
+        )
+      }
+    }
+  }
+}

@@ -1,0 +1,123 @@
+//! Lists and tables.
+
+/// Rows with lines between them, on one surface.
+export component RowList<T> {
+  property items: List<T>
+  property key: (T) -> string
+  property row: (T) -> View
+  /// Shown when there are no items.
+  property empty: View? = none
+  Column(role: .list, background: color.surface_raised, border: color.line, radius: radius.lg, clip: true) {
+    if items.is_empty { if let nothing = empty { nothing } }
+    for (i, item) in items.enumerated() key key(item) {
+      Column(role: .list_item) {
+        if i > 0 { Divider() }
+        row(item)
+      }
+    }
+  }
+}
+
+/// One thing in a list: a picture or icon, a title, more about it, and something at the end.
+export component ListRow {
+  property title: string
+  property text: string = ""
+  /// At the start, such as an `Avatar` or `Icon`.
+  property lead: View? = none
+  /// At the end: a `Badge`, a time, buttons.
+  property children: View
+  Row(pad_x: space.lg, pad_y: space.md, gap: space.md) {
+    if let start = lead { start }
+    Column(fill: true, gap: space.xxs) {
+      Text(title, font: font.label, overflow: .ellipsis)
+      if text != "" { Text(text, font: font.small, color: color.text_muted, overflow: .ellipsis) }
+    }
+    children
+  }
+}
+
+/// A column of a `Table`.
+export struct TableColumn<T> {
+  title: string
+  /// `.fill` or `2fr` for a share of the width, or a fixed size.
+  width: Extent = .fill
+  align: TextAlign = .start
+  /// The words in a cell.
+  text: (T) -> string
+  /// Something else than words in a cell.
+  view: ((T) -> View)? = none
+  /// Lets people sort by this column.
+  order: ((T, T) -> Order)? = none
+}
+
+/// Things with the same facts, compared line by line.
+export component Table<T> {
+  property label: string
+  property rows: List<T>
+  property key: (T) -> string
+  property columns: List<TableColumn<T>>
+  /// Least width before it scrolls sideways.
+  property least_width: px = 560px
+  /// Makes rows pressable.
+  property selectable: bool = false
+  event select?(row: T)
+  state sorted_by: int? = none
+  state descending = false
+
+  computed shown: List<T> = run(() => {
+    let index = sorted_by else { return rows }
+    let order = columns[index].order else { return rows }
+    return rows.sorted_with((a, b) => if descending { order(b, a) } else { order(a, b) })
+  })
+
+  func sort(index: int) {
+    if sorted_by == index { descending = !descending } else { descending = false }
+    sorted_by = index
+  }
+
+  Scroll(axis: .horizontal, background: color.surface_raised, border: color.line, radius: radius.lg) {
+    Column(role: .table, label: label, min_width: least_width, width: .fill, font: font.small) {
+      Row(role: .table_row, height: 40px, pad_x: space.lg, gap: space.lg, border_bottom: color.line, color: color.text_muted, font: font.caption.medium) {
+        for (i, column) in columns.enumerated() {
+          if column.order == none {
+            Text(column.title, role: .column_header, width: column.width, text_align: column.align, overflow: .ellipsis)
+          } else {
+            Row(
+              role: .column_header, label: column.title, width: column.width, gap: space.xs, cursor: .pointer, radius: radius.xs,
+              justify: if column.align is .end { .end } else { .start },
+              when hovered { set color = color.text },
+              on click => sort(i),
+            ) {
+              Text(column.title, overflow: .ellipsis)
+              if sorted_by == i { Icon(if descending { .arrow_down } else { .arrow_up }, size: 12px) }
+            }
+          }
+        }
+      }
+      for (i, item) in shown.enumerated() key key(item) {
+        TableLine(item: item, columns: columns, line: i > 0, pressable: selectable, on press => select(item))
+      }
+    }
+  }
+}
+
+component TableLine<T> {
+  property item: T
+  property columns: List<TableColumn<T>>
+  property line: bool
+  property pressable: bool
+  event press()
+  Row(
+    role: .table_row, focusable: pressable, min_height: 44px, pad_x: space.lg, pad_y: space.sm, gap: space.lg, border_top: if line { Border(color.line) } else { .off },
+    when hovered && pressable { set background = color.hover  set cursor = .pointer },
+    on click => if pressable { press() },
+  ) {
+    for column in columns {
+      Box(role: .cell, width: column.width) {
+        if let view = column.view { view(item) } else {
+          Text(column.text(item), text_align: column.align, overflow: .ellipsis, font: if column.align is .end { font.small.numeric } else { font.small })
+        }
+      }
+    }
+  }
+}

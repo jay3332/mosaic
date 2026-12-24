@@ -1,0 +1,5 @@
+//! The smallest program.
+
+export component App {
+  Box(align: .center, width: .fill, height: .fill) { Text("Hello, world", font: font.title) }
+}

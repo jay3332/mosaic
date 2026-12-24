@@ -1,0 +1,70 @@
+//! For `test` blocks. None of this is part of a program that is built for people.
+
+/// A component on a screen that nobody sees, from `render C(…)`. `E` holds what it told its parent.
+export intrinsic type TestView<E>
+
+/// A view found in a [TestView].
+export intrinsic type Found
+
+export extend<E> TestView<E> {
+  /// Events sent to the parent so far, oldest first.
+  intrinsic computed events: List<E>
+  /// All text on the screen, line by line.
+  intrinsic computed text: string
+  /// The view with this role, and with this label unless it is left out. Fails the test when there is none, or more than one, and lists what there is.
+  intrinsic func find(role: Role, label: string = "") -> Found
+  /// Every view with this role.
+  intrinsic func find_all(role: Role) -> List<Found>
+  /// The view with this `id`.
+  intrinsic func by_id(id: string) -> Found
+  /// True when there is a view with this role and label.
+  intrinsic func has(role: Role, label: string = "") -> bool
+  /// Presses a key while whatever has the focus has it.
+  intrinsic func press(key: NamedKey, modifiers: Modifiers = Modifiers())
+  /// Presses the shortcut key with this character.
+  intrinsic func shortcut(text: string)
+  /// Types text into whatever has the focus.
+  intrinsic func type(text: string)
+  /// Changes the size of the screen.
+  intrinsic func resize(width: px, height: px)
+  /// Goes through the views as assistive technology reads them.
+  intrinsic computed spoken: List<string>
+  /// Compares the picture with `name`.png beside the test, or makes it when there is none.
+  intrinsic func matches_picture(name: string) -> bool
+}
+
+export extend Found {
+  intrinsic func click()
+  intrinsic func double_click()
+  intrinsic func hover()
+  /// Replaces the text of a field.
+  intrinsic func type(text: string)
+  intrinsic func focus()
+  intrinsic func drag(by: Point)
+  intrinsic func scroll(by: Point)
+  /// Text inside it.
+  intrinsic computed text: string
+  intrinsic computed label: string
+  intrinsic computed value: string
+  intrinsic computed checked: bool
+  intrinsic computed selected: bool
+  intrinsic computed disabled: bool
+  intrinsic computed focused: bool
+  intrinsic computed bounds: Rect
+}
+
+/// A `clock` that moves only when told to.
+export service TestClock for clock {
+  /// Lets time pass, running everything that was waiting for it in order.
+  intrinsic func advance(time: Duration)
+  intrinsic func now() -> Instant
+  async intrinsic func sleep(time: Duration)
+  async intrinsic func frame() -> Duration
+  intrinsic func utc_offset(at: Instant) -> Duration
+}
+
+/// `random` numbers that are the same every time.
+export service TestRandom for random {
+  property seed: int = 1
+  intrinsic func float() -> float
+}

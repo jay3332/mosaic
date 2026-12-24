@@ -1,0 +1,161 @@
+//! Moving around an app.
+
+/// Parts of a page, one shown at a time.
+export component Tabs<T: Equatable> {
+  property label: string
+  property options: List<T>
+  /// The words for an option.
+  property name: (T) -> string
+  property value: T
+  /// What the chosen one shows.
+  property children: View
+  event change(value: T)
+
+  Column(gap: space.lg) {
+    Scroll(axis: .horizontal, border_bottom: color.line) {
+      Row(role: .tab_list, label: label, gap: space.lg, focus_group: .horizontal) {
+        for option in options {
+          let chosen = option == value
+          Column(
+            role: .tab, label: name(option), selected: chosen, height: 40px, justify: .end, gap: raw 9px, cursor: .pointer, radius: radius.xs,
+            font: font.label, color: if chosen { color.text } else { color.text_muted }, animate: motion.quick,
+            when hovered { set color = color.text },
+            on click => change(option),
+          ) {
+            Text(name(option), overflow: .clip)
+            if chosen { Box(height: 2px, background: color.accent, shared: "tab-line") } else { Box(height: 2px) }
+          }
+        }
+      }
+    }
+    Box(role: .tab_panel, label: name(value)) { children }
+  }
+}
+
+/// An entry of a `Sidebar`. Highlighted while the app is at `to` or below it.
+export component NavItem {
+  property text: string
+  property to: string
+  property icon: IconData? = none
+  /// Such as the number of unread messages.
+  property count: int = 0
+  consume router
+  computed here = router.path == to || (to != "/" && router.path.starts_with("$to/"))
+
+  Row(
+    role: .link, label: text, href: to, selected: here, height: control.height, pad_x: space.md, gap: space.md, radius: radius.md, font: font.label, cursor: .pointer,
+    color: if here { color.text } else { color.text_muted }, background: if here { color.hover } else { .clear }, animate: motion.quick,
+    when hovered { set background = color.hover  set color = color.text },
+    on click => router.push(to),
+  ) {
+    if let mark = icon { Icon(mark, size: 18px) }
+    Text(text, fill: true, overflow: .ellipsis)
+    if count > 0 { Badge(if count > 99 { "99+" } else { "$count" }) }
+  }
+}
+
+/// A column of places beside the content. On narrow screens it turns into a bar with a button that opens it.
+export component SidebarLayout {
+  property title: string
+  /// `NavItem`s, and headings between them.
+  property navigation: View
+  /// Below the places, such as the signed-in person.
+  property footer: View? = none
+  property children: View
+  state open = false
+  consume router
+
+  if self.width >= 800px {
+    Row(width: .fill, height: .fill, align: .stretch) {
+      Column(role: .navigation, label: title, width: 248px, pad: space.md, gap: space.sm, background: color.surface_sunken, border_end: color.line) {
+        Row(height: control.large, pad_x: space.md) { Text(title, font: font.heading, overflow: .ellipsis) }
+        Scroll(fill: true) { Column(gap: space.xxs) { navigation } }
+        if let end = footer { end }
+      }
+      Scroll(fill: true, role: .main) { children }
+    }
+  } else {
+    Column(width: .fill, height: .fill) {
+      Row(role: .banner, height: 56px, pad_x: space.md, gap: space.sm, border_bottom: color.line) {
+        IconButton(icon: .menu, label: "Menu", on click => open = true)
+        Text(title, font: font.heading, overflow: .ellipsis, fill: true)
+      }
+      Scroll(fill: true, role: .main) { children }
+      if open {
+        Sheet(title: title, edge: .window_start, width: 288px, on close => open = false) {
+          Column(gap: space.xxs) { navigation }
+          if let end = footer { end }
+        }
+      }
+    }
+  }
+
+  watch router.path { open = false }
+}
+
+/// The way from the start of the app to here. The last one is where the person is.
+export component Breadcrumbs {
+  /// Words and places, in order.
+  property items: List<(string, string)>
+  Flow(role: .navigation, label: "Breadcrumbs", gap: space.xs, font: font.small, color: color.text_muted) {
+    for (i, item) in items.enumerated() {
+      if i > 0 { Icon(.chevron_right, size: 14px) }
+      if i == items.count - 1 { Text(item.0, color: color.text) } else { Link(item.0, to: item.1, color: color.text_muted) }
+    }
+  }
+}
+
+/// Content of a comfortable width in the middle of the screen, with a title.
+export component Page {
+  property title: string
+  property subtitle: string = ""
+  /// Buttons beside the title.
+  property actions: View? = none
+  property children: View
+
+  Column(align: .center, width: .fill) {
+    Column(
+      width: 100%, max_width: 960px, pad_x: space.xl, pad_y: space.xxl, gap: space.xl,
+      when self.width < 600px { set pad_x = space.lg  set pad_y = space.xl },
+    ) {
+      Flow(gap: space.lg, justify: .between, align: .end) {
+        Column(gap: space.xs) {
+          Heading(title, level: 1)
+          if subtitle != "" { Text(subtitle, color: color.text_muted) }
+        }
+        if let buttons = actions { Row(gap: space.sm) { buttons } }
+      }
+      children
+    }
+  }
+}
+
+/// A part of a page with a title.
+export component Section {
+  property title: string
+  property text: string = ""
+  property children: View
+  Column(gap: space.md) {
+    Column(gap: space.xxs) {
+      Heading(title, level: 2)
+      if text != "" { Text(text, font: font.small, color: color.text_muted) }
+    }
+    children
+  }
+}
+
+/// A line that opens to show more.
+export component Disclosure {
+  property title: string
+  property children: View
+  /// Open at first.
+  property start_open: bool = false
+  state open = start_open
+  Column {
+    Row(role: .button, label: title, expanded: open, height: control.large, gap: space.sm, cursor: .pointer, radius: radius.sm, on click => open = !open) {
+      Icon(.chevron_right, size: control.icon, color: color.text_muted, rotate: if open { 90deg } else { 0deg }, animate: motion.settle)
+      Text(title, font: font.label, fill: true)
+    }
+    if open { Box(pad_start: space.xl, pad_bottom: space.md, enter: .expand, exit: .expand) { children } }
+  }
+}

@@ -1,0 +1,248 @@
+//! Charts. Each has a `label` that says what it shows, and describes its values to assistive technology.
+
+/// Values that belong together.
+export struct Series {
+  name: string
+  values: List<float>
+}
+
+/// A round step so that about `count` of them cover `span`: 1, 2 or 5 times a power of ten.
+export func nice_step(span: float, count: int = 4) -> float {
+  if span <= 0.0 { return 1.0 }
+  let rough = span / float(max(count, 1))
+  var power = 1.0
+  while power * 10.0 <= rough { power *= 10.0 }
+  while power > rough { power /= 10.0 }
+  let part = rough / power
+  return power * if part <= 1.0 { 1.0 } else if part <= 2.0 { 2.0 } else if part <= 5.0 { 5.0 } else { 10.0 }
+}
+
+/// The range a chart covers, ending on round values.
+struct ChartScale {
+  low: float
+  high: float
+  step: float
+
+  static func covering(values: List<float>, from_zero: bool) -> ChartScale {
+    let least = if values.is_empty { 0.0 } else { values.min() }
+    let most = if values.is_empty { 1.0 } else { values.max() }
+    let low = if from_zero { min(least, 0.0) } else { least }
+    let high = if from_zero { max(most, 0.0) } else { most }
+    let step = nice_step(if high > low { high - low } else { 1.0 })
+    let bottom = (low / step).floored() * step
+    var top = bottom
+    while top < high { top += step }
+    return ChartScale(low: bottom, high: if top > bottom { top } else { bottom + step }, step: step)
+  }
+  /// Values to write beside the chart, from the bottom up.
+  computed marks: List<float> = (0..((high - low) / step).round()).map(i => low + step * float(i))
+  /// 0 at the bottom and 1 at the top.
+  func part(value: float) -> float = (value - low) / (high - low)
+}
+
+/// The colors of series, in order.
+func series_color(index: int, colors: List<Color>) -> Color = colors[index % colors.count]
+
+/// A tiny line without axes, for use beside a number.
+export draw Sparkline(values: List<float>, tint: Color = color.accent) {
+  func paint(canvas: Canvas, size: Size) {
+    if values.count < 2 { return }
+    let low = values.min()
+    let span = max(values.max() - low, 0.000001)
+    let inner = size.height - 4px
+    var line = Path()
+    for (i, v) in values.enumerated() {
+      let p = Point(size.width * i / (values.count - 1), 2px + inner * (1.0 - (v - low) / span))
+      if i == 0 { line.move_to(p) } else { line.line_to(p) }
+    }
+    var area = line
+    area.line_to(Point(size.width, size.height))
+    area.line_to(Point(0px, size.height))
+    area.close()
+    canvas.fill_path(area, gradient([tint.faded(22%), tint.faded(0%)]))
+    canvas.stroke_path(line, Stroke(2px, tint, cap: .round))
+  }
+}
+
+draw ChartLines(series: List<Series>, scale: ChartScale, colors: List<Color>, grid: Color, marked: int?) {
+  func paint(canvas: Canvas, size: Size) {
+    for mark in scale.marks {
+      let y = (size.height * (1.0 - scale.part(mark))).rounded()
+      canvas.line(Point(0px, y), Point(size.width, y), Stroke(1px, grid))
+    }
+    for (index, one) in series.enumerated() {
+      let tint = series_color(index, colors)
+      var line = Path()
+      for (i, v) in one.values.enumerated() {
+        let p = Point(size.width * i / max(one.values.count - 1, 1), size.height * (1.0 - scale.part(v)))
+        if i == 0 { line.move_to(p) } else { line.line_to(p) }
+      }
+      canvas.stroke_path(line, Stroke(2px, tint, cap: .round))
+    }
+    if let i = marked {
+      let count = series.map(s => s.values.count).fold(0, (a, b) => max(a, b))
+      let x = size.width * i / max(count - 1, 1)
+      canvas.line(Point(x, 0px), Point(x, size.height), Stroke(1px, grid.covered(colors[0].faded(40%))))
+      for (index, one) in series.enumerated() {
+        if let v = one.values.get(i) { canvas.fill_circle(Point(x, size.height * (1.0 - scale.part(v))), 4px, series_color(index, colors)) }
+      }
+    }
+  }
+}
+
+draw ChartBars(series: List<Series>, scale: ChartScale, colors: List<Color>, grid: Color, marked: int?, highlight: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    for mark in scale.marks {
+      let y = (size.height * (1.0 - scale.part(mark))).rounded()
+      canvas.line(Point(0px, y), Point(size.width, y), Stroke(1px, grid))
+    }
+    let count = series.map(s => s.values.count).fold(0, (a, b) => max(a, b))
+    if count == 0 { return }
+    let slot = size.width / count
+    let bar = min(slot * 0.72 / series.count, 40px)
+    let zero = size.height * (1.0 - scale.part(0.0.clamp(scale.low, scale.high)))
+    for i in 0..<count {
+      if marked == i { canvas.fill_rect(Rect(slot * i, 0px, slot, size.height), highlight) }
+      let left = slot * i + (slot - bar * series.count) / 2
+      for (index, one) in series.enumerated() {
+        if let v = one.values.get(i) {
+          let y = size.height * (1.0 - scale.part(v))
+          let gap = if series.count > 1 { 1px } else { 0px }
+          canvas.fill_rect(Rect(left + bar * index + gap, min(y, zero), bar - gap * 2, (y - zero).abs()), series_color(index, colors), radius: min(4px, bar / 4))
+        }
+      }
+    }
+  }
+}
+
+/// How a `Chart` shows its values.
+export enum ChartKind {
+  /// Change over time.
+  case lines
+  /// Amounts next to each other.
+  case bars
+}
+
+/// Lines or bars with axes, a legend, and the values under the pointer.
+export component Chart {
+  /// What it shows, such as "Visitors per day".
+  property label: string
+  property series: List<Series>
+  /// Words along the bottom, one per value.
+  property names: List<string>
+  property kind: ChartKind = .lines
+  /// The words for a value.
+  property format: (float) -> string = v => if v.abs() >= 1000.0 { "${(v / 1000.0).fixed(1).trim_suffix(".0")}k" } else { "$v" }
+  property plot_height: px = 220px
+  state marked: int? = none
+
+  computed colors = [color.data_1, color.data_2, color.data_3, color.data_4, color.data_5, color.data_6]
+  computed scale = ChartScale.covering(series.flat_map(s => s.values), from_zero: kind is .bars)
+  computed every = max((names.count + 7) / 8, 1)
+
+  func index_at(x: Ratio) -> int? {
+    let last = names.count - 1
+    if last < 0 { return none }
+    return match kind {
+      case lines => (float(last) * x).round().clamp(0, last)
+      case bars => (float(names.count) * x).floor().clamp(0, last)
+    }
+  }
+
+  Column(gap: space.md, role: .image, label: label, value_text: describe()) {
+    if series.count > 1 {
+      Flow(gap: space.lg, font: font.caption, color: color.text_muted, hidden: true) {
+        for (i, one) in series.enumerated() {
+          Row(gap: space.xs) {
+            Box(size: 8px, radius: raw 2px, background: series_color(i, colors))
+            one.name
+          }
+        }
+      }
+    }
+    Row(gap: space.sm, align: .stretch, hidden: true) {
+      Column(height: plot_height, justify: .between, font: font.caption.numeric, color: color.text_muted, text_align: .end, offset_y: -8px) {
+        for mark in scale.marks.reversed() { Text(format(mark), overflow: .clip) }
+      }
+      Column(fill: true, gap: space.sm) {
+        Box(
+          height: plot_height,
+          on pointer_move(p) => marked = index_at(1x * (p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0)),
+          on hover(inside) => if !inside { marked = none },
+        ) {
+          match kind {
+            case lines => ChartLines(series: series, scale: scale, colors: colors, grid: color.line, marked: marked)
+            case bars => ChartBars(series: series, scale: scale, colors: colors, grid: color.line, marked: marked, highlight: color.hover)
+          }
+          if let i = marked {
+            Column(
+              align_self: if i * 2 < names.count { .top_end } else { .top_start }, pad: space.sm, gap: space.xxs, background: color.surface_raised, border: color.line,
+              radius: radius.sm, shadow: shadow.md, font: font.caption,
+            ) {
+              Text(names[i], font: font.caption.semibold)
+              for (index, one) in series.enumerated() {
+                if let v = one.values.get(i) {
+                  Row(gap: space.xs) {
+                    Box(size: 8px, radius: raw 2px, background: series_color(index, colors))
+                    if series.count > 1 { Text(one.name, color: color.text_muted) }
+                    Text(format(v), font: font.caption.numeric)
+                  }
+                }
+              }
+            }
+          }
+        }
+        Row(justify: if kind is .bars { .around } else { .between }, font: font.caption, color: color.text_muted) {
+          for (i, name) in names.enumerated() { if i % every == 0 { Text(name, overflow: .clip) } }
+        }
+      }
+    }
+  }
+
+  func describe() -> string = series.map(s => {
+    if s.values.is_empty { return "${s.name}: no values" }
+    return "${s.name}: from ${format(s.values.min())} to ${format(s.values.max())}, last ${format(s.values[s.values.count - 1])}"
+  }).join(". ")
+}
+
+draw DonutRing(parts: List<float>, colors: List<Color>, thickness: px) {
+  func paint(canvas: Canvas, size: Size) {
+    let total = parts.sum()
+    if total <= 0.0 { return }
+    let radius = size.shortest / 2 - thickness / 2
+    // A gap of 2px between parts, as an angle.
+    let gap = if parts.count > 1 { 1deg * (2px / radius * 57.29577951308232) } else { 0deg }
+    var start = -90deg
+    for (i, part) in parts.enumerated() {
+      let sweep = 360deg * (part / total)
+      if sweep > gap { canvas.arc(size.center, radius, start: start + gap / 2, sweep: sweep - gap, stroke: Stroke(thickness, series_color(i, colors))) }
+      start += sweep
+    }
+  }
+}
+
+/// Parts of a whole, with a legend. Best for two to five parts.
+export component Donut {
+  property label: string
+  property parts: List<(string, float)>
+  /// The words for a value.
+  property format: (float) -> string = v => "$v"
+  /// In the middle, such as the total.
+  property children: View
+  computed colors = [color.data_1, color.data_2, color.data_3, color.data_4, color.data_5, color.data_6]
+  Flow(gap: space.xl, role: .image, label: label, value_text: parts.map(p => "${p.0}: ${format(p.1)}").join(", ")) {
+    Box(size: 148px, align: .center) {
+      DonutRing(parts: parts.map(p => p.1), colors: colors, thickness: 18px, size: 148px)
+      children
+    }
+    Column(gap: space.sm, hidden: true, min_width: 140px) {
+      for (i, part) in parts.enumerated() {
+        Row(gap: space.sm, font: font.small) {
+          Box(size: 10px, radius: raw 3px, background: series_color(i, colors))
+          Text(part.0, fill: true)
+          Text(format(part.1), font: font.small.numeric, color: color.text_muted)
+        }
+      }
+    }
+  }
+}

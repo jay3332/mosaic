@@ -1,0 +1,78 @@
+//! A flow whose states and transitions are proved.
+
+struct Order { number: string }
+enum PayError {
+  case declined
+  case offline
+  computed message: string = match self { case declined => "The bank declined the payment"  case offline => "No internet connection" }
+}
+
+service payments {
+  async func charge(cents: int) -> Result<Order, PayError>
+}
+
+enum Step {
+  case review
+  case paying
+  case failed(PayError)
+  case paid(Order)
+}
+
+export component Checkout {
+  property cents: int
+  event done(order: Order)
+  consume payments
+  state step: Step = .review
+
+  async func pay() {
+    step = .paying
+    match await payments.charge(cents) {
+      case ok(order) { step = .paid(order) }
+      case error(e) { step = .failed(e) }
+    }
+  }
+
+  Card(width: .fill, max_width: 420px) {
+    match step {
+      case review {
+        Heading("Your order", level: 2)
+        Row { Text("Total", fill: true)  Text("${cents / 100}.${(cents % 100).padded(2)} €", font: font.label.numeric) }
+        Button(use Primary, on click => pay()) { "Pay" }
+      }
+      case paying => Row(gap: space.sm) { Spinner(label: "Paying")  "Talking to your bank…" }
+      case failed(e) => ErrorNote(message: e.message, on retry => pay())
+      case paid(order) {
+        Callout(title: "Thank you", text: "Order ${order.number} is on its way.", tone: .success)
+        Button(on click => done(order)) { "Done" }
+      }
+    }
+  }
+
+  spec {
+    given cents in 1..100000000
+    assert forall s in self.states { s is paid || s.reaches(.paid) }
+    assert forall t in self.transitions where t.calls(payments.charge) { t.from is .review || t.from is .failed }
+    budget self.update_time <= 2ms on .mid_android
+    budget self.memory <= 1mb on .mid_android
+  }
+}
+
+service Bank for payments {
+  property answer: Result<Order, PayError> = .ok(Order("A-17"))
+  consume clock
+  async func charge(cents: int) -> Result<Order, PayError> {
+    await clock.sleep(1s)
+    return answer
+  }
+}
+
+test "can try again after a failure" {
+  let clock = TestClock()
+  let view = render Checkout(cents: 1999) with { payments: Bank(answer: .error(.declined)), clock }
+  view.find(.button, "Pay").click()
+  expect view.text.contains("Talking to your bank")
+  clock.advance(1s)
+  expect view.find(.alert).text.contains("declined")
+  view.find(.button, "Try again").click()
+  expect view.text.contains("Talking to your bank")
+}

@@ -1,0 +1,67 @@
+//! A timer: async work, custom drawing, and a test that controls time.
+
+enum Phase {
+  case focus
+  case rest
+  computed title: string = match self { case focus => "Focus"  case rest => "Break" }
+  computed length: Duration = match self { case focus => 25min  case rest => 5min }
+  computed next: Phase = match self { case focus => .rest  case rest => .focus }
+}
+
+draw TimerRing(part: Ratio, tint: Color, track: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let radius = size.shortest / 2 - 6px
+    canvas.stroke_circle(size.center, radius, Stroke(12px, track))
+    if part > 0% { canvas.arc(size.center, radius, start: -90deg, sweep: 360deg * part, stroke: Stroke(12px, tint, cap: .round)) }
+  }
+}
+
+export component App {
+  consume clock
+  state phase: Phase = .focus
+  state left: Duration = 25min
+  state running = false
+  state finished = 0
+
+  func change_to(next: Phase) {
+    phase = next
+    left = next.length
+    running = false
+  }
+
+  Column(width: .fill, height: .fill, align: .center, justify: .center, gap: space.xl) {
+    Badge(phase.title, tone: if phase is .focus { .accent } else { .success })
+    Box(size: 260px, align: .center) {
+      TimerRing(part: 1x * (left / phase.length), tint: if phase is .focus { color.accent } else { color.success }, track: color.surface_sunken, size: 260px)
+      Text(left.clock_text(), font: font.display.numeric, role: .status, label: "${phase.title}: ${left.clock_text()} left")
+    }
+    Row(gap: space.sm) {
+      Button(use Primary, use Large, icon: if running { .pause } else { .play }, on click => running = !running) { if running { "Pause" } else { "Start" } }
+      Button(use Large, on click => change_to(phase)) { "Reset" }
+      Button(use Large, on click => change_to(phase.next)) { "Skip" }
+    }
+    Text(if finished == 1 { "1 round finished" } else { "$finished rounds finished" }, color: color.text_muted)
+  }
+
+  watch running {
+    while running {
+      await clock.sleep(1s)
+      left -= 1s
+      if left <= 0s {
+        if phase is .focus { finished += 1 }
+        change_to(phase.next)
+      }
+    }
+  }
+}
+
+test "counts down and moves on to a break" {
+  let clock = TestClock()
+  let view = render App() with { clock }
+  view.find(.button, "Start").click()
+  clock.advance(1min)
+  expect view.text.contains("24:00")
+  clock.advance(24min)
+  expect view.text.contains("Break")
+  expect view.text.contains("1 round finished")
+}

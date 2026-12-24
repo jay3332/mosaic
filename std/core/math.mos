@@ -1,0 +1,370 @@
+//! Functions of real numbers.
+//!
+//! Written from `+ - * /`, `%`, `sqrt` and `floored`, which every target computes alike, so results have the same bits
+//! everywhere. Errors stay under about 1.5 units in the last place. `mosaic_ir::math` in the compiler is a line by line port,
+//! used to test this file and for colors.
+//!
+//! The polynomials and the way ranges are reduced come from FreeBSD's msun (Copyright 1993 Sun Microsystems, freely usable).
+
+export extend float {
+  const e: float = 2.718281828459045
+
+  /// Sine of an angle in radians.
+  func sin() -> float {
+    if !(self.abs() < infinity) { return self - self }
+    let (quadrant, a, b) = quarter_turns(self)
+    return sin_of_quadrant(quadrant, a, b)
+  }
+  /// Cosine of an angle in radians.
+  func cos() -> float {
+    if !(self.abs() < infinity) { return self - self }
+    let (quadrant, a, b) = quarter_turns(self)
+    return sin_of_quadrant(quadrant + 1, a, b)
+  }
+  /// Tangent of an angle in radians.
+  func tan() -> float {
+    if !(self.abs() < infinity) { return self - self }
+    let (quadrant, a, b) = quarter_turns(self)
+    return sin_of_quadrant(quadrant, a, b) / sin_of_quadrant(quadrant + 1, a, b)
+  }
+  /// The angle between -π/2 and π/2 whose sine this is. Not a number outside -1 to 1.
+  func asin() -> float = self.atan2(((1.0 - self) * (1.0 + self)).sqrt())
+  /// The angle between 0 and π whose cosine this is. Not a number outside -1 to 1.
+  func acos() -> float = ((1.0 - self) * (1.0 + self)).sqrt().atan2(self)
+  /// The angle between -π/2 and π/2 whose tangent this is.
+  func atan() -> float {
+    let x = self.abs()
+    if is_nan() { return self }
+    let result = if x < 0.4375 {
+      x - x * atan_tail(x)
+    } else if x < 0.6875 {
+      atan_near((2.0 * x - 1.0) / (2.0 + x), 0.4636476090008061, 2.2698777452961687e-17)
+    } else if x < 1.1875 {
+      atan_near((x - 1.0) / (x + 1.0), 0.7853981633974483, 3.061616997868383e-17)
+    } else if x < 2.4375 {
+      atan_near((x - 1.5) / (1.0 + 1.5 * x), 0.982793723247329, 1.3903311031230998e-17)
+    } else {
+      atan_near(-1.0 / x, 1.5707963267948966, 6.123233995736766e-17)
+    }
+    return if is_negative(self) { -result } else { result }
+  }
+  /// The direction from the origin to the point (`x`, `self`), between -π and π.
+  func atan2(x: float) -> float {
+    let y = self
+    if x.is_nan() || y.is_nan() { return x + y }
+    let up = !is_negative(y)
+    let ahead = !is_negative(x)
+    let angle = if y == 0.0 {
+      0.0
+    } else if x == 0.0 {
+      1.5707963267948966
+    } else if x.abs() == infinity {
+      if y.abs() == infinity { 0.7853981633974483 } else { 0.0 }
+    } else if y.abs() == infinity {
+      1.5707963267948966
+    } else {
+      (y / x).abs().atan()
+    }
+    let result = if ahead || angle == 1.5707963267948966 {
+      angle
+    } else {
+      pi - (angle - 1.2246467991473532e-16)
+    }
+    return if up { result } else { -result }
+  }
+
+  /// e to this power.
+  func exp() -> float = exp_sum(self, 0.0)
+  /// Natural logarithm. Minus infinity for 0, and not a number below 0.
+  func ln() -> float {
+    if !(self > 0.0) { return if self == 0.0 { -infinity } else { (self - self) / 0.0 } }
+    if self == infinity { return self }
+    let (m, k) = split_exponent(self)
+    let n = float(k)
+    let f = m - 1.0
+    let s = f / (2.0 + f)
+    let half = 0.5 * f * f
+    return n * 0.6931471803691238 - ((half - (s * (half + ln_tail(s)) + n * 1.9082149292705877e-10)) - f)
+  }
+  /// Logarithm to base 2. Exact for powers of 2.
+  func log2() -> float {
+    if !(self > 0.0 && self < infinity) { return ln() }
+    let (m, k) = split_exponent(self)
+    return float(k) + m.ln() * 1.4426950408889634
+  }
+  /// Logarithm to base 10. Exact for powers of 10.
+  func log10() -> float {
+    if !(self > 0.0 && self < infinity) { return ln() }
+    let (m, k) = split_exponent(self)
+    let n = float(k)
+    return n * 0.30102999566361177 + (n * 3.694239077158931e-13 + 0.4342944819032518 * m.ln())
+  }
+  /// This number to the power `exponent`. Not a number when this is below 0 and `exponent` has a fraction.
+  func pow(exponent: float) -> float {
+    let y = exponent
+    if y == 0.0 || self == 1.0 { return 1.0 }
+    if is_nan() || y.is_nan() { return self + y }
+    if y == 1.0 { return self }
+    if y == 2.0 { return self * self }
+    let x = self.abs()
+    let whole = y.abs() >= 9007199254740992.0 || y.floored() == y
+    let odd = whole && y.abs() < 9007199254740992.0 && (y % 2.0) != 0.0
+    let sign = if odd && is_negative(self) { -1.0 } else { 1.0 }
+    if x == 0.0 || x == infinity {
+      return if (x == 0.0) == (y > 0.0) { sign * 0.0 } else { sign * infinity }
+    }
+    if self < 0.0 && !whole { return (self - self) / 0.0 }
+    if x == 1.0 { return sign }
+    if y.abs() == infinity { return if (x > 1.0) == (y > 0.0) { infinity } else { 0.0 } }
+    let (high, low) = ln_pair(x)
+    let rough = y * high
+    if rough > 710.0 { return sign * infinity }
+    if rough < -746.0 { return sign * 0.0 }
+    let (p, e) = times(y, high)
+    return sign * exp_sum(p, e + y * low)
+  }
+  /// Cube root, also of negative numbers.
+  func cbrt() -> float {
+    let x = self.abs()
+    if x == 0.0 || !(x < infinity) { return self }
+    let (m, k) = split_exponent(x)
+    let part = k.modulo(3)
+    let a = m * power_of_two(part)
+    var t = 0.6 + a * (0.42 - a * 0.026)
+    for _ in 0..<3 {
+      let cube = t * t * t
+      t = t * (cube + 2.0 * a) / (2.0 * cube + a)
+    }
+    let (square, square_low) = times(t, t)
+    let (cube, cube_low) = times(square, t)
+    let error = (cube - a) + (cube_low + square_low * t)
+    let root = (t - error / (3.0 * square)) * power_of_two((k - part) / 3)
+    return if self < 0.0 { -root } else { root }
+  }
+  /// Length of the diagonal of a box with these sides, without overflowing on the way.
+  func hypot(other: float) -> float {
+    let x = self.abs()
+    let y = other.abs()
+    if x == infinity || y == infinity { return infinity }
+    let long = if x < y { y } else { x }
+    if long > 1e150 {
+      let (a, b) = (x * 1e-160, y * 1e-160)
+      return (a * a + b * b).sqrt() * 1e160
+    }
+    if long < 1e-140 {
+      let (a, b) = (x * 1e160, y * 1e160)
+      return (a * a + b * b).sqrt() * 1e-160
+    }
+    return (x * x + y * y).sqrt()
+  }
+}
+
+export extend deg {
+  /// Sine. Exact for multiples of 90deg.
+  func sin() -> float {
+    let (quadrant, radians) = quarter_degrees(self / 1deg)
+    return sin_of_quadrant(quadrant, radians, 0.0)
+  }
+  /// Cosine. Exact for multiples of 90deg.
+  func cos() -> float {
+    let (quadrant, radians) = quarter_degrees(self / 1deg)
+    return sin_of_quadrant(quadrant + 1, radians, 0.0)
+  }
+  /// Tangent.
+  func tan() -> float = self.sin() / self.cos()
+  /// In radians.
+  func radians() -> float = self / 1deg * 0.017453292519943295
+}
+
+/// Below zero, or -0.0.
+func is_negative(x: float) -> bool = x < 0.0 || (x == 0.0 && 1.0 / x < 0.0)
+
+/// `a + b` rounded, and what rounding lost.
+func plus(a: float, b: float) -> (float, float) {
+  let sum = a + b
+  let part = sum - a
+  return (sum, (a - (sum - part)) + (b - part))
+}
+/// `a * b` rounded, and what rounding lost.
+func times(a: float, b: float) -> (float, float) {
+  let product = a * b
+  let p = a * 134217729.0
+  let a1 = p - (p - a)
+  let a2 = a - a1
+  let q = b * 134217729.0
+  let b1 = q - (q - b)
+  let b2 = b - b1
+  return (product, ((a1 * b1 - product) + a1 * b2 + a2 * b1) + a2 * b2)
+}
+/// The sum of a pair and a number, as a pair.
+func pair_plus(high: float, low: float, b: float) -> (float, float) {
+  let (sum, lost) = plus(high, b)
+  return plus(sum, lost + low)
+}
+/// The sum of two pairs.
+func pairs_plus(a: (float, float), b: (float, float)) -> (float, float) {
+  let (sum, lost) = plus(a.0, b.0)
+  return plus(sum, lost + (a.1 + b.1))
+}
+/// The product of two pairs.
+func pairs_times(a: (float, float), b: (float, float)) -> (float, float) {
+  let (product, lost) = times(a.0, b.0)
+  return plus(product, lost + (a.0 * b.1 + a.1 * b.0))
+}
+
+/// 2 to the power `k`, for `k` from -1022 to 1023.
+func power_of_two(k: int) -> float {
+  var result = 1.0
+  var base = if k < 0 { 0.5 } else { 2.0 }
+  var left = k.abs()
+  while left > 0 {
+    if left % 2 == 1 { result *= base }
+    left /= 2
+    if left > 0 { base *= base }
+  }
+  return result
+}
+/// `x * 2^k`, rounded once, for results of any size.
+func scaled(x: float, k: int) -> float {
+  if k > 1023 { return x * power_of_two(1023) * power_of_two(min(k - 1023, 1023)) }
+  if k < -1022 { return x * power_of_two(max(k + 200, -1022)) * power_of_two(-200) }
+  return x * power_of_two(k)
+}
+/// `(m, k)` with `x == m * 2^k` and `m` between √½ and √2. `x` must be above 0 and finite.
+func split_exponent(x: float) -> (float, int) {
+  var m = x
+  var k = 0
+  if m < 2.2250738585072014e-308 {
+    m *= 18014398509481984.0
+    k = -54
+  }
+  var step = 512
+  var size = 1.3407807929942597e154
+  while step > 0 {
+    if m >= size {
+      m /= size
+      k += step
+    } else if m * size < 2.0 {
+      m *= size
+      k -= step
+    }
+    step /= 2
+    size = size.sqrt()
+  }
+  if m > 1.4142135623730951 { return (m / 2.0, k + 1) }
+  if m < 0.7071067811865476 { return (m * 2.0, k - 1) }
+  return (m, k)
+}
+
+/// The number of quarter turns nearest to `x`, up to a multiple of 4, and what is left as a pair between -π/4 and π/4.
+/// Precise up to about 1e25.
+func quarter_turns(x: float) -> (int, float, float) {
+  if x.abs() < 0.7853981633974483 { return (0, x, 0.0) }
+  var high = x
+  var low = 0.0
+  var quadrant = 0
+  var more = true
+  while more {
+    // `count * size` has at most 21 significant bits, so multiplying it by 33 bits of π/2 is exact.
+    var size = 1.0
+    while high.abs() / size > 1000000.0 { size *= 1048576.0 }
+    let count = (high / size * 0.6366197723675814 + 0.5).floored()
+    let turns = count * size
+    let (a1, b1) = pair_plus(high, low, -(turns * 1.5707963267341256))
+    let (a2, b2) = pair_plus(a1, b1, -(turns * 6.077100506303966e-11))
+    let (a3, b3) = pair_plus(a2, b2, -(turns * 2.0222662487111665e-21))
+    let (a4, b4) = pair_plus(a3, b3, -(turns * 8.4784276603689e-32))
+    high = a4
+    low = b4
+    if size == 1.0 {
+      quadrant = count.truncate().modulo(4)
+      more = false
+    }
+  }
+  return (quadrant, high, low)
+}
+/// Like `quarter_turns` for degrees, with what is left in radians.
+func quarter_degrees(degrees: float) -> (int, float) {
+  if !(degrees.abs() < float.infinity) { return (0, degrees - degrees) }
+  let turn = degrees % 360.0
+  let count = (turn / 90.0 + 0.5).floored()
+  return (count.truncate().modulo(4), (turn - 90.0 * count) * 0.017453292519943295)
+}
+/// Sine of `quadrant` quarter turns plus `a + b`.
+func sin_of_quadrant(quadrant: int, a: float, b: float) -> float {
+  let q = quadrant % 4
+  let value = if q % 2 == 0 { small_sin(a, b) } else { small_cos(a, b) }
+  return if q >= 2 { -value } else { value }
+}
+/// Sine of `x + y` between -π/4 and π/4, where `y` is tiny.
+func small_sin(x: float, y: float) -> float {
+  let z = x * x
+  let w = z * z
+  let r = 0.00833333333332249 + z * (-0.0001984126982985795 + z * 2.7557313707070068e-6) + z * w * (-2.5050760253406863e-8 + z * 1.58969099521155e-10)
+  let v = z * x
+  return x - ((z * (0.5 * y - v * r) - y) - v * -0.16666666666666632)
+}
+/// Cosine of `x + y` between -π/4 and π/4, where `y` is tiny.
+func small_cos(x: float, y: float) -> float {
+  let z = x * x
+  let w = z * z
+  let r = z * (0.0416666666666666 + z * (-0.001388888888887411 + z * 2.480158728947673e-5)) + w * w * (-2.7557314351390663e-7 + z * (2.087572321298175e-9 + z * -1.1359647557788195e-11))
+  let half = 0.5 * z
+  let rest = 1.0 - half
+  return rest + (((1.0 - rest) - half) + (z * r - x * y))
+}
+
+/// `1 - atan(x) / x` for small `x`.
+func atan_tail(x: float) -> float {
+  let z = x * x
+  let w = z * z
+  let odd = z * (0.3333333333333293 + w * (0.14285714272503466 + w * (0.09090887133436507 + w * (0.06661073137387531 + w * (0.049768779946159324 + w * 0.016285820115365782)))))
+  let even = w * (-0.19999999999876483 + w * (-0.11111110405462356 + w * (-0.0769187620504483 + w * (-0.058335701337905735 + w * -0.036531572744216916))))
+  return odd + even
+}
+/// `high + low + atan(x)`
+func atan_near(x: float, high: float, low: float) -> float = high - ((x * atan_tail(x) - low) - x)
+
+/// `ln((1 + s) / (1 - s)) - 2s`, divided by `s`.
+func ln_tail(s: float) -> float {
+  let z = s * s
+  let w = z * z
+  let even = w * (0.3999999999940942 + w * (0.22222198432149784 + w * 0.15313837699209373))
+  let odd = z * (0.6666666666666735 + w * (0.2857142874366239 + w * (0.1818357216161805 + w * 0.14798198605116586)))
+  return odd + even
+}
+/// Natural logarithm of `x` as a pair, precise to about 100 bits after the point.
+func ln_pair(x: float) -> (float, float) {
+  let (m, k) = split_exponent(x)
+  let n = float(k)
+  // s = (m - 1) / (m + 1)
+  let below = plus(m, 1.0)
+  let above = m - 1.0
+  let s1 = above / below.0
+  let (p, e) = times(s1, below.0)
+  let s = plus(s1, (((above - p) - e) - s1 * below.1) / below.0)
+  let z = pairs_times(s, s)
+  // 1/3 + z/5 + z²/7 + z³/9 + …, with the first terms as pairs.
+  let c = z.0
+  let tail = 0.1111111111111111 + c * (0.09090909090909091 + c * (0.07692307692307693 + c * (0.06666666666666667 + c * (0.058823529411764705 + c * (0.05263157894736842 + c * (0.047619047619047616 + c * (0.043478260869565216 + c * (0.04 + c * (0.037037037037037035 + c * 0.034482758620689655)))))))))
+  let r7 = pairs_plus((0.14285714285714285, 7.93016446160826e-18), times(c, tail))
+  let r5 = pairs_plus((0.2, -1.1102230246251566e-17), pairs_times(z, r7))
+  let r3 = pairs_plus((0.3333333333333333, 1.850371707708594e-17), pairs_times(z, r5))
+  let cubic = pairs_times(pairs_times(s, z), r3)
+  let half = pairs_plus(s, cubic)
+  let whole = pairs_plus((n * 0.6931471803691238, 0.0), times(n, 1.9082149292705877e-10))
+  return pairs_plus(whole, (2.0 * half.0, 2.0 * half.1))
+}
+/// e to the power `x + y`, where `y` is tiny.
+func exp_sum(x: float, y: float) -> float {
+  if x.is_nan() { return x }
+  if x > 709.782712893384 { return float.infinity }
+  if x < -745.1332191019411 { return 0.0 }
+  let k = (x * 1.4426950408889634 + 0.5).floored()
+  let high = x - k * 0.6931471803691238
+  let low = k * 1.9082149292705877e-10 - y
+  let r = high - low
+  let t = r * r
+  let c = r - t * (0.16666666666666602 + t * (-0.0027777777777015593 + t * (6.613756321437934e-5 + t * (-1.6533902205465252e-6 + t * 4.1381367970572385e-8))))
+  return scaled(1.0 - ((low - (r * c) / (2.0 - c)) - high), k.truncate())
+}

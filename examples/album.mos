@@ -1,0 +1,84 @@
+//! Loading from the network, with every outcome handled.
+
+struct Track {
+  id: int64
+  title: string
+  seconds: int
+  computed length: Duration = 1s * seconds
+}
+
+enum AlbumError {
+  case network(HttpError)
+  case unreadable(JsonError)
+
+  computed message: string = match self {
+    case network(e) => e.message
+    case unreadable(_) => "The server sent something this version can't read"
+  }
+}
+
+async func fetch_tracks(album: int64) -> Result<List<Track>, AlbumError> needs { http } {
+  let response = await http.get("https://api.example.com/albums/$album/tracks")?
+  return .ok(json.decode<List<Track>>(response.body)?)
+}
+
+export component TrackList {
+  property album: int64 = 1
+  event play?(track: Track)
+  state query = ""
+  async computed tracks = fetch_tracks(album)
+
+  Page(title: "Tracks") {
+    SearchField(value: bind query)
+    match tracks {
+      case loading => Skeleton(rows: 6, row_height: 40px)
+      case failed(e) => ErrorNote(message: e.message, on retry => tracks.reload())
+      case ready(list) {
+        let found = list.filter(t => t.title.lower().contains(query.lower()))
+        if found.is_empty { EmptyState(title: "No tracks", text: "Nothing matches “$query”.", icon: .search_x) }
+        Column {
+          for track in found key track.id { TrackRow(track: track, on play => play(track)) }
+        }
+      }
+    }
+  }
+}
+
+component TrackRow {
+  property track: Track
+  event play()
+  state hot = false
+
+  Row(
+    height: 52px, pad_x: space.md, gap: space.md, radius: radius.md, cursor: .pointer, label: "Play ${track.title}", animate: motion.quick,
+    when hovered { set background = color.hover },
+    on hover(inside) => hot = inside, on click => play(),
+  ) {
+    Icon(if hot { .play } else { .music }, size: 18px, color: color.text_muted)
+    Text(track.title, fill: true, overflow: .ellipsis)
+    Text(track.length.clock_text(), font: font.small.numeric, color: color.text_muted)
+  }
+}
+
+service FakeHttp for http {
+  async func send(request: Request) -> Result<Response, HttpError> =
+    if request.url.ends_with("/1/tracks") {
+      .ok(Response(status: 200, headers: [:], body: "[{\"id\": 1, \"title\": \"Intro\", \"seconds\": 95}, {\"id\": 2, \"title\": \"Harbor\", \"seconds\": 214}]"))
+    } else {
+      .error(.offline)
+    }
+}
+
+test "shows tracks and filters them" {
+  let view = render TrackList(album: 1) with { http: FakeHttp() }
+  expect view.text.contains("3:34")
+  view.find(.search_field, "Search").type("har")
+  expect !view.text.contains("Intro")
+  view.find(.button, "Play Harbor").click()
+  expect view.events.count == 1
+}
+
+test "explains a failure" {
+  let view = render TrackList(album: 2) with { http: FakeHttp() }
+  expect view.find(.alert).text.contains("No internet connection")
+}

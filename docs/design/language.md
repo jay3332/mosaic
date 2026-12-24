@@ -65,7 +65,7 @@ String escapes: `\n \r \t \\ \" \' \0 \$ \u{…}`. `$` starts interpolation only
 `$name` takes one identifier, and anything longer needs `${…}`.
 
 **Line breaks.** A statement ends at a line break when the next token can't continue it. Continuing tokens on
-a new line are `.`, `?.`, `??`, and every binary operator except `-`. A call's `(`, an index's `[` and a
+a new line are `.`, `?.`, `??`, `else`, and every binary operator except `-`. A call's `(`, an index's `[` and a
 children `{` must be on the same line as what they follow. `;` may separate statements on one line; the
 formatter removes it. Two statements may share a line without `;` when the first ends with `)`, `}` or a
 string, and the second starts with a keyword, an upper-case name or a string (this is what lets
@@ -201,7 +201,7 @@ async func save(note: Note) -> Result<void, SaveError> needs { files, clock } {
   let started = clock.now()
   var tries = 0
   while tries < 3 {
-    if files.write("notes/${note.id}.json", json.encode(note)) is .ok { return .ok }
+    if await files.write("notes/${note.id}.json", json.encode(note)) is .ok { return .ok }
     tries += 1
     await clock.sleep(100ms * tries)
   }
@@ -227,7 +227,7 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
-from `mosaic.toml`, then a standard module. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
+from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
 Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time when possible and must be pure.
@@ -295,8 +295,10 @@ component TrackList {
 - The first declared property may be passed without its name: `Text("Hi")`, `Image(photo, label: "Ana")`.
 - Children in braces fill the property `children: View`. Other `View` properties and view functions are slots: `Card(header: Text("Q3")) { … }`,
   `property row: (T) -> View` is passed as `row: track => TrackRow(track: track)` and used as `row(track)`.
-- **`bind`** `value: bind query` passes the value and accepts changes back. A property `p: T` is bindable when the component declares
-  `event change(p: T)` or `event p_change(…: T)`. The target is a path into this component's state, or a bindable property of its own (which forwards the event).
+- A `View` property without a value is empty. Use `View?` with the default `none` to know whether one was given.
+- Property defaults may use tokens and other properties.
+- **`bind`** `value: bind query` passes the value and accepts changes back. A property `p` is bindable when the component declares
+  `event change(p: T)` or `event p_change(…: T)`, and `T` fits the target. The target is a path into this component's state, or a bindable property of its own (which forwards the event).
 - Handlers and functions always see current state; they run as part of the component, not as copies of it.
 - Within a component, `name` finds locals, then members, then module names. The token groups (`color`, `space`, `font`, `radius`, `shadow`, `motion`, and
   groups an app adds) win over members with the same name; use `self.color` for such a member.
@@ -359,7 +361,8 @@ Every view accepts these, including your own components, where they apply to the
 | Focus | `focusable`, `autofocus`, `tab_index`, `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
 | Tooling | `id: string` for tests and tools |
 
-Containers add `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`, `gap: px`, `align`, `justify`.
+Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`. Containers add `gap: px`, `align` and `justify`.
+A component that declares a property or event with one of these names gets it instead of its root view.
 
 ## 9 Style
 
@@ -506,15 +509,17 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase`, `start`, `position`, `delta`, `velocity`, and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.is(.command, "s")`; return value `true` from an expression handler stops it going to the parent |
-| `focus` `blur` `appear` `disappear` | none |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise it goes on to the parent |
+| `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |
 | `drop` | `(items: List<DropItem>)` |
 
 - Pointer events go to the topmost view under the pointer and then outward. A `click` is handled by the innermost view with an `on click`.
 - A view with `on click` is a control: it is focusable, has `role: .button` unless it sets another, and must have a label (its text, or `label:`). A control with neither is the error `access.no_label`.
-- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. `Layer`s that are modal keep focus inside and return it on close.
+- Focus moves in tree order. `focus_group: .vertical` makes a group one tab stop with arrow keys inside. A `Layer` that is modal, or has something with `autofocus`, takes the focus when it opens and gives it back when it closes; a modal one keeps it inside.
+- Events, `hovered` and `focused` inside a `Layer` don't reach the view it is attached to.
+- `focus.to("id")` of the `focus` service moves the keyboard to a view of the calling component.
 
 **Gestures** are state machines the compiler can analyze, attached with `use`:
 
@@ -560,7 +565,10 @@ service payments {
 
 service StripePayments for payments {
   consume http
-  async func charge(total: Money) -> Result<Order, PayError> = http.post("https://…", json.encode(total)).decode()
+  async func charge(total: Money) -> Result<Order, PayError> {
+    let answer = await http.post("https://pay.example.com/charge", json.encode(total))?
+    return .ok(json.decode<Order>(answer.body)?)
+  }
 }
 
 component CartButton {
@@ -573,7 +581,7 @@ component CartButton {
 - Declare use with `consume x` (whole component) or `needs { x }` (one function, `watch` or `mount`). A function that calls a function with `needs` must declare them too. `needs` flows into a component from its members.
 - `provide payments = StripePayments() { … }` supplies an implementation to a subtree, `app` supplies them for the whole app, and tests and previews with `with { payments: FakePayments() }`. A service without a default implementation must be
   provided wherever the app can reach a use (`service.missing`).
-- Built-in services: `clock http random storage files clipboard router window notifications share log system`.
+- Built-in services: `clock http random storage files clipboard router window focus notifications share log system`.
 
 **Async.** `async func` may `await`. `await f()` waits; awaiting a tuple `await (f(), g())` runs both at once. In a handler or other non-async code, calling an async function starts a task. In async code that needs `spawn f()`,
 and forgetting both is an error. Tasks belong to the component instance (or service) that started them and are cancelled when it is removed: a cancelled task stops at its current `await`, and its `defer`s run.
@@ -666,8 +674,9 @@ explore InviteRow {
 }
 ```
 
-`render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window. A view handle has `find(role, label)`, `find_all`, `text`, `click()`, `type(s)`, `press(key)`, `scroll(by)`, `events`,
-`states`, `screenshot()`. `expect e` fails with both sides of a comparison shown.
+`render C(args) [with { service, name: value }] [at (width, height)]` makes a live instance without a window, 1280 by 800 px unless `at` says otherwise. `std/core/test.mos` lists what a rendered view offers: `find(role, label)`, `find_all`, `text`, `press(key)`, `events`, …,
+and on a found view `click()`, `type(text)`, `drag(by)`, `checked`, …. After every action the program runs until nothing is left to do; time stands still unless a `TestClock` is advanced.
+`view.events` holds the component's events as values of an enum named `C.Event`, with a case per event. `expect e` fails with both sides of a comparison shown. A test may `await`.
 
 ## 18 Apps, targets and fidelity
 

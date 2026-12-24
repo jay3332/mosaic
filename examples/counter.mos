@@ -1,0 +1,33 @@
+//! State, events and a test.
+
+export component Counter {
+  property step: int = 1
+  event change?(count: int)
+  state count = 0
+
+  func add(by: int) {
+    count += by
+    change(count)
+  }
+
+  Column(width: .fill, height: .fill, align: .center, justify: .center, gap: space.lg) {
+    Text("$count", font: font.display.numeric, live: .polite)
+    Row(gap: space.sm) {
+      Button(icon: .minus, disabled: count == 0, on click => add(-step)) { "Less" }
+      Button(use Primary, icon: .plus, on click => add(step)) { "More" }
+    }
+  }
+}
+
+test "counts up and tells the parent" {
+  let view = render Counter(step: 2)
+  view.find(.button, "More").click()
+  view.find(.button, "More").click()
+  expect view.text.contains("4")
+  expect view.events == [.change(2), .change(4)]
+}
+
+test "never goes below zero" {
+  let view = render Counter()
+  expect view.find(.button, "Less").disabled
+}

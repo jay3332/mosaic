@@ -131,6 +131,14 @@ export service window {
   intrinsic func open_url(url: string)
 }
 
+/// Where the keyboard is.
+export service focus {
+  /// Gives the keyboard to the first view with this `id` inside the calling component.
+  intrinsic func to(id: string)
+  /// Takes the keyboard away from whatever has it.
+  intrinsic func clear()
+}
+
 /// Facts about the device.
 export service system {
   /// `web`, `macos`, `windows`, `linux`, `ios`, `android` or `terminal`.
@@ -143,11 +151,4 @@ export service system {
 export service log {
   func info(message: string) { print(message) }
   func error(message: string) { print("error: $message") }
-}
-
-/// Reading and writing JSON. Works for every type made of plain values.
-export struct JsonError {
-  message: string
-  /// Where in the value, such as `items.3.price`.
-  path: string
 }

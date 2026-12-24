@@ -295,6 +295,8 @@ export extend Color {
   func darker(amount: float) -> Color = lighter(-amount)
   /// This color at `opacity` of its own opacity.
   func faded(opacity: Ratio) -> Color = Color.from_channels(red, green, blue, (float(alpha) * opacity).round().clamp(0, 255))
+  /// This color with `top` painted over it.
+  intrinsic func covered(top: Color) -> Color
   /// The color `amount` of the way to `other`, mixed perceptually.
   intrinsic func mix(other: Color, amount: Ratio = 50%) -> Color
   /// White or nearly black, whichever is easier to read on this color. Always at least 4.5:1.

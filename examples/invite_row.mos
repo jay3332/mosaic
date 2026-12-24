@@ -1,0 +1,30 @@
+//! A row that is proved to fit at every width from 320px up, for every name and every wording of the button.
+
+struct Person { name: string, photo: image? = none }
+
+export component InviteRow {
+  property person: Person
+  property action: string = "Invite"
+  event invite()
+
+  Row(pad: space.lg, gap: space.md) {
+    Avatar(name: person.name, photo: person.photo, diameter: 40px)
+    Text(person.name, fill: true, min_width: 48px, overflow: .ellipsis)
+    Button(min_width: 44px, max_width: 160px, height: 44px, on click => invite()) { Text(action, overflow: .ellipsis) }
+  }
+
+  spec {
+    given self.width in 320px..7680px
+    assert forall v in self.children { v.left >= self.left + 16px && v.right <= self.right - 16px }
+    assert forall a, b in self.children where b.index == a.index + 1 { a.right + 12px <= b.left }
+    assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
+    assert forall c in self.controls { c.width >= 44px && c.height >= 44px }
+    assert forall c in self.controls { c.handles(click) }
+  }
+}
+
+explore InviteRow {
+  vary theme.look.hue in [30.0, 150.0, 200.0, 260.0]
+  vary theme.look.roundness in [0.0, 1.0, 2.5]
+  across self.width in [320px, 768px]
+}
