@@ -5,7 +5,7 @@ use mosaic_base::{Idx, Span};
 use super::constants::global_order;
 use super::eval::{Eval, Stop};
 use super::value::Value;
-use crate::{Expr, FuncId, GlobalId, Program};
+use crate::{Expr, ExprKind, FuncId, GlobalId, Program, StmtKind, visit::each_expr};
 
 /// Why a program would stop.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,9 +70,20 @@ impl<'a> Evaluator<'a> {
 
     /// Whether the condition of a refinement type is true for a constant value, if that can be found out.
     pub fn holds(&mut self, condition: FuncId, value: &Expr) -> (Outcome, bool) {
+        let mut most = 0;
+        each_expr(value, &mut |e| {
+            if let ExprKind::Block(stmts, _) = &e.kind {
+                for stmt in stmts {
+                    if let StmtKind::Let(id, _) = &stmt.kind {
+                        most = most.max(id.index() + 1);
+                    }
+                }
+            }
+        });
+        let mut locals = vec![None; most];
         let mut eval = Eval::new(self.program, &self.globals, self.steps);
         let result = eval
-            .run(value, &mut Vec::new())
+            .run(value, &mut locals)
             .and_then(|value| eval.call(condition, vec![value]));
         let (outcome, value) = outcome(eval, result);
         (outcome, matches!(value, Some(Value::Bool(true))))
