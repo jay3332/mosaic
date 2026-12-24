@@ -1,6 +1,6 @@
 //! Which types are handles, what they are called, and what closes them.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use super::{Decide, Declared, has_word, parts, parts as parts_of, reader};
 use crate::c::known::{Fate, Known};
@@ -124,9 +124,7 @@ impl<'h> Decide<'h> {
                 .count()
         };
         let ends = |known: &Known<'h>| {
-            known.func.sig.params.len() == 1
-                && count(known) == 1
-                && ending(&parts(known.func.name)).is_some()
+            known.func.sig.params.len() == 1 && count(known) == 1 && ending(&known.words).is_some()
         };
         if self.known.iter().any(ends) {
             return true;
@@ -457,7 +455,7 @@ impl<'h> Decide<'h> {
                 let of = tree.inner(&only.ty).map(|of| tree.bare(of));
                 of.is_some_and(|of| matches!(of.kind, Kind::Void | Kind::Char))
                     && self.key(&only.ty).is_none()
-                    && ending(&parts(known.func.name)).is_some_and(|word| word < FREEING)
+                    && ending(&known.words).is_some_and(|word| word < FREEING)
             }
             _ => false,
         };
@@ -485,9 +483,9 @@ impl<'h> Decide<'h> {
         // Each function that ends something and takes this handle, with how good its name is.
         let mut fits: Vec<(usize, usize, &Known<'h>)> = Vec::new();
         let mut others: Vec<&Known<'h>> = Vec::new();
-        for known in self.known {
+        for known in self.touching(key) {
             let func = known.func;
-            let Some(word) = ending(&parts(func.name)) else {
+            let Some(word) = ending(&known.words) else {
                 continue;
             };
             let is_it = |ty: &Ty<'_>| self.key(ty).as_ref() == Some(key);
@@ -514,7 +512,7 @@ impl<'h> Decide<'h> {
                 others.push(known);
             }
         }
-        let given_by = self.known.iter().filter(|it| self.gives(it, key));
+        let given_by = self.touching(key).filter(|it| self.gives(it, key));
         let ended_by = given_by.clone().find_map(|it| it.func.said.ended_by);
         if let Some(name) =
             ended_by.and_then(|name| fits.iter().find(|(.., it)| it.func.name == name))
@@ -525,9 +523,7 @@ impl<'h> Decide<'h> {
             .iter()
             .min_by_key(|(word, len, _)| (*word, *len))
             .map(|(.., it)| it.func.name);
-        let makes = |it: &&Known<'h>| {
-            has_word(&parts(it.func.name), MAKING) && !has_word(&parts(it.func.name), FINDING)
-        };
+        let makes = |it: &&Known<'h>| has_word(&it.words, MAKING) && !has_word(&it.words, FINDING);
         if let Some(best) = best {
             // `list = curl_slist_append(list, text)` gives the same one again.
             let is_list = given_by.clone().count() > 0
@@ -566,6 +562,33 @@ impl<'h> Decide<'h> {
         (None, vec![doubt])
     }
 
+    /// The functions that have something to do with a handle, in the order of the header.
+    fn touching(&self, key: &Key<'h>) -> impl Iterator<Item = &'h Known<'h>> + Clone {
+        self.touching.get(key).into_iter().flatten().copied()
+    }
+
+    /// Finds them for all handles at once. Large headers have a thousand handles and ten thousand functions.
+    pub(super) fn find_touching(&self) -> HashMap<Key<'h>, Vec<&'h Known<'h>>> {
+        let mut out: HashMap<Key<'h>, Vec<&'h Known<'h>>> = HashMap::new();
+        for known in self.known {
+            let sig = &known.func.sig;
+            let all = sig
+                .params
+                .iter()
+                .map(|param| &param.ty)
+                .chain([&sig.result]);
+            let keys: BTreeSet<Key<'h>> = all
+                .flat_map(|ty| [Some(ty), self.tree.inner(ty)])
+                .flatten()
+                .filter_map(|ty| self.key(ty))
+                .collect();
+            for key in keys {
+                out.entry(key).or_default().push(known);
+            }
+        }
+        out
+    }
+
     /// Whether a function gives a handle, as its result or in a place.
     fn gives(&self, known: &Known<'h>, key: &Key<'h>) -> bool {
         let sig = &known.func.sig;
@@ -598,8 +621,7 @@ impl<'h> Decide<'h> {
         }
         is_same
             && self
-                .known
-                .iter()
+                .touching(&key)
                 .filter(|it| self.gives(it, &key))
                 .all(|it| self.takes(it, &key) && !copies(it))
     }
@@ -636,9 +658,9 @@ impl<'h> Decide<'h> {
         if known.func.said.ended_by.is_some() || place.is_none() && known.is_new() {
             return Ok(());
         }
-        let parts = parts(known.func.name);
+        let parts = &known.words;
         // `SSL_get1_session` counts one more owner.
-        let counts = has_word(&parts, &["get1", "up"]);
+        let counts = has_word(parts, &["get1", "up"]);
         // `SDL_JoystickFromInstanceID` has only this word, and gives one that is open already.
         let others: Vec<String> = parts
             .iter()
@@ -654,8 +676,8 @@ impl<'h> Decide<'h> {
         let noun = parts_of(self.handles.get(&key).map_or("", |used| &used.name)).pop();
         let news = parts.iter().filter_map(|part| part.strip_prefix("new"));
         let is_new = news.into_iter().any(|rest| Some(rest) == noun.as_deref());
-        let makes = is_new || has_word(&parts, MAKING);
-        if counts || makes && !has_word(&parts, FINDING) && !is_part {
+        let makes = is_new || has_word(parts, MAKING);
+        if counts || makes && !has_word(parts, FINDING) && !is_part {
             return Ok(());
         }
         refused
@@ -674,11 +696,11 @@ impl<'h> Decide<'h> {
         let Some(close) = used.close.filter(|close| *close != known.func.name) else {
             return Ok(());
         };
-        let words = parts(known.func.name);
-        if known.takes_over() || has_word(&words, &["set0", "add0", "push0", "steal", "adopt"]) {
+        let words = &known.words;
+        if known.takes_over() || has_word(words, &["set0", "add0", "push0", "steal", "adopt"]) {
             return Err("takes over a handle, which would be closed twice".to_owned());
         }
-        let (Some(word), Some(best)) = (ending(&words), ending(&parts(close))) else {
+        let (Some(word), Some(best)) = (ending(words), ending(&parts(close))) else {
             return Ok(());
         };
         if known.func.sig.params.len() != 1 || word >= FREEING && word != best {
@@ -767,8 +789,7 @@ impl<'h> Decide<'h> {
         let mut out = Vec::new();
         for (other, name) in all.iter().filter(|(other, _)| other != key) {
             let is_child = self
-                .known
-                .iter()
+                .touching(other)
                 .any(|it| self.gives(it, other) && self.takes(it, key));
             if is_child && known.ends_all(&self.short(name).to_lowercase()) {
                 out.push(Doubt::new(
@@ -793,7 +814,7 @@ impl<'h> Decide<'h> {
         let is_into = params[..i]
             .iter()
             .any(|param| self.key(&param.ty).is_some());
-        if !is_into || !has_word(&parts(known.func.name), PUTTING) || known.keeps_nothing() {
+        if !is_into || !has_word(&known.words, PUTTING) || known.keeps_nothing() {
             return None;
         }
         Some(Doubt::new(
@@ -925,7 +946,7 @@ fn ending(parts: &[String]) -> Option<usize> {
 
 fn copies(known: &Known<'_>) -> bool {
     has_word(
-        &parts(known.func.name),
+        &known.words,
         &[
             "dup",
             "copy",

@@ -498,11 +498,11 @@ impl<'h> Decide<'h> {
             })
         };
         if let Some(name) = self.handle(of) {
-            let words = parts(known.func.name);
+            let words = &known.words;
             if known.is_many(i) || self.is_count(known, i + 1) || self.is_count_before(known, i) {
                 return Err("takes several handles at once".to_owned());
             }
-            if has_word(&words, &["free", "destroy", "delete", "close", "unref"])
+            if has_word(words, &["free", "destroy", "delete", "close", "unref"])
                 || known.way(i) == Some(Way::Both)
             {
                 return Err("takes a place with a handle, and changes it".to_owned());
@@ -596,8 +596,8 @@ impl<'h> Decide<'h> {
                 },
                 true,
             ) => {
-                let words = parts(known.func.name);
-                if !is_text(of, &words) {
+                let words = &known.words;
+                if !is_text(of, words) {
                     unsure.doubts.push(Doubt::new(
                         "Is this a text that ends with a 0?",
                         "It is a `const unsigned char *`, which can be bytes too. Those would be read beyond their end.",
@@ -629,8 +629,8 @@ impl<'h> Decide<'h> {
             return Err(ANY_NUMBER.to_owned());
         }
         let result = self.result(known, &mut Unsure::default())?;
-        let words = parts(known.func.name);
-        let is_getter = has_word(&words, &["get", "getinfo"]);
+        let words = &known.words;
+        let is_getter = has_word(words, &["get", "getinfo"]);
         let mut kinds: Vec<(String, Type)> = Vec::new();
         if is_getter {
             kinds.push(("int64".into(), Type::Int(Int::Int64)));
@@ -737,9 +737,9 @@ impl<'h> Decide<'h> {
 
     /// Whether a function only frees what it is given.
     fn only_frees(&self, known: &Known<'h>) -> bool {
-        let words = parts(known.func.name);
+        let words = &known.words;
         *self.tree.bare(&known.func.sig.result).kind == Kind::Void
-            && has_word(&words, &["free", "destroy", "delete", "release"])
+            && has_word(words, &["free", "destroy", "delete", "release"])
     }
 
     /// Whether a function takes a function that can be `none`.
