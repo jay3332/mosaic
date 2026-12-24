@@ -136,7 +136,11 @@ const menu = new ProgramMenu({
     open({ title: '', original: '' });
     editorFirst();
   },
-  now: () => now,
+  now: () => {
+    // What was written just now is in the list too.
+    keep();
+    return now;
+  },
 });
 /** After a choice the program is what counts, but on a phone the keyboard stays away. */
 const editorFirst = () => {

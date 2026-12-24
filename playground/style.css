@@ -291,8 +291,9 @@ progress::-moz-progress-bar { background: var(--accent); }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 @media (forced-colors: active) {
-  /* The browser shows the text field in its own colors, so the copy isn't needed. */
-  .copy { visibility: hidden; }
+  /* The browser shows the text field in its own colors, so the copy only has the lines under the problems. */
+  .copy, .copy * { background: none; box-shadow: none; color: transparent; forced-color-adjust: none; }
+  .copy .error, .copy .warning, .copy .info, .empty { text-decoration-color: CanvasText; border-color: CanvasText; }
   .editor textarea { color: CanvasText; }
   .sign, .severity, .tabs [aria-selected=true]::before { forced-color-adjust: none; background: CanvasText; }
   .split { background: CanvasText; }

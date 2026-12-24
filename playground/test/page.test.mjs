@@ -388,7 +388,10 @@ test('with the keyboard alone', options, async () => {
   await page.focus('#programs-button');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => document.activeElement?.closest('#programs'));
+  // The first one is what was just changed, and then come ours.
   await page.keyboard.press('Home');
+  assert.equal(await page.evaluate(() => !!document.activeElement?.closest('.yours')), true);
+  await page.keyboard.press('ArrowDown');
   await page.keyboard.press('ArrowDown');
   await page.keyboard.press('Enter');
   await page.waitForFunction(() => /** @type {any} */ (document.getElementById('text')).value.includes('The Sea of Stories'));
@@ -672,6 +675,21 @@ test('names, roles and contrast', options, async () => {
     assert.deepEqual(weak, [], colorScheme);
     await page.done();
   }
+});
+
+test('with colors that the system forces', options, async () => {
+  const page = await visit({ forcedColors: 'active' });
+  await paste(page, wrong);
+  await wait(page, '2 errors, 1 warning');
+  // The browser colors the text field itself, so the copy under it would be a second text. Only the lines under the problems are needed of it.
+  const { color, line } = await page.evaluate(() => {
+    const { color, textDecorationColor: line } = getComputedStyle(/** @type {any} */ (document.querySelector('.copy .error')));
+    return { color, line };
+  });
+  assert.equal(color, 'rgba(0, 0, 0, 0)');
+  assert.notEqual(line, color);
+  assert.notEqual(await page.evaluate(() => getComputedStyle(/** @type {any} */ (document.getElementById('text'))).color), 'rgba(0, 0, 0, 0)');
+  await page.done();
 });
 
 test('twice as large letters, and no movement', options, async () => {

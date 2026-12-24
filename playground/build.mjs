@@ -1,4 +1,4 @@
-// Builds the compiler for the page: `node build.mjs [--dev] [--web] [--parts] [--out file]`.
+// Builds the compiler for the page, and what the page takes from other folders: `node build.mjs [--dev] [--web] [--parts] [--out file]`.
 //
 // --dev    Builds fast and keeps the names of functions. The module is large and slow.
 // --web    With the generator for the web.
@@ -13,6 +13,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { brotliCompressSync, constants, gzipSync } from 'node:zlib';
+import { make } from './page.mjs';
 import { parts } from './parts.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url)), root = dirname(here);
@@ -57,6 +58,8 @@ const built = readFileSync(cargo());
 if (options.parts) parts(built);
 const module = options.dev ? built : withoutNames(built);
 writeFileSync(out, module);
+// The page wants to know what the module can do.
+if (out === join(here, 'mosaic.wasm')) make();
 
 const kB = bytes => `${(bytes.length / 1000).toFixed(0)} kB`;
 const brotli = brotliCompressSync(module, { params: { [constants.BROTLI_PARAM_QUALITY]: 11, [constants.BROTLI_PARAM_LGWIN]: 24, [constants.BROTLI_PARAM_SIZE_HINT]: module.length } });
