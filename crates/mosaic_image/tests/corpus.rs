@@ -43,7 +43,8 @@ fn cases() -> Vec<Case> {
         for line in list.lines() {
             let mut fields = line.split(' ');
             let name = fields.next().expect("a name").to_owned();
-            let expected = std::fs::read(folder.join(fields.next().expect("a picture"))).expect("expected picture");
+            let expected = std::fs::read(folder.join(fields.next().expect("a picture")))
+                .expect("expected picture");
             let file = std::fs::read(folder.join(&name)).expect("file");
             if !enabled(Format::detect(&file).expect("a known format")) {
                 continue;
@@ -52,11 +53,21 @@ fn cases() -> Vec<Case> {
                 name,
                 file,
                 expected: decode(&expected, Options::default()).expect("expected picture"),
-                largest: fields.next().and_then(|v| v.parse().ok()).expect("largest difference"),
-                average: fields.next().and_then(|v| v.parse().ok()).expect("average difference"),
+                largest: fields
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .expect("largest difference"),
+                average: fields
+                    .next()
+                    .and_then(|v| v.parse().ok())
+                    .expect("average difference"),
                 durations: fields
                     .next()
-                    .map(|list| list.split(',').map(|v| v.parse().expect("a duration")).collect())
+                    .map(|list| {
+                        list.split(',')
+                            .map(|v| v.parse().expect("a duration"))
+                            .collect()
+                    })
                     .unwrap_or_default(),
             });
         }
@@ -69,7 +80,10 @@ fn cases() -> Vec<Case> {
 fn difference(a: &[u8], b: &[u8]) -> (u8, f64) {
     assert_eq!(a.len(), b.len());
     let each = || a.iter().zip(b).map(|(a, b)| a.abs_diff(*b));
-    (each().max().unwrap_or(0), each().map(f64::from).sum::<f64>() / a.len() as f64)
+    (
+        each().max().unwrap_or(0),
+        each().map(f64::from).sum::<f64>() / a.len() as f64,
+    )
 }
 
 #[test]
@@ -78,10 +92,24 @@ fn files_decode_like_elsewhere() {
     for case in cases() {
         let info = probe(&case.file).unwrap_or_else(|| panic!("{}: no header", case.name));
         assert_eq!(Some(info.format), Format::detect(&case.file));
-        assert_eq!(info.frames as usize, case.durations.len().max(1), "{}: number of frames", case.name);
-        assert_eq!((info.width, info.height * info.frames), (case.expected.width, case.expected.height), "{}", case.name);
+        assert_eq!(
+            info.frames as usize,
+            case.durations.len().max(1),
+            "{}: number of frames",
+            case.name
+        );
+        assert_eq!(
+            (info.width, info.height * info.frames),
+            (case.expected.width, case.expected.height),
+            "{}",
+            case.name
+        );
         let has_alpha = !case.expected.is_opaque();
-        assert!(info.has_alpha || !has_alpha, "{}: transparency not announced", case.name);
+        assert!(
+            info.has_alpha || !has_alpha,
+            "{}: transparency not announced",
+            case.name
+        );
 
         let frames: Vec<_> = match Animation::new(&case.file, Options::default()) {
             Ok(animation) => animation.collect(),
@@ -94,9 +122,18 @@ fn files_decode_like_elsewhere() {
         for (i, frame) in frames.iter().enumerate() {
             match frame {
                 Ok(frame) => {
-                    assert_eq!((frame.pixels.width, frame.pixels.height), (info.width, info.height), "{}", case.name);
+                    assert_eq!(
+                        (frame.pixels.width, frame.pixels.height),
+                        (info.width, info.height),
+                        "{}",
+                        case.name
+                    );
                     if let Some(duration) = case.durations.get(i) {
-                        assert_eq!(frame.duration_ms, *duration, "{}: duration of frame {i}", case.name);
+                        assert_eq!(
+                            frame.duration_ms, *duration,
+                            "{}: duration of frame {i}",
+                            case.name
+                        );
                     }
                     all.extend_from_slice(&frame.pixels.data);
                 }
@@ -112,15 +149,36 @@ fn files_decode_like_elsewhere() {
             println!("{}: {largest} {average:.4}", case.name);
         }
         if largest > case.largest || average > case.average {
-            failures.push(format!("{}: differs by up to {largest}, {average:.3} on average", case.name));
+            failures.push(format!(
+                "{}: differs by up to {largest}, {average:.3} on average",
+                case.name
+            ));
         }
         // A frame alone is the same as in a row.
         for (i, frame) in frames.iter().enumerate() {
-            let alone = decode(&case.file, Options { frame: i as u32, ..Options::default() });
-            assert!(alone.as_ref() == frame.as_ref().map(|f| &f.pixels).map_err(|e| e), "{}: frame {i}", case.name);
+            let alone = decode(
+                &case.file,
+                Options {
+                    frame: i as u32,
+                    ..Options::default()
+                },
+            );
+            assert!(
+                alone.as_ref() == frame.as_ref().map(|f| &f.pixels),
+                "{}: frame {i}",
+                case.name
+            );
         }
-        let too_far = Options { frame: info.frames, ..Options::default() };
+        let too_far = Options {
+            frame: info.frames,
+            ..Options::default()
+        };
         assert!(decode(&case.file, too_far).is_err(), "{}", case.name);
     }
-    assert!(failures.is_empty(), "{} files:\n{}", failures.len(), failures.join("\n"));
+    assert!(
+        failures.is_empty(),
+        "{} files:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
 }

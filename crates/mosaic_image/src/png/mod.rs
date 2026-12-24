@@ -16,7 +16,7 @@ use crate::icc::Convert;
 use crate::sink::{Meta, Sink};
 use crate::{Error, Format, Info, Options, Pixels, be16, be32, check_size};
 use inflate::Inflate;
-use rows::{Expand, unfilter};
+use rows::{Expand, SPARE, unfilter};
 
 /// The chunks of a file. The last one may be cut off, and checksums are not looked at: a damaged file shows what it has.
 #[derive(Clone)]
@@ -57,7 +57,9 @@ struct Header<'a> {
 
 impl<'a> Header<'a> {
     fn read(bytes: &'a [u8]) -> Result<Header<'a>, Error> {
-        let mut chunks = Chunks { rest: bytes.get(8..).ok_or(Error::Truncated)? };
+        let mut chunks = Chunks {
+            rest: bytes.get(8..).ok_or(Error::Truncated)?,
+        };
         let (name, ihdr) = chunks.next().ok_or(Error::Truncated)?;
         if name != b"IHDR" {
             return Err(Error::Corrupt("the header is missing"));
@@ -103,7 +105,11 @@ impl<'a> Header<'a> {
             }
         }
         // The orientation may also come after the pixels.
-        exif = exif.or_else(|| chunks.find(|(name, _)| *name == b"eXIf").map(|(_, data)| data));
+        exif = exif.or_else(|| {
+            chunks
+                .find(|(name, _)| *name == b"eXIf")
+                .map(|(_, data)| data)
+        });
         header.orientation = exif.map(orientation).unwrap_or_default();
         Ok(header)
     }
@@ -120,13 +126,20 @@ impl<'a> Header<'a> {
             None => self.profile.and_then(|data| {
                 // A name, a zero byte, the compression method.
                 let name = data.iter().position(|&b| b == 0)?;
-                let profile = Inflate::new(data.get(name + 2..)?).ok()?.read_all(1 << 20).ok()?;
+                let profile = Inflate::new(data.get(name + 2..)?)
+                    .ok()?
+                    .read_all(1 << 20)
+                    .ok()?;
                 Convert::from_profile(&profile).map(Arc::new)
             }),
         };
         // Gray pixels with a profile for red, green and blue are not something the format allows.
         let convert = convert.filter(|_| self.color & 2 != 0);
-        Meta { orientation, convert, opaque: !self.has_alpha() }
+        Meta {
+            orientation,
+            convert,
+            opaque: !self.has_alpha(),
+        }
     }
 }
 
@@ -135,13 +148,21 @@ pub(crate) fn is_animated(bytes: &[u8]) -> bool {
 }
 
 fn count_frames(header: &Header<'_>) -> u32 {
-    header.body.clone().filter(|(name, data)| *name == b"fcTL" && data.len() == 26).count() as u32
+    header
+        .body
+        .clone()
+        .filter(|(name, data)| *name == b"fcTL" && data.len() == 26)
+        .count() as u32
 }
 
 pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
     let header = Header::read(bytes).ok()?;
     let (width, height) = header.orientation.turn((header.width, header.height));
-    let frames = if header.animated { count_frames(&header).max(1) } else { 1 };
+    let frames = if header.animated {
+        count_frames(&header).max(1)
+    } else {
+        1
+    };
     Some(Info {
         format: Format::Png,
         width,
@@ -155,9 +176,21 @@ pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
 pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
     let header = Header::read(bytes)?;
     check_size(header.width, header.height, options)?;
-    let data = join(header.body.clone().filter(|(name, _)| *name == b"IDAT").map(|(_, data)| data))?;
-    let sink = Sink::new(header.width, header.height, options, header.meta(header.orientation))?;
-    decode_pixels(&Expand::new(&header), (header.width, header.height), &data, sink)
+    let data = join(
+        header
+            .body
+            .clone()
+            .filter(|(name, _)| *name == b"IDAT")
+            .map(|(_, data)| data),
+    )?;
+    let meta = header.meta(header.orientation);
+    decode_pixels(
+        &Expand::new(&header),
+        (header.width, header.height),
+        &data,
+        options,
+        meta,
+    )
 }
 
 /// Puts the parts of a compressed stream together, without copying when there is one.
@@ -172,27 +205,34 @@ fn join<'a>(mut parts: impl Iterator<Item = &'a [u8]> + Clone) -> Result<Cow<'a,
     Ok(Cow::Owned(joined))
 }
 
-/// Decompresses the pixels of a picture or frame into the sink.
+/// Decompresses the pixels of a picture or frame.
 fn decode_pixels(
     expand: &Expand,
     (width, height): (u32, u32),
     data: &[u8],
-    mut sink: Sink,
+    options: &Options,
+    meta: Meta,
 ) -> Result<Pixels, Error> {
-    let mut inflate = Inflate::new(data)?;
     let bits = expand.bits_per_pixel();
+    // Two bits of a compressed stream give at most 258 bytes. So a tiny file cannot ask for a huge picture.
+    if u64::from(width) * u64::from(height) * u64::from(bits) / 8 > data.len() as u64 * (4 * 258) {
+        return Err(Error::Truncated);
+    }
+    let mut sink = Sink::new(width, height, options, meta)?;
+    let mut inflate = Inflate::new(data)?;
     let row_bytes = |width: u32| (u64::from(width) * u64::from(bits)).div_ceil(8) as usize;
     // One byte for the filter in front.
-    let mut row: Vec<u8> = crate::zeroed(row_bytes(width) + 1)?;
-    let mut above: Vec<u8> = crate::zeroed(row_bytes(width) + 1)?;
+    let mut stored: Vec<u8> = crate::zeroed(1 + row_bytes(width) + SPARE)?;
+    let mut row: Vec<u8> = crate::zeroed(row_bytes(width) + SPARE)?;
+    let mut above: Vec<u8> = crate::zeroed(row_bytes(width) + SPARE)?;
     let bytes_per_pixel = (bits as usize).div_ceil(8);
 
     if !expand.interlaced {
         let mut pixels: Vec<u8> = crate::zeroed(width as usize * 4)?;
         for _ in 0..height {
-            inflate.read(&mut row)?;
-            unfilter(&mut row, &above, bytes_per_pixel)?;
-            expand.row(&row[1..], &mut pixels);
+            inflate.read(&mut stored[..1 + row_bytes(width)])?;
+            unfilter(&stored, &above, &mut row, bytes_per_pixel)?;
+            expand.row(&row, &mut pixels);
             sink.row(&mut pixels);
             std::mem::swap(&mut row, &mut above);
         }
@@ -203,20 +243,33 @@ fn decode_pixels(
     let mut picture: Vec<[u8; 4]> = crate::zeroed(stride * height as usize)?;
     let mut pixels: Vec<u8> = crate::zeroed(stride * 4)?;
     // First column and row of each pass, and the distances between its columns and rows.
-    const PASSES: [(u32, u32, u32, u32); 7] =
-        [(0, 0, 8, 8), (4, 0, 8, 8), (0, 4, 4, 8), (2, 0, 4, 4), (0, 2, 2, 4), (1, 0, 2, 2), (0, 1, 1, 2)];
+    const PASSES: [(u32, u32, u32, u32); 7] = [
+        (0, 0, 8, 8),
+        (4, 0, 8, 8),
+        (0, 4, 4, 8),
+        (2, 0, 4, 4),
+        (0, 2, 2, 4),
+        (1, 0, 2, 2),
+        (0, 1, 1, 2),
+    ];
     for (x, y, dx, dy) in PASSES {
         let columns = width.saturating_sub(x).div_ceil(dx);
         if columns == 0 {
             continue;
         }
-        let len = row_bytes(columns) + 1;
+        let len = row_bytes(columns);
         above.fill(0);
         for y in (y..height).step_by(dy as usize) {
-            inflate.read(&mut row[..len])?;
-            unfilter(&mut row[..len], &above[..len], bytes_per_pixel)?;
+            inflate.read(&mut stored[..1 + len])?;
+            let end = len + SPARE;
+            unfilter(
+                &stored[..1 + end],
+                &above[..end],
+                &mut row[..end],
+                bytes_per_pixel,
+            )?;
             let part = &mut pixels[..columns as usize * 4];
-            expand.row(&row[1..len], part);
+            expand.row(&row[..len], part);
             let places = picture[y as usize * stride..][..stride][x as usize..].iter_mut();
             for (place, p) in places.step_by(dx as usize).zip(part.as_chunks::<4>().0) {
                 *place = *p;
@@ -243,16 +296,28 @@ pub(crate) struct Frames {
 impl Frames {
     pub fn new(bytes: &[u8]) -> Result<(Frames, Playback), Error> {
         let header = Header::read(bytes)?;
-        let plays = Chunks { rest: bytes.get(8..).unwrap_or(&[]) }
-            .find(|(name, _)| *name == b"acTL")
-            .and_then(|(_, data)| be32(data, 4))
-            .unwrap_or(0);
+        let plays = Chunks {
+            rest: bytes.get(8..).unwrap_or(&[]),
+        }
+        .find(|(name, _)| *name == b"acTL")
+        .and_then(|(_, data)| be32(data, 4))
+        .unwrap_or(0);
         let start = bytes.len() - header.body.rest.len();
         let size = (header.width, header.height);
         let meta = header.meta(Orientation::Normal);
-        let frames = Frames { start, at: start, size, expand: Expand::new(&header), meta };
-        let playback =
-            Playback { size, plays, frames: count_frames(&header), orientation: header.orientation };
+        let frames = Frames {
+            start,
+            at: start,
+            size,
+            expand: Expand::new(&header),
+            meta,
+        };
+        let playback = Playback {
+            size,
+            plays,
+            frames: count_frames(&header),
+            orientation: header.orientation,
+        };
         Ok((frames, playback))
     }
 
@@ -262,15 +327,23 @@ impl Frames {
 
     /// Decodes the next frame, or returns `None` after the last.
     pub fn next(&mut self, bytes: &[u8]) -> Result<Option<Patch>, Error> {
-        let mut chunks = Chunks { rest: bytes.get(self.at..).unwrap_or(&[]) };
-        let Some((_, control)) = chunks.find(|(name, data)| *name == b"fcTL" && data.len() == 26) else {
+        let mut chunks = Chunks {
+            rest: bytes.get(self.at..).unwrap_or(&[]),
+        };
+        let Some((_, control)) = chunks.find(|(name, data)| *name == b"fcTL" && data.len() == 26)
+        else {
             return Ok(None);
         };
         self.at = bytes.len() - chunks.rest.len();
         let field = |at| be32(control, at).unwrap_or(0);
         let (width, height, x, y) = (field(4), field(8), field(12), field(16));
-        let fits = |start: u32, len: u32, all: u32| start.checked_add(len).is_some_and(|end| end <= all);
-        if !fits(x, width, self.size.0) || !fits(y, height, self.size.1) || width == 0 || height == 0 {
+        let fits =
+            |start: u32, len: u32, all: u32| start.checked_add(len).is_some_and(|end| end <= all);
+        if !fits(x, width, self.size.0)
+            || !fits(y, height, self.size.1)
+            || width == 0
+            || height == 0
+        {
             return Err(Error::Corrupt("a frame lies outside the picture"));
         }
         let numerator = u32::from(be16(control, 20).unwrap_or(0));
@@ -278,14 +351,21 @@ impl Frames {
             None | Some(0) => 100,
             Some(d) => u32::from(d),
         };
-        let parts = chunks.take_while(|(name, _)| *name != b"fcTL").filter_map(|(name, data)| match name {
-            b"IDAT" => Some(data),
-            b"fdAT" => data.get(4..),
-            _ => None,
-        });
+        let parts = chunks
+            .take_while(|(name, _)| *name != b"fcTL")
+            .filter_map(|(name, data)| match name {
+                b"IDAT" => Some(data),
+                b"fdAT" => data.get(4..),
+                _ => None,
+            });
         let data = join(parts)?;
-        let sink = Sink::new(width, height, &Options::default(), self.meta.clone())?;
-        let pixels = decode_pixels(&self.expand, (width, height), &data, sink)?;
+        let pixels = decode_pixels(
+            &self.expand,
+            (width, height),
+            &data,
+            &Options::default(),
+            self.meta.clone(),
+        )?;
         Ok(Some(Patch {
             x,
             y,
@@ -296,7 +376,11 @@ impl Frames {
                 2 => Dispose::Restore,
                 _ => Dispose::Keep,
             },
-            blend: if control[25] == 1 { Blend::Over } else { Blend::Replace },
+            blend: if control[25] == 1 {
+                Blend::Over
+            } else {
+                Blend::Replace
+            },
         }))
     }
 }

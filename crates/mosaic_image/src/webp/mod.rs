@@ -30,7 +30,10 @@ impl<'a> Iterator for Chunks<'a> {
         let data = &self.rest[8..];
         let data = &data[..len.min(data.len())];
         // Chunks start at even positions.
-        self.rest = len.checked_add(8 + len % 2).and_then(|end| self.rest.get(end..)).unwrap_or(&[]);
+        self.rest = len
+            .checked_add(8 + len % 2)
+            .and_then(|end| self.rest.get(end..))
+            .unwrap_or(&[]);
         Some((name, data))
     }
 }
@@ -85,7 +88,10 @@ impl<'a> Picture<'a> {
         let opaque = self.lossless.is_none() && self.alpha.is_none();
         let mut sink = Sink::new(width, height, options, Meta { opaque, ..meta })?;
         if let Some(data) = self.lossy {
-            let alpha = self.alpha.map(|data| lossless::decode_alpha(data, width, height)).transpose()?;
+            let alpha = self
+                .alpha
+                .map(|data| lossless::decode_alpha(data, width, height))
+                .transpose()?;
             lossy::decode(data, alpha.as_deref(), &mut sink)?;
         } else if let Some(data) = self.lossless {
             lossless::decode(data, &mut sink)?;
@@ -107,11 +113,21 @@ struct File<'a> {
 
 impl<'a> File<'a> {
     fn read(bytes: &'a [u8]) -> Result<File<'a>, Error> {
-        let chunks = Chunks { rest: bytes.get(12..).ok_or(Error::Truncated)? };
+        let chunks = Chunks {
+            rest: bytes.get(12..).ok_or(Error::Truncated)?,
+        };
         let Some((b"VP8X", header)) = chunks.clone().next() else {
             let (width, height, has_alpha) = Picture::find(chunks.clone()).info()?;
             let orientation = Orientation::Normal;
-            return Ok(File { width, height, has_alpha, animated: false, orientation, profile: None, chunks });
+            return Ok(File {
+                width,
+                height,
+                has_alpha,
+                animated: false,
+                orientation,
+                profile: None,
+                chunks,
+            });
         };
         let flags = *header.first().ok_or(Error::Truncated)?;
         let mut file = File {
@@ -136,11 +152,18 @@ impl<'a> File<'a> {
 
     fn meta(&self, orientation: Orientation) -> Meta {
         let convert = self.profile.and_then(Convert::from_profile).map(Arc::new);
-        Meta { orientation, convert, opaque: false }
+        Meta {
+            orientation,
+            convert,
+            opaque: false,
+        }
     }
 
     fn frames(&self) -> u32 {
-        self.chunks.clone().filter(|(name, data)| *name == b"ANMF" && data.len() >= 16).count() as u32
+        self.chunks
+            .clone()
+            .filter(|(name, data)| *name == b"ANMF" && data.len() >= 16)
+            .count() as u32
     }
 }
 
@@ -151,7 +174,11 @@ pub(crate) fn is_animated(bytes: &[u8]) -> bool {
 pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
     let file = File::read(bytes).ok()?;
     let (width, height) = file.orientation.turn((file.width, file.height));
-    let frames = if file.animated { file.frames().max(1) } else { 1 };
+    let frames = if file.animated {
+        file.frames().max(1)
+    } else {
+        1
+    };
     Some(Info {
         format: Format::WebP,
         width,
@@ -187,7 +214,8 @@ impl Frames {
         let file = File::read(bytes)?;
         let size = (file.width, file.height);
         let plays = file.chunks.clone().find(|(name, _)| *name == b"ANIM");
-        let plays = plays.and_then(|(_, data)| Some(u16::from_le_bytes(*data.get(4..)?.first_chunk()?)));
+        let plays =
+            plays.and_then(|(_, data)| Some(u16::from_le_bytes(*data.get(4..)?.first_chunk()?)));
         let playback = Playback {
             size,
             plays: u32::from(plays.unwrap_or(0)),
@@ -195,7 +223,15 @@ impl Frames {
             orientation: file.orientation,
         };
         let start = bytes.len() - file.chunks.rest.len();
-        Ok((Frames { start, at: start, size, meta: file.meta(Orientation::Normal) }, playback))
+        Ok((
+            Frames {
+                start,
+                at: start,
+                size,
+                meta: file.meta(Orientation::Normal),
+            },
+            playback,
+        ))
     }
 
     pub fn rewind(&mut self) {
@@ -204,8 +240,11 @@ impl Frames {
 
     /// Decodes the next frame, or returns `None` after the last.
     pub fn next(&mut self, bytes: &[u8]) -> Result<Option<Patch>, Error> {
-        let mut chunks = Chunks { rest: bytes.get(self.at..).unwrap_or(&[]) };
-        let Some((_, data)) = chunks.find(|(name, data)| *name == b"ANMF" && data.len() >= 16) else {
+        let mut chunks = Chunks {
+            rest: bytes.get(self.at..).unwrap_or(&[]),
+        };
+        let Some((_, data)) = chunks.find(|(name, data)| *name == b"ANMF" && data.len() >= 16)
+        else {
             return Ok(None);
         };
         self.at = bytes.len() - chunks.rest.len();
@@ -221,8 +260,16 @@ impl Frames {
             y,
             pixels: picture.decode(&Options::default(), self.meta.clone())?,
             duration_ms: field(12),
-            dispose: if data[15] & 1 != 0 { Dispose::Clear } else { Dispose::Keep },
-            blend: if data[15] & 2 != 0 { Blend::Replace } else { Blend::Over },
+            dispose: if data[15] & 1 != 0 {
+                Dispose::Clear
+            } else {
+                Dispose::Keep
+            },
+            blend: if data[15] & 2 != 0 {
+                Blend::Replace
+            } else {
+                Blend::Over
+            },
         }))
     }
 }

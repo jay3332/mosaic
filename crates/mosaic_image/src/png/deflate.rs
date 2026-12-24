@@ -11,15 +11,27 @@ const BLOCK: usize = 24 * 1024;
 
 /// Compresses `data`.
 pub(super) fn compress(data: &[u8]) -> Vec<u8> {
-    let mut out = Writer { out: vec![0x78, 0x9c], buffer: 0, count: 0 };
-    let mut matches = Matches { data, head: vec![0; 1 << HASH_BITS], previous: vec![0; WINDOW] };
+    let mut out = Writer {
+        out: vec![0x78, 0x9c],
+        buffer: 0,
+        count: 0,
+    };
+    let mut matches = Matches {
+        data,
+        head: vec![0; 1 << HASH_BITS],
+        previous: vec![0; WINDOW],
+    };
     let mut block = Block::new();
     let mut at = 0;
     let mut start = 0;
     let mut found = matches.find(0, MIN_MATCH - 1);
     while at < data.len() {
         // A match is only used when the next position has no longer one.
-        let next = if found.0 < GOOD_ENOUGH { matches.find(at + 1, found.0) } else { (0, 0) };
+        let next = if found.0 < GOOD_ENOUGH {
+            matches.find(at + 1, found.0)
+        } else {
+            (0, 0)
+        };
         if found.0 >= MIN_MATCH && next.0 <= found.0 {
             block.copy(found.0, found.1);
             let end = at + found.0;
@@ -102,7 +114,11 @@ impl Matches<'_> {
             candidate = next;
         }
         // A short copy from far away takes more bits than its literals.
-        if best.0 == MIN_MATCH && best.1 > 8192 { (0, 0) } else { best }
+        if best.0 == MIN_MATCH && best.1 > 8192 {
+            (0, 0)
+        } else {
+            best
+        }
     }
 }
 
@@ -116,7 +132,11 @@ fn common_prefix(a: &[u8], b: &[u8]) -> usize {
         }
         len += 8;
     }
-    len + a[len..].iter().zip(&b[len..]).take_while(|(x, y)| x == y).count()
+    len + a[len..]
+        .iter()
+        .zip(&b[len..])
+        .take_while(|(x, y)| x == y)
+        .count()
 }
 
 /// Symbols that will be written with the same codes.
@@ -129,7 +149,11 @@ struct Block {
 
 impl Block {
     fn new() -> Block {
-        Block { symbols: Vec::with_capacity(BLOCK), lengths: [0; 286], distances: [0; 30] }
+        Block {
+            symbols: Vec::with_capacity(BLOCK),
+            lengths: [0; 286],
+            distances: [0; 30],
+        }
     }
 
     fn literal(&mut self, byte: u8) {
@@ -159,7 +183,11 @@ impl Block {
         let description = Description::new(&lengths, &distances);
         let cost = |lengths: &[u8], distances: &[u8]| {
             let sum = |counts: &[u32], lens: &[u8]| -> u32 {
-                counts.iter().zip(lens).map(|(n, len)| n * u32::from(*len)).sum()
+                counts
+                    .iter()
+                    .zip(lens)
+                    .map(|(n, len)| n * u32::from(*len))
+                    .sum()
             };
             sum(&self.lengths, lengths) + sum(&self.distances, distances) + extra
         };
@@ -218,7 +246,11 @@ fn write_stored(out: &mut Writer, data: &[u8], last: bool) {
 }
 
 fn length_extra(i: u32) -> u32 {
-    if i == 28 { 0 } else { (i / 4).saturating_sub(1) }
+    if i == 28 {
+        0
+    } else {
+        (i / 4).saturating_sub(1)
+    }
 }
 
 fn distance_extra(i: u32) -> u32 {
@@ -236,7 +268,10 @@ fn length_symbol(len: u32) -> (usize, u32) {
     }
     // Four symbols for each power of two.
     let extra = 29 - v.leading_zeros();
-    ((257 + 4 * extra + (v >> extra)) as usize, v & ((1 << extra) - 1))
+    (
+        (257 + 4 * extra + (v >> extra)) as usize,
+        v & ((1 << extra) - 1),
+    )
 }
 
 /// The symbol for a distance from 1, and its extra bits.
@@ -261,7 +296,9 @@ struct Description {
     bits: u32,
 }
 
-const ORDER: [u8; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+const ORDER: [u8; 19] = [
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+];
 
 fn repeat_extra(symbol: u8) -> u32 {
     match symbol {
@@ -275,9 +312,14 @@ fn repeat_extra(symbol: u8) -> u32 {
 impl Description {
     fn new(lengths: &[u8], distances: &[u8]) -> Description {
         let used = |lens: &[u8], least: usize| {
-            lens.iter().rposition(|&l| l > 0).map_or(least, |i| (i + 1).max(least))
+            lens.iter()
+                .rposition(|&l| l > 0)
+                .map_or(least, |i| (i + 1).max(least))
         };
-        let (lengths, distances) = (&lengths[..used(lengths, 257)], &distances[..used(distances, 1)]);
+        let (lengths, distances) = (
+            &lengths[..used(lengths, 257)],
+            &distances[..used(distances, 1)],
+        );
         let all: Vec<u8> = lengths.iter().chain(distances).copied().collect();
         let mut symbols = Vec::new();
         for run in all.chunk_by(|a, b| a == b) {
@@ -308,11 +350,24 @@ impl Description {
             counts[usize::from(*symbol)] += 1;
         }
         let lens = code_lengths(&counts, 7);
-        let count = ORDER.iter().rposition(|&i| lens[usize::from(i)] > 0).map_or(4, |i| (i + 1).max(4));
+        let count = ORDER
+            .iter()
+            .rposition(|&i| lens[usize::from(i)] > 0)
+            .map_or(4, |i| (i + 1).max(4));
         let bits = 14
             + 3 * count as u32
-            + symbols.iter().map(|(s, _)| u32::from(lens[usize::from(*s)]) + repeat_extra(*s)).sum::<u32>();
-        Description { lengths: lengths.len(), distances: distances.len(), symbols, lens, count, bits }
+            + symbols
+                .iter()
+                .map(|(s, _)| u32::from(lens[usize::from(*s)]) + repeat_extra(*s))
+                .sum::<u32>();
+        Description {
+            lengths: lengths.len(),
+            distances: distances.len(),
+            symbols,
+            lens,
+            count,
+            bits,
+        }
     }
 
     fn write(&self, out: &mut Writer) {
@@ -324,7 +379,10 @@ impl Description {
         }
         let codes = codes(&self.lens);
         for &(symbol, extra) in &self.symbols {
-            out.put(u32::from(codes[usize::from(symbol)]), u32::from(self.lens[usize::from(symbol)]));
+            out.put(
+                u32::from(codes[usize::from(symbol)]),
+                u32::from(self.lens[usize::from(symbol)]),
+            );
             out.put(u32::from(extra), repeat_extra(symbol));
         }
     }
@@ -341,7 +399,14 @@ fn code_lengths(counts: &[u32], limit: usize) -> Vec<u8> {
         }
         return lens;
     }
-    used.sort_by_key(|&i| (counts[i], i));
+    // Insertion sort, as there are at most 286. The one of the standard library takes 10 kB of code.
+    for i in 1..used.len() {
+        let mut at = i;
+        while at > 0 && counts[used[at - 1]] > counts[used[at]] {
+            used.swap(at - 1, at);
+            at -= 1;
+        }
+    }
 
     // Join the two rarest until one is left. Leaves come from the sorted list, and joined ones appear in order too.
     let leaves = used.len();
@@ -421,7 +486,8 @@ impl Writer {
         self.buffer |= u64::from(value) << self.count;
         self.count += bits;
         if self.count >= 32 {
-            self.out.extend_from_slice(&(self.buffer as u32).to_le_bytes());
+            self.out
+                .extend_from_slice(&(self.buffer as u32).to_le_bytes());
             self.buffer >>= 32;
             self.count -= 32;
         }
@@ -429,7 +495,8 @@ impl Writer {
 
     fn align(&mut self) {
         let bytes = self.buffer.to_le_bytes();
-        self.out.extend_from_slice(&bytes[..self.count.div_ceil(8) as usize]);
+        self.out
+            .extend_from_slice(&bytes[..self.count.div_ceil(8) as usize]);
         self.buffer = 0;
         self.count = 0;
     }

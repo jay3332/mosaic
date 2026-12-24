@@ -1,7 +1,7 @@
 //! Damaged and hostile files: whatever is in them, decoding comes back soon, without panic, and without using much memory.
 //!
 //! Changes the files of the test data at random. `MOSAIC_IMAGE_CASES` sets how many variants are tried, and
-//! `MOSAIC_IMAGE_SEED` which ones.
+//! `MOSAIC_IMAGE_SEED` which ones. `MOSAIC_IMAGE_FILES` selects files with a part of their name.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -85,12 +85,19 @@ type Files = Vec<(String, Vec<u8>)>;
 
 fn files() -> Files {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data");
+    // Like `svg-` or `.jpg`, to try only those.
+    let wanted = std::env::var("MOSAIC_IMAGE_FILES").unwrap_or_default();
     let mut files: Files = std::fs::read_dir(dir)
         .unwrap()
         .map(|entry| entry.unwrap().path())
         .filter(|path| !path.to_string_lossy().contains("expected"))
-        .map(|path| (path.file_name().unwrap().to_string_lossy().into_owned(), std::fs::read(path).unwrap()))
-        .filter(|(_, bytes)| probe(bytes).is_some())
+        .map(|path| {
+            (
+                path.file_name().unwrap().to_string_lossy().into_owned(),
+                std::fs::read(path).unwrap(),
+            )
+        })
+        .filter(|(name, bytes)| probe(bytes).is_some() && name.contains(&wanted))
         .collect();
     files.sort();
     files
@@ -100,13 +107,34 @@ fn files() -> Files {
 fn damage(bytes: &mut Vec<u8>, files: &Files, random: &mut Random) {
     for _ in 0..1 + random.below(4) {
         // Headers are small but matter most.
-        let len = if random.below(3) == 0 { bytes.len().min(64) } else { bytes.len() };
+        let len = if random.below(3) == 0 {
+            bytes.len().min(64)
+        } else {
+            bytes.len()
+        };
         if len == 0 {
             return;
         }
         let at = random.below(len);
         let run = 1 + random.below(16);
         let end = (at + run).min(bytes.len());
+        if bytes[0] == b'<' && random.below(2) == 0 {
+            // Another number, or a name from elsewhere.
+            const PARTS: [&[u8]; 12] = [
+                b"0", b"-1", b"1e9", b"-3e38", b"1e-30", b"77777", b"50%", b"9", b"#a", b"use",
+                b"mask", b"g",
+            ];
+            let is_part = |b: &u8| b.is_ascii_alphanumeric() || *b == b'.';
+            let Some(start) = bytes[at..].iter().position(is_part).map(|i| at + i) else {
+                continue;
+            };
+            let len = bytes[start..].iter().take_while(|b| is_part(b)).count();
+            bytes.splice(
+                start..start + len,
+                PARTS[random.below(PARTS.len())].iter().copied(),
+            );
+            continue;
+        }
         match random.below(10) {
             0..=2 => bytes[at] ^= 1 << random.below(8),
             3 => bytes[at] = random.next() as u8,
@@ -115,7 +143,13 @@ fn damage(bytes: &mut Vec<u8>, files: &Files, random: &mut Random) {
             6 => drop(bytes.drain(at..end)),
             7 => {
                 let copy: Vec<u8> = bytes[at..end].to_vec();
-                bytes.splice(at..at, copy.iter().cycle().take(copy.len() * (1 + random.below(8))).copied());
+                bytes.splice(
+                    at..at,
+                    copy.iter()
+                        .cycle()
+                        .take(copy.len() * (1 + random.below(8)))
+                        .copied(),
+                );
             }
             8 => {
                 // A part of another file.
@@ -141,15 +175,28 @@ fn damage(bytes: &mut Vec<u8>, files: &Files, random: &mut Random) {
 /// Tries everything there is with a file, and returns how much of it worked.
 fn try_all(bytes: &[u8], random: &mut Random) -> usize {
     let info = probe(bytes);
-    let mut options = Options { max_pixels: MAX_PIXELS, ..Options::default() };
+    let mut options = Options {
+        max_pixels: MAX_PIXELS,
+        ..Options::default()
+    };
     let full = decode(bytes, options);
     let mut worked = 0;
     if let Ok(pixels) = &full {
         let info = info.expect("a file that can be decoded has a header");
         assert_eq!((pixels.width, pixels.height), (info.width, info.height));
         assert!(u64::from(info.width) * u64::from(info.height) <= MAX_PIXELS);
-        assert_eq!(pixels.data.len(), (pixels.width * pixels.height * 4) as usize);
-        assert!(pixels.data.as_chunks::<4>().0.iter().all(|[r, g, b, a]| r <= a && g <= a && b <= a));
+        assert_eq!(
+            pixels.data.len(),
+            (pixels.width * pixels.height * 4) as usize
+        );
+        assert!(
+            pixels
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|[r, g, b, a]| r <= a && g <= a && b <= a)
+        );
         // The others can be wrong about it.
         if !info.has_alpha && matches!(info.format, Format::Png | Format::Jpeg) {
             assert!(pixels.is_opaque());
@@ -166,7 +213,11 @@ fn try_all(bytes: &[u8], random: &mut Random) -> usize {
     options.target = None;
     if let Ok(mut animation) = Animation::new(bytes, options) {
         for _ in 0..2 {
-            worked += animation.by_ref().take(FRAMES).filter(Result::is_ok).count();
+            worked += animation
+                .by_ref()
+                .take(FRAMES)
+                .filter(Result::is_ok)
+                .count();
             animation.rewind();
         }
     }
@@ -174,12 +225,18 @@ fn try_all(bytes: &[u8], random: &mut Random) -> usize {
 }
 
 fn number(name: &str, default: usize) -> usize {
-    std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default)
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(default)
 }
 
 #[test]
 fn damaged_files_do_no_harm() {
     let files = files();
+    if files.is_empty() {
+        return; // Every format is turned off.
+    }
     let cases = number("MOSAIC_IMAGE_CASES", 30_000);
     let first = number("MOSAIC_IMAGE_SEED", 0);
     let next = AtomicUsize::new(0);
@@ -210,8 +267,15 @@ fn damaged_files_do_no_harm() {
                 }));
                 assert!(result.is_ok(), "{name} with seed {seed}");
                 let limit = (64 * MAX_PIXELS as usize + 200 * bytes.len()).max(20 << 20);
-                assert!(memory < limit, "{name} with seed {seed} takes {memory} bytes");
-                assert!(start.elapsed().as_secs() < 20, "{name} with seed {seed} takes {:?}", start.elapsed());
+                assert!(
+                    memory < limit,
+                    "{name} with seed {seed} takes {memory} bytes"
+                );
+                assert!(
+                    start.elapsed().as_secs() < 20,
+                    "{name} with seed {seed} takes {:?}",
+                    start.elapsed()
+                );
                 slowest = slowest.max((start.elapsed(), seed));
                 largest = largest.max((memory, seed));
             }
@@ -224,9 +288,51 @@ fn damaged_files_do_no_harm() {
         }
     });
     let name = |seed: usize| &files[seed % files.len()].0;
-    println!("{cases} cases, {} pictures decoded", worked.load(Ordering::Relaxed));
-    println!("slowest: {:?} for {} with seed {}", slowest.0, name(slowest.1), slowest.1);
-    println!("most memory: {} for {} with seed {}", largest.0, name(largest.1), largest.1);
+    println!(
+        "{cases} cases, {} pictures decoded",
+        worked.load(Ordering::Relaxed)
+    );
+    println!(
+        "slowest: {:?} for {} with seed {}",
+        slowest.0,
+        name(slowest.1),
+        slowest.1
+    );
+    println!(
+        "most memory: {} for {} with seed {}",
+        largest.0,
+        name(largest.1),
+        largest.1
+    );
     // Otherwise the changes are too rough to test anything behind the headers.
     assert!(worked.load(Ordering::Relaxed) > cases / 2);
+}
+
+/// The same picture with another size in its header.
+#[cfg(feature = "png")]
+fn resized(interlaced: bool, width: u32, height: u32) -> Vec<u8> {
+    let pixels = mosaic_image::Pixels {
+        width: 4,
+        height: 4,
+        data: vec![255; 64],
+    };
+    let mut bytes = mosaic_image::encode_png(&pixels).unwrap();
+    bytes[16..20].copy_from_slice(&width.to_be_bytes());
+    bytes[20..24].copy_from_slice(&height.to_be_bytes());
+    bytes[28] = u8::from(interlaced);
+    bytes
+}
+
+#[cfg(feature = "png")]
+#[test]
+fn a_tiny_file_does_not_get_much_memory() {
+    assert!(decode(&resized(false, 4, 4), Options::default()).is_ok());
+    for interlaced in [false, true] {
+        let huge = resized(interlaced, 8000, 8000);
+        assert!(probe(&huge).is_some());
+        let mut result = None;
+        let memory = peak(|| result = Some(decode(&huge, Options::default())));
+        assert_eq!(result, Some(Err(mosaic_image::Error::Truncated)));
+        assert!(memory < 1 << 20, "{memory}");
+    }
 }

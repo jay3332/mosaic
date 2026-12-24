@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="48" viewBox="0 0 64 48" preserveAspectRatio="none">
+<defs><linearGradient id="a"><stop offset="0" stop-color="red"/><stop offset="50%" stop-color="#ff0"/>
+<stop offset="1" stop-color="blue" stop-opacity=".2"/></linearGradient>
+<linearGradient id="b" href="#a" x1="0" y1="0" x2="0.3" y2="0.5" spreadMethod="reflect"/>
+<linearGradient id="h"><stop stop-color="navy"/><stop offset=".3" stop-color="lime"/><stop offset="1" stop-color="navy"/>
+</linearGradient><linearGradient id="c" xlink:href="#h" gradientUnits="userSpaceOnUse" x1="44" y1="0" x2="50" y2="4"
+spreadMethod="repeat" gradientTransform="rotate(10)"/>
+<radialGradient id="d"><stop stop-color="white"/><stop offset="1" style="stop-color:darkblue"/></radialGradient>
+<radialGradient id="e" href="#d" cx=".5" cy=".4" r=".4" fx=".7" fy=".5"/>
+<radialGradient id="f" href="#d" gradientUnits="userSpaceOnUse" cx="54" cy="24" r="6" spreadMethod="reflect"/>
+<linearGradient id="g"><stop stop-color="tan"/></linearGradient></defs>
+<rect x="2" y="2" width="18" height="12" fill="url(#a)"/><rect x="22" y="2" width="18" height="12" fill="url(#b)"/>
+<rect x="42" y="2" width="20" height="12" fill="url(#c)"/><ellipse cx="11" cy="24" rx="9" ry="7" fill="url(#d)"/>
+<rect x="22" y="17" width="20" height="14" fill="url(#e)"/><rect x="44" y="17" width="19" height="14" fill="url(#f)"/>
+<path d="M4 40H30" stroke="url(#b)" stroke-width="6" fill="none"/>
+<circle cx="38" cy="40" r="5" fill="none" stroke="url(#a)" stroke-width="3"/>
+<rect x="46" y="35" width="7" height="10" fill="url(#g)"/><rect x="55" y="35" width="7" height="10" fill="url(#no) green"/>
+</svg>

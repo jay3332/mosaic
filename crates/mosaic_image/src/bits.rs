@@ -3,6 +3,7 @@
 use crate::Error;
 
 /// Reads bits, lowest first.
+#[derive(Clone, Copy)]
 pub(crate) struct Bits<'a> {
     data: &'a [u8],
     at: usize,
@@ -16,7 +17,13 @@ pub(crate) struct Bits<'a> {
 impl<'a> Bits<'a> {
     /// Starts at a byte of `data`.
     pub fn new(data: &'a [u8], at: usize) -> Bits<'a> {
-        Bits { data, at, buffer: 0, count: 0, missing: 0 }
+        Bits {
+            data,
+            at,
+            buffer: 0,
+            count: 0,
+            missing: 0,
+        }
     }
 
     /// Makes sure that there are at least 56 bits. Fails after bits behind the end were used.
@@ -28,12 +35,14 @@ impl<'a> Bits<'a> {
             self.count |= 56;
             return Ok(());
         }
-        self.refill_at_end()
+        // Works on a copy, as `self` could not stay in registers if this needed its address.
+        *self = self.refilled_at_end()?;
+        Ok(())
     }
 
     #[cold]
     #[inline(never)]
-    fn refill_at_end(&mut self) -> Result<(), Error> {
+    fn refilled_at_end(mut self) -> Result<Bits<'a>, Error> {
         while self.count < 56 {
             if let Some(&byte) = self.data.get(self.at) {
                 self.buffer |= u64::from(byte) << self.count;
@@ -47,7 +56,7 @@ impl<'a> Bits<'a> {
             }
             self.count += 8;
         }
-        Ok(())
+        Ok(self)
     }
 
     /// Takes up to 32 bits, which must be there.
@@ -87,7 +96,10 @@ impl<'a> Bits<'a> {
         // Bytes in the buffer were counted as read. Go back to the first unused one.
         let unused = (self.count / 8).saturating_sub(self.missing) as usize;
         let start = self.at.saturating_sub(unused);
-        let bytes = self.data.get(start..start + out.len()).ok_or(Error::Truncated)?;
+        let bytes = self
+            .data
+            .get(start..start + out.len())
+            .ok_or(Error::Truncated)?;
         out.copy_from_slice(bytes);
         *self = Bits::new(self.data, start + out.len());
         Ok(())
@@ -116,13 +128,21 @@ pub(crate) struct Table {
 
 impl Table {
     pub fn new(bits: u32) -> Table {
-        Table { bits, entries: Vec::new(), sorted: Vec::new() }
+        Table {
+            bits,
+            entries: Vec::new(),
+            sorted: Vec::new(),
+        }
     }
 
     /// The table for a code of a single symbol, which takes no bits.
     #[cfg(feature = "webp")]
     pub fn single(entry: u32) -> Table {
-        Table { bits: 0, entries: vec![entry], sorted: Vec::new() }
+        Table {
+            bits: 0,
+            entries: vec![entry],
+            sorted: Vec::new(),
+        }
     }
 
     /// Makes the table for a code given by its lengths, which are at most 15. `entry` says what a symbol means; 0 stands
@@ -172,7 +192,10 @@ impl Table {
                     value |= len;
                 }
                 if len <= self.bits {
-                    for e in self.entries[reversed..first_size].iter_mut().step_by(1 << len) {
+                    for e in self.entries[reversed..first_size]
+                        .iter_mut()
+                        .step_by(1 << len)
+                    {
                         *e = value;
                     }
                     continue;
@@ -187,7 +210,10 @@ impl Table {
                 let start = (self.entries[first] >> VALUE) as usize;
                 let size = 1 << (self.entries[first] >> EXTRA & 31);
                 let second = &mut self.entries[start..start + size];
-                for e in second[reversed >> self.bits..].iter_mut().step_by(1 << (len - self.bits)) {
+                for e in second[reversed >> self.bits..]
+                    .iter_mut()
+                    .step_by(1 << (len - self.bits))
+                {
                     *e = value;
                 }
             }
@@ -198,12 +224,52 @@ impl Table {
     /// The entry for the next bits, or an error when they are no code.
     #[inline(always)]
     pub fn find(&self, bits: u64) -> Result<u32, Error> {
-        let mut entry = self.entries[bits as usize & ((1 << self.bits) - 1)];
-        if entry & LONGER != 0 {
-            let index = (bits >> self.bits) as usize & ((1 << (entry >> EXTRA & 31)) - 1);
-            entry = self.entries[(entry >> VALUE) as usize + index];
-        }
-        if entry == 0 { Err(Error::Corrupt("the compressed data has an unknown code")) } else { Ok(entry) }
+        let entry = self.entries[bits as usize & ((1 << self.bits) - 1)];
+        find_longer(&self.entries, self.bits, entry, bits)
+    }
+
+    /// The same table for faster lookups. `N` is the number of entries in the first part.
+    #[cfg(feature = "png")]
+    pub fn fast<const N: usize>(&self) -> Option<FastTable<'_, N>> {
+        (self.entries.len() >= N).then_some(FastTable {
+            entries: &self.entries,
+        })
+    }
+}
+
+#[inline(always)]
+fn find_longer(entries: &[u32], first_bits: u32, mut entry: u32, bits: u64) -> Result<u32, Error> {
+    if entry & LONGER != 0 {
+        let index = (bits >> first_bits) as usize & ((1 << (entry >> EXTRA & 31)) - 1);
+        entry = entries[(entry >> VALUE) as usize + index];
+    }
+    if entry == 0 {
+        Err(Error::Corrupt("the compressed data has an unknown code"))
+    } else {
+        Ok(entry)
+    }
+}
+
+/// A [`Table`] of which the compiler knows the size.
+#[cfg(feature = "png")]
+#[derive(Clone, Copy)]
+pub(crate) struct FastTable<'a, const N: usize> {
+    /// At least `N` of them. A slice of that part would take another register.
+    entries: &'a [u32],
+}
+
+#[cfg(feature = "png")]
+impl<const N: usize> FastTable<'_, N> {
+    /// The entry in the first part of the table, which [`Self::longer`] has to check unless it is for a [`LITERAL`].
+    #[inline(always)]
+    pub fn first(&self, bits: u64) -> u32 {
+        self.entries[bits as usize & (N - 1)]
+    }
+
+    /// The entry for the next bits, given the one from [`Self::first`]. An error when they are no code.
+    #[inline(always)]
+    pub fn longer(&self, first: u32, bits: u64) -> Result<u32, Error> {
+        find_longer(self.entries, N.ilog2(), first, bits)
     }
 }
 
@@ -222,7 +288,9 @@ mod tests {
         let mut first = 0;
         for len in 1..16 {
             code = code << 1 | (bits >> (len - 1) & 1) as u32;
-            let of_len: Vec<usize> = (0..lens.len()).filter(|&i| u32::from(lens[i]) == len).collect();
+            let of_len: Vec<usize> = (0..lens.len())
+                .filter(|&i| u32::from(lens[i]) == len)
+                .collect();
             if code - first < of_len.len() as u32 {
                 return Some((of_len[(code - first) as usize] as u32, len));
             }
@@ -240,7 +308,11 @@ mod tests {
             let symbols = 2 + random.below(300);
             while lens.len() < symbols {
                 let longest = lens.len() - 1;
-                let i = if random.below(3) == 0 { longest } else { random.below(lens.len()) };
+                let i = if random.below(3) == 0 {
+                    longest
+                } else {
+                    random.below(lens.len())
+                };
                 if lens[i] < 15 {
                     lens[i] += 1;
                     let len = lens[i];
@@ -261,6 +333,11 @@ mod tests {
             for _ in 0..200 {
                 let bits = u64::from(random.next());
                 let entry = table.find(bits).unwrap();
+                #[cfg(feature = "png")]
+                if table.bits == 11 {
+                    let fast = table.fast::<2048>().unwrap();
+                    assert_eq!(fast.longer(fast.first(bits), bits), Ok(entry));
+                }
                 assert_eq!(Some((entry >> VALUE, entry & 31)), find_slowly(&lens, bits));
             }
         }
@@ -269,7 +346,10 @@ mod tests {
     #[test]
     fn wrong_codes_are_noticed() {
         let mut table = Table::new(4);
-        assert_eq!(table.build(&[1, 1, 1], literal), Err(Error::Corrupt("a code has too many symbols")));
+        assert_eq!(
+            table.build(&[1, 1, 1], literal),
+            Err(Error::Corrupt("a code has too many symbols"))
+        );
         assert_eq!(table.build(&[1, 2], literal), Ok(false));
         assert!(table.find(0b01).is_ok());
         assert!(table.find(0b11).is_err());

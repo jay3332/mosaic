@@ -13,17 +13,33 @@ pub fn encode_png(pixels: &Pixels) -> Result<Vec<u8>, Error> {
     if !pixels.is_valid() {
         return Err(Error::Corrupt("size and data of the pixels disagree"));
     }
-    let colors: Vec<[u8; 4]> = pixels.data.as_chunks().0.iter().map(|p| unpremultiply(*p)).collect();
+    let colors: Vec<[u8; 4]> = pixels
+        .data
+        .as_chunks()
+        .0
+        .iter()
+        .map(|p| unpremultiply(*p))
+        .collect();
     let opaque = colors.iter().all(|p| p[3] == 255);
     let gray = opaque && colors.iter().all(|p| p[0] == p[1] && p[1] == p[2]);
 
     let mut chunks = Vec::new();
     let (depth, kind, data) = match Palette::new(&colors) {
         // A palette pays off when there are few colors for the number of pixels.
-        Some(palette) if palette.colors.len() <= 16 || !gray && palette.colors.len() * 8 <= colors.len() => {
-            let rgb: Vec<u8> = palette.colors.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
+        Some(palette)
+            if palette.colors.len() <= 16 || !gray && palette.colors.len() * 8 <= colors.len() =>
+        {
+            let rgb: Vec<u8> = palette
+                .colors
+                .iter()
+                .flat_map(|c| [c[0], c[1], c[2]])
+                .collect();
             write_chunk(&mut chunks, b"PLTE", &rgb);
-            let clear = palette.colors.iter().take_while(|c| c[3] < 255).map(|c| c[3]);
+            let clear = palette
+                .colors
+                .iter()
+                .take_while(|c| c[3] < 255)
+                .map(|c| c[3]);
             let clear: Vec<u8> = clear.collect();
             if !clear.is_empty() {
                 write_chunk(&mut chunks, b"tRNS", &clear);
@@ -32,9 +48,21 @@ pub fn encode_png(pixels: &Pixels) -> Result<Vec<u8>, Error> {
             (depth, 3, data)
         }
         _ => {
-            let (kind, channels) = if gray { (0, 1) } else { (if opaque { 2 } else { 6 }, if opaque { 3 } else { 4 }) };
-            let samples: Vec<u8> = colors.iter().flat_map(|p| &p[..channels]).copied().collect();
-            (8, kind, filter(&samples, pixels.width as usize * channels, channels))
+            let (kind, channels) = if gray {
+                (0, 1)
+            } else {
+                (if opaque { 2 } else { 6 }, if opaque { 3 } else { 4 })
+            };
+            let samples: Vec<u8> = colors
+                .iter()
+                .flat_map(|p| &p[..channels])
+                .copied()
+                .collect();
+            (
+                8,
+                kind,
+                filter(&samples, pixels.width as usize * channels, channels),
+            )
         }
     };
 
@@ -68,7 +96,11 @@ fn crc32(data: &[u8]) -> u32 {
             let mut v = i as u32;
             let mut bit = 0;
             while bit < 8 {
-                v = if v & 1 == 1 { v >> 1 ^ 0xedb8_8320 } else { v >> 1 };
+                v = if v & 1 == 1 {
+                    v >> 1 ^ 0xedb8_8320
+                } else {
+                    v >> 1
+                };
                 bit += 1;
             }
             table[i] = v;
@@ -76,7 +108,9 @@ fn crc32(data: &[u8]) -> u32 {
         }
         table
     };
-    !data.iter().fold(!0, |crc, &b| TABLE[usize::from(crc as u8 ^ b)] ^ crc >> 8)
+    !data
+        .iter()
+        .fold(!0, |crc, &b| TABLE[usize::from(crc as u8 ^ b)] ^ crc >> 8)
 }
 
 /// The colors of a picture with at most 256 of them.
@@ -119,8 +153,9 @@ impl Palette {
             last = (p, Some(index));
             indices.push(index);
         }
-        let mut order: Vec<usize> = (0..colors.len()).collect();
-        order.sort_by_key(|&i| (colors[i][3] == 255, i));
+        let is_opaque = |i: &usize| colors[*i][3] == 255;
+        let mut order: Vec<usize> = (0..colors.len()).filter(|i| !is_opaque(i)).collect();
+        order.extend((0..colors.len()).filter(is_opaque));
         let mut places = [0u8; 256];
         for (place, &i) in order.iter().enumerate() {
             places[i] = place as u8;
@@ -128,7 +163,10 @@ impl Palette {
         for i in &mut indices {
             *i = places[usize::from(*i)];
         }
-        Some(Palette { colors: order.iter().map(|&i| colors[i]).collect(), indices })
+        Some(Palette {
+            colors: order.iter().map(|&i| colors[i]).collect(),
+            indices,
+        })
     }
 
     /// Bits per pixel, and the rows, each with a zero for "no filter" in front.
@@ -140,11 +178,15 @@ impl Palette {
             _ => 8,
         };
         let per_byte = 8 / depth;
-        let mut data = Vec::with_capacity(self.indices.len() / per_byte + self.indices.len() / width * 2);
+        let mut data =
+            Vec::with_capacity(self.indices.len() / per_byte + self.indices.len() / width * 2);
         for row in self.indices.chunks(width) {
             data.push(0);
             for group in row.chunks(per_byte) {
-                let bits = group.iter().enumerate().map(|(i, v)| v << (8 - depth - i * depth));
+                let bits = group
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| v << (8 - depth - i * depth));
                 data.push(bits.fold(0, |a, b| a | b));
             }
         }
@@ -178,9 +220,14 @@ fn filter(samples: &[u8], stride: usize, channels: usize) -> Vec<u8> {
             candidates[3][i] = row[i].wrapping_sub(average as u8);
         }
         for i in 0..stride {
-            candidates[4][i] = row[i].wrapping_sub(paeth(a[i], above[i], c[i]));
+            let predicted = paeth(i16::from(a[i]), i16::from(above[i]), i16::from(c[i]));
+            candidates[4][i] = row[i].wrapping_sub(predicted as u8);
         }
-        let size = |v: &[u8]| v.iter().map(|&b| u32::from((b as i8).unsigned_abs())).sum::<u32>();
+        let size = |v: &[u8]| {
+            v.iter()
+                .map(|&b| u32::from((b as i8).unsigned_abs()))
+                .sum::<u32>()
+        };
         let best = (0..5).min_by_key(|&i| size(&candidates[i])).unwrap_or(0);
         data.push(best as u8);
         data.extend_from_slice(&candidates[best]);
@@ -206,12 +253,17 @@ mod tests {
     #[test]
     fn compression_can_be_undone() {
         let mut random = Random::new(1);
-        for len in [0, 1, 2, 3, 4, 5, 100, 257, 258, 259, 1000, 32768, 65535, 65536, 200_000, 1_000_000] {
+        for len in [
+            0, 1, 2, 3, 4, 5, 100, 257, 258, 259, 1000, 32768, 65535, 65536, 200_000, 1_000_000,
+        ] {
             // From noise to long runs.
             for alphabet in [256, 40, 3, 1] {
                 let data: Vec<u8> = (0..len).map(|_| random.below(alphabet) as u8).collect();
                 let packed = round_trip(&data);
-                assert!(packed <= len + 11 + len / 16384 * 5, "{len} {alphabet}: {packed}");
+                assert!(
+                    packed <= len + 11 + len / 16384 * 5,
+                    "{len} {alphabet}: {packed}"
+                );
                 if alphabet == 1 && len >= 1000 {
                     assert!(packed <= 20 + len / 200, "{len}: {packed}");
                 }
@@ -219,7 +271,8 @@ mod tests {
             // Pieces of what came before.
             let mut data: Vec<u8> = vec![7; len.min(1)];
             while data.len() < len {
-                let from = random.below(data.len().min(40_000)) + data.len() - data.len().min(40_000);
+                let from =
+                    random.below(data.len().min(40_000)) + data.len() - data.len().min(40_000);
                 let n = (random.below(400) + 1).min(data.len() - from);
                 data.extend_from_within(from..from + n);
                 data.push(random.below(256) as u8);
@@ -265,12 +318,27 @@ mod tests {
                         p
                     })
                     .collect();
-                let pixels = Pixels { width: w, height: h, data };
+                let pixels = Pixels {
+                    width: w,
+                    height: h,
+                    data,
+                };
                 let file = encode_png(&pixels).unwrap();
-                assert_eq!(crate::decode(&file, crate::Options::default()).unwrap(), pixels, "{w} {h} {kind}");
+                assert_eq!(
+                    crate::decode(&file, crate::Options::default()).unwrap(),
+                    pixels,
+                    "{w} {h} {kind}"
+                );
             }
         }
-        assert!(encode_png(&Pixels { width: 2, height: 2, data: vec![0; 3] }).is_err());
+        assert!(
+            encode_png(&Pixels {
+                width: 2,
+                height: 2,
+                data: vec![0; 3]
+            })
+            .is_err()
+        );
         assert!(encode_png(&Pixels::default()).is_err());
     }
 

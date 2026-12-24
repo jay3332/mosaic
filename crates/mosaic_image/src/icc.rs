@@ -28,14 +28,20 @@ impl Convert {
         let count = u32_at(data, 128)?.min(200) as usize;
         let tag = |name: &[u8; 4]| {
             let entry = (0..count).find_map(|i| {
-                data.get(132 + i * 12..144 + i * 12).filter(|e| e.starts_with(name))
+                data.get(132 + i * 12..144 + i * 12)
+                    .filter(|e| e.starts_with(name))
             })?;
             let (at, len) = (u32_at(entry, 4)? as usize, u32_at(entry, 8)? as usize);
             data.get(at..at.checked_add(len)?)
         };
-        let mut convert = Convert { curves: [[0.0; 256]; 3], matrix: [[0.0; 3]; 3] };
+        let mut convert = Convert {
+            curves: [[0.0; 256]; 3],
+            matrix: [[0.0; 3]; 3],
+        };
         for (channel, (color, curve)) in
-            [(b"rXYZ", b"rTRC"), (b"gXYZ", b"gTRC"), (b"bXYZ", b"bTRC")].into_iter().enumerate()
+            [(b"rXYZ", b"rTRC"), (b"gXYZ", b"gTRC"), (b"bXYZ", b"bTRC")]
+                .into_iter()
+                .enumerate()
         {
             let xyz = tag(color)?;
             let xyz = [fixed(xyz, 8)?, fixed(xyz, 12)?, fixed(xyz, 16)?];
@@ -56,7 +62,10 @@ impl Convert {
             [-0.0420569, 1.0420571, 0.0],
             [-0.0196376, -0.0786361, 1.0982735],
         ];
-        Convert { curves: [curve; 3], matrix }
+        Convert {
+            curves: [curve; 3],
+            matrix,
+        }
     }
 
     /// Whether some typical color moves by more than rounding does.
@@ -88,7 +97,12 @@ impl Convert {
     #[inline]
     fn convert(&self, srgb: &crate::color::Srgb, color: [u8; 3]) -> [u8; 3] {
         let [r, g, b] = [0, 1, 2].map(|i| self.curves[i][usize::from(color[i])]);
-        self.matrix.map(|m| srgb.stored(m[0] * r + m[1] * g + m[2] * b))
+        let [x, y, z] = self.matrix;
+        let columns = [0, 1, 2].map(|i| [x[i], y[i], z[i], 0.0]);
+        let linear =
+            [0, 1, 2, 3].map(|i| columns[0][i] * r + columns[1][i] * g + columns[2][i] * b);
+        let [r, g, b, _] = srgb.stored(linear);
+        [r, g, b]
     }
 }
 
@@ -97,7 +111,11 @@ fn read_curve(tag: &[u8], table: &mut [f32; 256]) -> Option<()> {
     let set = |table: &mut [f32; 256], f: &dyn Fn(f64) -> f64| {
         for (i, v) in table.iter_mut().enumerate() {
             let y = f(i as f64 / 255.0);
-            *v = if y.is_finite() { y.clamp(0.0, 1.0) as f32 } else { 0.0 };
+            *v = if y.is_finite() {
+                y.clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            };
         }
     };
     match tag.get(..4)? {
@@ -187,8 +205,11 @@ mod tests {
         [0.3850649, 0.7168786, 0.0971045],
         [0.1430804, 0.0606169, 0.7141733],
     ];
-    const P3: [[f64; 3]; 3] =
-        [[0.51512, 0.24120, -0.00105], [0.29198, 0.69225, 0.04189], [0.15710, 0.06657, 0.78407]];
+    const P3: [[f64; 3]; 3] = [
+        [0.51512, 0.24120, -0.00105],
+        [0.29198, 0.69225, 0.04189],
+        [0.15710, 0.06657, 0.78407],
+    ];
 
     fn srgb_curve() -> Vec<u8> {
         let mut v = b"para\0\0\0\0\0\x03\0\0".to_vec();
@@ -207,21 +228,33 @@ mod tests {
     fn gamma_and_tables_are_read() {
         let gamma = b"curv\0\0\0\0\0\0\0\x01\x02\x33".to_vec();
         let c = Convert::from_profile(&profile(SRGB, &gamma)).unwrap();
-        assert!((f64::from(c.curves[1][128]) - (128.0f64 / 255.0).powf(563.0 / 256.0)).abs() < 1e-6);
+        assert!(
+            (f64::from(c.curves[1][128]) - (128.0f64 / 255.0).powf(563.0 / 256.0)).abs() < 1e-6
+        );
         let table = b"curv\0\0\0\0\0\0\0\x03\0\0\x40\0\xff\xff".to_vec();
         let c = Convert::from_profile(&profile(SRGB, &table)).unwrap();
         assert!((c.curves[0][255] - 1.0).abs() < 1e-6);
         assert!((c.curves[0][51] - 0.1).abs() < 1e-4);
     }
 
+    #[cfg(feature = "png")]
     #[test]
     fn display_p3_matches_its_profile() {
         let from_file = Convert::from_profile(&profile(P3, &srgb_curve())).unwrap();
-        for color in [[255, 0, 0, 9], [0, 255, 0, 9], [30, 60, 200, 9], [128, 128, 128, 9], [234, 51, 35, 9]] {
+        for color in [
+            [255, 0, 0, 9],
+            [0, 255, 0, 9],
+            [30, 60, 200, 9],
+            [128, 128, 128, 9],
+            [234, 51, 35, 9],
+        ] {
             let (mut a, mut b) = (color, color);
             from_file.apply(&mut a);
             Convert::display_p3().apply(&mut b);
-            assert!(a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1), "{color:?}: {a:?} {b:?}");
+            assert!(
+                a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 1),
+                "{color:?}: {a:?} {b:?}"
+            );
             assert_eq!(a[3], 9);
         }
         // White and gray stay what they are.

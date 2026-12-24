@@ -3,75 +3,106 @@
 use super::Header;
 use crate::{Error, be16};
 
-/// Undoes the filter named by the first byte of `row`. `above` is the row before it, or zeros.
-pub(super) fn unfilter(row: &mut [u8], above: &[u8], bytes_per_pixel: usize) -> Result<(), Error> {
-    let (Some((&mut filter, row)), Some((_, above))) = (row.split_first_mut(), above.split_first()) else {
+/// How many bytes each row must have in addition to those of its pixels.
+pub(super) const SPARE: usize = 1;
+
+/// Undoes the filter named by the first byte of `stored`. `above` is the row before it, or zeros. All of them must have
+/// [`SPARE`] bytes at the end, where the result has no meaning.
+pub(super) fn unfilter(
+    stored: &[u8],
+    above: &[u8],
+    row: &mut [u8],
+    bytes_per_pixel: usize,
+) -> Result<(), Error> {
+    let Some((&filter, stored)) = stored.split_first() else {
         return Ok(());
     };
     match (filter, bytes_per_pixel) {
-        (0, _) => {}
+        (0, _) => row.copy_from_slice(stored),
         (2, _) => {
-            for (v, up) in row.iter_mut().zip(above) {
-                *v = v.wrapping_add(*up);
+            for ((to, v), up) in row.iter_mut().zip(stored).zip(above) {
+                *to = v.wrapping_add(*up);
             }
         }
-        // A constant size lets the compiler keep a whole pixel in registers.
-        (1 | 3 | 4, 1) => unfilter_pixels::<1>(filter, row, above),
-        (1 | 3 | 4, 2) => unfilter_pixels::<2>(filter, row, above),
-        (1 | 3 | 4, 3) => unfilter_pixels::<3>(filter, row, above),
-        (1 | 3 | 4, 4) => unfilter_pixels::<4>(filter, row, above),
-        (1 | 3 | 4, 6) => unfilter_pixels::<6>(filter, row, above),
-        (1 | 3 | 4, _) => unfilter_pixels::<8>(filter, row, above),
+        // Constant sizes let the compiler use SIMD registers for whole pixels.
+        (1 | 3 | 4, 1) => unfilter_pixels::<1, 1>(filter, stored, above, row),
+        (1 | 3 | 4, 2) => unfilter_pixels::<2, 2>(filter, stored, above, row),
+        (1 | 3 | 4, 3) => unfilter_pixels::<3, 4>(filter, stored, above, row),
+        (1 | 3 | 4, 4) => unfilter_pixels::<4, 4>(filter, stored, above, row),
+        (1 | 3 | 4, 6) => unfilter_pixels::<6, 6>(filter, stored, above, row),
+        (1 | 3 | 4, _) => unfilter_pixels::<8, 8>(filter, stored, above, row),
         _ => return Err(Error::Corrupt("a row has an unknown filter")),
     }
     Ok(())
 }
 
-fn unfilter_pixels<const N: usize>(filter: u8, row: &mut [u8], above: &[u8]) {
-    let pixels = row.as_chunks_mut::<N>().0.iter_mut().zip(above.as_chunks::<N>().0);
-    let mut left = [0u8; N];
-    let mut corner = [0u8; N];
+/// For pixels of `N` bytes, of which `L` are computed at once. The next pixel overwrites what is too much.
+fn unfilter_pixels<const N: usize, const L: usize>(
+    filter: u8,
+    stored: &[u8],
+    above: &[u8],
+    row: &mut [u8],
+) {
     match filter {
-        1 => {
-            for (p, _) in pixels {
-                for i in 0..N {
-                    left[i] = left[i].wrapping_add(p[i]);
-                }
-                *p = left;
-            }
+        1 => add_predicted::<N, L>(stored, above, row, |left, _, _| left),
+        3 => add_predicted::<N, L>(stored, above, row, |left, up, _| (left + up) >> 1),
+        _ if L < 4 => add_predicted::<N, L>(stored, above, row, paeth),
+        _ => add_predicted::<N, L>(stored, above, row, paeth_simd),
+    }
+}
+
+/// Adds what `predict` makes of the values to the left, above, and above that to the left.
+#[inline(always)]
+fn add_predicted<const N: usize, const L: usize>(
+    stored: &[u8],
+    above: &[u8],
+    row: &mut [u8],
+    predict: impl Fn(i16, i16, i16) -> i16,
+) {
+    let mut left = [0i16; L];
+    let mut corner = [0i16; L];
+    let mut at = 0;
+    while let (Some(stored), Some(above), Some(row)) = (
+        stored.get(at..at + L),
+        above.get(at..at + L),
+        row.get_mut(at..at + L),
+    ) {
+        let mut v = [0i16; L];
+        let mut up = [0i16; L];
+        for i in 0..L {
+            v[i] = i16::from(stored[i]);
+            up[i] = i16::from(above[i]);
         }
-        3 => {
-            for (p, up) in pixels {
-                for i in 0..N {
-                    let average = (u16::from(left[i]) + u16::from(up[i])) >> 1;
-                    left[i] = p[i].wrapping_add(average as u8);
-                }
-                *p = left;
-            }
+        for i in 0..L {
+            left[i] = (v[i] + predict(left[i], up[i], corner[i])) & 0xff;
         }
-        _ => {
-            for (p, up) in pixels {
-                for i in 0..N {
-                    left[i] = p[i].wrapping_add(paeth(left[i], up[i], corner[i]));
-                }
-                *p = left;
-                corner = *up;
-            }
+        for i in 0..L {
+            row[i] = left[i] as u8;
         }
+        corner = up;
+        at += N;
     }
 }
 
 /// Whichever of the three neighbors is nearest to `left + up - corner`.
-#[inline]
-pub(super) fn paeth(left: u8, up: u8, corner: u8) -> u8 {
-    let (a, b, c) = (i16::from(left), i16::from(up), i16::from(corner));
-    let (pa, pb) = (b - c, a - c);
-    let pc = (pa + pb).abs();
-    let (pa, pb) = (pa.abs(), pb.abs());
-    // Selects without branches, which would be mispredicted all the time.
-    let best = if pb < pa { b } else { a };
-    let distance = pa.min(pb);
-    (if pc < distance { c } else { best }) as u8
+#[inline(always)]
+pub(super) fn paeth(left: i16, up: i16, corner: i16) -> i16 {
+    let (low, high) = (left.min(up), left.max(up));
+    // Comparing the three distances comes down to this. The larger the corner is, the smaller is the prediction.
+    let turn = 3 * corner - (left + up);
+    let best = if high <= turn { low } else { corner };
+    if turn <= low { high } else { best }
+}
+
+/// The same as [`paeth`]. Every pixel waits for the one on its left, so here as little as possible depends on that, though
+/// it takes more steps in total.
+#[inline(always)]
+fn paeth_simd(left: i16, up: i16, corner: i16) -> i16 {
+    let turn = 3 * corner - up;
+    let low = (turn >> 1).min(turn - up);
+    let high = ((turn + 1) >> 1).max(turn - up);
+    let best = if left <= low { left.min(up) } else { corner };
+    if left >= high { left.max(up) } else { best }
 }
 
 /// Turns stored samples into RGBA.
@@ -105,7 +136,10 @@ impl Expand {
                 colors = Some(table);
             }
             0 => {
-                key = header.transparency.and_then(|t| be16(t, 0)).map(|gray| [gray; 3]);
+                key = header
+                    .transparency
+                    .and_then(|t| be16(t, 0))
+                    .map(|gray| [gray; 3]);
                 if depth <= 8 {
                     let largest = (1u32 << depth) - 1;
                     let mut table = Box::new([[0; 4]; 256]);
@@ -126,7 +160,13 @@ impl Expand {
             }
             _ => {}
         }
-        Expand { depth, channels, interlaced: header.interlaced, colors, key }
+        Expand {
+            depth,
+            channels,
+            interlaced: header.interlaced,
+            colors,
+            key,
+        }
     }
 
     pub fn bits_per_pixel(&self) -> u32 {
@@ -215,6 +255,7 @@ fn narrow(v: u16) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::test_util::Random;
 
     #[test]
     fn narrow_rounds_to_nearest() {
@@ -224,12 +265,51 @@ mod tests {
     }
 
     #[test]
+    fn filters_are_undone() {
+        let mut random = Random::new(3);
+        for bytes_per_pixel in [1, 2, 3, 4, 6, 8] {
+            for pixels in 1..12 {
+                let len = pixels * bytes_per_pixel;
+                let [row, above] = [(); 2].map(|()| {
+                    (0..len)
+                        .map(|_| random.below(256) as u8)
+                        .collect::<Vec<_>>()
+                });
+                for filter in 0..5 {
+                    let mut stored = vec![filter];
+                    for i in 0..len {
+                        let [left, corner] = [&row, &above].map(|r| {
+                            i16::from(if i < bytes_per_pixel {
+                                0
+                            } else {
+                                r[i - bytes_per_pixel]
+                            })
+                        });
+                        let up = i16::from(above[i]);
+                        let predicted = [0, left, up, (left + up) / 2, paeth(left, up, corner)]
+                            [usize::from(filter)];
+                        stored.push(row[i].wrapping_sub(predicted as u8));
+                    }
+                    stored.extend([9; SPARE]);
+                    let above: Vec<u8> = above.iter().copied().chain([7; SPARE]).collect();
+                    let mut result = vec![0; len + SPARE];
+                    unfilter(&stored, &above, &mut result, bytes_per_pixel).unwrap();
+                    assert_eq!(
+                        result[..len],
+                        row,
+                        "filter {filter}, {pixels} times {bytes_per_pixel}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
     fn paeth_is_the_one_of_the_standard() {
-        for a in (0..=255u8).step_by(5) {
-            for b in (0..=255u8).step_by(3) {
-                for c in 0..=255u8 {
-                    let p = i32::from(a) + i32::from(b) - i32::from(c);
-                    let [pa, pb, pc] = [a, b, c].map(|v| (p - i32::from(v)).abs());
+        for a in (0..=255i16).step_by(5) {
+            for b in (0..=255).step_by(3) {
+                for c in 0..=255 {
+                    let [pa, pb, pc] = [a, b, c].map(|v| (a + b - c - v).abs());
                     let expected = if pa <= pb && pa <= pc {
                         a
                     } else if pb <= pc {
@@ -238,6 +318,7 @@ mod tests {
                         c
                     };
                     assert_eq!(paeth(a, b, c), expected, "{a} {b} {c}");
+                    assert_eq!(paeth_simd(a, b, c), expected, "{a} {b} {c}");
                 }
             }
         }

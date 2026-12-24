@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="48" viewBox="0 0 64 48" preserveAspectRatio="none">
+<defs><g id="a"><rect width="8" height="6"/><circle cx="9" cy="6" r="3" fill="white" stroke="inherit"/></g>
+<symbol id="s" viewBox="0 0 10 10"><circle cx="5" cy="5" r="6" fill="gray"/><path d="M0 0L10 10" stroke="red"/></symbol>
+<g id="loop"><use href="#loop"/><rect x="50" y="2" width="4" height="4"/></g></defs>
+<use href="#a" x="3" y="3" fill="royalblue" stroke="black"/>
+<use xlink:href="#a" transform="translate(20 4) scale(1.5)" fill="orchid"/>
+<use href="#s" x="4" y="24" width="20" height="16"/><use href="#s" x="28" y="24" width="8" height="20" overflow="visible"/>
+<svg x="40" y="20" width="20" height="24" viewBox="0 0 30 20" preserveAspectRatio="xMinYMax slice">
+<rect width="30" height="20" fill="khaki"/><circle cx="10" cy="10" r="9" fill="maroon"/></svg>
+<switch><foreignObject/><rect x="60" y="2" width="3" height="3" fill="red"/><rect x="60" y="8" width="3" height="3"/></switch>
+</svg>

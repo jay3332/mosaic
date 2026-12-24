@@ -16,22 +16,33 @@ pub(super) fn size(data: &[u8]) -> Result<(u32, u32, bool), Error> {
     let header: &[u8; 5] = data.first_chunk().ok_or(Error::Truncated)?;
     let bits = u32::from_le_bytes([header[1], header[2], header[3], header[4]]);
     if header[0] != 0x2f || bits >> 29 != 0 {
-        return Err(Error::Corrupt("the header of the lossless picture is wrong"));
+        return Err(Error::Corrupt(
+            "the header of the lossless picture is wrong",
+        ));
     }
-    Ok(((bits & 0x3fff) + 1, (bits >> 14 & 0x3fff) + 1, bits >> 28 & 1 != 0))
+    Ok((
+        (bits & 0x3fff) + 1,
+        (bits >> 14 & 0x3fff) + 1,
+        bits >> 28 & 1 != 0,
+    ))
 }
 
 /// Decodes a picture into the sink.
 pub(super) fn decode(data: &[u8], sink: &mut Sink) -> Result<(), Error> {
     let (width, height, _) = size(data)?;
     let mut bytes = crate::zeroed(width as usize * 4)?;
-    decode_rows(&mut Bits::new(data, 5), width as usize, height as usize, &mut |row| {
-        for (out, p) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(row) {
-            let [a, r, g, b] = p.to_be_bytes();
-            *out = [r, g, b, a];
-        }
-        sink.row(&mut bytes);
-    })
+    decode_rows(
+        &mut Bits::new(data, 5),
+        width as usize,
+        height as usize,
+        &mut |row| {
+            for (out, p) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(row) {
+                let [a, r, g, b] = p.to_be_bytes();
+                *out = [r, g, b, a];
+            }
+            sink.row(&mut bytes);
+        },
+    )
 }
 
 /// Decodes the transparency of a lossy picture, a byte per pixel.
@@ -44,7 +55,11 @@ pub(super) fn decode_alpha(data: &[u8], width: u32, height: u32) -> Result<Vec<u
         1 => decode_rows(&mut Bits::new(data, 0), width, height, &mut |row| {
             alpha.extend(row.iter().map(|p| (p >> 8) as u8));
         })?,
-        _ => return Err(Error::Corrupt("the transparency is compressed in an unknown way")),
+        _ => {
+            return Err(Error::Corrupt(
+                "the transparency is compressed in an unknown way",
+            ));
+        }
     }
     // Each value is stored as the difference to a prediction from its neighbors.
     let kind = header >> 2 & 3;
@@ -86,13 +101,21 @@ fn add_up(mut last: u8, row: &mut [u8]) {
 /// One of the changes that make pixels easier to compress. The tiles are squares of `1 << bits` pixels.
 enum Transform {
     /// Pixels are differences to a prediction. Each tile has a way to predict.
-    Predict { bits: u32, tiles: Vec<Pixel>, above: Vec<Pixel> },
+    Predict {
+        bits: u32,
+        tiles: Vec<Pixel>,
+        above: Vec<Pixel>,
+    },
     /// Red and blue are differences to a part of the other colors. Each tile has three factors.
     CrossColor { bits: u32, tiles: Vec<Pixel> },
     /// Red and blue are differences to green.
     SubtractGreen,
     /// Pixels are indices, several in one if there are few colors. `bits` is how often the row has been halved.
-    Palette { bits: u32, width: usize, colors: Vec<Pixel> },
+    Palette {
+        bits: u32,
+        width: usize,
+        colors: Vec<Pixel>,
+    },
 }
 
 /// Decodes everything behind the header, and hands out the rows from top to bottom.
@@ -117,9 +140,14 @@ fn decode_rows(
         transforms.push(match kind {
             0 | 1 => {
                 let size = bits.take(3) + 2;
-                let tiles = decode_stream(bits, tiles(stored_width, size), tiles(height, size), false)?;
+                let tiles =
+                    decode_stream(bits, tiles(stored_width, size), tiles(height, size), false)?;
                 if kind == 0 {
-                    Transform::Predict { bits: size, tiles, above: crate::zeroed(stored_width)? }
+                    Transform::Predict {
+                        bits: size,
+                        tiles,
+                        above: crate::zeroed(stored_width)?,
+                    }
                 } else {
                     Transform::CrossColor { bits: size, tiles }
                 }
@@ -131,8 +159,15 @@ fn decode_rows(
                 for i in 1..colors.len() {
                     colors[i] = add(colors[i], colors[i - 1]);
                 }
-                let bits = [(2, 3), (4, 2), (16, 1)].iter().find(|(n, _)| count <= *n).map_or(0, |(_, bits)| *bits);
-                let palette = Transform::Palette { bits, width: stored_width, colors };
+                let bits = [(2, 3), (4, 2), (16, 1)]
+                    .iter()
+                    .find(|(n, _)| count <= *n)
+                    .map_or(0, |(_, bits)| *bits);
+                let palette = Transform::Palette {
+                    bits,
+                    width: stored_width,
+                    colors,
+                };
                 stored_width = tiles(stored_width, bits);
                 palette
             }
@@ -147,12 +182,19 @@ fn decode_rows(
         row.extend_from_slice(stored);
         for transform in transforms.iter_mut().rev() {
             match transform {
-                Transform::Predict { bits, tiles: modes, above } => {
+                Transform::Predict {
+                    bits,
+                    tiles: modes,
+                    above,
+                } => {
                     let modes = &modes[(y >> *bits) * tiles(row.len(), *bits)..];
                     predict_row(&mut row, above, modes, *bits, y == 0);
                     above.copy_from_slice(&row);
                 }
-                Transform::CrossColor { bits, tiles: factors } => {
+                Transform::CrossColor {
+                    bits,
+                    tiles: factors,
+                } => {
                     let factors = &factors[(y >> *bits) * tiles(row.len(), *bits)..];
                     for (row, factors) in row.chunks_mut(1 << *bits).zip(factors) {
                         add_cross_color(row, *factors);
@@ -164,7 +206,11 @@ fn decode_rows(
                         *p = add(*p, green << 16 | green);
                     }
                 }
-                Transform::Palette { bits, width, colors } => {
+                Transform::Palette {
+                    bits,
+                    width,
+                    colors,
+                } => {
                     std::mem::swap(&mut row, &mut indices);
                     row.clear();
                     // An index takes 8, 4, 2 or 1 bits, and the first one is in the lowest bits.
@@ -211,9 +257,17 @@ fn per_channel(f: impl Fn(usize) -> i32) -> Pixel {
 #[inline(always)]
 fn select(left: Pixel, up: Pixel, corner: Pixel) -> Pixel {
     let distance = |a: Pixel, b: Pixel| -> u32 {
-        a.to_be_bytes().into_iter().zip(b.to_be_bytes()).map(|(a, b)| u32::from(a.abs_diff(b))).sum()
+        a.to_be_bytes()
+            .into_iter()
+            .zip(b.to_be_bytes())
+            .map(|(a, b)| u32::from(a.abs_diff(b)))
+            .sum()
     };
-    if distance(up, corner) < distance(left, corner) { left } else { up }
+    if distance(up, corner) < distance(left, corner) {
+        left
+    } else {
+        up
+    }
 }
 
 fn predict_row(row: &mut [Pixel], above: &[Pixel], modes: &[Pixel], bits: u32, is_first: bool) {
@@ -253,7 +307,9 @@ fn predict_row(row: &mut [Pixel], above: &[Pixel], modes: &[Pixel], bits: u32, i
             7 => pixels.predict(|left, up, _, _| average(left, up)),
             8 => pixels.predict(|_, up, corner, _| average(corner, up)),
             9 => pixels.predict(|_, up, _, right| average(up, right)),
-            10 => pixels.predict(|left, up, corner, right| average(average(left, corner), average(up, right))),
+            10 => pixels.predict(|left, up, corner, right| {
+                average(average(left, corner), average(up, right))
+            }),
             11 => pixels.predict(|left, up, corner, _| select(left, up, corner)),
             12 => pixels.predict(|left, up, corner, _| {
                 let [l, u, c] = [left, up, corner].map(u32::to_be_bytes);
@@ -285,7 +341,13 @@ impl Span<'_> {
     fn predict(self, f: impl Fn(Pixel, Pixel, Pixel, Pixel) -> Pixel) -> Pixel {
         let mut left = self.left;
         let right = self.above[1..].iter().chain(std::iter::once(&self.after));
-        for (((p, up), corner), right) in self.pixels.iter_mut().zip(self.above).zip(self.corners).zip(right) {
+        for (((p, up), corner), right) in self
+            .pixels
+            .iter_mut()
+            .zip(self.above)
+            .zip(self.corners)
+            .zip(right)
+        {
             left = add(*p, f(left, *up, *corner, *right));
             *p = left;
         }
@@ -294,12 +356,15 @@ impl Span<'_> {
 }
 
 fn add_cross_color(row: &mut [Pixel], factors: Pixel) {
-    let [_, red_to_blue, green_to_blue, green_to_red] = factors.to_be_bytes().map(|b| i32::from(b as i8));
+    let [_, red_to_blue, green_to_blue, green_to_red] =
+        factors.to_be_bytes().map(|b| i32::from(b as i8));
     for p in row {
         let [a, r, g, b] = p.to_be_bytes();
         let part = |factor: i32, color: u8| (factor * i32::from(color as i8)) >> 5;
         let r = r.wrapping_add(part(green_to_red, g) as u8);
-        let b = b.wrapping_add(part(green_to_blue, g) as u8).wrapping_add(part(red_to_blue, r) as u8);
+        let b = b
+            .wrapping_add(part(green_to_blue, g) as u8)
+            .wrapping_add(part(red_to_blue, r) as u8);
         *p = u32::from_be_bytes([a, r, g, b]);
     }
 }
@@ -325,7 +390,9 @@ fn literal(symbol: u32) -> u32 {
 
 /// Reads one code.
 fn read_code(bits: &mut Bits<'_>, symbols: usize) -> Result<Table, Error> {
-    const ORDER: [u8; 19] = [17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+    const ORDER: [u8; 19] = [
+        17, 18, 0, 1, 2, 3, 4, 5, 16, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
+    ];
     const WRONG: Error = Error::Corrupt("the code lengths are wrong");
     let mut lens = vec![0u8; symbols];
     bits.refill()?;
@@ -410,7 +477,12 @@ impl Cache {
 
 /// Decodes a rectangle of pixels, or of numbers that are stored like pixels. Only the picture itself (`is_picture`) can have
 /// different codes in different tiles.
-fn decode_stream(bits: &mut Bits<'_>, width: usize, height: usize, is_picture: bool) -> Result<Vec<Pixel>, Error> {
+fn decode_stream(
+    bits: &mut Bits<'_>,
+    width: usize,
+    height: usize,
+    is_picture: bool,
+) -> Result<Vec<Pixel>, Error> {
     bits.refill()?;
     let mut cache = None;
     if bits.take(1) == 1 {
@@ -418,14 +490,22 @@ fn decode_stream(bits: &mut Bits<'_>, width: usize, height: usize, is_picture: b
         if !(1..=11).contains(&size) {
             return Err(Error::Corrupt("the size of the color cache is wrong"));
         }
-        cache = Some(Cache { colors: vec![0; 1 << size], bits: size });
+        cache = Some(Cache {
+            colors: vec![0; 1 << size],
+            bits: size,
+        });
     }
     // Which codes each tile uses, and how large tiles are.
     let mut groups = Vec::new();
     let mut tile_bits = 0;
     if is_picture && bits.take(1) == 1 {
         tile_bits = bits.take(3) + 2;
-        groups = decode_stream(bits, tiles(width, tile_bits), tiles(height, tile_bits), false)?;
+        groups = decode_stream(
+            bits,
+            tiles(width, tile_bits),
+            tiles(height, tile_bits),
+            false,
+        )?;
         groups.iter_mut().for_each(|p| *p = *p >> 8 & 0xffff);
     }
     let count = groups.iter().max().map_or(1, |max| max + 1);
@@ -441,7 +521,10 @@ fn decode_stream(bits: &mut Bits<'_>, width: usize, height: usize, is_picture: b
             distance: read_code(bits, 40)?,
         };
         // A small file can describe very many large codes.
-        entries += [&group.green, &group.red, &group.blue, &group.alpha].map(|t| t.entries.len()).iter().sum::<usize>();
+        entries += [&group.green, &group.red, &group.blue, &group.alpha]
+            .map(|t| t.entries.len())
+            .iter()
+            .sum::<usize>();
         if entries > MAX_ENTRIES {
             return Err(Error::TooLarge);
         }
@@ -461,7 +544,11 @@ fn decode_stream(bits: &mut Bits<'_>, width: usize, height: usize, is_picture: b
             current = &codes[group as usize];
         }
         // Up to here the same codes are used.
-        let end = if groups.is_empty() { len } else { at + ((x | ((1 << tile_bits) - 1)) + 1).min(width) - x };
+        let end = if groups.is_empty() {
+            len
+        } else {
+            at + ((x | ((1 << tile_bits) - 1)) + 1).min(width) - x
+        };
         let mut done = at;
         while done < end {
             bits.refill()?;
@@ -478,7 +565,8 @@ fn decode_stream(bits: &mut Bits<'_>, width: usize, height: usize, is_picture: b
                 }
                 let alpha = current.alpha.find(bits.peek())?;
                 bits.skip(alpha);
-                let color = (alpha >> VALUE) << 24 | (red >> VALUE) << 16 | symbol << 8 | blue >> VALUE;
+                let color =
+                    (alpha >> VALUE) << 24 | (red >> VALUE) << 16 | symbol << 8 | blue >> VALUE;
                 pixels[done] = color;
                 if let Some(cache) = &mut cache {
                     cache.insert(color);
@@ -504,13 +592,20 @@ fn decode_stream(bits: &mut Bits<'_>, width: usize, height: usize, is_picture: b
                     }
                 }
                 if let Some(cache) = &mut cache {
-                    pixels[done..done + len].iter().for_each(|p| cache.insert(*p));
+                    pixels[done..done + len]
+                        .iter()
+                        .for_each(|p| cache.insert(*p));
                 }
                 done += len;
             } else {
                 let index = (symbol - 256) as usize - LENGTHS;
-                let cache = cache.as_mut().ok_or(Error::Corrupt("the color cache is missing"))?;
-                let color = *cache.colors.get(index).ok_or(Error::Corrupt("the color cache is too small"))?;
+                let cache = cache
+                    .as_mut()
+                    .ok_or(Error::Corrupt("the color cache is missing"))?;
+                let color = *cache
+                    .colors
+                    .get(index)
+                    .ok_or(Error::Corrupt("the color cache is too small"))?;
                 pixels[done] = color;
                 cache.insert(color);
                 done += 1;
@@ -539,13 +634,14 @@ fn read_number(bits: &mut Bits<'_>, symbol: u32) -> u32 {
 fn plane_distance(number: u32, width: usize) -> usize {
     /// Rows up, and eight minus the columns to the left.
     const NEAR: [u8; 120] = [
-        0x18, 0x07, 0x17, 0x19, 0x28, 0x06, 0x27, 0x29, 0x16, 0x1a, 0x26, 0x2a, 0x38, 0x05, 0x37, 0x39, 0x15, 0x1b,
-        0x36, 0x3a, 0x25, 0x2b, 0x48, 0x04, 0x47, 0x49, 0x14, 0x1c, 0x35, 0x3b, 0x46, 0x4a, 0x24, 0x2c, 0x58, 0x45,
-        0x4b, 0x34, 0x3c, 0x03, 0x57, 0x59, 0x13, 0x1d, 0x56, 0x5a, 0x23, 0x2d, 0x44, 0x4c, 0x55, 0x5b, 0x33, 0x3d,
-        0x68, 0x02, 0x67, 0x69, 0x12, 0x1e, 0x66, 0x6a, 0x22, 0x2e, 0x54, 0x5c, 0x43, 0x4d, 0x65, 0x6b, 0x32, 0x3e,
-        0x78, 0x01, 0x77, 0x79, 0x53, 0x5d, 0x11, 0x1f, 0x64, 0x6c, 0x42, 0x4e, 0x76, 0x7a, 0x21, 0x2f, 0x75, 0x7b,
-        0x31, 0x3f, 0x63, 0x6d, 0x52, 0x5e, 0x00, 0x74, 0x7c, 0x41, 0x4f, 0x10, 0x20, 0x62, 0x6e, 0x30, 0x73, 0x7d,
-        0x51, 0x5f, 0x40, 0x72, 0x7e, 0x61, 0x6f, 0x50, 0x71, 0x7f, 0x60, 0x70,
+        0x18, 0x07, 0x17, 0x19, 0x28, 0x06, 0x27, 0x29, 0x16, 0x1a, 0x26, 0x2a, 0x38, 0x05, 0x37,
+        0x39, 0x15, 0x1b, 0x36, 0x3a, 0x25, 0x2b, 0x48, 0x04, 0x47, 0x49, 0x14, 0x1c, 0x35, 0x3b,
+        0x46, 0x4a, 0x24, 0x2c, 0x58, 0x45, 0x4b, 0x34, 0x3c, 0x03, 0x57, 0x59, 0x13, 0x1d, 0x56,
+        0x5a, 0x23, 0x2d, 0x44, 0x4c, 0x55, 0x5b, 0x33, 0x3d, 0x68, 0x02, 0x67, 0x69, 0x12, 0x1e,
+        0x66, 0x6a, 0x22, 0x2e, 0x54, 0x5c, 0x43, 0x4d, 0x65, 0x6b, 0x32, 0x3e, 0x78, 0x01, 0x77,
+        0x79, 0x53, 0x5d, 0x11, 0x1f, 0x64, 0x6c, 0x42, 0x4e, 0x76, 0x7a, 0x21, 0x2f, 0x75, 0x7b,
+        0x31, 0x3f, 0x63, 0x6d, 0x52, 0x5e, 0x00, 0x74, 0x7c, 0x41, 0x4f, 0x10, 0x20, 0x62, 0x6e,
+        0x30, 0x73, 0x7d, 0x51, 0x5f, 0x40, 0x72, 0x7e, 0x61, 0x6f, 0x50, 0x71, 0x7f, 0x60, 0x70,
     ];
     let Some(near) = NEAR.get(number as usize - 1) else {
         return number as usize - NEAR.len();

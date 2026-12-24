@@ -33,7 +33,11 @@ impl Orientation {
 
     /// The size as shown of a picture stored with this size, and the other way around.
     pub(crate) fn turn(self, (width, height): (u32, u32)) -> (u32, u32) {
-        if self.swaps_axes() { (height, width) } else { (width, height) }
+        if self.swaps_axes() {
+            (height, width)
+        } else {
+            (width, height)
+        }
     }
 }
 
@@ -50,7 +54,10 @@ fn find(tiff: &[u8]) -> Option<Orientation> {
     };
     let u16_at = |at: usize| be16(tiff, at).map(|v| if little { v.swap_bytes() } else { v });
     let u32_at = |at: usize| {
-        let (a, b) = (u32::from(u16_at(at)?), u32::from(u16_at(at.checked_add(2)?)?));
+        let (a, b) = (
+            u32::from(u16_at(at)?),
+            u32::from(u16_at(at.checked_add(2)?)?),
+        );
         Some(if little { b << 16 | a } else { a << 16 | b })
     };
     let ifd = u32_at(4)? as usize;
@@ -93,7 +100,12 @@ pub(crate) fn orient(pixels: Pixels, orientation: Orientation) -> Result<Pixels,
     // In small tiles, because walking down the columns of a large picture misses the cache for every pixel.
     const TILE: usize = 32;
     let stride = width as usize;
-    for (band_index, band) in data.as_chunks_mut::<4>().0.chunks_mut(stride * TILE).enumerate() {
+    for (band_index, band) in data
+        .as_chunks_mut::<4>()
+        .0
+        .chunks_mut(stride * TILE)
+        .enumerate()
+    {
         for left in (0..stride).step_by(TILE) {
             for (j, row) in band.chunks_exact_mut(stride).enumerate() {
                 let y = (band_index * TILE + j) as isize;
@@ -104,7 +116,11 @@ pub(crate) fn orient(pixels: Pixels, orientation: Orientation) -> Result<Pixels,
             }
         }
     }
-    Ok(Pixels { width, height, data })
+    Ok(Pixels {
+        width,
+        height,
+        data,
+    })
 }
 
 #[cfg(test)]
@@ -113,8 +129,20 @@ mod tests {
 
     fn exif(little: bool, value: u16) -> Vec<u8> {
         let mut v = Vec::new();
-        let n16 = |x: u16| if little { x.to_le_bytes() } else { x.to_be_bytes() };
-        let n32 = |x: u32| if little { x.to_le_bytes() } else { x.to_be_bytes() };
+        let n16 = |x: u16| {
+            if little {
+                x.to_le_bytes()
+            } else {
+                x.to_be_bytes()
+            }
+        };
+        let n32 = |x: u32| {
+            if little {
+                x.to_le_bytes()
+            } else {
+                x.to_be_bytes()
+            }
+        };
         v.extend(if little { b"II" } else { b"MM" });
         v.extend(n16(42));
         v.extend(n32(8));
@@ -154,7 +182,11 @@ mod tests {
     fn turns_pictures() {
         // a b c
         // d e f
-        let stored = Pixels { width: 3, height: 2, data: b"abcdef".iter().flat_map(|&c| [c; 4]).collect() };
+        let stored = Pixels {
+            width: 3,
+            height: 2,
+            data: b"abcdef".iter().flat_map(|&c| [c; 4]).collect(),
+        };
         let shown = |o| {
             let p = orient(stored.clone(), o).unwrap();
             let rows: Vec<String> = p
@@ -178,7 +210,11 @@ mod tests {
     fn turns_pictures_larger_than_a_tile() {
         let (w, h) = (70u32, 45u32);
         let data = (0..w * h).flat_map(|i| i.to_le_bytes()).collect();
-        let stored = Pixels { width: w, height: h, data };
+        let stored = Pixels {
+            width: w,
+            height: h,
+            data,
+        };
         let turned = orient(stored.clone(), Orientation::Rotate90).unwrap();
         assert_eq!((turned.width, turned.height), (h, w));
         for y in 0..w {

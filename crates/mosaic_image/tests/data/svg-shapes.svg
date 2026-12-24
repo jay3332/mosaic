@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="48" viewBox="0 0 64 48" preserveAspectRatio="none">
+<rect x="2" y="2" width="12" height="8" fill="tomato"/>
+<rect x="16.5" y="2.25" width="12" height="8.5" rx="3" fill="#36c8"/>
+<rect x="31" y="2" width="14" height="9" rx="20" ry="2" fill="green" stroke="black" stroke-width=".5"/>
+<circle cx="54" cy="8" r="6.3" fill="rgb(10%, 50%, 90%)" stroke="orange" stroke-width="2"/>
+<ellipse cx="12" cy="20" rx="10" ry="5" fill="hsl(280, 60%, 50%)"/>
+<line x1="25" y1="14" x2="38" y2="26" stroke="navy" stroke-width="1.5"/>
+<polyline points="42,14 48 26,54,15 60,26" fill="gold" stroke="brown" stroke-linejoin="round"/>
+<polygon points="8 30 20 46 2 36 22 34 6 46" fill="teal" fill-rule="evenodd"/>
+<polygon points="28 30 40 46 22 36 42 34 26 46" fill="purple"/>
+<rect x="75%" y="75%" width="20%" height="10" fill="currentColor" color="red" fill-opacity=".6"/>
+</svg>

@@ -2,7 +2,8 @@
 
 use super::filter::{Strength, smooth};
 use super::predict::{
-    DC, GRADIENT, HORIZONTAL, STRIDE, VERTICAL, Workspace, add_differences, predict_small, predict_square, spread_first,
+    DC, GRADIENT, HORIZONTAL, STRIDE, VERTICAL, Workspace, add_differences, predict_small,
+    predict_square, spread_first,
 };
 use super::tables::{AC_FACTORS, DC_FACTORS, MODES, PROBABILITIES, Probabilities, UPDATES};
 use super::yuv::Band;
@@ -13,7 +14,9 @@ use crate::sink::Sink;
 pub(super) fn size(data: &[u8]) -> Result<(u32, u32), Error> {
     let header: &[u8; 10] = data.first_chunk().ok_or(Error::Truncated)?;
     if header[0] & 1 != 0 || header[3..6] != [0x9d, 0x01, 0x2a] {
-        return Err(Error::Corrupt("the lossy picture does not start with a key frame"));
+        return Err(Error::Corrupt(
+            "the lossy picture does not start with a key frame",
+        ));
     }
     let side = |at: usize| u32::from(u16::from_le_bytes([header[at], header[at + 1]])) & 0x3fff;
     let (width, height) = (side(6), side(8));
@@ -54,7 +57,13 @@ struct Bools<'a> {
 
 impl<'a> Bools<'a> {
     fn new(data: &'a [u8]) -> Bools<'a> {
-        Bools { data, value: 0, bits: -8, range: 254, missing: 0 }
+        Bools {
+            data,
+            value: 0,
+            bits: -8,
+            range: 254,
+            missing: 0,
+        }
     }
 
     #[inline(always)]
@@ -123,7 +132,11 @@ impl<'a> Bools<'a> {
 
     fn check(&self) -> Result<(), Error> {
         // Some encoders leave out zeros at the end.
-        if self.missing > 2 { Err(Error::Truncated) } else { Ok(()) }
+        if self.missing > 2 {
+            Err(Error::Truncated)
+        } else {
+            Ok(())
+        }
     }
 }
 
@@ -183,7 +196,9 @@ impl<'a> Decoder<'a> {
         if start >> 1 & 7 > 3 {
             return Err(Error::Unsupported("this version of VP8"));
         }
-        let (first, mut rest) = data[10..].split_at_checked((start >> 5) as usize).ok_or(Error::Truncated)?;
+        let (first, mut rest) = data[10..]
+            .split_at_checked((start >> 5) as usize)
+            .ok_or(Error::Truncated)?;
         let mut bools = Bools::new(first);
         // The color space, and whether predictions need clamping.
         bools.number(2);
@@ -202,7 +217,13 @@ impl<'a> Decoder<'a> {
                 levels = std::array::from_fn(|_| bools.optional(6).unwrap_or(0));
             }
             if has_tree {
-                segment_tree = Some(std::array::from_fn(|_| if bools.flag() { bools.number(8) as u8 } else { 255 }));
+                segment_tree = Some(std::array::from_fn(|_| {
+                    if bools.flag() {
+                        bools.number(8) as u8
+                    } else {
+                        255
+                    }
+                }));
             }
         }
 
@@ -227,14 +248,25 @@ impl<'a> Decoder<'a> {
         parts.push(Bools::new(rest));
 
         let base = bools.number(7) as i32;
-        let [luma_dc, first_dc, first_ac, color_dc, color_ac] = std::array::from_fn(|_| bools.optional(4).unwrap_or(0));
+        let [luma_dc, first_dc, first_ac, color_dc, color_ac] =
+            std::array::from_fn(|_| bools.optional(4).unwrap_or(0));
         let segments = std::array::from_fn(|i| {
             let offset = if is_absolute { 0 } else { base };
-            let base = if has_segments { bases[i] + offset } else { base };
-            let dc = |change: i32, max: i32| i32::from(DC_FACTORS[(base + change).clamp(0, max) as usize]);
+            let base = if has_segments {
+                bases[i] + offset
+            } else {
+                base
+            };
+            let dc = |change: i32, max: i32| {
+                i32::from(DC_FACTORS[(base + change).clamp(0, max) as usize])
+            };
             let ac = |change: i32| i32::from(AC_FACTORS[(base + change).clamp(0, 127) as usize]);
             let offset = if is_absolute { 0 } else { level as i32 };
-            let level = if has_segments { levels[i] + offset } else { level as i32 };
+            let level = if has_segments {
+                levels[i] + offset
+            } else {
+                level as i32
+            };
             Segment {
                 luma: [dc(luma_dc, 127), ac(0)],
                 first: [dc(first_dc, 127) * 2, (ac(first_ac) * 155 / 100).max(8)],
@@ -250,12 +282,22 @@ impl<'a> Decoder<'a> {
         bools.flag();
         let mut probabilities = PROBABILITIES;
         let updates = UPDATES.as_flattened().as_flattened().as_flattened();
-        for (p, update) in probabilities.as_flattened_mut().as_flattened_mut().as_flattened_mut().iter_mut().zip(updates) {
+        for (p, update) in probabilities
+            .as_flattened_mut()
+            .as_flattened_mut()
+            .as_flattened_mut()
+            .iter_mut()
+            .zip(updates)
+        {
             if bools.read(*update) {
                 *p = bools.number(8) as u8;
             }
         }
-        let skipping = if bools.flag() { Some(bools.number(8) as u8) } else { None };
+        let skipping = if bools.flag() {
+            Some(bools.number(8) as u8)
+        } else {
+            None
+        };
         bools.check()?;
 
         let columns = width.div_ceil(16);
@@ -266,7 +308,15 @@ impl<'a> Decoder<'a> {
             segment_tree,
             probabilities,
             skipping,
-            above: vec![Neighbor { y: [127; 16], u: [127; 8], v: [127; 8], ..Neighbor::default() }; columns],
+            above: vec![
+                Neighbor {
+                    y: [127; 16],
+                    u: [127; 8],
+                    v: [127; 8],
+                    ..Neighbor::default()
+                };
+                columns
+            ],
             left: Neighbor::default(),
             y: [0; _],
             u: [0; _],
@@ -320,8 +370,20 @@ impl<'a> Decoder<'a> {
         let mut small = [0u8; 16];
         if modes.read(145) {
             let mode = match (modes.read(156), modes) {
-                (true, modes) => if modes.read(128) { GRADIENT } else { HORIZONTAL },
-                (false, modes) => if modes.read(163) { VERTICAL } else { DC },
+                (true, modes) => {
+                    if modes.read(128) {
+                        GRADIENT
+                    } else {
+                        HORIZONTAL
+                    }
+                }
+                (false, modes) => {
+                    if modes.read(163) {
+                        VERTICAL
+                    } else {
+                        DC
+                    }
+                }
             };
             whole = Some(mode);
             above.modes = [mode; 4];
@@ -371,7 +433,12 @@ impl<'a> Decoder<'a> {
             for line in self.y.chunks_exact_mut(STRIDE) {
                 line[0] = line[16];
             }
-            for line in self.u.chunks_exact_mut(STRIDE).chain(self.v.chunks_exact_mut(STRIDE)).filter(|l| l.len() > 8) {
+            for line in self
+                .u
+                .chunks_exact_mut(STRIDE)
+                .chain(self.v.chunks_exact_mut(STRIDE))
+                .filter(|l| l.len() > 8)
+            {
                 line[0] = line[8];
             }
         }
@@ -380,7 +447,10 @@ impl<'a> Decoder<'a> {
             self.u[1..9].copy_from_slice(&above.u);
             self.v[1..9].copy_from_slice(&above.v);
             let last = above.y[15];
-            let after = self.above.get(column + 1).map_or([last; 4], |n| [n.y[0], n.y[1], n.y[2], n.y[3]]);
+            let after = self
+                .above
+                .get(column + 1)
+                .map_or([last; 4], |n| [n.y[0], n.y[1], n.y[2], n.y[3]]);
             self.y[17..21].copy_from_slice(&after);
         }
 
@@ -423,7 +493,12 @@ impl<'a> Decoder<'a> {
 }
 
 /// Copies a finished square of samples to the lower half of a plane.
-fn copy_square<const SIZE: usize>(area: &Workspace, plane: &mut [u8], stride: usize, column: usize) {
+fn copy_square<const SIZE: usize>(
+    area: &Workspace,
+    plane: &mut [u8],
+    stride: usize,
+    column: usize,
+) {
     let rows = plane[SIZE * stride + column * SIZE..].chunks_mut(stride);
     for (row, from) in rows.zip(area.chunks_exact(STRIDE).skip(1)).take(SIZE) {
         row[..SIZE].copy_from_slice(&from[1..=SIZE]);
@@ -432,8 +507,17 @@ fn copy_square<const SIZE: usize>(area: &Workspace, plane: &mut [u8], stride: us
 
 fn read_small_mode(bools: &mut Bools<'_>, p: &[u8; 9]) -> u8 {
     /// Two entries per decision: the next one, or 16 plus the mode.
-    const TREE: [[u8; 2]; 9] =
-        [[16, 1], [17, 2], [18, 3], [4, 6], [19, 5], [20, 21], [22, 7], [23, 8], [24, 25]];
+    const TREE: [[u8; 2]; 9] = [
+        [16, 1],
+        [17, 2],
+        [18, 3],
+        [4, 6],
+        [19, 5],
+        [20, 21],
+        [22, 7],
+        [23, 8],
+        [24, 25],
+    ];
     let mut i = 0;
     while i < 16 {
         i = usize::from(TREE[i][usize::from(bools.read(p[i]))]);
@@ -457,7 +541,14 @@ fn read_coefficients(
     if is_whole {
         let mut first = [0i16; 16];
         let context = usize::from(above[8]) + usize::from(left[8]);
-        let has_some = read_block(bools, &probabilities[1], context, segment.first, 0, &mut first);
+        let has_some = read_block(
+            bools,
+            &probabilities[1],
+            context,
+            segment.first,
+            0,
+            &mut first,
+        );
         above[8] = has_some;
         left[8] = has_some;
         if has_some {
@@ -470,7 +561,10 @@ fn read_coefficients(
         luma = &probabilities[0];
     }
     // Luma, then the two colors: the first block, blocks per side, and where their flags are.
-    let planes = [(0, 4, 0, luma, segment.luma), (16, 2, 4, &probabilities[2], segment.color)];
+    let planes = [
+        (0, 4, 0, luma, segment.luma),
+        (16, 2, 4, &probabilities[2], segment.color),
+    ];
     let [y, u] = planes;
     for (first, side, flags, probabilities, factors) in [y, u, (20, 2, 6, u.3, u.4)] {
         for i in 0..side * side {
@@ -542,19 +636,33 @@ fn read_block(
 #[inline]
 fn read_large(bools: &mut Bools<'_>, p: &[u8; 11]) -> i32 {
     if !bools.read(p[3]) {
-        return if !bools.read(p[4]) { 2 } else { 3 + i32::from(bools.read(p[5])) };
+        return if !bools.read(p[4]) {
+            2
+        } else {
+            3 + i32::from(bools.read(p[5]))
+        };
     }
     // The size, and probabilities for the bits of the rest.
     let (base, bits): (i32, &[u8]) = if !bools.read(p[6]) {
-        if !bools.read(p[7]) { (5, &[159]) } else { (7, &[165, 145]) }
+        if !bools.read(p[7]) {
+            (5, &[159])
+        } else {
+            (7, &[165, 145])
+        }
     } else if !bools.read(p[8]) {
-        if !bools.read(p[9]) { (11, &[173, 148, 140]) } else { (19, &[176, 155, 140, 135]) }
+        if !bools.read(p[9]) {
+            (11, &[173, 148, 140])
+        } else {
+            (19, &[176, 155, 140, 135])
+        }
     } else if !bools.read(p[10]) {
         (35, &[180, 157, 141, 134, 130])
     } else {
         (67, &[254, 254, 243, 230, 196, 177, 153, 140, 133, 130, 129])
     };
-    base + bits.iter().fold(0, |v, p| v << 1 | i32::from(bools.read(*p)))
+    base + bits
+        .iter()
+        .fold(0, |v, p| v << 1 | i32::from(bools.read(*p)))
 }
 
 #[cfg(test)]

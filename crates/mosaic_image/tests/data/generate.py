@@ -4,15 +4,16 @@
     generate.py                      writes the small files next to this script
     generate.py --large DIR [PHOTO]  writes a few hundred larger ones, for MOSAIC_IMAGE_CORPUS=DIR
 
-Needs Pillow, NumPy and ImageMagick 6 or 7. The expected pixels come from their decoders, never from ours. cases.txt has one
-line per file: name, name of the expected picture, largest and average difference allowed per channel (after
-premultiplying), and for animations the duration of each frame in milliseconds. The expected picture of an animation has
-its frames below each other.
+Needs Pillow, NumPy, resvg_py, and ImageMagick 6 or 7. The expected pixels come from their decoders, never from ours.
+cases.txt has one line per file: name, name of the expected picture, largest and average difference allowed per channel
+(after premultiplying), and for animations the duration of each frame in milliseconds. The expected picture of an
+animation has its frames below each other.
 """
 
 import io
 import os
 import random
+import re
 import shutil
 import struct
 import subprocess
@@ -20,6 +21,7 @@ import sys
 import zlib
 
 import numpy as np
+import resvg_py
 from PIL import Image, ImageCms, ImageOps
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,7 +35,7 @@ class Corpus:
         self.expected = {}
         os.makedirs(folder, exist_ok=True)
         for name in os.listdir(folder):
-            if name.split(".")[-1] in ("png", "jpg", "webp", "gif", "txt"):
+            if name.split(".")[-1] in ("png", "jpg", "webp", "gif", "svg", "txt"):
                 os.remove(os.path.join(folder, name))
 
     def add(self, name, data, expected, largest=0, average=0.0, durations=()):
@@ -568,6 +570,121 @@ def add_gif(corpus, sizes):
         corpus.add(f"gif-moving-{name}-{size}.gif", data, shown, durations=durations)
 
 
+# Each has 64x48 units. The expected pixels come from resvg.
+SVGS = {
+    "shapes": """
+        <rect x="2" y="2" width="12" height="8" fill="tomato"/>
+        <rect x="16.5" y="2.25" width="12" height="8.5" rx="3" fill="#36c8"/>
+        <rect x="31" y="2" width="14" height="9" rx="20" ry="2" fill="green" stroke="black" stroke-width=".5"/>
+        <circle cx="54" cy="8" r="6.3" fill="rgb(10%, 50%, 90%)" stroke="orange" stroke-width="2"/>
+        <ellipse cx="12" cy="20" rx="10" ry="5" fill="hsl(280, 60%, 50%)"/>
+        <line x1="25" y1="14" x2="38" y2="26" stroke="navy" stroke-width="1.5"/>
+        <polyline points="42,14 48 26,54,15 60,26" fill="gold" stroke="brown" stroke-linejoin="round"/>
+        <polygon points="8 30 20 46 2 36 22 34 6 46" fill="teal" fill-rule="evenodd"/>
+        <polygon points="28 30 40 46 22 36 42 34 26 46" fill="purple"/>
+        <rect x="75%" y="75%" width="20%" height="10" fill="currentColor" color="red" fill-opacity=".6"/>""",
+    "paths": """
+        <path d="M4 4h10v8H4zm3 2v4h4v-4z" fill="#345"/>
+        <path d="M18 12c0-10 10-10 10 0s10 10 10 0" fill="none" stroke="crimson" stroke-width="2"/>
+        <path d="M42 12Q46-2 50 10T60 8" fill="none" stroke="darkgreen"/>
+        <path d="M10 30a6 6 0 1110 5L15 30z" fill="orange"/>
+        <path d="M28 26A9 5 30 0 0 44 34A4 4 0 1 1 28 26" fill="slateblue" stroke="black" stroke-width=".7"/>
+        <path d="M50 20l8 0 0 8-8 0zM52 22 56 22 56 26 52 26z" fill-rule="evenodd"/>
+        <path d="M46 36.5l1.5.5.5-3 2e0 4-6 1 L 60 46 z" fill="olive"/>
+        <path d="M2 40 L12 42 L oops 60 60" stroke="red"/>""",
+    "strokes": """
+        <g fill="none" stroke="#246" stroke-width="5">
+        <path d="M5 14L12 5L19 14"/><path d="M25 14L32 5L39 14" stroke-linejoin="round" stroke-linecap="round"/>
+        <path d="M45 14L52 5L59 14" stroke-linejoin="bevel" stroke-linecap="square"/>
+        <path d="M5 28L30 28L6 24" stroke-width="3" stroke-miterlimit="2"/>
+        <path d="M34 22h10v8h-10z" stroke-width="2" stroke="#a40"/><path d="M52 22z" stroke-linecap="round"/>
+        <circle cx="12" cy="39" r="6" stroke-width="2" stroke-dasharray="4 2.5" stroke-dashoffset="1"/>
+        <path d="M24 34h20v10h-20" stroke-width="1.5" stroke-dasharray="3" stroke-linecap="square"/>
+        <path d="M50 34c10 0 0 10 10 10" stroke-width="2.5" stroke-dasharray="0 4" stroke-linecap="round"/></g>
+        <path d="M58 26l.4 6" stroke="black" stroke-width=".2"/>""",
+    "groups": """
+        <g transform="translate(16 12) rotate(30)"><rect x="-8" y="-5" width="16" height="10" fill="seagreen"/>
+        <rect x="-8" y="-5" width="16" height="10" fill="none" stroke="white" transform="scale(.6 .3)"/></g>
+        <g transform="matrix(1 .2 -.3 1 40 3)" stroke="black" stroke-width="2"><circle cx="10" cy="9" r="7" fill="pink"/></g>
+        <g opacity=".5"><rect x="4" y="26" width="16" height="12" fill="red"/><rect x="12" y="32" width="16" height="12" fill="blue"/></g>
+        <circle cx="42" cy="36" r="8" fill="lime" stroke="black" stroke-width="4" opacity=".4"/>
+        <g transform="skewX(20)translate(40,26)"><rect width="8" height="16" opacity=".7"/></g>
+        <g display="none"><rect width="64" height="48"/></g><g visibility="hidden"><rect width="64" height="48"/>
+        <rect x="58" y="42" width="5" height="5" visibility="visible"/></g>""",
+    "gradients": """
+        <defs><linearGradient id="a"><stop offset="0" stop-color="red"/><stop offset="50%" stop-color="#ff0"/>
+        <stop offset="1" stop-color="blue" stop-opacity=".2"/></linearGradient>
+        <linearGradient id="b" href="#a" x1="0" y1="0" x2="0.3" y2="0.5" spreadMethod="reflect"/>
+        <linearGradient id="h"><stop stop-color="navy"/><stop offset=".3" stop-color="lime"/><stop offset="1" stop-color="navy"/>
+        </linearGradient><linearGradient id="c" xlink:href="#h" gradientUnits="userSpaceOnUse" x1="44" y1="0" x2="50" y2="4"
+        spreadMethod="repeat" gradientTransform="rotate(10)"/>
+        <radialGradient id="d"><stop stop-color="white"/><stop offset="1" style="stop-color:darkblue"/></radialGradient>
+        <radialGradient id="e" href="#d" cx=".5" cy=".4" r=".4" fx=".7" fy=".5"/>
+        <radialGradient id="f" href="#d" gradientUnits="userSpaceOnUse" cx="54" cy="24" r="6" spreadMethod="reflect"/>
+        <linearGradient id="g"><stop stop-color="tan"/></linearGradient></defs>
+        <rect x="2" y="2" width="18" height="12" fill="url(#a)"/><rect x="22" y="2" width="18" height="12" fill="url(#b)"/>
+        <rect x="42" y="2" width="20" height="12" fill="url(#c)"/><ellipse cx="11" cy="24" rx="9" ry="7" fill="url(#d)"/>
+        <rect x="22" y="17" width="20" height="14" fill="url(#e)"/><rect x="44" y="17" width="19" height="14" fill="url(#f)"/>
+        <path d="M4 40H30" stroke="url(#b)" stroke-width="6" fill="none"/>
+        <circle cx="38" cy="40" r="5" fill="none" stroke="url(#a)" stroke-width="3"/>
+        <rect x="46" y="35" width="7" height="10" fill="url(#g)"/><rect x="55" y="35" width="7" height="10" fill="url(#no) green"/>""",
+    "clips": """
+        <defs><clipPath id="a"><circle cx="12" cy="12" r="9"/><rect x="14" y="4" width="12" height="5"/></clipPath>
+        <clipPath id="b" clipPathUnits="objectBoundingBox"><circle cx=".5" cy=".5" r=".5"/></clipPath>
+        <clipPath id="c"><path clip-rule="evenodd" d="M4 28h20v16h-20zM8 32h12v8h-12z"/></clipPath>
+        <clipPath id="d" clip-path="url(#c)" transform="translate(2 3)"><rect y="28" width="18" height="30"/></clipPath>
+        <rect id="r" x="30" y="28" width="9" height="14" rx="2"/><clipPath id="e"><use href="#r" x="2"/></clipPath></defs>
+        <rect width="28" height="24" fill="steelblue" clip-path="url(#a)"/>
+        <g clip-path="url(#b)"><rect x="32" y="3" width="20" height="10" fill="red"/><rect x="36" y="9" width="24" height="12" fill="blue"/></g>
+        <rect y="24" width="30" height="24" fill="green" clip-path="url(#d)"/>
+        <g clip-path="url(#e)"><g clip-path="url(#none)"><rect x="28" y="24" width="30" height="10" fill="gold"/>
+        <circle cx="38" cy="40" r="6" fill="black"/></g></g>""",
+    "masks": """
+        <defs><linearGradient id="g" y2="1" x2="0"><stop stop-color="white"/><stop offset="1"/></linearGradient>
+        <mask id="a" maskUnits="userSpaceOnUse" x="2" y="2" width="24" height="18"><rect width="40" height="22" fill="url(#g)"/></mask>
+        <mask id="b" style="mask-type:alpha"><circle cx="45" cy="12" r="9" fill="black" fill-opacity=".8"/></mask>
+        <mask id="c" maskContentUnits="objectBoundingBox"><rect x=".1" y=".2" width=".5" height=".6" fill="#0f8"/></mask></defs>
+        <rect width="30" height="24" fill="crimson" mask="url(#a)"/>
+        <g mask="url(#b)" opacity=".9"><rect x="34" y="2" width="12" height="20" fill="blue"/><rect x="44" y="6" width="14" height="10" fill="orange"/></g>
+        <rect x="4" y="26" width="30" height="20" fill="purple" stroke="black" mask="url(#c)"/>""",
+    "uses": """
+        <defs><g id="a"><rect width="8" height="6"/><circle cx="9" cy="6" r="3" fill="white" stroke="inherit"/></g>
+        <symbol id="s" viewBox="0 0 10 10"><circle cx="5" cy="5" r="6" fill="gray"/><path d="M0 0L10 10" stroke="red"/></symbol>
+        <g id="loop"><use href="#loop"/><rect x="50" y="2" width="4" height="4"/></g></defs>
+        <use href="#a" x="3" y="3" fill="royalblue" stroke="black"/>
+        <use xlink:href="#a" transform="translate(20 4) scale(1.5)" fill="orchid"/>
+        <use href="#s" x="4" y="24" width="20" height="16"/><use href="#s" x="28" y="24" width="8" height="20" overflow="visible"/>
+        <svg x="40" y="20" width="20" height="24" viewBox="0 0 30 20" preserveAspectRatio="xMinYMax slice">
+        <rect width="30" height="20" fill="khaki"/><circle cx="10" cy="10" r="9" fill="maroon"/></svg>
+        <switch><foreignObject/><rect x="60" y="2" width="3" height="3" fill="red"/><rect x="60" y="8" width="3" height="3"/></switch>""",
+    "sheets": """
+        <style><![CDATA[/* <rect> */ .a{fill:teal;stroke:#000} rect{fill:red;stroke-width:3} #i.a, .b { fill : gold !important }
+        @media print { rect { fill: black } } * { stroke-linejoin: round } .a.c{opacity:.5}]]></style>
+        <rect class="a" x="4" y="4" width="14" height="10"/><rect id="i" class="x a" x="24" y="4" width="14" height="10" stroke="blue"/>
+        <rect class="a c" x="44" y="4" width="14" height="10"/><rect x="4" y="22" width="14" height="10" fill="blue"/>
+        <rect class="b" x="24" y="22" width="14" height="10" style="fill:navy; stroke: rgba(255,0,0,.5)"/>
+        <circle cx="51" cy="28" r="6" class="a b"/><!-- <circle r="99"/> --><text x="4" y="44">not drawn</text>""",
+}
+
+
+def add_svg(corpus, scale, suffix=""):
+    w, h = round(64 * scale), round(48 * scale)
+    for name, content in SVGS.items():
+        head = (f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" '
+                f'width="{w}" height="{h}" viewBox="0 0 64 48" preserveAspectRatio="none">')
+        data = "\n".join(line.strip() for line in f"{head}{content}\n</svg>\n".split("\n")).encode()
+        # Text would need fonts, which are not the same everywhere.
+        shown = re.sub("<text.*?</text>", "", f"{head}{content}</svg>")
+        # At its own size, resvg is not very exact with thin lines. So take the average of a large picture.
+        large = resvg_py.svg_to_bytes(svg_string=shown, width=w * 16, skip_system_fonts=True)
+        large = np.asarray(Image.open(io.BytesIO(bytes(large))).convert("RGBA")).astype(np.float64)
+        large[..., :3] *= large[..., 3:] / 255
+        mean = large[:h * 16, :w * 16].reshape(h, 16, w, 16, 4).mean(axis=(1, 3))
+        mean[..., :3] *= 255 / np.maximum(mean[..., 3:], 1e-9)
+        im = Image.fromarray((mean + 0.5).clip(0, 255).astype(np.uint8), "RGBA")
+        corpus.add(f"svg-{name}{suffix}.svg", data, im, 140, 0.6)
+
+
 def small():
     corpus = Corpus(HERE)
     add_png(corpus, [(13, 9)])
@@ -576,6 +693,7 @@ def small():
     add_jpeg(corpus, [(43, 37)], False)
     add_webp(corpus, [(39, 34)], False)
     add_gif(corpus, [(31, 26)])
+    add_svg(corpus, 1)
     corpus.finish()
 
 
@@ -590,6 +708,8 @@ def large(folder, photo):
     add_jpeg(corpus, sizes, True)
     add_webp(corpus, sizes, True)
     add_gif(corpus, [(120, 95), (1, 1), (3, 2), (64, 64), (333, 201)])
+    add_svg(corpus, 7, "-7")
+    add_svg(corpus, 2.5, "-2.5")
     corpus.finish()
 
 

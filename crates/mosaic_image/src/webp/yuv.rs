@@ -40,11 +40,19 @@ impl Band {
         // Numbers of rows here are 16 higher, as the first half of the band is empty for the first row.
         let start = row * 16;
         // Three rows of color samples can change, and each is needed for the pixels around.
-        let end = if start + 16 >= self.height { self.height } else { start + 9 };
+        let end = if start + 16 >= self.height {
+            self.height
+        } else {
+            start + 9
+        };
         let last_color = self.height.div_ceil(2) - 1;
         for y in self.next..end {
             let near = y / 2;
-            let far = if y % 2 == 1 { (near + 1).min(last_color) } else { near.saturating_sub(1) };
+            let far = if y % 2 == 1 {
+                (near + 1).min(last_color)
+            } else {
+                near.saturating_sub(1)
+            };
             let half = self.stride / 2;
             let row = |n: usize| (n + 8 - start / 2) * half..(n + 9 - start / 2) * half;
             for (plane, wide) in [&self.u, &self.v].into_iter().zip(&mut self.wide) {
@@ -79,7 +87,12 @@ fn widen(near: &[u8], far: &[u8], width: usize, out: &mut [u8]) {
     }
     let pairs = out[1..].as_chunks_mut::<2>().0;
     let (near, far) = (&near[..samples], &far[..samples]);
-    for (((out, n0), n1), (f0, f1)) in pairs.iter_mut().zip(near).zip(&near[1..]).zip(far.iter().zip(&far[1..])) {
+    for (((out, n0), n1), (f0, f1)) in pairs
+        .iter_mut()
+        .zip(near)
+        .zip(&near[1..])
+        .zip(far.iter().zip(&far[1..]))
+    {
         let [n0, n1, f0, f1] = [*n0, *n1, *f0, *f1].map(u16::from);
         let sum = n0 + n1 + f0 + f1 + 8;
         out[0] = ((((sum + 2 * (n1 + f0)) >> 3) + n0) >> 1) as u8;

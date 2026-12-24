@@ -1,6 +1,6 @@
 //! From blocks of samples to rows of pixels: bringing all components to the same size, and color conversion.
 
-use super::entropy::Block;
+use super::entropy::{Block, Extent};
 use super::idct::transform;
 use crate::color::mul255;
 use crate::sink::Sink;
@@ -56,7 +56,10 @@ impl Plane {
         let (h_max, v_max) = shape.largest;
         // A component that is stored smaller is decoded larger, when that saves enlarging it.
         let mut size = scale;
-        while size < 8 && (h_max * scale).is_multiple_of(h * size * 2) && (v_max * scale).is_multiple_of(v * size * 2) {
+        while size < 8
+            && (h_max * scale).is_multiple_of(h * size * 2)
+            && (v_max * scale).is_multiple_of(v * size * 2)
+        {
             size *= 2;
         }
         Plane {
@@ -90,7 +93,11 @@ impl Plane {
         if !self.blends_rows() {
             return (near, near);
         }
-        let far = if y.is_multiple_of(2) { near.saturating_sub(1) } else { (near + 1).min(self.height - 1) };
+        let far = if y.is_multiple_of(2) {
+            near.saturating_sub(1)
+        } else {
+            (near + 1).min(self.height - 1)
+        };
         (near, far)
     }
 
@@ -148,7 +155,11 @@ impl Plane {
 
     /// The row that `enlarge` made, or the stored one if it has the right size already.
     fn enlarged(&self, y: usize) -> &[u8] {
-        if self.is_full_size() { self.row(y.min(self.height - 1)) } else { &self.line }
+        if self.is_full_size() {
+            self.row(y.min(self.height - 1))
+        } else {
+            &self.line
+        }
     }
 
     fn is_full_size(&self) -> bool {
@@ -163,11 +174,26 @@ fn extend_ends(sums: &mut [u16]) {
 }
 
 #[inline(always)]
-fn blend_columns<const SHIFT: u32>(sums: &[u16], line: &mut [u8], left_round: u16, right_round: u16) {
+fn blend_columns<const SHIFT: u32>(
+    sums: &[u16],
+    line: &mut [u8],
+    left_round: u16,
+    right_round: u16,
+) {
     let (before, here, after) = (sums, &sums[1..], &sums[2..]);
-    for (((out, before), here), after) in line.as_chunks_mut::<2>().0.iter_mut().zip(before).zip(here).zip(after) {
+    for (((out, before), here), after) in line
+        .as_chunks_mut::<2>()
+        .0
+        .iter_mut()
+        .zip(before)
+        .zip(here)
+        .zip(after)
+    {
         let here = here * 3;
-        *out = [((here + before + left_round) >> SHIFT) as u8, ((here + after + right_round) >> SHIFT) as u8];
+        *out = [
+            ((here + before + left_round) >> SHIFT) as u8,
+            ((here + after + right_round) >> SHIFT) as u8,
+        ];
     }
 }
 
@@ -191,7 +217,10 @@ impl Output {
             width: width as usize,
             height: height as usize,
             y: 0,
-            planes: shapes.iter().map(|shape| Plane::new(shape, size, scale)).collect(),
+            planes: shapes
+                .iter()
+                .map(|shape| Plane::new(shape, size, scale))
+                .collect(),
             pixels: vec![0; width as usize * 4],
         }
     }
@@ -199,17 +228,25 @@ impl Output {
     /// Makes room for the next row of units.
     pub fn begin_row(&mut self) {
         for plane in &mut self.planes {
-            plane.samples.resize(plane.samples.len() + plane.unit_rows * plane.stride, 0);
+            plane
+                .samples
+                .resize(plane.samples.len() + plane.unit_rows * plane.stride, 0);
         }
     }
 
     /// Adds a block at a column, and a row counted inside the row of units.
     #[inline]
-    pub fn put(&mut self, component: usize, (x, y): (usize, usize), block: &Block, only_first: bool) {
+    pub fn put(&mut self, component: usize, (x, y): (usize, usize), block: &Block, extent: Extent) {
         let plane = &mut self.planes[component];
         let start = plane.samples.len() - plane.unit_rows * plane.stride;
         let place = start + (y * plane.stride + x) * plane.size;
-        transform(block, plane.size, only_first, &mut plane.samples[place..], plane.stride);
+        transform(
+            block,
+            plane.size,
+            extent,
+            &mut plane.samples[place..],
+            plane.stride,
+        );
     }
 
     /// Writes the rows that are complete.
@@ -235,7 +272,10 @@ impl Output {
         // Drop what the next row does not need.
         for plane in &mut self.planes {
             let (near, far) = plane.rows(self.y);
-            let unused = near.min(far).saturating_sub(plane.first).min(plane.samples.len() / plane.stride);
+            let unused = near
+                .min(far)
+                .saturating_sub(plane.first)
+                .min(plane.samples.len() / plane.stride);
             plane.samples.drain(..unused * plane.stride);
             plane.first += unused;
         }
@@ -265,7 +305,12 @@ impl Output {
                 ycc_to_rgb(out, y, cb, cr);
                 for (out, k) in out.iter_mut().zip(*k) {
                     let [r, g, b, a] = *out;
-                    *out = [mul255(255 - r, *k), mul255(255 - g, *k), mul255(255 - b, *k), a];
+                    *out = [
+                        mul255(255 - r, *k),
+                        mul255(255 - g, *k),
+                        mul255(255 - b, *k),
+                        a,
+                    ];
                 }
             }
             _ => {}
@@ -280,12 +325,53 @@ pub(super) fn scaled((width, height): (u32, u32), scale: usize) -> (u32, u32) {
 }
 
 fn ycc_to_rgb(out: &mut [[u8; 4]], y: &[u8], cb: &[u8], cr: &[u8]) {
+    // The usual factors with 16 binary places are 1.402, -0.34414, -0.71414 and 1.772. Whole numbers are taken out of them
+    // until the rest fits into 16 bits, for which there are SIMD instructions. The result is that of libjpeg, rounding
+    // included.
+    let high = |a: i16, b: i16| ((i32::from(a) * i32::from(b)) >> 16) as i16;
+    let round = |v: i16| (v + 1) >> 1;
     for (((out, y), cb), cr) in out.iter_mut().zip(y).zip(cb).zip(cr) {
-        // Factors with 16 binary places, and the same rounding as libjpeg.
-        let (y, cb, cr) = (i32::from(*y), i32::from(*cb) - 128, i32::from(*cr) - 128);
-        let r = y + ((91881 * cr + 32768) >> 16);
-        let g = y + ((-22554 * cb - 46802 * cr + 32768) >> 16);
-        let b = y + ((116130 * cb + 32768) >> 16);
-        *out = [r.clamp(0, 255) as u8, g.clamp(0, 255) as u8, b.clamp(0, 255) as u8, 255];
+        let (y, cb, cr) = (i16::from(*y), i16::from(*cb) - 128, i16::from(*cr) - 128);
+        let r = y + cr + round(high(2 * cr, 26345));
+        let g = y - cr + ((-22554 * i32::from(cb) + 18734 * i32::from(cr) + 32768) >> 16) as i16;
+        let b = y + 2 * cb + round(high(2 * cb, -14942));
+        *out = [
+            r.clamp(0, 255) as u8,
+            g.clamp(0, 255) as u8,
+            b.clamp(0, 255) as u8,
+            255,
+        ];
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colors_are_those_of_libjpeg() {
+        let all: Vec<(u8, u8)> = (0..=255)
+            .flat_map(|cb| (0..=255).map(move |cr| (cb, cr)))
+            .collect();
+        let (cb, cr): (Vec<u8>, Vec<u8>) = all.into_iter().unzip();
+        for y in [0, 100, 200, 255] {
+            let mut out = vec![[0; 4]; cb.len()];
+            ycc_to_rgb(&mut out, &vec![y; cb.len()], &cb, &cr);
+            for ((out, cb), cr) in out.iter().zip(&cb).zip(&cr) {
+                let (y, cb, cr) = (i32::from(y), i32::from(*cb) - 128, i32::from(*cr) - 128);
+                let r = y + ((91881 * cr + 32768) >> 16);
+                let g = y + ((-22554 * cb - 46802 * cr + 32768) >> 16);
+                let b = y + ((116130 * cb + 32768) >> 16);
+                assert_eq!(
+                    *out,
+                    [
+                        r.clamp(0, 255) as u8,
+                        g.clamp(0, 255) as u8,
+                        b.clamp(0, 255) as u8,
+                        255
+                    ]
+                );
+            }
+        }
     }
 }

@@ -3,15 +3,14 @@
 //! Smaller ones are averages over the area that each new pixel covers, computed in linear light, so that fine detail
 //! keeps its brightness. Larger ones are cubic (Catmull-Rom), computed on stored values, where overshoot shows least.
 
-use crate::color::{Srgb, mul255, srgb, unpremultiply};
+use crate::color::{Srgb, is_opaque, mul255, srgb, unpremultiply};
 use crate::{Error, Pixels, reserved, zeroed};
 
 /// Makes a picture smaller while its rows arrive.
 pub(crate) struct Shrink {
     source: (u32, u32),
     target: (u32, u32),
-    /// For each new column: the first old one, how much of it counts, how many follow completely, and how much of the
-    /// one after them counts.
+    /// The old columns of each new one.
     spans: Vec<Span>,
     /// The incoming row in linear light, premultiplied.
     linear: Vec<[f32; 4]>,
@@ -25,11 +24,13 @@ pub(crate) struct Shrink {
     srgb: &'static Srgb,
 }
 
+/// The old columns that a new one covers: some completely, and those before and after them in part.
 struct Span {
-    start: u32,
-    whole: u32,
-    first: f32,
-    last: f32,
+    start: usize,
+    end: usize,
+    /// How much the partly covered ones count, and 0 if there are none.
+    before: f32,
+    after: f32,
 }
 
 impl Shrink {
@@ -40,14 +41,11 @@ impl Shrink {
         for i in 0..to {
             // In units of 1 / `to` old columns, so that everything is a whole number.
             let (start, end) = (i * from, (i + 1) * from);
-            let (column, inside) = (start / to, start % to);
-            let first = (to - inside).min(from);
-            let rest = end - start - first;
             spans.push(Span {
-                start: column as u32,
-                whole: (rest / to) as u32,
-                first: first as f32 / from as f32,
-                last: (rest % to) as f32 / from as f32,
+                start: start.div_ceil(to) as usize,
+                end: (end / to) as usize,
+                before: (start.next_multiple_of(to) - start) as f32 / from as f32,
+                after: (end % to) as f32 / from as f32,
             });
         }
         let (old, new) = (source.0 as usize, target.0 as usize);
@@ -66,16 +64,12 @@ impl Shrink {
 
     /// Takes the next row of straight RGBA pixels.
     pub fn row(&mut self, row: &[u8]) {
-        for (p, out) in row.as_chunks::<4>().0.iter().zip(&mut self.linear) {
-            let light = [self.srgb.linear(p[0]), self.srgb.linear(p[1]), self.srgb.linear(p[2]), 1.0];
-            *out = if p[3] == 255 {
-                light
-            } else {
-                let alpha = f32::from(p[3]) * (1.0 / 255.0);
-                light.map(|v| v * alpha)
-            };
+        let pixels = row.as_chunks::<4>().0;
+        if is_opaque(row) {
+            self.narrow_opaque(pixels);
+        } else {
+            self.narrow_any(pixels);
         }
-        self.narrow_row();
 
         let (old, new) = (self.source.1, self.target.1);
         let mut left = new;
@@ -96,40 +90,73 @@ impl Shrink {
         }
     }
 
-    fn narrow_row(&mut self) {
-        if self.source.0 == self.target.0 {
-            self.narrow.copy_from_slice(&self.linear);
-            return;
+    fn narrow_opaque(&mut self, row: &[[u8; 4]]) {
+        let whole = self.target.0 as f32 / self.source.0 as f32;
+        for (span, out) in self.spans.iter().zip(&mut self.narrow) {
+            let mut sum = [0.0; 3];
+            for &[r, g, b, _] in &row[span.start..span.end] {
+                sum[0] += self.srgb.linear(r);
+                sum[1] += self.srgb.linear(g);
+                sum[2] += self.srgb.linear(b);
+            }
+            sum = sum.map(|v| v * whole);
+            let mut add = |p: [u8; 4], weight: f32| {
+                for (sum, v) in sum.iter_mut().zip(p) {
+                    *sum += self.srgb.linear(v) * weight;
+                }
+            };
+            if span.before > 0.0 {
+                add(row[span.start - 1], span.before);
+            }
+            if span.after > 0.0 {
+                add(row[span.end], span.after);
+            }
+            *out = [sum[0], sum[1], sum[2], 1.0];
+        }
+    }
+
+    fn narrow_any(&mut self, row: &[[u8; 4]]) {
+        for (p, out) in row.iter().zip(&mut self.linear) {
+            let alpha = f32::from(p[3]) * (1.0 / 255.0);
+            let [r, g, b] = [p[0], p[1], p[2]].map(|v| self.srgb.linear(v) * alpha);
+            *out = [r, g, b, alpha];
         }
         let whole = self.target.0 as f32 / self.source.0 as f32;
         for (span, out) in self.spans.iter().zip(&mut self.narrow) {
-            let columns = &self.linear[span.start as usize..];
-            let (first, columns) = columns.split_first().unwrap_or((&[0.0; 4], &[]));
-            let (inner, after) = columns.split_at(span.whole as usize);
             let mut sum = [0.0f32; 4];
-            for p in inner {
+            for p in &self.linear[span.start..span.end] {
                 for i in 0..4 {
                     sum[i] += p[i];
                 }
             }
-            let last = after.first().unwrap_or(&[0.0; 4]);
-            for i in 0..4 {
-                out[i] = sum[i] * whole + first[i] * span.first + last[i] * span.last;
+            sum = sum.map(|v| v * whole);
+            let mut add = |p: [f32; 4], weight: f32| {
+                for i in 0..4 {
+                    sum[i] += p[i] * weight;
+                }
+            };
+            if span.before > 0.0 {
+                add(self.linear[span.start - 1], span.before);
             }
+            if span.after > 0.0 {
+                add(self.linear[span.end], span.after);
+            }
+            *out = sum;
         }
     }
 
     fn push_row(&mut self) {
         for sum in &mut self.sum {
-            let [r, g, b, a] = std::mem::take(sum);
-            let alpha = (a * 255.0 + 0.5) as u8;
+            let sum = std::mem::take(sum);
+            let alpha = (sum[3] * 255.0 + 0.5) as u8;
             let pixel = if alpha == 255 {
-                [self.srgb.stored(r), self.srgb.stored(g), self.srgb.stored(b), 255]
+                let [r, g, b, _] = self.srgb.stored(sum);
+                [r, g, b, 255]
             } else if alpha == 0 {
                 [0; 4]
             } else {
-                let c = |v: f32| mul255(self.srgb.stored(v / a), alpha);
-                [c(r), c(g), c(b), alpha]
+                let [r, g, b, _] = self.srgb.stored(sum.map(|v| v / sum[3]));
+                [mul255(r, alpha), mul255(g, alpha), mul255(b, alpha), alpha]
             };
             self.data.extend_from_slice(&pixel);
         }
@@ -137,7 +164,11 @@ impl Shrink {
 
     /// The smaller picture, which lacks data when rows are missing.
     pub fn finish(self) -> Pixels {
-        Pixels { width: self.target.0, height: self.target.1, data: self.data }
+        Pixels {
+            width: self.target.0,
+            height: self.target.1,
+            data: self.data,
+        }
     }
 }
 
@@ -157,7 +188,11 @@ pub fn resample(pixels: &Pixels, width: u32, height: u32) -> Result<Pixels, Erro
         return enlarge(pixels, width, height);
     }
     let shrunk = shrink(pixels, small)?;
-    if small == (width, height) { Ok(shrunk) } else { enlarge(&shrunk, width, height) }
+    if small == (width, height) {
+        Ok(shrunk)
+    } else {
+        enlarge(&shrunk, width, height)
+    }
 }
 
 fn shrink(pixels: &Pixels, target: (u32, u32)) -> Result<Pixels, Error> {
@@ -165,7 +200,16 @@ fn shrink(pixels: &Pixels, target: (u32, u32)) -> Result<Pixels, Error> {
     let stride = pixels.width as usize * 4;
     let mut straight: Vec<u8> = zeroed(stride)?;
     for row in pixels.data.chunks_exact(stride) {
-        for (p, out) in row.as_chunks::<4>().0.iter().zip(straight.as_chunks_mut::<4>().0) {
+        if is_opaque(row) {
+            shrink.row(row);
+            continue;
+        }
+        for (p, out) in row
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .zip(straight.as_chunks_mut::<4>().0)
+        {
             *out = unpremultiply(*p);
         }
         shrink.row(&straight);
@@ -218,13 +262,22 @@ fn enlarge(pixels: &Pixels, width: u32, height: u32) -> Result<Pixels, Error> {
             let place = y as usize % 4;
             if present[place] != y {
                 present[place] = y;
-                let row = pixels.data[y as usize * stride..][..stride].as_chunks::<4>().0;
+                let row = pixels.data[y as usize * stride..][..stride]
+                    .as_chunks::<4>()
+                    .0;
                 widen(row, &columns, &mut wide[place]);
             }
         }
         let [a, b, c, d] = cubic.from.map(|y| wide[y as usize % 4].as_slice());
         let w = cubic.weights;
-        for ((((out, a), b), c), d) in out.as_chunks_mut::<4>().0.iter_mut().zip(a).zip(b).zip(c).zip(d)
+        for ((((out, a), b), c), d) in out
+            .as_chunks_mut::<4>()
+            .0
+            .iter_mut()
+            .zip(a)
+            .zip(b)
+            .zip(c)
+            .zip(d)
         {
             let mut v = [0.0f32; 4];
             for i in 0..4 {
@@ -232,10 +285,19 @@ fn enlarge(pixels: &Pixels, width: u32, height: u32) -> Result<Pixels, Error> {
             }
             let alpha = v[3] as u8;
             // A premultiplied color can't be larger than its alpha.
-            *out = [(v[0] as u8).min(alpha), (v[1] as u8).min(alpha), (v[2] as u8).min(alpha), alpha];
+            *out = [
+                (v[0] as u8).min(alpha),
+                (v[1] as u8).min(alpha),
+                (v[2] as u8).min(alpha),
+                alpha,
+            ];
         }
     }
-    Ok(Pixels { width, height, data })
+    Ok(Pixels {
+        width,
+        height,
+        data,
+    })
 }
 
 fn widen(row: &[[u8; 4]], columns: &[Cubic], out: &mut [[f32; 4]]) {
@@ -273,8 +335,15 @@ mod tests {
     use crate::test_util::Random;
 
     fn picture(width: u32, height: u32, mut pixel: impl FnMut(u32, u32) -> [u8; 4]) -> Pixels {
-        let data = (0..height).flat_map(|y| (0..width).map(move |x| (x, y))).flat_map(|(x, y)| pixel(x, y)).collect();
-        Pixels { width, height, data }
+        let data = (0..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .flat_map(|(x, y)| pixel(x, y))
+            .collect();
+        Pixels {
+            width,
+            height,
+            data,
+        }
     }
 
     fn noise(width: u32, height: u32, seed: u64) -> Pixels {
@@ -285,19 +354,43 @@ mod tests {
         })
     }
 
-    const SIZES: [(u32, u32); 12] =
-        [(1, 1), (1, 9), (2, 2), (5, 3), (7, 40), (8, 8), (9, 1), (16, 16), (17, 15), (31, 33), (40, 7), (64, 48)];
+    const SIZES: [(u32, u32); 12] = [
+        (1, 1),
+        (1, 9),
+        (2, 2),
+        (5, 3),
+        (7, 40),
+        (8, 8),
+        (9, 1),
+        (16, 16),
+        (17, 15),
+        (31, 33),
+        (40, 7),
+        (64, 48),
+    ];
 
     #[test]
     fn one_color_stays_the_same_at_every_size() {
-        for color in [[0, 0, 0, 0], [255; 4], [1, 2, 3, 255], [10, 100, 128, 128], [200, 13, 77, 255], [0, 1, 1, 1]] {
+        for color in [
+            [0, 0, 0, 0],
+            [255; 4],
+            [1, 2, 3, 255],
+            [10, 100, 128, 128],
+            [200, 13, 77, 255],
+            [0, 1, 1, 1],
+        ] {
             let pixels = picture(16, 9, |_, _| color);
             for (w, h) in SIZES {
                 let result = resample(&pixels, w, h).unwrap();
                 assert_eq!((result.width, result.height), (w, h));
                 assert!(result.is_valid());
-                let same = |p: &[u8; 4]| p.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= 1) && p[3] == color[3];
-                assert!(result.data.as_chunks::<4>().0.iter().all(same), "{color:?} at {w}x{h}");
+                let same = |p: &[u8; 4]| {
+                    p.iter().zip(color).all(|(a, b)| a.abs_diff(b) <= 1) && p[3] == color[3]
+                };
+                assert!(
+                    result.data.as_chunks::<4>().0.iter().all(same),
+                    "{color:?} at {w}x{h}"
+                );
             }
         }
     }
@@ -308,9 +401,21 @@ mod tests {
             let mut pixels = noise(w, h, i as u64 + 1);
             for (w, h) in SIZES {
                 let result = resample(&pixels, w, h).unwrap();
-                assert!(result.data.as_chunks::<4>().0.iter().all(|[r, g, b, a]| r <= a && g <= a && b <= a));
+                assert!(
+                    result
+                        .data
+                        .as_chunks::<4>()
+                        .0
+                        .iter()
+                        .all(|[r, g, b, a]| r <= a && g <= a && b <= a)
+                );
             }
-            pixels.data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[3] = 255);
+            pixels
+                .data
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .for_each(|p| p[3] = 255);
             for (w, h) in SIZES {
                 assert!(resample(&pixels, w, h).unwrap().is_opaque());
             }
@@ -320,15 +425,30 @@ mod tests {
     #[test]
     fn smaller_pixels_are_averages_of_light() {
         // Black and white stripes have half the light, which is 187.5 and not 128 when stored.
-        let stripes = picture(8, 8, |x, _| if x % 2 == 0 { [0, 0, 0, 255] } else { [255; 4] });
+        let stripes = picture(
+            8,
+            8,
+            |x, _| if x % 2 == 0 { [0, 0, 0, 255] } else { [255; 4] },
+        );
         let result = resample(&stripes, 4, 4).unwrap();
-        assert!(result.data.as_chunks::<4>().0.iter().all(|p| p[..3].iter().all(|v| matches!(v, 187 | 188))));
+        assert!(
+            result
+                .data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .all(|p| p[..3].iter().all(|v| matches!(v, 187 | 188)))
+        );
 
         // Any size gives the average over the exact area.
         let pixels = noise(23, 17, 5);
         let light = |v: u8| {
             let v = f64::from(v) / 255.0;
-            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
         };
         for (w, h) in [(1, 1), (3, 2), (10, 17), (22, 5), (23, 16)] {
             let result = resample(&pixels, w, h).unwrap();
@@ -339,12 +459,18 @@ mod tests {
                 for (j, p) in pixels.data.as_chunks::<4>().0.iter().enumerate() {
                     let cover = |at: usize, start: f64, size: f64| {
                         let at = at as f64;
-                        ((at + 1.0).min((start + 1.0) * size) - at.max(start * size)).max(0.0) / size
+                        ((at + 1.0).min((start + 1.0) * size) - at.max(start * size)).max(0.0)
+                            / size
                     };
                     let weight = cover(j % 23, x, sx) * cover(j / 23, y, sy);
                     let alpha = f64::from(p[3]) / 255.0;
                     let [r, g, b, _] = unpremultiply(*p);
-                    for (sum, v) in sum.iter_mut().zip([light(r) * alpha, light(g) * alpha, light(b) * alpha, alpha]) {
+                    for (sum, v) in sum.iter_mut().zip([
+                        light(r) * alpha,
+                        light(g) * alpha,
+                        light(b) * alpha,
+                        alpha,
+                    ]) {
                         *sum += v * weight;
                     }
                 }
@@ -352,8 +478,15 @@ mod tests {
                 assert!((f64::from(got[3]) - alpha * 255.0).abs() < 0.51);
                 for i in 0..3 {
                     let v = sum[i] / alpha;
-                    let v = if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 };
-                    assert!((f64::from(got[i]) - v * alpha * 255.0).abs() < 1.3, "{w}x{h} pixel {i}: {got:?} {sum:?}");
+                    let v = if v <= 0.0031308 {
+                        v * 12.92
+                    } else {
+                        1.055 * v.powf(1.0 / 2.4) - 0.055
+                    };
+                    assert!(
+                        (f64::from(got[i]) - v * alpha * 255.0).abs() < 1.3,
+                        "{w}x{h} pixel {i}: {got:?} {sum:?}"
+                    );
                 }
             }
         }
@@ -370,22 +503,45 @@ mod tests {
         }
         // Mirrored input gives mirrored output, so nothing is shifted.
         let pixels = noise(9, 7, 3);
-        let mirror = |p: &Pixels| picture(p.width, p.height, |x, y| {
-            let i = ((p.height - 1 - y) * p.width + p.width - 1 - x) as usize * 4;
-            [p.data[i], p.data[i + 1], p.data[i + 2], p.data[i + 3]]
-        });
+        let mirror = |p: &Pixels| {
+            picture(p.width, p.height, |x, y| {
+                let i = ((p.height - 1 - y) * p.width + p.width - 1 - x) as usize * 4;
+                [p.data[i], p.data[i + 1], p.data[i + 2], p.data[i + 3]]
+            })
+        };
         for (w, h) in [(18, 14), (31, 9), (4, 20), (5, 3)] {
-            let (a, b) = (resample(&mirror(&pixels), w, h).unwrap(), mirror(&resample(&pixels, w, h).unwrap()));
-            assert!(a.data.iter().zip(&b.data).all(|(a, b)| a.abs_diff(*b) <= 1), "{w}x{h}");
+            let (a, b) = (
+                resample(&mirror(&pixels), w, h).unwrap(),
+                mirror(&resample(&pixels, w, h).unwrap()),
+            );
+            assert!(
+                a.data.iter().zip(&b.data).all(|(a, b)| a.abs_diff(*b) <= 1),
+                "{w}x{h}"
+            );
         }
     }
 
     #[test]
     fn mipmaps_halve_down_to_one_pixel() {
-        let sizes: Vec<_> = mipmaps(&noise(13, 4, 1)).unwrap().iter().map(|p| (p.width, p.height)).collect();
+        let sizes: Vec<_> = mipmaps(&noise(13, 4, 1))
+            .unwrap()
+            .iter()
+            .map(|p| (p.width, p.height))
+            .collect();
         assert_eq!(sizes, [(6, 2), (3, 1), (1, 1)]);
         assert!(mipmaps(&noise(1, 1, 1)).unwrap().is_empty());
         assert!(mipmaps(&Pixels::default()).is_err());
-        assert!(resample(&Pixels { width: 2, height: 2, data: vec![0; 15] }, 1, 1).is_err());
+        assert!(
+            resample(
+                &Pixels {
+                    width: 2,
+                    height: 2,
+                    data: vec![0; 15]
+                },
+                1,
+                1
+            )
+            .is_err()
+        );
     }
 }

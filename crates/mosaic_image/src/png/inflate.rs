@@ -7,9 +7,12 @@ use crate::bits::{Bits, EXTRA, LITERAL, Table, VALUE};
 const WINDOW: usize = 32 * 1024;
 /// How much is decompressed before older data is dropped.
 const PIECE: usize = 64 * 1024;
-/// Room for what one round of decoding may add after the buffer counts as full: literals, a copy, and what the copy
-/// writes beyond its end because it works on whole blocks.
-const SLACK: usize = 6 + 258 + 16;
+/// Room for what one round of decoding may add after the buffer counts as full: literals, a copy, and what both write
+/// beyond their end because they work on whole blocks.
+const SLACK: usize = 8 + 258 + 16;
+/// Sizes of the first part of the tables.
+const LENGTHS: usize = 2048;
+const DISTANCES: usize = 256;
 
 /// Decompresses into a buffer of its own, from which the caller takes what it needs.
 pub(crate) struct Inflate<'a> {
@@ -51,8 +54,8 @@ impl<'a> Inflate<'a> {
             bits: Bits::new(data, 2),
             state: State::Block,
             last_block: false,
-            lengths: Table::new(11),
-            distances: Table::new(8),
+            lengths: Table::new(LENGTHS.ilog2()),
+            distances: Table::new(DISTANCES.ilog2()),
             out: Vec::new(),
             taken: 0,
             end: 0,
@@ -105,9 +108,14 @@ impl<'a> Inflate<'a> {
                 State::Block => self.block_header()?,
                 State::Stored(left) => {
                     let n = left.min(WINDOW + PIECE - self.end);
-                    self.bits.copy_bytes(&mut self.out[self.end..self.end + n])?;
+                    self.bits
+                        .copy_bytes(&mut self.out[self.end..self.end + n])?;
                     self.end += n;
-                    self.state = if n < left { State::Stored(left - n) } else { self.after_block() };
+                    self.state = if n < left {
+                        State::Stored(left - n)
+                    } else {
+                        self.after_block()
+                    };
                 }
                 State::Codes => self.codes()?,
                 State::Done => {}
@@ -117,7 +125,11 @@ impl<'a> Inflate<'a> {
     }
 
     fn after_block(&self) -> State {
-        if self.last_block { State::Done } else { State::Block }
+        if self.last_block {
+            State::Done
+        } else {
+            State::Block
+        }
     }
 
     fn block_header(&mut self) -> Result<(), Error> {
@@ -132,7 +144,11 @@ impl<'a> Inflate<'a> {
                 if len ^ 0xffff != bits.take(16) {
                     return Err(Error::Corrupt("the length of a stored block is wrong"));
                 }
-                if len == 0 { self.after_block() } else { State::Stored(len as usize) }
+                if len == 0 {
+                    self.after_block()
+                } else {
+                    State::Stored(len as usize)
+                }
             }
             1 => {
                 let mut lens = [8u8; 288];
@@ -153,7 +169,9 @@ impl<'a> Inflate<'a> {
     }
 
     fn dynamic_codes(&mut self) -> Result<(), Error> {
-        const ORDER: [u8; 19] = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+        const ORDER: [u8; 19] = [
+            16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+        ];
         let bits = &mut self.bits;
         let lengths = bits.take(5) as usize + 257;
         let distances = bits.take(5) as usize + 1;
@@ -164,7 +182,8 @@ impl<'a> Inflate<'a> {
             lens[usize::from(i)] = bits.take(3) as u8;
         }
         // The table for distances is free until the end, and large enough.
-        self.distances.build(&lens[..19], |symbol| LITERAL | symbol << VALUE)?;
+        self.distances
+            .build(&lens[..19], |symbol| LITERAL | symbol << VALUE)?;
         lens.fill(0);
         let mut i = 0;
         while i < lengths + distances {
@@ -186,62 +205,73 @@ impl<'a> Inflate<'a> {
             i = end;
         }
         self.lengths.build(&lens[..lengths], length_entry)?;
-        self.distances.build(&lens[lengths..lengths + distances], distance_entry)?;
+        self.distances
+            .build(&lens[lengths..lengths + distances], distance_entry)?;
         pair_literals(&mut self.lengths);
         Ok(())
     }
 
     /// Decodes symbols until the buffer is full or the block ends.
     fn codes(&mut self) -> Result<(), Error> {
-        let bits = &mut self.bits;
+        // As local variables, they stay in registers.
+        let mut bits = self.bits;
         let out = self.out.as_mut_slice();
+        let (lengths, distances) = (
+            self.lengths.fast::<LENGTHS>(),
+            self.distances.fast::<DISTANCES>(),
+        );
+        let (Some(lengths), Some(distances)) = (lengths, distances) else {
+            return Err(Error::Truncated);
+        };
         let mut end = self.end;
         while end < WINDOW + PIECE {
             bits.refill()?;
-            let mut entry = self.lengths.find(bits.peek())?;
-            // A refill has enough bits for three literals or pairs, or for a copy.
-            if entry & LITERAL != 0 {
-                bits.skip(entry);
-                put_literals(out, &mut end, entry);
-                entry = self.lengths.find(bits.peek())?;
-                if entry & LITERAL != 0 {
-                    bits.skip(entry);
-                    put_literals(out, &mut end, entry);
-                    entry = self.lengths.find(bits.peek())?;
-                    if entry & LITERAL != 0 {
-                        bits.skip(entry);
-                        put_literals(out, &mut end, entry);
-                        continue;
-                    }
+            // There are enough bits for three short literals or pairs. They are collected here and written at once.
+            let mut values = 0u64;
+            let mut count = 0;
+            let mut entry = lengths.first(bits.peek());
+            for _ in 0..3 {
+                if entry & LITERAL == 0 {
+                    break;
                 }
-                bits.refill()?;
+                bits.skip(entry);
+                values |= u64::from(entry >> VALUE) << (8 * count);
+                count += 1 + (entry >> PAIR & 1);
+                entry = lengths.first(bits.peek());
             }
+            out[end..end + 8].copy_from_slice(&values.to_le_bytes());
+            end += count as usize;
+            if entry & LITERAL != 0 {
+                continue;
+            }
+            bits.refill()?;
+            entry = lengths.longer(entry, bits.peek())?;
             bits.skip(entry);
+            if entry & LITERAL != 0 {
+                out[end] = (entry >> VALUE) as u8;
+                end += 1;
+                continue;
+            }
             if entry & END != 0 {
                 self.state = self.after_block();
                 break;
             }
             let len = ((entry >> VALUE) + bits.take(entry >> EXTRA & 31)) as usize;
-            let entry = self.distances.find(bits.peek())?;
+            let entry = distances.longer(distances.first(bits.peek()), bits.peek())?;
             bits.skip(entry);
             let distance = (entry >> VALUE) as usize + bits.take(entry >> EXTRA & 31) as usize;
             if distance > end {
-                return Err(Error::Corrupt("the compressed data refers to what is before its start"));
+                return Err(Error::Corrupt(
+                    "the compressed data refers to what is before its start",
+                ));
             }
             copy_back(out, end, distance, len);
             end += len;
         }
+        self.bits = bits;
         self.end = end;
         Ok(())
     }
-}
-
-#[inline]
-fn put_literals(out: &mut [u8], end: &mut usize, entry: u32) {
-    // Writing both is faster than asking whether there are two.
-    out[*end] = (entry >> VALUE) as u8;
-    out[*end + 1] = (entry >> (VALUE + 8)) as u8;
-    *end += if entry & PAIR != 0 { 2 } else { 1 };
 }
 
 /// Appends `len` bytes from `distance` back. Writes up to 15 bytes more.
@@ -251,7 +281,10 @@ fn copy_back(out: &mut [u8], end: usize, distance: usize, len: usize) {
         let mut done = 0;
         while done < len {
             let from = end + done - distance;
-            if let Some(block) = out.get(from..from + 16).and_then(|b| <[u8; 16]>::try_from(b).ok()) {
+            if let Some(block) = out
+                .get(from..from + 16)
+                .and_then(|b| <[u8; 16]>::try_from(b).ok())
+            {
                 out[end + done..end + done + 16].copy_from_slice(&block);
             }
             done += 16;
@@ -273,20 +306,24 @@ fn copy_back(out: &mut [u8], end: usize, distance: usize, len: usize) {
 
 /// The end of the block, in a table entry.
 const END: u32 = 1 << 12;
-/// Two literals, in a table entry.
-const PAIR: u32 = 1 << 11;
+/// Position of the flag for two literals in a table entry.
+const PAIR: u32 = 11;
 
 fn length_entry(symbol: u32) -> u32 {
     const BASE: [u16; 29] = [
-        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163,
-        195, 227, 258,
+        3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115,
+        131, 163, 195, 227, 258,
     ];
     match symbol {
         0..=255 => LITERAL | symbol << VALUE,
         256 => END,
         257..=285 => {
             let i = symbol - 257;
-            let extra = if i == 28 { 0 } else { (i / 4).saturating_sub(1) };
+            let extra = if i == 28 {
+                0
+            } else {
+                (i / 4).saturating_sub(1)
+            };
             u32::from(BASE[i as usize]) << VALUE | extra << EXTRA
         }
         _ => 0,
@@ -310,13 +347,11 @@ fn pair_literals(table: &mut Table) {
     // paired. Index 0 looks at itself.
     for i in (0..size).rev() {
         let first = entries[i];
-        if first & LITERAL == 0 {
-            continue;
-        }
         let len = first & 31;
         let second = entries[i >> len];
-        if second & LITERAL != 0 && len + (second & 31) <= table.bits {
-            entries[i] = (first + (second & 31)) | PAIR | (second >> VALUE & 0xff) << (VALUE + 8);
-        }
+        let both = first & second & LITERAL != 0 && len + (second & 31) <= table.bits;
+        let pair = (first + (second & 31)) | 1 << PAIR | (second >> VALUE & 0xff) << (VALUE + 8);
+        // Always written, because a branch would be mispredicted most of the time.
+        entries[i] = if both { pair } else { first };
     }
 }

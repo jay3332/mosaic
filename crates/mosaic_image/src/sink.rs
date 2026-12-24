@@ -25,7 +25,11 @@ pub(crate) struct Sink {
 }
 
 enum Stage {
-    Store { width: u32, height: u32, data: Vec<u8> },
+    Store {
+        width: u32,
+        height: u32,
+        data: Vec<u8>,
+    },
     Shrink(Box<Shrink>),
 }
 
@@ -35,7 +39,11 @@ impl Sink {
         let (w, h) = stored_target(width, height, options, meta.orientation);
         let stage = if (w, h) == (width, height) {
             let len = width as usize * height as usize * 4;
-            Stage::Store { width, height, data: reserved(len)? }
+            Stage::Store {
+                width,
+                height,
+                data: reserved(len)?,
+            }
         } else {
             Stage::Shrink(Box::new(Shrink::new((width, height), (w, h))?))
         };
@@ -61,7 +69,15 @@ impl Sink {
     /// The finished picture. Fails when rows are missing.
     pub fn finish(self) -> Result<Pixels, Error> {
         let pixels = match self.stage {
-            Stage::Store { width, height, data } => Pixels { width, height, data },
+            Stage::Store {
+                width,
+                height,
+                data,
+            } => Pixels {
+                width,
+                height,
+                data,
+            },
             Stage::Shrink(shrink) => shrink.finish(),
         };
         if !pixels.is_valid() {
@@ -78,6 +94,8 @@ pub(crate) fn stored_target(
     options: &Options,
     orientation: Orientation,
 ) -> (u32, u32) {
-    let (w, h) = options.target.map_or((width, height), |t| orientation.turn(t));
+    let (w, h) = options
+        .target
+        .map_or((width, height), |t| orientation.turn(t));
     (w.clamp(1, width), h.clamp(1, height))
 }

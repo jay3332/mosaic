@@ -11,7 +11,8 @@ use crate::icc::Convert;
 use crate::sink::{Meta, Sink, stored_target};
 use crate::{Error, Format, Info, Options, Pixels, be16, check_size, filled};
 use entropy::{
-    Bits, Block, Code, Refinement, ZIGZAG, read_block, read_progressive_ac, read_progressive_dc, refine_progressive_ac,
+    Bits, Block, Code, Extent, Refinement, ZIGZAG, read_block, read_progressive_ac,
+    read_progressive_dc, refine_progressive_ac,
 };
 use output::{Colors, Output, Shape, scaled};
 
@@ -76,13 +77,18 @@ struct Frame {
 impl Frame {
     fn read(marker: u8, data: &[u8]) -> Result<Frame, Error> {
         if !matches!(marker, 0xc0..=0xc2) {
-            return Err(Error::Unsupported("lossless, hierarchical and arithmetically coded JPEG"));
+            return Err(Error::Unsupported(
+                "lossless, hierarchical and arithmetically coded JPEG",
+            ));
         }
         let head: &[u8; 6] = data.first_chunk().ok_or(Error::Truncated)?;
         if head[0] != 8 {
             return Err(Error::Unsupported("JPEG with other than 8 bits per sample"));
         }
-        let (height, width) = (u32::from(be16(head, 1).unwrap_or(0)), u32::from(be16(head, 3).unwrap_or(0)));
+        let (height, width) = (
+            u32::from(be16(head, 1).unwrap_or(0)),
+            u32::from(be16(head, 3).unwrap_or(0)),
+        );
         if width == 0 || height == 0 {
             return Err(Error::Corrupt("the size is zero"));
         }
@@ -94,7 +100,11 @@ impl Frame {
         let mut components = Vec::with_capacity(count);
         for &[id, factors, table] in list.as_chunks::<3>().0 {
             // With one component the factors mean nothing.
-            let (h, v) = if count == 1 { (1, 1) } else { (usize::from(factors >> 4), usize::from(factors & 15)) };
+            let (h, v) = if count == 1 {
+                (1, 1)
+            } else {
+                (usize::from(factors >> 4), usize::from(factors & 15))
+            };
             if !(1..=4).contains(&h) || !(1..=4).contains(&v) || table > 3 {
                 return Err(Error::Corrupt("the frame header has wrong numbers"));
             }
@@ -112,7 +122,10 @@ impl Frame {
         }
         let h_max = components.iter().map(|c| c.h).max().unwrap_or(1);
         let v_max = components.iter().map(|c| c.v).max().unwrap_or(1);
-        let units = ((width as usize).div_ceil(8 * h_max), (height as usize).div_ceil(8 * v_max));
+        let units = (
+            (width as usize).div_ceil(8 * h_max),
+            (height as usize).div_ceil(8 * v_max),
+        );
         for c in &mut components {
             c.blocks = (units.0 * c.h, units.1 * c.v);
             c.used = (
@@ -120,7 +133,14 @@ impl Frame {
                 (height as usize * c.v).div_ceil(v_max).div_ceil(8),
             );
         }
-        Ok(Frame { width, height, progressive: marker == 0xc2, components, largest: (h_max, v_max), units })
+        Ok(Frame {
+            width,
+            height,
+            progressive: marker == 0xc2,
+            components,
+            largest: (h_max, v_max),
+            units,
+        })
     }
 }
 
@@ -143,7 +163,9 @@ impl<'a> Headers<'a> {
                 self.orientation = orientation(data);
             }
             0xe2 => {
-                if let Some([number, _, part @ ..]) = data.strip_prefix(b"ICC_PROFILE\0") {
+                if let Some([number, _, part @ ..]) = data.strip_prefix(b"ICC_PROFILE\0")
+                    && self.profile.len() < 256
+                {
                     self.profile.push((*number, part));
                 }
             }
@@ -165,14 +187,22 @@ impl<'a> Headers<'a> {
         }
     }
 
-    fn meta(&mut self, colors: Colors) -> Meta {
+    fn meta(&self, colors: Colors) -> Meta {
         let mut convert = None;
         if matches!(colors, Colors::Ycc | Colors::Rgb) && !self.profile.is_empty() {
-            self.profile.sort_by_key(|(number, _)| *number);
-            let profile: Vec<u8> = self.profile.iter().flat_map(|(_, part)| *part).copied().collect();
+            let mut profile = Vec::new();
+            for wanted in 0..=255 {
+                for (_, part) in self.profile.iter().filter(|(n, _)| *n == wanted) {
+                    profile.extend_from_slice(part);
+                }
+            }
             convert = Convert::from_profile(&profile).map(Arc::new);
         }
-        Meta { orientation: self.orientation, convert, opaque: true }
+        Meta {
+            orientation: self.orientation,
+            convert,
+            opaque: true,
+        }
     }
 }
 
@@ -220,9 +250,16 @@ impl Tables {
         while let Some((&head, rest)) = data.split_first() {
             let len = if head >> 4 == 0 { 64 } else { 128 };
             let values = rest.get(..len).ok_or(Error::Truncated)?;
-            let table = self.quant.get_mut(usize::from(head & 15)).ok_or(WRONG_TABLE)?;
+            let table = self
+                .quant
+                .get_mut(usize::from(head & 15))
+                .ok_or(WRONG_TABLE)?;
             *table = Some(std::array::from_fn(|i| {
-                if len == 64 { u16::from(values[i]) } else { be16(values, i * 2).unwrap_or(0) }
+                if len == 64 {
+                    u16::from(values[i])
+                } else {
+                    be16(values, i * 2).unwrap_or(0)
+                }
             }));
             data = &rest[len..];
         }
@@ -237,8 +274,13 @@ impl Tables {
                 return Err(WRONG_TABLE);
             }
             let symbols = rest.get(16..16 + len).ok_or(Error::Truncated)?;
-            let tables = if head >> 4 == 0 { &mut self.dc } else { &mut self.ac };
-            *tables.get_mut(usize::from(head & 15)).ok_or(WRONG_TABLE)? = Some(Code::new(counts, symbols)?);
+            let tables = if head >> 4 == 0 {
+                &mut self.dc
+            } else {
+                &mut self.ac
+            };
+            *tables.get_mut(usize::from(head & 15)).ok_or(WRONG_TABLE)? =
+                Some(Code::new(counts, symbols)?);
             data = &rest[16 + len..];
         }
         Ok(())
@@ -259,26 +301,59 @@ impl Scan {
     fn read(data: &[u8], frame: &Frame) -> Result<Scan, Error> {
         let count = usize::from(*data.first().ok_or(Error::Truncated)?);
         let list = data.get(1..1 + count * 2).ok_or(Error::Truncated)?;
-        let tail: &[u8; 3] = data[1 + count * 2..].first_chunk().ok_or(Error::Truncated)?;
+        let tail: &[u8; 3] = data[1 + count * 2..]
+            .first_chunk()
+            .ok_or(Error::Truncated)?;
         let mut components = Vec::with_capacity(count);
         for &[id, tables] in list.as_chunks::<2>().0 {
-            let index = frame.components.iter().position(|c| c.id == id).ok_or(WRONG_SCAN)?;
+            let index = frame
+                .components
+                .iter()
+                .position(|c| c.id == id)
+                .ok_or(WRONG_SCAN)?;
             let (dc, ac) = (usize::from(tables >> 4), usize::from(tables & 15));
-            if dc > 3 || ac > 3 || components.iter().any(|c: &(usize, usize, usize)| c.0 == index) {
+            if dc > 3
+                || ac > 3
+                || components
+                    .iter()
+                    .any(|c: &(usize, usize, usize)| c.0 == index)
+            {
                 return Err(WRONG_SCAN);
             }
             components.push((index, dc, ac));
         }
-        let mut refinement = Refinement { from: 0, to: 63, low: 0, first: true };
+        let mut refinement = Refinement {
+            from: 0,
+            to: 63,
+            low: 0,
+            first: true,
+        };
         if frame.progressive {
-            let (from, to, low) = (usize::from(tail[0]), usize::from(tail[1]), u32::from(tail[2] & 15));
+            let (from, to, low) = (
+                usize::from(tail[0]),
+                usize::from(tail[1]),
+                u32::from(tail[2] & 15),
+            );
             // First coefficients have scans of their own, and only those can have several components.
-            if from > to || to > 63 || low > 13 || (from == 0 && to != 0) || (from > 0 && count > 1) {
+            if from > to || to > 63 || low > 13 || (from == 0 && to != 0) || (from > 0 && count > 1)
+            {
                 return Err(WRONG_SCAN);
             }
-            refinement = Refinement { from, to, low, first: tail[2] >> 4 == 0 };
+            refinement = Refinement {
+                from,
+                to,
+                low,
+                first: tail[2] >> 4 == 0,
+            };
         }
-        if components.is_empty() { Err(WRONG_SCAN) } else { Ok(Scan { components, refinement }) }
+        if components.is_empty() {
+            Err(WRONG_SCAN)
+        } else {
+            Ok(Scan {
+                components,
+                refinement,
+            })
+        }
     }
 }
 
@@ -304,16 +379,27 @@ pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
                 frame = Some(new);
             }
             Some((0xda, data)) => {
-                let frame = frame.as_mut().ok_or(Error::Corrupt("the frame header is missing"))?;
+                let frame = frame
+                    .as_mut()
+                    .ok_or(Error::Corrupt("the frame header is missing"))?;
                 let scan = Scan::read(data, frame)?;
                 for &(index, ..) in &scan.components {
                     let c = &mut frame.components[index];
                     c.quant = c.quant.or(tables.quant[c.table]);
                 }
                 let mut bits = Bits::new(bytes, segments.at);
-                if scans == 0 && !frame.progressive && scan.components.len() == frame.components.len() {
-                    let (mut output, mut sink) = start_output(frame, &mut headers, options)?;
-                    read_scan(frame, &scan, &tables, &mut bits, Some((&mut output, &mut sink)))?;
+                if scans == 0
+                    && !frame.progressive
+                    && scan.components.len() == frame.components.len()
+                {
+                    let (mut output, mut sink) = start_output(frame, &headers, options)?;
+                    read_scan(
+                        frame,
+                        &scan,
+                        &tables,
+                        &mut bits,
+                        Some((&mut output, &mut sink)),
+                    )?;
                     return sink.finish();
                 }
                 if scans == 0 {
@@ -334,18 +420,22 @@ pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
                     .map(|&(index, ..)| frame.components[index].blocks)
                     .map(|(across, down)| across * down)
                     .sum();
-                budget = budget.checked_sub(work).ok_or(Error::Corrupt("there are too many scans"))?;
+                budget = budget
+                    .checked_sub(work)
+                    .ok_or(Error::Corrupt("there are too many scans"))?;
                 read_scan(frame, &scan, &tables, &mut bits, None)?;
                 segments.at = bits.end();
                 scans += 1;
             }
             Some((0xd9, _)) | None => break,
-            Some((marker, data)) => headers.read(marker, data),
+            // Not between scans, where `probe` does not look.
+            Some((marker, data)) if scans == 0 => headers.read(marker, data),
+            Some(_) => {}
         }
     }
     match &frame {
         Some(frame) if frame.components.iter().all(|c| c.quant.is_some()) => {
-            let (mut output, mut sink) = start_output(frame, &mut headers, options)?;
+            let (mut output, mut sink) = start_output(frame, &headers, options)?;
             write_stored(frame, &mut output, &mut sink);
             sink.finish()
         }
@@ -354,7 +444,11 @@ pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
 }
 
 /// Decides at which size to decode, and prepares for it.
-fn start_output(frame: &Frame, headers: &mut Headers<'_>, options: &Options) -> Result<(Output, Sink), Error> {
+fn start_output(
+    frame: &Frame,
+    headers: &Headers<'_>,
+    options: &Options,
+) -> Result<(Output, Sink), Error> {
     let colors = headers.colors(&frame.components);
     let meta = headers.meta(colors);
     let size = (frame.width, frame.height);
@@ -368,10 +462,17 @@ fn start_output(frame: &Frame, headers: &mut Headers<'_>, options: &Options) -> 
     let shapes: Vec<Shape> = frame
         .components
         .iter()
-        .map(|c| Shape { factors: (c.h, c.v), largest: frame.largest, blocks: c.blocks.0 })
+        .map(|c| Shape {
+            factors: (c.h, c.v),
+            largest: frame.largest,
+            blocks: c.blocks.0,
+        })
         .collect();
     let (width, height) = scaled(size, scale);
-    Ok((Output::new(colors, size, &shapes, scale), Sink::new(width, height, options, meta)?))
+    Ok((
+        Output::new(colors, size, &shapes, scale),
+        Sink::new(width, height, options, meta)?,
+    ))
 }
 
 /// Reads the compressed data of a scan, either directly into pixels or into the stored coefficients.
@@ -388,7 +489,11 @@ fn read_scan(
     let mut parts = Vec::with_capacity(scan.components.len());
     for &(index, dc, ac) in &scan.components {
         let (dc, ac) = (tables.dc[dc].as_deref(), tables.ac[ac].as_deref());
-        let needs_dc = if frame.progressive { from == 0 && first } else { true };
+        let needs_dc = if frame.progressive {
+            from == 0 && first
+        } else {
+            true
+        };
         let needs_ac = if frame.progressive { from > 0 } else { true };
         if (needs_dc && dc.is_none()) || (needs_ac && ac.is_none()) {
             return Err(MISSING);
@@ -396,7 +501,17 @@ fn read_scan(
         let c = &mut frame.components[index];
         c.last = 0;
         let quant = c.quant.ok_or(MISSING)?;
-        parts.push((index, dc, ac, quant, if scan.components.len() > 1 { (c.h, c.v) } else { (1, 1) }));
+        parts.push((
+            index,
+            dc,
+            ac,
+            quant,
+            if scan.components.len() > 1 {
+                (c.h, c.v)
+            } else {
+                (1, 1)
+            },
+        ));
     }
     let units = match scan.components[..] {
         [(index, ..)] => frame.components[index].used,
@@ -426,8 +541,9 @@ fn read_scan(
                         let column = unit_x * h + x;
                         if let (Some((output, _)), Some(dc), Some(ac)) = (&mut output, dc, ac) {
                             let mut block = [0; 64];
-                            let only_first = read_block(bits, (dc, ac), &mut c.last, quant, &mut block)?;
-                            output.put(*index, (column, y), &block, only_first);
+                            let extent =
+                                read_block(bits, (dc, ac), &mut c.last, quant, &mut block)?;
+                            output.put(*index, (column, y), &block, extent);
                             continue;
                         }
                         let block = &mut c.stored[(unit_y * v + y) * c.blocks.0 + column];
@@ -437,12 +553,20 @@ fn read_scan(
                                 read_block(bits, (dc, ac), &mut c.last, &[1; 64], block)?;
                             }
                             (dc, _) if from == 0 => {
-                                read_progressive_dc(bits, *dc, &mut c.last, scan.refinement, block)?;
+                                read_progressive_dc(
+                                    bits,
+                                    *dc,
+                                    &mut c.last,
+                                    scan.refinement,
+                                    block,
+                                )?;
                             }
                             (_, Some(ac)) if first => {
                                 read_progressive_ac(bits, ac, &mut skip, scan.refinement, block)?;
                             }
-                            (_, Some(ac)) => refine_progressive_ac(bits, ac, &mut skip, scan.refinement, block)?,
+                            (_, Some(ac)) => {
+                                refine_progressive_ac(bits, ac, &mut skip, scan.refinement, block)?
+                            }
                             _ => return Err(MISSING),
                         }
                     }
@@ -477,10 +601,12 @@ fn write_stored(frame: &Frame, output: &mut Output, sink: &mut Sink) {
         output.begin_row();
         for (index, (c, quant)) in frame.components.iter().zip(&quants).enumerate() {
             let across = c.blocks.0;
-            for (i, stored) in c.stored[unit_y * c.v * across..][..c.v * across].iter().enumerate() {
+            for (i, stored) in c.stored[unit_y * c.v * across..][..c.v * across]
+                .iter()
+                .enumerate()
+            {
                 let block: Block = std::array::from_fn(|k| stored[k].wrapping_mul(quant[k]));
-                let only_first = block[1..].iter().fold(0, |all, v| all | v) == 0;
-                output.put(index, (i % across, i / across), &block, only_first);
+                output.put(index, (i % across, i / across), &block, Extent::of(&block));
             }
         }
         output.end_row(sink);

@@ -2,7 +2,7 @@
 
 use std::borrow::Cow;
 
-use crate::color::mul255;
+use crate::color::{is_opaque, mul255};
 use crate::exif::{Orientation, orient};
 use crate::{Error, Format, Options, Pixels, check_size};
 
@@ -110,11 +110,22 @@ pub(crate) fn has_frames(bytes: &[u8]) -> bool {
 impl<'a> Animation<'a> {
     /// Reads the header. The options apply to every frame, except [`Options::frame`], which is ignored.
     pub fn new(bytes: impl Into<Cow<'a, [u8]>>, options: Options) -> Result<Animation<'a>, Error> {
-        Self::open(bytes.into(), Options { frame: 0, ..options })
+        Self::open(
+            bytes.into(),
+            Options {
+                frame: 0,
+                ..options
+            },
+        )
     }
 
     fn open(bytes: Cow<'a, [u8]>, options: Options) -> Result<Animation<'a>, Error> {
-        let still = Playback { size: (0, 0), plays: 1, frames: 1, orientation: Orientation::Normal };
+        let still = Playback {
+            size: (0, 0),
+            plays: 1,
+            frames: 1,
+            orientation: Orientation::Normal,
+        };
         let (source, playback) = match Format::detect(&bytes).ok_or(Error::UnknownFormat)? {
             _ if !has_frames(&bytes) => (Source::Still(false), still),
             #[cfg(feature = "png")]
@@ -138,7 +149,11 @@ impl<'a> Animation<'a> {
         if !matches!(source, Source::Still(_)) {
             let (width, height) = playback.size;
             check_size(width, height, &options)?;
-            canvas = Pixels { width, height, data: crate::zeroed(width as usize * height as usize * 4)? };
+            canvas = Pixels {
+                width,
+                height,
+                data: crate::zeroed(width as usize * height as usize * 4)?,
+            };
         }
         Ok(Animation {
             bytes,
@@ -207,7 +222,11 @@ impl<'a> Animation<'a> {
         let Some(patch) = patch else { return Ok(None) };
         self.dispose();
         self.draw(&patch)?;
-        Ok(Some(if patch.duration_ms <= 10 { 100 } else { patch.duration_ms }))
+        Ok(Some(if patch.duration_ms <= 10 {
+            100
+        } else {
+            patch.duration_ms
+        }))
     }
 
     /// Removes the last frame as it asked for.
@@ -226,24 +245,45 @@ impl<'a> Animation<'a> {
     }
 
     fn draw(&mut self, patch: &Patch) -> Result<(), Error> {
-        let clip = |start: u32, len: u32, all: u32| (start.min(all) as usize, len.min(all - start.min(all)) as usize);
+        let clip = |start: u32, len: u32, all: u32| {
+            (
+                start.min(all) as usize,
+                len.min(all - start.min(all)) as usize,
+            )
+        };
         let (x, width) = clip(patch.x, patch.pixels.width, self.canvas.width);
         let (y, height) = clip(patch.y, patch.pixels.height, self.canvas.height);
-        let area = Area { x, y, width, height };
+        let area = Area {
+            x,
+            y,
+            width,
+            height,
+        };
         if patch.dispose == Dispose::Restore {
             self.saved.clear();
-            self.saved.try_reserve(width * height * 4).map_err(|_| Error::OutOfMemory)?;
+            self.saved
+                .try_reserve(width * height * 4)
+                .map_err(|_| Error::OutOfMemory)?;
             for row in canvas_rows(&mut self.canvas, area) {
                 self.saved.extend_from_slice(row);
             }
         }
-        let new_rows = patch.pixels.data.chunks_exact((patch.pixels.width as usize * 4).max(1));
+        let new_rows = patch
+            .pixels
+            .data
+            .chunks_exact((patch.pixels.width as usize * 4).max(1));
         for (row, new) in canvas_rows(&mut self.canvas, area).zip(new_rows) {
             let new = &new[..row.len()];
             match patch.blend {
+                _ if is_opaque(new) => row.copy_from_slice(new),
                 Blend::Replace => row.copy_from_slice(new),
                 Blend::Over => {
-                    for (p, new) in row.as_chunks_mut::<4>().0.iter_mut().zip(new.as_chunks::<4>().0) {
+                    for (p, new) in row
+                        .as_chunks_mut::<4>()
+                        .0
+                        .iter_mut()
+                        .zip(new.as_chunks::<4>().0)
+                    {
                         let through = 255 - new[3];
                         *p = std::array::from_fn(|i| new[i] + mul255(p[i], through));
                     }
@@ -256,9 +296,10 @@ impl<'a> Animation<'a> {
     }
 
     /// The canvas at the wanted size.
-    fn shown(&self) -> Result<Pixels, Error> {
+    fn shown(&mut self) -> Result<Pixels, Error> {
         if let Source::Still(_) = self.source {
-            return Ok(self.canvas.clone());
+            // Showing it again decodes it again.
+            return Ok(std::mem::take(&mut self.canvas));
         }
         let Pixels { width, height, .. } = self.canvas;
         let orientation = self.playback.orientation;
@@ -275,8 +316,13 @@ impl Iterator for Animation<'_> {
             return None;
         }
         let frame = self.advance().and_then(|duration| {
-            let Some(duration_ms) = duration else { return Ok(None) };
-            Ok(Some(Frame { pixels: self.shown()?, duration_ms }))
+            let Some(duration_ms) = duration else {
+                return Ok(None);
+            };
+            Ok(Some(Frame {
+                pixels: self.shown()?,
+                duration_ms,
+            }))
         });
         self.failed = frame.is_err();
         frame.transpose()
@@ -286,6 +332,10 @@ impl Iterator for Animation<'_> {
 /// The rows of the canvas inside an area.
 fn canvas_rows(canvas: &mut Pixels, area: Area) -> impl Iterator<Item = &mut [u8]> {
     let stride = (canvas.width as usize * 4).max(1);
-    let rows = canvas.data.chunks_exact_mut(stride).skip(area.y).take(area.height);
+    let rows = canvas
+        .data
+        .chunks_exact_mut(stride)
+        .skip(area.y)
+        .take(area.height);
     rows.map(move |row| &mut row[area.x * 4..][..area.width * 4])
 }

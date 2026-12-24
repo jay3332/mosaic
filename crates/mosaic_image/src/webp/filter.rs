@@ -1,5 +1,8 @@
 //! Smoothing the edges between blocks of lossy WebP.
 
+// The loops go across several rows at the same column.
+#![allow(clippy::needless_range_loop)]
+
 use super::yuv::Band;
 
 /// How much to smooth a macroblock.
@@ -22,8 +25,17 @@ impl Strength {
         if sharpness > 0 {
             interior = (interior >> if sharpness > 4 { 2 } else { 1 }).min(9 - sharpness as i16);
         }
-        let uneven = if level >= 40 { 2 } else { i16::from(level >= 15) };
-        Strength { level, interior: interior.max(1), uneven, inside }
+        let uneven = if level >= 40 {
+            2
+        } else {
+            i16::from(level >= 15)
+        };
+        Strength {
+            level,
+            interior: interior.max(1),
+            uneven,
+            inside,
+        }
     }
 }
 
@@ -157,7 +169,8 @@ fn smooth_simple(s: &mut Around, limit: i16) -> bool {
 fn smooth_inner(s: &mut Around, limit: i16, strength: Strength) -> bool {
     let mut any = 0;
     for i in 0..16 {
-        let [p3, p2, p1, p0, q0, q1, q2, q3]: [i16; 8] = std::array::from_fn(|j| i16::from(s[j][i]));
+        let [p3, p2, p1, p0, q0, q1, q2, q3]: [i16; 8] =
+            std::array::from_fn(|j| i16::from(s[j][i]));
         let mask = is_smooth([p3, p2, p1, p0, q0, q1, q2, q3], limit, strength.interior);
         any |= mask;
         let uneven = is_uneven([p1, p0, q0, q1], strength.uneven);
@@ -176,7 +189,8 @@ fn smooth_inner(s: &mut Around, limit: i16, strength: Strength) -> bool {
 fn smooth_outer(s: &mut Around, limit: i16, strength: Strength) -> bool {
     let mut any = 0;
     for i in 0..16 {
-        let [p3, p2, p1, p0, q0, q1, q2, q3]: [i16; 8] = std::array::from_fn(|j| i16::from(s[j][i]));
+        let [p3, p2, p1, p0, q0, q1, q2, q3]: [i16; 8] =
+            std::array::from_fn(|j| i16::from(s[j][i]));
         let mask = is_smooth([p3, p2, p1, p0, q0, q1, q2, q3], limit, strength.interior);
         any |= mask;
         let uneven = is_uneven([p1, p0, q0, q1], strength.uneven);

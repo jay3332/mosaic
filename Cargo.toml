@@ -16,6 +16,7 @@ mosaic_abi = { path = "crates/mosaic_abi" }
 mosaic_syntax = { path = "crates/mosaic_syntax" }
 mosaic_ir = { path = "crates/mosaic_ir" }
 mosaic_paint = { path = "crates/mosaic_paint" }
+mosaic_image = { path = "crates/mosaic_image" }
 mosaic_text = { path = "crates/mosaic_text" }
 mosaic_layout = { path = "crates/mosaic_layout" }
 mosaic_solver = { path = "crates/mosaic_solver" }

@@ -16,7 +16,10 @@ const STEPS: usize = 4096;
 pub(crate) fn srgb() -> &'static Srgb {
     static TABLES: OnceLock<Box<Srgb>> = OnceLock::new();
     TABLES.get_or_init(|| {
-        let mut t = Box::new(Srgb { to_linear: [0.0; 256], from_sqrt: [0; STEPS + 1] });
+        let mut t = Box::new(Srgb {
+            to_linear: [0.0; 256],
+            from_sqrt: [0; STEPS + 1],
+        });
         for (i, v) in t.to_linear.iter_mut().enumerate() {
             *v = decode(i as f64 / 255.0) as f32;
         }
@@ -35,20 +38,31 @@ impl Srgb {
         self.to_linear[usize::from(value)]
     }
 
-    /// The nearest stored value. Values outside 0 to 1 are clamped.
+    /// The nearest stored values of linear ones. Those outside 0 to 1 are clamped.
     #[inline]
-    pub fn stored(&self, linear: f32) -> u8 {
-        let root = linear.clamp(0.0, 1.0).sqrt();
-        self.from_sqrt[((root * STEPS as f32 + 0.5) as usize).min(STEPS)]
+    pub fn stored(&self, linear: [f32; 4]) -> [u8; 4] {
+        // In a number of this size, the last bits are the whole part. This is faster than converting.
+        const LARGE: f32 = (1 << 23) as f32;
+        let roots = linear.map(|v| if v > 0.0 { v.sqrt() } else { 0.0 });
+        let steps = roots.map(|v| (v * STEPS as f32 + LARGE).to_bits() - LARGE.to_bits());
+        steps.map(|i| self.from_sqrt[(i as usize).min(STEPS)])
     }
 }
 
 fn decode(v: f64) -> f64 {
-    if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    if v <= 0.04045 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 fn encode(v: f64) -> f64 {
-    if v <= 0.0031308 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
+    if v <= 0.0031308 {
+        v * 12.92
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    }
 }
 
 /// `a * b / 255`, rounded to nearest.
@@ -58,8 +72,18 @@ pub(crate) fn mul255(a: u8, b: u8) -> u8 {
     ((t + (t >> 8)) >> 8) as u8
 }
 
+/// Whether every pixel has full alpha. Has no early exit, so that this becomes SIMD code.
+#[inline]
+pub(crate) fn is_opaque(row: &[u8]) -> bool {
+    row.as_chunks::<4>().0.iter().fold(255, |all, p| all & p[3]) == 255
+}
+
 /// Multiplies color by alpha.
 pub(crate) fn premultiply(row: &mut [u8]) {
+    // Most pixels in most pictures are opaque.
+    if is_opaque(row) {
+        return;
+    }
     for p in row.as_chunks_mut::<4>().0 {
         // Without a branch on alpha, so that this becomes SIMD code.
         let [r, g, b, a] = *p;
@@ -85,7 +109,7 @@ mod tests {
     #[test]
     fn stored_values_survive_linear_light() {
         for v in 0..=255 {
-            assert_eq!(srgb().stored(srgb().linear(v)), v);
+            assert_eq!(srgb().stored([srgb().linear(v); 4]), [v; 4]);
         }
     }
 
@@ -94,12 +118,21 @@ mod tests {
         for i in 0..=100_000 {
             let x = i as f32 / 100_000.0;
             let exact = encode(f64::from(x)) * 255.0;
-            let got = f64::from(srgb().stored(x));
-            assert!((got - exact).abs() < 0.55, "{x}: {got} for {exact}");
+            let got = srgb().stored([x, 0.0, 1.0, x]);
+            assert!(
+                (f64::from(got[0]) - exact).abs() < 0.55,
+                "{x}: {got:?} for {exact}"
+            );
+            assert_eq!(got, [got[0], 0, 255, got[0]]);
         }
-        assert_eq!(srgb().stored(f32::NAN), 0);
-        assert_eq!(srgb().stored(7.0), 255);
-        assert_eq!(srgb().stored(-7.0), 0);
+        assert_eq!(
+            srgb().stored([f32::NAN, 7.0, -7.0, f32::INFINITY]),
+            [0, 255, 0, 255]
+        );
+        assert_eq!(
+            srgb().stored([-0.0, f32::MAX, f32::MIN, f32::MIN_POSITIVE]),
+            [0, 255, 0, 0]
+        );
     }
 
     #[test]

@@ -46,7 +46,11 @@ fn le16(data: &[u8], at: usize) -> Option<u16> {
 
 /// The bytes of a palette, when `flags` say that there is one.
 fn palette_len(flags: u8) -> usize {
-    if flags & 0x80 != 0 { 6 << (flags & 7) } else { 0 }
+    if flags & 0x80 != 0 {
+        6 << (flags & 7)
+    } else {
+        0
+    }
 }
 
 impl<'a> Blocks<'a> {
@@ -83,7 +87,9 @@ impl<'a> Blocks<'a> {
                         delay: u16::from_le_bytes([d0, d1]),
                         transparent: (flags & 1 != 0).then_some(transparent),
                     }),
-                    (0xff, [11, rest @ ..]) if rest.starts_with(b"NETSCAPE2.0") || rest.starts_with(b"ANIMEXTS1.0") => {
+                    (0xff, [11, rest @ ..])
+                        if rest.starts_with(b"NETSCAPE2.0") || rest.starts_with(b"ANIMEXTS1.0") =>
+                    {
                         match rest.get(11..) {
                             Some(&[3, 1, n0, n1, ..]) => Block::Loops(u16::from_le_bytes([n0, n1])),
                             _ => Block::Other,
@@ -129,7 +135,10 @@ fn summarize(bytes: &[u8]) -> Result<Summary, Error> {
     let mut blocks = Blocks { bytes, at: 13 };
     let palette = blocks.take(palette_len(flags)).to_vec();
     let mut summary = Summary {
-        size: (u32::from(le16(bytes, 6).unwrap_or(0)), u32::from(le16(bytes, 8).unwrap_or(0))),
+        size: (
+            u32::from(le16(bytes, 6).unwrap_or(0)),
+            u32::from(le16(bytes, 8).unwrap_or(0)),
+        ),
         frames: 0,
         plays: 1,
         has_alpha: false,
@@ -138,7 +147,9 @@ fn summarize(bytes: &[u8]) -> Result<Summary, Error> {
     };
     while let Some(block) = blocks.next() {
         match block {
-            Block::Control(control) => summary.has_alpha |= control.transparent.is_some() || control.dispose == 2,
+            Block::Control(control) => {
+                summary.has_alpha |= control.transparent.is_some() || control.dispose == 2
+            }
             Block::Loops(0) => summary.plays = 0,
             Block::Loops(n) => summary.plays = u32::from(n) + 1,
             Block::Picture(p) => {
@@ -154,13 +165,29 @@ fn summarize(bytes: &[u8]) -> Result<Summary, Error> {
             Block::Other => {}
         }
     }
-    if summary.frames == 0 { Err(Error::Truncated) } else { Ok(summary) }
+    if summary.frames == 0 {
+        Err(Error::Truncated)
+    } else {
+        Ok(summary)
+    }
 }
 
 pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
-    let Summary { size: (width, height), frames, has_alpha, .. } = summarize(bytes).ok()?;
+    let Summary {
+        size: (width, height),
+        frames,
+        has_alpha,
+        ..
+    } = summarize(bytes).ok()?;
     let orientation = Orientation::Normal;
-    Some(Info { format: Format::Gif, width, height, has_alpha, frames, orientation })
+    Some(Info {
+        format: Format::Gif,
+        width,
+        height,
+        has_alpha,
+        frames,
+        orientation,
+    })
 }
 
 /// Walks through the frames.
@@ -172,9 +199,28 @@ pub(crate) struct Frames {
 
 impl Frames {
     pub fn new(bytes: &[u8]) -> Result<(Frames, Playback), Error> {
-        let Summary { size, frames, plays, start, palette, .. } = summarize(bytes)?;
-        let playback = Playback { size, plays, frames, orientation: Orientation::Normal };
-        Ok((Frames { start, at: start, palette }, playback))
+        let Summary {
+            size,
+            frames,
+            plays,
+            start,
+            palette,
+            ..
+        } = summarize(bytes)?;
+        let playback = Playback {
+            size,
+            plays,
+            frames,
+            orientation: Orientation::Normal,
+        };
+        Ok((
+            Frames {
+                start,
+                at: start,
+                palette,
+            },
+            playback,
+        ))
     }
 
     pub fn rewind(&mut self) {
@@ -245,7 +291,10 @@ fn decode_picture(
     }
 
     let mut colors = [[0, 0, 0, 255]; 256];
-    for (entry, color) in colors.iter_mut().zip(picture.palette.unwrap_or(palette).as_chunks::<3>().0) {
+    for (entry, color) in colors
+        .iter_mut()
+        .zip(picture.palette.unwrap_or(palette).as_chunks::<3>().0)
+    {
         entry[..3].copy_from_slice(color);
     }
     if let Some(i) = transparent {
@@ -260,18 +309,26 @@ fn decode_picture(
         }
     };
     if picture.interlaced {
-        let order = [(0, 8), (4, 8), (2, 4), (1, 2)].into_iter().flat_map(|(first, step)| (first..rows).step_by(step));
+        let order = [(0, 8), (4, 8), (2, 4), (1, 2)]
+            .into_iter()
+            .flat_map(|(first, step)| (first..rows).step_by(step));
         order.zip(stored_rows).for_each(|(y, row)| draw(y, row));
     } else {
         stored_rows.enumerate().for_each(|(y, row)| draw(y, row));
     }
-    Ok(Pixels { width, height: rows as u32, data: pixels.into_flattened() })
+    Ok(Pixels {
+        width,
+        height: rows as u32,
+        data: pixels.into_flattened(),
+    })
 }
 
 /// Decompresses LZW data to at most `limit` bytes. Stops where the data is damaged.
 fn decompress(data: &[u8], code_size: u8, limit: usize) -> Result<Vec<u8>, Error> {
     if !(1..=8).contains(&code_size) {
-        return Err(Error::Corrupt("the compressed data has an unknown code size"));
+        return Err(Error::Corrupt(
+            "the compressed data has an unknown code size",
+        ));
     }
     const CODES: usize = 4096;
     let clear = 1usize << code_size;
@@ -287,7 +344,9 @@ fn decompress(data: &[u8], code_size: u8, limit: usize) -> Result<Vec<u8>, Error
     let (mut buffer, mut count) = (0u32, 0);
     while out.len() < limit {
         while count < width {
-            let Some(&byte) = bytes.next() else { return Ok(out) };
+            let Some(&byte) = bytes.next() else {
+                return Ok(out);
+            };
             buffer |= u32::from(byte) << count;
             count += 8;
         }

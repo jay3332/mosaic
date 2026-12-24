@@ -3,12 +3,12 @@
 //! The full size gives the same bits as the "slow integer" transform of libjpeg, which is what most programs show. Smaller
 //! sizes use only the low frequencies, which is the same as averaging, but without computing what is averaged away.
 
-use super::entropy::Block;
+use super::entropy::{Block, Extent};
 
 /// Writes the samples of a block into `out`, `size` × `size` of them, with `stride` between rows. `size` is 8, 4, 2 or 1.
 #[inline]
-pub(super) fn transform(block: &Block, size: usize, only_first: bool, out: &mut [u8], stride: usize) {
-    if only_first || size == 1 {
+pub(super) fn transform(block: &Block, size: usize, extent: Extent, out: &mut [u8], stride: usize) {
+    if extent == Extent::First || size == 1 {
         let value = sample((i32::from(block[0]) + 4) >> 3);
         for row in out.chunks_mut(stride).take(size) {
             row[..size].fill(value);
@@ -16,7 +16,9 @@ pub(super) fn transform(block: &Block, size: usize, only_first: bool, out: &mut 
         return;
     }
     match size {
-        8 => transform_8(block, out, stride),
+        // About half of the blocks of a photo have nothing outside of the corner, which saves a third of the time.
+        8 if extent == Extent::Corner => transform_8::<4>(block, out, stride),
+        8 => transform_8::<8>(block, out, stride),
         4 => transform_4(block, out, stride),
         _ => transform_2(block, out, stride),
     }
@@ -30,11 +32,12 @@ fn sample(v: i32) -> u8 {
 /// Eight numbers that are computed at the same time.
 type Lanes = [i16; 8];
 
-fn transform_8(block: &Block, out: &mut [u8], stride: usize) {
+/// `USED` is how many of the first rows and columns have coefficients.
+fn transform_8<const USED: usize>(block: &Block, out: &mut [u8], stride: usize) {
     let mut rows = [[0i16; 8]; 8];
     rows.as_flattened_mut().copy_from_slice(block);
-    let columns = pass::<11>(&rows);
-    let samples = pass::<18>(&turn(&columns));
+    let columns = pass::<11, USED>(&rows);
+    let samples = pass::<18, USED>(&turn(&columns));
     for (i, row) in out.chunks_mut(stride).take(8).enumerate() {
         let row: &mut [u8] = &mut row[..8];
         for (out, column) in row.iter_mut().zip(&samples) {
@@ -52,10 +55,11 @@ fn turn(rows: &[Lanes; 8]) -> [Lanes; 8] {
 ///
 /// Every sum fits in 32 bits, whatever the input: the factors of the even and the odd part add up to less than 2^15 × 1.9.
 #[inline(always)]
-fn pass<const SHIFT: i32>(v: &[Lanes; 8]) -> [Lanes; 8] {
+fn pass<const SHIFT: i32, const USED: usize>(v: &[Lanes; 8]) -> [Lanes; 8] {
     let mut out = [[0i16; 8]; 8];
     for i in 0..8 {
-        let [v0, v1, v2, v3, v4, v5, v6, v7]: [i32; 8] = std::array::from_fn(|j| i32::from(v[j][i]));
+        let [v0, v1, v2, v3, v4, v5, v6, v7]: [i32; 8] =
+            std::array::from_fn(|j| if j < USED { i32::from(v[j][i]) } else { 0 });
         let round = 1 << (SHIFT - 1);
         let (sum, difference) = (((v0 + v4) << 13) + round, ((v0 - v4) << 13) + round);
         let low = v2 * 4433 - v6 * 10704;
@@ -89,10 +93,13 @@ fn transform_4(block: &Block, out: &mut [u8], stride: usize) {
     }
     let mut columns = [[0i32; 4]; 4];
     for (i, column) in columns.iter_mut().enumerate() {
-        *column = pass(std::array::from_fn(|j| i32::from(block[j * 8 + i]))).map(|v| (v + (1 << 9)) >> 10);
+        *column = pass(std::array::from_fn(|j| i32::from(block[j * 8 + i])))
+            .map(|v| (v + (1 << 9)) >> 10);
     }
     for (j, row) in out.chunks_mut(stride).take(4).enumerate() {
-        let values = pass(std::array::from_fn(|i| columns[i][j].clamp(-0x7fff, 0x7fff)));
+        let values = pass(std::array::from_fn(|i| {
+            columns[i][j].clamp(-0x7fff, 0x7fff)
+        }));
         for (out, v) in row.iter_mut().zip(values) {
             *out = sample((v + (1 << 16)) >> 17);
         }
@@ -101,7 +108,10 @@ fn transform_4(block: &Block, out: &mut [u8], stride: usize) {
 
 fn transform_2(block: &Block, out: &mut [u8], stride: usize) {
     let [a, b, c, d] = [block[0], block[1], block[8], block[9]].map(i32::from);
-    let rows = [[a + c + b + d, a + c - b - d], [a - c + b - d, a - c - b + d]];
+    let rows = [
+        [a + c + b + d, a + c - b - d],
+        [a - c + b - d, a - c - b + d],
+    ];
     for (row, values) in out.chunks_mut(stride).zip(rows) {
         for (out, v) in row.iter_mut().zip(values) {
             *out = sample((v + 4) >> 3);
@@ -147,26 +157,40 @@ mod tests {
             }
             for size in [8, 4, 2, 1] {
                 let mut out = [0; 80];
-                transform(&block, size, false, &mut out, 10);
+                transform(&block, size, Extent::of(&block), &mut out, 10);
                 for (i, exact) in exact(&block, size).into_iter().enumerate() {
                     let got = f64::from(out[i / size * 10 + i % size]);
-                    assert!((got - exact).abs() < 1.1, "round {round}, size {size}, sample {i}: {got} for {exact}");
+                    assert!(
+                        (got - exact).abs() < 1.1,
+                        "round {round}, size {size}, sample {i}: {got} for {exact}"
+                    );
                 }
             }
         }
     }
 
     #[test]
-    fn the_shortcut_for_flat_blocks_is_exact() {
+    fn the_shortcuts_are_exact() {
+        let same = |block: &Block, extent: Extent| {
+            for size in [8, 4, 2, 1] {
+                let (mut a, mut b) = ([0; 64], [0; 64]);
+                transform(block, size, extent, &mut a, size);
+                transform(block, size, Extent::Whole, &mut b, size);
+                assert_eq!(a[..size * size], b[..size * size], "{block:?} {size}");
+            }
+        };
+        let mut random = Random::new(8);
         for v in -1100..1100 {
             let mut block = [0i16; 64];
             block[0] = v;
-            for size in [8, 4, 2, 1] {
-                let (mut a, mut b) = ([0; 64], [0; 64]);
-                transform(&block, size, true, &mut a, size);
-                transform(&block, size, false, &mut b, size);
-                assert_eq!(a[..size * size], b[..size * size], "{v} {size}");
-            }
+            assert!(Extent::of(&block) == Extent::First);
+            same(&block, Extent::First);
+            block[random.below(3) * 8 + 3] = random.below(400) as i16 - 200;
+            block[24 + random.below(4)] = random.below(99) as i16 + 1;
+            assert!(Extent::of(&block) == Extent::Corner);
+            same(&block, Extent::Corner);
+            block[if v % 2 == 0 { 4 } else { 32 }] = 1;
+            assert!(Extent::of(&block) == Extent::Whole);
         }
     }
 
@@ -176,7 +200,7 @@ mod tests {
         for _ in 0..3000 {
             let block = std::array::from_fn(|_| [i16::MIN, i16::MAX, 0][random.below(3)]);
             for size in [8, 4, 2, 1] {
-                transform(&block, size, false, &mut [0; 64], size);
+                transform(&block, size, Extent::Whole, &mut [0; 64], size);
             }
         }
     }

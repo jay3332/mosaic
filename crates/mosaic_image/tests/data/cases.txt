@@ -124,3 +124,12 @@ gif-moving-clear-31x26.gif expected-082.png 0 0.0 30,70,110,150,190
 gif-moving-restore-31x26.gif expected-082.png 0 0.0 30,70,110,150,190
 gif-moving-optimized-31x26.gif expected-083.png 0 0.0 30,70,110,150,190
 gif-moving-plus-31x26.gif expected-084.png 0 0.0 100,30,100,70,110,150,190
+svg-shapes.svg expected-085.png 140 0.6
+svg-paths.svg expected-086.png 140 0.6
+svg-strokes.svg expected-087.png 140 0.6
+svg-groups.svg expected-088.png 140 0.6
+svg-gradients.svg expected-089.png 140 0.6
+svg-clips.svg expected-090.png 140 0.6
+svg-masks.svg expected-091.png 140 0.6
+svg-uses.svg expected-092.png 140 0.6
+svg-sheets.svg expected-093.png 140 0.6

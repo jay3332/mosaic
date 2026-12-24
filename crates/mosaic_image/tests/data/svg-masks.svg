@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="64" height="48" viewBox="0 0 64 48" preserveAspectRatio="none">
+<defs><linearGradient id="g" y2="1" x2="0"><stop stop-color="white"/><stop offset="1"/></linearGradient>
+<mask id="a" maskUnits="userSpaceOnUse" x="2" y="2" width="24" height="18"><rect width="40" height="22" fill="url(#g)"/></mask>
+<mask id="b" style="mask-type:alpha"><circle cx="45" cy="12" r="9" fill="black" fill-opacity=".8"/></mask>
+<mask id="c" maskContentUnits="objectBoundingBox"><rect x=".1" y=".2" width=".5" height=".6" fill="#0f8"/></mask></defs>
+<rect width="30" height="24" fill="crimson" mask="url(#a)"/>
+<g mask="url(#b)" opacity=".9"><rect x="34" y="2" width="12" height="20" fill="blue"/><rect x="44" y="6" width="14" height="10" fill="orange"/></g>
+<rect x="4" y="26" width="30" height="20" fill="purple" stroke="black" mask="url(#c)"/>
+</svg>

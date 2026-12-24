@@ -16,7 +16,13 @@ pub(super) struct Bits<'a> {
 
 impl<'a> Bits<'a> {
     pub fn new(data: &'a [u8], at: usize) -> Bits<'a> {
-        Bits { data, at, buffer: 0, count: 0, missing: 0 }
+        Bits {
+            data,
+            at,
+            buffer: 0,
+            count: 0,
+            missing: 0,
+        }
     }
 
     /// Makes sure that there are at least 32 bits.
@@ -32,7 +38,8 @@ impl<'a> Bits<'a> {
         if let Some(bytes) = self.data.get(self.at..).and_then(|d| d.first_chunk::<8>()) {
             let word = u64::from_be_bytes(*bytes);
             // Whether one of the bytes is 0xff, which starts a marker or is followed by a zero to skip.
-            let special = (!word).wrapping_sub(0x0101_0101_0101_0101) & word & 0x8080_8080_8080_8080;
+            let special =
+                (!word).wrapping_sub(0x0101_0101_0101_0101) & word & 0x8080_8080_8080_8080;
             if special == 0 {
                 self.buffer |= word >> self.count;
                 let bytes = (64 - self.count) / 8;
@@ -151,7 +158,8 @@ impl Code {
             for symbol in &symbols[index..index + count] {
                 if len <= LOOKUP && next < 1 << len {
                     let first = (next << (LOOKUP - len)) as usize;
-                    code.symbols[first..first + (1 << (LOOKUP - len))].fill(u16::from(*symbol) << 8 | len as u16);
+                    code.symbols[first..first + (1 << (LOOKUP - len))]
+                        .fill(u16::from(*symbol) << 8 | len as u16);
                 }
                 next += 1;
             }
@@ -166,7 +174,11 @@ impl Code {
             let (len, size) = (u32::from(symbol & 0xff), u32::from(symbol >> 8 & 15));
             if len > 0 && size > 0 && len + size <= LOOKUP {
                 let raw = bits as u32 >> (LOOKUP - len - size) & ((1 << size) - 1);
-                *value = Value { value: extend(raw, size) as i16, zeros: (symbol >> 12) as u8, len: (len + size) as u8 };
+                *value = Value {
+                    value: extend(raw, size) as i16,
+                    zeros: (symbol >> 12) as u8,
+                    len: (len + size) as u8,
+                };
             }
         }
         Ok(code)
@@ -202,18 +214,47 @@ impl Code {
 #[inline(always)]
 fn extend(raw: u32, size: u32) -> i32 {
     let half = (1u32 << size) >> 1;
-    if raw < half { raw as i32 - (1 << size) + 1 } else { raw as i32 }
+    if raw < half {
+        raw as i32 - (1 << size) + 1
+    } else {
+        raw as i32
+    }
 }
 
 /// Coefficients in rows, from low to high frequency.
 pub(super) type Block = [i16; 64];
 
+/// Where a block has coefficients that are not zero.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Extent {
+    /// Only the first, which is the average.
+    First,
+    /// The first four rows and columns.
+    Corner,
+    Whole,
+}
+
+impl Extent {
+    pub fn of(block: &Block) -> Extent {
+        let any = |values: &[i16]| values.iter().fold(0, |all, v| all | v) != 0;
+        let (top, bottom) = block.split_at(32);
+        if any(bottom) || top.as_chunks::<8>().0.iter().any(|row| any(&row[4..])) {
+            Extent::Whole
+        } else if any(&top[1..]) {
+            Extent::Corner
+        } else {
+            Extent::First
+        }
+    }
+}
+
 /// Where the coefficients are in a block, in the order in which they are stored. The last entries are for damaged
 /// files that go too far.
 pub(super) const ZIGZAG: [u8; 80] = [
-    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14,
-    21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53,
-    60, 61, 54, 47, 55, 62, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63,
+    0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
+    13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
+    52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63, 63,
+    63, 63, 63, 63, 63, 63,
 ];
 
 #[inline(always)]
@@ -227,8 +268,7 @@ fn read_dc(bits: &mut Bits<'_>, code: &Code, last: &mut i16) -> Result<i16, Erro
     Ok(*last)
 }
 
-/// Reads a block of a sequential scan and multiplies it with the quantization table. `block` is all zeros before. Returns
-/// whether only the first coefficient can be something else after.
+/// Reads a block of a sequential scan and multiplies it with the quantization table. `block` is all zeros before.
 #[inline]
 pub(super) fn read_block(
     bits: &mut Bits<'_>,
@@ -236,18 +276,17 @@ pub(super) fn read_block(
     last: &mut i16,
     quant: &[u16; 64],
     block: &mut Block,
-) -> Result<bool, Error> {
+) -> Result<Extent, Error> {
     bits.refill();
     block[0] = read_dc(bits, dc, last)?.wrapping_mul(quant[0] as i16);
     let mut k = 1;
     while k < 64 {
         bits.refill();
         let quick = ac.values[(bits.buffer >> (64 - LOOKUP)) as usize];
-        let value;
-        if quick.len != 0 {
+        let value = if quick.len != 0 {
             bits.skip(u32::from(quick.len));
             k += usize::from(quick.zeros);
-            value = quick.value;
+            quick.value
         } else {
             let symbol = ac.read(bits)?;
             let size = u32::from(symbol & 15);
@@ -259,13 +298,18 @@ pub(super) fn read_block(
                 continue;
             }
             k += usize::from(symbol >> 4);
-            value = extend(bits.take(size), size) as i16;
-        }
+            extend(bits.take(size), size) as i16
+        };
         let place = usize::from(ZIGZAG[k]) & 63;
         block[place] = value.wrapping_mul(quant[k & 63] as i16);
         k += 1;
     }
-    Ok(k == 1)
+    Ok(match k {
+        1 => Extent::First,
+        // Up to here, the zigzag stays in the corner.
+        2..=10 => Extent::Corner,
+        _ => Extent::Whole,
+    })
 }
 
 /// What one scan of a progressive file adds.
@@ -315,11 +359,10 @@ pub(super) fn read_progressive_ac(
     while k <= scan.to {
         bits.refill();
         let quick = code.values[(bits.buffer >> (64 - LOOKUP)) as usize];
-        let value;
-        if quick.len != 0 {
+        let value = if quick.len != 0 {
             bits.skip(u32::from(quick.len));
             k += usize::from(quick.zeros);
-            value = quick.value;
+            quick.value
         } else {
             let symbol = code.read(bits)?;
             let (zeros, size) = (u32::from(symbol >> 4), u32::from(symbol & 15));
@@ -332,8 +375,8 @@ pub(super) fn read_progressive_ac(
                 continue;
             }
             k += zeros as usize;
-            value = extend(bits.take(size), size) as i16;
-        }
+            extend(bits.take(size), size) as i16
+        };
         block[usize::from(ZIGZAG[k]) & 63] = value.wrapping_shl(scan.low);
         k += 1;
     }

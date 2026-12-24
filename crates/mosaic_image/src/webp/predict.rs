@@ -15,7 +15,13 @@ pub(super) const HORIZONTAL: u8 = 3;
 
 /// Predicts a square of `size` samples. `has_above` and `has_left` say whether there are neighbors; the average leaves out
 /// those that are only made up.
-pub(super) fn predict_square(area: &mut Workspace, size: usize, mode: u8, has_above: bool, has_left: bool) {
+pub(super) fn predict_square(
+    area: &mut Workspace,
+    size: usize,
+    mode: u8,
+    has_above: bool,
+    has_left: bool,
+) {
     let (above, rows) = area.split_at_mut(STRIDE);
     let corner = i16::from(above[0]);
     let above: &[u8] = &above[1..=size];
@@ -64,7 +70,11 @@ pub(super) fn predict_small(area: &mut Workspace, at: usize, mode: u8) {
 
     let mut put = |x: usize, y: usize, v: u8| area[at + y * STRIDE + x] = v;
     if mode == DC {
-        let sum: u32 = edge[1..5].iter().chain(&edge[6..10]).map(|&v| u32::from(v)).sum();
+        let sum: u32 = edge[1..5]
+            .iter()
+            .chain(&edge[6..10])
+            .map(|&v| u32::from(v))
+            .sum();
         for i in 0..16 {
             put(i % 4, i / 4, ((sum + 4) >> 3) as u8);
         }
@@ -88,20 +98,92 @@ pub(super) fn predict_small(area: &mut Workspace, at: usize, mode: u8) {
         // Down and right.
         [5, 6, 7, 8, 4, 5, 6, 7, 3, 4, 5, 6, 2, 3, 4, 5],
         // Mostly down, a little right.
-        [T + 5, T + 6, T + 7, T + 8, 5, 6, 7, 8, 4, T + 5, T + 6, T + 7, 3, 5, 6, 7],
+        [
+            T + 5,
+            T + 6,
+            T + 7,
+            T + 8,
+            5,
+            6,
+            7,
+            8,
+            4,
+            T + 5,
+            T + 6,
+            T + 7,
+            3,
+            5,
+            6,
+            7,
+        ],
         // Down and left.
         [7, 8, 9, 10, 8, 9, 10, 11, 9, 10, 11, 12, 10, 11, 12, 13],
         // Mostly down, a little left.
-        [T + 6, T + 7, T + 8, T + 9, 7, 8, 9, 10, T + 7, T + 8, T + 9, 11, 8, 9, 10, 12],
+        [
+            T + 6,
+            T + 7,
+            T + 8,
+            T + 9,
+            7,
+            8,
+            9,
+            10,
+            T + 7,
+            T + 8,
+            T + 9,
+            11,
+            8,
+            9,
+            10,
+            12,
+        ],
         // Mostly right, a little down.
-        [T + 4, 5, 6, 7, T + 3, 4, T + 4, 5, T + 2, 3, T + 3, 4, T + 1, 2, T + 2, 3],
+        [
+            T + 4,
+            5,
+            6,
+            7,
+            T + 3,
+            4,
+            T + 4,
+            5,
+            T + 2,
+            3,
+            T + 3,
+            4,
+            T + 1,
+            2,
+            T + 2,
+            3,
+        ],
         // Mostly right, a little up.
-        [T + 3, 3, T + 2, 2, T + 2, 2, T + 1, 1, T + 1, 1, T, T, T, T, T, T],
+        [
+            T + 3,
+            3,
+            T + 2,
+            2,
+            T + 2,
+            2,
+            T + 1,
+            1,
+            T + 1,
+            1,
+            T,
+            T,
+            T,
+            T,
+            T,
+            T,
+        ],
     ];
     for (i, &place) in PLACES[usize::from(mode - 2) & 7].iter().enumerate() {
         let at = usize::from(place & 15);
         let v = |i: usize| u16::from(edge[i]);
-        let average = if place < T { (v(at - 1) + 2 * v(at) + v(at + 1) + 2) >> 2 } else { (v(at) + v(at + 1) + 1) >> 1 };
+        let average = if place < T {
+            (v(at - 1) + 2 * v(at) + v(at + 1) + 2) >> 2
+        } else {
+            (v(at) + v(at + 1) + 1) >> 1
+        };
         put(i % 4, i / 4, average as u8);
     }
 }
@@ -117,15 +199,16 @@ pub(super) fn add_differences(area: &mut Workspace, at: usize, c: &[i16; 16]) {
         }
         return;
     }
-    // Multiply by √2·cos(π/8) and √2·sin(π/8).
-    let large = |v: i32| v + ((v * 20091) >> 16);
-    let small = |v: i32| (v * 35468) >> 16;
+    // Multiply by √2·cos(π/8) and √2·sin(π/8). Only damaged files have coefficients so large that this wraps.
+    let large = |v: i32| v + (v.wrapping_mul(20091) >> 16);
+    let small = |v: i32| v.wrapping_mul(35468) >> 16;
     let pass = |[v0, v1, v2, v3]: [i32; 4]| {
         let (a, b) = (v0 + v2, v0 - v2);
         let (c, d) = (small(v1) - large(v3), large(v1) + small(v3));
         [a + d, b + c, b - c, a - d]
     };
-    let columns: [[i32; 4]; 4] = std::array::from_fn(|i| pass(std::array::from_fn(|j| i32::from(c[j * 4 + i]))));
+    let columns: [[i32; 4]; 4] =
+        std::array::from_fn(|i| pass(std::array::from_fn(|j| i32::from(c[j * 4 + i]))));
     for j in 0..4 {
         let mut values: [i32; 4] = std::array::from_fn(|i| columns[i][j]);
         values[0] += 4;
@@ -141,7 +224,8 @@ pub(super) fn spread_first(c: &[i16; 16]) -> [i16; 16] {
         let (a, b, c, d) = (v0 + v3, v1 + v2, v1 - v2, v0 - v3);
         [a + b, d + c, a - b, d - c]
     };
-    let columns: [[i32; 4]; 4] = std::array::from_fn(|i| pass(std::array::from_fn(|j| i32::from(c[j * 4 + i]))));
+    let columns: [[i32; 4]; 4] =
+        std::array::from_fn(|i| pass(std::array::from_fn(|j| i32::from(c[j * 4 + i]))));
     let mut out = [0; 16];
     for j in 0..4 {
         let mut values: [i32; 4] = std::array::from_fn(|i| columns[i][j]);

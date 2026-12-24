@@ -6,6 +6,16 @@
 //! The crate ends up inside people's apps, where files come from the network. So it is safe Rust without dependencies,
 //! no input makes it panic, and what it allocates is bounded by [`Options::max_pixels`] and the size of the file.
 #![forbid(unsafe_code)]
+// Helpers that only some formats use. With all of the default formats, everything has to be used.
+#![cfg_attr(
+    not(all(feature = "png", feature = "jpeg", feature = "webp", feature = "gif")),
+    allow(
+        dead_code,
+        irrefutable_let_patterns,
+        unreachable_code,
+        unused_variables
+    )
+)]
 
 #[cfg(any(feature = "png", feature = "webp"))]
 mod bits;
@@ -75,7 +85,10 @@ impl Format {
 /// XML whose first element is `svg`, as far as the first kilobyte tells.
 fn looks_like_svg(bytes: &[u8]) -> bool {
     let head = &bytes[..bytes.len().min(1024)];
-    let head = head.strip_prefix(b"\xef\xbb\xbf").unwrap_or(head).trim_ascii_start();
+    let head = head
+        .strip_prefix(b"\xef\xbb\xbf")
+        .unwrap_or(head)
+        .trim_ascii_start();
     head.starts_with(b"<") && head.windows(4).any(|w| w == b"<svg")
 }
 
@@ -100,11 +113,12 @@ pub struct Info {
 /// Limits and wishes for [`decode`].
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
-    /// Files with more pixels than this are refused with [`Error::TooLarge`]. The default is 2^26, about 67 million, which takes
-    /// 256 MB when decoded.
+    /// Files with more pixels than this are refused with [`Error::TooLarge`]. The default is 2^26, about 67 million,
+    /// which takes 256 MB when decoded.
     pub max_pixels: u64,
     /// The size that will be shown, in pixels. The result has exactly this size, except that it is never wider or
-    /// higher than the picture itself: enlarging is left to whoever paints it.
+    /// higher than the picture itself: enlarging is left to whoever paints it. An SVG drawing has no pixels of its own,
+    /// so it always gets this size, and `max_pixels` applies to it.
     pub target: Option<(u32, u32)>,
     /// The frame of an animation, counted from 0.
     pub frame: u32,
@@ -112,7 +126,11 @@ pub struct Options {
 
 impl Default for Options {
     fn default() -> Self {
-        Options { max_pixels: 1 << 26, target: None, frame: 0 }
+        Options {
+            max_pixels: 1 << 26,
+            target: None,
+            frame: 0,
+        }
     }
 }
 
@@ -130,8 +148,7 @@ pub struct Pixels {
 impl Pixels {
     /// Whether no pixel is transparent. Looks at every pixel.
     pub fn is_opaque(&self) -> bool {
-        // Chunk by chunk, so that the inner loop has no early exit and becomes SIMD code.
-        self.data.chunks(4096).all(|c| c.as_chunks::<4>().0.iter().fold(255, |a, p| a & p[3]) == 255)
+        self.data.chunks(4096).all(color::is_opaque)
     }
 
     /// Whether `data` has the length that the size asks for.
