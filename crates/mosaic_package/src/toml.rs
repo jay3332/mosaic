@@ -2,6 +2,7 @@
 //!
 //! This reads everything of TOML 1.0 except dates and times, which no file of Mosaic has.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
@@ -9,8 +10,10 @@ use mosaic_base::{Diagnostic, FileId, FixStatus, Span};
 /// The code of all errors in `mosaic.toml` and `mosaic.lock`.
 pub const CODE: &str = "package.file";
 
-/// How deep arrays and inline tables can be nested.
-const MOST_NESTED: u32 = 64;
+/// How deep values can be nested in a line, by brackets and by the points in keys. The same holds for a header.
+const MOST_NESTED: usize = 64;
+/// From how many entries on a table remembers where each key is.
+const MANY: usize = 32;
 
 /// A value with its place.
 #[derive(Clone, PartialEq, Debug)]
@@ -45,6 +48,8 @@ pub struct Table {
     pub entries: Vec<Entry>,
     /// Whether nothing can be added: it is an inline table, or its header was there.
     closed: bool,
+    /// Where each key is among the entries, if there are many.
+    places: BTreeMap<String, usize>,
 }
 
 /// A key with its value.
@@ -98,10 +103,27 @@ impl Value {
 impl Table {
     /// The value of a key.
     pub fn get(&self, key: &str) -> Option<&Value> {
-        self.entries
-            .iter()
-            .find(|entry| entry.key == key)
-            .map(|entry| &entry.value)
+        self.place(key).map(|at| &self.entries[at].value)
+    }
+
+    fn place(&self, key: &str) -> Option<usize> {
+        if self.places.is_empty() {
+            self.entries.iter().position(|entry| entry.key == key)
+        } else {
+            self.places.get(key).copied()
+        }
+    }
+
+    /// Adds an entry with a key that isn't there.
+    fn push(&mut self, entry: Entry) {
+        if !self.places.is_empty() {
+            self.places.insert(entry.key.clone(), self.entries.len());
+        }
+        self.entries.push(entry);
+        if self.entries.len() == MANY {
+            let keys = self.entries.iter().map(|entry| entry.key.clone());
+            self.places = keys.zip(0..).collect();
+        }
     }
 }
 
@@ -223,14 +245,13 @@ impl Reader<'_> {
         let Some(((last, last_span), outer)) = path.split_last() else {
             return Err(Lost);
         };
-        let table = self.open(root, outer, true)?;
-        let entry = table.entries.iter_mut().find(|entry| entry.key == *last);
-        let Some(entry) = entry else {
+        let outer = self.open(root, outer, true)?;
+        let Some(place) = outer.place(last) else {
             let table = Value {
                 span,
                 kind: Kind::Table(Table {
-                    entries: Vec::new(),
                     closed: !is_list,
+                    ..Table::default()
                 }),
             };
             let value = if is_list {
@@ -241,14 +262,14 @@ impl Reader<'_> {
             } else {
                 table
             };
-            let outer = self.open(root, outer, true)?;
-            outer.entries.push(Entry {
+            outer.push(Entry {
                 key: last.clone(),
                 span: *last_span,
                 value,
             });
             return Ok(path);
         };
+        let entry = &mut outer.entries[place];
         let first = entry.span;
         match &mut entry.value.kind {
             // `[[package]]` again.
@@ -288,7 +309,7 @@ impl Reader<'_> {
             return self.expected("`=` after the key");
         }
         self.skip_spaces();
-        let value = self.value(0)?;
+        let value = self.value(path.len())?;
         Ok((path, value))
     }
 
@@ -302,9 +323,8 @@ impl Reader<'_> {
     ) -> Read<&'t mut Table> {
         let mut table = root;
         for (key, span) in path {
-            let place = table.entries.iter().position(|entry| entry.key == *key);
-            let place = place.unwrap_or_else(|| {
-                table.entries.push(Entry {
+            let place = table.place(key).unwrap_or_else(|| {
+                table.push(Entry {
                     key: key.clone(),
                     span: *span,
                     value: Value {
@@ -336,11 +356,11 @@ impl Reader<'_> {
             return Err(Lost);
         };
         let table = self.open(table, outer, false)?;
-        if let Some(entry) = table.entries.iter().find(|entry| entry.key == *key) {
-            let first = entry.span;
+        if let Some(place) = table.place(key) {
+            let first = table.entries[place].span;
             return self.twice(key, *span, first);
         }
-        table.entries.push(Entry {
+        table.push(Entry {
             key: key.clone(),
             span: *span,
             value,
@@ -375,6 +395,10 @@ impl Reader<'_> {
                     self.text[start..self.at].to_owned()
                 }
             };
+            if path.len() == MOST_NESTED {
+                self.at = start;
+                return self.expected("a key with fewer parts");
+            }
             path.push((key, self.span(start, self.at)));
             self.skip_spaces();
             if !self.eat('.') {
@@ -383,7 +407,7 @@ impl Reader<'_> {
         }
     }
 
-    fn value(&mut self, depth: u32) -> Read<Value> {
+    fn value(&mut self, depth: usize) -> Read<Value> {
         let start = self.at;
         if depth > MOST_NESTED {
             return self.expected("a value that isn't nested this deep");
@@ -442,7 +466,7 @@ impl Reader<'_> {
         Err(Lost)
     }
 
-    fn array(&mut self, depth: u32) -> Read<Kind> {
+    fn array(&mut self, depth: usize) -> Read<Kind> {
         let start = self.at;
         self.at += 1;
         let mut items = Vec::new();
@@ -465,7 +489,7 @@ impl Reader<'_> {
         }
     }
 
-    fn inline_table(&mut self, depth: u32) -> Read<Kind> {
+    fn inline_table(&mut self, depth: usize) -> Read<Kind> {
         let start = self.at;
         self.at += 1;
         let mut table = Table::default();
@@ -479,7 +503,7 @@ impl Reader<'_> {
                     return self.expected("`=` after the key");
                 }
                 self.skip_spaces();
-                let value = self.value(depth + 1)?;
+                let value = self.value(depth + path.len())?;
                 self.insert(&mut table, path, value)?;
                 self.skip_spaces();
                 if self.eat('}') {

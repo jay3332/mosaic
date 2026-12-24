@@ -8,6 +8,8 @@ mod stores;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::process::Command;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use mosaic_base::{Diagnostic, FileId};
 
@@ -149,9 +151,48 @@ fn toml_mistakes() {
     let (table, errors) = toml::read(FILE, "a = ?\nb = 1\nc = [\n");
     assert_eq!(plain_table(&table), "{b: 1}");
     assert_eq!(errors.len(), 2);
-    // Nesting has an end.
-    let deep = format!("a = {}", "[".repeat(100_000));
-    assert_eq!(toml::read(FILE, &deep).1.len(), 1);
+}
+
+/// The language server reads in a thread with a small stack, and nothing catches the end of it.
+#[test]
+fn toml_has_an_end() {
+    let parts = "a.".repeat(100_000);
+    let inline = "{ a.a.a.a.a.a.a.a.a = ".repeat(2000);
+    for text in [
+        format!("a = {}", "[".repeat(100_000)),
+        format!("{parts}a = 1"),
+        format!("a = {{ {parts}a = 1 }}"),
+        format!("[{parts}a]"),
+        format!("[[{parts}a]]"),
+        format!("a = {inline}"),
+        // As deep as it gets.
+        format!(
+            "[{0}a]\n{0}a = {1}{0}a = {2}",
+            "a.".repeat(63),
+            "{ ",
+            "[".repeat(100)
+        ),
+    ] {
+        let thread = thread::Builder::new().stack_size(256 << 10);
+        let count = thread.spawn(move || toml::read(FILE, &text).1.len());
+        assert_eq!(count.unwrap().join().unwrap(), 1);
+    }
+}
+
+/// Every key is looked up, and a file of a stranger can have many.
+#[test]
+fn toml_with_many_keys() {
+    let start = Instant::now();
+    let keys: String = (0..100_000).map(|n| format!("k{n} = 1\n")).collect();
+    let headers: String = (0..100_000).map(|n| format!("[link.l{n}]\n")).collect();
+    let (table, errors) = toml::read(FILE, &(keys + &headers));
+    assert_eq!((table.entries.len(), errors.len()), (100_001, 0));
+    let links = table.get("link").unwrap().as_table().unwrap();
+    assert!(links.get("l99999").is_some() && links.get("l100000").is_none());
+    let (_, errors) = toml::read(FILE, &"a = 1\n".repeat(1000));
+    assert_eq!(errors.len(), 999);
+    // Much less, but computers can be busy.
+    assert!(start.elapsed() < Duration::from_secs(10));
 }
 
 #[test]
