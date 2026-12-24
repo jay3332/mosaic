@@ -2,6 +2,8 @@
 
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 mod linux;
+#[cfg(windows)]
+mod windows;
 
 use std::ffi::c_void;
 use std::fmt;
@@ -164,6 +166,13 @@ impl Drop for Controls {
 fn panel(program: Program<'_>, ask: Ask) -> Box<dyn Panel> {
     #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
     return Box::new(linux::Mpris::new(program, ask));
+    #[cfg(windows)]
+    if let Some(transport) = program
+        .window
+        .and_then(|window| windows::Transport::new(window, &ask))
+    {
+        return Box::new(transport);
+    }
     #[allow(unreachable_code)]
     Box::new(Nowhere)
 }

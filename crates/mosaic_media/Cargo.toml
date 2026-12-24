@@ -22,12 +22,21 @@ vorbis = []
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]
+# What windows-sys is made with. It has nothing of the Windows Runtime.
+windows-link = "0.2"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Media_Audio",
     "Win32_Security",
     "Win32_System_Com",
     "Win32_System_Threading",
+    "Win32_UI_Shell",
+] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Graphics_Gdi",
+    "Win32_UI_WindowsAndMessaging",
 ] }
 
 [lints]
