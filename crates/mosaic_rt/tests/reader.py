@@ -30,6 +30,11 @@ with open(f"{folder}/bus.conf", "w") as config:
         f"<busconfig><type>session</type><listen>unix:path={folder}/bus</listen><policy context='default'>"
         "<allow send_destination='*' eavesdrop='true'/><allow eavesdrop='true'/><allow own='*'/></policy></busconfig>"
     )
+# And without the settings of this computer: what can't be written there is taken back, also that somebody reads the screen.
+os.chmod(folder, 0o700)
+os.environ.update(HOME=folder, XDG_RUNTIME_DIR=folder, GSETTINGS_BACKEND="memory")
+for name in ("AT_SPI_BUS_ADDRESS", "WAYLAND_DISPLAY"):
+    os.environ.pop(name, None)
 quiet = {"stderr": subprocess.DEVNULL}
 running = [subprocess.Popen(["dbus-daemon", "--print-address", f"--config-file={folder}/bus.conf"], stdout=subprocess.PIPE, text=True, **quiet)]
 os.environ["DBUS_SESSION_BUS_ADDRESS"] = running[0].stdout.readline().strip()
@@ -65,6 +70,15 @@ def tree(app):
     return "\n".join(lines)
 
 
+def state():
+    """What is there, for somebody who has to find out why the test failed."""
+    enabled = bus("org.freedesktop.DBus.Properties", "Get", "(ss)", ("org.a11y.Status", "IsEnabled")).unpack()[0]
+    desktop = Atspi.get_desktop(0)
+    apps = [desktop.get_child_at_index(i) for i in range(desktop.get_child_count())]
+    apps = [(app.get_name(), app.get_process_id(), app.get_child_count()) for app in apps if app]
+    return f"{enabled=}, {apps=}, ended={running[-1].poll()}, pid={running[-1].pid}"
+
+
 def until(what, find):
     end = time.time() + 60
     while time.time() < end:
@@ -74,7 +88,11 @@ def until(what, find):
         except GLib.Error:
             pass  # Something that is gone.
         time.sleep(0.05)
-    sys.exit(f"waited too long: {what}")
+    try:
+        found = state()
+    except GLib.Error as error:
+        found = error.message
+    sys.exit(f"waited too long: {what}. {found}")
 
 
 try:

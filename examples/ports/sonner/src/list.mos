@@ -1,0 +1,101 @@
+//! The toasts in one place of the window.
+
+import card.{ToastCard}
+import stack.{Stack, narrow_window}
+import store.{Entry}
+import toast.{Position, Settings}
+
+const usual_width = 356px
+
+export component ToastList {
+  property position: Position
+  /// The newest first.
+  property entries: List<Entry>
+  property settings: Settings
+  property open: bool
+  property paused: bool
+  property visible: int
+  property gap: px
+  /// How far it is from the edges of the window.
+  property offset: Insets
+  property label: string
+  /// For toasts that ask to look the other way.
+  property other_theme: Theme
+  property inverted: bool
+  /// The pointer is over the stack, or no longer.
+  event hover(inside: bool)
+  /// A finger has touched it.
+  event touch()
+  /// Which toast is held. `none` after it was let go.
+  event hold(key: int?)
+
+  /// How high each toast is by itself, by its key.
+  state heights: Map<int, px> = [:]
+
+  computed align: Align = match position {
+    case top_start => .top_start
+    case top_center => .top
+    case top_end => .top_end
+    case bottom_start => .bottom_start
+    case bottom_center => .bottom
+    case bottom_end => .bottom_end
+  }
+  computed narrow = window.width <= narrow_window
+  computed width = if narrow { window.width - offset.start - offset.end } else { usual_width }
+  computed stack = Stack(
+    entries.map(e => heights[e.key] ?? 0px),
+    width: width,
+    top: position.is_top,
+    open: open,
+    gap: gap,
+    visible: visible,
+  )
+
+  // The layer goes from side to side, because none can be tied to a corner at the start. It has no height, so it never
+  // covers what is behind it.
+  Layer(
+    anchor: if position.is_top { .window_top } else { .window_bottom },
+    width: 100%,
+    pad_start: offset.start,
+    pad_end: offset.end,
+    offset_y: if position.is_top { offset.top } else { -offset.bottom },
+    // It is there before the first toast, because only changes of a live region are read out.
+    role: .region,
+    live: .polite,
+    label: label,
+  ) {
+    // The toasts stand out of the list into the window, so none of them moves another.
+    Box(
+      role: .list,
+      label: label,
+      tab_index: -1,
+      width: width,
+      height: 0px,
+      align_self: align,
+      on hover(inside) => hover(inside),
+      on click(p) => if p.kind is .touch { touch() },
+    ) {
+      // The gaps between the toasts belong to the stack too, or it would close under the pointer on the way.
+      Box(width: .fill, height: stack.height, align_self: align, animate: motion.toast)
+      for (index, entry) in entries.enumerated() key entry.key {
+        ToastCard(
+          theme: if entry.toast.invert || inverted { other_theme } else { none },
+          entry: entry,
+          index: index,
+          stack: stack,
+          align: align,
+          settings: settings,
+          paused: paused,
+          on measured(height) => heights[entry.key] = height,
+          on hold(held) => hold(if held { entry.key } else { none }),
+        )
+      }
+    }
+  }
+
+  watch entries.map(e => e.key) {
+    for key in heights.keys {
+      if !entries.any(e => e.key == key) { heights.remove(key) }
+    }
+  }
+}

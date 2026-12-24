@@ -99,6 +99,7 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
             .with("minSdkVersion", OLDEST)
             .with("targetSdkVersion", NEWEST),
     );
+    let has_location = app.permissions.iter().any(|p| p.0 == Permission::Location);
     for (permission, _) in &app.permissions {
         let names: &[&str] = match permission {
             Permission::Internet => &["INTERNET"],
@@ -123,7 +124,13 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
         // What was asked for in older versions of Android.
         let older: &[(&str, u32)] = match permission {
             Permission::Photos => &[("READ_EXTERNAL_STORAGE", 32)],
-            Permission::Bluetooth => &[("BLUETOOTH", 30), ("BLUETOOTH_ADMIN", 30)],
+            Permission::Bluetooth if has_location => &[("BLUETOOTH", 30), ("BLUETOOTH_ADMIN", 30)],
+            // Finding other devices could have told where the phone is.
+            Permission::Bluetooth => &[
+                ("BLUETOOTH", 30),
+                ("BLUETOOTH_ADMIN", 30),
+                ("ACCESS_FINE_LOCATION", 30),
+            ],
             _ => &[],
         };
         for (name, last) in older {
@@ -133,10 +140,11 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
         }
         // Without this, stores would hide the app from devices that don't have these.
         let parts: &[&str] = match permission {
-            Permission::Camera => &["camera"],
+            Permission::Camera => &["camera", "camera.autofocus"],
             Permission::Microphone => &["microphone"],
             Permission::Location => &["location"],
-            Permission::Bluetooth => &["bluetooth"],
+            Permission::Bluetooth if has_location => &["bluetooth"],
+            Permission::Bluetooth => &["bluetooth", "location"],
             _ => &[],
         };
         for part in parts {
@@ -190,9 +198,29 @@ fn manifest(app: &App, package: &str, library: &str, resources: &Resources) -> E
     if !app.file_types.is_empty() {
         let mut open = filter("VIEW", &["DEFAULT"]);
         for kind in &app.file_types {
-            open.push(Element::new("data").with("mimeType", kind.mime.as_str()));
+            // Android tells upper and lower case apart here.
+            let mime = kind.mime.to_ascii_lowercase();
+            open.push(Element::new("data").with("mimeType", mime));
         }
         activity.push(open);
+        // Android doesn't learn about new kinds of files. Those have this type there, and only the name in the address says more.
+        let own = app.file_types.iter().filter(|t| t.is_own);
+        for extension in own.flat_map(|t| &t.extensions) {
+            let extension = extension.to_ascii_lowercase();
+            let mut open = filter("VIEW", &["DEFAULT"]).child(
+                Element::new("data")
+                    .with("scheme", "content")
+                    .with("host", "*")
+                    .with("mimeType", "application/octet-stream"),
+            );
+            // A pattern ends at the first dot that fits, so there is one for each number of dots before the last. Android 12 has a better way.
+            for dots in 0..4 {
+                let pattern = format!(r".*{}\.{extension}", r"\..*".repeat(dots));
+                open.push(Element::new("data").with("pathPattern", pattern));
+            }
+            open.push(Element::new("data").with("pathSuffix", format!(".{extension}")));
+            activity.push(open);
+        }
     }
     all.push(activity);
     root.push(all);
@@ -228,7 +256,10 @@ fn signer(signing: &Signing) -> Result<Option<Signer>, Error> {
 }
 
 fn too_large() -> Error {
-    Error::invalid("files", "are too large for a package of Android")
+    Error::invalid(
+        "files",
+        "are too many or too large for a package of Android, which holds 65,534 files in all",
+    )
 }
 
 fn parts(files: &[(String, Vec<u8>)]) -> Vec<Part> {
@@ -317,7 +348,7 @@ fn finished(path: std::path::PathBuf, mut parts: Vec<Part>) -> Result<Vec<Packag
         .map_err(|e| Error::file(&path, e))?
         .len();
     parts.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
-    Ok(vec![Package { path, size, parts }])
+    Ok(vec![Package::new(path, size, parts)])
 }
 
 pub(crate) fn aab(
@@ -424,6 +455,80 @@ pub(crate) fn aab(
 mod tests {
     use super::*;
     use crate::program::{u16_at, u32_at};
+    use xml::tests::has_text;
+
+    fn in_manifest(change: impl FnOnce(&mut App)) -> impl Fn(&str) -> bool {
+        let mut app = App::new("To-do", "com.example.todo", "1.2");
+        change(&mut app);
+        let resources = Resources::new(&app).unwrap();
+        let data = manifest(&app, "com.example.todo", "todo", &resources).binary();
+        move |text| has_text(&data, text)
+    }
+
+    #[test]
+    fn invented_kinds_of_files_are_found_by_their_names() {
+        let kind = |extension: &str, mime: &str, is_own| crate::FileType {
+            name: "Kind".into(),
+            extensions: vec![extension.into()],
+            mime: mime.into(),
+            is_own,
+            ..crate::FileType::default()
+        };
+        let has = in_manifest(|app| {
+            app.file_types = vec![
+                kind("Todo", "application/X-Todo", true),
+                kind("txt", "text/plain", false),
+            ];
+        });
+        let texts = [
+            "application/x-todo",
+            "text/plain",
+            "application/octet-stream",
+            r".*\.todo",
+            r".*\..*\.todo",
+            r".*\..*\..*\..*\.todo",
+            ".todo",
+        ];
+        for text in texts {
+            assert!(has(text), "{text}");
+        }
+        assert!(!has(r".*\.txt") && !has(".txt"));
+        let has = in_manifest(|app| app.file_types = vec![kind("txt", "text/plain", false)]);
+        assert!(!has("application/octet-stream"));
+    }
+
+    #[test]
+    fn devices_without_a_part_get_the_app_too() {
+        let has = in_manifest(|app| app.permissions = vec![(Permission::Camera, String::new())]);
+        assert!(has("android.hardware.camera") && has("android.hardware.camera.autofocus"));
+    }
+
+    #[test]
+    fn bluetooth_finds_devices_on_older_versions() {
+        let counts = |permissions: &[Permission]| {
+            let app = App {
+                permissions: permissions.iter().map(|p| (*p, String::new())).collect(),
+                ..App::new("To-do", "com.example.todo", "1.2")
+            };
+            let resources = Resources::new(&app).unwrap();
+            let data = manifest(&app, "com.example.todo", "todo", &resources).proto();
+            let count = |text: &str| {
+                data.windows(text.len())
+                    .filter(|w| *w == text.as_bytes())
+                    .count()
+            };
+            [
+                count("android.permission.ACCESS_FINE_LOCATION"),
+                count("maxSdkVersion"),
+                count("android.hardware.location"),
+            ]
+        };
+        assert_eq!(counts(&[Permission::Bluetooth]), [1, 3, 1]);
+        assert_eq!(
+            counts(&[Permission::Bluetooth, Permission::Location]),
+            [1, 2, 1]
+        );
+    }
 
     #[test]
     fn a_manifest_consists_of_whole_pieces() {

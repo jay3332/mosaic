@@ -1,0 +1,154 @@
+//! What people look at during a meeting: the time and whoever speaks, on the color of the sync-up.
+
+import meeting_clock.{MeetingClock}
+import models.{SyncUpTheme}
+
+export component MeetingCard {
+  property time: MeetingClock
+  /// Who speaks.
+  property name: string
+  property tint: SyncUpTheme
+  event next()
+
+  Column(
+    pad: space.lg,
+    gap: space.lg,
+    radius: radius.xl,
+    background: tint.main,
+    color: tint.accent,
+    focus_ring: tint.accent,
+  ) {
+    MeetingHeader(time: time, tint: tint)
+    SpeakerCircle(name: name, time: time, tint: tint, fill: true)
+    MeetingFooter(time: time, tint: tint, on next => next())
+  }
+
+  spec {
+    given self.width in 280px..7680px
+    assert forall t in self.texts { t.contrast >= 4.5 }
+  }
+}
+
+explore MeetingCard {
+  vary tint in SyncUpTheme.cases
+  across time in [
+    MeetingClock(speakers: 6, duration: 30min),
+    MeetingClock(speakers: 6, duration: 30min, seconds: 1799, speaker: 5),
+  ]
+  across name in ["Blob", "Someone with a name that takes more room than the circle has"]
+}
+
+component MeetingHeader {
+  property time: MeetingClock
+  property tint: SyncUpTheme
+
+  Column(gap: space.md) {
+    Box(
+      height: 20px,
+      pad: space.xs,
+      radius: radius.full,
+      background: tint.accent,
+      role: .progress,
+      label: "Time elapsed",
+      value_now: time.progress * 100.0,
+      value_max: 100.0,
+      value_text: time.elapsed.in_units,
+    ) {
+      Box(
+        align_self: .start,
+        width: time.progress,
+        height: 12px,
+        radius: radius.full,
+        background: tint.main,
+        animate: motion.settle,
+      )
+    }
+    Row(justify: .between, align: .start, gap: space.md, font: font.body.numeric) {
+      Column {
+        Text("Time Elapsed", font: font.caption)
+        Row(gap: space.xs) {
+          Icon(.hourglass, size: control.icon)
+          Text(time.elapsed.in_units)
+        }
+      }
+      Column(align: .end) {
+        Text("Time Remaining", font: font.caption)
+        Row(gap: space.xs) {
+          Text(time.remaining.in_units)
+          Icon(.hourglass, size: control.icon)
+        }
+      }
+    }
+  }
+}
+
+/// The name of whoever speaks, in a circle that fills with every speaker.
+component SpeakerCircle {
+  property name: string
+  property time: MeetingClock
+  property tint: SyncUpTheme
+
+  Box(align: .center, min_height: 260px) {
+    SpeakerArcs(
+      speakers: time.speakers,
+      speaker: time.speaker,
+      main: tint.main,
+      accent: tint.accent,
+      width: .fill,
+      height: .fill,
+      max_width: 440px,
+      max_height: 440px,
+    )
+    Column(align: .center, max_width: 260px, pad_x: space.xxl, text_align: .center) {
+      Text(name, font: font.title, overflow: .ellipsis, max_lines: 2, live: .polite)
+      Text("is speaking")
+      Box(pad_top: space.md) { Icon(.mic, size: 32px) }
+    }
+  }
+}
+
+/// Where the arc of a speaker begins, and how far it goes. One degree is left free between two of them.
+func arc_of(speaker: int, speakers: int) -> (deg, deg) {
+  let share = 360deg / speakers
+  return (share * speaker + 1deg - 90deg, max(share - 1deg, 0deg))
+}
+
+draw SpeakerArcs(speakers: int, speaker: int, main: Color, accent: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let radius = size.shortest / 2 - 12px
+    canvas.stroke_circle(size.center, radius, Stroke(24px, accent))
+    for i in 0..<min(speaker + 1, speakers) {
+      let (start, sweep) = arc_of(speaker: i, speakers: speakers)
+      canvas.arc(size.center, radius, start: start, sweep: sweep, stroke: Stroke(12px, main))
+    }
+  }
+}
+
+template OnTheme(tint: SyncUpTheme) for IconButton {
+  set color = tint.accent
+  when hovered { set background = tint.accent.faded(15%) }
+  when pressed { set background = tint.accent.faded(25%) }
+}
+
+component MeetingFooter {
+  property time: MeetingClock
+  property tint: SyncUpTheme
+  event next()
+
+  Row(gap: space.md) {
+    Text(
+      if time.is_last { "No more speakers." } else { "Speaker ${time.speaker + 1} of ${time.speakers}" },
+      fill: true,
+    )
+    IconButton(use OnTheme(tint), icon: .skip_forward, label: "Next speaker", on click => next())
+  }
+}
+
+test "the arcs fill a circle from the top, with a degree between them" {
+  let (start, sweep) = arc_of(speaker: 0, speakers: 6)
+  expect start == -89deg && sweep == 59deg
+  let (last, _) = arc_of(speaker: 5, speakers: 6)
+  expect last == 211deg
+  expect arc_of(speaker: 0, speakers: 1).1 == 359deg
+  expect arc_of(speaker: 0, speakers: 720).1 == 0deg
+}

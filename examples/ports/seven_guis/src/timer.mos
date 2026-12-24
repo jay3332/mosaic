@@ -1,0 +1,79 @@
+//! Task 4: time that runs up to a duration, which can be changed meanwhile. Both are in seconds.
+
+export component Timer {
+  consume clock
+  state elapsed = 0.0
+  state duration = 10.0
+  state on_screen = false
+
+  Column(gap: space.md) {
+    Row {
+      Text("Elapsed time", font: font.label, fill: true)
+      Text("${elapsed.fixed(1)} s", font: font.small.numeric, color: color.text_muted)
+    }
+    Progress(label: "Elapsed time", value: elapsed / duration * 1x)
+    Slider(
+      label: "Duration",
+      low: 1.0,
+      high: 30.0,
+      name: s => "${s.round()} s",
+      value: bind duration,
+      on change(s) => elapsed = min(elapsed, s),
+    )
+    Button(on click => elapsed = 0.0) { "Reset" }
+  }
+
+  // A `watch` waits for a change. This is the first one.
+  mount { on_screen = true }
+
+  watch on_screen && elapsed < duration {
+    while elapsed < duration {
+      let passed = await clock.frame() / 1s
+      // Read before the wait, `elapsed` would bring back what a reset has taken away meanwhile.
+      elapsed = min(elapsed + passed, duration)
+    }
+  }
+}
+
+test "runs up to the duration and stops there" {
+  let clock = TestClock()
+  let view = render Timer() with { clock }
+  clock.advance(5s)
+  expect view.find(.progress, "Elapsed time").value == "50%"
+  clock.advance(1min)
+  expect view.find(.progress, "Elapsed time").value == "100%"
+}
+
+test "goes on when the duration grows, and after a reset" {
+  let clock = TestClock()
+  let view = render Timer() with { clock }
+  clock.advance(1min)
+  view.find(.slider, "Duration").focus()
+  view.press(.end)
+  expect view.find(.progress, "Elapsed time").value == "33%"
+  clock.advance(1min)
+  expect view.find(.progress, "Elapsed time").value == "100%"
+  view.find(.button, "Reset").click()
+  clock.advance(15s)
+  expect view.find(.progress, "Elapsed time").value == "50%"
+}
+
+test "a reset while the time runs begins again at 0" {
+  let clock = TestClock()
+  let view = render Timer() with { clock }
+  clock.advance(5s)
+  view.find(.button, "Reset").click()
+  clock.advance(1s)
+  expect view.find(.progress, "Elapsed time").value == "10%"
+}
+
+test "a shorter duration takes the rest away at once" {
+  let clock = TestClock()
+  let view = render Timer() with { clock }
+  clock.advance(5s)
+  view.find(.slider, "Duration").focus()
+  view.press(.home)
+  expect view.find(.progress, "Elapsed time").value == "100%"
+  view.press(.end)
+  expect view.find(.progress, "Elapsed time").value == "3%"
+}
