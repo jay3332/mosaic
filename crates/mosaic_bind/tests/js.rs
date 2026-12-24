@@ -1,0 +1,145 @@
+//! Packages: those in `tests/js`, with the options on the first line of their declarations.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+
+use common::{args, golden, node, path, sound};
+use mosaic_bind::{JsOptions, bind_js};
+
+/// A project of its own for each test, with all packages in its `node_modules`.
+fn project(name: &str) -> PathBuf {
+    let project = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("bind-{name}"));
+    let modules = project.join("node_modules");
+    for package in std::fs::read_dir(path("js"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.is_dir())
+    {
+        let to = modules.join(package.file_name().unwrap());
+        std::fs::create_dir_all(&to).unwrap();
+        for file in std::fs::read_dir(&package).unwrap() {
+            let file = file.unwrap();
+            std::fs::copy(file.path(), to.join(file.file_name())).unwrap();
+        }
+    }
+    project
+}
+
+#[test]
+fn packages() {
+    let project = project("packages");
+    let mut count = 0;
+    for package in std::fs::read_dir(path("js")).unwrap() {
+        let package = package.unwrap().path();
+        if !package.is_dir() {
+            continue;
+        }
+        let name = package.file_name().unwrap().to_string_lossy();
+        let text = std::fs::read_to_string(package.join("index.d.ts")).unwrap();
+        let mut args = args(&name, &text);
+        args.js.project = project.clone();
+        let bound = args
+            .bind()
+            .unwrap_or_else(|problem| panic!("{name}: {problem}"));
+        golden(&format!("js/{name}.mos"), &bound.text);
+        sound(&bound);
+        assert_eq!(
+            args.bind().unwrap().text,
+            bound.text,
+            "{name}: not the same again"
+        );
+        if !node::is_there() {
+            eprintln!("{name}: not tested with Node");
+        } else if let Some(said) = node::problems(&bound.library, &project) {
+            panic!("{name}: Node says\n{said}");
+        }
+        count += 1;
+    }
+    assert!(count > 0);
+}
+
+/// A file of the project has no version.
+#[test]
+fn files() {
+    let folder = project("files").join("node_modules/shapes");
+    let options = JsOptions {
+        project: folder,
+        ..JsOptions::default()
+    };
+    let bound = bind_js("./index.js", &options).unwrap();
+    assert!(
+        bound.text.contains("extern js \"./index.js\" {"),
+        "{}",
+        bound.text
+    );
+    sound(&bound);
+}
+
+#[test]
+fn mistakes() {
+    let options = JsOptions {
+        project: project("mistakes"),
+        ..JsOptions::default()
+    };
+    let shown = |name: &str| bind_js(name, &options).unwrap_err().to_string();
+    for (name, wanted) in [
+        (
+            "nobody",
+            "the package `nobody` isn't there\n  Install it in the project: `npm install nobody`.",
+        ),
+        (
+            "shapes/nothing",
+            "the package `shapes` has no entry `nothing` with declarations",
+        ),
+        (
+            "shapes/empty",
+            "the package `shapes` has no entry `empty` with declarations",
+        ),
+        ("../shapes", "`../shapes` isn't the name of a package\n"),
+        ("./slider.js", "`./slider.js` has no declarations\n"),
+    ] {
+        let message = shown(name);
+        assert!(message.starts_with(wanted), "{name}: {message}");
+    }
+}
+
+/// Everything in a project with real packages: `MOSAIC_BIND_PROJECT=some/folder`. Nothing about them is known, except for
+/// what is always true.
+#[test]
+fn whole_packages() {
+    let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
+        return eprintln!("not tested: `MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
+    };
+    for package in std::fs::read_dir(project.join("node_modules")).unwrap() {
+        let name = package.unwrap().file_name().to_string_lossy().into_owned();
+        if name.starts_with(['.', '@']) {
+            continue;
+        }
+        match bind_js(
+            &name,
+            &JsOptions {
+                project: project.clone(),
+                ..JsOptions::default()
+            },
+        ) {
+            Ok(bound) => {
+                sound(&bound);
+                eprintln!(
+                    "{name}: {} declarations, {} left out",
+                    bound.library.items().count(),
+                    bound.library.left_out.len()
+                );
+            }
+            Err(problem)
+                if problem
+                    .hints
+                    .iter()
+                    .any(|hint| hint.contains("Please report it")) =>
+            {
+                panic!("{problem}")
+            }
+            Err(problem) => eprintln!("{name}: {problem}"),
+        }
+    }
+}

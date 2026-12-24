@@ -120,6 +120,11 @@ pub fn is_usable(name: &str) -> bool {
         && name != "self"
 }
 
+/// Whether an enum can have a case with this name. A value of JavaScript is the name of a case, letter by letter.
+pub fn is_case(name: &str) -> bool {
+    is_usable(name) && !name.chars().any(char::is_uppercase)
+}
+
 /// Whether the lexer reads it as one word. Letters outside of ASCII are left to the tables of Rust, which differ from
 /// those of the lexer only in letters that no library has.
 fn is_word(name: &str) -> bool {

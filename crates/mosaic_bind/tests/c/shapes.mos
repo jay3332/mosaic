@@ -1,0 +1,82 @@
+//! Declarations for `./shapes.h`.
+
+// Check: Is this for Windows too? `long` has 32 bits there: `int64` and `uint64` have to be `int` and
+// `uint32` in `shape_id`.
+
+export extern c "./shapes.h" link "shapes" {
+  /// A shape.
+  type Shape = "shape*" close: shape_free
+
+  /// A picture is a name for a pointer.
+  type Picture = "picture" close: picture_close
+
+  /// The version, as a text.
+  const SHAPES_VERSION: string
+
+  const SHAPES_NUMBER: uint32
+  const SHAPES_BIG: int64
+  const SHAPES_SCALE: float
+
+  /// Both.
+  const SHAPES_ALL: int
+
+  const SHAPES_FILL: int
+  const SHAPES_LINE: int
+  const SHAPES_OK: uint32
+
+  /// Something else.
+  const SHAPES_FAILED: uint32
+
+  const SHAPE_NONE: int
+  const SHAPE_CIRCLE: int
+  const SHAPE_RECT: int
+
+  /// Makes a shape. The caller has to free it.
+  func shape_new(kind: int, name: string) -> Shape?
+
+  func shape_free(it: Shape)
+
+  /// Another shape like this one.
+  func shape_copy(it: Shape) -> Shape?
+
+  pure func shape_area(it: Shape) -> float
+  func shape_scale(it: Shape, by: float32) -> float32
+  func shape_contains(it: Shape, x: float, y: float) -> bool
+
+  /// The size of a shape.
+  // Check: Does `height` get exactly one value, and is it never read? The header only says that it is a
+  // pointer. More than one value would destroy memory, and one that is read is always 0.
+  func shape_size(it: Shape, out width: float, out height: float)
+
+  /// Gets the size. `width` and `height` are set to it.
+  func shape_exact_size(it: Shape, out width: float, out height: float)
+
+  func picture_open(path: string, out out: Picture?) -> uint32 needs { files }
+  func picture_write(to: Picture, data: Bytes) -> uint32
+  func picture_points(to: Picture, values: List<float32>)
+  func picture_close(it: Picture) -> int
+  func shape_name(it: Shape) -> string?
+
+  // Check: Does the caller have to free the text? It is a `char *` without `const`, and Mosaic copies it and
+  // never frees it.
+  func shape_describe(it: Shape) -> string?
+
+  func shape_id(it: Shape) -> int64
+  func shape_count() -> uint64
+  func shape_time(a: uint8, b: uint16, c: int16, d: uint64) -> int64
+
+  /// Names that Mosaic has something else for.
+  func match_(type: int, in_: int, for_: int, arg4: int) = "match"
+
+  func shape_inline(a: int) -> int
+}
+
+// Left out:
+// - gives a handle that may belong to somebody else, and would be closed twice: `shape_child`
+// - gives a text that the caller has to free: `shape_text`
+// - takes any number of arguments: `shape_printf`
+// - takes a function, which can't be given to C: `shape_each`
+// - takes a struct or something else that C has and Mosaic doesn't: `shape_move`
+// - gives a struct or something else that C has and Mosaic doesn't: `shape_center`
+// - takes a pointer to memory that the caller owns: `shape_read`
+// - gives a pointer to something other than a text: `shape_user`

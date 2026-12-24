@@ -1,0 +1,204 @@
+//! Lets the C compiler judge declarations: it gets a call of each function with the types that chapter 18 gives them, in
+//! the same way as in the code that `mosaic_c` writes.
+
+use std::fmt::Write as _;
+use std::io::Write as _;
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use mosaic_bind::model::{Const, Func, ItemKind, Library, Origin, Param, Pass, Struct, Type};
+
+/// As in `mosaic_c`: a signature that doesn't agree is an error, except for `const` and the sign of `char`.
+const HEAD: &str = "#include <stdbool.h>
+#include <stdint.h>
+#include <string.h>
+#if defined(__clang__)
+#pragma clang diagnostic error \"-Wconversion\"
+#pragma clang diagnostic error \"-Wincompatible-pointer-types\"
+#pragma clang diagnostic error \"-Wint-conversion\"
+#pragma clang diagnostic error \"-Wimplicit-function-declaration\"
+#pragma clang diagnostic ignored \"-Wincompatible-pointer-types-discards-qualifiers\"
+#pragma clang diagnostic ignored \"-Wpointer-sign\"
+#elif defined(__GNUC__)
+#pragma GCC diagnostic error \"-Wconversion\"
+#pragma GCC diagnostic error \"-Wincompatible-pointer-types\"
+#pragma GCC diagnostic error \"-Wint-conversion\"
+#pragma GCC diagnostic error \"-Wimplicit-function-declaration\"
+#pragma GCC diagnostic ignored \"-Wdiscarded-qualifiers\"
+#pragma GCC diagnostic ignored \"-Wpointer-sign\"
+#endif
+";
+
+/// The C compilers that are there, of the ones that the pragmas are for.
+pub fn compilers() -> Vec<&'static str> {
+    let is_there = |name: &&str| {
+        Command::new(name)
+            .arg("--version")
+            .output()
+            .is_ok_and(|output| output.status.success())
+    };
+    ["gcc", "clang"].into_iter().filter(is_there).collect()
+}
+
+/// Says what is wrong with the declarations of a header, for one of the [`compilers`].
+pub fn problems(library: &Library, compiler: &str, folder: &Path) -> Option<String> {
+    let mut child = Command::new(compiler)
+        .args([
+            "-std=gnu11",
+            "-fsyntax-only",
+            "-Wno-deprecated-declarations",
+            "-x",
+            "c",
+            "-",
+        ])
+        .current_dir(folder)
+        .stdin(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let text = code(library);
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(text.as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    let said = String::from_utf8_lossy(&output.stderr).into_owned();
+    (!output.status.success()).then_some(said)
+}
+
+fn code(library: &Library) -> String {
+    let Origin::C { header, .. } = &library.origin else {
+        panic!("not for C")
+    };
+    let include = if header.starts_with("./") {
+        format!("\"{header}\"")
+    } else {
+        format!("<{header}>")
+    };
+    let mut out = format!("#include {include}\n{HEAD}");
+    for (i, item) in library.items().enumerate() {
+        match &item.kind {
+            ItemKind::Handle(it) => {
+                _ = writeln!(
+                    out,
+                    "void *h{i}({} given) {{ return (void *)given; }}",
+                    it.foreign
+                )
+            }
+            ItemKind::Struct(it) => fields(library, it, i, &mut out),
+            ItemKind::Const(Const { name, ty }) => {
+                _ = writeln!(
+                    out,
+                    "{} c{i}(void) {{ {} given = {name}; return given; }}",
+                    ours(library, ty),
+                    ours(library, ty)
+                );
+            }
+            ItemKind::Func(it) => func(library, it, i, &mut out),
+        }
+    }
+    out
+}
+
+/// Each field goes both ways.
+fn fields(library: &Library, it: &Struct, i: usize, out: &mut String) {
+    for field in &it.fields {
+        let (ty, field) = (ours(library, &field.ty), &field.name);
+        _ = writeln!(
+            out,
+            "void s{i}_{field}({} *it, {ty} *value) {{ it->{field} = *value; *value = it->{field}; }}",
+            it.name
+        );
+    }
+}
+
+fn func(library: &Library, it: &Func, i: usize, out: &mut String) {
+    let c_name = it.foreign.as_ref().unwrap_or(&it.name);
+    let (mut params, mut args) = (Vec::new(), Vec::new());
+    let (mut before, mut after) = (String::new(), String::new());
+    for (n, Param { ty, pass, .. }) in it.params.iter().enumerate() {
+        let c_ty = ours(library, ty);
+        match (ty, handle(library, ty)) {
+            (_, Some(foreign)) if *pass == Pass::Out => {
+                params.push(format!("void **a{n}"));
+                args.push(format!("&a{n}_c"));
+                _ = write!(before, " {foreign} a{n}_c = 0;");
+                _ = write!(after, " *a{n} = (void *)a{n}_c;");
+            }
+            (_, Some(foreign)) => {
+                params.push(format!("void *a{n}"));
+                args.push(format!("({foreign})a{n}"));
+            }
+            _ if *pass == Pass::Out => {
+                params.push(format!("{c_ty} *a{n}"));
+                args.push(format!("a{n}"));
+            }
+            (Type::Bytes | Type::List(_), _) => {
+                params.push(format!("const {c_ty} *a{n}, uint32_t n{n}"));
+                args.push(format!("a{n}, n{n} & 0x7fffffff"));
+            }
+            _ => {
+                params.push(format!("{c_ty} a{n}"));
+                args.push(format!("a{n}"));
+            }
+        }
+    }
+    let params = if params.is_empty() {
+        "void".to_owned()
+    } else {
+        params.join(", ")
+    };
+    let call = format!("{c_name}({})", args.join(", "));
+    let (ty, call, result) = match (&it.result, handle(library, &it.result)) {
+        (Type::Void, _) => ("void".to_owned(), call, String::new()),
+        (_, Some(foreign)) => (
+            "void *".to_owned(),
+            format!("{foreign} given = {call}"),
+            " return (void *)given;".to_owned(),
+        ),
+        (ty, None) => (
+            ours(library, ty),
+            format!("{} given = {call}", ours(library, ty)),
+            " return given;".to_owned(),
+        ),
+    };
+    _ = writeln!(
+        out,
+        "{ty} f{i}({params}) {{{before} {call};{after}{result} }}"
+    );
+}
+
+/// The foreign name of a handle.
+fn handle<'l>(library: &'l Library, ty: &Type) -> Option<&'l str> {
+    let name = match ty {
+        Type::Named(name) => name,
+        Type::Optional(of) => return handle(library, of),
+        _ => return None,
+    };
+    library.items().find_map(|item| match &item.kind {
+        ItemKind::Handle(it) if it.name == *name => Some(it.foreign.as_str()),
+        _ => None,
+    })
+}
+
+/// The table of chapter 18.
+fn ours(library: &Library, ty: &Type) -> String {
+    match ty {
+        Type::Bool => "bool".into(),
+        Type::Int(int) => match int.name() {
+            "int" => "int32_t".into(),
+            name => format!("{name}_t"),
+        },
+        Type::Float => "double".into(),
+        Type::Float32 => "float".into(),
+        Type::Char => "uint32_t".into(),
+        Type::String => "const char *".into(),
+        Type::Bytes => "uint8_t".into(),
+        Type::List(of) => ours(library, of),
+        Type::Optional(of) => ours(library, of),
+        Type::Named(name) => handle(library, ty).unwrap_or(name).to_owned(),
+        _ => panic!("{ty:?} can't cross the border to C"),
+    }
+}

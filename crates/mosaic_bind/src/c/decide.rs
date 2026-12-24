@@ -105,12 +105,14 @@ struct Used {
     foreign: String,
     /// The function in C that closes it.
     close: Option<String>,
-    doubts: Vec<Doubt>,
     docs: String,
 }
 
 /// Why something is left out.
 type Reason = &'static str;
+
+/// `long long *` where `int64_t` is `long`: as values they are the same, but no compiler takes one pointer for the other.
+const OTHER_TYPE: Reason = "takes a pointer to numbers of another type with the same size";
 
 pub(super) struct Decide<'h> {
     header: &'h str,
@@ -230,7 +232,7 @@ impl<'h> Decide<'h> {
         library.docs = format!("Declarations for `{}`.", self.header);
         library.groups.push(Group {
             title: None,
-            items: self.handle_items(),
+            items: self.handle_items(&funcs, &library.left_out),
         });
         library.groups.push(Group {
             title: None,
@@ -247,7 +249,19 @@ impl<'h> Decide<'h> {
             .iter()
             .map(|func| func.name.as_str())
             .chain(constants);
-        let warnings = self.options.wanted.unknown(all);
+        let mut warnings = self.options.wanted.unknown(all);
+        for (ty, close) in self
+            .options
+            .close
+            .iter()
+            .filter(|(_, close)| !close.is_empty())
+        {
+            if !tree.funcs.iter().any(|func| func.name == *close) {
+                warnings.push(Problem::new(format!(
+                    "the header has no function `{close}`, which should close a `{ty}`"
+                )));
+            }
+        }
         (library, warnings)
     }
 
@@ -257,12 +271,14 @@ impl<'h> Decide<'h> {
             && (!name.starts_with('_') || !self.options.wanted.only.is_empty())
     }
 
-    fn docs(&mut self, from: At, to: At) -> String {
-        if self.options.wanted.docs == Docs::None {
-            return String::new();
-        }
+    /// The comment for what stands on some lines.
+    fn comment(&mut self, from: At, to: At) -> String {
         let path = &self.tree.files[from.file as usize];
-        let text = self.comments.of(path, &self.options.folder, from, to);
+        self.comments.of(path, &self.options.folder, from, to)
+    }
+
+    fn docs(&mut self, from: At, to: At) -> String {
+        let text = self.comment(from, to);
         tidy(&text, self.options.wanted.docs)
     }
 
@@ -367,8 +383,11 @@ impl<'h> Decide<'h> {
         if func.sig.is_variadic {
             return Err("takes any number of arguments");
         }
-        let docs = self.docs(func.from, func.to);
+        // What is decided doesn't depend on how much documentation is wanted.
+        let comment = self.comment(func.from, func.to);
+        let docs = tidy(&comment, Docs::Full);
         let mut doubts = Vec::new();
+        let mut unsure = Vec::new();
         let mut names = Params::default();
         let mut params = Vec::new();
         let mut needs = self.options.wanted.needs(&func.name);
@@ -376,7 +395,7 @@ impl<'h> Decide<'h> {
         let mut i = 0;
         while i < given.len() {
             let (param, next) = (&given[i], given.get(i + 1));
-            let (ty, pass, takes_count) = self.param(func, param, next, &docs, &mut doubts)?;
+            let (ty, pass, takes_count) = self.param(func, param, next, &docs, &mut unsure)?;
             let name = match (&ty, param.name.as_str()) {
                 // Without a name, a handle is called like its type.
                 (Type::Named(name), "") => names.name(name),
@@ -391,6 +410,7 @@ impl<'h> Decide<'h> {
             params.push(Param { name, ty, pass });
             i += 1 + usize::from(takes_count);
         }
+        doubts.extend(about_outs(&unsure));
         let result = self.result(func, &docs, &mut doubts)?;
         if [&func.sig.result]
             .into_iter()
@@ -415,17 +435,19 @@ impl<'h> Decide<'h> {
                 }
             },
         });
+        let docs = tidy(&comment, self.options.wanted.docs);
         Ok(kind.item().docs(docs).doubts(doubts))
     }
 
-    /// The type of a parameter, which way it goes, and whether the next one is the count of its items.
+    /// The type of a parameter, which way it goes, and whether the next one is the count of its items. `unsure`
+    /// gets the name of one that is `out`, but the header doesn't say so.
     fn param(
         &mut self,
         func: &Func,
         param: &Given,
         next: Option<&Given>,
         docs: &str,
-        doubts: &mut Vec<Doubt>,
+        unsure: &mut Vec<String>,
     ) -> Result<(Type, Pass, bool), Reason> {
         let given = |ty| Ok((ty, Pass::In, false));
         if let Some(ty) = self.number(&param.ty) {
@@ -436,16 +458,18 @@ impl<'h> Decide<'h> {
         }
         let tree = self.tree;
         let is_array = matches!(tree.resolve(&param.ty).kind, Kind::Array(_, Some(_)));
-        let Some(of) = target(tree, &param.ty) else {
+        let Some(named) = inner(tree, &param.ty) else {
             return Err("takes a struct or something else that C has and Mosaic doesn't");
         };
+        let of = tree.resolve(named);
         let has_count = next.is_some_and(|next| self.is_count(next));
         let has_plain_count = has_count && next.is_some_and(|next| self.number(&next.ty).is_some());
         match (&of.kind, of.is_const) {
             (Kind::Func(_), _) => Err("takes a function, which can't be given to C"),
             (Kind::Char, true) => given(Type::String),
             (Kind::Void, true) if has_plain_count => Ok((Type::Bytes, Pass::In, true)),
-            (_, true) if has_plain_count && !is_array => match self.number(&of) {
+            (_, true) if has_plain_count && !is_array => match self.number(named) {
+                Some(_) if !self.is_exactly(&of) => Err(OTHER_TYPE),
                 Some(ty) => Ok((ty.list(), Pass::In, true)),
                 None => Err("takes a pointer to a struct"),
             },
@@ -454,18 +478,18 @@ impl<'h> Decide<'h> {
             (_, true) => Err("takes a pointer, and it isn't clear to how many values"),
             _ if has_count || is_array => Err("takes a pointer to memory that the caller owns"),
             _ => {
-                if let Some(name) = self.handle(&of) {
-                    self.belongs(func, &of)?;
+                if let Some(name) = self.handle(named) {
+                    self.belongs(func, named)?;
                     return Ok((Type::Named(name).optional(), Pass::Out, false));
                 }
-                let Some(ty) = self.number(&of) else {
+                let Some(ty) = self.number(named) else {
                     return Err("takes a pointer to a pointer");
                 };
+                if !self.is_exactly(&of) {
+                    return Err(OTHER_TYPE);
+                }
                 if !says_out(docs, &param.name) {
-                    doubts.push(Doubt::new(
-                        format!("Does `{}` get exactly one value, and is it never read?", param.name),
-                        "The header only says that it is a pointer. More than one value would destroy memory, and one that is read is always 0.",
-                    ));
+                    unsure.push(param.name.clone());
                 }
                 Ok((ty, Pass::Out, false))
             }
@@ -551,24 +575,9 @@ impl<'h> Decide<'h> {
         if let Some(used) = self.handles.get(&key) {
             return Some(used.name.clone());
         }
-        let (foreign, of) = match (&ty.kind, target(self.tree, ty)) {
-            (Kind::Named(name), _) => (name.clone(), name.clone()),
-            _ => {
-                let Kind::Pointer(inner) = &ty.kind else {
-                    return None;
-                };
-                match (&inner.kind, &key) {
-                    (Kind::Named(name), _) => (format!("{name}*"), name.clone()),
-                    (_, Key::Record(id)) => {
-                        let tag = &self.tree.records[*id].tag;
-                        (format!("struct {tag}*"), tag.clone())
-                    }
-                    _ => return None,
-                }
-            }
-        };
+        let (foreign, of) = self.spelled(&key, ty);
         let name = self.names.ty(&of);
-        let (close, doubts) = self.closing(&key, &of);
+        let close = self.closing(&key, &of);
         let docs = match self.tree.typedefs.get(&of) {
             Some((_, at)) if self.own.contains(&at.file) => self.docs(*at, *at),
             _ => String::new(),
@@ -580,11 +589,44 @@ impl<'h> Decide<'h> {
                 name: name.clone(),
                 foreign,
                 close,
-                doubts,
                 docs,
             },
         );
         Some(name)
+    }
+
+    /// How C spells a handle, and the name that its own is made of.
+    fn spelled(&self, key: &Key, ty: &Ty) -> (String, String) {
+        let is_const = target(self.tree, ty).is_some_and(|of| of.is_const);
+        match (&ty.kind, key) {
+            // `gzFile`, but not `png_const_timep`, which others can't take.
+            (Kind::Named(name), _) if !is_const => (name.clone(), name.clone()),
+            (_, Key::Name(name)) => (format!("{name}*"), name.clone()),
+            (_, Key::Record(id)) => {
+                let is_it = |(ty, _): &(Ty, At)| ty.kind == Kind::Record(*id) && !ty.is_const;
+                let direct = match &ty.kind {
+                    Kind::Pointer(of) => match &of.kind {
+                        Kind::Named(name) if !is_const => Some(name),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                let named = || {
+                    self.tree
+                        .typedefs
+                        .iter()
+                        .find(|(_, it)| is_it(it))
+                        .map(|(name, _)| name)
+                };
+                match direct.or_else(named) {
+                    Some(name) => (format!("{name}*"), name.clone()),
+                    None => {
+                        let tag = &self.tree.records[*id].tag;
+                        (format!("struct {tag}*"), tag.clone())
+                    }
+                }
+            }
+        }
     }
 
     /// Which handle a type is.
@@ -615,9 +657,9 @@ impl<'h> Decide<'h> {
     }
 
     /// The function that closes a handle, by its name in C.
-    fn closing(&self, key: &Key, name: &str) -> (Option<String>, Vec<Doubt>) {
+    fn closing(&self, key: &Key, name: &str) -> Option<String> {
         if let Some((_, close)) = self.options.close.iter().find(|(of, _)| of == name) {
-            return ((!close.is_empty()).then(|| close.clone()), Vec::new());
+            return (!close.is_empty()).then(|| close.clone());
         }
         let candidates: Vec<&str> = (self.tree.funcs.iter())
             .filter(|func| match func.sig.params.as_slice() {
@@ -630,24 +672,50 @@ impl<'h> Decide<'h> {
             let fits = candidates.iter().filter(|name| has_word(name, &[word]));
             fits.min_by_key(|name| name.len())
         });
-        (best.map(|name| (*name).to_owned()), Vec::new())
+        best.map(|name| (*name).to_owned())
     }
 
-    fn handle_items(&mut self) -> Vec<Item> {
+    /// The handles, once it is known which functions are declared.
+    fn handle_items(&mut self, funcs: &[Item], left_out: &[LeftOut]) -> Vec<Item> {
         let mut out = Vec::new();
         for key in std::mem::take(&mut self.order) {
             let Some(used) = self.handles.remove(&key) else {
                 continue;
             };
-            let close = used
+            let mut doubts = Vec::new();
+            let handle = Type::Named(used.name.clone());
+            let can_close = |item: &Item| match &item.kind {
+                ItemKind::Func(it) => {
+                    matches!(it.params.as_slice(), [only] if only.ty == handle && only.pass == Pass::In)
+                }
+                _ => false,
+            };
+            let name = used
                 .close
-                .and_then(|close| self.funcs.get(close.as_str()).cloned());
+                .as_ref()
+                .and_then(|close| self.funcs.get(close.as_str()));
+            let close = name
+                .filter(|name| {
+                    funcs
+                        .iter()
+                        .any(|item| item.kind.name() == *name && can_close(item))
+                })
+                .cloned();
+            if let (None, Some(wanted)) = (&close, &used.close) {
+                let reason = left_out.iter().find(|it| it.name == *wanted);
+                let reason =
+                    reason.map_or("doesn't take one handle and nothing else", |it| &it.reason);
+                doubts.push(Doubt::new(
+                    format!("What closes a `{}`?", used.name),
+                    format!("`{wanted}` would, but it {reason}. Without it, the memory is never given back."),
+                ));
+            }
             let kind = ItemKind::Handle(Handle {
                 name: used.name,
                 foreign: used.foreign,
                 close,
             });
-            out.push(kind.item().docs(used.docs).doubts(used.doubts));
+            out.push(kind.item().docs(used.docs).doubts(doubts));
         }
         out
     }
@@ -672,6 +740,18 @@ impl<'h> Decide<'h> {
             Kind::Enum(id) => self.enum_ty(*id),
             _ => return None,
         })
+    }
+
+    /// Whether a number has the very type that a pointer to it needs: that of `int64_t` for `int64`.
+    fn is_exactly(&self, of: &Ty) -> bool {
+        match &of.kind {
+            Kind::Long { bits: 64, .. } => self.tree.int64_is_long,
+            Kind::Long { .. } => false,
+            Kind::Int { bits: 64, .. } => !self.tree.int64_is_long,
+            // Compilers disagree about pointers to enums.
+            Kind::Enum(_) => false,
+            _ => true,
+        }
     }
 
     /// Whether there is a `long` in a type, whose size isn't the same everywhere.
@@ -728,6 +808,21 @@ fn has_word(name: &str, words: &[&str]) -> bool {
             .iter()
             .any(|part| part.ends_with(word) || part.starts_with(word))
     })
+}
+
+/// The doubt about pointers to numbers.
+fn about_outs(names: &[String]) -> Option<Doubt> {
+    let names: Vec<String> = names.iter().map(|name| format!("`{name}`")).collect();
+    let question = match names.as_slice() {
+        [] => return None,
+        [one] => format!("Does {one} get exactly one value, and is it never read?"),
+        [first @ .., last] => {
+            let first = first.join(", ");
+            format!("Do {first} and {last} get exactly one value each, and are they never read?")
+        }
+    };
+    let reason = "The header only says that it is a pointer. More than one value would destroy memory, and one that is read is always 0.";
+    Some(Doubt::new(question, reason))
 }
 
 /// Whether the documentation says that a parameter is written.

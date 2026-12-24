@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 use super::lexer::At;
+use crate::docs::inside;
 
 /// The comments of all headers, each read when it is first asked for.
 #[derive(Default)]
@@ -113,8 +114,8 @@ fn comments(text: &str) -> Vec<Comment> {
                 }),
             }
             at += end;
-        } else if rest.starts_with("/*") {
-            let end = rest[2..].find("*/").map_or(rest.len(), |end| end + 4);
+        } else if let Some(behind) = rest.strip_prefix("/*") {
+            let end = behind.find("*/").map_or(rest.len(), |end| end + 4);
             let from = line;
             line += rest[..end].matches('\n').count() as u32;
             out.push(Comment {
@@ -142,27 +143,6 @@ fn comments(text: &str) -> Vec<Comment> {
         }
     }
     out
-}
-
-/// The text of `/* … */`, without a `*` or `**` at the start of each line.
-fn inside(comment: &str) -> String {
-    let text = comment.strip_prefix("/*").unwrap_or(comment);
-    let text = text
-        .strip_suffix("*/")
-        .unwrap_or(text)
-        .trim_start_matches(['*', '!', '<']);
-    let lines = text.lines().map(|line| {
-        let line = line.trim_end();
-        let short = line.trim_start();
-        let stars = short.trim_start_matches('*');
-        // `*text*` at the start of a line has no space behind the star.
-        if stars.len() < short.len() && (stars.is_empty() || stars.starts_with(' ')) {
-            stars.strip_prefix(' ').unwrap_or(stars).to_owned()
-        } else {
-            line.to_owned()
-        }
-    });
-    lines.collect::<Vec<_>>().join("\n").trim().to_owned()
 }
 
 #[cfg(test)]

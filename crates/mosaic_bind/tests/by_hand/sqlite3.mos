@@ -1,0 +1,76 @@
+//! SQLite's interface for C, the part that a program needs to keep its data.
+
+export extern c "sqlite3.h" link "sqlite3" {
+  /// An open database.
+  type Database = "sqlite3*" close: sqlite3_close_v2
+
+  /// A statement, ready to run.
+  type Statement = "sqlite3_stmt*" close: sqlite3_finalize
+
+  /// What happens with a text after it was bound: `SQLITE_TRANSIENT` makes a copy.
+  type Destructor = "sqlite3_destructor_type"
+
+  // Nothing but `none` can be given for these.
+  type Callback = "int (*)(void *, int, char **, char **)"
+  type Pointer = "void *"
+  type TextPlace = "char **"
+
+  // Results.
+  const SQLITE_OK: int
+  const SQLITE_ROW: int
+  const SQLITE_DONE: int
+
+  // Flags for `sqlite3_open_v2`.
+  const SQLITE_OPEN_READONLY: int
+  const SQLITE_OPEN_READWRITE: int
+  const SQLITE_OPEN_CREATE: int
+
+  const SQLITE_TRANSIENT: Destructor
+  const SQLITE_VERSION: string
+
+  func sqlite3_open_v2(filename: string, out db: Database?, flags: int, vfs: string? = none) -> int needs {
+    files,
+  }
+  func sqlite3_close_v2(db: Database) -> int
+  func sqlite3_errmsg(db: Database) -> string?
+  func sqlite3_exec(
+    db: Database,
+    sql: string,
+    callback: Callback? = none,
+    data: Pointer? = none,
+    errmsg: TextPlace? = none,
+  ) -> int
+
+  /// Prepares the first statement in `sql`. `n_byte` is -1 for the whole text.
+  func sqlite3_prepare_v2(
+    db: Database,
+    sql: string,
+    n_byte: int,
+    out stmt: Statement?,
+    tail: TextPlace? = none,
+  ) -> int
+  func sqlite3_step(stmt: Statement) -> int
+  func sqlite3_reset(stmt: Statement) -> int
+  func sqlite3_finalize(stmt: Statement) -> int
+
+  func sqlite3_bind_double(stmt: Statement, index: int, value: float) -> int
+  func sqlite3_bind_int64(stmt: Statement, index: int, value: int64) -> int
+  func sqlite3_bind_null(stmt: Statement, index: int) -> int
+  func sqlite3_bind_text(
+    stmt: Statement,
+    index: int,
+    value: string,
+    n_byte: int,
+    destructor: Destructor?,
+  ) -> int
+  func sqlite3_bind_blob(stmt: Statement, index: int, value: Bytes, destructor: Destructor?) -> int
+
+  func sqlite3_column_count(stmt: Statement) -> int
+  func sqlite3_column_name(stmt: Statement, index: int) -> string?
+  func sqlite3_column_double(stmt: Statement, index: int) -> float
+  func sqlite3_column_int64(stmt: Statement, index: int) -> int64
+  func sqlite3_column_text(stmt: Statement, index: int) -> string?
+
+  func sqlite3_changes(db: Database) -> int
+  func sqlite3_last_insert_rowid(db: Database) -> int64
+}

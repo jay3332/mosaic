@@ -32,6 +32,7 @@ pub(super) fn parse<'a>(read: &Tokens<'a>) -> Header<'a> {
         out: Header {
             macros: read.macros.clone(),
             files: read.files.clone(),
+            int64_is_long: defined("__INT64_TYPE__").is_some_and(|ty| !ty.contains("long long")),
             ..Header::default()
         },
     };

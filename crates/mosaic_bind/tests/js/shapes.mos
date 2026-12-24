@@ -1,0 +1,85 @@
+//! Declarations for the package `shapes`.
+
+/// Where something is.
+export enum Side {
+  case left
+  case right
+  case top
+}
+
+export extern js "shapes" version "1" {
+  /// A point.
+  struct ShapesPoint {
+    x: float
+    y: float
+  }
+
+  /// A shape on the page.
+  type Shape = "Shape"
+
+  /// How a shape looks.
+  struct Look {
+    /// A color, such as `red`.
+    color: string? = none
+    width: string? = none
+    side: Side? = none
+    points: List<ShapesPoint>
+    parent: Look? = none
+  }
+
+  /// JavaScript's `Date`.
+  type JsDate = "Date"
+
+  /// The version.
+  const version: string
+
+  const origin: ShapesPoint
+  const count: float
+
+  /// The area of a shape.
+  pure func area(points: List<ShapesPoint>) -> float
+
+  /// Draws.
+  func draw(target: Shape, look: Look? = none, mode: string? = none)
+
+  func find(name: string) -> Shape?
+
+  /// Two forms, of which the second one works.
+  func parse(text: string) -> ShapesPoint
+
+  func largest(values: List<float>) -> float = "(values) => module.largest(...values)"
+  async func load(url: string) -> Result<Shape, string>
+  async func wait(ms: float) -> Result<void, string>
+  func when(date: JsDate, side: Side) -> JsDate
+  func each(points: List<ShapesPoint>, callback: (ShapesPoint, float, List<ShapesPoint>) -> bool)
+  func groups(points: Map<string, List<ShapesPoint>>, names: Set<string>, pair: (float, string)) -> Bytes
+  func same(a: ShapesPoint, b: ShapesPoint) -> bool
+
+  // Check: Do 64 bits hold every number? The package has `bigint`, which has no limit. A larger one from it
+  // stops the program.
+  func large(value: int64) -> int64
+
+  func match_(match_: string) -> float = "module.match"
+  func new_shape(name: string, look: Look? = none) -> Shape = "(name, look) => new module.Shape(name, look)"
+
+  /// Moves it.
+  func shape_move_to(shape: Shape, x: float, y: float) = "(shape, x, y) => { shape.moveTo(x, y) }"
+
+  func shape_get_area(shape: Shape) -> float = "(shape) => shape.getArea()"
+  func shape_add_all(shape: Shape, others: List<Shape>) = "(shape, others) => shape.addAll(...others)"
+  async func shape_load(shape: Shape, url: string) -> Result<string, string> =
+    "(shape, url) => shape.load(url)"
+
+  /// Makes a shape.
+  func shapes(name: string) -> Shape = "module.default"
+}
+
+// Left out:
+// - has a type that is declared somewhere else: `walk`, `other`
+// - is a property or a static method, which isn't read yet: `Shape.name`, `Shape.make`
+// - has a name that Mosaic has something else for: `Look.for`
+// - takes or gives a value that Mosaic has no type for: `Look.onClick`
+// - takes or gives something of any type: `anything`
+// - gives one of several types: `several`
+// - gives a function: `maker`
+// - has a type that TypeScript computes: `computed`

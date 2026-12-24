@@ -28,6 +28,27 @@ pub fn tidy(text: &str, how: Docs) -> String {
     all.trim_matches('\n').to_owned()
 }
 
+/// The text of `/* … */`, without a `*` or `**` at the start of each line.
+pub(crate) fn inside(comment: &str) -> String {
+    let text = comment.strip_prefix("/*").unwrap_or(comment);
+    let text = text
+        .strip_suffix("*/")
+        .unwrap_or(text)
+        .trim_start_matches(['*', '!', '<']);
+    let lines = text.lines().map(|line| {
+        let line = line.trim_end();
+        let short = line.trim_start();
+        let stars = short.trim_start_matches('*');
+        // `*text*` at the start of a line has no space behind the star.
+        if stars.len() < short.len() && (stars.is_empty() || stars.starts_with(' ')) {
+            stars.strip_prefix(' ').unwrap_or(stars).to_owned()
+        } else {
+            line.to_owned()
+        }
+    });
+    lines.collect::<Vec<_>>().join("\n").trim().to_owned()
+}
+
 /// Joins the lines of each paragraph, with one space between words. Lists and code between fences stay as they are.
 fn paragraphs(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();

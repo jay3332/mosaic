@@ -207,6 +207,9 @@ impl Rules<'_> {
         let mut seen = Vec::new();
         for case in &it.cases {
             self.name(case, &it.name, &mut seen);
+            self.ensure(names::is_case(case), || {
+                format!("`{}.{case}` has upper-case letters", it.name)
+            });
         }
     }
 

@@ -12,6 +12,7 @@
 //! ```
 #![forbid(unsafe_code)]
 
+mod args;
 mod c;
 pub mod docs;
 mod js;
@@ -22,6 +23,7 @@ mod problem;
 pub mod rules;
 pub mod write;
 
+pub use args::Args;
 pub use docs::Docs;
 use model::{Doubt, Library};
 pub use options::{COptions, JsOptions, Pattern, Wanted};
