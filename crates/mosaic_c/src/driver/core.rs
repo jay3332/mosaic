@@ -43,12 +43,19 @@ const FILES: &[(&str, &str)] = files! {
 
 /// The C files of the core.
 pub(super) fn sources() -> impl Iterator<Item = &'static str> {
-    FILES.iter().filter_map(|(name, _)| name.strip_prefix("src/")).filter(|name| name.ends_with(".c"))
+    FILES
+        .iter()
+        .filter_map(|(name, _)| name.strip_prefix("src/"))
+        .filter(|name| name.ends_with(".c"))
 }
 
 /// Writes the core, if this version of it isn't there, and gives its folder.
 pub(super) fn unpack(cache: &Cache) -> Result<PathBuf, Error> {
-    let key = Hash::new().all(FILES.iter().flat_map(|(name, text)| [name.as_bytes(), text.as_bytes()]));
+    let key = Hash::new().all(
+        FILES
+            .iter()
+            .flat_map(|(name, text)| [name.as_bytes(), text.as_bytes()]),
+    );
     let folder = cache.path(key, "core");
     if folder.exists() {
         return Ok(folder);

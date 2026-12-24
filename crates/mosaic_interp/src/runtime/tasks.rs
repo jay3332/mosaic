@@ -29,12 +29,19 @@ impl Runtime {
     ) -> Result<Rc<Task>, Trap> {
         let task = Task::new(owner);
         task.is_outside.set(std::mem::take(&mut self.is_body));
-        if let Some(owner) = &task.owner {
-            owner.inst().tasks.borrow_mut().push(task.clone());
-        }
+        self.give_owner(&task);
         self.run_task(&task, chunk, scope, captures, args)?;
         self.check_owner(&task)?;
         Ok(task)
+    }
+
+    /// Lets a task end with what it belongs to.
+    pub(crate) fn give_owner(&mut self, task: &Rc<Task>) {
+        match &task.owner {
+            Some(owner) => owner.inst().tasks.borrow_mut().push(task.clone()),
+            None if task.is_outside.get() => {}
+            None => self.loose.push(task.clone()),
+        }
     }
 
     /// Calls a function value for a task that awaits it. Gives the result if it isn't `async`.

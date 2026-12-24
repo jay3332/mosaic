@@ -41,7 +41,7 @@ impl Default for Effort {
             pair: 100,
             pairs: 100_000,
             root: 200_000,
-            work: 1_000_000_000,
+            work: 300_000_000,
         }
     }
 }
@@ -103,14 +103,7 @@ pub(crate) fn sweep(circuit: Circuit, root: Lit, effort: Effort) -> Swept {
     if left == NO {
         return sweep.finish(root);
     }
-    let solved = sweep.solve(&[left], effort.root);
-    if std::env::var("MOSAIC_SWEEP").is_ok() {
-        eprintln!(
-            "sweep: {gates} gates, {} conflicts, {} work, {solved:?}",
-            sweep.search.conflicts, sweep.search.work
-        );
-    }
-    match solved {
+    match sweep.solve(&[left], effort.root) {
         Outcome::Impossible => sweep.finish(root),
         Outcome::Possible => Swept::Holds(sweep.model()),
         Outcome::Open => Swept::Open,

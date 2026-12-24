@@ -3,7 +3,9 @@
 
 use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{CompId, CompKind, Component, Expr, ExprKind, Func, FuncId, Program, Provided, ServiceId};
+use mosaic_ir::{
+    CompId, CompKind, Component, Expr, ExprKind, Func, FuncId, Program, Provided, ServiceId,
+};
 
 /// Which services are only functions. See the [module](self).
 pub struct Services {
@@ -18,20 +20,37 @@ impl Services {
     pub fn of(program: &Program) -> Self {
         let mut found = Made(BitSet::new());
         read::walk_program(&mut found, program);
-        let plain = program.comps.iter_enumerated().filter(|(_, comp)| keeps_nothing(comp)).map(|(id, _)| id.index()).collect();
-        Self { plain, made: found.0 }
+        let plain = program
+            .comps
+            .iter_enumerated()
+            .filter(|(_, comp)| keeps_nothing(comp))
+            .map(|(id, _)| id.index())
+            .collect();
+        Self {
+            plain,
+            made: found.0,
+        }
     }
 
     /// Whether a function gets the instance that it belongs to.
     pub fn has_instance(&self, func: &Func) -> bool {
-        func.owner.is_some_and(|(comp, _)| !self.plain.contains(comp.index()))
+        func.owner
+            .is_some_and(|(comp, _)| !self.plain.contains(comp.index()))
     }
 
     /// The function behind a function of a service, when it is always the same one and needs no instance.
     pub fn function(&self, program: &Program, service: ServiceId, method: u32) -> Option<FuncId> {
         let default = program.services[service].default?;
-        let of = |comp: CompId| program.comps[comp].implements.as_ref().filter(|i| i.service == service);
-        let is_replaced = self.made.iter().any(|comp| comp != default.index() && of(CompId::new(comp)).is_some());
+        let of = |comp: CompId| {
+            program.comps[comp]
+                .implements
+                .as_ref()
+                .filter(|i| i.service == service)
+        };
+        let is_replaced = self
+            .made
+            .iter()
+            .any(|comp| comp != default.index() && of(CompId::new(comp)).is_some());
         if is_replaced || !self.plain.contains(default.index()) {
             return None;
         }

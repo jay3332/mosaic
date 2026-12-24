@@ -1,8 +1,8 @@
 //! Where ways through a body meet, and what stays true around a loop.
 //!
 //! A variable that points to different numbers on the two ways gets a new symbol. What is known about it is what holds on both:
-//! bounds, and differences to symbols that were there before and to the other new ones. Variables that differ by the same amount on both
-//! ways share a symbol, so that `i == out.count` stays known around a loop that adds one to each.
+//! bounds, and differences to symbols that were there before and to the other new ones. Variables that differ by the same
+//! amount on both ways share a symbol, so that `i == out.count` stays known around a loop that adds one to each.
 
 use std::rc::Rc;
 
@@ -90,7 +90,9 @@ impl Meeting {
 
     pub fn bounds_with(&self, (lo, hi): (i128, i128), keep: impl Fn(&Shared) -> bool) -> Bounds {
         let mut bounds = Bounds {
-            not: self.not.filter(|not| lo < i128::from(*not) && i128::from(*not) < hi),
+            not: self
+                .not
+                .filter(|not| lo < i128::from(*not) && i128::from(*not) < hi),
             ..Bounds::within(lo, hi)
         };
         for s in self.shared.iter().filter(|s| keep(s)) {
@@ -129,7 +131,7 @@ pub(super) struct Joined {
 }
 
 /// What is taken to hold whenever a loop starts a round.
-#[derive(Clone)]
+#[derive(Clone, PartialEq)]
 pub(super) struct Head {
     pub vars: Vec<(u32, Val)>,
     pub phis: Vec<Bounds>,
@@ -294,10 +296,7 @@ impl Matcher {
             (Loose::Truth(x), Loose::Truth(y)) if x == y => a.clone(),
             (Loose::Never, Loose::Truth(_)) => b.clone(),
             (Loose::Truth(_), Loose::Never) => a.clone(),
-            (
-                Loose::Never | Loose::Items { .. },
-                Loose::Never | Loose::Items { .. },
-            ) => {
+            (Loose::Never | Loose::Items { .. }, Loose::Never | Loose::Items { .. }) => {
                 let never = Rc::new(Loose::Never);
                 let side = |x: &Loose| match x {
                     Loose::Items { count, item } => (Side::Some(count.clone()), item.clone()),
@@ -507,7 +506,8 @@ impl Way<'_> {
 }
 
 impl State {
-    /// What is known where two ways from here meet, with a value that each gave. `base` is the number of symbols where they parted.
+    /// What is known where two ways from here meet, with a value that each gave. `base` is the number of symbols where they
+    /// parted.
     pub fn join(
         &mut self,
         base: Sym,
@@ -541,7 +541,10 @@ impl State {
         }
         if meetings.len() > count {
             // Once more, now with what came out for the numbers inside of values.
-            let found: Vec<_> = meetings[count..].iter().map(|m| Rc::new(m.bounds())).collect();
+            let found: Vec<_> = meetings[count..]
+                .iter()
+                .map(|m| Rc::new(m.bounds()))
+                .collect();
             matcher.found = Some(found.into_iter());
             joined.vars = self.match_vars(&mut matcher, a, b, old);
             joined.value = matcher.val(value_a, value_b, None);
@@ -791,7 +794,11 @@ fn rename_bounds(b: &Rc<Bounds>, names: &[Lin]) -> Rc<Bounds> {
         for e in edges.as_slice() {
             let name = name_of(e.to, names);
             // `x <= name + by`, or `name <= x + by`.
-            let more = if is_above { name.plus } else { name.plus.wrapping_neg() };
+            let more = if is_above {
+                name.plus
+            } else {
+                name.plus.wrapping_neg()
+            };
             if name.sym != ZERO
                 && let Some(by) = e.by.checked_add(more)
             {
@@ -817,9 +824,7 @@ fn rename_loose(value: &Loose, names: &[Lin]) -> Loose {
             count: rename_bounds(count, names),
             item: rename_shared(item, names),
         },
-        Loose::Parts(parts) => {
-            Loose::Parts(parts.iter().map(|p| rename_loose(p, names)).collect())
-        }
+        Loose::Parts(parts) => Loose::Parts(parts.iter().map(|p| rename_loose(p, names)).collect()),
         Loose::Cases(cases) => Loose::Cases(rename_cases(cases, names)),
     }
 }

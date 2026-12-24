@@ -2,10 +2,10 @@
 
 use mosaic_ir::{Expr, FuncBody, FuncId, Place, PlaceRoot, TyId};
 
+use super::Fun;
 use super::args::Want;
 use super::place::Step;
 use super::value::{Fx, Own, Val};
-use super::Fun;
 use crate::analysis::target;
 use crate::context::Param;
 use crate::items::Item;
@@ -30,13 +30,25 @@ impl<'p> Fun<'_, 'p> {
         }
         let callee = target(self.cx.program, func);
         let params = self.cx.params(callee);
-        let wants: Vec<_> = args.iter().zip(params).map(|(a, p)| (a, want(*p))).collect();
+        let wants: Vec<_> = args
+            .iter()
+            .zip(params)
+            .map(|(a, p)| (a, want(*p)))
+            .collect();
         let vals = self.operands(&wants);
         let fx = self.fx_of(callee);
         self.finish_call(callee, params, vals, args, fx, e.ty)
     }
 
-    fn finish_call(&mut self, callee: FuncId, params: &[Param], vals: Vec<Val>, args: &[Expr], fx: Fx, ty: TyId) -> Val {
+    fn finish_call(
+        &mut self,
+        callee: FuncId,
+        params: &[Param],
+        vals: Vec<Val>,
+        args: &[Expr],
+        fx: Fx,
+        ty: TyId,
+    ) -> Val {
         if self.is_dead {
             return Val::constant("0", Own::Plain);
         }
@@ -53,13 +65,27 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// The texts of arguments that were evaluated. What a function borrows from a place that it can change gets an owner first.
-    pub(crate) fn arguments(&mut self, params: &[Param], vals: Vec<Val>, args: &[Expr], callee: Fx) -> (Vec<String>, Fx) {
+    pub(crate) fn arguments(
+        &mut self,
+        params: &[Param],
+        vals: Vec<Val>,
+        args: &[Expr],
+        callee: Fx,
+    ) -> (Vec<String>, Fx) {
         let mut fx = Fx::NONE;
         let mut texts = Vec::new();
         for ((val, arg), param) in vals.into_iter().zip(args).zip(params) {
-            let val = if *param == Param::Lent { self.kept_from(val, arg.ty, callee) } else { val };
+            let val = if *param == Param::Lent {
+                self.kept_from(val, arg.ty, callee)
+            } else {
+                val
+            };
             fx = fx.and(val.fx);
-            texts.push(if *param == Param::Given { val.text } else { self.passed(&val, arg.ty) });
+            texts.push(if *param == Param::Given {
+                val.text
+            } else {
+                self.passed(&val, arg.ty)
+            });
         }
         (texts, fx)
     }
@@ -72,7 +98,14 @@ impl<'p> Fun<'_, 'p> {
             return val;
         }
         let held = self.hold(val, ty, false);
-        Val { own: if held.own == Own::Plain { Own::Plain } else { Own::Lent }, ..held }
+        Val {
+            own: if held.own == Own::Plain {
+                Own::Plain
+            } else {
+                Own::Lent
+            },
+            ..held
+        }
     }
 
     /// What a call gives. A call that gives nothing is a statement.
@@ -82,17 +115,31 @@ impl<'p> Fun<'_, 'p> {
             self.is_dead |= self.cx.is_never(ty);
             return Val::constant("0", Own::Plain);
         }
-        if self.cx.layouts.get(ty).counted { Val::given(text, fx) } else { Val::one(text, fx) }
+        if self.cx.layouts.get(ty).counted {
+            Val::given(text, fx)
+        } else {
+            Val::one(text, fx)
+        }
     }
 
     /// `place.change(a)`: a function that changes its `self`.
-    pub(crate) fn call_mut(&mut self, func: FuncId, place: &'p Place, args: &'p [Expr], e: &'p Expr) -> Val {
+    pub(crate) fn call_mut(
+        &mut self,
+        func: FuncId,
+        place: &'p Place,
+        args: &'p [Expr],
+        e: &'p Expr,
+    ) -> Val {
         if let FuncBody::Intrinsic(name) = &self.cx.program.funcs[func].body {
             return self.intrinsic_mut(name.as_str(), place, args, e);
         }
         let callee = target(self.cx.program, func);
         let params = &self.cx.params(callee)[1..];
-        let wants: Vec<_> = args.iter().zip(params).map(|(a, p)| (a, want(*p))).collect();
+        let wants: Vec<_> = args
+            .iter()
+            .zip(params)
+            .map(|(a, p)| (a, want(*p)))
+            .collect();
         let (to, vals) = self.target(place, &wants);
         if self.is_dead {
             return Val::constant("0", Own::Plain);
@@ -103,7 +150,11 @@ impl<'p> Fun<'_, 'p> {
         // The function changes the place while it borrows these.
         let mut ready = Vec::new();
         for ((val, arg), param) in vals.into_iter().zip(args).zip(params) {
-            let val = if *param == Param::Lent { self.kept_from(val, arg.ty, root.and(fx)) } else { val };
+            let val = if *param == Param::Lent {
+                self.kept_from(val, arg.ty, root.and(fx))
+            } else {
+                val
+            };
             ready.push(self.before_way(val, arg.ty, &to, way));
         }
         let is_cell = matches!(place.root, PlaceRoot::Cell(_));
@@ -119,12 +170,24 @@ impl<'p> Fun<'_, 'p> {
         if is_cell && (fx.changes || fx.sees) {
             // What it calls can see the cell, which has its old value until the function returns.
             let ty = place.ty;
-            let val = Val::place(at.clone(), if self.cx.layouts.get(ty).counted { Own::Lent } else { Own::Plain }, way);
+            let val = Val::place(
+                at.clone(),
+                if self.cx.layouts.get(ty).counted {
+                    Own::Lent
+                } else {
+                    Own::Plain
+                },
+                way,
+            );
             let own = self.hold(val, ty, false);
             all.push(address(&own.text));
             all.extend(texts);
             let result = self.called(format!("{name}({})", all.join(", ")), e.ty, whole_fx);
-            let result = if self.gives_nothing(e.ty) || self.is_dead { result } else { self.spill(result, e.ty) };
+            let result = if self.gives_nothing(e.ty) || self.is_dead {
+                result
+            } else {
+                self.spill(result, e.ty)
+            };
             let own = self.owned(own, ty);
             self.write(&to, own);
             return result;
@@ -135,7 +198,11 @@ impl<'p> Fun<'_, 'p> {
         if !is_cell || self.is_dead {
             return result;
         }
-        let result = if self.gives_nothing(e.ty) { result } else { self.spill(result, e.ty) };
+        let result = if self.gives_nothing(e.ty) {
+            result
+        } else {
+            self.spill(result, e.ty)
+        };
         self.changed(place.root, &to);
         result
     }
@@ -150,7 +217,12 @@ impl<'p> Fun<'_, 'p> {
     }
 
     /// The text of such a call, for an async function with the place of its result.
-    pub(crate) fn value_call(&mut self, callee: &'p Expr, args: &'p [Expr], out: Option<&str>) -> Option<(String, Fx)> {
+    pub(crate) fn value_call(
+        &mut self,
+        callee: &'p Expr,
+        args: &'p [Expr],
+        out: Option<&str>,
+    ) -> Option<(String, Fx)> {
         let mut wants = vec![(callee, Want::Lent)];
         wants.extend(args.iter().map(|a| (a, Want::Pass)));
         let mut vals = self.operands(&wants);
@@ -160,20 +232,40 @@ impl<'p> Fun<'_, 'p> {
         let fx = self.cx.value_fx(callee.ty);
         let func = vals.remove(0);
         let func = self.kept_from(func, callee.ty, fx);
-        let is_name = func.text.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-' | b'>'));
-        let func = if is_name { func } else { self.spill(func, callee.ty) };
+        let is_name = func
+            .text
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-' | b'>'));
+        let func = if is_name {
+            func
+        } else {
+            self.spill(func, callee.ty)
+        };
         let params = vec![Param::Lent; args.len()];
         let (mut texts, args_fx) = self.arguments(&params, vals, args, fx);
         texts.insert(0, func.text.clone());
         texts.extend(out.map(str::to_owned));
-        Some((format!("{}->call({})", func.text, texts.join(", ")), func.fx.and(args_fx).and(fx)))
+        Some((
+            format!("{}->call({})", func.text, texts.join(", ")),
+            func.fx.and(args_fx).and(fx),
+        ))
     }
 
     /// Makes sure that a value is evaluated before the way down to a place, which C could do first.
-    pub(crate) fn before_way(&mut self, val: Val, ty: TyId, to: &super::place::Target<'p>, way: Fx) -> Val {
+    pub(crate) fn before_way(
+        &mut self,
+        val: Val,
+        ty: TyId,
+        to: &super::place::Target<'p>,
+        way: Fx,
+    ) -> Val {
         let has_index = to.steps.iter().any(|s| !matches!(s, Step::Field(_)));
         let reads_root = Self::root_fx(to.root).moves(val.fx);
         let is_there = val.is_place && matches!(self.cx.layouts.get(ty).repr, Repr::Unit);
-        if !is_there && (val.fx.conflicts(way) || (has_index && reads_root)) { self.spill(val, ty) } else { val }
+        if !is_there && (val.fx.conflicts(way) || (has_index && reads_root)) {
+            self.spill(val, ty)
+        } else {
+            val
+        }
     }
 }

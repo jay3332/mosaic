@@ -13,11 +13,11 @@ use mosaic_base::obj;
 use mosaic_check::package::Loader;
 
 use crate::analysis::{Background, Done, Job};
+use crate::completion::Offered;
 use crate::diagnostics::Published;
 use crate::documents::{self, Document, Place};
 use crate::library::Library;
 use crate::packages::Packages;
-use crate::completion::Offered;
 use crate::protocol::{Client, Problem, uri as uri_of};
 use crate::tokens::Colored;
 use crate::{capabilities, requests, transport, uri};
@@ -101,7 +101,10 @@ fn listen(mut input: impl BufRead, events: &Sender<Event>, waiting: &Waiting) {
     loop {
         let event = match transport::read(&mut input) {
             Ok(Some(message)) => {
-                if let Some(id) = message.get("id").filter(|_| message.get("method").is_some()) {
+                if let Some(id) = message
+                    .get("id")
+                    .filter(|_| message.get("method").is_some())
+                {
                     waiting.add(id);
                 }
                 // This is heard while the server still works on the request.
@@ -413,7 +416,11 @@ impl<W: Write> Server<W> {
                 _ => false,
             })
         };
-        let changed: Vec<_> = uris.iter().filter(is_new).filter_map(|u| uri::to_path(u)).collect();
+        let changed: Vec<_> = uris
+            .iter()
+            .filter(is_new)
+            .filter_map(|u| uri::to_path(u))
+            .collect();
         if changed.is_empty() {
             return;
         }
@@ -449,7 +456,10 @@ impl<W: Write> Server<W> {
     }
 
     fn log(&mut self, message: &str) -> io::Result<()> {
-        self.notify("window/logMessage", obj! { "type" => 1, "message" => message })
+        self.notify(
+            "window/logMessage",
+            obj! { "type" => 1, "message" => message },
+        )
     }
 
     // Checking
@@ -505,7 +515,11 @@ impl<W: Write> Server<W> {
         let Some(package) = self.packages.numbered(done.package) else {
             return Ok(());
         };
-        if package.running.as_ref().is_some_and(|(c, _)| *c == done.changes) {
+        if package
+            .running
+            .as_ref()
+            .is_some_and(|(c, _)| *c == done.changes)
+        {
             package.running = None;
         }
         let Some(analysis) = done.analysis else {
@@ -515,12 +529,9 @@ impl<W: Write> Server<W> {
         let is_current = package.full().is_some();
         // An editor asks about a document again when that has changed, but not when another one has.
         let is_other = is_current && std::mem::take(&mut package.is_other);
-        let messages = self.published.update(
-            &self.packages,
-            done.package,
-            &self.documents,
-            &self.client,
-        );
+        let messages =
+            self.published
+                .update(&self.packages, done.package, &self.documents, &self.client);
         self.publish(messages)?;
         let documents = self.documents.values();
         let own = documents.filter(|d| self.packages.number_of(d) == Some(done.package));

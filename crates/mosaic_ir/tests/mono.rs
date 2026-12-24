@@ -370,6 +370,8 @@ fn rendering_a_generic_component() {
     b.program.tests.push(Test {
         name: "t".into(),
         func: test,
+        services: Vec::new(),
+        contexts: Vec::new(),
         span: Span::default(),
     });
     let p = mono(b.finish()).unwrap();
@@ -406,6 +408,8 @@ fn tests_keep_what_stands_in_for_the_platform() {
     with.tests.push(Test {
         name: "t".into(),
         func: test,
+        services: Vec::new(),
+        contexts: Vec::new(),
         span: Span::default(),
     });
     let options = MonoOptions {

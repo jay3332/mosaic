@@ -285,9 +285,10 @@ impl<'a> Mono<'a> {
                     self.comp_id(id, Vec::new(), Span::default());
                 }
             }
-            for test in std::mem::take(&mut self.old.tests) {
-                let func = self.func_id(test.func, &none, test.span);
-                self.new.tests.push(Test { func, ..test });
+            for mut test in std::mem::take(&mut self.old.tests) {
+                test.func = self.func_id(test.func, &none, test.span);
+                self.rewrite(&none, |r| r.test(&mut test));
+                self.new.tests.push(test);
             }
         }
         if self.options.explores {

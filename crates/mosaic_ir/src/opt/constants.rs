@@ -216,7 +216,9 @@ fn split_dark(program: &mut Program) {
         return;
     };
     let mut tokens = program.tokens.iter_enumerated();
-    let look = tokens.find(|(_, token)| token.name.as_str() == "look.dark").map(|(id, _)| id);
+    let look = tokens
+        .find(|(_, token)| token.name.as_str() == "look.dark")
+        .map(|(id, _)| id);
     let (Some(look), true) = (look, app.dark_theme == app.theme) else {
         return;
     };
@@ -228,7 +230,11 @@ fn split_dark(program: &mut Program) {
         _ => return,
     }
     let mut name = format!("{}Dark", dark.name);
-    while program.themes.iter().any(|theme| theme.name.as_str() == name) {
+    while program
+        .themes
+        .iter()
+        .any(|theme| theme.name.as_str() == name)
+    {
         name.push('_');
     }
     dark.name = name.as_str().into();

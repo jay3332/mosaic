@@ -13,7 +13,10 @@
 use std::collections::HashMap;
 
 use mosaic_ir::visit::{Visitor, read};
-use mosaic_ir::{Expr, ExprKind, FuncBody, LocalId, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind, intrinsics};
+use mosaic_ir::{
+    Expr, ExprKind, FuncBody, LocalId, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind,
+    intrinsics,
+};
 
 use super::Fun;
 use super::place::arrow_base;
@@ -56,11 +59,17 @@ struct Search<'a, 'p> {
 
 /// Whether this calls an intrinsic with a local as the first argument, and which one.
 fn asks<'e>(program: &Program, e: &'e Expr, name: &str) -> Option<(LocalId, &'e [Expr])> {
-    let ExprKind::Call(func, _, args) = &e.kind else { return None };
-    let FuncBody::Intrinsic(intrinsic) = &program.funcs[*func].body else { return None };
+    let ExprKind::Call(func, _, args) = &e.kind else {
+        return None;
+    };
+    let FuncBody::Intrinsic(intrinsic) = &program.funcs[*func].body else {
+        return None;
+    };
     let (first, rest) = args.split_first()?;
     match first.kind {
-        ExprKind::Local(id) if intrinsics::normalized(intrinsic.as_str()) == name => Some((id, rest)),
+        ExprKind::Local(id) if intrinsics::normalized(intrinsic.as_str()) == name => {
+            Some((id, rest))
+        }
         _ => None,
     }
 }
@@ -123,7 +132,9 @@ impl Visitor for Search<'_, '_> {
                 self.expr(e);
             }
         }
-        let PlaceRoot::Local(id) = place.root else { return };
+        let PlaceRoot::Local(id) = place.root else {
+            return;
+        };
         let is_often = self.branches == 0 || self.loops > 0;
         let is_safe = matches!(place.path.first(), Some(PlaceStep::Index(e)) if self.cx.proofs.is_index_safe(e));
         let found = self.of(id);
@@ -145,10 +156,20 @@ impl<'p> Fun<'_, 'p> {
         if waits || self.has_defer || self.is_dead {
             return before;
         }
-        let mut search = Search { cx: self.cx, found: HashMap::new(), branches: 0, loops: 0 };
+        let mut search = Search {
+            cx: self.cx,
+            found: HashMap::new(),
+            branches: 0,
+            loops: 0,
+        };
         parts.iter().for_each(|e| search.expr(e));
         let mut found: Vec<(LocalId, Found)> = search.found.into_iter().collect();
-        found.retain(|(id, f)| !f.is_changed && self.opened.iter().all(|o| o.id != *id) && matches!(self.cx.layouts.get(self.locals[*id].ty).repr, Repr::List(_)) && self.vars[*id].is_some());
+        found.retain(|(id, f)| {
+            !f.is_changed
+                && self.opened.iter().all(|o| o.id != *id)
+                && matches!(self.cx.layouts.get(self.locals[*id].ty).repr, Repr::List(_))
+                && self.vars[*id].is_some()
+        });
         found.sort_by_key(|(id, _)| *id);
         let is_open = |f: &Found| f.changes_items && f.is_often && !f.is_whole;
         if before == 0 && !found.iter().any(|(_, f)| is_open(f)) {
@@ -163,19 +184,40 @@ impl<'p> Fun<'_, 'p> {
             if f.changes_items && !is_alive || !f.changes_items && !f.needs_count {
                 continue;
             }
-            let Repr::List(item) = self.cx.layouts.get(self.locals[id].ty).repr else { continue };
-            let name = var.place.trim_start_matches('*').trim_start_matches("f->").to_owned();
+            let Repr::List(item) = self.cx.layouts.get(self.locals[id].ty).repr else {
+                continue;
+            };
+            let name = var
+                .place
+                .trim_start_matches('*')
+                .trim_start_matches("f->")
+                .to_owned();
             let at = f.changes_items.then(|| {
                 let at = self.names.unique(format!("{name}_at"));
-                let (list, item) = (self.cx.ty(&mut self.needs, self.locals[id].ty).to_owned(), self.cx.ty(&mut self.needs, item).to_owned());
+                let (list, item) = (
+                    self.cx.ty(&mut self.needs, self.locals[id].ty).to_owned(),
+                    self.cx.ty(&mut self.needs, item).to_owned(),
+                );
                 let space = if item.ends_with('*') { "" } else { " " };
-                self.stmt(&format!("{item}{space}*{at} = {list}_own({})", address(&var.place)), Fx { writes: super::value::bit(id), ..Fx::NONE });
+                self.stmt(
+                    &format!("{item}{space}*{at} = {list}_own({})", address(&var.place)),
+                    Fx {
+                        writes: super::value::bit(id),
+                        ..Fx::NONE
+                    },
+                );
                 at
             });
             let count = f.needs_count.then(|| {
                 let count = self.names.unique(format!("{name}_count"));
                 let list = arrow_base(&var.place);
-                self.stmt(&format!("uint32_t {count} = {list}->head.count"), Fx { reads: super::value::bit(id), ..Fx::NONE });
+                self.stmt(
+                    &format!("uint32_t {count} = {list}->head.count"),
+                    Fx {
+                        reads: super::value::bit(id),
+                        ..Fx::NONE
+                    },
+                );
                 count
             });
             self.declared += 1;
@@ -195,13 +237,22 @@ impl<'p> Fun<'_, 'p> {
 
     /// The number of items of an open list, when it is known.
     pub(crate) fn open_count(&self, list: &Expr) -> Option<&str> {
-        let ExprKind::Local(id) = list.kind else { return None };
+        let ExprKind::Local(id) = list.kind else {
+            return None;
+        };
         self.opened(id)?.count.as_deref()
     }
 
     /// An item of an open list. `at` says where, when the index can be wrong.
-    pub(crate) fn open_item(&self, id: LocalId, index: &str, at: Option<String>) -> Option<(String, Fx)> {
-        let Opened { at: items, count, .. } = self.opened(id)?;
+    pub(crate) fn open_item(
+        &self,
+        id: LocalId,
+        index: &str,
+        at: Option<String>,
+    ) -> Option<(String, Fx)> {
+        let Opened {
+            at: items, count, ..
+        } = self.opened(id)?;
         let items = match items {
             Some(items) => items.clone(),
             // Only the number is known.
@@ -210,7 +261,13 @@ impl<'p> Fun<'_, 'p> {
         };
         Some(match (at, count) {
             (None, _) => (format!("{items}[{index}]"), Fx::RELIES),
-            (Some(at), Some(count)) => (format!("{items}[mos_index({index}, {count}, {at})]"), Fx { stops: Stops::Any, ..Fx::NONE }),
+            (Some(at), Some(count)) => (
+                format!("{items}[mos_index({index}, {count}, {at})]"),
+                Fx {
+                    stops: Stops::Any,
+                    ..Fx::NONE
+                },
+            ),
             (Some(_), None) => return None,
         })
     }

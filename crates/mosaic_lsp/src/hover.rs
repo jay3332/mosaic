@@ -19,8 +19,6 @@ use crate::walk::{Node, parts};
 /// Answers `textDocument/hover`.
 pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
     let offset = question.offset()?;
-    let file = question.file();
-    let index = analysis.index();
     if let Some((span, id)) = name_at(analysis, question, offset) {
         let ty = use_type(analysis, span, id);
         return Ok(obj! {
@@ -29,7 +27,11 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
         });
     }
     // Names that are built into the language have no definition, but a type.
-    let token = question.parsed().tokens.iter().find(|t| t.span.touches(offset));
+    let token = question
+        .parsed()
+        .tokens
+        .iter()
+        .find(|t| t.span.touches(offset));
     let is_name = |kind: TokenKind| kind.is_name() || kind == TokenKind::StrName;
     if let Some(token) = token.filter(|t| is_name(t.kind)) {
         let ending = type_ending(analysis, token.span);
@@ -42,7 +44,6 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
             });
         }
     }
-    debug_assert!(index.definition_at(file, offset).is_none());
     Ok(Json::Null)
 }
 
@@ -87,7 +88,10 @@ fn use_type(analysis: &Analysis, name: Span, id: DefinitionId) -> Option<TyId> {
 pub fn type_ending(analysis: &Analysis, name: Span) -> Option<TyId> {
     let types = &analysis.index().types;
     let after = types.partition_point(|(s, _)| (s.file, s.start) <= (name.file, name.start));
-    let before = types[..after].iter().rev().take_while(|(s, _)| s.file == name.file);
+    let before = types[..after]
+        .iter()
+        .rev()
+        .take_while(|(s, _)| s.file == name.file);
     // What starts far before the name is a whole block.
     let mut near = before.take(64).filter(|(s, _)| s.end == name.end);
     near.next().map(|(_, ty)| *ty)
@@ -122,7 +126,10 @@ pub fn about(analysis: &Analysis, id: DefinitionId, here: Option<TyId>) -> Strin
 /// Where a definition of another module comes from.
 fn of(analysis: &Analysis, id: DefinitionId) -> Option<String> {
     let definition = analysis.definition(id);
-    if matches!(definition.kind, DefinitionKind::Module | DefinitionKind::Param) {
+    if matches!(
+        definition.kind,
+        DefinitionKind::Module | DefinitionKind::Param
+    ) {
         return None;
     }
     let parent = analysis.definition(definition.parent?);
@@ -140,7 +147,11 @@ pub fn picture(analysis: &Analysis, id: DefinitionId) -> Option<String> {
     match analysis.checked.program.types.get(analysis.type_of(id)?) {
         Ty::Color => {
             let color = pictures::color_of(value)?;
-            Some(format!("{} `{}`", pictures::swatch(color), pictures::hex(color)))
+            Some(format!(
+                "{} `{}`",
+                pictures::swatch(color),
+                pictures::hex(color)
+            ))
         }
         Ty::Struct(..) if analysis.source(span.file).path.starts_with("std/icons/") => {
             let path = pictures::icon_path(value)?;
@@ -161,7 +172,10 @@ pub fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
             TypeMember::Computed { name, .. } => name.span.start,
             TypeMember::Func(func) => func.name.span.start,
         };
-        let at = extend.members.binary_search_by_key(&name.start, find).ok()?;
+        let at = extend
+            .members
+            .binary_search_by_key(&name.start, find)
+            .ok()?;
         return match &extend.members[at] {
             TypeMember::Const(_, c) => Some(&c.value),
             _ => None,
@@ -175,7 +189,10 @@ pub fn value_of(analysis: &Analysis, name: Span) -> Option<&Expr> {
             Node::Ident(ident) if ident.span == name => is_named = true,
             Node::Expr(value) if is_named && found.is_none() => found = Some(value),
             part => {
-                if part.span().is_none_or(|s| s.start <= name.start && name.end <= s.end) {
+                if part
+                    .span()
+                    .is_none_or(|s| s.start <= name.start && name.end <= s.end)
+                {
                     todo.push(part);
                 }
             }

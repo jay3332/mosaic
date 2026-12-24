@@ -541,6 +541,8 @@ fn the_same_as_constants() {
             builder.program.tests.push(Test {
                 name: String::new(),
                 func: around,
+                services: Vec::new(),
+                contexts: Vec::new(),
                 span: Span::default(),
             });
             calls.push(values);

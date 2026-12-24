@@ -94,7 +94,11 @@ impl Dice {
     }
 
     /// How wide a string is without wrapping, and its widest part. `most` says how wide a part of it can be, if that is limited.
-    fn widths(&mut self, text: &str, most: &dyn Fn(&str) -> Option<Rational>) -> (Rational, Rational) {
+    fn widths(
+        &mut self,
+        text: &str,
+        most: &dyn Fn(&str) -> Option<Rational>,
+    ) -> (Rational, Rational) {
         let count = |text: &str| Rational::from(text.chars().count() as i64);
         let natural = match self.below(3) {
             0 => count(text) * Rational::from(8),
@@ -133,7 +137,11 @@ fn widest_part(text: &str, font: &str, leaves: &Leaves, part: &str) -> Option<Ra
     let size = font.rsplitn(6, ' ').nth(4)?.parse::<Rational>().ok()?;
     let widths = part.chars().map(|c| Some(widest(c)? * &size));
     let widths: Option<Vec<_>> = widths.collect();
-    Some(widths?.into_iter().fold(Rational::ZERO, |sum, one| sum + one))
+    Some(
+        widths?
+            .into_iter()
+            .fold(Rational::ZERO, |sum, one| sum + one),
+    )
 }
 
 /// Runs a component with random values for everything that it and the statements ask for. `None` if they aren't possible or not allowed.
@@ -179,7 +187,9 @@ fn random_run<'p>(
         for id in run.measured() {
             example.widths.entry(id).or_insert_with_key(|id| {
                 is_complete = false;
-                dice.widths(&id.0, &|part| widest_part(&id.0, &id.1, &example.leaves, part))
+                dice.widths(&id.0, &|part| {
+                    widest_part(&id.0, &id.1, &example.leaves, part)
+                })
             });
         }
         if is_complete {

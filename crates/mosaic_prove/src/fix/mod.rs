@@ -213,11 +213,20 @@ impl Search<'_> {
         all.extend(texts.iter().take(1).map(|text| ellipsis(text)));
         if sideways {
             all.extend(texts.iter().take(1).map(|text| {
-                let title = format!("let long words of {} break with `min_width: 0px`", self.text(text));
+                let title = format!(
+                    "let long words of {} break with `min_width: 0px`",
+                    self.text(text)
+                );
                 one(text, Change::MayBeNarrow, title)
             }));
         }
-        all.extend(texts.iter().take(MOST_ALONE).skip(1).map(|text| ellipsis(text)));
+        all.extend(
+            texts
+                .iter()
+                .take(MOST_ALONE)
+                .skip(1)
+                .map(|text| ellipsis(text)),
+        );
         if (2..=MOST_TOGETHER).contains(&texts.len()) {
             let each = texts.iter().map(|text| ellipsis(text));
             all.push(each.collect::<Option<Vec<_>>>().map(|each| {
@@ -263,7 +272,8 @@ impl Search<'_> {
         for target in &around {
             for (what, props) in [("gap", GAP), ("pad", PAD), ("pad_x", PAD_X)] {
                 if let Some((token, name)) = self.smaller(target, props) {
-                    let title = format!("use a smaller `{what}` for the `{}`: `{name}`", target.kind);
+                    let title =
+                        format!("use a smaller `{what}` for the `{}`: `{name}`", target.kind);
                     all.push(one(target, Change::Token(props, token), title));
                 }
             }
@@ -352,8 +362,16 @@ impl Search<'_> {
         for view in views {
             let is_own = self.places.is_own(view);
             let mut steps = view.path.split('/');
-            let step = if is_own { steps.next_back() } else { steps.next() };
-            let name = step.unwrap_or_default().split('[').next().unwrap_or_default();
+            let step = if is_own {
+                steps.next_back()
+            } else {
+                steps.next()
+            };
+            let name = step
+                .unwrap_or_default()
+                .split('[')
+                .next()
+                .unwrap_or_default();
             let name = match name {
                 "text" => name_of_string(view.span),
                 name => name.to_owned(),

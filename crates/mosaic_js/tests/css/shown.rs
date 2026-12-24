@@ -94,8 +94,13 @@ impl<'p> Views<'p> {
                 let layer = self.styles.node(program, node).expect("few slots");
                 let style = self.styles[layer.style].clone();
                 let name = format!("{:?}{}", node.kind, number(node));
-                let id =
-                    css.view(node.kind, (&style, &layer.slots), Some(comp), self.meaning(node), &name);
+                let id = css.view(
+                    node.kind,
+                    (&style, &layer.slots),
+                    Some(comp),
+                    self.meaning(node),
+                    &name,
+                );
                 self.known.insert(address(&**node), (id, style));
                 for child in &node.children {
                     let child = self.add(css, comp, child);
@@ -111,7 +116,13 @@ impl<'p> Views<'p> {
                 let style = self.styles[layer.style].clone();
                 let node = root_node(program, usage);
                 let name = format!("Call{}", number(node));
-                let id = css.call(root, (&style, &layer.slots), Some(comp), self.meaning(node), &name);
+                let id = css.call(
+                    root,
+                    (&style, &layer.slots),
+                    Some(comp),
+                    self.meaning(node),
+                    &name,
+                );
                 css.root(usage.comp, id);
                 self.known.insert(address(&**usage), (id, style));
                 id
@@ -125,7 +136,10 @@ impl<'p> Views<'p> {
             disabled_around: true,
             has_theme: self.made.nights.contains(&number(node)),
             takes_drops: takes_drops(node),
-            focus_inside: node.children.iter().any(|view| can_focus(&self.made.program, view)),
+            focus_inside: node
+                .children
+                .iter()
+                .any(|view| can_focus(&self.made.program, view)),
             ..Meaning::default()
         }
     }
@@ -148,7 +162,12 @@ impl<'p> Views<'p> {
             root: page.shown.len(),
         });
         let program = &self.made.program;
-        self.show(page, &program.comps[comp].blocks.raw[0].views[0], id, parent)
+        self.show(
+            page,
+            &program.comps[comp].blocks.raw[0].views[0],
+            id,
+            parent,
+        )
     }
 
     fn show(
@@ -294,7 +313,11 @@ impl<'p> Page<'p> {
     }
 
     fn slot(&self, id: usize, worn: &Worn<'p>, index: u8, state: &State) -> (Expr, usize) {
-        let slot = worn.slots.iter().find(|slot| slot.index == index).expect("a slot");
+        let slot = worn
+            .slots
+            .iter()
+            .find(|slot| slot.index == index)
+            .expect("a slot");
         let Source::Code { expr, .. } = slot.source else {
             unreachable!("widths are asked for by conditions only");
         };
@@ -362,7 +385,12 @@ impl<'p> Page<'p> {
         }
         let mut base: Vec<(PropId, StyleValue)> = values
             .into_iter()
-            .map(|(prop, e)| (prop, StyleValue::Const(Constant::new(&e).expect("a constant"))))
+            .map(|(prop, e)| {
+                (
+                    prop,
+                    StyleValue::Const(Constant::new(&e).expect("a constant")),
+                )
+            })
             .collect();
         base.sort_by_key(|(prop, _)| *prop);
         Style {
@@ -379,7 +407,11 @@ impl<'p> Page<'p> {
             style: self.resolved(id, state),
             attributes: self.attributes(id),
             content: content(shown.node.kind).into(),
-            children: shown.children.iter().map(|child| self.frozen(*child, state)).collect(),
+            children: shown
+                .children
+                .iter()
+                .map(|child| self.frozen(*child, state))
+                .collect(),
         }
     }
 
@@ -389,20 +421,30 @@ impl<'p> Page<'p> {
         if has_attr(node, PropId::Focusable) && node.kind != NodeKind::TextInput {
             out += " tabindex=0";
         }
+        if node.kind == NodeKind::Layer {
+            out += " popover=manual";
+        }
         out
     }
 
     /// The HTML of an element with everything in it.
     pub fn html(&self, id: usize, sheet: &Sheet, out: &mut String) {
         let shown = &self.shown[id];
-        let all: Vec<&ViewCss> = shown.worn.iter().map(|worn| &sheet.views[worn.view]).collect();
+        let all: Vec<&ViewCss> = shown
+            .worn
+            .iter()
+            .map(|worn| &sheet.views[worn.view])
+            .collect();
         let names = all[0].form.elements(shown.node.kind);
         let content = content(shown.node.kind);
         let last = names.len() - 1;
         let is_empty = matches!(names[last], "img" | "svg" | "canvas" | "input");
         for (i, name) in names.iter().enumerate() {
             let classes = all.iter().filter_map(|view| view.classes.get(i));
-            let classes: Vec<&str> = classes.map(String::as_str).filter(|c| !c.is_empty()).collect();
+            let classes: Vec<&str> = classes
+                .map(String::as_str)
+                .filter(|c| !c.is_empty())
+                .collect();
             let _ = write!(out, "<{name} class=\"{}\"", classes.join(" "));
             if i == 0 {
                 let _ = write!(out, " {}", self.attributes(id));
@@ -424,7 +466,11 @@ impl<'p> Page<'p> {
         for child in &shown.children {
             self.html(*child, sheet, out);
         }
-        for name in names.iter().rev().filter(|name| !matches!(**name, "img" | "input")) {
+        for name in names
+            .iter()
+            .rev()
+            .filter(|name| !matches!(**name, "img" | "input"))
+        {
             let _ = write!(out, "</{name}>");
         }
     }
@@ -453,7 +499,8 @@ impl<'p> Page<'p> {
 
     /// For each element, its styles: which view that is, and the element whose width is `self.width`.
     pub fn elements(&self) -> String {
-        let worn = |worn: &Worn<'_>| format!("[{},{}]", worn.view.0, self.instances[worn.instance].root);
+        let worn =
+            |worn: &Worn<'_>| format!("[{},{}]", worn.view.0, self.instances[worn.instance].root);
         let each = |shown: &Shown<'_>| {
             let all: Vec<String> = shown.worn.iter().map(worn).collect();
             format!("[{}]", all.join(","))
@@ -469,16 +516,32 @@ pub fn script(views: &IndexVec<ViewId, ViewCss>) -> String {
     for view in views {
         out.push_str("{toggles:[");
         for toggle in &view.toggles {
-            let leaves: Vec<String> =
-                toggle.leaves.iter().map(|on| on.map_or("void 0".into(), |on| on.to_string())).collect();
+            let leaves: Vec<String> = toggle
+                .leaves
+                .iter()
+                .map(|on| on.map_or("void 0".into(), |on| on.to_string()))
+                .collect();
             let class = &toggle.class;
             let _ = match toggle.what {
                 What::Slot(slot, test) => {
-                    write!(out, "['{class}',{slot},v=>{},[{}]],", test.script("v"), leaves.join(","))
+                    write!(
+                        out,
+                        "['{class}',{slot},v=>{},[{}]],",
+                        test.script("v"),
+                        leaves.join(",")
+                    )
                 }
                 What::SelfWidth(range) => {
-                    let below = if range.below.is_finite() { range.below } else { f32::MAX };
-                    let from = if range.from.is_finite() { range.from } else { 0.0 };
+                    let below = if range.below.is_finite() {
+                        range.below
+                    } else {
+                        f32::MAX
+                    };
+                    let from = if range.from.is_finite() {
+                        range.from
+                    } else {
+                        0.0
+                    };
                     write!(out, "['{class}',-1,w=>w>={from}&&w<{below}],")
                 }
             };
@@ -500,7 +563,10 @@ pub fn script(views: &IndexVec<ViewId, ViewCss>) -> String {
                 .collect();
             let text = value.reading.script("v", &mut |_| {});
             let unset = value.unset();
-            assert!(value.can_be_none || !value.leaves.contains(&Leaf::Unset), "{value:?}");
+            assert!(
+                value.can_be_none || !value.leaves.contains(&Leaf::Unset),
+                "{value:?}"
+            );
             let _ = write!(
                 out,
                 "[{},v=>{text},'{name}',{is_variable},'{unset}',[{}],{}],",
@@ -532,7 +598,8 @@ fn quoted(text: &str) -> String {
 
 /// A constant as the program would have it while it runs.
 fn literal(program: &Program, e: &Expr) -> String {
-    let all = |parts: &[Expr]| -> Vec<String> { parts.iter().map(|e| literal(program, e)).collect() };
+    let all =
+        |parts: &[Expr]| -> Vec<String> { parts.iter().map(|e| literal(program, e)).collect() };
     match &e.kind {
         ExprKind::Const(Const::Bool(on)) => on.to_string(),
         ExprKind::Const(Const::Int(n)) => n.to_string(),
@@ -553,10 +620,17 @@ fn literal(program: &Program, e: &Expr) -> String {
             let Ty::Enum(id, _) = program.types.get(e.ty) else {
                 unreachable!("a case has the type of its enum");
             };
-            if program.enums[*id].cases.iter().all(|case| case.payload.is_empty()) {
+            if program.enums[*id]
+                .cases
+                .iter()
+                .all(|case| case.payload.is_empty())
+            {
                 return case.to_string();
             }
-            let parts = all(parts).into_iter().enumerate().map(|(i, text)| format!(",_{i}:{text}"));
+            let parts = all(parts)
+                .into_iter()
+                .enumerate()
+                .map(|(i, text)| format!(",_{i}:{text}"));
             format!("{{_tag:{case}{}}}", parts.collect::<String>())
         }
         _ => unreachable!("{e:?} isn't a constant"),

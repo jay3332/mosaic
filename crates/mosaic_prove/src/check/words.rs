@@ -139,7 +139,10 @@ impl Words<'_, '_> {
             diagnostic = diagnostic.note(format!("in this example, {}", list(&more)));
         }
         if !r.steps.is_empty() {
-            diagnostic = diagnostic.note(format!("it gets there like this: {}", r.steps.join(", then ")));
+            diagnostic = diagnostic.note(format!(
+                "it gets there like this: {}",
+                r.steps.join(", then ")
+            ));
         }
         diagnostic = self.why(diagnostic, statement, r);
         let json = Verdict::Refuted(Box::new(r.clone())).to_json();
@@ -178,13 +181,15 @@ impl Words<'_, '_> {
         let of_view = named.iter().rev().find_map(|(_, value)| view_of(value));
         // `… is false for the …`
         let mut of_whom = String::new();
-        let who = named.iter().filter_map(|(name, value)| match view_of(value) {
-            Some(view) => Some(noun(view)),
-            None => match value {
-                Shown::Nothing => None,
-                value => Some(format!("`{name}` = {}", shown(value))),
-            },
-        });
+        let who = named
+            .iter()
+            .filter_map(|(name, value)| match view_of(value) {
+                Some(view) => Some(noun(view)),
+                None => match value {
+                    Shown::Nothing => None,
+                    value => Some(format!("`{name}` = {}", shown(value))),
+                },
+            });
         let who: Vec<_> = who.collect();
         if !who.is_empty() {
             of_whom = format!(" for {}", list(&who));
@@ -220,11 +225,9 @@ impl Words<'_, '_> {
                     ("overlaps", Some(view), Some(other), true) => {
                         sizes(format!("{} and {} overlap", noun(view), noun(other)))
                     }
-                    ("overlaps", Some(view), Some(other), false) => sizes(format!(
-                        "{} and {} don't overlap",
-                        noun(view),
-                        noun(other)
-                    )),
+                    ("overlaps", Some(view), Some(other), false) => {
+                        sizes(format!("{} and {} don't overlap", noun(view), noun(other)))
+                    }
                     ("inside", Some(view), Some(other), true) => {
                         sizes(format!("{} is inside of {}", noun(view), noun(other)))
                     }
@@ -258,17 +261,14 @@ impl Words<'_, '_> {
                             shown(b)
                         ))
                     }
-                    (
-                        Some(view),
-                        (Some("contrast"), None),
-                        BinaryOp::Ge | BinaryOp::Gt,
-                        false,
-                    ) => other(format!(
-                        "{} is hard to read: its contrast is {}, and {} is needed",
-                        noun(view),
-                        round_down(a),
-                        shown(b)
-                    )),
+                    (Some(view), (Some("contrast"), None), BinaryOp::Ge | BinaryOp::Gt, false) => {
+                        other(format!(
+                            "{} is hard to read: its contrast is {}, and {} is needed",
+                            noun(view),
+                            round_down(a),
+                            shown(b)
+                        ))
+                    }
                     _ => Failure {
                         what: format!("{} is {holds}{of_whom}", self.quoted(part.span)),
                         is_about_sizes: is_length(a) || is_length(b),
@@ -393,9 +393,10 @@ impl Words<'_, '_> {
                     }
                 }
                 Fact::Named(_, Shown::View(path)) => {
-                    let is_last = !r.parts.iter().any(|other| {
-                        matches!(other.fact, Fact::SticksOut(..) | Fact::Related(..))
-                    });
+                    let is_last = !r
+                        .parts
+                        .iter()
+                        .any(|other| matches!(other.fact, Fact::SticksOut(..) | Fact::Related(..)));
                     if let (Some(view), true) = (find(path), is_last) {
                         diagnostic = diagnostic.label(self.places.span(view), place(view));
                     }
@@ -452,7 +453,11 @@ impl Words<'_, '_> {
         let mut diagnostic = diagnostic
             .label(
                 self.places.span(view),
-                format!("this is {} {dimension} and {what} at {}", px(size(view)), px(at)),
+                format!(
+                    "this is {} {dimension} and {what} at {}",
+                    px(size(view)),
+                    px(at)
+                ),
             )
             .label(
                 self.places.span(around),
@@ -489,14 +494,15 @@ impl Words<'_, '_> {
                 String::new()
             };
             let each = match &sizes[..] {
-                [first, _, rest @ ..] if rest.iter().all(|size| size == first) && !rest.is_empty() => {
+                [first, _, rest @ ..]
+                    if rest.iter().all(|size| size == first) && !rest.is_empty() =>
+                {
                     format!("{first} {dimension} each")
                 }
                 sizes => format!("{} {dimension}", list(sizes)),
             };
             let around = self.places.noun(&r.boxes, around);
-            diagnostic =
-                diagnostic.note(format!("{LINE} {around} are {each}{between}{there}"));
+            diagnostic = diagnostic.note(format!("{LINE} {around} are {each}{between}{there}"));
         }
         if sideways && let Some(note) = long_word(r, view) {
             diagnostic = diagnostic.note(note);
@@ -511,7 +517,9 @@ impl Words<'_, '_> {
             statement.expr.span,
             format!(
                 "it isn't known whether this always holds{}",
-                reasons.first().map_or(String::new(), |r| format!(": {}", self.reason(r)))
+                reasons
+                    .first()
+                    .map_or(String::new(), |r| format!(": {}", self.reason(r)))
             ),
         );
         diagnostic = self.reasons(diagnostic, reasons);
@@ -529,9 +537,9 @@ impl Words<'_, '_> {
             }
         }
         let hint = reasons.iter().find_map(|reason| match &reason.why {
-            Why::TooHard | Why::TooManyAtOnce(_) => Some(
-                "narrow the inputs with `given`, or assert something simpler that is enough",
-            ),
+            Why::TooHard | Why::TooManyAtOnce(_) => {
+                Some("narrow the inputs with `given`, or assert something simpler that is enough")
+            }
             Why::MaybeUnreachable(_) => {
                 Some("if this can't happen, say so with a `given`; if it can, the spec is wrong")
             }
@@ -601,7 +609,9 @@ fn long_word(r: &Refutation, view: &ViewBox) -> Option<String> {
     if (least.to_f64() - view.width).abs() > 0.5 {
         return None;
     }
-    let word = text.split_whitespace().max_by_key(|word| word.chars().count())?;
+    let word = text
+        .split_whitespace()
+        .max_by_key(|word| word.chars().count())?;
     Some(format!(
         "a line can't break inside of {word:?} here; `min_width: 0px` on the `Text` allows it, and `overflow: .ellipsis` cuts the text"
     ))

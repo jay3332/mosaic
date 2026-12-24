@@ -103,11 +103,13 @@ impl Runtime {
     fn make_item(
         &mut self,
         plan: &ForPlan,
+        (at, key): (usize, Option<&Value>),
         value: Value,
         scope: &Rc<Scope>,
         place: &Place,
     ) -> Result<Rc<Scope>, Trap> {
         let block = self.new_block(scope, plan.body, scope, &place.level);
+        self.name_item(&block, at, key);
         self.bind(&plan.pattern, &block, value)?;
         self.fill(
             &block,
@@ -166,10 +168,13 @@ impl Runtime {
         };
         self.remove_others(&old, &from, place)?;
         let mut blocks = Vec::with_capacity(values.len());
-        for (from, value) in from.iter().zip(&values) {
+        for (at, (from, value)) in from.iter().zip(&values).enumerate() {
             blocks.push(match from {
-                Some(at) => old[*at].clone(),
-                None => self.make_item(plan, value.clone(), scope, place)?,
+                Some(old_at) => old[*old_at].clone(),
+                None => {
+                    let name = (at, items.keys.get(at));
+                    self.make_item(plan, name, value.clone(), scope, place)?
+                }
             });
         }
         for ((from, value), block) in from.iter().zip(values).zip(&blocks) {
@@ -381,7 +386,8 @@ impl Runtime {
                 Some((_, block)) => block,
                 None => {
                     let value = items.lazy.as_ref().expect("the column is lazy").values[at].clone();
-                    self.make_item(plan, value, scope, place)?
+                    let name = (at, items.keys.get(at));
+                    self.make_item(plan, name, value, scope, place)?
                 }
             };
             items.blocks.push(block);

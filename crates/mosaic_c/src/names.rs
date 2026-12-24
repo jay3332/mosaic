@@ -4,10 +4,12 @@ use std::collections::HashMap;
 
 /// Words that a name in C can't be, or shouldn't, because headers of the core use them.
 const TAKEN: &[&str] = &[
-    "asm", "auto", "bool", "break", "case", "char", "const", "continue", "default", "do", "double", "else", "enum", "extern", "false",
-    "far", "float", "for", "goto", "if", "inline", "int", "long", "main", "max", "memcmp", "memcpy", "memset", "min", "near", "offsetof",
-    "register", "restrict", "return", "short", "signed", "sizeof", "static", "strlen", "struct", "switch", "task", "true", "typedef",
-    "typeof", "union", "unsigned", "void", "volatile", "wchar_t", "while",
+    "asm", "auto", "bool", "break", "case", "char", "const", "continue", "default", "do", "double",
+    "else", "enum", "extern", "false", "far", "float", "for", "goto", "if", "inline", "int",
+    "long", "main", "max", "memcmp", "memcpy", "memset", "min", "near", "offsetof", "register",
+    "restrict", "return", "short", "signed", "sizeof", "static", "strlen", "struct", "switch",
+    "task", "true", "typedef", "typeof", "union", "unsigned", "void", "volatile", "wchar_t",
+    "while",
 ];
 
 /// Longer names are cut, and end with a number that is made of the whole name.
@@ -51,8 +53,13 @@ pub fn member(text: &str) -> String {
 pub fn local(text: &str) -> String {
     let mut name = plain(text);
     let upper = name.starts_with(|c: char| c.is_ascii_uppercase());
-    let ours = ["f_", "s_", "mos_", "k_", "c_"].iter().any(|p| name.starts_with(p)) || matches!(name.as_str(), "f" | "c" | "self_");
-    let temporary = name.strip_prefix('t').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
+    let ours = ["f_", "s_", "mos_", "k_", "c_"]
+        .iter()
+        .any(|p| name.starts_with(p))
+        || matches!(name.as_str(), "f" | "c" | "self_");
+    let temporary = name
+        .strip_prefix('t')
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_digit()));
     if upper || ours || temporary || TAKEN.contains(&name.as_str()) {
         name.push('_');
     }
@@ -61,7 +68,9 @@ pub fn local(text: &str) -> String {
 
 /// FNV-1a, for names that have to be the same in every run.
 pub fn hash(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3))
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// Gives every global name once.
@@ -105,7 +114,9 @@ mod tests {
         assert_eq!(plain(&long).len(), LONGEST);
         assert_ne!(plain(&long), plain(&"x".repeat(201)));
         let mut names = Names::default();
-        let given: Vec<_> = ["a", "a_2", "a", "a"].map(|n| names.unique(n.into())).into();
+        let given: Vec<_> = ["a", "a_2", "a", "a"]
+            .map(|n| names.unique(n.into()))
+            .into();
         assert_eq!(given, ["a", "a_2", "a_2_2", "a_3"]);
     }
 }

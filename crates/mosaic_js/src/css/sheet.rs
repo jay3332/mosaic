@@ -24,7 +24,9 @@ impl Part {
     /// Whether it always applies to the outermost element.
     pub fn is_plain(&self) -> bool {
         let is_plain = |s: &Selector| {
-            [&s.media, &s.container, &s.before, &s.after, &s.steps].iter().all(|text| text.is_empty())
+            [&s.media, &s.container, &s.before, &s.after, &s.steps]
+                .iter()
+                .all(|text| text.is_empty())
         };
         // With a class that is switched on it is a condition.
         self.selectors.len() == 1 && is_plain(&self.selectors[0])
@@ -33,13 +35,18 @@ impl Part {
     /// Of the weakest and of the strongest selector.
     fn strength(&self) -> (u32, u32) {
         let each = self.selectors.iter().map(Selector::strength);
-        (each.clone().min().unwrap_or(CLASS), each.max().unwrap_or(CLASS))
+        (
+            each.clone().min().unwrap_or(CLASS),
+            each.max().unwrap_or(CLASS),
+        )
     }
 
     fn texts(&self) -> impl Iterator<Item = &str> {
         let selectors = self.selectors.iter();
         let selectors = selectors.flat_map(|s| [&s.container, &s.before, &s.class, &s.after]);
-        selectors.chain(self.values.iter().map(|(_, value)| value)).map(String::as_str)
+        selectors
+            .chain(self.values.iter().map(|(_, value)| value))
+            .map(String::as_str)
     }
 
     fn map(&mut self, f: &dyn Fn(&str) -> String) {
@@ -128,18 +135,31 @@ impl Entries {
         for &view in &ids {
             let owner = |marker| {
                 let id = ViewId(marker);
-                if id == view { Owner::Own } else { Owner::View(id) }
+                if id == view {
+                    Owner::Own
+                } else {
+                    Owner::View(id)
+                }
             };
             let symbol = |hole| symbol_of(program, read, hole, &owner);
             let text = |text: &str| marked(text, read, symbols, &symbol);
             let switch = |s: &Switch| Symbol::Toggle(owner(s.owner), s.what);
             let mut own = Vec::new();
             for rule in cascade.written[&view].own() {
-                let of = selectors.of(view, rule.element, &rule.when, rule.contexts.as_deref(), &switch);
+                let of = selectors.of(
+                    view,
+                    rule.element,
+                    &rule.when,
+                    rule.contexts.as_deref(),
+                    &switch,
+                );
                 if of.is_empty() {
                     continue;
                 }
-                let values = rule.values.iter().map(|(name, value)| (name.clone(), text(value)));
+                let values = rule
+                    .values
+                    .iter()
+                    .map(|(name, value)| (name.clone(), text(value)));
                 add_part(&mut own, of, values.collect());
             }
             parts.insert(view, own);
@@ -147,14 +167,21 @@ impl Entries {
 
         // What views ask of each other is part of what makes them different.
         let mut asked: HashMap<ViewId, Set> = HashMap::new();
-        for text in ids.iter().flat_map(|view| &parts[view]).flat_map(Part::texts) {
+        for text in ids
+            .iter()
+            .flat_map(|view| &parts[view])
+            .flat_map(Part::texts)
+        {
             for symbol in symbols.in_text(text) {
                 match symbol {
                     Symbol::Toggle(Owner::View(id), what) => {
                         asked.entry(id).or_default().insert(SetBy::Class(what));
                     }
                     Symbol::Value(Owner::View(id), slot, reading) => {
-                        asked.entry(id).or_default().insert(SetBy::Value(slot, reading));
+                        asked
+                            .entry(id)
+                            .or_default()
+                            .insert(SetBy::Value(slot, reading));
                     }
                     _ => {}
                 }
@@ -169,7 +196,10 @@ impl Entries {
         let mut known: HashMap<Vec<Part>, Vec<EntryId>> = HashMap::new();
         for &view in &ids {
             let chain = web.chain(view);
-            let lower: Vec<EntryId> = chain[..chain.len() - 1].iter().map(|id| out.of[id]).collect();
+            let lower: Vec<EntryId> = chain[..chain.len() - 1]
+                .iter()
+                .map(|id| out.of[id])
+                .collect();
             // Those that it is made of are known by now.
             let known_owner = |symbol: Symbol| match symbol {
                 Symbol::Toggle(Owner::View(id), what) if chain.contains(&id) => {
@@ -181,7 +211,9 @@ impl Entries {
                 symbol => symbol,
             };
             let renamed = |text: &str| {
-                replaced(text, OPEN, CLOSE, &mut |n| symbols.mark(known_owner(symbols.get(n))))
+                replaced(text, OPEN, CLOSE, &mut |n| {
+                    symbols.mark(known_owner(symbols.get(n)))
+                })
             };
             let mut parts = parts.remove(&view).unwrap_or_default();
             parts.iter_mut().for_each(|part| part.map(&renamed));
@@ -227,7 +259,11 @@ impl Entries {
 
     /// Whether `a` has to come before `b`, or is it.
     fn is_before(&self, a: EntryId, b: EntryId) -> bool {
-        a == b || self.all[b].lower.iter().any(|lower| self.is_before(a, *lower))
+        a == b
+            || self.all[b]
+                .lower
+                .iter()
+                .any(|lower| self.is_before(a, *lower))
     }
 
     /// As they were made, as far as nothing has to come earlier.
@@ -251,12 +287,18 @@ impl Entries {
     fn weaken(&mut self, stacks: &BTreeSet<Vec<EntryId>>) {
         let strength = |all: &[Entry], (entry, part): (EntryId, usize)| {
             let entry = &all[entry];
-            if entry.weak[part] { (CLASS, CLASS) } else { entry.parts[part].strength() }
+            if entry.weak[part] {
+                (CLASS, CLASS)
+            } else {
+                entry.parts[part].strength()
+            }
         };
         loop {
             let mut has_changed = false;
             for stack in stacks {
-                let parts = stack.iter().flat_map(|id| (0..self.all[*id].parts.len()).map(|i| (*id, i)));
+                let parts = stack
+                    .iter()
+                    .flat_map(|id| (0..self.all[*id].parts.len()).map(|i| (*id, i)));
                 let parts: Vec<(EntryId, usize)> = parts.collect();
                 for (i, &earlier) in parts.iter().enumerate() {
                     let (_, own) = strength(&self.all, earlier);
@@ -265,7 +307,10 @@ impl Entries {
                     }
                     let is_beaten = parts[i + 1..].iter().any(|&later| {
                         strength(&self.all, later).0 < own
-                            && share(&self.all[earlier.0].parts[earlier.1], &self.all[later.0].parts[later.1])
+                            && share(
+                                &self.all[earlier.0].parts[earlier.1],
+                                &self.all[later.0].parts[later.1],
+                            )
                     });
                     if is_beaten {
                         self.all[earlier.0].weak[earlier.1] = true;
@@ -283,7 +328,12 @@ impl Entries {
     fn find_set(&mut self, symbols: &Symbols) {
         let mut found: Vec<(EntryId, SetBy)> = Vec::new();
         for (id, entry) in self.all.iter().enumerate() {
-            for symbol in entry.parts.iter().flat_map(Part::texts).flat_map(|t| symbols.in_text(t)) {
+            for symbol in entry
+                .parts
+                .iter()
+                .flat_map(Part::texts)
+                .flat_map(|t| symbols.in_text(t))
+            {
                 let (owner, set) = match symbol {
                     Symbol::Toggle(owner, what) => (owner, SetBy::Class(what)),
                     Symbol::Value(owner, slot, reading) => (owner, SetBy::Value(slot, reading)),
@@ -309,12 +359,16 @@ impl Entries {
             for (p, part) in self.all[id].parts.iter().enumerate() {
                 let selectors = part.texts().take(part.selectors.len() * 4);
                 debug_assert!(
-                    !selectors.flat_map(|t| symbols.in_text(t)).any(|s| matches!(s, Symbol::Value(..)))
+                    !selectors
+                        .flat_map(|t| symbols.in_text(t))
+                        .any(|s| matches!(s, Symbol::Value(..)))
                 );
                 for (v, (_, value)) in part.values.iter().enumerate() {
                     for symbol in symbols.in_text(value) {
                         if let Symbol::Value(Owner::Own, slot, reading) = symbol {
-                            uses.entry(SetBy::Value(slot, reading)).or_default().push((p, v));
+                            uses.entry(SetBy::Value(slot, reading))
+                                .or_default()
+                                .push((p, v));
                         }
                     }
                 }
@@ -327,9 +381,11 @@ impl Entries {
                 let entry = &self.all[id];
                 let part = &entry.parts[*p];
                 let (name, value) = &part.values[*v];
-                let is_whole = value.starts_with("var(--") && value.matches([OPEN, '(']).count() == 2
+                let is_whole = value.starts_with("var(--")
+                    && value.matches([OPEN, '(']).count() == 2
                     && value.ends_with(&format!("{CLOSE})"));
-                let is_class = part.is_plain() && symbols.in_text(&part.selectors[0].class) == [Symbol::Class];
+                let is_class =
+                    part.is_plain() && symbols.in_text(&part.selectors[0].class) == [Symbol::Class];
                 if !is_whole || !is_class || entry.asked.contains(&set) || name == LESS_MOTION {
                     continue;
                 }
@@ -339,11 +395,17 @@ impl Entries {
                 };
                 let mut rest = entry.parts.iter().enumerate();
                 let in_own = rest.any(|(i, part)| {
-                    sets(part) && (i != *p || part.values.iter().filter(|(n, _)| touches(name, n)).count() > 1)
+                    sets(part)
+                        && (i != *p
+                            || part.values.iter().filter(|(n, _)| touches(name, n)).count() > 1)
                 });
                 let in_later = stacks.iter().any(|stack| {
                     let place = stack.iter().position(|other| *other == id);
-                    place.is_some_and(|i| stack[i + 1..].iter().any(|e| self.all[*e].parts.iter().any(sets)))
+                    place.is_some_and(|i| {
+                        stack[i + 1..]
+                            .iter()
+                            .any(|e| self.all[*e].parts.iter().any(sets))
+                    })
                 });
                 if !in_own && !in_later {
                     let name = name.clone();
@@ -372,13 +434,19 @@ impl Entries {
 
 /// Adds a part. What moves on its own gets one for people who want that, and one for those who don't.
 fn add_part(out: &mut Vec<Part>, selectors: Vec<Selector>, mut values: Vec<(String, String)>) {
-    let of = |wanted: &str| values.iter().find(|(name, _)| name == wanted).map(|(_, value)| value);
+    let of = |wanted: &str| {
+        values
+            .iter()
+            .find(|(name, _)| name == wanted)
+            .map(|(_, value)| value)
+    };
     let is_for_all = of(LESS_MOTION).is_some() && of(LESS_MOTION) == of("animation");
     if is_for_all {
         values.retain(|(name, _)| name != LESS_MOTION);
     }
-    let (moving, quiet): (Vec<_>, Vec<_>) =
-        values.into_iter().partition(|(name, _)| name == "animation" && !is_for_all || name == LESS_MOTION);
+    let (moving, quiet): (Vec<_>, Vec<_>) = values
+        .into_iter()
+        .partition(|(name, _)| name == "animation" && !is_for_all || name == LESS_MOTION);
     if !quiet.is_empty() {
         match out.last_mut() {
             // Several conditions of one kind of element in a row often say the same.
@@ -390,14 +458,22 @@ fn add_part(out: &mut Vec<Part>, selectors: Vec<Selector>, mut values: Vec<(Stri
         }
     }
     for (name, value) in moving {
-        let query = if name == LESS_MOTION { "reduce" } else { "no-preference" };
+        let query = if name == LESS_MOTION {
+            "reduce"
+        } else {
+            "no-preference"
+        };
         let query = format!("(prefers-reduced-motion:{query})");
         let mut selectors = selectors.clone();
         selectors.retain_mut(|s| {
             if s.media.contains("prefers-reduced-motion") {
                 return s.media.contains(&query);
             }
-            s.media = if s.media.is_empty() { query.clone() } else { format!("{} and {query}", s.media) };
+            s.media = if s.media.is_empty() {
+                query.clone()
+            } else {
+                format!("{} and {query}", s.media)
+            };
             true
         });
         if !selectors.is_empty() {
@@ -413,7 +489,9 @@ fn add_part(out: &mut Vec<Part>, selectors: Vec<Selector>, mut values: Vec<(Stri
 fn share(a: &Part, b: &Part) -> bool {
     let steps = |part: &Part| part.selectors[0].steps.clone();
     steps(a) == steps(b)
-        && a.values.iter().any(|(name, _)| b.values.iter().any(|(other, _)| touches(name, other)))
+        && a.values
+            .iter()
+            .any(|(name, _)| b.values.iter().any(|(other, _)| touches(name, other)))
 }
 
 /// Whether setting one property changes the other too.
@@ -433,7 +511,11 @@ pub(crate) fn marked(
         let symbol = symbol(read.hole(number));
         let is_name = matches!(symbol, Symbol::Keyframes(_) | Symbol::Container(_));
         let mark = symbols.mark(symbol);
-        if is_name { mark } else { format!("var(--{mark})") }
+        if is_name {
+            mark
+        } else {
+            format!("var(--{mark})")
+        }
     })
 }
 
@@ -449,7 +531,10 @@ pub(crate) fn symbol_of(
             let texts = read.themes.modes.iter().map(|mode| {
                 let value = read.themes.value(mode, id);
                 let text = value.and_then(|value| read.constant(value, &reading));
-                text.map_or_else(|| reading.format.unset().into(), |text| with_unit(text, &reading.format))
+                text.map_or_else(
+                    || reading.format.unset().into(),
+                    |text| with_unit(text, &reading.format),
+                )
             });
             Symbol::Token(texts.collect(), program.tokens[id].name.to_string())
         }

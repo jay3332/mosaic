@@ -18,7 +18,13 @@ pub(super) struct Acting {
 }
 
 /// Declares them for a component with these cells.
-pub(super) fn acting(b: &mut Builder, lib: &Library, t: &Types, comp: CompId, cells: &[(CellId, TyId, bool)]) -> Acting {
+pub(super) fn acting(
+    b: &mut Builder,
+    lib: &Library,
+    t: &Types,
+    comp: CompId,
+    cells: &[(CellId, TyId, bool)],
+) -> Acting {
     let ints = t.ints;
     let (count, at, items) = (cells[0].0, cells[1].0, cells[2].0);
     let root = BlockId(0);
@@ -28,7 +34,10 @@ pub(super) fn acting(b: &mut Builder, lib: &Library, t: &Types, comp: CompId, ce
         let (sum, declare) = f.var("sum", int(0));
         let x = f.name("x", T::INT);
         let changed = f.call_value(f.param(1), vec![f.get(x)]);
-        block(vec![declare, for_each(x, f.param(0), vec![assign(sum, changed)])], f.get(sum))
+        block(
+            vec![declare, for_each(x, f.param(0), vec![assign(sum, changed)])],
+            f.get(sum),
+        )
     });
     let scan = b.method(comp, root, "scan", &[("change", change)], T::INT, |f| {
         let change = f.call_value(f.param(0), vec![int(2)]);
@@ -39,7 +48,11 @@ pub(super) fn acting(b: &mut Builder, lib: &Library, t: &Types, comp: CompId, ce
     let one = [("x", T::INT)];
     let changes = vec![
         b.method(comp, root, "raise", &one, T::INT, |f| {
-            let more = binary(BinaryOp::BitAnd, add(cell(count, T::INT), f.param(0)), int(255));
+            let more = binary(
+                BinaryOp::BitAnd,
+                add(cell(count, T::INT), f.param(0)),
+                int(255),
+            );
             block(vec![assign_cell(count, more)], f.param(0))
         }),
         b.method(comp, root, "clear", &one, T::INT, |f| {
@@ -54,7 +67,10 @@ pub(super) fn acting(b: &mut Builder, lib: &Library, t: &Types, comp: CompId, ce
     let captures = [("k", T::INT), ("xs", ints), ("x", T::INT)];
     let actions = vec![
         b.method(comp, root, "store", &captures, T::VOID, |f| {
-            steps(vec![assign_cell(items, f.param(1)), assign_cell(at, f.param(0))])
+            steps(vec![
+                assign_cell(items, f.param(1)),
+                assign_cell(at, f.param(0)),
+            ])
         }),
         b.method(comp, root, "add", &captures, T::VOID, |f| {
             let sum = f.call(lib.saturating, vec![f.param(0), f.param(2)]);
@@ -122,7 +138,9 @@ impl Gen<'_, '_> {
             }
             _ => {
                 let x = self.int(0);
-                out.push(discard(self.f.call_value(cell(acting.act, acting.act_ty), vec![x])));
+                out.push(discard(
+                    self.f.call_value(cell(acting.act, acting.act_ty), vec![x]),
+                ));
             }
         }
     }
