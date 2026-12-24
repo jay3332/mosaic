@@ -87,4 +87,4 @@ The branch `main` always builds, and its finished parts pass their tests. Parts 
 
 ## License
 
-[MIT](LICENSE), all of it. A few things come from others and keep their own licenses, which stand next to them: the fonts Inter, JetBrains Mono, Source Sans 3, Noto and Amiri (SIL Open Font License), the [Lucide icons](std/icons/LICENSE) (ISC and MIT), and tables of the [Unicode](crates/mosaic_text/src/unicode/LICENSE-UNICODE) character database, in `mosaic_text` and `mosaic_bundle`.
+[MIT](LICENSE), all of it. A few things come from others and keep their own licenses, which stand next to them: the fonts Inter, JetBrains Mono, Source Sans 3, Noto and Amiri (SIL Open Font License), the [Lucide icons](std/icons/LICENSE) (ISC and MIT), and tables of the [Unicode](crates/mosaic_text/src/unicode/LICENSE-UNICODE) character database, in `mosaic_text` and `mosaic_base`.

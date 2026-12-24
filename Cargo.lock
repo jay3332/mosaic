@@ -279,6 +279,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom",
  "miniz_oxide",
+ "mosaic_base",
  "mosaic_image",
 ]
 
