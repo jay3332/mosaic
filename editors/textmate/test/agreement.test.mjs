@@ -47,7 +47,9 @@ test('agrees with tree-sitter', async t => {
 });
 
 test('agrees with tree-sitter on the examples in the documentation', async () => {
-  for (const path of globSync('docs/**/*.md', { cwd: root }).sort()) {
+  // Reports of work may show what isn't Mosaic, or not yet.
+  const paths = globSync('docs/**/*.md', { cwd: root }).filter(path => !/^docs.work./.test(path));
+  for (const path of paths.sort()) {
     for (const { line, text } of snippets(join(root, path))) await compare(`${path}, block at line ${line}`, text);
   }
 });
