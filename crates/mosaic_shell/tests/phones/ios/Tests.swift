@@ -235,13 +235,18 @@ final class Tests: XCTestCase {
         waitFor("dialog RequestId")
         press("Save", "save")
         waitFor("notice Dialog", "probe.png")
-        // What was saved is among the last ones, which this shows first.
         for name in ["Open", "Cancel"] {
             app.typeKey("o", modifierFlags: .command)
             waitFor("dialog RequestId")
             if name == "Open" {
+                // It shows the files that were used last, and this one may not be among them.
                 let file = app.cells.matching(NSPredicate(format: "label BEGINSWITH 'probe'")).firstMatch
-                if !file.waitForExistence(timeout: 20) {
+                for _ in 0..<5 where !file.waitForExistence(timeout: 3) {
+                    let folder = NSPredicate(format: "label IN {'On My iPhone', 'On My iPad', 'Browse'}")
+                    app.descendants(matching: .any).matching(folder).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+                }
+                guard file.exists else {
+                    picture("nothing")
                     print(app.debugDescription)
                     return XCTFail("the file isn't there")
                 }

@@ -90,7 +90,7 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 | X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens, or in GNOME or KDE. |
 | Windows Server 2025, which has the desktop of Windows 11 | Everything below. Also in Wine 9 with 100 % and 150 % scale. Never on Windows 10. |
 | macOS 26 on arm64 | Everything below. Never on Intel or on older versions, so the timer for macOS 11 to 13 has not run. |
-| iOS 26 simulator, an iPhone | Pictures, fingers, both kinds of keyboards, corrections, rotation, appearance, background, addresses, files that are saved and chosen, accessibility. Never on a real phone or an iPad. |
+| iOS 26 simulators, an iPhone and an iPad | Pictures, fingers, both kinds of keyboards, corrections, rotation, appearance, background, addresses, files that are saved and chosen, accessibility. Never on real ones. |
 | Android 7 and 15 emulators (API 24 and 35) | The same, and a pen, a mouse, sizes and scales that change, the back gesture, a process that the system ends, exploring by touch. Never on a real phone. |
 | Linux on arm64, riscv64, 32-bit x86, musl; FreeBSD | Type-checked. |
 
@@ -110,7 +110,7 @@ lines list the environment variables that make it run by itself, and its keys.
 - **Linux**: GNOME and KDE, touch and pens, more than one display, fractional scales on X11 that change while a window moves between displays, kdialog.
 - **Windows**: the on-screen keyboard of a tablet, pens and fingers of real devices, flicker while resizing, two displays with different scales.
 - **macOS**: accents by holding a key, a trackpad with its phases, logging out with a window that asks about unsaved changes, macOS 11 to 13.
-- **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, an iPad with split screen, a mouse and
+- **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, an iPad with several windows, a mouse and
   files, text and links dragged in.
 - **Android**: a real phone with its speed and its vendor's changes, dragging files in, split screen, a folding screen (the tests only change the size).
 
@@ -125,7 +125,7 @@ Phones need a simulator or emulator, and what builds apps for them. These build 
 `tests/phones/android` with UiAutomation), and leave pictures and logs in the folder:
 
 ```sh
-crates/mosaic_shell/tests/phones/ios.sh screen
+crates/mosaic_shell/tests/phones/ios.sh screen iPhone
 crates/mosaic_shell/tests/phones/emulator.sh 35 emulator.log && crates/mosaic_shell/tests/phones/android.sh screen
 ```
 

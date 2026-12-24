@@ -101,18 +101,22 @@ jobs:
           retention-days: 3
 
   ios:
-    name: iOS simulator
+    name: ${{ matrix.device }} simulator
+    strategy:
+      fail-fast: false
+      matrix:
+        device: [iPhone, iPad]
     runs-on: macos-latest
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: crates/mosaic_shell/tests/phones/ios.sh screen
+      - run: crates/mosaic_shell/tests/phones/ios.sh screen ${{ matrix.device }}
       - *show
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ios
+          name: ${{ matrix.device }}
           path: |
             screen/*.png
             screen/*.log
