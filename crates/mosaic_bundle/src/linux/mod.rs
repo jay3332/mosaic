@@ -227,6 +227,12 @@ fn since(version: &str) -> Option<Option<(&'static str, (u32, u32))>> {
     // GCC's manual has both lists, in "ABI Policy and Guidelines".
     Some(match (library, first, second) {
         ("GLIBC", Some(major), Some(minor)) => Some(("libc6", (major, minor))),
+        ("GLIBC", ..) => match version {
+            "PRIVATE" => None,
+            // Relocations in a shorter form, which older ones can't read.
+            "ABI_DT_RELR" => Some(("libc6", (2, 36))),
+            _ => return None,
+        },
         ("GLIBCXX", Some(3), Some(4)) => {
             let gcc = match third {
                 ..29 => return Some(None),
@@ -492,6 +498,28 @@ mod tests {
             let why = with(&[version]).unwrap_err();
             assert!(why.contains(version), "{why}");
         }
+    }
+
+    #[test]
+    fn names_of_versions_without_a_number_count_too() {
+        let app = App::new("Time", "com.example.time", "1");
+        let with = |versions: &[&str]| {
+            let versions: Vec<_> = versions.iter().map(|v| ("libc.so.6", *v)).collect();
+            let sample = Sample {
+                versions: &versions,
+                ..Sample::default()
+            };
+            depends_of(&app, sample)
+        };
+        let relr = "GLIBC_ABI_DT_RELR";
+        assert_eq!(with(&["GLIBC_2.34", relr]), Ok("libc6 (>= 2.36)".into()));
+        assert_eq!(with(&["GLIBC_2.39", relr]), Ok("libc6 (>= 2.39)".into()));
+        assert_eq!(
+            with(&["GLIBC_2.2.5", "GLIBC_PRIVATE"]),
+            Ok("libc6 (>= 2.2)".into())
+        );
+        let why = with(&["GLIBC_2.34", "GLIBC_ABI_SOMETHING"]).unwrap_err();
+        assert!(why.contains("GLIBC_ABI_SOMETHING"), "{why}");
     }
 
     #[test]
