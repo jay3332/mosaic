@@ -835,6 +835,7 @@ impl Renderer {
         };
         let extra = match uses.extra {
             Extra::None => None,
+            Extra::Texture(texture) => Some(texture),
             Extra::Picture(i) => self.r.pictures.texture(i),
             Extra::Layer(i) => {
                 let from = &self.r.layers[i as usize];

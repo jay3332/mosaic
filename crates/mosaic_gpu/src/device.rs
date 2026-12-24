@@ -344,6 +344,9 @@ pub trait Device {
     /// Makes a texture whose pixels are undefined.
     fn texture(&mut self, info: &TextureInfo) -> Texture;
 
+    /// Width and height of a texture. Nothing if it was freed.
+    fn size(&mut self, texture: Texture) -> Option<(u32, u32)>;
+
     /// Fills part of a texture, outside of a pass. `data` has its rows without gaps, and `level` is 0 for the largest version.
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]);
 

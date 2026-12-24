@@ -82,6 +82,8 @@ pub(crate) enum Extra {
     Picture(u32),
     /// Another layer.
     Layer(u32),
+    /// One that the program has made.
+    Texture(Texture),
     /// What was behind something, blurred: a layer, and one of its captures.
     Behind(u32, u32),
     /// What a shader of the program painted, by its number in [`Programs`](crate::programs::Programs).

@@ -17,6 +17,8 @@ mod programs;
 mod random;
 #[path = "../../mosaic_paint/tests/scenes/mod.rs"]
 mod scenes;
+#[path = "../tests/common/textures.rs"]
+mod textures;
 
 use std::cell::RefCell;
 
@@ -89,6 +91,23 @@ extern "C" fn distances() -> usize {
             .map_err(|e| e.to_string())?;
         Ok("ok distances without colors".into())
     })
+}
+
+/// Compares a scene with textures of the program, or returns 0 after the last one.
+#[unsafe(no_mangle)]
+extern "C" fn texture(i: usize) -> usize {
+    let mut is_there = true;
+    let length = answer(|state| {
+        let gpu = state.gpu.as_ref().ok_or("it isn't started")?;
+        let Some((name, differences)) = textures::scene(gpu, i) else {
+            is_there = false;
+            return Ok(String::new());
+        };
+        let good = differences.iter().all(textures::is_good);
+        let word = if good { "ok" } else { "wrong" };
+        Ok(format!("{word} {name} {differences:?}"))
+    });
+    if is_there { length } else { 0 }
 }
 
 /// Compares a scene, or returns 0 after the last one.

@@ -62,6 +62,11 @@ async function test({ pictures, first }) {
     say(length);
   }
   for (let i = 0; ; i++) {
+    const length = exports.texture(i);
+    if (length === 0) break;
+    say(length);
+  }
+  for (let i = 0; ; i++) {
     const length = exports.program(i);
     if (length === 0) break;
     say(length);

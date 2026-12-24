@@ -87,7 +87,7 @@ impl Checked {
         seen.most = seen.most.max(seen.bytes());
     }
 
-    fn size(&self, target: Target) -> IRect {
+    fn room(&self, target: Target) -> IRect {
         let (width, height) = match target {
             Target::Window(width, height) => (width, height),
             Target::Texture(t) => {
@@ -182,13 +182,20 @@ impl Device for Checked {
         texture
     }
 
+    fn size(&mut self, texture: Texture) -> Option<(u32, u32)> {
+        if self.is_gone() {
+            return None;
+        }
+        self.inner.size(texture)
+    }
+
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]) {
         if self.is_gone() {
             return;
         }
         assert!(self.pass.is_none(), "written during a pass");
         assert!(
-            self.size(Target::Texture(texture)).contains(&area),
+            self.room(Target::Texture(texture)).contains(&area),
             "{area:?}"
         );
         self.inner.write_texture(texture, level, area, data);
@@ -237,7 +244,7 @@ impl Device for Checked {
             return;
         }
         assert!(self.pass.is_none(), "a pass inside of another one");
-        let all = self.size(pass.place().expect("colors or distances"));
+        let all = self.room(pass.place().expect("colors or distances"));
         assert!(all.contains(&pass.area), "{pass:?} on {all:?}");
         if pass.load == Load::Discard {
             // As undefined as it gets.
@@ -296,9 +303,9 @@ impl Device for Checked {
         }
         assert!(self.pass.is_none(), "a copy during a pass");
         assert_ne!(from, to);
-        assert!(self.size(from).contains(&area), "{area:?}");
+        assert!(self.room(from).contains(&area), "{area:?}");
         let there = IRect::new(at.0, at.1, area.width() as i32, area.height() as i32);
-        assert!(area.is_empty() || self.size(to).contains(&there));
+        assert!(area.is_empty() || self.room(to).contains(&there));
         self.inner.copy(from, area, to, at);
         self.ok("copy");
     }

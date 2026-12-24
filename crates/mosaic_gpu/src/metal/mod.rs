@@ -862,6 +862,11 @@ impl Device for Metal {
         }))
     }
 
+    fn size(&mut self, texture: Texture) -> Option<(u32, u32)> {
+        let info = &self.textures.get(texture.0)?.info;
+        Some((info.width, info.height))
+    }
+
     fn write_texture(&mut self, texture: Texture, level: u32, area: IRect, data: &[u8]) {
         if self.open {
             return self.refuse("a texture written during a pass");

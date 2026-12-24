@@ -7,7 +7,7 @@ use mosaic_paint::{
 };
 
 use crate::blur;
-use crate::device::{Device, Mix};
+use crate::device::{Device, Mix, Texture};
 use crate::map::Map;
 use crate::programs::{Programs, Run, Shaders};
 use crate::record::{Clip, Combine, Extra, MaskClip, Quad, Recorder, Uses, ink, kind};
@@ -506,13 +506,6 @@ impl Canvas<'_> {
         while image.width().max(image.height()) > self.r.limit {
             image = image.for_scale(0.5);
         }
-        let map = Map::inverse(&m)?.then(
-            Point::new(paint.rect.left, paint.rect.top),
-            f64::from(image.width()) / f64::from(width),
-            f64::from(image.height()) / f64::from(height),
-        );
-        let at = (area.left, area.top);
-        let (m, position) = map.near(at)?;
         let (width, height) = (image.width(), image.height());
         let mut out = Ink::color(0x0101_0101 * u32::from(opacity));
         let mut place = (0, 0);
@@ -532,9 +525,27 @@ impl Canvas<'_> {
             let i = self.r.pictures.get(image, self.device);
             (out.kind, out.extra) = (ink::EXTRA, Extra::Picture(i));
         }
+        out.record = self.lay(&paint.rect, (width, height), place, area)?;
+        Some(out)
+    }
+
+    /// Describes how pixels near `area` find those of a picture that is stretched to a rectangle, and that begins at `place` in a texture.
+    fn lay(
+        &mut self,
+        rect: &Rect,
+        (width, height): (u32, u32),
+        place: (i32, i32),
+        area: &IRect,
+    ) -> Option<u32> {
+        let map = Map::inverse(&self.r.state.m)?.then(
+            Point::new(rect.left, rect.top),
+            f64::from(width) / f64::from(rect.width()),
+            f64::from(height) / f64::from(rect.height()),
+        );
+        let at = (area.left, area.top);
+        let (m, [x, y]) = map.near(at)?;
         let (left, top) = (place.0 as f32, place.1 as f32);
-        let [x, y] = position;
-        out.record = self.r.add(&[
+        Some(self.r.add(&[
             m,
             [
                 (x + f64::from(place.0)) as f32,
@@ -548,8 +559,7 @@ impl Canvas<'_> {
                 left + width as f32 - 0.5,
                 top + height as f32 - 0.5,
             ],
-        ]);
-        Some(out)
+        ]))
     }
 
     /// Notes that the pixels behind a rectangle are needed, all of them, and gives those that there can be.
@@ -573,6 +583,35 @@ impl Canvas<'_> {
             return Some(SOLID);
         }
         self.cover(shape, visible)
+    }
+
+    /// Paints a texture of the same device stretched to a rectangle, as [`Painter::image`] does with a picture: for 3D views. Its colors are
+    /// premultiplied, and its first row is the upper one.
+    ///
+    /// It has to stay until the picture is finished. Only its largest version is looked at, so it should be about as large as it is seen.
+    pub fn texture(&mut self, texture: Texture, rect: Rect, opacity: f32) {
+        let opacity = (opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+        let visible = self.visible(&rect);
+        if opacity == 0 || visible.is_empty() {
+            return;
+        }
+        let Some(size) = self.device.size(texture) else {
+            return;
+        };
+        let outer = self.r.state;
+        if let Some(record) = self.lay(&rect, size, (0, 0), &visible)
+            && let Some(cover) = self.cover_or_clip(&rect.into(), &visible)
+        {
+            let ink = Ink {
+                kind: ink::EXTRA,
+                record,
+                extra: Extra::Texture(texture),
+                ..Ink::color(0x0101_0101 * u32::from(opacity))
+            };
+            let clip = self.r.state.clip.at(&visible);
+            self.quad_with(visible, &cover, &ink, clip, 0, Combine::Fixed(Mix::Over));
+        }
+        self.r.state = outer;
     }
 
     /// What [`Painter::computed`] does with a shader.

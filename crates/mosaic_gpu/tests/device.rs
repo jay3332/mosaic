@@ -5,6 +5,8 @@
 mod common;
 #[path = "common/depths.rs"]
 mod depths;
+#[path = "common/textures.rs"]
+mod textures;
 
 use mosaic_gpu::device::{
     Attribute, BufferKind, Cull, Depth, Draw, Edge, Filter, Format, Layout, Mix, Pass,
@@ -692,6 +694,18 @@ fn distances_without_colors() {
         return;
     };
     gpu.with_renderer(|r| depths::compare(r.device())).unwrap();
+}
+
+/// As if they were pictures.
+#[test]
+fn textures_among_views() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    for (name, differences) in (0..).map_while(|i| textures::scene(&gpu, i)) {
+        println!("{name}: {differences:?}");
+        assert!(differences.iter().all(textures::is_good), "{name}");
+    }
 }
 
 #[test]
