@@ -3,7 +3,7 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { availableParallelism } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 
@@ -20,7 +20,7 @@ export async function parallel(list, work) {
   return out;
 }
 
-/** `ask('docs', 'Button')` is the answer of `mosaic docs Button --json`. */
+/** `ask('docs', 'Button')` is the answer of `mosaic docs Button --json`, outside of any package: it would show the package's names too. */
 export async function mosaic(command, cache) {
   const key = createHash('sha256').update(await readFile(command)).digest('hex').slice(0, 16);
   const folder = join(cache, key);
@@ -35,6 +35,6 @@ export async function mosaic(command, cache) {
       return text;
     }
   };
-  const text = (...args) => kept(args, async () => (await run(command, args, { maxBuffer: 1 << 28 })).stdout);
+  const text = (...args) => kept(args, async () => (await run(command, args, { cwd: tmpdir(), maxBuffer: 1 << 28 })).stdout);
   return { text, ask: async (...args) => JSON.parse(await text(...args, '--json')) };
 }
