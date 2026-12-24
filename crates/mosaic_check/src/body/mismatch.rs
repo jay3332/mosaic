@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, NumberValue, Unit};
 
 use super::Body;
 use super::call::unit_word;
+use crate::text::{char_as_text, in_text};
 
 /// The fix for a division that has lost its rest.
 const DIVIDE: &str = "divide with a fraction";
@@ -214,7 +215,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The source of an expression, in a form that a `.` can follow.
-    fn as_object(&self, span: Span) -> String {
+    pub(super) fn as_object(&self, span: Span) -> String {
         let text = self.c.text(span);
         let simple = text
             .chars()
@@ -223,7 +224,9 @@ impl<'a> Body<'_, 'a> {
             || text.starts_with('(') && text.ends_with(')') && text.matches('(').count() == 1;
         // Calls and indexes bind as tightly as the `.` that follows.
         let postfix = !text.contains([' ', '\n', '"', '-', '!']) && text.ends_with([')', ']']);
-        if simple || postfix {
+        let literal =
+            text.starts_with('"') && text.ends_with('"') && text.matches('"').count() == 2;
+        if simple || postfix || literal {
             text.to_string()
         } else {
             format!("({text})")
@@ -358,12 +361,9 @@ impl<'a> Body<'_, 'a> {
                 replace(diagnostic, FixStatus::Likely, title, new)
             }
             (_, Ty::Str | Ty::View) if self.c.is_describable(base, &self.env) => {
-                let plain = text.chars().all(|c| c.is_alphanumeric() || c == '_')
-                    && text.starts_with(|c: char| c.is_lowercase());
-                let new = if plain {
-                    format!("\"${text}\"")
-                } else {
-                    format!("\"${{{text}}}\"")
+                let new = match base {
+                    TypeTable::CHAR => char_as_text(&text),
+                    _ => in_text(&text),
                 };
                 if text.contains(['"', '\n']) {
                     return diagnostic.note("a value becomes a text inside of one: `\"${…}\"`");

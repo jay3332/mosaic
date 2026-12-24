@@ -8,6 +8,7 @@ use super::call::unit_word;
 use super::infer::Given;
 use super::{Body, Want};
 use crate::decl::Def;
+use crate::text::in_text;
 
 impl<'a> Body<'_, 'a> {
     pub(super) fn call_type_name(
@@ -87,14 +88,7 @@ impl<'a> Body<'_, 'a> {
                 if let [arg] = given.args
                     && let Some(parens) = given.parens
                 {
-                    let value = self.c.text(arg.span).to_string();
-                    let plain = value.chars().all(|c| c.is_alphanumeric() || c == '_')
-                        && value.starts_with(|c: char| c.is_lowercase());
-                    let new = if plain {
-                        format!("\"${value}\"")
-                    } else {
-                        format!("\"${{{value}}}\"")
-                    };
+                    let new = in_text(self.c.text(arg.span));
                     diagnostic = diagnostic.fix(
                         FixStatus::Likely,
                         "use an interpolation",
