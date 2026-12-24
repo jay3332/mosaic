@@ -27,9 +27,9 @@ use mosaic_base::{BitSet, Diagnostic, Idx, IndexVec, Span, Symbol};
 
 use crate::{
     App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, Extern,
-    ExternFunc, ExternId, Func, FuncBody, FuncId, Global, GlobalId, JsonOp, Kernel, KernelId, Lang,
-    OpaqueId, Program, Refined, RefinedId, Service, ServiceId, Struct, StructId, Test, Token, TyId,
-    effects, text, visit::write,
+    ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp, Kernel,
+    KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId, Struct,
+    StructId, Test, Token, TyId, effects, text, visit::write,
 };
 use rewrite::Rewrite;
 
@@ -133,6 +133,8 @@ struct Mono<'a> {
     old: Program,
     new: Program,
     todo: Vec<Work>,
+    /// The type parameters of what is being copied.
+    names: Vec<Symbol>,
     error: Option<Box<Diagnostic>>,
 
     structs: HashMap<(StructId, Vec<TyId>), StructId>,
@@ -141,6 +143,8 @@ struct Mono<'a> {
     comps: HashMap<(CompId, Vec<TyId>), CompId>,
     refined: HashMap<RefinedId, RefinedId>,
     opaques: HashMap<OpaqueId, OpaqueId>,
+    /// Opaque types whose arguments come from generic code, by their new names.
+    named_opaques: HashMap<Symbol, OpaqueId>,
     globals: HashMap<GlobalId, GlobalId>,
     services: HashMap<ServiceId, ServiceId>,
     contexts: HashMap<ContextId, ContextId>,
@@ -191,6 +195,7 @@ impl<'a> Mono<'a> {
             old,
             new: Program::default(),
             todo: Vec::new(),
+            names: Vec::new(),
             error: None,
             structs: HashMap::new(),
             enums: HashMap::new(),
@@ -198,6 +203,7 @@ impl<'a> Mono<'a> {
             comps: HashMap::new(),
             refined: HashMap::new(),
             opaques: HashMap::new(),
+            named_opaques: HashMap::new(),
             globals: HashMap::new(),
             services: HashMap::new(),
             contexts: HashMap::new(),
@@ -270,7 +276,15 @@ impl<'a> Mono<'a> {
             self.rewrite(&none, |r| r.app(&mut app));
             self.new.app = Some(app);
         }
-        if self.options.tests {
+        if self.options.tests && !self.old.tests.is_empty() {
+            // Whoever runs tests puts them in the place of `clock` and `random`, whether the program names them or not.
+            for id in self.old.comps.indices() {
+                let c = &self.old.comps[id];
+                let is_stand_in = matches!(c.name.as_str(), "TestClock" | "TestRandom");
+                if is_stand_in && c.implements.is_some() {
+                    self.comp_id(id, Vec::new(), Span::default());
+                }
+            }
             for test in std::mem::take(&mut self.old.tests) {
                 let func = self.func_id(test.func, &none, test.span);
                 self.new.tests.push(Test { func, ..test });
@@ -467,6 +481,33 @@ impl<'a> Mono<'a> {
         new
     }
 
+    /// The opaque type with a name, or a copy of `like` that gets it.
+    fn opaque_named(&mut self, like: OpaqueId, name: Symbol) -> OpaqueId {
+        if let Some(new) = self.named_opaques.get(&name) {
+            return *new;
+        }
+        let same = self
+            .old
+            .opaques
+            .iter_enumerated()
+            .find(|(_, o)| o.name == name)
+            .map(|(id, _)| id);
+        let new = match same {
+            Some(same) => self.opaque_id(same),
+            None => {
+                let new = self.new.opaques.push(Opaque {
+                    name,
+                    ..self.old.opaques[like].clone()
+                });
+                self.origins.opaques.push(like);
+                self.todo.push(Work::Opaque(like, new));
+                new
+            }
+        };
+        self.named_opaques.insert(name, new);
+        new
+    }
+
     fn global_id(&mut self, id: GlobalId) -> GlobalId {
         if let Some(new) = self.globals.get(&id) {
             return *new;
@@ -571,6 +612,14 @@ impl<'a> Mono<'a> {
     }
 
     fn copy(&mut self, work: Work) {
+        let generics: &[GenericParam] = match &work {
+            Work::Struct(old, ..) => &self.old.structs[*old].generics,
+            Work::Enum(old, ..) => &self.old.enums[*old].generics,
+            Work::Func(old, ..) => &self.old.funcs[*old].generics,
+            Work::Comp(old, ..) => &self.old.comps[*old].generics,
+            _ => &[],
+        };
+        self.names = generics.iter().map(|g| g.name).collect();
         match work {
             Work::Struct(old, new, args) => {
                 let decl = &self.old.structs[old];
@@ -714,6 +763,11 @@ impl<'a> Mono<'a> {
     }
 
     fn field_defaults(&mut self, old: StructId, new: StructId, args: &Args) {
+        self.names = self.old.structs[old]
+            .generics
+            .iter()
+            .map(|g| g.name)
+            .collect();
         for i in 0..self.old.structs[old].fields.len() {
             if let Some(mut default) = self.old.structs[old].fields[i].default.clone() {
                 self.rewrite(args, |r| r.code(&mut default));
