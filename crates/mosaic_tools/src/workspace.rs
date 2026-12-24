@@ -45,7 +45,15 @@ pub struct Workspace {
     texts: BTreeMap<PathBuf, Arc<str>>,
     /// Files that exist only in an editor so far.
     unsaved: BTreeMap<PathBuf, FileId>,
+    found: Found,
+}
+
+/// What was found out since the last change.
+#[derive(Debug, Default)]
+struct Found {
     checked: OnceCell<Checked>,
+    /// What is wrong, where nobody has asked for more than that.
+    problems: OnceCell<Vec<Diagnostic>>,
 }
 
 impl Workspace {
@@ -68,7 +76,7 @@ impl Workspace {
             loaded,
             texts: BTreeMap::new(),
             unsaved: BTreeMap::new(),
-            checked: OnceCell::new(),
+            found: Found::default(),
         })
     }
 
@@ -104,7 +112,7 @@ impl Workspace {
             loaded,
             texts: BTreeMap::new(),
             unsaved: BTreeMap::new(),
-            checked: OnceCell::new(),
+            found: Found::default(),
         }
     }
 
@@ -140,7 +148,7 @@ impl Workspace {
             }
         }
         if has_changed {
-            self.checked = OnceCell::new();
+            self.found = Found::default();
         }
     }
 
@@ -166,16 +174,21 @@ impl Workspace {
 
     /// What checking gives. Does the work the first time after a change.
     pub fn checked(&self) -> &Checked {
-        self.checked
-            .get_or_init(|| mosaic_check::check(&self.loaded.project))
+        let checked = &self.found.checked;
+        checked.get_or_init(|| mosaic_check::check(&self.loaded.project))
     }
 
-    /// Everything that is wrong: with the packages, and in their modules.
+    /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
+    /// needs both asks for that first.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
-        self.loaded
-            .diagnostics
-            .iter()
-            .chain(&self.checked().diagnostics)
+        let problems = match self.found.checked.get() {
+            Some(checked) => &checked.diagnostics,
+            None => {
+                let problems = &self.found.problems;
+                problems.get_or_init(|| mosaic_check::diagnose(&self.loaded.project).diagnostics)
+            }
+        };
+        self.loaded.diagnostics.iter().chain(problems)
     }
 
     /// Everything that is wrong, ordered for people and agents.
@@ -272,7 +285,7 @@ impl Workspace {
         self.texts.insert(place.clone(), text.clone());
         let is_known = self.put(&place, &text);
         if is_known {
-            self.checked = OnceCell::new();
+            self.found = Found::default();
         }
         is_known
     }
@@ -331,7 +344,7 @@ impl Workspace {
         if !is_module {
             self.loaded.project.remove_file(file);
         }
-        self.checked = OnceCell::new();
+        self.found = Found::default();
     }
 
     /// Reads everything from the disk again, and gives whether something has changed. Numbers of files can be others then.
@@ -349,7 +362,7 @@ impl Workspace {
             self.texts.insert(place, text);
         }
         if !has_same_files(&old, &self.loaded) {
-            self.checked = OnceCell::new();
+            self.found = Found::default();
             return Ok(true);
         }
         // Then the syntax trees of files that are as they were can stay.
@@ -364,7 +377,7 @@ impl Workspace {
         }
         self.loaded.project = project;
         if has_changed {
-            self.checked = OnceCell::new();
+            self.found = Found::default();
         }
         Ok(has_changed)
     }
