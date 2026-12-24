@@ -1040,3 +1040,31 @@ fn a_block_whose_names_nothing_sets_is_empty() {
 "#
     );
 }
+
+#[test]
+fn steps_before_a_test_with_names_stay_there() {
+    let mut b = Builder::new();
+    let maybe = b.optional(T::INT);
+    let params: &[(&str, TyId)] = &[("a", T::INT), ("x", maybe)];
+    b.func("f", params, T::INT, |f| {
+        let n = f.name("n", T::INT);
+        let is = make(
+            ExprKind::Is(
+                Box::new(f.param(1)),
+                Box::new(Pattern::Some(Box::new(bound(n)))),
+            ),
+            T::BOOL,
+        );
+        let and = |a, b| make(ExprKind::And(Box::new(a), Box::new(b)), T::BOOL);
+        let may_stop = discard(binary(BinaryOp::Div, int(1), f.param(0)));
+        let inner = and(block(vec![may_stop], lt(f.param(0), int(9))), is);
+        if_else(and(lt(int(-9), f.param(0)), inner), f.get(n), int(0))
+    });
+    assert_eq!(
+        body(&run(b.finish(), &keeping()), "f"),
+        "if (-9 < a) && ({
+  1 / a
+  a < 9
+} && (x is some(n))) then n else 0"
+    );
+}
