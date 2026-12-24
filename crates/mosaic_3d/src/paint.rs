@@ -3,9 +3,7 @@
 //! A picture is divided into squares, and every thread takes the next one that nobody has. Within a square, first the
 //! nearest triangle of every sample is found, and then every triangle that can be seen in a pixel is shaded once.
 
-use std::num::NonZero;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mosaic_paint::Pixmap;
 
@@ -17,6 +15,7 @@ use crate::raster::{Area, MIDDLE, SAMPLES, Screen, Shares, TILE, Triangle, corne
 use crate::scene::Scene;
 use crate::shadow::Shadows;
 use crate::surface::{Spot, Varying, background};
+use crate::threads::{share, threads};
 use crate::view::{Background, View};
 
 /// Paints scenes on the processor.
@@ -76,30 +75,6 @@ impl Bins {
     }
 }
 
-/// Lets several threads do numbered jobs.
-fn share(jobs: usize, threads: usize, work: impl Fn(usize) + Sync) {
-    let next = AtomicUsize::new(0);
-    let run = || {
-        loop {
-            let i = next.fetch_add(1, Ordering::Relaxed);
-            if i >= jobs {
-                break;
-            }
-            work(i);
-        }
-    };
-    let more = threads.min(jobs).saturating_sub(1);
-    if more == 0 {
-        return run();
-    }
-    std::thread::scope(|scope| {
-        for _ in 0..more {
-            scope.spawn(run);
-        }
-        run();
-    });
-}
-
 impl Draw<'_> {
     /// The corners of one of its triangles.
     fn corners(&self, index: u32) -> [&Vertex; 3] {
@@ -121,8 +96,7 @@ impl Painter {
 
     /// A picture of a scene, with as many threads as the processor has, but not more than eight.
     pub fn paint(&mut self, scene: &mut Scene, view: &View) -> Pixmap {
-        let threads = std::thread::available_parallelism().map_or(1, NonZero::get);
-        self.paint_with(scene, view, threads.min(8))
+        self.paint_with(scene, view, threads())
     }
 
     /// The same with a number of threads. The result doesn't depend on it.

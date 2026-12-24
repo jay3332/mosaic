@@ -23,6 +23,7 @@ mod shadow;
 mod shapes;
 mod surface;
 mod texture;
+mod threads;
 mod view;
 
 pub use environment::{Environment, Panorama};

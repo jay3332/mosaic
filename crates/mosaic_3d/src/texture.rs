@@ -3,7 +3,7 @@
 use std::sync::{Arc, OnceLock};
 
 use crate::Error;
-use crate::math::{Vec3, to_linear, to_srgb, vec3};
+use crate::math::{Vec3, floor, to_linear, to_srgb, vec3};
 use crate::mesh::new_id;
 
 /// A picture as it comes from a file: rows from top to bottom, without gaps.
@@ -205,8 +205,8 @@ impl Edge {
     fn near(self, t: f32) -> f32 {
         match self {
             Self::Hold => t.clamp(-1.0, 2.0),
-            Self::Repeat => t - t.floor(),
-            Self::Mirror => t - 2.0 * (t * 0.5).floor(),
+            Self::Repeat => t - floor(t),
+            Self::Mirror => t - 2.0 * floor(t * 0.5),
         }
     }
 }
@@ -375,7 +375,7 @@ impl Texture {
         if self.sharp {
             let l = &self.levels[0];
             let (x, y) = (uv[0] * l.width as f32, uv[1] * l.height as f32);
-            return l.get(x.floor() as i32, y.floor() as i32, self.edges);
+            return l.get(floor(x) as i32, floor(y) as i32, self.edges);
         }
         let level = level.clamp(0.0, (self.levels.len() - 1) as f32);
         let i = level as usize;
@@ -399,7 +399,7 @@ impl Level {
     fn between(&self, uv: [f32; 2], edges: [Edge; 2]) -> [f32; 4] {
         let place = |i: usize, size: u32| edges[i].near(uv[i]) * size as f32 - 0.5;
         let (x, y) = (place(0, self.width), place(1, self.height));
-        let (x0, y0) = (x.floor(), y.floor());
+        let (x0, y0) = (floor(x), floor(y));
         let (fx, fy) = (x - x0, y - y0);
         let at = |dx: i32, dy: i32| self.get(x0 as i32 + dx, y0 as i32 + dy, edges);
         let (a, b, c, d) = (at(0, 0), at(1, 0), at(0, 1), at(1, 1));

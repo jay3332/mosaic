@@ -79,8 +79,10 @@ fn pictures_are_the_same() {
     for (name, scene) in scenes::ALL {
         let (mut scene, mut view) = scene();
         (view.width, view.height) = (view.width / 2, view.height / 2);
-        view.quality = Quality::MEDIUM;
-        wrong.extend(check(&gpu, name, &mut scene, &view, 0.01));
+        for quality in [Quality::LOW, Quality::MEDIUM] {
+            view.quality = quality;
+            wrong.extend(check(&gpu, name, &mut scene, &view, 0.01));
+        }
     }
     assert!(wrong.is_empty(), "{wrong:?}");
 }

@@ -3,7 +3,7 @@
 use crate::environment::reflected;
 use crate::frame::{Draw, Frame};
 use crate::material::{Cover, Material};
-use crate::math::{Vec3, log2, to_srgb, vec3};
+use crate::math::{Vec3, floor, log2, to_srgb, vec3};
 use crate::mesh::Vertex;
 use crate::shade::{Shader, Shine, Surface, pixel};
 use crate::shadow::Shadows;
@@ -95,6 +95,9 @@ impl Spot {
         } else {
             of(3) * texture[3]
         };
+        if m.textures.color.is_none() {
+            return ([of(0), of(1), of(2), opacity], texture);
+        }
         let color = |i: usize| of(i) * linear(texture[i]);
         ([color(0), color(1), color(2), opacity], texture)
     }
@@ -127,8 +130,12 @@ impl Spot {
             .glow
             .as_ref()
             .map_or([1.0; 4], |t| self.sample(t));
-        let [r, g, b, _] = glow_texture.map(linear);
-        let glow = m.glow * vec3(r, g, b);
+        let glow = if m.glow == Vec3::ZERO {
+            m.glow
+        } else {
+            let [r, g, b, _] = glow_texture.map(linear);
+            m.glow * vec3(r, g, b)
+        };
         let glass = m.cover == Cover::Glass;
         let mut clear = 1.0;
         let out = if m.plain {
@@ -257,7 +264,7 @@ impl Spot {
 /// A number from 0 to 1 for each pixel, such that all that are next to each other differ: Jimenez, "Next Generation Post
 /// Processing in Call of Duty: Advanced Warfare", 2014.
 fn noise([x, y]: [u32; 2]) -> f32 {
-    let fract = |v: f32| v - v.floor();
+    let fract = |v: f32| v - floor(v);
     fract(52.982_918 * fract(0.067_110_56 * x as f32 + 0.005_837_15 * y as f32))
 }
 

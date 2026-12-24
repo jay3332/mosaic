@@ -165,16 +165,17 @@ pub struct Quality {
     pub samples: u32,
     /// Texels to a side of the texture that all shadows share, or 0 for no shadows.
     pub shadows: u32,
-    /// How often a shadow is looked at for each pixel, from 1 to 64. More make soft shadows smooth.
+    /// How often a shadow is looked at for each pixel, up to 64. More make soft shadows smooth. With 0, all shadows have the
+    /// same narrow edge, however large the light is.
     pub shadow_samples: u32,
 }
 
 impl Quality {
-    /// For previews and tests.
+    /// For previews, and for things that move while the processor paints them.
     pub const LOW: Self = Self {
         samples: 4,
         shadows: 1024,
-        shadow_samples: 16,
+        shadow_samples: 0,
     };
     /// For phones, and computers without a graphics card of their own.
     pub const MEDIUM: Self = Self {
@@ -199,7 +200,7 @@ impl Quality {
                 // A power of two, because it is divided into halves.
                 1 << self.shadows.min(8192).ilog2()
             },
-            shadow_samples: self.shadow_samples.clamp(1, 64),
+            shadow_samples: self.shadow_samples.min(64),
         }
     }
 }

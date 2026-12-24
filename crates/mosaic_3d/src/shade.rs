@@ -271,6 +271,9 @@ impl Shader {
         // Where little can be seen, mirrored light is missing too, but less for smooth surfaces and flat angles: Lagarde and
         // de Rousiers, "Moving Frostbite to Physically Based Rendering", 2014.
         let shade = |l: &Layer| {
+            if s.open >= 1.0 {
+                return 1.0;
+            }
             let v = crate::math::pow(l.nv + s.open, crate::math::exp2(-16.0 * l.a - 1.0));
             (v - 1.0 + s.open).clamp(0.0, 1.0)
         };

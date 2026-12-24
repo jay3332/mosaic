@@ -68,6 +68,10 @@ impl Vec3 {
 
     /// The same direction with length 1, or something else if there is no direction.
     pub fn normalized_or(self, other: Self) -> Self {
+        let square = self.dot(self);
+        if square > 1e-24 && square < 1e24 {
+            return self * (1.0 / square.sqrt());
+        }
         // The largest part first, so that squares neither vanish nor become infinite.
         let largest = self.abs().largest();
         if !(largest > 0.0 && largest.is_finite()) {
@@ -770,13 +774,25 @@ pub fn acos(x: f64) -> f64 {
     atan2(((1.0 - x) * (1.0 + x)).sqrt(), x)
 }
 
+/// The largest whole number that isn't above `x`. The one of the standard library is a call into another library on
+/// processors that may lack an instruction for it.
+pub(crate) fn floor(x: f32) -> f32 {
+    // Larger numbers have no digits behind the point.
+    if x.abs() < 8_388_608.0 {
+        let whole = x as i32 as f32;
+        if whole > x { whole - 1.0 } else { whole }
+    } else {
+        x
+    }
+}
+
 /// 2 to the power of `x`.
 pub fn exp2(x: f32) -> f32 {
     if x.is_nan() {
         return x;
     }
     let x = x.clamp(-126.0, 127.999);
-    let whole = (x + 0.5).floor();
+    let whole = floor(x + 0.5);
     let f = x - whole;
     // Within half a unit in the last place of a series for e^(f ln 2), for |f| <= 0.5.
     let p = 1.0

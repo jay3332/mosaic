@@ -1,11 +1,11 @@
-//! How much of a light reaches a place. `gpu/shadow.glsl` does the same, line by line.
+//! How much of a light reaches a place. `gpu/shadow.glsl` does the same.
 //!
 //! The shadow of a light with a size is soft, and softer the farther away the thing is that casts it: Fernando,
 //! "Percentage-Closer Soft Shadows", 2005. What is looked up in the texture is compared with the plane of the surface at
 //! exactly that texel, so surfaces don't shadow themselves, and there is no gap between things and their shadows.
 
 use crate::frame::Shadow;
-use crate::math::{Vec3, vec3};
+use crate::math::{Vec3, floor, vec3};
 use crate::shade::{Lamp, SUN};
 
 /// The texture with all shadows, and how to look at it.
@@ -135,7 +135,8 @@ impl Look<'_> {
     /// The depth of what is there, minus that of the surface.
     fn behind(&self, x: f32, y: f32) -> f32 {
         let last = self.shadow.tile[2] - 1.0;
-        let (x, y) = (x.floor().clamp(0.0, last), y.floor().clamp(0.0, last));
+        let whole = |v: f32| v.clamp(0.0, last) as i32 as f32;
+        let (x, y) = (whole(x), whole(y));
         let (column, row) = (
             (self.shadow.tile[0] + x) as usize,
             (self.shadow.tile[1] + y) as usize,
@@ -152,6 +153,9 @@ impl Look<'_> {
         // better way to construct the sunflower head", 1979.
         const GOLDEN: (f32, f32) = (-0.737_368_9, 0.675_490_3);
         let n = self.all.samples;
+        if n == 0 || wide <= 0.0 {
+            return self.sharp();
+        }
         let (sin, cos) = crate::math::sin_cos(f64::from(noise) * 360.0);
         let turn = (cos as f32, sin as f32);
         let next = |t: (f32, f32)| {
@@ -168,22 +172,19 @@ impl Look<'_> {
                 t = next(t);
             }
         };
-        let mut radius = 0.0;
-        if wide > 0.0 {
-            // What is between here and the light, on average.
-            let search = (wide * self.depth).clamp(1.0, limit);
-            let (mut sum, mut count) = (0.0, 0.0);
-            disc(n.div_ceil(2).max(8), search, &mut |behind| {
-                if behind < -self.slack {
-                    sum -= behind;
-                    count += 1.0;
-                }
-            });
-            if count == 0.0 {
-                return 1.0;
+        // What is between here and the light, on average.
+        let search = (wide * self.depth).clamp(1.0, limit);
+        let (mut sum, mut count) = (0.0, 0.0);
+        disc(n.div_ceil(2).max(8), search, &mut |behind| {
+            if behind < -self.slack {
+                sum -= behind;
+                count += 1.0;
             }
-            radius = (wide * sum / count).min(limit);
+        });
+        if count == 0.0 {
+            return 1.0;
         }
+        let radius = (wide * sum / count).min(limit);
         if radius <= 2.0 {
             return self.sharp();
         }
@@ -198,20 +199,30 @@ impl Look<'_> {
 
     /// An edge as sharp as the texture allows without steps: the average over a square of three texels.
     fn sharp(&self) -> f32 {
-        let (x, y) = (self.at[0] - 2.0, self.at[1] - 2.0);
-        let (fx, fy) = (x + 0.5 - (x + 0.5).floor(), y + 0.5 - (y + 0.5).floor());
-        let weights = |f: f32| [1.0 - f, 1.0, 1.0, f];
-        let (wx, wy) = (weights(fx), weights(fy));
+        // Four texels each way, of which the first and the last count in part. For each: where it is, how much the depth of the
+        // surface changes to there, and how much it counts.
+        let last = self.shadow.tile[2] - 1.0;
+        let texels = |axis: usize| -> [(usize, f32, f32); 4] {
+            let start = self.at[axis] - 1.5;
+            let first = floor(start);
+            let part = start - first;
+            let counts = [1.0 - part, 1.0, 1.0, part];
+            std::array::from_fn(|i| {
+                let v = (first + i as f32).clamp(0.0, last);
+                (
+                    (self.shadow.tile[axis] + v) as usize,
+                    self.slope[axis] * (v + 0.5 - self.at[axis]),
+                    counts[i],
+                )
+            })
+        };
+        let (columns, rows) = (texels(0), texels(1));
         let mut sum = 0.0;
-        for (j, wy) in wy.into_iter().enumerate() {
-            for (i, wx) in wx.into_iter().enumerate() {
-                // The middles of the texels around it.
-                let (cx, cy) = (
-                    (x + 0.5).floor() + i as f32 + 0.5,
-                    (y + 0.5).floor() + j as f32 + 0.5,
-                );
-                if self.behind(cx, cy) >= -self.slack {
-                    sum += wx * wy;
+        for (row, down, count_y) in rows {
+            let depths = &self.all.depths[row * self.all.size..];
+            for (column, right, count_x) in columns {
+                if depths[column] - (self.depth + right + down) >= -self.slack {
+                    sum += count_x * count_y;
                 }
             }
         }

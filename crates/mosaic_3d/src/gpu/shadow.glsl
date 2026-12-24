@@ -39,32 +39,32 @@ vec2 next_place(vec2 t) {
 
 float soft(float wide, float limit, float noise) {
     int n = int(u[6].x);
-    vec2 turn = vec2(cos(noise * 2.0 * PI), sin(noise * 2.0 * PI));
-    float radius = 0.0;
-    if (wide > 0.0) {
-        float search = clamp(wide * h_depth, 1.0, limit);
-        float sum = 0.0;
-        float count = 0.0;
-        int half_n = max((n + 1) / 2, 8);
-        vec2 t = turn;
-        for (int i = 0; i < half_n; i++) {
-            float d = behind(h_at + t * (sqrt((float(i) + 0.5) / float(half_n)) * search));
-            if (d < -h_slack) {
-                sum -= d;
-                count += 1.0;
-            }
-            t = next_place(t);
-        }
-        if (count == 0.0) {
-            return 1.0;
-        }
-        radius = min(wide * sum / count, limit);
+    if (n == 0 || wide <= 0.0) {
+        return sharp();
     }
+    vec2 turn = vec2(cos(noise * 2.0 * PI), sin(noise * 2.0 * PI));
+    float search = clamp(wide * h_depth, 1.0, limit);
+    float sum = 0.0;
+    float count = 0.0;
+    int half_n = max((n + 1) / 2, 8);
+    vec2 t = turn;
+    for (int i = 0; i < half_n; i++) {
+        float d = behind(h_at + t * (sqrt((float(i) + 0.5) / float(half_n)) * search));
+        if (d < -h_slack) {
+            sum -= d;
+            count += 1.0;
+        }
+        t = next_place(t);
+    }
+    if (count == 0.0) {
+        return 1.0;
+    }
+    float radius = min(wide * sum / count, limit);
     if (radius <= 2.0) {
         return sharp();
     }
     float lit = 0.0;
-    vec2 t = turn;
+    t = turn;
     for (int i = 0; i < n; i++) {
         if (behind(h_at + t * (sqrt((float(i) + 0.5) / float(n)) * radius)) >= -h_slack) {
             lit += 1.0;

@@ -5,11 +5,12 @@
 //! graphics devices get as one texture. [`crate::shade`] and the shaders look at it in the same way.
 
 use std::f32::consts::PI;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::Error;
 use crate::math::{Vec3, exp2, log2, sin_cos, vec3};
 use crate::mesh::new_id;
+use crate::threads::{share, threads};
 
 /// Texels per row of the sheet.
 pub(crate) const SHEET_WIDTH: usize = 512;
@@ -76,22 +77,22 @@ struct Square {
 }
 
 impl Square {
-    fn new(size: usize, mut light: impl FnMut(Vec3) -> Vec3) -> Self {
-        let mut out = Self {
-            size,
-            texels: Vec::with_capacity((size + 1) * (size + 1)),
-        };
-        for y in 0..=size {
-            for x in 0..=size {
-                out.texels.push(light(out.direction(x, y).normalized()));
+    fn new(size: usize, light: impl Fn(Vec3) -> Vec3 + Sync) -> Self {
+        let mut texels = vec![Vec3::ZERO; (size + 1) * (size + 1)];
+        let rows: Vec<_> = texels.chunks_mut(size + 1).map(Mutex::new).collect();
+        share(rows.len(), threads(), |y| {
+            let mut row = rows[y].lock().unwrap_or_else(|e| e.into_inner());
+            for (x, texel) in row.iter_mut().enumerate() {
+                *texel = light(Self::direction(size, x, y).normalized());
             }
-        }
-        out
+        });
+        drop(rows);
+        Self { size, texels }
     }
 
     /// The direction of a texel, not with length 1.
-    fn direction(&self, x: usize, y: usize) -> Vec3 {
-        fold([x, y].map(|i| i as f32 / self.size as f32))
+    fn direction(size: usize, x: usize, y: usize) -> Vec3 {
+        fold([x, y].map(|i| i as f32 / size as f32))
     }
 
     /// The texel at a place, which may be one step beyond the edges: each of them is folded in the middle.
@@ -135,9 +136,25 @@ impl Square {
 
     /// How much of all directions a step in both ways stands for, up to a factor that all have.
     fn angle(&self, x: usize, y: usize) -> f32 {
-        let d = self.direction(x, y);
+        let d = Self::direction(self.size, x, y);
         let l = 1.0 / d.length();
         l * l * l
+    }
+
+    /// The direction of each texel, how much of all directions it stands for, and its light, multiplied with that.
+    fn even(&self) -> Vec<(Vec3, Vec3, f32)> {
+        // Texels on the edges are there twice, and those in the corners four times.
+        let share = |i: usize| if i == 0 || i == self.size { 0.5 } else { 1.0 };
+        let texels = self.texels.iter().enumerate().map(|(i, &light)| {
+            let (x, y) = (i % (self.size + 1), i / (self.size + 1));
+            let share = share(x) * share(y) * self.angle(x, y);
+            (
+                Self::direction(self.size, x, y).normalized(),
+                light * share,
+                share,
+            )
+        });
+        texels.collect()
     }
 
     fn sample(&self, d: Vec3) -> Vec3 {
@@ -315,11 +332,11 @@ impl Panorama {
             }
         }
         join(&[(0, 0), (size, 0), (0, size), (size, size)]);
-        let mut sums = sums.into_iter();
-        Square::new(size, |_| {
-            let (light, weight) = sums.next().unwrap_or_default();
-            light * (1.0 / weight.max(1e-9))
-        })
+        let light = |&(light, weight): &(Vec3, f32)| light * (1.0 / weight.max(1e-9));
+        Square {
+            size,
+            texels: sums.iter().map(light).collect(),
+        }
     }
 }
 
@@ -456,12 +473,12 @@ impl Environment {
         };
         put(0, &smaller[0]);
         for (level, count) in [(1, 48), (2, 64), (3, 96)] {
-            let lobe = Lobe::new(roughness_for(level), count);
+            let lobe = Lobe::new(roughness_for(level), count, smaller.len());
             let size = square(level).2;
             put(level, &Square::new(size, |d| lobe.average(d, &smaller)));
         }
         // Wide lobes see everything, so nothing is left to chance.
-        let all = &smaller[3];
+        let all = smaller[3].even();
         for level in 4..LEVELS {
             let size = square(level).2;
             let a = roughness_for(level).powi(2);
@@ -471,27 +488,21 @@ impl Environment {
                 let d = half2 * (a * a - 1.0) + 1.0;
                 cos / (d * d)
             };
-            put(level, &Square::new(size, |d| average(d, all, weight)));
+            put(level, &Square::new(size, |d| average(d, &all, weight)));
         }
         sheet
     }
 }
 
 /// The average of the light from half of all directions, by the cosine to the middle one.
-fn average(d: Vec3, all: &Square, weight: impl Fn(f32) -> f32) -> Vec3 {
+fn average(d: Vec3, all: &[(Vec3, Vec3, f32)], weight: impl Fn(f32) -> f32) -> Vec3 {
     let (mut sum, mut total) = (Vec3::ZERO, 0.0);
-    // Texels on the edges are there twice, and those in the corners four times.
-    let share = |i: usize| if i == 0 || i == all.size { 0.5 } else { 1.0 };
-    for y in 0..=all.size {
-        for x in 0..=all.size {
-            let l = all.direction(x, y);
-            let length = l.length();
-            let cos = l.dot(d) / length;
-            if cos > 0.0 {
-                let w = weight(cos) * share(x) * share(y) / (length * length * length);
-                sum += all.texels[y * (all.size + 1) + x] * w;
-                total += w;
-            }
+    for &(l, light, share) in all {
+        let cos = l.dot(d);
+        if cos > 0.0 {
+            let w = weight(cos);
+            sum += light * w;
+            total += share * w;
         }
     }
     sum * (1.0 / total)
@@ -499,12 +510,13 @@ fn average(d: Vec3, all: &Square, weight: impl Fn(f32) -> f32) -> Vec3 {
 
 /// Directions from which a surface of some roughness reflects light towards its normal.
 struct Lobe {
-    /// Directions around Z, their weights, and how much smaller the picture may be in which to look.
-    samples: Vec<(Vec3, f32, f32)>,
+    /// Directions around Z, their weights, which are 1 together, in which picture to look, and how much the next one, which is
+    /// half as large, counts.
+    samples: Vec<(Vec3, f32, usize, f32)>,
 }
 
 impl Lobe {
-    fn new(roughness: f32, count: u32) -> Self {
+    fn new(roughness: f32, count: u32, pictures: usize) -> Self {
         let a = roughness * roughness;
         let texels = (square(0).2 * square(0).2) as f32;
         let samples = (0..count).filter_map(|i| {
@@ -520,28 +532,30 @@ impl Lobe {
             let density = a * a / (PI * d * d) * 0.25;
             // Half as large as the part of all directions that this one stands for: larger ones blur more than the lobe.
             let level = 0.5 * log2(texels / (4.0 * PI * density * count as f32)) - 0.8;
-            (light.z > 0.0).then_some((light, light.z, level.max(0.0)))
+            let level = level.clamp(0.0, (pictures - 1) as f32);
+            let whole = level as usize;
+            (light.z > 0.0).then_some((light, light.z, whole, level - whole as f32))
         });
-        Self {
-            samples: samples.collect(),
+        let mut samples: Vec<_> = samples.collect();
+        let total: f32 = samples.iter().map(|s| s.1).sum();
+        for s in &mut samples {
+            s.1 /= total;
         }
+        Self { samples }
     }
 
     fn average(&self, d: Vec3, smaller: &[Square]) -> Vec3 {
         let (x, y) = d.across();
-        let (mut sum, mut total) = (Vec3::ZERO, 0.0);
-        for &(l, weight, level) in &self.samples {
+        let mut sum = Vec3::ZERO;
+        for &(l, weight, i, next) in &self.samples {
             let l = x * l.x + y * l.y + d * l.z;
-            let level = level.min((smaller.len() - 1) as f32);
-            let i = level as usize;
             let mut light = smaller[i].sample(l);
-            if level > i as f32 {
-                light = light.mix(smaller[i + 1].sample(l), level - i as f32);
+            if next > 0.0 {
+                light = light.mix(smaller[i + 1].sample(l), next);
             }
             sum += light * weight;
-            total += weight;
         }
-        sum * (1.0 / total)
+        sum
     }
 }
 
