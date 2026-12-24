@@ -1,0 +1,113 @@
+//! What the tests of the original don't ask: stacks, custom toasts, narrow windows and the hotkey.
+
+import basic.{Page, frame}
+import state.{toast}
+import toast.{Action}
+import toaster.{Hotkey, Toaster}
+
+test "a promise that has nothing to say takes its toast away" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Without an ending").click()
+  clock.advance(1h)
+  expect view.find_all(.list_item).is_empty
+}
+
+test "a loading toast can't be swiped away" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Loading").click()
+  clock.advance(frame)
+  view.find(.list_item).drag(Point(0px, 300px))
+  expect view.find_all(.list_item).count == 1
+}
+
+test "cancel button closes the toast and calls its function" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Cancel").click()
+  clock.advance(frame)
+  view.find_all(.button).filter(b => b.text == "Cancel")[1].click()
+  expect view.text.contains("Called: Cancel")
+  expect view.find_all(.list_item).is_empty
+}
+
+test "a custom toast can become a usual one" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Custom").click()
+  clock.advance(frame)
+  view.find(.button, "Join").click()
+  expect view.text.contains("See you there") && !view.text.contains("Would you like to join?")
+  clock.advance(4s)
+  expect view.find_all(.list_item).is_empty
+}
+
+test "a stack is closed until the pointer is over it" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Default").click()
+  view.find(.button, "Description").click()
+  clock.advance(frame)
+  let closed = view.find_all(.list_item).map(t => t.bounds.y)
+  expect closed[0] - closed[1] < 40px
+  view.find_all(.list_item)[0].hover()
+  let open = view.find_all(.list_item).map(t => t.bounds.y)
+  expect open[0] - open[1] > 40px
+}
+
+test "a custom toast behind another one is measured by itself" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Custom").click()
+  view.find(.button, "Default").click()
+  clock.advance(frame)
+  let front = view.find_all(.list_item)[0]
+  expect view.find_all(.list_item)[1].bounds.height == front.bounds.height
+  front.hover()
+  expect view.find_all(.list_item)[1].bounds.height > front.bounds.height
+}
+
+test "nobody gets to a toast that can't be seen" {
+  let clock = TestClock()
+  let view = render Page() with { clock }
+  view.find(.button, "Action that keeps it open").click()
+  for _ in 1..3 { view.find(.button, "Default").click() }
+  clock.advance(frame)
+  expect view.find_all(.list_item).map(t => t.disabled) == [false, false, false, true]
+}
+
+component Address {
+  consume toast
+  Toaster()
+  mount {
+    toast.show("https://example.com/${"long".repeated(60)}", t => t.with(action: Action("Open")))
+  }
+}
+
+test "a long word is broken and leaves the button in the toast" {
+  let clock = TestClock()
+  let view = render Address() with { clock }
+  clock.advance(frame)
+  let toast = view.find(.list_item).bounds
+  let button = view.find(.button, "Open").bounds
+  expect button.x + button.width == toast.x + toast.width - 17px
+}
+
+test "a toast is as wide as a narrow window allows" {
+  let clock = TestClock()
+  let view = render Page() at (400px, 1200px) with { clock }
+  view.find(.button, "Default").click()
+  clock.advance(frame)
+  let toast = view.find(.list_item).bounds
+  expect toast.x == 16px && toast.width == 368px
+}
+
+test "the hotkey is Alt and T, on a Mac too" {
+  let hotkey = Hotkey()
+  let alt = Modifiers(alt: true)
+  expect hotkey.fits(Key(.character, text: "t", modifiers: alt))
+  expect hotkey.fits(Key(.character, text: "†", modifiers: alt))
+  expect !hotkey.fits(Key(.character, text: "t"))
+  expect !hotkey.fits(Key(.character, text: "e", modifiers: alt))
+}

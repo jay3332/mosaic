@@ -1,0 +1,149 @@
+//! What a finger does with a toast: which way it goes, how far it follows, and whether it leaves.
+
+import toast.{Position, Side}
+
+/// How far a toast has to go to leave when it is let go.
+const threshold = 45px
+/// How fast it has to go otherwise, on average since it was touched, in pixels per second.
+const enough_speed = 110px
+/// Within this distance a press can still be a click on a button in the toast, also with a finger. So no speed is
+/// enough there.
+const click_distance = 10px
+/// How far a pointer moves before it is known which way it goes.
+const slack = 1px
+
+export struct Swipe {
+  /// Which way it goes. Once that is known it doesn't change until the toast is let go.
+  axis: Axis? = none
+  /// How far the toast has followed.
+  x: px = 0px
+  y: px = 0px
+
+  /// The pointer is at `offset` from where it began. A toast goes only to `sides`. The other way it follows
+  /// less and less, as if it were held back, and not at all if neither side of the axis is allowed.
+  mutating func move(offset: Point, sides: List<Side>) {
+    if axis == none && (offset.x.abs() > slack || offset.y.abs() > slack) {
+      axis = if offset.x.abs() > offset.y.abs() { .horizontal } else { .vertical }
+    }
+    match axis {
+      case horizontal => x = follow(offset.x, sides, back: .start, on: .end)
+      case vertical => y = follow(offset.y, sides, back: .top, on: .bottom)
+      case _ {}
+    }
+  }
+
+  /// The side that it moves to. `none` if it isn't allowed to go there.
+  func side(sides: List<Side>) -> Side? {
+    let side: Side = match axis {
+      case none => return none
+      case horizontal => if x > 0px { .end } else { .start }
+      case _ => if y > 0px { .bottom } else { .top }
+    }
+    return if sides.contains(side) { side } else { none }
+  }
+
+  /// Whether it leaves when it is let go now, `time` after it was touched. Otherwise it goes back.
+  func leaves(sides: List<Side>, time: Duration) -> bool {
+    let amount = max(x.abs(), y.abs())
+    let quick = amount > click_distance && amount > enough_speed * (time / 1s)
+    return side(sides) != none && (quick || amount >= threshold)
+  }
+}
+
+/// The ways a toast can go when nobody says: towards the edges of the window that it is next to.
+export func usual_sides(position: Position) -> List<Side> = match position {
+  case top_start => [.top, .start]
+  case top_center => [.top]
+  case top_end => [.top, .end]
+  case bottom_start => [.bottom, .start]
+  case bottom_center => [.bottom]
+  case bottom_end => [.bottom, .end]
+}
+
+func follow(delta: px, sides: List<Side>, back: Side, on: Side) -> px {
+  let backwards = sides.contains(back)
+  let onwards = sides.contains(on)
+  if !backwards && !onwards { return 0px }
+  if (backwards && delta < 0px) || (onwards && delta > 0px) { return delta }
+  return delta / (1.5 + delta.abs() / 20px)
+}
+
+const corner: List<Side> = [.bottom, .end]
+
+/// A pointer that goes through all of these places.
+func swiped(sides: List<Side>, path: List<Point>) -> Swipe {
+  var swipe = Swipe()
+  for at in path { swipe.move(at, sides) }
+  return swipe
+}
+
+test "toast is removed after swiping down" {
+  let swipe = swiped(corner, [Point(0px, 5px), Point(2px, 60px)])
+  expect swipe == Swipe(.vertical, y: 60px)
+  expect swipe.side(corner) == .bottom
+  expect swipe.leaves(corner, time: 2s)
+}
+
+test "toast is removed after swiping up" {
+  let sides = usual_sides(.top_center)
+  let swipe = swiped(sides, [Point(0px, -50px)])
+  expect swipe.side(sides) == .top
+  expect swipe.leaves(sides, time: 2s)
+}
+
+test "a slow swipe leaves only from 45 px on" {
+  expect !swiped(corner, [Point(44.9px, 0px)]).leaves(corner, time: 1s)
+  expect swiped(corner, [Point(45px, 0px)]).leaves(corner, time: 1s)
+}
+
+test "a quick swipe leaves earlier" {
+  let swipe = swiped(corner, [Point(12px, 0px)])
+  expect swipe.leaves(corner, time: 100ms)
+  expect !swipe.leaves(corner, time: 110ms)
+}
+
+test "a finger that slips on a button doesn't throw the toast away" {
+  expect !swiped(corner, [Point(8px, 0px)]).leaves(corner, time: 20ms)
+  expect !swiped(corner, [Point(10px, 0px)]).leaves(corner, time: 0ms)
+  expect swiped(corner, [Point(11px, 0px)]).leaves(corner, time: 20ms)
+}
+
+test "the axis stays as it was at the first pixel" {
+  let swipe = swiped(corner, [Point(1px, 1px), Point(3px, 1px), Point(4px, 80px)])
+  expect swipe == Swipe(.horizontal, x: 4px)
+}
+
+test "one pixel doesn't say which way it goes" {
+  expect swiped(corner, [Point(1px, -1px)]) == Swipe()
+  expect swiped(corner, [Point(-1px, 1px)]).side(corner) == none
+}
+
+test "the other way it follows less and less" {
+  let near = swiped(corner, [Point(-10px, 0px)]).x
+  let far = swiped(corner, [Point(-100px, 0px)]).x
+  expect near == -5px
+  expect (far + 15.3846px).abs() < 0.001px
+}
+
+test "toast is not removed when swiped in a direction that is not allowed" {
+  let swipe = swiped(corner, [Point(0px, -400px)])
+  expect swipe.y < 0px
+  expect swipe.side(corner) == none
+  expect !swipe.leaves(corner, time: 10ms)
+}
+
+test "toast is removed when swiped in an allowed direction" {
+  let sides: List<Side> = [.top, .end]
+  expect swiped(sides, [Point(80px, 0px)]).leaves(sides, time: 1s)
+  expect !swiped(sides, [Point(-80px, 0px)]).leaves(sides, time: 1s)
+}
+
+test "a toast doesn't move along an axis that has no allowed side" {
+  let swipe = swiped([.top], [Point(200px, 0px)])
+  expect swipe == Swipe(.horizontal)
+  expect !swipe.leaves([.top], time: 0ms)
+}
+
+test "a press without a move doesn't close anything" {
+  expect !Swipe().leaves([.top, .end, .bottom, .start], time: 0ms)
+}

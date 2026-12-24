@@ -1,7 +1,9 @@
 //! Trees that are very deep, very wide, or full of numbers that make no sense.
 
-use mosaic_abi::{Align, Axis, Extent, NodeKind};
-use mosaic_layout::{Edges, Layout, LayoutStyle, Size, Tracks, UNLIMITED};
+use mosaic_abi::{Align, Axis, Extent, NodeKind, Sticky};
+use mosaic_layout::{
+    Edges, Layout, LayoutStyle, Point, Size, Tracks, UNLIMITED, content_size, sticky_shift,
+};
 
 mod common;
 use common::{Arena, Choices, Program, Rng, random_extent, random_style, random_tree};
@@ -203,7 +205,9 @@ fn numbers_that_make_no_sense() {
         };
         let mut arena = random_tree(seed, choices);
         let mut rng = Rng(seed);
-        for node in &mut arena.nodes {
+        let edges = [Sticky::Top, Sticky::End, Sticky::Bottom, Sticky::Start];
+        for (id, node) in arena.nodes.iter_mut().enumerate() {
+            node.style.sticky = edges[id % 4];
             for _ in 0..rng.below(4) {
                 let v = rng.pick(&odd);
                 let extent = match rng.below(4) {
@@ -260,9 +264,31 @@ fn numbers_that_make_no_sense() {
                     node.kind,
                     node.style
                 );
+                let content = content_size(&arena, id as u32);
+                let shift = sticky_shift(&arena, id as u32, Point::new(3.0, 5.0), i % 2 == 1);
+                let all = [content.width, content.height, shift.x, shift.y];
+                assert!(
+                    all.iter().all(|v| v.is_finite()),
+                    "seed {seed}, window {i}, node {id}: content {content:?}, moves by {shift:?}"
+                );
             }
         }
     }
+}
+
+#[test]
+fn an_endless_edge_of_a_scroll_leaves_its_baseline_a_number() {
+    let mut arena = Arena::default();
+    let row = arena.add(None, NodeKind::Row, LayoutStyle::default());
+    let inner = arena.add(Some(row), NodeKind::Row, LayoutStyle::default());
+    let style = LayoutStyle {
+        pad: Edges::all(f32::INFINITY),
+        align_self: Some(Align::Baseline),
+        ..LayoutStyle::default()
+    };
+    let scroll = arena.add(Some(inner), NodeKind::Scroll, style);
+    arena.layout(0, WINDOW, false);
+    assert_eq!(arena.rect(scroll).y, 0.0);
 }
 
 #[test]

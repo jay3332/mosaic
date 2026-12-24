@@ -1,0 +1,216 @@
+//! Daily Sync-ups: an app that keeps and runs daily stand-up meetings.
+
+import fakes.{DeepLink, FakeFiles, FakeSpeech}
+import models.{Id, Meeting, SyncUp, sample_sync_ups}
+import record_meeting.{RecordMeeting}
+import screen.{Screen, leave}
+import store.{closing_time, sync_ups}
+import sync_up_detail.{MeetingView, SyncUpDetail}
+import sync_ups_list.{SyncUpsList}
+
+/// Quiet and neutral, so that the colors of the sync-ups are what stands out.
+theme Calm {
+  look { hue = 265.0  accent_hue = 265.0  tint = 0.5  roundness = 1.3  title_font = "system_rounded" }
+}
+
+app SyncUps {
+  id = "com.example.syncups"
+  title = "Daily Sync-ups"
+  theme = Calm
+  route "/" => SyncUpsList()
+  route "/sync-ups/:id" => DetailScreen(id: route.id)
+  route "/sync-ups/:id/record" => RecordScreen(id: route.id)
+  route "/sync-ups/:id/meetings/:meeting" => MeetingScreen(id: route.id, meeting: route.meeting)
+  route "/*rest" => Missing()
+  window Main(width: 960px, height: 780px, min_width: 320px) {
+    Box(width: .fill, height: .fill) {
+      Router()
+      Toasts()
+    }
+  }
+}
+
+/// Finds the sync-up of an address. A route can only give texts to a screen, and the file may not be loaded yet.
+component WithSyncUp {
+  property id: string
+  property view: (SyncUp) -> View
+  consume sync_ups
+
+  Box(width: .fill, height: .fill) {
+    if let sync_up = sync_ups.find(Id(id)) {
+      view(sync_up)
+    } else if sync_ups.status is .loading {
+      Spinner(label: "Loading", align_self: .center)
+    } else {
+      Missing()
+    }
+  }
+}
+
+component DetailScreen {
+  property id: string
+  consume router
+  consume sync_ups
+
+  WithSyncUp(
+    id: id,
+    view: sync_up => SyncUpDetail(
+      sync_up: sync_up,
+      on change(s) => sync_ups.update(s),
+      on start_meeting => router.push("/sync-ups/$id/record"),
+      on delete {
+        leave("/")
+        sync_ups.remove(sync_up.id)
+      },
+    ),
+  )
+}
+
+component RecordScreen {
+  property id: string
+  consume router
+  consume sync_ups
+
+  WithSyncUp(
+    id: id,
+    view: sync_up => RecordMeeting(
+      sync_up: sync_up,
+      on finish(transcript) {
+        leave("/sync-ups/$id")
+        sync_ups.add_meeting(sync_up.id, transcript)
+      },
+      on discard => leave("/sync-ups/$id"),
+    ),
+  )
+}
+
+component MeetingScreen {
+  property id: string
+  property meeting: string
+
+  WithSyncUp(id: id, view: sync_up => {
+    if let found = sync_up.meetings.find(m => m.id == Id<Meeting>(meeting)) {
+      MeetingView(sync_up: sync_up, meeting: found)
+    } else {
+      Missing()
+    }
+  })
+}
+
+/// For an address that leads nowhere, such as one of a sync-up that was deleted.
+component Missing {
+  Screen(title: "Not found", parent: "/", parent_title: "Daily Sync-ups") {
+    EmptyState(
+      title: "Nothing is here",
+      text: "It may have been deleted, or the file can't be read.",
+      icon: .search,
+    )
+  }
+}
+
+/// The moment at which the tests of the whole app begin.
+const test_time: Instant = Instant(1234567890000.0)
+
+test "testAdd" {
+  let view = render Router()
+  view.find(.button, "Add").click()
+  view.find(.text_field, "Title").type("Engineering")
+  view.find(.text_field, "Name of attendee 1").type("Blob")
+  view.find(.button, "New attendee").click()
+  view.type("Blob Jr.")
+  view.find(.button, "Add").click()
+  expect view.has(.link, "Engineering, 2 attendees, 5 min")
+  expect view.find_all(.link).count == 4
+}
+
+test "testDelete" {
+  let clock = TestClock()
+  let view = render Router() with { clock }
+  view.find(.link, "Design, 6 attendees, 1 min").click()
+  view.find(.button, "Delete").click()
+  expect view.has(.dialog, "Delete?")
+  view.find(.button, "Yes").click()
+  expect view.has(.heading, "Daily Sync-ups")
+  // It is still there while its screen closes.
+  expect view.has(.link, "Design, 6 attendees, 1 min")
+  clock.advance(closing_time)
+  expect !view.has(.link, "Design, 6 attendees, 1 min")
+  expect view.find_all(.link).count == 2
+}
+
+test "testEdit" {
+  let view = render Router()
+  view.find(.link, "Design, 6 attendees, 1 min").click()
+  view.find(.button, "Edit").click()
+  view.find(.text_field, "Title").type("Design & Product")
+  view.find(.button, "Done").click()
+  expect view.has(.heading, "Design & Product")
+  view.find(.button, "Daily Sync-ups").click()
+  expect view.has(.heading, "Daily Sync-ups")
+  expect view.has(.link, "Design & Product, 6 attendees, 1 min")
+}
+
+test "testRecord" {
+  let clock = TestClock(at: test_time)
+  let view = render Router() with { clock, speech: FakeSpeech(says: "Hello world!") }
+  view.find(.link, "Design, 6 attendees, 1 min").click()
+  view.find(.button, "Start Meeting").click()
+  clock.advance(0s)
+  view.find(.button, "End meeting").click()
+  expect view.has(.dialog, "End meeting?")
+  view.find(.button, "Save and end").click()
+  clock.advance(closing_time)
+  expect view.has(.heading, "Design")
+  expect view.has(.link, "February 13, 2009, 11:31 PM")
+  view.find(.button, "Daily Sync-ups").click()
+  view.find(.link, "Design, 6 attendees, 1 min").click()
+  view.find(.link, "February 13, 2009, 11:31 PM").click()
+  expect view.text.contains("Hello world!")
+}
+
+test "testRecord_Discard" {
+  let clock = TestClock(at: test_time)
+  let view = render Router() with { clock, speech: FakeSpeech(says: "Hello world!") }
+  view.find(.link, "Design, 6 attendees, 1 min").click()
+  view.find(.button, "Start Meeting").click()
+  view.find(.button, "End meeting").click()
+  view.find(.button, "Discard").click()
+  clock.advance(closing_time)
+  expect view.has(.heading, "Design")
+  expect !view.has(.link, "February 13, 2009, 11:31 PM")
+}
+
+test "a meeting opened by a link goes back to its sync-up" {
+  let files = FakeFiles(texts: ["sync-ups.json": json.encode(sample_sync_ups(test_time))])
+  let router = DeepLink(places: ["/sync-ups/design/meetings/first"])
+  let view = render Router() with { files, router }
+  expect view.text.contains("Lorem ipsum")
+  view.find(.button, "Design").click()
+  expect view.has(.button, "Start Meeting")
+  view.find(.button, "Daily Sync-ups").click()
+  expect view.has(.heading, "Daily Sync-ups")
+}
+
+test "a link to something that was deleted" {
+  let view = render Router() with { router: DeepLink(places: ["/sync-ups/nobody"]) }
+  expect view.text.contains("Nothing is here")
+}
+
+test "Deep link record flow" {
+  let files = FakeFiles(texts: ["sync-ups.json": json.encode([SyncUp.mock(test_time)])])
+  let router = DeepLink(places: ["/", "/sync-ups/design", "/sync-ups/design/record"])
+  let view = render Router() with { files, router }
+  expect view.text.contains("Blob") && view.text.contains("Speaker 1 of 6")
+  view.find(.button, "End meeting").click()
+  view.find(.button, "Discard").click()
+  expect view.has(.button, "Start Meeting")
+  expect router.history == ["/", "/sync-ups/design"]
+}
+
+test "a meeting that a link has opened ends at its sync-up, and not where people were before" {
+  let router = DeepLink(places: ["/", "/sync-ups/design/record"])
+  let view = render Router() with { router }
+  view.find(.button, "End meeting").click()
+  view.find(.button, "Discard").click()
+  expect router.history == ["/", "/sync-ups/design"]
+}

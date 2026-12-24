@@ -327,8 +327,8 @@ impl Platform for Player {
 
 /// A picture from its pixels and its size in px.
 pub(super) fn picture(width: u32, height: u32, size: Size, bytes: &[u8]) -> Option<Picture> {
-    let pixels = bytes.chunks_exact(4);
-    let pixels = pixels.map(|p| u32::from_ne_bytes([p[0], p[1], p[2], p[3]]));
+    let pixels = bytes.as_chunks::<4>().0.iter();
+    let pixels = pixels.map(|p| u32::from_ne_bytes(*p));
     let mut picture = Picture::new(Pixels::new(Pixmap::from_pixels(
         width,
         height,

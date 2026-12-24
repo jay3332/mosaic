@@ -1,0 +1,201 @@
+//! Which toasts there are and were. Only values: `state.mos` adds the time and the callbacks.
+
+import toast.{Action, Toast}
+
+/// Toasts that are gone are kept up to this number. More would hold on to what they show for ever.
+const history_limit = 100
+
+/// How far a toast has got.
+export enum Phase {
+  case open
+  /// Dismissed, but still on the screen until the next frame. Showing its id again takes this back.
+  case closing
+  case gone
+}
+
+/// One life of a toast.
+export struct Entry {
+  /// New for each life. A toast that is made again under its old id starts from nothing, with a motion of its own.
+  key: int
+  /// Counts the changes. Each one gives the toast its time again.
+  version: int = 0
+  phase: Phase = .open
+  toast: Toast
+}
+
+export struct Store {
+  /// The oldest first.
+  entries: List<Entry> = []
+  next_id: int = 1
+  next_key: int = 1
+
+  /// Those that nobody has dismissed.
+  computed active: List<Toast> = entries.filter(e => e.phase is .open).map(e => e.toast)
+  /// What is on the screen, the newest first.
+  computed shown: List<Entry> = entries.filter(e => !(e.phase is .gone)).reversed()
+
+  /// Makes a toast, or changes the one with this id if it is still there. Gives its id.
+  mutating func put(id: string?, change: (Toast) -> Toast) -> string {
+    let name = if let given = id, given != "" { given } else { fresh_id() }
+    if let at = entries.find_index(e => e.toast.id == name && !(e.phase is .gone)) {
+      let old = entries[at]
+      entries[at] = old.with(version: old.version + 1, phase: .open, toast: change(old.toast).with(id: name))
+    } else {
+      // An old toast with this id has nothing to do with the new one, so nothing of it may be left.
+      entries.remove_where(e => e.toast.id == name)
+      entries.push(Entry(key: next_key, toast: change(Toast(id: name)).with(id: name)))
+      next_key += 1
+      trim()
+    }
+    return name
+  }
+
+  /// Marks a toast that is about to go. Says whether there was one.
+  mutating func start_closing(id: string) -> bool {
+    let at = entries.find_index(e => e.toast.id == id && e.phase is .open) else { return false }
+    entries[at].phase = .closing
+    return true
+  }
+
+  /// Takes a toast away and gives it, unless it is gone already.
+  mutating func remove(id: string) -> Toast? {
+    let at = entries.find_index(e => e.toast.id == id && !(e.phase is .gone)) else { return none }
+    entries[at].phase = .gone
+    let toast = entries[at].toast
+    trim()
+    return toast
+  }
+
+  func is_closing(id: string) -> bool = entries.any(e => e.toast.id == id && e.phase is .closing)
+
+  mutating func fresh_id() -> string {
+    let id = "#$next_id"
+    next_id += 1
+    return id
+  }
+
+  /// Forgets the oldest that are gone, never one that is on the screen.
+  mutating func trim() {
+    var spare = entries.count - history_limit
+    while spare > 0 {
+      let at = entries.find_index(e => e.phase is .gone) else { return }
+      entries.remove(at)
+      spare -= 1
+    }
+  }
+}
+
+func ids(toasts: List<Toast>) -> List<string> = toasts.map(t => t.id)
+func on_screen(store: Store) -> List<string> = store.shown.map(e => e.toast.id)
+
+test "toasts without an id get the next one, and new ones come first" {
+  var store = Store()
+  expect store.put(none, t => t.with(title: "a")) == "#1"
+  expect store.put("", t => t.with(title: "b")) == "#2"
+  expect store.put("mine", t => t) == "mine"
+  expect store.put(none, t => t) == "#3"
+  expect on_screen(store) == ["#3", "mine", "#2", "#1"]
+  expect ids(store.active) == ["#1", "#2", "mine", "#3"]
+}
+
+test "an id can be any text but an empty one" {
+  var store = Store()
+  for id in [" ", "é", "東京 🍞", "🍞"] {
+    let given = store.put(id, t => t)
+    expect given == id
+  }
+  expect on_screen(store) == ["🍞", "東京 🍞", "é", " "]
+}
+
+test "nobody can change the id of a toast" {
+  var store = Store()
+  let id = store.put("a", t => t.with(id: "b"))
+  store.put(id, t => t.with(id: "c"))
+  expect on_screen(store) == ["a"]
+}
+
+test "an update keeps the place of the toast, and all that it doesn't mention" {
+  var store = Store()
+  store.put("a", t => t.with(title: "Loading", kind: .loading, description: "A moment"))
+  store.put("b", t => t)
+  store.put("a", t => t.with(title: "Done", kind: .success))
+  expect on_screen(store) == ["b", "a"]
+  let entry = store.shown[1]
+  expect entry.toast.title == "Done" && entry.toast.description == "A moment"
+  expect entry.version == 1 && entry.key == 1
+}
+
+test "a dismissed toast stays on the screen until it is removed" {
+  var store = Store()
+  store.put("a", t => t)
+  expect store.start_closing("a")
+  expect store.active.is_empty
+  expect on_screen(store) == ["a"]
+  expect store.remove("a")?.id == "a"
+  expect on_screen(store) == []
+}
+
+test "a toast can be dismissed only once" {
+  var store = Store()
+  store.put("a", t => t)
+  expect store.start_closing("a")
+  expect !store.start_closing("a")
+  expect store.remove("a") != none
+  expect store.remove("a") == none
+  expect !store.start_closing("a")
+  expect !store.start_closing("nobody")
+  expect store.remove("nobody") == none
+}
+
+test "recreating a toast right after dismissing it keeps the new toast on screen" {
+  var store = Store()
+  store.put("a", t => t.with(title: "First"))
+  store.start_closing("a")
+  store.put("a", t => t.with(title: "Second"))
+  expect !store.is_closing("a")
+  expect store.shown.map(e => (e.key, e.toast.title)) == [(1, "Second")]
+}
+
+test "a toast created with a reused id does not inherit the props of the dismissed one" {
+  var store = Store()
+  store.put("a", t => t.with(description: "Old", action: Action("Undo"), dismissible: false))
+  store.put("b", t => t)
+  store.remove("a")
+  store.put("a", t => t.with(title: "New"))
+  let entry = store.shown[0]
+  expect entry.toast.title == "New" && entry.toast.description == none
+  expect entry.toast.action == none && entry.toast.dismissible
+  expect entry.key == 3 && entry.version == 0
+  expect on_screen(store) == ["a", "b"]
+}
+
+test "dismissed toasts do not pile up in the history" {
+  var store = Store()
+  for i in 1..120 {
+    store.put("t$i", t => t)
+    store.remove("t$i")
+  }
+  expect store.entries.count == 100
+  expect store.entries[0].toast.id == "t21"
+}
+
+test "the history never drops a toast that is on the screen" {
+  var store = Store()
+  for i in 1..110 { store.put("t$i", t => t) }
+  expect store.entries.count == 110
+  store.remove("t50")
+  store.start_closing("t51")
+  store.put("last", t => t)
+  expect store.entries.count == 110
+  expect on_screen(store).contains("t51") && !on_screen(store).contains("t50")
+  expect store.entries.find(e => e.toast.id == "t50") == none
+}
+
+test "using an id of the history again leaves one toast in it" {
+  var store = Store()
+  for i in 1..3 {
+    store.put("a", t => t.with(title: "$i"))
+    store.remove("a")
+  }
+  expect store.entries.map(e => e.toast.title) == ["3"]
+}
