@@ -147,11 +147,11 @@ impl<'a> Clone<'a> {
         run(&mut command, Some((&self.folder, MOST_DOWNLOADED))).map(drop)
     }
 
-    /// Lists the files of a commit.
+    /// Lists the files of a commit. `-t` names the folders, too, so that they can be counted.
     pub fn list(&self, commit: &str) -> Get<Vec<Entry>> {
         let mut child = self
             .git()
-            .args(["ls-tree", "-r", "-l", "-z", "--full-tree", commit])
+            .args(["ls-tree", "-r", "-t", "-l", "-z", "--full-tree", commit])
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
             .spawn()

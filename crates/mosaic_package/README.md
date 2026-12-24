@@ -43,6 +43,7 @@ The project that is built can be a stranger's, too: its `.git/config` could name
 | Limit | |
 |---|---|
 | Files in a version | 20,000 |
+| Files and folders in a commit, with those that are left out | 80,000 |
 | All files together | 256 MiB |
 | Length of a path | 160 bytes |
 | What is downloaded | 512 MiB |

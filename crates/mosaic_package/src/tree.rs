@@ -7,6 +7,8 @@ use std::collections::HashMap;
 
 /// The most files that a version can have.
 pub(crate) const MOST_FILES: usize = 20_000;
+/// The most files and folders that a commit can have, with everything that is left out.
+pub(crate) const MOST_ENTRIES: usize = 80_000;
 /// The most bytes that the files of a version can have together.
 pub(crate) const MOST_BYTES: u64 = 256 << 20;
 /// The most bytes in the path of a file. Some programs on Windows can't open paths with more than 260 characters, and
@@ -27,14 +29,21 @@ pub(crate) struct Entry {
 #[derive(Default)]
 pub(crate) struct Tree {
     pub files: Vec<Entry>,
+    /// How many lines there were.
+    entries: usize,
     bytes: u64,
     /// How each path and each folder on the way is written, by its form in lower case.
     spellings: HashMap<String, String>,
 }
 
 impl Tree {
-    /// Adds a line of `git ls-tree -r -l -z`, or says why the version can't be used.
+    /// Adds a line of `git ls-tree -r -t -l -z`, or says why the version can't be used.
     pub fn add(&mut self, line: &[u8]) -> Result<(), String> {
+        // Listing takes time even for what nobody gets, and a small repository can have it a billion times.
+        self.entries += 1;
+        if self.entries > MOST_ENTRIES {
+            return Err(format!("it has more than {MOST_ENTRIES} files and folders"));
+        }
         let unreadable = || "`git` lists its files in a way that can't be read".to_owned();
         let tab = line.iter().position(|byte| *byte == b'\t');
         let (about, path) = line.split_at(tab.ok_or_else(unreadable)?);
