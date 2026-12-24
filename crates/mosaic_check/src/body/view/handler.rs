@@ -208,7 +208,12 @@ impl<'a> Body<'_, 'a> {
         if code.ty == TypeTable::NEVER {
             return self.sequence(stmts, Some(code), span);
         }
-        self.answer_is_returned(ast, &code, returns);
+        // A statement after `=>`, such as `open = true`, has no answer and isn't a place to forget one.
+        let is_statement = ast.arrow
+            && matches!(&ast.body.stmts[..], [only] if !matches!(only.kind, ast::StmtKind::Expr(_)));
+        if !is_statement {
+            self.answer_is_returned(ast, &code, returns);
+        }
         stmts.push(Stmt {
             kind: StmtKind::Expr(code),
             span,

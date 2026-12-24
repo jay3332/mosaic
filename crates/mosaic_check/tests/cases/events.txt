@@ -204,8 +204,6 @@ component Page {
     Box(on key { await save() })
   }
 }
->> function.missing_return 10:12 `key`: this never says whether it has used the key, so the key also goes to the views around
->>   note: write `return true` where the key is used, and `return false` where it isn't
 >> warning name.unused 12:16 `k`: nothing uses the parameter `k`
 >>   fix (certain): use `_` where a value isn't needed: 12:16 `k` -> `_`
 
@@ -241,6 +239,7 @@ component Page {
     Box(on key(k) { if k.is(.escape) { return true }; if open { pressed(k) } else { close(); false } }) { "" }
     Box(on key(k) { if k.is(.escape) { close() } }) { "" }
     Box(on key { mode = .busy; return }) { "" }
+    Box(on key => open = true) { "" }
     Box(on key(k) { if k.is(.escape) { return true } }) { "" }
   }
 }
