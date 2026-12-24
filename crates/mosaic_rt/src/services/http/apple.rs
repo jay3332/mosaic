@@ -109,6 +109,12 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
                 request.addValue_forHTTPHeaderField(&value, &name);
             }
             if !call.body.is_empty() {
+                let name = NSString::from_str("Content-Type");
+                if request.valueForHTTPHeaderField(&name).is_none() {
+                    // The system would say that it is a form, and can't be told to say nothing. This is what browsers say about a text.
+                    let text = NSString::from_str("text/plain;charset=UTF-8");
+                    request.setValue_forHTTPHeaderField(Some(&text), &name);
+                }
                 request.setHTTPBody(Some(&NSData::with_bytes(&call.body)));
             }
             // Without cookies and files of others.
