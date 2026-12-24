@@ -177,6 +177,69 @@ fn toml_mistakes() {
     assert_eq!(plain_table(&table), "{a: 1, d: {e: 1}}");
 }
 
+/// Editors and other programs refuse these files, so they are mistakes here too. Most are like ones in the tests of the
+/// format, <https://github.com/toml-lang/toml-test>.
+#[test]
+fn toml_that_others_refuse() {
+    let texts = [
+        "a = \"x\u{1}\"",
+        "a = 'x\u{7f}'",
+        "a = \"\"\"x\u{0}\"\"\"",
+        "a = '''x\ry'''",
+        "a = 1 # \u{8}",
+        "a = 1\rb = 2",
+        "\ra = 1",
+    ];
+    let tables = [
+        // A table in braces is complete.
+        "a = { b = 1 }\n[a.c]",
+        "a = { b = 1 }\na.c = 2",
+        "a.b = { c = 1 }\n[a.b.d]",
+        "a = { b = { c = 1 }, b.d = 2 }",
+        "a = [{ b = 1 }]\n[a.c]",
+        // One that keys with dots have made has all its keys there, and so has one with a header.
+        "a.b = 1\n[a]",
+        "[a]\nb.c = 1\n[a.b]",
+        "[a.b]\nc = 1\n[a]\nb.d = 2",
+        // A list in brackets is complete.
+        "a = []\n[[a]]",
+        "a = [{ b = 1 }]\n[[a]]",
+    ];
+    let numbers = [
+        "a = 1_e2", "a = 1e_2", "a = 1_.5", "a = 0b_1", "a = 0x_f", "a = 1__0", "a = 1_",
+        "a = 0b12",
+    ];
+    let strings = [r#"a = """x"""""""#, "a = '''x''''''", r#"a = """x\ y""""#];
+    for text in [&texts[..], &tables, &numbers, &strings].concat() {
+        let (_, errors) = toml::read(FILE, text);
+        assert_eq!(errors.len(), 1, "{text:?}: {errors:?}");
+        show(text, &errors[0]);
+    }
+    // These look similar, and are right.
+    for (text, expected) in [
+        ("a.b = 1\n[a.c]\nd = 2", "{a: {b: 1, c: {d: 2}}}"),
+        (
+            "[a.b.c]\n[a.b]\nd = 1\n[a]\ne.f = 1",
+            "{a: {b: {c: {}, d: 1}, e: {f: 1}}}",
+        ),
+        ("a = 0xf_f\nb = 1_0.0_1e0_1", "{a: 255, b: 100.1}"),
+        (
+            "a = \"\"\"x\"\"\"\"\"\nb = ''''x''''",
+            "{a: \"x\\\"\\\"\", b: \"'x'\"}",
+        ),
+        // Only blanks, tabs and line breaks go away after the backslash.
+        (
+            "a = \"\"\"x\\ \t\r\n\n \u{3000}y\"\"\"",
+            "{a: \"x\u{3000}y\"}",
+        ),
+    ] {
+        let (table, errors) = toml::read(FILE, text);
+        assert_eq!(errors, [], "{text}");
+        let found: String = plain_table(&table).replace("\\u{3000}", "\u{3000}");
+        assert_eq!(found, expected, "{text}");
+    }
+}
+
 /// The language server reads in a thread with a small stack, and nothing catches the end of it.
 #[test]
 fn toml_has_an_end() {

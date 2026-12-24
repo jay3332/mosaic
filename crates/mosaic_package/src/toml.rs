@@ -46,10 +46,24 @@ pub enum Kind {
 pub struct Table {
     /// The entries.
     pub entries: Vec<Entry>,
-    /// Whether nothing can be added: it is an inline table, or its header was there.
-    closed: bool,
+    /// What has made it, which says what can be added.
+    by: By,
     /// Where each key is among the entries, if there are many.
     places: BTreeMap<String, usize>,
+}
+
+/// What has made a table.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+enum By {
+    /// The header of a table inside of it: `a` in `[a.b]`. It can still get a header or keys.
+    #[default]
+    Inner,
+    /// `[a]` or `[[a]]`: other headers can add tables to it.
+    Header,
+    /// The keys: `a` in `a.b = 1`. Others like this can add to it, and headers can add tables.
+    Keys,
+    /// `{ … }`, to which nothing can be added.
+    Braces,
 }
 
 /// A key with its value.
@@ -136,6 +150,9 @@ pub fn read(file: FileId, text: &str) -> (Table, Vec<Diagnostic>) {
         errors: Vec::new(),
     };
     let table = reader.document();
+    if reader.errors.is_empty() {
+        reader.control_character();
+    }
     let mut errors = reader.errors;
     if !errors.is_empty()
         && let Some(line) = merged(text)
@@ -217,7 +234,7 @@ impl Reader<'_> {
                     let Some(header) = &header else {
                         return Ok(());
                     };
-                    let table = self.open(&mut root, header, true)?;
+                    let table = self.open(&mut root, header, By::Header)?;
                     self.insert(table, path, value)
                 })
             };
@@ -249,12 +266,12 @@ impl Reader<'_> {
         let Some(((last, last_span), outer)) = path.split_last() else {
             return Err(Lost);
         };
-        let outer = self.open(root, outer, true)?;
+        let outer = self.open(root, outer, By::Header)?;
         let Some(place) = outer.place(last) else {
             let table = Value {
                 span,
                 kind: Kind::Table(Table {
-                    closed: !is_list,
+                    by: By::Header,
                     ..Table::default()
                 }),
             };
@@ -277,16 +294,19 @@ impl Reader<'_> {
         let first = entry.span;
         match &mut entry.value.kind {
             // `[[package]]` again.
-            Kind::Array(items) if is_list && items.iter().all(|item| item.as_table().is_some()) => {
+            Kind::Array(items) if is_list && has_headers(items) => {
                 items.push(Value {
                     span,
-                    kind: Kind::Table(Table::default()),
+                    kind: Kind::Table(Table {
+                        by: By::Header,
+                        ..Table::default()
+                    }),
                 });
                 Ok(path)
             }
             // `[a]` after `[a.b]`.
-            Kind::Table(table) if !is_list && !table.closed => {
-                table.closed = true;
+            Kind::Table(table) if !is_list && table.by == By::Inner => {
+                table.by = By::Header;
                 entry.value.span = span;
                 Ok(path)
             }
@@ -317,13 +337,13 @@ impl Reader<'_> {
         Ok((path, value))
     }
 
-    /// Finds the table at a path, and makes the tables on the way that aren't there. With `through_lists`, a list of
-    /// tables stands for the last of them.
+    /// Finds the table at a path for a header or for keys with dots, and makes the tables on the way that aren't there. In
+    /// a header, a list of tables stands for the last of them.
     fn open<'t>(
         &mut self,
         root: &'t mut Table,
         path: &[(String, Span)],
-        through_lists: bool,
+        by: By,
     ) -> Read<&'t mut Table> {
         let mut table = root;
         for (key, span) in path {
@@ -341,14 +361,25 @@ impl Reader<'_> {
             let entry = &mut table.entries[place];
             let first = entry.span;
             table = match &mut entry.value.kind {
-                Kind::Table(table) => table,
-                Kind::Array(items) if through_lists => match items.last_mut() {
-                    Some(Value {
-                        kind: Kind::Table(table),
-                        ..
-                    }) => table,
-                    _ => return self.twice(key, *span, first),
-                },
+                Kind::Table(table) => {
+                    let is_open = match by {
+                        By::Header => table.by != By::Braces,
+                        _ => matches!(table.by, By::Inner | By::Keys),
+                    };
+                    if !is_open {
+                        return self.twice(key, *span, first);
+                    }
+                    if by == By::Keys {
+                        table.by = By::Keys;
+                    }
+                    table
+                }
+                Kind::Array(items) if by == By::Header && has_headers(items) => {
+                    match items.last_mut().map(|item| &mut item.kind) {
+                        Some(Kind::Table(table)) => table,
+                        _ => return self.twice(key, *span, first),
+                    }
+                }
                 _ => return self.twice(key, *span, first),
             };
         }
@@ -359,7 +390,7 @@ impl Reader<'_> {
         let Some(((key, span), outer)) = path.split_last() else {
             return Err(Lost);
         };
-        let table = self.open(table, outer, false)?;
+        let table = self.open(table, outer, By::Keys)?;
         if let Some(place) = table.place(key) {
             let first = table.entries[place].span;
             return self.twice(key, *span, first);
@@ -579,9 +610,11 @@ impl Reader<'_> {
             if self.rest().starts_with(quotes) {
                 self.at += 3;
                 // One or two more quotes belong to the text.
-                while text.len() < self.at && self.rest().starts_with(&quotes[..1]) {
-                    text.push_str(&quotes[..1]);
-                    self.at += 1;
+                for _ in 0..2 {
+                    if self.rest().starts_with(&quotes[..1]) {
+                        text.push_str(&quotes[..1]);
+                        self.at += 1;
+                    }
                 }
                 return Ok(text);
             }
@@ -606,12 +639,16 @@ impl Reader<'_> {
             Some('\\') => return push(text, '\\'),
             Some('u') => 4,
             Some('U') => 8,
-            Some(c) if long && c.is_whitespace() => {
-                // At the end of a line: the break and all white space after it are left out.
-                self.at = start + 1;
-                let blank = self.rest().trim_start();
-                self.at = self.text.len() - blank.len();
-                return Ok(());
+            Some(' ' | '\t' | '\r' | '\n') if long => {
+                // At the end of a line: the break and all that is blank after it are left out.
+                let rest = &self.text[start + 1..];
+                let text = rest.trim_start_matches([' ', '\t', '\r', '\n']);
+                let blank = &rest[..rest.len() - text.len()];
+                if blank.contains('\n') {
+                    self.at = start + 1 + blank.len();
+                    return Ok(());
+                }
+                0
             }
             _ => 0,
         };
@@ -701,6 +738,23 @@ impl Reader<'_> {
 
     // Errors.
 
+    /// The first character that can't be in a file at all, in strings and comments either.
+    fn control_character(&mut self) {
+        let found = self.text.char_indices().find(|&(at, c)| match c {
+            '\t' | '\n' => false,
+            '\r' => !self.text[at + 1..].starts_with('\n'),
+            _ => c.is_ascii_control(),
+        });
+        if let Some((at, c)) = found {
+            let code = u32::from(c);
+            let span = self.span(at, at + 1);
+            let message = format!("the control character U+{code:04X} can't be in this file");
+            let error = Diagnostic::error(CODE, span, message)
+                .note(format!("In a string between `\"`, it is `\\u{code:04X}`."));
+            self.errors.push(error);
+        }
+    }
+
     fn span(&self, start: usize, end: usize) -> Span {
         Span::new(self.file, start as u32, end as u32)
     }
@@ -729,9 +783,15 @@ fn push(text: &mut String, c: char) -> Read<()> {
     Ok(())
 }
 
-/// Inline tables can't be added to.
+/// Whether these are tables such as `[[package]]`. A list in brackets has none, or tables in braces.
+fn has_headers(items: &[Value]) -> bool {
+    let last = items.last().and_then(Value::as_table);
+    last.is_some_and(|table| table.by == By::Header)
+}
+
+/// For a table in braces, and those in it that keys with dots have made.
 fn close(table: &mut Table) {
-    table.closed = true;
+    table.by = By::Braces;
     for entry in &mut table.entries {
         if let Kind::Table(table) = &mut entry.value.kind {
             close(table);
@@ -740,25 +800,16 @@ fn close(table: &mut Table) {
 }
 
 fn number(word: &str) -> Option<Kind> {
-    // `_` stands between digits.
-    let digits_around = |at: usize| {
-        let bytes = word.as_bytes();
-        at > 0
-            && bytes[at - 1].is_ascii_hexdigit()
-            && bytes.get(at + 1).is_some_and(u8::is_ascii_hexdigit)
-    };
-    if word.match_indices('_').any(|(at, _)| !digits_around(at)) {
-        return None;
-    }
-    let plain = word.replace('_', "");
     for (prefix, radix) in [("0x", 16), ("0o", 8), ("0b", 2)] {
-        if let Some(digits) = plain.strip_prefix(prefix) {
+        if let Some(digits) = word.strip_prefix(prefix) {
+            let digits = without_marks(digits, radix)?;
             let digits = Some(digits).filter(|digits| !digits.starts_with(['+', '-']));
             return digits
-                .and_then(|digits| i64::from_str_radix(digits, radix).ok())
+                .and_then(|digits| i64::from_str_radix(&digits, radix).ok())
                 .map(Kind::Int);
         }
     }
+    let plain = without_marks(word, 10)?;
     let unsigned = plain.strip_prefix(['+', '-']).unwrap_or(&plain);
     match unsigned {
         "inf" if plain.starts_with('-') => return Some(Kind::Float(f64::NEG_INFINITY)),
@@ -785,4 +836,14 @@ fn number(word: &str) -> Option<Kind> {
         return None;
     }
     plain.parse().ok().map(Kind::Float)
+}
+
+/// Digits without `_`, which can only stand between two of them.
+fn without_marks(digits: &str, radix: u32) -> Option<String> {
+    let parts: Vec<&str> = digits.split('_').collect();
+    let is_digit = |c: char| c.is_digit(radix);
+    let is_right = parts
+        .windows(2)
+        .all(|pair| pair[0].ends_with(is_digit) && pair[1].starts_with(is_digit));
+    is_right.then(|| parts.concat())
 }
