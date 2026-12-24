@@ -1,6 +1,6 @@
 # Programs translated to Mosaic
-Status: ready
-Updated: 2026-12-24 23:09 UTC
+Status: working
+Updated: 2026-12-24 23:19 UTC
 Paths: as on the board: `examples/ports/` and `skills/mosaic-port/`, and in a commit of its own `skills/mosaic/`
 
 On [the sixth machine](machine-6.md).
@@ -62,6 +62,7 @@ Left out after looking: `jira_clone`, whose license file names somebody else as 
 ## For others
 
 - `skills/mosaic/` has a commit of its own with eighteen sentences, in the files about state, layout, input, style, language and testing. One sentence there was wrong: menus don't take the focus (37).
+- `editors/tree-sitter-mosaic` has a commit of its own: its grammar knew `1..9` as a pattern, but not `'a'..'f'`, which `kilo` uses and the specification allows. With a test in its corpus, and `src/` made again by `tree-sitter` 0.27.3. All files of the repository parse, and its other tests pass.
 - `style.md` of the skill still shows `theme: Orchard.dark`, which doesn't exist (7). I left it, because chapter 10 promises it.
 - The old branches `local/machine-6` and later this one can't be deleted from here: the proxy of this container refuses it. Please delete them.
 
