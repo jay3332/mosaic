@@ -9,21 +9,26 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: 0
   RUSTFLAGS: -D warnings
+  # The parts that are finished. The others join as they are, until this can be `--workspace`.
+  PARTS: -p mosaic_base -p mosaic_abi -p mosaic_ir -p mosaic_layout -p mosaic_text -p mosaic_paint -p mosaic_image -p mosaic_solver -p mosaic_shell
 
 jobs:
-  check:
+  lint:
     name: Format and lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - run: rustup component add clippy rustfmt
       - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --all --check
-      - run: cargo clippy --workspace --all-targets
+      - run: cargo fmt $PARTS --check
+      - run: cargo clippy $PARTS --all-targets
 
   test:
     name: Test on ${{ matrix.os }}
@@ -32,7 +37,75 @@ jobs:
       matrix:
         os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --workspace
+      # What the tests of windows and accessibility need. Without these programs they are skipped.
+      - if: matrix.os == 'ubuntu-latest'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils \
+            sway swaybg grim labwc weston wl-clipboard dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n
+      - run: cargo test $PARTS --no-fail-fast
+
+  c-runtime:
+    name: C runtime on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 crates/mosaic_c/runtime/tests/run.py
+
+  c-runtime-msvc:
+    name: C runtime with MSVC
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ilammy/msvc-dev-cmd@v1
+      - shell: cmd
+        working-directory: crates/mosaic_c/runtime
+        run: |
+          cl /nologo /std:c11 /W3 /O2 /Iinclude /Itests /Feorder.exe tests\order.c tests\fake_scene.c src\*.c || exit /b 1
+          order.exe
+
+  js-runtime:
+    name: Browser runtime
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      # The bundler comes from the benchmarks, the browser from Playwright.
+      - run: npm ci
+        working-directory: bench/web
+      - run: npm install --no-save --prefix crates/mosaic_js playwright && npx --prefix crates/mosaic_js playwright install --with-deps chromium
+      - run: node crates/mosaic_js/runtime/tests/run.mjs
+
+  editors:
+    name: Editors
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: editors/package-lock.json
+      - run: npm ci && npm run build && npm test
+        working-directory: editors
+
+  specification:
+    name: Specification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: pip install typst
+      - run: make -C spec check
