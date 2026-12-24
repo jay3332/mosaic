@@ -49,6 +49,7 @@ export component Main {
 
   computed found = matching(shelf.notes, query, tag)
   computed note: Note? = if let id = chosen { shelf.find(id) } else { none }
+  computed wide = self.width >= 760px
 
   func add() {
     chosen = shelf.add()
@@ -114,7 +115,8 @@ export component Main {
       let list = NoteList(
         notes: found,
         chosen: chosen,
-        query: bind query,
+        query: query,
+        search: SearchField(id: "search", label: "Search notes", value: bind query),
         tag: bind tag,
         on choose(id) => chosen = id,
         on add => add(),
@@ -122,12 +124,13 @@ export component Main {
       )
       let editor = EditorPane(
         note: note,
+        alone: !wide,
         pane: bind pane,
         on add => add(),
         on remove(n) => remove(n),
         on back => chosen = none,
       )
-      if self.width >= 760px {
+      if wide {
         SplitPane(size: 300px, least: 220px, greatest: 460px, first: list, second: editor)
       } else if note == none {
         list
@@ -146,9 +149,10 @@ component NoteList {
   property notes: List<Note>
   property chosen: string?
   property query: string
+  /// From outside, so that the shortcut there finds it.
+  property search: View
   property tag: string?
   event choose(id: string)
-  event query_change(query: string)
   event tag_change(tag: string?)
   event add()
   event step(by: int)
@@ -169,12 +173,12 @@ component NoteList {
         Heading("Notes", level: 1, font: font.heading, fill: true)
         IconButton(icon: .square_pen, label: "New note", on click => add())
       }
-      SearchField(id: "search", label: "Search notes", value: query, on change(q) => query_change(q))
+      search
       Flow(gap: space.xs) {
         for (name, count) in shelf.tags key name {
           Button(
-            use Tag(tag == name),
             use Small,
+            use Tag(tag == name),
             label: "$name, ${count.of("note", "notes")}",
             on click => tag_change(if tag == name { none } else { name }),
           ) { "#$name" }
@@ -262,6 +266,9 @@ component NoteRow {
 
 component EditorPane {
   property note: Note?
+  /// Whether the list is out of sight. Then a button leads back to it, and there is no room for
+  /// two pages.
+  property alone: bool
   property pane: Pane
   event pane_change(pane: Pane)
   event add()
@@ -269,15 +276,22 @@ component EditorPane {
   event back?()
   consume shelf
 
+  computed panes = if alone { [Pane.write, .read] } else { Pane.cases }
+  computed shown = if panes.contains(pane) { pane } else { .write }
+
   if let current = note {
     Column(width: .fill, height: .fill, role: .main) {
       Flow(gap: space.sm, pad: space.sm, border_bottom: color.line) {
-        IconButton(icon: .arrow_left, label: "All notes", on click => back())
+        if alone {
+          IconButton(icon: .arrow_left, label: "All notes", on click => back())
+        }
         Segments(
           label: "Show",
-          options: Pane.cases,
+          options: panes,
           name: p => p.title,
-          value: pane,
+          value: shown,
+          min_width: if alone { 150px } else { 240px },
+          max_width: 300px,
           on change(p) => pane_change(p),
         )
         Status()
@@ -290,7 +304,7 @@ component EditorPane {
         IconButton(icon: .trash, label: "Delete note", on click => remove(current))
       }
       Row(fill: true, align: .stretch) {
-        if pane != .read {
+        if shown != .read {
           Scroll(fill: true) {
             TextInput(
               label: "Text of the note",
@@ -304,8 +318,8 @@ component EditorPane {
             )
           }
         }
-        if pane == .both { Divider(axis: .vertical) }
-        if pane != .write {
+        if shown == .both { Divider(axis: .vertical) }
+        if shown != .write {
           Scroll(fill: true) {
             Reader(text: current.text, pad: space.xl, on change(text) => shelf.write(current.id, text))
           }
@@ -320,13 +334,14 @@ component EditorPane {
       )
     }
   } else {
-    EmptyState(
-      title: "No note chosen",
-      text: "Choose one on the left, or begin a new one.",
-      icon: .notebook,
-      height: .fill,
-    ) {
-      Button(use Primary, on click => add()) { "New note" }
+    Column(width: .fill, height: .fill, justify: .center) {
+      EmptyState(
+        title: "No note chosen",
+        text: "Choose one on the left, or begin a new one.",
+        icon: .notebook,
+      ) {
+        Button(use Primary, on click => add()) { "New note" }
+      }
     }
   }
 }
