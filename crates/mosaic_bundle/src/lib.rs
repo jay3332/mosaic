@@ -1,0 +1,192 @@
+//! Makes packages from finished programs: `.app` and `.dmg`, `.exe` and `.msi`, `.deb` and AppImage, `.apk` and `.aab`, and a project with
+//! which Xcode makes an `.ipa`.
+//!
+//! Nearly everything is written here and not by tools of the systems, so a package for one system can be made on another. The [README](https://github.com/jay3332/mosaic/blob/main/crates/mosaic_bundle/README.md)
+//! lists what each kind needs.
+//!
+//! ```no_run
+//! use mosaic_bundle::{App, Kind, Options, Program, bundle};
+//!
+//! let app = App {
+//!     icon: Some(std::fs::read("icon.svg")?),
+//!     ..App::new("To-do", "com.example.todo", "1.2.0")
+//! };
+//! let programs = [Program::read("target/release/todo".as_ref())?];
+//! for made in bundle(&app, &programs, Kind::Dmg, &Options::default(), "dist".as_ref())? {
+//!     println!("{}: {} bytes", made.path.display(), made.size);
+//! }
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+#![forbid(unsafe_code)]
+
+mod android;
+mod app;
+mod error;
+mod hash;
+mod icon;
+mod linux;
+mod macos;
+mod program;
+mod tree;
+mod windows;
+mod xml;
+mod zip;
+
+pub use android::Signing;
+pub use app::{App, Category, File, FileType, Permission};
+pub use error::Error;
+pub use program::{Arch, Program, System};
+
+use std::path::{Path, PathBuf};
+
+/// The kinds of packages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Kind {
+    /// A folder that macOS shows as one program, for all given processors at once, with an ad-hoc signature.
+    MacApp,
+    /// A disk image with the `.app` and a link to the folder of applications.
+    Dmg,
+    /// The program itself with its icon, version and manifest, one for each processor.
+    Exe,
+    /// An installer for all users of a computer with Windows, one for each processor.
+    Msi,
+    /// A package for Debian, Ubuntu and their relatives, one for each processor.
+    Deb,
+    /// One file that runs on most distributions of Linux, one for each processor.
+    AppImage,
+    /// An app for Android, for all given processors at once.
+    Apk,
+    /// What Google Play wants instead of an `.apk`, for all given processors at once.
+    Aab,
+    /// A folder with a project for Xcode that contains the finished program, signs it, and makes an `.ipa`.
+    IosProject,
+}
+
+impl Kind {
+    /// All of them.
+    pub const ALL: [Kind; 9] = [
+        Kind::MacApp,
+        Kind::Dmg,
+        Kind::Exe,
+        Kind::Msi,
+        Kind::Deb,
+        Kind::AppImage,
+        Kind::Apk,
+        Kind::Aab,
+        Kind::IosProject,
+    ];
+
+    /// The system whose programs go into it.
+    pub fn system(self) -> System {
+        match self {
+            Kind::MacApp | Kind::Dmg => System::MacOs,
+            Kind::Exe | Kind::Msi => System::Windows,
+            Kind::Deb | Kind::AppImage => System::Linux,
+            Kind::Apk | Kind::Aab => System::Android,
+            Kind::IosProject => System::Ios,
+        }
+    }
+}
+
+/// What isn't about the app but about this computer and this build.
+#[derive(Clone, Debug)]
+pub struct Options {
+    /// With what packages for Android are signed.
+    pub signing: Signing,
+    /// The folder with the programs `runtime-x86_64` and `runtime-aarch64` of the AppImage project, which start an AppImage. When one is
+    /// missing, the error has the command that gets it.
+    pub appimage_runtimes: PathBuf,
+    /// The Java part of the shell for Android as a finished `classes.dex`. Without it, it is compiled, which needs a JDK and Android's SDK.
+    pub android_dex: Option<PathBuf>,
+    /// The time that is written into packages, in seconds since 1970. It doesn't come from the clock, so that the same input gives the same
+    /// package.
+    pub time: u32,
+}
+
+impl Default for Options {
+    /// Signs for Android with the key that the environment names, or else with a test key. Files that are kept between builds are in the
+    /// user's folder for caches.
+    fn default() -> Options {
+        let cache = cache();
+        Options {
+            signing: Signing::from_env(&cache),
+            appimage_runtimes: cache,
+            android_dex: None,
+            // The first day of 2026.
+            time: 1_767_225_600,
+        }
+    }
+}
+
+fn cache() -> PathBuf {
+    let var = |name| std::env::var_os(name).filter(|v| !v.is_empty());
+    let home = || var("HOME").map(PathBuf::from);
+    let base = if cfg!(windows) {
+        var("LOCALAPPDATA").map(PathBuf::from)
+    } else if cfg!(target_os = "macos") {
+        home().map(|h| h.join("Library/Caches"))
+    } else {
+        var("XDG_CACHE_HOME")
+            .map(PathBuf::from)
+            .or_else(|| home().map(|h| h.join(".cache")))
+    };
+    base.unwrap_or_else(std::env::temp_dir).join("mosaic")
+}
+
+/// Something that was made.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Package {
+    /// The file, or the folder for [`Kind::MacApp`] and [`Kind::IosProject`].
+    pub path: PathBuf,
+    /// Its size in bytes, for folders that of all files in it.
+    pub size: u64,
+    /// What is in it, with sizes before compression, the largest first.
+    pub parts: Vec<Part>,
+}
+
+/// A part of a package.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Part {
+    /// Its path inside of the package.
+    pub name: String,
+    /// Its size in bytes before compression.
+    pub size: u64,
+}
+
+/// Makes packages of one kind in the folder `out`, which is created when it is missing. Files with the same names are replaced.
+///
+/// `programs` may contain programs for other systems, which are left out. The kinds that hold one processor give a package for each.
+pub fn bundle(
+    app: &App,
+    programs: &[Program],
+    kind: Kind,
+    options: &Options,
+    out: &Path,
+) -> Result<Vec<Package>, Error> {
+    app.check()?;
+    let programs = program::choose(programs, kind.system())?;
+    std::fs::create_dir_all(out).map_err(|e| Error::file(out, e))?;
+    match kind {
+        Kind::MacApp => macos::app(app, &programs, options, out),
+        Kind::Dmg => macos::dmg(app, &programs, options, out),
+        Kind::Exe => windows::exe(app, &programs, out),
+        Kind::Msi => windows::msi(app, &programs, options, out),
+        Kind::Deb => linux::deb(app, &programs, options, out),
+        Kind::AppImage => linux::appimage(app, &programs, options, out),
+        Kind::Apk => android::apk(app, &programs, options, out),
+        Kind::Aab => android::aab(app, &programs, options, out),
+        Kind::IosProject => macos::ios_project(app, &programs, out),
+    }
+}
+
+/// Writes a package that is one file.
+fn write(path: PathBuf, data: &[u8], mut parts: Vec<Part>) -> Result<Package, Error> {
+    std::fs::write(&path, data).map_err(|e| Error::file(&path, e))?;
+    parts.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+    Ok(Package {
+        path,
+        size: data.len() as u64,
+        parts,
+    })
+}
