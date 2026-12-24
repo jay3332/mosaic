@@ -14,7 +14,7 @@ use mosaic_solver::Formula;
 use super::follow::{Act, Follow};
 use super::turns::{Cause, Turns, front_of};
 use crate::boxes::NodeId;
-use crate::exec::{Frame, Machine, Moment, Waits};
+use crate::exec::{Frame, IssueKind, Machine, Moment, Waits};
 use crate::math::is_false;
 use crate::scope::Scope;
 use crate::spec::MoreFacts;
@@ -24,8 +24,9 @@ use crate::value::{Function, Time, Value};
 pub(super) const BEFORE: u32 = 0;
 /// The state after the turn that a statement is about.
 pub(super) const AFTER: u32 = 1;
-/// The state after a turn that the statement talks about inside.
-const AFTER_INNER: u32 = 2;
+/// The states before and after a turn that the statement talks about inside.
+const BEFORE_INNER: u32 = 2;
+const AFTER_INNER: u32 = 3;
 
 /// What a statement can say about a turn.
 #[derive(Debug)]
@@ -72,7 +73,7 @@ pub(super) struct Judge {
 #[derive(Debug, Default)]
 struct Now {
     /// The cells of the states that names stand for.
-    states: [Option<Moment>; 3],
+    states: [Option<Moment>; 4],
     /// The turns that names stand for: that of the statement, and that of a statement inside.
     turns: [Option<usize>; 2],
     atoms: Vec<Atom>,
@@ -117,6 +118,7 @@ impl Judge {
             states: [
                 Some(Moment::default()),
                 turn.map(|turn| self.turns[turn].after.clone()),
+                None,
                 None,
             ],
             turns: [turn, None],
@@ -201,16 +203,23 @@ fn method_of(m: &Machine<'_>, value: &Value) -> Option<FuncId> {
 }
 
 /// Whether a statement about turns is only about those that start in a state: `exists t in self.transitions { t.from == s && … }`.
-fn is_tied(q: &Quantifier, turn: LocalId, frame: &Frame) -> bool {
+fn is_tied(q: &Quantifier, turn: LocalId, frame: &Frame, state: u32) -> bool {
     let is_from = |e: &Expr| {
         matches!(&e.kind, ExprKind::SpecAttr(of, name)
             if name.as_str() == "from" && matches!(of.kind, ExprKind::Local(id) if id == turn))
     };
-    let is_state = |e: &Expr| {
-        matches!(e.kind, ExprKind::Local(id) if matches!(
-            frame.locals.get(id.0 as usize),
-            Some(Some(Value::Time(Time::State(BEFORE))))
-        ))
+    let time_of = |id: LocalId| match frame.locals.get(id.0 as usize) {
+        Some(Some(Value::Time(time))) => Some(*time),
+        _ => None,
+    };
+    let is_state = |e: &Expr| match &e.kind {
+        ExprKind::Local(id) => time_of(*id) == Some(Time::State(state)),
+        ExprKind::SpecAttr(of, name) => {
+            let end = if state == BEFORE { "from" } else { "to" };
+            name.as_str() == end
+                && matches!(of.kind, ExprKind::Local(id) if time_of(id) == Some(Time::Transition(0)))
+        }
+        _ => false,
     };
     let ties = |e: &Expr, op: BinaryOp| match &e.kind {
         ExprKind::Binary(found, a, b) => {
@@ -244,7 +253,8 @@ impl MoreFacts for Judge {
         match (of, name) {
             (Value::Time(Time::States), "states") => time(Time::States),
             (Value::Time(Time::States), "transitions") => time(Time::Transitions),
-            (Value::Time(Time::Transition(_)), "from") => time(Time::State(BEFORE)),
+            (Value::Time(Time::Transition(0)), "from") => time(Time::State(BEFORE)),
+            (Value::Time(Time::Transition(_)), "from") => time(Time::State(BEFORE_INNER)),
             (Value::Time(Time::Transition(0)), "to") => time(Time::State(AFTER)),
             (Value::Time(Time::Transition(_)), "to") => time(Time::State(AFTER_INNER)),
             (Value::Time(Time::Transition(turn)), "event") => {
@@ -283,7 +293,7 @@ impl MoreFacts for Judge {
                 let event = event.as_const()?.to_owned();
                 let holds = self.as_before(m, *state, |m| self.handles(m, &event));
                 Some(Value::Bool(match *state {
-                    BEFORE => holds,
+                    BEFORE | BEFORE_INNER => holds,
                     state => self.atom(m, state, AtomKind::Is(holds)),
                 }))
             }
@@ -341,12 +351,27 @@ impl MoreFacts for Judge {
         let [name] = q.names[..] else {
             return None;
         };
-        if domain != Time::Transitions || !is_tied(q, name, frame) {
+        if domain != Time::Transitions {
             return None;
         }
+        let from = [BEFORE, AFTER].into_iter().find(|state| is_tied(q, name, frame, *state))?;
         let side = m.side();
         let mut found = Vec::new();
-        let outer = std::mem::replace(&mut self.now.borrow_mut().is_inside, true);
+        let (states, turns, outer) = {
+            // The state that the turn starts from is the unknown one now. If that is what another turn leads to, nothing is known of the
+            // state before that one.
+            let mut now = self.now.borrow_mut();
+            let old = (now.states.clone(), now.turns, now.is_inside);
+            now.is_inside = true;
+            now.states[BEFORE_INNER as usize] = Some(Moment::default());
+            if from == AFTER {
+                now.states[BEFORE as usize] = None;
+                now.states[AFTER as usize] = Some(Moment::default());
+                now.turns[0] = None;
+            }
+            old
+        };
+        let issues = m.issues.len();
         for (index, turn) in self.turns.iter().enumerate() {
             if turn.is_start {
                 continue;
@@ -362,7 +387,7 @@ impl MoreFacts for Judge {
                     Some(filter) => m.condition(filter, frame),
                     None => Formula::TRUE,
                 };
-                let body = m.condition(&q.body, frame);
+                let body = m.under(&when, |m| m.condition(&q.body, frame));
                 when = when & if q.exists { body } else { !body };
                 when
             });
@@ -372,13 +397,16 @@ impl MoreFacts for Judge {
         }
         {
             let mut now = self.now.borrow_mut();
-            now.is_inside = outer;
-            now.states[AFTER_INNER as usize] = None;
-            now.turns[1] = None;
+            (now.states, now.turns, now.is_inside) = (states, turns, outer);
+        }
+        if m.issues[issues..].iter().any(|issue| matches!(issue.kind, IssueKind::Stop(_))) {
+            // Its code could stop, but only for turns that are possible.
+            m.issues.truncate(issues);
+            return None;
         }
         // It stands for "there is a turn", also for `forall`: there is none that isn't like that.
         m.set_side(side.map(|side| side == q.exists));
-        let exists = self.atom(m, BEFORE, AtomKind::Next(found));
+        let exists = self.atom(m, from, AtomKind::Next(found));
         m.set_side(side);
         Some(if q.exists { exists } else { !exists })
     }

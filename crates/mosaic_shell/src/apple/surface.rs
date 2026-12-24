@@ -147,6 +147,12 @@ pub(super) struct Screen {
     history: [Damage; HISTORY],
 }
 
+impl Drop for Screen {
+    fn drop(&mut self) {
+        self.layer.removeFromSuperlayer();
+    }
+}
+
 impl Screen {
     /// Adds a layer to the one of a view. Not that one itself, because the view changes it as it likes.
     pub(super) fn new(parent: &CALayer, opaque: bool) -> Self {

@@ -203,7 +203,11 @@ pub fn scenes() -> Vec<Scene> {
                 let shape = RRect::uniform(boxed(5.0, 65.0), 12.0);
                 p.border(&shape, &sides(LineStyle::Dashed), &gray);
                 p.border(&boxed(57.0, 65.0).into(), &sides(LineStyle::Dashed), &light);
-                p.border(&boxed(110.0, 65.0).into(), &sides(LineStyle::Dotted), &light);
+                p.border(
+                    &boxed(110.0, 65.0).into(),
+                    &sides(LineStyle::Dotted),
+                    &light,
+                );
             },
         },
         Scene {

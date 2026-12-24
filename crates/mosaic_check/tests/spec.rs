@@ -62,14 +62,16 @@ fn examples_are_right() {
             count += 1;
             let line = text[..at].matches('\n').count() + 1;
             let name = format!("{}:{line}", path.file_name().unwrap().to_str().unwrap());
-            let mut code = code.to_owned();
+            let mut whole = String::new();
             for (_, earlier) in GO_ON.iter().filter(|(own, _)| code.contains(own)) {
                 let blocks = text[..at].split("```mosaic\n").skip(1);
                 let mut blocks = blocks.map(|b| b.split("```").next().unwrap());
-                let earlier = blocks.find(|b| b.contains(earlier)).expect("an earlier one");
-                code.insert_str(0, earlier);
+                whole += blocks
+                    .find(|b| b.contains(earlier))
+                    .expect("an earlier one");
             }
-            compare(&name, &code, &mut wrong);
+            whole += code;
+            compare(&name, &whole, &mut wrong);
         }
     }
     assert!(count > 50, "the examples are written in another way now");

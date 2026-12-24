@@ -332,6 +332,10 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "mosaic_paint",
+ "objc2",
+ "objc2-foundation",
+ "objc2-metal",
+ "objc2-quartz-core",
  "raw-window-handle",
 ]
 
@@ -381,6 +385,17 @@ name = "mosaic_layout"
 version = "0.1.0"
 dependencies = [
  "mosaic_abi",
+]
+
+[[package]]
+name = "mosaic_lsp"
+version = "0.1.0"
+dependencies = [
+ "mosaic_base",
+ "mosaic_check",
+ "mosaic_ir",
+ "mosaic_syntax",
+ "mosaic_tools",
 ]
 
 [[package]]

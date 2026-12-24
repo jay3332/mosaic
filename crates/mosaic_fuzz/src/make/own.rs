@@ -48,8 +48,9 @@ fn is_found<'a>(params: &[Id], args: impl Iterator<Item = (&'a Type, &'a Expr)> 
                 // A lambda gives the type of its result, once those of its parameters are known.
                 let is_open =
                     |t: &Type| t.any(&|t| matches!(t, Type::Param(id) if !known.contains(id)));
-                any |=
-                    to.any(&|t| *t == Type::Param(*x)) && !from.iter().any(is_open) && of_lambda(e);
+                any |= to.any(&|t| *t == Type::Param(*x))
+                    && !from.iter().any(is_open)
+                    && has_result(e, to);
                 continue;
             }
             if ty.any(&|t| *t == Type::Param(*x)) {
@@ -172,10 +173,15 @@ pub fn own(e: &Expr) -> Own {
             })
         }
         Kind::Library { name, args, .. } => match (*name, args) {
-            (
-                "map" | "compact_map" | "flat_map" | "map_values" | "map_error" | "grouped",
-                Some(args),
-            ) if !args.is_empty() => found(of_lambda(&args[0].value)),
+            ("map" | "flat_map" | "map_values" | "map_error" | "grouped", Some(args))
+                if !args.is_empty() =>
+            {
+                found(has_result(&args[0].value, &Type::Param(0)))
+            }
+            // The body must be an optional by itself, and a literal isn't.
+            ("compact_map", Some(args)) if !args.is_empty() => {
+                found(own_result(&args[0].value) == Own::Fixed)
+            }
             ("fold" | "ok_or", Some(args)) => found(matches!(own(&args[0].value), Own::Fixed)),
             _ => Own::Fixed,
         },
@@ -193,7 +199,9 @@ pub fn own(e: &Expr) -> Own {
                 Own::Fixed | Own::Flexible(true)
             )),
             (None, "panic") => Own::Not,
-            (None, "run") => found(asks_for_type(&e.ty) || of_lambda(&args[0].value)),
+            (None, "run") => {
+                found(asks_for_type(&e.ty) || has_result(&args[0].value, &Type::Param(0)))
+            }
             _ => Own::Fixed,
         },
         Kind::Binary(op, a, b) => match op {
@@ -276,7 +284,7 @@ pub fn own(e: &Expr) -> Own {
                 .params
                 .iter()
                 .all(|(id, ty)| id.is_some() && ty.is_some())
-                && of_lambda(e),
+                && has_result(e, &Type::Param(0)),
         ),
         Kind::Raw(_) => Own::Fixed,
         _ => Own::Fixed,
@@ -303,18 +311,33 @@ fn asks_for_type(ty: &Type) -> bool {
     }
 }
 
-/// Whether the result of a lambda has its type by itself, or the lambda is a name.
-fn of_lambda(e: &Expr) -> bool {
+/// Whether the result of a lambda, or of the name of one, says what the type parameters in this type
+/// are.
+fn has_result(e: &Expr, to: &Type) -> bool {
+    match own_result(e) {
+        Own::Fixed => true,
+        // A literal has a type for a type parameter, but none that is made of one.
+        Own::Flexible(true) => matches!(to, Type::Param(_)),
+        _ => false,
+    }
+}
+
+/// What a lambda, or the name of one, says about the type of its result.
+fn own_result(e: &Expr) -> Own {
     match &e.kind {
         Kind::Lambda(lambda) => match &lambda.body {
-            Body::Expr(e) => matches!(own(e), Own::Fixed | Own::Flexible(true)),
+            Body::Expr(e) => own(e),
             Body::Block(block) => {
                 let mut results = Vec::new();
                 returns(block, &mut results);
-                !results.is_empty() && matches!(join(results), Own::Fixed | Own::Flexible(true))
+                if results.is_empty() {
+                    Own::Not
+                } else {
+                    join(results)
+                }
             }
         },
-        _ => own(e) == Own::Fixed,
+        _ => found(own(e) == Own::Fixed),
     }
 }
 

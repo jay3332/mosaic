@@ -447,8 +447,8 @@ fn mouse_and_clipboard() {
     };
     mouse(&mut session, 0, 1, "Book the train");
     let (x, y) = find(&session, "Book the train");
-    let row = |session: &Session, y: usize| session.terminal.cell(x, y).pen.bg;
-    assert_ne!(row(&session, y), row(&session, y + 1), "it isn't selected");
+    let behind = |t: &Emulator, y: usize| t.cell(x, y).pen.bg;
+    session.wait_until("chosen line", |t| behind(t, y) != behind(t, y + 1));
     // The wheel moves the text at the right.
     assert!(session.terminal.find("Everything about it").is_some());
     mouse(&mut session, 65, 1, "lines as it takes");

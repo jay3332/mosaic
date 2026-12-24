@@ -1,0 +1,245 @@
+> click #input
+> type Buy milk
+> click Add
+> click #input
+> type Call Ana
+> key enter
+> type Read
+> key backspace
+> key enter
+> click "Buy milk"
+> wait 1000
+> tree
+Scroll at 0 0 size 800 600
+  Column at 0 0 size 800 462
+    Column at 0 0 size 800 462
+      Flow at 24 32 size 752 62
+        Column at 24 32 size 68 62
+          Text text="To do" at 24 32 size 68 34
+          Text text="2 left" at 24 70 size 68 24
+      Row at 24 118 size 752 36
+        Column at 24 118 size 684.9 36
+          Row at 24 118 size 684.9 36
+            TextInput id="input" label="New item" placeholder="What needs doing?" at 37 126 size 658.9 20
+        Row at 716.9 118 size 59.1 36
+          Text text="Add" at 732.9 126 size 27.1 20
+      Row label="Show" at 24 178 size 752 36
+        Box label="All" at 27 181 size 247.3 30
+          Text text="All" at 142.2 186 size 17 20
+        Box label="Open" at 276.3 181 size 247.3 30
+          Text text="Open" at 382 186 size 36 20
+        Box label="Done" at 525.7 181 size 247.3 30
+          Text text="Done" at 631.7 186 size 35.2 20
+      Column at 24 238 size 752 140
+        Row at 24 238 size 752 44
+          Row label="Buy milk" at 32 250 size 664 20 focused
+            Box at 32 251 size 18 18
+              Icon at 34 253 size 14 14
+            Column at 58 250 size 638 20
+              Text text="Buy milk" at 58 250 size 638 20
+          Box label="Edit Buy milk" at 704 246 size 28 28
+            Icon at 709 251 size 18 18
+            Layer
+              Row
+                Text text="Edit Buy milk"
+          Box label="Delete Buy milk" at 740 246 size 28 28
+            Icon at 745 251 size 18 18
+            Layer
+              Row
+                Text text="Delete Buy milk"
+        Row at 24 286 size 752 44
+          Row label="Call Ana" at 32 298 size 664 20
+            Box at 32 299 size 18 18
+            Column at 58 298 size 638 20
+              Text text="Call Ana" at 58 298 size 638 20
+          Box label="Edit Call Ana" at 704 294 size 28 28
+            Icon at 709 299 size 18 18
+            Layer
+              Row
+                Text text="Edit Call Ana"
+          Box label="Delete Call Ana" at 740 294 size 28 28
+            Icon at 745 299 size 18 18
+            Layer
+              Row
+                Text text="Delete Call Ana"
+        Row at 24 334 size 752 44
+          Row label="Rea" at 32 346 size 664 20
+            Box at 32 347 size 18 18
+            Column at 58 346 size 638 20
+              Text text="Rea" at 58 346 size 638 20
+          Box label="Edit Rea" at 704 342 size 28 28
+            Icon at 709 347 size 18 18
+            Layer
+              Row
+                Text text="Edit Rea"
+          Box label="Delete Rea" at 740 342 size 28 28
+            Icon at 745 347 size 18 18
+            Layer
+              Row
+                Text text="Delete Rea"
+      Row at 24 402 size 752 28
+        Row at 24 402 size 91.8 28
+          Text text="Clear done" at 36 407 size 67.8 18
+> click Open
+> tree
+Scroll at 0 0 size 800 600
+  Column at 0 0 size 800 414
+    Column at 0 0 size 800 414
+      Flow at 24 32 size 752 62
+        Column at 24 32 size 68 62
+          Text text="To do" at 24 32 size 68 34
+          Text text="2 left" at 24 70 size 68 24
+      Row at 24 118 size 752 36
+        Column at 24 118 size 684.9 36
+          Row at 24 118 size 684.9 36
+            TextInput id="input" label="New item" placeholder="What needs doing?" at 37 126 size 658.9 20
+        Row at 716.9 118 size 59.1 36
+          Text text="Add" at 732.9 126 size 27.1 20
+      Row label="Show" at 24 178 size 752 36
+        Box label="All" at 27 181 size 247.3 30
+          Text text="All" at 142.2 186 size 17 20
+        Box label="Open" at 276.3 181 size 247.3 30 focused
+          Text text="Open" at 382 186 size 36 20
+        Box label="Done" at 525.7 181 size 247.3 30
+          Text text="Done" at 631.7 186 size 35.2 20
+      Column at 24 238 size 752 92
+        Row at 24 286 size 752 44
+          Row label="Call Ana" at 32 298 size 664 20
+            Box at 32 299 size 18 18
+            Column at 58 298 size 638 20
+              Text text="Call Ana" at 58 298 size 638 20
+          Box label="Edit Call Ana" at 704 294 size 28 28
+            Icon at 709 299 size 18 18
+            Layer
+              Row
+                Text text="Edit Call Ana"
+          Box label="Delete Call Ana" at 740 294 size 28 28
+            Icon at 745 299 size 18 18
+            Layer
+              Row
+                Text text="Delete Call Ana"
+        Row at 24 334 size 752 44
+          Row label="Rea" at 32 346 size 664 20
+            Box at 32 347 size 18 18
+            Column at 58 346 size 638 20
+              Text text="Rea" at 58 346 size 638 20
+          Box label="Edit Rea" at 704 342 size 28 28
+            Icon at 709 347 size 18 18
+            Layer
+              Row
+                Text text="Edit Rea"
+          Box label="Delete Rea" at 740 342 size 28 28
+            Icon at 745 347 size 18 18
+            Layer
+              Row
+                Text text="Delete Rea"
+      Row at 24 354 size 752 28
+        Row at 24 354 size 91.8 28
+          Text text="Clear done" at 36 359 size 67.8 18
+> click Done
+> click All
+> click "Clear done"
+> wait 1000
+> tree
+Scroll at 0 0 size 800 600
+  Column at 0 0 size 800 362
+    Column at 0 0 size 800 362
+      Flow at 24 32 size 752 62
+        Column at 24 32 size 68 62
+          Text text="To do" at 24 32 size 68 34
+          Text text="2 left" at 24 70 size 68 24
+      Row at 24 118 size 752 36
+        Column at 24 118 size 684.9 36
+          Row at 24 118 size 684.9 36
+            TextInput id="input" label="New item" placeholder="What needs doing?" at 37 126 size 658.9 20
+        Row at 716.9 118 size 59.1 36
+          Text text="Add" at 732.9 126 size 27.1 20
+      Row label="Show" at 24 178 size 752 36
+        Box label="All" at 27 181 size 247.3 30
+          Text text="All" at 142.2 186 size 17 20
+        Box label="Open" at 276.3 181 size 247.3 30
+          Text text="Open" at 382 186 size 36 20
+        Box label="Done" at 525.7 181 size 247.3 30
+          Text text="Done" at 631.7 186 size 35.2 20
+      Column at 24 238 size 752 92
+        Row at 24 238 size 752 44
+          Row label="Call Ana" at 32 250 size 664 20
+            Box at 32 251 size 18 18
+            Column at 58 250 size 638 20
+              Text text="Call Ana" at 58 250 size 638 20
+          Box label="Edit Call Ana" at 704 246 size 28 28
+            Icon at 709 251 size 18 18
+            Layer
+              Row
+                Text text="Edit Call Ana"
+          Box label="Delete Call Ana" at 740 246 size 28 28
+            Icon at 745 251 size 18 18
+            Layer
+              Row
+                Text text="Delete Call Ana"
+        Row at 24 286 size 752 44
+          Row label="Rea" at 32 298 size 664 20
+            Box at 32 299 size 18 18
+            Column at 58 298 size 638 20
+              Text text="Rea" at 58 298 size 638 20
+          Box label="Edit Rea" at 704 294 size 28 28
+            Icon at 709 299 size 18 18
+            Layer
+              Row
+                Text text="Edit Rea"
+          Box label="Delete Rea" at 740 294 size 28 28
+            Icon at 745 299 size 18 18
+            Layer
+              Row
+                Text text="Delete Rea"
+  Layer at 334.7 540 size 130.5 44
+    Column at 334.7 540 size 130.5 44
+      Row at 334.7 540 size 130.5 44
+        Text text="Cleared 1 done" at 350.7 552 size 98.5 20
+> resize 360x640@2
+> click "Edit Call Ana"
+> tree
+Scroll at 0 0 size 360 640
+  Column at 0 0 size 360 346
+    Column at 0 0 size 360 346
+      Flow at 16 24 size 328 62
+        Column at 16 24 size 68 62
+          Text text="To do" at 16 24 size 68 34
+          Text text="2 left" at 16 62 size 68 24
+      Row at 16 110 size 328 36
+        Column at 16 110 size 260.9 36
+          Row at 16 110 size 260.9 36
+            TextInput id="input" label="New item" placeholder="What needs doing?" at 29 118 size 234.9 20
+        Row at 284.9 110 size 59.1 36
+          Text text="Add" at 300.9 118 size 27.1 20
+      Row label="Show" at 16 170 size 328 36
+        Box label="All" at 19 173 size 106 30
+          Text text="All" at 63.5 178 size 17 20
+        Box label="Open" at 127 173 size 106 30
+          Text text="Open" at 162 178 size 36 20
+        Box label="Done" at 235 173 size 106 30
+          Text text="Done" at 270.4 178 size 35.2 20
+      Column at 16 230 size 328 92
+        Row at 16 230 size 328 44
+          Column at 24 234 size 312 36
+            Row at 24 234 size 312 36
+              TextInput id="input" label="Edit item" value="Call Ana" at 37 242 size 286 20
+        Row at 16 278 size 328 44
+          Row label="Rea" at 24 290 size 240 20
+            Box at 24 291 size 18 18
+            Column at 50 290 size 214 20
+              Text text="Rea" at 50 290 size 214 20
+          Box label="Edit Rea" at 272 286 size 28 28
+            Icon at 277 291 size 18 18
+            Layer
+              Row
+                Text text="Edit Rea"
+          Box label="Delete Rea" at 308 286 size 28 28
+            Icon at 313 291 size 18 18
+            Layer
+              Row
+                Text text="Delete Rea"
+  Layer at 114.7 580 size 130.5 44
+    Column at 114.7 580 size 130.5 44
+      Row at 114.7 580 size 130.5 44
+        Text text="Cleared 1 done" at 130.7 592 size 98.5 20

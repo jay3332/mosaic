@@ -1,4 +1,4 @@
 > styles 
-Box width=100% height=100% align=center
+Box width=1fr height=1fr align=center
   Text font=token 0 text="Hello, world"
 > end

@@ -118,6 +118,14 @@ fn states_look_as_if_written_down() {
         let sheet = css.finish();
         let page = views.page();
         let scenes: Vec<Scene> = (0..STATES).map(|_| scene(&page, sets_dark, can_claim, &mut rng)).collect();
+        if std::env::var("MOSAIC_STYLES").is_ok() {
+            for (i, shown) in page.shown.iter().enumerate() {
+                for worn in &shown.worn {
+                    println!("{i} {:?} {:?}\n   {:?}", worn.view, worn.style, worn.slots);
+                }
+            }
+            println!("{:?}", made.program.tokens);
+        }
         let is_mirrored = can_mirror && rng.chance(50);
         let mut html = format!(
             "{HEAD}<html{}><style>\n{}\n{MORE}</style><body class=C>",

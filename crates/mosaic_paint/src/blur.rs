@@ -415,7 +415,11 @@ mod tests {
                 let whole = IRect::new(by - r - 2, by - r - 2, size + 2 * r + 4, size + 2 * r + 4);
                 let width = whole.width();
                 let mut pixels = vec![0; width * width];
-                for row in pixels.chunks_exact_mut(width).skip(r as usize + 2).take(size as usize) {
+                for row in pixels
+                    .chunks_exact_mut(width)
+                    .skip(r as usize + 2)
+                    .take(size as usize)
+                {
                     row[r as usize + 2..][..size as usize].fill(u32::MAX);
                 }
                 let out = blurred(whole, &pixels, sigma, Beyond::Nothing);

@@ -132,8 +132,8 @@ refuted
   window.width = 1280px
   cents = 1
   then click button "Pay"
-  then payments.charge answers .error(.declined)
-  where s is {step: .failed(.declined)}
+  then payments.charge answers .error(.offline)
+  where s is {step: .failed(.offline)}
 ```
 
 An assertion about the view is asked for all states first. If it is wrong in one, the same search looks for a way to a state in which it is.

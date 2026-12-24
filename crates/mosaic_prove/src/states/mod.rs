@@ -9,13 +9,13 @@ mod graph;
 mod judge;
 mod output;
 mod plan;
-mod reads;
 mod stage;
 #[cfg(test)]
 mod tests;
 mod turns;
 mod values;
 mod verdict;
+mod waits;
 mod walk;
 mod words;
 mod world;

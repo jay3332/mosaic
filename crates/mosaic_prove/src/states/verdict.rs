@@ -1,7 +1,6 @@
 //! Answers about states and turns, and about ordinary statements in states that a component only gets into later.
 
 use mosaic_ir::{Code, CompId};
-use mosaic_solver::Formula;
 
 use super::decide::{Decider, Maybe, Spot, Truth};
 use super::graph::Explored;
@@ -74,17 +73,7 @@ impl<'p> Prover<'p> {
     /// The states in which a component starts.
     fn starts(&self, explored: &Explored<'p>, statement: &Code) -> Vec<Spot> {
         let starts = explored.starts.iter();
-        let starts = starts.map(|class| Spot {
-            class: *class,
-            turn: None,
-            holds: Formula::TRUE,
-            known: Vec::new(),
-            outcome: None,
-            name: None,
-            span: statement.expr.span,
-            body: statement.expr.span,
-        });
-        starts.collect()
+        starts.map(|class| Spot::of(*class, &statement.expr)).collect()
     }
 
     /// Describes a run in which a statement about states or turns is wrong, with the boxes of its last state if there are any.
@@ -158,14 +147,8 @@ impl<'p> Prover<'p> {
             if !options.contains(&&*all.options) && spots.len() < MOST_CLASSES {
                 options.push(&all.options);
                 spots.push(Spot {
-                    class,
-                    turn: None,
                     holds: !&asked.holds,
-                    known: Vec::new(),
-                    outcome: None,
-                    name: None,
-                    span: statement.expr.span,
-                    body: statement.expr.span,
+                    ..Spot::of(class, &statement.expr)
                 });
             }
         }
@@ -206,10 +189,7 @@ impl Walk<'_, '_> {
         };
         let value = match after {
             None => Shown::State(before),
-            Some(after) => {
-                let last = found.steps.last().cloned().unwrap_or_default();
-                Shown::Turn(before, last, after)
-            }
+            Some(after) => Shown::Turn(before, found.cause.clone(), after),
         };
         let named = Part {
             span: spot.span,

@@ -1,0 +1,119 @@
+//! Rooftop, a chat with rooms. The list of rooms stays beside the conversation when there is space.
+
+import api.{DemoChats, Room, chats}
+import room.{RoomView}
+
+theme Rooftop {
+  look {
+    hue = 290.0
+    accent_hue = 295.0
+    vividness = 1.1
+    tint = 1.2
+    roundness = 1.6
+    density = 1.0
+    title_font = "system_rounded"
+  }
+}
+
+app Chat {
+  id = "com.example.rooftop"
+  title = "Rooftop"
+  theme = Rooftop
+  provide chats = DemoChats()
+  window Main(width: 1040px, height: 760px, min_width: 340px) { Main() }
+}
+
+export component Main {
+  consume chats
+  state chosen: string? = none
+  state query = ""
+  async computed rooms = chats.rooms()
+
+  Box(width: .fill, height: .fill) {
+    Row(width: .fill, height: .fill, align: .stretch) {
+      if self.width >= 720px || chosen == none {
+        Column(
+          width: if self.width >= 720px { 300px } else { .fill },
+          background: color.surface_sunken,
+          border_end: color.line,
+          role: .navigation,
+          label: "Conversations",
+        ) {
+          Column(pad: space.md, gap: space.md) {
+            Heading("Conversations", level: 2)
+            SearchField(label: "Search conversations", value: bind query)
+          }
+          Scroll(fill: true) {
+            match rooms {
+              case loading => Skeleton(rows: 3, row_height: 56px, pad: space.md)
+              case failed(e) => ErrorNote(message: e.message, on retry => rooms.reload())
+              case ready(all) => Column(pad_x: space.sm) {
+                for room in all.filter(r => r.title.lower().contains(query.lower())) key room.id {
+                  RoomRow(room: room, chosen: room.id == chosen, on click => chosen = room.id)
+                }
+              }
+            }
+          }
+        }
+      }
+      if let id = chosen, let all = rooms.value, let room = all.find(r => r.id == id) {
+        for r in [room] key r.id { RoomView(room: r, fill: true, on back => chosen = none) }
+      } else if self.width >= 720px {
+        EmptyState(
+          title: "Choose a conversation",
+          text: "Or press the arrow keys to look through them.",
+          icon: .messages_square,
+          fill: true,
+          align_self: .center,
+        )
+      }
+    }
+    Toasts()
+  }
+}
+
+component RoomRow {
+  property room: Room
+  property chosen: bool
+  event click()
+
+  Row(
+    role: .button,
+    selected: chosen,
+    label: if room.unread > 0 { "${room.title}, ${room.unread} new" } else { room.title },
+    gap: space.md,
+    pad: space.sm,
+    radius: radius.md,
+    cursor: .pointer,
+    background: if chosen { color.accent_soft } else { .clear },
+    when hovered && !chosen { set background = color.hover },
+    on click => click(),
+  ) {
+    Avatar(name: room.title, diameter: 40px)
+    Column(fill: true) {
+      Text(room.title, font: font.label, overflow: .ellipsis)
+      Text(room.last, font: font.small, color: color.text_muted, overflow: .ellipsis)
+    }
+    if room.unread > 0 { Badge("${room.unread}", tone: .accent) }
+  }
+}
+
+test "opens a conversation" {
+  let clock = TestClock()
+  let view = render Main() at (1040px, 760px) with { chats: DemoChats(), clock }
+  expect view.text.contains("Choose a conversation")
+  clock.advance(1s)
+  view.find(.button, "Porto in May").click()
+  clock.advance(1s)
+  expect view.has(.heading, "Porto in May")
+}
+
+test "shows one thing at a time on a phone" {
+  let clock = TestClock()
+  let view = render Main() at (390px, 800px) with { chats: DemoChats(), clock }
+  clock.advance(1s)
+  view.find(.button, "Ben Okafor").click()
+  expect !view.has(.navigation, "Conversations")
+  view.find(.button, "All conversations").click()
+  expect view.has(.navigation, "Conversations")
+}

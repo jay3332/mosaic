@@ -278,7 +278,7 @@ impl<'p> Compiler<'p> {
                 let (n, v) = (self.top.numbers, self.top.values);
                 let param = self.fresh(self.repr(a.ty));
                 self.copy(param, value);
-                self.emit(Op::Call {
+                self.emit_call(Op::Call {
                     func: self.program.refined[*id].condition,
                     hops: 0,
                     n,

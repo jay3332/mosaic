@@ -246,7 +246,7 @@ static const mos_prop EmptyState_211_props[] = {
 static mos_style EmptyState_211 = {EmptyState_211_props, NULL, 1, 0, 0, 0};
 // std/ui/navigation.mos Column
 static const mos_prop Page_116_props[] = {
-  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_PART, 1), MOS_PROP_U32(MOS_P_ALIGN, MOS_ALIGN_CENTER),
+  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_WEIGHT, 1), MOS_PROP_U32(MOS_P_ALIGN, MOS_ALIGN_CENTER),
 };
 static mos_style Page_116 = {Page_116_props, NULL, 2, 0, 0, 0};
 // std/ui/navigation.mos Column
@@ -461,7 +461,7 @@ static const mos_prop TodoRow_98_props[] = {
 static mos_style TodoRow_98 = {TodoRow_98_props, NULL, 2, 0, 0, 0};
 // examples/todo.mos:54 Scroll
 static const mos_prop App_54_props[] = {
-  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_PART, 1), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_PART, 1),
+  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_WEIGHT, 1), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_WEIGHT, 1),
 };
 static mos_style App_54 = {App_54_props, NULL, 2, 0, 0, 0};
 // examples/todo.mos:56 Row

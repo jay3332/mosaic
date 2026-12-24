@@ -33,7 +33,8 @@ pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
             }
         });
         const ALERT: usize = 1 << 2;
-        let _: () = msg_send![&center, requestAuthorizationWithOptions: ALERT, completionHandler: &*asked];
+        let _: () =
+            msg_send![&center, requestAuthorizationWithOptions: ALERT, completionHandler: &*asked];
         if answers.recv_timeout(PATIENCE) != Ok(true) {
             return false;
         }
@@ -51,7 +52,8 @@ pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
         let added = RcBlock::new(move |error: *mut NSError| {
             let _ = answer.send(error.is_null());
         });
-        let _: () = msg_send![&center, addNotificationRequest: &*request, withCompletionHandler: &*added];
+        let _: () =
+            msg_send![&center, addNotificationRequest: &*request, withCompletionHandler: &*added];
         answers.recv_timeout(PATIENCE) == Ok(true)
     })
 }
@@ -107,7 +109,8 @@ pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
         let middle = NSPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
         let spot = NSRect::new(middle, NSSize::new(1.0, 1.0));
         const BELOW: usize = 1;
-        let _: () = msg_send![&picker, showRelativeToRect: spot, ofView: &*view, preferredEdge: BELOW];
+        let _: () =
+            msg_send![&picker, showRelativeToRect: spot, ofView: &*view, preferredEdge: BELOW];
         true
     }
 }
@@ -127,19 +130,21 @@ pub(crate) fn share(_: &str, text: &str, url: &str) -> bool {
         };
         let nothing: *const NSArray<AnyObject> = std::ptr::null();
         let sheet = msg_send_id![class!(UIActivityViewController), alloc];
-        let sheet: Retained<AnyObject> =
-            msg_send_id![sheet, initWithActivityItems: &*items(text, url), applicationActivities: nothing];
+        let sheet: Retained<AnyObject> = msg_send_id![sheet, initWithActivityItems: &*items(text, url), applicationActivities: nothing];
         // An iPad shows it as a bubble, which needs a place.
-        let bubble: Option<Retained<AnyObject>> = msg_send_id![&sheet, popoverPresentationController];
+        let bubble: Option<Retained<AnyObject>> =
+            msg_send_id![&sheet, popoverPresentationController];
         if let Some(bubble) = bubble {
             let view: Retained<AnyObject> = msg_send_id![&root, view];
             let bounds: CGRect = msg_send![&view, bounds];
             let middle = CGPoint::new(bounds.size.width / 2.0, bounds.size.height / 2.0);
             let _: () = msg_send![&bubble, setSourceView: &*view];
-            let _: () = msg_send![&bubble, setSourceRect: CGRect::new(middle, CGSize::new(1.0, 1.0))];
+            let _: () =
+                msg_send![&bubble, setSourceRect: CGRect::new(middle, CGSize::new(1.0, 1.0))];
         }
         let done: *const AnyObject = std::ptr::null();
-        let _: () = msg_send![&root, presentViewController: &*sheet, animated: true, completion: done];
+        let _: () =
+            msg_send![&root, presentViewController: &*sheet, animated: true, completion: done];
         true
     }
 }

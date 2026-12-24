@@ -94,7 +94,10 @@ impl<'p> Gen<'p> {
         } else {
             "foreign"
         };
-        let result = self.call(runtime, args, nowhere());
+        let mut result = self.call(runtime, args, nowhere());
+        if func.is_async && self.options.entry == crate::Entry::Tests {
+            result = self.call("counted", vec![result], nowhere());
+        }
         if is_closing {
             let handle = js::Expr::from(params[0]);
             let done = self.call("closed", vec![handle], nowhere());

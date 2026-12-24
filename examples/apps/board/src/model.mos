@@ -1,0 +1,200 @@
+//! The cards of a board, and everything that can be done with them.
+
+/// The columns of the board, from left to right.
+export enum Stage {
+  case ideas
+  case doing
+  case review
+  case done
+
+  computed title: string = match self {
+    case ideas => "Ideas"
+    case doing => "In progress"
+    case review => "Review"
+    case done => "Done"
+  }
+
+  /// How many cards fit before the column is too full. `none` means any number.
+  computed limit: int? = match self {
+    case doing => 3
+    case review => 2
+    case _ => none
+  }
+
+  computed position: int = Stage.cases.index_of(self) ?? 0
+
+  /// The column `by` places to the right, or the last one there is.
+  func shifted(by: int) -> Stage = Stage.cases[(position + by).clamp(0, Stage.cases.count - 1)]
+}
+
+/// What kind of work a card is about.
+export enum Area {
+  case design
+  case code
+  case words
+  case launch
+
+  computed title: string = match self {
+    case design => "Design"
+    case code => "Code"
+    case words => "Words"
+    case launch => "Launch"
+  }
+}
+
+export struct Step {
+  text: string
+  done: bool = false
+}
+
+export struct Task {
+  id: string
+  title: string
+  text: string = ""
+  stage: Stage = .ideas
+  area: Area = .design
+  owner: string = ""
+  due: Date? = none
+  steps: List<Step> = []
+
+  computed finished: int = steps.count_where(s => s.done)
+
+  func matches(query: string) -> bool {
+    let wanted = query.trim().lower()
+    if wanted.is_empty { return true }
+    return [title, text, owner, area.title].any(part => part.lower().contains(wanted))
+  }
+}
+
+export const team = ["Ana de Vries", "Ben Okafor", "Chloé Martin", "Dmitri Sokolov"]
+
+/// All cards. Their order in the list is their order in the columns.
+export service board {
+  consume storage
+  consume random
+
+  state tasks: List<Task> = saved() ?? samples
+  /// What the board looked like before the last change, for "Undo".
+  state before: List<Task>? = none
+
+  func saved() -> List<Task>? {
+    let text = storage.get("tasks")?
+    return json.decode<List<Task>>(text).value
+  }
+
+  func keep(next: List<Task>) {
+    before = tasks
+    tasks = next
+    storage.set("tasks", json.encode(next))
+  }
+
+  func undo() {
+    let old = before else { return }
+    tasks = old
+    before = none
+    storage.set("tasks", json.encode(old))
+  }
+
+  func find(id: string) -> Task? = tasks.find(t => t.id == id)
+
+  func in_stage(stage: Stage) -> List<Task> = tasks.filter(t => t.stage == stage)
+
+  func add(title: string, stage: Stage) {
+    let words = title.trim()
+    if words.is_empty { return }
+    keep(tasks.concat([Task(id: random.id(), title: words, stage: stage)]))
+  }
+
+  func change(task: Task) {
+    keep(tasks.map(t => if t.id == task.id { task } else { t }))
+  }
+
+  func remove(id: string) { keep(tasks.filter(t => t.id != id)) }
+
+  /// Puts a card into a column, so that `at` cards of that column are above it.
+  func place(id: string, stage: Stage, at: int) {
+    let task = find(id) else { return }
+    keep(placed(tasks, task, stage, at))
+  }
+}
+
+/// The cards after `task` went to place `at` of the column `stage`.
+export func placed(tasks: List<Task>, task: Task, stage: Stage, at: int) -> List<Task> {
+  var rest = tasks.filter(t => t.id != task.id)
+  let column = rest.filter(t => t.stage == stage)
+  let moved = task.with(stage: stage)
+  if let next = column.get(at) {
+    let index = rest.find_index(t => t.id == next.id) ?? rest.count
+    rest.insert(moved, at: index)
+  } else {
+    rest.push(moved)
+  }
+  return rest
+}
+
+const samples = [
+  Task(
+    id: "a1",
+    title: "Ask five people how they plan a trip",
+    text: "Half an hour each, on their own sofa. We want to see the notes they already keep.",
+    area: .design,
+    owner: "Ana de Vries",
+    steps: [Step("Write the questions", done: true), Step("Find five people"), Step("Book the calls")],
+  ),
+  Task(id: "a2", title: "Offline maps for the city center", area: .code, owner: "Ben Okafor"),
+  Task(id: "a3", title: "A name for the shared list", area: .words),
+  Task(
+    id: "b1",
+    title: "New look for the packing list",
+    text: "Bigger targets, and the things that are packed move to the end.",
+    stage: .doing,
+    area: .design,
+    owner: "Chloé Martin",
+    due: Date(2026, 6, 12),
+    steps: [Step("Sketch", done: true), Step("Try it on a phone", done: true), Step("Dark colors")],
+  ),
+  Task(
+    id: "b2",
+    title: "Sync without losing changes",
+    stage: .doing,
+    area: .code,
+    owner: "Ben Okafor",
+    due: Date(2026, 6, 19),
+  ),
+  Task(
+    id: "c1",
+    title: "Explain what we store, and where",
+    stage: .review,
+    area: .words,
+    owner: "Dmitri Sokolov",
+    due: Date(2026, 6, 5),
+  ),
+  Task(id: "d1", title: "Pick the date", stage: .done, area: .launch, owner: "Ana de Vries"),
+  Task(id: "d2", title: "Pictures for the store", stage: .done, area: .launch, owner: "Chloé Martin"),
+]
+
+/// `3.of("card", "cards")` is `3 cards`.
+export extend int {
+  func of(one: string, many: string) -> string = if self == 1 { "1 $one" } else { "$self $many" }
+}
+
+test "a card goes between two others" {
+  let list = [Task(id: "1", title: "One"), Task(id: "2", title: "Two"), Task(id: "3", title: "Three")]
+  let after = placed(list, list[2], .ideas, 1)
+  expect after.map(t => t.id) == ["1", "3", "2"]
+}
+
+test "a card goes to the end of another column" {
+  let list = [Task(id: "1", title: "One"), Task(id: "2", title: "Two", stage: .done)]
+  let after = placed(list, list[0], .done, 9)
+  expect after.map(t => t.id) == ["2", "1"]
+  expect after.all(t => t.stage == .done)
+}
+
+test "searches in everything that is written on a card" {
+  let task = Task(id: "1", title: "Offline maps", owner: "Ben Okafor", area: .code)
+  expect task.matches("  MAPS ")
+  expect task.matches("okafor")
+  expect task.matches("code")
+  expect !task.matches("harbor")
+}

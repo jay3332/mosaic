@@ -1,10 +1,10 @@
 //! Functions of `std/core` that the core of the runtime has, or that are a few signs of C.
 
-use mosaic_ir::{Expr, Place, PlaceRoot, TyId, intrinsics};
+use mosaic_ir::{ExprKind, Expr, Place, PlaceRoot, TyId, intrinsics};
 
 use super::Fun;
 use super::args::Want;
-use super::value::{Fx, Own, Stops, Val, prec};
+use super::value::{Fx, Own, Stops, Val, in_macro, prec};
 use crate::items::{Item, MapPart};
 use crate::types::layout::Repr;
 use crate::types::owners::address;
@@ -114,7 +114,8 @@ impl<'p> Fun<'_, 'p> {
             "float.to_float32" => self.cast("float", &args[0]),
             "list.count" | "map.count" | "set.count" => {
                 let val = self.wanted(&args[0], Want::Lent);
-                Val::new(format!("(int32_t){}->head.count", val.at(prec::ONE)), prec::UNARY, val.fx)
+                let count = self.open_count(&args[0]).map_or_else(|| format!("{}->head.count", val.at(prec::ONE)), str::to_owned);
+                Val::new(format!("(int32_t){count}"), prec::UNARY, val.fx)
             }
             "list.at" => self.list_at(args, e),
             "list.get" => self.list_get(args, e),
@@ -194,8 +195,14 @@ impl<'p> Fun<'_, 'p> {
         let own = self.part_own(list, e.ty);
         let fx = list.fx.and(index.fx);
         let name = self.cx.ty(&mut self.needs, args[0].ty).to_owned();
-        if self.cx.proofs.is_safe(e) {
-            return Val::place(format!("{}->at[{}]", list.at(prec::ONE), index.text), own, fx);
+        let is_safe = self.cx.proofs.is_safe(e);
+        if let ExprKind::Local(id) = args[0].kind
+            && let Some((item, item_fx)) = self.open_item(id, &index.text, (!is_safe).then(|| self.cx.at(e.span)))
+        {
+            return Val::place(item, own, fx.and(item_fx));
+        }
+        if is_safe {
+            return Val::place(format!("{}->at[{}]", list.at(prec::ONE), index.text), own, fx.and(Fx::RELIES));
         }
         let at = self.cx.at(e.span);
         Val::place(format!("*{name}_at({}, {}, {at})", list.text, index.text), own, fx.and(STOPS))
@@ -276,7 +283,7 @@ impl<'p> Fun<'_, 'p> {
         let xs = list.at(prec::ONE);
         let set = self.spill(Val::given(format!("{name}_new({xs}->head.count)"), list.fx), e.ty);
         let (each, _) = self.temp();
-        self.stmt(&format!("MOS_EACH({item}, {each}, {xs}) {name}_insert(&{}, *{each})", set.text), Fx::NONE);
+        self.stmt(&format!("MOS_EACH({item}, {each}, {}) {name}_insert(&{}, *{each})", in_macro(&xs), set.text), Fx::NONE);
         set
     }
 
@@ -306,7 +313,7 @@ impl<'p> Fun<'_, 'p> {
             "list.push" => self.called(format!("{ty}_push({slot}, {})", texts[0]), e.ty, fx),
             "list.insert" => self.called(format!("{ty}_insert({slot}, {}, {}, {line})", texts[0], texts[1]), e.ty, fx.and(STOPS)),
             "list.remove" => {
-                let fx = if is_safe { fx } else { fx.and(STOPS) };
+                let fx = fx.and(if is_safe { Fx::RELIES } else { STOPS });
                 self.called(format!("{ty}_remove({slot}, {}, {line})", texts[0]), e.ty, fx)
             }
             "set.insert" | "set.remove" => self.called(format!("{ty}_{}({slot}, {})", &name[4..], texts[0]), e.ty, fx),

@@ -517,7 +517,7 @@ fn place(look: &mut Look, kind: NodeKind, state: &State<'_, '_>, width: &Size, h
         look.set("--ay", y);
     }
     let span = |prop| state.text(prop, Format::Count).filter(|n| n != "1");
-    if let Some(span) = span(PropId::ColumnSpan) {
+    if let Some(span) = span(PropId::ColumnSpan).filter(|_| state.is_wide()) {
         look.add(C::SPAN);
         let parent = state.place.parent;
         if parent.has(C::GRID) && parent.columns == 0 && !parent.has(C::FIT) {

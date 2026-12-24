@@ -63,7 +63,7 @@ impl Cx<'_> {
     /// Compares or hashes what is in one or two places. [`Op::Order`] gives a number; see there.
     pub fn op(&self, needs: &mut Needs, op: Op, ty: TyId, a: &str, b: &str) -> String {
         let op = self.simplest(op, ty);
-        let ty = self.layouts.base(ty);
+        let ty = self.layouts.first(ty);
         let layout = self.layouts.get(ty);
         let call = |needs: &mut Needs, name: &str| {
             if op != Op::Hash { format!("{name}({a}, {b})") } else { _ = needs; format!("{name}({a})") }
@@ -103,7 +103,7 @@ impl Cx<'_> {
     /// A function or macro for two pointers to values, as the macros of the core want it.
     pub fn op_at(&self, needs: &mut Needs, op: Op, ty: TyId) -> String {
         let op = self.simplest(op, ty);
-        let ty = self.layouts.base(ty);
+        let ty = self.layouts.first(ty);
         let layout = self.layouts.get(ty);
         match (&layout.repr, op) {
             (Repr::Str, Op::Eq) => "MOS_STR_SAME".into(),

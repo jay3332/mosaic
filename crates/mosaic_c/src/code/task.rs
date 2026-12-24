@@ -9,7 +9,7 @@ use super::args::Want;
 use super::call::want;
 use super::function::{Made, Shape, mentions};
 use super::value::{Fx, Own, Stops, Val};
-use super::{Dest, Fun, Key};
+use super::{Dest, Fun, Key, tidy};
 use crate::analysis::target;
 use crate::context::Param;
 use crate::items::Item;
@@ -79,6 +79,7 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
         if mentions(&fun.out, "f") {
             _ = writeln!(text, "  {frame} *f = ({frame} *)task;");
         }
+        fun.out = tidy::unread(&fun.out).into_owned();
         let ends = if fun.is_dead { "" } else { "  return true;\n" };
         if task.ends.is_empty() {
             let body: String = fun.out.lines().map(|l| if l.starts_with('\u{1}') { format!("{l}\n") } else { format!("{}\n", l.strip_prefix("    ").unwrap_or(l)) }).collect();
@@ -87,7 +88,8 @@ pub(super) fn lower<'p>(mut fun: Fun<'_, 'p>, shape: &Shape<'p>, body: &'p Expr)
             }
             _ = write!(text, "{body}{ends}}}\n");
         } else {
-            _ = write!(text, "  switch (task->state) {{\n    case 0:;\n{}  }}\n{}}}\n", fun.out, if ends.is_empty() { "  return true;\n" } else { ends });
+            let body = tidy::labels(&format!("    case 0:;\n{}", fun.out));
+            _ = write!(text, "  switch (task->state) {{\n{body}  }}\n{}}}\n", if ends.is_empty() { "  return true;\n" } else { ends });
         }
         let cancel = write_cancel(&mut text, name, &frame, &task.ends);
         let drop = drop_result(&mut fun, shape.ret);
@@ -234,7 +236,7 @@ impl<'p> Fun<'_, 'p> {
             return Val::constant("0", Own::Plain);
         }
         self.wait(&results);
-        self.fx = self.fx.and(Fx { stops: Stops::Any, acts: true, sees: true, changes: true, reads: 0, writes: 0 });
+        self.fx = self.fx.and(Fx { stops: Stops::Any, acts: true, sees: true, changes: true, ..Fx::NONE });
         if !is_many {
             return results.pop().map_or_else(|| Val::constant("0", Own::Plain), |(val, ..)| val);
         }
@@ -273,7 +275,9 @@ impl<'p> Fun<'_, 'p> {
             }
             None => 0,
         };
+        self.indent -= 1;
         self.raw(&format!("case {number}:;"));
+        self.indent += 1;
     }
 
     /// The type of what a task gives.
@@ -304,7 +308,7 @@ impl<'p> Fun<'_, 'p> {
         }
     }
 
-    fn start_function(&mut self, func: FuncId, args: &'p [Expr], out: Option<&str>, e: &'p Expr) -> Option<(String, Fx)> {
+    pub(crate) fn start_function(&mut self, func: FuncId, args: &'p [Expr], out: Option<&str>, e: &'p Expr) -> Option<(String, Fx)> {
         match &self.cx.program.funcs[func].body {
             FuncBody::Intrinsic(name) => return self.start_intrinsic(name.as_str(), args, out, e),
             FuncBody::Extern(library, index) => return self.start_extern(*library, *index, args, out, e),
@@ -320,7 +324,7 @@ impl<'p> Fun<'_, 'p> {
         let fx = self.fx_of(callee);
         let (texts, args_fx) = self.arguments(params, vals, args, fx);
         let mut all = Vec::new();
-        if self.cx.program.funcs[callee].owner.is_some() {
+        if self.cx.has_instance(callee) {
             let host = self.host;
             all.extend(host.instance(self, callee));
         }

@@ -494,10 +494,7 @@ fn parts_with_their_own_theme() {
         .scene
         .change_theme(night, colors([0xdddd_ddff, 0x4444_44ff]), false);
     world.check();
-    assert_eq!(
-        all(&world, themed),
-        expected(0x4444_44ff, 0xdddd_ddff, 1.0)
-    );
+    assert_eq!(all(&world, themed), expected(0x4444_44ff, 0xdddd_ddff, 1.0));
     let [back, ..] = &plain_values;
     assert_eq!(world.scene.prop(plain, PropId::Background), *back);
     world.scene.use_theme(themed, None);

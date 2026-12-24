@@ -9,8 +9,8 @@ use windows_sys::Win32::UI::Shell::{
     Shell_NotifyIconW,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, DispatchMessageW, HWND_MESSAGE, IDI_APPLICATION, LoadIconW, MSG,
-    PM_REMOVE, PeekMessageW,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, HWND_MESSAGE, IDI_APPLICATION, LoadIconW,
+    MSG, PM_REMOVE, PeekMessageW,
 };
 
 /// How long the icon stays.

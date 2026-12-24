@@ -28,6 +28,7 @@ const EFFORT: Effort = Effort {
     pair: 100,
     pairs: 20_000,
     root: 5_000,
+    work: 50_000_000,
 };
 
 impl Tracer<'_> {

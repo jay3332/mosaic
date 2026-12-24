@@ -9,7 +9,7 @@ use mosaic_text::{Cursor, Direction};
 use crate::geometry::{Located, When};
 use crate::node::{Content, Flags};
 use crate::place::to_px;
-use crate::{Ask, access, Key, Point, Scene, Str, System};
+use crate::{Ask, Key, Point, Scene, Str, System, access};
 
 use super::field::{self, block_of, content_box, prepare};
 use super::history::part;

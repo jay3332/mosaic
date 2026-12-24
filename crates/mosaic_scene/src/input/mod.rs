@@ -184,7 +184,8 @@ impl Scene {
         let Some(ix) = self.there(id) else {
             return false;
         };
-        let off = self.is_off(ix);
+        // It may answer late, when a modal layer has opened in front.
+        let off = !self.is_reachable(ix, self.front_modal());
         match action {
             AssistAction::Press if self.can_click(ix) && !off => {
                 self.click_without_pointer(ix, Modifiers::default(), host);

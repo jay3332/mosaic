@@ -8,7 +8,7 @@ mod ir;
 use std::rc::Rc;
 
 use common::interp::expected;
-use common::{Ran, run, setting, ways};
+use common::{Ran, difference, keep_source, run, setting, ways};
 use mosaic_base::{IndexVec, SourceMap};
 use mosaic_fuzz::compare::check::Checker;
 use mosaic_fuzz::compare::Job;
@@ -22,10 +22,14 @@ fn compare(program: &Rc<Program>, funcs: &[FuncId], describe: impl Fn(usize) -> 
     let finished: Vec<(usize, FuncId, Ran)> = expected(program, funcs).into_iter().enumerate().filter_map(|(i, right)| Some((i, funcs[i], right?))).collect();
     let funcs: Vec<FuncId> = finished.iter().map(|f| f.1).collect();
     for way in ways(2) {
-        let ran = run(program, &SourceMap::default(), &funcs, &way).unwrap_or_else(|error| panic!("{}: {error}\n{}", way.name, describe(0)));
-        for (ran, (i, _, right)) in ran.into_iter().zip(&finished) {
-            let ran = ran.comparable();
-            assert!(ran == *right, "{}: program {i}\n{}\ngives {ran:?}\nnot   {right:?}", way.name, describe(*i));
+        let ran = run(program, &SourceMap::default(), &funcs, &way).unwrap_or_else(|error| panic!("{}: {error}\nThe first is {}", way.name, describe(0).lines().next().unwrap_or_default()));
+        let wrong = ran.into_iter().map(Ran::comparable).zip(&finished).filter(|(ran, (_, _, right))| ran != right);
+        let mut wrong: Vec<(String, String)> = wrong.map(|(ran, (i, _, right))| (describe(*i), difference(&ran, right))).collect();
+        // The shortest says most.
+        wrong.sort_by_key(|w| w.0.len());
+        if let Some((source, what)) = wrong.first() {
+            let (first, source) = source.split_once('\n').unwrap_or((source, ""));
+            panic!("{}: {} of {} are wrong, for example {first}, which is {}\n{what}", way.name, wrong.len(), finished.len(), keep_source(source));
         }
     }
     finished.len()
@@ -37,9 +41,12 @@ fn programs_of_the_fuzzer() {
     let count = setting("MOSAIC_PROGRAMS", 40);
     let start = setting("MOSAIC_SEED", 1) as u64;
     let mut checker = Checker::default();
+    // Services have cells, which belong to the generator of views.
+    let mut settings = Settings::default();
+    (settings.allowed.counting, settings.allowed.services, settings.allowed.tasks) = (false, false, false);
     let mut done = 0;
     for part in 0..count.div_ceil(40) {
-        let jobs: Vec<Job> = (0..40).map(|i| Job::new(&make::pure(start + (part * 40 + i) as u64, Settings::default()))).collect();
+        let jobs: Vec<Job> = (0..40).map(|i| Job::new(&make::pure(start + (part * 40 + i) as u64, settings))).collect();
         let sources: Vec<&str> = jobs.iter().map(|job| job.source.as_str()).collect();
         let accepted = checker.accepts(&sources);
         let Some(whole) = accepted.iter().find_map(|a| a.as_ref().ok()) else { continue };
