@@ -122,7 +122,7 @@ fn app(folder: &Folder) -> App {
         }],
         permissions: vec![(Permission::Camera, "To see you.".into())],
         files: vec![File {
-            name: "data/grüße.txt".into(),
+            name: "data/grüße für Vie\u{ea}\u{323}t.txt".into(),
             path: folder.file("greeting", b"Hello!"),
         }],
         ..App::new("Hellö & <Co>", "org.example.hello", "1.2.3")
