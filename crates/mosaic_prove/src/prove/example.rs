@@ -204,7 +204,8 @@ impl<'p> Prover<'p> {
         // Strings whose width decides something.
         let mut decisive = self.decisive(comp, givens, statement, &replay);
         if kept.is_none()
-            && let Some(better) = self.with_real_strings(comp, givens, statement, &replay, &decisive)
+            && let Some(better) =
+                self.with_real_strings(comp, givens, statement, &replay, &decisive)
         {
             replay = better;
             decisive = self.decisive(comp, givens, statement, &replay);
@@ -365,7 +366,8 @@ impl<'p> Prover<'p> {
     ) -> Option<Replay<'p>> {
         loop {
             let more = self.options.more.clone();
-            let replay = Replay::new(self.program, comp, example.clone(), more, &self.names).ok()?;
+            let replay =
+                Replay::new(self.program, comp, example.clone(), more, &self.names).ok()?;
             let mut is_new = false;
             for id in replay.measured() {
                 if !example.widths.contains_key(&id)

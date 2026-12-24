@@ -87,12 +87,17 @@ impl Symbols {
     /// The numbers of the symbols in a text.
     pub fn numbers(&self, text: &str) -> Vec<usize> {
         let marks = text.split(OPEN).skip(1);
-        marks.filter_map(|part| part.split(CLOSE).next()?.parse().ok()).collect()
+        marks
+            .filter_map(|part| part.split(CLOSE).next()?.parse().ok())
+            .collect()
     }
 
     /// The symbols in a text.
     pub fn in_text(&self, text: &str) -> Vec<Symbol> {
-        self.numbers(text).into_iter().map(|number| self.get(number)).collect()
+        self.numbers(text)
+            .into_iter()
+            .map(|number| self.get(number))
+            .collect()
     }
 }
 

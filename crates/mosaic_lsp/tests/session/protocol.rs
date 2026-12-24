@@ -66,7 +66,7 @@ fn says_what_is_wrong_with_a_request() {
     client.notify("initialized", obj! {});
     // This one comes later. An editor hides its button while it isn't there.
     assert_eq!(code(client.request("mosaic/preview", obj! {})), -32601);
-    assert_eq!(code(client.request("textDocument/unheard", obj! {})), -32602);
+    assert_eq!(code(client.request("textDocument/unheard", obj! {})), -32601);
     let about = obj! { "textDocument" => obj! { "uri" => "file:///nowhere.mos" } };
     assert_eq!(code(client.request("textDocument/hover", about)), -32602);
     client.request("shutdown", Json::Null).expect("it can end");

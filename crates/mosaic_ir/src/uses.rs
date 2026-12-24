@@ -256,7 +256,8 @@ impl<'a> Uses<'a> {
         walk.body(expr);
         let (last, borrows) = (walk.last, walk.borrows);
         uses.last = last;
-        let (gone, captured) = keep::Flow::new(table, declared.len(), this.map(|id| id.0)).body(expr);
+        let (gone, captured) =
+            keep::Flow::new(table, declared.len(), this.map(|id| id.0)).body(expr);
         uses.gone = gone;
         uses.locals = (borrows.iter().enumerate())
             .map(|(i, borrows)| LocalUse {
@@ -297,7 +298,8 @@ impl<'a> Uses<'a> {
 
     fn look(&self, go: impl FnOnce(&mut Look<'_, 'a>)) -> Changes {
         let table = &self.calls.table;
-        let mut look = Look::new(table, self.comp, self.declared, self.given).with_names(&self.names);
+        let mut look =
+            Look::new(table, self.comp, self.declared, self.given).with_names(&self.names);
         go(&mut look);
         let mut changes = table.seen(&look.effect, self.comp);
         changes.locals = look.changed;

@@ -280,6 +280,451 @@ README: a helper program for macOS needs a signature of its own before the app c
 
 Tests: a helper and a text file in Kind::MacApp have 0755 and 0644. The same modes are in the catalog of the .dmg and in the listing of `dpkg-deb -c`. The packages are the same whatever mode the source file has.
 
+## Android, and names and keys of apps
+
+### targetSdkVersion is 35, but Google Play has demanded 36 since 31 August 2026
+
+Blocks. crates/mosaic_bundle/src/android/mod.rs:23
+
+Seen: aapt prints targetSdkVersion:'35' for a package made here. Google's page says, word for word: "Starting August 31 2026: New apps and app updates must target Android 16 (API level 36) or higher to be submitted to Google Play". Lower limits exist only for Wear OS, Automotive, TV and XR. The extension ended on 1 November 2026, and private apps inside one organization are exempt. It blocks Play only: an .apk on a web site isn't affected.
+
+**Correction.** `const NEWEST: u32 = 36;`. Built: the .apk verifies, and both it and the APK that bundletool makes from the .aab show 36.
+
+What changes in the shell, from AOSP's WindowOnBackInvokedDispatcher: with target 35, registerOnBackInvokedCallback is refused with a log line, because the manifest doesn't enable it. So the path in MosaicActivity.handleBack has never run on Android 13 to 15 either. With 36, on Android 16, it is the only path, and KEYCODE_BACK isn't sent any more. By reading, it works: tap(KEYCODE_BACK) reaches Event::Key, and mosaic_rt closes the program when nobody uses the key. Nobody has seen it on a device.
+
+Put the date of the next check (every August) into the comment.
+
+A test has to check that the manifest has targetSdkVersion 36. By hand, once on Android 16: Back in a page of the app, and Back at the start of the app.
+
+### An app's own file `Licenses.txt` gives an .apk and .aab that are broken, reported as success
+
+Serious. crates/mosaic_bundle/src/android/mod.rs:72
+
+Seen: Ok for both kinds, two entries in each, `apksigner verify` says "DOES NOT VERIFY / ERROR: Duplicate entry: assets/Licenses.txt", and bundletool says "Multiple entries with same key". Android itself refuses such a file: libziparchive returns kDuplicateEntry ("We don't accept it", zip_archive.cc of Android 8).
+
+I also tried the other kinds, which the finding only read:
+- .app and the iOS project: the app's file is silently replaced by the licenses.
+- .msi: two rows in File for the same path, and two components with the same ComponentId.
+- `licenses.txt` in lower case: the .msi is broken in the same way, and .app and iOS get two files that differ only in case, which can't both exist on a usual Mac.
+- `Licenses.txt/a`: .app and iOS stop with "Is a directory", but only after half of the folder is written.
+
+**Correction.** The proposed check is right, with two additions:
+- Also refuse names that begin with `Licenses.txt/`, ignoring case.
+- Do the same among the app's own files: one file must not be the folder of another (`a` and `a/b`).
+
+Put it in App::check, so that it holds for all kinds. Do it only when licenses() isn't empty, or always, which is easier to explain. Keep the safety net in Zip::add: a repeated name makes finish() and sign_package() fail.
+
+A test has to check: `Licenses.txt`, `licenses.txt` and `Licenses.txt/a` with a license give Error::Invalid for `files`; `docs/Licenses.txt` is allowed; and a Zip with the same name twice doesn't finish.
+
+### With Permission::Bluetooth, scans find nothing on Android 6 to 11
+
+Minor. crates/mosaic_bundle/src/android/mod.rs:123
+
+The manifest is as described, seen with aapt, and Google's page says that ACCESS_FINE_LOCATION "is necessary" on Android 11 and lower. Its example for neverForLocation has exactly `ACCESS_FINE_LOCATION` with maxSdkVersion 30.
+
+Less severe than stated, because no app made with Mosaic can use Bluetooth yet. BLUETOOTH_SCAN also needs consent at runtime on newer phones, and nothing in the shell asks for it. The only call of requestPermissions in the crates is in mosaic_rt's Services.java, for notifications. That file isn't among the four that dex.rs compiles. So "works on the developer's newer phone" holds only for an app that brings its own Java. It becomes serious as soon as the shell can ask.
+
+**Correction.** As proposed: ("ACCESS_FINE_LOCATION", 30) for Bluetooth when Permission::Location isn't in the list, and `location` in its list of features that aren't required. Tried: aapt shows the permission with maxSdkVersion 30 and android.hardware.location as not required, in the .apk and in what bundletool makes. Declaring it twice would do no harm on a device, because the parser ignores the second one, but leaving it out is cleaner.
+
+Worth its own note: Camera, Microphone, Location, Photos, Contacts and Calendars are declared too, but nothing can ask for them at runtime.
+
+A test has to check: Bluetooth alone has ACCESS_FINE_LOCATION once, with 30; Bluetooth with Location has it once, without a limit; and the feature `location` isn't required in both cases.
+
+### Files of a kind that the app invented are not offered to it on Android
+
+Serious. crates/mosaic_bundle/src/android/mod.rs:190
+
+Confirmed in the source of Android 14: FileSystemProvider.getDocumentType takes the type from the ending and otherwise returns MIME_TYPE_DEFAULT. IntentFilter.matchData refuses when the type isn't in the filter, and compares with case. The manifest has only the app's MIME type.
+
+"Silently does nothing" is too strong: the filter works when the sender states the type, such as mail or a download whose server names it.
+
+The correction isn't enough as proposed. I ran Android's own PatternMatcher: `.*\.todo` fits `/document/primary:Download/x.todo`, but not `my.list.todo` and not `v1.2/x.todo`. The pattern stops at the first dot.
+
+**Correction.** For each ending of a kind with is_own, one separate filter with VIEW and DEFAULT and these data elements:
+- scheme=content, host=*, mimeType=application/octet-stream
+- one pathPattern for each number of dots before the ending: `.*\.todo`, `.*\..*\.todo`, `.*\..*\..*\.todo`, and one more
+- pathSuffix=`.todo`, which Android 12 and later use for any number of dots
+
+Numbers from public-final.xml: host 0x01010028, pathPattern 0x0101002c, pathSuffix 0x0101061e. In the binary form the text has one backslash, not the two of XML sources. In the .aab it has to be doubled, so do the finding about backslashes first. Built with both: the .apk and bundletool's APK have the same patterns.
+
+Limits for the README: addresses without a name (`/document/msf:33` of the downloads) and endings in capitals still don't fit. Only a filter for every application/octet-stream would catch those, and then the app is offered for every unknown file.
+
+Write MIME types with to_ascii_lowercase().
+
+A test has to check the texts of the patterns in both forms, that there is one filter for each ending and none for kinds that aren't is_own, and that `application/X-Todo` is written in lower case. By hand: tap `my.list.todo` in the Files app on a device.
+
+### Nothing marks the test key as one, nothing says that it was used, and it lies in a cache folder
+
+Serious. crates/mosaic_bundle/src/android/sign.rs:147
+
+Seen: with misspelled variables bundle() returns Ok and nothing is said. The certificate is CN=Android Test, 2048 bits, until 2099-12-31. Google's page says that stores don't accept "apps signed with a debug certificate", and that keys must be valid past 22 October 2033, which this one is. So nothing supports the README's promise that stores refuse this key. Whether Play takes it stays open.
+
+Two limits:
+- The README and the comment on Signing do say that a test key is used without variables.
+- On Play the damage is smaller: the key would only be the upload key, which can be reset there. Losing it is final only for an .apk that is given out directly.
+
+**Correction.** 1. The warning needs no new field: Options::signing is public, so the command can test `matches!(options.signing, Signing::Test(_))`. Show it with every .apk and .aab. A field in Package is fine too. Best is an explicit release build that is an error without a key.
+2. Subject C=US, O=Android, CN=Android Debug: harmless and useful, but it doesn't prove that stores refuse it. certificate() writes only one name part today and needs three. Keys that exist keep their old certificate, because it is in the same file.
+3. Keep the key in the folder for data: XDG_DATA_HOME or ~/.local/share, ~/Library/Application Support, LOCALAPPDATA. The AppImage runtimes can stay in the cache.
+4. README: say "never publish with it" instead of "which stores don't accept".
+
+A test has to check that openssl or keytool reads the new subject, that the path of the key isn't below the cache, and that the command prints the warning with Signing::Test and not with the others.
+
+### Making the test key fails when two builds start together, and an interrupted write breaks all later builds
+
+Minor. crates/mosaic_bundle/src/android/sign.rs:111
+
+Seen: two processes with an empty folder, 15 times, and in all 15 one of them ended with "File exists (os error 17)". On a full tmpfs: "No space left on device", a file of 0 bytes stays, and with free space again the next build says "the key for signing isn't in its file", without the name of the file.
+
+**Correction.** The proposed way is right. Built: three processes at once, 12 times, 36 of 36 worked, and only android-test-key.pem was left.
+- Call Signer::read first and make a key only on NotFound.
+- Write to a .part file with a name of its own.
+- Then hard_link, and treat AlreadyExists as success.
+- Remove the .part in every case, also after an error.
+- Return Signer::read(path).
+
+Don't fall back to rename blindly: it replaces the key that another process may have used already. Without hard links use create_new on the final path, and when that says AlreadyExists, read the file.
+
+Empty files from the old version still stop the build, so the message has to name the file (see the finding about messages).
+
+A test has to check: several threads call Signer::test on the same new path, all succeed with the same certificate, and exactly one file is in the folder. Its mode is still 0600.
+
+### Without HOME the test key is taken from the shared temporary folder, whoever put it there
+
+Minor. crates/mosaic_bundle/src/lib.rs:135
+
+Seen: user nobody made the key in $TMPDIR/mosaic. Then root without HOME and XDG_CACHE_HOME signed with it, and both packages had the same certificate (6666e916…). A key file with mode 0666 is taken too. By the code, the AppImage runtimes come from the same folder. That matters more, because this program would be in the AppImage that strangers start. It is rare, because HOME has to be missing.
+
+**Correction.** Right in substance, but Options::default() can't return an error. So let cache() give an empty path when no folder is known, and make Signer::test and the search for the runtimes stop on an empty path with Error::Missing: "a folder for the test key … set HOME, or choose one in Options". Remove temp_dir() from cache().
+
+The check of owner and rights is a second line of defence. Create the folder with mode 0700, and refuse a key file that others can write to (mode & 0o022). To compare the owner without unsafe code, compare the uid of the file with that of a file that was just created.
+
+A test has to check, in a process of its own without HOME, XDG_CACHE_HOME and LOCALAPPDATA: with a key in $TMPDIR/mosaic, the .apk is an error and nothing is signed. With Signing::Test(path) given, it works.
+
+### The camera permission still hides the app from devices without autofocus
+
+Minor. crates/mosaic_bundle/src/android/mod.rs:133
+
+Google's table of permissions that imply features has `CAMERA` → `android.hardware.camera` and `android.hardware.camera.autofocus`. Its text says that both lines with required="false" are needed to switch the filter off. The manifest made here has only the first, seen with aapt.
+
+**Correction.** `Permission::Camera => &["camera", "camera.autofocus"]`. Built: aapt lists both as not required, in the .apk and in what bundletool makes from the .aab.
+
+Other rows of the same table that matter here are covered: microphone, bluetooth, and location. The parts location.gps and location.network are only implied up to target 20.
+
+A test has to check that the manifest for Camera has both features with required=false.
+
+### Files that don't get smaller are stored without alignment, so zipalign refuses the .apk
+
+Minor. crates/mosaic_bundle/src/zip.rs:71
+
+Seen: with 5,001 random bytes and a file of 3 bytes, `zipalign -c -v 4` prints "assets/big/日本.bin (BAD - 2)", "assets/s.txt (BAD - 1)" and "Verification FAILED". Google's page on zipalign asks for all uncompressed files to be aligned. AOSP's Asset.cpp (ensureAlignment) copies the whole file when it isn't at a multiple of 4. The app runs anyway, and only uses more memory.
+
+**Correction.** As proposed: stored files of Pack::Small get the same extra field with 4. Built: `zipalign -c -v 4` says "Verification successful", apksigner verifies, and bundletool takes the .aab.
+
+A test has to check in zip.rs: a file that can't be compressed, added with Pack::Small after a name of odd length, begins at a multiple of 4. A file that is compressed gets no extra field. Include an empty file.
+
+### A backslash in the app's name disappears in what Play makes from the .aab
+
+Minor. crates/mosaic_bundle/src/android/xml.rs:218
+
+Seen with bundletool 1.18.3 and aapt2: `TeX\Edit` becomes `TeXEdit`, `¯\_(ツ)_/¯` becomes `¯_(ツ)_/¯`, `a\u` becomes `a`, and `x\ny` gets a line break. The .apk is right in all four cases.
+
+**Correction.** `Value::Text(text) => (text.replace('\\', "\\\\"), None)` in Element::node. Built: label and patterns are then the same in the .apk and in bundletool's APK, both as value and as raw text. Do this together with the patterns for file endings, which contain backslashes and would lose them otherwise.
+
+A test has to check that the protobuf form of a label `a\b` has two backslashes and the binary form has one. By hand once: bundletool build-apks and `aapt dump badging` give the same label as the .apk.
+
+### More than 65,535 files give a broken package without an error
+
+Minor. crates/mosaic_bundle/src/zip.rs:96
+
+Seen: a development build panics at zip.rs:96 ("attempt to add with overflow"). A release build doesn't check overflow, so the counter wraps. I made a ZIP by hand with 65,618 entries and the wrapped count 82, and apksigner prints exactly "DOES NOT VERIFY / ERROR: Missing META-INF/MANIFEST.MF". aapt and zipalign can't open it. Very few apps have that many files.
+
+**Correction.** `count: usize`, written as u16 in end(), and None from finish() and sign_package() from 65,535 on. That value means ZIP64 in the format (APPNOTE 4.4.1.4), so 65,534 is the most. Built: 65,600 files give an error. Its text "are too large for a package of Android" has to name the number of files, or people look for a large file.
+
+In App::check, compare the names with a HashSet of lower-case names instead of each with all before it. With 65,500 files the program was still running after 100 seconds here, on a busy machine.
+
+A test has to check on Zip alone: 65,534 entries finish and 65,535 don't, for both functions, also with overflow checks switched on.
+
+### Messages of failed Java tools repeat JAVA_TOOL_OPTIONS, including passwords in it
+
+Minor. crates/mosaic_bundle/src/android/dex.rs:122
+
+Seen for apksigner and jarsigner: the first line of the message is "Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStorePassword=SECRETPW". The password of the keystore wasn't in any message. Without Java, apksigner gives "exec: java: not found" as Error::Tool.
+
+The correction leaves a gap. With JDK_JAVA_OPTIONS the line is "NOTE: Picked up JDK_JAVA_OPTIONS: -Dhttps.proxyPassword=SECRET2", seen with apksigner. `starts_with("Picked up ")` doesn't catch that.
+
+**Correction.** In `noise`: `|| l.trim_start_matches("NOTE: ").starts_with("Picked up ")`. Built: with both variables set, neither value is in the message. `\t... 9 more` is noise too.
+
+For missing Java, don't look for the English text, because shells translate it. apksigner is a shell script that ends with `exec java`, and its exit code without Java is 127, seen. So on Unix treat `output.status.code() == Some(127)` as Error::Missing for a JDK. By their form this holds for d8 too, which I couldn't try.
+
+A test has to check run() with a small script that prints both kinds of lines and fails, where the message has neither value, and one that ends with 127, which gives Error::Missing.
+
+### The temporary folder has a name that can be foreseen, and one left over stops the build
+
+Minor. crates/mosaic_bundle/src/android/dex.rs:140
+
+Seen: with the folder mosaic-bundle-<process number>-0 already there, signing with a keystore ends with "File exists (os error 17)". It also happened by itself: a build that I killed left mosaic-bundle-28295-1 with unsigned.aab in /tmp. The code creates it with usual rights, so others can only write to it with an umask such as 000. An existing folder of a stranger is refused, not used.
+
+**Correction.** As proposed: 8 random bytes from getrandom, which the crate has already, a new attempt on AlreadyExists, and on Unix DirBuilder with mode 0700.
+
+A test has to check that two folders in one process have different names that don't follow from the process number, that the mode is 0700 on Unix, and that the folder is gone after drop.
+
+### Messages about key files name neither the file nor the reason
+
+Minor. crates/mosaic_bundle/src/android/sign.rs:67
+
+Seen, each as described:
+- EC key as `BEGIN EC PRIVATE KEY`: "isn't in its file"
+- .p12, DER and UTF-16: "stream did not contain valid UTF-8"
+- EC key as PKCS#8: a good reason, but without the file
+- no Error::Key has the path
+
+UTF-8 with a mark at the beginning works. An EC keystore works for the .apk and fails for the .aab with "key algorithm not compatible with signature algorithm".
+
+**Correction.** As proposed: read bytes, and say for anything that isn't UTF-8 that it isn't a PEM file and that a .p12 or .jks goes into MOSAIC_ANDROID_KEYSTORE with MOSAIC_ANDROID_KEY_ALIAS and the password. That advice is right: a .p12 as the keystore signed an .apk here. Add an arm for "EC PRIVATE KEY", and put the path into every error of Signer::read, so that a broken test key can be found and deleted. UTF-16 from PowerShell deserves its own words, because that file is a PEM file.
+
+A test has to check that the message for each of these files contains the path and the way out, and still nothing from the file, as a_test_key_is_kept_and_stays_secret does today.
+
+## Linux
+
+### A .deb takes over a system package of the same name, and `apt upgrade` replaces the app with that package
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:141
+
+Seen in an Ubuntu 24.04 chroot, both directions. `apt-get install ./time_2.0_amd64.deb` printed `The following packages will be upgraded: time` and `Unpacking time (2.0) over (1.9-0.2build1)`, and /usr/bin/time was then the app. `units_1.0.0` was replaced by `apt -y upgrade`: `Unpacking units (2.23-1build2) over (1.0.0)`. One detail: `apt-get upgrade` keeps it back, because the real `units` needs a new library (libreadline8t64). `apt upgrade` does replace it. calendar, sudoku, sketch, aurora, radio, translate, anki, note and ledger all exist in 24.04.
+
+**Correction.** Naming the package after the identifier is right. I built it that way: apt installed `com.example.time` and `com.example.units`, and `apt upgrade` left them alone.
+
+It isn't complete, because /usr/bin/{command} still collides, now as an error:
+- With `time` installed, dpkg refuses the app: `trying to overwrite '/usr/bin/time', which is also in package time`.
+- With the app installed, `apt install units` fails in the same way. An upgrade that pulls such a package in would stop half way too.
+
+So:
+1. `let name = app.id.to_ascii_lowercase()` for the field Package, for usr/share/doc/{name}, and for the program's folder too: usr/lib/{id} instead of usr/lib/{command}, which can be another package's folder.
+2. For apps with a window, put the program into usr/lib/{id}/ always and write that absolute path into `Exec=`, without a link in /usr/bin. Keep /usr/bin/{command} for `has_console`. If the link stays for all, document at `App::command` that a name that another package has makes the installation fail.
+
+The entry in the AppImage keeps the bare command as `Exec`, and `AppRun` has to point at the new place.
+
+Tests:
+- For App::new("Time", "com.example.Time", "2.0"), Package is `com.example.time`.
+- usr/share/doc and usr/lib use the same name.
+- There is no usr/bin/time for an app with a window, and `Exec` names a path that is in the package.
+
+### One entry in `debian_depends` silences the error about every library whose package isn't known
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:219
+
+Seen. A program linked with libpng16.so.16 is refused without entries. With `debian_depends = ["xdg-utils"]` it was packed without a word, with `Depends: libc6 (>= 2.34), xdg-utils`. It installed in the chroot, and the program ended with `libpng16.so.16: cannot open shared object file`, rc 127. `dpkg-shlibdeps` gives `libpng16-16t64 (>= 1.6.2)` for the same program. The part about `dedup` is only cosmetic: `libc6 (>= 2.34), libc6` is a valid field that means the same.
+
+**Correction.** Remove the arm `None if !app.debian_depends.is_empty() => {}`. Let an entry say which library it covers: `libpng16.so.16=libpng16-16t64 | libpng16-16`. Text before `=` that contains `.so` is the exact name of the library, and entries without `=` are packages as before. `=` also occurs in versions such as `foo (= 1.2)`, so split only when the part before the first `=` contains `.so` and no space. A library without an entry stays an error, and the message should show this form. An entry for a library that the program isn't linked with should be an error too, because it is usually a slip.
+
+Remove duplicates by comparing the whole list, not only neighbours.
+
+Tests, with a small ELF that has a NEEDED entry for an unknown library:
+- ["xdg-utils"] still gives the error that names the library.
+- ["libfoo.so.1=libfoo1 | libfoo1t64"] writes exactly `libfoo1 | libfoo1t64`.
+- `foo (= 1.2)` is passed on unchanged.
+
+### The dependencies don't name what real Mosaic programs open at run time: without fonts all text is boxes, and libcurl and EGL are missing
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:15
+
+The core is true. A compiled Mosaic program with /usr/share/fonts hidden shows boxes for every letter and digit; with fonts it is right. `apt-get install -s` with all Recommends pulls in no font, no libcurl and no libegl1. With only the Depends, the packed `hello` of the shell ends with `libX11 can't be loaded` (rc 101 here).
+
+Less serious than reported:
+- libdbus-1-3 does come, through xdg-desktop-portal.
+- Missing EGL breaks nothing: crates/mosaic_rt/README.md says that the processor paints when the machine offers no graphics processor.
+- Any system with a GTK or Qt program has fonts through fontconfig-config.
+- apt installs Recommends by default.
+
+Only unusually small installations are affected.
+
+**Correction.** Add to `LOADED`: `fonts-dejavu-core | fonts-noto-core, libcurl4t64 | libcurl4 | libcurl3t64-gnutls | libcurl3-gnutls, libdbus-1-3`. All of these are right in Ubuntu 24.04, where libcurl4 and libcurl3-gnutls are provided by the t64 packages. `libegl1, libgles2, libwayland-egl1` are optional and only make painting faster.
+
+Put `libx11-6 | libwayland-client0` into Depends when `has_console` is false. Debian Policy 7.2 wants Depends for what is needed to provide `a significant amount of functionality`, and without either nothing starts. Correct the comment above `LOADED`: the runtime opens libraries too.
+
+Tests:
+- `Depends` has that alternative without `has_console` and lacks it with it.
+- `Recommends` names a font and libcurl.
+- Better still, a test that collects the names of libraries that mosaic_shell, mosaic_rt and mosaic_gpu open and demands a package for each.
+
+### A cut-off download of the AppImage start is padded with zeros, and the AppImage crashes at every start
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:344
+
+True for the version that was reviewed (commit 36a6325): with the first 500000 bytes of runtime-x86_64 an AppImage was made without a message, and it ended with a segmentation fault, rc 139. All four files are exactly as long as their header says.
+
+It is ALREADY CORRECTED in the repository. crates/mosaic_bundle/src/linux/runtime.rs now accepts only the four known SHA-256 hashes and downloads into a `.part` file that is renamed when it is right. I built that state: a cut file and one with extra bytes are both refused with `isn't the start of an AppImage that Mosaic knows`, and a missing one is fetched. The four hashes there equal those of the files that I downloaded.
+
+**Correction.** Nothing has to be done for safety. Left over:
+- The `resize` in runtime.rs can never do anything, because all known files already have the size from their header.
+- The comment at `Options::appimage_runtimes` in lib.rs still says that the error has the command that gets the file. Now Mosaic gets it itself.
+
+A test should check that a file with the right beginning (`\x7fELF`, `AI\x02`) but another hash is an error and that no AppImage is written.
+
+### An AppImage is made without a word about needing a very new glibc or libraries that the .deb would refuse
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:291
+
+Seen. The example `hello`, built here with Rust, needs GLIBC_2.39, only for the weak symbols pidfd_spawnp and pidfd_getpid, but the version entry has no weak flag. With the loader and glibc 2.35 of Ubuntu 22.04 it ends with `version `GLIBC_2.39' not found`, rc 1. The .deb says `libc6 (>= 2.39)`; the AppImage of the same program is made without any message. A program linked with libbz2.so.1.0, which the .deb refuses, also becomes an AppImage silently. lib.rs promises `runs on most distributions`.
+
+**Correction.** As proposed: call `Elf::needs()` in `appimage()` too and return the result with the `Package`, for example `glibc: Option<(u32, u32)>` and `libraries: Vec<String>`. Leave out parts of glibc and libraries that are among `files`. The command line then prints it.
+
+Also look at programs and libraries among `files`, here and in the .deb. A helper that needs GLIBC_2.39 beside a program that needs 2.34 gave a .deb with `libc6 (>= 2.34)`. Take the newest version over all ELF files in the package.
+
+Say in the README and at `Kind::AppImage` that it runs only where glibc is at least as new as the one it was linked with, so releases should be built on the oldest supported system.
+
+Tests:
+- An ELF with a version table for GLIBC_2.39 and an unknown library: both are in the result of the AppImage.
+- The same ELF as a file next to an older program: the .deb says 2.39.
+
+### C++ programs get `libstdc++6` without a version, so the package installs where the program can't start
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:21
+
+Seen. g++ 13.3 gives GLIBCXX_3.4.32 and GLIBC_2.34, and the package says `libc6 (>= 2.34), libstdc++6`. With glibc 2.35 and libstdc++6 12 from Ubuntu 22.04, which satisfy both, it ends with `version `GLIBCXX_3.4.32' not found`, rc 1. Debian's own `dpkg-shlibdeps` writes `libstdc++6 (>= 13.1)` for the same file.
+
+**Correction.** The proposed table would make new mistakes:
+
+1. CXXABI versions count too. A program that needs only CXXABI_1.3.15 (`__cxa_call_terminate`, new in GCC 14) has no high GLIBCXX number, and dpkg-shlibdeps gives `>= 14`.
+2. The table starts at 29 and `an error for a number that isn't in the table` would refuse programs built on Ubuntu 20.04 or Debian 11 (3.4.28), exactly the old systems that releases should be built on.
+3. It lacks 34.
+
+Right, from GCC's abi.xml and the .symbols file of libstdc++6:
+- GLIBCXX_3.4.N: up to 28 no version, 29 is 11, 30 is 12, 31 is 13, 32 is 13.1 (13.2 also works), 33 is 14, 34 is 15. Larger is an error.
+- CXXABI_1.3.N: up to 12 no version, 13 is 11, 14 is 13, 15 is 14, 16 is 15 (only RISC-V), 17 is 16. Larger is an error.
+- Write the larger of both. Use `12` and `14`, not `12.1` or `14.1`: Ubuntu 22.04 was released with 12-20220319, which is older than 12.1 for dpkg.
+
+Tests:
+- 3.4.32 gives `libstdc++6 (>= 13.1)`.
+- 3.4.28 gives it without a version.
+- CXXABI_1.3.15 with GLIBCXX_3.4 gives `>= 14`.
+- 3.4.99 is an error that names the version.
+
+### Programs and scripts among `files` lose the right to be run
+
+Serious. crates/mosaic_bundle/src/linux/mod.rs:56
+
+Seen. A compiled helper and helper.sh, both 0755 on disk, are `-rw-r--r--` in the .deb and in the AppImage, and both give `Permission denied` when started from the unpacked .deb. The .app has the same mistake: helper.sh is 0644 in Contents/Resources there. The .dmg follows the same mark in hfs.rs.
+
+**Correction.** Going by content is right, but the proposed rule misses two common kinds:
+- Static PIE programs have type DYN and no interpreter. `gcc -static-pie` gives exactly that.
+- Universal programs of macOS begin with 0xcafebabe and not with a Mach-O header.
+
+Rule for `is_program`:
+- It begins with `#!`, or
+- ELF: type EXEC, or a segment of kind 3 (interpreter), or DYN with an entry point other than 0. That is the rule that `elf()` in program.rs already has; ordinary shared libraries have entry 0. Or
+- Mach-O of type 2, thin, or inside a universal file. Java classes also begin with cafebabe, so read the type of the first part instead of trusting the beginning.
+
+Put it into `Tree::file`, so that .deb, AppImage, .app and .dmg all get it, and document it at `App::files`.
+
+Tests:
+- `#!/bin/sh`, an ELF of type EXEC, a static PIE (DYN, entry not 0, no interpreter) and a universal Mach-O program get 0755 in tar, SquashFS and HFS+, and in the .app on Unix.
+- A text, a shared library (DYN, entry 0) and a Java class get 0644.
+
+### A program linked dynamically with musl gets a .deb without any dependency and doesn't start on Debian or Ubuntu
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:210
+
+Seen. A `musl-gcc` program (interpreter /lib/ld-musl-x86_64.so.1, NEEDED `libc.so`) is packed without a `Depends` line. In the chroot it gives `cannot execute: required file not found`, rc 127. After `apt-get install musl` that console program runs.
+
+**Correction.** Of the two proposals only the error is right. A dependency on `musl` helps only programs that need nothing but libc. musl can't load the libraries of Debian: with a program from musl-gcc, dlopen of libX11.so.6 fails with `__strcat_chk: symbol not found` and of libgcc_s.so.1 with `_dl_find_object: symbol not found`. So no app with a window can work that way.
+
+In `deb()`: when the segment of kind 3 names a loader with `ld-musl-`, return an error that says the program is linked with musl and has to be built for glibc (`…-linux-gnu`), or statically if it has no window. For the AppImage return the same error, or report it with what it needs, since it does run on Alpine. Compare whole names in line 210, so that `libc.so` isn't taken for glibc.
+
+Tests:
+- An ELF with interpreter /lib/ld-musl-x86_64.so.1 and NEEDED libc.so is refused with a message that names musl.
+- A static program still gets a package without `Depends`.
+
+### Parts of glibc, and libraries that the app brings itself, are refused as unknown
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:210
+
+Seen: libresolv.so.2, libmvec.so.1 and libmine.so.1 (in `files`, with rpath `$ORIGIN/lib`) are refused. With `debian_depends = ["libc6"]` the last one was packed and ran. libc6 of 24.04 has libresolv, libutil, libanl, libmvec, libnsl.so.1 and libthread_db.
+
+**Correction.** Both proposals need a change, or they hide real gaps:
+
+1. Compare whole names, not the part before `.so`. libnsl.so.1 is in libc6, but libnsl.so.2 is in the package libnsl2, and the base name `libnsl` would drop it silently. Accept: libc.so.6, libm.so.6, libdl.so.2, libpthread.so.0, librt.so.1, libresolv.so.2, libutil.so.1, libanl.so.1, libmvec.so.1, libnsl.so.1, libthread_db.so.1, and names that begin with `ld-linux`.
+
+2. A library among `files` isn't enough. Without an rpath the same program ends with `libmine.so.1: cannot open shared object file`, rc 127, though the file is there. Skip it only if DT_RUNPATH (29) or DT_RPATH (15) has an entry that begins with `$ORIGIN` and leads to that file. Otherwise return an error that says to link with `-Wl,-rpath,'$ORIGIN/lib'`. The libraries that the app brings have needs of their own, so run `needs()` on them too.
+
+Tests:
+- libresolv.so.2 passes and libnsl.so.2 is an error.
+- An own library passes with a fitting rpath and is an error without one.
+- An own library that needs an unknown library is an error.
+
+### Programs with packed relocations get a glibc that is too old as their dependency
+
+Minor. crates/mosaic_bundle/src/program.rs:312
+
+Seen. `gcc -Wl,-z,pack-relative-relocs` gives GLIBC_2.34 and GLIBC_ABI_DT_RELR, the package says `libc6 (>= 2.34)`, and with glibc 2.35 it ends with `version `GLIBC_ABI_DT_RELR' not found`, rc 1. The NEWS of glibc names DT_RELR for 2.36, and Debian's symbols file of libc6 says `GLIBC_ABI_DT_RELR 2.36`. Even `dpkg-shlibdeps` writes 2.34 here, and few build settings use it, so it is rare.
+
+**Correction.** As proposed: `ABI_DT_RELR` counts as (2, 36), `PRIVATE` is skipped, and any other name after `GLIBC_` that isn't a number is an error that shows the name. Such names exist already: glibc's sources have GLIBC_ABI_DT_X86_64_PLT. `needs()` returns an Option today, which would become `is damaged`, so it needs a way to give this reason.
+
+Tests:
+- A version table with GLIBC_2.34 and GLIBC_ABI_DT_RELR gives `libc6 (>= 2.36)`.
+- With GLIBC_2.39 and GLIBC_ABI_DT_RELR it stays 2.39.
+- GLIBC_ABI_SOMETHING is an error with that name in it.
+
+### A folder with more than about 64 kB of entries makes the AppImage impossible, and the message gives a wrong reason
+
+Minor. crates/mosaic_bundle/src/linux/squashfs.rs:114
+
+Seen: 3000 files of a few bytes in one folder give ``files` of the app are too large for an AppImage`, while the .deb of the same app is made.
+
+**Correction.** The correction is right and complete. I wrote it into a copy as described: kind 8, then u32 links, u32 size + 3, u32 start.0, u32 parent, u16 0, u16 start.1, u32 0xffffffff.
+
+With two folders of 9000 files each, unsquashfs unpacked files identical to the originals. Linux's own squashfs driver listed 9000 in each and the content was the same. The FUSE mount of the AppImage's runtime listed 9000 and read a file correctly. Small folders keep kind 1, so existing packages don't change.
+
+Tests:
+- An image with 3000 files in one folder is made, and where `unsquashfs` is installed it lists all of them.
+- The inode of that folder has kind 8 and that of a small one kind 1. Check on both sides of the limit: size + 3 = 65535 and 65536.
+
+### Files of the app's own kind don't get the app's icon on Linux, though the documentation promises it
+
+Minor. crates/mosaic_bundle/src/linux/mod.rs:114
+
+Seen with an unpacked .deb and update-mime-database: `gio info -a standard::icon` gives `application-x-owntype, application-x-generic`, and no icon has the first name. The text at `FileType::is_own` promises the icon of the app.
+
+**Correction.** The correction is right. With `<icon name="{app.id}"/>` after `<comment>`, update-mime-database wrote `application/x-owntype:com.example.own-type` into mime/icons, and gio named `com.example.own-type` first. The definition in freedesktop.org.xml allows `icon` there. `mime_types` has to learn whether there is an icon.
+
+Tests:
+- With an icon the XML has `<icon name="com.example.todo"/>`, and an icon with that name is in the package below usr/share/icons/hicolor.
+- Without an icon the element is missing.
+- Kinds with `is_own: false` still don't appear.
+
+### The processor's variant isn't looked at: ARM without hardware floating point is called armhf, and x32 is called amd64
+
+Minor. crates/mosaic_bundle/src/program.rs:172
+
+Seen: flags 0x5000200 (soft-float ABI) become `Architecture: armhf`, and an ELF32 x86-64 program becomes `amd64`. gcc uses /lib/ld-linux.so.3 as the loader for the first and /lib/ld-linux-armhf.so.3 for armhf. Rare.
+
+**Correction.** DON'T do it as proposed. `require bit 0x400` in `Elf::new` (the named place) would break Android: libraries for armeabi-v7a carry the soft-float flag by design. clang with target armv7a-linux-androideabi21 gives 0x5000200, and `Program::read` would then refuse every 32-bit library for Android. Static armhf programs can also have neither bit: Go with GOARM=7 gives 0x5000002.
+
+Right: only for programs for Linux (in `elf()`, after the question about Android, or in `deb()` and `appimage()`), refuse machine 40 when bit 0x200 is set, with a message that names hardware floating point and `armhf`. Accept 0x400 and neither bit. For machine 62 with `data[4] != 2` return an error everywhere.
+
+Tests:
+- Machine 40 for Linux: 0x5000400 and 0x5000002 pass, 0x5000200 is refused.
+- An Android library with 0x5000200 still becomes an .apk.
+- Machine 62 with class 1 is refused.
+
+### Names of files over 255 bytes are accepted and give packages that can't be installed
+
+Minor. crates/mosaic_bundle/src/app.rs:328
+
+Seen with 300 letters: the .deb and the AppImage are made without an error, `dpkg -i` fails, and `--appimage-extract` ends with `fopen error: Filename too long`.
+
+**Correction.** The proposed limit is wrong. The claim that 255 bytes work in both isn't true for the .deb. dpkg 1.22.6 on ext4 installs names up to 246 bytes; with 247, 248 and 255 it fails with `unable to clean up mess surrounding … File name too long`, because it puts `.dpkg-tmp` (9 bytes) behind the name. In the AppImage 255 works and 256 doesn't.
+
+So in `is_good`: `p.len() <= 246`, in bytes, for each part of the path.
+
+The limit for the whole path is right. The runtime's runtime.c copies folder and path into `char prefixed_path_to_extract[1024]`. With a short command, `--appimage-extract-and-run` worked with a name of 940 bytes and ended with rc 132 (illegal instruction) from 960 on. Limit `usr/lib/{folder}/{name}` as it is in the package to 900 bytes, not only `name`, because the command or the identifier is part of it.
+
+Tests:
+- A part with 246 bytes passes and 247 is refused.
+- 83 letters of 3 bytes (249 bytes) are refused, which shows that bytes count and not letters.
+- A path of several short parts with more than 900 bytes in total is refused.
+
 ## Still being read
 
-Android, and names and keys of apps, Linux, What an app gives, and the interface.
+What an app gives, and the interface.

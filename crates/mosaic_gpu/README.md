@@ -131,7 +131,7 @@ The mean difference over the random pictures is 0.006 of 255 with Mesa, and 0.02
 - Graphics processors blend colors that aren't rounded yet, so that one channel in 40 is off by 1. Mesa rounds them before, as the software renderer does.
 - A line exactly between two pixels may fall on the other one.
 - Corners of shapes hardly larger than a pixel differ by up to 25 of 255.
-- Blurs differ by up to 5 of 255, and by more where a strong one mixes very different colors: both renderers approximate it.
+- Blurs differ by up to 4 of 255: both renderers approximate it.
 
 The only real graphics processor that has run this is that of an M1 Max. The others were llvmpipe, SwiftShader and the simulator of iOS. Look at one from every
 vendor first: gaps between neighboring shapes, text while it

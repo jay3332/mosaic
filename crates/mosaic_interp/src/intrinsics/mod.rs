@@ -32,6 +32,7 @@ mod services;
 mod test;
 mod text;
 
+pub(crate) use test::KEYS;
 pub(crate) use text::clusters;
 
 use mosaic_ir::intrinsics::normalized;

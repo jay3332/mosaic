@@ -31,6 +31,7 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_text` | Fonts, shaping, line breaking, paragraphs, editing geometry | small font crates |
 | `mosaic_paint` | Software rasterizer, kernels, PNG | nothing |
 | `mosaic_gpu` | The same painter on graphics cards | paint |
+| `mosaic_3d` | Scenes in space: meshes, glTF, materials, lights, particles, on graphics cards and without | paint; gpu, base and image as features |
 | `mosaic_shader` | Functions as GLSL, WGSL, Metal, HLSL and CUDA, and which can't be | base, ir |
 | `mosaic_image` | Image decoding | small decoders |
 | `mosaic_scene` | Retained tree, style, layout and paint scheduling, animation, hit testing, focus, accessibility tree | abi, layout, text, paint |
@@ -46,7 +47,7 @@ How the toolchain is put together, and the contracts between its parts. The lang
 | `mosaic_cli` | The `mosaic` command | tools |
 | `mosaic_fuzz` | Random programs that compare the parts with each other | all of the above |
 
-Runtime crates (`abi layout text paint image scene tui shell rt`) end up in people's apps: they stay small, avoid dependencies, avoid `format!` and panicking paths in hot code, and never depend on compiler crates.
+Runtime crates (`abi layout text paint image scene tui shell rt gpu 3d`) end up in people's apps: they stay small, avoid dependencies, avoid `format!` and panicking paths in hot code, and never depend on compiler crates.
 
 ## Conventions
 

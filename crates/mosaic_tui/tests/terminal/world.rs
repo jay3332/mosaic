@@ -73,6 +73,7 @@ pub struct World {
     pub is_fixed: bool,
     cursor: Option<(i32, i32)>,
     /// Not on the whole screen, but below what was there.
+    surface: Option<u32>,
     pub in_lines: bool,
 }
 
@@ -123,6 +124,7 @@ impl World {
             all: Vec::new(),
             is_fixed: in_lines,
             cursor: None,
+            surface: None,
             in_lines,
         };
         world.scene.set_reduced_motion(true);
@@ -182,6 +184,12 @@ impl World {
         });
     }
 
+    /// The color that the program wants behind everything.
+    pub fn put_surface(&mut self, color: Option<u32>) {
+        self.surface = color;
+        self.screen.set_surface(color);
+    }
+
     pub fn put_cursor(&mut self, column: i32, row: i32) {
         self.cursor = Some((column, row));
         self.screen.set_cursor(self.cursor);
@@ -216,6 +224,7 @@ impl World {
         let (columns, rows) = self.screen.size();
         let mut screen = Screen::new(self.screen.capabilities().clone(), self.in_lines);
         screen.resize(columns, rows);
+        screen.set_surface(self.surface);
         screen.show(&self.scene, &Frame::default());
         screen.set_cursor(self.cursor);
         let mut bytes = Vec::new();

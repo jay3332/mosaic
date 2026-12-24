@@ -12,6 +12,9 @@ import { fileURLToPath } from 'node:url';
 const grammar = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const root = resolve(grammar, '../..');
 
+/** Documents about syntax that is planned, but not part of the grammar yet. */
+const PLANNED = new Set(['additions.md']);
+
 /** The fenced `mosaic` blocks of a Markdown file. Those with `…` are sketches, not code. */
 export function snippets(path) {
   const found = [];
@@ -39,7 +42,7 @@ export const isCurrent = (/** @type {string} */ path) =>
 function main(args) {
   const inputs = args.length > 0 ? args.map(a => resolve(a)) : ['std', 'examples', 'docs/design'].map(d => join(root, d));
   const files = inputs.flatMap(path => statSync(path).isDirectory()
-    ? globSync('**/*.{mos,md}', { cwd: path }).map(name => join(path, name))
+    ? globSync('**/*.{mos,md}', { cwd: path }).filter(name => !PLANNED.has(name)).map(name => join(path, name))
     : [path]).sort();
   const scratch = mkdtempSync(join(tmpdir(), 'mosaic-snippets-'));
   try {

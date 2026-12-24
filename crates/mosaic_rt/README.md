@@ -23,7 +23,7 @@ What a linker needs besides, by system:
 |---|---|
 | Linux, BSD | `-lm -lpthread -ldl` |
 | Windows | `kernel32 ntdll userenv ws2_32 dbghelp`. All others are named in the library itself |
-| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, `UserNotifications`, and `-lobjc -liconv` |
+| macOS | the frameworks `AppKit`, `CoreFoundation`, `CoreGraphics`, `Foundation`, `IOSurface`, `QuartzCore`, `UserNotifications`, with `gpu` also `Metal`, and `-lobjc -liconv` |
 | iOS | the same with `UIKit` for `AppKit` |
 | Android | `-landroid -llog -ldl -lm`, as a shared library |
 | Web | see below |
@@ -62,14 +62,14 @@ What they cost, on Linux for x86-64, with `--optimize size` and the command abov
 
 | Library | Program, stripped |
 |---|---:|
-| `desktop,x11` | 1,112 kB |
-| `desktop,x11,wayland,accessibility` | 1,368 kB |
+| `desktop,x11` | 1,094 kB |
+| `desktop,x11,wayland,accessibility` | 1,351 kB |
 | the same and `images`, in a program without pictures | + 1 kB |
 | the same and `gpu` | + 104 kB |
 | the same and `terminal` | + 320 kB |
 | the same and `shaping,picture-emoji` | + 489 kB |
 
-The second one needs 10.3 MB of memory at most, and 34 ms from its start to its end if it ends after its first picture (Xvfb, 800 × 600, median of 30). `-no-pie` saves another 50 kB. `examples/todo.c`, with text fields and storage, has 1,437 kB.
+The second one needs 10.2 MB of memory at most, and 15 ms from its start to its end if it ends after its first picture (Xvfb, 960 × 640, median of 30). `-no-pie` saves another 52 kB. `examples/todo.c`, with text fields and storage, has 1,419 kB.
 
 Without any of them only `mosaic_rt::notices` is left, for tools: `notices(target, features, has_icons)` lists the licenses of everything that ends up in a program, and `as_text` writes them as one text. `tools/notices.py` makes the list from what Cargo knows. Run it after a change of the dependencies; `--check` only looks.
 

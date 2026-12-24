@@ -71,6 +71,9 @@ impl Runtime {
         self.do_in_turn(cause, Self::settle);
         self.now.end_code();
         self.is_in_turn = false;
+        if self.is_traced() {
+            self.trace_turn(cause);
+        }
         if self.stopped.is_none() {
             self.move_focus();
             self.sweep_removed();

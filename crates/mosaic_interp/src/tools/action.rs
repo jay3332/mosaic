@@ -1,0 +1,682 @@
+//! What a person does, as text: `type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1s`.
+
+use std::fmt;
+
+use mosaic_abi::{NodeKind, PropId, Role};
+use mosaic_base::json::Json;
+use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Scene, Size, Value};
+
+use super::session::{Given, Session, Wrong};
+use crate::testing::{self, Hands, Item};
+use crate::{Code, Trap};
+
+/// Something that a person does with a window, or that happens to it.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Action {
+    /// `click <view>`
+    Click(Target),
+    /// `double_click <view>`
+    DoubleClick(Target),
+    /// `hover <view>`
+    Hover(Target),
+    /// `focus <view>`
+    Focus(Target),
+    /// `type "text"` types into what has the focus. `type <view> "text"` replaces what is in a text field.
+    Type(Option<Target>, String),
+    /// `press enter`, `press shift+tab`
+    Press(Keys),
+    /// `shortcut "s"`: the key together with the one for shortcuts.
+    Shortcut(String),
+    /// `drag <view> 100,0`
+    Drag(Target, Point),
+    /// `scroll <view> 300` or `scroll <view> 0,300`: how far the content goes on, down or to the right.
+    Scroll(Target, Point),
+    /// `wait 1s`, in ms.
+    Wait(f64),
+    /// `resize 390x844`
+    Resize(Size),
+    /// `set property value`: a property of the component that is shown, with a value in JSON.
+    Set(String, Given),
+}
+
+/// A key with those that are held.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Keys {
+    /// The key.
+    pub named: NamedKey,
+    /// What it types, for [`NamedKey::Character`].
+    pub text: String,
+    /// Held meanwhile.
+    pub modifiers: Modifiers,
+}
+
+/// How to say which view is meant.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Target {
+    /// `button "Save"`, or `button` if there is only one.
+    Role(Role, String),
+    /// `#save`
+    Id(String),
+    /// `"Save"`: what a view is called or what is written on it. A control is meant rather than anything else with the same text.
+    Text(String),
+    /// `button "Save" 2`: the second one of several that are alike.
+    Nth(Box<Target>, usize),
+}
+
+/// Named keys with what they are called.
+const KEYS: [(&str, NamedKey); 28] = {
+    use NamedKey::*;
+    [
+        ("enter", Enter),
+        ("tab", Tab),
+        ("space", Space),
+        ("escape", Escape),
+        ("backspace", Backspace),
+        ("delete", Delete),
+        ("up", Up),
+        ("down", Down),
+        ("left", Left),
+        ("right", Right),
+        ("home", Home),
+        ("end", End),
+        ("page_up", PageUp),
+        ("page_down", PageDown),
+        ("insert", Insert),
+        ("menu", Menu),
+        ("f1", F1),
+        ("f2", F2),
+        ("f3", F3),
+        ("f4", F4),
+        ("f5", F5),
+        ("f6", F6),
+        ("f7", F7),
+        ("f8", F8),
+        ("f9", F9),
+        ("f10", F10),
+        ("f11", F11),
+        ("f12", F12),
+    ]
+};
+
+impl Action {
+    /// Reads actions with `;` or line ends between them.
+    ///
+    /// # Errors
+    /// Says what is wrong, and what could be there instead.
+    pub fn parse_all(text: &str) -> Result<Vec<Self>, Wrong> {
+        let mut words = Words { rest: text };
+        let mut actions = Vec::new();
+        loop {
+            let mut line = Vec::new();
+            let is_last = loop {
+                match words.next()? {
+                    None => break true,
+                    Some(Word::End) => break false,
+                    Some(word) => line.push(word),
+                }
+            };
+            if !line.is_empty() {
+                actions.push(Self::of(&line)?);
+            }
+            if is_last {
+                return Ok(actions);
+            }
+        }
+    }
+
+    fn of(words: &[Word]) -> Result<Self, Wrong> {
+        let Word::Plain(verb) = &words[0] else {
+            return Err(unknown(&words[0].to_string()));
+        };
+        let rest = &words[1..];
+        let needs = |what: &str| Wrong(format!("`{verb}` needs {what}"));
+        Ok(match verb.as_str() {
+            "click" => Self::Click(Target::of(rest, verb)?),
+            "double_click" => Self::DoubleClick(Target::of(rest, verb)?),
+            "hover" => Self::Hover(Target::of(rest, verb)?),
+            "focus" => Self::Focus(Target::of(rest, verb)?),
+            "type" => {
+                let Some((Word::Quoted(text), target)) = rest.split_last() else {
+                    return Err(needs("a text in quotes: `type \"New item\" \"Buy milk\"`"));
+                };
+                let target = match target {
+                    [] => None,
+                    target => Some(Target::of(target, verb)?),
+                };
+                Self::Type(target, text.clone())
+            }
+            "press" => match rest {
+                [Word::Plain(keys) | Word::Quoted(keys)] => Self::Press(Keys::parse(keys)?),
+                _ => return Err(needs("a key, like `press enter` or `press shift+tab`")),
+            },
+            "shortcut" => match rest {
+                [Word::Plain(key) | Word::Quoted(key)] => Self::Shortcut(key.clone()),
+                _ => return Err(needs("a key, like `shortcut s`")),
+            },
+            "drag" | "scroll" => {
+                let example = format!("a view and how far: `{verb} \"Volume\" 100,0`");
+                let Some((by, target)) = rest.split_last() else {
+                    return Err(needs(&example));
+                };
+                let by = by.plain().and_then(|text| distance(text, verb == "scroll"));
+                let by = by.ok_or_else(|| needs(&example))?;
+                let target = Target::of(target, verb)?;
+                match verb.as_str() {
+                    "drag" => Self::Drag(target, by),
+                    _ => Self::Scroll(target, by),
+                }
+            }
+            "wait" => {
+                let time = match rest {
+                    [Word::Plain(time)] => duration(time),
+                    _ => None,
+                };
+                Self::Wait(time.ok_or_else(|| needs("a time, like `wait 1s` or `wait 200ms`"))?)
+            }
+            "resize" => {
+                let size = match rest {
+                    [Word::Plain(size)] => size.split_once('x').and_then(|(width, height)| {
+                        Some(Size::new(length(width)?, length(height)?))
+                    }),
+                    _ => None,
+                };
+                Self::Resize(size.ok_or_else(|| needs("a size, like `resize 390x844`"))?)
+            }
+            "set" => {
+                let (Some(Word::Plain(name)), true) = (rest.first(), rest.len() > 1) else {
+                    return Err(needs("a property and its value: `set count 3`"));
+                };
+                let value = match &rest[1..] {
+                    [Word::Quoted(text)] => Json::Str(text.clone()),
+                    [Word::Plain(text)] => {
+                        Json::parse(text).unwrap_or_else(|_| Json::Str(text.clone()))
+                    }
+                    words => {
+                        let text: Vec<_> = words.iter().map(Word::to_string).collect();
+                        Json::parse(&text.join(" ")).map_err(|why| {
+                            Wrong(format!("the value of `{name}` isn't JSON: {why}"))
+                        })?
+                    }
+                };
+                Self::Set(name.clone(), Given::Json(value))
+            }
+            other => return Err(unknown(other)),
+        })
+    }
+
+    pub(super) fn run(&self, session: &mut Session) -> Result<(), Trap> {
+        let find = |session: &mut Session, target: &Target| target.find(session.scene());
+        match self {
+            Self::Click(target) => {
+                let node = find(session, target)?;
+                Hands::new(session).click(node, 1)
+            }
+            Self::DoubleClick(target) => {
+                let node = find(session, target)?;
+                Hands::new(session).click(node, 2)
+            }
+            Self::Hover(target) => {
+                let node = find(session, target)?;
+                Hands::new(session).hover(node).map(drop)
+            }
+            Self::Focus(target) => {
+                let node = find(session, target)?;
+                Hands::new(session).focus(node)
+            }
+            Self::Type(None, text) => Hands::new(session).type_text(text),
+            Self::Type(Some(target), text) => {
+                let field = target.find_field(session.scene())?;
+                Hands::new(session).fill(field, text)
+            }
+            Self::Press(keys) => {
+                let text = match keys.named {
+                    NamedKey::Space => " ",
+                    _ => &keys.text,
+                };
+                Hands::new(session).press(keys.named, text, keys.modifiers)
+            }
+            Self::Shortcut(key) => Hands::new(session).shortcut(key),
+            Self::Drag(target, by) => {
+                let node = find(session, target)?;
+                Hands::new(session).drag(node, *by)
+            }
+            Self::Scroll(target, by) => {
+                let node = find(session, target)?;
+                Hands::new(session).scroll(node, *by)
+            }
+            Self::Wait(ms) => session.pass(*ms),
+            Self::Resize(size) => {
+                session.resize_now(*size);
+                Ok(())
+            }
+            Self::Set(name, value) => session.give(name, value),
+        }
+    }
+}
+
+fn unknown(verb: &str) -> Wrong {
+    Wrong(format!(
+        "`{verb}` isn't an action. There are: click, double_click, hover, focus, type, press, shortcut, drag, scroll, wait, resize, set"
+    ))
+}
+
+impl std::str::FromStr for Action {
+    type Err = Wrong;
+
+    fn from_str(text: &str) -> Result<Self, Wrong> {
+        let mut all = Self::parse_all(text)?;
+        match all.len() {
+            1 => Ok(all.remove(0)),
+            count => Err(Wrong(format!("this is {count} actions instead of one"))),
+        }
+    }
+}
+
+impl fmt::Display for Action {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Click(target) => write!(f, "click {target}"),
+            Self::DoubleClick(target) => write!(f, "double_click {target}"),
+            Self::Hover(target) => write!(f, "hover {target}"),
+            Self::Focus(target) => write!(f, "focus {target}"),
+            Self::Type(None, text) => write!(f, "type {}", quoted(text)),
+            Self::Type(Some(target), text) => write!(f, "type {target} {}", quoted(text)),
+            Self::Press(keys) => write!(f, "press {keys}"),
+            Self::Shortcut(key) => write!(f, "shortcut {}", quoted(key)),
+            Self::Drag(target, by) => write!(f, "drag {target} {},{}", by.x, by.y),
+            Self::Scroll(target, by) => write!(f, "scroll {target} {},{}", by.x, by.y),
+            Self::Wait(ms) => write!(f, "wait {ms}ms"),
+            Self::Resize(size) => write!(f, "resize {}x{}", size.width, size.height),
+            Self::Set(name, Given::Json(value)) => write!(f, "set {name} {value}"),
+            Self::Set(name, Given::Data(value)) => write!(f, "set {name} {value}"),
+        }
+    }
+}
+
+/// A text in quotes, as JSON has it.
+fn quoted(text: &str) -> String {
+    Json::from(text).to_string()
+}
+
+impl Keys {
+    fn parse(text: &str) -> Result<Self, Wrong> {
+        let mut modifiers = Modifiers::default();
+        let mut rest = text;
+        while let Some((held, more)) = rest.split_once('+').filter(|(_, more)| !more.is_empty()) {
+            let which = match held {
+                "shift" => &mut modifiers.shift,
+                "ctrl" | "control" => &mut modifiers.control,
+                "alt" | "option" => &mut modifiers.alt,
+                "meta" | "cmd" | "command" => &mut modifiers.meta,
+                _ => {
+                    return Err(Wrong(format!(
+                        "`{held}` can't be held. These can: shift, control, alt, meta"
+                    )));
+                }
+            };
+            *which = true;
+            rest = more;
+        }
+        let plain = |name: &str| name.replace(['_', '-'], "").to_lowercase();
+        let named = KEYS.iter().find(|(name, _)| plain(name) == plain(rest));
+        if let Some((_, named)) = named {
+            return Ok(Self {
+                named: *named,
+                text: String::new(),
+                modifiers,
+            });
+        }
+        if crate::intrinsics::clusters(rest).count() == 1 {
+            return Ok(Self {
+                named: NamedKey::Character,
+                text: rest.to_owned(),
+                modifiers,
+            });
+        }
+        let names: Vec<_> = KEYS.iter().map(|(name, _)| *name).collect();
+        Err(Wrong(format!(
+            "there is no key `{rest}`. There are single letters, and: {}",
+            names.join(", ")
+        )))
+    }
+}
+
+impl fmt::Display for Keys {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut text = String::new();
+        let held = [
+            (self.modifiers.shift, "shift+"),
+            (self.modifiers.control, "control+"),
+            (self.modifiers.alt, "alt+"),
+            (self.modifiers.meta, "meta+"),
+        ];
+        text.extend(held.iter().filter(|(is, _)| *is).map(|(_, name)| *name));
+        match KEYS.iter().find(|(_, named)| *named == self.named) {
+            Some((name, _)) => text.push_str(name),
+            None => text.push_str(&self.text),
+        }
+        let is_plain = text
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '+' || c == '_');
+        match is_plain {
+            true => f.write_str(&text),
+            false => f.write_str(&quoted(&text)),
+        }
+    }
+}
+
+impl Target {
+    fn of(words: &[Word], verb: &str) -> Result<Self, Wrong> {
+        let count = match words {
+            [_, .., Word::Plain(last)] => last.parse::<usize>().ok().filter(|count| *count > 0),
+            _ => None,
+        };
+        let one = if count.is_some() {
+            &words[..words.len() - 1]
+        } else {
+            words
+        };
+        let target = match one {
+            [Word::Quoted(text)] => Self::Text(text.clone()),
+            [Word::Plain(id)] if id.starts_with('#') && id.len() > 1 => {
+                Self::Id(id[1..].to_owned())
+            }
+            [Word::Plain(name)] => Self::Role(role(name)?, String::new()),
+            [Word::Plain(name), Word::Quoted(label)] => Self::Role(role(name)?, label.clone()),
+            _ => {
+                return Err(Wrong(format!(
+                    "`{verb}` needs a view: `button \"Save\"`, `\"Save\"` or `#save`"
+                )));
+            }
+        };
+        Ok(match count {
+            Some(count) => Self::Nth(Box::new(target), count),
+            None => target,
+        })
+    }
+
+    /// The one view that is meant.
+    ///
+    /// # Errors
+    /// Says what there is if there is no such view, or more than one.
+    pub(crate) fn find(&self, scene: &Scene) -> Result<NodeId, Trap> {
+        match self {
+            Self::Id(id) => testing::by_id(scene, id),
+            Self::Nth(target, nth) => {
+                let found = target.all(scene);
+                found.get(nth - 1).copied().ok_or_else(|| {
+                    let message = format!(
+                        "there are only {} views {target}, so there is no number {nth}",
+                        found.len()
+                    );
+                    Trap::new(Code::TestNotFound, message)
+                })
+            }
+            Self::Role(role, label) => testing::find(scene, *role, label).only(&self.to_string()),
+            Self::Text(_) => testing::only(scene, self.all(scene), &format!("view {self}")),
+        }
+    }
+
+    /// Every view that could be meant.
+    fn all(&self, scene: &Scene) -> Vec<NodeId> {
+        match self {
+            Self::Id(id) => testing::by_id(scene, id).into_iter().collect(),
+            Self::Nth(target, nth) => target
+                .all(scene)
+                .get(nth - 1)
+                .copied()
+                .into_iter()
+                .collect(),
+            Self::Role(role, label) => testing::find(scene, *role, label).found,
+            Self::Text(text) => {
+                let items = testing::items(scene);
+                let is_control = |item: &&Item| testing::can_focus(scene, item.node);
+                let called = |item: &&Item| item.label == *text;
+                let nodes = |found: Vec<&Item>| found.iter().map(|item| item.node).collect();
+                let exact: Vec<&Item> = items.iter().filter(called).collect();
+                let controls: Vec<&Item> = exact.iter().copied().filter(is_control).collect();
+                if !controls.is_empty() {
+                    return nodes(controls);
+                }
+                if !exact.is_empty() {
+                    return nodes(exact);
+                }
+                // What isn't called anything can still have something written in it.
+                let hint = |item: &&Item| placeholder(scene, item.node) == *text;
+                nodes(items.iter().filter(hint).collect())
+            }
+        }
+    }
+
+    /// The text field that is meant, which can also be called by what it says while it is empty.
+    fn find_field(&self, scene: &Scene) -> Result<NodeId, Trap> {
+        if let Self::Text(text) = self {
+            let mut fields = Vec::new();
+            for item in testing::items(scene) {
+                let is_field = scene.kind(item.node) == Some(NodeKind::TextInput);
+                if is_field && (item.label == *text || placeholder(scene, item.node) == *text) {
+                    fields.push(item.node);
+                }
+            }
+            if let [field] = fields[..] {
+                return Ok(field);
+            }
+            if !fields.is_empty() {
+                return testing::only(scene, fields, &format!("text field {self}"));
+            }
+        }
+        let node = self.find(scene)?;
+        testing::text_field(scene, node)
+    }
+}
+
+fn placeholder(scene: &Scene, node: NodeId) -> String {
+    match scene.prop(node, PropId::Placeholder) {
+        Value::Str(text) => text.as_str().to_owned(),
+        _ => String::new(),
+    }
+}
+
+/// A role by the name it has in trees, or in the program.
+fn role(name: &str) -> Result<Role, Wrong> {
+    let plain = |name: &str| name.replace(['_', '-'], "").to_lowercase();
+    let is_it = |role: &&Role| {
+        plain(role.name()) == plain(name) || plain(&format!("{role:?}")) == plain(name)
+    };
+    let mut roles = Role::ALL.iter().filter(|role| **role != Role::None);
+    roles.find(is_it).copied().ok_or_else(|| {
+        let names: Vec<_> = Role::ALL[1..].iter().map(|role| role.name()).collect();
+        Wrong(format!(
+            "`{name}` isn't a role. A text needs quotes. The roles are: {}",
+            names.join(", ")
+        ))
+    })
+}
+
+impl fmt::Display for Target {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Role(role, label) if label.is_empty() => f.write_str(role.name()),
+            Self::Role(role, label) => write!(f, "{} {}", role.name(), quoted(label)),
+            Self::Id(id) => write!(f, "#{id}"),
+            Self::Text(text) => f.write_str(&quoted(text)),
+            Self::Nth(target, nth) => write!(f, "{target} {nth}"),
+        }
+    }
+}
+
+/// `100,0`, or one number for the usual direction.
+fn distance(text: &str, is_down: bool) -> Option<Point> {
+    match text.split_once(',') {
+        Some((x, y)) => Some(Point::new(length(x)?, length(y)?)),
+        None if is_down => Some(Point::new(0.0, length(text)?)),
+        None => Some(Point::new(length(text)?, 0.0)),
+    }
+}
+
+fn length(text: &str) -> Option<f32> {
+    let number: f32 = text.strip_suffix("px").unwrap_or(text).parse().ok()?;
+    number.is_finite().then_some(number)
+}
+
+/// A time in ms.
+fn duration(text: &str) -> Option<f64> {
+    let units = [
+        ("ms", 1.0),
+        ("min", 60_000.0),
+        ("s", 1000.0),
+        ("h", 3_600_000.0),
+    ];
+    let (number, unit) = units
+        .iter()
+        .find_map(|(name, unit)| Some((text.strip_suffix(name)?, unit)))?;
+    let time = number.parse::<f64>().ok()? * unit;
+    (time.is_finite() && time >= 0.0).then_some(time)
+}
+
+/// A part of an action.
+#[derive(Clone, Debug, PartialEq)]
+enum Word {
+    Plain(String),
+    Quoted(String),
+    End,
+}
+
+impl Word {
+    fn plain(&self) -> Option<&str> {
+        match self {
+            Self::Plain(text) => Some(text),
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Display for Word {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Plain(text) => f.write_str(text),
+            Self::Quoted(text) => f.write_str(&quoted(text)),
+            Self::End => f.write_str(";"),
+        }
+    }
+}
+
+struct Words<'a> {
+    rest: &'a str,
+}
+
+impl Words<'_> {
+    fn next(&mut self) -> Result<Option<Word>, Wrong> {
+        self.rest = self.rest.trim_start_matches([' ', '\t', '\r']);
+        let Some(first) = self.rest.chars().next() else {
+            return Ok(None);
+        };
+        if first == ';' || first == '\n' {
+            self.rest = &self.rest[1..];
+            return Ok(Some(Word::End));
+        }
+        if first == '"' {
+            let end = closing(self.rest)
+                .ok_or_else(|| Wrong(format!("a quote is missing at the end of {}", self.rest)))?;
+            let (text, rest) = self.rest.split_at(end);
+            self.rest = rest;
+            return match Json::parse(text) {
+                Ok(Json::Str(text)) => Ok(Some(Word::Quoted(text))),
+                _ => Err(Wrong(format!("{text} isn't a text"))),
+            };
+        }
+        // Lists and objects of JSON may have anything in them.
+        let (mut end, mut depth) = (self.rest.len(), 0usize);
+        let mut at = 0;
+        while let Some(c) = self.rest[at..].chars().next() {
+            match c {
+                '[' | '{' => depth += 1,
+                ']' | '}' => depth = depth.saturating_sub(1),
+                '"' if depth > 0 => {
+                    let Some(length) = closing(&self.rest[at..]) else {
+                        break;
+                    };
+                    at += length;
+                    continue;
+                }
+                ' ' | '\t' | '\r' | '\n' | ';' if depth == 0 => {
+                    end = at;
+                    break;
+                }
+                _ => {}
+            }
+            at += c.len_utf8();
+        }
+        let (text, rest) = self.rest.split_at(end);
+        self.rest = rest;
+        Ok(Some(Word::Plain(text.to_owned())))
+    }
+}
+
+/// Where a text in quotes at the start ends.
+fn closing(text: &str) -> Option<usize> {
+    let mut is_escaped = false;
+    for (at, c) in text.char_indices().skip(1) {
+        match c {
+            _ if is_escaped => is_escaped = false,
+            '\\' => is_escaped = true,
+            '"' => return Some(at + 1),
+            _ => {}
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[track_caller]
+    fn same(text: &str) {
+        let actions = Action::parse_all(text).expect("these are actions");
+        let again: Vec<_> = actions.iter().map(Action::to_string).collect();
+        assert_eq!(again.join("; "), text);
+        assert_eq!(Action::parse_all(&again.join("\n")).unwrap(), actions);
+    }
+
+    #[test]
+    fn actions_are_text() {
+        same(r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; wait 1000ms"#);
+        same(
+            r##"click #save; double_click "Ana \"A\" de; Vries"; hover button; focus button "x" 2"##,
+        );
+        same(r#"drag slider "Volume" 100,-2.5; scroll list 0,300; resize 390x844"#);
+        same(r#"press shift+tab; press control+page_up; press a; press +; shortcut "s""#);
+        same(r#"set items [{"name":"a; b","n":[1,2]},3]; set title "x y"; set on true"#);
+    }
+
+    #[test]
+    fn short_forms() {
+        let action = |text: &str| text.parse::<Action>().unwrap();
+        assert_eq!(action("wait 1.5s"), Action::Wait(1500.0));
+        assert_eq!(action("wait 2min"), Action::Wait(120_000.0));
+        let (list, down) = (
+            Target::Role(Role::List, String::new()),
+            Point::new(0.0, 300.0),
+        );
+        assert_eq!(action("scroll list 300px"), Action::Scroll(list, down));
+        let small = Given::Json(Json::Str("small".to_owned()));
+        assert_eq!(
+            action("set size small"),
+            Action::Set("size".to_owned(), small)
+        );
+    }
+
+    #[test]
+    fn mistakes_say_what_would_be_right() {
+        let wrong = |text: &str| Action::parse_all(text).unwrap_err().0;
+        assert!(wrong("tap button").contains("There are: click, double_click"));
+        assert!(wrong("click Save").contains("A text needs quotes"));
+        assert!(wrong("click").contains("needs a view"));
+        assert!(wrong("press entr").contains("enter, tab"));
+        assert!(wrong("press hyper+a").contains("shift, control, alt, meta"));
+        assert!(wrong("wait 3").contains("`wait 1s`"));
+        assert!(wrong("type \"a").contains("quote is missing"));
+        assert!(wrong("resize 390").contains("390x844"));
+    }
+}

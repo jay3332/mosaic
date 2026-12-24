@@ -1,0 +1,281 @@
+//! Running a program at a pace that somebody else sets: for tools, which have neither a display nor a clock of their own.
+
+use mosaic_base::Symbol;
+use mosaic_ir::{CellId, CompId, CompKind, ServiceId, TokenId};
+use mosaic_scene::{Host, Scene, Size};
+
+use super::Runtime;
+use crate::instance::GIVEN;
+use crate::platform::Platform;
+use crate::value::Theme;
+use crate::{Code, Trap, Value};
+
+/// The time between two pictures of a display, in ms.
+const PICTURE: f64 = 1000.0 / 60.0;
+
+/// How often things may go on at one time.
+const MOMENTS: u32 = 10_000;
+
+/// What there is where neither the program nor a window says anything else.
+#[derive(Default)]
+pub(crate) struct Usual {
+    /// Of windows that open.
+    pub size: Size,
+    /// Of windows that open, in place of the themes of the app.
+    pub theme: Option<Theme>,
+    /// Values of tokens in all themes, in place of their own.
+    pub tokens: Vec<(TokenId, Value)>,
+    /// Motion takes no time.
+    pub is_still: bool,
+}
+
+impl Runtime {
+    /// Changes what is usual, before anything is shown.
+    pub(crate) fn set_usual(&mut self, usual: Usual) {
+        self.usual = usual;
+    }
+
+    /// Uses an implementation for a service wherever the program doesn't provide one.
+    pub(crate) fn stand_in(&mut self, service: ServiceId, comp: CompId) {
+        self.stand_ins.push((service, comp));
+    }
+
+    /// Lets the program go on until there is nothing more to do at this time.
+    pub(crate) fn settle_now(&mut self) -> Result<(), Trap> {
+        self.enter();
+        for _ in 0..MOMENTS {
+            let mut went_on = self.go_on_with_known();
+            while let Some((id, answer)) = self.platform.finished() {
+                self.finished(id, answer);
+                went_on = true;
+            }
+            if self.timers.first(None).is_some_and(|due| due <= self.time) {
+                self.fire_timers(None);
+                went_on = true;
+            }
+            let stale: Vec<u32> = self
+                .windows()
+                .filter(|window| self.windows[*window as usize].is_stale)
+                .collect();
+            for window in stale {
+                self.picture_of(window);
+                went_on = true;
+            }
+            if self.has_fresh() && self.windows().next().is_none() {
+                went_on |= self.run_fresh();
+            }
+            if let Some(trap) = &self.stopped {
+                return Err(trap.clone());
+            }
+            if !went_on {
+                return Ok(());
+            }
+        }
+        let trap = Trap::new(
+            Code::TurnEndless,
+            "the program goes on and on without any time passing",
+        );
+        self.stop(trap.clone());
+        Err(trap)
+    }
+
+    fn picture_of(&mut self, window: u32) {
+        let next = self.frame(window, self.time).next;
+        let window = &mut self.windows[window as usize];
+        (window.next, window.is_stale) = (next, false);
+    }
+
+    /// When something happens without a cause from outside. Nothing if the program waits for one.
+    pub(crate) fn next_moment_at(&self) -> Option<f64> {
+        let soon = self.time + PICTURE;
+        let frames = self
+            .windows()
+            .filter_map(|window| self.windows[window as usize].next)
+            .map(|next| if next <= self.time { soon } else { next });
+        frames.chain(self.next_code_at()).reduce(f64::min)
+    }
+
+    /// When a task goes on that waits for some time to pass or for the next frame.
+    pub(crate) fn next_code_at(&self) -> Option<f64> {
+        let waiters = (!self.frame_waiters.is_empty()).then_some(self.time + PICTURE);
+        let times = waiters.into_iter().chain(self.timers.first(None));
+        times.reduce(f64::min)
+    }
+
+    /// Lets time pass, in ms. What is due meanwhile happens at its time.
+    pub(crate) fn pass(&mut self, by: f64) -> Result<(), Trap> {
+        let target = self.time + if by.is_nan() { 0.0 } else { by.max(0.0) };
+        self.settle_now()?;
+        while let Some(next) = self.next_moment_at().filter(|next| *next <= target) {
+            self.go_to(next)?;
+        }
+        if self.time < target {
+            self.go_to(target)?;
+        }
+        Ok(())
+    }
+
+    fn go_to(&mut self, time: f64) -> Result<(), Trap> {
+        self.pass_time(time);
+        let waits = !self.frame_waiters.is_empty();
+        for window in &mut self.windows {
+            let is_due = window.next.is_some_and(|next| next <= time);
+            window.is_stale |= window.top.is_some() && (is_due || waits);
+        }
+        self.settle_now()
+    }
+
+    /// The time, in ms.
+    pub(crate) fn time_now(&self) -> f64 {
+        self.time
+    }
+
+    /// Changes a property of what a window shows, as a component around it would.
+    pub(crate) fn give_property(
+        &mut self,
+        window: u32,
+        name: &str,
+        value: Value,
+    ) -> Result<(), Trap> {
+        let Some(top) = self.windows[window as usize].top.clone() else {
+            return Err(Trap::new(Code::TestGone, "the window is closed"));
+        };
+        let Some(prop) = self.property_of(top.plan.comp, name) else {
+            return Err(Trap::new(
+                Code::TestNotFound,
+                self.no_property(top.plan.comp, name),
+            ));
+        };
+        self.turn("a new value of a property", |rt| {
+            let index = rt.place_of(&top, prop) as u16;
+            if rt.replace(&top, index, value) {
+                top.cells[index as usize].seen.set(GIVEN);
+                rt.now.changed(&top, index);
+            }
+            Ok(())
+        });
+        self.stopped.clone().map_or(Ok(()), Err)
+    }
+
+    /// The cell of a property with this name.
+    pub(crate) fn property_of(&self, comp: CompId, name: &str) -> Option<CellId> {
+        let comp = &self.program.comps[comp];
+        let mut props = comp.props.iter().map(|prop| prop.cell);
+        props.find(|cell| comp.cells[*cell].name.as_str() == name)
+    }
+
+    /// Says which properties a component has instead of one that it doesn't have.
+    pub(crate) fn no_property(&self, comp: CompId, name: &str) -> String {
+        let comp = &self.program.comps[comp];
+        let names: Vec<_> = comp
+            .props
+            .iter()
+            .map(|prop| format!("`{}`", comp.cells[prop.cell].name))
+            .collect();
+        match names.is_empty() {
+            true => format!("`{}` has no property `{name}`, and no other", comp.name),
+            false => format!(
+                "`{}` has no property `{name}`. It has {}",
+                comp.name,
+                names.join(", ")
+            ),
+        }
+    }
+
+    /// The component that a window shows.
+    pub(crate) fn shown(&self, window: u32) -> Option<CompId> {
+        let window = self.windows.get(window as usize)?;
+        Some(window.top.as_ref()?.plan.comp)
+    }
+
+    /// The scene of a window, to look at.
+    pub(crate) fn scene_ref(&self, window: u32) -> Option<&Scene> {
+        self.windows
+            .get(window as usize)
+            .map(|window| &window.scene)
+    }
+
+    /// Lends the scene of a window to something that gives it input.
+    pub(crate) fn lend(&mut self, window: u32, f: &mut dyn FnMut(&mut Scene, &mut dyn Host)) {
+        self.enter();
+        self.with_host(window, |scene, host| f(scene, host));
+    }
+
+    /// The number after those of all timers and operations. A runtime that goes on with the same platform counts on from there, so that
+    /// late answers aren't taken for others.
+    pub(crate) fn numbers(&self) -> u64 {
+        self.numbers
+    }
+
+    /// See [`numbers`](Self::numbers).
+    pub(crate) fn count_from(&mut self, number: u64) {
+        self.numbers = number;
+    }
+
+    /// Takes the platform out, for another runtime that goes on in place of this one.
+    pub(crate) fn take_platform(&mut self) -> Box<dyn Platform> {
+        for id in std::mem::take(&mut self.operations).into_keys() {
+            self.platform.cancel(crate::platform::OperationId(id));
+        }
+        std::mem::replace(
+            &mut self.platform,
+            Box::new(crate::platform::Nowhere::default()),
+        )
+    }
+
+    /// What a component is called whose outermost view this is, for trees.
+    pub(crate) fn components_at(&self, window: u32, node: mosaic_scene::NodeId) -> Vec<Symbol> {
+        let Some(view) = self.view_of(window, node) else {
+            return Vec::new();
+        };
+        let mut names = Vec::new();
+        for root in view.root.iter().flat_map(|root| root.chain()) {
+            let instance = root.instance.borrow().upgrade();
+            names.extend(instance.map(|scope| self.program.comps[scope.plan.comp].name));
+        }
+        names
+    }
+
+    /// Where a view is in the source: the call of the component whose root view it is, if there is one. For a root view of several
+    /// components, that is the outermost.
+    pub(crate) fn span_of(
+        &self,
+        window: u32,
+        node: mosaic_scene::NodeId,
+    ) -> Option<mosaic_base::Span> {
+        let view = self.view_of(window, node)?;
+        let calls = view.root.iter().flat_map(|root| root.chain());
+        let outermost = calls.filter_map(|root| root.usage.as_ref()).last();
+        outermost
+            .map(|usage| usage.span)
+            .or_else(|| Some(view.plan.as_ref()?.span))
+    }
+
+    /// The value of code that belongs to nothing in the program, such as the lists of an `explore` block.
+    pub(crate) fn evaluate_code(&mut self, code: &mosaic_ir::Code) -> Result<Value, Trap> {
+        self.enter();
+        self.run_expr(None, &code.locals, &code.expr)
+    }
+
+    /// What is on the screen as text: see [`Scene::dump`]. Components have their names.
+    pub fn tree_of(&self, window: u32) -> String {
+        let Some(scene) = self.scene_ref(window) else {
+            return String::new();
+        };
+        let mut name = |node: mosaic_scene::NodeId| {
+            // From the outermost component to the innermost.
+            let names = self.components_at(window, node);
+            let names: Vec<_> = names.iter().rev().map(|name| name.as_str()).collect();
+            (!names.is_empty()).then(|| mosaic_scene::Called {
+                name: mosaic_scene::Str::new(&names.join(" ")),
+                closed: false,
+            })
+        };
+        scene.dump_with(scene.root(), &mut name)
+    }
+
+    /// Whether a component has views, so that it can be shown.
+    pub(crate) fn is_view(program: &mosaic_ir::Program, comp: CompId) -> bool {
+        matches!(program.comps[comp].kind, CompKind::View)
+    }
+}

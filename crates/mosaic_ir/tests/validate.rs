@@ -499,3 +499,17 @@ fn circles() {
             make(ExprKind::Token(TokenId(1)), T::COLOR);
     });
 }
+
+#[test]
+fn around_tests() {
+    broken("the value", |s| {
+        s.program.tests[0].contexts[0].1 = Code::constant(int(1));
+    });
+    broken("isn't an implementation of the service", |s| {
+        let code = Code::constant(string("clock"));
+        s.program.tests[0].services = vec![(ServiceId(0), code)];
+    });
+    broken("mentions number 99", |s| {
+        s.program.tests[0].contexts[0].0 = ContextId(99);
+    });
+}

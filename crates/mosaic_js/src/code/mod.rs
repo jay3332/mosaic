@@ -356,7 +356,8 @@ impl<'p> Gen<'p> {
 
     /// The same value as an expression that can stand in several places and always gives the same.
     fn stable(&mut self, name: &str, value: js::Expr) -> js::Expr {
-        if self.is_stable(&value) {
+        // Who asks uses it several times, but a function is written once.
+        if self.is_stable(&value) && !matches!(value, js::Expr::Func(_)) {
             value
         } else {
             self.save(name, value)

@@ -31,6 +31,9 @@
 //! # }
 //! ```
 //!
+//! A tool that has no windows to show starts with a [`tools::Session`] instead. [`tools`] also runs tests, explores states, and records and
+//! replays programs.
+//!
 //! # How it works
 //!
 //! `compile` turns each function and each piece of code in a view into instructions for a machine with registers when it first runs, and `exec`
@@ -49,6 +52,7 @@ mod cells;
 mod code;
 mod compile;
 mod context;
+pub mod data;
 pub mod drawing;
 mod exec;
 pub mod foreign;
@@ -63,6 +67,7 @@ mod runtime;
 mod stack;
 mod task;
 pub mod testing;
+pub mod tools;
 mod trap;
 pub mod value;
 mod views;

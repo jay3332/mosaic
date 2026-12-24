@@ -584,6 +584,10 @@ impl<'p> Walker<'p> {
             let nothing = (&Delta::default(), &Val::Any);
             let joined = self.state.join(entry.symbols, nothing, (&end, &Val::Any), head.as_ref());
             let (next, is_stable) = self.state.widen(head.as_ref(), &joined, round);
+            if is_stable && !is_recording && head.as_ref() == Some(&next) {
+                // This round already was what the last one would be.
+                break done.breaks;
+            }
             head = Some(next);
             is_last = is_stable;
             // Nothing of this round is needed any more.
