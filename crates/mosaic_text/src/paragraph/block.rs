@@ -450,7 +450,11 @@ impl Block {
             Direction::AutoElseRight => letters,
             Direction::RightToLeft => false,
         };
-        let known = |part: &Part| db.font(looks[part.style as usize].font).has_ascii();
+        // Few fonts lack any of them. San Francisco leaves some signs to others in a few languages.
+        let known = |part: &Part| {
+            let font = db.font(looks[part.style as usize].font);
+            font.has_ascii() || self.chars.iter().all(|c| font.has(c.get()))
+        };
         if !from_left || !self.parts.iter().all(known) {
             return false;
         }

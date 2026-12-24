@@ -1,6 +1,6 @@
 //! Lays out many different texts, to count what that costs and to compare the results of two versions.
 //!
-//! `cargo run --release -p mosaic_text --example speed -- <texts> [family] [words|mixed] [hash]`
+//! `cargo run --release -p mosaic_text --example speed -- <texts> [family] [words|mixed] [hash] [language=ja]`
 //!
 //! Compare the instructions of two numbers of texts (on a Mac `/usr/bin/time -l`), so that the start doesn't count.
 //! With `hash` it prints a number for every thousand texts, from all glyphs, places and lines so far. Another family has
@@ -77,6 +77,9 @@ fn main() {
     let count: usize = args.first().and_then(|a| a.parse().ok()).unwrap_or(1000);
     let words: Vec<&str> = WORDS.split_whitespace().collect();
     let mut db = FontDb::system();
+    if let Some(language) = args.iter().find_map(|a| a.strip_prefix("language=")) {
+        db.set_locale(language);
+    }
     let family = match args.get(1).map(String::as_str) {
         None | Some("system" | "words" | "mixed" | "hash") => Family::SYSTEM,
         Some(name) => db.family(name),
