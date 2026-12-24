@@ -8,7 +8,7 @@ use std::mem::MaybeUninit;
 ///
 /// # Safety
 /// `T` must consist of exactly `N` function pointers whose types match the C functions with these names.
-pub(super) unsafe fn load<T, const N: usize>(file: &CStr, names: &[&CStr; N]) -> Option<T> {
+pub(crate) unsafe fn load<T, const N: usize>(file: &CStr, names: &[&CStr; N]) -> Option<T> {
     const { assert!(size_of::<T>() == N * size_of::<*mut c_void>()) };
     // SAFETY: the name is a C string. Running the library's constructors is what a linked program does too.
     let library = unsafe { libc::dlopen(file.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
@@ -36,14 +36,14 @@ pub(super) unsafe fn load<T, const N: usize>(file: &CStr, names: &[&CStr; N]) ->
 }
 
 /// The name of a function as C wants it.
-pub(super) const fn name(text: &'static str) -> &'static CStr {
+pub(crate) const fn name(text: &'static str) -> &'static CStr {
     match CStr::from_bytes_with_nul(text.as_bytes()) {
         Ok(name) => name,
         Err(_) => panic!("a name ends with a zero"),
     }
 }
 
-/// Declares a library as a table of functions, and `library()`, which loads it once.
+/// Declares a library as a table of functions, and its `get()`, which loads it once.
 macro_rules! library {
     ($name:ident $file:literal { $(fn $f:ident($($t:ty),* $(,)?) $(-> $r:ty)?;)* }) => {
         #[repr(C)]
@@ -51,14 +51,16 @@ macro_rules! library {
             $($f: unsafe extern "C" fn($($t),*) $(-> $r)?,)*
         }
 
-        fn library() -> Option<&'static $name> {
-            static LIBRARY: std::sync::OnceLock<Option<$name>> = std::sync::OnceLock::new();
-            LIBRARY.get_or_init(|| {
-                let names = &[$(crate::output::linux::dl::name(concat!(stringify!($f), "\0")),)*];
-                // SAFETY: the table has one pointer for each name, in this order, and the declarations follow the C headers.
-                unsafe { crate::output::linux::dl::load($file, names) }
-            }).as_ref()
+        impl $name {
+            fn get() -> Option<&'static Self> {
+                static LIBRARY: std::sync::OnceLock<Option<$name>> = std::sync::OnceLock::new();
+                LIBRARY.get_or_init(|| {
+                    let names = &[$($crate::linux::dl::name(concat!(stringify!($f), "\0")),)*];
+                    // SAFETY: the table has one pointer for each name, in this order, and the declarations follow the C headers.
+                    unsafe { $crate::linux::dl::load($file, names) }
+                }).as_ref()
+            }
         }
     };
 }
-pub(super) use library;
+pub(crate) use library;

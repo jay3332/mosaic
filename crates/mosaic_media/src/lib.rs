@@ -2,6 +2,8 @@
 
 mod control;
 mod decode;
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+mod linux;
 mod output;
 mod play;
 mod source;

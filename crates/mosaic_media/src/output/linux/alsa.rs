@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
-use super::dl::library;
+use crate::linux::dl::library;
 use crate::output::{Device, Fill, Moment};
 use crate::play::Frame;
 
@@ -143,7 +143,7 @@ pub(super) fn open(fill: impl FnOnce() -> Fill) -> Option<Box<dyn Device>> {
     if !is_likely() {
         return None;
     }
-    let pcm = Pcm::open(library()?)?;
+    let pcm = Pcm::open(Alsa::get()?)?;
     let mut fill = fill();
     let (is_closing, is_lost) = (
         Arc::new(AtomicBool::new(false)),

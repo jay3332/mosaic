@@ -5,7 +5,7 @@ use std::ffi::{CString, c_char, c_int, c_void};
 use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 
-use super::dl::library;
+use crate::linux::dl::library;
 use crate::output::{Device, Fill, Moment};
 use crate::play::Frame;
 
@@ -289,5 +289,5 @@ impl Drop for Connection {
 }
 
 pub(super) fn open(name: &str, fill: impl FnOnce() -> Fill) -> Option<Box<dyn Device>> {
-    Some(Box::new(Connection::open(library()?, name, fill)?))
+    Some(Box::new(Connection::open(Pulse::get()?, name, fill)?))
 }

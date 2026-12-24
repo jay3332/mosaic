@@ -14,6 +14,8 @@ mod mdct;
 mod mp3;
 #[cfg(feature = "vorbis")]
 mod ogg;
+#[cfg(feature = "system")]
+mod system;
 #[cfg(feature = "vorbis")]
 mod vorbis;
 #[cfg(feature = "wav")]
@@ -35,6 +37,8 @@ pub enum Format {
     Mp3,
     /// Vorbis in Ogg.
     Vorbis,
+    /// Another that the system knows, such as AAC.
+    Other,
 }
 
 /// What is in a file.
@@ -140,7 +144,18 @@ impl Decoder {
         let mut reader = Reader::new(Box::new(input));
         skip_tags(&mut reader)?;
         let start = reader.peek(START)?;
-        let stream = open(start.to_vec(), &mut reader)?;
+        let stream = match open(start.to_vec(), &mut reader) {
+            // What nobody here knows, the system may know.
+            #[cfg(feature = "system")]
+            Err(error @ (Error::Unknown | Error::Unsupported)) => {
+                let all = std::mem::replace(&mut reader, Reader::new(Box::new(&[][..])));
+                system::open(all.into_input()).map_err(|other| match other {
+                    Error::Unknown | Error::Unsupported => error,
+                    other => other,
+                })
+            }
+            result => result,
+        }?;
         let Info { rate, channels, .. } = stream.info;
         if !(1_000..=768_000).contains(&rate) || !(1..=8).contains(&channels) {
             return Err(Error::Unsupported);
@@ -273,10 +288,20 @@ fn open(start: Vec<u8>, reader: &mut Reader) -> Result<Stream, Error> {
     }
     // These begin with nothing in particular, so they come last.
     #[cfg(feature = "mp3")]
-    if !start.starts_with(b"OggS") && !start.starts_with(b"RIFF") {
+    if !start.starts_with(b"OggS") && !start.starts_with(b"RIFF") && !is_other(&start) {
         return mp3::open(reader);
     }
-    Err(Error::Unknown)
+    Err(if is_other(&start) {
+        Error::Unsupported
+    } else {
+        Error::Unknown
+    })
+}
+
+/// Whether this is certainly none of those that can be decoded here: MP4, WebM, or AAC on its own.
+fn is_other(start: &[u8]) -> bool {
+    let is_aac = start.len() > 1 && start[0] == 0xff && start[1] & 0xf6 == 0xf0;
+    start.get(4..8) == Some(b"ftyp") || start.starts_with(&[0x1a, 0x45, 0xdf, 0xa3]) || is_aac
 }
 
 /// Mixes more than two channels into two, as browsers do.

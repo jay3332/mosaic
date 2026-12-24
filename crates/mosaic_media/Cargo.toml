@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [features]
-default = ["wav", "flac", "mp3", "vorbis"]
+default = ["wav", "flac", "mp3", "vorbis", "system"]
 # Samples as they are, also with A-law and µ-law.
 wav = []
 # FLAC in its own container.
@@ -17,6 +17,8 @@ flac = []
 mp3 = []
 # Ogg Vorbis.
 vorbis = []
+# What the system decodes: AAC, and much more on most of them.
+system = []
 
 [target.'cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))'.dependencies]
 libc = "0.2"

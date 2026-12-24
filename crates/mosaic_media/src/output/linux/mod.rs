@@ -4,7 +4,6 @@
 //! and then a sound that is given to it is never heard. PipeWire itself comes next, and ALSA for systems without a server.
 
 mod alsa;
-mod dl;
 mod pipewire;
 mod pulse;
 

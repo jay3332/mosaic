@@ -108,6 +108,12 @@ impl Reader {
         }
     }
 
+    /// Where the bytes come from.
+    #[cfg(feature = "system")]
+    pub fn into_input(self) -> Box<dyn Input> {
+        self.input
+    }
+
     /// How long the file is, if that is known.
     pub fn length(&mut self) -> Option<u64> {
         self.input.length()
