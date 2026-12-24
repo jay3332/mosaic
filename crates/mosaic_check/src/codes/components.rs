@@ -608,6 +608,38 @@ component Count {
 }
 "#,
     ),
+    warning(
+        "watch.stops_itself",
+        "A `watch` stops itself",
+        "When the watched value changes, the `watch` starts again, and what is left of the old run stops at its next `await`. If the block changes the value itself and waits after that, it stops itself. Change the value as the last thing, or watch something that the block doesn't change, such as a number that counts what is new.",
+        r#"
+component Search {
+  consume clock
+  state query = ""
+  state shown = ""
+  TextField(label: "Search", value: bind query)
+  Text(shown)
+  watch query {
+    query = query.trim()
+    await clock.sleep(300ms)
+    shown = query
+  }
+}
+"#,
+        r#"
+component Search {
+  consume clock
+  state query = ""
+  state shown = ""
+  TextField(label: "Search", value: bind query)
+  Text(shown)
+  watch query {
+    await clock.sleep(300ms)
+    shown = query.trim()
+  }
+}
+"#,
+    ),
     error(
         "watch.type",
         "Changes of this can't be seen",

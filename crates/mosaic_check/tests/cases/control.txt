@@ -492,6 +492,8 @@ func e(x: int) { "a" }
 func g(xs: List<int>) { xs.map(x => x + 1) }
 >> warning statement.unused 1:18 `x + 1`: nothing uses this value, and making it does nothing else
 >> warning statement.unused 3:18 `pure2(x)`: nothing uses this value, and making it does nothing else
+>> warning statement.lost_change 4:48 `ys.push(1)`: nothing reads `ys` after this, so the change is lost
+>>   4:29 `ys`: this is a copy, and what it was copied from stays as it is
 >> warning statement.unused 6:18 `"a"`: nothing uses this value, and making it does nothing else
 >> warning statement.unused 7:25 `xs.map(x => x + 1)`: nothing uses this value, and making it does nothing else
 
@@ -509,3 +511,95 @@ func e(xs: List<int>) { defer { for x in xs { if x > 1 { break } } }; print("b")
 func a(xs: List<int>) { for x in xs key x { print("${x}") } }
 >> statement.key 1:41 `x`: `key` tells the views of a loop apart, and this loop makes none
 >>   fix (certain): remove it: 1:36 ` key x` -> ``
+
+## changes that nothing reads
+struct Todo { text: string, done: bool, tags: List<string> }
+extend Todo {
+  mutating func finish() { done = true }
+  mutating func take() -> string { let last = text; text = ""; return last }
+}
+func a(todos: List<Todo>) -> int {
+  for i in 0..<todos.count {
+    var todo = todos[i]
+    todo.tags.push("x")
+    todo.done = true
+  }
+  var new = todos.first ?? Todo("", false, [])
+  new.finish()
+  var count = 0
+  for _ in todos { count += 1 }
+  return todos.count
+}
+func b(xs: List<int>) -> List<int> {
+  var rest = xs
+  var last = 0
+  while let x = rest.pop() { last = x }
+  var out: List<int> = []
+  for x in xs { if x > last { out.push(x) } else { out = [] } }
+  var n = out.count
+  if n > 3 { return out }
+  n = 5
+  return out
+}
+func c(todo: Todo) -> string {
+  var a = todo
+  let text = a.take()
+  var b = todo
+  b.take()
+  return text
+}
+>> warning statement.lost_change 10:5 `todo.done = true`: nothing reads `todo` after this, so the change is lost
+>>   8:9 `todo`: this is a copy, and what it was copied from stays as it is
+>> warning statement.lost_change 13:3 `new.finish()`: nothing reads `new` after this, so the change is lost
+>> warning statement.lost_change 15:20 `count += 1`: nothing reads `count` after this, so the change is lost
+>> warning statement.lost_change 26:3 `n = 5`: nothing reads `n` after this, so the change is lost
+>> warning statement.lost_change 33:3 `b.take()`: nothing reads `b` after this, so the change is lost
+>>   32:7 `b`: this is a copy, and what it was copied from stays as it is
+
+## changes that are read
+struct Tray { cups: List<int> }
+extend Tray {
+  mutating func fill() { for i in 0..<cups.count { cups[i] += 1 }; cups.push(0) }
+}
+func a(xs: List<int>) -> string {
+  var state = 0
+  var text = ""
+  for x in xs {
+    if state == 1 { text += "$x"; state = 0; continue }
+    if x < 0 { state = 1 } else { break }
+  }
+  return text
+}
+func b(xs: List<int>) -> int? {
+  var i = 0
+  var all = xs
+  var found: int? = none
+  while i < all.count {
+    let x = all[i]
+    all[i] = 0
+    i += 1
+    if x == 0 { continue }
+    let y = all.first ?? 0
+    if y == 1 { i = 10 } else if y == 2 { found = x } else { found = y; i += 1 }
+  }
+  let read = () => found
+  found = none
+  return read()
+}
+func c(a: Result<int, string>) -> Result<string, string> {
+  var where_ = "start"
+  defer print(where_)
+  let x = a?
+  where_ = "end"
+  return .ok("$x")
+}
+func d() -> List<int> {
+  var (small, large) = (1, 2)
+  small += 1
+  large = small
+  var tray = Tray([large])
+  tray.fill()
+  return tray.cups
+}
+>> warning lambda.stale 26:20 `found`: this lambda keeps the value that `found` has now
+>>   27:3 `found`: `found` gets another value here, which the lambda doesn't see

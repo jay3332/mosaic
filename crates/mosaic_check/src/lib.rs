@@ -18,6 +18,7 @@ mod functions;
 mod hash;
 mod index;
 mod lang;
+mod lost;
 mod members;
 mod names;
 pub mod package;

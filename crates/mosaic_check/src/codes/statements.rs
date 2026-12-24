@@ -287,6 +287,36 @@ func f(n: int) -> int {
 "#,
     ),
     warning(
+        "statement.lost_change",
+        "The change is lost",
+        "A variable is changed here, and nothing reads it after that, so the program does the same without this line. Mostly the variable is a copy of something that should have changed: values are copied when they are assigned. Change the original, or store the new value there.",
+        r#"
+struct Todo { text: string, done: bool }
+
+component Todos {
+  state todos = [Todo("Pack", false)]
+  func finish() {
+    for i in 0..<todos.count {
+      var todo = todos[i]
+      todo.done = true
+    }
+  }
+  Button(on click => finish()) { "Finish ${todos.count}" }
+}
+"#,
+        r#"
+struct Todo { text: string, done: bool }
+
+component Todos {
+  state todos = [Todo("Pack", false)]
+  func finish() {
+    for i in 0..<todos.count { todos[i].done = true }
+  }
+  Button(on click => finish()) { "Finish ${todos.count}" }
+}
+"#,
+    ),
+    warning(
         "statement.lost_error",
         "An error is lost",
         "What is called here can fail, and it says so in its result. Nothing looks at that, so the program goes on as if it had worked. Say what happens then: `if let .error(e) = … { … }` is enough. Pass the error on with `?`, or write `let _ = …` if it really doesn't matter.",

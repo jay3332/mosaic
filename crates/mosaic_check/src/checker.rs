@@ -287,6 +287,7 @@ impl<'a> Checker<'a> {
         self.unused_imports();
         self.drop_shapes();
         mosaic_ir::effects::compute(&mut self.program);
+        self.lost_changes();
         self.component_rules();
         self.index.finish();
         self.finish_diagnostics();
