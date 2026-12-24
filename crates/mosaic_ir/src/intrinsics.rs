@@ -1,0 +1,179 @@
+//! Facts about functions that backends implement.
+//!
+//! [`crate::FuncBody::Intrinsic`] names one as `type.function` with the type's name as in source, `list.push` and `List.push` being the
+//! same, or just `function` outside of a type.
+
+/// What passes may assume about an intrinsic.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct IntrinsicInfo {
+    /// Same result for the same arguments, and nothing else happens.
+    pub pure: bool,
+    /// Can stop the program for some arguments.
+    pub stops: bool,
+}
+
+/// Pure intrinsics that never stop, in alphabetical order.
+const TOTAL: &[&str] = &[
+    "char.code",
+    "char.from_code",
+    "char.is_letter",
+    "char.is_space",
+    "color.alpha",
+    "color.blue",
+    "color.chroma",
+    "color.contrast",
+    "color.covered",
+    "color.from_channels",
+    "color.green",
+    "color.hex",
+    "color.hue",
+    "color.lightness",
+    "color.mix",
+    "color.parse",
+    "color.red",
+    "decode",
+    "encode",
+    "float.floored",
+    "float.parse",
+    "float.sqrt",
+    "image.bytes",
+    "image.url",
+    "int.from",
+    "int.parse",
+    "int64.parse",
+    "int64.to_float",
+    "int64.to_int",
+    "json.decode",
+    "json.encode",
+    "list.concat",
+    "list.count",
+    "list.get",
+    "list.join",
+    "list.push",
+    "list.slice",
+    "map.count",
+    "map.get",
+    "map.keys",
+    "map.remove",
+    "map.values",
+    "oklch",
+    "saturating_add",
+    "saturating_sub",
+    "set.contains",
+    "set.count",
+    "set.from",
+    "set.insert",
+    "set.remove",
+    "set.to_list",
+    "string.chars",
+    "string.count",
+    "string.from_bytes",
+    "string.from_chars",
+    "string.graphemes",
+    "string.index_of",
+    "string.lower",
+    "string.replace",
+    "string.slice",
+    "string.split",
+    "string.to_bytes",
+    "string.trim",
+    "string.upper",
+    "uint8.clamped",
+    "wrapping_add",
+    "wrapping_mul",
+    "wrapping_sub",
+];
+
+/// Pure intrinsics that can stop, in alphabetical order.
+const STOPPING: &[&str] = &[
+    "float.ceil",
+    "float.fixed",
+    "float.floor",
+    "float.round",
+    "float.truncate",
+    "list.at",
+    "list.filled",
+    "list.insert",
+    "list.remove",
+    "panic",
+];
+
+/// The name in the form used by this module: lower case.
+pub fn normalized(name: &str) -> String {
+    name.to_ascii_lowercase()
+}
+
+/// What is known about the intrinsic called `name`. One that isn't listed is assumed to have effects and to stop.
+pub fn info(name: &str) -> IntrinsicInfo {
+    let name = normalized(name);
+    let listed = |table: &[&str]| table.binary_search(&name.as_str()).is_ok();
+    let stops = !listed(TOTAL);
+    IntrinsicInfo {
+        pure: !stops || listed(STOPPING),
+        stops,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tables_are_sorted() {
+        for table in [TOTAL, STOPPING] {
+            assert!(table.windows(2).all(|w| w[0] < w[1]));
+        }
+    }
+
+    /// Every intrinsic of the standard library is either listed, or belongs to something whose functions have effects.
+    #[test]
+    fn covers_the_standard_library() {
+        let core = concat!(env!("CARGO_MANIFEST_DIR"), "/../../std/core");
+        let mut found = 0;
+        for entry in std::fs::read_dir(core).unwrap() {
+            let source = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            let mut owner = String::new();
+            for line in source.lines() {
+                if line == "}" {
+                    owner.clear();
+                }
+                let declaration = line.strip_prefix("export ").unwrap_or(line);
+                if let Some(rest) = declaration
+                    .strip_prefix("extend")
+                    .or_else(|| declaration.strip_prefix("service "))
+                {
+                    let rest = rest.strip_prefix('<').map_or(rest, |r| {
+                        r.split_once("> ").map_or(r, |(_, rest)| rest)
+                    });
+                    owner = rest
+                        .trim_start()
+                        .chars()
+                        .take_while(|c| c.is_alphanumeric())
+                        .collect::<String>()
+                        + ".";
+                }
+                let Some((_, rest)) = line
+                    .split_once("intrinsic func ")
+                    .or_else(|| line.split_once("intrinsic computed "))
+                else {
+                    continue;
+                };
+                let name: String = rest
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                let name = format!("{owner}{name}");
+                let effects = [
+                    "Canvas.", "Child.", "TestView.", "Found.", "TestClock.", "TestRandom.",
+                    "clock.", "random.", "http.", "storage.", "files.", "clipboard.", "window.",
+                    "system.", "focus.", "print", "notifications.", "share.", "log.", "router.",
+                ]
+                .iter()
+                .any(|p| name.starts_with(p));
+                assert_eq!(info(&name).pure, !effects, "`{name}` is not classified");
+                found += 1;
+            }
+        }
+        assert!(found > 100, "only {found} intrinsics found");
+    }
+}

@@ -178,6 +178,8 @@ pub struct Block {
 }
 
 /// One view, or something that produces views.
+// Views are held in short vectors and mostly are the two boxed cases, so boxing codes would only cost.
+#[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug)]
 pub enum View {
     /// A node of the scene.

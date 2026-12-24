@@ -1,0 +1,280 @@
+//! Pure intrinsics on known values.
+//!
+//! What gives different results on different backends, such as the case of letters outside of ASCII (which depends on the version of
+//! Unicode), is left to the program.
+
+use std::rc::Rc;
+
+use super::eval::{Eval, Result, Stop};
+use super::value::Value;
+use crate::{BinaryOp, IntTy, const_intrinsics as c, intrinsics::normalized};
+
+/// Longest text and list made while compiling.
+const LONGEST: usize = 1 << 16;
+
+fn i32_of(value: i128) -> Result<i32> {
+    i32::try_from(value).map_err(|_| Stop::Unknown)
+}
+
+/// Clamps a position to `0..=count`.
+fn position(at: i128, count: usize) -> usize {
+    at.clamp(0, count as i128) as usize
+}
+
+fn channel(color: u32, shift: u32) -> Value {
+    Value::Int(i128::from(color >> shift & 0xff))
+}
+
+/// Calls an intrinsic that doesn't change its arguments.
+pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>) -> Result {
+    use Value::{Char, Color, Float, Int, List, Map, Str};
+    let name = normalized(name);
+    let int = |i: usize| Ok(Int(i as i128));
+    let text = |s: String| {
+        if s.len() <= LONGEST {
+            Ok(Value::text(s))
+        } else {
+            Err(Stop::Unknown)
+        }
+    };
+    let whole = |value: Option<i32>| Ok(Int(value.ok_or(Stop::Trap)?.into()));
+    for arg in &args {
+        if let Str(s) = arg {
+            eval.work(s.len() / 16)?;
+        }
+    }
+    match (name.as_str(), args.as_slice()) {
+        ("panic", _) => Err(Stop::Trap),
+
+        ("wrapping_add", [Int(a), Int(b)]) => Ok(Int(c::arithmetic::wrap(IntTy::I32, a + b))),
+        ("wrapping_sub", [Int(a), Int(b)]) => Ok(Int(c::arithmetic::wrap(IntTy::I32, a - b))),
+        ("wrapping_mul", [Int(a), Int(b)]) => Ok(Int(c::arithmetic::wrap(IntTy::I32, a * b))),
+        ("saturating_add" | "saturating_sub", [Int(a), Int(b)]) => {
+            let (least, greatest) = IntTy::I32.range();
+            let value = if name == "saturating_add" { a + b } else { a - b };
+            Ok(Int(value.clamp(least, greatest)))
+        }
+        ("uint8.clamped", [Int(a)]) => Ok(Int((*a).clamp(0, 255))),
+        ("int.from", [Float(f)]) => {
+            let value = c::int_from_float(*f);
+            Ok(Value::option(value.map(|v| Int(v.into()))))
+        }
+        ("int.parse", [Str(s)]) => {
+            let value = c::parse_int(s, i32::MIN.into(), i32::MAX.into());
+            Ok(Value::option(value.map(|v| Int(v.into()))))
+        }
+        ("int64.parse", [Str(s)]) => {
+            let value = c::parse_int(s, i64::MIN, i64::MAX);
+            Ok(Value::option(value.map(|v| Int(v.into()))))
+        }
+        ("int64.to_int", [Int(a)]) => {
+            let value = i32::try_from(*a).ok();
+            Ok(Value::option(value.map(|v| Int(v.into()))))
+        }
+        ("int64.to_float", [Int(a)]) => Ok(Float(*a as f64)),
+        ("float.parse", [Str(s)]) => Ok(Value::option(c::parse_float(s).map(Float))),
+        ("float.round", [Float(f)]) => whole(c::round(*f)),
+        ("float.floor", [Float(f)]) => whole(c::floor(*f)),
+        ("float.ceil", [Float(f)]) => whole(c::ceil(*f)),
+        ("float.truncate", [Float(f)]) => whole(c::truncate(*f)),
+        ("float.floored", [Float(f)]) => Ok(Float(f.floor())),
+        ("float.sqrt", [Float(f)]) => Ok(Float(f.sqrt())),
+        ("float.fixed", [Float(f), Int(digits)]) => {
+            text(c::fixed(*f, i32_of(*digits)?).ok_or(Stop::Trap)?)
+        }
+
+        ("oklch", [Float(l), Float(ch), Float(h), Float(a)]) => Ok(Color(c::oklch(*l, *ch, *h, *a))),
+        ("color.from_channels", [Int(r), Int(g), Int(b), Int(a)]) => Ok(Color(
+            c::color_from_channels(i32_of(*r)?, i32_of(*g)?, i32_of(*b)?, i32_of(*a)?),
+        )),
+        ("color.red", [Color(a)]) => Ok(channel(*a, 24)),
+        ("color.green", [Color(a)]) => Ok(channel(*a, 16)),
+        ("color.blue", [Color(a)]) => Ok(channel(*a, 8)),
+        ("color.alpha", [Color(a)]) => Ok(channel(*a, 0)),
+        ("color.lightness", [Color(a)]) => Ok(Float(c::lightness(*a))),
+        ("color.chroma", [Color(a)]) => Ok(Float(c::chroma(*a))),
+        ("color.hue", [Color(a)]) => Ok(Float(c::hue(*a))),
+        ("color.covered", [Color(a), Color(b)]) => Ok(Color(c::covered(*a, *b))),
+        ("color.mix", [Color(a), Color(b), Float(amount)]) => Ok(Color(c::mix(*a, *b, *amount))),
+        ("color.contrast", [Color(a), Color(b)]) => Ok(Float(c::contrast(*a, *b))),
+        ("color.hex", [Color(a)]) => text(c::color_hex(*a)),
+        ("color.parse", [Str(s)]) => Ok(Value::option(c::parse_color(s).map(Color))),
+
+        ("char.code", [Char(a)]) => Ok(Int(i128::from(u32::from(*a)))),
+        ("char.from_code", [Int(a)]) => {
+            let value = u32::try_from(*a).ok().and_then(char::from_u32);
+            Ok(Value::option(value.map(Char)))
+        }
+        ("char.is_space", [Char(a)]) => Ok(Value::Bool(c::is_space(*a))),
+        ("char.is_letter", [Char(a)]) if a.is_ascii() => Ok(Value::Bool(c::is_letter(*a))),
+
+        ("string.count", [Str(s)]) => int(c::count(s)),
+        ("string.chars", [Str(s)]) => {
+            eval.work(s.len())?;
+            Ok(Value::list(s.chars().map(Char).collect()))
+        }
+        ("string.from_chars", [List(chars)]) => {
+            eval.work(chars.len())?;
+            let one = |v: &Value| if let Char(ch) = v { Some(*ch) } else { None };
+            let joined: Option<String> = chars.iter().map(one).collect();
+            text(joined.ok_or(Stop::Unknown)?)
+        }
+        ("string.slice", [Str(s), Int(a), Int(b)]) => {
+            Ok(Value::text(c::slice(s, i32_of(*a)?, i32_of(*b)?)))
+        }
+        ("string.index_of", [Str(s), Str(part), Int(from)]) => {
+            let found = c::index_of(s, part, i32_of(*from)?);
+            Ok(Value::option(found.map(|i| Int(i as i128))))
+        }
+        ("string.upper", [Str(s)]) if s.is_ascii() => Ok(Value::text(c::upper(s))),
+        ("string.lower", [Str(s)]) if s.is_ascii() => Ok(Value::text(c::lower(s))),
+        ("string.replace", [Str(s), Str(part), Str(with)]) => {
+            // Never more pieces than characters, each at most as long as `with`.
+            if s.len().saturating_mul(with.len().max(1)) > LONGEST * 16 {
+                return Err(Stop::Unknown);
+            }
+            text(c::replace(s, part, with))
+        }
+        ("string.split", [Str(s), Str(separator)]) => {
+            let pieces = c::split(s, separator);
+            eval.work(pieces.len())?;
+            Ok(Value::list(pieces.into_iter().map(Value::text).collect()))
+        }
+        ("string.trim", [Str(s)]) => Ok(Value::text(c::trim(s))),
+
+        ("list.count" | "set.count", [List(items)]) => int(items.len()),
+        ("map.count", [Map(entries)]) => int(entries.len()),
+        ("list.at", [List(items), Int(at)]) => {
+            let at = usize::try_from(*at).map_err(|_| Stop::Trap)?;
+            items.get(at).cloned().ok_or(Stop::Trap)
+        }
+        ("list.get", [List(items), Int(at)]) => {
+            let found = usize::try_from(*at).ok().and_then(|at| items.get(at));
+            Ok(Value::option(found.cloned()))
+        }
+        ("list.slice", [List(items), Int(from), Int(to)]) => {
+            let (from, to) = (position(*from, items.len()), position(*to, items.len()));
+            eval.work(to.saturating_sub(from))?;
+            let part = items.get(from..to).unwrap_or_default();
+            Ok(Value::list(part.to_vec()))
+        }
+        ("list.concat", [List(a), List(b)]) => {
+            eval.work(a.len() + b.len())?;
+            Ok(Value::list(a.iter().chain(b.iter()).cloned().collect()))
+        }
+        ("list.filled", [Int(count), value]) if (0..=LONGEST as i128).contains(count) => {
+            let count = *count as usize;
+            eval.work(count)?;
+            Ok(Value::list(vec![value.clone(); count]))
+        }
+        ("list.join", [List(items), Str(separator)]) => {
+            let parts: Option<Vec<&str>> = items
+                .iter()
+                .map(|v| if let Str(s) = v { Some(&**s) } else { None })
+                .collect();
+            let parts = parts.ok_or(Stop::Unknown)?;
+            let length: usize = parts.iter().map(|p| p.len() + separator.len()).sum();
+            eval.work(parts.len() + length / 16)?;
+            if length > LONGEST {
+                return Err(Stop::Unknown);
+            }
+            text(c::join(parts, separator))
+        }
+
+        ("map.get", [Map(entries), key]) => {
+            let found = eval.find_key(entries, key)?;
+            Ok(Value::option(found.map(|i| entries[i].1.clone())))
+        }
+        ("map.keys", [Map(entries)]) => {
+            eval.work(entries.len())?;
+            Ok(Value::list(entries.iter().map(|(k, _)| k.clone()).collect()))
+        }
+        ("map.values", [Map(entries)]) => {
+            eval.work(entries.len())?;
+            Ok(Value::list(entries.iter().map(|(_, v)| v.clone()).collect()))
+        }
+        ("set.from", [List(items)]) => eval.set(items.to_vec()),
+        ("set.to_list", [List(items)]) => Ok(List(items.clone())),
+        ("set.contains", [List(items), item]) => {
+            Ok(Value::Bool(eval.find(items.iter(), item)?.is_some()))
+        }
+        _ => Err(Stop::Unknown),
+    }
+}
+
+/// Calls an intrinsic that changes its first argument. Gives that and the result.
+pub(super) fn call_mut(
+    eval: &mut Eval<'_>,
+    name: &str,
+    mut this: Value,
+    args: Vec<Value>,
+) -> Result<(Value, Value)> {
+    use Value::{Int, List, Map};
+    let name = normalized(name);
+    let result = match (name.as_str(), &mut this, args.as_slice()) {
+        ("list.push", List(items), [item]) => {
+            eval.own(items)?;
+            if items.len() >= LONGEST {
+                return Err(Stop::Unknown);
+            }
+            Rc::make_mut(items).push(item.clone());
+            Value::Void
+        }
+        ("list.insert", List(items), [item, Int(at)]) => {
+            eval.work(items.len())?;
+            let at = usize::try_from(*at).map_err(|_| Stop::Trap)?;
+            if at > items.len() {
+                return Err(Stop::Trap);
+            }
+            Rc::make_mut(items).insert(at, item.clone());
+            Value::Void
+        }
+        ("list.remove", List(items), [Int(at)]) => {
+            eval.work(items.len())?;
+            let at = usize::try_from(*at).map_err(|_| Stop::Trap)?;
+            if at >= items.len() {
+                return Err(Stop::Trap);
+            }
+            Rc::make_mut(items).remove(at)
+        }
+        ("map.remove", Map(entries), [key]) => {
+            let found = eval.find_key(entries, key)?;
+            eval.work(entries.len())?;
+            Value::option(found.map(|at| Rc::make_mut(entries).remove(at).1))
+        }
+        ("set.insert", List(items), [item]) => {
+            let found = eval.find(items.iter(), item)?;
+            if found.is_none() {
+                eval.own(items)?;
+                Rc::make_mut(items).push(item.clone());
+            }
+            Value::Bool(found.is_none())
+        }
+        ("set.remove", List(items), [item]) => {
+            let found = eval.find(items.iter(), item)?;
+            if let Some(at) = found {
+                eval.work(items.len())?;
+                Rc::make_mut(items).remove(at);
+            }
+            Value::Bool(found.is_some())
+        }
+        _ => return Err(Stop::Unknown),
+    };
+    Ok((this, result))
+}
+
+/// Whether evaluating `op` on integers of any value never stops.
+pub(super) const fn never_stops(op: BinaryOp) -> bool {
+    matches!(
+        op,
+        BinaryOp::BitAnd
+            | BinaryOp::BitOr
+            | BinaryOp::BitXor
+            | BinaryOp::Eq
+            | BinaryOp::Ne
+            | BinaryOp::Lt
+            | BinaryOp::Le
+            | BinaryOp::Gt
+            | BinaryOp::Ge
+    )
+}

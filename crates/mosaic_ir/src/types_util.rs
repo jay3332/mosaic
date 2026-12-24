@@ -1,0 +1,204 @@
+//! Relations between types that several passes need.
+
+use crate::{BinaryOp, Conversion, Dim, Program, Ty, TyId, TypeTable};
+
+/// What type parameters stand for at a use of something generic, as seen from the code that uses it.
+///
+/// The type parameters of a function start with those of what it is declared in: the component that owns it, the type or
+/// implementation it is a method of. Code inside of the same declaration may leave those out, in which case they stand for
+/// themselves.
+#[derive(Clone, Copy)]
+pub(crate) struct Env<'a> {
+    /// This many parameters stand for themselves.
+    pub same: u32,
+    /// Types for the parameters after those.
+    pub args: &'a [TyId],
+    /// The type that `Self` stands for, unless it is itself.
+    pub self_ty: Option<TyId>,
+}
+
+impl<'a> Env<'a> {
+    /// Everything stands for itself.
+    pub const SAME: Env<'static> = Env {
+        same: u32::MAX,
+        args: &[],
+        self_ty: None,
+    };
+
+    /// Type arguments for all parameters.
+    pub const fn of(args: &'a [TyId]) -> Self {
+        Self {
+            same: 0,
+            args,
+            self_ty: None,
+        }
+    }
+
+    /// The environment for using something with `declared` parameters from code with `enclosing` ones, or `None` when the number of
+    /// arguments is wrong.
+    pub fn for_use(declared: usize, args: &'a [TyId], enclosing: usize) -> Option<Self> {
+        let left_out = declared.checked_sub(args.len())?;
+        (left_out <= enclosing).then_some(Self {
+            same: left_out as u32,
+            args,
+            self_ty: None,
+        })
+    }
+}
+
+/// Whether `actual` is the type that `pattern` is in `env`.
+pub(crate) fn matches(types: &TypeTable, pattern: TyId, env: Env<'_>, actual: TyId) -> bool {
+    let all = |a: &[TyId], b: &[TyId]| {
+        a.len() == b.len() && a.iter().zip(b).all(|(a, b)| matches(types, *a, env, *b))
+    };
+    let actual_ty = types.get(actual);
+    match types.get(pattern) {
+        Ty::Param(i, _) if *i < env.same => matches!(actual_ty, Ty::Param(j, _) if i == j),
+        Ty::Param(i, _) => env.args.get((*i - env.same) as usize) == Some(&actual),
+        Ty::SelfTy => match env.self_ty {
+            Some(ty) => ty == actual,
+            None => pattern == actual,
+        },
+        Ty::Optional(a) => matches!(actual_ty, Ty::Optional(b) if matches(types, *a, env, *b)),
+        Ty::List(a) => matches!(actual_ty, Ty::List(b) if matches(types, *a, env, *b)),
+        Ty::Set(a) => matches!(actual_ty, Ty::Set(b) if matches(types, *a, env, *b)),
+        Ty::Task(a) => matches!(actual_ty, Ty::Task(b) if matches(types, *a, env, *b)),
+        Ty::Map(k, v) => {
+            matches!(actual_ty, Ty::Map(l, w) if matches(types, *k, env, *l) && matches(types, *v, env, *w))
+        }
+        Ty::Tuple(a) => matches!(actual_ty, Ty::Tuple(b) if all(a, b)),
+        Ty::Struct(id, a) => matches!(actual_ty, Ty::Struct(other, b) if id == other && all(a, b)),
+        Ty::Enum(id, a) => matches!(actual_ty, Ty::Enum(other, b) if id == other && all(a, b)),
+        Ty::Func {
+            is_async,
+            params,
+            ret,
+        } => {
+            matches!(actual_ty, Ty::Func { is_async: b, params: q, ret: r }
+                if is_async == b && all(params, q) && matches(types, *ret, env, *r))
+        }
+        _ => pattern == actual,
+    }
+}
+
+/// The type below any refinements.
+pub(crate) fn underlying(program: &Program, mut ty: TyId) -> TyId {
+    // A refinement of itself is reported by the validator and must not hang here.
+    for _ in 0..=program.refined.len() {
+        match program.types.get(ty) {
+            Ty::Refined(id) => ty = program.refined[*id].base,
+            _ => break,
+        }
+    }
+    ty
+}
+
+/// Whether `==` works on values of this type: it holds no functions, views or handles.
+pub(crate) fn equatable(program: &Program, ty: TyId) -> bool {
+    fn go(program: &Program, ty: TyId, seen: &mut Vec<TyId>) -> bool {
+        if seen.contains(&ty) {
+            return true;
+        }
+        seen.push(ty);
+        match program.types.get(ty) {
+            Ty::Func { .. }
+            | Ty::View
+            | Ty::Task(_)
+            | Ty::Service(..)
+            | Ty::Rendered(_)
+            | Ty::ViewRef
+            | Ty::StateRef(_)
+            | Ty::TransitionRef(_) => false,
+            // Pictures compare by where they come from. Other handles have no equality, but there is no way to tell from the IR.
+            Ty::Opaque(_) => true,
+            Ty::Optional(a) | Ty::List(a) | Ty::Set(a) => go(program, *a, seen),
+            Ty::Map(a, b) => go(program, *a, seen) && go(program, *b, seen),
+            Ty::Tuple(parts) => parts.iter().all(|p| go(program, *p, seen)),
+            Ty::Struct(id, args) => {
+                args.iter().all(|a| go(program, *a, seen))
+                    && program.structs[*id]
+                        .fields
+                        .iter()
+                        .all(|f| go(program, f.ty, seen))
+            }
+            Ty::Enum(id, args) => {
+                args.iter().all(|a| go(program, *a, seen))
+                    && program.enums[*id]
+                        .cases
+                        .iter()
+                        .flat_map(|c| &c.payload)
+                        .all(|(_, p)| go(program, *p, seen))
+            }
+            Ty::Refined(id) => go(program, program.refined[*id].base, seen),
+            _ => true,
+        }
+    }
+    go(program, ty, &mut Vec::new())
+}
+
+/// Whether `<` works on values of this type without a trait.
+pub(crate) fn ordered(program: &Program, ty: TyId) -> bool {
+    match program.types.get(underlying(program, ty)) {
+        Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) | Ty::Char | Ty::Str | Ty::Bool => true,
+        Ty::Tuple(parts) => parts.iter().all(|p| ordered(program, *p)),
+        _ => false,
+    }
+}
+
+/// The type of `a op b`, or `None` when the operator doesn't work on these types.
+pub(crate) fn binary_type(program: &Program, op: BinaryOp, a: TyId, b: TyId) -> Option<TyId> {
+    use BinaryOp::*;
+    let ty = program.types.get(a);
+    let int = matches!(ty, Ty::Int(_));
+    let float = matches!(ty, Ty::Float | Ty::Float32);
+    let dim = matches!(ty, Ty::Dim(_));
+    match op {
+        Eq | Ne => (a == b && equatable(program, a)).then_some(TypeTable::BOOL),
+        Lt | Le | Gt | Ge => (a == b && ordered(program, a)).then_some(TypeTable::BOOL),
+        Add | Sub | Rem => (a == b && (int || float || dim)).then_some(a),
+        Mul | Div if a == b && (int || float) => Some(a),
+        Mul | Div if dim && b == TypeTable::FLOAT => Some(a),
+        Div if dim && a == b => Some(TypeTable::FLOAT),
+        Mul | Div => None,
+        BitAnd | BitOr | BitXor => (a == b && int).then_some(a),
+        Shl | Shr => (int && b == TypeTable::INT).then_some(a),
+    }
+}
+
+/// Whether this conversion goes from `from` to `to`.
+pub(crate) fn converts(program: &Program, c: Conversion, from: TyId, to: TyId) -> bool {
+    let (a, b) = (program.types.get(from), program.types.get(to));
+    let plain_dim = |ty: &Ty| matches!(ty, Ty::Dim(d) if *d != Dim::Bytes);
+    match c {
+        Conversion::IntToInt => matches!((a, b), (Ty::Int(_), Ty::Int(_))),
+        Conversion::IntToFloat => matches!((a, b), (Ty::Int(_), Ty::Float | Ty::Float32)),
+        Conversion::FloatToFloat => {
+            matches!((a, b), (Ty::Float, Ty::Float32) | (Ty::Float32, Ty::Float))
+        }
+        Conversion::Retag => {
+            (plain_dim(a) && *b == Ty::Float) || (*a == Ty::Float && plain_dim(b))
+        }
+        Conversion::FromNever => *a == Ty::Never,
+        Conversion::Refine => {
+            matches!(a, Ty::Refined(id) if program.refined[*id].base == to)
+                || matches!(b, Ty::Refined(id) if program.refined[*id].base == from)
+        }
+        Conversion::ToString => {
+            to == TypeTable::STR
+                && matches!(
+                    program.types.get(underlying(program, from)),
+                    Ty::Bool
+                        | Ty::Char
+                        | Ty::Str
+                        | Ty::Color
+                        | Ty::Int(_)
+                        | Ty::Float
+                        | Ty::Float32
+                        | Ty::Dim(_)
+                )
+        }
+        Conversion::TextView => from == TypeTable::STR && to == TypeTable::VIEW,
+        Conversion::Wrap => matches!(b, Ty::Optional(inner) if *inner == from),
+    }
+}
+

@@ -24,9 +24,19 @@
 //! `deps` never changes after creation.
 #![forbid(unsafe_code)]
 
+pub mod builder;
+pub mod const_intrinsics;
+pub mod effects;
 pub mod expr;
+pub mod intrinsics;
+pub mod math;
+pub mod mono;
+pub mod print;
 pub mod types;
+mod types_util;
+pub mod validate;
 pub mod view;
+pub mod visit;
 
 use mosaic_base::index::IndexVec;
 use mosaic_base::{Span, Symbol, define_index};
@@ -183,7 +193,11 @@ pub struct Func {
 pub enum FuncBody {
     /// Written in Mosaic.
     Expr(Expr),
-    /// Implemented by each backend, named `type.function`, such as `list.push`.
+    /// Implemented by each backend, named `type.function` in lower case, such as `list.push`. [`intrinsics`] lists them.
+    ///
+    /// Two have no declaration in the standard library and are made by the checker for reading by position and by key: `list.at`, a
+    /// `func at<T>(self: List<T>, index: int) -> T` that stops when `index` is out of range, for `xs[i]`; and `map.get`, a
+    /// `func get<K, V>(self: Map<K, V>, key: K) -> V?`, for `m[key]`.
     Intrinsic(Symbol),
     /// In a foreign library.
     Extern(ExternId, u32),
