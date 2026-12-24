@@ -373,6 +373,42 @@ fn no_window_asks() {
     }
 }
 
+/// What the hooks of a server have around them, and what somebody has chosen for new repositories.
+#[test]
+fn variables_of_git() {
+    if is_child() {
+        let store = Store {
+            cache: PathBuf::from(variable("AT")).join("cache"),
+            offline: false,
+        };
+        let files = store.get(&variable("URL"), &[(Version::new(1, 0, 0), None)]);
+        files[0].as_ref().unwrap();
+        return;
+    }
+    let folder = Folder::new("variables");
+    folder.write("charts/a.txt", "");
+    folder.commit("charts", &["1.0.0"]);
+    folder.write("settings", "");
+    for (name, value) in [
+        ("GIT_QUARANTINE_PATH", "/tmp/x"),
+        ("GIT_DEFAULT_HASH", "sha256"),
+        ("GIT_DEFAULT_REF_FORMAT", "reftable"),
+        ("GIT_DIR", "/tmp/x"),
+    ] {
+        let _ = fs::remove_dir_all(folder.at("cache"));
+        let output = again(
+            "variables_of_git",
+            &[
+                ("AT", &folder.at("")),
+                ("URL", Path::new(&folder.url("charts"))),
+                ("GIT_CONFIG_GLOBAL", &folder.at("settings")),
+                (name, Path::new(value)),
+            ],
+        );
+        assert_fine(&output);
+    }
+}
+
 #[test]
 fn a_server_that_sends_too_much() {
     let folder = Folder::new("much");

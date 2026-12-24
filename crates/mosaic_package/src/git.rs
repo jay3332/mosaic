@@ -90,9 +90,10 @@ impl<'a> Clone<'a> {
     pub fn new(folder: PathBuf, url: &'a str, like: &str) -> Get<Self> {
         let mut command = git();
         command.args(["init", "--quiet", "--bare", "--template="]);
-        if like.len() == 64 {
-            command.arg("--object-format=sha256");
-        }
+        // The user can have chosen the other one for new repositories. Old versions of `git` know neither the variable nor
+        // SHA-256.
+        let hash = if like.len() == 64 { "sha256" } else { "sha1" };
+        command.env("GIT_DEFAULT_HASH", hash);
         let folder = path::absolute(&folder).map_err(|error| Problem::cache(&folder, &error))?;
         run(command.arg(&folder), None)?;
         Ok(Self { folder, url })
@@ -329,6 +330,7 @@ fn git() -> Command {
             "GIT_COMMON_DIR",
             "GIT_NAMESPACE",
             "GIT_SHALLOW_FILE",
+            "GIT_QUARANTINE_PATH",
         ];
         names.iter().any(|own| name == *own)
             || name.to_str().is_some_and(|name| {
