@@ -1,6 +1,6 @@
 # Programs by somebody new
-Status: question
-Updated: 2026-12-24 20:12 UTC
+Status: ready
+Updated: 2026-12-24 20:13 UTC
 Paths: as on the board: new folders in `examples/apps/`
 
 On [the third machine](machine-3.md).
@@ -24,7 +24,7 @@ On [the third machine](machine-3.md).
 
 With `mosaic check`, a debug build, on the third machine while other jobs ran: entries 1 to 19 first with commit `167c800`, then all of them with the shared branch at `7289aa8`, where they are still the same. A check of a program with five files takes 0.06 to 0.1 s.
 
-Nothing here has run: tests, themes, `app` and specs of the programs aren't checked yet, see 1. To see warnings in spite of 1, I also checked copies without tests, themes and `app`.
+Nothing here has run: tests, themes, `app` and specs of the programs aren't checked yet, see 1. To see more in spite of 1, I also checked copies without tests, themes and `app`, which shows the warnings, and copies in which the tests are functions that get a `TestView`. All 71 tests pass that, except for `clock.advance` and the like, see 44. What stands behind `render` and `view.events` was left out there. Whether they pass when they run, nobody knows.
 
 Every entry below was tried again with the program that is printed there, right before it was written down. I learned the language from `skills/` and from the command only. What I had to look up elsewhere is at the end. Some of the entries from 29 to 39 aren't mistakes that I made: I wrote what people from React, SwiftUI and CSS would write, to see where the messages lead.
 
@@ -38,7 +38,7 @@ None. The first one is answered: this form, no files.
 
 ## For others
 
-The entries are in the order of how much they hurt, in each part. The numbers stay the same when the order changes: 1 to 19 are from the first report, 20 to 43 are new. "Should" is a proposal.
+The entries are in the order of how much they hurt, in each part. The numbers stay the same when the order changes: 1 to 19 are from the first report, 20 to 44 are new. "Should" is a proposal.
 
 The ten that hurt most: 28, 20, 29, 30, 2, 32, 31, 1, 33, 34. In all but two of them, a program that does the wrong thing has no problems, or the advice leads to one.
 
@@ -197,6 +197,29 @@ component A {
 `no problems`. As I read section 7 of `language.md`, `remove` starts the watch again and stops the run that is going on, which has begun to send the second text by then. So the second one may be sent twice. I haven't seen it, since nothing runs yet. `notes` had this in the queue for saving; now it counts changes in a second state and watches that. A warning would help: "this changes `unsent`, which starts this `watch` again and stops what it still does".
 
 `watch count { count += 1 }` has no problems either, and can only end in `turn.endless`.
+
+**44. When tests are checked, `clock.advance` will be refused.** Belongs to 1, and is meant for whoever does it now. In a function, the checker says this already:
+
+```mosaic
+service store {
+  async func load() -> string
+}
+service FakeStore for store {
+  state asked: int = 0
+  async func load() -> string {
+    asked += 1
+    return "a"
+  }
+}
+func f() -> int {
+  let clock = TestClock()
+  clock.advance(1s)
+  let store = FakeStore()
+  return store.asked
+}
+```
+
+"`TestClock as clock` has no member `advance`", "`TestClock as clock` has no members", and the same for `asked`. A fake with something of its own to ask for is what nearly every test in the skills and here uses.
 
 **34. What was loaded is used without looking whether it is there, and the message doesn't say how.**
 
