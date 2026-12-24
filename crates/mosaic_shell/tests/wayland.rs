@@ -469,3 +469,42 @@ fn weston_leaves_title_bars_to_programs() {
         "{bar:?} instead of a title bar"
     );
 }
+
+#[test]
+fn devices_and_displays_come_and_go() {
+    let _alone = alone();
+    let Some(sway) = Desktop::sway("devices", "") else {
+        return;
+    };
+    // Without a keyboard the window that the desktop shows as active has the focus.
+    let mut probe = sway.probe(&[]);
+    probe.wait_for(&["Focus(true)"]);
+    let mut user = User::new(&sway.socket(), false);
+    let (x, y) = at(50, 60);
+    user.move_to(x, y, SCREEN);
+    probe.wait_for(&["phase: Move", "x: 50.0, y: 60.0"]);
+    focus(&mut user, &mut probe);
+    probe.forget();
+    user.button(0x110, true);
+    probe.wait_for(&["phase: Down"]);
+    // Everything is unplugged at once, with a button held down.
+    drop(user);
+    probe.wait_for(&["kind: Mouse", "phase: Cancel"]);
+    probe.wait_for(&["kind: Mouse", "phase: Leave"]);
+    probe.forget();
+    sway.tell(&["output", "HEADLESS-1", "scale", "2"]);
+    probe.wait_for(&["Resized", "scale: 2.0"]);
+    // The only display is unplugged, and another one comes.
+    sway.tell(&["output", "HEADLESS-1", "unplug"]);
+    std::thread::sleep(Duration::from_millis(500));
+    let before = probe.sleeps();
+    std::thread::sleep(Duration::from_secs(1));
+    let woke = probe.sleeps() - before;
+    assert!(woke <= 1, "it woke up {woke} times without a display");
+    sway.tell(&["create_output"]);
+    let mode = format!("{}x{}@60Hz", SCREEN.0, SCREEN.1);
+    sway.tell(&["output", "HEADLESS-2", "mode", &mode]);
+    sway.tell(&["output", "HEADLESS-2", "bg", "#204060", "solid_color"]);
+    probe.wait_for(&["Resized", "scale: 1.0"]);
+    sway.shows_probe(Place(LEFT, TOP, 480, 320), None);
+}
