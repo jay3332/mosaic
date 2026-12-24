@@ -40,6 +40,37 @@ pub struct Desk {
     running: Vec<Running>,
 }
 
+/// How a pointer looks.
+#[derive(Clone, PartialEq)]
+pub struct Shape(Vec<[bool; 64]>);
+
+impl Shape {
+    /// Whether it is the same picture. What is behind its soft edges decides about some pixels.
+    pub fn is_like(&self, other: &Self) -> bool {
+        let pixels = |s: &Self| s.0.iter().flatten().filter(|p| **p).count();
+        let pairs = self.0.iter().flatten().zip(other.0.iter().flatten());
+        let different = pairs.filter(|(a, b)| a != b).count();
+        different * 5 < pixels(self) + pixels(other)
+    }
+
+    /// How many pixels wide and high it is.
+    pub fn size(&self) -> (usize, usize) {
+        let columns = (0..64).filter(|x| self.0.iter().any(|row| row[*x]));
+        let rows = self.0.iter().filter(|row| row.contains(&true));
+        (columns.count(), rows.count())
+    }
+}
+
+impl std::fmt::Debug for Shape {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for row in self.0.iter().filter(|row| row.contains(&true)) {
+            let row: String = row.iter().map(|p| if *p { '#' } else { '.' }).collect();
+            write!(f, "\n{row}")?;
+        }
+        Ok(())
+    }
+}
+
 /// `desk.py` while it runs.
 struct Person {
     _process: Running,
@@ -68,6 +99,8 @@ impl Person {
 
 /// Numbers of buttons in Linux.
 pub const LEFT: u32 = 0x110;
+pub const RIGHT: u32 = 0x111;
+pub const MIDDLE: u32 = 0x112;
 
 const SOCKET: &str = "wayland-desk";
 /// The first free name, which sway takes.
@@ -257,6 +290,20 @@ impl Desk {
         self.running.push(start(&self.folder, command));
     }
 
+    /// A portal that answers with these preferences. `set` lines change them later.
+    pub fn portal(&mut self, preferences: &[&str]) -> Probe {
+        let script = script().with_file_name("portal.py");
+        let python = bus::python(&script).unwrap();
+        let mut command = self.command(python);
+        command.arg(script);
+        let mut portal = Probe::run(command);
+        portal.wait_for(&["ready"]);
+        for preference in preferences {
+            portal.tell(&format!("set {preference}"));
+        }
+        portal
+    }
+
     /// Starts the probe, and waits until its window is on a display.
     pub fn probe(&self, variables: &[(&str, &str)]) -> Probe {
         let mut probe = Probe::start(self.command(probe_path("")), variables);
@@ -275,7 +322,7 @@ impl Desk {
         answer.trim().to_owned()
     }
 
-    /// Changes the scales of the displays, as in the settings of the desktop.
+    /// Changes the scales of the displays, as in the settings of the desktop. One of 0 turns a display off.
     #[track_caller]
     pub fn set_scales(&mut self, scales: &[f64]) {
         let scales: Vec<_> = scales.iter().map(f64::to_string).collect();
@@ -297,7 +344,8 @@ impl Desk {
 
     /// Moves the pointer into the last corner, where nothing happens.
     pub fn away(&mut self) {
-        let last = self.displays[self.displays.len() - 1];
+        let on = |d: &&Display| d.scale > 0.0;
+        let last = *self.displays.iter().rfind(on).unwrap();
         self.point(last.left + last.width - 1.0, last.top + last.height - 1.0);
     }
 
@@ -307,6 +355,37 @@ impl Desk {
         Image::read(&file)
     }
 
+    /// Which pixels of the pointer are black, on the first display, from 32 above it to 32 below it.
+    #[track_caller]
+    pub fn shape_of_pointer(&mut self) -> Shape {
+        let mut last = Shape(Vec::new());
+        until("the pointer stays the same", || {
+            let shape = self.pointer_now();
+            let same = shape == last && shape.0.iter().flatten().any(|p| *p);
+            last = shape;
+            same
+        });
+        last
+    }
+
+    fn pointer_now(&mut self) -> Shape {
+        let file = self.folder.join("pointer.ppm");
+        self.ask(&format!("pointer {}", file.display()));
+        let (with, without) = (Image::read(&file), self.picture(0));
+        let (x, y) = self.pointer.unwrap();
+        let scale = self.displays[0].scale;
+        let (x, y) = ((x * scale) as usize, (y * scale) as usize);
+        let is_black = |dx: usize, dy: usize| {
+            let (x, y) = ((x + dx).wrapping_sub(32), (y + dy).wrapping_sub(32));
+            x < with.width
+                && y < with.height
+                && with.at(x, y) != without.at(x, y)
+                && with.at(x, y).iter().all(|v| *v < 40)
+        };
+        let row = |dy| std::array::from_fn(|dx| is_black(dx, dy));
+        Shape((0..64).map(row).collect())
+    }
+
     /// Waits until the probe's window is somewhere, with content of this size in logical pixels that is exact in those of the display.
     #[track_caller]
     pub fn find(&mut self, width: f64, height: f64) -> Found {
@@ -314,8 +393,11 @@ impl Desk {
         loop {
             let last = Instant::now() >= end;
             for display in 0..self.displays.len() {
-                let image = self.picture(display);
                 let on = self.displays[display];
+                if on.scale == 0.0 {
+                    continue;
+                }
+                let image = self.picture(display);
                 let pixels = |v: f64| (v * on.scale).round() as usize;
                 let pointer = self
                     .pointer
@@ -364,6 +446,18 @@ impl Desk {
 
     pub fn click(&mut self) {
         self.button(LEFT, true);
+        self.button(LEFT, false);
+    }
+
+    /// Moves the pointer with the button held down, in several steps.
+    pub fn drag(&mut self, from: (f64, f64), to: (f64, f64)) {
+        self.point(from.0, from.1);
+        self.button(LEFT, true);
+        const STEPS: u32 = 8;
+        for step in 1..=STEPS {
+            let part = |from: f64, to: f64| from + (to - from) * f64::from(step) / f64::from(STEPS);
+            self.point(part(from.0, to.0), part(from.1, to.1));
+        }
         self.button(LEFT, false);
     }
 
@@ -593,15 +687,7 @@ pub fn moves_to_the_other_display(desk: &mut Desk) {
     let target = 1 - window.display;
     let there = desk.displays[target];
     let to = (there.left + 500.0, there.top + 300.0);
-    desk.point(from.0, from.1);
-    desk.button(LEFT, true);
-    // Our own title bar waits until the hand has moved a little.
-    desk.point(from.0 + 8.0, from.1);
-    for step in 1..=10 {
-        let part = |from: f64, to: f64| from + (to - from) * f64::from(step) / 10.0;
-        desk.point(part(from.0, to.0), part(from.1, to.1));
-    }
-    desk.button(LEFT, false);
+    desk.drag(from, to);
     let moved = desk.find(480.0, 320.0);
     assert_eq!(moved.display, target);
     probe.wait_for(&["Resized", &says(there.scale)]);

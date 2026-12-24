@@ -21,7 +21,8 @@
 //! Android has no environment for programs. There they come from a property of the system: `adb shell setprop debug.mosaic.probe PROBE_TEXT=1;PROBE_FULL=1`.
 //!
 //! Keys while the shortcut key is held: C copies, V pastes, N opens a window, O and S open file dialogs, F and M switch full screen and maximized,
-//! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held. On macOS M minimizes, because the menu has that.
+//! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held, H minimizes, R and L change the size and its limits, G brings
+//! the first window to the front, K shows the next shape of the pointer. On macOS M minimizes, because the menu has that.
 
 #[cfg(feature = "gpu")]
 use mosaic_shell::gpu::{
@@ -32,6 +33,23 @@ use mosaic_shell::*;
 
 const TILE: u32 = 16;
 
+const SHAPES: [Cursor; 14] = [
+    Cursor::Arrow,
+    Cursor::Pointer,
+    Cursor::Text,
+    Cursor::Grab,
+    Cursor::Grabbing,
+    Cursor::Crosshair,
+    Cursor::Move,
+    Cursor::ResizeHorizontal,
+    Cursor::ResizeVertical,
+    Cursor::ResizeFalling,
+    Cursor::ResizeRising,
+    Cursor::NotAllowed,
+    Cursor::Wait,
+    Cursor::Hidden,
+];
+
 #[derive(Default)]
 struct Probe {
     windows: Vec<Window>,
@@ -41,6 +59,8 @@ struct Probe {
     text: String,
     input: bool,
     save: bool,
+    /// Which of `SHAPES` the pointer has everywhere.
+    shape: Option<usize>,
     #[cfg(feature = "accessibility")]
     checked: bool,
     #[cfg(feature = "gpu")]
@@ -286,6 +306,22 @@ impl Probe {
             "w" => self.close(cx, id),
             "u" => log!("url {}", cx.open_url("https://example.org/")),
             "d" => cx.start_move(id),
+            "g" => self
+                .windows
+                .first()
+                .iter()
+                .for_each(|w| cx.focus_window(w.id)),
+            "k" => {
+                let next = self.shape.map_or(0, |i| (i + 1) % SHAPES.len());
+                self.shape = Some(next);
+                log!("shape {:?}", SHAPES[next]);
+                cx.set_cursor(id, SHAPES[next]);
+            }
+            "l" => cx.set_limits(
+                id,
+                Some(Size::new(200.0, 150.0)),
+                Some(Size::new(600.0, 400.0)),
+            ),
             "e" => cx.start_resize(id, Edge::BottomRight),
             "i" => {
                 self.input = !self.input;
@@ -442,7 +478,7 @@ impl App for Probe {
                     p if p.x < size.width / 2.0 => Cursor::Arrow,
                     _ => Cursor::Pointer,
                 };
-                if cursor != w.cursor {
+                if cursor != w.cursor && self.shape.is_none() {
                     w.cursor = cursor;
                     cx.set_cursor(id, cursor);
                 }
@@ -572,6 +608,26 @@ impl App for Probe {
             }
         }
         damage
+    }
+
+    /// A block for each letter that fits, because the probe has no fonts.
+    fn title(&mut self, title: &str, dark: bool, mut target: Target<'_>) {
+        let s = target.scale;
+        let place = |v: f32| (v * s) as u32;
+        let color = if dark { 0xffff_ffff } else { 0xff00_0000 };
+        let top = target.height / 2 - place(5.0);
+        for (i, letter) in title.chars().enumerate() {
+            let left = place(8.0 * i as f32);
+            let right = left + place(6.0);
+            if right > target.width {
+                break;
+            }
+            if letter != ' ' {
+                for y in top..top + place(10.0) {
+                    target.row(y)[left as usize..right as usize].fill(color);
+                }
+            }
+        }
     }
 
     fn wake(&mut self, cx: &mut Shell) {
