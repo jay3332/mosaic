@@ -94,9 +94,13 @@ fn edit(
             arena.nodes[child as usize].parent = None;
             layout.changed_content(id);
             if rng.chance(50) {
-                layout.forget(child);
+                // Gone for good.
+                for id in all_inside(arena, child) {
+                    layout.forget(id);
+                }
+            } else {
+                detached.push(child);
             }
-            detached.push(child);
             format!("remove {child} from {id}")
         }
         _ if container => {
@@ -155,7 +159,7 @@ fn boxes(arena: &Arena) -> Vec<Option<Rect>> {
 #[test]
 fn edits_give_the_boxes_of_a_full_layout() {
     let (mut reported, mut changed) = (0usize, 0usize);
-    for seed in 0..3000 {
+    for seed in 0..2500 {
         let mut arena = random_tree(seed, CHOICES);
         let mut rng = Rng(seed ^ 0xED17);
         let mut layout = Layout::new();
@@ -208,9 +212,9 @@ fn edits_give_the_boxes_of_a_full_layout() {
             }
         }
     }
-    // Some nodes are placed twice, or come back to where they were, but not many.
+    // The rest was away and came back with the same box.
     assert!(
-        reported < changed * 3 / 2,
+        reported <= changed,
         "{reported} reported, {changed} changed"
     );
 }

@@ -11,12 +11,11 @@ pub fn content_size<T: Tree>(tree: &T, scroll: T::Id) -> Size {
     let style = tree.style(scroll);
     let rect = tree.cache(scroll).rect();
     let border = style.border;
-    let (left_border, right_border) = (border.start.max(0.0), border.end.max(0.0));
+    let (start_border, end_border) = (border.start.max(0.0), border.end.max(0.0));
     let mut size = Size {
-        width: (rect.width - left_border - right_border).max(0.0),
+        width: (rect.width - start_border - end_border).max(0.0),
         height: (rect.height - border.top.max(0.0) - border.bottom.max(0.0)).max(0.0),
     };
-    // In a right-to-left tree content continues to the left, so measure from whichever side it starts at.
     let (mut left, mut right, mut bottom) = (f32::MAX, f32::MIN, f32::MIN);
     for &child in tree.children(scroll) {
         let cache = tree.cache(child);
@@ -28,11 +27,12 @@ pub fn content_size<T: Tree>(tree: &T, scroll: T::Id) -> Size {
         }
     }
     if left <= right {
-        let from_left = right - left_border + style.pad.end.max(0.0);
-        let from_right = rect.width - right_border - left + style.pad.end.max(0.0);
-        // Only the side that content grows toward can be past the edge.
-        let mirrored = left < left_border && right <= rect.width - right_border;
-        let width = if mirrored { from_right } else { from_left };
+        // From the edge where content starts: in a right-to-left tree, that is the right one, and content continues to the left.
+        let width = if tree.cache(scroll).has(Flags::RTL) {
+            rect.width - start_border - left
+        } else {
+            right - start_border
+        } + style.pad.end.max(0.0);
         if style.axis != Axis::Vertical {
             size.width = size.width.max(width);
         }
@@ -79,7 +79,7 @@ pub fn stick(edge: Sticky, view: Rect, parent: Rect, visible: Rect, rtl: bool) -
 /// How far a view with `sticky` moves from its box when the `Scroll` around it is at `position`: the distance scrolled right and down.
 /// (In a right-to-left tree, content continues to the left and `position.x` is 0 or negative, as in browsers.)
 ///
-/// The scroll is the nearest one along the axis of the edge. Without one, or without `sticky`, nothing moves.
+/// Only the nearest `Scroll` counts, as in CSS. If there is none, or it doesn't scroll along the axis of the edge, nothing moves.
 pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) -> Point {
     let edge = tree.style(id).sticky;
     let along_y = match edge {
@@ -110,9 +110,10 @@ pub fn sticky_shift<T: Tree>(tree: &T, id: T::Id, position: Point, rtl: bool) ->
     loop {
         let style = tree.style(at);
         let rect = tree.cache(at).rect();
-        let found = tree.kind(at) == NodeKind::Scroll
-            && (style.axis == Axis::Both || (style.axis == Axis::Vertical) == along_y);
-        if found {
+        if tree.kind(at) == NodeKind::Scroll {
+            if style.axis != Axis::Both && (style.axis == Axis::Vertical) != along_y {
+                return Point::default();
+            }
             let (start, end) = (style.border.start.max(0.0), style.border.end.max(0.0));
             let left = if rtl { end } else { start };
             let visible = Rect {

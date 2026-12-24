@@ -3,13 +3,12 @@
 use mosaic_abi::{Align, Justify};
 
 use crate::{
-    Layout, NodeCache, Rect, Tree, flex,
-    heights::column_item,
-    tree::Flags,
-    wants::{
-        Main, Model, Place, Tall, align_of, limit_height, own_height, place_y, sideways,
-        up_and_down, wants,
-    },
+    Layout, NodeCache, Rect, Tree,
+    child::{Child, inside},
+    flex,
+    heights::{Line, column_item},
+    tree::{Flags, if_so, positive},
+    wants::{Model, Place, Tall, align_of, up_and_down_in_cell},
 };
 
 /// Where a line starts, and what it adds to each gap, when `free` is left over for `count` views. What doesn't fit sticks out at the end.
@@ -31,7 +30,7 @@ fn spread(justify: Justify, free: f32, count: u32) -> (f32, f32) {
 
 /// The content box of a node, for placing children in.
 #[derive(Clone, Copy)]
-struct Inside {
+struct Room {
     /// Width of the node.
     outer: f32,
     /// Padding and border at the start.
@@ -47,7 +46,7 @@ struct Inside {
     rtl: bool,
 }
 
-impl Inside {
+impl Room {
     /// The box of a child at a distance from the start and top of the content box.
     #[inline]
     fn rect(&self, x: f32, y: f32, width: f32, height: f32) -> Rect {
@@ -65,46 +64,64 @@ impl<I: Copy + Eq> Layout<I> {
     /// Places everything inside `top`, which has its box.
     pub(crate) fn arrange<T: Tree<Id = I>>(&mut self, tree: &T, top: I) {
         let from = self.order.len();
-        self.order.push(top);
-        let mut i = from;
-        while let Some(&id) = self.order.get(i) {
-            i += 1;
+        self.order.push((top, false));
+        while self.order.len() > from {
+            let Some((id, _)) = self.order.pop() else {
+                break;
+            };
+            let children_from = self.order.len();
             self.place_children(tree, id);
-            let cache = tree.cache(id);
-            cache.clear(Flags::BASELINE);
-            cache.set(Flags::ARRANGED);
-            cache.put(Flags::RTL, self.rtl);
+            self.order[children_from..].reverse();
+            self.mark_arranged(tree.cache(id));
         }
-        self.order.truncate(from);
+    }
+
+    #[inline]
+    fn mark_arranged(&self, cache: &NodeCache) {
+        let flags = cache.flags.get();
+        let kept = flags.without(Flags::BASELINE.and(Flags::RTL));
+        let rtl = if_so(self.rtl, Flags::RTL);
+        cache.flags.set(kept.and(Flags::ARRANGED).and(rtl));
     }
 
     /// Records the box of a node. Returns true if what is inside has to be placed again.
     #[inline]
     pub(crate) fn give_box(&mut self, id: I, cache: &NodeCache, rect: Rect, given: bool) -> bool {
         let old = cache.rect.replace(rect);
-        if old != rect || !cache.has(Flags::PLACED) {
-            cache.set(Flags::PLACED);
-            if !cache.has(Flags::MOVED) {
-                cache.set(Flags::MOVED);
+        let mut flags = cache.flags.get();
+        if (old != rect || !flags.has(Flags::PLACED)) && !flags.has(Flags::MOVED) {
+            if self.trying > 0 {
+                // It may end up where it was.
+                self.tried
+                    .push((id, flags.has(Flags::PLACED).then_some(old)));
+                flags = flags.and(Flags::MOVED);
+            } else {
                 self.moved.push(id);
             }
+            flags = flags.and(Flags::PLACED);
         }
         if old.width != rect.width
             || old.height != rect.height
-            || cache.has(Flags::GIVEN) != given
-            || cache.has(Flags::RTL) != self.rtl
+            || flags.has(Flags::GIVEN) != given
+            || flags.has(Flags::RTL) != self.rtl
         {
-            cache.put(Flags::GIVEN, given);
-            cache.clear(Flags::ARRANGED);
+            flags = flags
+                .without(Flags::ARRANGED.and(Flags::GIVEN))
+                .and(if_so(given, Flags::GIVEN));
         }
-        !cache.has(Flags::ARRANGED)
+        cache.flags.set(flags);
+        !flags.has(Flags::ARRANGED)
     }
 
     /// Records the box of a child, and puts it in line if what is inside has to be placed again.
     #[inline]
-    fn place(&mut self, id: I, cache: &NodeCache, rect: Rect, given: bool) {
-        if self.give_box(id, cache, rect, given) {
-            self.order.push(id);
+    fn place<T: Tree<Id = I>>(&mut self, child: &Child<'_, T>, rect: Rect, given: bool) {
+        if self.give_box(child.id, child.cache, rect, given) {
+            if child.cache.has(Flags::LEAF) {
+                self.mark_arranged(child.cache);
+            } else {
+                self.order.push((child.id, false));
+            }
         }
     }
 
@@ -116,188 +133,183 @@ impl<I: Copy + Eq> Layout<I> {
         }
         let cache = tree.cache(id);
         let rect = cache.rect.get();
-        let inside = Inside {
+        let mut room = Room {
             outer: rect.width,
-            lead_x: style.lead_x(),
-            lead_y: style.lead_y(),
-            width: (rect.width - style.inset_x()).max(0.0),
-            height: (rect.height - style.inset_y()).max(0.0),
+            lead_x: 0.0,
+            lead_y: 0.0,
+            width: rect.width,
+            height: rect.height,
             given: cache.has(Flags::GIVEN) || model.scrolls(),
             rtl: self.rtl,
         };
+        if !cache.has(Flags::BARE) {
+            room.lead_x = style.lead_x();
+            room.lead_y = style.lead_y();
+            room.width = positive(rect.width - style.inset_x());
+            room.height = positive(rect.height - style.inset_y());
+        }
         match model {
             Model::Leaf => {}
-            Model::Row | Model::ScrollX | Model::Flow => self.place_lines(tree, id, model, inside),
+            Model::Row | Model::ScrollX | Model::Flow => self.place_lines(tree, id, model, room),
             Model::Column | Model::ScrollY | Model::ScrollBoth | Model::Layer => {
-                self.place_column(tree, id, model, inside);
+                self.place_column(tree, id, model, room);
             }
             Model::Box => {
                 let align = align_of(model, style);
-                let cell = Rect::new(0.0, 0.0, inside.width, inside.height);
-                for &child in tree.children(id) {
-                    if !tree.cache(child).has(Flags::LAYER) {
-                        self.place_in_cell(tree, child, align, inside, cell, 0.0);
-                    }
+                let cell = Rect::new(0.0, 0.0, room.width, room.height);
+                for child in inside(tree, id) {
+                    self.place_in_cell(&child, align, room, cell, 0.0);
                 }
             }
-            Model::Grid => self.place_grid(tree, id, inside),
+            Model::Grid => self.place_grid(tree, id, room),
             Model::Custom => {
                 if rect.height != cache.natural_height.get() || cache.has(Flags::RTL) != self.rtl {
-                    self.run_custom(tree, id, inside.width, inside.height);
+                    self.run_custom(tree, id, room.width, room.height);
                 }
-                for &child in tree.children(id) {
-                    let cache = tree.cache(child);
-                    if !cache.has(Flags::ARRANGED) && !cache.has(Flags::LAYER) && !cache.is_hidden()
-                    {
-                        self.order.push(child);
+                for child in inside(tree, id) {
+                    if !child.cache.has(Flags::ARRANGED) && !child.cache.is_hidden() {
+                        self.order.push((child.id, false));
                     }
                 }
             }
         }
     }
 
-    fn place_lines<T: Tree<Id = I>>(&mut self, tree: &T, id: I, model: Model, inside: Inside) {
+    fn place_lines<T: Tree<Id = I>>(&mut self, tree: &T, id: I, model: Model, room: Room) {
         let style = tree.style(id);
         let align = align_of(model, style);
         let justify = model.justify(style);
         let gap = style.gap();
-        self.size_lines(tree, id, model, inside.given.then_some(inside.height));
-        if model != Model::Flow {
-            // The only line is as high as the row.
-            self.lines[0].height = inside.height;
+        if model == Model::Flow || tree.cache(id).has(Flags::LINES_UP) {
+            // The only line of a row is as high as the row, whoever decided that.
+            let height = (model != Model::Flow || room.given).then_some(room.height);
+            self.size_lines(tree, id, model, height);
+        } else {
+            let mut line = Line::EMPTY;
+            line.height = room.height;
+            if justify == Justify::Start {
+                // Then it doesn't matter how long the line is.
+                line.count = u32::MAX;
+            } else {
+                for child in inside(tree, id) {
+                    line.width += f64::from(child.cache.width.get());
+                    line.count += 1;
+                }
+            }
+            self.lines.clear();
+            self.lines.push(line);
         }
         let mut top = 0.0f64;
-        let mut children = tree.children(id).iter().copied();
+        let mut children = inside(tree, id);
         for i in 0..self.lines.len() {
             let line = self.lines[i];
             let gaps = f64::from(gap) * f64::from(line.count.saturating_sub(1));
-            let free = (f64::from(inside.width) - line.width - gaps) as f32;
+            let free = (f64::from(room.width) - line.width - gaps) as f32;
             let (start, extra) = spread(justify, free, line.count);
             let mut x = f64::from(start);
-            let mut left = line.count;
-            while left > 0 {
-                let Some(child) = children.next() else { return };
-                let cache = tree.cache(child);
-                if cache.has(Flags::LAYER) {
-                    continue;
-                }
-                left -= 1;
-                let style = tree.style(child);
-                let wants = wants(style, cache, model.main());
-                let place = place_y(align, style, cache, wants);
-                let (height, given) = match wants.y {
-                    _ if place == Place::Stretch => (limit_height(style, cache, line.height), true),
-                    Tall::Part(p) if inside.given => {
-                        (limit_height(style, cache, p * inside.height), true)
-                    }
-                    Tall::Px(_) | Tall::ByWidth => (own_height(style, cache, wants), true),
-                    _ => (own_height(style, cache, wants), false),
+            for _ in 0..line.count {
+                let Some(child) = children.next() else {
+                    return;
+                };
+                let place = child.place_y(align);
+                let (height, given) = match child.wants.y() {
+                    _ if place == Place::Stretch => (child.limit_height(line.height), true),
+                    Tall::Part(p) if room.given => (child.limit_height(p * room.height), true),
+                    _ => (child.own_height(), child.wants.gives_height()),
                 };
                 let y = if place == Place::Baseline {
-                    line.ascent - self.baseline_of(tree, child)
+                    let baseline = child.text_baseline();
+                    line.ascent - baseline.unwrap_or_else(|| self.baseline_of(tree, child.id))
                 } else {
                     place.offset(line.height - height)
                 };
-                let width = cache.width.get();
-                let rect = inside.rect(x as f32, top as f32 + y, width, height);
-                self.place(child, cache, rect, given);
+                let width = child.cache.width.get();
+                let rect = room.rect(x as f32, top as f32 + y, width, height);
+                self.place(&child, rect, given);
                 x += f64::from(width) + f64::from(gap) + f64::from(extra);
             }
             top += f64::from(line.height) + f64::from(style.line_gap());
         }
     }
 
-    fn place_column<T: Tree<Id = I>>(&mut self, tree: &T, id: I, model: Model, inside: Inside) {
+    fn place_column<T: Tree<Id = I>>(&mut self, tree: &T, id: I, model: Model, room: Room) {
         let style = tree.style(id);
         let align = align_of(model, style);
         let gap = model.gap(style);
-        self.items.clear();
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if !cache.has(Flags::LAYER) {
-                let style = tree.style(child);
-                let wants = wants(style, cache, model.main());
-                self.items.push(column_item(
-                    style,
-                    cache,
-                    wants,
-                    inside.height,
-                    inside.given,
-                    model.scrolls(),
-                ));
-            }
+        let cache = tree.cache(id);
+        // As high as its content, so everything has its own height.
+        let hugs = !room.given && cache.rect.get().height == cache.natural_height.get();
+        let (mut free, mut count) = (0.0, 0);
+        if !hugs {
+            self.items.clear();
+            self.items.extend(
+                inside(tree, id)
+                    .map(|child| column_item(&child, room.height, room.given, model.scrolls())),
+            );
+            count = self.items.len() as u32;
+            let gaps = gap * count.saturating_sub(1) as f32;
+            free = flex::resolve(&mut self.items, room.height - gaps);
         }
-        let count = self.items.len() as u32;
-        let gaps = gap * count.saturating_sub(1) as f32;
-        let free = flex::resolve(&mut self.items, inside.height - gaps);
         let (start, extra) = spread(model.justify(style), free, count);
         let mut y = f64::from(start);
         let mut i = 0;
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if cache.has(Flags::LAYER) {
+        for &id in tree.children(id) {
+            let child = Child::known(tree, id);
+            if child.is_layer() {
                 continue;
             }
-            let height = self.items[i].size;
-            i += 1;
-            let style = tree.style(child);
-            let wants = wants(style, cache, model.main());
-            let given = inside.given || matches!(wants.y, Tall::Px(_) | Tall::ByWidth);
-            let width = cache.width.get();
-            let x = sideways(style.align_self.unwrap_or(align)).offset(inside.width - width);
-            self.place(child, cache, inside.rect(x, y as f32, width, height), given);
+            let height = if hugs {
+                child.own_height()
+            } else {
+                self.items[i].size
+            };
+            let given = room.given || child.wants.gives_height();
+            let width = child.cache.width.get();
+            let x = child.place_x(align).offset(room.width - width);
+            self.place(&child, room.rect(x, y as f32, width, height), given);
             y += f64::from(height) + f64::from(gap) + f64::from(extra);
+            i += 1;
         }
     }
 
     /// Places a child in a box, or in a cell of a grid, given relative to the content box of the parent.
     fn place_in_cell<T: Tree<Id = I>>(
         &mut self,
-        tree: &T,
-        child: I,
+        child: &Child<'_, T>,
         align: Align,
-        inside: Inside,
+        room: Room,
         cell: Rect,
         baseline_shift: f32,
     ) {
-        let cache = tree.cache(child);
-        let style = tree.style(child);
-        let wants = wants(style, cache, Main::Cell);
-        let align_child = style.align_self.unwrap_or(align);
-        let stretches = place_y(align, style, cache, wants) == Place::Stretch;
-        let (height, given) = match wants.y {
-            Tall::Part(p) => (limit_height(style, cache, p * cell.height), true),
-            _ if stretches => (limit_height(style, cache, cell.height), true),
-            Tall::Px(_) | Tall::ByWidth => (own_height(style, cache, wants), true),
-            _ => (own_height(style, cache, wants), false),
+        let stretches = child.place_y(align) == Place::Stretch;
+        let (height, given) = match child.wants.y() {
+            Tall::Part(p) => (child.limit_height(p * cell.height), true),
+            _ if stretches => (child.limit_height(cell.height), true),
+            _ => (child.own_height(), child.wants.gives_height()),
         };
-        let place = match wants.y {
+        let place = match child.wants.y() {
             Tall::Auto if stretches => Place::Start,
-            _ => up_and_down(align_child),
+            _ => up_and_down_in_cell(child.align(align)),
         };
         let y = place.offset(cell.height - height) + baseline_shift;
-        let width = cache.width.get();
-        let x = sideways(align_child).offset(cell.width - width);
-        let rect = inside.rect(cell.x + x, cell.y + y, width, height);
-        self.place(child, cache, rect, given);
+        let width = child.cache.width.get();
+        let x = child.place_x(align).offset(cell.width - width);
+        let rect = room.rect(cell.x + x, cell.y + y, width, height);
+        self.place(child, rect, given);
     }
 
-    fn place_grid<T: Tree<Id = I>>(&mut self, tree: &T, id: I, inside: Inside) {
+    fn place_grid<T: Tree<Id = I>>(&mut self, tree: &T, id: I, room: Room) {
         let style = tree.style(id);
         let align = align_of(Model::Grid, style);
         // Rows first: finding baselines may use the tracks for something else.
         self.size_rows(tree, id);
-        self.stretch_rows(style, align, inside.height);
+        self.stretch_rows(style, align, room.height);
         std::mem::swap(&mut self.tracks, &mut self.rows);
-        self.size_columns(tree, id, Some(inside.width));
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if cache.has(Flags::LAYER) {
-                continue;
-            }
-            let cell = self.cell_of(tree.style(child), cache, style);
-            let shift = self.shift_to_baseline(tree, child, align);
-            self.place_in_cell(tree, child, align, inside, cell, shift);
+        self.size_columns(tree, id, Some(room.width), false);
+        for child in inside(tree, id) {
+            let cell = self.cell_of(&child, style);
+            let shift = self.shift_to_baseline(tree, &child, align);
+            self.place_in_cell(&child, align, room, cell, shift);
         }
     }
 }

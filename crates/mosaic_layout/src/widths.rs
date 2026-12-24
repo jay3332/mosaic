@@ -4,131 +4,111 @@ use mosaic_abi::{Extent, NodeKind};
 
 use crate::{
     Layout, LayoutStyle, NodeCache, SLACK, TEXT_INPUT_WIDTH, Tree, UNLIMITED, Widths,
+    child::{Child, inside},
     flex::{self, Item},
-    tree::Flags,
-    wants::{
-        Main, Model, Place, Tall, Wants, align_of, content_widths, contribution, cross_width,
-        frame_x, is_picture, least_in_cell, limit_width, sideways, wants,
-    },
+    heights::leaf_height,
+    tree::{Flags, at_least, if_so, length, positive},
+    wants::{Main, Model, Place, align_of},
 };
+
+/// These have no children that matter to layout.
+pub(crate) fn is_leaf(kind: NodeKind) -> bool {
+    Model::of(kind, &LayoutStyle::default()) == Model::Leaf
+}
 
 impl<I: Copy + Eq> Layout<I> {
     /// Finds the content widths of `top` and of everything inside that doesn't have them yet.
     pub(crate) fn refresh_content<T: Tree<Id = I>>(&mut self, tree: &T, top: I) {
         let from = self.order.len();
-        self.order.push(top);
-        let mut i = from;
-        while let Some(&id) = self.order.get(i) {
-            i += 1;
-            if Model::of(tree.kind(id), tree.style(id)) == Model::Leaf {
+        self.order.push((top, false));
+        while self.order.len() > from {
+            let Some((id, children_done)) = self.order.last_mut() else {
+                break;
+            };
+            let id = *id;
+            let kind = tree.kind(id);
+            if *children_done || is_leaf(kind) {
+                self.order.pop();
+                self.find_content(tree, id, kind);
                 continue;
             }
-            for &child in tree.children(id) {
+            *children_done = true;
+            for &child in tree.children(id).iter().rev() {
                 let cache = tree.cache(child);
                 if cache.has(Flags::INTRINSIC) || cache.has(Flags::LAYER) {
                     continue;
                 }
-                if tree.kind(child) == NodeKind::Layer {
-                    cache.set(Flags::LAYER);
-                } else {
-                    self.order.push(child);
+                match tree.kind(child) {
+                    NodeKind::Layer => cache.set(Flags::LAYER),
+                    kind if is_leaf(kind) => leaf_content(tree, child, kind),
+                    _ => self.order.push((child, false)),
                 }
             }
-        }
-        while self.order.len() > from {
-            let Some(id) = self.order.pop() else { break };
-            self.find_content(tree, id);
-            tree.cache(id).set(Flags::INTRINSIC);
         }
     }
 
     /// Finds the content widths of one node whose children have theirs.
-    fn find_content<T: Tree<Id = I>>(&mut self, tree: &T, id: I) {
+    fn find_content<T: Tree<Id = I>>(&mut self, tree: &T, id: I, kind: NodeKind) {
         let style = tree.style(id);
         let cache = tree.cache(id);
-        let kind = tree.kind(id);
         let model = Model::of(kind, style);
-        let mut facts = Flags::default();
-        let mut content = Widths::default();
+        let (content, mut facts) = match model {
+            Model::Leaf => return leaf_content(tree, id, kind),
+            Model::Grid => {
+                let shares = crate::grid::shares_width(&style.columns);
+                (self.grid_content(tree, id), if_so(shares, Flags::FILLS_X))
+            }
+            Model::Custom => (self.custom_content(tree, id), Flags::default()),
+            _ => line_content(tree, id, style, model),
+        };
+        facts = facts.and(if_so(model.scrolls(), Flags::SCROLLS));
         if style.aspect > 0.0 {
             facts = facts.and(Flags::RATIO);
-            cache.ratio.set(style.aspect);
+            cache.ratio.set(sane_ratio(style.aspect));
         }
-        match model {
-            Model::Leaf => match kind {
-                NodeKind::Text | NodeKind::Platform => content = tree.content_widths(id),
-                NodeKind::TextInput => content.natural = TEXT_INPUT_WIDTH,
-                NodeKind::Image => {
-                    let size = tree.picture_size(id);
-                    content.natural = size.width.max(0.0);
-                    facts = facts.and(Flags::IMAGE);
-                    if !(style.aspect > 0.0) && size.width > 0.0 && size.height > 0.0 {
-                        facts = facts.and(Flags::RATIO).and(Flags::PICTURE);
-                        cache.ratio.set(size.width / size.height);
-                    }
-                }
-                NodeKind::Icon => {
-                    content.natural = tree.picture_size(id).width.max(0.0);
-                    facts = facts.and(Flags::ICON).and(Flags::RATIO);
-                    if !(style.aspect > 0.0) {
-                        cache.ratio.set(1.0);
-                    }
-                }
-                _ => {}
-            },
-            Model::Grid => {
-                content = self.grid_content(tree, id);
-                if crate::grid::shares_width(&style.columns) {
-                    facts = facts.and(Flags::FILLS_X);
-                }
-            }
-            Model::Custom => content = self.custom_content(tree, id),
-            _ => {
-                let (widths, inside) = line_content(tree, id, style, model);
-                content = widths;
-                facts = facts.and(inside);
-                if model.scrolls() {
-                    facts = facts.and(Flags::SCROLLS);
-                }
-            }
-        }
-        let inset = style.inset_x();
-        cache.widths.set(Widths {
-            natural: content.natural + inset,
-            least: match model {
-                Model::ScrollX | Model::ScrollBoth => style.border_x(),
-                _ => content.least + inset,
-            },
-        });
-        cache.clear(Flags::CONTENT);
-        cache.set(facts);
+        finish_content(style, cache, content, facts);
     }
 
     /// Gives the children of `top`, and everything inside that changes with them, their widths, and then finds their natural heights.
     pub(crate) fn measure<T: Tree<Id = I>>(&mut self, tree: &T, top: I) {
         let from = self.order.len();
-        self.order.push(top);
-        let mut i = from;
-        while let Some(&id) = self.order.get(i) {
-            i += 1;
-            self.spread_width(tree, id);
-            tree.cache(id).set(Flags::WIDTHS);
-        }
+        self.order.push((top, false));
         while self.order.len() > from {
-            let Some(id) = self.order.pop() else { break };
-            self.find_height(tree, id);
+            let Some((id, children_done)) = self.order.last_mut() else {
+                break;
+            };
+            let id = *id;
+            if *children_done {
+                self.order.pop();
+                self.find_height(tree, id);
+            } else {
+                *children_done = true;
+                tree.cache(id).set(Flags::WIDTHS);
+                let from = self.order.len();
+                self.spread_width(tree, id);
+                self.order[from..].reverse();
+            }
         }
     }
 
     /// Records the width of a node, and puts it in line if anything inside needs work.
     #[inline]
-    pub(crate) fn give_width(&mut self, id: I, cache: &NodeCache, width: f32) {
-        if cache.width.get() != width {
-            cache.width.set(width);
+    pub(crate) fn give_width<T: Tree<Id = I>>(
+        &mut self,
+        tree: &T,
+        child: &Child<'_, T>,
+        width: f32,
+    ) {
+        let cache = child.cache;
+        if cache.width.replace(width) != width {
             cache.clear(Flags::WIDTHS.and(Flags::HEIGHT).and(Flags::ARRANGED));
         }
         if !cache.has(Flags::WIDTHS) {
-            self.order.push(id);
+            if cache.has(Flags::LEAF) {
+                leaf_height(tree, child.id);
+            } else {
+                self.order.push((child.id, false));
+            }
         }
     }
 
@@ -139,31 +119,30 @@ impl<I: Copy + Eq> Layout<I> {
         if model == Model::Leaf {
             return;
         }
-        let space = (tree.cache(id).width.get() - style.inset_x()).max(0.0);
+        let cache = tree.cache(id);
+        let mut space = cache.width.get();
+        if !cache.has(Flags::BARE) {
+            space = positive(space - style.inset_x());
+        }
         match model {
             // `arrange` asks for sizes itself, while its height is found.
             Model::Leaf | Model::Custom => {}
             Model::Row | Model::ScrollX => {
                 self.items.clear();
-                for &child in tree.children(id) {
-                    let cache = tree.cache(child);
-                    if !cache.has(Flags::LAYER) {
-                        self.items.push(line_item(
-                            tree.style(child),
-                            cache,
-                            space,
-                            model.scrolls(),
-                        ));
+                for &id in tree.children(id) {
+                    let child = Child::known(tree, id);
+                    if !child.is_layer() {
+                        self.items.push(line_item(&child, space, model.scrolls()));
                     }
                 }
                 let gaps = style.gap() * self.items.len().saturating_sub(1) as f32;
                 flex::resolve(&mut self.items, space - gaps);
                 let mut i = 0;
-                for &child in tree.children(id) {
-                    let cache = tree.cache(child);
-                    if !cache.has(Flags::LAYER) {
+                for &id in tree.children(id) {
+                    let child = Child::known(tree, id);
+                    if !child.is_layer() {
                         let width = self.items[i].size;
-                        self.give_width(child, cache, width);
+                        self.give_width(tree, &child, width);
                         i += 1;
                     }
                 }
@@ -172,28 +151,26 @@ impl<I: Copy + Eq> Layout<I> {
             Model::Grid => self.spread_columns(tree, id, space),
             Model::Column | Model::Box | Model::ScrollY | Model::ScrollBoth | Model::Layer => {
                 let align = align_of(model, style);
-                let main = model.main();
-                for &child in tree.children(id) {
-                    let cache = tree.cache(child);
-                    if cache.has(Flags::LAYER) {
+                for &id in tree.children(id) {
+                    let child = Child::known(tree, id);
+                    if child.is_layer() {
                         continue;
                     }
-                    let style = tree.style(child);
-                    let wants = wants(style, cache, main);
-                    let stretch = sideways(style.align_self.unwrap_or(align)) == Place::Stretch;
-                    let mut width = cross_width(style, cache, wants, space, stretch);
+                    let stretch = child.place_x(align) == Place::Stretch;
+                    let mut width = child.cross_width(space, stretch);
                     if model == Model::ScrollBoth
-                        && !matches!(wants.x, Extent::Px(_) | Extent::Ratio(_))
+                        && !matches!(child.wants.x(), Extent::Px(_) | Extent::Ratio(_))
                     {
-                        let natural = content_widths(style, cache, wants).natural;
-                        let hugs = wants.x == Extent::Hug || (wants.x == Extent::Auto && !stretch);
-                        if style.min_width.is_nan() {
+                        let natural = child.content_widths().natural;
+                        let hugs = child.wants.x() == Extent::Hug
+                            || (child.wants.x() == Extent::Auto && !stretch);
+                        if child.style().min_width.is_nan() {
                             width = width.max(natural);
-                        } else if hugs && is_picture(cache) {
-                            width = limit_width(style, cache, natural);
+                        } else if hugs && child.is_picture() {
+                            width = child.limit_width(natural);
                         }
                     }
-                    self.give_width(child, cache, width);
+                    self.give_width(tree, &child, width);
                 }
             }
         }
@@ -202,15 +179,10 @@ impl<I: Copy + Eq> Layout<I> {
     /// Divides the children of a flow into lines, and each line's width among them.
     fn break_lines<T: Tree<Id = I>>(&mut self, tree: &T, id: I, space: f32) {
         self.items.clear();
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if !cache.has(Flags::LAYER) {
-                self.items
-                    .push(line_item(tree.style(child), cache, space, false));
-            }
-        }
+        self.items
+            .extend(inside(tree, id).map(|child| line_item(&child, space, false)));
         let gap = f64::from(tree.style(id).gap());
-        let mut children = tree.children(id).iter().copied();
+        let mut children = inside(tree, id);
         let mut line = 0;
         let mut start = 0;
         while start < self.items.len() {
@@ -231,21 +203,85 @@ impl<I: Copy + Eq> Layout<I> {
             }
             let gaps = gap as f32 * (end - start - 1) as f32;
             flex::resolve(&mut self.items[start..end], space - gaps);
-            let mut i = start;
-            while i < end {
-                let Some(child) = children.next() else { return };
-                let cache = tree.cache(child);
-                if !cache.has(Flags::LAYER) {
-                    cache.row.set(line);
-                    let width = self.items[i].size;
-                    self.give_width(child, cache, width);
-                    i += 1;
-                }
+            for i in start..end {
+                let Some(child) = children.next() else {
+                    return;
+                };
+                child.cache.row.set(line);
+                let width = self.items[i].size;
+                self.give_width(tree, &child, width);
             }
             line += 1;
             start = end;
         }
     }
+}
+
+/// Finds the content widths of a node without children, or whose children don't matter.
+fn leaf_content<T: Tree>(tree: &T, id: T::Id, kind: NodeKind) {
+    let style = tree.style(id);
+    let cache = tree.cache(id);
+    let mut content = Widths::default();
+    let mut facts = Flags::LEAF;
+    let mut ratio = positive(style.aspect);
+    match kind {
+        NodeKind::Text | NodeKind::Platform => {
+            let widths = tree.content_widths(id);
+            content.natural = length(widths.natural);
+            content.least = length(widths.least);
+        }
+        NodeKind::TextInput => content.natural = TEXT_INPUT_WIDTH,
+        NodeKind::Image => {
+            let size = tree.picture_size(id);
+            let (width, height) = (length(size.width), length(size.height));
+            content.natural = width;
+            facts = facts.and(Flags::IMAGE);
+            if ratio == 0.0 && width > 0.0 && height > 0.0 {
+                facts = facts.and(Flags::PICTURE);
+                ratio = sane_ratio(width / height);
+            }
+        }
+        NodeKind::Icon => {
+            content.natural = length(tree.picture_size(id).width);
+            facts = facts.and(Flags::ICON);
+            if ratio == 0.0 {
+                ratio = 1.0;
+            }
+        }
+        _ => {}
+    }
+    if ratio > 0.0 {
+        facts = facts.and(Flags::RATIO);
+        cache.ratio.set(sane_ratio(ratio));
+    }
+    finish_content(style, cache, content, facts);
+}
+
+/// Keeps sizes that follow from a ratio finite.
+fn sane_ratio(ratio: f32) -> f32 {
+    ratio.clamp(1e-6, 1e6)
+}
+
+/// Records what is known once the content widths of a node are.
+#[inline]
+fn finish_content(style: &LayoutStyle, cache: &NodeCache, mut content: Widths, mut facts: Flags) {
+    facts = facts.and(if_so(
+        style.is_free() && !facts.any(Flags::SPECIAL),
+        Flags::FREE,
+    ));
+    if style.is_bare() {
+        facts = facts.and(Flags::BARE);
+    } else {
+        let inset = style.inset_x();
+        content.natural += inset;
+        content.least += inset;
+    }
+    if facts.any(Flags::HIDES_X) {
+        content.least = style.border_x();
+    }
+    cache.widths.set(content);
+    let kept = cache.flags.get().without(Flags::CONTENT);
+    cache.flags.set(kept.and(Flags::INTRINSIC).and(facts));
 }
 
 /// Content widths of containers whose children lie on a line or in one place, and what their children say about filling and shrinking.
@@ -260,36 +296,36 @@ fn line_content<T: Tree>(
     let mut most = Widths::default();
     let mut count = 0u32;
     let (mut fills_x, mut fills_y, mut shrinks) = (false, false, false);
-    for &child in tree.children(id) {
-        let cache = tree.cache(child);
-        if cache.has(Flags::LAYER) {
+    for &id in tree.children(id) {
+        let child = Child::new(tree, id, main);
+        if child.is_layer() {
             continue;
         }
-        let style = tree.style(child);
-        let wants = wants(style, cache, main);
-        let mut widths = contribution(style, cache, wants);
-        // In unlimited space nothing is narrower than its content, whatever its limit is.
-        let whole = match model {
-            Model::ScrollX => matches!(wants.x, Extent::Fill(_)),
-            Model::ScrollBoth => !matches!(wants.x, Extent::Px(_) | Extent::Ratio(_)),
-            _ => false,
-        };
-        if whole && style.min_width.is_nan() {
-            widths.natural = content_widths(style, cache, wants).natural;
-        }
-        if model == Model::Box {
-            widths.least = least_in_cell(style, cache, wants, widths);
+        child.adopt();
+        let mut widths = child.contribution();
+        if !child.is_free() {
+            // In unlimited space nothing is narrower than its content, whatever its limit is.
+            let whole = match model {
+                Model::ScrollX => child.wants.fills_x(),
+                Model::ScrollBoth => !matches!(child.wants.x(), Extent::Px(_) | Extent::Ratio(_)),
+                _ => false,
+            };
+            if whole && child.style().min_width.is_nan() {
+                widths.natural = child.content_widths().natural;
+            }
+            if model == Model::Box {
+                widths.least = child.least_in_cell(widths);
+            }
         }
         count += 1;
         sum.0 += f64::from(widths.natural);
         sum.1 += f64::from(widths.least);
-        most.natural = most.natural.max(widths.natural);
-        most.least = most.least.max(widths.least);
+        most.natural = at_least(most.natural, widths.natural);
+        most.least = at_least(most.least, widths.least);
         // A picture that covers its parent doesn't make the parent larger, except along a line it takes part in.
-        fills_x |=
-            matches!(wants.x, Extent::Fill(_)) && (!wants.covers || main == Main::Horizontal);
-        fills_y |= matches!(wants.y, Tall::Fill(_)) && (!wants.covers || main == Main::Vertical);
-        shrinks |= can_shrink(cache, wants);
+        fills_x |= child.wants.fills_x() && (!child.wants.covers() || main == Main::Horizontal);
+        fills_y |= child.wants.fills_y() && (!child.wants.covers() || main == Main::Vertical);
+        shrinks |= child.can_shrink();
     }
     let gaps = f64::from(model.gap(style)) * f64::from(count.saturating_sub(1));
     let widths = match model {
@@ -312,7 +348,9 @@ fn line_content<T: Tree>(
         _ => most,
     };
     let mut facts = Flags::default();
-    if fills_x && !matches!(model, Model::ScrollX | Model::ScrollBoth) {
+    if matches!(model, Model::ScrollX | Model::ScrollBoth) {
+        facts = facts.and(Flags::HIDES_X);
+    } else if fills_x {
         facts = facts.and(Flags::FILLS_X);
     }
     if fills_y
@@ -329,12 +367,6 @@ fn line_content<T: Tree>(
     (widths, facts)
 }
 
-/// A scroll, or something that holds one, whose height depends on its content or surroundings.
-#[inline]
-pub(crate) fn can_shrink(cache: &NodeCache, wants: Wants) -> bool {
-    cache.has(Flags::SHRINKS_Y) && matches!(wants.y, Tall::Auto | Tall::Hug | Tall::Fill(_))
-}
-
 /// `set`, unless it is unset.
 #[inline]
 fn or(set: f32, otherwise: f32) -> f32 {
@@ -343,42 +375,32 @@ fn or(set: f32, otherwise: f32) -> f32 {
 
 /// A child of a row, a flow or a sideways scroll, before sharing.
 #[inline]
-fn line_item(style: &LayoutStyle, cache: &NodeCache, space: f32, scrolls: bool) -> Item {
-    let wants = wants(style, cache, Main::Horizontal);
-    let inset = frame_x(style, cache);
-    match wants.x {
-        Extent::Px(v) => Item::new(v, inset, or(style.min_width, 0.0), style.max_width),
-        Extent::Ratio(p) => Item::new(
-            p.max(0.0) * space,
-            inset,
-            or(style.min_width, 0.0),
-            style.max_width,
-        ),
+fn line_item<T: Tree>(child: &Child<'_, T>, space: f32, scrolls: bool) -> Item {
+    let inset = child.frame_x();
+    let (min_width, max_width) = child.limits_x();
+    match child.wants.x() {
+        Extent::Px(v) => Item::new(v, inset, or(min_width, 0.0), max_width),
+        Extent::Ratio(p) => Item::new(p.max(0.0) * space, inset, or(min_width, 0.0), max_width),
         fill_or_content => {
-            let widths = content_widths(style, cache, wants);
-            let max = if cache.has(Flags::IMAGE) && style.max_width.is_nan() && !scrolls {
+            let widths = child.content_widths();
+            let max = if child.cache.has(Flags::IMAGE) && max_width.is_nan() && !scrolls {
                 // Matters where a flow breaks its lines.
-                space.min(style.max_width)
+                space
             } else {
-                style.max_width
+                max_width
             };
-            // These say what they need to the outside, and still give way if there is less.
-            let min = if is_picture(cache) {
+            // Pictures say what they need to the outside, and still give way if there is less.
+            let least = if child.is_picture() {
                 0.0
             } else {
                 widths.least.min(max)
             };
-            let min = or(style.min_width, min);
             if let Extent::Fill(weight) = fill_or_content {
                 // In unlimited space nothing is narrower than its content.
-                let min = if scrolls {
-                    or(style.min_width, widths.natural)
-                } else {
-                    min
-                };
-                Item::new(0.0, inset, min, max).flexible(weight.max(0.0), !scrolls)
+                let least = if scrolls { widths.natural } else { least };
+                Item::new(0.0, inset, or(min_width, least), max).flexible(weight.max(0.0), !scrolls)
             } else {
-                Item::new(widths.natural, inset, min, max).flexible(0.0, !scrolls)
+                Item::new(widths.natural, inset, or(min_width, least), max).flexible(0.0, !scrolls)
             }
         }
     }
@@ -388,14 +410,12 @@ impl<I: Copy + Eq> Layout<I> {
     /// Natural and least width of a program's own layout: what it returns when it may be as wide as it wants.
     fn custom_content<T: Tree<Id = I>>(&mut self, tree: &T, id: I) -> Widths {
         let mut most = Widths::default();
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
+        for &id in tree.children(id) {
+            let cache = tree.cache(id);
             if !cache.has(Flags::LAYER) {
-                let style = tree.style(child);
-                let widths = {
-                    let wants = wants(style, cache, Main::Free);
-                    contribution(style, cache, wants)
-                };
+                let child = Child::new(tree, id, Main::Free);
+                child.adopt();
+                let widths = child.contribution();
                 most.natural = most.natural.max(widths.natural);
                 most.least = most.least.max(widths.least);
             }

@@ -1,8 +1,8 @@
-//! What a node asks of its parent, once the rules about content, pictures and `fill` are applied.
+//! The kinds of parents, and what a node asks of its parent.
 
 use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind};
 
-use crate::{LayoutStyle, NodeCache, Widths, tree::Flags};
+use crate::LayoutStyle;
 
 /// How a node treats its children.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -95,9 +95,10 @@ impl Model {
 }
 
 /// How high a node wants to be.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) enum Tall {
     /// Content height, or the height of the parent where that stretches.
+    #[default]
     Auto,
     /// Content height.
     Hug,
@@ -111,254 +112,136 @@ pub(crate) enum Tall {
     Part(f32),
 }
 
-/// What a node asks for.
-#[derive(Clone, Copy, PartialEq, Debug)]
+/// What a node asks for, packed: this is read more often than anything else.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub(crate) struct Wants {
-    pub x: Extent,
-    pub y: Tall,
-    /// A picture that takes the space it is given, and has no size of its own.
-    pub covers: bool,
-    /// A picture that can shrink to nothing.
-    pub yields: bool,
+    /// The case of the width in the lowest 3 bits, that of the height in the next 3, and then two facts.
+    pub cases: u8,
+    /// The numbers that go with the cases.
+    pub values: (f32, f32),
 }
 
-/// Applies the rules of the language to the extents of a node inside a parent with this main axis.
-#[inline]
-pub(crate) fn wants(style: &LayoutStyle, cache: &NodeCache, main: Main) -> Wants {
-    let (mut x, mut y) = (style.width, style.height);
-    if style.fill > 0.0 {
-        if matches!(main, Main::Horizontal | Main::Cell) {
-            x = Extent::Fill(style.fill);
-        }
-        if matches!(main, Main::Vertical | Main::Cell) {
-            y = Extent::Fill(style.fill);
-        }
-    }
-    let flags = cache.flags.get();
-    let has = |f: Flags| flags.only(f) == f;
-    let mut covers = false;
-    let mut tall = match y {
-        Extent::Auto if has(Flags::FILLS_Y) => Tall::Fill(1.0),
-        Extent::Auto => Tall::Auto,
-        Extent::Hug => Tall::Hug,
-        Extent::Fill(w) => Tall::Fill(w.max(0.0)),
-        Extent::Px(v) => Tall::Px(v.max(0.0)),
-        Extent::Ratio(p) => Tall::Part(p.max(0.0)),
-    };
-    let own_width = matches!(x, Extent::Auto | Extent::Hug);
-    if has(Flags::RATIO) {
-        // A picture without `aspect` keeps its own ratio only while its height isn't decided by something else.
-        let height = if has(Flags::IMAGE) { y } else { style.height };
-        if let (Extent::Px(v), true) = (height, own_width) {
-            x = Extent::Px(width_for(
-                style,
-                cache,
-                limit_height(style, cache, v.max(0.0)),
-            ));
-        }
-        if matches!(y, Extent::Auto | Extent::Hug) {
-            tall = Tall::ByWidth;
-        }
-    }
-    if has(Flags::IMAGE) && matches!(y, Extent::Fill(_) | Extent::Ratio(_)) {
-        covers = true;
-        if own_width {
-            x = Extent::Fill(1.0);
-        }
-    }
-    if x == Extent::Auto && has(Flags::FILLS_X) {
-        x = Extent::Fill(1.0);
-    } else if own_width && has(Flags::ICON) && !matches!(x, Extent::Px(_)) {
-        // Icons are drawn for their size, so they keep it.
-        x = Extent::Px(cache.widths.get().natural);
-    }
-    // CSS lets pictures shrink where a percentage limits them, and a limit in pixels takes the place of that percentage.
-    let yields = is_picture(cache)
-        && match x {
-            Extent::Ratio(_) => true,
-            Extent::Fill(_) if main != Main::Horizontal => true,
-            _ => style.max_width.is_nan(),
+const X: u8 = 7;
+const Y: u8 = 7 << 3;
+const X_FILL: u8 = 2;
+const X_PX: u8 = 3;
+const Y_FILL: u8 = 2 << 3;
+/// Set in the cases of heights that don't depend on content.
+const Y_OWN: u8 = 4 << 3;
+const COVERS: u8 = 1 << 6;
+const YIELDS: u8 = 1 << 7;
+
+impl Wants {
+    /// `covers` is a picture that takes the space it is given, and has no size of its own. `yields` is a picture that can shrink to nothing.
+    #[inline]
+    pub fn new(x: Extent, y: Tall, covers: bool, yields: bool) -> Self {
+        let (x_case, x) = match x {
+            Extent::Auto => (0, 0.0),
+            Extent::Hug => (1, 0.0),
+            Extent::Fill(v) => (2, v),
+            Extent::Px(v) => (3, v),
+            Extent::Ratio(v) => (4, v),
         };
-    Wants {
-        x,
-        y: tall,
-        covers,
-        yields,
-    }
-}
-
-/// Least width of a node whatever is inside it: its border and padding, except that the padding of a scroll scrolls.
-#[inline]
-pub(crate) fn frame_x(style: &LayoutStyle, cache: &NodeCache) -> f32 {
-    if cache.has(Flags::SCROLLS) {
-        style.border_x()
-    } else {
-        style.inset_x()
-    }
-}
-
-/// Least height of a node whatever is inside it.
-#[inline]
-pub(crate) fn frame_y(style: &LayoutStyle, cache: &NodeCache) -> f32 {
-    if cache.has(Flags::SCROLLS) {
-        style.border_y()
-    } else {
-        style.inset_y()
-    }
-}
-
-/// Limits a width, border and padding included. A minimum beats a maximum.
-#[inline]
-pub(crate) fn limit_width(style: &LayoutStyle, cache: &NodeCache, w: f32) -> f32 {
-    w.min(style.max_width)
-        .max(style.min_width)
-        .max(frame_x(style, cache))
-}
-
-/// Limits a height, border and padding included. A minimum beats a maximum.
-#[inline]
-pub(crate) fn limit_height(style: &LayoutStyle, cache: &NodeCache, h: f32) -> f32 {
-    h.min(style.max_height)
-        .max(style.min_height)
-        .max(frame_y(style, cache))
-}
-
-/// An `Image` or an `Icon`.
-#[inline]
-pub(crate) fn is_picture(cache: &NodeCache) -> bool {
-    cache.has(Flags::IMAGE) || cache.has(Flags::ICON)
-}
-
-/// Width that goes with a height, for a node with a ratio.
-pub(crate) fn width_for(style: &LayoutStyle, cache: &NodeCache, height: f32) -> f32 {
-    if cache.has(Flags::PICTURE) {
-        (height - style.inset_y()).max(0.0) * cache.ratio.get() + style.inset_x()
-    } else {
-        height * cache.ratio.get()
-    }
-}
-
-/// Height that goes with a width, for a node with a ratio.
-pub(crate) fn height_for(style: &LayoutStyle, cache: &NodeCache, width: f32) -> f32 {
-    if cache.has(Flags::PICTURE) {
-        (width - style.inset_x()).max(0.0) / cache.ratio.get() + style.inset_y()
-    } else {
-        width / cache.ratio.get()
-    }
-}
-
-/// Natural and least width of a node's content, border and padding included, before `min_width` and `max_width`.
-#[inline]
-pub(crate) fn content_widths(style: &LayoutStyle, cache: &NodeCache, wants: Wants) -> Widths {
-    if wants.covers {
-        return Widths {
-            natural: style.inset_x(),
-            least: style.inset_x(),
+        let (y_case, y) = match y {
+            Tall::Auto => (0, 0.0),
+            Tall::Hug => (1, 0.0),
+            Tall::Fill(v) => (2, v),
+            Tall::Part(v) => (3, v),
+            Tall::Px(v) => (4, v),
+            Tall::ByWidth => (5, 0.0),
         };
-    }
-    let mut w = cache.widths.get();
-    if cache.has(Flags::IMAGE.and(Flags::RATIO)) && matches!(wants.y, Tall::Px(_)) {
-        w.natural = width_for(style, cache, own_height(style, cache, wants));
-    }
-    if is_picture(cache) && !wants.yields {
-        w.least = w.natural;
-    }
-    if wants.y != Tall::ByWidth {
-        return w;
-    }
-    // Limits of the height are limits of the width, so that the ratio survives them. Border and padding are such a limit too.
-    let mut most = f32::INFINITY;
-    if !style.max_height.is_nan() {
-        most = width_for(style, cache, style.max_height.max(0.0));
-    }
-    let floor = width_for(style, cache, style.min_height.max(frame_y(style, cache)));
-    Widths {
-        natural: w.natural.min(most).max(floor),
-        least: if wants.yields {
-            w.least
-        } else {
-            w.least.min(most).max(floor)
-        },
-    }
-}
-
-/// What a node adds to the natural and least width of its parent.
-#[inline]
-pub(crate) fn contribution(style: &LayoutStyle, cache: &NodeCache, wants: Wants) -> Widths {
-    let w = match wants.x {
-        Extent::Px(v) => Widths {
-            natural: v,
-            least: v,
-        },
-        _ => content_widths(style, cache, wants),
-    };
-    Widths {
-        natural: limit_width(style, cache, w.natural),
-        least: limit_width(style, cache, w.least),
-    }
-}
-
-/// What a node adds to the least width of a cell that is as narrow as its content allows. There, a least width that is set takes the
-/// place of that of the content, and pictures give way.
-#[inline]
-pub(crate) fn least_in_cell(
-    style: &LayoutStyle,
-    cache: &NodeCache,
-    wants: Wants,
-    adds: Widths,
-) -> f32 {
-    if matches!(wants.x, Extent::Px(_)) {
-        adds.least
-    } else if !style.min_width.is_nan() || is_picture(cache) {
-        style.min_width.max(frame_x(style, cache))
-    } else {
-        adds.least
-    }
-}
-
-/// Height of a node's content at its current width, border and padding included, before `min_height` and `max_height`.
-#[inline]
-pub(crate) fn content_height(style: &LayoutStyle, cache: &NodeCache, wants: Wants) -> f32 {
-    match wants.y {
-        Tall::ByWidth => height_for(style, cache, cache.width.get()),
-        _ if wants.covers => style.inset_y(),
-        _ => cache.natural_height.get(),
-    }
-}
-
-/// Height of a node when nothing around it has a say.
-#[inline]
-pub(crate) fn own_height(style: &LayoutStyle, cache: &NodeCache, wants: Wants) -> f32 {
-    limit_height(
-        style,
-        cache,
-        match wants.y {
-            Tall::Px(v) => v,
-            _ => content_height(style, cache, wants),
-        },
-    )
-}
-
-/// Width of a node that doesn't share its line: in a column, or in a cell.
-#[inline]
-pub(crate) fn cross_width(
-    style: &LayoutStyle,
-    cache: &NodeCache,
-    wants: Wants,
-    space: f32,
-    stretch: bool,
-) -> f32 {
-    let width = match wants.x {
-        Extent::Px(v) => v,
-        Extent::Ratio(p) => p.max(0.0) * space,
-        Extent::Fill(_) => space,
-        Extent::Auto if stretch => space,
-        _ => {
-            let w = content_widths(style, cache, wants);
-            w.natural.min(w.least.max(space))
+        let facts = if covers { COVERS } else { 0 } | if yields { YIELDS } else { 0 };
+        Self {
+            cases: x_case | y_case << 3 | facts,
+            values: (x, y),
         }
-    };
-    limit_width(style, cache, width)
+    }
+
+    /// `.auto` both ways, where something inside fills or not.
+    #[inline]
+    pub fn content(fills_x: bool, fills_y: bool) -> Self {
+        Self {
+            cases: if fills_x { X_FILL } else { 0 } | if fills_y { Y_FILL } else { 0 },
+            values: (1.0, 1.0),
+        }
+    }
+
+    /// Width.
+    #[inline]
+    pub fn x(self) -> Extent {
+        match self.cases & X {
+            0 => Extent::Auto,
+            1 => Extent::Hug,
+            2 => Extent::Fill(self.values.0),
+            3 => Extent::Px(self.values.0),
+            _ => Extent::Ratio(self.values.0),
+        }
+    }
+
+    /// Height.
+    #[inline]
+    pub fn y(self) -> Tall {
+        match (self.cases & Y) >> 3 {
+            0 => Tall::Auto,
+            1 => Tall::Hug,
+            2 => Tall::Fill(self.values.1),
+            3 => Tall::Part(self.values.1),
+            4 => Tall::Px(self.values.1),
+            _ => Tall::ByWidth,
+        }
+    }
+
+    /// The width is [`Extent::Fill`].
+    #[inline]
+    pub fn fills_x(self) -> bool {
+        self.cases & X == X_FILL
+    }
+
+    /// The height is [`Tall::Fill`].
+    #[inline]
+    pub fn fills_y(self) -> bool {
+        self.cases & Y == Y_FILL
+    }
+
+    /// `.auto` both ways.
+    #[inline]
+    pub fn is_content(self) -> bool {
+        self.cases == 0
+    }
+
+    /// The width is [`Extent::Px`].
+    #[inline]
+    pub fn is_px_wide(self) -> bool {
+        self.cases & X == X_PX
+    }
+
+    /// The height is [`Tall::Auto`], [`Tall::Hug`] or [`Tall::Fill`].
+    #[inline]
+    pub fn is_flexible_height(self) -> bool {
+        self.cases & Y <= Y_FILL
+    }
+
+    /// The height is [`Tall::Px`] or [`Tall::ByWidth`]: one that percentages inside can refer to.
+    #[inline]
+    pub fn gives_height(self) -> bool {
+        self.cases & Y_OWN != 0
+    }
+
+    /// The height, before limits, is the natural height of the content.
+    #[inline]
+    pub fn hugs_height(self) -> bool {
+        self.cases & (Y_OWN | COVERS) == 0
+    }
+
+    #[inline]
+    pub fn covers(self) -> bool {
+        self.cases & COVERS != 0
+    }
+
+    #[inline]
+    pub fn yields(self) -> bool {
+        self.cases & YIELDS != 0
+    }
 }
 
 /// Placement along one axis.
@@ -406,35 +289,22 @@ pub(crate) fn up_and_down(align: Align) -> Place {
     }
 }
 
+/// The same in a cell, where `Start` and `End` are the middle of those sides and the corners have names of their own.
+#[inline]
+pub(crate) fn up_and_down_in_cell(align: Align) -> Place {
+    match align {
+        Align::Start | Align::End => Place::Center,
+        _ => up_and_down(align),
+    }
+}
+
 /// `align` of a container, with the default of its kind.
 #[inline]
 pub(crate) fn align_of(model: Model, style: &LayoutStyle) -> Align {
     match model {
-        // Scrolls and layers have no `align`.
-        Model::ScrollX | Model::ScrollY | Model::ScrollBoth | Model::Layer => Align::Stretch,
+        // Scrolls have no `align`.
+        Model::ScrollX | Model::ScrollY | Model::ScrollBoth => Align::Stretch,
         Model::Row | Model::Flow => style.align.unwrap_or(Align::Center),
         _ => style.align.unwrap_or(Align::Stretch),
-    }
-}
-
-/// Placement of a child in the height of its row or cell.
-#[inline]
-pub(crate) fn place_y(align: Align, child: &LayoutStyle, cache: &NodeCache, wants: Wants) -> Place {
-    match wants.y {
-        Tall::Fill(_) => Place::Stretch,
-        // A scroll shows more by being as high as possible, and nothing else in CSS keeps it from being higher than its row.
-        Tall::Auto
-            if cache.has(Flags::SHRINKS_Y)
-                && child.align_self.is_none()
-                && child.max_height.is_nan() =>
-        {
-            Place::Stretch
-        }
-        y => match up_and_down(child.align_self.unwrap_or(align)) {
-            Place::Stretch if y != Tall::Auto => Place::Start,
-            // Its height, and so its baseline, may depend on the height of the row.
-            Place::Baseline if matches!(y, Tall::Part(_)) => Place::Start,
-            place => place,
-        },
     }
 }

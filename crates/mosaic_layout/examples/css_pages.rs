@@ -8,8 +8,8 @@
 
 use std::fmt::Write as _;
 
-use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind};
-use mosaic_layout::{Edges, Layout, LayoutStyle, Size, Tracks};
+use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind, Sticky};
+use mosaic_layout::{Edges, Layout, LayoutStyle, Point, Size, Tracks, content_size, sticky_shift};
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -121,6 +121,14 @@ fn y_word(align: Align) -> &'static str {
     }
 }
 
+/// In a cell, `.start` and `.end` are the middle of those sides.
+fn y_word_in_cell(align: Align) -> &'static str {
+    match align {
+        Align::Start | Align::End => "center",
+        _ => y_word(align),
+    }
+}
+
 fn edges(css: &mut String, name: &str, suffix: &str, e: Edges) {
     if e != Edges::ZERO {
         let _ = write!(
@@ -208,9 +216,6 @@ fn outside(node: &Node, inside: Facts) -> Look {
 
     // Width
     let covers = image && matches!(style.height, Extent::Fill(_) | Extent::Ratio(_));
-    if style.width == Extent::Hug && !covers {
-        look.add("hx");
-    }
     match (style.width, style.height) {
         (Extent::Auto | Extent::Hug, Extent::Px(h)) if ratio => {
             look.add("w wr");
@@ -232,7 +237,8 @@ fn outside(node: &Node, inside: Facts) -> Look {
         }
         (Extent::Auto | Extent::Hug, _) if covers => look.add("fx"),
         (Extent::Auto, _) if inside.fills_x => look.add("fx"),
-        (Extent::Auto | Extent::Hug, _) => {}
+        (Extent::Auto, _) => {}
+        (Extent::Hug, _) => look.add("hx"),
         (Extent::Px(v), _) => {
             look.add("w");
             look.set("width", format_args!("{v}px"));
@@ -305,12 +311,7 @@ fn outside(node: &Node, inside: Facts) -> Look {
         ("max-width", style.max_width),
         ("max-height", style.max_height),
     ] {
-        if limit.is_nan() {
-            continue;
-        }
-        if kind == NodeKind::Layer && name.starts_with("max") {
-            look.set(name, format_args!("min(100%,{limit}px)"));
-        } else {
+        if !limit.is_nan() {
             look.set(name, format_args!("{limit}px"));
         }
     }
@@ -325,6 +326,9 @@ fn outside(node: &Node, inside: Facts) -> Look {
                 y = "start";
             }
         }
+        if matches!(align, Align::Start | Align::End) {
+            look.add("am");
+        }
         look.set("--ax", x_word(align));
         look.set("--ay", y);
     }
@@ -335,12 +339,93 @@ fn outside(node: &Node, inside: Facts) -> Look {
     if style.row_span > 1 {
         look.set("grid-row", format_args!("span {}", style.row_span));
     }
+    match style.sticky {
+        Sticky::Off => {}
+        Sticky::Top => look.add("kt"),
+        Sticky::Bottom => look.add("kb"),
+        Sticky::Start => look.add("ks"),
+        Sticky::End => look.add("ke"),
+    }
 
     // Space inside
     edges(&mut look.css, "border", "-width", style.border);
     if kind != NodeKind::Scroll {
         edges(&mut look.css, "padding", "", style.pad);
     }
+    look
+}
+
+/// A layer is laid out in the window, whatever it is written in, so its classes don't depend on the parent.
+fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
+    let style: &LayoutStyle = &node.style;
+    let own = |e: Extent| matches!(e, Extent::Auto | Extent::Hug);
+    let mut look = Look::new("m C L");
+    if let Some(align) = style.align {
+        look.set("align-items", x_word(align));
+    }
+    for (name, gap) in [("--gx", gaps.width), ("--gy", gaps.height)] {
+        if gap > 0.0 {
+            look.set(name, format_args!("{gap}px"));
+        }
+    }
+    match (style.width, style.height) {
+        (width, Extent::Px(h)) if own(width) && style.aspect > 0.0 => {
+            look.add("w");
+            let frame = style.border.top + style.border.bottom + style.pad.top + style.pad.bottom;
+            let h = h.min(style.max_height).max(style.min_height).max(frame);
+            look.set("width", format_args!("calc({h}px * {})", style.aspect));
+        }
+        (Extent::Px(v), _) => {
+            look.add("w");
+            look.set("width", format_args!("{v}px"));
+        }
+        (Extent::Ratio(p), _) => {
+            look.add("w");
+            look.set("width", format_args!("calc(var(--aw) * {p})"));
+        }
+        (Extent::Fill(_), _) => look.add("lx"),
+        (Extent::Auto, _) if inside.fills_x => look.add("lx"),
+        _ => {}
+    }
+    let filled = style.fill > 0.0;
+    match style.height {
+        height if own(height) && style.aspect > 0.0 && !filled => {
+            look.add("ratio");
+            look.set("--ratio", style.aspect);
+        }
+        Extent::Px(v) => {
+            look.add("h");
+            look.set("height", format_args!("{v}px"));
+        }
+        Extent::Ratio(p) => {
+            look.add("h");
+            look.set("height", format_args!("calc(var(--ah) * {p})"));
+        }
+        height if height != Extent::Hug && inside.fills_y => look.add("ly"),
+        Extent::Fill(_) => look.add("ly"),
+        _ => {}
+    }
+    if filled {
+        look.add("ly");
+    }
+    for (name, limit) in [
+        ("min-width", style.min_width),
+        ("min-height", style.min_height),
+    ] {
+        if !limit.is_nan() {
+            look.set(name, format_args!("{limit}px"));
+        }
+    }
+    for (name, gap, limit) in [
+        ("max-width", "--gx", style.max_width),
+        ("max-height", "--gy", style.max_height),
+    ] {
+        if !limit.is_nan() {
+            look.set(name, format_args!("min(100% - var({gap}),{limit}px)"));
+        }
+    }
+    edges(&mut look.css, "border", "-width", style.border);
+    edges(&mut look.css, "padding", "", style.pad);
     look
 }
 
@@ -373,14 +458,17 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
             }
             justify(&mut look.css, style.justify);
         }
-        NodeKind::Layer => look.add("C L"),
         NodeKind::Box => {
             look.add("B box");
             if let Some(align) = align {
                 let baseline = align == Align::Baseline;
                 look.set(
                     "align-items",
-                    if baseline { "start" } else { y_word(align) },
+                    if baseline {
+                        "start"
+                    } else {
+                        y_word_in_cell(align)
+                    },
                 );
                 look.set("justify-items", x_word(align));
             }
@@ -389,7 +477,7 @@ fn arranges(look: &mut Look, kind: NodeKind, style: &LayoutStyle) {
             look.add("B grid");
             look.set("gap", format_args!("{line_gap}px {gap}px"));
             if let Some(align) = align {
-                look.set("align-items", y_word(align));
+                look.set("align-items", y_word_in_cell(align));
                 look.set("justify-items", x_word(align));
                 if align == Align::Baseline {
                     look.add("bl");
@@ -432,11 +520,17 @@ fn has_width_limits(style: &LayoutStyle) -> bool {
         || (style.aspect > 0.0 && (set(style.min_height) || set(style.max_height)))
 }
 
-fn element(arena: &Arena, id: u32, html: &mut String) {
+/// `gaps` is what a layer leaves free at the edges of the window.
+fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
     let node = &arena.nodes[id as usize];
     let style = &node.style;
     let kind = node.kind.unwrap_or(NodeKind::Box);
-    let mut look = outside(node, facts(arena, id));
+    let inside = facts(arena, id);
+    let mut look = if kind == NodeKind::Layer {
+        layer(node, inside, gaps)
+    } else {
+        outside(node, inside)
+    };
     // Some views are two elements: the outer one has the size, the inner one the children.
     let mut inner = None;
     match kind {
@@ -461,6 +555,17 @@ fn element(arena: &Arena, id: u32, html: &mut String) {
                 look.add("cut");
             }
             edges(&mut scroller.css, "padding", "", style.pad);
+            // Views stick to the edge itself, not to the padding.
+            for (name, pad, axis) in [
+                ("--kt", style.pad.top, Axis::Horizontal),
+                ("--kb", style.pad.bottom, Axis::Horizontal),
+                ("--ks", style.pad.start, Axis::Vertical),
+                ("--ke", style.pad.end, Axis::Vertical),
+            ] {
+                if pad > 0.0 && style.axis != axis {
+                    scroller.set(name, format_args!("-{pad}px"));
+                }
+            }
             inner = Some(scroller);
         }
         NodeKind::Grid if matches!(style.columns, Tracks::Fit(_)) && has_width_limits(style) => {
@@ -487,7 +592,7 @@ fn element(arena: &Arena, id: u32, html: &mut String) {
         NodeKind::TextInput => *html += "<input class=\"edit\">",
         _ => {
             for &child in &node.children {
-                element(arena, child, html);
+                element(arena, child, gaps, html);
             }
         }
     }
@@ -497,13 +602,122 @@ fn element(arena: &Arena, id: u32, html: &mut String) {
     *html += "</div>";
 }
 
-/// Boxes of all views in document order, relative to the window or, for a layer, to itself.
-fn boxes(arena: &Arena, id: u32, x: f32, y: f32, out: &mut String) {
+/// Everything in a window as it is seen, with some scrolls scrolled.
+struct Seen<'a> {
+    arena: &'a Arena,
+    rtl: bool,
+    /// How far each scroll is scrolled.
+    scrolled: Vec<Point>,
+    /// Boxes of all views in document order, relative to the window or, for a layer, to itself.
+    boxes: String,
+    /// How far the scrolls are scrolled, in document order.
+    scrolls: String,
+}
+
+impl Seen<'_> {
+    /// `around` is the nearest scroll.
+    fn add(&mut self, id: u32, x: f32, y: f32, around: Option<u32>) {
+        let node = &self.arena.nodes[id as usize];
+        let rect = self.arena.rect(id);
+        let (mut x, mut y) = (x + rect.x, y + rect.y);
+        if let Some(scroll) = around {
+            let shift = sticky_shift(self.arena, id, self.scrolled[scroll as usize], self.rtl);
+            x += shift.x;
+            y += shift.y;
+        }
+        let _ = write!(self.boxes, "{x},{y},{},{},", rect.width, rect.height);
+        let mut around = around;
+        if node.kind == Some(NodeKind::Scroll) {
+            let at = self.scrolled[id as usize];
+            let _ = write!(self.scrolls, "{},{},", at.x, at.y);
+            x -= at.x;
+            y -= at.y;
+            around = Some(id);
+        }
+        for &child in &node.children {
+            self.add(child, x, y, around);
+        }
+    }
+}
+
+/// Whole pixels, because Chromium scrolls by those. Its steps of 1/64 px can put the end a little earlier, and so the last whole pixel out of
+/// reach: positions stay a tenth of a pixel away from the end.
+fn random_scroll(arena: &Arena, id: u32, rng: &mut Rng, rtl: bool) -> Point {
+    let (rect, border) = (arena.rect(id), arena.nodes[id as usize].style.border);
+    let content = content_size(arena, id);
+    let width = (content.width - (rect.width - border.start - border.end) - 0.1).max(0.0);
+    let height = (content.height - (rect.height - border.top - border.bottom) - 0.1).max(0.0);
+    let part = rng.pick(&[0.0, 0.25, 0.5, 1.0]);
+    let x = (width * part).floor();
+    Point::new(if rtl { -x } else { x }, (height * part).floor())
+}
+
+/// A browser keeps room for the padding of a scroll however small that is, so it scrolls a little less far. It doesn't scroll at all if nothing
+/// shows.
+fn is_cramped(arena: &Arena, id: u32) -> bool {
+    let (rect, style) = (arena.rect(id), &arena.nodes[id as usize].style);
+    let (pad, border) = (style.pad, style.border);
+    rect.width <= pad.start + pad.end + border.start + border.end
+        || rect.height <= pad.top + pad.bottom + border.top + border.bottom
+}
+
+/// How far a view and everything that sticks out of it reach: to the left, to the right and down.
+fn reach(arena: &Arena, id: u32, x: f32, y: f32) -> [f32; 3] {
+    let node = &arena.nodes[id as usize];
     let rect = arena.rect(id);
     let (x, y) = (x + rect.x, y + rect.y);
-    let _ = write!(out, "{x},{y},{},{},", rect.width, rect.height);
-    for &child in &arena.nodes[id as usize].children {
-        boxes(arena, child, x, y, out);
+    let mut far = [x, x + rect.width, y + rect.height];
+    let mut add = |to: [f32; 3]| far = [far[0].min(to[0]), far[1].max(to[1]), far[2].max(to[2])];
+    match node.kind {
+        Some(NodeKind::Scroll | NodeKind::TextInput | NodeKind::Image | NodeKind::Icon) => {}
+        Some(NodeKind::Text) => {
+            let (pad, border) = (node.style.pad, node.style.border);
+            let lead = pad.start + border.start;
+            let top = pad.top + border.top;
+            let width = (rect.width - lead - pad.end - border.end).max(0.0);
+            let lines = node.words.lines(width);
+            let wide = lead + node.words.widths().least;
+            let right = x + rect.width;
+            add([right - wide, x + wide, y + top + lines.height]);
+        }
+        _ => {
+            for &child in &node.children {
+                add(reach(arena, child, x, y));
+            }
+        }
+    }
+    far
+}
+
+/// A browser also scrolls to what sticks out of the views in a scroll. That never happens in a program without layout errors.
+fn has_more(arena: &Arena, id: u32) -> bool {
+    arena.nodes[id as usize].children.iter().any(|&child| {
+        let rect = arena.rect(child);
+        let far = reach(arena, child, 0.0, 0.0);
+        far[0] < rect.x - 0.5 || far[1] > rect.right() + 0.5 || far[2] > rect.bottom() + 0.5
+    })
+}
+
+/// Makes some views inside scrolls stick, but none inside another one that does.
+fn add_sticky(arena: &mut Arena, rng: &mut Rng) {
+    // Whether a view is in a scroll, and whether it sticks or something around it does.
+    let mut known: Vec<(bool, bool)> = Vec::new();
+    for id in 0..arena.nodes.len() {
+        let parent = arena.nodes[id].parent.map(|p| p as usize);
+        let inside =
+            parent.is_some_and(|p| known[p].0 || arena.nodes[p].kind == Some(NodeKind::Scroll));
+        let mut sticks = parent.is_some_and(|p| known[p].1);
+        if inside && !sticks && rng.chance(30) {
+            arena.nodes[id].style.sticky = rng.pick(&[
+                Sticky::Top,
+                Sticky::Top,
+                Sticky::Bottom,
+                Sticky::Start,
+                Sticky::End,
+            ]);
+            sticks = true;
+        }
+        known.push((inside, sticks));
     }
 }
 
@@ -524,6 +738,9 @@ fn tree(seed: u64) -> Arena {
         layers: false,
     };
     let mut arena = common::random_tree(seed, choices);
+    if seed % 2 == 1 {
+        add_sticky(&mut arena, &mut Rng(!seed));
+    }
     if seed % 8 == 7 {
         let root = &mut arena.nodes[0];
         if matches!(root.kind, Some(NodeKind::Column)) {
@@ -553,7 +770,7 @@ fn main() {
         html += style_sheet();
         // Text is made of boxes of a known size, so that the comparison doesn't depend on fonts.
         html += "body{margin:0;font-size:0;line-height:0;word-spacing:4px}\n.window{position:absolute;left:0;top:0}\n";
-        html += ".window i{display:inline-block}\n.window .L{position:absolute}\n";
+        html += ".window i{display:inline-block}\n.window .L{position:absolute;inset-inline-start:60px;inset-block-start:30px}\n";
         html += ".cut-text{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}\n";
         html += ".edit{width:160px;min-width:100%;max-width:100%;box-sizing:border-box;margin:0;border:0;padding:0;height:20px;font-size:0}\n";
         html += "</style>\n";
@@ -562,12 +779,22 @@ fn main() {
             let arena = tree(seed);
             let mut rng = Rng(seed ^ 0x5eed);
             let rtl = rng.chance(25);
+            let is_layer = arena.nodes[0].kind == Some(NodeKind::Layer);
+            let mut gaps = Size::default();
+            if is_layer {
+                gaps = Size::new(rng.pick(&[0.0, 8.0, 48.0]), rng.pick(&[0.0, 8.0, 48.0]));
+            }
             let _ = write!(
                 html,
-                "<div class=\"window C\" data-seed={seed}{}>",
+                "<div class=\"window {}\" data-seed={seed}{}>",
+                if is_layer {
+                    rng.pick(&["C", "R bl", "B box", "B grid c3", "Sx", "C Sy Sb"])
+                } else {
+                    "C"
+                },
                 if rtl { " dir=rtl" } else { "" }
             );
-            element(&arena, 0, &mut html);
+            element(&arena, 0, gaps, &mut html);
             html += "</div>\n";
             let _ = write!(expected, "{{\"seed\":{seed},\"windows\":[");
             let mut layout = Layout::new();
@@ -577,16 +804,36 @@ fn main() {
                     rng.pick(&[60.0, 200.0, 401.0, 800.0]),
                 );
                 // The second and third size go through the incremental path.
-                layout.update(&arena, &[0], window, rtl);
-                let mut list = String::new();
-                boxes(&arena, 0, 0.0, 0.0, &mut list);
+                let room = Size::new(window.width - gaps.width, window.height - gaps.height);
+                layout.update(&arena, &[0], room, rtl);
+                let mut seen = Seen {
+                    arena: &arena,
+                    rtl,
+                    scrolled: vec![Point::default(); arena.nodes.len()],
+                    boxes: String::new(),
+                    scrolls: String::new(),
+                };
+                let mut skip = false;
+                for id in 0..arena.nodes.len() as u32 {
+                    if arena.nodes[id as usize].kind == Some(NodeKind::Scroll) {
+                        seen.scrolled[id as usize] = random_scroll(&arena, id, &mut rng, rtl);
+                        skip |= is_cramped(&arena, id) || has_more(&arena, id);
+                    }
+                }
+                if skip {
+                    seen.scrolled.fill(Point::default());
+                }
+                // A view that sticks may move even where nothing is scrolled.
+                skip &= arena.nodes.iter().any(|n| n.style.sticky != Sticky::Off);
+                seen.add(0, 0.0, 0.0, None);
                 let _ = write!(
                     expected,
-                    "{}{{\"width\":{},\"height\":{},\"boxes\":[{}]}}",
+                    "{}{{\"skip\":{skip},\"width\":{},\"height\":{},\"boxes\":[{}],\"scrolls\":[{}]}}",
                     if i > 0 { "," } else { "" },
                     window.width,
                     window.height,
-                    list.trim_end_matches(',')
+                    seen.boxes.trim_end_matches(','),
+                    seen.scrolls.trim_end_matches(',')
                 );
             }
             expected += "]}";

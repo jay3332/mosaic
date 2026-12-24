@@ -3,9 +3,9 @@
 use std::borrow::Cow;
 
 use crate::{
-    Layout, Rect, Size, Tree,
-    tree::Flags,
-    wants::{Main, Tall, contribution, limit_height, limit_width, own_height, wants},
+    Layout, Rect, Size, Tree, UNLIMITED,
+    child::Child,
+    tree::{Flags, length},
 };
 
 /// How many `layout`s may be inside each other. Each one runs program code on the stack.
@@ -33,11 +33,23 @@ impl<T: Tree> Children<'_, T> {
         self.ids.is_empty()
     }
 
+    /// The same children in another view of the same tree. A tree that borrows the program while it arranges needs one for `layout`s that are inside
+    /// this one.
+    pub fn through<'b, U: Tree<Id = T::Id>>(&'b mut self, tree: &'b U) -> Children<'b, U> {
+        Children {
+            layout: &mut *self.layout,
+            tree,
+            ids: Cow::Borrowed(&self.ids),
+            outer: self.outer,
+            lead_x: self.lead_x,
+            lead_y: self.lead_y,
+        }
+    }
+
     /// Width of a child without wrapping. 0 for a child that doesn't exist.
     pub fn natural_width(&self, index: usize) -> f32 {
         self.ids.get(index).map_or(0.0, |&id| {
-            let (style, cache) = (self.tree.style(id), self.tree.cache(id));
-            contribution(style, cache, wants(style, cache, Main::Free)).natural
+            Child::known(self.tree, id).contribution().natural
         })
     }
 
@@ -47,8 +59,9 @@ impl<T: Tree> Children<'_, T> {
             return Size::default();
         };
         let width = width.unwrap_or_else(|| self.natural_width(index));
-        let (style, cache) = (self.tree.style(id), self.tree.cache(id));
-        let width = limit_width(style, cache, finite(width));
+        let child = Child::known(self.tree, id);
+        let cache = child.cache;
+        let width = child.limit_width(length(width));
         if cache.width.get() != width || !cache.has(Flags::WIDTHS.and(Flags::HEIGHT)) {
             if cache.width.replace(width) != width {
                 cache.clear(Flags::WIDTHS);
@@ -57,7 +70,7 @@ impl<T: Tree> Children<'_, T> {
         }
         Size {
             width,
-            height: own_height(style, cache, wants(style, cache, Main::Free)),
+            height: child.own_height(),
         }
     }
 
@@ -74,14 +87,10 @@ impl<T: Tree> Children<'_, T> {
         let Some(&id) = self.ids.get(index) else {
             return size;
         };
-        let (style, cache) = (self.tree.style(id), self.tree.cache(id));
+        let child = Child::known(self.tree, id);
         if let Some(height) = height {
-            size.height = limit_height(style, cache, finite(height));
+            size.height = child.limit_height(length(height));
         }
-        let own = matches!(
-            wants(style, cache, Main::Free).y,
-            Tall::Px(_) | Tall::ByWidth
-        );
         let x = self.lead_x + finite(x);
         let rect = Rect {
             x: if self.layout.rtl {
@@ -93,16 +102,20 @@ impl<T: Tree> Children<'_, T> {
             width: size.width,
             height: size.height,
         };
-        cache.clear(Flags::HIDDEN);
-        self.layout
-            .give_box(id, cache, rect, own || height.is_some());
+        child.cache.clear(Flags::HIDDEN);
+        let given = child.wants.gives_height() || height.is_some();
+        self.layout.give_box(child.id, child.cache, rect, given);
         size
     }
 }
 
-/// Programs can compute anything, so numbers that aren't numbers count as 0.
+/// Programs can compute anything, so a position that isn't a number counts as 0, and none is further away than [`UNLIMITED`].
 fn finite(v: f32) -> f32 {
-    if v.is_finite() { v } else { 0.0 }
+    if v.is_nan() {
+        0.0
+    } else {
+        v.clamp(-UNLIMITED, UNLIMITED)
+    }
 }
 
 impl<I: Copy + Eq> Layout<I> {
@@ -126,6 +139,7 @@ impl<I: Copy + Eq> Layout<I> {
         }
         let style = tree.style(id);
         let mut size = Size::default();
+        self.trying += 1;
         if self.nesting < DEEPEST {
             self.nesting += 1;
             let mut children = Children {
@@ -147,9 +161,10 @@ impl<I: Copy + Eq> Layout<I> {
                 self.give_box(child, cache, Rect::default(), false);
             }
         }
+        self.trying -= 1;
         Size {
-            width: finite(size.width).max(0.0),
-            height: finite(size.height).max(0.0),
+            width: length(size.width),
+            height: length(size.height),
         }
     }
 }

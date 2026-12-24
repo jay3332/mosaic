@@ -3,15 +3,14 @@
 use mosaic_abi::{Align, Extent, NodeKind};
 
 use crate::{
-    LayoutStyle, NodeCache, Rect, Size, Tree, Widths,
+    Rect, Size, Tree, Widths,
+    child::Child,
     flex::{self, Item},
     grid::{Spanning, Track},
     heights::{Line, column_item},
-    tree::Flags,
-    wants::{
-        Main, Model, Place, Tall, Wants, content_height, content_widths, cross_width, frame_x,
-        frame_y, sideways, wants, width_for,
-    },
+    tree::{Flags, length},
+    wants::{Main, Model, Place, Tall, Wants},
+    widths::is_leaf,
 };
 
 /// Computes layout. Keeps the memory it works with, so use one for the life of a tree.
@@ -23,6 +22,10 @@ pub struct Layout<I> {
     path: Vec<I>,
     /// Nodes whose box changed.
     pub(crate) moved: Vec<I>,
+    /// Nodes that were given a box while trying something out, and the box they had before unless they are new.
+    pub(crate) tried: Vec<(I, Option<Rect>)>,
+    /// Above 0 while boxes may not be the last ones of this update.
+    pub(crate) trying: u32,
     window: Size,
     pub(crate) rtl: bool,
     /// How many `layout`s are running inside each other.
@@ -30,8 +33,8 @@ pub struct Layout<I> {
     pub(crate) too_deep: Option<I>,
 
     // Working memory of the passes.
-    /// Nodes to visit. Passes that run inside other passes use the end of it.
-    pub(crate) order: Vec<I>,
+    /// Nodes to visit, last one first, and whether what is inside was visited. Passes that run inside other passes use the end of it.
+    pub(crate) order: Vec<(I, bool)>,
     pub(crate) items: Vec<Item>,
     pub(crate) lines: Vec<Line>,
     pub(crate) tracks: Vec<Track>,
@@ -48,6 +51,8 @@ impl<I> Default for Layout<I> {
             changed: Vec::new(),
             path: Vec::new(),
             moved: Vec::new(),
+            tried: Vec::new(),
+            trying: 0,
             window: Size::default(),
             rtl: false,
             nesting: 0,
@@ -73,15 +78,15 @@ struct Seen {
     facts: Flags,
 }
 
-fn seen(style: &LayoutStyle, cache: &NodeCache, main: Main) -> Seen {
-    let wants = wants(style, cache, main);
+fn seen<T: Tree>(tree: &T, id: T::Id, main: Main) -> Seen {
+    let child = Child::new(tree, id, main);
     Seen {
-        wants,
-        widths: match wants.x {
+        wants: child.wants,
+        widths: match child.wants.x() {
             Extent::Px(_) => Widths::default(),
-            _ => content_widths(style, cache, wants),
+            _ => child.content_widths(),
         },
-        facts: cache.flags.get().only(Flags::CONTENT),
+        facts: child.cache.flags.get().only(Flags::CONTENT),
     }
 }
 
@@ -102,7 +107,7 @@ impl<I: Copy + Eq> Layout<I> {
         self.changed.push((id, false));
     }
 
-    /// Call before the id of a removed node becomes invalid.
+    /// Call for each removed node before its id becomes invalid. A node that may come back must not be forgotten.
     pub fn forget(&mut self, id: I) {
         self.changed.retain(|(other, _)| *other != id);
     }
@@ -125,45 +130,81 @@ impl<I: Copy + Eq> Layout<I> {
     ) -> &[I] {
         self.moved.clear();
         self.too_deep = None;
-        // Every node remembers its own writing direction, so that it notices when it is placed again.
         let turned = self.rtl != rtl;
         self.rtl = rtl;
+        let window = Size {
+            width: length(window.width),
+            height: length(window.height),
+        };
         let resized = self.window != window;
         self.window = window;
+        if turned {
+            self.forget_boxes(tree, roots);
+        }
         self.find_path(tree, roots, resized || turned);
 
         for i in (0..self.path.len()).rev() {
-            self.update_content(tree, roots, self.path[i]);
+            self.update_content(tree, self.path[i]);
         }
         for i in 0..self.path.len() {
-            self.update_widths(tree, roots, self.path[i]);
+            self.update_widths(tree, self.path[i]);
         }
         for i in (0..self.path.len()).rev() {
             let id = self.path[i];
             if !tree.cache(id).has(Flags::HEIGHT) {
                 let before = tree.cache(id).natural_height.get();
                 self.find_height(tree, id);
-                self.tell_parent_height(tree, roots, id, before);
+                self.tell_parent_height(tree, id, before);
             }
         }
         for i in 0..self.path.len() {
             let id = self.path[i];
             let cache = tree.cache(id);
-            if roots.contains(&id) {
+            if cache.has(Flags::ROOT) {
                 self.place_root(tree, id);
+            } else if !tree
+                .parent(id)
+                .is_some_and(|p| tree.cache(p).has(Flags::ARRANGED))
+            {
+                // Inside something that a `layout` hides.
+                continue;
             }
             if !cache.has(Flags::ARRANGED) && !cache.is_hidden() {
                 self.arrange(tree, id);
             }
         }
 
+        for &id in roots {
+            tree.cache(id).clear(Flags::ROOT);
+        }
         for &id in &self.path {
             tree.cache(id).clear(Flags::ON_PATH.and(Flags::CHANGED));
         }
-        for &id in &self.moved {
-            tree.cache(id).clear(Flags::MOVED);
+        for (id, before) in self.tried.drain(..) {
+            let cache = tree.cache(id);
+            cache.clear(Flags::MOVED);
+            if before != Some(cache.rect.get()) {
+                self.moved.push(id);
+            }
         }
         &self.moved
+    }
+
+    /// Makes every node divide its width and place its children again.
+    fn forget_boxes<T: Tree<Id = I>>(&mut self, tree: &T, roots: &[I]) {
+        self.order.extend(roots.iter().map(|&id| (id, false)));
+        while let Some((id, _)) = self.order.pop() {
+            let all = Flags::WIDTHS.and(Flags::HEIGHT).and(Flags::ARRANGED);
+            tree.cache(id).clear(all);
+            if !is_leaf(tree.kind(id)) {
+                self.order.extend(
+                    tree.children(id)
+                        .iter()
+                        .filter(|&&child| tree.kind(child) != NodeKind::Layer)
+                        .map(|&child| (child, false)),
+                );
+            }
+        }
     }
 
     /// Fills `path` with the changed nodes and their ancestors, parents first.
@@ -171,6 +212,7 @@ impl<I: Copy + Eq> Layout<I> {
         self.path.clear();
         for &root in roots {
             let cache = tree.cache(root);
+            cache.set(Flags::ROOT);
             if tree.kind(root) == NodeKind::Layer {
                 cache.set(Flags::LAYER);
             }
@@ -194,7 +236,7 @@ impl<I: Copy + Eq> Layout<I> {
             while !tree.cache(at).has(Flags::ON_PATH) {
                 tree.cache(at).set(Flags::ON_PATH);
                 self.path.push(at);
-                if roots.contains(&at) {
+                if tree.cache(at).has(Flags::ROOT) {
                     break;
                 }
                 match tree.parent(at) {
@@ -212,16 +254,15 @@ impl<I: Copy + Eq> Layout<I> {
                 }
                 continue;
             }
-            let climbed_from_root =
-                self.path.len() > from && roots.contains(&self.path[self.path.len() - 1]);
-            let mut depth = if climbed_from_root {
+            let climbed_from_root = self.path.len() > from
+                && tree.cache(self.path[self.path.len() - 1]).has(Flags::ROOT);
+            let above = if climbed_from_root {
                 0
             } else {
                 tree.cache(at).depth.get() + 1
             };
-            for &at in self.path[from..].iter().rev() {
+            for (depth, &at) in (above..).zip(self.path[from..].iter().rev()) {
                 tree.cache(at).depth.set(depth);
-                depth += 1;
             }
         }
         self.changed.clear();
@@ -230,8 +271,8 @@ impl<I: Copy + Eq> Layout<I> {
     }
 
     /// The node that shares its space with `id`, and how. `None` for roots.
-    fn parent_of<T: Tree<Id = I>>(&self, tree: &T, roots: &[I], id: I) -> Option<(I, Main)> {
-        if roots.contains(&id) {
+    fn parent_of<T: Tree<Id = I>>(&self, tree: &T, id: I) -> Option<(I, Main)> {
+        if tree.cache(id).has(Flags::ROOT) {
             return None;
         }
         let parent = tree.parent(id)?;
@@ -242,9 +283,9 @@ impl<I: Copy + Eq> Layout<I> {
     }
 
     /// Finds the content widths of a node on the path again if something inside changed them.
-    fn update_content<T: Tree<Id = I>>(&mut self, tree: &T, roots: &[I], id: I) {
+    fn update_content<T: Tree<Id = I>>(&mut self, tree: &T, id: I) {
         let cache = tree.cache(id);
-        let parent = self.parent_of(tree, roots, id);
+        let parent = self.parent_of(tree, id);
         if let Some((parent, Main::Free)) = parent {
             // A program may have looked at more than the results that are kept here.
             tree.cache(parent).clear(Flags::VALID);
@@ -256,18 +297,17 @@ impl<I: Copy + Eq> Layout<I> {
             self.refresh_content(tree, id);
             return;
         };
-        let style = tree.style(id);
-        let before = seen(style, cache, main);
+        let before = seen(tree, id, main);
         self.refresh_content(tree, id);
-        if cache.has(Flags::CHANGED) || seen(style, cache, main) != before {
+        if cache.has(Flags::CHANGED) || seen(tree, id, main) != before {
             tree.cache(parent).clear(Flags::VALID);
         }
     }
 
     /// Divides the width of a node on the path again if that may come out differently.
-    fn update_widths<T: Tree<Id = I>>(&mut self, tree: &T, roots: &[I], id: I) {
+    fn update_widths<T: Tree<Id = I>>(&mut self, tree: &T, id: I) {
         let cache = tree.cache(id);
-        if roots.contains(&id) {
+        if tree.cache(id).has(Flags::ROOT) {
             let width = self.root_width(tree, id);
             if cache.width.replace(width) != width {
                 cache.clear(Flags::WIDTHS);
@@ -276,17 +316,17 @@ impl<I: Copy + Eq> Layout<I> {
         if !cache.has(Flags::WIDTHS) {
             let before = cache.natural_height.get();
             self.measure(tree, id);
-            self.tell_parent_height(tree, roots, id, before);
+            self.tell_parent_height(tree, id, before);
         }
     }
 
     /// Makes the parent find its height again if that of a child changed.
-    fn tell_parent_height<T: Tree<Id = I>>(&self, tree: &T, roots: &[I], id: I, before: f32) {
-        let Some((parent, main)) = self.parent_of(tree, roots, id) else {
+    fn tell_parent_height<T: Tree<Id = I>>(&self, tree: &T, id: I, before: f32) {
+        let Some((parent, main)) = self.parent_of(tree, id) else {
             return;
         };
         let cache = tree.cache(id);
-        let fixed = matches!(wants(tree.style(id), cache, main).y, Tall::Px(_));
+        let fixed = matches!(cache.wants().y(), Tall::Px(_));
         let same = fixed || cache.natural_height.get() == before;
         if !same || cache.has(Flags::BASELINE_USED) || main == Main::Free {
             tree.cache(parent).clear(Flags::HEIGHT);
@@ -294,64 +334,53 @@ impl<I: Copy + Eq> Layout<I> {
     }
 
     fn root_width<T: Tree<Id = I>>(&self, tree: &T, id: I) -> f32 {
-        let (style, cache) = (tree.style(id), tree.cache(id));
-        let wants = wants(style, cache, Main::Vertical);
-        let space = self.window.width.max(0.0);
-        if cache.has(Flags::LAYER) {
-            let mut width = cross_width(style, cache, wants, space, false);
-            if wants.y == Tall::ByWidth && matches!(wants.x, Extent::Auto | Extent::Hug) {
+        let root = Child::new(tree, id, Main::Vertical);
+        let space = self.window.width;
+        if root.cache.has(Flags::LAYER) {
+            let mut width = root.cross_width(space, false);
+            if root.wants.y() == Tall::ByWidth
+                && matches!(root.wants.x(), Extent::Auto | Extent::Hug)
+            {
                 // The window limits its height too, and so the width that goes with that.
-                let most = self.window.height.max(style.min_height).max(0.0);
-                width = width.min(width_for(style, cache, most));
+                let most = self.window.height.max(root.limits_y().0);
+                width = width.min(root.width_for(most));
             }
-            width
-                .min(space)
-                .max(style.min_width)
-                .max(frame_x(style, cache))
+            width.min(space).max(root.limits_x().0).max(root.frame_x())
         } else {
-            let align = sideways(style.align_self.unwrap_or(Align::Stretch));
-            cross_width(style, cache, wants, space, align == Place::Stretch)
+            let stretch = root.place_x(Align::Stretch) == Place::Stretch;
+            root.cross_width(space, stretch)
         }
     }
 
     /// Gives a root its height, and its place in the window or, for a layer, no place yet.
     fn place_root<T: Tree<Id = I>>(&mut self, tree: &T, id: I) {
-        let (style, cache) = (tree.style(id), tree.cache(id));
-        let wants = wants(style, cache, Main::Vertical);
-        let space = self.window.height.max(0.0);
-        let width = cache.width.get();
+        let root = Child::new(tree, id, Main::Vertical);
+        let space = self.window.height;
+        let width = root.cache.width.get();
         let mut rect = Rect::new(0.0, 0.0, width, 0.0);
-        let given = if cache.has(Flags::LAYER) {
-            let height = match wants.y {
+        let given = if root.cache.has(Flags::LAYER) {
+            let height = match root.wants.y() {
                 Tall::Px(v) => v,
                 Tall::Part(p) => p * space,
                 Tall::Fill(_) => space,
-                _ => content_height(style, cache, wants),
+                _ => root.content_height(),
             };
             rect.height = height
-                .min(style.max_height)
+                .min(root.limits_y().1)
                 .min(space)
-                .max(style.min_height)
-                .max(frame_y(style, cache));
-            matches!(
-                wants.y,
-                Tall::Px(_) | Tall::Part(_) | Tall::Fill(_) | Tall::ByWidth
-            )
+                .max(root.limits_y().0)
+                .max(root.frame_y());
+            root.wants.gives_height() || matches!(root.wants.y(), Tall::Part(_) | Tall::Fill(_))
         } else {
             self.items.clear();
-            self.items
-                .push(column_item(style, cache, wants, space, true, false));
+            self.items.push(column_item(&root, space, true, false));
             flex::resolve(&mut self.items, space);
             rect.height = self.items[0].size;
-            let align = sideways(style.align_self.unwrap_or(Align::Stretch));
-            let x = align.offset(self.window.width.max(0.0) - width);
-            rect.x = if self.rtl {
-                self.window.width.max(0.0) - x - width
-            } else {
-                x
-            };
+            let free = self.window.width - width;
+            let x = root.place_x(Align::Stretch).offset(free);
+            rect.x = if self.rtl { free - x } else { x };
             true
         };
-        self.give_box(id, cache, rect, given);
+        self.give_box(id, root.cache, rect, given);
     }
 }

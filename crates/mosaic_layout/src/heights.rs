@@ -4,13 +4,10 @@ use mosaic_abi::NodeKind;
 
 use crate::{
     Layout, LayoutStyle, NodeCache, Tree, UNLIMITED,
+    child::{Child, inside},
     flex::Item,
-    tree::Flags,
-    wants::{
-        Main, Model, Place, Tall, Wants, align_of, content_height, frame_y, limit_height,
-        own_height, place_y, wants,
-    },
-    widths::can_shrink,
+    tree::{Flags, length, positive},
+    wants::{Model, Place, Tall, align_of},
 };
 
 /// One line of a flow, or the only line of a row.
@@ -29,7 +26,7 @@ pub(crate) struct Line {
 }
 
 impl Line {
-    const EMPTY: Self = Self {
+    pub const EMPTY: Self = Self {
         height: 0.0,
         // Below any real distance: text that ends above the bottom of the others makes the line lower.
         ascent: f32::NEG_INFINITY,
@@ -44,34 +41,9 @@ impl<I: Copy + Eq> Layout<I> {
     pub(crate) fn find_height<T: Tree<Id = I>>(&mut self, tree: &T, id: I) {
         let style = tree.style(id);
         let cache = tree.cache(id);
-        let kind = tree.kind(id);
-        let model = Model::of(kind, style);
+        let model = Model::of(tree.kind(id), style);
         let height = match model {
-            Model::Leaf => match kind {
-                NodeKind::Text | NodeKind::TextInput | NodeKind::Platform => {
-                    let space = (cache.width.get() - style.inset_x()).max(0.0);
-                    let lines = tree.content_lines(id, space);
-                    let baseline = lines.baseline.map_or(f32::NAN, |b| b + style.lead_y());
-                    cache.baseline.set(baseline);
-                    lines.height
-                }
-                NodeKind::Image => {
-                    cache.baseline.set(f32::NAN);
-                    if cache.has(Flags::PICTURE) {
-                        (cache.width.get() - style.inset_x()).max(0.0) / cache.ratio.get()
-                    } else {
-                        tree.picture_size(id).height.max(0.0)
-                    }
-                }
-                NodeKind::Icon => {
-                    cache.baseline.set(f32::NAN);
-                    tree.picture_size(id).width.max(0.0)
-                }
-                _ => {
-                    cache.baseline.set(f32::NAN);
-                    0.0
-                }
-            },
+            Model::Leaf => return leaf_height(tree, id),
             Model::Row | Model::ScrollX | Model::Flow => {
                 self.size_lines(tree, id, model, None);
                 let sum: f64 = self.lines.iter().map(|l| f64::from(l.height)).sum();
@@ -82,29 +54,18 @@ impl<I: Copy + Eq> Layout<I> {
                 let mut total = 0.0f64;
                 let mut count = 0u32;
                 for &child in tree.children(id) {
-                    let cache = tree.cache(child);
-                    if !cache.has(Flags::LAYER) {
-                        let style = tree.style(child);
-                        let wants = wants(style, cache, model.main());
-                        total += f64::from(own_height(style, cache, wants));
+                    let child = Child::known(tree, child);
+                    if !child.is_layer() {
+                        total += f64::from(child.own_height());
                         count += 1;
                     }
                 }
                 let gaps = f64::from(count.saturating_sub(1));
                 (total + f64::from(model.gap(style)) * gaps) as f32
             }
-            Model::Box => {
-                let mut most = 0.0f32;
-                for &child in tree.children(id) {
-                    let cache = tree.cache(child);
-                    if !cache.has(Flags::LAYER) {
-                        let style = tree.style(child);
-                        let wants = wants(style, cache, model.main());
-                        most = most.max(own_height(style, cache, wants));
-                    }
-                }
-                most
-            }
+            Model::Box => inside(tree, id)
+                .map(|child| child.own_height())
+                .fold(0.0, f32::max),
             Model::Grid => {
                 self.size_rows(tree, id);
                 self.rows_height(style)
@@ -114,12 +75,11 @@ impl<I: Copy + Eq> Layout<I> {
                 self.run_custom(tree, id, space, UNLIMITED).height
             }
         };
-        cache.natural_height.set(height + style.inset_y());
-        cache.set(Flags::HEIGHT);
-        cache.clear(Flags::ARRANGED);
+        finish_height(style, cache, height);
     }
 
-    /// Finds the size of each line of a flow, or of the one line of a row. Percentages are parts of `height` if that is known.
+    /// Finds the size of each line of a flow, or of the one line of a row. Percentages are parts of `height` if that is known, and then the
+    /// height of the line of a row is not looked for: it is `height`.
     pub(crate) fn size_lines<T: Tree<Id = I>>(
         &mut self,
         tree: &T,
@@ -140,48 +100,45 @@ impl<I: Copy + Eq> Layout<I> {
             self.lines.push(Line::EMPTY);
         }
         let mut lines_up = false;
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if cache.has(Flags::LAYER) {
-                continue;
-            }
-            let style = tree.style(child);
-            let wants = wants(style, cache, Main::Horizontal);
-            let index = line_of(cache);
+        for child in inside(tree, id) {
+            let index = line_of(child.cache);
             if index >= self.lines.len() {
                 self.lines.resize(index + 1, Line::EMPTY);
             }
             let line = &mut self.lines[index];
-            line.width += f64::from(cache.width.get());
+            line.width += f64::from(child.cache.width.get());
             line.count += 1;
-            if place_y(align, style, cache, wants) == Place::Baseline {
+            if child.place_y(align) == Place::Baseline {
                 lines_up = true;
             } else {
-                let height = match (wants.y, height) {
-                    (Tall::Part(p), Some(height)) => limit_height(style, cache, p * height),
-                    _ => own_height(style, cache, wants),
+                let height = match (child.wants.y(), height) {
+                    (_, Some(_)) if model != Model::Flow => 0.0,
+                    (Tall::Part(p), Some(height)) => child.limit_height(p * height),
+                    _ => child.own_height(),
                 };
                 line.height = line.height.max(height);
             }
         }
+        if let (Some(line), Some(height)) = (self.lines.first_mut(), height)
+            && model != Model::Flow
+        {
+            line.height = height;
+        }
+        tree.cache(id).put(Flags::LINES_UP, lines_up);
         if !lines_up {
             return;
         }
         // Finding baselines places what is inside those children, which may size other lines meanwhile.
         let mut lines = std::mem::take(&mut self.lines);
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if cache.has(Flags::LAYER) {
-                continue;
-            }
-            let style = tree.style(child);
-            let wants = wants(style, cache, Main::Horizontal);
-            if place_y(align, style, cache, wants) == Place::Baseline {
-                let baseline = self.settled_baseline(tree, child, style, cache, wants);
-                let line = &mut lines[line_of(cache)];
+        for child in inside(tree, id) {
+            if child.place_y(align) == Place::Baseline {
+                let baseline = self.settled_baseline(tree, &child);
+                let line = &mut lines[line_of(child.cache)];
                 line.ascent = line.ascent.max(baseline);
-                line.descent = line.descent.max(own_height(style, cache, wants) - baseline);
-                line.height = line.height.max(line.ascent + line.descent);
+                line.descent = line.descent.max(child.own_height() - baseline);
+                if model == Model::Flow || height.is_none() {
+                    line.height = line.height.max(line.ascent + line.descent);
+                }
             }
         }
         self.lines = lines;
@@ -191,19 +148,20 @@ impl<I: Copy + Eq> Layout<I> {
     pub(crate) fn settled_baseline<T: Tree<Id = I>>(
         &mut self,
         tree: &T,
-        id: I,
-        style: &LayoutStyle,
-        cache: &NodeCache,
-        wants: Wants,
+        child: &Child<'_, T>,
     ) -> f32 {
-        let mut rect = cache.rect.get();
-        rect.width = cache.width.get();
-        rect.height = own_height(style, cache, wants);
-        let given = matches!(wants.y, Tall::Px(_) | Tall::ByWidth);
-        if self.give_box(id, cache, rect, given) {
-            self.arrange(tree, id);
+        if let Some(baseline) = child.text_baseline() {
+            return baseline;
         }
-        self.baseline_of(tree, id)
+        let mut rect = child.cache.rect.get();
+        rect.width = child.cache.width.get();
+        rect.height = child.own_height();
+        self.trying += 1;
+        if self.give_box(child.id, child.cache, rect, child.wants.gives_height()) {
+            self.arrange(tree, child.id);
+        }
+        self.trying -= 1;
+        self.baseline_of(tree, child.id)
     }
 
     /// Distance from the top of a view to its first baseline, or to its bottom edge if it has no text. The view has to be arranged.
@@ -228,7 +186,7 @@ impl<I: Copy + Eq> Layout<I> {
             }
             match first_of_baseline(tree, id, model) {
                 Some(child) => {
-                    self.order.push(id);
+                    self.order.push((id, true));
                     id = child;
                 }
                 None if model.scrolls() => break bottom_of_scroll(tree.style(id), cache),
@@ -236,7 +194,7 @@ impl<I: Copy + Eq> Layout<I> {
             }
         };
         while self.order.len() > from {
-            let Some(parent) = self.order.pop() else {
+            let Some((parent, _)) = self.order.pop() else {
                 break;
             };
             let cache = tree.cache(parent);
@@ -256,6 +214,44 @@ impl<I: Copy + Eq> Layout<I> {
     }
 }
 
+/// Finds the natural height and the baseline of a node without children, or whose children don't matter.
+pub(crate) fn leaf_height<T: Tree>(tree: &T, id: T::Id) {
+    let style = tree.style(id);
+    let cache = tree.cache(id);
+    let mut baseline = f32::NAN;
+    let height = match tree.kind(id) {
+        NodeKind::Text | NodeKind::TextInput | NodeKind::Platform => {
+            let (inset, lead) = if cache.has(Flags::BARE) {
+                (0.0, 0.0)
+            } else {
+                (style.inset_x(), style.lead_y())
+            };
+            let lines = tree.content_lines(id, positive(cache.width.get() - inset));
+            baseline = lines.baseline.map_or(f32::NAN, |b| b + lead);
+            length(lines.height)
+        }
+        NodeKind::Image if cache.has(Flags::PICTURE) => {
+            positive(cache.width.get() - style.inset_x()) / cache.ratio.get()
+        }
+        NodeKind::Image => length(tree.picture_size(id).height),
+        NodeKind::Icon => length(tree.picture_size(id).width),
+        _ => 0.0,
+    };
+    cache.baseline.set(baseline);
+    finish_height(style, cache, height);
+}
+
+/// Records what is known once the height of the content of a node is.
+#[inline]
+fn finish_height(style: &LayoutStyle, cache: &NodeCache, mut height: f32) {
+    if !cache.has(Flags::BARE) {
+        height += style.inset_y();
+    }
+    cache.natural_height.set(height);
+    let kept = cache.flags.get().without(Flags::ARRANGED);
+    cache.flags.set(kept.and(Flags::WIDTHS.and(Flags::HEIGHT)));
+}
+
 /// Bottom of the part of a scroll that shows content. It is at least as high as its padding, even where that sticks out.
 fn bottom_of_scroll(style: &LayoutStyle, cache: &NodeCache) -> f32 {
     let height = cache.rect.get().height - style.border_y();
@@ -264,70 +260,57 @@ fn bottom_of_scroll(style: &LayoutStyle, cache: &NodeCache) -> f32 {
 
 /// The child whose baseline is that of its parent: the first one on the first line that lines up baselines, or else the first one.
 fn first_of_baseline<T: Tree>(tree: &T, id: T::Id, model: Model) -> Option<T::Id> {
-    let mut inside = tree
-        .children(id)
-        .iter()
-        .copied()
-        .filter(|&c| !tree.cache(c).has(Flags::LAYER));
-    let first = inside.clone().next();
-    let on_first_line = |cache: &NodeCache| match model {
-        Model::Row => true,
-        Model::Flow | Model::Grid => cache.row.get() == 0,
-        _ => false,
-    };
-    if matches!(model, Model::Custom) {
-        return None;
-    }
-    if !matches!(model, Model::Row | Model::Flow | Model::Grid) {
-        return first;
+    let mut children = inside(tree, id);
+    let first = children.clone().next().map(|child| child.id);
+    match model {
+        Model::Custom => return None,
+        Model::Row | Model::Flow | Model::Grid => {}
+        _ => return first,
     }
     let align = align_of(model, tree.style(id));
-    inside
-        .find(|&child| {
-            let (style, cache) = (tree.style(child), tree.cache(child));
-            on_first_line(cache)
-                && place_y(align, style, cache, wants(style, cache, model.main()))
-                    == Place::Baseline
-        })
+    let first_line = |cache: &NodeCache| model == Model::Row || cache.row.get() == 0;
+    children
+        .find(|child| first_line(child.cache) && child.place_y(align) == Place::Baseline)
+        .map(|child| child.id)
         .or(first)
 }
 
 /// A child of a column or a vertical scroll, before sharing a height of `space`.
-pub(crate) fn column_item(
-    style: &LayoutStyle,
-    cache: &NodeCache,
-    wants: Wants,
+#[inline]
+pub(crate) fn column_item<T: Tree>(
+    child: &Child<'_, T>,
     space: f32,
     given: bool,
     scrolls: bool,
 ) -> Item {
-    let inset = frame_y(style, cache);
-    let natural = content_height(style, cache, wants);
+    let inset = child.frame_y();
+    let natural = child.content_height();
+    let (min_height, max_height) = child.limits_y();
     let limit = |otherwise: f32| {
-        if style.min_height.is_nan() {
+        if min_height.is_nan() {
             otherwise
         } else {
-            style.min_height
+            min_height
         }
     };
     // Only what holds a scroll can be less high than its content, and not where there is unlimited space.
-    let shrinks = !scrolls && can_shrink(cache, wants);
-    let least = if shrinks || cache.has(Flags::ICON) {
+    let shrinks = !scrolls && child.can_shrink();
+    let least = if shrinks || child.cache.has(Flags::ICON) {
         0.0
     } else {
-        natural.min(style.max_height)
+        natural.min(max_height)
     };
-    match wants.y {
-        Tall::Px(v) => Item::new(v, inset, limit(0.0), style.max_height),
-        Tall::Part(p) if given => Item::new(p * space, inset, limit(0.0), style.max_height),
-        Tall::Part(_) | Tall::ByWidth => Item::new(natural, inset, limit(0.0), style.max_height),
+    match child.wants.y() {
+        Tall::Px(v) => Item::new(v, inset, limit(0.0), max_height),
+        Tall::Part(p) if given => Item::new(p * space, inset, limit(0.0), max_height),
+        Tall::Part(_) | Tall::ByWidth => Item::new(natural, inset, limit(0.0), max_height),
         Tall::Auto | Tall::Hug => {
-            Item::new(natural, inset, limit(least), style.max_height).flexible(0.0, shrinks)
+            Item::new(natural, inset, limit(least), max_height).flexible(0.0, shrinks)
         }
         // A column that is as high as its content gives everything its natural height first.
         Tall::Fill(weight) => {
             let base = if given { 0.0 } else { natural };
-            Item::new(base, inset, limit(least), style.max_height).flexible(weight, !scrolls)
+            Item::new(base, inset, limit(least), max_height).flexible(weight, !scrolls)
         }
     }
 }

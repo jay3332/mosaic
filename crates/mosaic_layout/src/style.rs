@@ -4,6 +4,8 @@ use std::sync::Arc;
 
 use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind, Sticky};
 
+use crate::tree::length;
+
 /// Lengths along the four edges of a box. `start` and `end` follow the writing direction.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Edges {
@@ -142,12 +144,6 @@ impl Default for LayoutStyle {
     }
 }
 
-/// Turns negative lengths and NaN into 0.
-#[inline]
-fn length(v: f32) -> f32 {
-    v.max(0.0)
-}
-
 impl LayoutStyle {
     /// Padding and border at the start edge.
     #[inline]
@@ -199,6 +195,35 @@ impl LayoutStyle {
     #[inline]
     pub(crate) fn border_y(&self) -> f32 {
         length(self.border.top) + length(self.border.bottom)
+    }
+
+    /// Has no limits and no `align_self`.
+    #[inline]
+    pub(crate) fn is_free(&self) -> bool {
+        // Without branches, because this is asked for every node.
+        let limits = [
+            self.min_width,
+            self.max_width,
+            self.min_height,
+            self.max_height,
+        ];
+        limits.iter().fold(true, |all, v| all & v.is_nan()) & self.align_self.is_none()
+    }
+
+    /// Has no border and no padding.
+    #[inline]
+    pub(crate) fn is_bare(&self) -> bool {
+        let edges = [
+            self.pad.top,
+            self.pad.end,
+            self.pad.bottom,
+            self.pad.start,
+            self.border.top,
+            self.border.end,
+            self.border.bottom,
+            self.border.start,
+        ];
+        edges.iter().fold(0, |bits, v| bits | v.to_bits()) == 0
     }
 
     /// The style with every length rounded to whole cells, for terminals. Apply it before giving the style to layout.

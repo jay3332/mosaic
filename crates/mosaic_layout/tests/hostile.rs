@@ -1,0 +1,312 @@
+//! Trees that are very deep, very wide, or full of numbers that make no sense.
+
+use mosaic_abi::{Align, Axis, Extent, NodeKind};
+use mosaic_layout::{Edges, Layout, LayoutStyle, Size, Tracks, UNLIMITED};
+
+mod common;
+use common::{Arena, Choices, Program, Rng, random_extent, random_style, random_tree};
+
+const WINDOW: Size = Size {
+    width: 800.0,
+    height: 600.0,
+};
+
+/// A chain of containers with a text at the end and one next to every link.
+fn chain(depth: usize, kind: impl Fn(usize) -> (NodeKind, LayoutStyle)) -> Arena {
+    let mut arena = Arena::default();
+    let mut at = None;
+    for i in 0..depth {
+        let (kind, style) = kind(i);
+        at = Some(arena.add(at, kind, style));
+        if let Some(at) = at
+            && i % 7 == 3
+        {
+            arena.text(at, &[5.0, 9.0]);
+        }
+    }
+    if let Some(at) = at {
+        arena.text(at, &[20.0, 30.0]);
+    }
+    arena
+}
+
+/// Runs on a small stack, so that anything recursive fails.
+fn on_small_stack(run: impl FnOnce() + Send + 'static) {
+    let thread = std::thread::Builder::new()
+        .stack_size(128 * 1024)
+        .spawn(run);
+    thread.expect("a thread").join().expect("no panic");
+}
+
+fn deep(kinds: &'static [NodeKind], look: fn(usize) -> LayoutStyle) {
+    on_small_stack(move || {
+        let arena = chain(10_000, |i| (kinds[i % kinds.len()], look(i)));
+        let mut layout = Layout::new();
+        let last = arena.nodes.len() as u32 - 1;
+        assert!(layout.update(&arena, &[0], WINDOW, false).len() > 10_000);
+        assert!(arena.rect(last).height > 0.0);
+        // From the very bottom up, and from the very top down.
+        layout.changed_style(last);
+        layout.update(&arena, &[0], WINDOW, false);
+        layout.update(&arena, &[0], Size::new(500.0, 500.0), true);
+        let fresh = arena.fresh();
+        fresh.layout(0, Size::new(500.0, 500.0), true);
+        for id in 0..=last {
+            assert_eq!(arena.rect(id), fresh.rect(id), "{id}");
+        }
+    });
+}
+
+#[test]
+fn ten_thousand_rows_and_columns_deep() {
+    deep(&[NodeKind::Row, NodeKind::Column], |_| {
+        LayoutStyle::default()
+    });
+}
+
+#[test]
+fn ten_thousand_deep_with_every_kind() {
+    use NodeKind::*;
+    deep(&[Row, Box, Grid, Column, Flow, Scroll, Row], |i| {
+        LayoutStyle {
+            fill: (i % 3) as f32,
+            columns: match i % 4 {
+                0 => Tracks::Fit(10.0),
+                1 => Tracks::List([Extent::Hug, Extent::Fill(1.0)].into()),
+                _ => Tracks::Count(1),
+            },
+            axis: Axis::ALL[i % 3],
+            ..LayoutStyle::default()
+        }
+    });
+}
+
+#[test]
+fn ten_thousand_baselines_deep() {
+    // To line up its children, every row has to finish everything inside them.
+    use NodeKind::*;
+    deep(&[Row, Grid, Flow], |_| LayoutStyle {
+        align: Some(Align::Baseline),
+        ..LayoutStyle::default()
+    });
+}
+
+#[test]
+fn deep_trees_of_random_views_with_random_changes() {
+    on_small_stack(|| {
+        for seed in 0..12 {
+            let mut rng = Rng(seed);
+            let kinds = [
+                NodeKind::Row,
+                NodeKind::Row,
+                NodeKind::Column,
+                NodeKind::Box,
+                NodeKind::Grid,
+                NodeKind::Flow,
+                NodeKind::Scroll,
+            ];
+            let mut arena = Arena::default();
+            let mut at = arena.add(None, NodeKind::Row, LayoutStyle::default());
+            for _ in 0..4000 {
+                let kind = rng.pick(&kinds);
+                let mut style = random_style(&mut rng, kind);
+                if rng.chance(70) {
+                    style.align = Some(Align::Baseline);
+                }
+                if rng.chance(60) {
+                    (style.width, style.height) = (Extent::Auto, Extent::Auto);
+                }
+                if rng.chance(20) {
+                    arena.text(at, &[8.0, 3.0]);
+                }
+                at = arena.add(Some(at), kind, style);
+            }
+            let mut layout = Layout::new();
+            for step in 0..30 {
+                let window = Size::new(rng.from(100, 900), rng.from(100, 900));
+                layout.update(&arena, &[0], window, step % 7 == 6);
+                let id = rng.below(arena.nodes.len()) as u32;
+                let kind = arena.nodes[id as usize].kind.unwrap_or(NodeKind::Box);
+                *arena.style_mut(id) = random_style(&mut rng, kind);
+                layout.changed_style(id);
+            }
+        }
+    });
+}
+
+#[test]
+fn work_is_linear_in_depth() {
+    use NodeKind::*;
+    let time = |depth: usize| {
+        let arena = chain(depth, |i| {
+            let style = LayoutStyle {
+                align: (i % 2 == 0).then_some(Align::Baseline),
+                ..LayoutStyle::default()
+            };
+            ([Row, Grid, Row, Box, Column][i % 5], style)
+        });
+        let start = std::time::Instant::now();
+        for _ in 0..5 {
+            arena.fresh().layout(0, WINDOW, false);
+        }
+        start.elapsed().as_secs_f64()
+    };
+    time(1000);
+    let (short, long) = (time(2_000), time(40_000));
+    // Twenty times as deep. Anything quadratic would be 400 times slower.
+    assert!(long < short * 100.0, "{short} {long}");
+}
+
+#[test]
+fn programs_inside_programs_stop_at_64() {
+    let programs = |depth| {
+        let mut arena = chain(depth, |_| (NodeKind::Custom, LayoutStyle::default()));
+        for node in &mut arena.nodes {
+            node.program = Program::Stack;
+        }
+        arena
+    };
+    let arena = programs(200);
+    let mut layout = Layout::new();
+    layout.update(&arena, &[0], WINDOW, false);
+    assert!(layout.too_deep().is_some());
+
+    let arena = programs(60);
+    layout = Layout::new();
+    layout.update(&arena, &[0], WINDOW, false);
+    assert_eq!(layout.too_deep(), None);
+    assert!(arena.rect(arena.nodes.len() as u32 - 1).height > 0.0);
+}
+
+#[test]
+fn numbers_that_make_no_sense() {
+    let odd = [
+        f32::NAN,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::MAX,
+        f32::MIN,
+        -1.0,
+        0.0,
+        -0.0,
+        1e-40,
+        1e20,
+        3.0,
+        UNLIMITED,
+    ];
+    for seed in 0..4000 {
+        let choices = Choices {
+            depth: 5,
+            nodes: 30,
+            programs: true,
+            layers: true,
+        };
+        let mut arena = random_tree(seed, choices);
+        let mut rng = Rng(seed);
+        for node in &mut arena.nodes {
+            for _ in 0..rng.below(4) {
+                let v = rng.pick(&odd);
+                let extent = match rng.below(4) {
+                    0 => Extent::Px(v),
+                    1 => Extent::Fill(v),
+                    2 => Extent::Ratio(v),
+                    _ => random_extent(&mut rng, false),
+                };
+                let style = &mut node.style;
+                match rng.below(14) {
+                    0 => style.width = extent,
+                    1 => style.height = extent,
+                    2 => style.min_width = v,
+                    3 => style.max_width = v,
+                    4 => style.min_height = v,
+                    5 => style.max_height = v,
+                    6 => style.fill = v,
+                    7 => style.aspect = v,
+                    8 => style.pad = Edges::all(v),
+                    9 => style.border = Edges::xy(v, 1.0),
+                    10 => style.gap = v,
+                    11 => style.line_gap = v,
+                    12 => {
+                        style.columns = match rng.below(3) {
+                            0 => Tracks::Fit(v),
+                            1 => Tracks::Count(rng.pick(&[0, 1, 3, u16::MAX])),
+                            _ => Tracks::List([extent, Extent::Px(v)].into()),
+                        }
+                    }
+                    _ => {
+                        node.picture = Size::new(v, rng.pick(&odd));
+                        style.column_span = rng.pick(&[0, 1, u16::MAX]);
+                        style.row_span = rng.pick(&[0, 1, 50]);
+                        for w in &mut node.words.widths {
+                            *w = v;
+                        }
+                    }
+                }
+            }
+        }
+        let mut layout = Layout::new();
+        let sizes = [
+            WINDOW,
+            Size::new(-5.0, f32::NAN),
+            Size::new(0.0, 0.0),
+            Size::new(1e30, 1e30),
+        ];
+        for (i, window) in sizes.into_iter().enumerate() {
+            layout.update(&arena, &arena.roots(0), window, i % 2 == 1);
+            for (id, node) in arena.nodes.iter().enumerate() {
+                let r = node.cache.rect();
+                let all = [r.x, r.y, r.width, r.height];
+                assert!(
+                    all.iter().all(|v| v.is_finite()) && r.width >= 0.0 && r.height >= 0.0,
+                    "seed {seed}, window {i}, node {id}: {r:?} {:?} {:?}",
+                    node.kind,
+                    node.style
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn trees_without_anything() {
+    use NodeKind::*;
+    for kind in [
+        Row, Column, Box, Grid, Flow, Scroll, Text, TextInput, Image, Icon, Canvas, Platform,
+        Custom,
+    ] {
+        let mut arena = Arena::default();
+        let root = arena.add(None, kind, LayoutStyle::default());
+        arena.layout(root, WINDOW, false);
+        assert_eq!(
+            arena.rect(root).width,
+            if kind == Icon { 0.0 } else { 800.0 },
+            "{kind:?}"
+        );
+    }
+    let empty: &[u32] = &[];
+    let mut layout = Layout::new();
+    assert_eq!(
+        layout.update(&Arena::default(), empty, WINDOW, false),
+        empty
+    );
+}
+
+#[test]
+fn a_very_wide_row() {
+    let mut arena = Arena::default();
+    arena.add(None, NodeKind::Row, LayoutStyle::default());
+    for i in 0..50_000 {
+        // Each stops at another width, which could take as many rounds as there are children.
+        let style = LayoutStyle {
+            width: Extent::Fill(1.0),
+            max_width: 1.0 + i as f32 / 1000.0,
+            ..LayoutStyle::default()
+        };
+        arena.add(Some(0), NodeKind::Canvas, style);
+    }
+    let start = std::time::Instant::now();
+    arena.layout(0, Size::new(1e6, 100.0), false);
+    let sum: f64 = (1..=50_000).map(|id| f64::from(arena.rect(id).width)).sum();
+    assert!((sum - 1e6).abs() < 1.0, "{sum}");
+    assert!(start.elapsed().as_secs() < 5, "{:?}", start.elapsed());
+}

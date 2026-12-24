@@ -4,7 +4,7 @@ use std::cell::Cell;
 
 use mosaic_abi::NodeKind;
 
-use crate::{Children, LayoutStyle};
+use crate::{Children, LayoutStyle, wants::Wants};
 
 /// A width and a height in px.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -96,6 +96,36 @@ pub struct Lines {
     pub baseline: Option<f32>,
 }
 
+/// The larger one, or `v` if `limit` is not set. Unlike `f32::max`, this is one instruction.
+#[inline]
+pub(crate) fn at_least(v: f32, limit: f32) -> f32 {
+    if limit > v { limit } else { v }
+}
+
+/// The smaller one, or `v` if `limit` is not set.
+#[inline]
+pub(crate) fn at_most(v: f32, limit: f32) -> f32 {
+    if limit < v { limit } else { v }
+}
+
+/// `v`, or 0 for anything below that and for NaN.
+#[inline]
+pub(crate) fn positive(v: f32) -> f32 {
+    if v > 0.0 { v } else { 0.0 }
+}
+
+/// `flags` if `on`, or else none.
+#[inline]
+pub(crate) fn if_so(on: bool, flags: Flags) -> Flags {
+    if on { flags } else { Flags::default() }
+}
+
+/// A length that a program or a tree gives: negative ones and NaN count as 0, and nothing is larger than [`UNLIMITED`].
+#[inline]
+pub(crate) fn length(v: f32) -> f32 {
+    if v > 0.0 { at_most(v, UNLIMITED) } else { 0.0 }
+}
+
 /// Lets layout read a tree and store its results there.
 ///
 /// Every method takes `&self`: results go into the [`NodeCache`] of each node, which has interior mutability. A tree that shapes text while
@@ -145,6 +175,9 @@ pub const TEXT_INPUT_WIDTH: f32 = 160.0;
 #[derive(Clone, Debug, Default)]
 pub struct NodeCache {
     pub(crate) flags: Cell<Flags>,
+    /// See [`NodeCache::wants`].
+    wants_values: Cell<(f32, f32)>,
+    wants_cases: Cell<u8>,
     /// Grid column.
     pub(crate) column: Cell<u16>,
     /// Grid row, or line of a flow.
@@ -190,9 +223,24 @@ impl NodeCache {
         self.natural_height.get()
     }
 
+    /// What the parent makes of the node's extents. Up to date once the parent knows its content widths.
+    #[inline]
+    pub(crate) fn wants(&self) -> Wants {
+        Wants {
+            cases: self.wants_cases.get(),
+            values: self.wants_values.get(),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn set_wants(&self, wants: Wants) {
+        self.wants_cases.set(wants.cases);
+        self.wants_values.set(wants.values);
+    }
+
     #[inline]
     pub(crate) fn has(&self, f: Flags) -> bool {
-        self.flags.get().0 & f.0 == f.0
+        self.flags.get().has(f)
     }
 
     #[inline]
@@ -264,7 +312,23 @@ impl Flags {
     pub const SCROLLS: Self = Self(1 << 20);
     /// The children were last placed from right to left.
     pub const RTL: Self = Self(1 << 21);
+    /// Passed to the running update as a root.
+    pub const ROOT: Self = Self(1 << 22);
+    /// Has no limits, `align_self` or ratio, and is not a picture.
+    pub const FREE: Self = Self(1 << 23);
+    /// Has no border and no padding.
+    pub const BARE: Self = Self(1 << 27);
+    /// Both, so nothing about the node itself needs a look at its style.
+    pub const PLAIN: Self = Self(Self::FREE.0 | Self::BARE.0);
+    /// Has no children that matter to layout.
+    pub const LEAF: Self = Self(1 << 24);
+    /// A row or flow in which something lines up baselines.
+    pub const LINES_UP: Self = Self(1 << 25);
 
+    /// Scrolls sideways, so its content doesn't keep it wide.
+    pub const HIDES_X: Self = Self(1 << 26);
+    /// Pictures, and whatever has a ratio.
+    pub const SPECIAL: Self = Self(Self::RATIO.0 | Self::IMAGE.0 | Self::ICON.0);
     /// Everything that depends on the node's children.
     pub const VALID: Self =
         Self(Self::INTRINSIC.0 | Self::WIDTHS.0 | Self::HEIGHT.0 | Self::ARRANGED.0);
@@ -276,8 +340,11 @@ impl Flags {
             | Self::RATIO.0
             | Self::PICTURE.0
             | Self::SCROLLS.0
+            | Self::HIDES_X.0
             | Self::IMAGE.0
-            | Self::ICON.0,
+            | Self::ICON.0
+            | Self::PLAIN.0
+            | Self::LEAF.0,
     );
 
     pub const fn and(self, other: Self) -> Self {
@@ -286,5 +353,17 @@ impl Flags {
 
     pub const fn only(self, other: Self) -> Self {
         Self(self.0 & other.0)
+    }
+
+    pub const fn without(self, other: Self) -> Self {
+        Self(self.0 & !other.0)
+    }
+
+    pub const fn has(self, all: Self) -> bool {
+        self.0 & all.0 == all.0
+    }
+
+    pub const fn any(self, of: Self) -> bool {
+        self.0 & of.0 != 0
     }
 }

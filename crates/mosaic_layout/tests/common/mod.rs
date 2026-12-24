@@ -87,6 +87,8 @@ pub enum Program {
     Overlap,
     /// Every second child, on a diagonal.
     Skips,
+    /// Below each other, as wide as there is space.
+    Stack,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -227,6 +229,16 @@ impl Tree for Arena {
                     height = height.max(size.height);
                 }
                 Size::new(end, height)
+            }
+            Program::Stack => {
+                let mut size = Size::default();
+                for i in 0..children.len() {
+                    let width = limits.width.min(children.natural_width(i) + 7.0);
+                    let placed = children.place(i, 0.0, size.height, Some(width), None);
+                    size.width = size.width.max(placed.width);
+                    size.height += placed.height;
+                }
+                size
             }
             Program::Skips => {
                 let mut at = 0.0;
@@ -451,7 +463,12 @@ pub fn random_node(
             node.picture = Size::new(side, side);
         }
         NodeKind::Custom => {
-            node.program = rng.pick(&[Program::Masonry, Program::Overlap, Program::Skips]);
+            node.program = rng.pick(&[
+                Program::Masonry,
+                Program::Overlap,
+                Program::Skips,
+                Program::Stack,
+            ]);
         }
         _ => {}
     }

@@ -28,6 +28,7 @@
 #![forbid(unsafe_code)]
 
 mod arrange;
+mod child;
 mod custom;
 mod flex;
 mod grid;

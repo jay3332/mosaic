@@ -3,12 +3,10 @@
 use mosaic_abi::{Align, Extent};
 
 use crate::{
-    Layout, LayoutStyle, NodeCache, Rect, SLACK, Tracks, Tree, Widths,
-    tree::Flags,
-    wants::{
-        Main, Place, Tall, contribution, cross_width, frame_x, frame_y, least_in_cell, own_height,
-        place_y, sideways, wants,
-    },
+    Layout, LayoutStyle, Rect, SLACK, Tracks, Tree, Widths,
+    child::{Child, inside},
+    tree::{Flags, length},
+    wants::{Main, Place, Tall},
 };
 
 /// A column or a row.
@@ -115,13 +113,8 @@ impl<I: Copy + Eq> Layout<I> {
         self.taken.clear();
         self.taken.resize(columns, 0);
         let (mut row, mut column) = (0u32, 0usize);
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if cache.has(Flags::LAYER) {
-                continue;
-            }
-            let style = tree.style(child);
-            let wide = columns_covered(style, tracks, columns);
+        for child in inside(tree, id) {
+            let wide = columns_covered(child.style(), tracks, columns);
             loop {
                 if column + wide > columns {
                     column = 0;
@@ -136,16 +129,23 @@ impl<I: Copy + Eq> Layout<I> {
                     None => break,
                 }
             }
-            cache.column.set(column as u16);
-            cache.row.set(row);
-            let bottom = row + u32::from(style.row_span.max(1));
+            child.cache.column.set(column as u16);
+            child.cache.row.set(row);
+            let bottom = row + u32::from(child.style().row_span.max(1));
             self.taken[column..column + wide].fill(bottom);
             column += wide;
         }
     }
 
-    /// Sizes the columns for a content width, or for content alone, in which case `fr` columns are as narrow as content allows.
-    pub(crate) fn size_columns<T: Tree<Id = I>>(&mut self, tree: &T, id: I, space: Option<f32>) {
+    /// Sizes the columns for a content width, or for content alone, in which case `fr` columns are as narrow as content allows. Unless they
+    /// are in the right cells already, `fill` puts the children there.
+    pub(crate) fn size_columns<T: Tree<Id = I>>(
+        &mut self,
+        tree: &T,
+        id: I,
+        space: Option<f32>,
+        fill: bool,
+    ) {
         let style = tree.style(id);
         let gap = style.gap();
         let shared = Track {
@@ -158,7 +158,7 @@ impl<I: Copy + Eq> Layout<I> {
             Tracks::Fit(least) => {
                 // Content alone doesn't say how many fit: one.
                 let count = space.map_or(1.0, |space| {
-                    let least = least.max(1.0).min(space.max(1.0));
+                    let least = length(*least).max(1.0).min(space.max(1.0));
                     ((space + gap + SLACK) / (least + gap)).floor()
                 });
                 self.tracks
@@ -167,11 +167,11 @@ impl<I: Copy + Eq> Layout<I> {
             Tracks::List(list) => {
                 self.tracks.extend(list.iter().map(|e| match e {
                     Extent::Px(v) => Track {
-                        size: v.max(0.0),
+                        size: length(*v),
                         ..Track::default()
                     },
                     Extent::Fill(w) => Track {
-                        weight: w.max(0.0),
+                        weight: length(*w),
                         ..Track::default()
                     },
                     _ => Track {
@@ -185,32 +185,28 @@ impl<I: Copy + Eq> Layout<I> {
             }
         }
         let count = self.tracks.len();
-        self.fill_cells(tree, id, count);
+        if fill {
+            self.fill_cells(tree, id, count);
+        }
 
         if self.tracks.iter().any(|t| t.hugs) {
             self.spanning.clear();
-            for &child in tree.children(id) {
-                let cache = tree.cache(child);
-                if cache.has(Flags::LAYER) {
-                    continue;
-                }
-                let child_style = tree.style(child);
-                let first = usize::from(cache.column.get());
-                let count = columns_covered(child_style, &style.columns, count);
+            for child in inside(tree, id) {
+                let first = usize::from(child.cache.column.get());
+                let count = columns_covered(child.style(), &style.columns, count);
                 let covered = &mut self.tracks[first..first + count];
                 // Columns that share space give way, so what covers one never widens the others.
                 if covered.iter().any(|t| t.weight > 0.0) || !covered.iter().any(|t| t.hugs) {
                     continue;
                 }
-                let wants = wants(child_style, cache, Main::Cell);
-                let Widths { natural, least } = contribution(child_style, cache, wants);
+                let Widths { natural, least } = child.contribution();
                 if let [track] = covered {
                     track.size = track.size.max(natural);
                     track.settled = true;
                 } else {
-                    let given = match wants.x {
+                    let given = match child.wants.x() {
                         Extent::Px(_) => least,
-                        _ => child_style.min_width.max(frame_x(child_style, cache)),
+                        _ => child.limits_x().0.max(child.frame_x()),
                     };
                     self.spanning.push(Spanning {
                         first,
@@ -234,30 +230,30 @@ impl<I: Copy + Eq> Layout<I> {
 
     /// Natural and least width of a grid's content.
     pub(crate) fn grid_content<T: Tree<Id = I>>(&mut self, tree: &T, id: I) -> Widths {
-        self.size_columns(tree, id, None);
+        for &id in tree.children(id) {
+            let cache = tree.cache(id);
+            if !cache.has(Flags::LAYER) {
+                Child::new(tree, id, Main::Cell).adopt();
+            }
+        }
+        self.size_columns(tree, id, None, true);
         let style = tree.style(id);
         let gap = style.gap();
         let fit = matches!(style.columns, Tracks::Fit(_));
         let mut least = extent_of(&self.tracks, gap);
         // Width of `1fr` with which every child that touches such a column has its natural width.
         let mut unit = 0.0f32;
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if cache.has(Flags::LAYER) {
-                continue;
-            }
-            let child_style = tree.style(child);
-            let first = usize::from(cache.column.get());
-            let count = columns_covered(child_style, &style.columns, self.tracks.len());
+        for child in inside(tree, id) {
+            let first = usize::from(child.cache.column.get());
+            let count = columns_covered(child.style(), &style.columns, self.tracks.len());
             let covered = &self.tracks[first..first + count];
             let weight: f32 = covered.iter().map(|t| t.weight).sum();
             if weight > 0.0 {
-                let wants = wants(child_style, cache, Main::Cell);
-                let widths = contribution(child_style, cache, wants);
+                let widths = child.contribution();
                 let missing = widths.natural - extent_of(covered, gap);
                 unit = unit.max(missing / weight.max(1.0));
                 if fit {
-                    least = least.max(least_in_cell(child_style, cache, wants, widths));
+                    least = least.max(child.least_in_cell(widths));
                 }
             }
         }
@@ -270,22 +266,15 @@ impl<I: Copy + Eq> Layout<I> {
 
     /// Gives the children of a grid their widths.
     pub(crate) fn spread_columns<T: Tree<Id = I>>(&mut self, tree: &T, id: I, space: f32) {
-        self.size_columns(tree, id, Some(space));
+        self.size_columns(tree, id, Some(space), true);
         let style = tree.style(id);
         let align = style.align.unwrap_or(Align::Stretch);
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if cache.has(Flags::LAYER) {
-                continue;
-            }
-            let child_style = tree.style(child);
-            let first = usize::from(cache.column.get());
-            let count = columns_covered(child_style, &style.columns, self.tracks.len());
+        for child in inside(tree, id) {
+            let first = usize::from(child.cache.column.get());
+            let count = columns_covered(child.style(), &style.columns, self.tracks.len());
             let cell = extent_of(&self.tracks[first..first + count], style.gap());
-            let stretch = sideways(child_style.align_self.unwrap_or(align)) == Place::Stretch;
-            let wants = wants(child_style, cache, Main::Cell);
-            let width = cross_width(child_style, cache, wants, cell, stretch);
-            self.give_width(child, cache, width);
+            let width = child.cross_width(cell, child.place_x(align) == Place::Stretch);
+            self.give_width(tree, &child, width);
         }
     }
 
@@ -293,22 +282,14 @@ impl<I: Copy + Eq> Layout<I> {
     pub(crate) fn size_rows<T: Tree<Id = I>>(&mut self, tree: &T, id: I) {
         let style = tree.style(id);
         let align = style.align.unwrap_or(Align::Stretch);
-        let rows = tree
-            .children(id)
-            .iter()
-            .filter(|&&c| !tree.cache(c).has(Flags::LAYER))
-            .map(|&c| tree.cache(c).row.get() as usize + usize::from(tree.style(c).row_span.max(1)))
-            .max()
-            .unwrap_or(0);
-        // Finding baselines places what is inside those children, which may size other tracks meanwhile.
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            let child_style = tree.style(child);
-            let wants = wants(child_style, cache, Main::Cell);
-            if !cache.has(Flags::LAYER)
-                && place_y(align, child_style, cache, wants) == Place::Baseline
-            {
-                self.settled_baseline(tree, child, child_style, cache, wants);
+        let mut rows = 0;
+        for child in inside(tree, id) {
+            let bottom =
+                child.cache.row.get() as usize + usize::from(child.style().row_span.max(1));
+            rows = rows.max(bottom);
+            // Finding baselines places what is inside those children, which may size other tracks meanwhile.
+            if child.place_y(align) == Place::Baseline {
+                self.settled_baseline(tree, &child);
             }
         }
         self.tracks.clear();
@@ -324,38 +305,26 @@ impl<I: Copy + Eq> Layout<I> {
         // Below any real distance: a baseline can be above the view it belongs to.
         self.ascents.resize(rows, f32::NEG_INFINITY);
         // Views that line up need the longest distance above the baseline before anything else.
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if cache.has(Flags::LAYER) {
-                continue;
-            }
-            let child_style = tree.style(child);
-            let wants = wants(child_style, cache, Main::Cell);
-            if place_y(align, child_style, cache, wants) == Place::Baseline {
-                let baseline = self.baseline_of(tree, child);
-                let ascent = &mut self.ascents[cache.row.get() as usize];
+        for child in inside(tree, id) {
+            if child.place_y(align) == Place::Baseline {
+                let baseline = self.baseline_of(tree, child.id);
+                let ascent = &mut self.ascents[child.cache.row.get() as usize];
                 *ascent = ascent.max(baseline);
             }
         }
-        for &child in tree.children(id) {
-            let cache = tree.cache(child);
-            if cache.has(Flags::LAYER) {
-                continue;
-            }
-            let child_style = tree.style(child);
-            let wants = wants(child_style, cache, Main::Cell);
-            let first = cache.row.get() as usize;
-            let count = usize::from(child_style.row_span.max(1));
-            let shift = self.shift_to_baseline(tree, child, align);
-            let need = own_height(child_style, cache, wants) + shift;
+        for child in inside(tree, id) {
+            let first = child.cache.row.get() as usize;
+            let count = usize::from(child.style().row_span.max(1));
+            let shift = self.shift_to_baseline(tree, &child, align);
+            let need = child.own_height() + shift;
             if count == 1 {
                 let track = &mut self.tracks[first];
                 track.size = track.size.max(need);
                 track.settled = true;
             } else {
-                let given = match wants.y {
+                let given = match child.wants.y() {
                     Tall::Px(_) => need,
-                    _ => child_style.min_height.max(frame_y(child_style, cache)) + shift,
+                    _ => child.limits_y().0.max(child.frame_y()) + shift,
                 };
                 self.spanning.push(Spanning {
                     first,
@@ -381,14 +350,11 @@ impl<I: Copy + Eq> Layout<I> {
     pub(crate) fn shift_to_baseline<T: Tree<Id = I>>(
         &mut self,
         tree: &T,
-        child: I,
+        child: &Child<'_, T>,
         align: Align,
     ) -> f32 {
-        let cache = tree.cache(child);
-        let style = tree.style(child);
-        let wants = wants(style, cache, Main::Cell);
-        if place_y(align, style, cache, wants) == Place::Baseline {
-            self.ascents[cache.row.get() as usize] - self.baseline_of(tree, child)
+        if child.place_y(align) == Place::Baseline {
+            self.ascents[child.cache.row.get() as usize] - self.baseline_of(tree, child.id)
         } else {
             0.0
         }
@@ -407,17 +373,16 @@ impl<I: Copy + Eq> Layout<I> {
     }
 
     /// The cell of a child, relative to the content box. Needs `rows` and, in `tracks`, the columns.
-    pub(crate) fn cell_of(
+    pub(crate) fn cell_of<T: Tree<Id = I>>(
         &self,
-        child: &LayoutStyle,
-        cache: &NodeCache,
+        child: &Child<'_, T>,
         grid: &LayoutStyle,
     ) -> Rect {
-        let first = usize::from(cache.column.get());
-        let count = columns_covered(child, &grid.columns, self.tracks.len());
+        let first = usize::from(child.cache.column.get());
+        let count = columns_covered(child.style(), &grid.columns, self.tracks.len());
         let columns = &self.tracks[first..first + count];
-        let first = cache.row.get() as usize;
-        let rows = &self.rows[first..first + usize::from(child.row_span.max(1))];
+        let first = child.cache.row.get() as usize;
+        let rows = &self.rows[first..first + usize::from(child.style().row_span.max(1))];
         Rect::new(
             columns[0].offset,
             rows[0].offset,

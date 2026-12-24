@@ -1,0 +1,841 @@
+//! The rules of section 10 of the language reference, one small tree at a time, with boxes worked out by hand.
+
+use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind};
+use mosaic_layout::{Edges, Layout, LayoutStyle, Size, TEXT_INPUT_WIDTH, Tracks};
+
+mod common;
+use common::{Arena, Program};
+use mosaic_abi::NodeKind::*;
+
+const AUTO: Extent = Extent::Auto;
+const HUG: Extent = Extent::Hug;
+const FILL: Extent = Extent::Fill(1.0);
+
+fn px(v: f32) -> Extent {
+    Extent::Px(v)
+}
+
+fn part(v: f32) -> Extent {
+    Extent::Ratio(v)
+}
+
+fn sized(width: Extent, height: Extent) -> LayoutStyle {
+    LayoutStyle {
+        width,
+        height,
+        ..LayoutStyle::default()
+    }
+}
+
+fn plain() -> LayoutStyle {
+    LayoutStyle::default()
+}
+
+/// A tree of one container that is `width` by `height`.
+struct Scene {
+    arena: Arena,
+    top: u32,
+}
+
+impl Scene {
+    fn new(kind: NodeKind, width: f32, height: f32, style: LayoutStyle) -> Self {
+        let mut arena = Arena::default();
+        let top = arena.add(
+            None,
+            kind,
+            LayoutStyle {
+                width: px(width),
+                height: px(height),
+                ..style
+            },
+        );
+        Self { arena, top }
+    }
+    /// Its height hugs.
+    fn hugging(kind: NodeKind, width: f32, style: LayoutStyle) -> Self {
+        let mut scene = Self::new(kind, width, 0.0, style);
+        scene.arena.style_mut(0).height = HUG;
+        scene
+    }
+    fn add(&mut self, kind: NodeKind, style: LayoutStyle) -> u32 {
+        self.arena.add(Some(self.top), kind, style)
+    }
+    /// A canvas of a fixed size: the simplest thing with one.
+    fn block(&mut self, width: f32, height: f32) -> u32 {
+        self.add(Canvas, sized(px(width), px(height)))
+    }
+    fn text(&mut self, widths: &[f32]) -> u32 {
+        self.arena.text(self.top, widths)
+    }
+    fn picture(&mut self, kind: NodeKind, style: LayoutStyle, width: f32, height: f32) -> u32 {
+        let id = self.add(kind, style);
+        self.arena.nodes[id as usize].picture = Size::new(width, height);
+        id
+    }
+    fn run(&self) -> Vec<[f32; 4]> {
+        self.run_in(false)
+    }
+    fn run_in(&self, rtl: bool) -> Vec<[f32; 4]> {
+        let arena = self.arena.fresh();
+        arena.layout(self.top, Size::new(1000.0, 1000.0), rtl);
+        (0..arena.nodes.len() as u32)
+            .map(|id| {
+                let r = arena.rect(id);
+                [r.x, r.y, r.width, r.height]
+            })
+            .collect()
+    }
+}
+
+/// Boxes of the children of a container, given as `[x, width]` of a row and so on.
+fn along_x(boxes: &[[f32; 4]]) -> Vec<[f32; 2]> {
+    boxes[1..].iter().map(|b| [b[0], b[2]]).collect()
+}
+
+fn along_y(boxes: &[[f32; 4]]) -> Vec<[f32; 2]> {
+    boxes[1..].iter().map(|b| [b[1], b[3]]).collect()
+}
+
+#[test]
+fn row_shares_free_space_by_weight() {
+    let mut row = Scene::new(
+        Row,
+        400.0,
+        100.0,
+        LayoutStyle {
+            gap: 10.0,
+            ..plain()
+        },
+    );
+    row.block(50.0, 10.0);
+    row.add(Canvas, sized(FILL, px(10.0)));
+    row.add(Canvas, sized(Extent::Fill(3.0), px(10.0)));
+    row.text(&[30.0]);
+    let boxes = row.run();
+    // 400 - 3 gaps - 50 - 30 = 290
+    assert_eq!(
+        along_x(&boxes),
+        [[0.0, 50.0], [60.0, 72.5], [142.5, 217.5], [370.0, 30.0]]
+    );
+    // In the middle by default.
+    assert_eq!(boxes[1][1], 45.0);
+    assert_eq!(boxes[4][1..], [42.0, 30.0, 16.0]);
+}
+
+#[test]
+fn fill_freezes_at_limits_and_shares_again() {
+    let mut row = Scene::new(Row, 300.0, 10.0, plain());
+    let first = row.add(Canvas, sized(FILL, AUTO));
+    row.arena.style_mut(first).max_width = 20.0;
+    let second = row.add(Canvas, sized(FILL, AUTO));
+    row.arena.style_mut(second).min_width = 200.0;
+    row.add(Canvas, sized(FILL, AUTO));
+    row.add(Canvas, sized(FILL, AUTO));
+    let widths: Vec<f32> = along_x(&row.run()).iter().map(|b| b[1]).collect();
+    assert_eq!(widths, [20.0, 200.0, 40.0, 40.0]);
+}
+
+#[test]
+fn weights_below_one_leave_space_free() {
+    let mut row = Scene::new(Row, 200.0, 10.0, plain());
+    row.add(Canvas, sized(Extent::Fill(0.25), AUTO));
+    row.add(Canvas, sized(Extent::Fill(0.5), AUTO));
+    assert_eq!(along_x(&row.run()), [[0.0, 50.0], [50.0, 100.0]]);
+}
+
+#[test]
+fn row_shrinks_text_in_proportion_and_nothing_else() {
+    let mut row = Scene::new(Row, 200.0, 100.0, plain());
+    row.block(100.0, 10.0);
+    // Natural widths 164 and 64: 128 too much, so they lose 92 and 36, and both keep their longest word.
+    row.text(&[40.0, 40.0, 40.0, 32.0]);
+    row.text(&[20.0, 20.0, 16.0]);
+    let boxes = row.run();
+    let widths: Vec<f32> = along_x(&boxes).iter().map(|b| b[1]).collect();
+    assert_eq!(widths[0], 100.0);
+    assert!(
+        (widths[1] - 164.0 * 100.0 / 228.0).abs() < 1e-3,
+        "{widths:?}"
+    );
+    assert!(
+        (widths[2] - 64.0 * 100.0 / 228.0).abs() < 1e-3,
+        "{widths:?}"
+    );
+    // One word per line, then two and one.
+    assert_eq!(boxes[2][3], 64.0);
+    assert_eq!(boxes[3][3], 48.0);
+}
+
+#[test]
+fn row_overflows_at_the_end() {
+    for justify in [
+        Justify::Start,
+        Justify::Center,
+        Justify::End,
+        Justify::Evenly,
+    ] {
+        let mut row = Scene::new(Row, 100.0, 10.0, LayoutStyle { justify, ..plain() });
+        row.block(80.0, 10.0);
+        row.text(&[50.0]);
+        assert_eq!(along_x(&row.run()), [[0.0, 80.0], [80.0, 50.0]]);
+        // From right to left, the end is on the left.
+        assert_eq!(along_x(&row.run_in(true)), [[20.0, 80.0], [-30.0, 50.0]]);
+    }
+}
+
+#[test]
+fn min_width_replaces_the_longest_word() {
+    let mut row = Scene::new(Row, 100.0, 100.0, plain());
+    row.block(80.0, 10.0);
+    let text = row.text(&[50.0, 50.0]);
+    assert_eq!(along_x(&row.run())[1], [80.0, 50.0]);
+    row.arena.style_mut(text).min_width = 0.0;
+    assert_eq!(along_x(&row.run())[1], [80.0, 20.0]);
+    row.arena.style_mut(text).min_width = 70.0;
+    row.arena.style_mut(text).max_width = 60.0;
+    // A minimum beats a maximum.
+    assert_eq!(along_x(&row.run())[1], [80.0, 70.0]);
+}
+
+#[test]
+fn justify_places_what_is_left() {
+    let places = |justify| {
+        let mut row = Scene::new(Row, 100.0, 10.0, LayoutStyle { justify, ..plain() });
+        for _ in 0..2 {
+            row.block(20.0, 10.0);
+        }
+        let boxes = row.run();
+        [boxes[1][0], boxes[2][0]]
+    };
+    assert_eq!(places(Justify::Start), [0.0, 20.0]);
+    assert_eq!(places(Justify::Center), [30.0, 50.0]);
+    assert_eq!(places(Justify::End), [60.0, 80.0]);
+    assert_eq!(places(Justify::Between), [0.0, 80.0]);
+    assert_eq!(places(Justify::Around), [15.0, 65.0]);
+    assert_eq!(places(Justify::Evenly), [20.0, 60.0]);
+}
+
+#[test]
+fn align_places_across_the_row() {
+    let place = |align| {
+        let mut row = Scene::new(
+            Row,
+            100.0,
+            50.0,
+            LayoutStyle {
+                align: Some(align),
+                ..plain()
+            },
+        );
+        row.add(Box, sized(px(10.0), AUTO));
+        row.text(&[20.0]);
+        row.block(10.0, 80.0);
+        along_y(&row.run())
+    };
+    assert_eq!(place(Align::Start), [[0.0, 0.0], [0.0, 16.0], [0.0, 80.0]]);
+    // What doesn't fit across sticks out on both sides.
+    assert_eq!(
+        place(Align::Center),
+        [[25.0, 0.0], [17.0, 16.0], [-15.0, 80.0]]
+    );
+    assert_eq!(
+        place(Align::End),
+        [[50.0, 0.0], [34.0, 16.0], [-30.0, 80.0]]
+    );
+    // A fixed height is not stretched.
+    assert_eq!(
+        place(Align::Stretch),
+        [[0.0, 50.0], [0.0, 50.0], [0.0, 80.0]]
+    );
+}
+
+#[test]
+fn hug_is_never_stretched() {
+    let mut column = Scene::hugging(Column, 100.0, plain());
+    column.text(&[20.0]);
+    let hugs = column.text(&[20.0]);
+    column.arena.style_mut(hugs).width = HUG;
+    assert_eq!(along_x(&column.run()), [[0.0, 100.0], [0.0, 20.0]]);
+}
+
+#[test]
+fn baselines_line_up() {
+    let style = LayoutStyle {
+        align: Some(Align::Baseline),
+        ..plain()
+    };
+    let mut row = Scene::hugging(Row, 200.0, style);
+    row.text(&[20.0]);
+    let large = row.text(&[20.0]);
+    row.arena.nodes[large as usize].words.height = 40.0;
+    row.arena.nodes[large as usize].words.ascent = 30.0;
+    // The baseline of a container is that of its first child, and of something without text its bottom edge.
+    let padded = row.add(
+        Box,
+        LayoutStyle {
+            pad: Edges::all(5.0),
+            ..plain()
+        },
+    );
+    row.arena.text(padded, &[20.0]);
+    row.block(10.0, 25.0);
+    let boxes = row.run();
+    let tops: Vec<f32> = [1, 2, 3, 5].iter().map(|&i| boxes[i][1]).collect();
+    assert_eq!(tops, [18.0, 0.0, 13.0, 5.0]);
+    assert_eq!(boxes[0][3], 40.0);
+}
+
+#[test]
+fn text_height_follows_from_its_width() {
+    let mut column = Scene::hugging(
+        Column,
+        100.0,
+        LayoutStyle {
+            gap: 3.0,
+            ..plain()
+        },
+    );
+    let row = column.add(Row, plain());
+    column
+        .arena
+        .add(Some(row), Canvas, sized(px(40.0), px(10.0)));
+    let text = column.arena.text(row, &[25.0, 25.0, 25.0]);
+    column.text(&[90.0]);
+    let boxes = column.run();
+    // 60 px: two words on the first line.
+    assert_eq!(boxes[text as usize], [40.0, 0.0, 60.0, 32.0]);
+    assert_eq!(boxes[row as usize], [0.0, 0.0, 100.0, 32.0]);
+    assert_eq!(boxes[4], [0.0, 35.0, 100.0, 16.0]);
+    assert_eq!(boxes[0][3], 51.0);
+}
+
+#[test]
+fn size_includes_padding_and_border() {
+    let style = LayoutStyle {
+        pad: Edges {
+            top: 1.0,
+            end: 2.0,
+            bottom: 3.0,
+            start: 4.0,
+        },
+        border: Edges::all(10.0),
+        ..plain()
+    };
+    let mut column = Scene::hugging(Column, 100.0, style.clone());
+    column.block(5.0, 5.0);
+    column.text(&[1.0]);
+    assert_eq!(
+        column.run(),
+        [
+            [0.0, 0.0, 100.0, 45.0],
+            [14.0, 11.0, 5.0, 5.0],
+            [14.0, 16.0, 74.0, 16.0],
+        ]
+    );
+    assert_eq!(
+        column.run_in(true)[1..],
+        [[81.0, 11.0, 5.0, 5.0], [12.0, 16.0, 74.0, 16.0]]
+    );
+    // It is never smaller than those.
+    let mut small = Scene::new(Box, 3.0, 3.0, style);
+    small.text(&[1.0]);
+    assert_eq!(small.run()[0], [0.0, 0.0, 26.0, 24.0]);
+}
+
+#[test]
+fn an_auto_container_fills_when_something_inside_does() {
+    let mut column = Scene::new(
+        Column,
+        300.0,
+        200.0,
+        LayoutStyle {
+            align: Some(Align::Start),
+            ..plain()
+        },
+    );
+    let spans = column.add(Row, plain());
+    column.arena.text(spans, &[30.0]);
+    column.arena.add(Some(spans), Canvas, sized(FILL, FILL));
+    let hugs = column.add(Row, plain());
+    column.arena.text(hugs, &[30.0]);
+    let asked = column.add(Row, sized(HUG, AUTO));
+    column.arena.add(Some(asked), Canvas, sized(FILL, px(5.0)));
+    let boxes = column.run();
+    // It fills the height too, because the spacer does.
+    assert_eq!(boxes[spans as usize], [0.0, 0.0, 300.0, 179.0]);
+    assert_eq!(boxes[hugs as usize], [0.0, 179.0, 30.0, 16.0]);
+    assert_eq!(boxes[asked as usize], [0.0, 195.0, 0.0, 5.0]);
+}
+
+#[test]
+fn filling_stops_at_a_scroll_on_that_axis() {
+    for (axis, width) in [(Axis::Vertical, 300.0), (Axis::Horizontal, 0.0)] {
+        let mut column = Scene::new(
+            Column,
+            300.0,
+            200.0,
+            LayoutStyle {
+                align: Some(Align::Start),
+                ..plain()
+            },
+        );
+        let scroll = column.add(Scroll, LayoutStyle { axis, ..plain() });
+        column.arena.add(Some(scroll), Canvas, sized(FILL, px(5.0)));
+        assert_eq!(column.run()[scroll as usize][2], width, "{axis:?}");
+    }
+}
+
+#[test]
+fn percentages() {
+    let mut column = Scene::new(
+        Column,
+        200.0,
+        100.0,
+        LayoutStyle {
+            pad: Edges::all(10.0),
+            ..plain()
+        },
+    );
+    let half = column.add(Row, sized(part(0.5), part(0.5)));
+    column
+        .arena
+        .add(Some(half), Canvas, sized(part(0.5), part(0.5)));
+    let boxes = column.run();
+    assert_eq!(boxes[1], [10.0, 10.0, 90.0, 40.0]);
+    assert_eq!(boxes[2], [0.0, 10.0, 45.0, 20.0]);
+}
+
+#[test]
+fn a_part_of_a_height_that_hugs_is_auto() {
+    for (height, half_height) in [(HUG, 16.0), (px(100.0), 8.0)] {
+        let mut scene = Scene::new(Row, 200.0, 200.0, plain());
+        let column = scene.add(Column, sized(AUTO, height));
+        let row = scene.arena.add(Some(column), Row, plain());
+        let half = scene.arena.add(Some(row), Row, sized(AUTO, part(0.5)));
+        scene.arena.text(half, &[10.0]);
+        // A column with a height of its own gives one to its children: here the 16 px of the text.
+        let boxes = scene.run();
+        assert_eq!(boxes[row as usize][3], 16.0);
+        assert_eq!(boxes[half as usize][3], half_height);
+    }
+}
+
+#[test]
+fn a_percentage_counts_as_content_while_a_parent_hugs() {
+    let mut column = Scene::hugging(Column, 200.0, plain());
+    let hugs = column.add(Column, sized(HUG, AUTO));
+    let text = column.arena.text(hugs, &[60.0]);
+    column.arena.style_mut(text).width = part(0.5);
+    let boxes = column.run();
+    // The parent is as wide as the text would be, and the text half of that.
+    assert_eq!(boxes[hugs as usize][2], 60.0);
+    assert_eq!(boxes[text as usize][2], 30.0);
+}
+
+#[test]
+fn only_scrolls_and_what_holds_them_shrink_in_a_column() {
+    let mut column = Scene::new(Column, 100.0, 100.0, plain());
+    let list = column.add(Column, plain());
+    let title = column.arena.text(list, &[10.0]);
+    let scroll = column.arena.add(Some(list), Scroll, plain());
+    let long = column
+        .arena
+        .add(Some(scroll), Canvas, sized(AUTO, px(500.0)));
+    let after = column.text(&[10.0]);
+    column.arena.nodes[after as usize].words.height = 30.0;
+    let boxes = column.run();
+    assert_eq!(boxes[title as usize][3], 16.0);
+    assert_eq!(boxes[scroll as usize], [0.0, 16.0, 100.0, 54.0]);
+    assert_eq!(boxes[long as usize], [0.0, 0.0, 100.0, 500.0]);
+    assert_eq!(boxes[after as usize], [0.0, 70.0, 100.0, 30.0]);
+}
+
+#[test]
+fn scrolls_give_unlimited_space() {
+    let style = |axis| LayoutStyle {
+        axis,
+        pad: Edges::all(5.0),
+        gap: 2.0,
+        ..plain()
+    };
+    let scene = |axis| {
+        let mut scroll = Scene::new(Scroll, 100.0, 50.0, style(axis));
+        let words = [80.0; 3];
+        scroll.text(&words);
+        scroll.add(Canvas, sized(AUTO, px(10.0)));
+        scroll.add(Canvas, sized(FILL, px(100.0)));
+        scroll.run()[1..].to_vec()
+    };
+    assert_eq!(
+        scene(Axis::Vertical),
+        [
+            [5.0, 5.0, 90.0, 48.0],
+            [5.0, 55.0, 90.0, 10.0],
+            [5.0, 67.0, 90.0, 100.0],
+        ]
+    );
+    assert_eq!(
+        scene(Axis::Horizontal),
+        [
+            [5.0, 5.0, 248.0, 40.0],
+            [255.0, 5.0, 0.0, 10.0],
+            [257.0, 5.0, 0.0, 100.0],
+        ]
+    );
+    assert_eq!(
+        scene(Axis::Both),
+        [
+            [5.0, 5.0, 248.0, 16.0],
+            [5.0, 23.0, 90.0, 10.0],
+            [5.0, 35.0, 90.0, 100.0],
+        ]
+    );
+}
+
+#[test]
+fn a_box_puts_everything_in_one_place() {
+    let place = |align| {
+        let mut stack = Scene::new(
+            Box,
+            100.0,
+            60.0,
+            LayoutStyle {
+                align: Some(align),
+                ..plain()
+            },
+        );
+        stack.block(20.0, 10.0);
+        stack.run()[1]
+    };
+    assert_eq!(place(Align::TopStart), [0.0, 0.0, 20.0, 10.0]);
+    assert_eq!(place(Align::Top), [40.0, 0.0, 20.0, 10.0]);
+    assert_eq!(place(Align::TopEnd), [80.0, 0.0, 20.0, 10.0]);
+    assert_eq!(place(Align::Center), [40.0, 25.0, 20.0, 10.0]);
+    assert_eq!(place(Align::BottomStart), [0.0, 50.0, 20.0, 10.0]);
+    assert_eq!(place(Align::Bottom), [40.0, 50.0, 20.0, 10.0]);
+    assert_eq!(place(Align::BottomEnd), [80.0, 50.0, 20.0, 10.0]);
+    assert_eq!(place(Align::Start), [0.0, 25.0, 20.0, 10.0]);
+    assert_eq!(place(Align::End), [80.0, 25.0, 20.0, 10.0]);
+
+    // It hugs the largest child on each axis, and the others get that space.
+    let mut column = Scene::hugging(
+        Column,
+        200.0,
+        LayoutStyle {
+            align: Some(Align::Start),
+            ..plain()
+        },
+    );
+    let stack = column.add(Box, plain());
+    column
+        .arena
+        .add(Some(stack), Canvas, sized(px(50.0), px(10.0)));
+    column
+        .arena
+        .add(Some(stack), Canvas, sized(px(10.0), px(40.0)));
+    column.arena.add(Some(stack), Canvas, plain());
+    let boxes = column.run();
+    assert_eq!(boxes[stack as usize], [0.0, 0.0, 50.0, 40.0]);
+    assert_eq!(boxes[4], [0.0, 0.0, 50.0, 40.0]);
+}
+
+#[test]
+fn grid_columns() {
+    let run = |columns: Tracks, width: f32| {
+        let style = LayoutStyle {
+            columns,
+            gap: 10.0,
+            line_gap: 4.0,
+            ..plain()
+        };
+        let mut grid = Scene::hugging(Grid, width, style);
+        for word in [30.0, 40.0, 50.0] {
+            grid.text(&[word]);
+        }
+        grid.run()[1..].to_vec()
+    };
+    let list = |e: &[Extent]| Tracks::List(e.into());
+    assert_eq!(
+        run(Tracks::Count(2), 210.0),
+        [
+            [0.0, 0.0, 100.0, 16.0],
+            [110.0, 0.0, 100.0, 16.0],
+            [0.0, 20.0, 100.0, 16.0],
+        ]
+    );
+    // Three of 60 fit into 200 with gaps of 10, but not four.
+    assert_eq!(
+        run(Tracks::Fit(60.0), 200.0),
+        [
+            [0.0, 0.0, 60.0, 16.0],
+            [70.0, 0.0, 60.0, 16.0],
+            [140.0, 0.0, 60.0, 16.0],
+        ]
+    );
+    // Always at least one, however narrow.
+    assert_eq!(run(Tracks::Fit(60.0), 30.0)[1], [0.0, 20.0, 30.0, 16.0]);
+    assert_eq!(
+        run(
+            list(&[px(20.0), HUG, Extent::Fill(1.0), Extent::Fill(3.0)]),
+            210.0
+        ),
+        [
+            [0.0, 0.0, 20.0, 16.0],
+            [30.0, 0.0, 40.0, 16.0],
+            [80.0, 0.0, 30.0, 16.0],
+        ]
+    );
+}
+
+#[test]
+fn grid_spans_and_rows() {
+    let style = LayoutStyle {
+        columns: Tracks::Count(3),
+        ..plain()
+    };
+    let mut grid = Scene::hugging(Grid, 90.0, style);
+    let tall = grid.add(
+        Canvas,
+        LayoutStyle {
+            row_span: 2,
+            min_height: 50.0,
+            ..plain()
+        },
+    );
+    let wide = grid.add(
+        Canvas,
+        LayoutStyle {
+            column_span: 2,
+            min_height: 10.0,
+            ..plain()
+        },
+    );
+    let next = grid.text(&[10.0]);
+    // Doesn't fit after `next`, so it starts a new row. More columns than there are is all of them.
+    let whole = grid.add(
+        Canvas,
+        LayoutStyle {
+            column_span: 9,
+            min_height: 7.0,
+            ..plain()
+        },
+    );
+    let boxes = grid.run();
+    // The rows need 10 and 16, and the tall one 24 more.
+    assert_eq!(boxes[tall as usize], [0.0, 0.0, 30.0, 50.0]);
+    assert_eq!(boxes[wide as usize], [30.0, 0.0, 60.0, 22.0]);
+    assert_eq!(boxes[next as usize], [30.0, 22.0, 30.0, 28.0]);
+    assert_eq!(boxes[whole as usize], [0.0, 50.0, 90.0, 7.0]);
+
+    // Rows take what is left over only when they stretch.
+    grid.arena.style_mut(0).height = px(77.0);
+    assert!((grid.run()[whole as usize][1] - (50.0 + 40.0 / 3.0)).abs() < 1e-3);
+    grid.arena.style_mut(0).align = Some(Align::Start);
+    assert_eq!(grid.run()[whole as usize][1], 50.0);
+}
+
+#[test]
+fn flow_wraps() {
+    let style = LayoutStyle {
+        gap: 10.0,
+        line_gap: 4.0,
+        justify: Justify::End,
+        ..plain()
+    };
+    let mut flow = Scene::hugging(Flow, 100.0, style);
+    flow.block(40.0, 10.0);
+    flow.block(50.0, 20.0);
+    flow.block(45.0, 10.0);
+    flow.block(200.0, 10.0);
+    let boxes = flow.run();
+    assert_eq!(
+        boxes,
+        [
+            [0.0, 0.0, 100.0, 48.0],
+            [0.0, 5.0, 40.0, 10.0],
+            [50.0, 0.0, 50.0, 20.0],
+            [55.0, 24.0, 45.0, 10.0],
+            [0.0, 38.0, 200.0, 10.0],
+        ]
+    );
+    let mirrored: Vec<f32> = flow.run_in(true)[1..].iter().map(|b| b[0]).collect();
+    assert_eq!(mirrored, [60.0, 0.0, 0.0, -100.0]);
+}
+
+#[test]
+fn pictures_keep_their_ratio() {
+    let start = LayoutStyle {
+        align: Some(Align::Start),
+        ..plain()
+    };
+    let mut column = Scene::new(Column, 100.0, 400.0, start);
+    let natural = column.picture(Image, plain(), 80.0, 40.0);
+    let limited = column.picture(Image, plain(), 200.0, 40.0);
+    let narrow = column.picture(Image, sized(px(20.0), AUTO), 80.0, 40.0);
+    let low = column.picture(Image, sized(AUTO, px(10.0)), 80.0, 40.0);
+    let square = LayoutStyle {
+        aspect: 1.0,
+        ..sized(px(30.0), AUTO)
+    };
+    let square = column.picture(Image, square, 80.0, 40.0);
+    let covers = column.picture(Image, sized(AUTO, FILL), 80.0, 40.0);
+    let icon = column.picture(Icon, plain(), 24.0, 24.0);
+    let boxes = column.run();
+    let size = |id: u32| [boxes[id as usize][2], boxes[id as usize][3]];
+    assert_eq!(size(natural), [80.0, 40.0]);
+    assert_eq!(size(limited), [100.0, 20.0]);
+    assert_eq!(size(narrow), [20.0, 10.0]);
+    assert_eq!(size(low), [20.0, 10.0]);
+    assert_eq!(size(square), [30.0, 30.0]);
+    assert_eq!(size(covers), [100.0, 400.0 - 110.0 - 24.0]);
+    assert_eq!(size(icon), [24.0, 24.0]);
+}
+
+#[test]
+fn aspect_decides_one_side() {
+    let ratio = |width, height| LayoutStyle {
+        aspect: 2.0,
+        ..sized(width, height)
+    };
+    let start = LayoutStyle {
+        align: Some(Align::Start),
+        ..plain()
+    };
+    let mut column = Scene::new(Column, 100.0, 400.0, start);
+    column.add(Box, ratio(px(50.0), AUTO));
+    column.add(Box, ratio(AUTO, px(30.0)));
+    column.add(Box, ratio(FILL, AUTO));
+    // Both are given, so there is nothing to decide.
+    column.add(Box, ratio(px(50.0), px(50.0)));
+    let limited = column.add(Box, ratio(FILL, AUTO));
+    column.arena.style_mut(limited).max_height = 20.0;
+    // Content doesn't make it higher.
+    let holds = column.add(Column, ratio(px(20.0), AUTO));
+    column.arena.text(holds, &[10.0]);
+    let sizes: Vec<_> = column.run()[1..].iter().map(|b| [b[2], b[3]]).collect();
+    assert_eq!(
+        sizes[..6],
+        [
+            [50.0, 25.0],
+            [60.0, 30.0],
+            [100.0, 50.0],
+            [50.0, 50.0],
+            [100.0, 20.0],
+            [20.0, 10.0],
+        ]
+    );
+}
+
+#[test]
+fn text_input_has_a_width_of_its_own() {
+    let mut row = Scene::new(Row, 300.0, 20.0, plain());
+    let input = row.add(TextInput, plain());
+    assert_eq!(row.run()[input as usize][2], TEXT_INPUT_WIDTH);
+    row.arena.style_mut(0).width = px(50.0);
+    // It scrolls inside, so it can be as narrow as necessary.
+    assert_eq!(row.run()[input as usize][2], 50.0);
+}
+
+#[test]
+fn a_layer_is_a_column_without_a_gap() {
+    // `gap` is its distance to the anchor.
+    let mut layer = Scene::new(
+        Layer,
+        200.0,
+        100.0,
+        LayoutStyle {
+            gap: 8.0,
+            align: Some(Align::Center),
+            ..plain()
+        },
+    );
+    layer.block(40.0, 20.0);
+    layer.block(100.0, 30.0);
+    assert_eq!(
+        layer.run()[1..],
+        [[80.0, 0.0, 40.0, 20.0], [50.0, 20.0, 100.0, 30.0]]
+    );
+}
+
+#[test]
+fn right_to_left_mirrors_everything_inside() {
+    let mut arena = common::random_tree(
+        77,
+        common::Choices {
+            depth: 6,
+            nodes: 200,
+            programs: true,
+            layers: false,
+        },
+    );
+    for seed in 0..300 {
+        arena = common::random_tree(
+            seed,
+            common::Choices {
+                depth: 6,
+                nodes: 60,
+                programs: true,
+                layers: false,
+            },
+        );
+        let window = Size::new(400.0, 300.0);
+        arena.layout(0, window, false);
+        let left: Vec<_> = (0..arena.nodes.len() as u32)
+            .map(|id| arena.rect(id))
+            .collect();
+        let mirrored = arena.fresh();
+        mirrored.layout(0, window, true);
+        for (id, node) in mirrored.nodes.iter().enumerate() {
+            let (a, b) = (left[id], mirrored.rect(id as u32));
+            let around = node.parent.map_or(window.width, |p| left[p as usize].width);
+            if mirrored.nodes[id].cache.is_hidden() {
+                continue;
+            }
+            assert_eq!(
+                (a.y, a.width, a.height),
+                (b.y, b.width, b.height),
+                "{seed} {id}"
+            );
+            assert!(
+                (around - a.x - a.width - b.x).abs() < 0.01,
+                "{seed} {id}: {a:?} {b:?}"
+            );
+        }
+    }
+    assert!(!arena.nodes.is_empty());
+}
+
+#[test]
+fn a_custom_layout_places_its_children() {
+    let mut masonry = Scene::hugging(Custom, 312.0, plain());
+    for height in [30.0, 10.0, 20.0, 5.0, 5.0] {
+        masonry.add(Canvas, sized(AUTO, px(height)));
+    }
+    let boxes = masonry.run();
+    assert_eq!(
+        boxes,
+        [
+            [0.0, 0.0, 312.0, 31.0],
+            [0.0, 0.0, 100.0, 30.0],
+            [106.0, 0.0, 100.0, 10.0],
+            [212.0, 0.0, 100.0, 20.0],
+            [106.0, 16.0, 100.0, 5.0],
+            [212.0, 26.0, 100.0, 5.0],
+        ]
+    );
+
+    // What it doesn't place is hidden, with everything inside, until it does.
+    let mut layout = Layout::new();
+    let window = Size::new(500.0, 500.0);
+    let mut arena = masonry.arena.fresh();
+    arena.nodes[0].program = Program::Skips;
+    layout.update(&arena, &[0], window, false);
+    let hidden =
+        |arena: &Arena| -> Vec<bool> { (1..6).map(|i| arena.nodes[i].cache.is_hidden()).collect() };
+    assert_eq!(hidden(&arena), [false, true, false, true, false]);
+    arena.nodes[0].program = Program::Masonry;
+    layout.changed_content(0);
+    layout.update(&arena, &[0], window, false);
+    assert_eq!(hidden(&arena), [false; 5]);
+    assert_eq!(arena.rect(2).width, 100.0);
+}
