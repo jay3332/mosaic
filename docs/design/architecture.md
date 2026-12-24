@@ -1,0 +1,87 @@
+# Mosaic architecture
+
+How the toolchain is put together, and the contracts between its parts. The language itself is in [language.md](language.md).
+
+## From source to pixels
+
+```
+.mos ──lexer/parser──▶ syntax tree ──checker──▶ typed IR ──mono, opt──▶ IR ─┬─▶ interpreter ──▶ scene ──▶ window, PNG, terminal
+                          │                        │                        ├─▶ JavaScript + HTML + CSS ──▶ browser
+                          ├─▶ formatter            ├─▶ prover (specs)       ├─▶ C ──clang/gcc──▶ native program ─┐
+                          └─▶ editors              └─▶ diff, why, docs      └─▶ C ──clang wasm──▶ canvas module ─┴─▶ scene (same runtime)
+```
+
+- **The interpreter defines behavior.** Tests, previews, specs' measured parts and hot reload use it. Other backends are compared with it by differential tests.
+- **One runtime.** `mosaic_scene` and what it uses (layout, text, paint) are shared by the interpreter, native programs, terminal programs and the exact web mode. The DOM backend is the only other renderer, and its layout is tested against `mosaic_layout`.
+- **Release programs are C.** Every platform has a C compiler, C libraries link without glue, and `-O3`/`-Oz` give the speed and size choices. The generated C calls the runtime through a C ABI (`mosaic_rt`), a static library built once per target.
+
+## Crates
+
+| Crate | Job | May depend on |
+|---|---|---|
+| `mosaic_base` | Spans, symbols, diagnostics, JSON | nothing |
+| `mosaic_abi` | Node kinds, properties, events, encodings. `no_std` | nothing |
+| `mosaic_syntax` | Lexer, parser, tree, formatter | base |
+| `mosaic_ir` | IR, `mono`, `opt`, printer, validator | base, abi |
+| `mosaic_check` | Names, types, effects, style flattening, dependencies → IR | base, abi, syntax, ir |
+| `mosaic_solver` | Linear arithmetic decision procedure with models | nothing |
+| `mosaic_prove` | Specs → goals, counterexamples, fixes, state graph, refinement obligations | ir, solver |
+| `mosaic_layout` | The layout model | abi |
+| `mosaic_text` | Fonts, shaping, line breaking, paragraphs, editing geometry | small font crates |
+| `mosaic_paint` | Software rasterizer, kernels, PNG | nothing |
+| `mosaic_image` | Image decoding | small decoders |
+| `mosaic_scene` | Retained tree, style, layout and paint scheduling, animation, hit testing, focus, accessibility tree | abi, layout, text, paint |
+| `mosaic_interp` | Runs IR on a scene | ir, scene |
+| `mosaic_tui` | Scene → terminal cells, terminal input | scene |
+| `mosaic_shell` | Windows, input, clipboard, GPU presentation per platform | scene |
+| `mosaic_rt` | C ABI over scene and shell, strings, lists, tasks, services | scene, shell, tui |
+| `mosaic_c` | IR → C, building with the system compiler | ir |
+| `mosaic_js` | IR → JavaScript, HTML, CSS | ir |
+| `mosaic_tools` | render, tree, run, test, diff, why, explore, docs, bench | all of the above |
+| `mosaic_lsp`, `mosaic_mcp` | Editor and agent servers | tools |
+| `mosaic_cli` | The `mosaic` command | tools |
+
+Runtime crates (`abi layout text paint image scene tui shell rt`) end up in people's apps: they stay small, avoid dependencies, avoid `format!` and panicking paths in hot code, and never depend on compiler crates.
+
+## Conventions
+
+- Rust 2024, stable toolchain. Safe Rust everywhere except `mosaic_shell`, `mosaic_rt`, and SIMD in `mosaic_paint`; each `unsafe` block says why it is sound.
+- Public items have doc comments. Comments explain why, not what. No commented-out code, no TODOs left behind: finish it or record it in `docs/design/status.md`.
+- `cargo fmt`, and `cargo clippy` without warnings, for every crate.
+- Errors for people are `Diagnostic`s with a stable code, a precise span, and a fix whenever one is evident. A code is `area.problem`, for example `type.mismatch`.
+- Every crate has unit tests next to the code and, where it processes `.mos` files, golden tests in `tests/`.
+- Determinism: output never depends on hash order, time or thread timing.
+
+## Numbers that must agree everywhere
+
+- `int` arithmetic is checked. `float` is binary64 with no contraction (`-ffp-contract=off`), and standard-library math is written in Mosaic so that every target computes the same bits.
+- `float` prints as in JavaScript's `Number.prototype.toString`: shortest digits that read back the same.
+- Dimensions are `f64` in the language and `f32` in the scene. Durations are in milliseconds.
+- Text positions are Unicode scalar values. Maps keep insertion order. Sorting is stable.
+
+## Scene contract
+
+The scene is a tree of nodes with a kind ([`NodeKind`]), properties ([`PropId`]) and handlers ([`EventId`]).
+
+- Identical static styles are shared: a node starts from an interned style and gets its own copy when a property changes.
+- `rules` (hover and similar) are evaluated by the scene, without calling program code, unless they contain code.
+- After changes the scene does the least it can: `Affects::Meaning` nothing visual, `Affects::Paint` repaints the node's old and new area, `Affects::Layout` relays out from the nearest ancestor whose size can't change.
+- Painting goes through the `Painter` trait of `mosaic_paint`, implemented by the software renderer and by the GPU renderer.
+- Time is passed in (`tick(now)`), never read, so animations can be tested and recorded.
+
+## Performance budgets
+
+Checked by `bench/` in CI; regressions over 10% fail.
+
+| What | Budget |
+|---|---|
+| Lex and parse | 1M lines/s per core |
+| Check a 100,000-line program from scratch | 1 s |
+| Recheck after a one-line edit in a 1,000-component app | 20 ms |
+| Prove one typical component | 10 ms |
+| Create 1,000 rows natively | 5 ms |
+| Update one text in a 10,000-node scene, to pixels | 1 ms |
+| Hello-world program, Linux, `--optimize size` | 1.5 MB |
+| Hello-world memory | 14 MB |
+| Web runtime for hello world, compressed | 3 kB |
+| Web updates | within 5% of hand-written DOM code |
