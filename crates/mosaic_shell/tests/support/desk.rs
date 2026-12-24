@@ -158,10 +158,7 @@ impl Desk {
         }
         running.push(start(&folder, &mut command));
         // Until then something invisible is above all windows.
-        until("the shell has started", || {
-            let said = std::fs::read(log(&folder, "gnome-shell")).unwrap();
-            String::from_utf8_lossy(&said).contains("GNOME Shell started")
-        });
+        waits_for(&folder, "gnome-shell", "GNOME Shell started");
         Some(Self::with(folder, running, &python, "GNOME", scales))
     }
 
@@ -432,6 +429,26 @@ fn start(folder: &Folder, command: &mut Command) -> Running {
 
 fn log(folder: &Folder, program: &str) -> PathBuf {
     folder.join(&format!("{program}.log"))
+}
+
+/// Waits until a program of the desktop says something, and shows what it said when it doesn't.
+#[track_caller]
+fn waits_for(folder: &Folder, program: &str, words: &str) {
+    // A whole desktop starts slowly on a busy machine.
+    let end = Instant::now() + PATIENCE * 3;
+    loop {
+        let said = std::fs::read(log(folder, program)).unwrap();
+        let said = String::from_utf8_lossy(&said);
+        if said.contains(words) {
+            return;
+        }
+        if Instant::now() >= end {
+            let lines: Vec<_> = said.lines().collect();
+            let last = &lines[lines.len().saturating_sub(15)..];
+            panic!("{program} never said {words:?}, but\n{}", last.join("\n"));
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
 }
 
 /// The first two numbers of a program's version.
