@@ -13,6 +13,7 @@ Decisions I made to keep moving. Each says what I chose; tell me if you want it 
    - Sound stops while no window of the program is visible, unless a player has `background: true`.
 6. **Shaders that don't end.** A pixel stops after 65,536 rounds of its loops. It is magenta while a program is developed, and clear in a finished one.
 7. **The website** is served from `https://jay3332.github.io/mosaic/` for now, built from `main` only. A domain of its own can follow at any time.
+8. **Programs in several languages.** [`languages.md`](languages.md) is the design. A program is written in one language and stays readable. Translations are files beside it, with the text itself as the key. A property for a text that people read has the type `Words`, which is `string` with this one meaning. `day.text(.long)`, `n.text()` and `price.money("EUR")` write dates and numbers as people do where the program runs.
 
 ## Needed from you, but not yet
 
