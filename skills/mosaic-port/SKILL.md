@@ -20,7 +20,7 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 
 `examples/ports/` has translated programs, and each README has a table of what became what. Read the one that is closest to yours.
 
-- **Rules first.** What the program knows and does goes into a `struct` with `mutating` functions, in a file without views. A component keeps it in one `state` and passes clicks and keys on: `on key(k) => editor.press(k)`. Then nearly everything can be tested without a window. If an effect is needed in the middle, the function gives back an enum that says which.
+- **Rules first.** What the program knows and does goes into a `struct` with `mutating` functions, in a file without views. A component keeps it in one `state` and passes clicks and keys on: `on key(k) => editor.press(k)`. Then nearly everything can be tested without a window, also with random keys. Chance comes from a seed in the struct. Every change of the struct works out again whatever reads a part of it: put a `computed` between it and a large list or a `draw`, and keep what changes with every key, such as the text of a prompt, in a state of its own. If an effect is needed in the middle, the function gives back an enum that says which.
 - **Models that report their changes** (`ListModel`, `ObservableObject`, `StateFlow`, stores with subscriptions) become a `state` and a `computed`. There is nothing to notify.
 - **Undo** is a list of the values themselves, `steps: List<Document>` and `at: int`. No commands and no reverses.
 - **Dialogs and sheets**: one `state question: Question? = none` with `match`, not a `bool` for each.
@@ -28,8 +28,10 @@ Port what it **does and looks like**, not its structure. Wrappers for layout, me
 - **What outlives a screen** begins in a function of a service that isn't `async`. A task ends with whoever called it.
 - **Clocks**: count from a moment, `clock.now() - began`. `sleep(1s)` in a loop comes a little later each time.
 - **`await` on a line of its own**: `elapsed += await …` reads `elapsed` before it waits, and loses what changes meanwhile.
+- **Sizes and counts that get smaller**: look for each place that keeps a position in them, such as a cursor. Reading outside of a list stops the program.
 - **Large lists**: give a row its item and not the whole list, or every change makes all rows again.
-- **Numbers**: `a / b` of two `int`s cuts, also inside `float(a / b)`. Write `float(a) / float(b)`.
+- **Numbers**: `a / b` of two `int`s cuts, also inside `float(a / b)`. Write `float(a) / float(b)`. Too large an `int` stops the program, so clamp what comes from people and files before you calculate with it.
+- **Files**: `json.decode` fills in fields that have a default. If all have one, any object can be read as this struct, so check that the names are there.
 - **Texts**: walk over `text.chars()`. `slice` in a loop is slow.
 - **Names**: a state called `selected`, `hovered`, `pressed`, `focused`, `disabled` or `checked` changes what `when selected` means. A field can't begin with `on_`.
 
@@ -69,12 +71,16 @@ Go through the original once more at the end, file by file: each behavior is in 
 | `position: sticky; top: 0` | `sticky top-0` | `sticky: .top` |
 | `position: fixed` | `fixed` | outside the `Scroll`, or a `Layer` |
 | `overflow: auto` | `overflow-auto` | `Scroll` |
+| `overflow: hidden` on a flex item | `overflow-hidden` | `clip: true, min_height: 0px` |
 | `text-overflow: ellipsis …` | `truncate` | `overflow: .ellipsis` |
 | `-webkit-line-clamp: 2` | `line-clamp-2` | `overflow: .ellipsis, max_lines: 2` |
 | `:hover` | `hover:` | `when hovered { set … }` |
 | `@media (min-width: 768px)` | `md:` | `when self.width >= 768px { set … }`, or `if self.width >= 768px { … }` |
 | `@media (prefers-color-scheme: dark)` | `dark:` | the dark theme; `when dark` only for exceptions |
 | `transition` | `transition` | `animate: motion.quick` |
+| `transition: transform 400ms, opacity 200ms` | | two views, one in the other, each with its `animate` |
+| `transition-timing-function: ease` | `ease` | `raw .curve(400ms, 0.25, 0.1, 0.25, 1.0, 0ms)` |
+| `fill-rule: evenodd` in an icon | | turn the inner path round, or the icon loses its holes |
 | `rounded-lg shadow-md border` | | `radius: radius.lg, shadow: shadow.md, border: color.line` |
 | `text-gray-500` | | `color: color.text_muted` |
 | `inline-block` width by content | `w-fit` | `width: .hug` |
