@@ -1,5 +1,6 @@
 //! A graphics processor that another thread got ready paints the same as one that was made where it is used.
 
+use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use mosaic_gpu::{Gpu, Prepared};
@@ -34,7 +35,9 @@ fn picture(gpu: &Gpu) -> Pixmap {
 #[test]
 fn another_thread_can_prepare_it() {
     let start = Instant::now();
-    let made = std::thread::spawn(Prepared::new).join().unwrap();
+    let made = std::thread::spawn(|| Prepared::new(&AtomicBool::new(false)))
+        .join()
+        .unwrap();
     eprintln!("prepared: {:?}", start.elapsed());
     let prepared = match made {
         Ok(prepared) => prepared,
@@ -47,6 +50,7 @@ fn another_thread_can_prepare_it() {
     // It isn't bound to the thread that made it, nor to one that is gone, and goes on after its memory was freed.
     gpu.trim();
     assert!(picture(&gpu).pixels() == first.pixels());
+    assert!(Prepared::new(&AtomicBool::new(true)).is_err());
     let usual = Gpu::offscreen().unwrap();
     assert!(picture(&usual).pixels() == first.pixels());
 }

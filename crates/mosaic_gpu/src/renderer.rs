@@ -1,5 +1,8 @@
 //! Sending a recorded picture to the device.
 
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use mosaic_paint::IRect;
 
 use crate::blur::{self, From, Job};
@@ -353,13 +356,17 @@ impl Renderer {
         device.rest();
     }
 
-    /// Makes everything that takes long and that a picture may need, so that none has to wait for it.
+    /// Makes everything that takes long and that a picture may need, so that none has to wait for it. If `stop` becomes
+    /// true, it ends early.
     ///
     /// # Errors
     /// What the compiler says about a shader.
     #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn prepare(&mut self) -> Result<(), String> {
+    pub(crate) fn prepare(&mut self, stop: &AtomicBool) -> Result<(), String> {
         for program in Program::ALL {
+            if stop.load(Ordering::Relaxed) {
+                return Err("nobody needs it any more".into());
+            }
             self.pipeline(program);
         }
         if let Some(error) = &self.error {

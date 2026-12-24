@@ -50,6 +50,8 @@ pub use mosaic_gpu::mosaic_paint::{IRect, Painter};
 pub use mosaic_gpu::{Canvas, Stats, mosaic_paint};
 
 use std::io;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::thread::JoinHandle;
 
@@ -93,28 +95,34 @@ impl Choice {
 struct Preparation {
     result: Receiver<Result<Prepared, String>>,
     thread: Option<JoinHandle<()>>,
+    /// Whether it should end.
+    stop: Arc<AtomicBool>,
 }
 
 impl Preparation {
     fn start(cx: &Shell) -> io::Result<Self> {
         let waker = cx.waker();
         let (sender, result) = channel();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = stop.clone();
         let thread = std::thread::Builder::new()
             .name("graphics".into())
             .spawn(move || {
                 // Nobody waits for it if the program has ended.
-                let _ = sender.send(Prepared::new());
+                let _ = sender.send(Prepared::new(&stopped));
                 waker.wake();
             })?;
         Ok(Self {
             result,
             thread: Some(thread),
+            stop,
         })
     }
 }
 
 impl Drop for Preparation {
     fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
         // Drivers don't like it if the process ends while they work.
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
@@ -138,6 +146,8 @@ pub struct Graphics {
     /// Windows with pixels that will change when it is ready.
     waiting: Vec<WindowId>,
     windows: Vec<(WindowId, Window)>,
+    /// Those of them that have shown nothing yet.
+    new: Vec<WindowId>,
     /// Usually one. Windows of different kinds may need their own.
     gpus: Vec<Gpu>,
     /// Why there will be no more frames.
@@ -254,6 +264,9 @@ impl Graphics {
             Err(reason) => Some(reason),
             Ok(i) => {
                 self.changed.clear();
+                let is_new = self.new.contains(&window);
+                // All of the first picture is new to the window, whatever the program had shown with pixels.
+                let changed = if is_new { &Damage::ALL } else { changed };
                 let changed = changed.clipped(width, height);
                 let rects = changed.rects().iter();
                 self.changed
@@ -271,6 +284,7 @@ impl Graphics {
                         return if stats.is_empty() || self.windows[i].1.is_behind() {
                             Damage::NONE
                         } else {
+                            self.new.retain(|&w| w != window);
                             changed
                         };
                     }
@@ -284,6 +298,7 @@ impl Graphics {
         // Everything has to be made again, or never.
         let mut ids: Vec<WindowId> = self.windows.drain(..).map(|w| w.0).collect();
         self.gpus.clear();
+        self.new.clear();
         if !ids.contains(&window) {
             ids.push(window);
         }
@@ -336,12 +351,14 @@ impl Graphics {
             }
         };
         self.windows.push((id, made));
+        self.new.push(id);
         Ok(self.windows.len() - 1)
     }
 
     /// Lets go of a window. This must happen before it is closed.
     pub fn close(&mut self, window: WindowId) {
         self.windows.retain(|w| w.0 != window);
+        self.new.retain(|&w| w != window);
         self.waiting.retain(|&w| w != window);
     }
 

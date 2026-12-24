@@ -20,6 +20,8 @@ mod wgl;
 use std::cell::RefCell;
 use std::fmt;
 use std::rc::Rc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::atomic::AtomicBool;
 
 use mosaic_paint::{IRect, Pixmap};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
@@ -128,16 +130,17 @@ unsafe impl Send for Prepared {}
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Prepared {
-    /// Does it, which takes from a few milliseconds to half a second.
+    /// Does it, which takes from a few milliseconds to a second. If `stop` becomes true meanwhile, it ends early with an
+    /// error, after the shader that is being compiled.
     ///
     /// # Errors
     /// If there is no driver that is good enough, with the reason.
-    pub fn new() -> Result<Self, String> {
+    pub fn new(stop: &AtomicBool) -> Result<Self, String> {
         #[cfg(target_vendor = "apple")]
         {
             let gpu = Gpu::offscreen()?;
             let info = gpu.info();
-            gpu.with_renderer(Renderer::prepare)
+            gpu.with_renderer(|renderer| renderer.prepare(stop))
                 .map_err(|lost| lost.to_string())??;
             let inner = Rc::try_unwrap(gpu.0).map_err(|_| "it is in use")?;
             let inner = inner.into_inner();
@@ -153,7 +156,7 @@ impl Prepared {
             let gpu = Gpu::with(context, &programs, |device| device)?;
             let info = gpu.info();
             if !info.software {
-                gpu.with_renderer(Renderer::prepare)
+                gpu.with_renderer(|renderer| renderer.prepare(stop))
                     .map_err(|lost| lost.to_string())??;
             }
             drop(gpu);
