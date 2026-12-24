@@ -38,7 +38,15 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
     "CFString",
     "CFURL",
 ] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGFont", "CGPath"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = [
+    "std",
+    "CGBitmapContext",
+    "CGColorSpace",
+    "CGContext",
+    "CGFont",
+    "CGImage",
+    "CGPath",
+] }
 objc2-core-text = { version = "0.3", default-features = false, features = [
     "std",
     "CTDefines",

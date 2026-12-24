@@ -3,6 +3,7 @@
 mod cascade;
 mod color;
 mod db;
+mod emjc;
 mod hvgl;
 mod info;
 mod outline;
@@ -523,13 +524,18 @@ impl Font {
     fn picture(&self, size: f32) -> Option<Picture> {
         // From being a quarter larger in small text to no difference at 24 px.
         let larger = (24.0 - size.max(16.0)).max(0.0) / 8.0;
+        // All hang below the baseline, and small ones a little more.
+        let (all, small) = if cfg!(target_os = "ios") {
+            (0.15, 0.0875)
+        } else {
+            (0.125, 0.09375)
+        };
         self.has_pictures.then(|| {
             let drawn = size + size.min(16.0) * larger / 4.0;
             Picture {
                 size: drawn,
                 right: self.tracking(size) * drawn * 0.4,
-                // All hang below the baseline, and small ones a little more.
-                down: drawn / 8.0 + size.min(16.0) * larger * 0.09375,
+                down: drawn * all + size.min(16.0) * larger * small,
             }
         })
     }
@@ -573,9 +579,11 @@ impl Font {
             Some(m) if self.has_color && m.color_glyphs().get(id).is_some() => GlyphFormat::Color,
             Some(m)
                 if self.has_bitmaps
-                    && m.bitmap_strikes_with(color::BITMAPS)
+                    && (m
+                        .bitmap_strikes_with(color::BITMAPS)
                         .select_bitmap(id, None)
-                        .is_some() =>
+                        .is_some()
+                        || self.has_pictures && color::apple_picture(m, id, 0.0).is_some()) =>
             {
                 GlyphFormat::Bitmap
             }

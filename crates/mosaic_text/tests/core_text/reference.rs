@@ -7,7 +7,10 @@ use objc2_core_foundation::{
     CFArray, CFAttributedString, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType,
     CGPoint, CGSize,
 };
-use objc2_core_graphics::{CGPath, CGPathElement, CGPathElementType};
+use objc2_core_graphics::{
+    CGBitmapContextCreate, CGColorSpace, CGContext, CGImageAlphaInfo, CGImageByteOrderInfo, CGPath,
+    CGPathElement, CGPathElementType, kCGColorSpaceSRGB,
+};
 use objc2_core_text::{
     CTFont, CTFontOrientation, CTFontSymbolicTraits, CTFontTableOptions, CTLine, CTRun,
     CTTypesetter, kCTFontAttributeName, kCTFontTraitsAttribute, kCTFontWeightTrait,
@@ -313,6 +316,39 @@ pub fn bounds(font: &CTFont, glyph: u32) -> [f32; 4] {
     let (x, y) = (r.origin.x as f32, r.origin.y as f32);
     let (width, height) = (r.size.width as f32, r.size.height as f32);
     [x, -y - height, width, height]
+}
+
+/// The pixels of a glyph whose box is a square, drawn with `side` pixels: rows of blue, green, red and alpha,
+/// premultiplied.
+pub fn picture(font: &CTFont, glyph: u32, side: usize) -> Vec<u8> {
+    let [left, top, width, height] = bounds(font, glyph).map(f64::from);
+    let mut pixels = vec![0u8; side * side * 4];
+    let layout = CGImageByteOrderInfo::Order32Little.0 | CGImageAlphaInfo::PremultipliedFirst.0;
+    let (mut glyph, mut at) = (glyph as u16, CGPoint::new(-left, top + height));
+    // SAFETY: the pixels have the size that is given here and live longer than what draws into them, and there is one
+    // glyph with one place.
+    unsafe {
+        let space = CGColorSpace::with_name(Some(kCGColorSpaceSRGB));
+        let context = CGBitmapContextCreate(
+            pixels.as_mut_ptr().cast(),
+            side,
+            side,
+            8,
+            side * 4,
+            space.as_deref(),
+            layout,
+        )
+        .expect("a place to draw");
+        let scale = side as f64 / width;
+        CGContext::scale_ctm(Some(&context), scale, scale);
+        font.draw_glyphs(
+            NonNull::from(&mut glyph),
+            NonNull::from(&mut at),
+            1,
+            &context,
+        );
+    }
+    pixels
 }
 
 /// Sends the shape of a glyph to `sink`. Returns false if it has none.

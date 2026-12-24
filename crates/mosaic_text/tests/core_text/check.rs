@@ -10,9 +10,9 @@ mod reference;
 mod texts;
 
 use compare::{Fonts, Shape};
-use mosaic_text::{Generic, GlyphFormat};
+use mosaic_text::{BitmapPixels, Generic, GlyphFormat};
 use reference::Look;
-use std::path::Path;
+use std::{collections::HashMap, path::Path};
 
 pub fn run() {
     // The languages decide which font Chinese characters and some signs are from.
@@ -23,6 +23,10 @@ pub fn run() {
     if is_known_system() {
         lines(fonts, language);
         outlines(fonts);
+        // They are the same in every language.
+        if language == all[0] {
+            pictures(fonts);
+        }
     }
     println!("{language}: like Core Text");
 }
@@ -168,4 +172,69 @@ fn outlines(fonts: &mut Fonts) {
         shapes > 60 && pictures >= 9,
         "{shapes} shapes and {pictures} pictures"
     );
+}
+
+/// All pictures of the font for emoji. Those of an iPhone are compared pixel by pixel. On a Mac they are PNG files, and
+/// only those are compared that are another one in a mirror.
+fn pictures(fonts: &mut Fonts) {
+    let (mut same, mut mirrored) = (0, 0);
+    for side in [40u16, 64, 96, 160] {
+        let look = Look {
+            size: side.into(),
+            ..Look::default()
+        };
+        let (id, theirs) = compare::both(fonts, '👍', &look).unwrap();
+        let font = fonts.db.font(id);
+        let count = unsafe { theirs.glyph_count() } as u32;
+        let ours = |glyph| {
+            let is_picture = font.format(glyph) == GlyphFormat::Bitmap;
+            is_picture.then(|| font.bitmap(glyph, side.into()).unwrap())
+        };
+        let mirror = |pixels: &[u8]| -> Vec<u8> {
+            let rows = pixels.chunks(usize::from(side) * 4);
+            rows.flat_map(|row| row.as_chunks::<4>().0.iter().rev().flatten().copied())
+                .collect()
+        };
+        let originals: HashMap<_, _> = (0..count)
+            .filter_map(|glyph| Some((ours(glyph)?, glyph)))
+            .filter(|(picture, _)| !picture.mirrored)
+            .filter_map(|(picture, glyph)| match picture.pixels {
+                BitmapPixels::Png(data) => Some((data.as_ptr(), glyph)),
+                _ => None,
+            })
+            .collect();
+        for glyph in 0..count {
+            let Some(picture) = ours(glyph) else { continue };
+            let pixels = match picture.pixels {
+                BitmapPixels::Png(_) if !picture.mirrored => continue,
+                BitmapPixels::Png(data) => {
+                    reference::picture(&theirs, originals[&data.as_ptr()], side.into())
+                }
+                other => {
+                    let (width, height, pixels) = other.bgra().expect("a picture that can be read");
+                    // A few are only there in another size.
+                    if (width, height) != (side.into(), side.into()) {
+                        continue;
+                    }
+                    pixels.into_owned()
+                }
+            };
+            let pixels = if picture.mirrored {
+                mirrored += 1;
+                mirror(&pixels)
+            } else {
+                pixels
+            };
+            let expected = reference::picture(&theirs, glyph, side.into());
+            let far = pixels
+                .iter()
+                .zip(&expected)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max();
+            assert!(far <= Some(1), "glyph {glyph} at {side}: {far:?}");
+            same += 1;
+        }
+    }
+    println!("{same} emoji have the same pixels, {mirrored} of them in a mirror");
+    assert!(same >= mirrored && mirrored >= 4 * 100);
 }
