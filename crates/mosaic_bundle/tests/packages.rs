@@ -127,6 +127,7 @@ fn app(folder: &Folder) -> App {
             extensions: vec!["hello".into()],
             mime: "application/x-hello".into(),
             is_own: true,
+            identifier: String::new(),
         }],
         permissions: vec![(Permission::Camera, "To see you.".into())],
         files: vec![

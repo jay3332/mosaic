@@ -1,10 +1,11 @@
 //! A project for Xcode around a finished program. Only Xcode can sign for iPhones and give apps to the store, so it makes the `.ipa`.
 
-use super::{common_info, oldest, sign};
+use super::{common_info, declaration, document, oldest, sign, type_id};
 use crate::icon::Icon;
 use crate::tree::{Tree, clear};
 use crate::xml::{Dict, Plist};
-use crate::{App, Error, Package, Program, System};
+use crate::{App, Error, FileType, Package, Program, System};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 pub(crate) fn ios_project(
@@ -73,13 +74,101 @@ pub(crate) fn ios_project(
     Ok(vec![Package { path, size, parts }])
 }
 
+/// By endings, as Apple's systems know them.
+const TYPES: &[(&str, &str)] = &[
+    ("csv", "public.comma-separated-values-text"),
+    ("docx", "org.openxmlformats.wordprocessingml.document"),
+    ("epub", "org.idpf.epub-container"),
+    ("gif", "com.compuserve.gif"),
+    ("heic", "public.heic"),
+    ("htm", "public.html"),
+    ("html", "public.html"),
+    ("ics", "com.apple.ical.ics"),
+    ("jpeg", "public.jpeg"),
+    ("jpg", "public.jpeg"),
+    ("json", "public.json"),
+    ("m4a", "com.apple.m4a-audio"),
+    ("markdown", "net.daringfireball.markdown"),
+    ("md", "net.daringfireball.markdown"),
+    ("mov", "com.apple.quicktime-movie"),
+    ("mp3", "public.mp3"),
+    ("mp4", "public.mpeg-4"),
+    ("pdf", "com.adobe.pdf"),
+    ("png", "public.png"),
+    ("pptx", "org.openxmlformats.presentationml.presentation"),
+    ("rtf", "public.rtf"),
+    ("svg", "public.svg-image"),
+    ("tsv", "public.tab-separated-values-text"),
+    ("txt", "public.plain-text"),
+    ("vcf", "public.vcard"),
+    ("wav", "com.microsoft.waveform-audio"),
+    ("webp", "org.webmproject.webp"),
+    ("xlsx", "org.openxmlformats.spreadsheetml.sheet"),
+    ("xml", "public.xml"),
+    ("zip", "public.zip-archive"),
+];
+
+/// iOS doesn't look at the endings of files, only at identifiers. These are of a kind of file that others have invented, each with its endings.
+fn identifiers(app: &App, kind: &FileType) -> Vec<(String, Vec<String>)> {
+    if !kind.identifier.is_empty() {
+        return vec![(kind.identifier.clone(), kind.extensions.clone())];
+    }
+    let mut all: Vec<(String, Vec<String>)> = Vec::new();
+    for extension in &kind.extensions {
+        let lower = extension.to_ascii_lowercase();
+        let id = match TYPES.iter().find(|t| t.0 == lower) {
+            Some((_, id)) => (*id).to_owned(),
+            None => format!("{}.{lower}", app.id),
+        };
+        match all.iter_mut().find(|a| a.0 == id) {
+            Some((_, extensions)) => extensions.push(extension.clone()),
+            None => all.push((id, vec![extension.clone()])),
+        }
+    }
+    all
+}
+
+/// Beginnings of identifiers that are part of every iOS. Others may be.
+const SYSTEM: [&str; 5] = [
+    "public.",
+    "com.apple.",
+    "com.adobe.pdf",
+    "com.compuserve.gif",
+    "com.microsoft.waveform-audio",
+];
+
+/// What the app opens, said with identifiers, and what the system has to learn for that. macOS doesn't get this, because there identifiers would
+/// count more than the endings, which work.
+fn documents(app: &App) -> [Vec<Plist>; 2] {
+    let mut imported: Vec<Plist> = Vec::new();
+    let mut known = BTreeSet::new();
+    let documents = |kind: &FileType| {
+        let mut ids = vec![type_id(app, kind)];
+        if !kind.is_own {
+            let all = identifiers(app, kind);
+            ids = all.iter().map(|a| a.0.clone()).collect();
+            for (id, extensions) in all {
+                // When the system or another app knows it better, that counts.
+                let is_known = SYSTEM.iter().any(|s| id.starts_with(s));
+                if !is_known && known.insert(id.clone()) {
+                    imported.push(declaration(kind, &id, &extensions).into());
+                }
+            }
+        }
+        Plist::from(document(kind).with("LSItemContentTypes", ids))
+    };
+    let documents = app.file_types.iter().map(documents).collect();
+    [documents, imported]
+}
+
 fn info(app: &App) -> Dict {
     let up = "UIInterfaceOrientationPortrait";
     let left = "UIInterfaceOrientationLandscapeLeft";
     let right = "UIInterfaceOrientationLandscapeRight";
     let down = "UIInterfaceOrientationPortraitUpsideDown";
     let scenes = Dict::new().with("UIApplicationSupportsMultipleScenes", false);
-    let mut info = common_info(app)
+    let [documents, imported] = documents(app);
+    let mut info = common_info(app, documents)
         .with("LSRequiresIPhoneOS", true)
         .with("CADisableMinimumFrameDurationOnPhone", true)
         .with("UIApplicationSupportsIndirectInputEvents", true)
@@ -93,6 +182,9 @@ fn info(app: &App) -> Dict {
         );
     if !app.file_types.is_empty() {
         info.set("LSSupportsOpeningDocumentsInPlace", true);
+    }
+    if !imported.is_empty() {
+        info.set("UTImportedTypeDeclarations", imported);
     }
     info
 }
@@ -252,4 +344,58 @@ fn project(app: &App, platforms: &[&str], (major, minor): (u32, u32), has_icon: 
 }}
 "#
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn kinds_of_files_have_identifiers() {
+        let kind = |extensions: &[&str], identifier: &str| FileType {
+            name: "Kind".into(),
+            extensions: extensions.iter().map(|e| (*e).to_owned()).collect(),
+            mime: "text/x-kind".into(),
+            identifier: identifier.into(),
+            ..FileType::default()
+        };
+        let app = |file_types| App {
+            file_types,
+            ..App::new("A", "org.example.a", "1")
+        };
+        let text = |list: &Vec<Plist>| {
+            let all = list.iter().map(|p| String::from_utf8(p.file()).unwrap());
+            all.collect::<String>()
+        };
+        let [documents, imported] = documents(&app(vec![kind(&["TXT", "json"], "")]));
+        let documents = text(&documents);
+        assert!(documents.contains("<string>public.plain-text</string>"));
+        assert!(documents.contains("<string>public.json</string>"));
+        assert!(!documents.contains("CFBundleTypeExtensions"));
+        assert!(imported.is_empty());
+
+        let kinds = vec![
+            kind(&["one", "two", "txt"], ""),
+            kind(&["one"], ""),
+            kind(&["drawing"], "com.example.drawing"),
+        ];
+        let [documents, imported] = super::documents(&app(kinds));
+        assert_eq!(imported.len(), 3);
+        let (documents, imported) = (text(&documents), text(&imported));
+        for id in [
+            "org.example.a.one",
+            "org.example.a.two",
+            "com.example.drawing",
+        ] {
+            assert!(documents.contains(id) && imported.contains(id), "{id}");
+        }
+        assert!(imported.contains("text/x-kind") && !imported.contains("<string>txt<"));
+
+        let own = FileType {
+            is_own: true,
+            ..kind(&["mine"], "")
+        };
+        let [documents, imported] = super::documents(&app(vec![own]));
+        assert!(text(&documents).contains("org.example.a.mine") && imported.is_empty());
+    }
 }

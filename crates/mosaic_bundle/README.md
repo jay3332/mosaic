@@ -56,6 +56,8 @@ When something is missing, `Error::Missing` has its name and the command that in
   AppImage, because a part of it, libfuse, is under the LGPL.
 - **`classes.dex`** is the Java part of `mosaic_shell`. [`tools/dex.sh`](tools/dex.sh) makes it for a release, with fixed versions of the tools and
   so always the same. It isn't in the repository. With it, `Options::android_dex`, no `.apk` needs Java or Android's SDK.
+- **Kinds of files** that others have invented are known to iOS by identifiers instead of endings. Those of common ones are in `src/macos/ios.rs`,
+  and `FileType::identifier` names any other one.
 - **The project for iOS** has a `PrivacyInfo.xcprivacy`, in which Apple's store wants reasons for some functions of the system. Of those, what
   Mosaic puts into a program only calls `stat`, `lstat`, `fstat` and `fstatat`, for files of the app (`C617.1`) and files that the user has chosen
   (`3B52.1`). An app that collects data or has other libraries in it needs its own: a file with this name in `App::files` replaces it.

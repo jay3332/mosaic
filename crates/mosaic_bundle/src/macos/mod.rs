@@ -66,7 +66,14 @@ pub(crate) fn dmg(
 fn contents(app: &App, programs: &[&Program], is_signed_later: bool) -> Result<Tree, Error> {
     let icon = Icon::new(app)?;
     let mut tree = Tree::default();
-    let mut info = common_info(app);
+    let documents = |t: &FileType| match t.is_own {
+        true => document(t).with("LSItemContentTypes", vec![type_id(app, t)]),
+        false => document(t)
+            .with("CFBundleTypeExtensions", t.extensions.clone())
+            .with("CFBundleTypeMIMETypes", vec![t.mime.as_str()]),
+    };
+    let documents = app.file_types.iter().map(|t| documents(t).into());
+    let mut info = common_info(app, documents.collect());
     if icon.is_some() {
         info.set("CFBundleIconFile", "AppIcon");
     }
@@ -120,8 +127,8 @@ fn oldest<'a>(programs: impl Iterator<Item = &'a Program>, shell: (u32, u32)) ->
     programs.filter_map(|p| p.oldest).fold(shell, Ord::max)
 }
 
-/// What the property lists of macOS and iOS have in common.
-fn common_info(app: &App) -> Dict {
+/// What the property lists of macOS and iOS have in common. `documents` are the kinds of files that it opens.
+fn common_info(app: &App, documents: Vec<Plist>) -> Dict {
     let mut info = Dict::new()
         .with("CFBundleDevelopmentRegion", app.languages[0].as_str())
         .with("CFBundleDisplayName", app.name.as_str())
@@ -134,29 +141,10 @@ fn common_info(app: &App) -> Dict {
         .with("CFBundleShortVersionString", app.version.as_str())
         .with("CFBundleVersion", app.build.to_string());
     if !app.file_types.is_empty() {
-        let own: Vec<Plist> = app
-            .file_types
-            .iter()
-            .filter(|t| t.is_own)
-            .map(|t| declaration(app, t).into())
+        let own = app.file_types.iter().filter(|t| t.is_own);
+        let own: Vec<Plist> = own
+            .map(|t| declaration(t, &type_id(app, t), &t.extensions).into())
             .collect();
-        let documents = |t: &FileType| {
-            let mut dict = Dict::new()
-                .with("CFBundleTypeName", t.name.as_str())
-                .with("CFBundleTypeRole", "Editor")
-                .with(
-                    "LSHandlerRank",
-                    if t.is_own { "Owner" } else { "Alternate" },
-                );
-            if t.is_own {
-                dict.set("LSItemContentTypes", vec![type_id(app, t)]);
-            } else {
-                dict.set("CFBundleTypeExtensions", t.extensions.clone());
-                dict.set("CFBundleTypeMIMETypes", vec![t.mime.as_str()]);
-            }
-            Plist::from(dict)
-        };
-        let documents: Vec<Plist> = app.file_types.iter().map(documents).collect();
         info.set("CFBundleDocumentTypes", documents);
         if !own.is_empty() {
             info.set("UTExportedTypeDeclarations", own);
@@ -190,17 +178,29 @@ fn common_info(app: &App) -> Dict {
     info
 }
 
-fn type_id(app: &App, kind: &FileType) -> String {
-    format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase())
+/// What an entry for a kind of file says on both systems.
+fn document(kind: &FileType) -> Dict {
+    let rank = if kind.is_own { "Owner" } else { "Alternate" };
+    Dict::new()
+        .with("CFBundleTypeName", kind.name.as_str())
+        .with("CFBundleTypeRole", "Editor")
+        .with("LSHandlerRank", rank)
 }
 
-/// Tells the system about a kind of file that the app has invented.
-fn declaration(app: &App, kind: &FileType) -> Dict {
+fn type_id(app: &App, kind: &FileType) -> String {
+    match kind.identifier.is_empty() {
+        true => format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase()),
+        false => kind.identifier.clone(),
+    }
+}
+
+/// Tells the system about a kind of file.
+fn declaration(kind: &FileType, id: &str, extensions: &[String]) -> Dict {
     let tags = Dict::new()
-        .with("public.filename-extension", kind.extensions.clone())
+        .with("public.filename-extension", extensions.to_vec())
         .with("public.mime-type", vec![kind.mime.as_str()]);
     Dict::new()
-        .with("UTTypeIdentifier", type_id(app, kind))
+        .with("UTTypeIdentifier", id)
         .with("UTTypeDescription", kind.name.as_str())
         .with("UTTypeConformsTo", vec!["public.data", "public.content"])
         .with("UTTypeTagSpecification", tags)

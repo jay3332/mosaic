@@ -353,6 +353,7 @@ mod tests {
             extensions: vec!["todo".into()],
             mime: "application/x-todo".into(),
             is_own: true,
+            ..FileType::default()
         }];
         let text = desktop(&app, false);
         assert!(text.contains("\nExec=to-do %U\n") && !text.contains("Icon"));

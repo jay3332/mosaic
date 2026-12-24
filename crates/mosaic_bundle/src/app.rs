@@ -80,6 +80,9 @@ pub struct FileType {
     pub mime: String,
     /// The app has invented it. Then the systems learn about it from the app, and its icon is that of the app.
     pub is_own: bool,
+    /// Its Uniform Type Identifier, by which Apple's systems know it: `com.example.drawing`. Only iOS needs it, for what another app has
+    /// invented. Common ones are known here. When it is empty, there is one that begins with that of this app.
+    pub identifier: String,
 }
 
 /// Something for which an app needs the consent of the system or of the person who uses it.
@@ -312,6 +315,16 @@ impl App {
                 let why = "needs a MIME type for each, like `application/x-todo`";
                 return Err(wrong("file_types", why));
             }
+            let is_part = |p: &str| {
+                !p.is_empty() && p.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            };
+            let identifier = &kind.identifier;
+            if !identifier.is_empty()
+                && !(identifier.contains('.') && identifier.split('.').all(is_part))
+            {
+                let why = "has an identifier that isn't like `com.example.drawing`";
+                return Err(wrong("file_types", why));
+            }
             if kind.name.trim().is_empty() || kind.name.chars().any(char::is_control) {
                 return Err(wrong("file_types", "needs a name for each, in one line"));
             }
@@ -453,7 +466,7 @@ mod tests {
     #[test]
     fn what_no_package_can_hold_is_refused() {
         type Change = fn(&mut App);
-        let cases: [(&str, Change); 16] = [
+        let cases: [(&str, Change); 17] = [
             ("name", |a| a.name = " . ".into()),
             ("id", |a| a.id = "todo".into()),
             ("id", |a| a.id = "com.1st.todo".into()),
@@ -468,6 +481,15 @@ mod tests {
             ("languages", |a| a.languages = vec!["English".into()]),
             ("url_schemes", |a| a.url_schemes = vec!["to do".into()]),
             ("file_types", |a| a.file_types = vec![FileType::default()]),
+            ("file_types", |a| {
+                a.file_types = vec![FileType {
+                    name: "Drawing".into(),
+                    extensions: vec!["drawing".into()],
+                    mime: "image/x-drawing".into(),
+                    identifier: "a drawing".into(),
+                    ..FileType::default()
+                }]
+            }),
             ("files", |a| {
                 a.files = vec![File {
                     name: "../x".into(),
