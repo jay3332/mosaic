@@ -1,0 +1,809 @@
+package org.mosaic.probe.test;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.app.Instrumentation;
+import android.app.UiAutomation;
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.Point;
+import android.graphics.Rect;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import android.os.SystemClock;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.view.Display;
+import android.view.InputDevice;
+import android.view.InputEvent;
+import android.view.KeyCharacterMap;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.reflect.InvocationTargetException;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Plays the user of the probe, reads what the probe writes to the log, and compares what is on the screen with what it should have drawn, pixel by pixel.
+ *
+ * <p>{@code android.sh} builds and runs it. It is a program of its own, with the rights that the system gives to tests.
+ */
+public final class Tests extends Instrumentation {
+    private static final String[] TESTS = {
+        "pictures", "waiting", "animation", "fingers", "pen", "mouse", "keys", "keyboard", "turning", "sizes", "appearance", "background", "goingBack",
+        "killed", "addresses", "accessibility", "exploring", "dialogs",
+    };
+    private static final String PROBE = "org.mosaic.probe";
+    private static final String ACTIVITY = PROBE + "/dev.mosaic.MosaicActivity";
+    private static final long PATIENCE = 20_000;
+
+    private UiAutomation ui;
+    /** Only lines after this one belong to the test. */
+    private String mark = "";
+    /** So many lines have been seen. */
+    private int read;
+    /** Pictures so far. */
+    private int pictures;
+    private String test;
+
+    private static final class Skipped extends RuntimeException {
+        Skipped(String why) {
+            super(why);
+        }
+    }
+
+    private interface Condition {
+        boolean holds() throws Exception;
+    }
+
+    // Running.
+
+    @Override
+    public void onCreate(Bundle arguments) {
+        super.onCreate(arguments);
+        start();
+    }
+
+    @Override
+    public void onStart() {
+        super.onStart();
+        ui = getUiAutomation();
+        AccessibilityServiceInfo info = ui.getServiceInfo();
+        info.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+        ui.setServiceInfo(info);
+        int failed = 0;
+        for (String name : TESTS) {
+            test = name;
+            String result = "ok";
+            long start = SystemClock.uptimeMillis();
+            try {
+                getClass().getDeclaredMethod(name).invoke(this);
+            } catch (InvocationTargetException e) {
+                Throwable cause = e.getCause();
+                if (cause instanceof Skipped) {
+                    result = "skipped: " + cause.getMessage();
+                } else {
+                    failed++;
+                    result = "FAILED\n" + Log.getStackTraceString(cause) + "the probe has said:\n" + tail();
+                    picture("failed");
+                }
+            } catch (ReflectiveOperationException e) {
+                failed++;
+                result = "FAILED: " + e;
+            }
+            say("test " + name + " ... " + result + " (" + (SystemClock.uptimeMillis() - start) / 1000.0 + " s)");
+        }
+        shell("am force-stop " + PROBE);
+        Bundle end = new Bundle();
+        end.putString(REPORT_KEY_STREAMRESULT, failed == 0 ? "\nall tests passed\n" : "\n" + failed + " tests failed\n");
+        finish(0, end);
+    }
+
+    private void say(String text) {
+        Bundle line = new Bundle();
+        line.putString(REPORT_KEY_STREAMRESULT, text + "\n");
+        sendStatus(0, line);
+    }
+
+    private static void check(boolean holds, String what) {
+        if (!holds) {
+            throw new AssertionError(what);
+        }
+    }
+
+    private void until(String what, Condition condition) throws Exception {
+        long end = SystemClock.uptimeMillis() + PATIENCE;
+        while (!condition.holds()) {
+            check(SystemClock.uptimeMillis() < end, "never happened: " + what);
+            SystemClock.sleep(100);
+        }
+    }
+
+    /** Runs a command as the user of `adb shell`. There is no shell in between that knows about quotes. */
+    private String shell(String command) {
+        try (ParcelFileDescriptor result = ui.executeShellCommand(command);
+                InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(result)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] part = new byte[65536];
+            for (int n = in.read(part); n > 0; n = in.read(part)) {
+                out.write(part, 0, n);
+            }
+            return out.toString("UTF-8");
+        } catch (IOException e) {
+            throw new AssertionError(command, e);
+        }
+    }
+
+    /** Keeps a picture for people to look at. */
+    private void picture(String name) {
+        shell("screencap -p /data/local/tmp/mosaic/" + String.format("%02d", ++pictures) + "-" + test + "-" + name + ".png");
+    }
+
+    // The probe.
+
+    /** Starts it anew with these variables. */
+    private void probe(String variables) throws Exception {
+        shell("am force-stop " + PROBE);
+        shell("setprop debug.mosaic.probe " + (variables.isEmpty() ? "none" : variables));
+        mark = "=== " + test + " " + SystemClock.uptimeMillis();
+        Log.i("Probe", mark);
+        read = 0;
+        until("the mark", () -> !lines().isEmpty() || shell("logcat -d -v raw -s Probe:I").contains(mark));
+        front();
+        waitFor("frame 1 ");
+        waitFor("Focus(true)");
+    }
+
+    /** Brings it back. */
+    private void front() {
+        shell("am start -W -n " + ACTIVITY);
+    }
+
+    /** What it has said since it was started. */
+    private List<String> lines() {
+        List<String> lines = new ArrayList<>();
+        boolean mine = false;
+        for (String line : shell("logcat -d -v raw -s Probe:I").split("\n")) {
+            if (line.equals(mark)) {
+                mine = true;
+            } else if (mine && !line.startsWith("---------")) {
+                lines.add(line);
+            }
+        }
+        return lines;
+    }
+
+    private String tail() {
+        List<String> lines = lines();
+        StringBuilder text = new StringBuilder();
+        for (String line : lines.subList(Math.max(0, lines.size() - 40), lines.size())) {
+            text.append(line).append('\n');
+        }
+        return text.toString();
+    }
+
+    private void forget() {
+        read = lines().size();
+    }
+
+    /** The next line with all of this in it, or null. */
+    private String find(long patience, String... parts) {
+        long end = SystemClock.uptimeMillis() + patience;
+        while (true) {
+            List<String> lines = lines();
+            for (int i = read; i < lines.size(); i++) {
+                boolean all = true;
+                for (String part : parts) {
+                    all &= lines.get(i).contains(part);
+                }
+                if (all) {
+                    read = i + 1;
+                    return lines.get(i);
+                }
+            }
+            if (SystemClock.uptimeMillis() > end) {
+                return null;
+            }
+            SystemClock.sleep(100);
+        }
+    }
+
+    private String waitFor(String... parts) {
+        String line = find(PATIENCE, parts);
+        check(line != null, "no line with " + String.join(", ", parts) + " after line " + read);
+        return line;
+    }
+
+    /** The number behind this name in a line. */
+    private static float number(String line, String name) {
+        Matcher m = Pattern.compile("\\b" + name + "[:=] ?(-?[0-9.]+)").matcher(line);
+        check(m.find(), "no " + name + " in " + line);
+        return Float.parseFloat(m.group(1));
+    }
+
+    private static void near(String line, String name, float wanted, float distance) {
+        float is = number(line, name);
+        check(Math.abs(is - wanted) <= distance, name + " is " + is + " instead of " + wanted + ": " + line);
+    }
+
+    /** The last thing it said about its size. */
+    private String metrics() {
+        String last = null;
+        for (String line : lines()) {
+            if (line.contains("Metrics {")) {
+                last = line;
+            }
+        }
+        return last;
+    }
+
+    // The screen.
+
+    @SuppressWarnings("deprecation")
+    private Point screen() {
+        Display display = ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay();
+        Point size = new Point();
+        display.getRealSize(size);
+        return size;
+    }
+
+    @SuppressWarnings("deprecation")
+    private float density() {
+        DisplayMetrics metrics = new DisplayMetrics();
+        ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(metrics);
+        return metrics.density;
+    }
+
+    /** Waits until the picture is there, everywhere but under the bars, the keyboard, and what the finger left. */
+    private void shows(String what) throws Exception {
+        String[] difference = {""};
+        long end = SystemClock.uptimeMillis() + PATIENCE;
+        do {
+            difference[0] = difference();
+            if (difference[0] == null) {
+                return;
+            }
+            SystemClock.sleep(200);
+        } while (SystemClock.uptimeMillis() < end);
+        throw new AssertionError(what + ": " + difference[0]);
+    }
+
+    private String difference() {
+        String metrics = metrics();
+        float scale = number(metrics, "scale");
+        String size = metrics.substring(metrics.indexOf('}'));
+        int width = (int) number(size, "width");
+        int height = (int) number(size, "height");
+        Point screen = screen();
+        if (screen.x != width || screen.y != height) {
+            return "the probe has " + width + "x" + height + ", the screen " + screen.x + "x" + screen.y;
+        }
+        int left = Math.round(number(metrics, "left") * scale);
+        int top = Math.round(number(metrics, "top") * scale);
+        int right = width - Math.round(number(metrics, "right") * scale);
+        int bottom = height - Math.round(Math.max(number(metrics, "bottom"), number(metrics, "keyboard")) * scale);
+        Bitmap shot = ui.takeScreenshot();
+        if (shot == null) {
+            return "no picture";
+        }
+        Bitmap plain = shot.copy(Bitmap.Config.ARGB_8888, false);
+        if (plain.getWidth() != width || plain.getHeight() != height) {
+            return "the picture has " + plain.getWidth() + "x" + plain.getHeight();
+        }
+        int[] pixels = new int[width * height];
+        plain.getPixels(pixels, 0, width, 0, 0, width, height);
+        int wrong = 0;
+        String first = null;
+        for (int y = top; y < bottom; y++) {
+            for (int x = left; x < right; x++) {
+                int blue = ((x / 16 + y / 16) & 1) == 0 ? 200 : 120;
+                int wanted = 0xff000000 | (x * 255 / width) << 16 | (y * 255 / height) << 8 | blue;
+                if (pixels[y * width + x] != wanted) {
+                    if (first == null) {
+                        first = String.format("%08x instead of %08x at %d, %d", pixels[y * width + x], wanted, x, y);
+                    }
+                    wrong++;
+                }
+            }
+        }
+        return first == null ? null : first + ", " + wrong + " wrong pixels in " + left + ", " + top + ", " + right + ", " + bottom;
+    }
+
+    // The user.
+
+    private void inject(InputEvent event) {
+        check(ui.injectInputEvent(event, true), "the system doesn't take " + event);
+    }
+
+    private long down;
+
+    /** Each pointer: x, y, pressure, tilt, orientation. */
+    private void motion(int action, int source, int tool, int buttons, int meta, float[]... pointers) {
+        long now = SystemClock.uptimeMillis();
+        if (action == MotionEvent.ACTION_DOWN) {
+            down = now;
+        }
+        MotionEvent.PointerProperties[] properties = new MotionEvent.PointerProperties[pointers.length];
+        MotionEvent.PointerCoords[] places = new MotionEvent.PointerCoords[pointers.length];
+        for (int i = 0; i < pointers.length; i++) {
+            properties[i] = new MotionEvent.PointerProperties();
+            properties[i].id = i;
+            properties[i].toolType = tool;
+            places[i] = new MotionEvent.PointerCoords();
+            places[i].x = pointers[i][0];
+            places[i].y = pointers[i][1];
+            places[i].size = 1;
+            places[i].pressure = pointers[i].length > 2 ? pointers[i][2] : 1;
+            if (pointers[i].length > 3) {
+                places[i].setAxisValue(MotionEvent.AXIS_TILT, pointers[i][3]);
+                places[i].orientation = pointers[i][4];
+            }
+        }
+        inject(MotionEvent.obtain(
+                down, now, action, pointers.length, properties, places, meta, buttons, 1, 1, 0, 0, source, 0));
+    }
+
+    private void finger(int action, float[]... pointers) {
+        motion(action, InputDevice.SOURCE_TOUCHSCREEN, MotionEvent.TOOL_TYPE_FINGER, 0, 0, pointers);
+    }
+
+    private void tap(float x, float y) {
+        finger(MotionEvent.ACTION_DOWN, new float[] {x, y});
+        SystemClock.sleep(50);
+        finger(MotionEvent.ACTION_UP, new float[] {x, y});
+    }
+
+    private void key(int code, int meta) {
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[] {KeyEvent.ACTION_DOWN, KeyEvent.ACTION_UP}) {
+            inject(new KeyEvent(
+                    now, SystemClock.uptimeMillis(), action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0, InputDevice.SOURCE_KEYBOARD));
+        }
+    }
+
+    private static final int CONTROL = KeyEvent.META_CTRL_ON | KeyEvent.META_CTRL_LEFT_ON;
+
+    // What is written on the screen.
+
+    private AccessibilityNodeInfo node(AccessibilityNodeInfo from, String name) {
+        if (from == null) {
+            return null;
+        }
+        if (name.equalsIgnoreCase(String.valueOf(from.getText())) || name.equalsIgnoreCase(String.valueOf(from.getContentDescription()))) {
+            return from;
+        }
+        for (int i = 0; i < from.getChildCount(); i++) {
+            AccessibilityNodeInfo found = node(from.getChild(i), name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    /** Something with this name in any window. */
+    private AccessibilityNodeInfo anywhere(String name) {
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            AccessibilityNodeInfo found = node(window.getRoot(), name);
+            if (found != null) {
+                return found;
+            }
+        }
+        return null;
+    }
+
+    private static Rect place(AccessibilityNodeInfo node) {
+        Rect place = new Rect();
+        node.getBoundsInScreen(place);
+        return place;
+    }
+
+    private void tapOn(String name) throws Exception {
+        AccessibilityNodeInfo[] found = {null};
+        until(name + " is on the screen", () -> (found[0] = anywhere(name)) != null);
+        Rect place = place(found[0]);
+        tap(place.exactCenterX(), place.exactCenterY());
+    }
+
+    private static void describe(AccessibilityNodeInfo node, String indent, StringBuilder text) {
+        if (node == null) {
+            return;
+        }
+        text.append(indent).append(node.getClassName()).append(" '").append(node.getText()).append("' '")
+                .append(node.getContentDescription()).append("' ").append(place(node).toShortString()).append('\n');
+        for (int i = 0; i < node.getChildCount(); i++) {
+            describe(node.getChild(i), indent + "  ", text);
+        }
+    }
+
+    // The tests.
+
+    private void pictures() throws Exception {
+        probe("");
+        String metrics = metrics();
+        near(metrics, "scale", density(), 0.001f);
+        int bar = getContext().getResources().getIdentifier("status_bar_height", "dimen", "android");
+        float height = getContext().getResources().getDimensionPixelSize(bar) / density();
+        check(number(metrics, "top") >= height - 1, "the status bar has " + height + ": " + metrics);
+        picture("start");
+        shows("the first picture");
+    }
+
+    private long ticks(String pid) {
+        // The name may have spaces, but it is in parentheses.
+        String stat = shell("cat /proc/" + pid + "/stat");
+        String[] parts = stat.substring(stat.lastIndexOf(')') + 2).split(" ");
+        return Long.parseLong(parts[11]) + Long.parseLong(parts[12]);
+    }
+
+    private void waiting() throws Exception {
+        probe("");
+        SystemClock.sleep(5000);
+        String pid = shell("pidof " + PROBE).trim();
+        forget();
+        long before = ticks(pid);
+        // Nothing here may touch the probe.
+        SystemClock.sleep(5000);
+        long used = (ticks(pid) - before) * 10;
+        say("waiting for 5 seconds: " + used + " ms of work");
+        check(used <= 20, used + " ms of work without a reason");
+        check(find(0, "") == null, "it did something: " + tail());
+    }
+
+    @SuppressWarnings("deprecation")
+    private void animation() throws Exception {
+        float rate = ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRefreshRate();
+        probe("PROBE_ANIMATE=1;PROBE_LOG_FRAMES=1");
+        SystemClock.sleep(4000);
+        List<Float> times = new ArrayList<>();
+        String last = "";
+        for (String line : lines()) {
+            if (line.startsWith("frame 1 ")) {
+                times.add(number(line, "time"));
+                last = line;
+            }
+        }
+        // The first ones are slow, because the system animates the start.
+        times = times.subList(times.size() / 2, times.size());
+        float span = times.get(times.size() - 1) - times.get(0);
+        float is = (times.size() - 1) / span * 1000;
+        say(is + " frames per second on a display with " + rate);
+        check(is > 10 && is < rate * 1.05f, is + " frames per second on a display with " + rate);
+        for (int i = 1; i < times.size(); i++) {
+            check(times.get(i) > times.get(i - 1), "time goes back: " + times);
+        }
+        check(!last.contains("age=0"), last);
+    }
+
+    private void fingers() throws Exception {
+        probe("");
+        float scale = density();
+        finger(MotionEvent.ACTION_DOWN, new float[] {300, 900});
+        String line = waitFor("Pointer", "kind: Touch", "phase: Down");
+        near(line, "x", 300 / scale, 0.01f);
+        near(line, "y", 900 / scale, 0.01f);
+        near(line, "id", 0, 0);
+        picture("pressed");
+        // A second one.
+        int second = MotionEvent.ACTION_POINTER_DOWN | 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        finger(second, new float[] {300, 900}, new float[] {600, 1200});
+        line = waitFor("Pointer", "phase: Down", "id: 1");
+        near(line, "x", 600 / scale, 0.01f);
+        for (int i = 1; i <= 10; i++) {
+            finger(MotionEvent.ACTION_MOVE, new float[] {300 - 5 * i, 900 - 5 * i}, new float[] {600 + 5 * i, 1200 + 5 * i});
+            SystemClock.sleep(16);
+        }
+        waitFor("Pointer", "phase: Move", "id: 1", "x: " + 650 / scale);
+        second = MotionEvent.ACTION_POINTER_UP | 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
+        finger(second, new float[] {250, 850}, new float[] {650, 1250});
+        waitFor("Pointer", "phase: Up", "id: 1");
+        finger(MotionEvent.ACTION_UP, new float[] {250, 850});
+        waitFor("Pointer", "phase: Up", "id: 0");
+        // The system takes it away, for a gesture of its own.
+        finger(MotionEvent.ACTION_DOWN, new float[] {300, 900});
+        finger(MotionEvent.ACTION_CANCEL, new float[] {300, 900});
+        waitFor("Pointer", "phase: Cancel");
+    }
+
+    private void pen() throws Exception {
+        probe("");
+        int source = InputDevice.SOURCE_TOUCHSCREEN | InputDevice.SOURCE_STYLUS;
+        // Leans to the right by 30 degrees.
+        float[] place = {400, 800, 0.25f, (float) Math.PI / 6, (float) Math.PI / 2};
+        motion(MotionEvent.ACTION_HOVER_ENTER, source, MotionEvent.TOOL_TYPE_STYLUS, 0, 0, place);
+        motion(MotionEvent.ACTION_HOVER_MOVE, source, MotionEvent.TOOL_TYPE_STYLUS, 0, 0, place);
+        waitFor("Pointer", "kind: Pen", "phase: Move");
+        motion(MotionEvent.ACTION_HOVER_EXIT, source, MotionEvent.TOOL_TYPE_STYLUS, 0, 0, place);
+        motion(MotionEvent.ACTION_DOWN, source, MotionEvent.TOOL_TYPE_STYLUS, 0, 0, place);
+        String line = waitFor("Pointer", "kind: Pen", "phase: Down");
+        near(line, "pressure", 0.25f, 0.001f);
+        say(line);
+        motion(MotionEvent.ACTION_UP, source, MotionEvent.TOOL_TYPE_STYLUS, 0, 0, place);
+        waitFor("Pointer", "kind: Pen", "phase: Up");
+        motion(MotionEvent.ACTION_DOWN, source, MotionEvent.TOOL_TYPE_ERASER, 0, 0, place);
+        waitFor("Pointer", "kind: Pen", "phase: Down", "eraser: true");
+        motion(MotionEvent.ACTION_UP, source, MotionEvent.TOOL_TYPE_ERASER, 0, 0, place);
+    }
+
+    private void mouse() throws Exception {
+        probe("");
+        float scale = density();
+        // One that doesn't say which button.
+        shell("input mouse tap 500 700");
+        String line = waitFor("Pointer", "kind: Mouse", "phase: Down");
+        near(line, "x", 500 / scale, 0.01f);
+        check(line.contains("Some(Primary)"), line);
+        waitFor("Pointer", "kind: Mouse", "phase: Up", "Some(Primary)");
+        float[] place = {520, 720};
+        motion(MotionEvent.ACTION_HOVER_ENTER, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE, 0, 0, place);
+        motion(MotionEvent.ACTION_HOVER_MOVE, InputDevice.SOURCE_MOUSE, MotionEvent.TOOL_TYPE_MOUSE, 0, 0, place);
+        line = waitFor("Pointer", "kind: Mouse", "phase: Move");
+        near(line, "x", 520 / scale, 0.01f);
+    }
+
+    private void keys() throws Exception {
+        probe("PROBE_TEXT=1");
+        key(KeyEvent.KEYCODE_H, 0);
+        waitFor("text \"h\"");
+        key(KeyEvent.KEYCODE_I, KeyEvent.META_SHIFT_ON | KeyEvent.META_SHIFT_LEFT_ON);
+        waitFor("text \"hI\"");
+        key(KeyEvent.KEYCODE_DEL, 0);
+        waitFor("text \"h\"");
+        key(KeyEvent.KEYCODE_DPAD_LEFT, 0);
+        waitFor("Key", "named: ArrowLeft");
+        // The clipboard goes both ways.
+        key(KeyEvent.KEYCODE_C, CONTROL);
+        waitFor("Key", "character: \"c\"", "shortcut: true");
+        key(KeyEvent.KEYCODE_V, CONTROL);
+        waitFor("notice Clipboard", "Some(\"copied h\")");
+    }
+
+    private void keyboard() throws Exception {
+        // Also while the system thinks that there is a real one.
+        shell("settings put secure show_ime_with_hard_keyboard 1");
+        probe("PROBE_TEXT=1");
+        float shown = number(waitFor("Resized", "keyboard: "), "keyboard");
+        until("the keyboard is there", () -> number(metrics(), "keyboard") > 100);
+        SystemClock.sleep(1500);
+        picture("shown");
+        StringBuilder windows = new StringBuilder();
+        AccessibilityWindowInfo keyboard = null;
+        for (AccessibilityWindowInfo window : ui.getWindows()) {
+            if (window.getType() == AccessibilityWindowInfo.TYPE_INPUT_METHOD) {
+                keyboard = window;
+                describe(window.getRoot(), "", windows);
+            }
+        }
+        check(keyboard != null, "no keyboard among the windows");
+        Log.i("Tests", windows.toString());
+        for (String letter : new String[] {"h", "e", "l", "l", "o"}) {
+            tapOn(letter);
+            SystemClock.sleep(300);
+        }
+        picture("typed");
+        tapOn("Space");
+        String text = waitFor("text \"", " \"");
+        check(text.equalsIgnoreCase("text \"hello \""), text);
+        tapOn("Delete");
+        waitFor("text \"");
+        // Going back only hides the keyboard.
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        until("the keyboard is gone", () -> number(metrics(), "keyboard") == 0);
+        shows("without the keyboard");
+        // Touching brings it back.
+        tap(300, 900);
+        until("the keyboard is back", () -> number(metrics(), "keyboard") > 100);
+        say("the keyboard has " + shown);
+    }
+
+    private void turning() throws Exception {
+        probe("");
+        Point upright = screen();
+        String pid = shell("pidof " + PROBE);
+        ui.setRotation(UiAutomation.ROTATION_FREEZE_90);
+        waitFor("Resized", "width: " + upright.y + ", height: " + upright.x);
+        SystemClock.sleep(1000);
+        picture("turned");
+        shows("on its side");
+        // From one side to the other, without a change of the size.
+        ui.setRotation(UiAutomation.ROTATION_FREEZE_270);
+        SystemClock.sleep(2000);
+        shows("on the other side");
+        ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
+        waitFor("Resized", "width: " + upright.x + ", height: " + upright.y);
+        SystemClock.sleep(1000);
+        shows("upright again");
+        ui.setRotation(UiAutomation.ROTATION_UNFREEZE);
+        check(pid.equals(shell("pidof " + PROBE)), "it was started again");
+        check(String.join("\n", lines()).split("start Appearance").length == 2, "the activity was started again");
+    }
+
+    /** What folding and larger letters do. */
+    private void sizes() throws Exception {
+        probe("");
+        try {
+            shell("wm density 320");
+            waitFor("Resized", "scale: 2.0");
+            SystemClock.sleep(1000);
+            shows("with another scale");
+            shell("wm size 900x1200");
+            waitFor("Resized", "width: 900, height: 1200");
+            SystemClock.sleep(1000);
+            picture("folded");
+        } finally {
+            shell("wm size reset");
+            shell("wm density reset");
+        }
+        SystemClock.sleep(2000);
+        shows("as before");
+        check(String.join("\n", lines()).split("start Appearance").length == 2, "the activity was started again");
+    }
+
+    private void appearance() throws Exception {
+        if (Build.VERSION.SDK_INT < 29) {
+            throw new Skipped("there is no dark appearance before Android 10");
+        }
+        probe("");
+        check(lines().get(0).contains("dark: false"), lines().get(0));
+        try {
+            shell("cmd uimode night yes");
+            waitFor("appearance", "dark: true");
+            SystemClock.sleep(1000);
+            picture("dark");
+            shows("in the dark");
+            shell("settings put global animator_duration_scale 0");
+            ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
+            waitFor("notice Suspended");
+            front();
+            waitFor("appearance", "reduced_motion: true");
+        } finally {
+            shell("cmd uimode night no");
+            shell("settings put global animator_duration_scale 1");
+        }
+        waitFor("appearance", "dark: false");
+    }
+
+    private void background() throws Exception {
+        probe("PROBE_ANIMATE=1;PROBE_LOG_FRAMES=1");
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
+        waitFor("notice Suspended");
+        SystemClock.sleep(1000);
+        forget();
+        SystemClock.sleep(2000);
+        check(find(0, "frame 1 ") == null, "it draws although nobody sees it");
+        // Not a picture that moves.
+        shell("setprop debug.mosaic.probe none");
+        front();
+        waitFor("notice Resumed");
+        waitFor("frame 1 ");
+        waitFor("Focus(true)");
+        SystemClock.sleep(1000);
+        picture("back");
+        shows("back again");
+    }
+
+    private void goingBack() throws Exception {
+        probe("");
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        waitFor("Key", "named: Back");
+        waitFor("end frames=");
+        // The process may live on, and has to start the program again.
+        SystemClock.sleep(1000);
+        front();
+        waitFor("start Appearance");
+        waitFor("frame 1 ");
+        waitFor("Focus(true)");
+        shows("the second program");
+    }
+
+    private void killed() throws Exception {
+        probe("");
+        String pid = shell("pidof " + PROBE);
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
+        waitFor("notice Suspended");
+        // The system only takes away what has been out of sight for a moment.
+        until("the process is gone", () -> {
+            shell("am kill " + PROBE);
+            return !pid.equals(shell("pidof " + PROBE));
+        });
+        front();
+        waitFor("start Appearance");
+        waitFor("frame 1 ");
+        waitFor("Focus(true)");
+        shows("the program that was killed");
+    }
+
+    private void addresses() throws Exception {
+        probe("");
+        shell("am start -W -n " + ACTIVITY + " -a android.intent.action.VIEW -d mosaic:hello?a=1");
+        waitFor("notice Open", "mosaic:hello?a=1");
+        shell("am send-trim-memory " + PROBE + " RUNNING_CRITICAL");
+        waitFor("notice LowMemory");
+    }
+
+    private AccessibilityNodeInfo wanted(String name) throws Exception {
+        AccessibilityNodeInfo[] found = {null};
+        until(name + " is in the tree", () -> (found[0] = node(ui.getRootInActiveWindow(), name)) != null);
+        return found[0];
+    }
+
+    private void accessibility() throws Exception {
+        probe("");
+        AccessibilityNodeInfo button = wanted("Press me");
+        StringBuilder tree = new StringBuilder();
+        describe(ui.getRootInActiveWindow(), "", tree);
+        say(tree.toString());
+        check("android.widget.Button".contentEquals(button.getClassName()), "it is a " + button.getClassName());
+        check(place(button).equals(new Rect(10, 10, 110, 40)), "it is at " + place(button));
+        check(button.performAction(AccessibilityNodeInfo.ACTION_CLICK), "it can't be clicked");
+        waitFor("Accessibility", "action: Click");
+        AccessibilityNodeInfo box = wanted("Check me");
+        check(box.isCheckable() && !box.isChecked(), "it is " + box);
+        check(box.performAction(AccessibilityNodeInfo.ACTION_CLICK), "it can't be clicked");
+        until("it is checked", () -> wanted("Check me").isChecked());
+    }
+
+    /** Somebody who can't see the screen moves a finger over it. */
+    private void exploring() throws Exception {
+        probe("");
+        wanted("Press me");
+        AccessibilityServiceInfo info = ui.getServiceInfo();
+        int before = info.flags;
+        try {
+            info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
+            ui.setServiceInfo(info);
+            SystemClock.sleep(1000);
+            ui.executeAndWaitForEvent(
+                    () -> {
+                        finger(MotionEvent.ACTION_DOWN, new float[] {30, 65});
+                        SystemClock.sleep(500);
+                        finger(MotionEvent.ACTION_MOVE, new float[] {35, 65});
+                        SystemClock.sleep(500);
+                        finger(MotionEvent.ACTION_UP, new float[] {35, 65});
+                    },
+                    event -> {
+                        AccessibilityNodeInfo source = event.getSource();
+                        Log.i("Tests", "event " + event);
+                        return source != null && (event.getText() + " " + source.getText() + source.getContentDescription()).contains("Check me");
+                    },
+                    PATIENCE);
+        } finally {
+            info.flags = before;
+            ui.setServiceInfo(info);
+        }
+    }
+
+    private void dialogs() throws Exception {
+        shell("screencap -p /sdcard/Download/mosaic.png");
+        probe("");
+        key(KeyEvent.KEYCODE_O, CONTROL);
+        waitFor("dialog RequestId");
+        waitFor("Focus(false)");
+        SystemClock.sleep(4000);
+        picture("open");
+        ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
+        waitFor("notice Dialog", "[]");
+        waitFor("Focus(true)");
+        key(KeyEvent.KEYCODE_S, CONTROL);
+        waitFor("dialog RequestId");
+        waitFor("Focus(false)");
+        SystemClock.sleep(3000);
+        picture("save");
+        StringBuilder tree = new StringBuilder();
+        describe(ui.getRootInActiveWindow(), "", tree);
+        Log.i("Tests", tree.toString());
+        tapOn("Save");
+        waitFor("notice Dialog", "probe.png");
+        waitFor("Focus(true)");
+        shows("after the dialogs");
+    }
+}

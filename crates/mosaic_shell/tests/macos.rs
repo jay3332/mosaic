@@ -26,15 +26,29 @@ fn pictures_are_the_right_way_up_and_waiting_costs_nothing() {
     let probe = probe(&[
         ("PROBE_AT", &format!("{LEFT},{TOP}")),
         ("PROBE_BARE", "1"),
-        ("PROBE_SECONDS", "8"),
+        ("PROBE_SECONDS", "20"),
     ]);
     let metrics = probe.lines().join("\n");
-    // Until the window is there and what starts with it is done.
-    std::thread::sleep(Duration::from_millis(1500));
-    let before = processor_time(&probe);
+    // In the first five seconds the system wakes every program a hundred times a second, to find out how long the start takes: samples show
+    // `__alm_execute_when_main_queue_idle_with_condition` in libapp_launch_measurement.dylib.
+    let id = probe.child.id();
+    let mut before = work(id);
+    until("the system has measured the start", || {
+        std::thread::sleep(Duration::from_secs(1));
+        let last = std::mem::replace(&mut before, work(id));
+        before.1 - last.1 <= 2
+    });
     std::thread::sleep(Duration::from_secs(4));
-    let used = processor_time(&probe) - before;
-    assert!(used <= 0.02, "{used} seconds of work without a reason");
+    let after = work(id);
+    let (used, wakes) = (after.0 - before.0, after.1 - before.1);
+    eprintln!(
+        "waiting for 4 seconds: {used:.2} ms of work, {wakes} wake-ups, {:.1} MB",
+        after.2
+    );
+    assert!(
+        used <= 5.0 && wakes <= 8,
+        "{used} ms of work, {wakes} wake-ups without a reason"
+    );
 
     let folder = Folder::new("mac");
     if let Some(image) = screenshot(&folder) {
@@ -53,41 +67,6 @@ fn pictures_are_the_right_way_up_and_waiting_costs_nothing() {
         }
     }
     probe.finish();
-}
-
-/// What a waiting window costs, second by second, and what it does meanwhile.
-#[test]
-fn an_idle_window_in_detail() {
-    let _alone = alone();
-    for (round, variables) in [
-        &[("PROBE_SECONDS", "30")][..],
-        &[("PROBE_SECONDS", "30")],
-        &[("PROBE_SECONDS", "30"), ("PROBE_EXTERNAL", "1")],
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let probe = probe(variables);
-        let id = probe.child.id();
-        if round == 0 {
-            std::thread::sleep(Duration::from_millis(1500));
-            let id = id.to_string();
-            eprintln!("{}", output(Command::new("sample").args([&id, "3", "1"])));
-            continue;
-        }
-        let mut last = work(id);
-        for second in 0..12 {
-            std::thread::sleep(Duration::from_secs(1));
-            let now = work(id);
-            eprintln!(
-                "second {second}: {:.2} ms, {} wake-ups, {:.1} MB",
-                now.0 - last.0,
-                now.1 - last.1,
-                now.2
-            );
-            last = now;
-        }
-    }
 }
 
 /// Milliseconds of work so far, how often it woke the processor, and its memory in megabytes.
@@ -170,15 +149,6 @@ fn the_clipboard_goes_both_ways() {
         .unwrap();
     std::io::Write::write_all(&mut copy.stdin.take().unwrap(), before.as_bytes()).unwrap();
     copy.wait().unwrap();
-}
-
-/// Seconds of work of the probe so far.
-fn processor_time(probe: &Probe) -> f64 {
-    let id = probe.child.id().to_string();
-    let time = output(Command::new("ps").args(["-o", "cputime=", "-p", &id]));
-    // Minutes and seconds, perhaps with hours.
-    let parts = time.trim().split(':');
-    parts.fold(0.0, |sum, part| sum * 60.0 + part.parse::<f64>().unwrap())
 }
 
 /// The main display, or nothing when that isn't allowed.

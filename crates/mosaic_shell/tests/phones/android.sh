@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds the probe as an Android app, runs it on the device or emulator that adb sees, touches it, types, and takes screenshots.
+# Builds the probe as an Android app, and the program in `android` that plays its user, and runs them on the device or emulator that adb sees.
 #
 #   crates/mosaic_shell/tests/phones/android.sh out [aarch64|x86_64]     # writes out/*.png and out/*.log
 #
@@ -19,7 +19,7 @@ name=$(echo "$arch" | tr a-z A-Z)
 export "CARGO_TARGET_${name}_LINUX_ANDROID_LINKER=$clang"
 work=$out/apk
 abi=${arch/aarch64/arm64-v8a}
-rm -rf "$work" && mkdir -p "$work/classes" "$work/lib/$abi" "$work/crate"
+rm -rf "$work" && mkdir -p "$work/probe/lib/$abi" "$work/tests" "$work/crate"
 # Examples are programs, and Android wants a library. This is also what a program of somebody else looks like.
 cat > "$work/crate/Cargo.toml" <<TOML
 [package]
@@ -39,8 +39,8 @@ accesskit = { version = "0.25", default-features = false }
 TOML
 cp Cargo.lock "$work/crate/"
 cargo build --manifest-path "$work/crate/Cargo.toml" --target "$arch-linux-android" --target-dir "${CARGO_TARGET_DIR:-target}/phone"
-cp "${CARGO_TARGET_DIR:-target}/phone/$arch-linux-android/debug/libprobe.so" "$work/lib/$abi/"
-cat > "$work/AndroidManifest.xml" <<'XML'
+cp "${CARGO_TARGET_DIR:-target}/phone/$arch-linux-android/debug/libprobe.so" "$work/probe/lib/$abi/"
+cat > "$work/probe/AndroidManifest.xml" <<'XML'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.mosaic.probe" android:versionCode="1" android:versionName="1.0">
   <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35" />
   <application android:label="Probe" android:debuggable="true" android:hasCode="true" android:extractNativeLibs="true">
@@ -48,47 +48,51 @@ cat > "$work/AndroidManifest.xml" <<'XML'
       android:theme="@android:style/Theme.DeviceDefault.NoActionBar"
       android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection|touchscreen|mcc|mnc">
       <meta-data android:name="dev.mosaic.library" android:value="probe" />
+      <intent-filter><action android:name="android.intent.action.VIEW" /><category android:name="android.intent.category.DEFAULT" /><data android:scheme="mosaic" /></intent-filter>
       <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
     </activity>
   </application>
 </manifest>
 XML
-java=crates/mosaic_shell/android/java
-javac -source 8 -target 8 -nowarn -bootclasspath "$platform" -d "$work/classes" $(find "$java" -name '*.java')
-"$tools/d8" --min-api 23 --lib "$platform" --output "$work" $(find "$work/classes" -name '*.class')
-"$tools/aapt2" link -I "$platform" --manifest "$work/AndroidManifest.xml" -o "$work/probe.unsigned.apk"
-(cd "$work" && zip -q probe.unsigned.apk classes.dex "lib/$abi/libprobe.so")
-"$tools/zipalign" -f -p 4 "$work/probe.unsigned.apk" "$work/probe.aligned.apk"
+# An old target, because the system then lets tests use more of what is meant for them.
+cat > "$work/tests/AndroidManifest.xml" <<'XML'
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.mosaic.probe.test" android:versionCode="1" android:versionName="1.0">
+  <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="24" />
+  <application android:label="Tests" android:debuggable="true" />
+  <instrumentation android:name=".Tests" android:targetPackage="org.mosaic.probe.test" />
+</manifest>
+XML
 key=$out/debug.keystore
 [ -f "$key" ] || keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias debug -dname CN=Debug -keyalg RSA -validity 10000 2> /dev/null
-"$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out "$work/probe.apk" "$work/probe.aligned.apk"
 
+# package NAME FOLDER: a program for the device from the Java in this folder. The manifest is in $work/NAME, with everything that is to be in it.
+package() {
+  local name=$1 sources=$2 to=$work/$1
+  mkdir -p "$to/classes"
+  javac -source 8 -target 8 -nowarn -Xlint:none -bootclasspath "$platform" -d "$to/classes" $(find "$sources" -name '*.java')
+  "$tools/d8" --min-api 23 --lib "$platform" --output "$to" $(find "$to/classes" -name '*.class')
+  "$tools/aapt2" link -I "$platform" --manifest "$to/AndroidManifest.xml" -o "$to/unsigned.apk"
+  (cd "$to" && zip -qr unsigned.apk classes.dex $(ls -d lib 2> /dev/null))
+  "$tools/zipalign" -f -p 4 "$to/unsigned.apk" "$to/aligned.apk"
+  "$tools/apksigner" sign --ks "$key" --ks-pass pass:android --out "$work/$name.apk" "$to/aligned.apk" 2> /dev/null
+}
+package probe crates/mosaic_shell/android/java
+package tests crates/mosaic_shell/tests/phones/android
+
+export PATH=$ANDROID_HOME/platform-tools:$PATH
 adb install -r "$work/probe.apk"
-adb logcat -c
-shot() { adb exec-out screencap -p > "$out/$1.png"; }
-log() { adb logcat -d -v raw -s Probe:I > "$out/probe.log"; adb logcat -d > "$out/system.log"; }
-trap log EXIT
-adb shell am start -W -n org.mosaic.probe/dev.mosaic.MosaicActivity
-sleep 4
-shot 1-start
-adb shell input tap 300 600
-adb shell input swipe 200 900 700 1300 400
-adb shell input text hello
-sleep 1
-shot 2-touched
-adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 1
-sleep 3
-shot 3-turned
-adb shell settings put system user_rotation 0
-adb shell cmd uimode night yes
-sleep 2
-adb shell input keyevent KEYCODE_HOME
-sleep 1
-adb shell am start -W -n org.mosaic.probe/dev.mosaic.MosaicActivity
-sleep 2
-shot 4-back-again
-log
-grep -q 'frame 1 ' "$out/probe.log" || { echo "no frame"; grep -E "AndroidRuntime|DEBUG|mosaic" "$out/system.log" | tail -60; exit 1; }
-adb shell pidof org.mosaic.probe > /dev/null || { echo "the program has ended"; grep -E "AndroidRuntime|DEBUG" "$out/system.log" | tail -60; exit 1; }
-echo "$(grep -c frame "$out/probe.log") lines about frames"
+adb install -r "$work/tests.apk"
+adb logcat -G 16M || true
+adb shell rm -rf /data/local/tmp/mosaic
+adb shell mkdir -p /data/local/tmp/mosaic
+finish() {
+  adb logcat -d > "$out/system.txt" || true
+  adb logcat -d -v raw -s Tests:I > "$out/tests.log" || true
+  adb pull /data/local/tmp/mosaic/. "$out" > /dev/null || true
+  grep -E "AndroidRuntime|DEBUG|mosaic  *:" "$out/system.txt" | tail -60 > "$out/crashes.log" || true
+}
+trap finish EXIT
+hidden=
+[ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -lt 28 ] || hidden=--no-hidden-api-checks
+timeout 900 adb shell am instrument -w $hidden org.mosaic.probe.test/.Tests | tee "$out/results.log"
+grep -q "^all tests passed" "$out/results.log"

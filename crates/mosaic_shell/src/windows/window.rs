@@ -9,8 +9,9 @@ use windows_sys::Win32::Foundation::{HWND, POINT, RECT};
 #[cfg(feature = "accessibility")]
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
-    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DwmEnableBlurBehindWindow, DwmExtendFrameIntoClientArea, DwmSetWindowAttribute,
+    DWM_BB_BLURREGION, DWM_BB_ENABLE, DWM_BLURBEHIND, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DwmEnableBlurBehindWindow, DwmExtendFrameIntoClientArea,
+    DwmSetWindowAttribute,
 };
 use windows_sys::Win32::Graphics::Gdi::{
     BeginPaint, ClientToScreen, CreateRectRgn, DeleteObject, EndPaint, GetDC, GetMonitorInfoW,
@@ -205,6 +206,8 @@ impl Window {
             };
             // SAFETY: the window exists, and the margins are valid.
             unsafe { DwmExtendFrameIntoClientArea(self.handle, &raw const margins) };
+            // Windows 11 draws a thin border around every window with a frame, which would cover the outermost pixels.
+            self.set_attribute(DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE);
         }
         if options.transparent && !is_layered(options) {
             // Blur behind an empty area: the only effect is that transparency is respected.
@@ -402,15 +405,14 @@ impl Window {
     }
 
     pub(super) fn set_dark(&self, dark: bool) {
-        let dark = i32::from(dark);
-        // SAFETY: the attribute is a number of 4 bytes. Old systems don't know it.
+        self.set_attribute(DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark));
+    }
+
+    /// For attributes that are numbers of 4 bytes. Older systems don't know all of them, and do nothing then.
+    fn set_attribute(&self, attribute: i32, value: u32) {
+        // SAFETY: the window exists, and the value has this size.
         unsafe {
-            DwmSetWindowAttribute(
-                self.handle,
-                DWMWA_USE_IMMERSIVE_DARK_MODE as u32,
-                (&raw const dark).cast(),
-                4,
-            );
+            DwmSetWindowAttribute(self.handle, attribute as u32, (&raw const value).cast(), 4);
         }
     }
 

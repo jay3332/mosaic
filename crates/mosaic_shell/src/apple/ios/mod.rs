@@ -56,6 +56,8 @@ struct State {
     /// What the system shows windows in, if the program can deal with it.
     scene: RefCell<Option<Retained<UIWindowScene>>>,
     pickers: RefCell<Vec<Retained<dialog::Picker>>>,
+    /// In the background, as far as the program knows.
+    suspended: Cell<bool>,
     appearance: RefCell<Appearance>,
     /// Waits for the start.
     app: RefCell<Option<Box<dyn App>>>,
@@ -276,6 +278,7 @@ pub(crate) fn run(options: Options, app: Box<dyn App>) -> Result<(), Error> {
         window: RefCell::new(None),
         scene: RefCell::new(None),
         pickers: RefCell::new(Vec::new()),
+        suspended: Cell::new(false),
         appearance: RefCell::default(),
         app: RefCell::new(Some(app)),
     });
@@ -416,10 +419,14 @@ impl State {
                 if let Some(w) = window {
                     w.set_hidden(true);
                 }
+                self.suspended.set(true);
                 reactor::post(Item::Notice(Notice::Suspended));
             }
             "UIApplicationWillEnterForegroundNotification" => {
-                reactor::post(Item::Notice(Notice::Resumed));
+                // It also comes when the program starts.
+                if self.suspended.replace(false) {
+                    reactor::post(Item::Notice(Notice::Resumed));
+                }
                 if let Some(w) = window {
                     w.set_hidden(false);
                 }
