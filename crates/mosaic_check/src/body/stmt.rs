@@ -698,6 +698,7 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         out: &mut Vec<Stmt>,
     ) {
+        let iter_ast = iter;
         let (iter, item) = self.items(iter);
         if self.flow.is_on() {
             let mut assigned = Assigned::default();
@@ -708,6 +709,7 @@ impl<'a> Body<'_, 'a> {
         let (pattern, body) = self.scoped(|b| {
             let Lowered { ir, pat } = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
             b.must_always_match(pattern, &pat, item, false);
+            b.name_item(pattern, iter_ast);
             if let Some(key) = key {
                 b.report(
                     Diagnostic::error(

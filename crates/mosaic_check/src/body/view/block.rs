@@ -508,6 +508,7 @@ impl<'a> Body<'_, 'a> {
                 b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern))
             });
             b.are_items(body);
+            b.name_item(pattern, iter);
             b.must_always_match(pattern, &pat, item, false);
             if let Some(items) = &items {
                 b.going_through(items, &ir);

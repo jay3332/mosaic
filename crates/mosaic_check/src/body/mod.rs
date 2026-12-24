@@ -88,8 +88,21 @@ struct Variable {
     instead: Option<(Span, String)>,
     /// A pattern that needn't match binds it, and its type is an enum with a case of this name.
     like_case: bool,
+    /// The list that it is a copy of an item of, in a loop.
+    item_of: Option<ItemOf>,
     /// The whole number that it starts with, which alone says that it is an `int`.
     start: Option<Span>,
+}
+
+/// A list that a loop goes through, for messages about changing its items.
+#[derive(Clone, Debug)]
+struct ItemOf {
+    /// How the list is written.
+    list: String,
+    /// The name for the position.
+    index: Option<Symbol>,
+    /// It is a `var`, a `state` or a part of one.
+    can_change: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -415,6 +428,7 @@ impl<'c, 'a> Body<'c, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            item_of: None,
             start: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
@@ -466,6 +480,7 @@ impl<'c, 'a> Body<'c, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            item_of: None,
             start: None,
         });
         self.names.push((name.name, LocalName::Var(var)));
