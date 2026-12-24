@@ -10,6 +10,7 @@ use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;
 
 use mosaic_base::diagnostic::closest;
+use mosaic_base::source::is_code;
 use mosaic_tools::{Color, Exit, Failure};
 
 use crate::output::Output;
@@ -376,7 +377,7 @@ pub fn command(commands: &'static [Command], name: &OsStr) -> Result<&'static Co
     if let Some(name) = other.map(|(_, name)| *name).filter(known).or(close) {
         return Err(failure.hint(format!("Is it `mosaic {name}`?")));
     }
-    if text.ends_with(".mos") || PathBuf::from(name).is_dir() {
+    if is_code(&text) || PathBuf::from(name).is_dir() {
         return Err(failure.hint(format!("To check a program, run `mosaic check {text}`.")));
     }
     Err(failure.hint("`mosaic help` shows what there is."))

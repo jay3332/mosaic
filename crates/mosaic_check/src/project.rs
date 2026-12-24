@@ -3,6 +3,7 @@
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use mosaic_base::{FileId, IndexVec, SourceMap, define_index};
+use mosaic_base::source::without_ending;
 use mosaic_syntax::Parsed;
 
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
@@ -110,7 +111,7 @@ impl Project {
         } else {
             format!("{folder}/")
         };
-        let name = file.trim_end_matches(".mos");
+        let name = without_ending(file).unwrap_or(file);
         let package = project.add_package(name, folder);
         project.add_file(package, file, text);
         project

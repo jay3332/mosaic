@@ -1,6 +1,26 @@
 //! Source files and positions in them.
 
+use std::path::Path;
 use std::sync::Arc;
+
+/// What the name of a file with code ends with. Both mean the same.
+pub const ENDINGS: [&str; 2] = [".mos", ".mosaic"];
+
+/// The name or path of a file with code without its ending, or `None` if it isn't one.
+pub fn without_ending(name: &str) -> Option<&str> {
+    ENDINGS.iter().find_map(|ending| name.strip_suffix(ending))
+}
+
+/// Whether this is the name or path of a file with code.
+pub fn is_code(name: &str) -> bool {
+    without_ending(name).is_some()
+}
+
+/// Whether this is the path of a file with code. A file whose whole name is an ending isn't one.
+pub fn is_code_at(path: &Path) -> bool {
+    path.extension()
+        .is_some_and(|extension| ENDINGS.iter().any(|ending| extension == &ending[1..]))
+}
 
 /// A file in a [`SourceMap`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug, Default)]
@@ -195,6 +215,19 @@ impl SourceMap {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn endings() {
+        assert_eq!(without_ending("cards/a.mos"), Some("cards/a"));
+        assert_eq!(without_ending("cards/a.mosaic"), Some("cards/a"));
+        for name in ["a", "mosaic.toml", "a.mosa", "mosaic", "a.mos.txt"] {
+            assert!(!is_code(name) && !is_code_at(Path::new(name)), "{name}");
+        }
+        for name in ["a.mos", "b/a.b.mosaic"] {
+            assert!(is_code(name) && is_code_at(Path::new(name)), "{name}");
+        }
+        assert!(!is_code_at(Path::new("a/.mos")));
+    }
 
     #[test]
     fn lines_and_columns() {

@@ -435,7 +435,7 @@ impl<W: Write> Server<W> {
             return Ok(());
         }
         let watchers = obj! {
-            "watchers" => vec![obj! { "globPattern" => "**/{*.mos,mosaic.toml}" }],
+            "watchers" => vec![obj! { "globPattern" => "**/{*.mos,*.mosaic,mosaic.toml}" }],
         };
         let registration = obj! {
             "id" => "mosaic-files",

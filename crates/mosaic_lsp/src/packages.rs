@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use mosaic_base::{Diagnostic, FileId};
+use mosaic_base::source::without_ending;
 use mosaic_check::{Project, package::Loader};
 use mosaic_tools::Workspace;
 
@@ -284,7 +285,7 @@ impl Packages {
                 let mut project = Project::new();
                 let package = project.add_package("untitled", "");
                 let name = uri::name(&document.uri);
-                let name = name.strip_suffix(".mos").unwrap_or(&name);
+                let name = without_ending(&name).unwrap_or(&name);
                 // The name of a module, which says nothing here, has to be a good one.
                 let good = |c: char| if c.is_ascii_alphanumeric() { c } else { '_' };
                 let name: String = name.chars().map(good).collect();
