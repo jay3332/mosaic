@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""Writes std/icons/lucide.mos from the `lucide-static` npm package.
+
+    npm pack lucide-static && tar xzf lucide-static-*.tgz
+    python3 -I tools/icons.py package std/icons/lucide.mos
+
+Every shape of an icon becomes part of one SVG path, so an icon is one string.
+"""
+
+import json
+import re
+import sys
+from pathlib import Path
+
+KEYWORDS = set(
+    "let var func return if else match case for in while break continue import export struct enum trait extend const "
+    "true false none async await defer is spawn".split()
+)
+MEMBERS = {"name", "size", "path", "stroke"}
+
+
+def num(value) -> str:
+    """The shortest text for a number rounded to three decimals."""
+    text = f"{float(value):.3f}".rstrip("0").rstrip(".")
+    return "0" if text in ("-0", "") else text
+
+
+def ellipse(cx, cy, rx, ry) -> str:
+    cx, cy, rx, ry = map(float, (cx, cy, rx, ry))
+    return f"M{num(cx - rx)} {num(cy)}a{num(rx)} {num(ry)} 0 1 0 {num(2 * rx)} 0a{num(rx)} {num(ry)} 0 1 0 {num(-2 * rx)} 0z"
+
+
+def dot(cx, cy, r) -> str:
+    """A filled dot smaller than the line is thick. Outlining such a small circle leaves a hole, so it is four crossing lines."""
+    cx, cy, r = map(float, (cx, cy, r))
+    d = r * 0.7071
+    return (
+        f"M{num(cx - r)} {num(cy)}h{num(2 * r)}M{num(cx)} {num(cy - r)}v{num(2 * r)}"
+        f"M{num(cx - d)} {num(cy - d)}l{num(2 * d)} {num(2 * d)}M{num(cx - d)} {num(cy + d)}l{num(2 * d)} {num(-2 * d)}"
+    )
+
+
+def rect(a) -> str:
+    x, y, w, h = (float(a.get(k, 0)) for k in ("x", "y", "width", "height"))
+    rx = float(a.get("rx", a.get("ry", 0)))
+    ry = float(a.get("ry", a.get("rx", 0)))
+    rx, ry = min(rx, w / 2), min(ry, h / 2)
+    if rx == 0:
+        return f"M{num(x)} {num(y)}h{num(w)}v{num(h)}h{num(-w)}z"
+    r = f"{num(rx)} {num(ry)} 0 0 1"
+    return (
+        f"M{num(x + rx)} {num(y)}h{num(w - 2 * rx)}a{r} {num(rx)} {num(ry)}v{num(h - 2 * ry)}a{r} {num(-rx)} {num(ry)}"
+        f"h{num(2 * rx - w)}a{r} {num(-rx)} {num(-ry)}v{num(2 * ry - h)}a{r} {num(rx)} {num(-ry)}z"
+    )
+
+
+def shape(tag, a) -> str:
+    if tag == "path":
+        # A leading "m" is absolute only when it comes first, so it must not follow another shape as it is.
+        d = a["d"].strip()
+        return re.sub(r"^m", "M", d) if not re.match(r"^m\s*-?[\d.]+[\s,]*-?[\d.]+\s*-?[\d.]", d) else relative_start(d)
+    if tag == "circle" and float(a["r"]) < 1:
+        return dot(a["cx"], a["cy"], a["r"])
+    if tag == "circle":
+        return ellipse(a["cx"], a["cy"], a["r"], a["r"])
+    if tag == "ellipse":
+        return ellipse(a["cx"], a["cy"], a["rx"], a["ry"])
+    if tag == "rect":
+        return rect(a)
+    if tag == "line":
+        return f"M{num(a['x1'])} {num(a['y1'])}L{num(a['x2'])} {num(a['y2'])}"
+    if tag in ("polyline", "polygon"):
+        points = re.findall(r"-?[\d.]+", a["points"])
+        pairs = [f"{num(points[i])} {num(points[i + 1])}" for i in range(0, len(points), 2)]
+        return "M" + "L".join(pairs) + ("z" if tag == "polygon" else "")
+    raise SystemExit(f"unknown shape <{tag}>")
+
+
+def relative_start(d) -> str:
+    """`m1 2 3 4` draws a relative line after moving; keep that when the move becomes absolute."""
+    match = re.match(r"^m\s*(-?(?:\d+\.?\d*|\.\d+))[\s,]*(-?(?:\d+\.?\d*|\.\d+))\s*", d)
+    rest = d[match.end() :]
+    return f"M{match[1]} {match[2]}{'l' if re.match(r'[-.\d]', rest) else ''}{rest}"
+
+
+def aliases(package, nodes) -> dict:
+    """Former names: files in `icons/` with the same drawing as an icon that has another name."""
+
+    def body(name):
+        text = (package / "icons" / f"{name}.svg").read_text()
+        return re.sub(r"\s+", " ", text[text.index(">", text.index("<svg")) :])
+
+    by_body = {body(name): name for name in nodes}
+    out = {}
+    for file in sorted((package / "icons").glob("*.svg")):
+        if file.stem not in nodes and (name := by_body.get(body(file.stem))):
+            out.setdefault(name, []).append(file.stem)
+    return out
+
+
+def main():
+    package, out = Path(sys.argv[1]), Path(sys.argv[2])
+    nodes = json.loads((package / "icon-nodes.json").read_text())
+    tags = json.loads((package / "tags.json").read_text())
+    version = json.loads((package / "package.json").read_text())["version"]
+    other_names = aliases(package, nodes)
+    lines = [
+        f"//! Icons from Lucide {version} (https://lucide.dev), ISC license; some from Feather, MIT license. Made by tools/icons.py.",
+        "",
+        "export extend IconData {",
+    ]
+    for name, shapes in sorted(nodes.items()):
+        path = "".join(shape(tag, attributes) for tag, attributes, *_ in shapes)
+        path = re.sub(r"\s+", " ", path).strip()
+        ident = name.replace("-", "_")
+        if ident in KEYWORDS or ident in MEMBERS or ident[0].isdigit():
+            ident = f"{ident}_icon"
+        about = ", ".join(tags.get(name, [])[:8])
+        also = ", ".join(n.replace("-", "_") for n in other_names.get(name, []))
+        lines.append(f"  /// {about}{'; ' if about and also else ''}{f'formerly {also}' if also else ''}")
+        lines.append(f'  const {ident}: IconData = IconData("{name}", path: "{path}")')
+    lines.append("}")
+    out.write_text("\n".join(lines) + "\n")
+    print(f"{len(nodes)} icons, {out.stat().st_size} bytes")
+
+
+main()
