@@ -133,7 +133,7 @@ const fn regional(region: Region) -> List {
         Region::Korea => {
             const {
                 &[main(
-                    &[b"Hang", b"Hani"],
+                    &[b"Hang", b"Hani", b"Hira", b"Kana"],
                     ".Apple SD Gothic NeoI",
                     &["applesdgothicneo"],
                 )]

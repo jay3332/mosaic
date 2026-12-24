@@ -804,6 +804,10 @@ impl FontDb {
                 self.covers(f, c).then_some(f)
             });
         }
+        // It has two weights, and Core Text takes other fonts for the ones that are far from both.
+        if candidate.family == ".Hiragino Sans GB Interface" && matches!(look.weight, ..400 | 500) {
+            return None;
+        }
         // Core Text only asks the one that is closest to the look, even if others of the family have the character.
         let faces = self.candidates[candidate.family].iter();
         let best = *faces.min_by_key(|f| mismatch(&self.faces[**f as usize].info, look, true))?;

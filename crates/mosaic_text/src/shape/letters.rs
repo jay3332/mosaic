@@ -67,11 +67,11 @@ impl Letters {
     fn read(&mut self, font: &Font, glyphs: &mut Glyphs) -> Option<()> {
         let tables = font.tables();
         let mut rules = Vec::new();
-        // Older ways to say the same, which the shaper may choose instead.
+        // Older ways to say the same, which the shaper may choose instead. The table `trak` doesn't matter: it adds as
+        // much to every glyph.
         if exists(tables.kern()).is_some()
             || exists(tables.kerx()).is_some()
             || exists(tables.morx()).is_some()
-            || exists(tables.trak()).is_some()
         {
             return None;
         }

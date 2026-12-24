@@ -544,7 +544,7 @@ pub(crate) fn weight_by_name(postscript: &str, weight: u16) -> u16 {
         const USED_FOR: [u16; 10] = [100, 200, 300, 350, 400, 500, 700, 800, 900, 1000];
         let number: Option<usize> = number.parse().ok();
         return match number {
-            Some(3) if family.starts_with("HiraMin") => 400,
+            Some(3) if family.starts_with("HiraMin") || family.contains("SansGB") => 400,
             Some(n) if family.starts_with(".HiraKaku") => *USED_FOR.get(n).unwrap_or(&weight),
             _ => weight,
         };

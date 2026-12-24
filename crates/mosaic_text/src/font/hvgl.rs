@@ -302,3 +302,120 @@ fn adjust(part: Bytes<'_>, own: &[f32], axes: &mut [f32], poses: &mut [Pose]) ->
     }
     Some(())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A square of 100 units that an axis makes up to 50 wider, and a glyph of two of them: one with that axis at its
+    /// end, and one that is moved by 300 and turned by a quarter.
+    fn table() -> Vec<u8> {
+        let shorts = |all: &[u16]| {
+            all.iter()
+                .flat_map(|n| n.to_le_bytes())
+                .collect::<Vec<u8>>()
+        };
+        let floats = |all: &[f32]| {
+            all.iter()
+                .flat_map(|n| n.to_le_bytes())
+                .collect::<Vec<u8>>()
+        };
+
+        // Four corners in one path. The other points are halfway between them, so all lines are straight.
+        let mut square = shorts(&[0, 1, 1, 4, 4]);
+        square.extend([1; 4]);
+        square.resize(16, 0);
+        let corners = [
+            [0.0, 0.0, 50.0, 0.0],
+            [100.0, 0.0, 100.0, 50.0],
+            [100.0, 100.0, 50.0, 100.0],
+            [0.0, 100.0, 0.0, 50.0],
+        ];
+        let wider = [
+            [0.0, 0.0, 25.0, 0.0],
+            [50.0, 0.0, 50.0, 0.0],
+            [50.0, 0.0, 25.0, 0.0],
+            [0.0, 0.0, 0.0, 0.0],
+        ];
+        for matrix in [corners, [[0.0; 4]; 4], wider] {
+            square.extend(matrix.iter().flatten().flat_map(|n: &f64| n.to_le_bytes()));
+        }
+
+        // Where its sections are, in units of 4 bytes.
+        let mut pair = shorts(&[1, 0, 2, 2, 2, 0, 1, 0, 1, 1, 0, 0, 9, 13, 14, 15, 15, 18]);
+        // The glyph with the number 0, its place, and its first axis.
+        pair.extend(shorts(&[0, 0, 0, 0, 0, 0, 1, 1]));
+        pair.extend(shorts(&[0, 0]));
+        pair.extend(floats(&[1.0]));
+        pair.extend(floats(&[300.0, 0.0]));
+        pair.extend(shorts(&[1, 0]));
+        pair.extend(floats(&[std::f32::consts::FRAC_PI_2]));
+        pair.extend(shorts(&[1, 0]));
+
+        let mut out = shorts(&[3, 1, 0, 0]);
+        // The offsets of the two glyphs, at 24, count from there.
+        for n in [2, 24, 2, 0, 8, 8 + square.len() as u32] {
+            out.extend(n.to_le_bytes());
+        }
+        out.extend(square);
+        out.extend(pair);
+        out
+    }
+
+    #[derive(Default)]
+    struct Points(Vec<(f32, f32)>);
+
+    impl PathSink for Points {
+        fn move_to(&mut self, x: f32, y: f32) {
+            self.0.push((x.round(), y.round()));
+        }
+        fn line_to(&mut self, _: f32, _: f32) {}
+        fn quad_to(&mut self, _: f32, _: f32, x: f32, y: f32) {
+            self.0.push((x.round(), y.round()));
+        }
+        fn curve_to(&mut self, _: f32, _: f32, _: f32, _: f32, _: f32, _: f32) {}
+        fn close(&mut self) {}
+    }
+
+    fn draw(data: Vec<u8>, glyph: u32, coords: &[f32]) -> Vec<(f32, f32)> {
+        let table = 0..data.len();
+        let font = Hvgl {
+            data: FontData::from(data),
+            table,
+            coords: coords.into(),
+        };
+        let mut out = Points::default();
+        font.draw(glyph, &mut out);
+        out.0
+    }
+
+    #[test]
+    fn parts() {
+        let square = |w: f32| [(0.0, 0.0), (w, 0.0), (w, 100.0), (0.0, 100.0), (0.0, 0.0)];
+        assert_eq!(draw(table(), 0, &[0.0]), square(100.0));
+        assert_eq!(draw(table(), 0, &[0.5]), square(125.0));
+        // Nothing is said about values below 0.
+        assert_eq!(draw(table(), 0, &[-1.0]), square(100.0));
+        let mut both = square(150.0).to_vec();
+        both.extend(square(100.0).map(|(x, y)| (300.0 - y, x)));
+        assert_eq!(draw(table(), 1, &[]), both);
+        assert_eq!(draw(table(), 2, &[]), []);
+    }
+
+    #[test]
+    fn damage() {
+        let whole = table();
+        for glyph in 0..2 {
+            for len in 0..whole.len() {
+                draw(whole[..len].to_vec(), glyph, &[1.0]);
+            }
+            for at in 0..whole.len() {
+                for value in [0, 1, 2, 0x7F, 0xFF] {
+                    let mut data = whole.clone();
+                    data[at] = value;
+                    draw(data, glyph, &[1.0]);
+                }
+            }
+        }
+    }
+}
