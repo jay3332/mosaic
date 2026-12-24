@@ -114,6 +114,19 @@ pub struct LinkSettings {
     pub is_static: Option<bool>,
 }
 
+impl Link {
+    /// All paths, for whatever platform.
+    pub(crate) fn paths(&self) -> impl Iterator<Item = &str> {
+        let targets = self.targets.iter().map(|(_, settings)| settings);
+        [&self.settings]
+            .into_iter()
+            .chain(targets)
+            .flat_map(|settings| [&settings.include, &settings.folders, &settings.sources])
+            .flatten()
+            .map(String::as_str)
+    }
+}
+
 /// Reads a `mosaic.toml`. What is missing or wrong is reported, and has a value that lets the rest go on.
 pub fn read_manifest(file: FileId, text: &str) -> (Manifest, Vec<Diagnostic>) {
     let (table, errors) = toml::read(file, text);
@@ -530,18 +543,7 @@ impl Reader<'_> {
     /// A path to something in the package.
     fn inner_path(&mut self, value: &Value) -> Option<String> {
         let path = self.string(value)?;
-        let mut depth = 0;
-        for part in path.split(['/', '\\']) {
-            match part {
-                "" | "." => {}
-                ".." => depth -= 1,
-                _ => depth += 1,
-            }
-            if depth < 0 {
-                break;
-            }
-        }
-        if depth < 0 || is_absolute(path) {
+        if !stays_inside(path, 0) {
             let message = "the folder with the modules is inside of the package";
             self.errors
                 .push(Diagnostic::error(CODE, value.span, message));
@@ -572,6 +574,22 @@ impl Reader<'_> {
         }
         self.errors.push(error);
     }
+}
+
+/// Whether a path from a folder that is this deep in another one never leads out of the other.
+pub(crate) fn stays_inside(path: &str, mut depth: usize) -> bool {
+    !is_absolute(path)
+        && path.split(['/', '\\']).all(|part| {
+            match part {
+                "" | "." => {}
+                ".." => match depth.checked_sub(1) {
+                    Some(less) => depth = less,
+                    None => return false,
+                },
+                _ => depth += 1,
+            }
+            true
+        })
 }
 
 /// On any system, so that a package works the same everywhere.

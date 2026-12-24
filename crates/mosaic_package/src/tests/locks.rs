@@ -33,7 +33,7 @@ impl Folder {
     }
 }
 
-fn messages(found: &Packages) -> Vec<&str> {
+pub fn messages(found: &Packages) -> Vec<&str> {
     let diagnostics = found.diagnostics.iter();
     diagnostics.map(|one| &*one.message).collect()
 }

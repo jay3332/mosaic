@@ -9,7 +9,9 @@ use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, Span};
 use super::Problem;
 use super::files::{self, MOST_LOCK, MOST_MANIFEST};
 use super::lock::{Lock, LockedVersion};
-use super::manifest::{Dependency, Manifest, Source, has_password, read_manifest};
+use super::manifest::{
+    Dependency, Link, Manifest, Source, has_password, read_manifest, stays_inside,
+};
 use super::process::at_once;
 use super::resolve::{Choice, Wanted, choose};
 use super::store::{Files, Needed, Room, Store, same_repository};
@@ -534,14 +536,20 @@ impl Finding<'_> {
                     continue;
                 }
             };
+            let leads_out = |path: &str| format!("its path `{path}` leads out of the repository");
+            // The files that these lead to become a part of the program.
+            let inner = folder.strip_prefix(&checkout).unwrap_or(Path::new(""));
+            let depth = inner.components().count();
+            for path in manifest.links.iter().flat_map(Link::paths) {
+                if !stays_inside(path, depth) {
+                    self.remote_error(span, &name, &leads_out(path));
+                }
+            }
             for dependency in &manifest.dependencies {
                 match &dependency.source {
                     Source::Path { path, .. } => match find_package(&folder.join(path), path) {
                         Ok(inner) if inner.starts_with(&checkout) => open.push(inner),
-                        Ok(_) => {
-                            let message = format!("its path `{path}` leads out of the repository");
-                            self.remote_error(span, &name, &message);
-                        }
+                        Ok(_) => self.remote_error(span, &name, &leads_out(path)),
                         Err(message) => self.remote_error(span, &name, &message),
                     },
                     // On Windows, such an address can also make this computer sign in to another one.
