@@ -240,7 +240,17 @@ export theme TerminalTheme: Base {
     on_chosen = color.on_accent_soft
   }
   // A cell is 8px wide and 16px high: from 4px it is a cell across, and from 8px an empty line.
-  space { xs = 4px  sm = 7px  md = 8px  lg = 16px  xl = 16px  xxl = 16px  row = 0px  group = 32px  section = 48px }
+  space {
+    xs = 4px
+    sm = 7px
+    md = 8px
+    lg = 16px
+    xl = 16px
+    xxl = 16px
+    row = 0px
+    group = 32px
+    section = 48px
+  }
   control {
     small = 16px
     height = 16px

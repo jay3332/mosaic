@@ -9,7 +9,7 @@ use std::ptr::null;
 use mosaic_paint::IRect;
 
 use crate::device::{
-    Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Filter, Format, Info, Load,
+    Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Edge, Filter, Format, Info, Load,
     MAX_TEXTURES, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo, Primitive, Target, Texture,
     TextureInfo,
 };
@@ -456,19 +456,21 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         if before == Some(mix) {
             return;
         }
-        let to = match mix {
+        // What the new color, the old one and the old opacity are multiplied with.
+        let (new, old, old_alpha) = match mix {
             Mix::Replace => {
                 gl!(self.glDisable(c::BLEND));
                 return;
             }
-            Mix::Over => c::ONE_MINUS_SRC_ALPHA,
-            Mix::Plus => c::ONE,
-            Mix::Screen => c::ONE_MINUS_SRC_COLOR,
+            Mix::Over => (c::ONE, c::ONE_MINUS_SRC_ALPHA, c::ONE_MINUS_SRC_ALPHA),
+            Mix::Plus => (c::ONE, c::ONE, c::ONE),
+            Mix::Screen => (c::ONE, c::ONE_MINUS_SRC_COLOR, c::ONE_MINUS_SRC_COLOR),
+            Mix::Times => (c::ZERO, c::SRC_COLOR, c::ONE_MINUS_SRC_ALPHA),
         };
         if matches!(before, None | Some(Mix::Replace)) {
             gl!(self.glEnable(c::BLEND));
         }
-        gl!(self.glBlendFunc(c::ONE, to));
+        gl!(self.glBlendFuncSeparate(new, old, c::ONE, old_alpha));
     }
 
     fn set_depth(&mut self, depth: Depth) {
@@ -487,6 +489,8 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         if self.state.cull.replace((cull, flipped)) == Some((cull, flipped)) {
             return;
         }
+        // Shaders can ask for it even if nothing is left out.
+        gl!(self.glFrontFace(if flipped { c::CCW } else { c::CW }));
         if cull == Cull::None {
             gl!(self.glDisable(c::CULL_FACE));
             return;
@@ -497,7 +501,6 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         } else {
             c::FRONT
         }));
-        gl!(self.glFrontFace(if flipped { c::CCW } else { c::CW }));
     }
 }
 
@@ -660,16 +663,16 @@ impl Device for Gl {
                 Filter::Linear => (c::LINEAR, c::LINEAR),
                 Filter::Mipmaps => (c::LINEAR_MIPMAP_LINEAR, c::LINEAR),
             };
-            let wrap = if info.repeat {
-                c::REPEAT
-            } else {
-                c::CLAMP_TO_EDGE
-            };
+            let [across, down] = info.edges.map(|e| match e {
+                Edge::Hold => c::CLAMP_TO_EDGE,
+                Edge::Repeat => c::REPEAT,
+                Edge::Mirror => c::MIRRORED_REPEAT,
+            });
             for (what, value) in [
                 (c::TEXTURE_MIN_FILTER, small),
                 (c::TEXTURE_MAG_FILTER, large),
-                (c::TEXTURE_WRAP_S, wrap),
-                (c::TEXTURE_WRAP_T, wrap),
+                (c::TEXTURE_WRAP_S, across),
+                (c::TEXTURE_WRAP_T, down),
                 (c::TEXTURE_MAX_LEVEL, info.levels.max(1) as Int - 1),
             ] {
                 gl!(self.glTexParameteri(c::TEXTURE_2D, what, value));

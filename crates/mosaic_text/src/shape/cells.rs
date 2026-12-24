@@ -178,8 +178,8 @@ fn form(chars: &[Char], at: usize) -> (u32, bool) {
     if let Some((first, connects)) = forms(code) {
         let before = neighbor(chars, at, -1)
             .is_some_and(|c| c == STRETCH || forms(c).is_some_and(|(_, connects)| connects));
-        let after = connects
-            && neighbor(chars, at, 1).is_some_and(|c| c == STRETCH || forms(c).is_some());
+        let after =
+            connects && neighbor(chars, at, 1).is_some_and(|c| c == STRETCH || forms(c).is_some());
         let form = u32::from(before) + 2 * u32::from(after);
         return (first + form, before);
     }
@@ -285,10 +285,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(all("e\u{301}漢x", true), ["0e\u{301}", "1漢", "3x"]);
-        assert_eq!(
-            all("a👩\u{200D}🚀b", true),
-            ["0a", "1👩\u{200D}🚀", "3b"]
-        );
+        assert_eq!(all("a👩\u{200D}🚀b", true), ["0a", "1👩\u{200D}🚀", "3b"]);
         assert_eq!(all("a👩\u{200D}🚀b", false), ["0a", "1👩", "3b"]);
         assert_eq!(all("❤\u{FE0F}!", false), ["0❤", "1!"]);
         assert_eq!(all("a🇩🇪b", true), ["0a", "1🇩🇪", "3b"]);

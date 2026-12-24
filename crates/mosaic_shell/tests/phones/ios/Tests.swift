@@ -13,7 +13,6 @@ final class Tests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
-        XCUIDevice.shared.orientation = .portrait
     }
 
     override func tearDown() {
@@ -207,8 +206,8 @@ final class Tests: XCTestCase {
         until("the keyboard is known") { number("keyboard", in: metrics()) > 100 }
         XCTAssertEqual(number("keyboard", in: metrics()), app.frame.height - app.keyboards.firstMatch.frame.minY, accuracy: 60)
         for letter in ["h", "e", "l", "l", "o"] {
-            let key = app.keyboards.keys[letter]
-            (key.exists ? key : app.keyboards.keys[letter.uppercased()]).tap()
+            // The first is a capital letter, and the keys change a moment after it.
+            app.keyboards.keys.matching(NSPredicate(format: "label ==[c] %@", letter)).firstMatch.tap()
         }
         picture("typed")
         // The system would like to highlight the word that it may correct, but doesn't know where it is.
@@ -252,6 +251,7 @@ final class Tests: XCTestCase {
 
     func testDialogs() {
         start()
+        shows("before the dialogs")
         openDialog("s")
         press("Save", "save")
         waitFor("notice Dialog", "probe.png")
@@ -322,6 +322,8 @@ final class Tests: XCTestCase {
 
     func testTurning() {
         start()
+        // Only here: right after the start of the system, setting it may take longer than XCTest waits, even if it is upright already.
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
         let (width, height) = (app.frame.width, app.frame.height)
         XCUIDevice.shared.orientation = .landscapeLeft
         waitFor("Resized", "width: \(height), height: \(width)")
