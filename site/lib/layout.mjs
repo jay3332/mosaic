@@ -23,12 +23,12 @@ export function layout({ site, root, command, address, repository, assets, highl
 <title>${escape(title)}</title>
 <meta name=viewport content="width=device-width,initial-scale=1">
 <meta name=description content="${attribute(page.description)}">
-${page.path === undefined ? `<base href="${address}">\n<meta name=robots content=noindex>` : `<link rel=canonical href="${address}${page.path}">
+${page.path === undefined ? `<base href="${new URL(address).pathname}">\n<meta name=robots content=noindex>` : `<link rel=canonical href="${address}${page.path}">
 <meta property=og:title content="${attribute(page.title)}">
 <meta property=og:description content="${attribute(page.description)}">
 <meta property=og:image content="${address}card.png">`}
 <link rel=icon href="${href('icon.svg')}" type=image/svg+xml>
-${landing || page.path === undefined ? '' : `<link rel=alternate type=text/markdown href="${href(`${page.path.replace(/\/$/, '')}.md`)}">\n`}${fonts.map(f => `<link rel=preload href="${href(f)}" as=font type=font/woff2 crossorigin>`).join('\n')}
+${landing || page.path === undefined ? '' : `<link rel=alternate type=text/markdown href="${href(`${page.path.replace(/\/$/, '')}.md`)}">\n`}${(landing ? fonts.slice(0, 1) : fonts).map(f => `<link rel=preload href="${href(f)}" as=font type=font/woff2 crossorigin>`).join('\n')}
 <script>try{document.documentElement.dataset.theme=localStorage.theme||''}catch{}</script>
 ${landing ? `<style>${assets['style.css'].data}${assets['landing.css'].data}</style>` : `<link rel=stylesheet href="${href(assets['style.css'].address)}">`}${page.path?.startsWith('spec/') ? `\n<link rel=stylesheet href="${href(assets['spec.css'].address)}">` : ''}
 <script src="${href(assets['script.js'].address)}" data-root="${href('') || './'}" defer></script>

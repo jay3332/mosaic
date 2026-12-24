@@ -13,7 +13,7 @@ const dist = join(dirname(fileURLToPath(import.meta.url)), '../dist');
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 
 /** One of each kind, and those that have the widest content. */
-const PAGES = ['', 'guide/', 'guide/state', 'guide/finished-app', 'tutorials/timer', 'reference/', 'reference/Button', 'reference/List', 'reference/words', 'reference/language/layout-model', 'reference/command', 'reference/messages/', 'reference/messages/type.mismatch', 'examples/', 'examples/invite_row', 'examples/apps/sheet', 'agents/', 'agents/mosaic', 'spec/', 'spec/types', 'spec/layout', 'spec/appendix-diagnostics', 'status', 'not/there'];
+const PAGES = ['', 'guide/', 'guide/state', 'guide/finished-app', 'tutorials/timer', 'reference/', 'reference/Button', 'reference/List', 'reference/words', 'reference/language/layout-model', 'reference/command', 'reference/messages/', 'reference/messages/type.mismatch', 'examples/', 'examples/invite_row', 'examples/apps/sheet', 'agents/', 'agents/mosaic/', 'spec/', 'spec/types', 'spec/layout', 'spec/appendix-diagnostics', 'status', 'not/there'];
 const WIDTHS = [320, 390, 768, 1280, 1920];
 
 const browsers = (process.env.BROWSERS ?? 'chromium').split(',');
@@ -49,7 +49,7 @@ for (const name of browsers) {
             const wide = await page.evaluate(() => {
               const most = document.documentElement.clientWidth;
               if (document.documentElement.scrollWidth <= most) return [];
-              return [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > most + 0.5 && !e.closest('pre,.table,[popover],dialog')).slice(0, 3).map(e => `${e.tagName}.${e.className}: ${e.textContent.trim().slice(0, 40)}`);
+              return [...document.querySelectorAll('body *')].filter(e => e.getBoundingClientRect().right > most + 0.5 && !e.closest('pre,.table,.scroll,svg,[popover],dialog')).slice(0, 3).map(e => `${e.tagName}.${e.className}: ${e.textContent.trim().slice(0, 40)}`);
             });
             assert.deepEqual(wide, [], `at ${width}px something sticks out`);
           }
@@ -93,7 +93,7 @@ for (const name of browsers) {
       for (const path of ['', 'guide/state', 'reference/Button']) {
         const { page, close } = await open(path, { javaScriptEnabled: false, viewport: { width: 390, height: 800 } });
         assert.ok(await page.locator('h1').isVisible());
-        const hidden = await page.locator('main p, main pre, main h2').evaluateAll(list => list.filter(e => !e.checkVisibility()).length).catch(() => 0);
+        const hidden = await page.locator('article p, article pre, article h2, .landing main p').evaluateAll(list => list.filter(e => !e.checkVisibility()).length).catch(() => 0);
         assert.equal(hidden, 0);
         await close();
       }
@@ -141,9 +141,9 @@ for (const name of browsers) {
 
     test('the pages are at hand on a phone', async () => {
       const { page, close } = await open('guide/state', { viewport: { width: 390, height: 800 } });
-      const link = page.getByRole('link', { name: 'Lists', exact: true });
+      const link = page.getByRole('link', { name: 'Components' });
       assert.equal(await link.isVisible(), false);
-      await page.getByRole('button', { name: 'Pages' }).click();
+      await page.getByRole('button', { name: 'All pages' }).click();
       await link.waitFor();
       await page.keyboard.press('Escape');
       assert.equal(await link.isVisible(), false);

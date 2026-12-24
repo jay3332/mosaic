@@ -1,17 +1,17 @@
 # The game Snake
 
-A snake runs over a field and eats apples. Each apple makes it longer and faster, and one wrong turn ends the game. At the end you have this game with arrow keys and swipes, a pause, a best score that is kept, and tests that play it: about 300 lines in two files. Plan an hour or two, and read the chapters [State](../../docs/guide/03-state.md) and [Values and functions](../../docs/guide/04-values.md) before.
+A snake runs over a field and eats apples. Each apple makes it longer and faster, and one wrong turn ends the game. At the end you have this game with arrow keys and swipes, a pause, a best score that is kept, and tests that play it: about 300 lines in two files. Plan an hour or two. It helps to have read the first part of the guide, above all [State](../../docs/guide/03-state.md), [Values and functions](../../docs/guide/04-values.md) and [Components](../../docs/guide/05-components.md).
 
 ## Say what a game is
 
-Make a package and go into its folder:
+Make a package:
 
 ```sh
 mosaic new snake
 cd snake
 ```
 
-There is a `mosaic.toml` with the name, and a small program in `src/main.mos`. Beside that we put a second file, `src/game.mos`, for the rules. It knows where the snake lies and when a game is over. It never learns what a snake looks like, which key was pressed or how late it is. All of that belongs into `src/main.mos`.
+There is a `mosaic.toml` with the name, and a small program in `src/main.mos`. Beside that we put a second file, `src/game.mos`, for the rules. It knows where the snake lies and when a game is over. It never learns what a snake looks like, which key was pressed or what time it is. All of that belongs in `src/main.mos`.
 
 Why so strict? Rules that know nothing about a screen are short, and they can be tested without one. This is what a game is:
 
@@ -85,6 +85,7 @@ draw Field(game: Game) {
   }
 }
 
+/// Where the middle of a cell is. `unit` is the side of a cell.
 func middle(cell: Cell, unit: px) -> Point = Point(unit * (float(cell.x) + 0.5), unit * (float(cell.y) + 0.5))
 
 /// The field in words, for people who can't see it.
@@ -97,13 +98,14 @@ func describe(game: Game) -> string {
 }
 ```
 
-Start it with `mosaic run`, and leave the window open while you go on. You see a field with a fine pattern, and in its lower part a short snake that looks at a red apple.
+Start it with `mosaic run`, and leave the window open while you go on. You see a field with a pale pattern of squares, and in its lower part a short snake that looks at a red apple.
 
-- A `draw` paints itself ([Drawing](../../docs/guide/16-drawing.md)). `unit` is the side of one cell, so the field fits into any window.
+- `self.width` and `self.height` say how much room `App` has ([Layout](../../docs/guide/07-layout.md#another-screen-another-layout)). The field is a square, so the smaller of the two counts, without the 16 pixels of `pad` at each edge.
+- A `draw` paints itself ([Drawing](../../docs/guide/16-drawing.md)). `unit` is the side of one cell, so the cells grow with the field.
 - The cells are numbered line by line. For the number `i`, `i % cells` is the column and `i / cells` the row.
-- The snake is a thick line with round ends from each cell to the next. `zip` makes the pairs: the list, side by side with the same list without its first cell. The light spot shows which end is the head.
-- All colors come from the theme. In the dark, the field is dark too.
-- Nobody can hear a drawing. So it has the role of a picture, and `describe` says in words what is important in it.
+- The snake is a thick line with round ends from each cell to the next. `zip` makes the pairs: the list, side by side with the same list without its first cell. The small spot shows which end is the head.
+- All colors come from the theme, so in the dark the field is dark too.
+- Nobody can hear a drawing. So it has the role of a picture, and `describe` says in words what matters in it.
 
 ## Take a step
 
@@ -128,7 +130,7 @@ Back to the rules, in `src/game.mos`. A step needs to know which cell is beside 
 export enum Stage { case new  case going  case lost  case won }
 ```
 
-We could have taken a few `bool`s instead. But then a game could be lost and won at the same time, and with an enum it can't.
+With a few `bool`s instead, a game could be lost and won at the same time. With an enum it can't.
 
 `Game` gets two more values, and its first function that does something:
 
@@ -162,7 +164,7 @@ Nothing on the screen has changed yet, because nobody takes a step.
 
 ## Steer with the keys
 
-A snake that goes to the right can't go to the left: its neck is there. So we teach `Direction` what its opposite is. `extend` adds something to a type that somebody else has written:
+A snake that goes to the right can't go to the left: its neck is there. So we teach `Direction` what its opposite is. `extend` adds something to a type that somebody else has written. This goes above `Stage`:
 
 ```mos
 extend Direction {
@@ -194,7 +196,7 @@ In `step`, below `stage = .going`, the first of them becomes the way:
     if !turns.is_empty { way = turns.remove(at: 0) }
 ```
 
-Now the keys, in `src/main.mos`. This function says which way a key means, or `none` if it means something else:
+Now the keys, in `src/main.mos`. This function goes below `App`. It says which way a key means, or `none` if it means something else:
 
 ```mos
 /// The way that an arrow key points.
@@ -207,7 +209,7 @@ func way(key: Key) -> Direction? {
 }
 ```
 
-The `Box` around the field gets the keyboard and a handler. These arguments come in addition to those that it has:
+The `Box` around the field gets these arguments, in addition to those that it has:
 
 ```mos
     label: "Field",
@@ -222,7 +224,9 @@ The `Box` around the field gets the keyboard and a handler. These arguments come
     },
 ```
 
-`true` means that the key was for us, and `false` that others may have it ([Input](../../docs/guide/09-input.md#keyboard)). There is no clock yet: each key moves the snake by one cell. That is slow, and good for a close look. Walk into a wall. The snake stops, and the next key begins a new game.
+`focusable: true` lets the box have the keyboard, and `autofocus: true` gives it the keyboard at the start. The handler says `true` if the key was for us, and `false` if others may have it ([Input](../../docs/guide/09-input.md#keyboard)).
+
+There is no clock yet: each key moves the snake by one cell. Press Left first. The snake goes on to the right, because it can't turn back. Then walk into a wall. The snake stops, and the next key begins a new game.
 
 ## Grow with some luck
 
@@ -259,17 +263,17 @@ func free_cell(snake: List<Cell>, luck: float) -> Cell? {
 }
 ```
 
-We could throw the apple anywhere, and again if it hits the snake. But the longer the snake, the longer that takes. So we list the free cells and take one of them. If there is none, `get` gives `none`, and the game is won.
+We could throw the apple anywhere, and again if it hits the snake. With a long snake, that takes long. So we list the free cells and take one of them. If there is none, `get` gives `none`, and the game is won.
 
-The rules don't roll the dice. They are told what was rolled. Chance is a [service](../../docs/guide/10-shared-state.md) in Mosaic, like everything that is different each time, and only `App` asks it: write `consume random` as its first line, and in the handler
+The rules don't roll the dice. They are told what was rolled. Chance is a [service](../../docs/guide/10-shared-state.md) in Mosaic, like everything that is different each time, and a `mutating` function can't use one: it may only change its own value. So `App` asks. Write `consume random` as its first line, and in the handler:
 
 ```mos
       game.step(luck: random.float())
 ```
 
-`random.float()` is a number from 0 up to 1, but never 1 itself. Push the snake to the apple: it grows, and the next apple lies somewhere else.
+`random.float()` is a number from 0 up to 1, but never 1 itself. Push the snake to the apple, and it grows.
 
-While you are in `src/main.mos`, let the snake turn gray when it has lost. In `paint`:
+While you are there, let the snake turn gray when it has lost. This takes the place of the `for` with the lines in `paint`:
 
 ```mos
     let skin = if game.stage is .lost { color.text_muted } else { color.accent }
@@ -280,7 +284,7 @@ While you are in `src/main.mos`, let the snake turn gray when it has lost. In `p
 
 ## Test the rules
 
-The rules lack only two numbers, which we need soon: the points and the pace. Below them come the first tests. They need no screen: they make a game, take steps and look at it. Here is the whole program so far:
+The rules lack only two numbers, which we need soon: the points and the pace. And at the end of `src/game.mos` come the first tests. They need no screen: they make a game, take steps and look at it. Here is the whole program so far:
 
 ```toml mosaic.toml
 name = "snake"
@@ -332,6 +336,7 @@ export struct Game {
   stage: Stage = .new
 
   computed head: Cell = snake[0]
+  /// One for each apple. A new snake has three cells.
   computed points: int = snake.count - 3
   computed is_over: bool = stage is .lost | .won
   /// The time between two steps.
@@ -457,7 +462,6 @@ draw Field(game: Game) {
     if let apple = game.apple {
       canvas.fill_circle(middle(apple, unit), unit * 0.4, color.danger)
     }
-
     let skin = if game.stage is .lost { color.text_muted } else { color.accent }
     for (a, b) in game.snake.zip(game.snake.drop(1)) {
       canvas.line(middle(a, unit), middle(b, unit), Stroke(unit * 0.8, skin, cap: .round))
@@ -466,6 +470,7 @@ draw Field(game: Game) {
   }
 }
 
+/// Where the middle of a cell is. `unit` is the side of a cell.
 func middle(cell: Cell, unit: px) -> Point = Point(unit * (float(cell.x) + 0.5), unit * (float(cell.y) + 0.5))
 
 /// The field in words, for people who can't see it.
@@ -482,9 +487,9 @@ Run the tests with `mosaic test`.
 
 - The first one is about the two quick keys. The first `.left` is ignored, because the snake goes to the right. `.up` and the second `.left` both count.
 - In the second one, `luck` is 0, so we know where the next apple lies: on the first free cell.
-- The third one plays to the end. `tour` goes to the right in one row and to the left in the next, and keeps the first column free for the way back up. A snake that stays on this tour can't bite itself, so in the end it fills the field. Nobody would check by hand that the game can be won.
+- The third one plays to the end. `tour` goes to the right in one row and to the left in the next, and keeps the first column free for the way back up. It comes through each cell once, so a snake that stays on it never bites itself, and fills the field in the end.
 
-`TestRandom` gives numbers that look like chance and are the same every time. Should this test fail one day, it fails again in the same way, until you have found the reason. If you like, take another seed: the apples lie elsewhere, and the player still wins.
+`TestRandom` gives numbers that look like chance and are the same every time. So if this test fails one day, it goes on failing until you have found the reason. With another seed, the apples lie elsewhere, and the player still wins.
 
 ## Let time pass
 
@@ -520,7 +525,7 @@ export component App {
     Box(
       id: "field",
       label: "Field",
-      width: .fill,
+      width: side,
       height: .fill,
       align: .top,
       focusable: true,
@@ -540,7 +545,7 @@ export component App {
 ```
 
 - **`watch is_running`** begins when `is_running` changes, and stops its last run when it changes again. So there are never two clocks at the same time ([Time and network](../../docs/guide/11-async.md)).
-- The loop asks for `game.pace` anew each time. When the snake has eaten, the next pause is shorter. There is nothing else to do for that.
+- The loop asks for `game.pace` anew each time. So when the snake has eaten, the next pause is shorter.
 - A key now only asks for a turn, and `tick` takes the step.
 - `focus.to("field")` gives the keyboard to the view with this `id`. The button that had it is gone by then, and without this line nobody would hear the keys.
 
@@ -576,7 +581,7 @@ component Notice {
 }
 ```
 
-`match` wants an answer for each stage. If you add a fifth one, `mosaic check` leads you to every place that has to know about it. The button gets the keyboard as soon as it appears, so Enter starts the game, and the arrow keys steer it. `live: .polite` has the note read aloud. It promises swipes already, and they come in the step after the next.
+`match` wants an answer for each stage. If you add a fifth one, `mosaic check` shows you where it is missing. The button gets the keyboard as soon as it appears, so Enter starts the game, and the arrow keys steer it. `live: .polite` has the note read aloud to people who can't see it. The swipes that it speaks of come later.
 
 You have a game now. Play it for a while, and notice what is missing.
 
@@ -599,23 +604,23 @@ What is missing is a number to beat. The points are in the rules, the best score
 
 `storage` keeps texts, and gives `none` if there is nothing with this name. That is so at the first start, and the two `??` take care of it: no text, or no number in it, is 0.
 
-Both numbers stand above the field. The outer `Box` becomes a `Column` with a row on top. In its second child is what you had before, the field and the note, without a change:
+Both numbers stand above the field, so the outer `Box` becomes a `Column`. Its second child holds what you had before, the field and the note:
 
 ```mos
-  Column(width: .fill, height: .fill, align: .center) {
+  Column(width: .fill, height: .fill, pad_bottom: space.lg, align: .center) {
     let side = min(self.width - 32px, self.height - 72px)
 
     Row(width: side, height: 56px, gap: space.lg) {
       figure("Points", game.points)
       figure("Best", best)
     }
-    Box(width: .fill, fill: true, align: .top) {
+    Box(fill: true, align: .top) {
       // The field and the note
     }
   }
 ```
 
-`fill: true` takes what the row leaves ([Layout](../../docs/guide/07-layout.md#sizes)), and `side` keeps 16 pixels free below the field. The numbers need the same look twice, so they get a function below `App`:
+`fill: true` takes the height that the row leaves ([Layout](../../docs/guide/07-layout.md#sizes)). The 72 pixels are the 56 of the row and 16 below the field. Both numbers look the same, so they get a function below `App`:
 
 ```mos
 func figure(name: string, value: int) -> View = Row(gap: space.xs, align: .baseline, live: .polite) {
@@ -628,21 +633,20 @@ Eat an apple, close the window and start again: the best score is still there.
 
 ## Follow a finger, and wait for the player
 
-A phone has no arrow keys, and a phone rings. Both are a matter of a few arguments of the box with the `id`:
+A phone has no arrow keys, and players don't always stay. For each, the box with the `id` gets a handler:
 
 ```mos
-        focus_ring: .clear, // A snake that moves says it better.
         on blur => is_running = false,
         on drag(d) {
           if d.start.distance(d.position) > 24px { game.turn(Direction.between(d.start, d.position)) }
         },
 ```
 
-`drag` comes again and again while a finger moves. After 24 pixels we know what it means, and `Direction.between` says which of the four ways is nearest. The rules ignore a turn that they have already, so one swipe is one turn. The box reaches down to the lower edge of the window. So a thumb can steer below the field, where it hides nothing.
+`drag` comes again and again while a finger moves. After 24 pixels we know what it means, and `Direction.between` says which of the four ways is nearest. The rules ignore a turn that they have already, so one swipe is one turn. On a phone, the box goes on below the field, where a thumb hides nothing.
 
-`blur` happens when the keyboard goes elsewhere, with Tab or a click. So the snake moves only while the box has the keyboard. This says more than the ring that is usually around it, and this one time the ring may go.
+`blur` happens when the keyboard goes elsewhere, with Tab or a click. Then nobody steers, so the snake waits.
 
-People leave in another way too: they go to another tab, or close their laptop. A browser lets a hidden page wake up only about once a second, and a sleeping computer doesn't wake it at all. Then a pause takes much longer than we have asked for, and the clock knows it. (A window that stands beside another one plays on, because its player still sees it.)
+People leave in other ways too: the phone rings, they go to another tab, or they close their laptop. Then no `blur` comes: the box keeps the keyboard until they are back. But a browser lets a hidden page wake up only about once a second, and a sleeping computer doesn't wake it at all. So the pause between two steps gets much too long, and the clock knows it. Change the `watch`:
 
 ```mos
   watch is_running {
@@ -667,7 +671,7 @@ The last thing is a button for a pause, at the end of the row with the numbers:
 
 ## Dress it, and play it in a test
 
-A theme gives the game a look of its own, and `app` its name and its window ([Look](../../docs/guide/08-look.md)). A green hue, round corners and round letters are enough. The dark form is made from the same five lines.
+A theme gives the game a look of its own, and `app` its name and its window ([Look](../../docs/guide/08-look.md)). A green hue, round corners and round letters are enough. The dark form is made from the same five lines. `min_width` and `min_height` keep enough room for the note.
 
 At the end come two tests that use the program like a person does. Here is all of it. `src/game.mos` hasn't changed since the sixth step:
 
@@ -721,6 +725,7 @@ export struct Game {
   stage: Stage = .new
 
   computed head: Cell = snake[0]
+  /// One for each apple. A new snake has three cells.
   computed points: int = snake.count - 3
   computed is_over: bool = stage is .lost | .won
   /// The time between two steps.
@@ -846,7 +851,7 @@ export component App {
     }
   }
 
-  Column(width: .fill, height: .fill, align: .center) {
+  Column(width: .fill, height: .fill, pad_bottom: space.lg, align: .center) {
     let side = min(self.width - 32px, self.height - 72px)
 
     Row(width: side, height: 56px, gap: space.lg) {
@@ -855,15 +860,14 @@ export component App {
       Spacer()
       IconButton(icon: .pause, label: "Pause", disabled: !is_running, on click => is_running = false)
     }
-    Box(width: .fill, fill: true, align: .top) {
+    Box(fill: true, align: .top) {
       Box(
         id: "field",
         label: "Field",
-        width: .fill,
+        width: side,
         height: .fill,
         align: .top,
         focusable: true,
-        focus_ring: .clear, // A snake that moves says it better.
         on blur => is_running = false,
         on key(k) {
           let to = way(k) else { return false }
@@ -937,7 +941,6 @@ draw Field(game: Game) {
     if let apple = game.apple {
       canvas.fill_circle(middle(apple, unit), unit * 0.4, color.danger)
     }
-
     let skin = if game.stage is .lost { color.text_muted } else { color.accent }
     for (a, b) in game.snake.zip(game.snake.drop(1)) {
       canvas.line(middle(a, unit), middle(b, unit), Stroke(unit * 0.8, skin, cap: .round))
@@ -946,6 +949,7 @@ draw Field(game: Game) {
   }
 }
 
+/// Where the middle of a cell is. `unit` is the side of a cell.
 func middle(cell: Cell, unit: px) -> Point = Point(unit * (float(cell.x) + 0.5), unit * (float(cell.y) + 0.5))
 
 /// The field in words, for people who can't see it.
@@ -984,13 +988,11 @@ test "follows a swipe, and waits while the keyboard is elsewhere" {
 
 In these tests, time passes only when they say so ([Tests](../../docs/guide/14-tests.md#time-stands-still)).
 
-- The first apple is always six cells away. Six steps of 200 milliseconds are 1,200, and there is the first point. In the next five seconds nobody steers, so the snake meets the wall. Enter begins a new game, and the best score is still there.
+- The first apple is always six cells away. Six steps of 200 milliseconds are 1,200, and there is the first point. In the next five seconds nobody steers, so the snake meets the wall. With the seed 3, no other apple lies on its way. Enter begins a new game, and the best score is still there.
 - The second test swipes on a screen of the size of a phone. Two steps later it gives the keyboard to another button and waits a whole minute. The snake must not have moved. It asks `describe` for that: what helps people who can't see the field also helps a test.
 
 ## Go on
 
-From easy to hard:
-
-1. **A field without walls.** Who leaves on the right comes in on the left. You only need to change `Cell.next`, with `%` from [Values and functions](../../docs/guide/04-values.md#kinds-of-values). A test fails afterwards, and it is right to do so. What should it say now?
-2. **A golden apple** that counts three points and rots after thirty steps. It is a rule, so it belongs into `Game`, and it counts steps and not seconds. In `Field` it needs a color and a form of its own, as in [Drawing](../../docs/guide/16-drawing.md).
+1. **A field without walls.** Who leaves on the right comes in on the left. You only need to change `Cell.next`, with `%` from [Values and functions](../../docs/guide/04-values.md#kinds-of-values). Take care on the left: `-1 % 16` is -1, so add `cells` first. A test fails afterwards, and rightly. What should it say now?
+2. **A golden apple** that counts three points and rots after thirty steps. It is a rule, so it belongs in `Game`, and it counts steps and not seconds. The length no longer says how many points there are, so `points` becomes a value of its own. In `Field` it needs a color and a form of its own, as in [Drawing](../../docs/guide/16-drawing.md).
 3. **The ten best games**, each with its date. Make a `struct` for one, keep a list of them in `storage` with `json.encode`, as in [Shared state](../../docs/guide/10-shared-state.md#keep-it-for-the-next-time), and show it in `Notice`.

@@ -15,7 +15,7 @@ export function searchIndex(site) {
     const inside = page.search ?? parts(page.blocks);
     if (page.kind === 'program') inside.forEach(p => (p.text = p.text.slice(0, 300)));
     if (page.lead) inside[0].text = `${page.lead} ${inside[0].text}`;
-    pages.push([page.path, page.title, number(page.kindName ?? page.section?.title ?? ''), inside.filter(p => p.id || p.text).map(p => [p.id, p.title, p.text])]);
+    pages.push([page.path, page.title, number(page.severity ? 'Messages' : (page.section?.title ?? '')), inside.filter(p => p.id || p.text).map(p => [p.id, p.title, p.text])]);
   }
   return { sections, pages };
 }

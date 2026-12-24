@@ -149,8 +149,13 @@ input.onkeydown = event => {
     event.preventDefault();
   }
 };
-found.onclick = event => event.target.closest('a') && !event.metaKey && !event.ctrlKey && dialog.close();
-dialog.onclick = event => event.target === dialog && dialog.close();
+// These have braces because a handler that gives `false` keeps the link from being followed.
+found.onclick = event => {
+  if (event.target.closest('a') && !event.metaKey && !event.ctrlKey) dialog.close();
+};
+dialog.onclick = event => {
+  if (event.target === dialog) dialog.close();
+};
 addEventListener('keydown', event => {
   const typing = event.target.closest?.('input,textarea,select,[contenteditable]');
   if ((event.key === '/' && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) || (event.key === 'k' && (event.metaKey || event.ctrlKey))) {
@@ -175,6 +180,11 @@ for (const figure of document.querySelectorAll('figure.code')) {
   };
   figure.append(copy);
 }
+
+// --- What scrolls sideways can be reached with the keyboard
+
+const wide = new ResizeObserver(entries => entries.forEach(({ target }) => (target.scrollWidth > target.clientWidth ? (target.tabIndex = 0) : target.removeAttribute('tabindex'))));
+document.querySelectorAll('pre,.table,.scroll').forEach(element => wide.observe(element));
 
 // --- Which part of the page is being read
 

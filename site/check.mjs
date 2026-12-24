@@ -48,7 +48,7 @@ for (const file of pages) {
       if (own.has(id)) report(file, `two elements have the name ${id}`);
       own.add(id);
     }
-    for (const at of ['href', 'src']) if (attributes.has(at)) links.push({ file, href: attributes.get(at), loads: at === 'src' || (name === 'link' && !/canonical|alternate/.test(attributes.get('rel'))) });
+    for (const at of ['href', 'src']) if (attributes.has(at) && name !== 'base') links.push({ file, href: attributes.get(at), loads: at === 'src' || (name === 'link' && !/canonical|alternate/.test(attributes.get('rel'))) });
     if (name === 'img' && (!attributes.has('alt') || !attributes.has('width') || !attributes.has('height'))) report(file, `a picture without its size or a description: ${attributes.get('src')}`);
     if (attributes.has('onclick') || attributes.has('style')) report(file, `<${tag}> has its look or its script in an attribute`);
     if (!VOID.has(name) && !/\/>$/.test(`${rest}>`) && !(source.includes(`<${tag}${rest}/>`) || source.includes(`<${tag}${rest} />`))) open.push(name);
@@ -69,6 +69,9 @@ for (const file of pages) {
 for (const file of [...files].filter(f => f.endsWith('.css'))) {
   for (const [, address] of read(file).matchAll(/url\(["']?([^)"']+)/g)) if (!files.has(join(dirname(file), address))) report(file, `${address} isn't there`);
 }
+
+// `a` could be `a.html` or `a/`, and servers don't agree on which.
+for (const file of pages) if ([...files].some(f => f.startsWith(file.replace(/html$/, '').slice(0, -1) + '/'))) report(file, 'there is a folder with the same name');
 
 for (const { file, href, loads } of links) {
   if (/^(https?:|data:|mailto:)/.test(href)) {

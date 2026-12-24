@@ -12,7 +12,8 @@ const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css', '.js': 
 export function serve(folder, port = 0, base = '/mosaic/') {
   const server = createServer((request, response) => {
     let path = decodeURIComponent(new URL(request.url, 'http://x').pathname);
-    if (!path.startsWith(base)) return response.writeHead(302, { location: base }).end();
+    if (path === '/') return response.writeHead(302, { location: base }).end();
+    if (!path.startsWith(base)) return response.writeHead(404).end();
     path = normalize(path.slice(base.length - 1));
     let file = join(folder, path);
     if (existsSync(file) && statSync(file).isDirectory()) {

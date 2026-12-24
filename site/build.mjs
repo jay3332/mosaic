@@ -87,7 +87,6 @@ write('404.html', render.missing());
 write('search.json', JSON.stringify(searchIndex(site)));
 write('llms.txt', render.list(path => ADDRESS + file(path, '.md')));
 write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${[...site.pages.keys()].map(path => `<url><loc>${ADDRESS}${path}</loc></url>`).join('\n')}\n</urlset>\n`);
-write('robots.txt', `User-agent: *\nAllow: /\nSitemap: ${ADDRESS}sitemap.xml\n`);
 write('.nojekyll', '');
 console.log(`${site.pages.size} pages in ${((performance.now() - started) / 1000).toFixed(1)} s, from ${site.version}`);
 

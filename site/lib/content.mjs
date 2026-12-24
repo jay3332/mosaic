@@ -290,10 +290,11 @@ export async function content({ root, command, cache }) {
 
   function agents() {
     const intro = document('site/pages/agents.md', { path: 'agents/' });
-    const skills = globSync('skills/*/SKILL.md', { cwd: root }).sort().map(file => {
+    const skills = globSync('skills/*/SKILL.md', { cwd: root }).sort((a, b) => (dirname(a) < dirname(b) ? -1 : 1)).map(file => {
       const at = dirname(file);
-      const page = document(file, { path: `agents/${basename(at)}`, title: basename(at), code: true });
-      page.references = globSync('references/*.md', { cwd: join(root, at) }).sort().map(f => document(`${at}/${f}`, { path: `agents/${basename(at)}/${basename(f, '.md')}`, up: page }));
+      const parts = globSync('references/*.md', { cwd: join(root, at) }).sort();
+      const page = document(file, { path: `agents/${basename(at)}${parts.length ? '/' : ''}`, title: basename(at), code: true });
+      page.references = parts.map(f => document(`${at}/${f}`, { path: `agents/${basename(at)}/${basename(f, '.md')}`, up: page }));
       return page;
     });
     const groups = [{ title: '', pages: [intro] }, { title: 'Skills', pages: skills }];

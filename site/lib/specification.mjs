@@ -17,15 +17,14 @@ export async function addSpecification(site, { root, typst, highlight }) {
   const parsed = parse(readFileSync(join(root, source), 'utf8'));
   const intro = { path: 'spec/', source, title: plain(parsed.title), blocks: parsed.blocks, description: describe(parsed.blocks) };
   const pages = chapters.map(chapter => {
-    const [first = '', anchor] = /<h1\b[^>]*?(?:id="?([^">\s]+)"?)?[^>]*>[^]*?<\/h1>/.exec(chapter.html) ?? [];
-    chapter.html = chapter.html.replace(first, '');
+    chapter.html = chapter.html.replace(/<h1\b[^]*?<\/h1>/, '').replace(/<th><math>/g, '<th scope=col aria-label="Value"><math>');
     const from = sources.get(chapter.slug.replace(/^appendix-/, ''));
     const words = chapter.html.replace(/<h\d[^]*?<\/h\d>|<math[^]*?<\/math>|<pre[^]*?<\/pre>/g, ' ').replace(/<[^>]+>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
     return {
       path: `spec/${chapter.slug}`,
       source: from ?? 'spec/src/index.typ',
       title: chapter.title,
-      anchor,
+      anchor: chapter.headings[0].id,
       number: chapter.number,
       kindName: chapter.kind === 'index' ? 'Specification' : `${chapter.kind === 'appendix' ? 'Appendix' : 'Chapter'} ${chapter.number}`,
       description: chapter.kind === 'index' ? 'Where each term of the specification is defined.' : `${chapter.title}, as the specification of Mosaic defines it: ${chapter.headings.filter(h => h.level === 2).slice(0, 5).map(h => h.text).join(', ')}.`,
