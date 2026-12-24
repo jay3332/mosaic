@@ -24,22 +24,36 @@ node tests/css/speed.js --rows 100,1000    # a minute
 
 If `require('playwright')` doesn't find a global installation, set `NODE_PATH="$(npm root -g)"`.
 
-All three take `--browser firefox` and `--browser webkit`, which don't need Playwright's own builds of these:
+All three take `--browser` with one of these, which don't need Playwright's own builds:
 
 | Browser | Needs | Found with |
 |---|---|---|
 | `firefox` | Firefox and [geckodriver](https://github.com/mozilla/geckodriver) | `FIREFOX`, `GECKODRIVER`, or the names `firefox` and `geckodriver` |
 | `webkit` | `WebKitWebDriver` and `MiniBrowser` of WebKitGTK (on Debian and Ubuntu `webkit2gtk-driver`), and a display: `xvfb-run -a node tests/css/compare.js --browser webkit` | `WEBKIT_DRIVER`, `MINIBROWSER`, or their usual places |
 
-Only Chromium has to agree in every tree. The others differ in some, for the reasons that the document gives under "Where a browser differs". After a change they shouldn't differ in more: of the first 1,500 trees, 11 in Firefox 162 and 156 in WebKitGTK 2.52.
+| `wkwebview` | macOS. The WebKit of the system, which is the one of Safari, without a window | |
+| `ios` | Xcode and a simulator that is running. Opens a tab in its Safari | `SIMULATOR`, the identifier, or else the one that is running |
+| `safari` | macOS, and once `sudo safaridriver --enable`. Opens a window. Nobody has tried this one yet | |
+
+A simulator without a window, and how it goes away again:
+
+```sh
+xcrun simctl create layout "iPhone 17" && xcrun simctl boot layout && xcrun simctl bootstatus layout
+node tests/css/compare.js --browser ios
+xcrun simctl shutdown layout && xcrun simctl delete layout
+```
+
+`wkwebview` and `ios` have no driver: the page asks a server in `browser.js` for scripts and sends back what they give.
+
+Only Chromium has to agree in every tree. The others differ in some, for the reasons that the document gives under "Where a browser differs". After a change they shouldn't differ in more: of the first 3,000 trees, 21 in Firefox 162, 82 in Safari 26.3 on macOS and 83 in 26.5 on iOS.
 
 | Option | Meaning |
 |---|---|
 | `--trees 400` | How many trees |
 | `--seed 0` | Number of the first tree. The same number always gives the same tree |
-| `--jobs 2` | Pages open at the same time |
+| `--jobs 2` | Pages open at the same time. `ios` and `safari` only have one |
 | `--show 5` | How many differing trees to print, smallest first |
-| `--browser chromium` | Or `firefox`, `webkit` |
+| `--browser chromium` | Or `firefox`, `webkit`, `wkwebview`, `ios`, `safari` |
 | `--list 1` | Also prints the numbers of all differing trees |
 | `--workspace <directory>` | Where the Cargo workspace is |
 
