@@ -805,3 +805,13 @@ const a = f(b, ||=
 ---
 (module (const a (call f (() (arg b) (arg <error>)))))
 1:16 error syntax.expected at `||`: expected an expression, but found `||`
+
+=== a second given without a value
+component A {
+  spec { given self.width > 1px, in 2px }
+}
+---
+(module (component A (spec (given (> (. self width) 1px)) (given <error>))))
+2:32 error syntax.separator at `,`: each `given` names one condition
+    fix (Certain): write `given` before each
+2:34 error syntax.expected at `in`: expected an expression after `,`, but found `in`
