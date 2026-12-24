@@ -109,7 +109,11 @@ impl Eval<'_> {
                 _ => None,
             };
             if let Some(found) = found {
+                // These give their label as a property, and have a text with it too.
+                let text = (found.checked.is_some() && !found.label.is_empty())
+                    .then(|| item("text", found.label.clone()));
                 all.push(found);
+                all.extend(text);
                 return;
             }
         }

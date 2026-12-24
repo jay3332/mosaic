@@ -33,7 +33,7 @@ export theme Base {
     code_font: string = "system_mono"
     /// Dark backgrounds with light text.
     dark: bool = false
-    /// Lines between the rows of a table.
+    /// Lines where room is enough to tell things apart: between the rows of a list or a table, and under tabs.
     ruled: bool = true
   }
 
@@ -64,6 +64,10 @@ export theme Base {
     /// A quiet background in the accent's hue.
     accent_soft: Color = soft(look.accent_hue)
     on_accent_soft: Color = on_soft(look.accent_hue)
+
+    /// The chosen one of a few things next to each other, in a well of `surface_sunken`.
+    chosen: Color = color.surface_raised
+    on_chosen: Color = color.text
 
     /// Destroying things, and failures.
     danger: Color = oklch(0.55, 0.20, 27.0)
@@ -116,6 +120,8 @@ export theme Base {
     lg: px = room(16px)
     xl: px = room(24px)
     xxl: px = room(32px)
+    /// Above and below what is in a row of a list.
+    row: px = space.md
     /// Between groups on a page.
     group: px = room(48px)
     /// Between parts of a long page.
@@ -223,10 +229,28 @@ export theme BaseDark: Base {
   look { dark = true }
 }
 
-/// For terminals: flat, compact and without rounded corners that cells can't show.
-export theme TerminalTheme: BaseDark {
+/// For terminals: flat, compact, and light or dark as the terminal is.
+export theme TerminalTheme: Base {
   look { tint = 0.0  depth = 0.0  ruled = false }
-  space { xs = 0px  sm = 8px  md = 8px  lg = 16px  xl = 16px  xxl = 32px  group = 32px  section = 48px }
+  color {
+    // Lines have to be seen on the background of the terminal, which is rarely as dark or as light as `surface`.
+    line = if look.dark { neutral(0.40, 0.0) } else { neutral(0.80, 0.0) }
+    // Without shadows and the edge of the well, `surface_raised` is lost on a card.
+    chosen = color.accent_soft
+    on_chosen = color.on_accent_soft
+  }
+  // A cell is 8px wide and 16px high: from 4px it is a cell across, and from 8px an empty line.
+  space {
+    xs = 4px
+    sm = 7px
+    md = 8px
+    lg = 16px
+    xl = 16px
+    xxl = 16px
+    row = 0px
+    group = 32px
+    section = 48px
+  }
   control {
     small = 16px
     height = 16px

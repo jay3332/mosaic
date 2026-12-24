@@ -155,7 +155,9 @@ impl Why<'_, '_> {
                 let view = self.m.expr(of, frame);
                 let values: Vec<_> = args.iter().map(|arg| self.m.expr(arg, frame)).collect();
                 let sticks_out = match (&view, &values[..]) {
-                    (Value::Node(view), [Value::Node(around)]) if !is && (*name == "inside" || *name == IN_LINE) => {
+                    (Value::Node(view), [Value::Node(around)])
+                        if !is && (*name == "inside" || *name == IN_LINE) =>
+                    {
                         self.m
                             .sticks_out(*view, *around)
                             .map(|(side, by)| (*view, *around, side, by))

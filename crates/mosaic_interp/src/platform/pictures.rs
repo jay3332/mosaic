@@ -31,15 +31,23 @@ pub fn compare_picture(folder: &Path, name: &str, picture: &Pixmap) -> Result<bo
             if pixels(&approved)? == pixels(&encoded)? {
                 return Ok(true);
             }
-            std::fs::write(folder.join(format!("{name}.new.png")), encoded)?;
+            write(&folder.join(format!("{name}.new.png")), &encoded)?;
             Ok(false)
         }
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            std::fs::write(file, encoded)?;
+            write(&file, &encoded)?;
             Ok(true)
         }
         Err(error) => Err(error),
     }
+}
+
+/// Writes a file so that nobody ever sees a part of it: tests run at the same time.
+fn write(file: &Path, content: &[u8]) -> Result<()> {
+    let id = std::thread::current().id();
+    let part = file.with_extension(format!("{}.{id:?}.part", std::process::id()));
+    std::fs::write(&part, content)?;
+    std::fs::rename(&part, file)
 }
 
 /// The picture in a file, if it is one of a known kind.

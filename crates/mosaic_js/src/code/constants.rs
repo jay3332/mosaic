@@ -86,7 +86,9 @@ impl<'p> Gen<'p> {
     fn is_literal(&self, e: &Expr) -> bool {
         let all = |parts: &[Expr]| parts.iter().all(|part| self.is_literal(part));
         match &e.kind {
-            ExprKind::Const(Const::Int(_)) => !matches!(self.types.get(e.ty), mosaic_ir::Ty::Opaque(_)),
+            ExprKind::Const(Const::Int(_)) => {
+                !matches!(self.types.get(e.ty), mosaic_ir::Ty::Opaque(_))
+            }
             ExprKind::Const(_) | ExprKind::None => true,
             ExprKind::Global(id) => self.is_literal(&self.program.globals[*id].value.expr),
             ExprKind::Struct(parts)
@@ -97,8 +99,9 @@ impl<'p> Gen<'p> {
             | ExprKind::Convert(Conversion::Refine | Conversion::Wrap | Conversion::Retag, inner) => {
                 self.is_literal(inner)
             }
-            ExprKind::Map(entries) => (entries.iter())
-                .all(|(key, value)| self.is_literal(key) && self.is_literal(value)),
+            ExprKind::Map(entries) => {
+                (entries.iter()).all(|(key, value)| self.is_literal(key) && self.is_literal(value))
+            }
             ExprKind::Closure(id, captures) => {
                 captures.is_empty()
                     && matches!(self.program.funcs[*id].body, FuncBody::Expr(_))

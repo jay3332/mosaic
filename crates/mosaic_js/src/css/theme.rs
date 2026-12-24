@@ -37,7 +37,10 @@ impl<'p> Themes<'p> {
     /// `parts` are the themes that the program sets for a view, or by itself for the page.
     pub fn new(program: &'p Program, parts: &[ThemeId], sets_dark: bool) -> Self {
         let named = |name: &str| {
-            let found = program.themes.iter_enumerated().find(|(_, t)| t.name.as_str() == name);
+            let found = program
+                .themes
+                .iter_enumerated()
+                .find(|(_, t)| t.name.as_str() == name);
             found.map(|(id, _)| id)
         };
         let dark_token = named_token(program, "look.dark");
@@ -55,9 +58,15 @@ impl<'p> Themes<'p> {
             is_dark: is_dark(theme) || place == Place::Dark && dark_token.is_none(),
         };
         let mut modes: Vec<Mode> = light.map(|id| mode(id, Place::Page)).into_iter().collect();
-        modes.extend(dark.filter(|id| light != Some(*id)).map(|id| mode(id, Place::Dark)));
+        modes.extend(
+            dark.filter(|id| light != Some(*id))
+                .map(|id| mode(id, Place::Dark)),
+        );
         for &id in parts {
-            if !modes.iter().any(|m| m.place == Place::Part && m.theme == id) {
+            if !modes
+                .iter()
+                .any(|m| m.place == Place::Part && m.theme == id)
+            {
                 modes.push(mode(id, Place::Part));
             }
         }
@@ -91,7 +100,10 @@ impl<'p> Themes<'p> {
 
     /// The value of a token that has the same in every mode.
     pub fn constant(&self, token: TokenId) -> Option<Constant> {
-        let mut values = self.modes.iter().map(|mode| Constant::new(self.value(mode, token)?));
+        let mut values = self
+            .modes
+            .iter()
+            .map(|mode| Constant::new(self.value(mode, token)?));
         let first = values.next()??;
         values.all(|v| v.as_ref() == Some(&first)).then_some(first)
     }
@@ -148,5 +160,7 @@ impl<'p> Themes<'p> {
 /// The token with this name.
 pub(crate) fn named_token(program: &Program, name: &str) -> Option<TokenId> {
     let mut tokens = program.tokens.iter_enumerated();
-    tokens.find(|(_, token)| token.name.as_str() == name).map(|(id, _)| id)
+    tokens
+        .find(|(_, token)| token.name.as_str() == name)
+        .map(|(id, _)| id)
 }

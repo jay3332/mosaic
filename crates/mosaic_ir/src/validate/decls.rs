@@ -416,14 +416,20 @@ impl<'a> Validator<'a> {
             let f = &program.funcs[t.func];
             let fits = f.is_async && f.params == 0 && f.captures == 0 && f.owner.is_none();
             self.ensure(fits, || "isn't an async function without parameters".into());
+            for (service, code) in &t.services {
+                self.code(At::NOWHERE, code, code.expr.ty);
+                let ty = program.types.get(code.expr.ty);
+                let fits = matches!(ty, Ty::Service(s, _) if s == service);
+                self.ensure(fits, || {
+                    "gives something that isn't an implementation of the service".into()
+                });
+            }
+            for (context, code) in &t.contexts {
+                self.code(At::NOWHERE, code, program.contexts[*context].ty);
+            }
         }
         for x in &program.explores {
             self.place = format!("explore `{}`", program.comps[x.comp].path);
-            let at = At {
-                comp: Some(x.comp),
-                spec: true,
-                ..At::NOWHERE
-            };
             for d in x.vary.iter().chain(&x.across) {
                 let ty = d.values.expr.ty;
                 self.code(At::NOWHERE, &d.values, ty);
@@ -441,15 +447,18 @@ impl<'a> Validator<'a> {
                             "gives a property values of another type".into()
                         });
                     }
-                    DimensionKind::Width => self.ensure(item == TypeTable::PX, || {
-                        "gives widths that aren't lengths".into()
-                    }),
-                    DimensionKind::Theme | DimensionKind::Token(_) => {}
+                    DimensionKind::Width | DimensionKind::Height => {
+                        self.ensure(item == TypeTable::PX, || {
+                            "gives sizes that aren't lengths".into()
+                        });
+                    }
+                    DimensionKind::Dark | DimensionKind::ReducedMotion => {
+                        self.ensure(item == TypeTable::BOOL, || {
+                            "gives a preference that isn't `true` or `false`".into()
+                        });
+                    }
+                    DimensionKind::Theme | DimensionKind::Token(_) | DimensionKind::Direction => {}
                 }
-            }
-            if let Some(judge) = &x.judge {
-                let ty = judge.expr.ty;
-                self.code(at, judge, ty);
             }
         }
         let Some(app) = &program.app else { return };

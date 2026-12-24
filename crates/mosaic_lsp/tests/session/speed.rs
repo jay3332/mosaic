@@ -15,7 +15,7 @@ fn module(i: usize) -> String {
     format!(
         r#"//! Module {i}.
 import part_{other}.{{Item{other}, make_{other}}}
-import part_{far}.{{size_{far}}}
+import part_{far}.{{make_{far}, size_{far}}}
 
 /// What module {i} is about.
 export struct Item{i} {{
@@ -33,11 +33,11 @@ export func size_{i}(item: Item{i}) -> int {{
     if part.is_empty {{ continue }}
     total += part.count
   }}
-  return total + item.title.count
+  return total + item.title.count + size_{far}(make_{far}("a"))
 }}
 
 export func both_{i}() -> string {{
-  let next = make_{other}("$i")
+  let next: Item{other} = make_{other}("$i")
   return "${{next.title}} ${{next.count}}"
 }}
 
@@ -72,7 +72,10 @@ fn a_thousand_files() {
     client.open(&uri, &now);
     let codes = client.codes(&uri);
     assert!(codes.is_empty(), "{codes:?}");
-    println!("{FILES} files: everything is known after {:?}", start.elapsed());
+    println!(
+        "{FILES} files: everything is known after {:?}",
+        start.elapsed()
+    );
     let mut times: Vec<(&str, Vec<Duration>)> = Vec::new();
     let whole = |now: &str| obj! { "start" => position("", 0), "end" => position(now, now.len()) };
     for round in 0..12 {
@@ -93,7 +96,10 @@ fn a_thousand_files() {
             ("semanticTokens/full", Vec::new()),
             ("inlayHint", vec![("range", whole(&now))]),
             ("documentSymbol", Vec::new()),
-            ("references", vec![("position", at.clone()), ("context", obj! {})]),
+            (
+                "references",
+                vec![("position", at.clone()), ("context", obj! {})],
+            ),
         ];
         // Each of them comes first after an edit, so that nothing is known yet.
         for (i, (method, more)) in requests.into_iter().enumerate() {

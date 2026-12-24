@@ -314,8 +314,8 @@ export component Segments<T: Equatable> {
         cursor: .pointer,
         animate: motion.quick,
         font: font.label,
-        color: if chosen { color.text } else { color.text_muted },
-        background: if chosen { color.surface_raised } else { .clear },
+        color: if chosen { color.on_chosen } else { color.text_muted },
+        background: if chosen { color.chosen } else { .clear },
         shadow: if chosen { shadow.sm } else { .off },
         on click => change(option),
       ) { Text(name(option), overflow: .ellipsis) }

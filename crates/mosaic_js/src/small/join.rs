@@ -77,10 +77,12 @@ fn push(out: &mut Vec<Stmt>, mut s: Stmt) {
 /// The only statement, if it is an expression.
 fn only(stmts: &mut [Stmt]) -> Option<&mut Expr> {
     match stmts {
-        [Stmt {
-            kind: StmtKind::Expr(e),
-            ..
-        }] => Some(e),
+        [
+            Stmt {
+                kind: StmtKind::Expr(e),
+                ..
+            },
+        ] => Some(e),
         _ => None,
     }
 }

@@ -36,6 +36,16 @@ enum Stage {
 impl Sink {
     /// For a decoder that delivers `width` × `height` pixels.
     pub fn new(width: u32, height: u32, options: &Options, meta: Meta) -> Result<Sink, Error> {
+        let meta = if options.raw {
+            Meta {
+                orientation: Orientation::default(),
+                convert: None,
+                // Then nothing is multiplied with opacity.
+                opaque: true,
+            }
+        } else {
+            meta
+        };
         let (w, h) = stored_target(width, height, options, meta.orientation);
         let stage = if (w, h) == (width, height) {
             let len = width as usize * height as usize * 4;
@@ -96,6 +106,7 @@ pub(crate) fn stored_target(
 ) -> (u32, u32) {
     let (w, h) = options
         .target
+        .filter(|_| !options.raw)
         .map_or((width, height), |t| orientation.turn(t));
     (w.clamp(1, width), h.clamp(1, height))
 }

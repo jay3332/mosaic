@@ -2,11 +2,11 @@
 // target/, or MOSAIC_PROGRAM.
 
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, statSync } from 'node:fs';
 import { after, before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import protocol from 'vscode-languageserver-protocol/node.js';
+import protocol from 'vscode-languageserver-protocol/node';
 
 const { createProtocolConnection, ErrorCodes, SemanticTokenModifiers, SemanticTokenTypes } = protocol;
 const here = path => fileURLToPath(new URL(path, import.meta.url));
@@ -23,10 +23,13 @@ function findServer() {
 }
 
 const program = findServer();
+// A program without the language server ends at once. With one, it ends because there is no input.
+const missing = !program ? 'mosaic is not built'
+  : /no command/.test(spawnSync(program, ['lsp'], { input: '', encoding: 'utf8', timeout: 10_000 }).stderr) && 'mosaic has no language server yet';
 const manifest = JSON.parse(readFileSync(here('../package.json'), 'utf8'));
 const source = readFileSync(here('../src/server.ts'), 'utf8');
 
-describe('mosaic lsp', { skip: !program && 'mosaic is not built' }, () => {
+describe('mosaic lsp', { skip: missing }, () => {
   let child, connection, started;
   const uri = 'untitled:Untitled-1';
 
