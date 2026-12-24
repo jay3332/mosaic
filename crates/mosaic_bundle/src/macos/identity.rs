@@ -113,9 +113,12 @@ impl<'a> Identity<'a> {
         };
         let account = ["--keychain-profile", profile];
         let submit = ["notarytool", "submit", "--wait", "--output-format", "json"];
-        let answer = xcrun(&[&submit[..], &account].concat(), Some(file))?;
+        let answer = match xcrun(&[&submit[..], &account].concat(), Some(file)) {
+            // Apple's documents don't say whether it is a failure of `notarytool` when Apple says no.
+            Err(Error::Tool { message, .. }) if !values(&message, "id").is_empty() => message,
+            other => other?,
+        };
         let status = values(&answer, "status").pop().unwrap_or_default();
-        // It isn't an error for `notarytool` when Apple says no.
         if status != "Accepted" {
             let id = values(&answer, "id").pop().unwrap_or_default();
             let log = xcrun(&[&["notarytool", "log", &id][..], &account].concat(), None);

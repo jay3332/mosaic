@@ -82,8 +82,9 @@ the program is signed before it is packed. When something fails there is no pack
 Signing goes online for the time of the signature, and notarizing sends the package to Apple. Both say so in one line before, and so does getting the
 beginning of an AppImage. Nothing else goes online.
 
-Passwords are never read here. `codesign`, `notarytool` and `signtool` have them in the keychain or the store. `apksigner` and `jarsigner` get the name of the variable and look for themselves, so passwords are in no command, no
-file and no message. The test key is made once and kept in the user's folder for caches. An app can only be updated by one with the same key.
+Passwords are never read here. `codesign`, `notarytool` and `signtool` have them in the keychain or the store. `apksigner` and `jarsigner` get the
+name of the variable and look for themselves, so passwords are in no command, no file and no message. Android's test key is made once and kept in
+the user's folder for caches. An app can only be updated by one with the same key.
 
 ## Sizes
 
@@ -101,7 +102,7 @@ M1 Max while other things were compiling, two of them compiling Java.
 | `.apk`, arm64 and x86-64 | 1,325,987 | 1,227,504 |
 | `.aab`, the same | 660,318 | 1,227,504 |
 
-About 940,000 bytes of an AppImage are the part that starts it. Libraries in an `.apk` aren't compressed, because Android then uses them where they
+About 940,000 bytes of an AppImage are the part that starts it. Its notices, which came later than this table, are 14,000 more. Libraries in an `.apk` aren't compressed, because Android then uses them where they
 are instead of copying them. What a store sends to a phone has one processor and is compressed on the way.
 
 ## Tests

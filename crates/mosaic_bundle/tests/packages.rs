@@ -451,7 +451,7 @@ mod stand_ins {
         (
             "xcrun",
             r#"case "$1 $2" in
-            "notarytool submit") echo "{\"id\":\"the-id\",\"message\":\"Processing complete\",\"status\":\"$TEST_STATUS\"}";;
+            "notarytool submit") echo "{\"id\":\"the-id\",\"message\":\"Processing complete\",\"status\":\"$TEST_STATUS\"}"; exit ${TEST_EXIT:-0};;
             "notarytool log") echo "{\"issues\": [{\"message\": \"It has no time.\"}]}";;
             "stapler staple") if [ -d "$last" ]; then echo ticket > "$last/Contents/CodeResources"; else echo ticket >> "$last"; fi;;
             esac"#,
@@ -518,11 +518,14 @@ mod stand_ins {
     #[test]
     fn what_apple_refuses_is_not_a_package() {
         let tools = Tools::new("refused", &APPLE);
-        let invalid = [IDENTITY, PROFILE, ("TEST_STATUS", "Invalid")];
-        let (said, calls) = tools.make(Kind::Dmg, &invalid);
-        assert!(said.contains("is `Invalid`\nIt has no time."), "{said}");
-        let log = "xcrun [notarytool] [log] [the-id] [--keychain-profile] [example]";
-        assert_eq!(calls.last().unwrap(), log);
+        for exit in ["0", "1"] {
+            let invalid = ("TEST_STATUS", "Invalid");
+            let environment = [IDENTITY, PROFILE, invalid, ("TEST_EXIT", exit)];
+            let (said, calls) = tools.make(Kind::Dmg, &environment);
+            assert!(said.contains("is `Invalid`\nIt has no time."), "{said}");
+            let log = "xcrun [notarytool] [log] [the-id] [--keychain-profile] [example]";
+            assert_eq!(calls.last().unwrap(), log);
+        }
         let made = std::fs::read_dir(tools.0.0.join("out")).unwrap();
         assert_eq!(made.count(), 0);
 
