@@ -406,7 +406,7 @@ impl Renderer {
         let device = &mut *self.device;
         let texture = device.texture(&TextureInfo::new(2, 2, device.info().window));
         device.begin(&Pass {
-            target: Target::Texture(texture),
+            target: Some(Target::Texture(texture)),
             depth: None,
             resolve: None,
             load: Load::Clear([0.0; 4]),
