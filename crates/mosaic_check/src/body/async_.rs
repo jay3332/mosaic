@@ -1,13 +1,15 @@
 //! Tasks: `await`, `spawn`, and calls of async functions.
 
 use mosaic_base::diagnostic::Edit;
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Expr, ExprKind, Stmt, StmtKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
 use super::infer::Given;
 use super::{Body, Want};
+use crate::decl::MemberKind;
 use crate::effects::EffectKind;
+use crate::members::Candidate;
 
 impl<'a> Body<'_, 'a> {
     /// Whether `await` can stand here.
@@ -73,6 +75,63 @@ impl<'a> Body<'_, 'a> {
         let before = &text[..span.start as usize];
         let start = before.trim_end().strip_suffix(word)?.len() as u32;
         Some(Span::new(span.file, start, span.start))
+    }
+
+    /// Says where `await` goes for a task that is used as its result: in front of it, and in parentheses if something is
+    /// done with the result right away, as in `(await http.get(url)).map_error(…)`.
+    pub(super) fn with_await(
+        &mut self,
+        mut diagnostic: Diagnostic,
+        task: &ast::Expr,
+        result: TyId,
+    ) -> Diagnostic {
+        let span = task.span;
+        let title = format!("wait for its result, a `{}`", self.show(result));
+        let text = &self.c.project.sources.file(span.file).text;
+        let rest = text[span.end as usize..].trim_start();
+        let member = rest.strip_prefix("?.").or_else(|| rest.strip_prefix('.'));
+        let member = member.filter(|member| !member.starts_with('.'));
+        if member.is_none() && !rest.starts_with('[') {
+            return diagnostic.fix(FixStatus::Likely, title, span.at_start(), "await ");
+        }
+        let name = member.map(|member| {
+            let end = member.find(|c: char| !c.is_alphanumeric() && c != '_');
+            &member[..end.unwrap_or(member.len())]
+        });
+        let gives_task = name.is_some_and(|name| self.is_async_member(result, name));
+        let mut edits = vec![Edit {
+            span: span.at_start(),
+            text: "(await ".into(),
+        }];
+        if !gives_task && let Some(word) = self.word_before(span, "await") {
+            // The `await` that is there waits for something that isn't a task.
+            if let Some(name) = name {
+                diagnostic.message = format!(
+                    "`await` waits for all of this, so `.{name}` gets the task and not its result"
+                );
+            }
+            edits[0].span = word;
+        }
+        edits.push(Edit {
+            span: span.at_end(),
+            text: ")".into(),
+        });
+        diagnostic.fix_edits(FixStatus::Likely, title, edits)
+    }
+
+    /// Whether values of a type have an `async` function with a name.
+    fn is_async_member(&mut self, ty: TyId, name: &str) -> bool {
+        let found = self.c.value_members(ty, Symbol::new(name), &self.env);
+        found.iter().any(|member| match member {
+            Candidate::Member { id, .. } => match self.c.members[*id].kind {
+                MemberKind::Func(func) => {
+                    let source = self.c.funcs[func].source.func();
+                    source.is_some_and(|ast| ast.is_async)
+                }
+                _ => false,
+            },
+            _ => false,
+        })
     }
 
     /// `await e`
