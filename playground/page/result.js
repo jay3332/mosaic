@@ -36,7 +36,7 @@ export const showOutline = (pane, { files }, go) => {
       about(docs),
       parts.length ? make('ul', {}, parts.map(({ kind, signature, docs, from, to }) => make('li', {},
         // Most signatures begin with what they are, but not those of properties and events.
-        make('button', { onclick: () => go({ from, to }) }, make('span', {}, signature.startsWith(`${kind} `) ? code(signature) : [make('span.k', {}, kind), ' ', code(signature)])),
+        make('button', { onclick: () => go({ from, to }) }, make('span', {}, signature.startsWith(`${kind} `) ? code(signature) : [make('span.k', {}, kind), ' ', code(signature.replace(/^on /, ''))])),
         about(docs)))) : undefined)),
     tests ? make('section', {}, make('p', {}, count(tests, 'test'))) : undefined) : make('p.quietly', {}, 'The program declares nothing yet.'));
 };

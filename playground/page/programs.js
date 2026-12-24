@@ -1,5 +1,5 @@
 // The programs to choose from: those that somebody has written here, small ones for one idea each, and larger ones.
-import { get, icon, make, setIcon } from './dom.js';
+import { get, icon, make, setIcon, withCode } from './dom.js';
 import { getPrograms } from './keep.js';
 import { examples } from '../made/programs.js';
 
@@ -50,7 +50,7 @@ export class ProgramMenu {
     const entry = (title, about, isNow, open) => make('button', { 'aria-current': isNow ? 'true' : undefined, onclick: () => {
       this.close();
       open();
-    } }, make('span', {}, title), make('small', {}, about));
+    } }, make('span', {}, title), make('small', {}, withCode(about)));
     /** @param {Example} example */
     const item = example => make('li', {}, entry(example.title, example.about, !now.id && now.example === example.name, () => this.asks.open(example)));
     this.#menu.replaceChildren(

@@ -43,6 +43,11 @@
     const failed = (error, line = 0, column = 0) => say({ kind: 'error', text: (error instanceof Error ? `${error}` : words(error)).slice(0, MOST), line, column });
     addEventListener('error', ({ error, message, lineno, colno }) => failed(error ?? message, lineno, colno));
     addEventListener('unhandledrejection', ({ reason }) => failed(reason));
+    // A program begins again while somebody types in the editor, and must not take the focus from there. Once somebody is in the program, it can move it.
+    const { focus } = HTMLElement.prototype;
+    HTMLElement.prototype.focus = SVGElement.prototype.focus = function (options) {
+      if (document.hasFocus()) focus.call(this, options);
+    };
     const size = () => say({ kind: 'size', width: innerWidth, height: innerHeight });
     addEventListener('resize', size);
     size();
