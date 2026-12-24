@@ -134,7 +134,10 @@ fn sentences() {
     let sentence = first_sentence;
     assert_eq!(sentence("One. Two."), "One.");
     assert_eq!(sentence("As in 2.0. `use x` now."), "As in 2.0.");
-    assert_eq!(sentence("Things, e.g. this one\nor that. More"), "Things, e.g. this one or that.");
+    assert_eq!(
+        sentence("Things, e.g. this one\nor that. More"),
+        "Things, e.g. this one or that."
+    );
     assert_eq!(sentence("No period\n\nMore"), "No period");
     assert_eq!(sentence(""), "");
 }

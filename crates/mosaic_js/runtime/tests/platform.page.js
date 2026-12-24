@@ -104,6 +104,11 @@ test('draw: text, and pictures that load later', async () => {
   const n = times;
   again(), again(), await frames(3), same(times, n + 1), c.style.width = '50px', await frames(3), same([times, c.width], [n + 2, 50 * devicePixelRatio]);
 });
+test('draw: the picture fills what is inside of the padding and the border', async () => {
+  let size;
+  const stage = page('<div><canvas style="box-sizing:border-box;width:100px;height:60px;padding:5px 10px 15px 20px;border:1px solid"></canvas></div>', o => { m.drawing(o._n.firstChild, (c, s) => { size = s }) }), c = stage.querySelector('canvas');
+  await frames(3), same([size, c.width, c.height], [{ $width: 68, $height: 38 }, 68 * devicePixelRatio, 38 * devicePixelRatio]);
+});
 
 // What the generator writes for a `layout` and its children.
 const placed = 'position:relative;display:grid', inside = 'position:absolute;grid-area:1/1';
@@ -176,17 +181,26 @@ test('http: cancelling aborts', async () => {
   turn(() => start(o, function* () { yield* m.send(request('slow')) }())), m.kill(o), globalThis.fetch = real, same(taken(), ['aborted']);
 });
 test('storage', async () => {
-  m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing')], ['v', undefined]), m.removeKept('k'), same(m.getKept('k'), undefined);
-  // Many changes are written once, soon or when the page is left.
-  let writes = [];
-  const set = Storage.prototype.setItem;
-  Storage.prototype.setItem = function (...a) { writes.push(a.join('=')), set.apply(this, a) };
-  m.setKept('k', '1'), m.setKept('j', '1'), m.setKept('k', '2'), same(writes, []), await pause(20), same([writes, localStorage.getItem('k'), m.kept.size], [['k=2', 'j=1'], '2', 0]);
-  m.setKept('k', '3'), dispatchEvent(new Event('pagehide')), same(localStorage.getItem('k'), '3'), m.removeKept('k'), same(localStorage.getItem('k'), '3'), await pause(20), same([localStorage.getItem('k'), writes.length], [null, 3]);
-  Storage.prototype.setItem = set, m.removeKept('j');
-  const real = Storage.prototype.setItem;
-  Storage.prototype.setItem = () => { throw Error('full') };
-  m.setKept('k', 'w'), await pause(20), Storage.prototype.setItem = real, same([m.getKept('k'), localStorage.getItem('k')], ['w', null]), m.removeKept('k'), same(m.getKept('k'), undefined), await pause(20), same(m.kept.size, 0);
+  m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing'), localStorage.getItem('k')], ['v', undefined, 'v']), m.removeKept('k'), same(m.getKept('k'), undefined);
+  // Many changes are written once: soon, when something is read, or when the page is left.
+  const real = Storage.prototype.setItem, writes = [];
+  Storage.prototype.setItem = function (...a) { writes.push(a.join('=')), real.apply(this, a) };
+  m.setKept('k', '1'), m.setKept('j', '1'), m.setKept('k', '2'), same(writes, []), await pause(20), same([writes.splice(0), localStorage.getItem('k'), m.kept.size], [['k=2', 'j=1'], '2', 0]);
+  m.setKept('k', '3'), dispatchEvent(new Event('pagehide')), same(localStorage.getItem('k'), '3'), m.removeKept('k'), same(localStorage.getItem('k'), '3'), await pause(20), same([localStorage.getItem('k'), writes.length], [null, 1]);
+  // What doesn't fit is ignored, and that can be read at once.
+  Storage.prototype.setItem = real, m.setKept('j', 'x'.repeat(2e7)), same(m.getKept('j'), '1'), m.removeKept('j'), same([m.getKept('j'), m.kept.size], [undefined, 0]);
+  // A browser that forbids it.
+  const { localStorage: own } = globalThis;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new DOMException('no', 'SecurityError') } });
+  m.setKept('k', 'w'), same(m.getKept('k'), 'w'), await pause(20), m.setKept('l', 'z'), same([m.getKept('k'), m.getKept('l')], ['w', 'z']), m.removeKept('k'), same(m.getKept('k'), undefined);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: own }), m.removeKept('l'), await pause(20), same([m.kept.size, own.length], [0, 0]);
+});
+test('random numbers that are the same everywhere', () => {
+  // The example of the specification, and what the interpreter's generator gives for other seeds.
+  const next = m.randomFrom(1), int = (low, high) => low + Math.floor(next() * (high - low + 1));
+  same(Array.from({ length: 6 }, () => int(1, 6)), [4, 5, 6, 3, 3, 5]);
+  const first = seed => m.randomFrom(seed)();
+  same([1234567, 0, -1].map(first), [6457827717110365317n, 16294208416658607535n, 16490336266968443936n].map(x => Number(x >> 11n) / 2 ** 53));
 });
 test('files', async () => {
   same(await result(() => m.readText('nothing.txt')), { _tag: 1, _0: { _tag: 0 } });
@@ -196,6 +210,33 @@ test('files', async () => {
   await result(() => m.removeFile('dir/a.txt')), same((await result(() => m.listFiles('dir')))._0, ['b']), await result(() => m.removeFile('dir')), same((await result(() => m.listFiles('dir')))._tag, 1);
 });
 test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });
+test('the theme of a part, for code', async () => {
+  // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
+  const themes = [['light', false], ['dark', true], ['night', true]].map(([name, dark]) => ({ _name: name, _dark: dark, _accent: name + '-accent' })), [light, dark, night] = themes;
+  let chosen, o, part, set, inside, outside;
+  const Reader = up => {
+    const c = child(up), t = m.follow(c, m.themeOf(c), 1, 1), n = c._n = document.createElement('p');
+    return (c._u = d => { if (d & 1) n.textContent = `${t._v._dark} ${t._v._accent}` })(-1), c;
+  };
+  const start = () => program(up => {
+    o = child(up), o._n = document.createElement('div');
+    const n1 = o._n.appendChild(document.createElement('div'));
+    outside = Reader(o), part = child(o), set = m.provideTheme(part, chosen), inside = Reader(part);
+    o._n.append(outside._n), n1.append(inside._n), m.setTheme(n1, chosen);
+    o._u = d => { if (d & 1) m.upTo(part, d), set(chosen), m.setTheme(n1, chosen) };
+    return o;
+  }), shown = () => [outside._n.textContent, inside._n.textContent, inside._n.parentNode.dataset.theme], choose = t => turn(() => { chosen = t, mark(o, 1) });
+  m.startThemes(light, dark), start(), same(shown(), ['false light-accent', 'false light-accent', undefined]);
+  choose(night), same(shown(), ['false light-accent', 'true night-accent', 'night']);
+  // The part doesn't follow the device, unless it has no theme.
+  await input('media', { colorScheme: 'dark' }), await pause(50), same(shown(), ['true dark-accent', 'true night-accent', 'night']);
+  choose(light), same(shown(), ['true dark-accent', 'false light-accent', 'light']), choose(undefined), same(shown(), ['true dark-accent', 'true dark-accent', undefined]);
+  turn(() => m.setDark(false)), await pause(10), same(shown(), ['false light-accent', 'false light-accent', undefined]), turn(() => m.setDark());
+  await input('media', { colorScheme: 'light' }), await pause(50);
+  // A part in a part that has none takes the one around.
+  const inner = child(part), innermost = m.provideTheme(inner, undefined), reader = Reader(inner);
+  choose(night), same(reader._n.textContent, 'true night-accent'), turn(() => innermost(light)), same(reader._n.textContent, 'false light-accent');
+});
 test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000, m.randomFloat() < 1], ['web', 'string', 0, true]);
   m.setTitle('A title'), same(document.title, 'A title'), same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);

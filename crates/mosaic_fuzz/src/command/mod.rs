@@ -9,6 +9,8 @@ mod variants;
 
 use std::process::ExitCode;
 
+use crate::compare::outside::Outside;
+use crate::compare::parts::Parts;
 use crate::make::{self, Case, Features, Settings};
 
 const HELP: &str = "\
@@ -33,6 +35,8 @@ Kinds: pure      a function that uses all of the language without interfaces
   --mixing N --stops N   how many of 100 programs have a feature, or stop
   --only a,b --without c the features
   --parts syntax,check,interp,opt
+  --backend name=command  also runs programs with a command: it gets the path of a file, runs the test in it, and writes
+                         what it does as the README says. Can be given more than once
   --shrink               makes the first program of each kind of finding small
   --kind text            shows or shrinks only what has this in its kind
   --all                  shows more of each finding
@@ -47,11 +51,22 @@ struct Options {
     count: u64,
     set: Settings,
     parts: Vec<String>,
+    backends: Vec<(String, Vec<String>)>,
     all: bool,
     shrink: bool,
     kind: String,
     write: Option<String>,
     save: Option<String>,
+}
+
+impl Options {
+    /// What programs are compared with.
+    fn parts(&self) -> Parts {
+        let parts = Parts::new(self.parts.clone());
+        (self.backends.iter()).fold(parts, |parts, (name, command)| {
+            parts.with(Outside::new(name, command.clone(), &std::env::temp_dir()))
+        })
+    }
 }
 
 fn options(args: Vec<String>) -> Result<Options, String> {
@@ -61,6 +76,7 @@ fn options(args: Vec<String>) -> Result<Options, String> {
         count: 1000,
         set: Settings::default(),
         parts: Vec::new(),
+        backends: Vec::new(),
         all: false,
         shrink: false,
         kind: String::new(),
@@ -74,16 +90,35 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             continue;
         }
         if arg == "--all" || arg == "--shrink" {
-            *(if arg == "--all" { &mut o.all } else { &mut o.shrink }) = true;
+            *(if arg == "--all" {
+                &mut o.all
+            } else {
+                &mut o.shrink
+            }) = true;
             continue;
         }
         let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;
-        let long = || value.parse::<u64>().map_err(|_| format!("{value} isn't a number"));
-        let number = || value.parse::<u32>().map_err(|_| format!("{value} isn't a number"));
+        let long = || {
+            value
+                .parse::<u64>()
+                .map_err(|_| format!("{value} isn't a number"))
+        };
+        let number = || {
+            value
+                .parse::<u32>()
+                .map_err(|_| format!("{value} isn't a number"))
+        };
         let mut features = |on: bool| {
             value.split(',').try_for_each(|name| {
                 let is_known = o.set.allowed.set(name, on);
-                if is_known { Ok(()) } else { Err(format!("there is no feature {name}, only {}", Features::NAMES.join(" "))) }
+                if is_known {
+                    Ok(())
+                } else {
+                    Err(format!(
+                        "there is no feature {name}, only {}",
+                        Features::NAMES.join(" ")
+                    ))
+                }
             })
         };
         match arg.as_str() {
@@ -97,13 +132,26 @@ fn options(args: Vec<String>) -> Result<Options, String> {
             "--only" => {
                 o.set.allowed = Features::none();
                 value.split(',').try_for_each(|name| {
-                    if o.set.allowed.set(name, true) { Ok(()) } else { Err(format!("there is no feature {name}")) }
+                    if o.set.allowed.set(name, true) {
+                        Ok(())
+                    } else {
+                        Err(format!("there is no feature {name}"))
+                    }
                 })?;
             }
             "--kind" => o.kind = value,
             "--save" => o.save = Some(value),
             "--write" => o.write = Some(value),
             "--parts" => o.parts = value.split(',').map(str::to_string).collect(),
+            "--backend" => {
+                let (name, command) = value
+                    .split_once('=')
+                    .ok_or("a backend is a name, `=` and a command")?;
+                o.backends.push((
+                    name.to_string(),
+                    command.split_whitespace().map(str::to_string).collect(),
+                ));
+            }
             _ => return Err(format!("there is no option {arg}")),
         }
     }
@@ -113,7 +161,11 @@ fn options(args: Vec<String>) -> Result<Options, String> {
 /// The kind and the seed of the program that is meant.
 fn chosen(o: &Options) -> Result<(&str, u64), String> {
     let kind = o.words.get(1).ok_or("which kind?")?;
-    let seed = o.words.get(2).and_then(|s| s.parse().ok()).ok_or("which seed?")?;
+    let seed = o
+        .words
+        .get(2)
+        .and_then(|s| s.parse().ok())
+        .ok_or("which seed?")?;
     Ok((kind, seed))
 }
 
@@ -130,11 +182,16 @@ pub fn main(args: Vec<String>) -> ExitCode {
     on_large_stack(|| answer(args))
 }
 
-/// Runs something on a thread whose stack is large enough for the deepest calls of a program, also in builds that aren't
-/// optimized.
+/// Runs something on a thread whose stack is large enough for the deepest calls of a program, also
+/// in builds that aren't optimized.
 pub fn on_large_stack<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> T {
-    let thread = std::thread::Builder::new().stack_size(1 << 30).spawn(run).expect("a thread can start");
-    thread.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    let thread = std::thread::Builder::new()
+        .stack_size(1 << 30)
+        .spawn(run)
+        .expect("a thread can start");
+    thread
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
 }
 
 fn answer(args: Vec<String>) -> ExitCode {

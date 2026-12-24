@@ -102,52 +102,61 @@ impl<'a> Texture<'a> {
     }
 }
 
-/// Three box averages that together come close to a gaussian blur.
-#[derive(Clone, Copy, Debug)]
-pub struct BoxPlan {
-    sizes: [usize; 3],
-    scale: f32,
+/// Weights of the pixels around one, for [`Kernels::weigh_lines`].
+///
+/// Pixels at the same distance on both sides have the same weight and are added up first. Everything is computed in 16
+/// bits: sums of two are multiplied by 128, and by weights in 1/65536. Each product loses less than 1/128 of a level.
+pub(crate) struct Weights {
+    /// For each distance, starting with 0. Together they are half of 65536, as each stands for two pixels; that in the
+    /// middle is added to itself. Each number is there twice, in both halves.
+    by_distance: [u32; Self::MAX_REACH + 1],
+    reach: usize,
 }
 
-impl BoxPlan {
-    /// Largest size of a box. Keeps every sum exact in `f32`.
-    pub(crate) const MAX: usize = 32;
+impl Weights {
+    /// The farthest that a pixel may have an influence.
+    pub(crate) const MAX_REACH: usize = 24;
 
-    /// Boxes for a standard deviation of at least 2.5 and at most 16 pixels.
-    ///
-    /// A factor of 2 would give the variance of the gaussian, and 1.88, which the SVG specification suggests, its peak.
-    /// The one used here gives the smallest error of a blurred edge: 0.7% on average. The three sizes may differ by one,
-    /// and are chosen so that their sum is odd, which puts the result in the middle of a pixel.
-    pub(crate) fn new(sigma: f32) -> Self {
-        let sum = ((3.0 * 1.95 * sigma - 1.0) * 0.5 + 0.5) as usize * 2 + 1;
-        let sum = sum.clamp(3, 3 * Self::MAX - 1);
-        let sizes = [sum / 3, (sum + 1) / 3, sum.div_ceil(3)];
-        Self {
-            sizes,
-            scale: 1.0 / (sizes[0] * sizes[1] * sizes[2]) as f32,
+    /// Weights in any unit, for distances from 0 to `reach`.
+    pub(crate) fn new(reach: usize, weight: impl Fn(usize) -> f64) -> Self {
+        let reach = reach.min(Self::MAX_REACH);
+        let sum = weight(0) + 2.0 * (1..=reach).map(&weight).sum::<f64>();
+        let mut by_distance = [0; Self::MAX_REACH + 1];
+        let mut others = 0;
+        for (i, to) in by_distance.iter_mut().enumerate().take(reach + 1).skip(1) {
+            let w = (weight(i) / sum * 65536.0 + 0.5) as u32;
+            others += w;
+            *to = w * 0x0001_0001;
         }
+        // What is left, so that an even color stays as it is.
+        by_distance[0] = 32768_u32.saturating_sub(others) * 0x0001_0001;
+        Self { by_distance, reach }
     }
 
     /// How many pixels on each side influence a pixel.
     pub(crate) fn reach(&self) -> usize {
-        self.sizes.iter().sum::<usize>().saturating_sub(3) / 2
+        self.reach
     }
 
-    /// Steps between a pixel entering the sums and it being in the middle of them.
-    fn delay(&self) -> usize {
-        2 * self.reach()
+    /// The weights that aren't zero.
+    fn get(&self) -> &[u32] {
+        &self.by_distance[..=self.reach]
+    }
+
+    /// What is added to every sum: half a level, for rounding, and what the products lose on average.
+    fn add(&self) -> u32 {
+        64 + self.reach as u32 / 2
     }
 }
 
-type Line = unsafe fn(&[u32], &mut [u32], usize, usize, &BoxPlan);
-type Weigh = unsafe fn(&[u32], &mut [u32], usize, usize, &[f32]);
+type Weigh = unsafe fn(&[u32], &mut [u32], &mut [u32], usize, usize, &Weights);
 
 /// A set of kernels for one kind of processor.
 ///
 /// Slices that belong together are processed up to the shorter length.
 pub struct Kernels {
     name: &'static str,
-    /// Lines handled at once by `blur_lines` and `weigh_lines`.
+    /// Lines handled at once by `weigh_lines`.
     lines: usize,
     fill: unsafe fn(&mut [u32], u32),
     over_solid: unsafe fn(&mut [u32], u32),
@@ -168,7 +177,6 @@ pub struct Kernels {
     turn: unsafe fn(&mut [f32], f32),
     ramp: unsafe fn(&mut [u32], &[f32], &Ramp),
     bilinear: unsafe fn(&mut [u32], &Texture, [i64; 2], [i64; 2]),
-    blur_lines: Line,
     weigh_lines: Weigh,
     add_scaled: unsafe fn(&mut [f32], &[f32], f32),
     to_bytes: unsafe fn(&mut [u8], &[f32]),
@@ -197,7 +205,6 @@ static SCALAR: Kernels = Kernels {
     turn: scalar::turn,
     ramp: scalar::ramp,
     bilinear: scalar::bilinear,
-    blur_lines: scalar::blur_line,
     weigh_lines: scalar::weigh_line,
     add_scaled: scalar::add_scaled,
     to_bytes: scalar::to_bytes,
@@ -376,40 +383,29 @@ impl Kernels {
         call!(self.bilinear(dst, tex, at, step));
     }
 
-    /// How many lines [`Kernels::blur_lines`] and [`Kernels::weigh_lines`] take at once.
+    /// How many lines [`Kernels::weigh_lines`] takes at once.
     pub(crate) fn lines(&self) -> usize {
         self.lines
     }
 
-    /// Blurs lines of `n` pixels.
+    /// Weighs the pixels around each one of some lines with `n` pixels.
     ///
-    /// `line` holds them pixel by pixel (all lines' first pixels, then all second pixels), with `plan.reach()` extra
-    /// pixels at each end. Pixel `i` of line `l` goes to `dst[i * stride + l]`: rows become columns.
-    pub(crate) fn blur_lines(
-        &self,
-        line: &[u32],
-        dst: &mut [u32],
-        stride: usize,
-        n: usize,
-        plan: &BoxPlan,
-    ) {
-        assert!(line.len() >= (n + 2 * plan.reach()) * self.lines);
-        assert!(n == 0 || dst.len() >= (n - 1) * stride + self.lines);
-        call!(self.blur_lines(line, dst, stride, n, plan));
-    }
-
-    /// Like [`Kernels::blur_lines`], with explicit weights.
+    /// `line` holds them pixel by pixel (all lines' first pixels, then all second pixels), with `weights.reach()` extra
+    /// pixels at each end. Pixel `i` of line `l` goes to `dst[i * stride + l]`: rows become columns. `wide` is memory,
+    /// twice as long as `line`.
     pub(crate) fn weigh_lines(
         &self,
         line: &[u32],
+        wide: &mut [u32],
         dst: &mut [u32],
         stride: usize,
         n: usize,
-        weights: &[f32],
+        weights: &Weights,
     ) {
-        assert!(line.len() >= (n + weights.len()).saturating_sub(1) * self.lines);
+        assert!(line.len() >= (n + 2 * weights.reach()) * self.lines);
+        assert!(wide.len() >= 2 * line.len());
         assert!(n == 0 || dst.len() >= (n - 1) * stride + self.lines);
-        call!(self.weigh_lines(line, dst, stride, n, weights));
+        call!(self.weigh_lines(line, wide, dst, stride, n, weights));
     }
 
     /// `dst[i] += src[i] * w`

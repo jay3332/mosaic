@@ -3,16 +3,19 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
-use mosaic_ir::{CellId, CompId, CompKind, FuncId, Implements, ServiceId, TyId, TypeTable};
+use mosaic_ir::{
+    CellId, CompId, CompKind, FuncBody, FuncId, Implements, ServiceId, TyId, TypeTable,
+};
 use mosaic_syntax::ast::{self, Ident, ItemKind, MemberKind};
 
 use super::signature::Declared;
 use super::{InstanceKind, Sort, ViewSig, ViewTarget, Written};
 use crate::checker::{Checker, ServiceMember};
 use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
+use crate::hash::Set;
 use crate::index::{DefinitionId, Meaning};
 use crate::members::Env;
-use crate::text::list_of_names;
+use crate::text::{has_word, list_of_names};
 
 impl<'a> Checker<'a> {
     /// Declares the implementations of all services: those that services have themselves, and those with `for`.
@@ -29,7 +32,7 @@ impl<'a> Checker<'a> {
                 quiet: false,
             });
             let written = written.collect();
-            let made = self.implementation(id, name, place.module, place.def, written);
+            let made = self.service_implementation(id, name, place.module, place.def, written);
             let (comp, declared) = made;
             self.program.services[id].default = Some(comp);
             let sig = service_sig(name, comp, declared, place.def);
@@ -49,6 +52,52 @@ impl<'a> Checker<'a> {
             };
             self.implementation_for(other, ast, service, module, def);
         }
+        for id in (0..self.services.len()).map(|i| ServiceId(i as u32)) {
+            let info = &self.services[id];
+            let place = info.place;
+            let has_some = place.ast.members.iter().any(|m| match &m.kind {
+                MemberKind::Func(f) => f.body.is_some(),
+                _ => true,
+            });
+            if info.is_checked || !has_some {
+                continue;
+            }
+            let written = place.ast.members.iter().map(|member| Written {
+                member,
+                module: place.module,
+                quiet: false,
+            });
+            let written = written.collect();
+            let name = place.ast.name;
+            let (comp, _) = self.service_implementation(id, name, place.module, place.def, written);
+            self.services[id].shape = Some(comp);
+        }
+    }
+
+    /// Empties what was only made to check the code of services without an implementation.
+    pub fn drop_shapes(&mut self) {
+        let shapes: Set<CompId> = self.services.iter().filter_map(|s| s.shape).collect();
+        if shapes.is_empty() {
+            return;
+        }
+        for comp in &shapes {
+            let of = &mut self.program.comps[*comp];
+            of.cells = Default::default();
+            of.props.clear();
+            of.consumes.clear();
+            of.funcs.clear();
+            of.watches.clear();
+            of.mounts.clear();
+            of.blocks = Default::default();
+            of.implements = None;
+            self.comps[*comp].is_broken = true;
+        }
+        for func in self.program.funcs.iter_mut() {
+            if func.owner.is_some_and(|(comp, _)| shapes.contains(&comp)) {
+                func.owner = None;
+                func.body = FuncBody::None;
+            }
+        }
     }
 
     /// What `for s` means.
@@ -60,14 +109,16 @@ impl<'a> Checker<'a> {
             Def::Error => None,
             other => {
                 let what = self.what(other);
-                self.report(
-                    Diagnostic::error(
-                        "service.not_a_service",
-                        name.span,
-                        format!("`{}` is {what}, not a service", name.name),
-                    )
-                    .label(entry.span, "declared here"),
+                let mut diagnostic = Diagnostic::error(
+                    "service.not_a_service",
+                    name.span,
+                    format!("`{}` is {what}, not a service", name.name),
                 );
+                // Types that are built in are declared nowhere.
+                if !entry.span.is_empty() {
+                    diagnostic = diagnostic.label(entry.span, "declared here");
+                }
+                self.report(diagnostic);
                 None
             }
         }
@@ -122,7 +173,7 @@ impl<'a> Checker<'a> {
             module,
             quiet: false,
         }));
-        let (comp, declared) = self.implementation(service, ast.name, module, def, written);
+        let (comp, declared) = self.service_implementation(service, ast.name, module, def, written);
         if !missing.is_empty() {
             self.missing_functions(ast, service, &missing);
             self.comps[comp].is_broken = true;
@@ -133,7 +184,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Makes something with instances that implements a service.
-    fn implementation(
+    fn service_implementation(
         &mut self,
         service: ServiceId,
         name: Ident,
@@ -165,12 +216,13 @@ impl<'a> Checker<'a> {
             }
         });
         let methods: Vec<FuncId> = methods.collect();
-        let cells = of.cells.iter().map(|(name, _)| {
-            match members.get(name).map(|m| &m.kind) {
+        let cells = of
+            .cells
+            .iter()
+            .map(|(name, _)| match members.get(name).map(|m| &m.kind) {
                 Some(InstanceKind::Cell(cell, _)) => *cell,
                 _ => CellId(u32::MAX),
-            }
-        });
+            });
         let cells = cells.collect();
         Implements {
             service,
@@ -185,12 +237,18 @@ impl<'a> Checker<'a> {
         let mut diagnostic = Diagnostic::error(
             "service.incomplete",
             ast.name.span,
-            format!("`{}` doesn't say what {names} of `{of}` does", ast.name.name),
+            format!(
+                "`{}` has no {names}, which `{of}` leaves open",
+                ast.name.name
+            ),
         );
         for name in missing {
             diagnostic = diagnostic.label(name.span, "declared here");
         }
-        let heads: Vec<String> = missing.iter().map(|name| self.head_of_func(service, name)).collect();
+        let heads: Vec<String> = missing
+            .iter()
+            .map(|name| self.head_of_func(service, name))
+            .collect();
         diagnostic = diagnostic.note(format!("it needs {}", heads.join(", ")));
         self.report(diagnostic);
     }
@@ -219,7 +277,11 @@ impl<'a> Checker<'a> {
             else {
                 continue;
             };
-            let has_error = a.params.iter().chain(&b.params).any(|p| self.has_error(p.ty))
+            let has_error = a
+                .params
+                .iter()
+                .chain(&b.params)
+                .any(|p| self.has_error(p.ty))
                 || self.has_error(a.ret)
                 || self.has_error(b.ret);
             let same_params = a.params.len() == b.params.len()
@@ -248,7 +310,16 @@ impl<'a> Checker<'a> {
             )
             .label(self.program.funcs[wanted].span, "the service has it here")
             .note(format!("the service says `{head}`"));
-            if b.params.iter().all(|p| !p.has_default) {
+            // Its code would lose the names that the service doesn't have.
+            let body = ast
+                .body
+                .as_ref()
+                .map(|_| Span::new(place.file, place.end, ast.span.end));
+            let body = body.map_or("", |span| self.text(span));
+            let loses = a.params.iter().any(|p| {
+                b.params.iter().all(|other| other.name != p.name) && has_word(body, p.name.as_str())
+            });
+            if !loses && b.params.iter().all(|p| !p.has_default) {
                 diagnostic = diagnostic.fix(
                     FixStatus::Likely,
                     "declare it as the service does",
@@ -287,7 +358,8 @@ impl<'a> Checker<'a> {
         let Some(decl) = decl.filter(|d| d.ty.is_none()) else {
             return ty;
         };
-        let ty = match self.program.services[service].default {
+        let own = self.program.services[service].default;
+        let ty = match own.or(self.services[service].shape) {
             Some(comp) => {
                 let implements = self.program.comps[comp].implements.as_ref();
                 let cell = implements.map(|i| i.cells[index as usize]);
@@ -328,7 +400,9 @@ impl<'a> Checker<'a> {
                     self.report(Diagnostic::error(
                         "service.signature",
                         span,
-                        format!("`{name}` is a value of the service `{word}`, and something else here"),
+                        format!(
+                            "`{name}` is a value of the service `{word}`, and something else here"
+                        ),
                     ));
                 }
                 continue;
@@ -385,7 +459,6 @@ fn service_sig(name: Ident, comp: CompId, declared: Declared, def: DefinitionId)
         cells: declared.cells,
         events: Vec::new(),
         def,
-        what: "a service",
         target: ViewTarget::Comp(comp),
     }
 }

@@ -232,7 +232,7 @@ impl<'a> Checker<'a> {
             }
             ItemKind::Enum(ast) => {
                 let def = self.define(item, ast.name, DefinitionKind::Enum);
-                let id = self.enums.push(place!(ast, def));
+                let id = self.enums.push(place!(Some(ast), def));
                 self.program.enums.push(Enum {
                     name: ast.name.name,
                     generics: Vec::new(),
@@ -298,6 +298,7 @@ impl<'a> Checker<'a> {
                     members: Map::default(),
                     made: None,
                     is_checked: false,
+                    shape: None,
                 });
                 self.program.services.push(Service {
                     name: ast.name.name,

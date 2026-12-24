@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
-    Code, CompId, ContextId, EnumId, Expr, ExprKind, Func, FuncBody, FuncId, Global, GlobalId, OpaqueId,
-    Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable, print,
+    Code, CompId, ContextId, EnumId, Expr, ExprKind, Func, FuncBody, FuncId, Global, GlobalId,
+    OpaqueId, Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable, print,
 };
 use mosaic_syntax::ast;
 
@@ -79,6 +79,8 @@ pub(crate) struct ServiceInfo<'a> {
     pub made: Option<Rc<ViewSig>>,
     /// Its code belongs to an implementation that is checked, so others that take it over don't report mistakes again.
     pub is_checked: bool,
+    /// Stands for the missing implementation, so that the code of the service is checked. It isn't in the program.
+    pub shape: Option<CompId>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -98,7 +100,8 @@ pub(crate) struct Checker<'a> {
     /// What every module knows without an import.
     pub prelude: Map<Symbol, Entry>,
     pub structs: IndexVec<StructId, Place<&'a ast::Struct>>,
-    pub enums: IndexVec<EnumId, Place<&'a ast::Enum>>,
+    /// Those that are made for the events of a component have no declaration.
+    pub enums: IndexVec<EnumId, Place<Option<&'a ast::Enum>>>,
     pub traits: IndexVec<TraitId, Option<Place<&'a ast::Trait>>>,
     pub contexts: IndexVec<ContextId, Place<&'a ast::Context>>,
     pub services: IndexVec<ServiceId, ServiceInfo<'a>>,
@@ -140,6 +143,8 @@ pub(crate) struct Checker<'a> {
     pub service_cells: Map<(ServiceId, Symbol), DefinitionId>,
     /// Definitions of all members of services, by their names in the text.
     pub service_defs: Map<Span, DefinitionId>,
+    /// The enums of the events of components.
+    pub event_enums: Map<OtherId, EnumId>,
     pub struct_sigs: Map<StructId, Rc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
@@ -243,6 +248,7 @@ impl<'a> Checker<'a> {
             trait_names: IndexVec::new(),
             service_cells: Map::default(),
             service_defs: Map::default(),
+            event_enums: Map::default(),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
@@ -279,6 +285,7 @@ impl<'a> Checker<'a> {
         self.endless_copies();
         self.constants();
         self.unused_imports();
+        self.drop_shapes();
         mosaic_ir::effects::compute(&mut self.program);
         self.component_rules();
         self.index.finish();
@@ -647,14 +654,26 @@ impl<'a> Checker<'a> {
     }
 
     /// The name of a function for messages: `Track.rename`.
+    /// Whether an enum is `Load`, the type of an `async computed`.
+    pub fn is_load(&self, id: EnumId) -> bool {
+        self.lang.enums.get(&Symbol::new("Load")) == Some(&id)
+    }
+
+    /// The name of a function as code writes it. Members of a component know each other without it.
     pub fn func_name(&self, func: FuncId) -> Symbol {
-        self.program.funcs[func].name
+        let name = self.program.funcs[func].name;
+        match (self.funcs[func].owner, name.as_str().rsplit_once('.')) {
+            (Owner::Component(_), Some((_, own))) => Symbol::new(own),
+            _ => name,
+        }
     }
 
     /// Whether what `func` belongs to makes it one that can have effects without saying so.
     pub fn is_of_instance(&self, func: FuncId) -> bool {
-        matches!(self.funcs[func].owner, Owner::Service(_) | Owner::Component(_))
-            || self.program.funcs[func].owner.is_some()
+        matches!(
+            self.funcs[func].owner,
+            Owner::Service(_) | Owner::Component(_)
+        ) || self.program.funcs[func].owner.is_some()
     }
 }
 

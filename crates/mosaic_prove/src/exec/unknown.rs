@@ -9,7 +9,7 @@ use mosaic_solver::{Formula, Rational, Term};
 
 use super::expr::whole;
 use super::{Issue, IssueKind, LARGEST_TRUTH, Machine};
-use crate::math::{LooseId, Range, is_false, is_larger_than, is_true};
+use crate::math::{LONGEST_INPUT, LooseId, Range, is_false, is_larger_than, is_true};
 use crate::text::Text;
 use crate::value::{Case, Choice, Fragment, Function, Later, List, UnknownList, Value};
 
@@ -196,7 +196,8 @@ impl Machine<'_> {
             Ty::Str => match self.leaf(path, loose, Ask::Text) {
                 Some(Some(Leaf::Text(text))) => Value::string(&text),
                 Some(_) => Value::string(""),
-                None => Value::Str(self.texts.unknown(&mut self.g.cx, path)),
+                None if loose.is_some() => Value::Str(self.texts.unknown(&mut self.g.cx, path)),
+                None => Value::Str(self.texts.outside(&mut self.g.cx, path)),
             },
             Ty::Optional(item) => {
                 let some = match self.leaf(&optional_name(path), loose, Ask::Case(2)) {
@@ -376,10 +377,12 @@ impl Machine<'_> {
         loose: Option<LooseId>,
         count: Option<Term>,
     ) -> Value {
-        let range = Range::new(0, i32::MAX);
         let count = count.unwrap_or_else(|| match loose {
-            Some(why) => self.g.cx.loose_int(why, range),
-            None => self.g.cx.int(&format!("{path}.count"), range),
+            Some(why) => self.g.cx.loose_int(why, Range::new(0, i32::MAX)),
+            None => {
+                let range = Range::new(0, LONGEST_INPUT);
+                self.g.cx.int(&format!("{path}.count"), range)
+            }
         });
         let list = Rc::new(UnknownList {
             count,
@@ -639,6 +642,11 @@ impl Machine<'_> {
             (Value::Bool(a), Value::Bool(b)) => a.clone().iff(b.clone()),
             (Value::Num(a), Value::Num(b)) => self.g.cx.eq(a, b),
             (Value::Node(_), Value::Node(_)) => Formula::FALSE,
+            (Value::Time(a), Value::Time(b)) => {
+                let more = self.more_facts.clone();
+                let same = more.and_then(|more| more.is_same_time(self, *a, *b));
+                same.unwrap_or_else(|| self.unsure())
+            }
             (Value::Str(a), Value::Str(b)) => self.texts.equal(&mut self.g.cx, a, b),
             (Value::Parts(a), Value::Parts(b)) => self.all_equal(a, b, depth),
             (Value::Cases(a), Value::Cases(b)) => {

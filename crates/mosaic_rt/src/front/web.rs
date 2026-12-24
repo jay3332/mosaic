@@ -1,0 +1,804 @@
+//! Running in a web page, painted into a canvas: what `.exact` means there. `web/mosaic.js` is the other side, and the only thing that knows
+//! the names of both.
+//!
+//! Texts and bytes go to the page as an address and a length. What comes from it is written to memory that [`mos_page_alloc`] has made, and
+//! belongs to the function that gets it.
+
+use std::cell::{Cell, RefCell};
+
+use mosaic_scene::{
+    Ask, Button, Input, Key, Modifiers, NamedKey, Point, PointerAction, PointerKind, Scene, Size,
+    Str,
+};
+
+use super::surface::Surface;
+use crate::abi::{self, Op};
+use crate::ops::{self, Answer, Answered, Arrival, HttpProblem, Ticket, arrive, finish};
+use crate::runtime::{Main, at_work, with};
+use crate::services::http::{Call, Reply};
+use crate::services::{self, Wish};
+use crate::turns::{self, Appearance};
+
+#[link(wasm_import_module = "mosaic")]
+unsafe extern "C" {
+    fn say(text: *const u8, length: usize);
+    /// Keeps the language for `read`, and gives its length.
+    fn language() -> usize;
+    /// Keeps what is stored under a key for `read`, and gives its length, or -1.
+    fn stored(key: *const u8, key_length: usize) -> isize;
+    fn read(to: *mut u8);
+    fn store(key: *const u8, key_length: usize, text: *const u8, length: usize);
+    fn forget(key: *const u8, key_length: usize);
+    fn random_bits() -> u32;
+    fn now() -> f64;
+    fn epoch() -> f64;
+    fn offset(at: f64) -> f64;
+    /// Width, height, pixels per px, dark, less motion.
+    fn surroundings(to: *mut f64);
+    fn ask_frame();
+    /// Infinity is never.
+    fn wake_at(time: f64);
+    fn show(
+        pixels: *const u32,
+        width: u32,
+        height: u32,
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    );
+    fn set_title(text: *const u8, length: usize);
+    fn set_cursor(name: *const u8, length: usize);
+    fn open_url(url: *const u8, length: usize);
+    fn copy(text: *const u8, length: usize);
+    fn paste(request: u32);
+    fn notify_user(
+        request: u32,
+        title: *const u8,
+        title_length: usize,
+        text: *const u8,
+        length: usize,
+    );
+    /// All parts with a 0 behind each.
+    fn share(request: u32, parts: *const u8, length: usize);
+    fn choose(request: u32, types: *const u8, length: usize, many: bool);
+    fn save(name: *const u8, name_length: usize, data: *const u8, length: usize);
+    /// Method, address, and names and values of headers, with a 0 behind each.
+    fn send(
+        request: u32,
+        words: *const u8,
+        words_length: usize,
+        body: *const u8,
+        length: usize,
+        timeout: f64,
+    );
+    fn fetch_picture(number: u32, url: *const u8, length: usize);
+    /// Shows or hides the keyboard, and tells it about the field.
+    fn set_field(
+        is_there: bool,
+        area: *const f32,
+        kind: *const u8,
+        kind_length: usize,
+        multiline: bool,
+        text: *const u8,
+        length: usize,
+        from: u32,
+        to: u32,
+    );
+    fn closed();
+}
+
+/// Calls something of the page.
+macro_rules! page {
+    ($name:ident($($argument:expr),*)) => {
+        // SAFETY: the page has these functions, and only reads what it is given.
+        unsafe { $name($($argument),*) }
+    };
+}
+
+/// What the page will answer.
+enum Waiting {
+    Text(Ticket),
+    Paste,
+    Files(Ticket),
+    Done(Ticket),
+    Http(Ticket),
+}
+
+#[derive(Default)]
+struct Page {
+    is_open: Cell<bool>,
+    surface: RefCell<Option<Surface>>,
+    turns: RefCell<Option<turns::Turns>>,
+    waiting: RefCell<Vec<(u32, Waiting)>>,
+    requests: Cell<u32>,
+    /// When the scene wants its next frame.
+    next: Cell<Option<f64>>,
+    /// Files that are on their way, for the call that comes after them.
+    files: RefCell<Vec<(String, Vec<u8>)>>,
+}
+
+static PAGE: Main<std::cell::LazyCell<Page>> = Main::new(std::cell::LazyCell::new(Page::default));
+
+fn wait_for(what: Waiting) -> u32 {
+    let request = PAGE.requests.get() + 1;
+    PAGE.requests.set(request);
+    PAGE.waiting.borrow_mut().push((request, what));
+    request
+}
+
+fn answered(request: u32) -> Option<Waiting> {
+    let mut waiting = PAGE.waiting.borrow_mut();
+    let at = waiting.iter().position(|(other, _)| *other == request)?;
+    Some(waiting.swap_remove(at).1)
+}
+
+fn read_text(length: usize) -> String {
+    let mut bytes = vec![0; length];
+    page!(read(bytes.as_mut_ptr()));
+    String::from_utf8(bytes).unwrap_or_default()
+}
+
+pub(crate) fn print(line: &str) {
+    page!(say(line.as_ptr(), line.len()));
+}
+
+pub(crate) fn random() -> u64 {
+    u64::from(page!(random_bits())) << 32 | u64::from(page!(random_bits()))
+}
+
+pub(crate) fn since_1970() -> f64 {
+    page!(epoch())
+}
+
+pub(crate) fn utc_offset(at: f64) -> f64 {
+    page!(offset(at))
+}
+
+pub(crate) fn storage_get(key: &str) -> Option<String> {
+    let length = page!(stored(key.as_ptr(), key.len()));
+    usize::try_from(length).ok().map(read_text)
+}
+
+pub(crate) fn storage_set(key: &str, text: &str) {
+    page!(store(key.as_ptr(), key.len(), text.as_ptr(), text.len()));
+}
+
+pub(crate) fn storage_remove(key: &str) {
+    page!(forget(key.as_ptr(), key.len()));
+}
+
+/// Words with a 0 behind each.
+fn words<'a>(words: impl IntoIterator<Item = &'a str>) -> Vec<u8> {
+    let mut all = Vec::new();
+    for word in words {
+        all.extend(word.bytes().filter(|byte| *byte != 0));
+        all.push(0);
+    }
+    all
+}
+
+pub(crate) fn http_send(op: *mut Op, call: &Call) {
+    let ticket = with(|rt| rt.ops.add(op));
+    let request = wait_for(Waiting::Http(ticket));
+    let headers = call.headers.iter().flat_map(|(name, value)| [name, value]);
+    let start = [call.method, call.url.as_str()];
+    let words = words(start.into_iter().chain(headers.map(String::as_str)));
+    let body = &call.body;
+    page!(send(
+        request,
+        words.as_ptr(),
+        words.len(),
+        body.as_ptr(),
+        body.len(),
+        call.timeout
+    ));
+}
+
+/// Loads a picture. It comes back through [`mos_page_picture`].
+pub(crate) fn load_picture(number: u32, url: &str) {
+    page!(fetch_picture(number, url.as_ptr(), url.len()));
+}
+
+/// The page and the size of its canvas.
+fn around() -> (Input, Appearance) {
+    let mut all = [0.0; 5];
+    page!(surroundings(all.as_mut_ptr()));
+    let [width, height, scale, dark, less_motion] = all;
+    let size = Input::Resize {
+        size: Size::new(width as f32, height as f32),
+        scale: scale as f32,
+        insets: [0.0; 4],
+    };
+    let appearance = Appearance {
+        dark: dark != 0.0,
+        reduced_motion: less_motion != 0.0,
+        right_to_left: with(|rt| turns::is_rtl(&rt.language)),
+    };
+    (size, appearance)
+}
+
+/// Starts the program. The page goes on with it afterwards.
+pub(super) fn run(app: &'static abi::App) -> Result<(), String> {
+    super::begin(app, read_text(page!(language())));
+    turns::pass_time(page!(now()));
+    let (size, appearance) = around();
+    PAGE.turns.replace(Some(turns::Turns::new()));
+    PAGE.surface.replace(Some(Surface::new()));
+    turns::open(0, super::new_scene(), size, appearance);
+    PAGE.is_open.set(true);
+    after();
+    page!(ask_frame());
+    Ok(())
+}
+
+/// Does what the program and its scene want from the page, and plans what comes next.
+fn after() {
+    loop {
+        for wish in services::wishes() {
+            fulfill(wish);
+        }
+        if !PAGE.is_open.get() {
+            return;
+        }
+        at_work(0, Scene::take_asks).into_iter().for_each(answer);
+        if with(|rt| rt.wishes.is_empty()) {
+            break;
+        }
+    }
+    let now = page!(now());
+    let is_due = PAGE.next.get().is_some_and(|next| next <= now);
+    let mut turns = PAGE.turns.borrow_mut();
+    let have_passed = turns.as_mut().is_some_and(turns::Turns::have_passed);
+    if have_passed || is_due || turns::waits_for_frame() || ops::has_arrivals() {
+        page!(ask_frame());
+    }
+    let later = [PAGE.next.get().filter(|_| !is_due), turns::timer_at()];
+    let next = later.into_iter().flatten().fold(f64::INFINITY, f64::min);
+    page!(wake_at(next));
+}
+
+fn answer(ask: Ask) {
+    match ask {
+        Ask::Copy(text) => page!(copy(text.as_ptr(), text.len())),
+        Ask::Paste => page!(paste(wait_for(Waiting::Paste))),
+        Ask::Cursor(cursor) => {
+            let name = cursor.name();
+            page!(set_cursor(name.as_ptr(), name.len()));
+        }
+        Ask::TextInput(state) => {
+            let nothing = std::ptr::null();
+            let Some(state) = state else {
+                return page!(set_field(false, std::ptr::null(), nothing, 0, false, nothing, 0, 0, 0));
+            };
+            let (at, size) = state.caret;
+            let area = [at.x, at.y, size.width, size.height];
+            let (kind, text) = (state.kind.name(), state.text.as_str());
+            let (from, to) = state.selection;
+            page!(set_field(
+                true,
+                area.as_ptr(),
+                kind.as_ptr(),
+                kind.len(),
+                state.multiline,
+                text.as_ptr(),
+                text.len(),
+                from,
+                to
+            ));
+        }
+        Ask::Open(url) => page!(open_url(url.as_ptr(), url.len())),
+    }
+}
+
+fn fulfill(wish: Wish) {
+    match wish {
+        Wish::Title(title) => page!(set_title(title.as_ptr(), title.len())),
+        Wish::Close => close(),
+        Wish::OpenUrl(url) => page!(open_url(url.as_ptr(), url.len())),
+        Wish::Copy(text) => page!(copy(text.as_ptr(), text.len())),
+        Wish::Paste(ticket) => page!(paste(wait_for(Waiting::Text(ticket)))),
+        Wish::Choose {
+            ticket,
+            types,
+            many,
+        } => {
+            let types = words(types.iter().map(String::as_str));
+            let request = wait_for(Waiting::Files(ticket));
+            page!(choose(request, types.as_ptr(), types.len(), many));
+        }
+        Wish::SaveAs { ticket, name, data } => {
+            page!(save(name.as_ptr(), name.len(), data.as_ptr(), data.len()));
+            finish(ticket, &Answer::Done(true));
+        }
+        Wish::Notify {
+            ticket,
+            title,
+            text,
+        } => {
+            let request = wait_for(Waiting::Done(ticket));
+            page!(notify_user(
+                request,
+                title.as_ptr(),
+                title.len(),
+                text.as_ptr(),
+                text.len()
+            ));
+        }
+        Wish::Share {
+            ticket,
+            text,
+            title,
+            url,
+        } => {
+            let parts = words([title.as_str(), &text, &url]);
+            let request = wait_for(Waiting::Done(ticket));
+            page!(share(request, parts.as_ptr(), parts.len()));
+        }
+    }
+}
+
+fn close() {
+    if PAGE.is_open.replace(false) {
+        turns::end();
+        // What the end of the program still wants.
+        for wish in services::wishes() {
+            if !matches!(wish, Wish::Close) {
+                fulfill(wish);
+            }
+        }
+        page!(closed());
+    }
+}
+
+/// Something that happened in the page. False if the program had no use for it, or has ended.
+fn event(happens: impl FnOnce() -> bool) -> bool {
+    if !PAGE.is_open.get() {
+        return false;
+    }
+    turns::pass_time(page!(now()));
+    let used = happens();
+    after();
+    used
+}
+
+fn input(input: Input) -> bool {
+    event(|| {
+        let used = turns::input(0, input);
+        page!(ask_frame());
+        used
+    })
+}
+
+/// Memory for the page to write to.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_alloc(length: usize) -> *mut u8 {
+    Box::into_raw(vec![0u8; length].into_boxed_slice()).cast()
+}
+
+/// What the page has written.
+fn taken(at: *mut u8, length: usize) -> Vec<u8> {
+    if at.is_null() {
+        return Vec::new();
+    }
+    // SAFETY: the page only gives what `mos_page_alloc` has made with this length, and once.
+    unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(at, length)) }.into_vec()
+}
+
+fn taken_text(at: *mut u8, length: usize) -> String {
+    String::from_utf8(taken(at, length)).unwrap_or_default()
+}
+
+/// The next picture.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_frame(time: f64) {
+    event(|| {
+        turns::arrivals();
+        let frame = turns::frame(0, time);
+        PAGE.next.set(frame.next);
+        let mut surface = PAGE.surface.borrow_mut();
+        let Some(surface) = surface.as_mut() else {
+            return false;
+        };
+        let mut changed: Vec<mosaic_paint::IRect> = Vec::new();
+        at_work(0, |scene| {
+            let (size, scale) = (scene.window_size(), scene.scale());
+            let pixels = |x: f32| (x * scale).round().max(1.0) as u32;
+            let size = (pixels(size.width), pixels(size.height));
+            surface.paint(scene, &frame, size, |area| changed.push(area));
+        });
+        let picture = &surface.pixmap;
+        for area in changed {
+            let area = area.intersect(&picture.bounds());
+            page!(show(
+                picture.pixels().as_ptr(),
+                picture.width(),
+                picture.height(),
+                area.left,
+                area.top,
+                area.right,
+                area.bottom
+            ));
+        }
+        true
+    });
+}
+
+/// The time given to `wake_at` has come.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_wake() {
+    event(|| {
+        turns::timers();
+        turns::arrivals();
+        true
+    });
+}
+
+/// The canvas has another size, or the user prefers something else.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_changed() {
+    event(|| {
+        let (size, appearance) = around();
+        turns::appearance(appearance);
+        page!(ask_frame());
+        turns::input(0, size)
+    });
+}
+
+/// Bits for the keys that are held: shift, control, alt, meta.
+fn modifiers(bits: u32) -> Modifiers {
+    Modifiers {
+        shift: bits & 1 != 0,
+        control: bits & 2 != 0,
+        alt: bits & 4 != 0,
+        meta: bits & 8 != 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_pointer(
+    action: u32,
+    x: f32,
+    y: f32,
+    kind: u32,
+    id: i32,
+    button: u32,
+    pressure: f32,
+    held: u32,
+) -> bool {
+    input(Input::Pointer {
+        time: page!(now()),
+        action: match action {
+            0 => PointerAction::Down,
+            1 => PointerAction::Move,
+            2 => PointerAction::Up,
+            3 => PointerAction::Cancel,
+            _ => PointerAction::Leave,
+        },
+        position: Point::new(x, y),
+        kind: match kind {
+            0 => PointerKind::Mouse,
+            1 => PointerKind::Touch,
+            _ => PointerKind::Pen,
+        },
+        id,
+        button: match button {
+            1 => Button::Middle,
+            2 => Button::Secondary,
+            _ => Button::Primary,
+        },
+        pressure,
+        modifiers: modifiers(held),
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_wheel(x: f32, y: f32, dx: f32, dy: f32, precise: bool, held: u32) -> bool {
+    input(Input::Wheel {
+        time: page!(now()),
+        position: Point::new(x, y),
+        delta: Point::new(dx, dy),
+        precise,
+        modifiers: modifiers(held),
+    })
+}
+
+/// What `KeyboardEvent.key` is called for keys that type nothing.
+const KEYS: [(&str, NamedKey); 29] = [
+    ("Enter", NamedKey::Enter),
+    ("Tab", NamedKey::Tab),
+    (" ", NamedKey::Space),
+    ("Escape", NamedKey::Escape),
+    ("Backspace", NamedKey::Backspace),
+    ("Delete", NamedKey::Delete),
+    ("ArrowUp", NamedKey::Up),
+    ("ArrowDown", NamedKey::Down),
+    ("ArrowLeft", NamedKey::Left),
+    ("ArrowRight", NamedKey::Right),
+    ("Home", NamedKey::Home),
+    ("End", NamedKey::End),
+    ("PageUp", NamedKey::PageUp),
+    ("PageDown", NamedKey::PageDown),
+    ("Insert", NamedKey::Insert),
+    ("ContextMenu", NamedKey::Menu),
+    ("F1", NamedKey::F1),
+    ("F2", NamedKey::F2),
+    ("F3", NamedKey::F3),
+    ("F4", NamedKey::F4),
+    ("F5", NamedKey::F5),
+    ("F6", NamedKey::F6),
+    ("F7", NamedKey::F7),
+    ("F8", NamedKey::F8),
+    ("F9", NamedKey::F9),
+    ("F10", NamedKey::F10),
+    ("F11", NamedKey::F11),
+    ("F12", NamedKey::F12),
+    ("Unidentified", NamedKey::Other),
+];
+
+/// A key went down. Those that only change others aren't given here.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_key(
+    name: *mut u8,
+    length: usize,
+    held: u32,
+    repeated: bool,
+    command: bool,
+) -> bool {
+    let name = taken_text(name, length);
+    let named = KEYS.iter().find(|(other, _)| *other == name);
+    let named = match named {
+        Some((_, key)) => *key,
+        None if name.chars().count() == 1 => NamedKey::Character,
+        None => NamedKey::Other,
+    };
+    let text = match named {
+        NamedKey::Character if command => name.to_lowercase(),
+        NamedKey::Character | NamedKey::Space => name,
+        _ => String::new(),
+    };
+    input(Input::Key {
+        time: page!(now()),
+        key: Key {
+            named,
+            text: Str::new(&text),
+            modifiers: modifiers(held),
+            repeated,
+            command,
+        },
+    })
+}
+
+/// Text that was typed, by a key that nothing used or an input method.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_text(text: *mut u8, length: usize) -> bool {
+    input(Input::Text(Str::new(&taken_text(text, length))))
+}
+
+/// Text that an input method is composing. The caret is in characters.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_compose(text: *mut u8, length: usize, from: u32, to: u32) -> bool {
+    input(Input::Compose {
+        text: Str::new(&taken_text(text, length)),
+        selection: Some((from, to)),
+    })
+}
+
+/// The keyboard selects a part of the field, in characters.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_select(from: u32, to: u32) -> bool {
+    input(Input::Select(from, to))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_focus(on: bool) {
+    input(Input::WindowFocus(on));
+}
+
+/// Text of the clipboard: null if the page may not read it.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_clipboard(request: u32, text: *mut u8, length: usize) {
+    let text = (!text.is_null()).then(|| taken_text(text, length));
+    event(|| {
+        match answered(request) {
+            Some(Waiting::Text(ticket)) => finish(ticket, &Answer::Text(text)),
+            Some(Waiting::Paste) => {
+                if let Some(text) = text {
+                    turns::input(0, Input::Paste(Str::new(&text)));
+                }
+            }
+            _ => {}
+        }
+        page!(ask_frame());
+        true
+    });
+}
+
+/// A message was shown, or something was shared; or not.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_done(request: u32, yes: bool) {
+    event(|| {
+        if let Some(Waiting::Done(ticket)) = answered(request) {
+            finish(ticket, &Answer::Done(yes));
+        }
+        true
+    });
+}
+
+/// One of the files for the call that comes next.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_file(name: *mut u8, name_length: usize, data: *mut u8, length: usize) {
+    let file = (taken_text(name, name_length), taken(data, length));
+    PAGE.files.borrow_mut().push(file);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_chosen(request: u32) {
+    let files = PAGE.files.take();
+    event(|| {
+        if let Some(Waiting::Files(ticket)) = answered(request) {
+            finish(ticket, &Answer::Files(files));
+        }
+        true
+    });
+}
+
+/// Something is dragged over the canvas, or no longer.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_drag(is_over: bool, x: f32, y: f32) {
+    input(Input::DragOver(is_over.then_some(Point::new(x, y))));
+}
+
+/// The files before this, or a text, were dropped.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_drop(x: f32, y: f32, text: *mut u8, length: usize) {
+    let text = (!text.is_null()).then(|| taken_text(text, length));
+    let files = PAGE.files.take();
+    event(|| {
+        arrive(Arrival::Drop(Point::new(x, y), files, text));
+        turns::arrivals();
+        page!(ask_frame());
+        true
+    });
+}
+
+/// A server has answered. Headers are names and values with a 0 behind each.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_reply(
+    request: u32,
+    status: i32,
+    headers: *mut u8,
+    headers_length: usize,
+    body: *mut u8,
+    length: usize,
+) {
+    let headers = taken_text(headers, headers_length);
+    let words: Vec<&str> = headers.split('\0').collect();
+    let pairs = words.chunks_exact(2);
+    let reply = Reply {
+        status,
+        headers: pairs.map(|pair| (pair[0].into(), pair[1].into())).collect(),
+        body: taken(body, length),
+    };
+    event(|| {
+        if let Some(Waiting::Http(ticket)) = answered(request) {
+            finish(ticket, &Answer::Http(Ok(Answered::from(reply))));
+        }
+        true
+    });
+}
+
+/// There was no answer: 0 no connection, 1 too slow, 2 something else.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_no_reply(request: u32, kind: u32, text: *mut u8, length: usize) {
+    let text = taken_text(text, length);
+    event(|| {
+        if let Some(Waiting::Http(ticket)) = answered(request) {
+            let problem = match kind {
+                0 => HttpProblem::Offline,
+                1 => HttpProblem::Timeout,
+                _ => HttpProblem::Failed(text),
+            };
+            finish(ticket, &Answer::Http(Err(problem)));
+        }
+        true
+    });
+}
+
+/// The bytes of a picture: null if there is none.
+#[unsafe(no_mangle)]
+extern "C" fn mos_page_picture(number: u32, bytes: *mut u8, length: usize) {
+    let bytes = (!bytes.is_null()).then(|| taken(bytes, length));
+    event(|| {
+        crate::images::loaded(number, bytes);
+        turns::arrivals();
+        page!(ask_frame());
+        true
+    });
+}
+
+pub(crate) fn notify(_: &str, _: &str, _: &str) -> bool {
+    false
+}
+
+// What C needs of its library, which isn't there: `memcpy` and the functions for numbers come with Rust.
+
+/// Bytes before a block that say how large it is.
+const HEAD: usize = 16;
+
+fn layout(size: usize) -> std::alloc::Layout {
+    std::alloc::Layout::from_size_align(size + HEAD, HEAD).unwrap_or_else(|_| out_of_memory())
+}
+
+fn out_of_memory() -> ! {
+    crate::stop::stop("memory.none", "there is no memory left")
+}
+
+/// `malloc` of C.
+#[unsafe(no_mangle)]
+extern "C" fn malloc(size: usize) -> *mut u8 {
+    // SAFETY: the size isn't 0, and the block has room for its head.
+    unsafe {
+        let block = std::alloc::alloc(layout(size));
+        if block.is_null() {
+            return block;
+        }
+        block.cast::<usize>().write(size);
+        block.add(HEAD)
+    }
+}
+
+/// `free` of C.
+///
+/// # Safety
+/// `at` is null or comes from `malloc` or `realloc`.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn free(at: *mut u8) {
+    if !at.is_null() {
+        // SAFETY: the head is before it.
+        unsafe {
+            let block = at.sub(HEAD);
+            std::alloc::dealloc(block, layout(block.cast::<usize>().read()));
+        }
+    }
+}
+
+/// `realloc` of C.
+///
+/// # Safety
+/// As for `free`.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn realloc(at: *mut u8, size: usize) -> *mut u8 {
+    if at.is_null() {
+        return malloc(size);
+    }
+    // SAFETY: the head is before it.
+    unsafe {
+        let block = at.sub(HEAD);
+        let before = layout(block.cast::<usize>().read());
+        let block = std::alloc::realloc(block, before, layout(size).size());
+        if block.is_null() {
+            return block;
+        }
+        block.cast::<usize>().write(size);
+        block.add(HEAD)
+    }
+}
+
+/// `memchr` of C.
+///
+/// # Safety
+/// There are as many bytes.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn memchr(at: *const u8, byte: i32, length: usize) -> *const u8 {
+    // SAFETY: the caller promises it.
+    let bytes = unsafe { std::slice::from_raw_parts(at, length) };
+    let place = bytes.iter().position(|other| *other == byte as u8);
+    place.map_or(std::ptr::null(), |place| &raw const bytes[place])
+}
+
+/// `abort` of C.
+#[unsafe(no_mangle)]
+extern "C" fn abort() -> ! {
+    std::process::abort()
+}

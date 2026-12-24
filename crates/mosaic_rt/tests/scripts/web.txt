@@ -1,0 +1,9 @@
+// What tests/web.mjs does in a browser.
+click #input
+type Buy milk
+key enter
+type Grüße 👋🏽
+key enter
+click 40,260
+click 400,580
+wait 1500

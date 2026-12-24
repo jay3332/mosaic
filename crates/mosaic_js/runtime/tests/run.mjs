@@ -22,11 +22,11 @@ for (const f of files.filter(f => f.endsWith('.node.mjs'))) {
   report(f, await runTests(name));
 }
 
-// Browser tests start with a line that says how to build them: readable or small, and without which parts.
+// Browser tests start with a line that says how to build them: without which parts, and whether with the style sheet of programs.
 const inBrowser = files.filter(f => f.endsWith('.page.js'));
 if (inBrowser.length) {
   const { chromium } = createRequire(import.meta.url)('playwright');
-  const css = readFileSync(join(here, '../reset.css'), 'utf8'), pages = new Map, folder = join(here, '../../../../spec/model/scenarios');
+  const css = readFileSync(join(here, '../reset.css'), 'utf8'), layout = /## Stylesheet\n+```css\n(.*?)```/s.exec(readFileSync(join(here, '../../../../docs/design/css-mapping.md'), 'utf8'))[1], pages = new Map, folder = join(here, '../../../../spec/model/scenarios');
   // What the specification's scenarios have to print.
   const scenarios = Object.fromEntries(readdirSync(folder).map(f => [f.slice(0, -4), /\/\* log\n(.*?)\*\//s.exec(readFileSync(join(folder, f), 'utf8'))[1].trimEnd().split('\n')]));
   const server = createServer((request, answer) => {
@@ -43,12 +43,14 @@ if (inBrowser.length) {
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   const browser = await chromium.launch();
   for (const f of inBrowser) for (const small of [false, true]) {
-    const without = /without ([A-Z, ]+)/.exec(readFileSync(join(here, f), 'utf8').split('\n')[0])?.[1].split(/, */) || ['DEV'];
+    const [first] = readFileSync(join(here, f), 'utf8').split('\n'), without = /without ([A-Z, ]+)/.exec(first)?.[1].split(/, */) || ['DEV'];
+    const sheet = first.includes('with the real sheet') ? `@layer { ${css} ${layout} }`
+      : css + ' #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset-block-start: 0; inset-inline-start: 0; max-width: 100%; max-height: 100% }';
     const code = await bundle('start', Object.keys(parts).filter(p => !without.includes(p)), {
       small, contents: `import ${JSON.stringify(join(here, f))}; import { runTests } from ${JSON.stringify(join(here, 'check.js'))}; globalThis.runTests = runTests;`,
     });
     const id = f.replace(/\W/g, '-') + small;
-    pages.set(id, `<!doctype html><meta charset=utf-8><style>${css} #stage * { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid } .L { position: fixed; inset-block-start: 0; inset-inline-start: 0; max-width: 100%; max-height: 100% }</style><body><script>scenarios = ${JSON.stringify(scenarios)}</script><script type=module>${code.replaceAll('</script', '<\\/script')}</script>`);
+    pages.set(id, `<!doctype html><meta charset=utf-8><style>${sheet}</style><body><script>scenarios = ${JSON.stringify(scenarios)}</script><script type=module>${code.replaceAll('</script', '<\\/script')}</script>`);
     const context = await browser.newContext({ viewport: { width: 800, height: 600 }, hasTouch: true, permissions: ['clipboard-read', 'clipboard-write'] }), page = await context.newPage(), errors = [];
     page.on('pageerror', e => errors.push(`${e.name}: ${e.message}\n${e.stack}`));
     let touching, memory;

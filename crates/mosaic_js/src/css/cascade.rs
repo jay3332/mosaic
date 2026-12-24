@@ -1,0 +1,644 @@
+//! From views in all their states to classes and rules.
+//!
+//! The classes of a view are those that it has when no condition holds. For each combination of conditions that depend on each other, the engine compares what
+//! a browser would do with the classes and rules so far with what it should do, and writes a rule with the difference. So every state comes out
+//! right whatever the rules of the layout style sheet are, and nothing is written twice.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
+
+use mosaic_abi::{NodeKind, PropId};
+use mosaic_ir::Expr;
+
+use super::layout::{Form, Look, looks};
+use super::look::{self, Setting};
+use super::rules::{Classes, Place, layout};
+use super::view::{Block, Change, ViewId};
+use super::web::Web;
+use super::when::When;
+
+type C = Classes;
+
+/// Something that a view is in.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Context {
+    /// What it means for the view, when no condition holds.
+    pub place: Place,
+    /// What the classes around it say, which don't change.
+    pub classes: Place,
+    /// The views around it that are like this. None is the window.
+    pub parents: Vec<ViewId>,
+    /// What it means under conditions.
+    pub changes: Vec<(When, Place)>,
+}
+
+/// Values for one element of a view under a condition.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Rule {
+    /// The numbers of the blocks that have to apply.
+    blocks: Vec<usize>,
+    pub when: When,
+    /// The numbers of the contexts that it is for. `None` is all.
+    pub contexts: Option<Vec<usize>>,
+    pub element: usize,
+    pub values: Vec<(String, String)>,
+}
+
+/// What a view adds to the one it is made of.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Written {
+    pub rules: Vec<Rule>,
+    /// How many rules those are that the view it is made of has.
+    inherited: usize,
+}
+
+impl Written {
+    /// Only what the view adds.
+    pub fn own(&self) -> &[Rule] {
+        &self.rules[self.inherited..]
+    }
+}
+
+type Values = BTreeMap<String, String>;
+type Layered = Rc<BTreeMap<String, (String, bool)>>;
+
+/// Custom properties that the layout style sheet calculates with. They mean something only for the element itself.
+const HELPERS: [&str; 10] = [
+    "--fx", "--fy", "--fl", "--ax", "--ay", "--ratio", "--icon", "--span", "--col", "--in",
+];
+
+/// More combinations of conditions of one view than this aren't looked at.
+const MOST: usize = 1500;
+
+pub(crate) struct Cascade<'w, 'a, 'p> {
+    pub web: &'w Web<'a, 'p>,
+    /// By node.
+    pub settings: &'w HashMap<ViewId, Setting>,
+    pub enter: Option<&'p Expr>,
+    /// The rules of a view, with those of the one it is made of.
+    pub written: HashMap<ViewId, Written>,
+    /// The classes of each element of a view, with those of the one it is made of.
+    pub classes: HashMap<ViewId, Vec<Classes>>,
+    /// By node.
+    pub contexts: HashMap<ViewId, Vec<Context>>,
+    layered: RefCell<HashMap<(Classes, Place), Layered>>,
+}
+
+impl<'w, 'a, 'p> Cascade<'w, 'a, 'p> {
+    pub fn new(
+        web: &'w Web<'a, 'p>,
+        settings: &'w HashMap<ViewId, Setting>,
+        enter: Option<&'p Expr>,
+    ) -> Self {
+        Self {
+            web,
+            settings,
+            enter,
+            written: HashMap::new(),
+            classes: HashMap::new(),
+            contexts: HashMap::new(),
+            layered: RefCell::default(),
+        }
+    }
+
+    /// Writes the rules of all views.
+    pub fn write(&mut self) {
+        let mut nodes: Vec<ViewId> = self.web.group.keys().copied().collect();
+        nodes.sort_unstable();
+        for node in &nodes {
+            self.find_classes(*node, C::NONE);
+        }
+        for node in nodes {
+            let contexts = self.find_contexts(node);
+            self.contexts.insert(node, contexts);
+            let mut dropped = C::NONE;
+            loop {
+                let mut again = C::NONE;
+                for &view in &self.web.group[&node] {
+                    let (written, blocking) = self.write_view(view);
+                    again = again.with(blocking);
+                    self.written.insert(view, written);
+                }
+                // A rule of the layout style sheet that can't be beaten stands in the way: its class goes, and what it does is written out. No rule for
+                // children asks for such a class.
+                let next = dropped.with(again);
+                if next == dropped {
+                    break;
+                }
+                dropped = next;
+                self.find_classes(node, dropped);
+            }
+        }
+    }
+
+    /// The classes that a node and all that calls make of it have, whatever happens. A call adds some to the outermost element only.
+    fn find_classes(&mut self, node: ViewId, dropped: Classes) {
+        for &view in &self.web.group[&node] {
+            let blocks = self.web.blocks_of(view);
+            let usual: Vec<&Block> = blocks.iter().filter(|block| block.is_always()).collect();
+            let looks = self.looks(view, Place::default(), &usual, &[]);
+            let own = looks.iter().map(|look| look.classes.without(dropped));
+            let classes = match self.web.views[view].base {
+                None => own.collect(),
+                Some(base) => {
+                    let mut classes = self.classes[&base].clone();
+                    classes[0] = own.take(1).fold(classes[0], Classes::with);
+                    classes
+                }
+            };
+            self.classes.insert(view, classes);
+        }
+    }
+
+    /// What the classes of a view say to its children.
+    pub fn place_by_classes(&self, view: ViewId) -> Place {
+        let classes = &self.classes[&view];
+        let content = self.web.form(view).content();
+        let outer = match (content.checked_sub(1), self.web.merged.get(&view)) {
+            (Some(around), _) => classes[around],
+            (None, Some(scroll)) => self.classes[scroll].last().copied().unwrap_or_default(),
+            (None, None) => C::NONE,
+        };
+        Place {
+            parent: classes[content],
+            outer,
+        }
+    }
+
+    /// All blocks of a view. Those that change the place come after those about the content, with the context they are for.
+    fn blocks(&self, view: ViewId) -> (Vec<Block>, HashMap<usize, usize>, Vec<Place>) {
+        let mut blocks = self.web.content_blocks(view);
+        let (mut of_context, mut places) = (HashMap::new(), Vec::new());
+        for (i, context) in self.contexts[&self.web.node(view)].iter().enumerate() {
+            for (when, place) in &context.changes {
+                of_context.insert(blocks.len(), i);
+                blocks.push(Block::change(when.clone(), Change::Place(places.len())));
+                places.push(*place);
+            }
+        }
+        for id in self.web.chain(view) {
+            blocks.extend(self.web.blocks[id.0 as usize].iter().cloned());
+        }
+        (blocks, of_context, places)
+    }
+
+    fn looks(&self, view: ViewId, place: Place, blocks: &[&Block], places: &[Place]) -> Vec<Look> {
+        let (kind, form) = (self.web.kind(view), self.web.form(view));
+        let mut state = self.web.state(view, blocks.iter().copied());
+        state.place = place;
+        for block in blocks {
+            if let Some(Change::Place(place)) = block.change {
+                state.place = places[place];
+            }
+        }
+        let setting = &self.settings[&self.web.node(view)];
+        let mut looks = if kind == NodeKind::Span {
+            vec![Look::default()]
+        } else {
+            looks(kind, form, &state)
+        };
+        if self.web.merged.contains_key(&view) {
+            looks[0].classes = looks[0].classes.with(C::Y);
+        }
+        look::add(&mut looks[0], kind, &state, setting, self.enter);
+        looks
+    }
+
+    /// What a view is for its children, as rules look at it.
+    fn place_in(&self, view: ViewId, looks: &[Look]) -> Place {
+        let form = self.web.form(view);
+        let content = form.content().min(looks.len() - 1);
+        let mut outer = match content.checked_sub(1) {
+            Some(around) => looks[around].classes,
+            None => C::NONE,
+        };
+        if let Some(scroll) = self.web.merged.get(&view) {
+            let blocks = self.web.blocks_of(*scroll);
+            let blocks: Vec<&Block> = blocks.iter().filter(|block| block.is_always()).collect();
+            let around = self.looks(*scroll, Place::default(), &blocks, &[]);
+            outer = around[around.len() - 1].classes;
+        }
+        let parent = looks[content].classes;
+        Place { parent, outer }.seen()
+    }
+
+    fn find_contexts(&self, node: ViewId) -> Vec<Context> {
+        let window = Place {
+            parent: C::COLUMN,
+            outer: C::NONE,
+        };
+        let mut contexts: Vec<Context> = Vec::new();
+        let mut add = |new: Context| {
+            let same = |old: &&mut Context| {
+                (old.place, old.classes) == (new.place, new.classes)
+                    && old.changes.is_empty()
+                    && new.changes.is_empty()
+            };
+            match contexts.iter_mut().find(same) {
+                Some(old) => old.parents.extend(new.parents),
+                None => contexts.push(new),
+            }
+        };
+        let web = self.web;
+        let is_layer = matches!(web.kind(node), NodeKind::Layer | NodeKind::Span);
+        for view in &web.group[&node] {
+            for parent in web.parents.get(view).into_iter().flatten().filter(|_| !is_layer) {
+                let all = &web.group[parent];
+                let is_used = |view: &&ViewId| web.window.contains(view) || web.parents.contains_key(view);
+                let some_used = all.iter().any(|view| is_used(&view));
+                for parent in all.iter().filter(|view| !some_used || is_used(view)) {
+                    add(self.context_in(*parent, web.has_theme(node)));
+                }
+            }
+            if web.window.contains(view) && !is_layer {
+                add(Context {
+                    place: window,
+                    classes: window,
+                    parents: Vec::new(),
+                    changes: Vec::new(),
+                });
+            }
+        }
+        if contexts.is_empty() {
+            let place = if is_layer { Place::default() } else { window };
+            contexts.push(Context {
+                place,
+                classes: place,
+                parents: Vec::new(),
+                changes: Vec::new(),
+            });
+        }
+        contexts
+    }
+
+    /// The context that children of a view have. `has_theme` says that such a child can have another theme.
+    fn context_in(&self, parent: ViewId, has_theme: bool) -> Context {
+        const PROPS: &[PropId] = &[PropId::Align, PropId::Columns, PropId::Axis];
+        let blocks = self.web.blocks_of(parent);
+        let place = |on: &dyn Fn(&Block) -> bool| {
+            let blocks: Vec<&Block> = blocks.iter().filter(|b| b.is_always() || on(b)).collect();
+            self.place_in(parent, &self.looks(parent, Place::default(), &blocks, &[]))
+        };
+        let usual = place(&|_| false);
+        let mut changes = Vec::new();
+        let is_about = |block: &&Block| block.values.iter().any(|(prop, _)| PROPS.contains(prop));
+        let mut whens: Vec<When> = Vec::new();
+        for block in blocks.iter().filter(|b| !b.is_always()).filter(is_about) {
+            let when = block.when();
+            if !whens.contains(&when) && whens.len() < 6 {
+                whens.push(when);
+            }
+        }
+        // Later ones win, so more conditions come after fewer.
+        let mut rows: Vec<usize> = (1..1 << whens.len()).collect();
+        rows.sort_by_key(|row| row.count_ones());
+        for row in rows {
+            let on: Vec<&When> = (0..whens.len()).filter(|i| row >> i & 1 == 1).map(|i| &whens[i]).collect();
+            let when = on.iter().fold(When::always(), |a, b| a.and(b));
+            if when.is_never() {
+                continue;
+            }
+            let place = place(&|block| on.contains(&&block.when()));
+            if place != usual || !changes.is_empty() {
+                changes.push((when.from_parent(parent.marker(), has_theme), place));
+            }
+        }
+        Context {
+            place: usual,
+            classes: self.place_by_classes(parent).seen(),
+            parents: vec![parent],
+            changes,
+        }
+    }
+
+    fn layered(&self, classes: Classes, place: Place) -> Layered {
+        let mut known = self.layered.borrow_mut();
+        let found = known.entry((classes, place));
+        found.or_insert_with(|| Rc::new(layout(classes, place))).clone()
+    }
+
+    /// The rules of a view, and classes that keep them from doing what they should.
+    fn write_view(&self, view: ViewId) -> (Written, Classes) {
+        let web = self.web;
+        let (blocks, of_context, places) = self.blocks(view);
+        let contexts = &self.contexts[&web.node(view)];
+        let classes = &self.classes[&view];
+        let base = web.views[view].base.map(|base| &self.written[&base]);
+        let mut rules: Vec<Rule> = base.map(|base| base.rules.clone()).unwrap_or_default();
+        let inherited = rules.len();
+        let mut blocking = C::NONE;
+
+        for on in self.combinations(view, &blocks) {
+            let mut when = When::always();
+            for i in &on {
+                when = when.and(&blocks[*i].when());
+            }
+            let mut own_contexts = on.iter().filter_map(|i| of_context.get(i));
+            let own_context = own_contexts.next();
+            if own_contexts.any(|other| Some(other) != own_context) {
+                continue;
+            }
+            let applying: Vec<&Block> = (0..blocks.len())
+                .filter(|i| blocks[*i].is_always() || on.contains(i))
+                .map(|i| &blocks[i])
+                .collect();
+            let mut found: Vec<Vec<(usize, Vec<(String, String)>)>> = vec![Vec::new(); classes.len()];
+            for (number, context) in contexts.iter().enumerate() {
+                if own_context.is_some_and(|own| *own != number) {
+                    continue;
+                }
+                let looks = self.looks(view, context.place, &applying, &places);
+                let mut place = applying
+                    .iter()
+                    .rev()
+                    .find_map(|block| match block.change {
+                        Some(Change::Place(place)) => Some(places[place]),
+                        _ => None,
+                    })
+                    .unwrap_or(context.place);
+                let mut place_now = context.classes;
+                for (element, look) in looks.iter().enumerate() {
+                    let applies = |rule: &&Rule| {
+                        rule.element == element
+                            && rule.blocks.iter().all(|block| on.contains(block))
+                            && rule.contexts.as_ref().is_none_or(|all| all.contains(&number))
+                    };
+                    let now = self.layered(classes[element], place_now);
+                    let target = self.layered(look.classes, place);
+                    let given = rules.iter().filter(applies).flat_map(|rule| &rule.values);
+                    let given = Given::new(&now, given.map(|(n, v)| (n.as_str(), v.as_str())));
+                    let wanted = look.values.iter().map(|(n, v)| (*n, v.as_str()));
+                    let wanted = Given::new(&target, wanted);
+                    let values = difference(&given, &wanted, look.classes == classes[element]);
+                    let is_blocked = |(name, _): &(String, String)| now.get(name).is_some_and(|v| v.1);
+                    if values.iter().any(is_blocked) {
+                        blocking = blocking.with(classes[element].both(C::FL.with(C::LY)));
+                    }
+                    found[element].push((number, values));
+                    // What is inside of this element.
+                    place = Place { parent: look.classes, outer: place.parent };
+                    place_now = Place { parent: classes[element], outer: place_now.parent };
+                }
+            }
+            for (element, found) in found.into_iter().enumerate() {
+                let is_same = found.windows(2).all(|pair| pair[0].1 == pair[1].1);
+                let everywhere = is_same && (own_context.is_some() || found.len() == contexts.len());
+                let mut groups: Vec<(Vec<usize>, Vec<(String, String)>)> = Vec::new();
+                for (number, values) in found {
+                    match groups.iter_mut().find(|(_, other)| *other == values) {
+                        Some((numbers, _)) => numbers.push(number),
+                        None => groups.push((vec![number], values)),
+                    }
+                }
+                for (numbers, values) in groups {
+                    if !values.is_empty() {
+                        rules.push(Rule {
+                            blocks: on.clone(),
+                            when: when.clone(),
+                            contexts: (!everywhere).then_some(numbers),
+                            element,
+                            values,
+                        });
+                    }
+                }
+            }
+        }
+        (Written { rules, inherited }, blocking)
+    }
+
+    /// Sets of blocks that can apply together and depend on each other, in the order in which their rules have to be written.
+    fn combinations(&self, view: ViewId, blocks: &[Block]) -> Vec<Vec<usize>> {
+        let joint = joint(self.web.kind(view), self.web.form(view), blocks);
+        let some: Vec<usize> = (0..blocks.len()).filter(|i| !blocks[*i].is_always()).collect();
+        let is_next = |on: &[usize], i: usize| !on.contains(&i) && on.iter().any(|j| joint[i] & joint[*j] != 0);
+        let mut all: Vec<Vec<usize>> = vec![Vec::new()];
+        let mut seen: HashSet<Vec<usize>> = HashSet::new();
+        let mut open: Vec<(Vec<usize>, When)> = some.iter().map(|i| (vec![*i], blocks[*i].when())).collect();
+        while let Some((on, when)) = open.pop() {
+            if when.is_never() || all.len() > MOST || !seen.insert(on.clone()) {
+                continue;
+            }
+            let mut is_whole = true;
+            for &i in some.iter().filter(|i| is_next(&on, **i)) {
+                let both = when.clone().and(&blocks[i].when());
+                // Something that is always true with these belongs to them.
+                is_whole &= both != when;
+                let mut next = on.clone();
+                next.push(i);
+                next.sort_unstable();
+                open.push((next, both));
+            }
+            if is_whole {
+                all.push(on);
+            }
+        }
+        all.sort_by(|a, b| (a.last(), a.len(), a).cmp(&(b.last(), b.len(), b)));
+        all
+    }
+}
+
+/// For each block the groups of properties that it changes, as bits. The CSS of properties in a group depends on all of them.
+fn joint(kind: NodeKind, form: Form, blocks: &[Block]) -> Vec<u32> {
+    use PropId as P;
+    let has = |prop: P| blocks.iter().any(|b| b.values.iter().any(|(p, _)| *p == prop));
+    let mut size = vec![
+        P::Width,
+        P::Height,
+        P::MinWidth,
+        P::MaxWidth,
+        P::MinHeight,
+        P::MaxHeight,
+        P::Fill,
+        P::Aspect,
+        P::AlignSelf,
+        P::Axis,
+    ];
+    let edges = [
+        P::PadTop,
+        P::PadEnd,
+        P::PadBottom,
+        P::PadStart,
+        P::BorderTop,
+        P::BorderEnd,
+        P::BorderBottom,
+        P::BorderStart,
+    ];
+    if has(P::Aspect) || kind == NodeKind::Icon {
+        size.extend(edges);
+        size.push(P::Data);
+    }
+    match kind {
+        NodeKind::Layer => size.extend([P::Anchor, P::Gap]),
+        NodeKind::Image => size.push(P::Source),
+        _ => {}
+    }
+    if blocks.iter().any(|b| matches!(b.change, Some(Change::Place(_)))) {
+        size.push(P::ColumnSpan);
+    }
+    let mut lines = vec![P::Overflow, P::MaxLines];
+    if form == Form::One && has(P::MaxLines) {
+        lines.extend(edges);
+    }
+    let mut paint = vec![P::Background];
+    paint.extend(&edges[4..]);
+    paint.extend([P::Width, P::Height]);
+    let groups = [
+        size,
+        vec![P::Gap, P::LineGap],
+        lines,
+        vec![P::Underline, P::Strikethrough],
+        vec![P::OffsetX, P::OffsetY],
+        vec![P::Data, P::StrokeWidth],
+        if has(P::Background) { paint } else { Vec::new() },
+        vec![P::Font],
+        vec![P::Columns, P::Align],
+    ];
+    let bits = |block: &Block| {
+        let mut bits = u32::from(block.change.is_some());
+        for (i, group) in groups.iter().enumerate() {
+            let is_in = block.values.iter().any(|(prop, _)| group.contains(prop));
+            bits |= u32::from(is_in) << i;
+        }
+        bits
+    };
+    blocks.iter().map(bits).collect()
+}
+
+/// The values that an element has.
+struct Given<'a> {
+    /// As written.
+    raw: BTreeMap<&'a str, &'a str>,
+    /// With what the helpers are put in, and without them.
+    plain: Values,
+}
+
+impl<'a> Given<'a> {
+    fn new(
+        layered: &'a BTreeMap<String, (String, bool)>,
+        own: impl Iterator<Item = (&'a str, &'a str)>,
+    ) -> Self {
+        let mut raw: BTreeMap<&str, &str> = BTreeMap::new();
+        for (name, (value, _)) in layered {
+            raw.insert(name, value);
+        }
+        for (name, value) in own {
+            if !layered.get(name).is_some_and(|(_, important)| *important) {
+                raw.insert(name, value);
+            }
+        }
+        let names = raw.iter().filter(|(name, _)| !HELPERS.contains(name));
+        let plain = names.map(|(name, value)| ((*name).to_string(), substituted(value, &raw)));
+        Self {
+            plain: plain.collect(),
+            raw,
+        }
+    }
+}
+
+/// A value with the values of helpers in place of their names.
+fn substituted(value: &str, all: &BTreeMap<&str, &str>) -> String {
+    let Some(start) = value.find("var(--") else {
+        return value.to_string();
+    };
+    let inside = &value[start + 4..];
+    let mut depth = 1;
+    let end = inside.find(|c| {
+        match c {
+            '(' => depth += 1,
+            ')' => depth -= 1,
+            _ => {}
+        }
+        depth == 0
+    });
+    let Some(end) = end else {
+        return value.to_string();
+    };
+    let (name, usual) = match inside[..end].split_once(',') {
+        Some((name, usual)) => (name, Some(usual)),
+        None => (&inside[..end], None),
+    };
+    let own = all.get(name).filter(|value| HELPERS.contains(&name) && **value != "initial");
+    let own = own.copied().or_else(|| usual.filter(|_| HELPERS.contains(&name)));
+    let own = own.map_or_else(|| value[start..start + 5 + end].to_string(), |own| substituted(own, all));
+    let rest = substituted(&inside[end + 1..], all);
+    least(&format!("{}{own}{rest}", &value[..start]))
+}
+
+/// `span min(2,3)` as `span 2`.
+fn least(value: &str) -> String {
+    let known = || {
+        let (before, rest) = value.split_once("min(")?;
+        let (inside, after) = rest.split_once(')')?;
+        let (a, b) = inside.split_once(',')?;
+        let least = a.parse::<u32>().ok()?.min(b.parse().ok()?);
+        Some(format!("{before}{least}{after}"))
+    };
+    known().unwrap_or_else(|| value.to_string())
+}
+
+/// What has to be written so that an element has the wanted values.
+fn difference(given: &Given<'_>, wanted: &Given<'_>, same_classes: bool) -> Vec<(String, String)> {
+    let mut out: Values = BTreeMap::new();
+    let names: std::collections::BTreeSet<&String> = given.plain.keys().chain(wanted.plain.keys()).collect();
+    for name in names {
+        let (old, new) = (given.plain.get(name), wanted.plain.get(name));
+        let usual = initial(name);
+        if old.map_or(usual, String::as_str) == new.map_or(usual, String::as_str) {
+            continue;
+        }
+        let raw = (given.raw.get(name.as_str()), wanted.raw.get(name.as_str()));
+        if let (true, (Some(old), Some(new))) = (same_classes, raw)
+            && old == new
+        {
+            for helper in HELPERS {
+                let is_used = new.contains(&format!("var({helper}"));
+                if let Some(value) = wanted.raw.get(helper)
+                    && is_used
+                    && given.raw.get(helper) != Some(value)
+                {
+                    out.insert(helper.into(), (*value).into());
+                }
+            }
+            continue;
+        }
+        out.insert(name.clone(), new.map_or_else(|| usual.to_string(), Clone::clone));
+    }
+    out.into_iter().collect()
+}
+
+/// The value of a property for which nothing is said.
+fn initial(name: &str) -> &'static str {
+    match name {
+        "width" | "height" | "min-width" | "min-height" | "align-self" | "justify-self"
+        | "aspect-ratio" | "cursor" | "z-index" | "isolation" | "flex-basis" | "grid-row"
+        | "grid-column" | "inset-block-start" | "inset-block-end" | "inset-inline-start"
+        | "inset-inline-end" | "grid-auto-rows" | "pointer-events" | "user-select"
+        | "-webkit-user-select" => "auto",
+        "max-width" | "max-height" | "box-shadow" | "contain" | "translate" | "rotate" | "scale"
+        | "filter" | "backdrop-filter" | "-webkit-backdrop-filter" | "text-decoration-line"
+        | "grid-template-columns" | "grid-template-rows" | "-webkit-line-clamp" | "fill"
+        | "animation" | "~animation" | "contain-intrinsic-size" | "container" => "none",
+        "opacity" | "flex-shrink" => "1",
+        "display" => "block",
+        "position" => "static",
+        "overflow-x" | "overflow-y" => "visible",
+        "background" => "0 0",
+        "border-style" => "solid",
+        "border-color" | "stroke" => "currentColor",
+        "stroke-linecap" | "stroke-linejoin" => "round",
+        "stroke-width" => "2",
+        "color" | "font" | "text-align" | "letter-spacing" | "font-variant-numeric" | "--ring"
+        | "--caret" | "--hint" | "--picked" | "--paint" | "--scrim" | "white-space" => "inherit",
+        "mix-blend-mode" | "align-items" | "justify-items" | "align-content" | "justify-content"
+        | "word-break" => "normal",
+        "transform-origin" => "50%",
+        "object-fit" => "cover",
+        "container-type" => "normal",
+        "box-sizing" => "content-box",
+        "flex-direction" => "row",
+        "flex-wrap" => "nowrap",
+        "transition" => "none",
+        _ => "0",
+    }
+}

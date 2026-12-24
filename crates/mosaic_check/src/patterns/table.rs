@@ -162,20 +162,34 @@ pub(super) fn check<T: Copy + Eq + Hash>(
     let mut before: Vec<List> = Vec::new();
     for (at, arm) in arms.iter().enumerate() {
         match table.ask(columns, &before, rows[at]) {
-            Ok(false) => coverage.unreachable.push(Unreachable {
-                arm: at,
-                span: arm.pattern.span,
-                whole: true,
-                covered_by: table.covering(columns, arms, &rows[..at], rows[at]),
-            }),
+            Ok(false) => {
+                let impossible = matches!(table.ask(columns, &[], rows[at]), Ok(false));
+                let covered_by = match impossible {
+                    true => None,
+                    false => table.covering(columns, arms, &rows[..at], rows[at]),
+                };
+                coverage.unreachable.push(Unreachable {
+                    arm: at,
+                    span: arm.pattern.span,
+                    whole: true,
+                    covered_by,
+                    impossible,
+                });
+            }
             // An arm that can't be decided isn't blamed.
             Ok(true) | Err(TooMuch) => {
                 for (span, alternative) in table.dead_alternatives(ty, columns, &before, arm) {
+                    let impossible = matches!(table.ask(columns, &[], alternative), Ok(false));
+                    let covered_by = match impossible {
+                        true => None,
+                        false => table.covering(columns, arms, &rows[..at], alternative),
+                    };
                     coverage.unreachable.push(Unreachable {
                         arm: at,
                         span,
                         whole: false,
-                        covered_by: table.covering(columns, arms, &rows[..at], alternative),
+                        covered_by,
+                        impossible,
                     });
                 }
             }

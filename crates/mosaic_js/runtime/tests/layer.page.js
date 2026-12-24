@@ -31,7 +31,7 @@ const withLayer = (inside, at = {}, tag = 'div popover=manual', dress) => {
     o = p;
     r = m.spot(o, find('#host').lastChild, undefined, [b => {
       el = b._n = m.template(`<${tag} class=L style="background:#eee">${inside}</${tag.split(' ')[0]}>`)(), dress?.(el);
-      m.openLayer(b, el, { _anchor: 7, _gap: 4, _modal: false, _dismiss: () => { log.push('dismiss'), open = false, mark(o, 1) }, ...at });
+      m[at._modal ? 'openModal' : 'openLayer'](b, el, { _anchor: 7, _gap: 4, _dismiss: () => { log.push('dismiss'), open = false, mark(o, 1) }, ...at });
     }]);
     find('#host')._click = say('host clicked');
     o._u = d => m.choose(r, open ? 0 : 1, d);
@@ -92,7 +92,7 @@ test('two layers: the one in front goes first', async () => {
   let a = true, b = true, o;
   const stage = page('<div style="width:50px;height:20px"><!><!></div>', p => {
     o = p;
-    const layer = (at, name, close) => m.spot(o, at, undefined, [n => { n._n = m.template('<div popover=manual class=L>text</div>')(), m.openLayer(n, n._n, { _anchor: 7, _gap: 0, _modal: false, _dismiss: () => { log.push(name), close(), mark(o, 1) } }) }]);
+    const layer = (at, name, close) => m.spot(o, at, undefined, [n => { n._n = m.template('<div popover=manual class=L>text</div>')(), m.openLayer(n, n._n, { _anchor: 7, _gap: 0, _dismiss: () => { log.push(name), close(), mark(o, 1) } }) }]);
     const r = layer(o._n.firstChild, 'a', () => a = false), s = layer(o._n.lastChild, 'b', () => b = false);
     m.choose(r, 0, 0), m.choose(s, 0, 0), o._u = d => { m.choose(r, a ? 0 : 1, d), m.choose(s, b ? 0 : 1, d) };
   });
@@ -163,10 +163,10 @@ const twoLayers = () => {
     o = p;
     const r = m.spot(o, o._n.lastChild, undefined, [b => {
       const n = b._n = m.template('<dialog class=L><button id=more>more</button><p id=p>text</p><!></dialog>')();
-      m.openLayer(b, n, { _anchor: 0, _gap: 0, _modal: true, _dismiss: () => { log.push('dialog'), dialog = false, mark(o, 1) } });
+      m.openModal(b, n, { _anchor: 0, _gap: 0, _dismiss: () => { log.push('dialog'), dialog = false, mark(o, 1) } });
       const s = m.spot(b, n.lastChild, undefined, [b => {
         b._n = m.template('<div popover=manual class=L><button id=item>item</button></div>')();
-        m.openLayer(b, b._n, { _anchor: 7, _gap: 0, _modal: false, _dismiss: () => { log.push('menu'), menu = false, mark(o, 1) } }), m.autofocus(b._n.firstChild);
+        m.openLayer(b, b._n, { _anchor: 7, _gap: 0, _dismiss: () => { log.push('menu'), menu = false, mark(o, 1) } }), m.autofocus(b._n.firstChild);
       }]);
       (b._u = d => m.choose(s, menu ? 0 : 1, d))(-1);
     }]);
@@ -206,7 +206,7 @@ test('hover_only: what it is attached to is removed', async () => {
     o = p;
     const r = m.spot(o, o._n.firstChild, undefined, [b => {
       const n = b._n = m.template('<button style="width:80px;height:30px">A</button>')();
-      m.hint(b, n, c => { made++, c._n = m.template('<div popover=manual class=L>tip</div>')(), m.openLayer(c, c._n, { _anchor: 7, _gap: 4, _modal: false }) });
+      m.hint(b, n, c => { made++, c._n = m.template('<div popover=manual class=L>tip</div>')(), m.openLayer(c, c._n, { _anchor: 7, _gap: 4 }) });
     }]);
     (o._u = d => m.choose(r, shown ? 0 : 1, d))(-1);
   }), show = v => turn(() => { shown = v, mark(o, 1) });
@@ -222,7 +222,7 @@ test('hover_only', async () => {
   let made = 0, when;
   const stage = page('<div><button id=a style="width:80px;height:30px">A</button></div>', (o, find) => {
     const a = find('#a'), at = a.appendChild(document.createComment(''));
-    m.hint(o, a, n => { made++, when = performance.now(), n._n = m.template('<div popover=manual class=L>tip</div>')(), m.openLayer(n, n._n, { _anchor: 7, _gap: 4, _modal: false }) });
+    m.hint(o, a, n => { made++, when = performance.now(), n._n = m.template('<div popover=manual class=L>tip</div>')(), m.openLayer(n, n._n, { _anchor: 7, _gap: 4 }) });
   }), a = stage.querySelector('#a');
   let over;
   a.addEventListener('pointerover', () => over = performance.now());
@@ -323,17 +323,32 @@ test('submit, and lines', async () => {
   listen();
   const { el } = field(undefined, '<textarea id=f style="field-sizing:content"></textarea>', el => el._submit = say('submit'));
   const low = el.offsetHeight;
-  el.focus(), await input('type', 'ab'), await input('press', 'Enter'), await input('type', 'c'), taken(), await input('press', m.isApple() ? 'Meta+Enter' : 'Control+Enter');
-  same([el.value, taken()], ['ab\nc', ['submit']]), same(el.offsetHeight > low, true);
+  el.focus(), await input('type', 'ab'), await input('press', 'Enter'), await input('press', 'Shift+Enter'), await input('type', 'c'), same(taken().includes('submit'), false), await input('press', m.isApple() ? 'Meta+Enter' : 'Control+Enter');
+  same([el.value, taken()], ['ab\n\nc', ['submit']]), same(el.offsetHeight > low, true);
   const line = field(undefined, '<input id=f>', el => el._submit = say('submit')).el;
   line.focus(), await input('press', 'Control+Enter'), same(taken(), []), await input('press', 'Enter'), same(taken(), ['submit']);
 });
 
+test('a field with several lines grows with its text, also where the browser needs help', () => {
+  const real = CSS.supports, high = sizing => {
+    CSS.supports = () => sizing === 'content';
+    const { el, set } = field(undefined, `<textarea rows=1 id=f style="field-sizing:${sizing};box-sizing:content-box;padding:7px 0 9px;border:0;line-height:20px"></textarea>`);
+    return ['a', 'a\nb\nc', 'a\nb'].map(text => { set(text), m.growField(el); return el.offsetHeight });
+  };
+  same([high('fixed'), high('content')], [[36, 76, 56], [36, 76, 56]]), CSS.supports = real;
+});
 test('Scroll: events and stick_to_end', async () => {
   const stage = page('<div style="height:100px;width:100px;overflow:auto"><div><p style="height:300px"></p></div></div>', o => { m.onScroll(o._n, p => log.push(p)), m.stickToEnd(o._n) }), [el] = stage.children;
   await frames(3), same(el.scrollTop, 200), same(taken().at(-1), { $offset: { $x: 0, $y: 200 }, $viewport: { $width: 100, $height: 100 }, $content: { $width: 100, $height: 300 } });
   el.firstChild.firstChild.style.height = '500px', await frames(4), same(el.scrollTop, 400);
   el.scrollTop = 100, await frames(3), el.firstChild.firstChild.style.height = '700px', await frames(4), same(el.scrollTop, 100), taken();
+});
+test('stick_to_end where the content scrolls itself: any child can grow, come and go', async () => {
+  const [el] = page('<div style="height:100px;overflow:auto"><p style="height:80px"></p><p style="height:80px"></p></div>', o => m.stickToEnd(o._n)).children, [a, b] = el.children;
+  await frames(3), same(el.scrollTop, 60), b.style.height = '100px', await frames(4), same(el.scrollTop, 80), a.style.height = '100px', await frames(4), same(el.scrollTop, 100);
+  const c = document.createElement('p');
+  c.style.height = '30px', el.append(c), await frames(4), same(el.scrollTop, 130), c.style.height = '50px', await frames(4), same(el.scrollTop, 150);
+  el.scrollTop = 20, await frames(3), c.style.height = '70px', await frames(4), same(el.scrollTop, 20);
 });
 test('self.width is known before mount, and changes', async () => {
   let w, o;
@@ -423,6 +438,21 @@ test('lazy lists: what has the focus or is pressed stays, however far away, in i
   send(nine, 'pointerup'), five.blur(), el.scrollTop = 12100, await frames(3), same([five.isConnected, nine.isConnected], [false, false]);
   const last = row(500);
   last.focus(), el.scrollTop = 0, await frames(3), same([shown()[0], Math.round(top(500)), el.scrollHeight], ['0 0 0', 10 + 500 * 24, all]), last.blur();
+});
+test('lazy lists: what holds a gesture, or a drag has started from, stays too, but nothing else', async () => {
+  listen();
+  const { el, rows } = listed(numbered(1000)), row = id => rows().find(p => +p.textContent.split(' ')[0] === id), at = (el, type, pointerId, clientX) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId, clientX }));
+  await frames(2);
+  const [three, five, seven] = [3, 5, 7].map(row), drags = [], g = { _el: five, _down: () => m.claim(g), _up() {} };
+  three._drag = d => drags.push(d.$phase), five._gestures = [g], [three, five].forEach(n => n.setPointerCapture = () => {});
+  at(three, 'pointerdown', 1, 0), at(five, 'pointerdown', 2, 0), at(three, 'pointermove', 1, 50), el.scrollTop = 12000, await frames(3);
+  same([three.isConnected, five.isConnected, seven.isConnected, m.holding(g), m.holding(three)], [true, true, false, true, true]);
+  // The drag goes on, and the item that it has come from is still the same.
+  at(three, 'pointermove', 1, 60), at(three, 'pointerup', 1, 60), same(drags, [0, 1, 1, 2]), el.scrollTop = 12100, await frames(3), same([three.isConnected, five.isConnected], [false, true]);
+  at(five, 'pointercancel', 2, 0), el.scrollTop = 12000, await frames(3), same(five.isConnected, false);
+  // What was pressed is replaced while the press goes on.
+  const last = row(500), inside = last.appendChild(document.createElement('b'));
+  at(inside, 'pointerdown', 3, 0), inside.remove(), el.scrollTop = 0, await frames(3), same(last.isConnected, true), at(last, 'pointerup', 3, 0);
 });
 const send = (el, type) => el.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 7 }));
 test('lazy lists: nothing on the screen moves when only guesses change, and all moves when something above really changes', async () => {

@@ -1,4 +1,105 @@
-//! The `mosaic` command.
+//! The `mosaic` program: the commands of [`mosaic_tools`] for the terminal.
+
 #![forbid(unsafe_code)]
 
-fn main() {}
+mod arguments;
+mod commands;
+mod complete;
+mod help;
+mod output;
+
+use std::ffi::OsString;
+use std::io::Write;
+use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::{env, io, panic, process, thread};
+
+use mosaic_tools::{Answer, Color, Exit, Failure};
+
+use arguments::Call;
+use commands::COMMANDS;
+use output::Output;
+
+/// Room for programs that are nested as deeply as the parser allows. Systems give a main thread between 1 and 8 MB.
+const STACK: usize = 128 << 20;
+
+/// Whether failures are for programs.
+static JSON: AtomicBool = AtomicBool::new(false);
+
+fn main() -> ExitCode {
+    panic::set_hook(Box::new(broken));
+    let words: Vec<OsString> = env::args_os().skip(1).collect();
+    let worker = thread::Builder::new()
+        .name("mosaic".into())
+        .stack_size(STACK)
+        .spawn(move || run(words));
+    let exit = match worker {
+        Ok(worker) => worker.join().unwrap_or(Exit::Failure),
+        Err(_) => {
+            Output::new(false, Color::Auto).failure(&Failure::tool("the system gives no memory"))
+        }
+    };
+    ExitCode::from(exit.code())
+}
+
+fn run(words: Vec<OsString>) -> Exit {
+    // This has to be known before anything can be wrong with the rest.
+    let json = words
+        .iter()
+        .take_while(|word| *word != "--")
+        .any(|word| word == "--json");
+    JSON.store(json, Ordering::Relaxed);
+    if let Some((first, words)) = words.split_first()
+        && first == complete::COMMAND
+    {
+        let mut output = Output::new(false, Color::Never);
+        return finish(complete::complete(words, &mut output), &mut output);
+    }
+    match Call::read(COMMANDS, words) {
+        Ok(call) => {
+            let mut output = Output::new(call.json, call.color);
+            finish(answer(&call, &mut output), &mut output)
+        }
+        Err(failure) => Output::new(json, Color::Auto).failure(&failure),
+    }
+}
+
+fn answer(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    if call.version {
+        return output.answer(&help::Version);
+    }
+    match call.command {
+        Some(command) if call.help => output.answer(&help::Usage(command)),
+        Some(command) => (command.run)(call, output),
+        None => output.answer(&help::Overview(COMMANDS)),
+    }
+}
+
+fn finish(result: Result<Exit, Failure>, output: &mut Output) -> Exit {
+    result.unwrap_or_else(|failure| output.failure(&failure))
+}
+
+/// What to say when this program has a mistake. Nobody who uses it can do something with a list of functions.
+fn broken(problem: &panic::PanicHookInfo) {
+    let what = problem.payload();
+    let what = match (what.downcast_ref::<&str>(), what.downcast_ref::<String>()) {
+        (Some(text), _) => *text,
+        (_, Some(text)) => text,
+        _ => "something unknown",
+    };
+    let place = problem
+        .location()
+        .map_or(String::new(), |l| format!(" ({}:{})", l.file(), l.line()));
+    let failure = Failure::tool(format!("mosaic itself is broken: {what}{place}"))
+        .hint("This isn't the fault of your program. Please report it, with the command and the program if you can:")
+        .hint(concat!(env!("CARGO_PKG_REPOSITORY"), "/issues"));
+    let _ = if JSON.load(Ordering::Relaxed) {
+        writeln!(io::stdout(), "{}", failure.json())
+    } else {
+        write!(io::stderr(), "{}", failure.text(Default::default()))
+    };
+    if env::var_os("RUST_BACKTRACE").is_some() {
+        eprintln!("{}", std::backtrace::Backtrace::force_capture());
+    }
+    process::exit(Exit::Failure.code().into());
+}

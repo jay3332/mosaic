@@ -14,7 +14,7 @@ export component Tabs<T: Equatable> {
   Column(gap: space.lg) {
     Scroll(axis: .horizontal, border_bottom: color.line) {
       Row(role: .tab_list, label: label, gap: space.lg, focus_group: .horizontal) {
-        for option in options {
+        for option in options key option {
           let chosen = option == value
           Column(
             role: .tab,

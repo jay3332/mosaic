@@ -4,7 +4,7 @@
 //!
 //! # How to write one
 //!
-//! ```ignore
+//! ```text
 //! fn slice(_: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 //!     let [list, start, end] = args else { unreachable!() };
 //!     …

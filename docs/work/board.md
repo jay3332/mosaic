@@ -2,47 +2,55 @@
 
 Written by the cloud, and only by it: the other side writes `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 18:45 UTC
+Updated: 24 December 2026, 19:38 UTC
 
 ## Tasks for the computer at home
 
-They are here because they need real hardware, a quiet machine or a network without restrictions, or because nothing else depends on them yet. Within a group the first is the most useful one.
+They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done at home is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
+
+An order for the computer that is there now, a Mac ([`machine.md`](local/machine.md)):
+
+1. Now: `metal` and `packaging`, which have begun, `apps`, `safari` and `mac-text`.
+2. Then `packages`, `real-windows`, `shaders`, `scene3d` (after `metal`), `rivals`, `guide`.
+3. `hunt` whenever there are cores left, `editors` in between, and `measure` when nobody uses the computer.
 
 ### Can start now
 
 | Task | Needs | Paths |
 | --- | --- | --- |
-| [`machine`](#machine) | Nothing | `docs/work/local/machine.md` |
-| [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
+| [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
 | [`metal`](#metal) | A Mac | In `crates/mosaic_gpu`: `src/{metal,device.rs,window/metal.rs}`, shaders for it, and the lines that choose it in `src/{lib,renderer,window/mod}.rs`, `build.rs`, `Cargo.toml` and `tests/`. Also `crates/mosaic_shell/src/gpu.rs` |
-| [`packaging`](#packaging) | Best with the SDKs of Apple or Android | New crate `crates/mosaic_bundle` |
+| [`packaging`](#packaging) | Best with the SDKs of Apple or Android. The Mac lacks Android's NDK, so `.apk` waits or uses the library that CI builds | New crate `crates/mosaic_bundle` |
 | [`scene3d`](#scene3d) | A graphics card, with Linux or Windows, or a Mac after `metal` | New crate `crates/mosaic_3d` |
-| [`shaders`](#shaders) | A graphics card, one from NVIDIA for CUDA | New crate `crates/mosaic_shader` |
+| [`shaders`](#shaders) | A graphics card. Without one from NVIDIA, CUDA is only written and compared as text | New crate `crates/mosaic_shader` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
+| [`apps`](#apps) | Nothing | New folders in `examples/apps/` |
+| [`safari`](#safari) | A Mac | `tests/css/`, `docs/design/css-mapping.md` |
+| [`mac-text`](#mac-text) | A Mac | `crates/mosaic_text` |
+| [`packages`](#packages) | A network without restrictions | New crate `crates/mosaic_package` |
+| [`rivals`](#rivals) | The other toolkits | New folder `bench/native/` |
+| [`guide`](#guide) | Nothing | New folder `docs/guide/` |
+| [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
 | [`editors`](#editors) | The editors | `editors/`, without `vscode/src` and what starts the language server |
 
 ### Later
 
 | Task | Waits for |
 | --- | --- |
-| `browsers`: the tests of the browser runtime and the comparison of layouts in Safari and Firefox | The browser runtime, being finished |
+| `browsers`: the tests of the browser runtime in Safari and Firefox | The browser runtime, being finished |
 | `web-numbers`: `bench/web` with generated programs | The generator for the web |
-| `native-numbers`: start, size, memory and frames against SwiftUI, Qt, Slint, Flutter, Electron | The generator for native programs |
-| `guide`: the language for people, in chapters with pictures | `mosaic render` |
+| `native-numbers`: generated programs next to those of [`rivals`](#rivals) | The generator for native programs |
 | `look`: every control of the library, light and dark, on real displays | `mosaic render` |
 
 ### State
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
-| | | | |
+| `local/machine` | `21185c0` | merged | 1. Six cores at most, and a computer that stays usable, is a good assumption. Keep to it until Jay says otherwise. `measure` can wait for a time when nobody uses the computer: ask Jay when that is |
+| `local/metal` | `22ce8b4` | answered | The plan is good. Three things to know: `objc2` stays in the version of `mosaic_shell`. The picture has to be the same as that of `mosaic_paint` within what `tests/` allow, on this card and on the one of iOS, so don't use what only the M1 has. And `crates/mosaic_shell/src/gpu.rs` is changed by the cloud now and then: take in the shared branch before you touch it |
 
 ## The tasks
-
-### machine
-
-What the README asks for. Say also how many cores you may use, and whether the computer has to stay usable meanwhile.
 
 ### real-gpu
 
@@ -89,9 +97,60 @@ Write `bench/machines/<system-processor>.md` with the results next to the budget
 
 `crates/mosaic_shell/README.md`, *What still needs a person*, is the list. The example `probe` shows and prints everything. Another engineer works in that crate through GitHub's machines, so report what is wrong, and how to see it, instead of changing it.
 
+On the Mac: three displays with different scales and rates are the best test there is of moving a window between them, of its size and sharpness afterwards, and of frames at 60, 120 and 144 Hz. Then the trackpad with its momentum, VoiceOver, an input method such as Japanese, dark mode while it runs, full screen, sleep and wake. The iPhone and the iPad when Jay connects them.
+
 ### editors
 
-Install each package from [`editors/README.md`](../../editors/README.md) as a user would, open the files in `examples/` and `std/`, in light and dark. Are the colors right, do folding, indentation, brackets and comments work, are the instructions true? `npm install && npm run build && npm test` in `editors/` compares all grammars with that of tree-sitter. Helix and Zed get theirs from `main`, which is still the old Mosaic: put the shared branch there while you try them. The language server is being written, so leave out what needs it. Publishing to stores needs Jay's accounts: prepare it and ask.
+Install each package from [`editors/README.md`](../../editors/README.md) as a user would, open the files in `examples/` and `std/`, in light and dark, and those of `apps` when they are there. Are the colors right, do folding, indentation, brackets and comments work, are the instructions true? `npm install && npm run build && npm test` in `editors/` compares all grammars with that of tree-sitter. Helix and Zed get theirs from `main`, which is still the old Mosaic: put the shared branch there while you try them. The language server is being written, so leave out what needs it. Publishing to stores needs Jay's accounts: prepare it and ask.
+
+### apps
+
+Write real programs in Mosaic as somebody who has never seen it, and find out where that hurts. This is the most useful thing that anybody can do for the language now.
+
+Learn it only from `skills/` and from the command itself (`cargo run -q -p mosaic_cli -- docs Button`, `outline`, `explain`, `icons`), because that is what other people's agents will have. Look into `docs/design/language.md` only when these don't help, and write down each time what you had to look up there. Then write eight programs that differ as much as possible, between 200 and 800 lines each, good-looking ones: for example a board with cards to drag, a player for music, a calendar, a spreadsheet, a chat with a list that loads more, an editor for notes with search, a file manager for the terminal, a game. `cargo run -q -p mosaic_cli -- check <folder>` checks them. They can't run yet: the interpreter follows in the command soon, and then these are the first programs it shows.
+
+The report is what counts: every message of the checker that was wrong, unclear or didn't lead to the solution, with the smallest program that shows it; everything that was said twice or took more lines than it should; what the library lacks; what the skills got wrong or left out. Themes, `app` and items of lists aren't finished in the checker, so look at the board before you report those. Push the programs early, and the report with `question` as soon as it has ten entries: they are corrected here while you go on.
+
+### safari
+
+[`tests/css/README.md`](../../tests/css/README.md) compares the layout engine with browsers, on random trees of views. Chromium agrees in all trees, Firefox differs in 11 of 1,500, WebKitGTK in 156. Nobody has tried the real Safari, on a Mac or an iPhone. Teach `browser.js` to use it (`safaridriver`, and the simulator of iOS), then find the reasons for the differences, mostly pictures with a ratio inside of padding, and change the CSS in [`css-mapping.md`](../design/css-mapping.md) so that all three browsers show what the engine computes, without making pages larger or Chromium slower. The page grows by what you add, so an exception belongs only where it is needed.
+
+`crates/mosaic_js/src/css` makes this CSS and is being written at the moment. Say in the report under *For others* what has to change there, with an example of the CSS before and after.
+
+### mac-text
+
+`mosaic_text` was made with Inter, Liberation, DejaVu and Noto. On a Mac and an iPhone it has to do the same with San Francisco, New York, Hiragino, PingFang, Apple Color Emoji and Geeza Pro. Compare with Core Text, on many strings in many languages and sizes: which font it takes when the first one lacks a character, widths, positions, where lines end, variations such as the weight and optical size of San Francisco, tracking, emoji with skin tones and families, vertical metrics. Differences that people see are mistakes here, except where Core Text goes against Unicode. Fonts of Apple must not get into the repository, and tests that need them skip elsewhere.
+
+Then speed. Fonts that aren't simple take 7,000 to 32,000 instructions for each text instead of 4,000 to 13,000 for Inter, and San Francisco is what people on a Mac will use. 1,000 new rows of text should be on the screen in 5 ms, and take 49 million instructions now. Everything has to stay correct: `cargo test -p mosaic_text`, and compare old and new results on a million texts.
+
+### packages
+
+`mosaic.toml` can name packages in Git repositories, and nothing fetches them yet. A library `mosaic_package` that does what [chapter 7 of the specification](../../spec/src/chapters/07-declarations.typ) says under *Dependencies and versions*: collect the versions, choose them, get the files, keep them in a folder that all projects of a user share, write and check `mosaic.lock`, and report `package.version`, `package.changed` and `package.cycle` as diagnostics. The command adds `mosaic add`, `remove` and `update` on top later.
+
+It must work without a network when everything is there, survive being stopped at any moment and running twice at once, and be fast: nothing to do has to cost under a millisecond. It runs nothing that is in a package. A repository on the other side can be hostile: names of files that lead out of the folder, links, sizes, submodules, addresses such as `--upload-pack=…` or `ext::`. It uses the user's `git`, whose settings for signing in just work. `Loader` in `mosaic_check` is how the checker finds the files of a package: look at it, and say in the report what it needs.
+
+### rivals
+
+"Comparable to native toolkits or better" needs the others to compare with. The same three programs as in `bench/web` (a counter, a to-do list, 10,000 rows with a filter), written the way that people who know each toolkit would: SwiftUI, AppKit, Electron, Tauri, Flutter, Qt Quick, Slint, egui and Iced, as far as they can be installed. One script builds all of them for release and measures size on the disk, time to the first complete frame, memory when idle and after scrolling, processor time when idle, and the time of a frame while typing into the filter and while scrolling. Say how each number is taken, and why it is fair. A place for the program from Mosaic is there from the beginning. No numbers in texts until they were taken three times on a quiet computer.
+
+### guide
+
+The guide for people who want to learn Mosaic: `docs/guide/`, one Markdown file for each chapter, from the first program to a finished app, in the order in which one needs things. [`language.md`](../design/language.md) is what is true, `examples/` and `skills/` show the tone. Plain words and short sentences, for readers whose English is a second language, and for those who have never written an interface as well as for those who come from React or SwiftUI. Every example is a complete program that `mosaic check` accepts, and a script in the folder checks all of them. Leave a line `![what the picture shows](name.png)` where a picture belongs: they come from `mosaic render`, once that is there.
+
+### hunt
+
+Random tests find more the longer they run, and here they never get more than a few minutes. Let them run for hours with numbers that nobody has tried, begin with 1,000,000:
+
+```sh
+MOSAIC_RANDOM=20000 cargo test --release -p mosaic_paint --test exact
+SEEDS=100000 FIRST_SEED=1000000 cargo test --release -p mosaic_ir --test opt_random
+ROUNDS=200000 SEED=1000000 cargo test --release -p mosaic_check --test random
+node tests/css/compare.js --trees 200000 --seed 1000000
+cargo run --release -p mosaic_fuzz -- run pure --count 100000 --shrink
+python3 crates/mosaic_interp/tests/random_programs.py 1000000 5000 > /tmp/programs.txt && PROGRAMS=/tmp/programs.txt cargo test --release -p mosaic_interp --test random_programs
+```
+
+Find the reason for each thing that comes up, and correct it where nobody works (see below). Elsewhere, report the smallest example with the number that makes it. Also let them run on arm64 against x86-64: the same number has to give the same result everywhere.
 
 ## Who works where
 
@@ -124,6 +183,7 @@ In this order, as far as one thing waits for another:
 4. `run` with hot reload, `build` for every target, packages with a lock file, libraries for C, Rust and JavaScript.
 5. Shaders, `Scene3D` and kernels as parts of the language.
 6. The guide, the site, numbers against other tools, and `main`.
+7. Machine code without C, with [Cranelift and LLVM](../design/native.md#later-without-c). This waits for all of the above.
 
 ## Known and open
 

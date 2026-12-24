@@ -103,6 +103,81 @@ If the run disagrees, the search continues with what it learned. If nothing is f
 | `width * ratio` | A variable. If an answer depends on it, the solver is told more about the product where it was wrong, and asked again |
 | `while i < n { … }` | Anything that the loop changes is unknown at the start of some round, except for what the solver proves to be the same in all rounds |
 
+## What happens over time (`states`)
+
+```mosaic
+enum Step { case review  case paying  case failed(PayError)  case paid(Order) }
+
+component Checkout {
+  …
+  async func pay() {
+    step = .paying
+    match await payments.charge(cents) {
+      case ok(order) { step = .paid(order) }
+      case error(e) { step = .failed(e) }
+    }
+  }
+  …
+  spec { assert forall s in self.states { s is paid || s.reaches(.paid) } }
+}
+```
+
+1. **Turns** (`turns`, `due`, `follow`). Each thing that can happen runs once, on a state about which nothing is known: a click on "Pay", the answer of `payments.charge`, another size of the window. The click gives `step = .paying` and a task that waits, or, if the service answers at once, one of `.paid(…)` and `.failed(…)`. A click is only possible if the button is there, which is so if `step is review`.
+2. **Classes** (`aspects`, `graph`). States are told apart by what the program tells them apart by: which case `step` is, and which one the error in `.failed` is. The solver says which turn leads from which class to which others, starting from `.review`. Here that gives six classes, and four nodes in the drawing that tools get.
+3. **Certain steps** (`certain`). From *failed*, does "Try again" and then the answer `.ok(…)` lead to *paid* in every state of the class? The solver has to find the answer once and to prove that it does for all states. So each class has a certain way to `.paid`, and the assertion is *proved*.
+4. **A run** (`walk`, `plan`, `stage`, `world`). Without the button "Try again", there is no way from *failed*. A search goes there with known values, and what it finds is run by `mosaic_interp`: a real click, a service that answers what it is told, and after each step a look at the cells. Only then the answer is *refuted*:
+
+```text
+refuted
+  window.width = 1280px
+  cents = 1
+  then click button "Pay"
+  then payments.charge answers .error(.declined)
+  where s is {step: .failed(.declined)}
+```
+
+An assertion about the view is asked for all states first. If it is wrong in one, the same search looks for a way to a state in which it is.
+
+`Prover::states` gives the graph to tools. As Mermaid text:
+
+```text
+s0 --> s1 : click button "Pay", calls payments.charge
+s1 --> s2 : payments.charge answers .ok
+s1 --> s3 : payments.charge answers .error
+s3 --> s1 : click button "Try again", calls payments.charge
+```
+
+## In words (`check`, `fix`)
+
+A person doesn't want the list above but a sentence. `check::Checker` makes it from the same data:
+
+```text
+MESSAGE
+```
+
+The change was found by trying: a copy of the program with `overflow: .ellipsis` at the text of the example goes through all steps from the start, and is only offered if the assertion is *proved* there, along with everything that was proved before.
+
+## Kernels
+
+```mosaic
+kernel fade(a: uint8, b: uint8, t: Weight) -> uint8 {
+  reference = uint8.clamped((int(a) * (256 - t) + int(b) * t + 128) >> 8)
+  impl portable = uint8.clamped(int(a) + (((int(b) - int(a)) * t) >> 8))
+  verify exhaustive
+}
+```
+
+This is another kind of question: about bits, not about sizes and texts, so it has its own way through `kernel`.
+
+1. **Numbers.** The input is three numbers: 0 to 255 twice, and 0 to 256, which is what the condition of `Weight` leaves.
+2. **A graph.** Both versions run on these numbers at once and share the calculations that they have in common. The result is one condition: *the values differ*.
+3. **An answer.** All 256 · 256 · 257 inputs are tried, 1,024 at a time. `verify solver` turns the condition into gates instead and shows that it never holds, with a proof that a separate checker goes through.
+4. **An example.** The first input with a difference is made simpler as long as there is one, and both versions run with it:
+
+```text
+wrong for a = 0, b = 128, t = 1: the reference gives 1, this gives 0
+```
+
 ## Where to look
 
 | Module | |
@@ -112,11 +187,16 @@ If the run disagrees, the search continues with what it learned. If nothing is f
 | `exec` | `Machine`: runs code. `Effects`: what code does besides computing |
 | `scene`, `boxes` | The view as a tree, and layout as constraints |
 | `spec` | Quantifiers, facts about views, `MoreFacts` for what only the state graph knows |
+| `states` | What a component can do over time: turns, classes, certain steps, and runs that get to a state. `Graph` is the picture for tools |
 | `math` | The solver with ranges, products and a record of what isn't exact |
 | `replay` | Runs an example |
+| `kernel` | Whether the versions of a kernel match its `reference`, and whether a value fits into a refinement type |
 | `key` | Under which key an answer can be stored |
+| `check` | `mosaic check`: answers in words, `--strict`, lines that overflow, targets that are too small |
+| `fix` | Changes that make an assertion right: the views to change, the change in a copy of the program and in the source |
+| `weaken` | Specs that say less than in an older version, and the approvals in `mosaic.lock` |
 
-How to build on this (state graph, kernels, fixes) is in the documentation of `lib.rs`.
+How to build on this (states, kernels, wording) is in the documentation of `lib.rs`.
 
 ## Tests
 
@@ -130,7 +210,16 @@ How to build on this (state graph, kernels, fixes) is in the documentation of `l
 | `question` | The same for questions about functions, by hand and random |
 | `spec` | The components in `tests/cases`, each statement with the answer that it should get |
 | `service` | What may be concluded from cells of services |
+| `states` | The state graph: a checkout that is right, with five mistakes, each with its shortest run, statements about hand-made components in `tests/flow/cases.mos`, and the output for tools |
+| `states::tests` | Random components run in the interpreter with random events and answers. Every step has to be in the graph with the cells that it left. Every class has to be reached by a run, and every certain step has to be made in one |
+| `checkout` | `examples/checkout.mos` with the library, compiled by `mosaic_check`: needs `--features check` |
+| `messages` | The programs in `tests/messages` with every word that is said about them. `MOSAIC_PROVE_WRITE=1` writes the expected texts |
+| `fixes` | Every change that is offered for these programs is made in the source, and the result is checked again |
+| `weaken` | Pairs of specs, and which of them is weaker |
+| `fonts` | No usual letter of the bundled fonts is wider than the model says |
 | `key` | Which changes of a program change the key |
+| `kernel::tests` | The graph of a kernel, its columns, its normal form, circuits, the search and its proofs, each against trying all inputs of random calculations. Runs of random functions against the reference evaluator |
+| `kernels` | Kernels in Mosaic with the answers that they should get, every function of `Lanes` against its rule in the specification, mistakes in the kernels of the examples, and what the checker hands over: needs `--features check` |
 | `programs` | Functions of the library, compiled by `mosaic_check`: `cargo test -p mosaic_prove --features check` |
 
 `MOSAIC_PROVE_SEEDS` and `MOSAIC_PROVE_FROM` choose the random programs of `layout` and `exec`, and `MOSAIC_PROVE_RUNS` the number of runs in `agree`. `MOSAIC_PROVE_ONLY=lists.Groups` prints the answers of one component of `spec`. Whoever changes the layout engine or adds to the language changes the model too: `layout` and `exec` say what is missing.

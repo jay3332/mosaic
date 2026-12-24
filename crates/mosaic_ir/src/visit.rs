@@ -466,8 +466,13 @@ macro_rules! visitor {
                 match &$($m)? c.kind {
                     CellKind::State(code)
                     | CellKind::Computed(code)
-                    | CellKind::Let(code)
-                    | CellKind::Async { call: code, fallible: _ } => v.code(code),
+                    | CellKind::Let(code) => v.code(code),
+                    CellKind::Async { call, fallible: _, text } => {
+                        v.code(call);
+                        if let Some(text) = text {
+                            for cell in &$($m)? text.inputs { v.cell(cell) }
+                        }
+                    }
                     CellKind::LastValue(cell) => v.cell(cell),
                     CellKind::Context(id) => v.context_id(id),
                     CellKind::Service(id, _) => v.service_id(id),

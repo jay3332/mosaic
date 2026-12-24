@@ -3,13 +3,14 @@
 use mosaic_base::diagnostic::{Edit, Fix};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Conversion, Dim, Expr, ExprKind, Place, PlaceRoot, PlaceStep, Stmt, StmtKind, Ty, TyId,
-    TypeTable,
+    CellId, CellKind, Conversion, Dim, Expr, ExprKind, Place, PlaceRoot, PlaceStep, Stmt, StmtKind,
+    Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast;
 
 use super::members::Object;
 use super::{Body, VarId, VarKind};
+use crate::comps::Change;
 use crate::effects::EffectKind;
 
 /// What a place is needed for.
@@ -68,7 +69,11 @@ impl<'a> Body<'_, 'a> {
         let outer = std::mem::replace(&mut self.growing, growing);
         let value = match op {
             None => {
-                let ty = place.as_ref().map_or(read.ty, |p| p.ty);
+                let Some(ty) = place.as_ref().map(|p| p.ty) else {
+                    self.expr(value, Some(TypeTable::ERROR));
+                    self.growing = outer;
+                    return Vec::new();
+                };
                 if self.is_entry(&read) && matches!(value.kind, ast::ExprKind::None) {
                     self.remove_entry(target, value.span, span);
                     return Vec::new();
@@ -411,6 +416,10 @@ impl<'a> Body<'_, 'a> {
                 self.not_a_place(whole, how, "something behind `?.`");
                 None
             }
+            ExprKind::Closure(..) => {
+                self.not_a_place(whole, how, "a function");
+                None
+            }
             _ => {
                 self.not_a_place(whole, how, "the result of an expression");
                 None
@@ -433,6 +442,62 @@ impl<'a> Body<'_, 'a> {
             .note("only a `var`, a `state` or a part of one can change"),
         };
         self.report(diagnostic);
+    }
+
+    /// Whether code can give a cell another value, which is reported if it can't.
+    fn is_state(&mut self, cell: CellId, whole: Span, how: Use) -> bool {
+        let Some(comp) = self.comp() else {
+            return false;
+        };
+        let of = &self.c.program.comps[comp].cells[cell];
+        let (name, ty) = (of.name, of.ty);
+        match self.cell_change(cell) {
+            Some((_, Change::Assigned)) => return true,
+            Some((_, Change::Property)) => {
+                let shown = self.show(ty);
+                self.report(
+                    Diagnostic::error(
+                        "component.assign_property",
+                        whole,
+                        format!("`{name}` is a property, which only the parent changes"),
+                    )
+                    .note(format!(
+                        "tell the parent with an event, such as `event change({name}: {shown})`, or keep a value of your own in a `state`"
+                    )),
+                );
+                return false;
+            }
+            _ => {}
+        }
+        let what = match self.c.program.comps[comp].cells[cell].kind {
+            CellKind::Service(service, _) => {
+                let service = self.c.program.services[service].name;
+                self.report(
+                    Diagnostic::error(
+                        "state.not_owner",
+                        whole,
+                        format!("only the service `{service}` changes its values"),
+                    )
+                    .note(format!(
+                        "add a function to `{service}` that does it, and call that"
+                    )),
+                );
+                return false;
+            }
+            CellKind::Computed(_) => "a computed value",
+            CellKind::Async { .. } | CellKind::LastValue(_) => {
+                "the result of an `async computed`, which only a new run changes"
+            }
+            CellKind::Context(_) => {
+                "a context, which only a `provide` around the component changes"
+            }
+            CellKind::Item => "a copy of the item",
+            CellKind::Bound | CellKind::SlotParam => "a name for a value",
+            CellKind::Let(_) => "a `let`, which keeps its value",
+            _ => "a fact, which the program can't change",
+        };
+        self.not_a_place(whole, how, what);
+        false
     }
 
     fn map_entry(&mut self, span: Span, whole: Span, how: Use) {

@@ -21,11 +21,23 @@ pub(super) const WORDS: &[(&str, &str)] = &[
     ("Checkbox", "tick toggle boolean"),
     ("Code", "monospace pre snippet"),
     ("Column", "vertical vstack stack flex div below"),
-    ("Combobox", "autocomplete typeahead suggestions dropdown searchable select"),
-    ("CommandPalette", "launcher spotlight quick open keyboard search"),
+    (
+        "Combobox",
+        "autocomplete typeahead suggestions dropdown searchable select",
+    ),
+    (
+        "CommandPalette",
+        "launcher spotlight quick open keyboard search",
+    ),
     ("DateField", "datepicker date picker input"),
-    ("Dialog", "modal popup alert confirm confirmation prompt window overlay"),
-    ("Disclosure", "accordion collapse expand collapsible details summary"),
+    (
+        "Dialog",
+        "modal popup alert confirm confirmation prompt window overlay",
+    ),
+    (
+        "Disclosure",
+        "accordion collapse expand collapsible details summary",
+    ),
     ("Divider", "separator hr rule line"),
     ("Donut", "pie ring chart"),
     ("DropZone", "upload file drag drop"),

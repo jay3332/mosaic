@@ -1,0 +1,286 @@
+//! What every front does with the program: opening windows, input, frames, time and results that arrive, always in the same order.
+
+use mosaic_scene::{Frame, Input, Scene, Size, System};
+#[cfg(any(feature = "desktop", target_family = "wasm"))]
+use mosaic_scene::{DropItem, Str};
+
+use crate::abi::{self, Surroundings};
+use crate::core::{
+    mos_end, mos_settle, mos_surroundings_set, mos_wake, mos_wake_at,
+    mos_window_open, turn,
+};
+use crate::host::Program;
+use crate::ops::{self, Answer, Arrival};
+use crate::runtime::{Window, at_work, with};
+
+/// Layouts of one frame that may make the program do something. A program that needs more never comes to an end.
+const ROUNDS: u32 = 100;
+
+/// The clock of the platform has come this far. It never goes back.
+pub(crate) fn pass_time(now: f64) {
+    with(|rt| {
+        if now > rt.time {
+            rt.time = now;
+        }
+        rt.epoch = None;
+    });
+}
+
+/// The keys and habits of the system.
+const SYSTEM: System = if cfg!(target_vendor = "apple") {
+    System::Apple
+} else if cfg!(windows) {
+    System::Windows
+} else {
+    System::Other
+};
+
+/// The language is written from right to left.
+pub(crate) fn is_rtl(language: &str) -> bool {
+    let first = language.split(['-', '_', '.']).next().unwrap_or("");
+    let rtl = [
+        "ar", "arc", "ckb", "dv", "fa", "ha", "he", "iw", "khw", "ks", "ku", "ps", "sd", "syr", "ug",
+        "ur", "yi",
+    ];
+    // Kurdish is only written with Arabic letters in some places, and Hausa hardly ever.
+    let latin = matches!(first, "ku" | "ha") && !language.contains("Arab");
+    rtl.iter().any(|other| other.eq_ignore_ascii_case(first)) && !latin
+}
+
+/// What the user wants from all programs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Appearance {
+    pub dark: bool,
+    pub reduced_motion: bool,
+    pub right_to_left: bool,
+}
+
+/// Opens a window of the app, whose content has this size. Gives its place in the list of windows.
+pub(crate) fn open(number: u16, mut scene: Scene, size: Input, appearance: Appearance) -> usize {
+    let Input::Resize {
+        size: content, ..
+    } = size
+    else {
+        unreachable!("a window opens with a size")
+    };
+    scene.set_system(SYSTEM);
+    let window = with(|rt| {
+        let around = Surroundings {
+            window_width: content.width.into(),
+            window_height: content.height.into(),
+            dark: appearance.dark,
+            reduced_motion: appearance.reduced_motion,
+            right_to_left: appearance.right_to_left,
+            theme: rt.theme_for(appearance.dark),
+        };
+        let root = scene.root();
+        rt.windows.push(Window::new(scene, around));
+        let place = rt.windows.len() - 1;
+        rt.windows[place].root = rt.nodes.add(place as u16, root, 0);
+        rt.show_around(place);
+        place
+    });
+    at_work(window, |scene| scene.input(size, &mut Program { window }));
+    let (root, around) = with(|rt| (rt.windows[window].root, rt.windows[window].around));
+    // SAFETY: the program has this window, and nothing of it runs.
+    let frame = unsafe { mos_window_open(number.into(), root, &raw const around) };
+    with(|rt| rt.windows[window].frame = frame);
+    settle();
+    window
+}
+
+/// Ends a turn, and does what it has left for the library.
+fn settle() {
+    // SAFETY: the function of the program that began the turn has returned.
+    unsafe { mos_settle() };
+    crate::host::turn_is_over();
+}
+
+impl crate::runtime::Runtime {
+    /// Tells the scene of a window what is around it.
+    pub(crate) fn show_around(&mut self, window: usize) {
+        let window = &mut self.windows[window];
+        let around = window.around;
+        if let Some((scene, known)) = window.both() {
+            scene.set_reduced_motion(around.reduced_motion);
+            scene.set_rtl(around.right_to_left);
+            self.sheet.use_theme(around.theme, known, scene);
+        }
+    }
+}
+
+/// Tells the program that something around a window is different, which is a turn.
+fn tell_around(frame: *mut abi::Frame, around: &Surroundings) {
+    // SAFETY: the window is open, and nothing of the program runs.
+    unsafe { mos_surroundings_set(frame, around) };
+    settle();
+}
+
+/// The user wants something else from all programs. Each window has a turn.
+pub(crate) fn appearance(new: Appearance) {
+    for window in 0..with(|rt| rt.windows.len()) {
+        let theme = with(|rt| rt.theme_for(new.dark));
+        let changed = with(|rt| {
+            let this = &mut rt.windows[window];
+            let before = this.around;
+            this.around = Surroundings {
+                dark: new.dark,
+                reduced_motion: new.reduced_motion,
+                right_to_left: new.right_to_left,
+                theme,
+                ..before
+            };
+            if this.around == before || !this.is_open() {
+                return None;
+            }
+            let told = (this.frame, this.around);
+            rt.show_around(window);
+            rt.themes_changed();
+            Some(told)
+        });
+        if let Some((frame, around)) = changed {
+            tell_around(frame, &around);
+        }
+    }
+}
+
+/// Something happened to a window. False if nothing in it had a use for it.
+pub(crate) fn input(window: usize, input: Input) -> bool {
+    if !is_open(window) {
+        return false;
+    }
+    if let Input::Resize { size, .. } = &input {
+        let size: Size = *size;
+        let changed = with(|rt| {
+            let this = &mut rt.windows[window];
+            let before = this.around;
+            this.around.window_width = size.width.into();
+            this.around.window_height = size.height.into();
+            (this.around != before).then_some((this.frame, this.around))
+        });
+        if let Some((frame, around)) = changed {
+            tell_around(frame, &around);
+        }
+    }
+    let used = at_work(window, |scene| scene.input(input, &mut Program { window }));
+    with(|rt| rt.tidy());
+    used
+}
+
+/// Makes the next picture of a window.
+pub(crate) fn frame(window: usize, now: f64) -> Frame {
+    pass_time(now);
+    let now = with(|rt| rt.time);
+    // What these start waits for the next frame, and that of another window at the same time isn't the next one.
+    let waiting = with(|rt| {
+        let all = std::mem::take(&mut rt.ops.frames);
+        let (due, rest) = all.into_iter().partition(|(_, since)| *since < now);
+        rt.ops.frames = rest;
+        let due: Vec<_> = due;
+        due
+    });
+    for (ticket, since) in waiting {
+        ops::finish(ticket, &Answer::Frame(now - since));
+    }
+    timers();
+    with(|rt| {
+        rt.rounds = 0;
+        rt.goes_on = false;
+        rt.tidy();
+    });
+    let frame = at_work(window, |scene| scene.frame(now, &mut Program { window }));
+    let is_endless = with(|rt| {
+        let goes_on = rt.goes_on || frame.next.is_some_and(|next| next <= now);
+        rt.rounds >= ROUNDS && goes_on
+    });
+    if is_endless {
+        crate::stop::stop(
+            "turn.endless",
+            "what the program does after a layout leads to another layout, without an end",
+        );
+    }
+    frame
+}
+
+/// Runs what waits for a time that has come, each in a turn.
+pub(crate) fn timers() {
+    let now = with(|rt| rt.time);
+    // SAFETY: nothing of the program runs.
+    if unsafe { mos_wake_at() } <= now {
+        unsafe { mos_wake(now) };
+        crate::host::turn_is_over();
+    }
+}
+
+/// Gives the program what has arrived from other threads, each in a turn.
+pub(crate) fn arrivals() {
+    for arrival in ops::arrivals() {
+        match arrival {
+            Arrival::Answer(ticket, answer) => ops::finish(ticket, &answer),
+            Arrival::Picture(number, pixels) => crate::images::came(number, pixels),
+            #[cfg(any(feature = "desktop", target_family = "wasm"))]
+            Arrival::Drop(position, files, text) => {
+                let mut items: Vec<_> = files.iter().map(ops::dropped_file).collect();
+                let text = text.map(|text| DropItem::Text(Str::new(&text)));
+                items.extend(text);
+                input(0, Input::Drop { position, items });
+            }
+        }
+    }
+}
+
+/// Whether the program waits for the next picture.
+pub(crate) fn waits_for_frame() -> bool {
+    with(|rt| !rt.ops.frames.is_empty())
+}
+
+/// When the first timer of the program is due: `None` for never.
+pub(crate) fn timer_at() -> Option<f64> {
+    // SAFETY: only looks.
+    let timer = unsafe { mos_wake_at() };
+    timer.is_finite().then_some(timer)
+}
+
+/// When something has to happen without input: `None` for never.
+pub(crate) fn wake_at() -> Option<f64> {
+    if waits_for_frame() || ops::has_arrivals() {
+        return Some(with(|rt| rt.time));
+    }
+    timer_at()
+}
+
+/// Whether a window is still there.
+pub(crate) fn is_open(window: usize) -> bool {
+    with(|rt| rt.windows.get(window).is_some_and(Window::is_open))
+}
+
+/// The end of the program: all windows, from the last to the first, and then the services.
+pub(crate) fn end() {
+    // SAFETY: nothing of the program runs, and it isn't called any more.
+    unsafe { mos_end() };
+    with(|rt| {
+        for window in &mut rt.windows {
+            window.frame = std::ptr::null_mut();
+        }
+    });
+}
+
+/// The windows of the app. The first one opens at the start.
+pub(crate) fn app_windows(app: &'static abi::App) -> &'static [abi::Window] {
+    // SAFETY: the program has as many as it says.
+    unsafe { abi::slice(app.windows, usize::from(app.window_count)) }
+}
+
+/// Tells whether turns happened since the last time.
+pub(crate) struct Turns(u32);
+
+impl Turns {
+    pub fn new() -> Self {
+        Self(turn())
+    }
+
+    pub fn have_passed(&mut self) -> bool {
+        let now = turn();
+        std::mem::replace(&mut self.0, now) != now
+    }
+}

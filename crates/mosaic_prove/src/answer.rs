@@ -113,10 +113,27 @@ pub enum Fact {
     Named(String, Shown),
     /// A comparison, with both sides, and whether it holds.
     Compared(BinaryOp, Shown, Shown, bool),
+    /// `v.inside(w)`, `v.overlaps(w)`, `v.handles(click)`: the view, the question, what it is asked about, and whether it is so.
+    Related(Shown, String, Vec<Shown>, bool),
+    /// `v.inside(w)` isn't so: the views, the edge of `w` over which `v` sticks out most, and by how many px.
+    SticksOut(Rc<str>, Rc<str>, Side, f64),
     /// Another condition, and whether it holds.
     Is(bool),
     /// The code of the statement stops here.
     Stops(String),
+}
+
+/// An edge of a view.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Side {
+    /// Where reading starts: left, except in languages that are written from right to left.
+    Start,
+    /// The other one.
+    End,
+    /// Above.
+    Top,
+    /// Below.
+    Bottom,
 }
 
 /// A value of an example.
@@ -140,6 +157,10 @@ pub enum Shown {
     Parts(Vec<Shown>),
     /// A list.
     List(Vec<Shown>),
+    /// A state of a component: the values of its cells.
+    State(Vec<Input>),
+    /// A turn: the state before, what brings it about, such as `click button "Pay"`, and the state after.
+    Turn(Vec<Input>, String, Vec<Input>),
 }
 
 /// Why something couldn't be decided.
@@ -228,7 +249,7 @@ pub fn symbol(op: BinaryOp) -> &'static str {
     }
 }
 
-fn span_json(span: Span) -> Json {
+pub(crate) fn span_json(span: Span) -> Json {
     obj! { "file" => span.file.0, "start" => span.start, "end" => span.end }
 }
 
@@ -276,14 +297,40 @@ impl Part {
                 "right" => b.to_json(),
                 "holds" => *holds,
             },
+            Fact::Related(of, name, args, holds) => obj! {
+                "span" => span,
+                "of" => of.to_json(),
+                "relation" => name.as_str(),
+                "arguments" => args.iter().map(Shown::to_json).collect::<Vec<_>>(),
+                "holds" => *holds,
+            },
+            Fact::SticksOut(view, around, side, by) => obj! {
+                "span" => span,
+                "view" => &**view,
+                "sticks_out_of" => &**around,
+                "at" => side.name(),
+                "by" => *by,
+            },
             Fact::Is(holds) => obj! { "span" => span, "holds" => *holds },
             Fact::Stops(why) => obj! { "span" => span, "stops" => why.as_str() },
         }
     }
 }
 
+impl Side {
+    /// `start`, `end`, `top` or `bottom`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::End => "end",
+            Self::Top => "top",
+            Self::Bottom => "bottom",
+        }
+    }
+}
+
 impl Reason {
-    fn to_json(&self) -> Json {
+    pub(crate) fn to_json(&self) -> Json {
         let (kind, what) = match &self.why {
             Why::Loose(what) => ("loose", Json::from(what.as_str())),
             Why::Outside(what) => ("outside", what.as_str().into()),
@@ -317,8 +364,17 @@ impl Shown {
             Self::Case(name, parts) if parts.is_empty() => format!(".{name}").into(),
             Self::Case(name, parts) => obj! { name => all(parts) },
             Self::Parts(parts) | Self::List(parts) => all(parts),
+            Self::State(cells) => cells_json(cells),
+            Self::Turn(from, by, to) => {
+                obj! { "from" => cells_json(from), "by" => by.as_str(), "to" => cells_json(to) }
+            }
         }
     }
+}
+
+fn cells_json(cells: &[Input]) -> Json {
+    let cells = cells.iter();
+    Json::Obj(cells.map(|cell| (cell.path.clone(), cell.value.to_json())).collect())
 }
 
 impl fmt::Display for Shown {
@@ -358,6 +414,18 @@ impl fmt::Display for Shown {
                 all(f, items)?;
                 f.write_char(']')
             }
+            Self::State(cells) => {
+                f.write_char('{')?;
+                for (i, cell) in cells.iter().enumerate() {
+                    let comma = if i > 0 { ", " } else { "" };
+                    write!(f, "{comma}{}: {}", cell.path, cell.value)?;
+                }
+                f.write_char('}')
+            }
+            Self::Turn(from, by, to) => {
+                let [from, to] = [from, to].map(|cells| Self::State(cells.clone()));
+                write!(f, "{by} from {from} to {to}")
+            }
         }
     }
 }
@@ -388,6 +456,14 @@ impl fmt::Display for Fact {
             Self::Named(name, value) => write!(f, "{name} is {value}"),
             Self::Compared(op, a, b, holds) => {
                 write!(f, "{a} {} {b} is {holds}", symbol(*op))
+            }
+            Self::Related(of, name, args, holds) => {
+                write!(f, "{of}.{name}")?;
+                write!(f, "{} is {holds}", Shown::Parts(args.clone()))
+            }
+            Self::SticksOut(view, around, side, by) => {
+                let side = side.name();
+                write!(f, "{view} sticks out of {around} by {by}px at the {side}")
             }
             Self::Is(holds) => write!(f, "{holds}"),
             Self::Stops(why) => write!(f, "stops: {why}"),

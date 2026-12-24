@@ -541,7 +541,10 @@ impl<'a> Checker<'a> {
         for head in structs.chain(enums).collect::<Vec<_>>() {
             let (ty, ast_name) = match head {
                 Head::Struct(id) => (self.struct_type(id), self.structs[id].ast.name),
-                Head::Enum(id) => (self.enum_type(id), self.enums[id].ast.name),
+                Head::Enum(id) => match self.enums[id].ast {
+                    Some(ast) => (self.enum_type(id), ast.name),
+                    None => continue,
+                },
                 _ => continue,
             };
             if reported.contains(&ty) || self.is_finite(ty, &mut Vec::new(), &mut finite) {
@@ -605,11 +608,12 @@ impl<'a> Checker<'a> {
             Ty::Enum(id, args) => {
                 let ast = self.enums[id].ast;
                 let mut cases = Vec::new();
-                for (i, case) in ast.cases.iter().enumerate() {
+                for i in 0..self.program.enums[id].cases.len() {
                     let payload = &self.program.enums[id].cases[i].payload;
                     let parts: Vec<TyId> = payload.iter().map(|(_, ty)| *ty).collect();
                     let parts = self.subst_all(&parts, &args, None);
-                    let spans = case.payload.iter().map(|(_, ty)| Some(ty.span));
+                    let written = ast.map_or(&[][..], |ast| &ast.cases[i].payload);
+                    let spans = (0..parts.len()).map(|i| written.get(i).map(|(_, ty)| ty.span));
                     cases.push(parts.into_iter().zip(spans).collect());
                 }
                 if cases.is_empty() {

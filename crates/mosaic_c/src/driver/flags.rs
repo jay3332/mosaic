@@ -1,0 +1,174 @@
+//! What is asked of compilers and linkers. See the table in `docs/design/native.md`.
+
+use std::path::Path;
+
+use mosaic_ir::Optimize;
+
+use super::compiler::{Compiler, Kind};
+use crate::context::Options;
+use crate::target::{Arch, System};
+
+fn texts(all: &[&str]) -> Vec<String> {
+    all.iter().map(|text| (*text).to_owned()).collect()
+}
+
+impl Compiler {
+    /// Whether the linker can see all of the program at once.
+    fn can_link_whole(&self) -> bool {
+        match self.kind {
+            Kind::Gcc | Kind::Msvc => true,
+            Kind::Clang => self.has_lld || matches!(self.target.system, System::MacOs | System::Ios { .. }),
+            // Its linker for Windows and macOS can't.
+            Kind::Zig => matches!(self.target.system, System::Linux { .. } | System::Wasm),
+        }
+    }
+
+    fn is_whole(&self, options: &Options) -> bool {
+        !options.develop && !options.sanitize && matches!(options.optimize, Optimize::Speed | Optimize::Size) && self.can_link_whole()
+    }
+
+    /// For every file. `core` is the folder with the headers.
+    pub(super) fn flags(&self, options: &Options, core: &Path) -> Vec<String> {
+        let include = core.join("include").to_string_lossy().into_owned();
+        let mut flags;
+        if self.is_msvc() {
+            flags = texts(&["/nologo", "/std:c11", "/utf-8", "/fp:precise", "/Gy", "/Gw", "/W3"]);
+            flags.push(format!("/I{include}"));
+            flags.push(match (options.develop, options.optimize) {
+                (true, _) => "/Od".into(),
+                (_, Optimize::Size | Optimize::Memory) => "/O1".into(),
+                _ => "/O2".to_owned(),
+            });
+            if self.is_whole(options) {
+                flags.push("/GL".into());
+            }
+        } else {
+            flags = texts(&["-std=c11", "-ffp-contract=off", "-fno-math-errno", "-fno-trapping-math", "-Wall", "-Wextra"]);
+            flags.push(format!("-I{include}"));
+            let level = match (options.develop, options.optimize) {
+                _ if options.sanitize => "-O1",
+                (true, _) => "-O0",
+                (_, Optimize::Balanced) => "-O2",
+                (_, Optimize::Speed) => "-O3",
+                (_, Optimize::Size) if self.kind == Kind::Gcc && self.gcc_version() < 12 => "-Os",
+                (_, Optimize::Size) => "-Oz",
+                (_, Optimize::Memory) => "-Os",
+            };
+            flags.push(level.into());
+            if options.develop || options.sanitize {
+                flags.push("-g".into());
+            }
+            if !options.develop {
+                flags.extend(texts(&["-ffunction-sections", "-fdata-sections"]));
+            }
+            if options.sanitize {
+                flags.extend(texts(&["-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-fno-omit-frame-pointer"]));
+            } else if self.kind == Kind::Zig {
+                // It turns some of them on by itself.
+                flags.push("-fno-sanitize=all".into());
+            }
+            if self.is_whole(options) {
+                flags.push("-flto".into());
+            }
+            if matches!(self.target.system, System::Linux { .. } | System::Android) {
+                flags.push("-fPIE".into());
+            }
+        }
+        let define = if self.is_msvc() { "/D" } else { "-D" };
+        if options.develop {
+            flags.push(format!("{define}MOS_DEVELOP"));
+        }
+        if options.check_core {
+            flags.push(format!("{define}MOS_COUNT_BLOCKS"));
+        }
+        flags
+    }
+
+    /// For the files of the core alone.
+    pub(super) fn core_flags(&self, options: &Options) -> Vec<String> {
+        // Nobody looks into it while writing a program, so it is always fast.
+        if options.develop && !options.sanitize { texts(if self.is_msvc() { &["/O2"] } else { &["-O2", "-g0"] }) } else { Vec::new() }
+    }
+
+    fn gcc_version(&self) -> u32 {
+        // `gcc (Ubuntu 13.3.0-6ubuntu2) 13.3.0`
+        let first = self.version.lines().next().unwrap_or("");
+        first.rsplit(' ').next().and_then(|v| v.split('.').next()).and_then(|v| v.parse().ok()).unwrap_or(0)
+    }
+
+    pub(super) fn compile_to(&self, object: &Path) -> Vec<String> {
+        let object = object.to_string_lossy();
+        if self.is_msvc() { vec!["/c".into(), format!("/Fo{object}")] } else { vec!["-c".into(), "-o".into(), object.into_owned()] }
+    }
+
+    /// Asks which headers a file includes.
+    pub(super) fn dependencies(&self, to: &Path) -> Vec<String> {
+        if self.is_msvc() { Vec::new() } else { vec!["-MD".into(), "-MF".into(), to.to_string_lossy().into_owned()] }
+    }
+
+    pub(super) fn object_suffix(&self) -> &'static str {
+        if self.is_msvc() { "obj" } else { "o" }
+    }
+
+    pub(super) fn link_library(&self, name: &str) -> String {
+        if self.is_msvc() { format!("{name}.lib") } else { format!("-l{name}") }
+    }
+
+    pub(super) fn link_to(&self, program: &Path) -> Vec<String> {
+        let program = program.to_string_lossy();
+        if self.is_msvc() { vec![format!("/Fe{program}")] } else { vec!["-o".into(), program.into_owned()] }
+    }
+
+    /// For the linker, which is called through the compiler.
+    pub(super) fn link_flags(&self, options: &Options) -> Vec<String> {
+        if self.is_msvc() {
+            return texts(if options.develop { &["/nologo"] } else { &["/nologo", "/link", "/OPT:REF", "/OPT:ICF"] });
+        }
+        let mut flags = Vec::new();
+        if options.sanitize {
+            flags.push("-fsanitize=address,undefined".into());
+        }
+        if self.kind == Kind::Zig && !options.sanitize {
+            flags.push("-fno-sanitize=all".into());
+        }
+        let is_whole = self.is_whole(options);
+        if is_whole {
+            let level = match options.optimize {
+                Optimize::Speed => "-O3",
+                _ if self.kind == Kind::Gcc && self.gcc_version() < 12 => "-Os",
+                _ => "-Oz",
+            };
+            flags.extend(["-flto".to_owned(), level.to_owned()]);
+            if self.kind == Kind::Clang && self.has_lld {
+                flags.push("-fuse-ld=lld".into());
+            }
+        }
+        if options.develop {
+            return flags;
+        }
+        match self.target.system {
+            System::MacOs | System::Ios { .. } => flags.push("-Wl,-dead_strip,-S,-x".into()),
+            System::Wasm => flags.extend(texts(&["-Wl,--stack-first", "-Wl,--gc-sections", "-s"])),
+            _ => {
+                flags.push("-Wl,--gc-sections".into());
+                if !options.sanitize {
+                    flags.push("-s".into());
+                }
+                if is_whole && options.optimize == Optimize::Size && self.kind == Kind::Clang && self.has_lld {
+                    flags.push("-Wl,--icf=all".into());
+                }
+                if matches!(self.target.system, System::Linux { .. } | System::Android) {
+                    flags.push("-pie".into());
+                }
+                if self.target.system == (System::Windows { gnu: true }) {
+                    flags.push("-static".into());
+                }
+            }
+        }
+        if self.target.arch == Arch::Arm64 && self.target.system == System::Android {
+            // Newer phones have larger pages.
+            flags.push("-Wl,-z,max-page-size=16384".into());
+        }
+        flags
+    }
+}

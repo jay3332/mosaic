@@ -14,9 +14,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "spec" / "model"))
 
-from turns import ROUNDS, All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, Slot, Use  # noqa: E402
+from turns import All, Call, Comp, For, If, Impl, Load, Machine, Node, Provide, Slot, Use  # noqa: E402
 
 DEEPEST = 2
+
+
+class TooLong(Exception):
+    """The model needs minutes for some programs that go on and on without time passing."""
 
 
 class Model(Machine):
@@ -28,42 +32,14 @@ class Model(Machine):
     def find(self, frame, name):
         return frame.inst.width if name == "width" else super().find(frame, name)
 
-    # In some details the model isn't exact about what the text of chapter 14 says.
+    def uses_size(self, comp):
+        return getattr(comp, "is_sized", False)
 
-    def measured(self):
-        """Only instances that use their size have one."""
-        return [x for x in super().measured() if getattr(x.comp, "is_sized", False)]
-
-    def update(self, x):
-        """Things that are made on the way are not gone through."""
-        if x in self.services or x in self.windows:
-            self.there = set(self.all_in_order(x))
-        if x in self.there:
-            super().update(x)
-
-    def frame_is_needed(self):
-        """Also if what is new looks like what was there before."""
-        new = any(n not in self.appeared for w in self.windows for n in self.all_nodes(w))
-        return super().frame_is_needed() or new and not self.stopped
-
-    def frame(self, time=None):
-        """It ends after 100 rounds, not 101."""
-        assert time is None
-        for x in self.measured():
-            x.sized = False
-        rounds = 0
-        while not self.stopped:
-            self.layout()
-            cause = self.give_sizes if self.resized() else self.mount if self.fresh else None
-            if not cause:
-                self.painted = self.picture()
-                self.appeared.update(n for w in self.windows for n in self.all_nodes(w))
-                return
-            if rounds == ROUNDS:
-                self.stop("turn.endless")
-                return
-            self.turn(cause)
-            rounds += 1
+    def turn(self, cause):
+        self.turns = getattr(self, "turns", 0) + 1
+        if self.turns > 3000:
+            raise TooLong
+        super().turn(cause)
 
 
 # Expressions: ("n", 3), ("cell", "a"), ("sum", "a", "b", 1). Conditions: ("more", "a", 1).
@@ -523,7 +499,6 @@ class Maker:
 
     def log(self):
         m = Model({"shared": self.shared})
-        m.appeared = set()
         m.open(Comp("App", view=[Use(self.top.model(), {"p": 0})]), provide={"clock": m.clock.impl()})
         m.run()
 
@@ -584,7 +559,11 @@ def main():
     most = int(sys.argv[3]) if len(sys.argv) > 3 else 10**9
     for seed in range(first, first + count):
         made = Maker(seed)
-        log = "\n".join(made.log())
+        try:
+            log = "\n".join(made.log())
+        except TooLong:
+            print(f"{seed} takes too long", file=sys.stderr)
+            continue
         text = f"=== {seed}\n{made.source()}\n/* log\n{log}\n*/"
         if len(text) < most:
             print(text)

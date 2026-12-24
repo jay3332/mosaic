@@ -168,5 +168,6 @@ func a(m: Map<string, int>) -> List<string> {
 func b(p: (int, string)) -> string { let (n, s) = p; return s.repeated(n) }
 func c(p: (int, string)) -> int { let (n, s, x) = p; return n }
 >> type.mismatch 3:39 `"$name $count"`: this is a `string`, and a `List<string>` is expected
->>   fix (likely): make a list with this one item: 3:39 `"$name $count"` -> `["$name $count"]`
+>>   note: `append` adds all items of another list
+>>   fix (certain): add one item with `push`: 3:32 `append` -> `push`
 >> match.pattern_type 7:39 `(n, s, x)`: this pattern has 3 parts, and the value is a `(int, string)`

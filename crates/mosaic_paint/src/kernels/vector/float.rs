@@ -2,7 +2,7 @@
 
 use super::{Simd, splat4};
 use crate::kernels::scalar::{self, ATAN, ATAN_TINY};
-use crate::kernels::{BoxPlan, Ramp, Texture};
+use crate::kernels::{Ramp, Texture};
 
 /// Counts the lanes: 0, 1, 2 and so on.
 #[inline(always)]
@@ -211,76 +211,6 @@ pub(in crate::kernels) fn bilinear<S: Simd>(
         },
         |i| scalar::bilinear(&mut dst[i..], tex, [u, v], step)
     );
-}
-
-#[inline(always)]
-pub(in crate::kernels) fn blur_lines<S: Simd>(
-    s: S,
-    line: &[u32],
-    dst: &mut [u32],
-    stride: usize,
-    n: usize,
-    plan: &BoxPlan,
-) {
-    let lines = S::PX / 4;
-    let [d0, d1, d2] = plan.sizes;
-    let zero = s.splat(0);
-    let mut first = [zero; BoxPlan::MAX];
-    let mut second = [zero; BoxPlan::MAX];
-    let (mut a, mut b, mut c) = (zero, zero, zero);
-    let (mut i1, mut i2) = (0, 0);
-    let (scale, half) = (s.splat_f(plan.scale), s.splat_f(0.5));
-    let delay = plan.delay();
-    let count = n + delay;
-    assert!(line.len() >= count * lines);
-    assert!(n == 0 || dst.len() >= (n - 1) * stride + lines);
-    let (p, q) = (dst.as_mut_ptr(), line.as_ptr());
-    for i in 0..count {
-        // SAFETY: `i < count`, checked against the length of `line` above.
-        let enter = unsafe { s.load_channels(q.add(i * lines)) };
-        a = s.add32(a, enter);
-        if i >= d0 {
-            // SAFETY: an earlier position than the one just read.
-            a = s.sub32(a, unsafe { s.load_channels(q.add((i - d0) * lines)) });
-        }
-        b = s.sub32(s.add32(b, a), first[i1]);
-        c = s.sub32(s.add32(c, b), second[i2]);
-        first[i1] = a;
-        second[i2] = b;
-        i1 = if i1 + 1 == d1 { 0 } else { i1 + 1 };
-        i2 = if i2 + 1 == d2 { 0 } else { i2 + 1 };
-        if i >= delay {
-            let v = s.to_int(s.add_f(s.mul_f(s.to_float(c), scale), half));
-            // SAFETY: `i - delay < n`, checked against the length of `dst` above.
-            unsafe { s.store_channels(p.add((i - delay) * stride), v) };
-        }
-    }
-}
-
-#[inline(always)]
-pub(in crate::kernels) fn weigh_lines<S: Simd>(
-    s: S,
-    line: &[u32],
-    dst: &mut [u32],
-    stride: usize,
-    n: usize,
-    weights: &[f32],
-) {
-    let lines = S::PX / 4;
-    assert!(line.len() >= (n + weights.len()).saturating_sub(1) * lines);
-    assert!(n == 0 || dst.len() >= (n - 1) * stride + lines);
-    let (p, q) = (dst.as_mut_ptr(), line.as_ptr());
-    for i in 0..n {
-        let mut sum = s.splat_f(0.0);
-        for (k, &w) in weights.iter().enumerate() {
-            // SAFETY: `i + k < n + weights.len() - 1`, checked against the length of `line` above.
-            let v = unsafe { s.load_channels(q.add((i + k) * lines)) };
-            sum = s.add_f(sum, s.mul_f(s.to_float(v), s.splat_f(w)));
-        }
-        let v = s.min_f(s.add_f(sum, s.splat_f(0.5)), s.splat_f(255.0));
-        // SAFETY: `i < n`, checked against the length of `dst` above.
-        unsafe { s.store_channels(p.add(i * stride), s.to_int(v)) };
-    }
 }
 
 #[inline(always)]

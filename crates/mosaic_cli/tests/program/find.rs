@@ -1,0 +1,94 @@
+//! `docs`, `icons`, `explain`, `outline` and `doctor`.
+
+use mosaic_base::json::Json;
+
+use crate::common::{Folder, MANIFEST};
+
+#[test]
+fn documentation_with_and_without_a_package() {
+    let folder = Folder::new(&[]);
+    let page = folder.run(&["docs", "Button"]).ended(0);
+    assert!(
+        page.starts_with("component Button\nDoes something when pressed."),
+        "{page}"
+    );
+    assert!(page.contains("\n  on click()\n"), "{page}");
+    let found = folder.run(&["docs", "pick", "a", "date"]).ended(0);
+    assert!(
+        found.lines().take(3).any(|line| line.contains("DateField")),
+        "{found}"
+    );
+    let json = folder.run(&["docs", "--json", "Button"]).json(0);
+    assert_eq!(json.at("ok").and_then(Json::as_bool), Some(true));
+    let text = folder.run(&["docs", "qwrtzpsdf"]).ended(2);
+    assert!(text.starts_with("error: nothing"), "{text}");
+
+    // The package that is open is searched too, also when it has mistakes.
+    folder.write("mosaic.toml", MANIFEST);
+    folder.write(
+        "src/a.mos",
+        "/// Shows a walrus.\nexport component Sea { Text(1 +) }\n",
+    );
+    let found = folder.run(&["docs", "walrus"]).ended(0);
+    assert!(found.contains("Sea"), "{found}");
+}
+
+#[test]
+fn icons_and_codes() {
+    let folder = Folder::new(&[]);
+    let icons = folder.run(&["icons", "delete"]).ended(0);
+    assert!(
+        icons
+            .lines()
+            .take(3)
+            .any(|line| line.starts_with(".trash ")),
+        "{icons}"
+    );
+    let text = folder.run(&["explain", "type.mismatch"]).ended(0);
+    assert!(
+        text.contains("The value has another type than expected"),
+        "{text}"
+    );
+    let text = folder.run(&["explain", "type.mismach"]).ended(2);
+    assert!(text.contains("type.mismatch"), "{text}");
+}
+
+#[test]
+fn outline_of_a_package_and_a_file() {
+    let folder = Folder::package(
+        "/// All of it.\nexport component App {\n  property size: px = 4px\n  event close()\n  Text(\"\")\n}\n",
+    );
+    folder.write(
+        "src/other.mos",
+        "export func double(of: int) -> int = of * 2\n",
+    );
+    let text = folder.run(&["outline"]).ended(0);
+    for part in [
+        "src/main.mos",
+        "component App",
+        "size: px = 4px",
+        "close()",
+        "func double(of: int) -> int",
+    ] {
+        assert!(text.contains(part), "{part} is missing in\n{text}");
+    }
+    assert!(!text.contains("of * 2"), "{text}");
+    let text = folder.run(&["outline", "src/other.mos"]).ended(0);
+    assert!(text.contains("double") && !text.contains("App"), "{text}");
+}
+
+#[test]
+fn doctor_always_answers() {
+    let folder = Folder::new(&[]);
+    // Also when nothing at all is installed.
+    let output = folder
+        .command(&["doctor"])
+        .env("PATH", "")
+        .output()
+        .unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert!(text.contains("web") && text.contains("android"), "{text}");
+    let json = folder.run(&["doctor", "--json"]).json(0);
+    assert_eq!(json.at("ok").and_then(Json::as_bool), Some(true));
+}

@@ -88,7 +88,11 @@ impl<'p> Printer<'p> {
                 self.name(def.name);
                 self.type_params(&def.params);
                 self.put(" ");
-                let all: Vec<_> = fields.iter().map(Ok).chain(def.members.iter().map(Err)).collect();
+                let all: Vec<_> = fields
+                    .iter()
+                    .map(Ok)
+                    .chain(def.members.iter().map(Err))
+                    .collect();
                 self.put("{");
                 self.depth += 1;
                 for one in all {
@@ -147,7 +151,9 @@ impl<'p> Printer<'p> {
             self.put(": ");
             self.ty(&func.result);
             self.put(" = ");
-            let Some(Body::Expr(e)) = &func.body else { panic!("a computed value is one expression") };
+            let Some(Body::Expr(e)) = &func.body else {
+                panic!("a computed value is one expression")
+            };
             self.expr(e, 0);
             return;
         }

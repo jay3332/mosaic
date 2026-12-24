@@ -122,7 +122,7 @@ export const parked = t => {
 /** The time as timers see it. Tests put other functions in. */
 export const clock = {
   _now: () => performance.now(),
-  _date: () => Date.now(),
+  _date: () => Date.now(),   //?TIME
   _set: (f, ms) => setTimeout(f, ms),
   _clear: id => clearTimeout(id),
 };
@@ -164,11 +164,14 @@ export const fire = () => {
 export function* sleep(ms) {
   yield t => after(ms, () => resume(t), now._clock ??= clock._now());
 }
-/** `clock.frame`: the time since the frame that is on the screen. */
+/** `clock.frame`: the time from now to the next frame. The turn after it is at the time of that frame. */
 export function* frame() {
-  const before = document.timeline.currentTime;
-  return yield wait(done => {
-    const id = requestAnimationFrame(time => done(time - before));
+  const from = now._clock ??= clock._now();
+  return yield t => {
+    const id = requestAnimationFrame(time => turn(() => {
+      now._clock = time;
+      resume(t, Math.max(time - from, 0));
+    }));
     return () => cancelAnimationFrame(id);
-  });
+  };
 }

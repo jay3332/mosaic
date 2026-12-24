@@ -1,0 +1,71 @@
+// What the code of tests needs.
+import { stop } from './stop.js';
+import { randomFrom } from './service.js';
+import { resume, start } from './task.js';
+import { child, kill, top, turn } from './tree.js';
+
+/** Runs a test from the list `tests`, outside of all turns, until its end. What it started is gone then. A program that has stopped can't run another one. */
+export const runTest = async test => {
+  const o = child(top), steps = test(o);
+  if (steps?.next) {
+    const t = start(o, steps);
+    turn(idle);
+    await new Promise(done => t._over ? done() : t._then.push(done));
+  }
+  kill(o);
+};
+/** `expect` isn't true. Of a comparison, both sides are shown. */
+export const fails = (...sides) => stop('test.expect', "this isn't true" + (sides.length ? `: the left side is ${sides[0]}, the right side is ${sides[1]}` : ''));
+/** Text as it is written in a program. */
+export const showText = text => '"' + text.replace(/["\\\p{C}\p{Z}]/gu, c => c === ' ' ? c : c === '"' || c === '\\' ? '\\' + c
+  : { '\0': '\\0', '\t': '\\t', '\n': '\\n', '\r': '\\r' }[c] ?? `\\u{${c.codePointAt().toString(16)}}`) + '"';
+/** The items of a collection, until there is enough to see. */
+export const showAll = (open, items, show, close) => {
+  let text = open, i = 0;
+  for (const item of items) {
+    if (i++) text += ', ';
+    if (text.length > 2000) {
+      text += '…';
+      break;
+    }
+    text += show(item);
+  }
+  return text + close;
+};
+
+// `TestClock`, whose time moves only by `advance`. `at` is the moment at which it starts, and `o` its instance.
+export const testTime = (o, at) => o._moved ?? at;
+/** Waits until `ms` have passed, and gives `value`. */
+export function* testSleep(o, at, ms, value) {
+  return yield t => {
+    const timers = o._timers ||= [], timer = [testTime(o, at) + (ms > 0 ? ms : 0), t, value];
+    let i = timers.length;
+    while (i && timers[i - 1][0] > timer[0]) i--;
+    timers.splice(i, 0, timer);
+    return () => {
+      i = timers.indexOf(timer);
+      if (i >= 0) timers.splice(i, 1);
+    };
+  };
+}
+/** Lets time pass. What waits for a moment on the way goes on in a turn of its own. */
+export const advance = (o, at, ms) => {
+  turn(idle);
+  const end = testTime(o, at) + (ms > 0 ? ms : 0), timers = o._timers ||= [];
+  for (let moments = 0; timers.length && timers[0][0] <= end;) {
+    const now = testTime(o, at), next = Math.max(timers[0][0], now);
+    if (next > now) moments = 0;
+    else if (++moments > 10000) stop('turn.endless', 'things that wait for no time come again and again');
+    o._moved = next;
+    // Those that come while these go on have to wait for the next round.
+    for (const timer of timers.filter(([due]) => due <= next)) if (timers.includes(timer)) {
+      timers.splice(timers.indexOf(timer), 1);
+      turn(resume, timer[1], timer[2]);
+    }
+  }
+  o._moved = end;
+  turn(idle);
+};
+export const idle = () => {};
+/** `random.float` of a `TestRandom`. */
+export const testFloat = (o, seed) => (o._random ||= randomFrom(seed))();

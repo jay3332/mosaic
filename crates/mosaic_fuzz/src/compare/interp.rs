@@ -25,14 +25,21 @@ impl Platform for World {
         0.5
     }
     fn start(&mut self, _: OperationId, request: Request) -> Result<(), Trap> {
-        Err(Trap::new(Code::TestOutside, format!("{request:?} can't be done here")))
+        Err(Trap::new(
+            Code::TestOutside,
+            format!("{request:?} can't be done here"),
+        ))
     }
     fn stored(&mut self, key: &str) -> Option<Str> {
-        self.storage.iter().find(|(k, _)| k == key).map(|(_, value)| value.clone())
+        self.storage
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, value)| value.clone())
     }
     fn store(&mut self, key: &str, value: Option<&Str>) {
         self.storage.retain(|(k, _)| k != key);
-        self.storage.extend(value.map(|value| (key.to_string(), value.clone())));
+        self.storage
+            .extend(value.map(|value| (key.to_string(), value.clone())));
     }
     fn copy_text(&mut self, _: &str) {}
     fn name(&self) -> &str {
@@ -53,15 +60,24 @@ pub struct Interpreter {
 }
 
 impl Interpreter {
-    /// Runs the test of a program that is checked already and whose code is in this file. Without one, it calls the function that
-    /// does everything.
+    /// Runs the test of a program that is checked already and whose code is in this file. Without
+    /// one, it calls the function that does everything.
     pub fn run_program(program: &Rc<Program>, file: FileId, job: &Job) -> Outcome {
         let printed = Rc::default();
-        let world = World { printed: Rc::clone(&printed), storage: Vec::new() };
-        let options = Options { step_limit: Some(50_000_000), ..Options::default() };
+        let world = World {
+            printed: Rc::clone(&printed),
+            storage: Vec::new(),
+        };
+        let options = Options {
+            step_limit: Some(50_000_000),
+            ..Options::default()
+        };
         let test = program.tests.iter().position(|t| t.span.file == file);
         let main = job.main.as_ref().and_then(|main| {
-            program.funcs.iter().position(|f| f.span.file == file && f.name.as_str() == main)
+            program
+                .funcs
+                .iter()
+                .position(|f| f.span.file == file && f.name.as_str() == main)
         });
         let run = || {
             let mut runtime = Runtime::new(Rc::clone(program), Box::new(world), options);
@@ -78,9 +94,14 @@ impl Interpreter {
             }
         };
         // Other programs that were checked together with this one shouldn't suffer from its panic.
-        let end = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|panic| Ending::Broken(panicked(&*panic).kind));
+        let end = catch_unwind(AssertUnwindSafe(run))
+            .unwrap_or_else(|panic| Ending::Broken(panicked(&*panic).kind));
         let lines = std::mem::take(&mut *printed.borrow_mut());
-        Outcome { lines, trees: Vec::new(), end }
+        Outcome {
+            lines,
+            trees: Vec::new(),
+            end,
+        }
     }
 }
 
@@ -94,7 +115,11 @@ impl Backend for Interpreter {
             Ok(accepted) => Self::run_program(&accepted.program, accepted.file, job),
             Err(finding) => {
                 let end = Ending::Broken(format!("{}\n{}", finding.kind, finding.detail));
-                Outcome { lines: Vec::new(), trees: Vec::new(), end }
+                Outcome {
+                    lines: Vec::new(),
+                    trees: Vec::new(),
+                    end,
+                }
             }
         }
     }

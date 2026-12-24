@@ -2,6 +2,7 @@
 import * as m from 'mosaic';
 import { dice, same, stops, test } from './check.js';
 import { program as begin } from './page.js';
+import { reserved } from '../names.js';
 
 const { top, turn, mark, child, template, spot, choose, each, eachKeyed, view, viewWith, show, refresh, placeNodes, put, start, watch, load, kill, gone, mount, follow, provide, serve, service, changed, watchSize } = m;
 let log = [];
@@ -525,4 +526,12 @@ test('keyed items that a handler changes in place', () => {
     return o;
   });
   taken(), turn(change, 1, 'x'), same([text(), taken()], ['r1:t r2:t,x r3:t ', [2]]), turn(change, 1, 'y'), same([text(), taken()], ['r1:t r2:t,x,y r3:t ', [2]]);
+});
+test('short names for properties are none that elements, lists, sets and maps have', () => {
+  const found = new Set;
+  for (const name of Object.getOwnPropertyNames(window)) {
+    const { prototype: p } = typeof window[name] === 'function' ? window[name] : {};
+    if (p && [Node, Array, Set, Map].some(c => p === c.prototype || p instanceof c)) Object.getOwnPropertyNames(p).filter(n => n.length < 3).forEach(n => found.add(n));
+  }
+  same([...found].filter(n => !reserved.includes(n)), []), same(found.size > 20, true);
 });

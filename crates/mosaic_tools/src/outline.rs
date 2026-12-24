@@ -46,7 +46,8 @@ pub fn outline(workspace: &Workspace, only: Option<FileId>) -> Outline<'_> {
         .map(|file| file_outline(sources, file, &workspace.project().parsed(file).module))
         .filter(|file| !file.declarations.is_empty() || file.tests > 0);
     let others = workspace.loaded().packages.iter().skip(1);
-    let version = |version: &Option<_>| version.map(|v: mosaic_check::package::Version| v.to_string());
+    let version =
+        |version: &Option<_>| version.map(|v: mosaic_check::package::Version| v.to_string());
     Outline {
         sources,
         name: workspace.name(),
@@ -64,7 +65,12 @@ fn file_outline(sources: &SourceMap, file: FileId, module: &Module) -> FileOutli
         file,
         docs: first_sentence(module.docs.as_deref().unwrap_or_default()),
         declarations: declarations(sources, file, module),
-        tests: module.items.iter().map(|item| &item.kind).filter(is_test).count(),
+        tests: module
+            .items
+            .iter()
+            .map(|item| &item.kind)
+            .filter(is_test)
+            .count(),
     }
 }
 
@@ -132,7 +138,12 @@ pub(crate) fn head(declaration: &Declaration, style: Style) -> String {
     match name {
         Some(at) => {
             let end = at + declaration.name.len();
-            format!("{}{}{}", &head[..at], style.name(&head[at..end]), &head[end..])
+            format!(
+                "{}{}{}",
+                &head[..at],
+                style.name(&head[at..end]),
+                &head[end..]
+            )
         }
         None => printable(head).into_owned(),
     }
@@ -147,7 +158,10 @@ impl Answer for Outline<'_> {
         }
         out.push_str(&format!(", {}\n", count(self.files.len(), "file")));
         if !self.dependencies.is_empty() {
-            let names = self.dependencies.iter().map(|(name, v)| format!("{name} {v}"));
+            let names = self
+                .dependencies
+                .iter()
+                .map(|(name, v)| format!("{name} {v}"));
             out.push_str(&format!("uses {}\n", names.collect::<Vec<_>>().join(", ")));
         }
         for file in &self.files {
@@ -190,7 +204,8 @@ impl Answer for Outline<'_> {
             answer
         });
         let dependencies = self.dependencies.iter();
-        let dependencies = dependencies.map(|(n, v)| obj! { "name" => n.as_str(), "version" => v.as_str() });
+        let dependencies =
+            dependencies.map(|(n, v)| obj! { "name" => n.as_str(), "version" => v.as_str() });
         obj! {
             "ok" => true,
             "name" => self.name.as_str(),
@@ -209,8 +224,14 @@ mod tests {
     #[test]
     fn a_small_package() {
         let folder = TestFolder::new(&[
-            ("mosaic.toml", "name = \"small\"\nversion = \"1.2.3\"\n[dependencies]\nother = { path = \"other\" }\n"),
-            ("other/mosaic.toml", "name = \"other\"\nversion = \"0.1.0\"\n"),
+            (
+                "mosaic.toml",
+                "name = \"small\"\nversion = \"1.2.3\"\n[dependencies]\nother = { path = \"other\" }\n",
+            ),
+            (
+                "other/mosaic.toml",
+                "name = \"other\"\nversion = \"0.1.0\"\n",
+            ),
             ("other/src/x.mos", "export const x = 1\n"),
             ("src/empty.mos", "// nothing\n"),
             (
@@ -240,7 +261,11 @@ uses other 0.1.0
             )
         );
         let json = outline.json();
-        assert_eq!(json.at("files.0.declarations.0.parts.0.name").and_then(Json::as_str), Some("name"));
+        assert_eq!(
+            json.at("files.0.declarations.0.parts.0.name")
+                .and_then(Json::as_str),
+            Some("name")
+        );
     }
 
     #[test]
@@ -252,8 +277,15 @@ uses other 0.1.0
             let text = outline.text(Style::default());
             assert!(text.contains("component"), "{text}");
             // It saves reading the files.
-            let whole: usize = workspace.files().map(|f| workspace.sources().file(f).text.len()).sum();
-            assert!(text.len() * 3 < whole, "{example}: {} of {whole}\n{text}", text.len());
+            let whole: usize = workspace
+                .files()
+                .map(|f| workspace.sources().file(f).text.len())
+                .sum();
+            assert!(
+                text.len() * 3 < whole,
+                "{example}: {} of {whole}\n{text}",
+                text.len()
+            );
         }
     }
 }

@@ -1,0 +1,207 @@
+//! Every command, described as data. To add one, write its function and its entry here; help, completions and suggestions
+//! for misspelled words follow.
+
+mod about;
+mod check;
+mod package;
+
+use crate::arguments::{Argument, Command, Opt, Value};
+use crate::complete;
+
+/// All commands, in the order in which somebody meets them.
+pub const COMMANDS: &[Command] = &[
+    Command {
+        name: "new",
+        about: "Makes a package to start from",
+        details: "The package gets the name of the folder. `app` is for windows and the web, `site` has pages with addresses, \
+                  `terminal` runs in a terminal, and `library` is for components that others use.",
+        arguments: &[Argument {
+            name: "folder",
+            about: "Where it goes. The folder has to be new or empty",
+            value: Value::Folder,
+            needed: true,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "template",
+            letter: Some('t'),
+            about: "What to start from. Without it, an app",
+            value: Some(Value::Choice(mosaic_tools::new::NAMES)),
+        }],
+        example: "mosaic new garden --template app",
+        run: package::new,
+    },
+    Command {
+        name: "check",
+        about: "Reports problems, with fixes",
+        details: "Checks all of a package, with what it depends on. For a file of a package, its problems come first.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[
+            Opt {
+                name: "watch",
+                letter: Some('w'),
+                about: "Checks again whenever a file changes. With `--json`, each answer is one line",
+                value: None,
+            },
+            Opt {
+                name: "limit",
+                letter: None,
+                about: "How many problems to show, or `all`. Without it, 50",
+                value: Some(Value::Word("number", || {
+                    vec![("all".into(), String::new())]
+                })),
+            },
+        ],
+        example: "mosaic check examples/mail --watch",
+        run: check::check,
+    },
+    Command {
+        name: "fix",
+        about: "Makes every fix that is certain",
+        details: "Checks and fixes until nothing is left that has a certain fix. Files that others changed in the meantime are left \
+                  alone, and so are packages from repositories. A file that could be parsed can be parsed afterwards.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "all",
+            letter: Some('a'),
+            about: "Also makes fixes that are only likely. Look at the changes afterwards",
+            value: None,
+        }],
+        example: "mosaic fix",
+        run: check::fix,
+    },
+    Command {
+        name: "fmt",
+        about: "Formats files",
+        details: "There is one form for everybody and nothing to configure. A file with mistakes in how it is written is left alone.",
+        arguments: &[Argument {
+            name: "path",
+            about: "Files and folders, or `-` for standard input. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: true,
+        }],
+        options: &[Opt {
+            name: "check",
+            letter: None,
+            about: "Changes nothing, and reports what isn't formatted",
+            value: None,
+        }],
+        example: "mosaic fmt src",
+        run: package::fmt,
+    },
+    Command {
+        name: "outline",
+        about: "Shows what a package has, in as few words as possible",
+        details: "Components with their properties and events, services, types, functions and tokens of themes.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package or a file. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[],
+        example: "mosaic outline examples/mail",
+        run: about::outline,
+    },
+    Command {
+        name: "docs",
+        about: "Finds and shows documentation of the library and the package",
+        details: "A name shows everything about it: `Button`, `List.sorted`, `color.accent`. Other words find what they describe. \
+                  `tokens` lists the tokens of the theme, and nothing gives all names.",
+        arguments: &[Argument {
+            name: "words",
+            about: "A name, or what it should do",
+            value: Value::Word("words", complete::names),
+            needed: false,
+            many: true,
+        }],
+        options: &[],
+        example: "mosaic docs pick a date",
+        run: about::docs,
+    },
+    Command {
+        name: "icons",
+        about: "Finds icons by meaning",
+        details: "In a program, the icon `trash` is written `Icon(.trash)`.",
+        arguments: &[Argument {
+            name: "words",
+            about: "What the icon shows or means",
+            value: Value::Word("words", Vec::new),
+            needed: true,
+            many: true,
+        }],
+        options: &[],
+        example: "mosaic icons delete",
+        run: about::icons,
+    },
+    Command {
+        name: "explain",
+        about: "Says what a code in a message means, with a wrong and a right example",
+        details: "The first part of a code lists all codes with it, and nothing lists all there are.",
+        arguments: &[Argument {
+            name: "code",
+            about: "Such as `type.mismatch`, or the first part of it",
+            value: Value::Word("code", complete::codes),
+            needed: false,
+            many: false,
+        }],
+        options: &[],
+        example: "mosaic explain type.mismatch",
+        run: about::explain,
+    },
+    Command {
+        name: "doctor",
+        about: "Shows what is installed that Mosaic can use, and how to get what is missing",
+        details: "",
+        arguments: &[],
+        options: &[],
+        example: "mosaic doctor",
+        run: about::doctor,
+    },
+    Command {
+        name: "completions",
+        about: "Prints a script that completes commands in a shell",
+        details: "For bash, add this to `~/.bashrc`: `source <(mosaic completions bash)`\n\n\
+                  For zsh, add this to `~/.zshrc`, below `compinit`: `source <(mosaic completions zsh)`\n\n\
+                  For fish, run this once: `mosaic completions fish > ~/.config/fish/completions/mosaic.fish`",
+        arguments: &[Argument {
+            name: "shell",
+            about: "`bash`, `zsh` or `fish`",
+            value: Value::Choice(complete::SHELLS),
+            needed: true,
+            many: false,
+        }],
+        options: &[],
+        example: "mosaic completions bash",
+        run: complete::script,
+    },
+    Command {
+        name: "help",
+        about: "Shows all commands, or how one is used",
+        details: "",
+        arguments: &[Argument {
+            name: "command",
+            about: "The command to show",
+            value: Value::Word("command", complete::commands),
+            needed: false,
+            many: false,
+        }],
+        options: &[],
+        example: "mosaic help check",
+        run: about::help,
+    },
+];

@@ -6,20 +6,23 @@ use mosaic_abi::{
     Align, Anchor, EventId, Interaction, Justify, LineStyle, NodeKind, PropId, TextAlign,
 };
 use mosaic_scene::{
-    Cap, Font, ImageRef, Input, Paint, Path, Picture, Point, Rect, Size, Stroke, Value,
+    Cap, Font, ImageRef, Input, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect, Size, Stroke, Value,
 };
 
-use super::kit::{DARK, Look, View, boxed, column, gradient, icon, px, row, string, text, view};
+use mosaic_tui::{Capabilities, Depth};
+
+use super::emulator::Abilities;
+use super::kit::{DARK, LIGHT, Look, View, boxed, column, gradient, icon, px, row, string, text, view};
+use super::picture::{DARK as DARK_COLORS, LIGHT as LIGHT_COLORS};
 use super::world::World;
 
 fn color(c: u32) -> Value {
     Value::Color(c)
 }
 
-#[test]
-fn controls() {
-    let look = DARK;
-    let page = look.window().pad(16.0, 16.0).gap(16.0).with([
+/// One of each control.
+fn form(look: &Look) -> View {
+    look.window().pad(16.0, 16.0).gap(16.0).with([
         row().gap(8.0).with([
             look.main_button("Save"),
             look.button("Cancel"),
@@ -49,12 +52,70 @@ fn controls() {
             text("A card").font(600),
             text("With something in it.").color(look.muted),
         ]),
-    ]);
-    let mut world = World::show(64, 38, &page);
+    ])
+}
+
+#[test]
+fn controls() {
+    let mut world = World::show(64, 38, &form(&DARK));
     let field = world.names["name"];
     world.scene.focus(Some(field), true);
     world.check();
     world.save("controls");
+}
+
+/// The same in terminals with fewer colors, and with light ones.
+#[test]
+fn other_colors() {
+    let cases = [
+        ("light", &LIGHT, Depth::True),
+        ("indexed", &DARK, Depth::Indexed),
+        ("light_indexed", &LIGHT, Depth::Indexed),
+        ("ansi", &DARK, Depth::Ansi),
+        ("light_ansi", &LIGHT, Depth::Ansi),
+        ("none", &DARK, Depth::None),
+    ];
+    for (name, look, depth) in cases {
+        let is_light = name.starts_with("light");
+        let mut world = World::with(64, 38, Abilities::default(), |c| Capabilities {
+            colors: depth,
+            foreground: if is_light { 0x2425_2aff } else { 0xd6d6_dcff },
+            background: if is_light { 0xfbfb_fcff } else { 0x1313_16ff },
+            ..c
+        });
+        world.add(&form(look));
+        world.check();
+        let field = world.names["name"];
+        world.scene.focus(Some(field), true);
+        world.check();
+        for _ in 0..5 {
+            world.key(NamedKey::Left);
+        }
+        let words = Modifiers {
+            shift: true,
+            control: true,
+            ..Modifiers::default()
+        };
+        world.input(Input::Key {
+            time: 0.0,
+            key: Key {
+                named: NamedKey::Left,
+                modifiers: words,
+                ..Key::default()
+            },
+        });
+        world.check();
+        let (x, y) = world.terminal.find("Ana").expect("the name");
+        // Blanks have no color of their own.
+        let behind = |c: usize| {
+            let pen = &world.terminal.cell(x + c, y).pen;
+            (pen.bg, pen.reverse)
+        };
+        let selected: Vec<usize> = (0..12).filter(|c| behind(*c) != behind(0)).collect();
+        assert_eq!(selected, [4, 5, 6], "{name}");
+        let palette = if is_light { &LIGHT_COLORS } else { &DARK_COLORS };
+        world.save_with(&format!("controls_{name}"), palette);
+    }
 }
 
 /// Everything that can have the focus shows it, in one way or another.

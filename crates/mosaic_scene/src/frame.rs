@@ -43,8 +43,13 @@ impl Scene {
         let mut told = Vec::new();
         let mut scrolls_told = false;
         let mut looks = 0;
+        let mut endless = false;
         for _ in 0..MOST_TURNS {
             self.arrange(host);
+            if !self.is_settled() && std::mem::replace(&mut endless, true) {
+                // Something changes back and forth, like a view that is wide only while it is narrow.
+                break;
+            }
             if self.tell_sizes(&mut told, host, now) {
                 continue;
             }
@@ -71,6 +76,9 @@ impl Scene {
         }
         for ix in told {
             self.nodes[ix].clear(Flags::TOLD);
+        }
+        if looks == MOST_LOOKS {
+            input::keep_states(self);
         }
         motion::after_layout(self);
         self.arrange(host);
@@ -332,7 +340,7 @@ impl Scene {
                     // What is inside goes by its width.
                     continue;
                 }
-                if self.sheets.stacks[node.stack as usize].asks.self_width {
+                if self.sheets.stack(node.stack).asks.self_width {
                     self.dirty(at, dirty::RULES);
                 }
                 work.extend_from_slice(self.nodes.children(at));

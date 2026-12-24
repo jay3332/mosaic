@@ -1,4 +1,7 @@
 //! What a library of controls has, written like the one in `std/ui`. Each has to fit into every window.
+//!
+//! A `Text` that wraps is as wide as its longest word, also with `fill: true`, so a link or a long name sticks out of a row. `min_width: 0px` lets
+//! such a word break. Some of the components here have it, and in the others `fits` is wrong.
 
 enum Tone { case neutral  case accent  case danger  case warning }
 struct Item { id: string  title: string  text: string  icon: IconData? = none  count: int }
@@ -37,7 +40,7 @@ component Field {
     if error != "" {
       Row(gap: space.xs, color: color.danger) {
         Box(size: 14px)
-        Text(error, font: font.caption, fill: true)
+        Text(error, font: font.caption, fill: true, min_width: 0px)
       }
     } else if hint != "" {
       Text(hint, font: font.caption, color: color.text_muted)
@@ -84,7 +87,7 @@ component Checkbox {
     Box(size: 18px, offset_y: 1px, align: .center) {
       if value { Box(size: 14px) }
     }
-    Column(fill: true) {
+    Column(fill: true, min_width: 0px) {
       Text(label, font: font.small)
       if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
     }
@@ -117,9 +120,10 @@ component Switch {
   }
   spec {
     given self.width in 320px..7680px
-    assert fits(self)  // proved
+    assert fits(self)  // refuted
     assert self.children[1].width == 40px  // proved
-    assert self.children[1].right == self.right  // proved
+    assert self.children[1].right == self.right  // refuted
+    assert self.children[1].right >= self.right  // proved
     assert self.height >= 24px  // proved
   }
 }
@@ -141,7 +145,7 @@ component Choices {
   }
   spec {
     given self.width in 320px..7680px
-    assert fits(self)  // proved
+    assert fits(self)  // refuted
     assert self.children.count == options.count + 1  // proved
     assert forall a, b in self.children where b.index == a.index + 1 { a.bottom + 8px <= b.top }  // proved
     assert forall c in self.controls { c.handles(click) }  // proved
@@ -200,6 +204,7 @@ component Select {
   }
   spec {
     given self.width in 320px..7680px
+    given window.width in 320px..7680px
     given window.height >= 480px
     assert fits(self)  // proved
     assert self.children[0].width == self.width - 48px  // proved
@@ -335,7 +340,8 @@ component Breadcrumbs {
   spec {
     given self.width in 320px..7680px
     given items.count <= 4
-    assert fits(self)  // proved
+    assert fits(self)  // refuted
+    assert forall t in self.texts { t.left >= 0px && t.height >= 20px }  // proved
   }
 }
 
@@ -351,7 +357,7 @@ component Tooltip {
     }
   }
   spec {
-    assert forall t in self.texts { t.right <= window.width }  // unknown
+    assert forall t in self.texts { t.right <= window.width }  // refuted
   }
 }
 
@@ -413,7 +419,7 @@ component Tabs {
     Row(role: .tab_list, label: label, gap: space.lg) {
       for option in options {
         Column(role: .tab, label: option, height: control.line, justify: .end, gap: 9px, on click => change(option)) {
-          Text(option, overflow: .clip, font: font.label)
+          Text(option, overflow: .clip, max_lines: 1, font: font.label)
           Box(height: 2px)
         }
       }
@@ -422,7 +428,30 @@ component Tabs {
   spec {
     given self.width in 320px..7680px
     assert fits(self)  // proved
-    assert self.height == 41px  // proved
+    assert self.height == 41px  // refuted
+    assert options.count == 0 || self.height == 41px  // proved
+  }
+}
+
+/// An option with a line break is too high for its tab.
+component HighTabs {
+  property label: string
+  property options: List<string>
+  property value: string
+  event change(value: string)
+  Scroll(axis: .horizontal, border_bottom: color.line) {
+    Row(role: .tab_list, label: label, gap: space.lg) {
+      for option in options {
+        Column(role: .tab, label: option, height: control.line, justify: .end, gap: 9px, on click => change(option)) {
+          Text(option, overflow: .clip, font: font.label)
+          Box(height: 2px)
+        }
+      }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // refuted
   }
 }
 
@@ -458,7 +487,7 @@ component Sidebar {
             for place in places { NavItem(text: place) }
           }
         }
-        Text(message, fill: true)
+        Text(message, fill: true, min_width: 0px)
       }
     } else {
       Column {
@@ -601,7 +630,7 @@ component Callout {
   }
   spec {
     given self.width in 320px..7680px
-    assert fits(self)  // proved
+    assert fits(self)  // refuted
     assert self.children[1].left == 46px  // proved
     assert self.height >= 52px  // proved
   }
@@ -620,7 +649,7 @@ component EmptyState {
   }
   spec {
     given self.width in 320px..7680px
-    assert fits(self)  // proved
+    assert fits(self)  // refuted
     assert forall v in self.children { v.left - 32px == self.width - 32px - v.right }  // proved
     assert self.children[0].top == 32px  // proved
   }

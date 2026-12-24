@@ -89,11 +89,28 @@ component Pair {
   }
 }
 
-/// A label that is always the same can still be wide in some font.
+/// How wide a label is depends on the font, but no font makes two letters as wide as 100 px.
 component Constant {
-  Row(width: 100px) { Text("OK", overflow: .clip) }
+  Column {
+    Row(width: 100px) { Text("OK", overflow: .clip) }
+    Row(width: 100px) { Text("Continue", overflow: .clip) }
+  }
+  spec {
+    assert self.texts[0].width >= self.texts[0].natural_width  // proved
+    assert self.texts[1].width >= self.texts[1].natural_width  // refuted
+    assert self.texts[1].width <= 100px  // proved
+  }
+}
+
+/// A number has a few digits.
+component Counted {
+  property count: int
+  Row(width: 100px) { Text("$count", overflow: .clip) }
+  spec {
+    given count in -9..99
+    assert self.texts[0].width >= self.texts[0].natural_width  // proved
+  }
   spec {
     assert self.texts[0].width >= self.texts[0].natural_width  // refuted
-    assert self.texts[0].width <= 100px  // proved
   }
 }

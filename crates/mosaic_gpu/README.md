@@ -17,8 +17,9 @@ Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics
 - A `Canvas` only writes down what to paint. Nearly everything is an instance of one rectangle, 48 bytes each, for one shader that computes rounded
   shapes, borders, gradients, clips and shadows. Numbers that don't fit are in a texture. So blending, textures and layers are the only reasons for
   another draw call, and a usual window takes one.
-- Paths, dashes and glyphs are masks that `mosaic_paint` computes once, with the same coverage as in software. They stay in an atlas until nothing has
-  used them for 120 frames. Large ones are cut up, so that what is empty or solid takes no room. The same path at another whole pixel is the same mask.
+- Paths, dashes, glyphs and the rare shapes whose corners are too large for them are masks that `mosaic_paint` computes once, with the same coverage as in
+  software. They stay in an atlas until nothing has used them for 120 frames. Large ones are cut up, so that what is empty or solid takes no room. The same
+  path at another whole pixel is the same mask.
 - Shadows of upright shapes are nine pieces of a small blurred mask. Images up to 128 pixels are in an atlas, larger ones have textures of their own; both
   are sent in the size in which they are seen, which is `mosaic_paint`'s own choice of a smaller version.
 - Layers go side by side into two textures, one for odd and one for even depths, all layers of a depth in one pass. A layer that doesn't need to be one is
@@ -106,8 +107,6 @@ The mean difference over the random pictures is 0.006 of 255. These differences 
 - A line exactly between two pixels may fall on the other one.
 - Corners of shapes hardly larger than a pixel differ by up to 25 of 255.
 - Blurs differ by up to 5 of 255, and by more where a strong one mixes very different colors: both renderers approximate it.
-- Corners whose radii don't fit are only right if they were made with `RRect::with_radii` or `uniform`, which make them fit.
-- Outlines longer than about a million pixels are turned a little by the software renderer if they are rotated, and not here.
 
 No real graphics processor has run this yet, only llvmpipe and SwiftShader. Look at one from every vendor first: gaps between neighboring shapes, text while it
 moves, resizing, sleep and wake (the context may be lost), two displays, and the energy it takes.

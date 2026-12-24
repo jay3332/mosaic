@@ -1,0 +1,192 @@
+//! What `mosaic docs` shows as the example of a component. Each one stands under a line with its name, or several names, and
+//! ends at the next empty line.
+
+struct Person {
+  name: string
+  age: int
+}
+
+component Gallery {
+  consume router
+  state people = [Person("Ana", 31), Person("Ben", 27)]
+  state name = ""
+  state guests = 2
+  state day: Date? = none
+  state city: string? = none
+  state tab = "Days"
+  state stars = 4
+  state page = 1
+  state chosen = "inbox"
+  state is_open = false
+  state is_asking = false
+  state is_searching = false
+
+  Column {
+    // Page
+    Page(
+      title: "Settings",
+      subtitle: "For this computer",
+      actions: Button(on click => name = "") { "Reset" },
+    ) { TextField(label: "Name", value: bind name) }
+
+    // SidebarLayout
+    SidebarLayout(title: "Studio", navigation: NavItem(text: "Projects", icon: .folder, to: "/")) {
+      Page(title: "Projects") { "No projects yet" }
+    }
+
+    // Code
+    Code("mosaic check")
+
+    // CardButton
+    CardButton(on click => router.push("/trips/1")) {
+      Heading("Lisbon", level: 3)
+      "Three days in May"
+    }
+
+    // Progress
+    Progress(label: "Upload", value: 40%)
+
+    // Chart
+    Chart(
+      label: "Visitors per day",
+      names: ["Mon", "Tue", "Wed"],
+      series: [Series(name: "This week", values: [120.0, 180.0, 150.0])],
+    )
+
+    // Field
+    Field(label: "Color", hint: "For the cover") {
+      Row(gap: space.sm) {
+        for hue in [20.0, 140.0, 260.0] {
+          Box(size: 24px, radius: radius.full, background: oklch(0.7, 0.15, hue))
+        }
+      }
+    }
+
+    // NumberField
+    NumberField(label: "Guests", value: bind guests, low: 1, high: 8)
+
+    // DateField
+    DateField(label: "Arrival", value: day, on change(value) => day = value)
+
+    // Combobox
+    Combobox(
+      label: "City",
+      options: ["Lisbon", "Oslo", "Rome"],
+      name: c => c,
+      value: city,
+      on change(c) => city = c,
+    )
+
+    // Tabs
+    Tabs(label: "Trip", options: ["Days", "Costs"], name: t => t, value: bind tab) {
+      if tab == "Days" { "Monday: the castle" } else { "Nothing spent yet" }
+    }
+
+    // RowList
+    RowList(items: people, key: p => p.name, row: p => ListRow(title: p.name, text: "${p.age} years"))
+
+    // ListRow
+    ListRow(title: "Ana", text: "Plays the cello", lead: Avatar(name: "Ana")) { Badge("New") }
+
+    // Table
+    Table(
+      label: "People",
+      rows: people,
+      key: p => p.name,
+      columns: [
+        TableColumn(title: "Name", text: p => p.name),
+        TableColumn(title: "Age", width: 80px, align: .end, text: p => "${p.age}"),
+      ],
+    )
+
+    // Tree
+    Tree(
+      label: "Folders",
+      items: [TreeItem("home", "Home", icon: .folder, children: [TreeItem("photos", "Photos")])],
+      open: ["home"],
+      selected: chosen,
+      on select(id) => chosen = id,
+    )
+
+    // Breadcrumbs
+    Breadcrumbs(items: [("Home", "/"), ("Trips", "/trips"), ("Lisbon", "/trips/1")])
+
+    // Pagination
+    Pagination(page: bind page, count: 12)
+
+    // Steps
+    Steps(titles: ["Address", "Payment", "Done"], current: 1)
+
+    // Rating
+    Rating(label: "Your rating", value: bind stars)
+
+    // DropZone
+    DropZone(text: "Pictures up to 10 MB", on files(items) => guests = items.count)
+
+    // Disclosure
+    Disclosure(title: "More about this trip") { "The train leaves at nine." }
+
+    // SplitPane
+    SplitPane(first: Text("Letters"), second: Text("The chosen letter"), size: 240px)
+
+    // Popover
+    Button(on click => is_open = !is_open) {
+      "Details"
+      if is_open {
+        Popover(on close => is_open = false) { "Three days, two people" }
+      }
+    }
+
+    // MenuButton, MenuItem, MenuLine
+    MenuButton(label: "More", icon: .ellipsis) {
+      MenuItem(text: "Rename", icon: .pencil, on click => is_asking = true)
+      MenuLine()
+      MenuItem(text: "Delete", icon: .trash, danger: true, on click => people = [])
+    }
+
+    // Menu
+    Button(on click => is_open = !is_open) {
+      "Sort"
+      if is_open {
+        Menu(on close => is_open = false) {
+          MenuItem(text: "By name", checked: true, on click => is_open = false)
+          MenuItem(text: "By date", on click => is_open = false)
+        }
+      }
+    }
+
+    // Dialog
+    if is_asking {
+      Dialog(
+        title: "Delete this trip?",
+        actions: Button(use Danger, on click => people = []) { "Delete" },
+        on close => is_asking = false,
+      ) { "It can't be brought back." }
+    }
+
+    // CommandPalette
+    if is_searching {
+      CommandPalette(
+        commands: [Command(title: "New trip", icon: .plus, keys: "⌘N", run: () => router.push("/new"))],
+        on close => is_searching = false,
+      )
+    }
+
+    // Span
+    Text {
+      "Leaves at "
+      Span("nine", font: font.body.bold)
+      ", not at ten."
+    }
+
+    // TextInput
+    TextInput(value: bind name, placeholder: "Search", label: "Search")
+
+    // Layer
+    if is_open {
+      Layer(anchor: .below, align: .start, gap: space.xs, on dismiss => is_open = false) {
+        Card { "Next to where it is written" }
+      }
+    }
+  }
+}

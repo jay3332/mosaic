@@ -1,0 +1,196 @@
+//! Services of Android, which are written in Java: `android/java/dev/mosaic/Services.java`, which has to be in the program's package. That of
+//! the shell starts the program, and this connects both with the C program.
+
+use std::ffi::{CString, c_char, c_int, c_void};
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+use jni::errors::{Result, ThrowRuntimeExAndDefault};
+use jni::objects::{JByteArray, JClass, JIntArray, JObject, JObjectArray, JString};
+use jni::refs::Global;
+use jni::{Env, EnvUnowned, JavaVM, jni_sig, jni_str};
+
+use super::http::{Call, Reply};
+use crate::ops::HttpProblem;
+
+unsafe extern "C" {
+    /// The one of the program, which calls `mos_main`.
+    fn main(argc: c_int, argv: *const *const c_char) -> c_int;
+}
+
+/// `dev.mosaic.Services`. Threads of the library couldn't find it: they don't know the classes of the program.
+static CLASS: OnceLock<Global<JClass<'static>>> = OnceLock::new();
+
+/// Called by the activity on the main thread.
+#[cfg(feature = "desktop")]
+#[unsafe(no_mangle)]
+extern "system" fn Java_dev_mosaic_MosaicActivity_main(env: *mut c_void, class: *mut c_void) {
+    fn start() {
+        let arguments = [std::ptr::null()];
+        // SAFETY: the program has this function, and it isn't running.
+        unsafe { main(0, arguments.as_ptr()) };
+    }
+    // SAFETY: the environment is the one of this call.
+    let mut own = unsafe { EnvUnowned::from_raw(env.cast()) };
+    own.with_env(|env| -> Result<()> {
+        if CLASS.get().is_none() {
+            let services = env.find_class(jni_str!("dev/mosaic/Services"))?;
+            env.call_static_method(&services, jni_str!("start"), jni_sig!(() -> void), &[])?;
+            let _ = CLASS.set(env.new_global_ref(services)?);
+        }
+        Ok(())
+    })
+    .resolve::<ThrowRuntimeExAndDefault>();
+    // SAFETY: the activity declares it as a static native method without arguments.
+    unsafe { mosaic_shell::android_start(env, class, start) }
+}
+
+/// Calls something in Java. What it throws ends in the log.
+fn java<R>(call: impl FnOnce(&mut Env, &JClass) -> Result<R>) -> Option<R> {
+    let class = CLASS.get()?;
+    let result = JavaVM::singleton()
+        .and_then(|vm| vm.attach_current_thread(|env| call(env, class)));
+    result
+        .inspect_err(|error| log(&format!("a service failed: {error}")))
+        .ok()
+}
+
+/// A line for developers.
+pub(crate) fn log(line: &str) {
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(priority: c_int, tag: *const c_char, text: *const c_char) -> c_int;
+    }
+    const INFO: c_int = 4;
+    let line = CString::new(line.replace('\0', "")).unwrap_or_default();
+    // SAFETY: both end with 0.
+    unsafe { __android_log_write(INFO, c"mosaic".as_ptr(), line.as_ptr()) };
+}
+
+pub(crate) fn files_folder() -> Option<PathBuf> {
+    java(|env, class| {
+        let path = env
+            .call_static_method(class, jni_str!("files"), jni_sig!(() -> JString), &[])?
+            .l()?;
+        let path = env.cast_local::<JString>(path)?;
+        Ok(path.try_to_string(env)?.into())
+    })
+}
+
+pub(crate) fn notify(_: &str, title: &str, text: &str) -> bool {
+    java(|env, class| {
+        let (title, text) = (env.new_string(title)?, env.new_string(text)?);
+        env.call_static_method(
+            class,
+            jni_str!("show"),
+            jni_sig!((title: JString, text: JString) -> jboolean),
+            &[(&title).into(), (&text).into()],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
+#[cfg(feature = "desktop")]
+pub(crate) fn share(title: &str, text: &str, url: &str) -> bool {
+    java(|env, class| {
+        let title = env.new_string(title)?;
+        let (text, url) = (env.new_string(text)?, env.new_string(url)?);
+        env.call_static_method(
+            class,
+            jni_str!("share"),
+            jni_sig!((title: JString, text: JString, url: JString) -> jboolean),
+            &[(&title).into(), (&text).into(), (&url).into()],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
+/// What Java has thrown, as a problem of a request.
+fn problem(env: &mut Env, class: &JClass) -> Result<HttpProblem> {
+    let Some(error) = env.exception_occurred() else {
+        return Ok(HttpProblem::Failed("Java isn't there".to_owned()));
+    };
+    env.exception_clear();
+    let kind = env
+        .call_static_method(
+            class,
+            jni_str!("kind"),
+            jni_sig!((error: java.lang.Throwable) -> jint),
+            &[(&error).into()],
+        )?
+        .i()?;
+    let text = env
+        .call_method(&error, jni_str!("toString"), jni_sig!(() -> JString), &[])?
+        .l()?;
+    let text = env.cast_local::<JString>(text)?.try_to_string(env)?;
+    Ok(match kind {
+        0 => HttpProblem::Offline,
+        1 => HttpProblem::Timeout,
+        _ => HttpProblem::Failed(text),
+    })
+}
+
+fn request<'a>(env: &mut Env<'a>, class: &JClass, call: &Call) -> Result<JObject<'a>> {
+    let url = env.new_string(&call.url)?;
+    let method = env.new_string(call.method)?;
+    let headers = env.new_object_array(
+        call.headers.len() as i32 * 2,
+        jni_str!("java/lang/String"),
+        JObject::null(),
+    )?;
+    let words = call.headers.iter().flat_map(|(name, value)| [name, value]);
+    for (at, word) in words.enumerate() {
+        let word = env.new_string(word)?;
+        headers.set_element(env, at, &word)?;
+        env.delete_local_ref(word);
+    }
+    let body = env.byte_array_from_slice(&call.body)?;
+    let timeout = call.timeout.clamp(1.0, 1e9) as i32;
+    env.call_static_method(
+        class,
+        jni_str!("send"),
+        jni_sig!((url: JString, method: JString, headers: [JString], body: [jbyte], timeout: jint) -> [java.lang.Object]),
+        &[
+            (&url).into(),
+            (&method).into(),
+            (&headers).into(),
+            (&body).into(),
+            timeout.into(),
+        ],
+    )?
+    .l()
+}
+
+fn read(env: &mut Env, answer: JObject) -> Result<Reply> {
+    let answer = env.cast_local::<JObjectArray<JObject>>(answer)?;
+    let status = answer.get_element(env, 0)?;
+    let status = env.cast_local::<JIntArray>(status)?;
+    let mut number = [0];
+    status.get_region(env, 0, &mut number)?;
+    let words = answer.get_element(env, 1)?;
+    let words = env.cast_local::<JObjectArray<JString>>(words)?;
+    let mut headers = Vec::new();
+    for at in 0..words.len(env)? / 2 {
+        let (name, value) = (words.get_element(env, at * 2)?, words.get_element(env, at * 2 + 1)?);
+        headers.push((name.try_to_string(env)?, value.try_to_string(env)?));
+        env.delete_local_ref(name);
+        env.delete_local_ref(value);
+    }
+    let body = answer.get_element(env, 2)?;
+    let body = env.cast_local::<JByteArray>(body)?;
+    Ok(Reply {
+        status: number[0],
+        headers,
+        body: env.convert_byte_array(body)?,
+    })
+}
+
+pub(super) fn send(call: &Call) -> std::result::Result<Reply, HttpProblem> {
+    let result = java(|env, class| match request(env, class, call) {
+        Ok(answer) => read(env, answer).map(Ok),
+        Err(_) => problem(env, class).map(Err),
+    });
+    result.unwrap_or_else(|| Err(HttpProblem::Failed("Java isn't there".to_owned())))
+}

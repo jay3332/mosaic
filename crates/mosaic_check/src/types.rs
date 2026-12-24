@@ -355,9 +355,15 @@ impl<'a> Checker<'a> {
                         ));
                     }
                     Def::Other(id) if self.others[id].is_view() => {
-                        diagnostic = diagnostic
-                            .note("components are used as values of the type `View`")
-                            .fix(FixStatus::Likely, "use `View`", name.span, "View");
+                        let text = &self.project.sources.file(name.span.file).text;
+                        let before = text[..name.span.start as usize].trim_end();
+                        diagnostic = if before.ends_with("extend") {
+                            diagnostic.note("only types can be extended; the functions of a component are among its members")
+                        } else {
+                            diagnostic
+                                .note("components are used as values of the type `View`")
+                                .fix(FixStatus::Likely, "use `View`", name.span, "View")
+                        };
                     }
                     _ => {}
                 }
@@ -383,6 +389,14 @@ impl<'a> Checker<'a> {
             self.index.refer(first.span, def);
         }
         for part in rest {
+            if let Def::Other(id) = entry.def
+                && self.is_event_type(id, part.name)
+                && let Some(events) = self.event_enum(id)
+            {
+                self.index.refer(part.span, self.enums[events].def);
+                entry.def = Def::Type(TypeDef::Enum(events));
+                continue;
+            }
             let Def::Module(inside) = entry.def else {
                 if entry.def == Def::Error {
                     return None;

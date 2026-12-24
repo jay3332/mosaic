@@ -34,11 +34,11 @@ fn pieces(points: &[(P, bool)], closed: bool, stroke: &Stroke, ends: P, out: &mu
     let mut points = points.to_vec();
     // A corner stays one if the line stands still there.
     points.dedup_by(|b, a| {
-        let same = a.0 == b.0;
+        let same = length(sub(a.0, b.0)) < 1e-9;
         a.1 |= same && b.1;
         same
     });
-    while closed && points.len() > 1 && points[0].0 == points[points.len() - 1].0 {
+    while closed && points.len() > 1 && length(sub(points[0].0, points[points.len() - 1].0)) < 1e-9 {
         points.pop();
     }
     let n = points.len();
@@ -103,6 +103,11 @@ fn pieces(points: &[(P, bool)], closed: bool, stroke: &Stroke, ends: P, out: &mu
             along(at, [-b[1], b[0]], out_by),
         );
         let join = if is_corner { stroke.join } else { Join::Round };
+        if !is_corner {
+            // A curve covers everything its perpendicular lines sweep over, also on the inner side.
+            let (p, q) = (along(at, sub(p, at), -1.0), along(at, sub(q, at), -1.0));
+            out.push(vec![at, p, q]);
+        }
         let limit = f64::from(stroke.miter_limit);
         // How far the point of a miter is from the corner, in halves of the width.
         let far = (2.0 / (1.0 + cos)).sqrt();

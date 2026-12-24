@@ -1,0 +1,200 @@
+//! Runs functions as C, for all tests of the generator.
+#![allow(dead_code, reason = "each test uses another part")]
+
+pub mod interp;
+pub mod show;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use mosaic_base::SourceMap;
+use mosaic_c::driver::{Build, Compiler};
+use mosaic_c::{File, Options, Target};
+use mosaic_ir::{FuncId, Optimize, Program};
+
+/// How a function ended.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum End {
+    /// With this value.
+    Value(String),
+    /// With a stop: its code, line and message.
+    Stop { code: String, line: u32, message: String },
+    /// The program broke.
+    Broken(String),
+}
+
+/// What a function did.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Ran {
+    pub printed: Vec<String>,
+    pub end: End,
+}
+
+impl Ran {
+    /// Without what implementations may say differently: the line of a stop, and its message unless the program wrote it.
+    pub fn comparable(self) -> Self {
+        match self.end {
+            End::Stop { code, message, .. } => {
+                let message = if code == "program.panic" { message } else { String::new() };
+                Self { end: End::Stop { code, line: 0, message }, ..self }
+            }
+            _ => self,
+        }
+    }
+}
+
+/// A compiler with flags.
+#[derive(Clone, Debug)]
+pub struct Way {
+    pub name: &'static str,
+    pub command: &'static str,
+    pub optimize: Optimize,
+    pub sanitize: bool,
+    pub develop: bool,
+}
+
+/// All ways that the tests go.
+pub const WAYS: &[Way] = &[
+    Way { name: "clang checked", command: "clang", optimize: Optimize::Balanced, sanitize: true, develop: false },
+    Way { name: "gcc checked", command: "gcc", optimize: Optimize::Balanced, sanitize: true, develop: false },
+    Way { name: "clang -O2", command: "clang", optimize: Optimize::Balanced, sanitize: false, develop: false },
+    Way { name: "gcc -O2", command: "gcc", optimize: Optimize::Balanced, sanitize: false, develop: false },
+    Way { name: "clang -Oz", command: "clang", optimize: Optimize::Size, sanitize: false, develop: false },
+    Way { name: "gcc -Oz", command: "gcc", optimize: Optimize::Size, sanitize: false, develop: false },
+    Way { name: "clang develop", command: "clang", optimize: Optimize::Balanced, sanitize: false, develop: true },
+];
+
+/// The ways that `MOSAIC_WAYS` names, such as `clang checked,gcc -O2`, or `count` of all.
+pub fn ways(count: usize) -> Vec<Way> {
+    match std::env::var("MOSAIC_WAYS") {
+        Ok(names) => WAYS.iter().filter(|way| names.split(',').any(|name| name == way.name)).cloned().collect(),
+        Err(_) => WAYS.iter().take(count).cloned().collect(),
+    }
+}
+
+/// A number from the environment, for longer runs.
+pub fn setting(name: &str, otherwise: usize) -> usize {
+    std::env::var(name).ok().and_then(|n| n.parse().ok()).unwrap_or(otherwise)
+}
+
+fn folder() -> PathBuf {
+    PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("mosaic_c")
+}
+
+/// The C files of functions without parameters.
+pub fn generate(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way) -> (Options, mosaic_c::Output) {
+    let target = Target::host();
+    let mut options = if way.develop { Options::develop(target) } else { Options::release(target, way.optimize) };
+    options.sanitize = way.sanitize;
+    options.check_core = true;
+    options.show_results = true;
+    options.exports = funcs.to_vec();
+    let output = mosaic_c::generate(program, sources, &options);
+    (options, output)
+}
+
+/// Runs functions without parameters. `Err` says why there is no program.
+pub fn run(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way) -> Result<Vec<Ran>, String> {
+    let (options, output) = generate(program, sources, funcs, way);
+    if let Some(problem) = output.problems.first() {
+        return Err(format!("{} problems, the first: {} at {:?}", output.problems.len(), problem.text, problem.span));
+    }
+    let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/tests/fake_scene.c");
+    let text = format!("#define FAKE_SCENE {:?}\n{}", fake.display().to_string(), include_str!("runner.c"));
+    let extra = [File { name: "runner.c".into(), text }];
+    let compiler = Compiler::at(way.command.split(' ').map(str::to_owned).collect(), options.target).ok_or("no such compiler")?;
+    let name = format!("{}_{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], "");
+    let path = folder().join("programs").join(name);
+    let build = Build { options: &options, output: &output, extra: &extra, link: &["-lm".to_owned()], cache: &folder().join("cache"), program: &path };
+    build.run_with(&compiler).map_err(|error| keep(&output, &error.to_string()))?;
+    let ran = run_program(&path, funcs.len());
+    if ran.iter().any(|r| matches!(r.end, End::Broken(_))) {
+        keep(&output, "");
+    }
+    _ = std::fs::remove_file(&path);
+    Ok(ran)
+}
+
+/// Keeps the C files of a failure, and says where.
+fn keep(output: &mosaic_c::Output, message: &str) -> String {
+    let to = folder().join("failed");
+    _ = std::fs::create_dir_all(&to);
+    for file in &output.files {
+        _ = std::fs::write(to.join(&file.name), &file.text);
+    }
+    let short: String = message.lines().take(40).collect::<Vec<_>>().join("\n");
+    format!("{short}\nThe files are in {}", to.display())
+}
+
+fn run_program(path: &Path, count: usize) -> Vec<Ran> {
+    let mut all = Vec::new();
+    while all.len() < count {
+        let done = Command::new(path)
+            .args([all.len().to_string(), count.to_string()])
+            // Leaks are counted by the program itself: after a stop, nothing is freed.
+            .env("ASAN_OPTIONS", "detect_leaks=0:allocator_may_return_null=1")
+            .env("UBSAN_OPTIONS", "print_stacktrace=1")
+            .output()
+            .expect("the program runs");
+        let mut text = done.stdout.as_slice();
+        let start = all.len();
+        while let Some(rest) = text.strip_prefix(b"=== ") {
+            text = after_line(rest).1;
+            let (ran, rest) = read(text);
+            text = rest;
+            match ran {
+                Some(ran) => all.push(ran),
+                None => {
+                    let errors = String::from_utf8_lossy(&done.stderr);
+                    let errors: String = errors.lines().take(30).collect::<Vec<_>>().join("\n");
+                    all.push(Ran { printed: Vec::new(), end: End::Broken(format!("{}\n{errors}", done.status)) });
+                    break;
+                }
+            }
+        }
+        assert!(all.len() > start, "the program says nothing: {} {}", done.status, String::from_utf8_lossy(&done.stderr));
+    }
+    all
+}
+
+fn after_line(text: &[u8]) -> (&[u8], &[u8]) {
+    let end = text.iter().position(|b| *b == b'\n').unwrap_or(text.len());
+    (&text[..end], text.get(end + 1..).unwrap_or(&[]))
+}
+
+/// Reads what one function did.
+fn read(mut text: &[u8]) -> (Option<Ran>, &[u8]) {
+    let mut printed = Vec::new();
+    loop {
+        let (line, rest) = after_line(text);
+        let word = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        // A text with its length in the line before.
+        let long = |line: &[u8]| {
+            let length: usize = word(&line[2..]).parse().unwrap_or(0);
+            (word(&rest[..length.min(rest.len())]), rest.get(length + 1..).unwrap_or(&[]))
+        };
+        match line.first() {
+            Some(b'>') => {
+                let (value, after) = long(line);
+                printed.push(value);
+                text = after;
+            }
+            Some(b'=') if line.starts_with(b"= ") => {
+                let (value, after) = long(line);
+                if let Some(rest) = after.strip_prefix(b"leak ") {
+                    let (count, after) = after_line(rest);
+                    return (Some(Ran { printed, end: End::Broken(format!("{} blocks were not freed, the value is {value}", word(count))) }), after);
+                }
+                return (Some(Ran { printed, end: End::Value(value) }), after);
+            }
+            Some(b'!') => {
+                let line = word(line);
+                let mut parts = line[2..].splitn(3, ' ').map(str::to_owned);
+                let (code, at, message) = (parts.next(), parts.next(), parts.next());
+                let line = at.and_then(|at| at.parse().ok()).unwrap_or(0);
+                return (Some(Ran { printed, end: End::Stop { code: code.unwrap_or_default(), line, message: message.unwrap_or_default() } }), rest);
+            }
+            _ => return (None, text),
+        }
+    }
+}

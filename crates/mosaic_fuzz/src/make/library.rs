@@ -2,15 +2,21 @@
 
 use std::rc::Rc;
 
-use super::{Gen, Trace};
 use super::expr::boxed;
+use super::{Gen, Trace};
 use crate::ast::*;
 use crate::value::Value;
 
 const COMPARE: [Op; 4] = [Op::Lt, Op::Le, Op::Gt, Op::Ge];
 
 impl Gen {
-    pub(super) fn lib_either(&mut self, on: Expr, names: [&'static str; 2], args: Vec<Expr>, ty: Type) -> Expr {
+    pub(super) fn lib_either(
+        &mut self,
+        on: Expr,
+        names: [&'static str; 2],
+        args: Vec<Expr>,
+        ty: Type,
+    ) -> Expr {
         let name = *self.rng.pick(&names);
         self.lib(on, name, args, ty)
     }
@@ -55,18 +61,28 @@ impl Gen {
                 let ty = self.matching_type(Self::is_equatable);
                 let mut a = self.fixed_of(&ty, d);
                 let b = self.expr(&ty, d);
-                // On its own, `Convert` has the type below, and the two still have one in common only for optionals.
-                let mut b = if matches!(super::own::own(&b), super::own::Own::Not) { self.keep(b) } else { b };
+                // On its own, `Convert` has the type below, and the two still have one in common
+                // only for optionals.
+                let mut b = if matches!(super::own::own(&b), super::own::Own::Not) {
+                    self.keep(b)
+                } else {
+                    b
+                };
                 if self.chance(30) {
                     std::mem::swap(&mut a, &mut b);
                 }
                 Expr::binary(*self.rng.pick(&[Op::Eq, Op::Ne]), a, b)
             }
             1 => {
-                let ty = self.matching_type(|g, t| g.is_comparable(t) && !matches!(t, Type::Float32));
+                let ty =
+                    self.matching_type(|g, t| g.is_comparable(t) && !matches!(t, Type::Float32));
                 let a = self.fixed_of(&ty, d);
                 let b = self.expr(&ty, d);
-                let b = if matches!(super::own::own(&b), super::own::Own::Not) { self.keep(b) } else { b };
+                let b = if matches!(super::own::own(&b), super::own::Own::Not) {
+                    self.keep(b)
+                } else {
+                    b
+                };
                 Expr::binary(*self.rng.pick(&COMPARE), a, b)
             }
             2 => {
@@ -76,7 +92,14 @@ impl Gen {
             3 => {
                 let (a, b) = (self.expr(&bool, d), self.expr(&bool, d));
                 let (a, b) = (boxed(a), boxed(b));
-                Expr::new(if self.chance(50) { Kind::Both(a, b) } else { Kind::Either(a, b) }, bool)
+                Expr::new(
+                    if self.chance(50) {
+                        Kind::Both(a, b)
+                    } else {
+                        Kind::Either(a, b)
+                    },
+                    bool,
+                )
             }
             4 => {
                 let (item, list) = self.any_list(d);
@@ -84,7 +107,12 @@ impl Gen {
                     return self.leaf(&bool);
                 }
                 let list = if self.chance(40) && has.keyed && self.is_hashable(&item) {
-                    self.static_call(Some(Type::Set(Rc::new(item.clone()))), "from", vec![list], Type::Set(Rc::new(item.clone())))
+                    self.static_call(
+                        Some(Type::Set(Rc::new(item.clone()))),
+                        "from",
+                        vec![list],
+                        Type::Set(Rc::new(item.clone())),
+                    )
                 } else {
                     list
                 };
@@ -93,13 +121,23 @@ impl Gen {
             }
             5 => {
                 let ty = self.matching_type(|g, t| {
-                    g.is_comparable(t) && !matches!(t, Type::Float32 | Type::Named(..) | Type::Bool | Type::Tuple(_))
+                    g.is_comparable(t)
+                        && !matches!(
+                            t,
+                            Type::Float32 | Type::Named(..) | Type::Bool | Type::Tuple(_)
+                        )
                 });
                 let x = self.fixed_of(&ty, d);
                 let (a, b) = (self.leaf(&ty), self.leaf(&ty));
                 let is_fine = |e: &Expr| !matches!(super::own::own(e), super::own::Own::Not);
-                let (a, b) = (if is_fine(&a) { a } else { self.keep(a) }, if is_fine(&b) { b } else { self.keep(b) });
-                Expr::new(Kind::Within(boxed(x), boxed(a), boxed(b), self.chance(60)), bool)
+                let (a, b) = (
+                    if is_fine(&a) { a } else { self.keep(a) },
+                    if is_fine(&b) { b } else { self.keep(b) },
+                );
+                Expr::new(
+                    Kind::Within(boxed(x), boxed(a), boxed(b), self.chance(60)),
+                    bool,
+                )
             }
             6 => {
                 let ty = self.near_type(2);
@@ -119,7 +157,12 @@ impl Gen {
                     0 => self.lib_value(text, "is_empty", bool),
                     n => {
                         let part = self.expr(&Type::Str, d.min(1));
-                        self.lib(text, ["contains", "contains", "starts_with", "ends_with"][n - 1], vec![part], bool)
+                        self.lib(
+                            text,
+                            ["contains", "contains", "starts_with", "ends_with"][n - 1],
+                            vec![part],
+                            bool,
+                        )
                     }
                 }
             }
@@ -130,7 +173,10 @@ impl Gen {
             }
             11 => {
                 let c = self.alone_of(&Type::Char, d);
-                { let name = *self.rng.pick(&["is_digit", "is_letter", "is_space"]); self.lib(c, name, Vec::new(), bool) }
+                {
+                    let name = *self.rng.pick(&["is_digit", "is_letter", "is_space"]);
+                    self.lib(c, name, Vec::new(), bool)
+                }
             }
             _ => {
                 let (_, list) = self.any_list(d);
@@ -140,52 +186,119 @@ impl Gen {
     }
 
     /// A call of one of the functions that show the order of steps.
-    pub(crate) fn trace_call(&mut self, trace: Trace, func: usize, args: Vec<Expr>, ty: Type) -> Expr {
+    pub(crate) fn trace_call(
+        &mut self,
+        trace: Trace,
+        func: usize,
+        args: Vec<Expr>,
+        ty: Type,
+    ) -> Expr {
         match trace.part {
             Some(part) => self.service_call(part, func, args, ty),
             None => {
-                let args = args.into_iter().enumerate().map(|(param, value)| Arg { param, named: false, value }).collect();
-                Expr::new(Kind::Call { func, types: Vec::new(), written: false, args }, ty)
+                let args = args
+                    .into_iter()
+                    .enumerate()
+                    .map(|(param, value)| Arg {
+                        param,
+                        named: false,
+                        value,
+                    })
+                    .collect();
+                Expr::new(
+                    Kind::Call {
+                        func,
+                        types: Vec::new(),
+                        written: false,
+                        args,
+                    },
+                    ty,
+                )
             }
         }
     }
 
     /// A call of a function of a service that the component consumes.
-    pub(crate) fn service_call(&mut self, part: usize, func: usize, args: Vec<Expr>, ty: Type) -> Expr {
+    pub(crate) fn service_call(
+        &mut self,
+        part: usize,
+        func: usize,
+        args: Vec<Expr>,
+        ty: Type,
+    ) -> Expr {
         let on = boxed(Expr::new(Kind::Consumed(part), Type::Void));
-        let args = args.into_iter().enumerate().map(|(param, value)| Arg { param, named: false, value }).collect();
+        let args = args
+            .into_iter()
+            .enumerate()
+            .map(|(param, value)| Arg {
+                param,
+                named: false,
+                value,
+            })
+            .collect();
         Expr::new(Kind::Method { on, func, args }, ty)
     }
 
     fn quantifier(&mut self, d: u32) -> Expr {
         let (item, over) = self.any_list(d);
-        let names: Vec<Id> = (0..if self.chance(25) { 2 } else { 1 }).map(|_| self.name()).collect();
+        let names: Vec<Id> = (0..if self.chance(25) { 2 } else { 1 })
+            .map(|_| self.name())
+            .collect();
         self.lambdas += 1;
         let effects = std::mem::replace(&mut self.effects, false);
         let (only, body) = self.scoped(|g| {
             for id in &names {
                 g.bind(*id, item.clone(), false);
             }
-            let only = g.chance(30).then(|| Box::new(g.expr(&Type::Bool, d.min(1))));
+            let only = g
+                .chance(30)
+                .then(|| Box::new(g.expr(&Type::Bool, d.min(1))));
             (only, boxed(g.expr(&Type::Bool, d)))
         });
         self.effects = effects;
         self.lambdas -= 1;
         let all = self.chance(50);
-        Expr::new(Kind::Quantifier { all, names, over: boxed(over), only, body }, Type::Bool)
+        Expr::new(
+            Kind::Quantifier {
+                all,
+                names,
+                over: boxed(over),
+                only,
+                body,
+            },
+            Type::Bool,
+        )
     }
 
     /// `+` and the others on two values of the same type.
     pub(super) fn arithmetic(&mut self, ty: &Type, d: u32) -> Option<Expr> {
         let signs: &[Op] = match ty {
-            Type::Int(IntKind::U8 | IntKind::U16 | IntKind::U32 | IntKind::U64) => {
-                &[Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Rem, Op::Div, Op::Rem, Op::Add]
-            }
+            Type::Int(IntKind::U8 | IntKind::U16 | IntKind::U32 | IntKind::U64) => &[
+                Op::Add,
+                Op::Sub,
+                Op::Mul,
+                Op::Div,
+                Op::Rem,
+                Op::Div,
+                Op::Rem,
+                Op::Add,
+            ],
             Type::Bytes => &[Op::Add, Op::Sub, Op::Rem],
-            _ => &[Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Rem, Op::Add, Op::Sub],
+            _ => &[
+                Op::Add,
+                Op::Sub,
+                Op::Mul,
+                Op::Div,
+                Op::Rem,
+                Op::Add,
+                Op::Sub,
+            ],
         };
         let op = *self.rng.pick(signs);
-        let is_unsigned = matches!(ty, Type::Int(IntKind::U8 | IntKind::U16 | IntKind::U32 | IntKind::U64));
+        let is_unsigned = matches!(
+            ty,
+            Type::Int(IntKind::U8 | IntKind::U16 | IntKind::U32 | IntKind::U64)
+        );
         if self.chance(6) && (!is_unsigned || self.has.unsigned_minus) {
             let e = self.fixed_of(ty, d);
             return Some(Expr::new(Kind::Negate(boxed(e)), ty.clone()));
@@ -200,7 +313,9 @@ impl Gen {
             }
         }
         let is_literal = matches!(b.kind, Kind::Lit(..));
-        if !is_literal && matches!(super::own::own(&b), super::own::Own::Not) || matches!(ty, Type::Float32) {
+        if !is_literal && matches!(super::own::own(&b), super::own::Own::Not)
+            || matches!(ty, Type::Float32)
+        {
             b = self.fixed(b);
         }
         if self.chance(30) && !matches!(op, Op::Div | Op::Rem) {
@@ -219,7 +334,11 @@ impl Gen {
             return Some(if self.chance(30) {
                 Expr::new(Kind::Not(boxed(a)), ty)
             } else if self.chance(50) {
-                let by = if self.chance(90) { self.rng.range(0, i64::from(kind.bits()) - 1) } else { self.rng.range(-1, 70) };
+                let by = if self.chance(90) {
+                    self.rng.range(0, i64::from(kind.bits()) - 1)
+                } else {
+                    self.rng.range(-1, 70)
+                };
                 Expr::binary(*self.rng.pick(&[Op::Shl, Op::Shr]), a, Expr::int(by))
             } else {
                 let b = self.fixed_of(&ty, d);
@@ -291,7 +410,13 @@ impl Gen {
             }
             4 => {
                 let args = vec![self.expr(&INT, d), self.expr(&INT, d)];
-                let names = ["wrapping_add", "wrapping_sub", "wrapping_mul", "saturating_add", "saturating_sub"];
+                let names = [
+                    "wrapping_add",
+                    "wrapping_sub",
+                    "wrapping_mul",
+                    "saturating_add",
+                    "saturating_sub",
+                ];
                 let name = *self.rng.pick(&names);
                 self.static_call(None, name, args, INT)
             }
@@ -306,10 +431,16 @@ impl Gen {
                 self.lib(x, name, Vec::new(), INT)
             }
             7 => {
-                let from = Type::Int(*self.rng.pick(&[IntKind::I8, IntKind::I16, IntKind::U8, IntKind::U16]));
+                let from = Type::Int(*self.rng.pick(&[
+                    IntKind::I8,
+                    IntKind::I16,
+                    IntKind::U8,
+                    IntKind::U16,
+                ]));
                 let value = self.fixed_of(&from, d);
                 if self.chance(50) && super::own::is_opaque(&value) {
-                    // Where an `int` is expected, the smaller type fits. By itself it has another type.
+                    // Where an `int` is expected, the smaller type fits. By itself it has another
+                    // type.
                     return Some(value.converted(INT));
                 }
                 self.static_call(Some(INT), "", vec![value], INT)
@@ -326,10 +457,22 @@ impl Gen {
             }
             10 => {
                 let list = self.alone_of(&INT.list(), d);
-                let list = if matches!(list.kind, Kind::List(_)) { self.keep(list) } else { list };
+                let list = if matches!(list.kind, Kind::List(_)) {
+                    self.keep(list)
+                } else {
+                    list
+                };
                 let safe = self.lib(list, "take", vec![Expr::int(3)], INT.list());
-                let joined = self.lib(safe, "concat", vec![Expr::new(Kind::List(vec![Expr::int(1)]), INT.list())], INT.list());
-                { let name = *self.rng.pick(&["sum", "min", "max"]); self.lib(joined, name, Vec::new(), INT) }
+                let joined = self.lib(
+                    safe,
+                    "concat",
+                    vec![Expr::new(Kind::List(vec![Expr::int(1)]), INT.list())],
+                    INT.list(),
+                );
+                {
+                    let name = *self.rng.pick(&["sum", "min", "max"]);
+                    self.lib(joined, name, Vec::new(), INT)
+                }
             }
             11 => {
                 let c = self.alone_of(&Type::Color, d);
@@ -354,7 +497,12 @@ impl Gen {
         let ty = Type::Int(kind);
         let (low, high) = kind.range();
         let from: Vec<IntKind> = (IntKind::ALL.into_iter())
-            .filter(|k| *k != kind && k.range().0 >= low && k.range().1 <= high && (self.has.sizes || *k == IntKind::Int))
+            .filter(|k| {
+                *k != kind
+                    && k.range().0 >= low
+                    && k.range().1 <= high
+                    && (self.has.sizes || *k == IntKind::Int)
+            })
             .collect();
         if !from.is_empty() && self.chance(40) {
             let from = Type::Int(*self.rng.pick(&from));
@@ -405,13 +553,21 @@ impl Gen {
                 self.static_call(Some(ty.clone()), "", vec![value], ty)
             }
             2 => {
-                let dim = Type::Dim(*self.rng.pick(&[Dim::Px, Dim::Fr, Dim::Deg, Dim::Time, Dim::Ratio]));
+                let dim =
+                    Type::Dim(
+                        *self
+                            .rng
+                            .pick(&[Dim::Px, Dim::Fr, Dim::Deg, Dim::Time, Dim::Ratio]),
+                    );
                 let (a, b) = (self.fixed_of(&dim, d), self.fixed_of(&dim, d));
                 Expr::new(Kind::Binary(Op::Div, boxed(a), boxed(b)), ty)
             }
             3 => {
                 let on = self.alone_of(&ty, d);
-                { let name = *self.rng.pick(&["sqrt", "abs", "floored"]); self.lib(on, name, Vec::new(), ty) }
+                {
+                    let name = *self.rng.pick(&["sqrt", "abs", "floored"]);
+                    self.lib(on, name, Vec::new(), ty)
+                }
             }
             4 => {
                 let on = self.alone_of(&ty, d);
@@ -420,11 +576,28 @@ impl Gen {
             }
             5 => {
                 // A ratio and a number.
-                let (r, n) = (self.fixed_of(&Type::Dim(Dim::Ratio), d), self.fixed_of(&ty, d));
+                let (r, n) = (
+                    self.fixed_of(&Type::Dim(Dim::Ratio), d),
+                    self.fixed_of(&ty, d),
+                );
                 match self.rng.below(3) {
                     0 => Expr::new(Kind::Binary(Op::Div, boxed(n), boxed(r)), ty),
-                    1 => Expr::new(Kind::Binary(*self.rng.pick(&[Op::Add, Op::Sub, Op::Rem]), boxed(r), boxed(n)), ty),
-                    _ => Expr::new(Kind::Binary(*self.rng.pick(&[Op::Add, Op::Sub, Op::Rem]), boxed(n), boxed(r)), ty),
+                    1 => Expr::new(
+                        Kind::Binary(
+                            *self.rng.pick(&[Op::Add, Op::Sub, Op::Rem]),
+                            boxed(r),
+                            boxed(n),
+                        ),
+                        ty,
+                    ),
+                    _ => Expr::new(
+                        Kind::Binary(
+                            *self.rng.pick(&[Op::Add, Op::Sub, Op::Rem]),
+                            boxed(n),
+                            boxed(r),
+                        ),
+                        ty,
+                    ),
                 }
             }
             6 => {
@@ -443,7 +616,8 @@ impl Gen {
             }
             8 => {
                 let text = self.expr(&Type::Str, d);
-                let parsed = self.static_call(Some(ty.clone()), "parse", vec![text], ty.clone().optional());
+                let parsed =
+                    self.static_call(Some(ty.clone()), "parse", vec![text], ty.clone().optional());
                 let other = self.expr(&ty, 0);
                 Expr::new(Kind::Default(boxed(parsed), boxed(other)), ty)
             }
@@ -454,9 +628,15 @@ impl Gen {
             }
             _ => {
                 let list = self.fixed_of(&ty.clone().list(), d);
-                let one = Expr::new(Kind::List(vec![Expr::lit(Value::Float(0.5), Type::Float)]), ty.clone().list());
+                let one = Expr::new(
+                    Kind::List(vec![Expr::lit(Value::Float(0.5), Type::Float)]),
+                    ty.clone().list(),
+                );
                 let list = self.lib(list, "concat", vec![one], ty.clone().list());
-                { let name = *self.rng.pick(&["sum", "min", "max"]); self.lib(list, name, Vec::new(), ty) }
+                {
+                    let name = *self.rng.pick(&["sum", "min", "max"]);
+                    self.lib(list, name, Vec::new(), ty)
+                }
             }
         })
     }
@@ -469,7 +649,11 @@ impl Gen {
                 Expr::binary(*self.rng.pick(&[Op::Add, Op::Sub, Op::Rem]), a, b)
             }
             2 | 3 => {
-                let by = if self.chance(30) { Type::Dim(Dim::Ratio) } else { Type::Float };
+                let by = if self.chance(30) {
+                    Type::Dim(Dim::Ratio)
+                } else {
+                    Type::Float
+                };
                 let (a, b) = (self.fixed_of(&ty, d), self.fixed_of(&by, d));
                 match self.rng.below(3) {
                     0 => Expr::new(Kind::Binary(Op::Mul, boxed(b), boxed(a)), ty),
@@ -507,7 +691,12 @@ impl Gen {
         let ty = Type::Char;
         let found = if self.chance(40) {
             let code = self.expr(&INT, d);
-            self.static_call(Some(ty.clone()), "from_code", vec![code], ty.clone().optional())
+            self.static_call(
+                Some(ty.clone()),
+                "from_code",
+                vec![code],
+                ty.clone().optional(),
+            )
         } else {
             let text = self.alone_of(&Type::Str, d);
             let chars = self.lib(text, "chars", Vec::new(), ty.clone().list());
@@ -538,105 +727,141 @@ impl Gen {
         let ty = Type::Str;
         let has = self.has;
         let n = |b: bool, w: u32| u32::from(b) * w;
-        Some(match self.rng.weighted([14, 6, 12, 3, 4, n(has.floats, 4), n(has.enums, 3), n(has.colors, 1), n(has.dimensions, 2), 2, 2, 2]) {
-            0 => self.interpolation(d),
-            1 => {
-                let (a, b) = (self.alone_of(&ty, d), self.alone_of(&ty, d));
-                Expr::binary(Op::Add, a, b)
-            }
-            2 => {
-                let on = self.alone_of(&ty, d);
-                match self.rng.below(11) {
-                    0 => self.lib(on, "upper", Vec::new(), ty),
-                    1 => self.lib(on, "lower", Vec::new(), ty),
-                    2 => self.lib(on, "trim", Vec::new(), ty),
-                    3 => {
-                        let args = vec![self.expr(&Type::Str, d.min(1)), self.expr(&Type::Str, d.min(1))];
-                        self.lib(on, "replace", args, ty)
-                    }
-                    4 => {
-                        let args = self.positions();
-                        self.lib(on, "slice", args, ty)
-                    }
-                    5 => {
-                        let times = Expr::int(self.rng.range(-1, 4));
-                        self.lib(on, "repeated", vec![times], ty)
-                    }
-                    6 => {
-                        let width = Expr::int(self.rng.range(0, 9));
-                        let mut args = vec![width];
-                        if self.chance(50) {
-                            args.push(self.expr(&Type::Char, 0));
+        Some(
+            match self.rng.weighted([
+                14,
+                6,
+                12,
+                3,
+                4,
+                n(has.floats, 4),
+                n(has.enums, 3),
+                n(has.colors, 1),
+                n(has.dimensions, 2),
+                2,
+                2,
+                2,
+            ]) {
+                0 => self.interpolation(d),
+                1 => {
+                    let (a, b) = (self.alone_of(&ty, d), self.alone_of(&ty, d));
+                    Expr::binary(Op::Add, a, b)
+                }
+                2 => {
+                    let on = self.alone_of(&ty, d);
+                    match self.rng.below(11) {
+                        0 => self.lib(on, "upper", Vec::new(), ty),
+                        1 => self.lib(on, "lower", Vec::new(), ty),
+                        2 => self.lib(on, "trim", Vec::new(), ty),
+                        3 => {
+                            let args = vec![
+                                self.expr(&Type::Str, d.min(1)),
+                                self.expr(&Type::Str, d.min(1)),
+                            ];
+                            self.lib(on, "replace", args, ty)
                         }
-                        self.lib_either(on, ["pad_start", "pad_end"], args, ty)
+                        4 => {
+                            let args = self.positions();
+                            self.lib(on, "slice", args, ty)
+                        }
+                        5 => {
+                            let times = Expr::int(self.rng.range(-1, 4));
+                            self.lib(on, "repeated", vec![times], ty)
+                        }
+                        6 => {
+                            let width = Expr::int(self.rng.range(0, 9));
+                            let mut args = vec![width];
+                            if self.chance(50) {
+                                args.push(self.expr(&Type::Char, 0));
+                            }
+                            self.lib_either(on, ["pad_start", "pad_end"], args, ty)
+                        }
+                        7 => self.lib(on, "capitalized", Vec::new(), ty),
+                        8 => {
+                            let args = if self.chance(50) {
+                                vec![Expr::int(self.rng.range(0, 3))]
+                            } else {
+                                Vec::new()
+                            };
+                            self.lib(on, "initials", args, ty)
+                        }
+                        n => {
+                            let part = self.expr(&Type::Str, d.min(1));
+                            self.lib(
+                                on,
+                                if n == 9 { "trim_prefix" } else { "trim_suffix" },
+                                vec![part],
+                                ty,
+                            )
+                        }
                     }
-                    7 => self.lib(on, "capitalized", Vec::new(), ty),
-                    8 => {
-                        let args = if self.chance(50) { vec![Expr::int(self.rng.range(0, 3))] } else { Vec::new() };
-                        self.lib(on, "initials", args, ty)
+                }
+                3 => {
+                    let on = self.alone_of(&ty.clone().list(), d);
+                    let args = if self.chance(70) {
+                        vec![self.expr(&Type::Str, 0)]
+                    } else {
+                        Vec::new()
+                    };
+                    self.lib(on, "join", args, ty)
+                }
+                4 => {
+                    let on = self.fixed_of(&INT, d);
+                    if self.chance(50) {
+                        self.lib(on, "grouped", Vec::new(), ty)
+                    } else {
+                        let width = Expr::int(self.rng.range(0, 6));
+                        self.lib(on, "padded", vec![width], ty)
                     }
-                    n => {
-                        let part = self.expr(&Type::Str, d.min(1));
-                        self.lib(on, if n == 9 { "trim_prefix" } else { "trim_suffix" }, vec![part], ty)
+                }
+                5 => {
+                    let on = self.alone_of(&Type::Float, d);
+                    let digits = Expr::int(self.rng.range(0, 6));
+                    self.lib(on, "fixed", vec![digits], ty)
+                }
+                6 => {
+                    let all: Vec<usize> = (crate::program::LIBRARY..self.p.types.len())
+                        .filter(|d| self.is_plain_enum(*d))
+                        .collect();
+                    if all.is_empty() {
+                        return None;
                     }
+                    let of = Type::Named(*self.rng.pick(&all), Vec::new());
+                    let on = self.fixed_of(&of, d);
+                    self.lib_value(on, "name", ty)
                 }
-            }
-            3 => {
-                let on = self.alone_of(&ty.clone().list(), d);
-                let args = if self.chance(70) { vec![self.expr(&Type::Str, 0)] } else { Vec::new() };
-                self.lib(on, "join", args, ty)
-            }
-            4 => {
-                let on = self.fixed_of(&INT, d);
-                if self.chance(50) {
-                    self.lib(on, "grouped", Vec::new(), ty)
-                } else {
-                    let width = Expr::int(self.rng.range(0, 6));
-                    self.lib(on, "padded", vec![width], ty)
+                7 => {
+                    let on = self.alone_of(&Type::Color, d);
+                    self.lib(on, "hex", Vec::new(), ty)
                 }
-            }
-            5 => {
-                let on = self.alone_of(&Type::Float, d);
-                let digits = Expr::int(self.rng.range(0, 6));
-                self.lib(on, "fixed", vec![digits], ty)
-            }
-            6 => {
-                let all: Vec<usize> = (crate::program::LIBRARY..self.p.types.len()).filter(|d| self.is_plain_enum(*d)).collect();
-                if all.is_empty() {
-                    return None;
+                8 => {
+                    let on = self.alone_of(&Type::Dim(Dim::Time), d);
+                    self.lib(on, "clock_text", Vec::new(), ty)
                 }
-                let of = Type::Named(*self.rng.pick(&all), Vec::new());
-                let on = self.fixed_of(&of, d);
-                self.lib_value(on, "name", ty)
-            }
-            7 => {
-                let on = self.alone_of(&Type::Color, d);
-                self.lib(on, "hex", Vec::new(), ty)
-            }
-            8 => {
-                let on = self.alone_of(&Type::Dim(Dim::Time), d);
-                self.lib(on, "clock_text", Vec::new(), ty)
-            }
-            9 => {
-                let chars = self.expr(&Type::Char.list(), d);
-                self.static_call(Some(ty.clone()), "from_chars", vec![chars], ty)
-            }
-            10 if has.json => {
-                let of = self.matching_type(Self::is_codable);
-                let value = self.alone_of(&of, d);
-                let mut e = self.static_call(None, "json.encode", vec![value], ty);
-                if let Kind::LibraryStatic { args, .. } = &mut e.kind
-                    && self.chance(20)
-                {
-                    args.push(LibArg { label: Some("pretty"), value: Expr::lit(Value::Bool(true), Type::Bool) });
+                9 => {
+                    let chars = self.expr(&Type::Char.list(), d);
+                    self.static_call(Some(ty.clone()), "from_chars", vec![chars], ty)
                 }
-                e
-            }
-            _ => {
-                let on = self.alone_of(&Type::Char, d);
-                Expr::new(Kind::Interpolation(vec![Piece::Value(on)]), ty)
-            }
-        })
+                10 if has.json => {
+                    let of = self.matching_type(Self::is_codable);
+                    let value = self.alone_of(&of, d);
+                    let mut e = self.static_call(None, "json.encode", vec![value], ty);
+                    if let Kind::LibraryStatic { args, .. } = &mut e.kind
+                        && self.chance(20)
+                    {
+                        args.push(LibArg {
+                            label: Some("pretty"),
+                            value: Expr::lit(Value::Bool(true), Type::Bool),
+                        });
+                    }
+                    e
+                }
+                _ => {
+                    let on = self.alone_of(&Type::Char, d);
+                    Expr::new(Kind::Interpolation(vec![Piece::Value(on)]), ty)
+                }
+            },
+        )
     }
 
     /// Two positions for `slice`, or one.

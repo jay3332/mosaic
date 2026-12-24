@@ -1,0 +1,11 @@
+click #run
+scroll #tbody 30000
+wait 100
+scroll "Rows" -20
+tree
+click #update
+click #swaprows
+click #add
+wait 100
+click #clear
+tree

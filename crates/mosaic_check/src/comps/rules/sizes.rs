@@ -1,0 +1,510 @@
+//! `self.width` and `self.height`, which can only be used where the size doesn't depend on what the component shows.
+
+use mosaic_abi::PropId;
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{
+    Attr, BlockId, CellId, CellKind, Code, CompId, CompUse, Component, Const, Expr, ExprKind,
+    Program, Rule, StyleCond, Ty, View, print,
+};
+
+use super::labels::roots;
+use super::walk::{blocks_of, parts};
+use crate::checker::Checker;
+
+/// The direction of a size.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Axis {
+    X,
+    Y,
+}
+
+impl Axis {
+    /// The size, its lower limit and its upper limit.
+    fn props(self) -> [PropId; 3] {
+        match self {
+            Self::X => [PropId::Width, PropId::MinWidth, PropId::MaxWidth],
+            Self::Y => [PropId::Height, PropId::MinHeight, PropId::MaxHeight],
+        }
+    }
+    fn word(self) -> &'static str {
+        match self {
+            Self::X => "width",
+            Self::Y => "height",
+        }
+    }
+    fn other(self) -> Self {
+        match self {
+            Self::X => Self::Y,
+            Self::Y => Self::X,
+        }
+    }
+}
+
+/// What is said about a root view, by its own arguments or by those of a call around it.
+#[derive(Clone, Copy)]
+struct Layer<'p> {
+    comp: &'p Component,
+    attrs: &'p [Attr],
+    rules: &'p [Rule],
+    /// The call.
+    span: Span,
+}
+
+/// Why a size depends on the content.
+struct Why {
+    /// What to change.
+    at: Span,
+    message: String,
+    /// The size can be replaced or added here.
+    kind: Change,
+}
+
+enum Change {
+    /// The value of the size.
+    Value,
+    /// The arguments of a call, which lack the size.
+    Add,
+    None,
+}
+
+/// Whether a value of the type `Extent` is one that the parent alone decides.
+fn is_fixed(program: &Program, e: &Expr) -> bool {
+    match &e.kind {
+        // `auto`, `hug`, `weight`, `length`, `part`
+        ExprKind::Variant(case, _) => {
+            let name = match program.types.get(e.ty) {
+                Ty::Enum(id, _) => program.enums[*id].cases[*case as usize].name,
+                _ => Symbol::EMPTY,
+            };
+            matches!(name.as_str(), "weight" | "length" | "part")
+        }
+        ExprKind::If(_, then, Some(or_else)) => {
+            is_fixed(program, then) && is_fixed(program, or_else)
+        }
+        ExprKind::Match(_, arms) => arms.iter().all(|arm| is_fixed(program, &arm.body)),
+        ExprKind::Block(_, Some(e)) | ExprKind::Some(e) | ExprKind::Convert(_, e) => {
+            is_fixed(program, e)
+        }
+        ExprKind::Global(id) => is_fixed(program, &program.globals[*id].value.expr),
+        _ => false,
+    }
+}
+
+/// `fill: true`, or a share.
+fn fills(code: &Code) -> bool {
+    match code.expr.kind {
+        ExprKind::Const(Const::Float(share)) => share > 0.0,
+        ExprKind::Const(Const::Int(share)) => share > 0,
+        ExprKind::Const(Const::Bool(fill)) => fill,
+        _ => false,
+    }
+}
+
+/// Whether a code depends on the size of its component.
+fn needs_size(comp: &Component, code: &Code, axis: Axis) -> bool {
+    code.deps.iter().any(|cell| {
+        let kind = &comp.cells[CellId(cell as u32)].kind;
+        match axis {
+            Axis::X => matches!(kind, CellKind::SelfWidth),
+            Axis::Y => matches!(kind, CellKind::SelfHeight),
+        }
+    })
+}
+
+fn cond_needs_size(comp: &Component, cond: &StyleCond, axis: Axis) -> bool {
+    match cond {
+        StyleCond::SelfWidth(..) => axis == Axis::X,
+        StyleCond::Code(code) => needs_size(comp, code, axis),
+        StyleCond::Not(cond) => cond_needs_size(comp, cond, axis),
+        StyleCond::All(all) | StyleCond::Any(all) => {
+            all.iter().any(|c| cond_needs_size(comp, c, axis))
+        }
+        _ => false,
+    }
+}
+
+/// Finds out whether the size of a component depends on its content.
+struct Sizes<'p> {
+    program: &'p Program,
+    axis: Axis,
+    /// The component that uses its size.
+    of: CompId,
+    /// It uses its size in the other direction too.
+    both: bool,
+}
+
+impl<'p> Sizes<'p> {
+    /// Looks at each root view of a component. `outer` are the calls around, the outermost first.
+    fn roots(&self, id: CompId, outer: &mut Vec<Layer<'p>>, depth: usize) -> Option<Why> {
+        let comp = &self.program.comps[id];
+        let mut all = roots(comp).into_iter();
+        all.find_map(|view| self.root(comp, view, outer, depth))
+    }
+
+    fn root(
+        &self,
+        comp: &'p Component,
+        view: &'p View,
+        outer: &mut Vec<Layer<'p>>,
+        depth: usize,
+    ) -> Option<Why> {
+        match view {
+            View::Node(node) => {
+                outer.push(Layer {
+                    comp,
+                    attrs: &node.attrs,
+                    rules: &node.rules,
+                    span: node.span,
+                });
+                let found = self.layers(outer);
+                outer.pop();
+                found
+            }
+            View::Comp(usage) if depth < self.program.comps.len() => {
+                outer.push(call_layer(comp, usage));
+                let found = self.roots(usage.comp, outer, depth + 1);
+                outer.pop();
+                found
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether these sources give a root view a size of its own.
+    fn layers(&self, layers: &[Layer<'p>]) -> Option<Why> {
+        let program = self.program;
+        let user = &program.comps[self.of];
+        let [size, min, max] = self.axis.props();
+        // Nothing that decides the size may need it.
+        for layer in layers.iter().filter(|l| std::ptr::eq(l.comp, user)) {
+            for prop in [size, min, max, PropId::Fill] {
+                let mut values: Vec<&Attr> =
+                    layer.attrs.iter().filter(|a| a.prop == prop).collect();
+                for rule in layer.rules {
+                    let of_rule = rule.attrs.iter().filter(|a| a.prop == prop);
+                    let before = values.len();
+                    values.extend(of_rule);
+                    if values.len() > before && self.circular_cond(user, &rule.cond) {
+                        return Some(self.needs_itself(values[before]));
+                    }
+                }
+                if let Some(attr) = values.iter().find(|a| self.circular(user, &a.value)) {
+                    return Some(self.needs_itself(attr));
+                }
+            }
+        }
+        // The outermost call wins over what the views inside of it say.
+        let outermost = layers.first()?.span;
+        let unknown = |at: usize, attr: &Attr| match at {
+            0 => self.depends(attr.value.expr.span, Change::Value),
+            _ => self.depends(outermost, Change::Add),
+        };
+        for (at, layer) in layers.iter().enumerate() {
+            for rule in layer.rules {
+                for attr in rule.attrs.iter().filter(|a| a.prop == size) {
+                    if !is_fixed(program, &attr.value.expr) {
+                        return Some(unknown(at, attr));
+                    }
+                }
+            }
+            if layer
+                .attrs
+                .iter()
+                .any(|a| a.prop == PropId::Fill && fills(&a.value))
+            {
+                return None;
+            }
+            if let Some(attr) = layer.attrs.iter().find(|a| a.prop == size) {
+                return (!is_fixed(program, &attr.value.expr)).then(|| unknown(at, attr));
+            }
+        }
+        Some(self.depends(outermost, Change::Add))
+    }
+
+    /// Whether a value that decides the size needs it, directly or through the size in the other direction.
+    fn circular(&self, comp: &Component, code: &Code) -> bool {
+        needs_size(comp, code, self.axis)
+            || self.both && needs_size(comp, code, self.axis.other()) && self.other_needs(comp)
+    }
+
+    fn circular_cond(&self, comp: &Component, cond: &StyleCond) -> bool {
+        cond_needs_size(comp, cond, self.axis)
+            || self.both && cond_needs_size(comp, cond, self.axis.other()) && self.other_needs(comp)
+    }
+
+    /// Whether the size in the other direction depends on this one.
+    fn other_needs(&self, comp: &Component) -> bool {
+        let props = self.axis.other().props();
+        roots(comp).into_iter().any(|view| {
+            let (attrs, rules) = match view {
+                View::Node(node) => (&node.attrs, &node.rules),
+                View::Comp(usage) => (&usage.outer, &usage.outer_rules),
+                _ => return false,
+            };
+            let of = |a: &&Attr| props.contains(&a.prop);
+            attrs
+                .iter()
+                .filter(of)
+                .any(|a| needs_size(comp, &a.value, self.axis))
+                || rules.iter().any(|rule| {
+                    let mut own = rule.attrs.iter().filter(of).peekable();
+                    own.peek().is_some()
+                        && (cond_needs_size(comp, &rule.cond, self.axis)
+                            || own.any(|a| needs_size(comp, &a.value, self.axis)))
+                })
+        })
+    }
+
+    fn needs_itself(&self, attr: &Attr) -> Why {
+        let word = self.axis.word();
+        Why {
+            at: attr.value.expr.span,
+            message: format!("this decides the {word}, and needs `self.{word}` itself"),
+            kind: Change::None,
+        }
+    }
+
+    fn depends(&self, at: Span, kind: Change) -> Why {
+        let word = self.axis.word();
+        Why {
+            at,
+            message: format!("the {word} depends on what is inside here"),
+            kind,
+        }
+    }
+
+    /// If the size decides which root view is shown, they must all have the same.
+    fn same_everywhere(&self) -> Option<Span> {
+        let comp = &self.program.comps[self.of];
+        let mut open = vec![BlockId(0)];
+        let mut choice = None;
+        while let Some(block) = open.pop() {
+            for view in &comp.blocks[block].views {
+                let (code, span) = match view {
+                    View::If { cond, span, .. } => (Some(cond), *span),
+                    View::Match { value, span, .. } => (Some(value), *span),
+                    _ => (None, Span::default()),
+                };
+                if code.is_some_and(|code| needs_size(comp, code, self.axis)) {
+                    choice = Some(span);
+                }
+                blocks_of(view, &mut |block, _| open.push(block));
+            }
+        }
+        let choice = choice?;
+        let mut props = self.axis.props().to_vec();
+        props.push(PropId::Fill);
+        let written = |view: &View| {
+            let (attrs, rules) = match view {
+                View::Node(node) => (&node.attrs, &node.rules),
+                View::Comp(usage) => (&usage.outer, &usage.outer_rules),
+                _ => return String::new(),
+            };
+            let mut all = String::new();
+            for attr in attrs.iter().filter(|a| props.contains(&a.prop)) {
+                let value = print::expr(
+                    self.program,
+                    Some(self.of),
+                    &attr.value.locals,
+                    &attr.value.expr,
+                );
+                all.push_str(&format!("{:?} {value}\n", attr.prop));
+            }
+            for rule in rules {
+                for attr in rule.attrs.iter().filter(|a| props.contains(&a.prop)) {
+                    let value = print::expr(
+                        self.program,
+                        Some(self.of),
+                        &attr.value.locals,
+                        &attr.value.expr,
+                    );
+                    all.push_str(&format!(
+                        "{:?} {value}\n",
+                        (attr.prop, attr.value.expr.span)
+                    ));
+                }
+            }
+            all
+        };
+        let all = roots(comp);
+        let mut texts = all.into_iter().map(written);
+        let first = texts.next()?;
+        texts.any(|t| t != first).then_some(choice)
+    }
+}
+
+fn call_layer<'p>(comp: &'p Component, usage: &'p CompUse) -> Layer<'p> {
+    Layer {
+        comp,
+        attrs: &usage.outer,
+        rules: &usage.outer_rules,
+        span: usage.span,
+    }
+}
+
+/// Whether a component can show another one as its root.
+fn leads_to(program: &Program, from: CompId, to: CompId, depth: usize) -> bool {
+    from == to
+        || depth < program.comps.len()
+            && roots(&program.comps[from]).into_iter().any(
+                |view| matches!(view, View::Comp(u) if leads_to(program, u.comp, to, depth + 1)),
+            )
+}
+
+impl Checker<'_> {
+    pub(super) fn sizes(&mut self) {
+        for of in (0..self.comps.len()).map(|i| CompId(i as u32)) {
+            if self.comps[of].is_broken || self.comps[of].sizes.is_empty() {
+                continue;
+            }
+            for axis in [Axis::X, Axis::Y] {
+                self.size_of(of, axis);
+            }
+        }
+    }
+
+    fn size_of(&mut self, of: CompId, axis: Axis) {
+        let used = |axis: Axis| {
+            let mut sizes = self.comps[of].sizes.iter();
+            sizes
+                .find(|(name, _)| name.as_str().ends_with(axis.word()))
+                .map(|(_, span)| *span)
+        };
+        let Some(at) = used(axis) else {
+            return;
+        };
+        let program = &self.program;
+        let sizes = Sizes {
+            program,
+            axis,
+            of,
+            both: used(axis.other()).is_some(),
+        };
+        let why = sizes.roots(of, &mut Vec::new(), 0);
+        if why.is_none()
+            && let Some(choice) = sizes.same_everywhere()
+        {
+            let word = axis.word();
+            let name = self.comps[of].name;
+            let span = Span::new(choice.file, choice.start, choice.start + 2);
+            self.report(
+                Diagnostic::error(
+                    "layout.cyclic",
+                    at,
+                    format!("this decides which view `{name}` shows, and they don't all have the same {word}"),
+                )
+                .label(span, "the choice is made here")
+                .note(format!("give all of them the same `{word}`, or put the `if` into a `Column`")),
+            );
+            return;
+        }
+        if let Some(why) = why {
+            let diagnostic = self.cyclic(of, axis, at, &why);
+            self.report(diagnostic);
+            return;
+        }
+        // Calls can give it another size.
+        let mut wrong = Vec::new();
+        for (_, comp) in program.comps.iter_enumerated() {
+            let blocks: Vec<BlockId> = comp.blocks.indices().collect();
+            for usage in parts(comp, &blocks).comps {
+                let rules = usage.outer_rules.iter().flat_map(|r| &r.attrs);
+                let mut said = usage.outer.iter().chain(rules);
+                if !said.any(|a| a.prop == axis.props()[0]) || !leads_to(program, usage.comp, of, 0)
+                {
+                    continue;
+                }
+                let mut outer = vec![call_layer(comp, usage)];
+                wrong.extend(sizes.roots(usage.comp, &mut outer, 0));
+            }
+        }
+        for why in wrong {
+            let word = axis.word();
+            let name = self.comps[of].name;
+            let diagnostic = Diagnostic::error(
+                "layout.cyclic",
+                why.at,
+                format!("the {word} of `{name}` can't depend on what it shows"),
+            )
+            .label(at, format!("it uses `self.{word}` here"));
+            let diagnostic = self.with_size(diagnostic, axis, &why);
+            self.report(diagnostic);
+        }
+    }
+
+    fn cyclic(&self, of: CompId, axis: Axis, at: Span, why: &Why) -> Diagnostic {
+        let word = axis.word();
+        let name = self.comps[of].name;
+        let place = match why.kind {
+            Change::Add => self.name_at(why.at),
+            _ => why.at,
+        };
+        let diagnostic = Diagnostic::error(
+            "layout.cyclic",
+            at,
+            format!("`self.{word}` is only known if the {word} of `{name}` doesn't depend on what it shows"),
+        )
+        .label(place, why.message.clone());
+        self.with_size(diagnostic, axis, why)
+    }
+
+    /// The name at the start of a call.
+    fn name_at(&self, call: Span) -> Span {
+        let text = self.text(call);
+        let len = text.find(|c: char| !c.is_alphanumeric() && c != '_' && c != '.');
+        let len = len.unwrap_or(text.len());
+        Span::new(call.file, call.start, call.start + len as u32)
+    }
+
+    fn with_size(&self, diagnostic: Diagnostic, axis: Axis, why: &Why) -> Diagnostic {
+        let word = axis.word();
+        let title = format!("let the parent decide the {word}");
+        match why.kind {
+            Change::Value => diagnostic.fix(FixStatus::Likely, title, why.at, ".fill"),
+            Change::Add => {
+                let name = self.name_at(why.at);
+                let rest = &self.text(why.at)[name.len() as usize..];
+                let (at, text) = match rest.strip_prefix('(') {
+                    Some(inside) => {
+                        let at = Span::new(name.file, name.end + 1, name.end + 1);
+                        match inside.trim_start().starts_with(')') {
+                            true => (at, format!("{word}: .fill")),
+                            false => {
+                                // The first argument may be one without a name, which must stay the first.
+                                let at = self.last_argument(why.at, name.end + 1);
+                                (at, format!(", {word}: .fill"))
+                            }
+                        }
+                    }
+                    None => (name.at_end(), format!("({word}: .fill)")),
+                };
+                diagnostic.fix(FixStatus::Likely, title, at, text)
+            }
+            Change::None => diagnostic,
+        }
+    }
+
+    /// The end of the last argument in the parentheses that start before `from`.
+    fn last_argument(&self, call: Span, from: u32) -> Span {
+        let text = &self.project.sources.file(call.file).text;
+        let inside = &text[from as usize..call.end as usize];
+        let mut depth = 0;
+        let mut last = 0;
+        let mut quoted = false;
+        for (i, c) in inside.char_indices() {
+            match c {
+                '"' if !inside[..i].ends_with('\\') => quoted = !quoted,
+                _ if quoted => {}
+                '(' | '[' | '{' => depth += 1,
+                ')' if depth == 0 => break,
+                ')' | ']' | '}' => depth -= 1,
+                _ => {}
+            }
+            if !c.is_whitespace() && c != ',' {
+                last = i + c.len_utf8();
+            }
+        }
+        let at = from + last as u32;
+        Span::new(call.file, at, at)
+    }
+}

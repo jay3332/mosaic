@@ -20,7 +20,9 @@ impl Rng {
     /// The numbers for a seed.
     pub fn new(seed: u64) -> Self {
         let mut at = seed;
-        Self { state: std::array::from_fn(|_| splitmix(&mut at)) }
+        Self {
+            state: std::array::from_fn(|_| splitmix(&mut at)),
+        }
     }
 
     /// The next 64 bits.
@@ -86,8 +88,18 @@ mod tests {
     fn is_the_same_everywhere() {
         let mut rng = Rng::new(1);
         let first: Vec<u64> = (0..3).map(|_| rng.bits()).collect();
-        assert_eq!(first, [12966619160104079557, 9600361134598540522, 10590380919521690900]);
+        assert_eq!(
+            first,
+            [
+                12966619160104079557,
+                9600361134598540522,
+                10590380919521690900
+            ]
+        );
         assert!((0..1000).all(|_| (3..=7).contains(&rng.range(3, 7))));
-        assert_eq!((0..100).filter(|_| rng.weighted([0, 1, 0]) == 1).count(), 100);
+        assert_eq!(
+            (0..100).filter(|_| rng.weighted([0, 1, 0]) == 1).count(),
+            100
+        );
     }
 }

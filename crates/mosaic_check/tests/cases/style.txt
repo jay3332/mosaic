@@ -1,0 +1,343 @@
+Arguments that every view takes, rules for how it looks, sizes and labels.
+
+## arguments of every view
+component A {
+  state n = 0
+  Column(
+    width: 200px, height: .fill, min_width: 10px, max_height: 50px, pad: space.md, pad_x: space.sm, pad_top: 0px,
+    background: color.surface, border: Border(color.line, width: 2px), border_top: .off, radius: radius.md,
+    shadow: shadow.md, opacity: 50%, clip: true, cursor: .pointer, z: 3, rotate: 10deg, scale: 1.5,
+    enter: .fade, exit: .fade, animate: motion.quick, role: .group, label: "a", tab_index: 2, focusable: true,
+    font: font.body, color: color.text, text_align: .center, align_self: .end,
+  ) { "$n" }
+}
+
+## sizes
+component A {
+  property wide: bool
+  Column {
+    Box(size: 10px)
+    Box(size: 10px, width: 20px)
+    Box(width: 1fr, height: .hug)
+    Box(width: 50%, height: .auto)
+    Box(fill: true)
+    Box(fill: wide)
+    Box(width: if wide { .fill } else { 30px })
+    Box(width: 10)
+    Box(width: 10.5)
+    Box(size: "10px")
+    Box(width: 30vw)
+  }
+}
+>> type.mismatch 11:16 `10`: this is an `int`, and an `Extent` is expected
+>>   fix (certain): give it the unit `px`: 11:18 `` -> `px`
+>> type.mismatch 12:16 `10.5`: this is a `float`, and an `Extent` is expected
+>>   fix (certain): give it the unit `px`: 12:20 `` -> `px`
+>> type.mismatch 13:15 `"10px"`: this is a `string`, and an `Extent` is expected
+>>   fix (certain): write it without quotes: 13:15 `"10px"` -> `10px`
+>> syntax.unit 14:18 `vw`: `vw` is not a unit
+>>   note: Units are `px fr deg ms s min h % x kb mb`.
+>>   fix (likely): write `30%`: 14:18 `vw` -> `%`
+
+## compound arguments
+component A {
+  property big: bool
+  Column {
+    Box(pad: space.md)
+    Box(pad: Insets(top: space.sm, bottom: space.lg))
+    Box(pad: if big { space.lg } else { space.sm }, pad_x: space.xs, pad_start: space.xxs)
+    Box(border: color.line)
+    Box(border: if big { Border(color.line) } else { .off })
+    Box(border: color.line, border_start: .off)
+    Box(radius: Corners(top_start: radius.sm))
+    Box(background: .linear(90deg, [Stop(color.accent, 0%), Stop(color.surface, 100%)]))
+  }
+}
+
+## optional arguments
+component A {
+  property tint: Color? = none
+  property wide: px? = none
+  property inset: px? = none
+  property axis: Axis? = none
+  Column(focus_group: axis, color: tint, width: wide, pad: inset) { "x" }
+}
+>> type.optional 6:36 `tint`: this is a `Color?`, which can be `none`, and a `Color` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.optional 6:49 `wide`: this is a `px?`, which can be `none`, and an `Extent` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.optional 6:60 `inset`: this is a `px?`, which can be `none`, and an `Insets` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
+## literals where tokens are
+component A {
+  Column(gap: 8px, pad: 12px) {
+    Text("a", color: #ff0000)
+    Text("b", color: raw #ff0000)
+    Text("c", font: Font(size: 12px))
+    Row(gap: raw 3px, radius: 4px, pad: 0px) { "d" }
+    Box(width: 320px, height: 4px, border: Border(#000000, width: 1px))
+    Box(background: .clear, opacity: 40%, animate: raw .instant, shadow: Shadow.soft(1px, 2px, #00000022))
+    Box(pad: space.md * 2)
+    Box(pad: space.md + 2px)
+    Box(pad: if 1 < 2 { 3px } else { space.md })
+  }
+}
+>> warning style.literal 2:15 `8px`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>>   fix (likely): say that it is meant to be the same in every theme: 2:15 `` -> `raw `
+>> warning style.literal 2:25 `12px`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>>   fix (likely): say that it is meant to be the same in every theme: 2:25 `` -> `raw `
+>> warning style.literal 3:22 `#ff0000`: this color is written out, so no theme can change it
+>>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.text`, `color.text_muted`, …
+>>   fix (likely): say that it is meant to be the same in every theme: 3:22 `` -> `raw `
+>> warning style.literal 5:21 `Font(size: 12px)`: this font is written out, so no theme can change it
+>>   note: there are `font.caption`, `font.small`, `font.body`, `font.label`, `font.lead`, …
+>>   fix (likely): say that it is meant to be the same in every theme: 5:21 `` -> `raw `
+>> warning style.literal 6:31 `4px`: this radius is written out, so no theme can change it
+>>   note: there are `radius.xs`, `radius.sm`, `radius.md`, `radius.lg`, `radius.xl`, …
+>>   fix (likely): say that it is meant to be the same in every theme: 6:31 `` -> `raw `
+>> warning style.literal 7:44 `Border(#000000, width: 1px)`: this color is written out, so no theme can change it
+>>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.text`, `color.text_muted`, …
+>>   fix (likely): say that it is meant to be the same in every theme: 7:44 `` -> `raw `
+>> warning style.literal 8:74 `Shadow.soft(1px, 2px, #00000022)`: this shadow is written out, so no theme can change it
+>>   note: there are `shadow.sm`, `shadow.md`, `shadow.lg`
+>>   fix (likely): say that it is meant to be the same in every theme: 8:74 `` -> `raw `
+>> warning style.literal 11:14 `if 1 < 2 { 3px } else { space.md }`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>>   fix (likely): say that it is meant to be the same in every theme: 11:14 `` -> `raw `
+
+## raw where nothing is literal
+component A { Text("x", color: raw color.accent, width: raw 30px) }
+
+## tokens
+component A {
+  Column(gap: space.huge, background: color.accnt, radius: space.md) {
+    color
+    color.accent
+    "${space.md}"
+    Text("x", color: colors.accent)
+    Text("x", font: font)
+  }
+}
+>> token.unknown 2:21 `huge`: there is no token `huge` in the group `space`
+>>   note: `space` has `group`, `lg`, `md`, `section`, `sm`, `xl`, `xs`, `xxl` and `xxs`
+>> token.unknown 2:45 `accnt`: there is no token `accnt` in the group `color`
+>>   fix (likely): use `accent`: 2:45 `accnt` -> `accent`
+>> name.not_a_value 3:5 `color`: `color` is a group of tokens, not a value
+>>   note: a token is written as `color.accent`
+>> view.type 4:5 `color.accent`: this is a `Color`, and only views and texts can be shown
+>> name.unknown 6:22 `colors`: there is no name `colors` here
+>>   note: Colors come from the theme: `color.text`, `color.accent`, `color.surface`. Others are written `#3366ff` or `oklch(0.6, 0.2, 260)`.
+>> name.not_a_value 7:21 `font`: `font` is a group of tokens, not a value
+>>   note: a token is written as `font.body`
+
+## tokens in functions
+func tint(is_on: bool) -> Color = if is_on { color.accent } else { color.text_muted }
+const main = color.accent
+const size = twice()
+func twice() -> px = space.md * 2
+component A { Text("x", color: tint(true), pad: twice()) }
+>> token.no_theme 2:20 `accent`: `accent` is a token, and a constant has its value before there is a theme
+>>   note: components, templates and functions that they call can use tokens
+>> const.not_pure 3:14 `twice`: `twice` needs something that isn't there yet, so a constant can't use it
+>>   note: constants are evaluated while compiling
+
+## rules
+component A {
+  property active: bool
+  state open = false
+  computed is_wide = self.width > 300px
+  Button(
+    on click => open = !open,
+    background: color.surface,
+    when hovered { set background = color.hover; set cursor = .pointer },
+    when pressed && !disabled { set scale = 0.98 },
+    when active || focused { set border = color.accent },
+    when self.width < 400px { set pad_x = space.sm },
+    when window.width >= 800px && dark { set opacity = 90% },
+    when reduced_motion { set animate = .instant },
+    when open { set color = color.accent; when hovered { set color = color.accent_strong } },
+  ) { if is_wide { "a" } else { "b" } }
+}
+>> layout.cyclic 4:22 `self.width`: `self.width` is only known if the width of `A` doesn't depend on what it shows
+>>   5:3 `Button`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 14:93 `` -> `, width: .fill`
+
+## mistakes in rules
+component A {
+  property active: string
+  state open = false
+  Button(
+    on click => open = !open,
+    when hover { set opacity = 50% },
+    when hovered == true { set opacity = 50% },
+    when if hovered { true } else { false } { set opacity = 50% },
+    when active { set opacity = 50% },
+    when hovered { set opacty = 50% },
+    when hovered { set opacity = "x" },
+    when hovered { set busy = true },
+    when hovered { set children = "x" },
+    when open { set busy = true },
+    when hovered { set opacity = 50%; set opacity = 60% },
+    when hovered { set theme = none },
+    when hovered { set pad = 13px },
+  ) { "x" }
+}
+>> name.unknown 6:10 `hover`: there is no name `hover` here
+>>   fix (certain): use `hovered`: 6:10 `hover` -> `hovered`
+>> style.condition 7:10 `hovered`: `hovered` is only known in the condition of a `when`
+>>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>> type.mismatch 9:10 `active`: a condition is a `bool`, and this is a `string`
+>>   fix (likely): test whether it has something: 9:16 `` -> `.count > 0`
+>> component.unknown_argument 10:24 `opacty`: `Button` has no property `opacty`
+>>   fix (likely): use `opacity`: 10:24 `opacty` -> `opacity`
+>> type.mismatch 11:34 `"x"`: this is a `string`, and a `Ratio` is expected
+>> style.rule_property 12:24 `busy`: `busy` is a property of the component, whose code can't know about the pointer and the focus
+>> style.rule_property 13:24 `children`: `children` is a property of the component, whose code can't know about the pointer and the focus
+>> style.rule_property 16:24 `theme`: `theme` is one for the whole view, so it can't depend on a condition
+>> warning style.literal 17:30 `13px`: this distance is written out, so no theme can change it
+>>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg`, …
+>>   fix (likely): say that it is meant to be the same in every theme: 17:30 `` -> `raw `
+
+## what only rules know
+component A {
+  state open = hovered
+  computed over = pressed
+  Column { if hovered { "x" }; Text("a", on click => print("$focused")); "$over $open" }
+}
+>> style.condition 2:16 `hovered`: `hovered` is only known in the condition of a `when`
+>>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>> style.condition 3:19 `pressed`: `pressed` is only known in the condition of a `when`
+>>   note: `when pressed { set … }` changes how a view looks, and `on` handles what happens
+>> style.condition 4:15 `hovered`: `hovered` is only known in the condition of a `when`
+>>   note: `when hovered { set … }` changes how a view looks, and `on` handles what happens
+>> style.condition 4:62 `focused`: `focused` is only known in the condition of a `when`
+>>   note: `when focused { set … }` changes how a view looks, and `on` handles what happens
+
+## names that hide what rules know
+component A {
+  property disabled: bool
+  property selected: bool = false
+  Row(when disabled { set opacity = 50% }, when selected { set opacity = 60% }, when self.disabled { set scale = 2.0 }) { "x" }
+}
+
+## labels
+component A {
+  property note: string = ""
+  Column {
+    Box(on click => print("x"))
+    Box(on click => print("x"), label: "Close") { Icon(.x) }
+    Box(on click => print("x")) { "Close" }
+    Box(on click => print("x")) { Icon(.x) }
+    Box(on click => print("x")) { Icon(.x, label: "Close") }
+    Box(on click => print("x")) { Row { Icon(.x); Text("Close") } }
+    Icon(.x, href: "/")
+    TextInput(value: "", on change => { })
+    TextInput(value: "", label: note, on change => { })
+    Image(image.url("a.png"))
+    Image(image.url("a.png"), label: .decorative)
+    Image(image.url("a.png"), label: "A tree")
+    Button(on click => print("x")) { Icon(.x) }
+    Button(on click => print("x"), label: "Close") { Icon(.x) }
+    IconButton(.x, label: "Close", on click => print("x"))
+  }
+}
+>> access.no_label 4:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 7:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 10:5 `Icon`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 11:5 `TextInput`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 13:5 `Image`: nobody who only hears the program knows what this picture shows
+>>   note: say it with `label: "…"`, or with `label: .decorative` that it adds nothing
+>>   fix (likely): say that it only decorates: 13:29 `` -> `, label: .decorative`
+
+## labels through components
+component Closer { event close(); Box(on click => close()) { Icon(.x) } }
+component Named { property name: string; event close(); Box(on click => close()) { name } }
+component Slotted { property children: View; event close(); Box(on click => close()) { children } }
+component Page {
+  Column {
+    Closer(on close => { })
+    Closer(on close => { }, label: "Close")
+    Named("Close", on close => { })
+    Slotted(on close => { }) { "Close" }
+    Slotted(on close => { }) { Icon(.x) }
+    Slotted(on close => { }, label: "Close") { Icon(.x) }
+  }
+}
+component Lonely { event close(); Row(on click => close()) { Icon(.x) } }
+>> access.no_label 6:5 `Closer`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 10:5 `Slotted`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 14:35 `Row`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+
+## sizes that depend on themselves
+component Fixed { Row(width: 300px) { if self.width > 200px { "a" } else { "b" } } }
+component Filled { Row(width: .fill) { if self.width > 200px { "a" } else { "b" } } }
+component Hugging { Row { if self.width > 200px { "a" } else { "b" } } }
+component Height { Row(width: .fill) { if self.height > 200px { "a" } else { "b" } } }
+component Other { Wrapped(width: .fill) { if self.width > 200px { "a" } else { "b" } } }
+component Wrapped { property children: View; Column { children } }
+component Whole { Row(fill: true) { if self.width > 200px && self.height > 3px { "a" } else { "b" } } }
+component Itself { Row(width: self.width * 0.5) { "x" } }
+component Root { if self.width > 200px { Row(width: .fill) { "a" } } else { Column(width: .fill) { "b" } } }
+component Differs { if self.width > 200px { Row(width: .fill) { "a" } } else { Column(width: 300px) { "b" } } }
+component Rule { Row(width: .fill, when self.width > 200px { set max_width = 100px }) { "a" } }
+component Within { Hugs() { if self.width > 200px { "a" } else { "b" } } }
+component Hugs { property children: View; Row(width: .hug) { children } }
+component Used { Column { Fixed(width: .hug); Filled(width: .auto); Filled(width: 20px) } }
+>> layout.cyclic 3:30 `self.width`: `self.width` is only known if the width of `Hugging` doesn't depend on what it shows
+>>   3:21 `Row`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 3:24 `` -> `(width: .fill)`
+>> layout.cyclic 4:43 `self.height`: `self.height` is only known if the height of `Height` doesn't depend on what it shows
+>>   4:20 `Row`: the height depends on what is inside here
+>>   fix (likely): let the parent decide the height: 4:36 `` -> `, height: .fill`
+>> layout.cyclic 8:31 `self.width`: `self.width` is only known if the width of `Itself` doesn't depend on what it shows
+>>   8:31 `self.width * 0.5`: this decides the width, and needs `self.width` itself
+>> layout.cyclic 10:24 `self.width`: this decides which view `Differs` shows, and they don't all have the same width
+>>   10:21 `if`: the choice is made here
+>>   note: give all of them the same `width`, or put the `if` into a `Column`
+>> layout.cyclic 11:41 `self.width`: `self.width` is only known if the width of `Rule` doesn't depend on what it shows
+>>   11:78 `100px`: this decides the width, and needs `self.width` itself
+>> layout.cyclic 12:32 `self.width`: `self.width` is only known if the width of `Within` doesn't depend on what it shows
+>>   12:20 `Hugs`: the width depends on what is inside here
+>>   fix (likely): let the parent decide the width: 12:25 `` -> `width: .fill`
+>> layout.cyclic 14:40 `.hug`: the width of `Fixed` can't depend on what it shows
+>>   1:42 `self.width`: it uses `self.width` here
+>>   fix (likely): let the parent decide the width: 14:40 `.hug` -> `.fill`
+>> layout.cyclic 14:61 `.auto`: the width of `Filled` can't depend on what it shows
+>>   2:43 `self.width`: it uses `self.width` here
+>>   fix (likely): let the parent decide the width: 14:61 `.auto` -> `.fill`
+
+## universal arguments on components
+component Inner { property color: Color = color.accent; Row(pad: space.sm, on click => print("in")) { "x" } }
+component Page {
+  Column { Inner(pad: space.lg, color: color.text, on click => print("out"), when hovered { set opacity = 50% }) }
+}
+
+## arguments of a root that is an if
+component Either { property on_: bool; if on_ { Row { "a" } } else { "b" } }
+component Page { Either(true, width: .fill, pad: space.sm) }
+
+## intrinsic components of the library
+component A {
+  state text = ""
+  Column {
+    Grid(columns: 3, gap: space.sm) { "a" }
+    Grid(columns: .fit(min: 200px)) { "a" }
+    Grid(columns: [1fr, 200px, .hug]) { "a" }
+    Flow(gap: space.xs) { "a" }
+    Scroll(axis: .both, stick_to_end: true, on scroll(p) => print("${p.offset.y}")) { "a" }
+    TextInput(value: bind text, label: "a", multiline: true, on submit => text = "")
+    Layer(anchor: .below, on dismiss => text = "") { "a" }
+    Icon(.check, stroke_width: 2.0)
+    Text("a", max_lines: 2, overflow: .ellipsis, selectable: true)
+  }
+}

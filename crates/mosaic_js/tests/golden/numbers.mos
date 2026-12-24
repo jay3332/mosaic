@@ -1,0 +1,27 @@
+//! Integers stop the program when they get too large, and only what can get too large is tested.
+
+func main_gcd(a: int, b: int) -> int {
+  var (x, y) = (a, b)
+  while y != 0 { (x, y) = (y, x % y) }
+  return x
+}
+
+func main_squares(n: int) -> int {
+  var sum = 0
+  for i in 0..<min(n, 1000) { sum += i * i }
+  return sum
+}
+
+func main_hash(text: string) -> int {
+  var hash = 7
+  for c in text.chars() { hash = wrapping_add(wrapping_mul(hash, 31), c.code) }
+  return hash
+}
+
+func main_big(a: int64, b: int64) -> int64 = a * b + 1
+
+func main_price(cents: int) -> string = "${cents / 100}.${"${cents % 100}".pad_start(2, '0')} €"
+
+func main_mean(values: List<float>) -> float? {
+  if values.is_empty { none } else { values.sum() / values.count.to_float() }
+}

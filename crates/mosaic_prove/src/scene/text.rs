@@ -302,6 +302,7 @@ impl Machine<'_> {
                         attrs: &node.attrs,
                         rules: &node.rules,
                         handlers: &node.handlers,
+                        gestures: &[],
                         scope: Some(scope.clone()),
                         locals: &[],
                     };

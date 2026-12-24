@@ -31,7 +31,13 @@ pub fn productions(chapter: &str) -> Vec<(String, Node)> {
         match &mut block {
             None if line.trim_start().starts_with("```grammar") => block = Some(String::new()),
             None => {}
-            Some(_) if line.trim_start().starts_with("```") => all.extend(block.take().map(|text| in_block(&text)).into_iter().flatten()),
+            Some(_) if line.trim_start().starts_with("```") => all.extend(
+                block
+                    .take()
+                    .map(|text| in_block(&text))
+                    .into_iter()
+                    .flatten(),
+            ),
             Some(text) => {
                 text.push_str(line);
                 text.push('\n');
@@ -41,7 +47,8 @@ pub fn productions(chapter: &str) -> Vec<(String, Node)> {
     all
 }
 
-/// Each production starts at the beginning of a line; the lines after it that belong to it are indented.
+/// Each production starts at the beginning of a line; the lines after it that belong to it are
+/// indented.
 fn in_block(text: &str) -> Vec<(String, Node)> {
     let mut parts: Vec<String> = Vec::new();
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
@@ -61,7 +68,11 @@ pub fn production(text: &str) -> (String, Node) {
     let (name, body) = text.split_once('=').expect("a production has a `=`");
     let mut reader = Reader { rest: body };
     let node = reader.choice();
-    assert!(reader.peek().is_none(), "`{}` is out of place in `{name}`", reader.rest);
+    assert!(
+        reader.peek().is_none(),
+        "`{}` is out of place in `{name}`",
+        reader.rest
+    );
     (name.trim().to_string(), node)
 }
 
@@ -95,7 +106,11 @@ impl Reader<'_> {
         while self.takes('|') {
             options.push(self.sequence());
         }
-        if options.len() == 1 { options.remove(0) } else { Node::Choice(options) }
+        if options.len() == 1 {
+            options.remove(0)
+        } else {
+            Node::Choice(options)
+        }
     }
 
     fn sequence(&mut self) -> Node {
@@ -103,8 +118,16 @@ impl Reader<'_> {
         while self.peek().is_some_and(|c| !matches!(c, '|' | ')')) {
             parts.push(self.repeated());
         }
-        assert!(!parts.is_empty(), "an alternative is empty at `{}`", self.rest);
-        if parts.len() == 1 { parts.remove(0) } else { Node::Sequence(parts) }
+        assert!(
+            !parts.is_empty(),
+            "an alternative is empty at `{}`",
+            self.rest
+        );
+        if parts.len() == 1 {
+            parts.remove(0)
+        } else {
+            Node::Sequence(parts)
+        }
     }
 
     fn repeated(&mut self) -> Node {
@@ -123,14 +146,22 @@ impl Reader<'_> {
         } else if self.takes('<') {
             Node::Mark(self.until('>'))
         } else {
-            let end = self.rest.find(|c: char| !c.is_ascii_alphanumeric() && c != '-').unwrap_or(self.rest.len());
+            let end = self
+                .rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '-')
+                .unwrap_or(self.rest.len());
             assert!(end > 0, "can't read `{}`", self.rest);
             let name = self.rest[..end].to_string();
             self.rest = &self.rest[end..];
             Node::Name(name)
         };
         // A suffix touches what it belongs to.
-        while let Some(sign) = self.rest.chars().next().filter(|c| matches!(c, '?' | '*' | '+')) {
+        while let Some(sign) = self
+            .rest
+            .chars()
+            .next()
+            .filter(|c| matches!(c, '?' | '*' | '+'))
+        {
             self.rest = &self.rest[1..];
             node = match sign {
                 '?' => Node::Optional(Box::new(node)),

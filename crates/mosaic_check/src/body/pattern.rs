@@ -1,7 +1,7 @@
 //! Patterns: which names they bind, and what they match.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Const, Dim, EnumId, ExprKind, LocalId, Pattern, PatternVar, Ty, TyId, TypeTable};
+use mosaic_ir::{Const, Dim, EnumId, ExprKind, Pattern, PatternVar, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, PatternKind};
 
 use super::{Body, VarId, VarKind};
@@ -16,8 +16,8 @@ pub(super) enum Role {
     Bind(VarKind),
     /// In an arm of a `match`: a name at the top must be a case if the value is an enum.
     Arm,
-    /// After `is`: names can't be used by anything.
-    Test,
+    /// After `is`: names can't be used by anything. With the value before it.
+    Test(Span),
 }
 
 /// A pattern in both forms, and what it binds.
@@ -30,6 +30,8 @@ pub(super) struct Lowered {
 /// Names that a pattern has bound so far.
 struct Names {
     role: Role,
+    /// The whole pattern.
+    whole: Span,
     bound: Vec<Bound>,
     /// In the second and later alternatives: the names of the first one.
     first: Option<Vec<Bound>>,
@@ -103,6 +105,7 @@ impl<'a> Body<'_, 'a> {
     ) -> Lowered {
         let mut names = Names {
             role,
+            whole: p.span,
             bound: Vec::new(),
             first: None,
         };
@@ -256,8 +259,31 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// `value is pattern` in a condition, as `let pattern = value`.
+    fn as_binding(&self, value: Span, pattern: Span) -> Option<(Span, String)> {
+        let text = &self.c.project.sources.file(value.file).text;
+        let mut whole = value.to(pattern);
+        let mut new = format!("let {} = {}", self.c.text(pattern), self.c.text(value));
+        // A `let` stands by itself between commas.
+        let before = text[..value.start as usize].trim_end();
+        if let Some(before) = before.strip_suffix("&&") {
+            whole.start = before.trim_end().len() as u32;
+            new.insert_str(0, ", ");
+        } else if !before.ends_with("if") {
+            return None;
+        }
+        let after = text[pattern.end as usize..].trim_start();
+        if after.starts_with("&&") {
+            whole.end = (text.len() - after.len() + 2) as u32;
+            new.push(',');
+        } else if !after.starts_with('{') {
+            return None;
+        }
+        Some((whole, new))
+    }
+
     fn bind(&mut self, name: Ident, ty: TyId, names: &mut Names) -> Option<PatternVar> {
-        if names.role == Role::Test {
+        if let Role::Test(value) = names.role {
             let mut diagnostic = Diagnostic::error(
                 "match.binds_nothing",
                 name.span,
@@ -279,13 +305,22 @@ impl<'a> Body<'_, 'a> {
                     name.span,
                     better,
                 ),
-                None => diagnostic.fix(
-                    FixStatus::Likely,
-                    "use `_` for a part that doesn't matter",
-                    name.span,
-                    "_",
-                ),
+                None => match self.as_binding(value, names.whole) {
+                    Some((whole, new)) => diagnostic.fix(
+                        FixStatus::Likely,
+                        "take the value apart with `if let`",
+                        whole,
+                        new,
+                    ),
+                    None => diagnostic.fix(
+                        FixStatus::Likely,
+                        "use `_` for a part that doesn't matter",
+                        name.span,
+                        "_",
+                    ),
+                },
             };
+            self.not_bound.push(name.name);
             self.report(diagnostic);
             return None;
         }
@@ -350,7 +385,9 @@ impl<'a> Body<'_, 'a> {
     fn bind_unknown(&mut self, p: &'a ast::Pattern, names: &mut Names) {
         match &p.kind {
             PatternKind::Name(name) => {
-                if names.role == Role::Test || names.bound.iter().any(|b| b.name.name == *name) {
+                if matches!(names.role, Role::Test(_))
+                    || names.bound.iter().any(|b| b.name.name == *name)
+                {
                     return;
                 }
                 let name = Ident {
@@ -513,14 +550,20 @@ impl<'a> Body<'_, 'a> {
     ) -> (Pattern, PatKind) {
         let shown = self.show(ty);
         let Ty::Enum(id, type_args) = self.c.kind(ty).clone() else {
-            self.report(Diagnostic::error(
+            let mut diagnostic = Diagnostic::error(
                 "match.pattern_type",
                 p.span,
                 format!(
                     "`{}` is a case of an enum, and the value is a `{shown}`",
                     name.name
                 ),
-            ));
+            );
+            if let ("some" | "Some", Some([inner])) = (name.name.as_str(), args) {
+                diagnostic = diagnostic
+                    .note("a value that is there has no case of its own: `case x` takes it, and `case none` is for the other")
+                    .fix(FixStatus::Certain, "leave out the case", p.span, self.c.text(inner.span));
+            }
+            self.report(diagnostic);
             self.bind_unknown(p, names);
             return (Pattern::Any, PatKind::Any);
         };
@@ -788,9 +831,10 @@ impl<'a> Body<'_, 'a> {
         pattern: &'a ast::Pattern,
         span: Span,
     ) -> mosaic_ir::Expr {
+        let tested = value.span;
         let value = self.value(value, None);
         let ty = value.ty;
-        let lowered = self.pattern(pattern, ty, true, Role::Test);
+        let lowered = self.pattern(pattern, ty, true, Role::Test(tested));
         if ty == TypeTable::ERROR {
             return mosaic_ir::Expr::new(ExprKind::Error, TypeTable::BOOL, span);
         }

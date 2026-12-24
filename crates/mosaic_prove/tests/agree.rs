@@ -11,10 +11,11 @@ use std::rc::Rc;
 
 use mosaic_ir::{Code, CompId, Program};
 use mosaic_prove::answer::Verdict;
-use mosaic_prove::exec::{Ask, Leaf};
+use mosaic_prove::exec::{Ask, Leaf, Leaves};
 use mosaic_prove::prove::{Prover, SpecAnswer};
 use mosaic_prove::replay::{Example, Replay};
 use mosaic_prove::scene::Names;
+use mosaic_prove::text::widest;
 use mosaic_solver::Rational;
 use small::cases::{FILES, own_comps};
 
@@ -92,12 +93,21 @@ impl Dice {
         }
     }
 
-    /// How wide a string is without wrapping, and its widest part.
-    fn widths(&mut self, text: &str) -> (Rational, Rational) {
+    /// How wide a string is without wrapping, and its widest part. `most` says how wide a part of it can be, if that is limited.
+    fn widths(&mut self, text: &str, most: &dyn Fn(&str) -> Option<Rational>) -> (Rational, Rational) {
+        let count = |text: &str| Rational::from(text.chars().count() as i64);
         let natural = match self.below(3) {
-            0 => Rational::from(8 * text.chars().count() as i64),
+            0 => count(text) * Rational::from(8),
             _ => self.length(),
         };
+        let limit = |width: Rational, parts: &mut dyn Iterator<Item = &str>| {
+            let most: Option<Vec<_>> = parts.map(most).collect();
+            match most {
+                Some(all) => width.min(all.into_iter().max().unwrap_or(Rational::ZERO)),
+                None => width,
+            }
+        };
+        let natural = limit(natural, &mut text.lines());
         let is_word = text.bytes().all(|b| b.is_ascii_alphanumeric());
         let least = match self.below(3) {
             0 | 1 if is_word => natural.clone(),
@@ -105,9 +115,25 @@ impl Dice {
             1 => natural.clone(),
             _ => self.length().min(natural.clone()),
         };
+        let least = limit(least, &mut text.split_whitespace());
         let least = if is_word { natural.clone() } else { least };
         (natural, least)
     }
+}
+
+/// How wide a part of a text can be. Strings from outside can have any characters, so there is no limit if they are in it.
+fn widest_part(text: &str, font: &str, leaves: &Leaves, part: &str) -> Option<Rational> {
+    let from_outside = |leaf: &Leaf| match leaf {
+        Leaf::Text(part) => !part.is_empty() && text.contains(part.as_str()),
+        _ => false,
+    };
+    if leaves.values().any(from_outside) {
+        return None;
+    }
+    let size = font.rsplitn(6, ' ').nth(4)?.parse::<Rational>().ok()?;
+    let widths = part.chars().map(|c| Some(widest(c)? * &size));
+    let widths: Option<Vec<_>> = widths.collect();
+    Some(widths?.into_iter().fold(Rational::ZERO, |sum, one| sum + one))
 }
 
 /// Runs a component with random values for everything that it and the statements ask for. `None` if they aren't possible or not allowed.
@@ -153,7 +179,7 @@ fn random_run<'p>(
         for id in run.measured() {
             example.widths.entry(id).or_insert_with_key(|id| {
                 is_complete = false;
-                dice.widths(&id.0)
+                dice.widths(&id.0, &|part| widest_part(&id.0, &id.1, &example.leaves, part))
             });
         }
         if is_complete {

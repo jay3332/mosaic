@@ -1,11 +1,12 @@
 # Views in HTML and CSS
 
-What the generator writes for each kind of view and each property. How boxes are found is decided by [css-mapping.md](../../../docs/design/css-mapping.md), whose classes (`m R C B …`) are used here by name. If this document says something else about sizes and places, that one is right. The rules for the browser's own elements are in [reset.css](reset.css).
-Everything here was tried in Chromium: `tests/css.page.js`, `tests/layer.page.js` and `tests/motion.page.js`, and the four programs in `examples/`.
+What the generator writes for each view besides its layout. [css-mapping.md](../../../docs/design/css-mapping.md) says how views get their sizes and places: which classes and values they have, how many elements, and the style sheet for that. This document doesn't repeat it. The rules for the browser's own elements are in [reset.css](reset.css).
+Everything here was tried in Chromium: `tests/css.page.js`, `tests/layer.page.js`, `tests/motion.page.js` and `tests/examples.node.mjs`, which also checks that the four programs in `examples/` have the rules of css-mapping.md word by word, and lay out as with all of them.
 
 - [The sheet](#the-sheet)
 - [Elements](#elements)
-- [Kinds of views](#kinds-of-views)
+- [What a kind has of its own](#what-a-kind-has-of-its-own)
+- [Classes that change](#classes-that-change)
 - [Properties](#properties)
 - [States](#states)
 - [Tokens and themes](#tokens-and-themes)
@@ -16,7 +17,7 @@ Everything here was tried in Chromium: `tests/css.page.js`, `tests/layer.page.js
 
 In this order, each part only if the program needs it:
 
-1. `@layer{…}` with the parts of `reset.css` for elements that occur, and then the classes of css-mapping.md that occur. Inside a layer they lose against every class of a component, however long their selectors are, and their `!important` still wins, as it has to for `fill`. The `@layer` can be left out if no class of a component sets something that a layout class of the same element sets too.
+1. `@layer{…}` with the parts of `reset.css` for elements that occur, and then the rules of css-mapping.md that apply to something in the program.
 2. Tokens: `:root{…}`, then the dark ones.
 3. One class for each different `StyleDef`, after the generator has decided what wins by chapter 10 of the specification. A component comes before those that use it. After each class come its rules with conditions, weakest first.
 4. `@keyframes` for `enter` that repeats.
@@ -31,16 +32,17 @@ A value that the program computes is set on the element:
 | this value, and rules with conditions that must win over it | a custom property: `.a{width:var(--w)}` and `el.style.setProperty('--w', v + 'px')` |
 | one of a few constants (`if busy { a } else { b }`) | a class for each: `el.classList.toggle('b', busy)`, or `el.className = …` if there are several |
 
-Text always goes through `white-space: pre-wrap` and `overflow-wrap: break-word`, which are inherited from the body. White space between tags must be left out of the HTML: the script finds nodes by counting them.
+`white-space` and `overflow-wrap` of css-mapping.md are inherited from the body. White space between tags must be left out of the HTML: the script finds nodes by counting them.
+
+The names of a component's classes must be others than those of the sheet: `m`, `s`, `h`, `w`, `p`, `R`, `C`, `B`, `X`, `Y`, `Z` and `L` are the ones with one letter.
 
 ## Elements
 
-The first line that fits decides. The class is the same whatever the element is.
+The first line that fits decides. The classes of css-mapping.md are the same whatever the element is: `reset.css` makes a `<button>`, `<ul>` or `<fieldset>` a box like any other.
 
 | View | Element |
 |---|---|
-| `TextInput` | `<input>`, or `<textarea rows=1>` with `multiline`, in a `<div class="m cut">` |
-| `Image`, `Icon`, `draw` | `<img>`, `<svg>`, `<canvas>` |
+| `TextInput`, `Image`, `Icon`, `draw`, `platform`, `layout` | Those of css-mapping.md |
 | `Layer` | `<dialog>` with `modal`, otherwise `<div popover=manual>` |
 | `href` that is constant and not empty, or can be so | `<a href>`; `<div role=link tabindex=0>` if there is another link in it |
 | the role `.button`; or a handler for `click` and no role, or one of `.checkbox .switch .radio .tab .option .menu_item .combo_box .tree_item` | `<button>`, with `role` for all but the first two. Only if there is nothing in it that can have the focus or be clicked, and no `Layer` except one with `hover_only`; otherwise `<div tabindex=0 role=…>`, which the runtime clicks for Enter and Space |
@@ -60,66 +62,29 @@ The other roles are attributes: `.text` nothing, `.image` `img`, `.text_field` `
 
 A role that needs a certain element around it (`row`, `option`, `tab`, …) keeps `role` even if that isn't there.
 
-## Kinds of views
+A `Text` can do without an element of its own if it is the only child of a `Box`, has no arguments besides `text`, and no selector needs it: `<button class="m B box">Save</button>`. The text is then an item of the grid that is placed as an element with the class `m` would be. In a list this saves an element for each item.
 
-`gap` and `line_gap` are `gap: <line> <column>`. Defaults of `align` and `justify` are in the layout classes and need nothing. The classes are those that every view of the kind has; css-mapping.md has more for some values of `align`, `width` and `height`.
+## What a kind has of its own
 
-| Kind | Classes | Properties of its own |
-|---|---|---|
-| `Row` | `m R` | `gap`; `align` → `align-items` by the upright word below; `justify` → `justify-content` |
-| `Column` | `m C` | `gap`; `align` → `align-items` by the sideways word; `justify`. `lazy` → `eachLazy` |
-| `Box` | `m B box` | `align` → `align-items` and `justify-items`. The rule `.box > .m` is needed only if a box in the program has more than one child. Without children only `m` |
-| `Grid` | `m B grid`, `cN` or `fit` | `columns` → `grid-template-columns`: `repeat(3,minmax(0,1fr))`, `repeat(auto-fill,minmax(min(200px,100%),1fr))`, or a list with `minmax(0,1fr)`, `80px`, `max-content`; `align`, `gap`, `line_gap`. With `fit` and a limit of the width the grid is an element in one with `limit` |
-| `Flow` | `m R flow` | like `Row`, and `line_gap` |
-| `Scroll` | `m Sy` around `m C Y`, or `m scroll` around these, by the rules of css-mapping.md | See [Scroll](#scroll) |
-| `Text` | `m` | below |
-| `TextInput` | `m cut`, and the field in it | Size, `pad`, border, place, look and motion are on the outer element; meaning, handlers and `id` on the field, whose margin is the padding as a negative number |
-| `Image` | `m pic`, `cover` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none` |
-| `Icon` | `m pic icon` | `<svg viewBox="0 0 24 24"><path d></svg>` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, or `fill:currentColor` if `stroke` is 0. `size` of the data → `width`, or `--icon`. `aria-hidden=true` without a `label`, otherwise `role=img`. Give each different one a class |
-| `Layer` | `m C L` | `align` → `align-items`; `anchor`, `gap`, `modal`, `dismiss` → `openLayer`; for anchors in the window `gap` → `--gx`, `--gy` too, the space that stays free; `scrim` → `--scrim`, which `::backdrop` inherits; `hover_only` → `hint`, and `pointer-events: none`. A percentage as `width` is one of `--aw`, as `height` of `--ah`: the room in the window, or for anchors at the parent what the runtime sets. `max-width` is `min(100% - var(--gx), <max_width>)`. `[popover]:not(:popover-open,:modal){display:none}`, also for `<dialog>` |
-| `draw` | `m` | `<canvas>` → `drawing`. With `aspect` one with the class `over` in a `<div class="m rel">` |
-| `layout` | `m rel` | `display: grid`, its children `position: absolute; grid-area: 1/1`, which puts them relative to the content box → `arranging`, which also gives the element its least and natural width |
-| `platform` | `m` | an element that the program's JavaScript fills |
+| Kind | |
+|---|---|
+| `Image` | `source` → `src`; `label` → `alt`, empty for `.decorative`; `fit` → `object-fit: cover contain fill none` |
+| `Icon` | `<path d>` with `fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round`, or `fill:currentColor` if `stroke` is 0. `aria-hidden=true` without a `label`, otherwise `role=img`. Give each different size a class with `--icon`, `width` and `height` |
+| `Column` with `lazy` | `eachLazy` |
+| `Scroll` | `on scroll` → `onScroll(n, f)`, `stick_to_end` → `stickToEnd(n)`, where `n` is *what scrolls*, the element with `Sy` or `Sx`, and not the view if that is another one. `overflow-anchor: none` on it: when something above changes its height, the position stays, as the specification says. Browsers would change it so that what is on the screen stays. `eachLazy` sets it itself |
+| `Layer` | `<div popover=manual>` → `openLayer`, or `<dialog>` with `modal` → `openModal`; `anchor`, `gap`, `dismiss` are its arguments. The runtime sets `--aw` and `--ah` where css-mapping.md wants them. `scrim` → `--scrim`, which `::backdrop` inherits. `hover_only` → `hint`, and `pointer-events: none` |
+| `draw` | `drawing(canvas, …)`. The picture is as large as the content box |
+| `layout` | `arranging`, which also writes `grid-template-columns` |
+| `platform` | the program's JavaScript fills the element |
 
-| `Align` | Upright | Sideways |
-|---|---|---|
-| `.start .top_start` | `start` | `start` |
-| `.top` | `start` | `center` |
-| `.top_end` | `start` | `end` |
-| `.center` | `center` | `center` |
-| `.end .bottom_end` | `end` | `end` |
-| `.bottom_start` | `end` | `start` |
-| `.bottom` | `end` | `center` |
-| `.stretch` | `stretch` | `stretch` |
-| `.baseline` | `first baseline` | `start` |
-
-`Justify`: nothing, `safe center`, `safe end`, `space-between`, `space-around`, `space-evenly`.
-
-### Scroll
-
-**The element that scrolls is a plain block**, never a flex container or a grid. If it is one, Chromium lays out the whole content twice for every change of size in it, however small. A row that changes in a list of 100 then costs 0.35 ms instead of 0.06, in a list of 1,000 4 ms instead of 0.6. So the content is one element of its own:
-
-```html
-<div class="m Sy fl"><div class="m C Y" style="padding:12px;gap:8px">…</div></div>
-```
-
-- Size, limits, border and look of the `Scroll` belong to the outer element; `pad`, `gap`, `align` and `justify` to the inner one.
-- If the only child is a `Column` that is as wide as the `Scroll`, and the `Scroll` has no `pad`, `gap`, `align` or `justify`, the child is the inner element.
-- css-mapping.md says where it takes a third element, and the few cases in which the content has to scroll itself.
-- `on scroll` → `onScroll(outer, f)`, `stick_to_end` → `stickToEnd(outer)`, where `outer` is the element that scrolls.
-- `overflow-anchor: none`: when something above changes its height, the position stays, as the specification says. Browsers would change it so that what is on the screen stays. `eachLazy` sets it itself.
-
-### Text
+**Text**
 
 | Property | CSS |
 |---|---|
-| `overflow: .wrap` | nothing; with `max_lines: 3` `max-height: 3lh; overflow: clip`, and padding and border added to the height |
-| `overflow: .ellipsis`, `.clip` | `cut`, and in it an element with `ell` or `clip`. One element with `ell` and `min-width: 0` where it doesn't matter that its least width is one character instead of 0 |
 | `underline`, `strikethrough` | `text-decoration: underline`, `line-through`, or both |
 | `selectable: false` | `user-select: none`, only in something that can be clicked, dragged or pressed long (`<button>` has it). Elsewhere text stays selectable, as people expect of a page |
-| text that can be empty | a class with `.e:empty::before{content:"\200b"}`, because a text without characters is one line high |
 
-### TextInput
+**TextInput.** Size, `pad`, border, place, look, font and motion are on the view; meaning, handlers and `id` on the `<input>` or `<textarea>`.
 
 | Property | HTML and CSS |
 |---|---|
@@ -129,27 +94,20 @@ A role that needs a certain element around it (`row`, `option`, `tab`, …) keep
 | `input` | `inputmode`: `email`, `url`, `tel`, `search`, `numeric`, `decimal`. Not `type`: with `email`, `url` and `number` the browser changes what was typed, and gives no access to the caret. `autocomplete`: `email`, `url`, `tel`, `current-password`, `new-password`, `one-time-code`, `name` |
 | `read_only` | `readonly` |
 | `max_length` | `el._limit = n`. Not `maxlength`, which counts otherwise |
-| `caret_color`, `selection_color`, `placeholder_color` | `--caret`, `--picked`, `--hint` |
-| `multiline` | `field-sizing: content` is in css-mapping.md; `growField(el)` where the browser hasn't got it |
+| `caret_color`, `selection_color`, `placeholder_color` | `--caret`, `--picked`, `--hint`, on the view |
+| `multiline` | `growField(el)`, which does something only where the browser hasn't got `field-sizing` |
+
+## Classes that change
+
+css-mapping.md says when the children of a container change its classes (*When things change*). The runtime has no function for that:
+
+- Where all blocks of a `for` have the same facts, as they do if there is no `if` or slot on the way to what fills or scrolls, the class goes with the list: `n0.classList.toggle('fx', r0._in.length > 0)` after the block's place was updated.
+- Otherwise the component counts them in a cell, and gets a handler from its children as for an event.
+- It isn't needed where the class makes no difference. `fx` on a view in a `Column` that stretches, or in one that scrolls, does nothing if no container further out asks for it, and that is where nearly all lists are.
 
 ## Properties
 
-### Size and place
-
-css-mapping.md says which classes go with the values. These are the values themselves.
-
-| Property | CSS |
-|---|---|
-| `width`, `height` | `320px`; `50%`; weights `--fx`, `--fy`. `size` sets both |
-| `min_width`, `max_width`, `min_height`, `max_height` | the same names |
-| `fill` | `--fl`, needed only if it isn't 1 |
-| `aspect` | `--ratio` |
-| `align_self` | `--ax`, `--ay` |
-| `offset_x`, `offset_y` | `translate: <x> <y>`. `<x>` is `calc(8px*var(--dir,1))` if the program can be mirrored, with `[dir=rtl]{--dir:-1}` |
-| `z` | `z-index`. Children of `R C B` take it without `position`. The parent of a view with `z` gets `isolation: isolate`, so that it counts only among siblings |
-| `column_span`, `row_span` | `sp` with `--span`; `grid-row: span 2` |
-| `sticky` | `kt kb ks ke` |
-| `pad…` | `padding`, with sides `padding-block` and `padding-inline`. Never `left` and `right` |
+`z` counts only among siblings, so the parent of a view with `z` gets `isolation: isolate`. Children of `R`, `C` and `B` take `z-index` without `position`.
 
 ### Look
 
@@ -189,7 +147,8 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `label: .text` | `aria-label`, unless it is the text inside. `alt` on `<img>` |
 | `label: .decorative`, `hidden` | `aria-hidden=true` |
 | `hint` | `aria-description` |
-| `value_text`, `value_now`, `value_min`, `value_max` | `aria-valuetext`, `aria-valuenow`, `aria-valuemin`, `aria-valuemax`. `value_text` of something without a number (a `combobox`, a `button`, an `img`) is added to `aria-label` after a comma |
+| `value_now`, `value_min`, `value_max` | `aria-valuenow`, `aria-valuemin`, `aria-valuemax`, none of them when the first is 0 and the others are equal: nothing was given then. `setRange(el, now, min, max)` if one of them can change |
+| `value_text` | `aria-valuetext`. `value_text` of something without a number (a `combobox`, a `button`, an `img`) is added to `aria-label` after a comma |
 | `level` | the heading's element, or `aria-level` |
 | `checked` | `aria-checked`: `true`, `false`, `mixed`; `aria-pressed` on a `button` |
 | `selected` | `aria-selected`; `aria-current=page` on a link; `aria-current=true` where a role has neither |
@@ -200,7 +159,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `tab_index` | `tabindex` |
 | `autofocus` | `autofocus(el)`. Not the attribute, which works only once |
 | `focus_group` | `el._group = 0`, `1` or `2` |
-| `focus_ring` | `--ring`, which the reset's rule for `:focus-visible` uses |
+| `focus_ring` | `--ring`, which the rule for `:focus-visible` in `reset.css` uses |
 | `id` | `id`, only if the program uses it (`focus.to`), or for tests |
 
 ## States
@@ -216,7 +175,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 | `dark` | in values of tokens. Elsewhere `@media(prefers-color-scheme:dark)` and `[data-dark="1"] .d`, or a cell |
 | `reduced_motion` | `@media(prefers-reduced-motion:reduce)` |
 | `window.width < 600px` | `@media(width<600px)` |
-| `self.width < 600px` | `@container(width<600px)`. The root view of the component gets `container-type: inline-size` and can't use the rule itself: then it is put into an element of its own with that property, or `self.width` is a cell |
+| `self.width < 600px` | `@container(width<600px)`, where css-mapping.md allows it. The view with `container-type` can't use the rule itself: then it is put into an element of its own with that property, or `self.width` is a cell. In something with `container-type` a browser can't find styles without the layout, so whatever reads a style or gives something the focus also lays out the page. For the to-do list that is one more layout each time a field gets the focus or is removed |
 
 `!c` is `:not()`, `&&` puts selectors together, `||` is a list. A condition with a cell in it is a class that the program sets, together with these selectors: `busy && !hovered` is `.b:not(:hover)`.
 
@@ -234,9 +193,21 @@ Safari on phones uses `:active` only on pages that listen to `touchstart`, so a 
 
 - Tokens that the program uses are custom properties of `:root`, with short names. One that is a constant in all themes is written where it is used.
 - Dark: `@media(prefers-color-scheme:dark){:root{…}}`. If the program calls `setDark`: `@media(prefers-color-scheme:dark){:root:not([data-dark="0"]){…}}` and `[data-dark="1"]{…}`, and an inline script that sets `data-dark` from storage before the first frame if the choice is kept.
-- Several themes: `[data-theme=brand]{…}`, and `setTheme('brand')` on the root element.
-- `theme:` on a view is the same attribute there. It also gets `color`, `font` and `--ring` again, because inherited values are those of the root's tokens.
-- `:root{color-scheme:light dark}`, so that scroll bars and pictures of the browser fit.
+- `:root{color-scheme:light dark}`, so that scroll bars and pictures of the browser fit. With `data-dark` it is `light` or `dark` in the rules above.
+- `--ring` is the theme's color for the focus.
+
+**`theme:` on a view** is the attribute `data-theme` with a name for each theme that is used this way: `setTheme(el, theme)`, or in the HTML if it is constant. Without a theme (`none`) there is no attribute, and nothing changes. The part gets the rule
+
+```css
+[data-theme=night]{--a:#0f1216;--b:#eceff3;…;color:var(--b);font:…;--ring:var(--j);color-scheme:dark}
+```
+
+- It has all tokens that the program uses as custom properties, also those that are the same in the theme around: that can be another one with every use.
+- A part has exactly this theme, so nothing in its rule depends on the device, `data-dark` or `prefers-color-scheme`. These rules come after those of `:root`.
+- `color`, `font` and `--ring` start again with the theme's, because inherited values were calculated from the tokens further out. Properties of the view itself win, as its classes come later in the sheet.
+- All arguments of the view use the theme that it has, and only the expression after `theme:` the one around. So the attribute is on the view itself, and `var(--a)` in its own class is the token of its theme.
+- A token in a value that comes from outside of the part, from a property or a `computed` of the component, is that of the theme there, and `var(--a)` inside would be the wrong one. Such a value is set by the program, from `themeOf(o)._v` for the component's own owner.
+- `dark` in a condition, in a program that has `theme:` anywhere, isn't the device's: the selectors are `[data-theme=night] .d` and so on for each dark theme, which don't work for a light part in a dark one. So it is a cell there: `t = follow(o, themeOf(o), 1, 4)`, and `t._v._dark`. Tokens that code reads, as in `draw`, come from the same object (README.md, section 15).
 
 ## Motion
 
@@ -244,9 +215,9 @@ Safari on phones uses `:active` only on pages that listen to `touchstart`, so a 
 |---|---|
 | `animate`, a curve | `transition: all .12s cubic-bezier(.16,1,.3,1) [delay]`. With `all`, or with the properties that can change if something inside a rule must not move |
 | `animate`, a spring | the same with `linear(0,.0465,…,1)`, whose points and duration are those of `easingOf(spring([k, d, m], 0))`. The generator calculates them. If it can be interrupted, `onTransition` listens to `transitionrun`, and `el._motion` is set |
-| `animate`, moving among siblings | `el._motion = { _ease, _ms, _wait, _spring }` → `beforeMoves`, `playMoves` |
+| `animate`, moving among siblings | `el._motion = { _ease, _ms, _wait, _spring }`. The runtime does the rest |
 | `width`, `height` between `.auto` and a length | `interpolate-size: allow-keywords` on `:root`, where the browser has it |
-| `enter`, `exit` once | `el._enter`, `el._exit` → `enter`, `leave`. `_look` is what the view looks like then: `opacity` is multiplied with its own. A view with `exit` is `position: absolute` while it leaves, unless it collapses, and its parent `position: relative` |
+| `enter`, `exit` once | `el._enter`, `el._exit`. `_look` is what the view looks like then: `opacity` is multiplied with its own. What leaves without collapsing gets the class `leaves` and is placed in its parent. So the element around blocks with `exit` or `animate` has the class `rel`; without it the runtime sets `position: relative` |
 | `enter` with `with_parent`, or one that repeats | `animation: a .12s cubic-bezier(…) [delay] backwards` with `@keyframes a{0%{opacity:0;transform:…}}`; repeating `a 1s linear infinite`, with `alternate` for `.back_and_forth`. In `@media(prefers-reduced-motion:no-preference)`; under `reduce` one that has only the opacity, if it changes and doesn't repeat |
 | `enter` with `with_parent` and `collapse` | the same with `height: 0` (or `width`, in a `Row`), `padding`, `border-width` and `overflow: clip` in the keyframes, in `@supports(interpolate-size:allow-keywords)` |
 | `exit` with `with_parent` | `el._exit`, and the attribute `data-leave` |

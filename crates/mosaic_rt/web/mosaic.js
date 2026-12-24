@@ -1,0 +1,285 @@
+// The page around a program that paints into a canvas. The other side is crates/mosaic_rt/src/front/web.rs.
+//
+//   import { start } from "./mosaic.js";
+//   await start(document.querySelector("canvas"), fetch("app.wasm"));
+
+const decoder = new TextDecoder(), encoder = new TextEncoder();
+const KINDS = { mouse: 0, touch: 1, pen: 2 };
+const ACTIONS = { pointerdown: 0, pointermove: 1, pointerup: 2, pointercancel: 3, pointerleave: 4 };
+const isApple = /Mac|iPhone|iPad/.test(navigator.platform);
+const MODES = { email: "email", url: "url", phone: "tel", number: "numeric", decimal: "decimal", search: "search", one_time_code: "numeric" };
+const CURSORS = {
+  auto: "default", arrow: "default", grab: "grab", grabbing: "grabbing", resize_horizontal: "ew-resize", resize_vertical: "ns-resize",
+  not_allowed: "not-allowed", hidden: "none",
+};
+
+/** Runs the program in `source`, the answer of a `fetch` or its bytes, inside of `canvas`. Gives what stops it. */
+export async function start(canvas, source) {
+  const context = canvas.getContext("2d", { alpha: false, desynchronized: true });
+  const field = document.createElement("textarea");
+  let wasm, kept = new Uint8Array();
+  let asked = 0, timer = 0, hasField = false, composing = false, isOver = false;
+  const cleanups = [];
+
+  // Texts and bytes from one side to the other.
+  const bytes = (at, length) => new Uint8Array(wasm.memory.buffer, at, length);
+  const text = (at, length) => decoder.decode(bytes(at, length));
+  const words = (at, length) => text(at, length).split("\0").slice(0, -1);
+  const give = (data) => {
+    if (data == null) return [0, 0];
+    const all = typeof data === "string" ? encoder.encode(data) : new Uint8Array(data);
+    const at = wasm.mos_page_alloc(all.length);
+    bytes(at, all.length).set(all);
+    return [at, all.length];
+  };
+  const keep = (data) => (kept = encoder.encode(data)).length;
+  const characters = (string, units) => [...string.slice(0, units)].length;
+  const units = (string, characters) => [...string].slice(0, characters).join("").length;
+
+  const surroundings = () => {
+    const box = canvas.getBoundingClientRect();
+    const has = (query) => +matchMedia(query).matches;
+    return [box.width, box.height, devicePixelRatio, has("(prefers-color-scheme: dark)"), has("(prefers-reduced-motion: reduce)")];
+  };
+  const storage = (use) => {
+    try {
+      return use(localStorage);
+    } catch {
+      return null; // The user doesn't want pages to keep anything.
+    }
+  };
+
+  const imports = {
+    say: (at, length) => console.log(text(at, length)),
+    language: () => keep(navigator.language || "en"),
+    stored: (at, length) => {
+      const found = storage((all) => all.getItem(text(at, length)));
+      return found === null ? -1 : keep(found);
+    },
+    read: (to) => bytes(to, kept.length).set(kept),
+    store: (key, keyLength, at, length) => storage((all) => all.setItem(text(key, keyLength), text(at, length))),
+    forget: (at, length) => storage((all) => all.removeItem(text(at, length))),
+    random_bits: () => crypto.getRandomValues(new Uint32Array(1))[0],
+    now: () => performance.now(),
+    epoch: () => Date.now(),
+    offset: (at) => -new Date(at).getTimezoneOffset() * 60_000,
+    surroundings: (to) => new Float64Array(wasm.memory.buffer, to, 5).set(surroundings()),
+    ask_frame: () => {
+      asked ||= requestAnimationFrame((time) => {
+        asked = 0;
+        wasm.mos_page_frame(time);
+      });
+    },
+    wake_at: (time) => {
+      clearTimeout(timer);
+      // Browsers count with 31 bits.
+      if (time < Infinity) timer = setTimeout(() => wasm.mos_page_wake(), Math.min(Math.max(time - performance.now(), 0), 2 ** 31 - 1));
+    },
+    show: (at, width, height, left, top, right, bottom) => {
+      if (canvas.width !== width || canvas.height !== height) Object.assign(canvas, { width, height });
+      if (right > left && bottom > top) {
+        const picture = new ImageData(new Uint8ClampedArray(wasm.memory.buffer, at, width * height * 4), width, height);
+        context.putImageData(picture, 0, 0, left, top, right - left, bottom - top);
+      }
+    },
+    set_title: (at, length) => (document.title = text(at, length)),
+    set_cursor: (at, length) => {
+      const name = text(at, length);
+      canvas.style.cursor = CURSORS[name] ?? name;
+    },
+    open_url: (at, length) => open(text(at, length), "_blank", "noopener"),
+    copy: (at, length) => navigator.clipboard?.writeText(text(at, length)).catch(() => {}),
+    paste: async (request) => {
+      const found = await navigator.clipboard?.readText().catch(() => null);
+      wasm.mos_page_clipboard(request, ...give(found));
+    },
+    notify_user: async (request, title, titleLength, at, length) => {
+      const [head, body] = [text(title, titleLength), text(at, length)];
+      const may = "Notification" in window && (await Notification.requestPermission()) === "granted";
+      try {
+        if (may) new Notification(head, { body });
+        wasm.mos_page_done(request, may);
+      } catch {
+        wasm.mos_page_done(request, false); // Phones only allow it in a service worker.
+      }
+    },
+    share: async (request, at, length) => {
+      const [title, message, url] = words(at, length);
+      let done = true;
+      try {
+        if (navigator.share) await navigator.share({ ...(title && { title }), ...(message && { text: message }), ...(url && { url }) });
+        else await navigator.clipboard.writeText([message, url].filter(Boolean).join("\n"));
+      } catch {
+        done = false;
+      }
+      wasm.mos_page_done(request, done);
+    },
+    choose: (request, at, length, many) => {
+      const input = document.createElement("input");
+      Object.assign(input, { type: "file", multiple: many, accept: words(at, length).map((name) => (/^[.]|[/]/.test(name) ? name : `.${name}`)).join() });
+      input.onchange = async () => {
+        await giveFiles(input.files);
+        wasm.mos_page_chosen(request);
+      };
+      input.oncancel = () => wasm.mos_page_chosen(request);
+      input.click();
+    },
+    save: (name, nameLength, at, length) => {
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(new Blob([bytes(at, length).slice()]));
+      link.download = text(name, nameLength);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    },
+    send: async (request, at, length, body, bodyLength, timeout) => {
+      const [method, url, ...rest] = words(at, length);
+      const headers = [];
+      // A page can't choose its own name.
+      for (let i = 0; i < rest.length; i += 2) if (rest[i].toLowerCase() !== "user-agent") headers.push([rest[i], rest[i + 1]]);
+      const data = bodyLength && !/^(GET|HEAD)$/.test(method) ? bytes(body, bodyLength).slice() : undefined;
+      const stop = new AbortController();
+      const clock = timeout < 2 ** 31 ? setTimeout(() => stop.abort(), timeout) : 0;
+      try {
+        const answer = await fetch(url, { method, headers, body: data, signal: stop.signal });
+        const all = new Uint8Array(await answer.arrayBuffer());
+        const names = [...answer.headers].flat().map((word) => `${word}\0`).join("");
+        wasm.mos_page_reply(request, answer.status, ...give(names), ...give(all));
+      } catch (error) {
+        const kind = stop.signal.aborted ? 1 : error instanceof TypeError ? 0 : 2;
+        wasm.mos_page_no_reply(request, kind, ...give(String(error?.message ?? error)));
+      } finally {
+        clearTimeout(clock);
+      }
+    },
+    fetch_picture: async (number, at, length) => {
+      const answer = await fetch(text(at, length)).catch(() => null);
+      wasm.mos_page_picture(number, ...give(answer?.ok ? await answer.arrayBuffer() : null));
+    },
+    set_field: (isThere, area, kind, kindLength, multiline, at, length, from, to) => {
+      hasField = isThere;
+      if (!isThere) {
+        if (document.activeElement === field) canvas.focus({ preventScroll: true });
+        return;
+      }
+      const [x, y, width, height] = new Float32Array(wasm.memory.buffer, area, 4);
+      const box = canvas.getBoundingClientRect();
+      // The keyboard, and the list of an input method, come to where the caret is.
+      Object.assign(field.style, { left: `${box.left + x}px`, top: `${box.top + y}px`, width: `${Math.max(width, 1)}px`, height: `${height}px` });
+      const name = text(kind, kindLength);
+      field.inputMode = MODES[name] ?? "text";
+      field.autocomplete = { password: "current-password", new_password: "new-password", one_time_code: "one-time-code" }[name] ?? "off";
+      field.enterKeyHint = multiline ? "enter" : "done";
+      if (!composing) {
+        const content = text(at, length);
+        if (field.value !== content) field.value = content;
+        const [a, b] = [units(content, from), units(content, to)];
+        field.setSelectionRange(Math.min(a, b), Math.max(a, b), a > b ? "backward" : "forward");
+      }
+      if (document.activeElement !== field) field.focus({ preventScroll: true });
+    },
+    closed: () => cleanups.splice(0).forEach((clean) => clean()),
+  };
+
+  const giveFiles = async (files) => {
+    for (const file of files) wasm.mos_page_file(...give(file.name), ...give(await file.arrayBuffer()));
+  };
+
+  const module = source instanceof Response || source instanceof Promise ? WebAssembly.instantiateStreaming(source, { mosaic: imports }) : WebAssembly.instantiate(source, { mosaic: imports });
+  wasm = (await module).instance.exports;
+
+  const listen = (target, names, how, options) => {
+    for (const name of names.split(" ")) {
+      target.addEventListener(name, how, options);
+      cleanups.push(() => target.removeEventListener(name, how, options));
+    }
+  };
+  const held = (e) => e.shiftKey | (e.ctrlKey << 1) | (e.altKey << 2) | (e.metaKey << 3);
+  const place = (e) => {
+    const box = canvas.getBoundingClientRect();
+    return [e.clientX - box.left, e.clientY - box.top];
+  };
+  const isCommand = (e) => (isApple ? e.metaKey : e.ctrlKey && !e.getModifierState("AltGraph"));
+
+  Object.assign(field.style, { position: "fixed", opacity: 0, border: 0, padding: 0, resize: "none", pointerEvents: "none", overflow: "hidden" });
+  field.setAttribute("aria-hidden", "true");
+  document.body.append(field);
+  cleanups.push(() => field.remove(), () => clearTimeout(timer), () => cancelAnimationFrame(asked));
+  canvas.tabIndex = 0;
+  Object.assign(canvas.style, { outline: "none", touchAction: "none" });
+
+  listen(canvas, Object.keys(ACTIONS).join(" "), (e) => {
+    if (e.button > 2) return;
+    if (e.type === "pointerdown") {
+      canvas.setPointerCapture(e.pointerId);
+      (hasField ? field : canvas).focus({ preventScroll: true });
+      e.preventDefault(); // The browser would take the focus away again.
+    }
+    // The mouse is number 0, whatever the browser calls it.
+    const id = e.pointerType === "mouse" ? 0 : e.pointerId;
+    wasm.mos_page_pointer(ACTIONS[e.type], ...place(e), KINDS[e.pointerType] ?? 0, id, Math.max(e.button, 0), e.pressure, held(e));
+  });
+  listen(canvas, "contextmenu", (e) => e.preventDefault());
+  listen(canvas, "wheel", (e) => {
+    const by = e.deltaMode === 1 ? 100 / 3 : e.deltaMode === 2 ? canvas.clientHeight : 1;
+    const isPrecise = e.deltaMode === 0 && (Math.abs(e.deltaY) < 50 || e.deltaX !== 0);
+    if (wasm.mos_page_wheel(...place(e), e.deltaX * by, e.deltaY * by, isPrecise, held(e))) e.preventDefault();
+  }, { passive: false });
+  for (const target of [canvas, field]) {
+    listen(target, "keydown", (e) => {
+      if (e.isComposing || e.keyCode === 229 || /^(Shift|Control|Alt|AltGraph|Meta|CapsLock|NumLock|ScrollLock|Dead|Process|Fn)$/.test(e.key)) return;
+      const command = isCommand(e);
+      const used = wasm.mos_page_key(...give(e.key), held(e), e.repeat, command);
+      if (used) e.preventDefault();
+      else if (target === canvas && [...e.key].length === 1 && !command && !e.altKey) wasm.mos_page_text(...give(e.key));
+    });
+  }
+  listen(field, "beforeinput", (e) => {
+    if (e.isComposing) return;
+    // The scene has the text; the field is only what the keyboard sees of it.
+    e.preventDefault();
+    const [range] = e.getTargetRanges();
+    const key = { deleteContentBackward: "Backspace", deleteContentForward: "Delete", deleteWordBackward: "Backspace", insertLineBreak: "Enter", insertParagraph: "Enter" }[e.inputType];
+    if (key) wasm.mos_page_key(...give(key), key === "Backspace" && e.inputType === "deleteWordBackward" ? (isApple ? 4 : 2) : 0, false, false);
+    else if (e.data ?? e.dataTransfer) {
+      if (e.inputType === "insertReplacementText" && range) wasm.mos_page_select(characters(field.value, range.startOffset), characters(field.value, range.endOffset));
+      wasm.mos_page_text(...give(e.data ?? e.dataTransfer.getData("text/plain")));
+    }
+  });
+  listen(field, "compositionstart", () => (composing = true));
+  listen(field, "compositionupdate", (e) => {
+    const end = [...e.data].length;
+    wasm.mos_page_compose(...give(e.data), end, end);
+  });
+  listen(field, "compositionend", (e) => {
+    composing = false;
+    wasm.mos_page_compose(...give(""), 0, 0);
+    if (e.data) wasm.mos_page_text(...give(e.data));
+  });
+  listen(window, "focus blur", (e) => wasm.mos_page_focus(e.type === "focus"));
+  listen(canvas, "dragenter dragover", (e) => {
+    e.preventDefault();
+    isOver = true;
+    wasm.mos_page_drag(true, ...place(e));
+  });
+  listen(canvas, "dragleave", () => {
+    if (isOver) wasm.mos_page_drag(false, 0, 0);
+    isOver = false;
+  });
+  listen(canvas, "drop", async (e) => {
+    e.preventDefault();
+    isOver = false;
+    const [x, y] = place(e), dropped = e.dataTransfer.getData("text/plain") || null;
+    await giveFiles(e.dataTransfer.files);
+    wasm.mos_page_drop(x, y, ...give(dropped));
+  });
+
+  if (wasm.main(0, 0) !== 0) throw new Error("the program can't run here");
+  const sizes = new ResizeObserver(() => wasm.mos_page_changed());
+  sizes.observe(canvas);
+  cleanups.push(() => sizes.disconnect());
+  for (const query of ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)", `(resolution: ${devicePixelRatio}dppx)`]) {
+    listen(matchMedia(query), "change", () => wasm.mos_page_changed());
+  }
+  if (document.hasFocus()) wasm.mos_page_focus(true);
+  return () => imports.closed();
+}

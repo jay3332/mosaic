@@ -3,13 +3,23 @@
 use crate::geom::{Affine, IRect, Point, RRect};
 use crate::paint::{Border, Cap, Join, LineStyle, Stroke};
 use crate::path::{Arc, Outline, Path, outline_rrect};
-use crate::stroke::{MANY_DASHES, StrokeBuf, Stroker};
+use crate::stroke::{StrokeBuf, Stroker};
 use crate::wide::{Map, Pos};
 
-/// Border widths that make sense, or nothing if there is nothing to draw.
-pub(crate) fn widths(border: &Border) -> Option<[f32; 4]> {
+/// With more dashes than this, and less than a pixel for each, a side is painted without gaps.
+const MANY_DASHES: f64 = 100_000.0;
+
+/// Border widths that make sense, or nothing if there is nothing to draw. Together they aren't wider than the shape.
+pub(crate) fn widths(shape: &RRect, border: &Border) -> Option<[f32; 4]> {
     // `max` also replaces what is not a number.
-    let widths = border.widths.map(|w| w.max(0.0));
+    let [mut top, mut right, mut bottom, mut left] = border.widths.map(|w| w.max(0.0));
+    let limit = |first: &mut f32, second: &mut f32, size: f32| {
+        *first = first.min(size.max(0.0));
+        *second = second.min((size - *first).max(0.0));
+    };
+    limit(&mut top, &mut bottom, shape.rect.height());
+    limit(&mut left, &mut right, shape.rect.width());
+    let widths = [top, right, bottom, left];
     widths.iter().any(|w| *w > 0.0).then_some(widths)
 }
 
@@ -28,10 +38,42 @@ pub(crate) fn outline_ring(
     }
 }
 
-/// Whether each side has to be drawn on its own: with [`outline_dashes`] for its width, inside the ring and
-/// [`side_area`].
-pub(crate) fn varies(shape: &RRect, widths: [f32; 4]) -> bool {
-    !shape.is_rect() && widths != [widths[0]; 4]
+/// What dashes have to be kept inside of.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Limits {
+    /// Nothing, as they fill the ring.
+    None,
+    /// The ring, because a line of even width around its middle would leave it at some corners.
+    Ring,
+    /// The ring and [`side_area`]. Each side is drawn on its own, with [`outline_dashes`] for its width.
+    Sides,
+}
+
+/// What a border's dashes have to be kept inside of.
+pub(crate) fn limits(shape: &RRect, widths: [f32; 4]) -> Limits {
+    let width = widths[0];
+    if shape.is_rect() {
+        return Limits::None;
+    }
+    if has_straight_sides(shape, widths) {
+        return Limits::Ring;
+    }
+    if widths != [width; 4] {
+        return Limits::Sides;
+    }
+    // Only circles stay circles at another distance.
+    let half = width * 0.5;
+    let is_even = |r: &Point| r.x == r.y && (r.x == 0.0 || r.x >= width);
+    if shape.radii.iter().all(is_even) && shape.inset(half, half, half, half).fits() {
+        Limits::None
+    } else {
+        Limits::Ring
+    }
+}
+
+/// Whether the inside of a border has sharp corners, so that dashes don't go around them, but along each side.
+fn has_straight_sides(shape: &RRect, [top, right, bottom, left]: [f32; 4]) -> bool {
+    shape.inset(top, right, bottom, left).is_rect()
 }
 
 /// The part of a box that belongs to one of its sides: a trapezoid whose slanted lines go through the inner corners.
@@ -71,11 +113,22 @@ pub(crate) fn outline_dashes(
     let [top, right, bottom, left] = widths;
     let middle = shape.inset(top * 0.5, right * 0.5, bottom * 0.5, left * 0.5);
     let r = middle.rect;
-    if !shape.is_rect() {
+    let is_free = limits(shape, widths) == Limits::None;
+    // Where something else limits dashes, they are a little too large, so that only that determines what edges look like.
+    let map = Map::new(m);
+    let pixel = map.scale() / map.determinant().abs();
+    let extra = if is_free || !pixel.is_finite() { 0.0 } else { pixel };
+    if !has_straight_sides(shape, widths) {
         let mut path = Path::new();
         path.rrect(&middle);
-        let length = length(&middle, &path, m);
-        dashed(&path, width, length, true, style, m, area, buf, out);
+        let (dash, gap) = pattern(width, style);
+        let gap = even_gap(length(&middle, &path, m), dash, gap, true);
+        let across = if is_free || round(width, style) {
+            width
+        } else {
+            widths.into_iter().fold(0.0, f32::max) + 2.0 * extra as f32
+        };
+        dashed(&path, width, across, style, gap, m, area, buf, out);
         return;
     }
     // One line per side, from corner to corner, so that corners are always covered.
@@ -87,24 +140,75 @@ pub(crate) fn outline_dashes(
         (bottom, p(o.left, r.bottom), p(o.right, r.bottom)),
         (left, p(r.left, o.top), p(r.left, o.bottom)),
     ];
-    for (width, from, to) in sides {
-        let length = (Pos::from(to) - Pos::from(from)).length();
+    let lengths = sides.map(|(_, from, to)| (Pos::from(to) - Pos::from(from)).length());
+    // There may be no room for a round dot.
+    let is_round = |i: usize| round(widths[i], style) && lengths[i] >= f64::from(widths[i]);
+    // Whether a side has a dash that is long enough to paint the corner that it shares with another one.
+    let covers = |i: usize, other: usize| {
+        open_pattern(lengths[i], widths[i], style).0 >= f64::from(widths[other])
+    };
+    for (i, (width, from, to)) in sides.into_iter().enumerate() {
+        let length = lengths[i];
         // Also skips lengths that are not numbers.
         if !(width > 0.0 && length > 0.0 && length.is_finite()) {
             continue;
         }
-        if !round(width, style) {
-            straight(from, to, width, style, m, area, out);
+        let is_horizontal = i % 2 == 0;
+        // Those at the start and end of this side.
+        let others = if is_horizontal { [3, 1] } else { [0, 2] };
+        if !is_round(i) {
+            // Only one side paints a corner, or pixels at its edges would be covered twice.
+            let corners = others.map(|other| Corner {
+                size: f64::from(widths[other]),
+                is_own: if is_round(other) {
+                    false
+                } else if is_horizontal {
+                    covers(i, other)
+                } else {
+                    !covers(other, i)
+                },
+            });
+            straight(from, to, width, corners, extra, style, m, area, out);
             continue;
         }
         // Dots are drawn around points, half their size from the corners.
-        let inset = (to - from) * (width.min(length as f32) * 0.5 / length as f32);
+        let dots = length - f64::from(width);
+        // If two would overlap, there is one in the middle.
+        let gap = even_gap(dots, 0.0, pattern(width, style).1, false).filter(|g| *g >= width.into());
+        let count = gap.map_or(1.0, |gap| (dots / gap).round() + 1.0);
+        // How many are where a larger side has a dot at the corner.
+        let [first, last] = others.map(|other| {
+            let size = widths[other];
+            if size < width || size == width && is_horizontal {
+                0.0
+            } else {
+                gap.map_or(1.0, |gap| (f64::from(size) / gap - 1e-6).ceil())
+            }
+        });
+        let end = count - 1.0 - last;
+        if first > end {
+            continue;
+        }
+        let along = |i: f64| {
+            let at = gap.map_or(length * 0.5, |gap| f64::from(width) * 0.5 + i * gap);
+            from + (to - from) * (at / length) as f32
+        };
         let mut path = Path::new();
-        path.move_to(from + inset);
-        path.line_to(to - inset);
-        let length = (length - f64::from(width)).max(0.0);
-        dashed(&path, width, length, false, style, m, area, buf, out);
+        path.move_to(along(first));
+        path.line_to(along(end));
+        // A little less, so that rounding doesn't lose the last dot.
+        let gap = gap.map(|gap| gap * 0.99999);
+        dashed(&path, width, width, style, gap, m, area, buf, out);
     }
+}
+
+/// Where a side of a border meets another one.
+#[derive(Clone, Copy)]
+struct Corner {
+    /// The width of the other side.
+    size: f64,
+    /// Whether this side paints all of the corner. Otherwise it paints nothing there.
+    is_own: bool,
 }
 
 /// Dots of narrow borders are squares, which look sharper.
@@ -124,6 +228,21 @@ fn pattern(width: f32, style: LineStyle) -> (f64, f64) {
     }
 }
 
+/// The lengths of dashes and gaps along a line with a dash at each end.
+fn open_pattern(length: f64, width: f32, style: LineStyle) -> (f64, f64) {
+    let (dash, gap) = pattern(width, style);
+    let dash = dash.max(width.into());
+    let least = 2.0 * dash + gap;
+    if length <= dash {
+        (length, length)
+    } else if length < least {
+        let k = length / least;
+        (dash * k, gap * k)
+    } else {
+        (dash, even_gap(length, dash, gap, false).unwrap_or(gap))
+    }
+}
+
 /// The gap closest to `gap` that gives a whole number of dashes. A line that isn't closed starts and ends with a dash.
 fn even_gap(length: f64, dash: f64, gap: f64, closed: bool) -> Option<f64> {
     let extra = if closed { 0.0 } else { gap };
@@ -140,11 +259,15 @@ fn even_gap(length: f64, dash: f64, gap: f64, closed: bool) -> Option<f64> {
     }
 }
 
-/// Dashes along a line that is horizontal or vertical before the transform.
+/// Dashes along a line that is horizontal or vertical before the transform. They reach `extra` farther on both sides, and
+/// at both ends of the line.
+#[allow(clippy::too_many_arguments)]
 fn straight(
     from: Point,
     to: Point,
     width: f32,
+    corners: [Corner; 2],
+    extra: f64,
     style: LineStyle,
     m: &Affine,
     area: &IRect,
@@ -154,9 +277,8 @@ fn straight(
     let (from, to) = (Pos::from(from), Pos::from(to));
     let length = (to - from).length();
     let along = (to - from) * (1.0 / length);
-    let side = Pos::new(-along.y, along.x) * (f64::from(width) * 0.5);
-    let (dash, gap) = pattern(width, style);
-    let gap = even_gap(length, dash, gap, false).unwrap_or(length);
+    let side = Pos::new(-along.y, along.x) * (f64::from(width) * 0.5 + extra);
+    let (dash, gap) = open_pattern(length, width, style);
     let period = dash + gap;
     // How a step along the line changes the coordinate in which it goes, or the one in which it goes farther.
     let device = map.turn(along);
@@ -167,19 +289,28 @@ fn straight(
     } else {
         (origin.y, device.y, area.top, area.bottom)
     };
-    // Dashes start and end between pixels if they can, because blurry ones all look different.
+    // Dashes start and end between pixels if they can, because blurry ones all look different. But those at the corners
+    // end where the other sides do.
     let snap = m.is_upright() && dash * scale >= 0.999;
     // Where the gaps between tiny dots have to be adjusted, that is less visible in a corner than in the middle.
     let half = if dash * scale < 1.5 { 0.01 } else { 0.5 };
     let edge = |at: f64| {
-        let at = if snap {
+        if snap && at > 0.0 && at < length {
             ((start + at * scale + half).floor() - start) / scale
         } else {
             at
-        };
-        from + along * at
+        }
     };
-    let mut add = |from: Pos, to: Pos| {
+    let [first, last] = corners.map(|c| c.size.min(length));
+    let mut add = |start: f64, end: f64| {
+        let start = if corners[0].is_own { start } else { start.max(first) };
+        let end = if corners[1].is_own { end } else { end.min(length - last) };
+        if start >= end {
+            return;
+        }
+        let start = if start == 0.0 { -extra } else { start };
+        let end = if end == length { length + extra } else { end };
+        let (from, to) = (from + along * start, from + along * end);
         out.start(from - side);
         out.line(to - side, false);
         out.line(to + side, false);
@@ -188,7 +319,7 @@ fn straight(
     };
     let count = ((length + gap) / period + 0.5).floor();
     if count > MANY_DASHES && period * device.length() < 1.0 || !scale.is_normal() {
-        return add(from, to);
+        return add(0.0, length);
     }
     // Those that can be seen, and a few more: the slant of a thick line may bring its ends closer.
     let reach = f64::from(width) * map.scale() + 2.0 + 2.0 * period * scale.abs();
@@ -196,38 +327,45 @@ fn straight(
         (f64::from(low) - reach - start) / (period * scale),
         (f64::from(high) + reach - start) / (period * scale),
     );
-    let first = a.min(b).floor().max(0.0);
-    let end = (a.max(b).ceil() + 1.0).min(count);
-    let mut i = first;
-    while i < end {
+    let mut i = a.min(b).floor().max(0.0);
+    let after = (a.max(b).ceil() + 1.0).min(count);
+    let mut before = 0.0;
+    while i < after {
         let at = i * period;
-        add(edge(at), edge((at + dash).min(length)));
+        let is_last = i == count - 1.0;
+        let (mut start, mut end) = (edge(at), edge(if is_last { length } else { at + dash }));
+        // Even if they end between pixels, corners are complete.
+        if i == 0.0 && corners[0].is_own {
+            end = end.max(first);
+        }
+        if is_last && corners[1].is_own {
+            start = start.min(length - last);
+        }
+        add(start.max(before), end);
+        before = end;
         i += 1.0;
     }
 }
 
-/// Dashes or dots along any path.
+/// Dashes or dots along any path, for a side with some width. The gap has been adjusted to the length of the path; without
+/// one there is a single dot, or no gap. `across` is how wide dashes really are.
 #[allow(clippy::too_many_arguments)]
 fn dashed(
     path: &Path,
     width: f32,
-    length: f64,
-    closed: bool,
+    across: f32,
     style: LineStyle,
+    gap: Option<f64>,
     m: &Affine,
     area: &IRect,
     buf: &mut StrokeBuf,
     out: &mut dyn Outline,
 ) {
     let round = round(width, style);
-    let (dash, gap) = pattern(width, style);
+    let (dash, usual) = pattern(width, style);
     let pattern;
-    let pattern = if let Some(gap) = even_gap(length, dash, gap, closed) {
-        // A little less for an open line, so that rounding doesn't lose the last dot.
-        pattern = [dash, if closed { gap } else { gap * 0.99999 }].map(|v| v as f32);
-        &pattern[..]
-    } else if round {
-        pattern = [0.0, 2.0 * length as f32 + width];
+    let pattern = if gap.is_some() || round {
+        pattern = [dash, gap.unwrap_or(usual)].map(|v| v as f32);
         &pattern[..]
     } else {
         &[]
@@ -236,7 +374,7 @@ fn dashed(
         cap: if round { Cap::Round } else { Cap::Butt },
         join: Join::Miter,
         dash: pattern,
-        ..Stroke::new(width)
+        ..Stroke::new(across)
     };
     let mut stroker = Stroker::new(&stroke, m, area, buf, out);
     path.flatten(&Map::new(m), &mut stroker);
@@ -356,9 +494,10 @@ mod tests {
             widths,
             ..Border::default()
         };
-        assert_eq!(widths(&border([0.0, -1.0, f32::NAN, 0.0])), None);
+        let shape = RRect::from(Rect::new(1.0, 2.0, 30.0, 20.0));
+        assert_eq!(widths(&shape, &border([0.0, -1.0, f32::NAN, 0.0])), None);
         assert_eq!(
-            widths(&border([1.0, -1.0, f32::NAN, 0.0])),
+            widths(&shape, &border([1.0, -1.0, f32::NAN, 0.0])),
             Some([1.0, 0.0, 0.0, 0.0])
         );
     }

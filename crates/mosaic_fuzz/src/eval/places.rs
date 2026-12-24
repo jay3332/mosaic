@@ -31,10 +31,15 @@ pub fn set(values: Vec<Value>) -> Value {
 
 /// The value at the end of a path.
 pub fn read(value: &Value, steps: &[Value]) -> Outcome {
-    let Some((step, rest)) = steps.split_first() else { return Ok(value.clone()) };
+    let Some((step, rest)) = steps.split_first() else {
+        return Ok(value.clone());
+    };
     match value {
         Value::Struct(_, parts) | Value::Tuple(parts) => read(&parts[step.as_int() as usize], rest),
-        Value::List(items) => match usize::try_from(step.as_int()).ok().and_then(|i| items.get(i)) {
+        Value::List(items) => match usize::try_from(step.as_int())
+            .ok()
+            .and_then(|i| items.get(i))
+        {
             Some(item) => read(item, rest),
             None => stop("list.index"),
         },
@@ -44,7 +49,9 @@ pub fn read(value: &Value, steps: &[Value]) -> Outcome {
 
 /// The value with another one at the end of a path.
 pub fn write(value: &Value, steps: &[Value], new: Value) -> Outcome {
-    let Some((step, rest)) = steps.split_first() else { return Ok(new) };
+    let Some((step, rest)) = steps.split_first() else {
+        return Ok(new);
+    };
     let changed = |parts: &Rc<Vec<Value>>, i: usize| -> Result<Rc<Vec<Value>>, Exit> {
         let mut parts = (**parts).clone();
         parts[i] = write(&parts[i], rest, new.clone())?;

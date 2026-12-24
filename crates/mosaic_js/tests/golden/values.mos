@@ -1,0 +1,34 @@
+//! Lists, maps and structs are values: who changes one has a copy, unless nobody else has it.
+
+struct Item {
+  name: string
+  count: int = 1
+}
+
+func main_added(items: List<Item>, name: string) -> List<Item> {
+  var out = items
+  for i in 0..<out.count {
+    if out[i].name == name {
+      out[i].count += 1
+      return out
+    }
+  }
+  out.push(Item(name))
+  return out
+}
+
+func main_total(items: List<Item>) -> int = items.fold(0, (n, x) => n + x.count)
+
+func main_words(text: string) -> Map<string, int> {
+  var out: Map<string, int> = [:]
+  for word in text.split(" ") { out[word] = (out[word] ?? 0) + 1 }
+  return out
+}
+
+func main_grid(width: int, height: int) -> List<List<int>> {
+  var grid = List.filled(height, List.filled(width, 0))
+  for y in 0..<height {
+    for x in 0..<width { grid[y][x] = x * y }
+  }
+  return grid
+}

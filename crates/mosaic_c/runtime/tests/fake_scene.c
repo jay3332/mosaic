@@ -401,9 +401,15 @@ void mos_node_on(mos_node n, const mos_handler *handlers, uint32_t count, void *
   }
 }
 void mos_node_watch_size(mos_node n, void *cx) { at(n)->watcher = cx; }
-void mos_node_claim(mos_node n) {
-  at(n);
+void mos_node_claim(mos_node n, const void *gesture) {
+  at(n), MOS_UNUSED(gesture);
   printf("  %u: claims the press\n", n);
+}
+bool mos_node_has_press(mos_node n, const void *gesture) { return at(n), MOS_UNUSED(gesture), false; }
+void mos_node_theme(mos_node n, uint32_t theme) {
+  if (theme != MOS_NO_THEME && theme >= mos_program->theme_count) wrong("there is no such theme", n);
+  at(n);
+  if (fake_log) theme == MOS_NO_THEME ? printf("  %u: the theme around it\n", n) : printf("  %u: theme %s\n", n, mos_program->themes[theme].name);
 }
 void mos_node_lazy(mos_node n, void (*items)(void *cx, uint32_t from, uint32_t to), void *cx) { at(n)->items = items, at(n)->lister = cx; }
 void mos_node_splice(mos_node n, uint32_t from, uint32_t taken, uint32_t put) {
@@ -725,6 +731,8 @@ static mos_image new_image(void) {
 }
 mos_image mos_image_url(mos_str address) { return MOS_UNUSED(address), new_image(); }
 mos_image mos_image_bytes(mos_bytes data) { return MOS_UNUSED(data), new_image(); }
+bool mos_image_eq(mos_image a, mos_image b) { return a == b; }
+uint32_t mos_image_hash(mos_image image) { return mos_hash_u64((uint64_t)(uintptr_t)image); }
 void mos_image_free(mos_image image) { mos_free(image, sizeof *image); }
 void mos_http_send(mos_op *op, const mos_request *r) {
   static const char *const methods[] = {"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"};

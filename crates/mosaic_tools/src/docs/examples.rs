@@ -10,13 +10,14 @@ use super::{Library, Topic};
 
 include!(concat!(env!("OUT_DIR"), "/examples.rs"));
 
+/// A program with an example of each component that the example programs don't show well.
+pub(super) const GALLERY: &str = include_str!("gallery.mos");
+
 /// A use of something.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Example {
-    /// The file that it is from.
-    pub path: String,
-    /// The line where it starts.
-    pub line: u32,
+    /// The file and the line that it is from, when it is from a real program.
+    pub place: Option<(String, u32)>,
     /// One or more lines without a line break at the end.
     pub text: String,
 }
@@ -28,6 +29,8 @@ const MOST_LINES: usize = 10;
 enum Pattern {
     /// `Button(…) { … }`: the whole view.
     View(String),
+    /// `clock.now()`: the line around the use of something from a service.
+    Service(String),
     /// `use Primary`, `gradient(…)`, `Border(…)`: the line around it.
     Name(String),
     /// `files.read`, `color.accent`, `.sorted`: the line around it. The first part can be missing.
@@ -39,8 +42,16 @@ impl Library<'_> {
     pub fn example(&self, topic: Topic) -> Option<Example> {
         let page = self.page(topic);
         let first = &page.declarations[0];
+        let is_of_library = self.project.is_std(first.file);
+        if first.kind == Kind::Component && is_of_library && self.part(topic).is_none() {
+            let text = in_gallery(&page.name);
+            if let Some(text) = text {
+                return Some(Example { place: None, text });
+            }
+        }
         let pattern = match self.part(topic) {
             None if first.kind == Kind::Component => Pattern::View(page.name.clone()),
+            None if first.kind == Kind::Service => Pattern::Service(page.name.clone()),
             None => match page.name.split_once('.') {
                 Some((first, second)) => Pattern::Member(Some(first.into()), second.into()),
                 None => Pattern::Name(page.name.clone()),
@@ -82,11 +93,35 @@ impl Library<'_> {
         best: &mut Option<(i64, Example)>,
         filter: fn(&Project, FileId) -> bool,
     ) {
-        for file in self.project.files().filter(|file| filter(self.project, *file)) {
+        for file in self
+            .project
+            .files()
+            .filter(|file| filter(self.project, *file))
+        {
             let source = self.sources().file(file);
-            find(&source.path, &source.text, &self.project.parsed(file).tokens, pattern, best);
+            find(
+                &source.path,
+                &source.text,
+                &self.project.parsed(file).tokens,
+                pattern,
+                best,
+            );
         }
     }
+}
+
+/// What stands under the name of a component in the gallery.
+fn in_gallery(name: &str) -> Option<String> {
+    let mut lines = GALLERY
+        .lines()
+        .map(|line| line.get(4..).unwrap_or_default());
+    lines.find(|line| {
+        let names = line.strip_prefix("// ");
+        names.is_some_and(|names| names.split(", ").any(|other| other == name))
+    })?;
+    // An empty line ends it, or the end of the block around the last one.
+    let lines = lines.take_while(|line| !line.is_empty());
+    Some(lines.collect::<Vec<_>>().join("\n"))
 }
 
 /// Compares every use in a file with the best one so far.
@@ -97,14 +132,25 @@ fn find(
     pattern: &Pattern,
     best: &mut Option<(i64, Example)>,
 ) {
-    let word = |at: usize| tokens.get(at).map_or("", |t| &text[t.span.start as usize..t.span.end as usize]);
+    let word = |at: usize| {
+        tokens
+            .get(at)
+            .map_or("", |t| &text[t.span.start as usize..t.span.end as usize])
+    };
     let kind = |at: usize| tokens.get(at).map_or(T::Eof, |t| t.kind);
     for at in 0..tokens.len() {
         let before = at.checked_sub(1);
         let before_kind = before.map_or(T::Eof, &kind);
         let is_declared = matches!(
             before_kind,
-            T::Component | T::Template | T::Func | T::Struct | T::Enum | T::Trait | T::Service | T::Context
+            T::Component
+                | T::Template
+                | T::Func
+                | T::Struct
+                | T::Enum
+                | T::Trait
+                | T::Service
+                | T::Context
         );
         let (start, end, richness) = match pattern {
             Pattern::View(name) => {
@@ -134,10 +180,20 @@ fn find(
                 };
                 (line.0, line.1, usize::from(before_kind != T::Colon))
             }
+            Pattern::Service(name)
+                if word(at) == name && kind(at + 1) == T::Dot && before_kind != T::Dot =>
+            {
+                let Some(line) = line_around(text, tokens, at) else {
+                    continue;
+                };
+                (line.0, line.1, usize::from(kind(at + 3) == T::LParen))
+            }
             Pattern::Member(owner, name)
                 if word(at) == name
                     && matches!(before_kind, T::Dot | T::QuestionDot)
-                    && owner.as_ref().is_none_or(|owner| at >= 2 && word(at - 2) == owner) =>
+                    && owner
+                        .as_ref()
+                        .is_none_or(|owner| at >= 2 && word(at - 2) == owner) =>
             {
                 let Some(line) = line_around(text, tokens, at) else {
                     continue;
@@ -146,7 +202,10 @@ fn find(
             }
             _ => continue,
         };
-        let (from, to) = (tokens[start].span.start as usize, tokens[end].span.end as usize);
+        let (from, to) = (
+            tokens[start].span.start as usize,
+            tokens[end].span.end as usize,
+        );
         let quote = without_indent(text, from, to);
         let lines = quote.lines().count();
         if lines > MOST_LINES {
@@ -157,8 +216,7 @@ fn find(
         if best.as_ref().is_none_or(|(best, _)| score > *best) {
             let line = text[..from].matches('\n').count() as u32 + 1;
             let example = Example {
-                path: path.to_owned(),
-                line,
+                place: Some((path.to_owned(), line)),
                 text: quote,
             };
             *best = Some((score, example));
@@ -202,7 +260,9 @@ fn line_around(text: &str, tokens: &[Token], at: usize) -> Option<(usize, usize)
     let place = tokens[at].span.start as usize;
     let line = text[..place].rfind('\n').map_or(0, |at| at + 1);
     let first = tokens.partition_point(|token| (token.span.start as usize) < line);
-    let line_end = text[place..].find('\n').map_or(text.len(), |end| place + end);
+    let line_end = text[place..]
+        .find('\n')
+        .map_or(text.len(), |end| place + end);
     let mut last = first;
     while last + 1 < tokens.len() && (tokens[last + 1].span.end as usize) <= line_end {
         if tokens[last + 1].kind == T::Eof {
@@ -224,7 +284,8 @@ fn line_around(text: &str, tokens: &[Token], at: usize) -> Option<(usize, usize)
     }
     if depth > 0 {
         let open = (first..=last).find(|at| {
-            matches!(tokens[*at].kind, T::LParen | T::LBrace | T::LBracket) && matching(tokens, *at) > last
+            matches!(tokens[*at].kind, T::LParen | T::LBrace | T::LBracket)
+                && matching(tokens, *at) > last
         })?;
         last = matching(tokens, open);
     }

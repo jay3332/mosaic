@@ -9,10 +9,10 @@ reads cells (`x.count`), writes them (`x.set(count=1)`), sends events (`x.emit("
 """
 
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, is_dataclass
 from types import GeneratorType
 
-ROUNDS = 100  # in one turn, and of layout in one frame
+ROUNDS = 100  # in one turn, and turns after the layouts of one frame
 FRAMES = 100  # without new input, in a test
 MOMENTS = 10_000  # turns at one moment of a TestClock
 TEST_FRAME = 16.0  # ms between frames of a TestClock
@@ -36,6 +36,30 @@ def identical(a, b, functions=None):
     if isinstance(a, (list, tuple)):
         return len(a) == len(b) and all(identical(x, y, functions) for x, y in zip(a, b))
     return a == b
+
+
+def names_in(code):
+    """The names that stand in a function, and in those inside of it."""
+    names, todo = set(), [getattr(code, "__code__", None)]
+    while todo:
+        c = todo.pop()
+        if c:
+            names.update(c.co_names)
+            todo += [k for k in c.co_consts if hasattr(k, "co_names")]
+    return names
+
+
+def codes_in(x):
+    """The functions in a part of a program, without those of the components that it shows."""
+    if isinstance(x, dict):
+        x = [*x.values()]
+    if isinstance(x, (list, tuple)):
+        for part in x:
+            yield from codes_in(part)
+    elif is_dataclass(x):
+        yield from codes_in([getattr(x, f.name) for f in fields(x) if not isinstance(getattr(x, f.name), Comp)])
+    elif callable(x):
+        yield x
 
 
 # --------------------------------------------------------------------------------------------------------------------
@@ -324,7 +348,8 @@ class Machine:
         self.services, self.windows = [], []  # the top of the tree, in this order
         self.base = Scope(None, {})  # default implementations, made when needed
         self.root = Scope(self.base, {})  # what `app` or `with` provides
-        self.painted = None
+        self.painted, self.appeared, self.there = None, set(), set()
+        self.sizes = {}  # which components use their size
         self.phase = "quiet"
 
     # Cells ----------------------------------------------------------------------------------------------------------
@@ -372,12 +397,7 @@ class Machine:
 
     def needs_size(self, i, code, seen=()):
         """Its text has `x.width`, or the name of a computed value or function of the component whose text does."""
-        names, todo = set(), [getattr(code, "__code__", None)]
-        while todo:
-            c = todo.pop()
-            if c:
-                names.update(c.co_names)
-                todo += [k for k in c.co_consts if hasattr(k, "co_names")]
+        names = names_in(code)
         others = {n: c for n, c in {**i.comp.computed, **i.comp.funcs}.items() if n in names and n not in seen}
         return "width" in names or any(self.needs_size(i, c, (*seen, n)) for n, c in others.items())
 
@@ -505,16 +525,18 @@ class Machine:
         level = scope.find(name)
         if level is None:
             level = self.base
-            level.entries[name] = Impl(self.defaults[name], place=self.services)
+            level.entries[name] = Impl(self.defaults[name])
         impl = level.entries[name]
         if impl.inst is None:
             # A default implementation sees what the program provides; a provided one sees everything but itself.
             impl.inst = Instance(impl.comp, self.root if level is self.base else level.without(name))
-            place = self.services if impl.place is None else impl.place
-            place.insert(len(place) if place is self.services else 0, impl.inst)
+            if impl.place is not None:
+                impl.place.insert(0, impl.inst)
             impl.making = True
             self.create(impl.inst, impl.props, None)
             impl.making = False
+            if impl.place is None:
+                self.services.append(impl.inst)  # after those that it uses
         assert not impl.making, "services that need each other in a circle: an error before the program runs"
         return impl.inst
 
@@ -848,7 +870,11 @@ class Machine:
             yield from inside(frame.contents)
 
     def update(self, x):
-        """Updating the views: one walk over the tree, each thing before what is in it."""
+        """Updating the views: one walk over the tree, each thing before what is in it. What is made on the way isn't out of date."""
+        if x in self.services or x in self.windows:
+            self.there = set(self.all_in_order(x))
+        if x not in self.there:
+            return
         for r in getattr(x, "reactions", []):
             if r.due:
                 r.due = False
@@ -864,7 +890,8 @@ class Machine:
     def frame_is_needed(self):
         self.layout()
         waits = any(self.told_width(x) != self.new_width(x) for x in self.measured())
-        return bool(self.painted != self.picture() or self.fresh or waits) and not self.stopped
+        new = any(n not in self.appeared for w in self.windows for n in self.all_nodes(w))  # also if it looks like what was there
+        return bool(self.painted != self.picture() or self.fresh or waits or new) and not self.stopped
 
     def frame(self, time=None):
         """One frame. Without a time it is one of a test, where time stands still."""
@@ -874,20 +901,20 @@ class Machine:
                 self.finished(op, self.time - op.since)
         for x in self.measured():
             x.sized = False
-        rounds = 0
+        turns = 0
         while not self.stopped:
             self.layout()
-            if self.resized():
-                self.turn(self.give_sizes)
-            elif self.fresh:
-                self.turn(self.mount)
-            else:
+            cause = self.give_sizes if self.resized() else self.mount if self.fresh else None
+            if not cause:
                 self.painted = self.picture()
                 self.frames.append(self.painted)
+                self.appeared.update(n for w in self.windows for n in self.all_nodes(w))
                 return
-            rounds += 1
-            if rounds == ROUNDS:
+            if turns == ROUNDS:
                 self.stop("turn.endless")
+                return
+            self.turn(cause)
+            turns += 1
 
     def stop(self, code):
         self.stopped = Stop(code)
@@ -922,10 +949,16 @@ class Machine:
             yield from self.all_nodes(item)
 
     def measured(self):
-        """Instances, which know the size of their root view, and nodes that listen to `resize`."""
+        """Instances that use their size, and nodes that listen to `resize`."""
         for x in [x for w in self.services + self.windows for x in self.all_in_order(w)]:
-            if isinstance(x, Instance) or isinstance(x, SceneNode) and "resize" in x.decl.on:
+            if self.uses_size(x.comp) if isinstance(x, Instance) else isinstance(x, SceneNode) and "resize" in x.decl.on:
                 yield x
+
+    def uses_size(self, comp):
+        """`x.width` stands somewhere in the component."""
+        if comp.name not in self.sizes:
+            self.sizes[comp.name] = any("width" in names_in(code) for code in codes_in(comp))
+        return self.sizes[comp.name]
 
     def resized(self):
         """Those with another size than they were told, and that weren't told one in this frame, not counting their first."""

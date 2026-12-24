@@ -20,6 +20,8 @@ What it has to do is written in `docs/design/runtime.md` (sections 3 to 7) and, 
 | `geometry.rs`, `place.rs` | Where nodes are on the screen, now and when last painted; rounding to device pixels |
 | `present.rs`, `damage.rs` | What has to be painted again, and which pixels can be moved instead |
 | `paint.rs`, `fill.rs`, `glyphs.rs`, `emoji.rs` | Painting |
+| `sort.rs` | The only way in which programs sort, because the standard library's costs 5 KB for each type and key |
+| `cells/` | [Terminals](#terminals): lengths in whole cells, and painting without pixels; `painter.rs` has what a terminal gets |
 | `input/`, `edit/`, `motion/`, `access/`, `dump/` | Parts with their own state, see [below](#parts) |
 
 ## From a change to pixels
@@ -45,7 +47,7 @@ A flag of the node says whether it is in a list, so a list never has a node twic
    1. `arrange`: styles, paragraphs, layout, heights of lazy items, scrolls, `Host::items`, sticky views, layers, until nothing is noted anymore. Layout calls `Host::arrange`.
    2. Sizes that the program doesn't know yet: `Host::resized` for all, the `resize` events in tree order, `Host::settle`. If there were any, start again. After its first size, a node is told one other in a frame.
    3. `Host::mounted`. If it changed something, start again.
-   4. `input::after_layout`, since other things may be under the pointer now and new layers take the focus, and `scroll` events. If they changed something, start again.
+   4. `input::after_layout`, since other things may be under the pointer now and new layers take the focus, and `scroll` events. If they changed something, start again. Looking under the pointer stops after 3 times: a view that moves away when it is hovered would never come to an end. `input::keep_states` makes the states agree with what was told last.
 3. `motion::after_layout`, and `arrange` once more for what it changed.
 4. `draw_canvases` calls `Host::draw`. `input::update_bars` decides how scroll bars look.
 5. `present` compares with the last picture and gives back moves and damage.
@@ -56,7 +58,7 @@ A flag of the node says whether it is in a list, so a list never has a node twic
 
 - **No recursion.** Trees can be 10,000 deep. Walks have a stack of their own; `Scene::work` is memory for that.
 - **`remember(ix)` comes first.** Call it before changing the look, the transition, the offset of a scroll or the place of a layer of a node. It keeps how the node was painted last (`Old`), and `present` needs that to find what to paint again. Then change it, and call `mark_paint` with the reason: `REPAINT` if only what the node paints itself differs, `MOVED` if everything inside is affected.
-- **Boxes come from layout alone.** `Node::rect` is relative to the parent, in px, without scrolling, sticking or transforms. `geometry()` adds those. `Node::shown` is the box in the last picture.
+- **Boxes come from layout alone.** `Node::rect` is relative to the parent, in px, without scrolling, sticking or transforms. `geometry()` adds those. `Node::shown` is the box in the last picture. A child that a `layout` didn't place has the box `NOWHERE` and isn't shown; `Node::was_placed` says how that was in the last picture.
 - **Whole pixels are found in one place**, `place.rs`: the edges of boxes are added up in px and rounded last, so neighbors always meet. Scrolled content moves by whole pixels, so moved pixels are the same as painted ones. (Edges of turned and scaled views may differ by 1 of 255, since they aren't on whole pixels.)
 - **Painting a part gives the same pixels as painting everything.** Only blurred backdrops need what is around them, which `include_backdrops` adds to the damage. Each damage rectangle has to be painted with one call of `paint`.
 - **`Node::over`** says how far a node and what is inside it paint beyond its box. It may be too large, never too small: painting skips what is outside the damage by it.
@@ -86,7 +88,7 @@ What pointers and keys do, by the rules in chapter 13 of the specification. `mod
 | `layer_is_open(ix)` | `layer.rs`, while layers are placed | Whether a `hover_only` layer is shown. `layers_stale` is set when the answer changes |
 | `update_bars()` | `frame`, before `present` | How bars look now, and what has to be painted for that |
 | `over_scroll(ix, out)` | `present.rs`, before pixels of a scroll are moved | Areas that `paint_over` paints and that must not move along |
-| `paint_over(walk, node, edges)`, `bars_in_cells` | `paint.rs`, `cells.rs`, after the content of a scroll | Scroll bars |
+| `paint_over(walk, node, edges)`, `bars_in_cells` | `paint.rs`, `cells`, after the content of a scroll | Scroll bars |
 
 **Nothing that is remembered can be trusted.** Everything is known by its `NodeId`, never by an index, and each step between two calls of the program looks again: `there(id)` for whether it is still in the window, `is_path_off` for whether something around it was disabled. A list of presses doesn't change while an event of a press is offered, apart from who has claimed it.
 
@@ -164,7 +166,7 @@ What moves about a node is in `Moving`, in its `Own`, and only while it moves. `
 
 Only a moving value of a view goes through its styles again, and only the group that it belongs to: one that is painted and nothing else causes no layout. Everything else is an `Extra` on top of the style, set with `set_extra`: opacity, offset, scale, rotation, `stretch` for `shared`, and `room` for `collapse`. `room` is the part of its own size and of one gap that a node takes up. Its content is laid out as if it had all of it (`Node::full_rect`), and cut.
 
-A node that is leaving has the flag `LEAVING`, as has everything inside it. `Nodes::find` doesn't find it, so it is gone for the program, for input and for accessibility. `Nodes::find_any` does.
+A node that is leaving has the flag `LEAVING`, as has everything inside it. `Nodes::find` doesn't find it, so it is gone for the program, for input and for accessibility. `Nodes::find_any` does. `Scene::there(id)` says whether something can happen to a node: it is alive, in the tree and not leaving. A leaving node goes at once when what it is in goes out of the tree or moves to another parent, since nothing would remove it there. The program isn't asked to arrange or draw it again. It isn't a part of what a layer around it does when that opens or closes.
 
 `chromium.txt` has values of `cubic-bezier` as Chromium computes them. `chromium.js` makes it.
 
@@ -197,9 +199,22 @@ For people, tests and tools. `Scene::dump` and `dump_with` are the scene as text
 | `controls.rs` | Small, without a name, only for pointers, focus rings |
 | `contrast.rs` | Contrast, measured on pixels |
 
-For contrast the window is painted three times: without letters and icons, with boxes in place of them in their colors, and with the same boxes in another color. `Walk::letters` makes `paint.rs` do that. Where the last two differ something is written, and the first two say in which colors. So gradients, pictures, opacity and what is in front of a text all count.
+For contrast the window is painted three times: without letters and icons, with boxes in place of them in their colors, and with the same boxes in another color. With `Walk::instead`, `paint.rs` does that. Where the last two differ something is written, and the first two say in which colors. So gradients, pictures, opacity and what is in front of a text all count.
 
 A check that is wrong once isn't used again, so each has to be sure. When it can't be, it says nothing: views in motion, decoration that sticks out, the next page of several, disabled controls. `tests/interfaces.rs` has whole windows that are made well, in light and dark. Add what a new check is about to them, and to `tests/problems.rs` a window in which just that is broken.
+
+## Terminals
+
+A scene whose fonts are `FontDb::cells` is one for a terminal, and everything else follows from that. `mosaic_tui` is what uses it.
+
+- **Layout** gets styles whose lengths are whole cells already (`fitted` in `cells/`), so boxes line up without knowing of cells. `Grid` in `place.rs`
+  rounds to cells where it rounds to device pixels otherwise. `Frame::damage` and `Frame::moves` stay in px.
+- **Painting** goes through `Scene::paint_cells` in place of `paint`. It walks the same nodes in the same order and tells a `CellPainter` what they
+  mean: a box with a border, letters, an icon with its name, a scroll bar. Which characters show that is up to the painter. What a painter gets for a
+  part of the window is the same as for all of it, apart from its clip.
+- **Editing** has no caret or handles of its own there (`edit/cells.rs`): `Ask::TextInput` says where the terminal puts its cursor.
+
+A program that is only for terminals leaves out the features `shaping`, `fonts` and `picture-emoji`, which is most of the size of text. It wants `bidi`.
 
 ## More than `runtime.md` says
 
@@ -220,7 +235,11 @@ MOSAIC_THOROUGH=30 cargo test -p mosaic_scene edits_end               # 30 times
 MOSAIC_SEED=17 cargo test -p mosaic_scene one_seed                    # one of them again, with a log and pictures
 MOSAIC_THOROUGH=30 cargo test -p mosaic_scene input::random           # more windows, input and handlers
 MOSAIC_SEED=17 cargo test -p mosaic_scene input::random::one_seed     # one of them again; MOSAIC_LOG=1 has the tree, too
+MOSAIC_THOROUGH=250 cargo test -p mosaic_scene anything_at            # 10,000 programs that do anything at any time
+MOSAIC_SEED=17 MOSAIC_DUMP=1 cargo test -p mosaic_scene anything_at   # one of them, with the tree after every step
 cargo run --release -p mosaic_scene --example bench [words] [times]
 ```
 
 `tests/random.rs` makes random trees, changes them in random ways, and after every frame compares boxes and pixels with those of a new scene with the same tree. `World::check` in `tests/mod.rs` does the pixels part for any test: it applies moves and damage to the last picture, and compares with painting everything. Use it after each step of a new test, and add new properties to the random one.
+
+`tests/torture` is everything at once, and the test to run for a long time after a change to anything that parts have in common: a program that adds, changes, moves and removes views, also in the middle of input, layout and `settle`, with values that make no sense, pointers, keys, times that go backwards, other scales and themes, in windows and in terminals. After each frame it checks that the damage was enough and what must hold between the parts (`facts.rs`), and once nothing moves, that boxes, pixels and the accessibility tree are those of a scene made from scratch. A failing case is made smaller by leaving out steps, and printed. `MOSAIC_FROM` is the first seed, `MOSAIC_FAILURES` how many to collect, and `MOSAIC_TERMINAL=1` has only terminals. `tests/seams.rs` has a small test for each kind of bug that it found.

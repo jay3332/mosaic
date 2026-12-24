@@ -151,7 +151,9 @@ impl Tracer<'_> {
         let numbers: Option<Vec<i128>> = items.iter().map(known).collect();
         if let Some(numbers) = numbers {
             let table = self.g.table(numbers);
-            return Ok(Value::Num(self.g.push(crate::kernel::op::Op::Item(table, at))));
+            return Ok(Value::Num(
+                self.g.push(crate::kernel::op::Op::Item(table, at)),
+            ));
         }
         let (least, most) = self.g.bounds(at);
         let last = most.clamp(0, items.len() as i128 - 1) as usize;

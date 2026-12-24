@@ -1,7 +1,7 @@
 //! Programs as trees, with the type of every expression.
 //!
-//! Names are numbers into [`Program::names`], so that a name can be changed in one place. What the text doesn't say, such as
-//! implicit conversions, is in the tree.
+//! Names are numbers into [`Program::names`], so that a name can be changed in one place. What the
+//! text doesn't say, such as implicit conversions, is in the tree.
 
 use std::rc::Rc;
 
@@ -33,13 +33,25 @@ pub enum IntKind {
 
 impl IntKind {
     /// All of them.
-    pub const ALL: [Self; 8] =
-        [Self::Int, Self::I8, Self::I16, Self::I64, Self::U8, Self::U16, Self::U32, Self::U64];
+    pub const ALL: [Self; 8] = [
+        Self::Int,
+        Self::I8,
+        Self::I16,
+        Self::I64,
+        Self::U8,
+        Self::U16,
+        Self::U32,
+        Self::U64,
+    ];
 
     /// The least and the greatest value.
     pub fn range(self) -> (i128, i128) {
         let bits = self.bits();
-        if self.is_signed() { (-(1 << (bits - 1)), (1 << (bits - 1)) - 1) } else { (0, (1 << bits) - 1) }
+        if self.is_signed() {
+            (-(1 << (bits - 1)), (1 << (bits - 1)) - 1)
+        } else {
+            (0, (1 << bits) - 1)
+        }
     }
 
     /// The number of bits.
@@ -59,7 +71,10 @@ impl IntKind {
 
     /// Whether a value of it is used where a `float` is needed.
     pub fn fits_float(self) -> bool {
-        matches!(self, Self::Int | Self::I8 | Self::I16 | Self::U8 | Self::U16)
+        matches!(
+            self,
+            Self::Int | Self::I8 | Self::I16 | Self::U8 | Self::U16
+        )
     }
 
     /// Its name in a program.
@@ -169,9 +184,11 @@ impl Type {
         let on = |t: &Rc<Type>| Rc::new(t.with(given));
         let all = |ts: &[Type]| ts.iter().map(|t| t.with(given)).collect();
         match self {
-            Self::Param(id) => {
-                given.iter().rev().find(|(of, _)| of == id).map_or_else(|| self.clone(), |(_, t)| t.clone())
-            }
+            Self::Param(id) => given
+                .iter()
+                .rev()
+                .find(|(of, _)| of == id)
+                .map_or_else(|| self.clone(), |(_, t)| t.clone()),
             Self::Optional(t) => Self::Optional(on(t)),
             Self::List(t) => Self::List(on(t)),
             Self::Set(t) => Self::Set(on(t)),
@@ -345,7 +362,8 @@ pub enum Kind {
     Part(Box<Expr>, usize),
     /// An item of a list, or an entry of a map.
     Index(Box<Expr>, Box<Expr>),
-    /// `a?.b.c`: the value, a name for what is in it, and what follows, which starts with this name.
+    /// `a?.b.c`: the value, a name for what is in it, and what follows, which starts with this
+    /// name.
     Chain(Box<Expr>, Id, Box<Expr>),
     /// Two values and a sign.
     Binary(Op, Box<Expr>, Box<Expr>),
@@ -419,7 +437,7 @@ pub enum Kind {
     Emit(Id, Vec<Expr>),
     /// `await e`, for one of the calls that wait.
     Await(Box<Expr>),
-    /// `spawn e`.
+    /// `spawn e`, or just `e` if the type is `void`.
     Spawn(Box<Expr>),
     /// `clock.sleep(e)`.
     Sleep(Box<Expr>),
@@ -438,7 +456,10 @@ pub struct LibArg {
 
 /// A condition of `if` or `while`.
 #[derive(Clone, Debug)]
-#[allow(clippy::large_enum_variant, reason = "there are few, and they are never moved around")]
+#[allow(
+    clippy::large_enum_variant,
+    reason = "there are few, and they are never moved around"
+)]
 pub enum Cond {
     /// A `bool`.
     Test(Expr),
@@ -836,6 +857,10 @@ impl Expr {
 
     /// The value where a type is expected that it converts to.
     pub fn converted(self, ty: Type) -> Self {
-        if self.ty == ty { self } else { Self::new(Kind::Convert(Box::new(self)), ty) }
+        if self.ty == ty {
+            self
+        } else {
+            Self::new(Kind::Convert(Box::new(self)), ty)
+        }
     }
 }

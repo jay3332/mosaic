@@ -1,8 +1,9 @@
 //! Programs with one mistake.
 //!
-//! Most mistakes come from the texts in `rules_*.txt`: a few declarations or statements that are right, one part that is changed so
-//! that a rule of the specification is broken, the code of the diagnostic and the place where it belongs. They are put into a
-//! right program at a place that fits. [`changes`] changes the program itself.
+//! Most mistakes come from the texts in `rules_*.txt`: a few declarations or statements that are
+//! right, one part that is changed so that a rule of the specification is broken, the code of the
+//! diagnostic and the place where it belongs. They are put into a right program at a place that
+//! fits. [`changes`] changes the program itself.
 
 pub mod changes;
 mod codes;
@@ -46,7 +47,8 @@ pub enum Finder {
     Prover,
 }
 
-/// A rule of the specification with a text that keeps it, and the same text with one change that breaks it.
+/// A rule of the specification with a text that keeps it, and the same text with one change that
+/// breaks it.
 #[derive(Clone, Debug)]
 pub struct Rule {
     /// The code of the diagnostic.
@@ -55,7 +57,8 @@ pub struct Rule {
     pub is_warning: bool,
     /// Where the text belongs.
     pub place: Place,
-    /// Whether the specification only says that the program is wrong, and leaves the code open: any of the same group is right.
+    /// Whether the specification only says that the program is wrong, and leaves the code open: any
+    /// of the same group is right.
     pub is_free: bool,
     /// Who reports it.
     pub finder: Finder,
@@ -125,10 +128,32 @@ pub fn rules() -> Vec<Rule> {
                     _ => panic!("the rule {code} has the unknown word `{word}`"),
                 }
             }
-            all.push(Rule { code, is_warning, is_free, place, finder, text: text.strip_suffix('\n').unwrap_or(text) });
+            all.push(Rule {
+                code,
+                is_warning,
+                is_free,
+                place,
+                finder,
+                text: text.strip_suffix('\n').unwrap_or(text),
+            });
         }
     }
     all
+}
+
+/// Makes one mistake in a program. The seed chooses it. Nothing if the program has no place for it,
+/// or if only the prover can find it.
+pub fn mistake(case: &Case, seed: u64, rules: &[Rule]) -> Option<Mistake> {
+    let mut rng = Rng::new(seed ^ 0x6d69_7374);
+    if rng.chance(35) {
+        return rng.pick(&changes::BREAKS).change(case, &mut rng);
+    }
+    let rule = rng.pick(rules);
+    if rule.finder == Finder::Checker {
+        rule.within(case, &mut rng)
+    } else {
+        None
+    }
 }
 
 impl Rule {
@@ -146,7 +171,8 @@ impl Rule {
                 '»' => out.push(CLOSE),
                 _ => {
                     let end = rest.find('›').expect("a change has an end");
-                    let (right, wrong) = rest[..end].split_once('¦').expect("a change has two sides");
+                    let (right, wrong) =
+                        rest[..end].split_once('¦').expect("a change has two sides");
                     rest = &rest[end + '›'.len_utf8()..];
                     if !is_marked {
                         out.push(OPEN);
@@ -180,13 +206,19 @@ impl Rule {
         })
     }
 
-    /// The rule in a program: its text is put somewhere where it fits. Nothing if there is no such place.
+    /// The rule in a program: its text is put somewhere where it fits. Nothing if there is no such
+    /// place.
     pub fn within(&self, case: &Case, rng: &mut Rng) -> Option<Mistake> {
         let place = match self.place {
             Place::Items | Place::File | Place::Package | Place::Test => 0,
             Place::Stmt => count(case, |put| &mut put.blocks),
             Place::View => count(case, |put| &mut put.views),
-            Place::Member => case.program.parts.iter().filter(|p| is_component(p)).count(),
+            Place::Member => case
+                .program
+                .parts
+                .iter()
+                .filter(|p| is_component(p))
+                .count(),
         };
         let at = match self.place {
             Place::Items => rng.below(case.program.items.len() + 1),
@@ -201,19 +233,42 @@ impl Rule {
             match self.place {
                 Place::Items => new.program.items.insert(at, Item::Raw(raw)),
                 Place::File | Place::Package => {
-                    let own = if text.contains("@@") { case.source() } else { String::new() };
+                    let own = if text.contains("@@") {
+                        case.source()
+                    } else {
+                        String::new()
+                    };
                     return text.replace("@@", &own);
                 }
                 Place::Test => new.script.insert(0, Action::Raw(raw)),
                 Place::Member => {
                     let mut parts = new.program.parts.iter_mut().filter(|p| is_component(p));
-                    parts.nth(at).expect("counted before").members.push(Member::Raw(raw));
+                    parts
+                        .nth(at)
+                        .expect("counted before")
+                        .members
+                        .push(Member::Raw(raw));
                 }
                 Place::Stmt | Place::View => {
-                    let mut put = Put { inner: Rng::new(inner), ..Put::default() };
+                    let mut put = Put {
+                        inner: Rng::new(inner),
+                        ..Put::default()
+                    };
                     match self.place {
-                        Place::Stmt => put.blocks = Places { at: Some(at), text: Some(raw), count: 0 },
-                        _ => put.views = Places { at: Some(at), text: Some(raw), count: 0 },
+                        Place::Stmt => {
+                            put.blocks = Places {
+                                at: Some(at),
+                                text: Some(raw),
+                                count: 0,
+                            }
+                        }
+                        _ => {
+                            put.views = Places {
+                                at: Some(at),
+                                text: Some(raw),
+                                count: 0,
+                            }
+                        }
                     }
                     put.walk_program(&mut new.program);
                 }
@@ -228,11 +283,27 @@ impl Rule {
             if self.place != Place::Package {
                 return vec![File::new("main.mos", &text)];
             }
-            text.split("--- ").skip(1).map(|part| part.split_once('\n').expect("a file has a text"))
-                .map(|(path, text)| File::new(&path.replace([OPEN, CLOSE], ""), text)).collect()
+            text.split("--- ")
+                .skip(1)
+                .map(|part| part.split_once('\n').expect("a file has a text"))
+                .map(|(path, text)| File::new(&path.replace([OPEN, CLOSE], ""), text))
+                .collect()
         };
-        let Self { code, is_warning, is_free, finder, .. } = *self;
-        Mistake { code, is_warning, is_free, finder, right: files(false), wrong: files(true) }
+        let Self {
+            code,
+            is_warning,
+            is_free,
+            finder,
+            ..
+        } = *self;
+        Mistake {
+            code,
+            is_warning,
+            is_free,
+            finder,
+            right: files(false),
+            wrong: files(true),
+        }
     }
 }
 
@@ -249,7 +320,11 @@ impl File {
             }
         }
         assert!(open.is_empty(), "a mark in {path} has no end");
-        Self { path: path.into(), text, marks }
+        Self {
+            path: path.into(),
+            text,
+            marks,
+        }
     }
 }
 
@@ -279,7 +354,11 @@ struct Put {
 
 impl Default for Put {
     fn default() -> Self {
-        Self { blocks: Places::default(), views: Places::default(), inner: Rng::new(0) }
+        Self {
+            blocks: Places::default(),
+            views: Places::default(),
+            inner: Rng::new(0),
+        }
     }
 }
 
@@ -291,9 +370,14 @@ fn count(case: &Case, which: impl Fn(&mut Put) -> &mut Places) -> usize {
 
 impl Change for Put {
     fn block(&mut self, block: &mut Block) {
-        // A block with one expression is written after `=` or `=>`, or is the value of an `if`. Statements that take the
-        // code away from there would leave the rest without a value.
-        let Some(places) = (0..block.len()).rev().find(|i| !matches!(block[*i], Stmt::Expr(_))) else { return };
+        // A block with one expression is written after `=` or `=>`, or is the value of an `if`.
+        // Statements that take the code away from there would leave the rest without a value.
+        let Some(places) = (0..block.len())
+            .rev()
+            .find(|i| !matches!(block[*i], Stmt::Expr(_)))
+        else {
+            return;
+        };
         if let Some(text) = self.blocks.next() {
             block.insert(self.inner.below(places + 1), Stmt::Raw(text));
         }

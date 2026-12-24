@@ -292,7 +292,12 @@ mod tests {
     fn tables() {
         let row = |a: &str, b: &str| (a.to_owned(), b.to_owned());
         let long = "a name that is longer than any column";
-        let rows = [row("a", "first"), row("bcd", "second"), row(long, "third"), row("e", "")];
+        let rows = [
+            row("a", "first"),
+            row("bcd", "second"),
+            row(long, "third"),
+            row("e", ""),
+        ];
         assert_eq!(
             table(&rows, Style::default(), 2),
             format!("  a    first\n  bcd  second\n  {long}\n       third\n  e\n")

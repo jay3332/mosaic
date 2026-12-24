@@ -7,15 +7,16 @@ use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use mosaic_ir::visit::{Visitor, read};
+use mosaic_base::Idx;
 use mosaic_ir::{
-    Code, CompId, ContextId, Expr, FuncId, GlobalId, Program, RefinedId, ServiceId, ThemeId,
+    CellKind, Code, CompId, ContextId, Expr, FuncId, GlobalId, KernelId, Program, RefinedId, ServiceId, ThemeId,
     TokenId, Ty, TyId, print,
 };
 
 use crate::prove::Prover;
 
 /// Goes up whenever the prover can answer a question about the same program in another way.
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
 
 /// Identifies the question that an answer belongs to. It is the same on every machine.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Debug)]
@@ -45,6 +46,52 @@ impl Prover<'_> {
             exact: hash(&[&about, &uses.text, &uses.places]),
         }
     }
+
+    /// Identifies the answers about a kernel.
+    pub fn kernel_key(&self, id: KernelId) -> Key {
+        let kernel = &self.program.kernels[id];
+        let mut uses = Uses::new(self.program);
+        uses.reach(Part::Func(kernel.reference));
+        for (_, func) in &kernel.impls {
+            uses.reach(Part::Func(*func));
+        }
+        let mut index = 0;
+        while let Some(part) = uses.parts.get(index).copied() {
+            uses.describe(part);
+            index += 1;
+        }
+        let versions = kernel.impls.iter().map(|(name, _)| name.as_str());
+        let versions: Vec<&str> = versions.collect();
+        let about = format!("{VERSION} {:?} {versions:?}\n", kernel.verify);
+        Key {
+            meaning: hash(&[&about, &renumbered(&uses.text)]),
+            exact: hash(&[&about, &uses.text, &uses.places]),
+        }
+    }
+}
+
+/// A hash of what a function does, with everything that it uses. Programs that only differ elsewhere have the same.
+pub(crate) fn meaning_of(program: &Program, func: FuncId) -> u128 {
+    let mut uses = Uses::new(program);
+    uses.reach(Part::Func(func));
+    let mut index = 0;
+    while let Some(part) = uses.parts.get(index).copied() {
+        uses.describe(part);
+        if let Part::Func(id) = part
+            && let func = &program.funcs[id]
+            && let Some((comp, _)) = func.owner
+        {
+            for (cell, known) in program.comps[comp].cells.iter_enumerated() {
+                if let CellKind::Computed(code) | CellKind::Let(code) = &known.kind
+                    && func.reads.contains(cell.index())
+                {
+                    uses.code(code);
+                }
+            }
+        }
+        index += 1;
+    }
+    hash(&[&renumbered(&uses.text)])
 }
 
 /// A declaration.
@@ -334,7 +381,7 @@ fn quoted(text: &str, quote: char) -> usize {
 }
 
 /// FNV-1a with 128 bits, over the parts and their lengths.
-fn hash(parts: &[&str]) -> u128 {
+pub(crate) fn hash(parts: &[&str]) -> u128 {
     const PRIME: u128 = 0x0000_0000_0100_0000_0000_0000_0000_013b;
     let mut hash: u128 = 0x6c62_272e_07bb_0142_62b8_2175_6295_c58d;
     let mut add = |bytes: &[u8]| {

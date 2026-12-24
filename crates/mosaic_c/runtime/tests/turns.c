@@ -25,8 +25,8 @@ static void begin(const char *what, mos_frame *(*open)(mos_node parent)) {
 }
 static void finish(void) {
   mos_end();
-  NO_BLOCKS_LEFT();
   fake_reset();
+  NO_BLOCKS_LEFT();
 }
 
 // A component of one node that says everything that happens to it.

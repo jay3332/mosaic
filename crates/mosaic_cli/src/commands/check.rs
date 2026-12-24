@@ -1,0 +1,96 @@
+//! `mosaic check` and `mosaic fix`.
+
+use std::path::Path;
+use std::time::Duration;
+
+use mosaic_tools::fix::{FixReport, fix as fix_all};
+use mosaic_tools::watch::Watcher;
+use mosaic_tools::{Exit, Failure, View, Workspace};
+
+use crate::arguments::Call;
+use crate::output::Output;
+
+/// Clears the screen and what was above it, so that the first problem is always in the same place.
+const CLEAR: &str = "\x1b[H\x1b[2J\x1b[3J";
+
+pub fn check(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    let limit = limit(call)?;
+    let path = call.path();
+    let mut workspace = Workspace::open(&path)?;
+    let mut watcher = call
+        .has("watch")
+        .then(|| Watcher::for_sources(workspace.watched()));
+    loop {
+        let exit = output.answer(&workspace.report(view(&workspace, &path, limit)))?;
+        let Some(watcher) = &mut watcher else {
+            return Ok(exit);
+        };
+        if !output.json {
+            let stop = output
+                .style
+                .dim("Checks again when a file changes. Ctrl+C stops it.");
+            output.write(&format!("\n{stop}\n"))?;
+        }
+        if output.closed {
+            return Ok(exit);
+        }
+        while !wait(&mut workspace, watcher, output)? {}
+        if output.style.width.is_some() && !output.json {
+            output.write(CLEAR)?;
+        }
+    }
+}
+
+/// Waits for a change, and gives whether something is different now.
+fn wait(
+    workspace: &mut Workspace,
+    watcher: &mut Watcher,
+    output: &mut Output,
+) -> Result<bool, Failure> {
+    if watcher
+        .wait(Some(Duration::from_secs(3600)), &|| true)
+        .is_empty()
+    {
+        return Ok(false);
+    }
+    match workspace.refresh() {
+        Ok(has_changed) => {
+            watcher.set_places(workspace.watched());
+            Ok(has_changed)
+        }
+        // The package is gone. It may come back, as it does when somebody goes to another commit.
+        Err(failure) => {
+            output.failure(&failure);
+            Ok(false)
+        }
+    }
+}
+
+pub fn fix(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
+    let path = call.path();
+    let mut workspace = Workspace::open(&path)?;
+    let fixes = fix_all(&mut workspace, call.has("all"))?;
+    let rest = workspace.report(view(&workspace, &path, View::default().limit));
+    output.answer(&FixReport { fixes, rest })
+}
+
+/// What was asked for comes first.
+fn view(workspace: &Workspace, path: &Path, limit: usize) -> View {
+    let first = if path.is_file() {
+        workspace.file_at(path)
+    } else {
+        None
+    };
+    View { limit, first }
+}
+
+fn limit(call: &Call) -> Result<usize, Failure> {
+    match call.value("limit") {
+        None => Ok(View::default().limit),
+        Some(all) if all == "all" => Ok(usize::MAX),
+        Some(number) => number.parse().map_err(|_| {
+            Failure::usage(format!("`--limit` can't be `{number}`"))
+                .hint("Give a number, or `all`.")
+        }),
+    }
+}

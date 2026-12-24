@@ -1,0 +1,240 @@
+//! Every pure function of the standard library and of the examples, with many inputs, in Node and in the interpreter.
+
+mod common;
+
+use std::rc::Rc;
+
+use common::interp::{Random, is_data, show};
+use common::module::{Texts, add_call, from_env, module};
+use common::run::{End, run};
+use mosaic_base::Span;
+use mosaic_check::Project;
+use mosaic_interp::platform::Memory;
+use mosaic_interp::{Code, Runtime};
+use mosaic_ir::mono::{MonoOptions, mono_with};
+use mosaic_ir::opt::{OptLevel, OptOptions, opt};
+use mosaic_ir::{FuncBody, FuncId, Program};
+use mosaic_js::Options;
+use mosaic_js::code::{Facts, Gen};
+use mosaic_js::js::tree::Expr as E;
+
+use common::values::Writer;
+
+/// Compiles a project, which must have no mistakes.
+fn compile(project: &Project) -> Program {
+    let checked = mosaic_check::check(project);
+    if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
+        let shown = mosaic_base::render::text(project.sources(), found, false);
+        panic!("{shown}");
+    }
+    let options = MonoOptions {
+        keep_all: true,
+        ..Default::default()
+    };
+    mono_with(checked.program, &options).expect("a program that ends")
+}
+
+/// Tests made into functions, for code that needs no window.
+fn functions_of_tests(source: &str) -> String {
+    let mut changed = String::new();
+    let mut count = 0;
+    for line in source.lines() {
+        if line.starts_with("test \"") {
+            changed += &format!("func test_{count}() {{");
+            count += 1;
+        } else if let Some(what) = line.trim_start().strip_prefix("expect ") {
+            changed += &format!("if !({what}) {{ panic(\"not as expected\") }}");
+        } else {
+            changed += line;
+        }
+        changed.push('\n');
+    }
+    changed
+}
+
+/// Functions that make something as big as an argument says.
+const MAKES_BIG: &[&str] = &["repeated", "pad_start", "pad_end", "filled", "range", "table"];
+
+/// Compares all functions of a program that can be called with constants.
+fn check(name: &str, project: &Project) {
+    let original = compile(project);
+    for is_dev in [true, false] {
+        let options = if is_dev {
+            Options::dev(Default::default())
+        } else {
+            Options::release(Default::default())
+        };
+        let passes = OptOptions {
+            level: if is_dev { OptLevel::Dev } else { OptLevel::Release },
+            keep_unused: true,
+            ..Default::default()
+        };
+        let mut program = opt(original.clone(), &passes);
+        let mode = if is_dev { "dev" } else { "release" };
+        let mut calls: Vec<(FuncId, String, FuncId)> = Vec::new();
+        let count = from_env("INPUTS", 40);
+        let mut functions = 0;
+        for id in program.funcs.indices().collect::<Vec<_>>() {
+            let f = &program.funcs[id];
+            let params: Vec<_> = f.locals.iter().take(f.params as usize).map(|l| l.ty).collect();
+            let is_there = !matches!(f.body, FuncBody::Missing);
+            let is_plain = is_there && !f.is_async && f.owner.is_none() && f.captures == 0;
+            let mut types = params.iter().chain([&f.ret]);
+            if !is_plain || !types.all(|ty| is_data(&program, *ty)) {
+                continue;
+            }
+            functions += 1;
+            let name = f.name.as_str().to_owned();
+            let is_big = MAKES_BIG.iter().any(|n| name.contains(n));
+            let count = if params.is_empty() { 1 } else { count };
+            for n in 0..count {
+                let mut random = Random {
+                    program: &program,
+                    state: u64::from(id.0) * 1000 + n,
+                    has_big: !is_big && n % 2 == 1,
+                };
+                let args: Vec<_> = params.iter().map(|ty| random.value(*ty, 0)).collect();
+                let shown = format!("{name}({})", args.iter().map(brief).collect::<Vec<_>>().join(", "));
+                let call = add_call(&mut program, id, args, "call");
+                calls.push((call, shown, id));
+            }
+        }
+        let program = Rc::new(program);
+        let folder = common::folder(&format!("library_{name}_{mode}"));
+        let limits = mosaic_interp::Options {
+            step_limit: Some(20_000_000),
+            ..Default::default()
+        };
+        let mut runtime = Runtime::new(Rc::clone(&program), Box::new(Memory::default()), limits);
+        let mut wanted = Vec::new();
+        for (call, shown, id) in &calls {
+            printed(&mut runtime);
+            let end = match runtime.call(*call, &mut []) {
+                Ok(value) => End::Value(show(&program, program.funcs[*call].ret, &value) + ";"),
+                Err(trap) if matches!(trap.code(), Code::Interrupted | Code::Unsupported) => continue,
+                Err(trap) => End::Stop(trap.code().name().to_owned(), trap.span()),
+            };
+            wanted.push((*call, shown, *id, end, printed(&mut runtime)));
+        }
+        let mut wrong = Vec::new();
+        let (mut values, mut stops, mut skipped) = (0, 0, Vec::new());
+        for (i, some) in wanted.chunks(4000).enumerate() {
+            let facts = Facts::of(&program);
+            let mut g = Gen::new(&facts, &options);
+            let mut runs = Vec::new();
+            let mut there = Vec::new();
+            let vars: Vec<_> = some.iter().map(|w| g.func_var(w.0)).collect();
+            let mut writer = Writer {
+                program: &program,
+                vars: &mut g.script.vars,
+                done: Vec::new(),
+                items: Vec::new(),
+            };
+            for (w, var) in some.iter().zip(vars) {
+                let mut texts = Texts::new(&mut writer);
+                let call = E::call(var.into(), vec![], Span::default());
+                texts.add(&mut writer, program.funcs[w.0].ret, call);
+                runs.push(texts.finish());
+                there.push(w);
+            }
+            let items = std::mem::take(&mut writer.items);
+            let text = match module(g, items, runs, &options) {
+                Ok(text) => text,
+                Err(missing) => {
+                    skipped.push(missing);
+                    continue;
+                }
+            };
+            let file = format!("m{i}");
+            let found = run(&folder, &[(file.clone(), text)]);
+            for ((_, shown, _, wanted, prints), found) in there.iter().zip(&found[&file]) {
+                let is_same = found.printed == *prints
+                    && match (&found.end, wanted) {
+                        (End::Stop(message, at), End::Stop(code, wanted)) => {
+                            stops += 1;
+                            at == wanted && message.split(':').next() == Some(code)
+                        }
+                        (a, b) => {
+                            values += 1;
+                            a == b
+                        }
+                    };
+                if !is_same {
+                    wrong.push(format!("{shown}\n  found  {:?}\n  wanted {wanted:?}", found.end));
+                }
+            }
+        }
+        println!("{name}, {mode}: {functions} functions, {values} values, {stops} stops");
+        assert!(skipped.is_empty(), "{}", skipped.join("\n"));
+        let some = &wrong[..wrong.len().min(from_env("WRONG", 12) as usize)];
+        assert!(
+            wrong.is_empty(),
+            "{} are wrong, in {}:\n{}",
+            wrong.len(),
+            folder.display(),
+            some.join("\n")
+        );
+    }
+}
+
+fn printed(runtime: &mut Runtime) -> Vec<String> {
+    let platform: &mut dyn std::any::Any = runtime.platform();
+    let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
+    std::mem::take(&mut memory.printed)
+}
+
+/// An argument, for people.
+fn brief(e: &mosaic_ir::Expr) -> String {
+    use mosaic_ir::ExprKind;
+    let list = |all: &[mosaic_ir::Expr]| all.iter().map(brief).collect::<Vec<_>>().join(", ");
+    match &e.kind {
+        ExprKind::Const(c) => format!("{c:?}"),
+        ExprKind::None => "none".to_owned(),
+        ExprKind::Some(e) => format!("some({})", brief(e)),
+        ExprKind::List(all) => format!("[{}]", list(all)),
+        ExprKind::Tuple(all) | ExprKind::Struct(all) => format!("({})", list(all)),
+        ExprKind::Variant(case, all) => format!(".{case}({})", list(all)),
+        ExprKind::Map(all) => {
+            let all = all.iter().map(|(k, v)| format!("{}: {}", brief(k), brief(v)));
+            format!("[{}]", all.collect::<Vec<_>>().join(", "))
+        }
+        other => format!("{other:?}"),
+    }
+}
+
+macro_rules! library {
+    ($name:literal) => {
+        concat!("../../mosaic_interp/tests/library/", $name)
+    };
+}
+
+#[test]
+fn text() {
+    let source = functions_of_tests(include_str!(library!("text.mos")));
+    check("text", &Project::single("text.mos", source));
+}
+
+#[test]
+fn numbers() {
+    let source = functions_of_tests(include_str!(library!("numbers.mos")));
+    check("numbers", &Project::single("numbers.mos", source));
+}
+
+#[test]
+fn collections() {
+    let source = functions_of_tests(include_str!(library!("collections.mos")));
+    check("collections", &Project::single("collections.mos", source));
+}
+
+#[test]
+fn json() {
+    let source = functions_of_tests(include_str!(library!("json.mos")));
+    check("json", &Project::single("json.mos", source));
+}
+
+/// Functions that use the generic ones of the library with all kinds of types.
+#[test]
+fn generic() {
+    let source = include_str!("programs/library.mos");
+    check("generic", &Project::single("library.mos", source));
+}

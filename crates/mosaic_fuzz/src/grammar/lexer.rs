@@ -1,4 +1,5 @@
-//! Tokens, as chapter 2 of the specification describes them. A port of the lexer in `spec/check_grammar.py`.
+//! Tokens, as chapter 2 of the specification describes them. A port of the lexer in
+//! `spec/check_grammar.py`.
 
 use std::ops::Range;
 
@@ -55,28 +56,40 @@ pub struct Wrong {
 
 /// Words that are never names.
 pub const HARD: [&str; 28] = [
-    "let", "var", "func", "return", "if", "else", "match", "case", "for", "in", "while", "break", "continue", "import",
-    "export", "struct", "enum", "trait", "extend", "const", "true", "false", "none", "async", "await", "defer", "is",
-    "spawn",
+    "let", "var", "func", "return", "if", "else", "match", "case", "for", "in", "while", "break",
+    "continue", "import", "export", "struct", "enum", "trait", "extend", "const", "true", "false",
+    "none", "async", "await", "defer", "is", "spawn",
 ];
 
 /// Signs, the longer ones first.
 pub const SYMBOLS: [&str; 41] = [
-    "..<", "..", "?.", "??", "=>", "==", "!=", "<=", "<<", "->", "+=", "-=", "*=", "/=", "%=", "&&", "||", "(", ")", "{",
-    "}", "[", "]", ",", ";", ":", ".", "?", "=", "!", "<", ">", "+", "-", "*", "/", "%", "&", "|", "^", "${",
+    "..<", "..", "?.", "??", "=>", "==", "!=", "<=", "<<", "->", "+=", "-=", "*=", "/=", "%=",
+    "&&", "||", "(", ")", "{", "}", "[", "]", ",", ";", ":", ".", "?", "=", "!", "<", ">", "+",
+    "-", "*", "/", "%", "&", "|", "^", "${",
 ];
 
-const UNITS: [&str; 11] = ["px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "kb", "mb"];
+const UNITS: [&str; 11] = [
+    "px", "fr", "deg", "ms", "s", "min", "h", "%", "x", "kb", "mb",
+];
 
 type Done = Result<(), Wrong>;
 
 fn wrong<T>(code: &'static str, at: usize, message: &str) -> Result<T, Wrong> {
-    Err(Wrong { code, at, message: message.to_string() })
+    Err(Wrong {
+        code,
+        at,
+        message: message.to_string(),
+    })
 }
 
 /// Splits a text into tokens. The last one is the end.
 pub fn tokens(text: &str) -> Result<Vec<Token>, Wrong> {
-    let mut lexer = Lexer { text, at: 0, newline: true, tokens: Vec::new() };
+    let mut lexer = Lexer {
+        text,
+        at: 0,
+        newline: true,
+        tokens: Vec::new(),
+    };
     if text.starts_with('\u{feff}') {
         lexer.at = 3;
     }
@@ -105,15 +118,22 @@ impl Lexer<'_> {
     /// Where the letters and digits end that start here.
     fn word_end(&self, from: usize) -> usize {
         let rest = &self.text[from..];
-        from + rest.find(|c| !unicode_ident::is_xid_continue(c)).unwrap_or(rest.len())
+        from + rest
+            .find(|c| !unicode_ident::is_xid_continue(c))
+            .unwrap_or(rest.len())
     }
 
     fn push(&mut self, kind: Kind, range: Range<usize>) {
         self.at = range.end;
-        self.tokens.push(Token { kind, newline: std::mem::take(&mut self.newline), range });
+        self.tokens.push(Token {
+            kind,
+            newline: std::mem::take(&mut self.newline),
+            range,
+        });
     }
 
-    /// Tokens up to the end of the text or, in an interpolation of a string with these `quotes`, to the `}` that closes it.
+    /// Tokens up to the end of the text or, in an interpolation of a string with these `quotes`, to
+    /// the `}` that closes it.
     fn until_close(&mut self, quotes: Option<&str>) -> Done {
         let mut depth = 0;
         while let Some(c) = self.rest().chars().next() {
@@ -122,7 +142,11 @@ impl Lexer<'_> {
                 ' ' | '\t' => self.at += 1,
                 '\n' | '\r' if c == '\n' || self.sees("\r\n") => {
                     if quotes == Some("\"") {
-                        return wrong("syntax.unclosed_string", at, "a line break in a string on one line");
+                        return wrong(
+                            "syntax.unclosed_string",
+                            at,
+                            "a line break in a string on one line",
+                        );
                     }
                     self.newline = true;
                     self.at += if c == '\n' { 1 } else { 2 };
@@ -130,7 +154,11 @@ impl Lexer<'_> {
                 '/' if self.sees("//") => {
                     let line = self.rest().split('\n').next().unwrap_or_default();
                     let is_last = at + line.len() == self.text.len();
-                    self.at += if !is_last && line.ends_with('\r') { line.len() - 1 } else { line.len() };
+                    self.at += if !is_last && line.ends_with('\r') {
+                        line.len() - 1
+                    } else {
+                        line.len()
+                    };
                 }
                 '/' if self.sees("/*") => self.block_comment(quotes)?,
                 '0'..='9' => self.number()?,
@@ -139,7 +167,9 @@ impl Lexer<'_> {
                 '#' => {
                     let end = self.word_end(at + 1);
                     let digits = &self.text[at + 1..end];
-                    if !matches!(digits.len(), 6 | 8) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+                    if !matches!(digits.len(), 6 | 8)
+                        || !digits.bytes().all(|b| b.is_ascii_hexdigit())
+                    {
                         return wrong("syntax.color", at, "not a color");
                     }
                     self.push(Kind::Color, at..end);
@@ -159,7 +189,11 @@ impl Lexer<'_> {
             }
         }
         if quotes.is_some() {
-            return wrong("syntax.unclosed_string", self.at, "an interpolation isn't closed");
+            return wrong(
+                "syntax.unclosed_string",
+                self.at,
+                "an interpolation isn't closed",
+            );
         }
         Ok(())
     }
@@ -180,7 +214,11 @@ impl Lexer<'_> {
             } else {
                 if self.sees("\n") {
                     if quotes == Some("\"") {
-                        return wrong("syntax.unclosed_string", self.at, "a line break in a string on one line");
+                        return wrong(
+                            "syntax.unclosed_string",
+                            self.at,
+                            "a line break in a string on one line",
+                        );
                     }
                     self.newline = true;
                 }
@@ -251,7 +289,10 @@ impl Lexer<'_> {
         if !suffix.is_empty() && !UNITS.contains(&suffix) {
             return wrong("syntax.unit", number_end, "an unknown unit");
         }
-        let plain: String = self.text[start..number_end].chars().filter(|c| *c != '_').collect();
+        let plain: String = self.text[start..number_end]
+            .chars()
+            .filter(|c| *c != '_')
+            .collect();
         let fits = match (is_whole, plain.get(..2)) {
             (true, Some("0x")) => u64::from_str_radix(&plain[2..], 16).is_ok(),
             (true, Some("0b")) => u64::from_str_radix(&plain[2..], 2).is_ok(),
@@ -272,7 +313,8 @@ impl Lexer<'_> {
             Some(b'n' | b'r' | b't' | b'\\' | b'"' | b'\'' | b'0' | b'$') => Some(2),
             Some(b'u') => after.strip_prefix("u{").and_then(|rest| {
                 let digits = rest.split('}').next().filter(|d| d.len() < rest.len())?;
-                let is_hex = matches!(digits.len(), 1..=6) && digits.bytes().all(|b| b.is_ascii_hexdigit());
+                let is_hex =
+                    matches!(digits.len(), 1..=6) && digits.bytes().all(|b| b.is_ascii_hexdigit());
                 let number = u32::from_str_radix(digits, 16).ok().filter(|_| is_hex)?;
                 char::from_u32(number).map(|_| digits.len() + 4)
             }),
@@ -292,7 +334,9 @@ impl Lexer<'_> {
         self.at += 1;
         match self.rest().chars().next() {
             Some('\\') => self.escape()?,
-            None | Some('\'' | '\n' | '\r') => return wrong("syntax.quotes", start, "not one character"),
+            None | Some('\'' | '\n' | '\r') => {
+                return wrong("syntax.quotes", start, "not one character");
+            }
             Some(c) => self.at += c.len_utf8(),
         }
         if !self.sees("'") {
@@ -311,7 +355,12 @@ impl Lexer<'_> {
         let mut is_plain = true;
         loop {
             let at = self.at;
-            let Some(c) = self.rest().chars().next().filter(|c| quotes.len() > 1 || !matches!(c, '\n' | '\r')) else {
+            let Some(c) = self
+                .rest()
+                .chars()
+                .next()
+                .filter(|c| quotes.len() > 1 || !matches!(c, '\n' | '\r'))
+            else {
                 return wrong("syntax.unclosed_string", start, "a string isn't closed");
             };
             if self.sees(quotes) {
@@ -329,7 +378,8 @@ impl Lexer<'_> {
                 self.until_close(Some(quotes))?;
                 self.push(Kind::Symbol, self.at..self.at + 1);
                 piece = self.at;
-            } else if c == '$' && after.is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c)) {
+            } else if c == '$' && after.is_some_and(|c| c == '_' || unicode_ident::is_xid_start(c))
+            {
                 is_plain = false;
                 self.text_until(piece, at);
                 let end = self.word_end(at + 1);
@@ -346,7 +396,11 @@ impl Lexer<'_> {
         if is_plain {
             let newline = self.tokens[first].newline;
             self.tokens.truncate(first);
-            self.tokens.push(Token { kind: Kind::Str, newline, range: start..self.at });
+            self.tokens.push(Token {
+                kind: Kind::Str,
+                newline,
+                range: start..self.at,
+            });
         }
         Ok(())
     }

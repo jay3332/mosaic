@@ -29,8 +29,17 @@ pub(crate) enum What {
 /// Sums and maxima over the items of a group.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Loose {
-    pub sums: Vec<(What, Term)>,
-    pub most: Vec<(What, Term)>,
+    sums: Vec<Known>,
+    most: Vec<Known>,
+}
+
+/// A sum or maximum.
+#[derive(Clone, Debug)]
+struct Known {
+    what: What,
+    /// The size of the item that stands for all of them.
+    item: Term,
+    all: Term,
 }
 
 impl Geometry {
@@ -94,18 +103,45 @@ impl Geometry {
         let known = self.loose.get(&rest)?;
         let list = if sum { &known.sums } else { &known.most };
         list.iter()
-            .find(|(w, _)| *w == what)
-            .map(|(_, term)| term.clone())
+            .find(|known| known.what == what)
+            .map(|known| known.all.clone())
     }
 
-    fn learn(&mut self, rest: RestId, what: What, sum: bool, term: &Term) {
+    /// Remembers a sum or maximum, and compares it with those of other sizes of the same items.
+    ///
+    /// One item stands for all of them: nothing is known about it that isn't true of each. So if one of its sizes is never more than
+    /// another one, that holds for every item, and for all of them together.
+    fn learn(&mut self, rest: RestId, new: Known, sum: bool) {
+        let known = self.loose.entry(rest).or_default().clone();
+        let list = if sum { &known.sums } else { &known.most };
+        if new.all.as_constant().is_none() {
+            for other in list {
+                for (a, b) in [(&new, other), (other, &new)] {
+                    let holds = self.cx.le(&a.item, &b.item);
+                    if self.cx.surely(&holds) {
+                        self.cx.fact(a.all.le(&b.all));
+                    }
+                }
+            }
+        }
         let known = Rc::make_mut(self.loose.entry(rest).or_default());
         let list = if sum {
             &mut known.sums
         } else {
             &mut known.most
         };
-        list.push((what, term.clone()));
+        list.push(new);
+    }
+
+    /// The size of an item, as a constant if it is the same for all items.
+    fn settled(&mut self, item: Term) -> Term {
+        let Range { lo, hi } = self.cx.range(&item);
+        for limit in [lo, hi].into_iter().flatten() {
+            if self.cx.surely(&item.eq(&limit)) {
+                return limit.into();
+            }
+        }
+        item
     }
 
     fn rest_sum(&mut self, rest: RestId, what: What) -> Term {
@@ -117,6 +153,7 @@ impl Geometry {
             let value = self.value(id, what);
             item += self.cx.only_if(&when, value);
         }
+        let item = self.settled(item);
         let count = self.rest(rest).count.clone();
         let sum = if item.as_constant().is_some() {
             self.cx.mul(&count, &item)
@@ -138,7 +175,8 @@ impl Geometry {
             self.cx.alike(sum.clone(), count.clone(), item.clone());
             sum
         };
-        self.learn(rest, what, true, &sum);
+        let all = sum.clone();
+        self.learn(rest, Known { what, item, all }, true);
         // Nobody is smaller than its least size, so neither are all together.
         if let What::Held(sideways) = what {
             let floor = self.rest_sum(rest, What::Floor(sideways));
@@ -157,10 +195,11 @@ impl Geometry {
             each.push(self.cx.only_if(&when, value));
         }
         let item = self.cx.max(each);
+        let item = self.settled(item);
         let count = self.rest(rest).count.clone();
         let any = self.cx.le(&1.into(), &count);
         let most = if item.as_constant().is_some() {
-            self.cx.only_if(&any, item)
+            self.cx.only_if(&any, item.clone())
         } else {
             let why = self.cx.note("the largest item of a list");
             let range = self.cx.range(&item);
@@ -180,7 +219,8 @@ impl Geometry {
             self.cx.fact(count.eq(1).implies(most.eq(&item)));
             most
         };
-        self.learn(rest, what, false, &most);
+        let all = most.clone();
+        self.learn(rest, Known { what, item, all }, false);
         most
     }
 }

@@ -10,7 +10,8 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 
 use super::names::Prefix;
-use super::{Body, Passing, Want};
+use super::target::known_types;
+use super::{Body, Want};
 use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
@@ -91,6 +92,19 @@ impl<'a> Body<'_, 'a> {
         if let Some(value) = self.found_in_chain(e) {
             return self.value_member(value, object, name);
         }
+        if self.is_window_size(object, name) {
+            let whole = object.span.to(name.span);
+            let fact = if name.name == "width" {
+                "window.width"
+            } else {
+                "window.height"
+            };
+            if self.has_facts() {
+                return Target::Value(self.fact(fact, whole));
+            }
+            self.fact_elsewhere(whole);
+            return Target::Error;
+        }
         match self.prefix(object) {
             Some(Prefix::Module(module)) => {
                 return match self.c.module_item(module, name, self.env.module) {
@@ -99,7 +113,7 @@ impl<'a> Body<'_, 'a> {
                 };
             }
             Some(Prefix::Type(of)) => return self.type_member(of, name),
-            Some(Prefix::Service(id)) => return self.service_member(id, name),
+            Some(Prefix::Service(id)) => return self.service_member(id, object.span, name),
             Some(Prefix::Group(group)) => return self.token(group, name),
             Some(Prefix::Window) => {
                 let fact = match name.name.as_str() {
@@ -143,6 +157,36 @@ impl<'a> Body<'_, 'a> {
         self.value_member(value, object, name)
     }
 
+    /// `Button.name`: a component has nothing but the type of its events.
+    fn component_member(&mut self, id: crate::decl::OtherId, name: Ident) -> Target<'a> {
+        if self.c.is_event_type(id, name.name)
+            && let Some(events) = self.c.event_enum(id)
+        {
+            let ty = TypeOrName::Name(crate::decl::TypeDef::Enum(events));
+            return Target::Type(ty);
+        }
+        if matches!(self.c.others[id].item.kind, ast::ItemKind::Kernel(_)) {
+            self.later(name.span);
+            return Target::Error;
+        }
+        if name.name != Symbol::EMPTY {
+            let what = self.c.what(Def::Other(id));
+            let of = &self.c.index.definitions[self.c.others[id].def].name;
+            let mut diagnostic = Diagnostic::error(
+                "type.unknown_member",
+                name.span,
+                format!("`{of}` is {what}, and has nothing named `{}`", name.name),
+            );
+            if self.c.others[id].is_view() {
+                diagnostic = diagnostic.note(
+                    "what a component does is seen where it is used: its properties are arguments, and `on name => …` handles its events",
+                );
+            }
+            self.report(diagnostic);
+        }
+        Target::Error
+    }
+
     fn unknown_of_instance(&mut self, name: Ident) {
         let Some(comp) = self.comp() else {
             return;
@@ -169,9 +213,9 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
-    fn service_member(&mut self, id: ServiceId, name: Ident) -> Target<'a> {
+    fn service_member(&mut self, id: ServiceId, service: Span, name: Ident) -> Target<'a> {
         if self.role == Some(crate::comps::CodeRole::Default) {
-            self.not_in_default(self.c.program.services[id].name, "the service", name.span);
+            self.not_in_default(self.c.program.services[id].name, "the service", service);
             return Target::Error;
         }
         self.uses_service(id);
@@ -218,6 +262,33 @@ impl<'a> Body<'_, 'a> {
                 Target::Error
             }
         }
+    }
+
+    /// `window.width` and `window.height`, where `window` has no other meaning than the service.
+    fn is_window_size(&mut self, object: &ast::Expr, name: Ident) -> bool {
+        let ast::ExprKind::Name(window) = object.kind else {
+            return false;
+        };
+        window == "window"
+            && matches!(name.name.as_str(), "width" | "height")
+            && self.stands_for_service(window)
+    }
+
+    /// Reports a fact that only what is shown knows.
+    pub(super) fn fact_elsewhere(&mut self, span: Span) {
+        let text = self.c.text(span);
+        self.report(
+            Diagnostic::error(
+                "name.unknown",
+                span,
+                format!("`{text}` is only known in components"),
+            )
+            .note(if self.is_constant {
+                "constants are evaluated while compiling"
+            } else {
+                "a function gets it as an argument, from the component that calls it"
+            }),
+        );
     }
 
     /// A member of a value.
@@ -667,253 +738,4 @@ impl<'a> Body<'_, 'a> {
         }
         None
     }
-
-    // Using a name without calling it
-
-    pub(super) fn use_target(&mut self, target: Target<'a>, want: Want, span: Span) -> Expr {
-        let passing = self.passing.take();
-        let function = want.map(|w| self.c.below_optionals(w));
-        match target {
-            Target::Value(value) => self.pass_value(value, passing, span),
-            Target::Error => self.error(span),
-            Target::Func { func, known, this } => {
-                // A constant of a type with type parameters.
-                if let crate::decl::Source::Value(_) = self.c.funcs[func].source
-                    && this.is_none()
-                {
-                    return self.generic_const(func, &known, want, span);
-                }
-                self.func_value(
-                    super::func_value::Named::Func(func),
-                    known,
-                    this,
-                    function,
-                    passing,
-                    span,
-                )
-            }
-            Target::Several { funcs, this } => {
-                let wanted = function.map(|w| self.c.kind(w).clone());
-                let count = match &wanted {
-                    Some(Ty::Func { params, .. }) => Some(params.len()),
-                    _ => None,
-                };
-                let fits = funcs
-                    .iter()
-                    .find(|(f, _)| Some(self.c.sig(*f).params.len()) == count);
-                let (func, known) = fits.unwrap_or(&funcs[0]).clone();
-                self.func_value(
-                    super::func_value::Named::Func(func),
-                    known,
-                    this,
-                    function,
-                    passing,
-                    span,
-                )
-            }
-            Target::Trait {
-                of,
-                args,
-                method,
-                on,
-                this,
-            } => {
-                let known = args.iter().map(|a| Some(*a)).collect();
-                let named = super::func_value::Named::Trait {
-                    of,
-                    args,
-                    method,
-                    on,
-                };
-                self.func_value(named, known, this, function, passing, span)
-            }
-            Target::Service(id, method) => self.func_value(
-                super::func_value::Named::Service(id, method),
-                Vec::new(),
-                None,
-                function,
-                passing,
-                span,
-            ),
-            Target::Event(number, sig) => self.event_value(number, &sig, span),
-            Target::Reload(cell) => self.reload_value(cell, span),
-            Target::Case(id, case, known) => self.case_value(id, case, known, want, span),
-            Target::Type(of) => {
-                let shown = self.shorten(span);
-                let mut diagnostic = Diagnostic::error(
-                    "name.not_a_value",
-                    span,
-                    format!("`{shown}` is a type, not a value"),
-                );
-                if let TypeOrName::Type(ty) = of
-                    && let Ty::Struct(id, _) = self.c.kind(ty)
-                {
-                    let fields = self.c.program.structs[*id].fields.iter();
-                    let fields: Vec<&str> = fields.map(|f| f.name.as_str()).collect();
-                    diagnostic = diagnostic.note(format!(
-                        "a value is made with `{shown}({})`",
-                        fields.join(": …, ") + if fields.is_empty() { "" } else { ": …" }
-                    ));
-                }
-                self.report(diagnostic);
-                self.error(span)
-            }
-            Target::Mutating { func, .. } => {
-                let name = self.c.sig(func).name;
-                self.report(
-                    Diagnostic::error(
-                        "name.not_a_value",
-                        span,
-                        format!(
-                            "`{name}` changes the value it is called on, so it can only be called"
-                        ),
-                    )
-                    .note(format!(
-                        "a lambda can call it: `() => {}(…)`",
-                        self.shorten(span)
-                    )),
-                );
-                self.error(span)
-            }
-            Target::With(..) | Target::From(_) | Target::Clamp(_) => {
-                let shown = self.shorten(span);
-                self.report(
-                    Diagnostic::error(
-                        "name.not_a_value",
-                        span,
-                        format!("`{shown}` can only be called"),
-                    )
-                    .note(format!("a lambda can call it: `x => {shown}(x)`")),
-                );
-                self.error(span)
-            }
-            Target::Other(id) => {
-                if self.c.others[id].is_view() {
-                    self.not_a_value(Def::Other(id), span);
-                    return self.error(span);
-                }
-                self.later(span)
-            }
-            Target::NotAValue(def) => {
-                self.not_a_value(def, span);
-                self.error(span)
-            }
-        }
-    }
-
-    /// A function value with effects goes where only functions without them may go.
-    fn pass_value(&mut self, value: Expr, passing: Option<Passing>, span: Span) -> Expr {
-        if let Some(passing) = passing
-            && passing.must_be_pure
-            && let Ty::Func { is_async, ret, .. } = *self.c.kind(value.ty)
-            && (is_async || ret == TypeTable::VOID)
-        {
-            let shown = self.show(value.ty);
-            self.report(
-                Diagnostic::error(
-                    "effect.hidden",
-                    span,
-                    format!("a `{shown}` can have effects, and the function called here promises that its parameter has none"),
-                )
-                .note("only parameters with a type such as `() -> void` take functions with effects"),
-            );
-        }
-        value
-    }
-
-    /// `Map.empty` and the like: a constant whose type has type parameters.
-    fn generic_const(
-        &mut self,
-        func: FuncId,
-        known: &[Option<TyId>],
-        want: Want,
-        span: Span,
-    ) -> Expr {
-        let sig = self.c.sig(func);
-        let mut known = known.to_vec();
-        known.resize(sig.generics.len(), None);
-        if let Some(want) = want {
-            let want = self.c.below_optionals(want);
-            let mut found = known.clone();
-            if self.c.unify(sig.ret, want, &mut found) {
-                known = found;
-            }
-        }
-        if known.iter().any(Option::is_none) {
-            let shown = self.shorten(span);
-            self.unknown_type(span, &format!("`{shown}`"), "`let x: … = …`");
-            return self.error(span);
-        }
-        let args = known_types(&known);
-        let ty = self.c.subst(sig.ret, &args, None);
-        self.effect(EffectKind::Call(func), span);
-        self.mention(Mention::Func(func), span);
-        Expr::new(ExprKind::Call(func, args, Vec::new()), ty, span)
-    }
-
-    /// A case that is used without parentheses.
-    fn case_value(
-        &mut self,
-        id: EnumId,
-        case: u32,
-        known: Vec<Option<TyId>>,
-        want: Want,
-        span: Span,
-    ) -> Expr {
-        let sig = self.c.case_sig(id, case);
-        let count = sig.generics.len();
-        let mut known = known;
-        known.resize(count, None);
-        if let Some(want) = want {
-            let below = self.c.below_optionals(want);
-            let below = self.c.underlying(below);
-            let mut found = known.clone();
-            if self.c.unify(sig.ret, below, &mut found) {
-                known = found;
-            }
-        }
-        let args = known_types(&known);
-        let mut payload = Vec::new();
-        for param in &sig.params {
-            let ty = self.c.subst(param.ty, &args, None);
-            if ty != TypeTable::VOID {
-                let name = self.c.program.enums[id].name;
-                let shown = self.c.show_params(&sig);
-                self.report(
-                    Diagnostic::error(
-                        "name.not_a_value",
-                        span,
-                        format!(
-                            "the case `{}` of `{name}` has a payload, so it needs one here",
-                            sig.name
-                        ),
-                    )
-                    .label(param.span, "declared here")
-                    .note(format!("it takes {shown}")),
-                );
-                return self.error(span);
-            }
-            payload.push(self.void(span));
-        }
-        if known.iter().any(Option::is_none) {
-            let shown = self.shorten(span);
-            let name = self.c.program.enums[id].name;
-            self.unknown_type(
-                span,
-                &format!("`{shown}`"),
-                &format!("`let x: {name}<…> = …`"),
-            );
-            return self.error(span);
-        }
-        let ty = self.c.ty(Ty::Enum(id, args));
-        Expr::new(ExprKind::Variant(case, payload), ty, span)
-    }
-}
-
-/// Type arguments, with errors for those that nobody knows.
-pub(super) fn known_types(known: &[Option<TyId>]) -> Vec<TyId> {
-    known
-        .iter()
-        .map(|k| k.unwrap_or(TypeTable::ERROR))
-        .collect()
 }

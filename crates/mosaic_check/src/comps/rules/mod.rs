@@ -6,9 +6,8 @@ mod keys;
 mod labels;
 mod order;
 mod purity;
-mod reach;
 mod sizes;
-mod walk;
+pub(crate) mod walk;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::CompId;
@@ -49,11 +48,16 @@ impl Checker<'_> {
                     name.span,
                     format!("the {word} `{of}` doesn't use `{}`", name.name),
                 )
-                .fix(FixStatus::Certain, format!("remove `{}`", name.name), line, ""),
+                .fix(
+                    FixStatus::Certain,
+                    format!("remove `{}`", name.name),
+                    line,
+                    "",
+                ),
             );
         }
         // Others see everything of a service, and a drawing has nothing else.
-        if self.comps[comp].sort != Sort::Component {
+        if self.comps[comp].sort != Sort::Component || self.has_mistake(comp) {
             return;
         }
         let members = self.comps[comp].members.clone();
@@ -73,6 +77,17 @@ impl Checker<'_> {
         for (span, name, what) in unused {
             self.unused_member(comp, mosaic_syntax::ast::Ident { name, span }, what);
         }
+    }
+
+    /// Whether an error was reported in the text of a component. What it was meant to use isn't known then.
+    fn has_mistake(&self, comp: CompId) -> bool {
+        let info = &self.comps[comp];
+        self.diagnostics.iter().filter(|d| d.is_error()).any(|d| {
+            info.written.iter().any(|w| {
+                let of = w.member.span;
+                of.file == d.span.file && of.start <= d.span.start && d.span.end <= of.end
+            })
+        })
     }
 
     /// What to remove so that a component doesn't consume something: the name with its comma, or the whole line.
@@ -134,14 +149,20 @@ impl Checker<'_> {
             return diagnostic;
         };
         let text = &self.project.sources.file(first.file).text;
-        let line = text[..first.start as usize].rfind('\n').map_or(0, |at| at + 1);
+        let line = text[..first.start as usize]
+            .rfind('\n')
+            .map_or(0, |at| at + 1);
         let before = &text[line..first.start as usize];
-        // Members in one line are separated by spaces.
         let after = match before.trim().is_empty() {
             true => format!("\n{before}"),
-            false => "  ".to_string(),
+            false => "; ".to_string(),
         };
         let at = first.at_start();
-        diagnostic.fix(FixStatus::Certain, title, at, format!("consume {joined}{after}"))
+        diagnostic.fix(
+            FixStatus::Certain,
+            title,
+            at,
+            format!("consume {joined}{after}"),
+        )
     }
 }

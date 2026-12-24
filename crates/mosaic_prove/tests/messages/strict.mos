@@ -1,0 +1,23 @@
+// Lines that can be too long.
+
+component Person {
+  property name: string
+  Row(gap: 8px) { Box(width: 200px, height: 40px)  Text(name) }
+}
+
+component Fixed {
+  Row(gap: 8px) { Box(width: 200px, height: 40px)  Box(width: 160px, height: 40px) }
+}
+
+component Fits {
+  property name: string
+  Row(gap: 8px) { Box(width: 200px, height: 40px)  Text(name, overflow: .ellipsis) }
+}
+
+component Actions {
+  Row(gap: 8px, pad: 16px) {
+    Button { "Save and close" }
+    Button { "Discard all changes" }
+    Button { "Cancel" }
+  }
+}

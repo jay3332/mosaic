@@ -23,11 +23,12 @@ export const shorten = code => {
   const count = new Map, name = /(?<![\w$])[_$][a-zA-Z]\w*/g, variable = /(?<![\w$.`'"])[_$][a-zA-Z]\w*(?=\s*[,})=])/.exec(code);
   if (variable) throw Error(`${variable[0]} is a variable, and names like this are for properties: ${code.slice(variable.index - 60, variable.index + 60)}`);
   for (const [n] of code.matchAll(name)) if (shortened.test(n)) count.set(n, (count.get(n) || 0) + 1);
-  const letters = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ', short = new Map;
+  // The minifier takes the letters for variables in this order too, so that few different ones are frequent.
+  const letters = 'etnriaosclufdpmhgvybxCwkDEOSATMNRIPLBFUHzjGWVKqYXZJQ', short = new Map;
   let i = 0;
   for (const [n] of [...count].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))) {
     let to;
-    do to = i < 52 ? letters[i] : letters[(i / 52 | 0) - 1] + i % 52, i++; while (reserved.includes(to));
+    do to = letters[i % 52] + (letters[(i / 52 | 0) - 1] ?? ''), i++; while (reserved.includes(to));
     short.set(n, to);
   }
   return code.replace(name, n => short.get(n) ?? n);

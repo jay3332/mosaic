@@ -20,9 +20,9 @@ macro_rules! golden {
 }
 
 /// The stored pictures. They are part of the program because it also runs where there are no files.
-static GOLDEN: [(&str, &[u8]); 38] = golden! {
-    rects fractions rounded four_radii borders border_sides dashed dotted shadow_card shadow_large shadow_shapes
-    shadow_inset linear_gradients gradient_stops radial_gradients conic_gradients button fills line_caps line_joins
+static GOLDEN: [(&str, &[u8]); 40] = golden! {
+    rects fractions rounded four_radii borders border_sides border_corners dashed_corners dashed dotted shadow_card shadow_large
+    shadow_shapes    shadow_inset linear_gradients gradient_stops radial_gradients conic_gradients button fills line_caps line_joins
     curved_lines dashed_lines gradient_line image_same_size image_larger image_smaller glyphs gradient_glyphs
     clip_rounded clips_in_clips layer_opacity layer_blur backdrop_blur blend_modes rotated scaled rotated_details
     list

@@ -41,7 +41,8 @@ pub enum Value {
 /// A function value.
 #[derive(Clone, Debug)]
 pub enum FuncValue {
-    /// A lambda, with what it has captured, the types for type parameters, and the instance around it.
+    /// A lambda, with what it has captured, the types for type parameters, and the instance around
+    /// it.
     Lambda {
         /// Its text.
         code: Rc<Lambda>,
@@ -140,14 +141,24 @@ impl Value {
 
     /// Whether nothing can tell two values apart, so that a change from one to the other isn't one.
     pub fn is_identical(&self, other: &Self) -> bool {
-        self.same(other, &|a, b| a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan(), true)
+        self.same(
+            other,
+            &|a, b| a.to_bits() == b.to_bits() || a.is_nan() && b.is_nan(),
+            true,
+        )
     }
 
     fn same(&self, other: &Self, number: &dyn Fn(f64, f64) -> bool, ordered: bool) -> bool {
         let all = |a: &[Self], b: &[Self]| {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| a.same(b, number, ordered))
         };
-        let key = |a: &Self, b: &Self| if ordered { a.is_identical(b) } else { a.same_key(b) };
+        let key = |a: &Self, b: &Self| {
+            if ordered {
+                a.is_identical(b)
+            } else {
+                a.same_key(b)
+            }
+        };
         match (self, other) {
             (Self::Unit, Self::Unit) | (Self::None, Self::None) => true,
             (Self::Bool(a), Self::Bool(b)) => a == b,
@@ -169,12 +180,15 @@ impl Value {
             }
             (Self::Map(a), Self::Map(b)) if ordered => {
                 a.len() == b.len()
-                    && a.iter().zip(b.iter()).all(|(a, b)| key(&a.0, &b.0) && a.1.same(&b.1, number, ordered))
+                    && a.iter()
+                        .zip(b.iter())
+                        .all(|(a, b)| key(&a.0, &b.0) && a.1.same(&b.1, number, ordered))
             }
             (Self::Map(a), Self::Map(b)) => {
                 a.len() == b.len()
                     && a.iter().all(|a| {
-                        b.iter().any(|b| key(&a.0, &b.0) && a.1.same(&b.1, number, ordered))
+                        b.iter()
+                            .any(|b| key(&a.0, &b.0) && a.1.same(&b.1, number, ordered))
                     })
             }
             (Self::Task(a), Self::Task(b)) | (Self::Service(a), Self::Service(b)) => a == b,
@@ -190,9 +204,13 @@ impl Value {
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             (Self::Char(a), Self::Char(b)) => a.cmp(b),
             (Self::Str(a), Self::Str(b)) => a.chars().cmp(b.chars()),
-            (Self::Float(_) | Self::Float32(_) | Self::Dim(..), Self::Float(_) | Self::Float32(_) | Self::Dim(..)) => {
+            (
+                Self::Float(_) | Self::Float32(_) | Self::Dim(..),
+                Self::Float(_) | Self::Float32(_) | Self::Dim(..),
+            ) => {
                 let (a, b) = (self.as_float(), other.as_float());
-                a.partial_cmp(&b).unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
+                a.partial_cmp(&b)
+                    .unwrap_or_else(|| a.is_nan().cmp(&b.is_nan()))
             }
             _ => return None,
         })
@@ -227,7 +245,10 @@ impl Value {
 fn digits(x: f64) -> (String, i32) {
     let text = format!("{:e}", x.abs());
     let (digits, exponent) = text.split_once('e').expect("`{:e}` writes an exponent");
-    (digits.replace('.', ""), exponent.parse::<i32>().expect("the exponent is a number") + 1)
+    (
+        digits.replace('.', ""),
+        exponent.parse::<i32>().expect("the exponent is a number") + 1,
+    )
 }
 
 /// The text of a `float`.
@@ -302,12 +323,20 @@ pub fn fixed(x: f64, decimals: usize) -> String {
     if decimals > 0 {
         out.insert(out.len() - decimals, '.');
     }
-    if x < 0.0 && !is_zero { format!("-{out}") } else { out }
+    if x < 0.0 && !is_zero {
+        format!("-{out}")
+    } else {
+        out
+    }
 }
 
 /// The text of a color: `#rrggbb`, and two more digits if it isn't opaque.
 pub fn color_text(color: u32) -> String {
-    if color & 0xff == 0xff { format!("#{:06x}", color >> 8) } else { format!("#{color:08x}") }
+    if color & 0xff == 0xff {
+        format!("#{:06x}", color >> 8)
+    } else {
+        format!("#{color:08x}")
+    }
 }
 
 #[cfg(test)]

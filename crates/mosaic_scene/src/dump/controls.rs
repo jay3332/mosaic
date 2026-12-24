@@ -246,7 +246,7 @@ pub(super) fn rings(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
 fn changes_with_focus(sight: &Sight<'_>, n: usize) -> bool {
     let changes = |at: usize| {
         let node = sight.node(at);
-        let asks = sight.scene.sheets.stacks[node.stack as usize].asks.state;
+        let asks = sight.scene.sheets.stack(node.stack).asks.state;
         asks & (bit(Interaction::Focused) | bit(Interaction::FocusVisible)) != 0
             || node.listens(EventId::Focus)
     };

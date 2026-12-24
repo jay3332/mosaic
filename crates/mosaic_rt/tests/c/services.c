@@ -1,0 +1,260 @@
+// Uses every service once, in a `mount`, and prints what comes back.
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "mosaic/program.h"
+
+static mos_style column = {NULL, NULL, 0, 0, 0, 0};
+
+typedef struct App {
+  mos_inst inst;
+  mos_run run;
+} App;
+
+// Strings that belong to nobody, as those of a program.
+#define T(text) (literal(sizeof(text) - 1, text))
+static mos_str literal(uint32_t bytes, const char *text) {
+  static struct { uint32_t owners, bytes, chars; char text[200]; } all[80];
+  static uint32_t used;
+  uint32_t chars = 0;
+  for (uint32_t i = 0; i < bytes; i++) chars += (text[i] & 0xC0) != 0x80;
+  all[used].owners = MOS_STATIC, all[used].bytes = bytes, all[used].chars = chars;
+  memcpy(all[used].text, text, bytes);
+  return (mos_str)&all[used++];
+}
+static void say(const char *what, mos_str text) {
+  if (text) printf("%s: %.*s\n", what, (int)text->bytes, text->text);
+  else printf("%s: none\n", what);
+}
+
+static void items_keep(const void *items, uint32_t count) {
+  for (const mos_drop_item *i = items, *end = i + count; i < end; i++) {
+    mos_str_keep(i->as.text);
+    if (i->tag == MOS_DROP_FILE) mos_bytes_keep(i->as.file.data);
+  }
+}
+static void items_drop(void *items, uint32_t count) {
+  for (mos_drop_item *i = items, *end = i + count; i < end; i++) {
+    if (i->tag == MOS_DROP_FILE) mos_bytes_drop(i->as.file.data);
+    mos_str_drop(i->as.text);
+  }
+}
+static const mos_type item_type = {sizeof(mos_drop_item), items_keep, items_drop};
+MOS_LIST(mos_drop_items, mos_drop_item, item_type)
+
+static void drop_str(void *at) { mos_str_drop_some(*(mos_str *)at); }
+static void drop_items(void *at) { mos_drop_items_drop(*(mos_drop_items *)at); }
+static void drop_error(mos_file_error *e) {
+  if (e->tag == 2) mos_str_drop(e->failed);
+}
+static void drop_done(void *at) {
+  mos_file_done *r = at;
+  if (r->tag) drop_error(&r->as.error);
+}
+static void drop_text(void *at) {
+  mos_file_text *r = at;
+  if (r->tag) drop_error(&r->as.error);
+  else mos_str_drop(r->as.ok);
+}
+static void drop_bytes(void *at) {
+  mos_file_bytes *r = at;
+  if (r->tag) drop_error(&r->as.error);
+  else mos_bytes_drop(r->as.ok);
+}
+static void drop_names(void *at) {
+  mos_file_names *r = at;
+  if (r->tag) drop_error(&r->as.error);
+  else mos_strs_drop(r->as.ok);
+}
+static void drop_http(void *at) {
+  mos_http_result *r = at;
+  if (r->tag == 0) mos_dict_drop(r->as.ok.headers), mos_str_drop(r->as.ok.body);
+  else if (r->as.error.tag == 2) mos_str_drop(r->as.error.as.status.body);
+  else if (r->as.error.tag == 3) mos_str_drop(r->as.error.as.failed);
+}
+
+#define OP(name, T, drop) static mos_op *name(void) { \
+  static const mos_task_kind kind = MOS_OP_KIND(T, drop); \
+  return mos_op_new(&kind); \
+}
+OP(str_op, mos_str, drop_str)
+OP(text_op, mos_file_text, drop_text)
+OP(bytes_op, mos_file_bytes, drop_bytes)
+OP(names_op, mos_file_names, drop_names)
+OP(done_op, mos_file_done, drop_done)
+OP(items_op, mos_drop_items, drop_items)
+OP(http_op, mos_http_result, drop_http)
+OP(bool_op, bool, NULL)
+OP(double_op, double, NULL)
+
+static const char *problem(const mos_file_error *e) { return (const char *[]){"not found", "denied", "failed"}[e->tag]; }
+static void say_done(const char *what, mos_file_done *r) {
+  printf("%s: %s\n", what, r->tag ? problem(&r->as.error) : "ok");
+  drop_done(r);
+}
+static void say_text(const char *what, mos_file_text *r) {
+  if (r->tag) printf("%s: %s\n", what, problem(&r->as.error));
+  else say(what, r->as.ok);
+  drop_text(r);
+}
+static void say_names(const char *what, mos_file_names *r) {
+  printf("%s:", what);
+  if (r->tag) printf(" %s", problem(&r->as.error));
+  else MOS_EACH(mos_str, name, r->as.ok) printf(" %.*s", (int)(*name)->bytes, (*name)->text);
+  printf("\n");
+  drop_names(r);
+}
+static void say_http(const char *what, mos_http_result *r, mos_str header) {
+  if (r->tag == 0) {
+    printf("%s: %d\n", what, r->as.ok.status);
+    const mos_str *value = mos_dict_get(r->as.ok.headers, header);
+    say("  header", value ? *value : NULL);
+    say("  body", r->as.ok.body);
+  } else {
+    printf("%s: %s", what, (const char *[]){"offline", "timeout", "status", "failed"}[r->as.error.tag]);
+    if (r->as.error.tag == 2) printf(" %d: %.*s", r->as.error.as.status.code, (int)r->as.error.as.status.body->bytes, r->as.error.as.status.body->text);
+    if (r->as.error.tag == 3) printf(": %.*s", (int)r->as.error.as.failed->bytes, r->as.error.as.failed->text);
+    printf("\n");
+  }
+  drop_http(r);
+}
+
+static mos_op *send(uint8_t method, const char *path, mos_str body, double timeout) {
+  char url[200];
+  snprintf(url, sizeof url, "%s%s", getenv("SERVER"), path);
+  mos_dict headers = mos_dict_new(1);
+  mos_dict_put(&headers, T("X-Sent"), T("b\xC3\xA4r"));
+  mos_request request = {literal((uint32_t)strlen(url), url), method, headers, body, timeout};
+  mos_op *op = http_op();
+  mos_http_send(op, &request);
+  mos_dict_drop(headers);
+  return op;
+}
+
+typedef struct {
+  mos_task task;
+  App *self;
+  union {
+    mos_str str;
+    mos_file_text text;
+    mos_file_bytes bytes;
+    mos_file_names names;
+    mos_file_done done;
+    mos_drop_items items;
+    mos_http_result http;
+    bool yes;
+    double ms;
+  } got;
+} Mount;
+
+#define WITH(make, start) ({ mos_op *op = make(); start; op; })
+#define AWAIT(state, call) \
+  mos_wait_start(task, state); \
+  mos_wait_for(task, 0, offsetof(Mount, got), call); \
+  if (task->waiting) return false; \
+  MOS_FALLTHROUGH; \
+  case state:
+
+static bool Mount_run(mos_task *task) {
+  Mount *f = (Mount *)task;
+  switch (task->state) {
+    case 0: {
+      mos_str was = mos_storage_get(T("count"));
+      say("storage before", was);
+      mos_storage_set(T("count"), was ? T("again") : T("first \xF0\x9F\x8C\xB1"));
+      mos_str is = mos_storage_get(T("count"));
+      say("storage", is);
+      mos_str_drop_some(was), mos_str_drop(is);
+      mos_storage_set(T("other"), T("x")), mos_storage_remove(T("other"));
+      is = mos_storage_get(T("other"));
+      say("storage removed", is);
+      double a = mos_random_float(), b = mos_random_float();
+      printf("random: %.6f %.6f\n", a, b);
+      printf("clock: %.0f, offset %.0f, time %.0f\n", mos_clock_now(), mos_clock_utc_offset(0), mos_time());
+      mos_str upper = mos_unicode_upper(T("stra\xC3\x9F" "e"));
+      say("upper", upper), mos_str_drop(upper);
+      mos_window_set_title(T("A title")), mos_window_open_url(T("https://example.org/")), mos_window_open_url(T("file:///etc/passwd"));
+    }
+      AWAIT(1, WITH(done_op, mos_files_write(op, T("notes/a.txt"), T("Gr\xC3\xBC\xC3\x9F" "e"))))
+      say_done("write", &f->got.done);
+      AWAIT(2, WITH(done_op, mos_files_write_bytes(op, T("b.bin"), (mos_bytes)&(MOS_LIST_LITERAL(, uint8_t, 3)) MOS_ITEMS(3, 1, 255, 0))))
+      say_done("write bytes", &f->got.done);
+      AWAIT(3, WITH(text_op, mos_files_read(op, T("notes/a.txt"))))
+      say_text("read", &f->got.text);
+      AWAIT(4, WITH(bytes_op, mos_files_read_bytes(op, T("b.bin"))))
+      printf("read bytes: %u, last but one %u\n", f->got.bytes.as.ok->head.count, f->got.bytes.as.ok->at[1]), drop_bytes(&f->got.bytes);
+      AWAIT(5, WITH(text_op, mos_files_read(op, T("b.bin"))))
+      say_text("read what isn't text", &f->got.text);
+      AWAIT(6, WITH(text_op, mos_files_read(op, T("missing"))))
+      say_text("read missing", &f->got.text);
+      AWAIT(7, WITH(text_op, mos_files_read(op, T("../../secret"))))
+      say_text("read outside", &f->got.text);
+      AWAIT(8, WITH(names_op, mos_files_list(op, T(""))))
+      say_names("list", &f->got.names);
+      AWAIT(9, WITH(names_op, mos_files_list(op, T("notes"))))
+      say_names("list notes", &f->got.names);
+      AWAIT(10, WITH(done_op, mos_files_remove(op, T("b.bin"))))
+      say_done("remove", &f->got.done);
+      AWAIT(11, WITH(done_op, mos_files_remove(op, T("b.bin"))))
+      say_done("remove again", &f->got.done);
+
+      mos_clipboard_write_text(T("copied"));
+      AWAIT(12, WITH(str_op, mos_clipboard_read_text(op)))
+      say("clipboard", f->got.str), drop_str(&f->got.str);
+      AWAIT(13, WITH(bool_op, mos_notifications_show(op, T("Title"), T("Text"))))
+      printf("notification: %d\n", f->got.yes);
+      AWAIT(14, WITH(bool_op, mos_share_send(op, T("look"), T(""), T("https://example.org/"))))
+      printf("share: %d\n", f->got.yes);
+      AWAIT(15, WITH(items_op, mos_files_choose(op, (mos_strs)&mos_no_items, false)))
+      printf("chosen: %u\n", f->got.items->head.count), drop_items(&f->got.items);
+      AWAIT(16, WITH(double_op, mos_clock_frame(op)))
+      printf("frame: %d\n", f->got.ms > 0);
+
+      AWAIT(17, send(0, "/hello", MOS_EMPTY, 20000))
+      say_http("get", &f->got.http, T("x-answer"));
+      AWAIT(18, send(1, "/echo", T("bo\xC3\xA7" "dy"), 20000))
+      say_http("post", &f->got.http, T("content-type"));
+      AWAIT(19, send(0, "/missing", MOS_EMPTY, 20000))
+      say_http("missing", &f->got.http, NULL);
+      AWAIT(20, send(0, "/slow", MOS_EMPTY, 200))
+      say_http("slow", &f->got.http, NULL);
+      AWAIT(21, send(0, "/moved", MOS_EMPTY, 20000))
+      say_http("moved", &f->got.http, T("x-answer"));
+      AWAIT(22, WITH(http_op, mos_http_send(op, &(mos_request){T("http://127.0.0.1:1/"), 0, (mos_dict)&mos_no_entries, MOS_EMPTY, 20000})))
+      say_http("nobody there", &f->got.http, NULL);
+      AWAIT(23, WITH(http_op, mos_http_send(op, &(mos_request){T("file:///etc/passwd"), 0, (mos_dict)&mos_no_entries, MOS_EMPTY, 20000})))
+      say_http("no web", &f->got.http, NULL);
+      // What nobody waits for any more is forgotten, also when it comes.
+      mos_run_go(&f->self->run, &f->self->inst, send(0, "/slow", MOS_EMPTY, 20000), NULL);
+      mos_run_stop(&f->self->run);
+      AWAIT(24, mos_sleep(20))
+      printf("end\n");
+      mos_window_close();
+  }
+  return true;
+}
+
+static void App_mounted(mos_frame *f) {
+  static const mos_task_kind kind = {sizeof(Mount), 0, 0, Mount_run, NULL, NULL};
+  Mount m = {.task = {.kind = &kind}, .self = (App *)f};
+  mos_task_own(&((App *)f)->inst, mos_task_go(&m.task));
+}
+static void App_remove(mos_frame *f) { mos_run_stop(&((App *)f)->run); }
+static const mos_kind App_kind = {.name = "App", .size = sizeof(App), .mounted = App_mounted, .remove = App_remove};
+static mos_frame *App_open(mos_node parent) {
+  App *self = mos_frame_new(&App_kind, MOS_FRAME_INST, NULL, 0, parent);
+  self->inst.frame.root = mos_node_new(parent, 0, MOS_NODE_COLUMN, &column);
+  return &self->inst.frame;
+}
+
+static const mos_theme themes[] = {{"Base", false, NULL}, {"BaseDark", true, NULL}};
+static const mos_window windows[] = {{.name = "App", .open = App_open}};
+static const mos_app app = {
+  .interface = MOS_INTERFACE, .id = "services", .name = "services", .title = "services", .version = "1.2.3",
+  .themes = themes, .windows = windows, .theme_count = 2, .window_count = 1, .dark_theme = 1, .terminal_theme = 1,
+};
+int main(int argc, char **argv) {
+  setvbuf(stdout, NULL, _IONBF, 0); // in order with what the library writes
+  return mos_main(&app, argc, argv);
+}

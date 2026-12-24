@@ -4,9 +4,13 @@ use std::rc::Rc;
 
 use mosaic_ir::{BinaryOp, Expr, Iter, Pattern, Stmt, StmtKind};
 
+use super::reach::Reached;
 use super::{Locals, Result, Tracer};
 use crate::kernel::op::Id;
 use crate::kernel::value::Value;
+
+/// After this many rounds of a loop, it is worth looking whether there can be more.
+const LOOK: usize = 8;
 
 impl Tracer<'_> {
     pub(super) fn stmt(&mut self, s: &Stmt, locals: &mut Locals) -> Result<()> {
@@ -200,7 +204,7 @@ impl Tracer<'_> {
         enter: &mut impl FnMut(&mut Self, usize, &mut Locals) -> Result<Option<Id>>,
         ends: &mut Vec<(Id, Locals)>,
     ) -> Result<()> {
-        let mut uncertain = 0;
+        let (mut uncertain, mut look) = (0, LOOK);
         for round in 0.. {
             self.step()?;
             let Some(when) = enter(self, round, locals)? else {
@@ -220,6 +224,14 @@ impl Tracer<'_> {
                 }
                 self.narrow_path(when, true)?;
                 uncertain += 1;
+                if uncertain == look {
+                    look = match self.reached() {
+                        // The ways out have all been noted.
+                        Reached::Never => return Ok(()),
+                        Reached::Yes => look + LOOK,
+                        Reached::Unknown => look * 2,
+                    };
+                }
                 if uncertain > self.limits.rounds {
                     return Err(self.gap("a loop with this many rounds"));
                 }

@@ -21,7 +21,9 @@ pub struct Item {
 
 impl Eval<'_> {
     fn value_of(&self, node: usize, name: &str) -> Option<&Value> {
-        let Shown::Node(decl) = self.screen.nodes[node].decl else { return self.screen.nodes[node].values.first() };
+        let Shown::Node(decl) = self.screen.nodes[node].decl else {
+            return self.screen.nodes[node].values.first();
+        };
         let at = decl.args.iter().position(|(label, arg)| {
             !matches!(arg, NodeArg::Raw(_)) && label.map_or(name == "text", |label| label == name)
         })?;
@@ -29,7 +31,8 @@ impl Eval<'_> {
     }
 
     fn text_of(&self, node: usize, name: &str) -> String {
-        self.value_of(node, name).map_or(String::new(), |v| v.as_str().to_string())
+        self.value_of(node, name)
+            .map_or(String::new(), |v| v.as_str().to_string())
     }
 
     fn kind_of(&self, node: usize) -> &'static str {
@@ -47,7 +50,11 @@ impl Eval<'_> {
                 "Checkbox" | "Switch" => all.push(self.text_of(node, "label")),
                 "TextField" => {
                     let value = self.text_of(node, "value");
-                    all.push(if value.is_empty() { self.text_of(node, "placeholder") } else { value });
+                    all.push(if value.is_empty() {
+                        self.text_of(node, "placeholder")
+                    } else {
+                        value
+                    });
                 }
                 _ => {}
             }
@@ -60,21 +67,44 @@ impl Eval<'_> {
     fn items_in(&self, x: Content, all: &mut Vec<Item>) {
         if let Content::Node(node) = x {
             let is_disabled = matches!(self.value_of(node, "disabled"), Some(Value::Bool(true)));
-            let item = |role, label| Item { role, label, value: String::new(), checked: None, is_disabled, node };
-            let checked = || Some(matches!(self.value_of(node, "checked"), Some(Value::Bool(true))));
+            let item = |role, label| Item {
+                role,
+                label,
+                value: String::new(),
+                checked: None,
+                is_disabled,
+                node,
+            };
+            let checked = || {
+                Some(matches!(
+                    self.value_of(node, "checked"),
+                    Some(Value::Bool(true))
+                ))
+            };
             let found = match self.kind_of(node) {
                 "Button" => {
                     let mut texts = Vec::new();
                     self.texts(x, &mut texts);
                     Some(item("button", texts.join(" ")))
                 }
-                "Checkbox" => Some(Item { checked: checked(), ..item("checkbox", self.text_of(node, "label")) }),
-                "Switch" => Some(Item { checked: checked(), ..item("switch", self.text_of(node, "label")) }),
+                "Checkbox" => Some(Item {
+                    checked: checked(),
+                    ..item("checkbox", self.text_of(node, "label"))
+                }),
+                "Switch" => Some(Item {
+                    checked: checked(),
+                    ..item("switch", self.text_of(node, "label"))
+                }),
                 "TextField" => {
                     let value = self.text_of(node, "value");
-                    Some(Item { value, ..item("text_field", self.text_of(node, "label")) })
+                    Some(Item {
+                        value,
+                        ..item("text_field", self.text_of(node, "label"))
+                    })
                 }
-                "Text" => Some(item("text", self.text_of(node, "text"))).filter(|i| !i.label.is_empty()),
+                "Text" => {
+                    Some(item("text", self.text_of(node, "text"))).filter(|i| !i.label.is_empty())
+                }
                 "Heading" => Some(item("heading", self.text_of(node, "text"))),
                 _ => None,
             };
@@ -100,7 +130,11 @@ impl Eval<'_> {
     fn find(&self, role: &str, label: &str) -> Result<Item, Exit> {
         let mut found: Vec<Item> = self.items_shown();
         found.retain(|i| i.role == role && i.label == label);
-        if found.len() == 1 { Ok(found.remove(0)) } else { stop("test.not_found") }
+        if found.len() == 1 {
+            Ok(found.remove(0))
+        } else {
+            stop("test.not_found")
+        }
     }
 
     fn click(&mut self, item: &Item) -> Result<(), Exit> {
@@ -155,7 +189,10 @@ impl Eval<'_> {
                     self.texts(Content::Place(window), &mut texts);
                 }
                 let all = texts.join(" ");
-                let words: Vec<&str> = all.split([' ', '\n', '\t']).filter(|w| !w.is_empty()).collect();
+                let words: Vec<&str> = all
+                    .split([' ', '\n', '\t'])
+                    .filter(|w| !w.is_empty())
+                    .collect();
                 self.output.push(format!("text: {}", words.join(" ")));
                 Ok(())
             }
@@ -175,10 +212,25 @@ impl Eval<'_> {
 
 /// What a screen reader says.
 fn spoken(item: &Item) -> String {
-    let role = if item.role == "text" { String::new() } else { item.role.replace('_', " ") };
-    let role = if item.role == "heading" { "heading level 1".to_string() } else { role };
-    let checked = item.checked.map_or("", |c| if c { "checked" } else { "not checked" });
+    let role = if item.role == "text" {
+        String::new()
+    } else {
+        item.role.replace('_', " ")
+    };
+    let role = if item.role == "heading" {
+        "heading level 1".to_string()
+    } else {
+        role
+    };
+    let checked = item
+        .checked
+        .map_or("", |c| if c { "checked" } else { "not checked" });
     let disabled = if item.is_disabled { "disabled" } else { "" };
     let parts = [&item.label, &role, &item.value, checked, disabled];
-    parts.into_iter().filter(|p| !p.is_empty()).map(ToString::to_string).collect::<Vec<_>>().join(", ")
+    parts
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join(", ")
 }

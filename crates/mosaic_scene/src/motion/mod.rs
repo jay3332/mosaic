@@ -204,10 +204,8 @@ pub(crate) fn advance(scene: &mut Scene, now: f64) {
 
 /// False if nothing about the node moves anymore.
 fn advance_one(scene: &mut Scene, ix: u32, now: f64) -> bool {
-    let now = match scene.motion.still {
-        true => now + LONG,
-        false => now,
-    };
+    let still = scene.motion.still;
+    let now = if still { now + LONG } else { now };
     let Some(moving) = moving_mut(scene, ix) else {
         return false;
     };
@@ -225,7 +223,9 @@ fn advance_one(scene: &mut Scene, ix: u32, now: f64) -> bool {
     }
     let what = (moving.tracks.iter()).fold(0, |all, track| all | track.moves(now));
     let extra = moving.going.is_some() || moving.shift.is_some() || moving.link.is_some();
-    if moving.roll.is_some() {
+    if let Some(roll) = moving.roll.take_if(|_| still) {
+        scrolls::finish(scene, ix, &roll);
+    } else if moving.roll.is_some() {
         scrolls::advance(scene, ix, now);
     }
     if what != 0 {

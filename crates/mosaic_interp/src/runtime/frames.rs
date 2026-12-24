@@ -73,10 +73,10 @@ impl Runtime {
         // These are the start of a frame for the program. What they start waits for the next one, and that of another window at the same time
         // isn't the next one.
         for task in std::mem::take(&mut self.frame_waiters) {
-            let Some(Pending::Frame(since)) = *task.pending.borrow() else {
+            let Some(Pending::Frame { since, last }) = *task.pending.borrow() else {
                 continue;
             };
-            if since < self.time {
+            if last < self.time {
                 task.pending.take();
                 self.go_on("a frame", &task, Value::Float(self.time - since));
             } else {

@@ -124,6 +124,25 @@ impl<'a> Body<'_, 'a> {
         self.flow.cells.insert(cell, term);
     }
 
+    /// Views see a variable of the code around them as this cell.
+    pub(super) fn track_shown(&mut self, var: VarId, cell: CellId) {
+        if let Some(term) = self.flow.vars.get(&var) {
+            self.flow.cells.insert(cell, *term);
+        }
+    }
+
+    /// What a value stands for in facts, for as long as its locals are there.
+    pub(super) fn term_of(&mut self, value: &Expr) -> Option<Term> {
+        self.flow.on.then(|| self.reader().term(value))
+    }
+
+    /// A variable has this value.
+    pub(super) fn same_term(&mut self, var: VarId, term: Option<Term>) {
+        if let (Some(place), Some(term)) = (self.flow.vars.get(&var), term) {
+            self.flow.facts.set(&mut self.c.terms, *place, term);
+        }
+    }
+
     /// After `let x = value`.
     pub(super) fn has_value(&mut self, var: VarId, value: &Expr) {
         if !self.flow.on {

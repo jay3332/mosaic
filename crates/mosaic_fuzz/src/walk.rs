@@ -382,20 +382,31 @@ walker!(
     mut
 );
 
-/// Names that are bound in functions, handlers, lambdas and views: everything that can hide a member or an item.
+/// Names that are bound in functions, handlers, lambdas and views: everything that can hide a
+/// member or an item.
 pub fn local_names(program: &Program) -> BTreeSet<Id> {
     #[derive(Default)]
     struct Names(BTreeSet<Id>);
     impl Visit for Names {
         fn expr(&mut self, e: &Expr) {
             match &e.kind {
-                Kind::Lambda(lambda) => self.0.extend(lambda.params.iter().filter_map(|(id, _)| *id)),
+                Kind::Lambda(lambda) => self
+                    .0
+                    .extend(lambda.params.iter().filter_map(|(id, _)| *id)),
                 Kind::Quantifier { names, .. } => self.0.extend(names),
                 _ => {}
             }
         }
         fn stmt(&mut self, stmt: &Stmt) {
-            if let Stmt::Mutate { into: Some((id, _)), .. } | Stmt::MutateOwn { into: Some((id, _)), .. } = stmt {
+            if let Stmt::Mutate {
+                into: Some((id, _)),
+                ..
+            }
+            | Stmt::MutateOwn {
+                into: Some((id, _)),
+                ..
+            } = stmt
+            {
                 self.0.insert(*id);
             }
         }
@@ -406,7 +417,8 @@ pub fn local_names(program: &Program) -> BTreeSet<Id> {
         }
         fn view(&mut self, view: &View) {
             if let View::Node(Node { handlers, .. }) | View::Use(Use { handlers, .. }) = view {
-                self.0.extend(handlers.iter().flat_map(|h| h.params.iter().flatten()));
+                self.0
+                    .extend(handlers.iter().flat_map(|h| h.params.iter().flatten()));
             }
         }
     }
@@ -429,7 +441,9 @@ impl Visit for Uses {
         }
     }
     fn stmt(&mut self, stmt: &Stmt) {
-        if let Stmt::Assign(place, ..) | Stmt::Mutate { on: place, .. } | Stmt::MutateOwn { on: place, .. } = stmt
+        if let Stmt::Assign(place, ..)
+        | Stmt::Mutate { on: place, .. }
+        | Stmt::MutateOwn { on: place, .. } = stmt
             && let Root::Local(id) = place.root
         {
             self.0.insert(id);
@@ -451,7 +465,8 @@ pub fn block_uses(block: &Block) -> BTreeSet<Id> {
     all.0
 }
 
-/// Whether an expression needs nothing that is around it: no local names, no members, and no services.
+/// Whether an expression needs nothing that is around it: no local names, no members, and no
+/// services.
 pub fn is_alone(e: &Expr) -> bool {
     struct Look(bool);
     impl Visit for Look {

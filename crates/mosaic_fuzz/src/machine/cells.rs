@@ -31,13 +31,26 @@ struct Computed<'p> {
 
 impl<'p> Eval<'p> {
     pub(super) fn new_cell(&mut self, value: Value) -> CellId {
-        self.cells.all.push(Cell { value, version: 0, computed: None });
+        self.cells.all.push(Cell {
+            value,
+            version: 0,
+            computed: None,
+        });
         self.cells.all.len() - 1
     }
 
     pub(super) fn new_computed(&mut self, code: &'p Expr, at: PlaceId) -> CellId {
-        let computed = Some(Computed { code, at, reads: Vec::new(), is_known: false });
-        self.cells.all.push(Cell { value: Value::Unit, version: 0, computed });
+        let computed = Some(Computed {
+            code,
+            at,
+            reads: Vec::new(),
+            is_known: false,
+        });
+        self.cells.all.push(Cell {
+            value: Value::Unit,
+            version: 0,
+            computed,
+        });
         self.cells.all.len() - 1
     }
 
@@ -102,7 +115,12 @@ impl<'p> Eval<'p> {
     }
 
     fn is_stale_cell(&mut self, id: CellId) -> Result<bool, Exit> {
-        let reads = self.cells.all[id].computed.as_ref().expect("it is computed").reads.clone();
+        let reads = self.cells.all[id]
+            .computed
+            .as_ref()
+            .expect("it is computed")
+            .reads
+            .clone();
         self.is_stale(&reads)
     }
 
@@ -120,8 +138,11 @@ impl<'p> Eval<'p> {
 
     /// Whether a computed cell reads another one, directly or not.
     pub(super) fn follows(&self, computed: CellId, cell: CellId) -> bool {
-        (self.cells.all[computed].computed.as_ref())
-            .is_some_and(|c| c.reads.iter().any(|(read, _)| *read == cell || self.follows(*read, cell)))
+        (self.cells.all[computed].computed.as_ref()).is_some_and(|c| {
+            c.reads
+                .iter()
+                .any(|(read, _)| *read == cell || self.follows(*read, cell))
+        })
     }
 
     /// The cell of a member. In another implementation of a service, it is found by its text.
@@ -160,16 +181,34 @@ impl<'p> Eval<'p> {
     }
 
     /// The names of the view blocks around a lambda that it uses, whose values it keeps.
-    pub fn block_names(&mut self, f: &Frame, used: &BTreeSet<Id>) -> Result<Vec<(Id, Value)>, Exit> {
+    pub fn block_names(
+        &mut self,
+        f: &Frame,
+        used: &BTreeSet<Id>,
+    ) -> Result<Vec<(Id, Value)>, Exit> {
         let mut found = Vec::new();
         let mut at = f.block;
         while let Some(place) = at {
             let place = &self.screen.places[place];
-            found.extend(place.cells.iter().filter(|(name, _)| used.contains(name)).copied());
+            found.extend(
+                place
+                    .cells
+                    .iter()
+                    .filter(|(name, _)| used.contains(name))
+                    .copied(),
+            );
             // Around a component are names that it doesn't see.
-            at = if place.instance.is_some() { None } else { place.outer };
+            at = if place.instance.is_some() {
+                None
+            } else {
+                place.outer
+            };
         }
-        found.into_iter().rev().map(|(name, cell)| Ok((name, self.outside(|this| this.read_cell(cell))?))).collect()
+        found
+            .into_iter()
+            .rev()
+            .map(|(name, cell)| Ok((name, self.outside(|this| this.read_cell(cell))?)))
+            .collect()
     }
 
     /// The value of a context.
@@ -182,7 +221,9 @@ impl<'p> Eval<'p> {
 
     /// A cell of a service.
     pub fn shared(&mut self, f: &Frame, part: usize, id: Id) -> Outcome {
-        let Link::Service(service) = self.link(f, part) else { panic!("a context has no cells") };
+        let Link::Service(service) = self.link(f, part) else {
+            panic!("a context has no cells")
+        };
         let cell = self.cell_like(service, id);
         self.outside(|this| this.read_cell(cell))
     }
@@ -191,14 +232,24 @@ impl<'p> Eval<'p> {
     pub(super) fn cell_like(&self, service: PlaceId, id: Id) -> CellId {
         let cells = &self.screen.places[service].cells;
         let name = self.program.name(id);
-        let found = cells.iter().find(|(other, _)| *other == id || self.program.name(*other) == name);
+        let found = cells
+            .iter()
+            .find(|(other, _)| *other == id || self.program.name(*other) == name);
         found.unwrap_or_else(|| panic!("no member `{name}`")).1
     }
 
     pub(super) fn link(&self, f: &Frame, part: usize) -> Link {
         let this = f.this.expect("code that uses services has an instance");
-        let links = &self.screen.places[this].instance.as_ref().expect("an instance").links;
-        links.iter().find(|(of, _)| *of == part).unwrap_or_else(|| panic!("nothing is consumed as {part}")).1
+        let links = &self.screen.places[this]
+            .instance
+            .as_ref()
+            .expect("an instance")
+            .links;
+        links
+            .iter()
+            .find(|(of, _)| *of == part)
+            .unwrap_or_else(|| panic!("nothing is consumed as {part}"))
+            .1
     }
 
     /// `print`.

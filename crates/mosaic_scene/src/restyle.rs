@@ -120,7 +120,7 @@ impl Scene {
     /// Calls `f` for the values of a group that apply to a node, the strongest last.
     pub(crate) fn each_value(&self, ix: u32, group: Group, mut f: impl FnMut(PropId, &Value)) {
         let node = &self.nodes[ix];
-        let stack = &self.sheets.stacks[node.stack as usize];
+        let stack = self.sheets.stack(node.stack);
         if stack.groups & 1 << group as u8 == 0 {
             return;
         }
@@ -139,7 +139,7 @@ impl Scene {
         mut f: impl FnMut(PropId, &Value),
     ) {
         let node = &self.nodes[ix];
-        let stack = &self.sheets.stacks[node.stack as usize];
+        let stack = self.sheets.stack(node.stack);
         let theme = &self.themes[usize::from(theme)];
         let facts = NodeFacts {
             dark: theme.dark,
@@ -162,7 +162,7 @@ impl Scene {
             PropId::TextAlign => return Value::Enum(node.inherited.align as u8),
             _ => {}
         }
-        let stack = &self.sheets.stacks[node.stack as usize];
+        let stack = self.sheets.stack(node.stack);
         let holding = self.holding(node, ix, stack);
         let found = stack
             .applying(Group::of(prop), &holding)
@@ -195,7 +195,7 @@ impl Scene {
                 state = self.update_meaning(ix);
             }
             let node = &self.nodes[ix];
-            let stack = &self.sheets.stacks[node.stack as usize];
+            let stack = self.sheets.stack(node.stack);
             let asked = (state ^ node.state) & stack.asks.state != 0;
             self.nodes[ix].state = state;
             if what & dirty::RULES == 0 && !asked {
@@ -203,7 +203,7 @@ impl Scene {
             }
             what &= !dirty::RULES;
             let node = &self.nodes[ix];
-            let stack = &self.sheets.stacks[node.stack as usize];
+            let stack = self.sheets.stack(node.stack);
             if stack.rules.is_empty() {
                 break;
             }
@@ -302,7 +302,7 @@ impl Scene {
         }
         // Everything that rules may set can move, also back to its default. Each property has one value to go to.
         let mut values = std::mem::take(&mut self.values);
-        let stack = &self.sheets.stacks[self.nodes[ix].stack as usize];
+        let stack = self.sheets.stack(self.nodes[ix].stack);
         for e in stack.entries(group) {
             if !values.iter().any(|(prop, _)| *prop == e.prop) {
                 values.push((e.prop, Value::Unset));
@@ -335,9 +335,9 @@ impl Scene {
             let node = &self.nodes[ix];
             let tokens = &self.themes[usize::from(node.theme)].tokens;
             let slots = node.slots();
-            let stack = &self.sheets.stacks[node.stack as usize];
+            let stack = self.sheets.stack(node.stack);
             let holding = self.holding(node, ix, stack);
-            let stack = &mut self.sheets.stacks[node.stack as usize];
+            let stack = self.sheets.stack_mut(node.stack);
             stack.shared_layout(node.theme, node.rules, |stack| {
                 let mut style = LayoutStyle::default();
                 for e in stack.applying(Group::Layout, &holding) {
@@ -431,9 +431,9 @@ impl Scene {
             let node = &self.nodes[ix];
             let tokens = &self.themes[usize::from(node.theme)].tokens;
             let slots = node.slots();
-            let stack = &self.sheets.stacks[node.stack as usize];
+            let stack = self.sheets.stack(node.stack);
             let holding = self.holding(node, ix, stack);
-            let stack = &mut self.sheets.stacks[node.stack as usize];
+            let stack = self.sheets.stack_mut(node.stack);
             stack.shared_look(node.theme, node.rules, |stack| {
                 let mut look = Look::default();
                 for e in stack.applying(Group::Look, &holding) {
@@ -503,7 +503,7 @@ impl Scene {
             }
         }
         let node = &self.nodes[ix];
-        let stack = &self.sheets.stacks[node.stack as usize];
+        let stack = self.sheets.stack(node.stack);
         let new = if stack.groups & dirty::INHERITED == 0 {
             from
         } else if self.shares(ix) {
@@ -516,8 +516,8 @@ impl Scene {
             } else {
                 let made = Rc::new(self.make_inherited(ix, &from));
                 if let Some(key) = key {
-                    let stack = self.nodes[ix].stack as usize;
-                    self.sheets.stacks[stack].inherited = Some((from, key, made.clone()));
+                    let stack = self.sheets.stack_mut(self.nodes[ix].stack);
+                    stack.inherited = Some((from, key, made.clone()));
                 }
                 made
             }
@@ -534,9 +534,14 @@ impl Scene {
             // Children still share the old one. That would cost memory, but nothing else.
             return self.dirty_children(ix, dirty::INHERITED);
         }
+        // What is selected has the color of the ring, if it has none of its own.
+        let shows_ring = match &node.content {
+            Content::Text(text) => text.selected.0 < text.selected.1,
+            content => matches!(content, Content::Input(_)),
+        } || node.is(Interaction::FocusVisible);
         let (reshapes, ring, color) = (
             old.reshapes(new),
-            old.focus_ring != new.focus_ring && node.is(Interaction::FocusVisible),
+            old.focus_ring != new.focus_ring && shows_ring,
             old.color != new.color,
         );
         match node.kind {
@@ -673,24 +678,44 @@ impl Scene {
 
 /// Whether two styles are the same, limits that aren't set (NaN) included.
 fn same_layout(a: &LayoutStyle, b: &LayoutStyle) -> bool {
-    let unset = |style: &LayoutStyle| {
-        let mut style = style.clone();
-        for v in [
-            &mut style.min_width,
-            &mut style.max_width,
-            &mut style.min_height,
-            &mut style.max_height,
-            &mut style.line_gap,
-            &mut style.fill,
-            &mut style.aspect,
-        ] {
-            if v.is_nan() {
-                *v = -1.0;
-            }
-        }
-        style
-    };
-    unset(a) == unset(b)
+    // Names every field, so that a new one isn't forgotten.
+    let LayoutStyle {
+        width,
+        height,
+        min_width,
+        max_width,
+        min_height,
+        max_height,
+        fill,
+        aspect,
+        pad,
+        border,
+        gap,
+        line_gap,
+        columns,
+        column_span,
+        row_span,
+        align,
+        align_self,
+        justify,
+        axis,
+        sticky,
+    } = a;
+    let same = |a: &f32, b: &f32| a == b || (a.is_nan() && b.is_nan());
+    (width, height) == (&b.width, &b.height)
+        && same(min_width, &b.min_width)
+        && same(max_width, &b.max_width)
+        && same(min_height, &b.min_height)
+        && same(max_height, &b.max_height)
+        && same(fill, &b.fill)
+        && same(aspect, &b.aspect)
+        && (pad, border) == (&b.pad, &b.border)
+        && same(gap, &b.gap)
+        && same(line_gap, &b.line_gap)
+        && (column_span, row_span) == (&b.column_span, &b.row_span)
+        && (align, align_self) == (&b.align, &b.align_self)
+        && (justify, axis, sticky) == (&b.justify, &b.axis, &b.sticky)
+        && columns == &b.columns
 }
 
 #[cfg(test)]
@@ -707,5 +732,11 @@ mod tests {
         };
         assert!(!same_layout(&a, &b));
         assert!(same_layout(&b, &b.clone()));
+        // Which counts as 0.
+        let c = LayoutStyle {
+            max_width: -1.0,
+            ..a.clone()
+        };
+        assert!(!same_layout(&a, &c));
     }
 }

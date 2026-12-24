@@ -3,9 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{
-    BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, View,
-};
+use mosaic_ir::{BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, View};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident, StmtKind};
 
 use super::super::Body;
@@ -61,7 +59,9 @@ impl<'a> Checker<'a> {
                 b.view_statement(stmt, out);
             }
         });
-        let is_right = !body.c.diagnostics[reported..].iter().any(Diagnostic::is_error);
+        // A missing label says nothing about the views themselves.
+        let is_wrong = |d: &Diagnostic| d.is_error() && d.code != "access.no_label";
+        let is_right = !body.c.diagnostics[reported..].iter().any(is_wrong);
         if !body.count_roots(stmts) {
             body.c.comps[comp].is_broken = true;
         } else {
@@ -111,7 +111,10 @@ impl<'a> Checker<'a> {
             let argument = values.get(param.0 as usize)?;
             *prop = super::sheet::alone(&value.locals, argument.clone());
         }
-        let args = usage.type_args.iter().map(|t| self.subst(*t, type_args, None));
+        let args = usage
+            .type_args
+            .iter()
+            .map(|t| self.subst(*t, type_args, None));
         usage.type_args = args.collect();
         usage.span = value.expr.span;
         Some(usage)
@@ -134,18 +137,16 @@ impl<'a> Body<'_, 'a> {
                 let of = &self.c.program.comps[comp];
                 let (name, span) = (of.name, of.span);
                 self.report(
-                    Diagnostic::error(
-                        "component.root",
-                        span,
-                        format!("`{name}` shows nothing"),
-                    )
-                    .note("a component has one view among its members, such as a `Column { … }`"),
+                    Diagnostic::error("component.root", span, format!("`{name}` shows nothing"))
+                        .note(
+                            "a component has one view among its members, such as a `Column { … }`",
+                        ),
                 );
                 false
             }
             [one] => self.count_inside(one),
             [first, .., last] => {
-                self.several(first.span, views[1].span, last.span);
+                self.several_roots(first.span, views[1].span, last.span);
                 false
             }
         }
@@ -154,9 +155,7 @@ impl<'a> Body<'_, 'a> {
     /// The same for a block of the root view, which can also be empty.
     fn count_block(&mut self, block: &'a ast::Block) -> bool {
         let stmts: Vec<&'a ast::Stmt> = block.stmts.iter().collect();
-        let is_empty = stmts
-            .iter()
-            .all(|s| matches!(s.kind, StmtKind::Let { .. }));
+        let is_empty = stmts.iter().all(|s| matches!(s.kind, StmtKind::Let { .. }));
         is_empty || self.count_roots(&stmts)
     }
 
@@ -171,7 +170,7 @@ impl<'a> Body<'_, 'a> {
                     word,
                     "a loop can show many views or none, and a component has one root view",
                 );
-                let diagnostic = self.wrapped(diagnostic, stmt.span, "Column");
+                let diagnostic = self.in_column(diagnostic, stmt.span, "Column");
                 self.report(diagnostic);
                 false
             }
@@ -200,22 +199,24 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn several(&mut self, first: Span, second: Span, last: Span) {
+    fn several_roots(&mut self, first: Span, second: Span, last: Span) {
         let diagnostic = Diagnostic::error(
             "component.root",
             second,
             "a component has one root view, and this is another one",
         )
         .label(first, "the first one is here");
-        let diagnostic = self.wrapped(diagnostic, first.to(last), "Column");
+        let diagnostic = self.in_column(diagnostic, first.to(last), "Column");
         self.report(diagnostic);
     }
 
     /// Offers to put views into a container.
-    fn wrapped(&self, diagnostic: Diagnostic, views: Span, container: &str) -> Diagnostic {
+    fn in_column(&self, diagnostic: Diagnostic, views: Span, container: &str) -> Diagnostic {
         let text = self.c.text(views);
         let source = &self.c.project.sources.file(views.file).text;
-        let line = source[..views.start as usize].rfind('\n').map_or(0, |i| i + 1);
+        let line = source[..views.start as usize]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
         let before = &source[line..views.start as usize];
         let new = if before.trim().is_empty() {
             // Texts over several lines would get other content, but those are rare among views.
@@ -242,13 +243,13 @@ impl<'a> Body<'_, 'a> {
         let mut out = Vec::with_capacity(views.len());
         let mut is_right = views.len() <= 1;
         for view in views {
-            is_right &= self.mark(id, view, meaning, calls, &mut out);
+            is_right &= self.mark_root(id, view, meaning, calls, &mut out);
         }
         self.c.program.comps[comp].blocks[id].views = out;
         is_right
     }
 
-    fn mark(
+    fn mark_root(
         &mut self,
         id: BlockId,
         mut view: View,
@@ -307,7 +308,7 @@ impl<'a> Body<'_, 'a> {
             View::Slot { value, span } => {
                 if let Some(usage) = self.c.made_by(value) {
                     let view = View::Comp(Box::new(usage));
-                    return self.mark(id, view, meaning, calls, out);
+                    return self.mark_root(id, view, meaning, calls, out);
                 }
                 let (comp, _) = self.here();
                 if let ExprKind::Call(func, _, values) = &value.expr.kind
@@ -326,7 +327,7 @@ impl<'a> Body<'_, 'a> {
                     span,
                     "a `View` can hold several views or none, and a component has one root view",
                 );
-                let diagnostic = self.wrapped(diagnostic, span, "Column");
+                let diagnostic = self.in_column(diagnostic, span, "Column");
                 self.report(diagnostic);
                 false
             }
@@ -405,14 +406,14 @@ impl<'a> Body<'_, 'a> {
             ast::FuncBody::Block(block) => self.count_block(block),
         } && views.len() <= 1;
         for view in views {
-            is_right &= self.mark(id, view, meaning, calls, out);
+            is_right &= self.mark_root(id, view, meaning, calls, out);
         }
         self.inside = Some((comp, around));
         let c = &mut *self.c;
         c.diagnostics.truncate(before.0);
         c.index.references.truncate(before.1);
         c.index.types.truncate(before.2);
-        c.index.definitions.truncate(before.3);
+        c.index.definitions.raw.truncate(before.3);
         c.pending_unused.truncate(before.4);
         c.passed.truncate(before.5);
         c.pending_proofs.truncate(before.6);
@@ -491,7 +492,10 @@ impl<'a> Body<'_, 'a> {
         let diagnostic = Diagnostic::error(
             "component.semantics",
             name.span,
-            format!("`{}` says nothing about the meaning of a component", name.name),
+            format!(
+                "`{}` says nothing about the meaning of a component",
+                name.name
+            ),
         );
         let better = similar(name.name.as_str(), MEANING);
         self.report(match better {

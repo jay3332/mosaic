@@ -93,22 +93,52 @@ impl Edit {
                 case.script.drain(range.clone());
             }
             Self::Take(Range::Members, range) => take_members(program, range),
-            Self::Take(kind, range) => Take { kind: *kind, range: range.clone(), next: 0 }.walk_program(program),
-            Self::Unwrap(at, which) => Unwrap { at: *at, which: *which, next: 0 }.walk_program(program),
+            Self::Take(kind, range) => Take {
+                kind: *kind,
+                range: range.clone(),
+                next: 0,
+            }
+            .walk_program(program),
+            Self::Unwrap(at, which) => Unwrap {
+                at: *at,
+                which: *which,
+                next: 0,
+            }
+            .walk_program(program),
             Self::Simple(at) | Self::Inside(at, _) => {
                 Types(program).learn();
                 let same = same_func(program);
                 let types = program.types.clone();
-                let which = if let Self::Inside(_, which) = self { Some(*which) } else { None };
-                Simplify { at: *at, which, next: 0, same, types: &types, after_convert: false }.walk_program(program);
+                let which = if let Self::Inside(_, which) = self {
+                    Some(*which)
+                } else {
+                    None
+                };
+                Simplify {
+                    at: *at,
+                    which,
+                    next: 0,
+                    same,
+                    types: &types,
+                    after_convert: false,
+                }
+                .walk_program(program);
             }
             Self::Prop(_, part, prop) => {
                 program.parts[*part].props.remove(*prop);
-                Unprop { part: *part, prop: *prop }.walk_program(program);
+                Unprop {
+                    part: *part,
+                    prop: *prop,
+                }
+                .walk_program(program);
             }
             Self::Param(_, func, param) => {
                 program.funcs[*func].params.remove(*param);
-                Unparam { func: *func, param: *param }.walk_program(program);
+                Unparam {
+                    func: *func,
+                    param: *param,
+                }
+                .walk_program(program);
             }
             Self::Consume(_, part, at) => {
                 program.parts[*part].consumes.remove(*at);
@@ -130,7 +160,13 @@ fn blank(program: &mut Program, item: &Item) {
         }
         Item::Part(part) => {
             let part = &mut program.parts[*part];
-            funcs.extend(part.members.iter().filter_map(|m| if let Member::Func(func) = m { Some(*func) } else { None }));
+            funcs.extend(part.members.iter().filter_map(|m| {
+                if let Member::Func(func) = m {
+                    Some(*func)
+                } else {
+                    None
+                }
+            }));
             part.members.clear();
             part.root.clear();
             part.props.clear();
@@ -148,10 +184,16 @@ fn blank(program: &mut Program, item: &Item) {
 pub fn unused_items(case: &Case) -> Vec<usize> {
     let program = &case.program;
     let words = |text: &str| -> HashSet<String> {
-        text.split(|c: char| !c.is_alphanumeric() && c != '_').filter(|w| !w.is_empty()).map(str::to_string).collect()
+        text.split(|c: char| !c.is_alphanumeric() && c != '_')
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
     };
-    let texts: Vec<HashSet<String>> =
-        program.items.iter().map(|item| words(&crate::print::item(program, item))).collect();
+    let texts: Vec<HashSet<String>> = program
+        .items
+        .iter()
+        .map(|item| words(&crate::print::item(program, item)))
+        .collect();
     let script = words(&crate::print::script(program, case.app, &case.script));
     let name = |item: &Item| match item {
         Item::Type(def) => Some(program.types[*def].name),
@@ -166,7 +208,11 @@ pub fn unused_items(case: &Case) -> Vec<usize> {
         .filter(|(i, item)| match name(item) {
             Some(id) => {
                 let name = program.name(id);
-                !script.contains(name) && !texts.iter().enumerate().any(|(j, words)| j != *i && words.contains(name))
+                !script.contains(name)
+                    && !texts
+                        .iter()
+                        .enumerate()
+                        .any(|(j, words)| j != *i && words.contains(name))
             }
             None => matches!(item, Item::Impl(_)),
         })
@@ -180,12 +226,22 @@ pub fn count(case: &Case, kind: Range) -> usize {
         Range::Script => case.script.len(),
         Range::Members => {
             let parts: usize = case.program.parts.iter().map(|p| p.members.len()).sum();
-            parts + case.program.types.iter().map(|t| t.members.len()).sum::<usize>()
+            parts
+                + case
+                    .program
+                    .types
+                    .iter()
+                    .map(|t| t.members.len())
+                    .sum::<usize>()
         }
         Range::Stmts | Range::Views => {
             let mut counts = Counts::default();
             counts.walk_program(&case.program);
-            if kind == Range::Stmts { counts.stmts } else { counts.views }
+            if kind == Range::Stmts {
+                counts.stmts
+            } else {
+                counts.views
+            }
         }
     }
 }
@@ -278,8 +334,19 @@ pub fn singles(case: &Case, kind: Single) -> usize {
             counts.exprs
         }
         Single::Parts => {
-            let parts: usize = case.program.parts.iter().map(|p| p.props.len() + p.consumes.len()).sum();
-            parts + case.program.funcs.iter().map(|f| f.params.len()).sum::<usize>()
+            let parts: usize = case
+                .program
+                .parts
+                .iter()
+                .map(|p| p.props.len() + p.consumes.len())
+                .sum();
+            parts
+                + case
+                    .program
+                    .funcs
+                    .iter()
+                    .map(|f| f.params.len())
+                    .sum::<usize>()
         }
     }
 }
@@ -288,12 +355,23 @@ pub fn singles(case: &Case, kind: Single) -> usize {
 pub fn choices(case: &Case, kind: Single, at: usize) -> Vec<Edit> {
     match kind {
         Single::Unwraps => {
-            let mut find = Blocks { at, next: 0, blocks: 0 };
+            let mut find = Blocks {
+                at,
+                next: 0,
+                blocks: 0,
+            };
             find.walk_program(&case.program);
-            (0..find.blocks).map(|which| Edit::Unwrap(at, which)).collect()
+            (0..find.blocks)
+                .map(|which| Edit::Unwrap(at, which))
+                .collect()
         }
         Single::Exprs => {
-            let mut find = Alike { at, next: 0, choices: Vec::new(), is_done: false };
+            let mut find = Alike {
+                at,
+                next: 0,
+                choices: Vec::new(),
+                is_done: false,
+            };
             find.walk_program(&case.program);
             find.choices
         }
@@ -302,8 +380,9 @@ pub fn choices(case: &Case, kind: Single, at: usize) -> Vec<Edit> {
                 let props = (0..part.props.len()).map(move |prop| Edit::Prop(at, i, prop));
                 props.chain((0..part.consumes.len()).map(move |c| Edit::Consume(at, i, c)))
             });
-            let params = (case.program.funcs.iter().enumerate())
-                .flat_map(|(i, func)| (0..func.params.len()).map(move |param| Edit::Param(at, i, param)));
+            let params = (case.program.funcs.iter().enumerate()).flat_map(|(i, func)| {
+                (0..func.params.len()).map(move |param| Edit::Param(at, i, param))
+            });
             parts.chain(params).nth(at).into_iter().collect()
         }
     }
@@ -319,15 +398,28 @@ struct Blocks {
 fn blocks_of(stmt: &Stmt) -> Vec<&Block> {
     match stmt {
         Stmt::While(_, body) | Stmt::For(_, _, body) | Stmt::Defer(body) => vec![body],
-        Stmt::Expr(Expr { kind: Kind::If(choice), .. }) => std::iter::once(&choice.then).chain(&choice.other).collect(),
-        Stmt::Expr(Expr { kind: Kind::Match(choice), .. }) => choice.arms.iter().map(|arm| &arm.body).collect(),
+        Stmt::Expr(Expr {
+            kind: Kind::If(choice),
+            ..
+        }) => std::iter::once(&choice.then).chain(&choice.other).collect(),
+        Stmt::Expr(Expr {
+            kind: Kind::Match(choice),
+            ..
+        }) => choice.arms.iter().map(|arm| &arm.body).collect(),
         _ => Vec::new(),
     }
 }
 
 fn views_of(view: &View) -> Vec<&Vec<View>> {
     match view {
-        View::Node(Node { children: Some(all), .. }) | View::Use(Use { children: Some(all), .. }) => vec![all],
+        View::Node(Node {
+            children: Some(all),
+            ..
+        })
+        | View::Use(Use {
+            children: Some(all),
+            ..
+        }) => vec![all],
         View::If(_, then, other) => std::iter::once(then).chain(other).collect(),
         View::Match(_, arms) => arms.iter().map(|(_, _, body)| body).collect(),
         View::For(_, _, _, body) | View::Provide(_, _, body) => vec![body],
@@ -398,7 +490,8 @@ impl Visit for Alike {
             if !matches!(e.kind, Kind::Lit(..) | Kind::None | Kind::Var(_)) && e.ty != Type::Void {
                 self.choices.push(Edit::Simple(self.at));
                 let count = inside(e).len().min(INSIDE);
-                self.choices.extend((0..count).map(|which| Edit::Inside(self.at, which)));
+                self.choices
+                    .extend((0..count).map(|which| Edit::Inside(self.at, which)));
             }
         }
         self.next += 1;
@@ -414,12 +507,19 @@ fn inside(e: &Expr) -> Vec<Expr> {
     }
     impl Visit for Same<'_> {
         fn expr(&mut self, e: &Expr) {
-            if !std::mem::take(&mut self.is_first) && e.ty == self.of.ty && !matches!(e.kind, Kind::Convert(_)) {
+            if !std::mem::take(&mut self.is_first)
+                && e.ty == self.of.ty
+                && !matches!(e.kind, Kind::Convert(_))
+            {
                 self.found.push(e.clone());
             }
         }
     }
-    let mut same = Same { of: e, is_first: true, found: Vec::new() };
+    let mut same = Same {
+        of: e,
+        is_first: true,
+        found: Vec::new(),
+    };
     same.walk_expr(e);
     same.found
 }
@@ -448,7 +548,8 @@ struct Simplify<'t> {
 
 impl Change for Simplify<'_> {
     fn expr(&mut self, e: &mut Expr) {
-        let is_converted = std::mem::replace(&mut self.after_convert, matches!(e.kind, Kind::Convert(_)));
+        let is_converted =
+            std::mem::replace(&mut self.after_convert, matches!(e.kind, Kind::Convert(_)));
         if self.next == self.at {
             let new = match self.which {
                 Some(which) => inside(e).into_iter().nth(which),
@@ -464,8 +565,20 @@ impl Change for Simplify<'_> {
                     // What is found about the types around it must not change.
                     let func = self.same.expect("a way to write the type");
                     let ty = new.ty.clone();
-                    let args = vec![Arg { param: 0, named: false, value: new }];
-                    new = Expr::new(Kind::Call { func, types: vec![ty.clone()], written: true, args }, ty);
+                    let args = vec![Arg {
+                        param: 0,
+                        named: false,
+                        value: new,
+                    }];
+                    new = Expr::new(
+                        Kind::Call {
+                            func,
+                            types: vec![ty.clone()],
+                            written: true,
+                            args,
+                        },
+                        ty,
+                    );
                 }
                 *e = new;
             }
@@ -480,7 +593,13 @@ fn simplest(types: &[TypeDef], ty: &Type, depth: u32) -> Option<Expr> {
     let depth = depth.checked_sub(1)?;
     let args = |fields: &[Field], given: &[(Id, Type)]| -> Option<Vec<Arg>> {
         (fields.iter().enumerate())
-            .map(|(param, f)| Some(Arg { param, named: false, value: simplest(types, &f.ty.with(given), depth)? }))
+            .map(|(param, f)| {
+                Some(Arg {
+                    param,
+                    named: false,
+                    value: simplest(types, &f.ty.with(given), depth)?,
+                })
+            })
             .collect()
     };
     let kind = match ty {
@@ -493,21 +612,39 @@ fn simplest(types: &[TypeDef], ty: &Type, depth: u32) -> Option<Expr> {
         Type::Optional(_) => Kind::None,
         Type::List(_) | Type::Set(_) => Kind::List(Vec::new()),
         Type::Map(..) => Kind::Map(Vec::new()),
-        Type::Tuple(parts) => {
-            Kind::Tuple(parts.iter().map(|ty| simplest(types, ty, depth)).collect::<Option<_>>()?)
-        }
+        Type::Tuple(parts) => Kind::Tuple(
+            parts
+                .iter()
+                .map(|ty| simplest(types, ty, depth))
+                .collect::<Option<_>>()?,
+        ),
         Type::Func(params, result) => {
             let body = Body::Expr(simplest(types, result, depth)?);
-            Kind::Lambda(Rc::new(Lambda { params: vec![(None, None); params.len()], body }))
+            Kind::Lambda(Rc::new(Lambda {
+                params: vec![(None, None); params.len()],
+                body,
+            }))
         }
         Type::Named(def, given) => {
             let def = &types[*def];
-            let given: Vec<_> = def.params.iter().copied().zip(given.iter().cloned()).collect();
+            let given: Vec<_> = def
+                .params
+                .iter()
+                .copied()
+                .zip(given.iter().cloned())
+                .collect();
             match &def.shape {
                 Shape::Struct(fields) => Kind::New(args(fields, &given)?),
                 Shape::Enum(cases) => {
-                    let (case, (_, fields)) = cases.iter().enumerate().min_by_key(|(_, (_, fields))| fields.len())?;
-                    Kind::Case { case, args: args(fields, &given)?, implied: true }
+                    let (case, (_, fields)) = cases
+                        .iter()
+                        .enumerate()
+                        .min_by_key(|(_, (_, fields))| fields.len())?;
+                    Kind::Case {
+                        case,
+                        args: args(fields, &given)?,
+                        implied: true,
+                    }
                 }
                 Shape::Refined(..) => return None,
             }
@@ -535,7 +672,9 @@ impl Change for Unprop {
     fn view(&mut self, view: &mut View) {
         match view {
             View::Use(call) if call.part == self.part => self.from(&mut call.props),
-            View::Provide(_, Provided::Service(part, props), _) if *part == self.part => self.from(props),
+            View::Provide(_, Provided::Service(part, props), _) if *part == self.part => {
+                self.from(props)
+            }
             _ => {}
         }
     }
@@ -559,7 +698,10 @@ impl Unparam {
 
 impl Change for Unparam {
     fn expr(&mut self, e: &mut Expr) {
-        if let Kind::Call { func, args, .. } | Kind::Method { func, args, .. } | Kind::TypeCall { func, args, .. } = &mut e.kind {
+        if let Kind::Call { func, args, .. }
+        | Kind::Method { func, args, .. }
+        | Kind::TypeCall { func, args, .. } = &mut e.kind
+        {
             self.from(*func, args);
         }
     }
@@ -570,7 +712,8 @@ impl Change for Unparam {
     }
 }
 
-/// Whether every local name that is used is bound somewhere. Each is bound once in a program, so it is in scope then.
+/// Whether every local name that is used is bound somewhere. Each is bound once in a program, so it
+/// is in scope then.
 pub fn is_closed(program: &Program) -> bool {
     #[derive(Default)]
     struct Holes(BTreeSet<Id>);
@@ -586,14 +729,19 @@ pub fn is_closed(program: &Program) -> bool {
     let mut uses = crate::walk::Uses::default();
     uses.walk_program(program);
     let bound = crate::walk::local_names(program);
-    uses.0.iter().all(|id| *id == SELF || bound.contains(id) || holes.0.contains(id))
+    uses.0
+        .iter()
+        .all(|id| *id == SELF || bound.contains(id) || holes.0.contains(id))
 }
 
 /// Takes `needs` away from functions that don't need anything any more, because that is a warning.
 pub fn tidy(program: &mut Program) {
     loop {
         let idle = (0..program.funcs.len()).find(|func| {
-            let has_needs = program.funcs[*func].needs.as_ref().is_some_and(|n| !n.is_empty());
+            let has_needs = program.funcs[*func]
+                .needs
+                .as_ref()
+                .is_some_and(|n| !n.is_empty());
             has_needs && program.funcs[*func].body.is_some() && !uses_services(program, *func)
         });
         match idle {

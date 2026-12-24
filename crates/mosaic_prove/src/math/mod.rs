@@ -14,7 +14,7 @@ use mosaic_solver::{BoolVar, Definition, Formula, Rational, Relation, Solver, So
 
 pub(crate) use cone::{is_false, is_larger_than, is_true};
 use curve::Curve;
-pub use range::Range;
+pub use range::{LONGEST_INPUT, Range};
 
 /// A place where the model allows more than the program does.
 #[derive(Clone, PartialEq, Debug)]
@@ -53,7 +53,12 @@ pub struct Cx {
     curves_if_alike: Vec<Curve>,
     /// What holds in many of the runs that are tried as an example, though not in all.
     pub(crate) usual: Vec<Formula>,
+    /// Steps that the solver may take for one question, if that was said.
+    steps: Option<u64>,
 }
+
+/// How many steps a question may take that only makes an answer more precise.
+const QUICK: u64 = 5_000;
 
 /// Most constants that a value may stand for in [`Cx::choices`].
 const MOST_CHOICES: usize = 24;
@@ -159,6 +164,25 @@ impl Cx {
                 self.solver.assert(fact);
             }
         }
+    }
+
+    /// Says how many steps the solver may take for one question.
+    pub fn limit(&mut self, steps: u64) {
+        self.steps = Some(steps);
+        self.solver.set_step_limit(steps);
+    }
+
+    /// Whether something follows from the facts and that is easy to see. Must be called outside of any scope of the solver, like
+    /// [`Cx::fact`], since whoever asks remembers the answer.
+    pub(crate) fn surely(&mut self, goal: &Formula) -> bool {
+        if let Formula::Const(holds) = goal {
+            return *holds;
+        }
+        let usually = self.steps.unwrap_or(Solver::DEFAULT_STEP_LIMIT);
+        self.solver.set_step_limit(usually.min(QUICK));
+        let holds = self.solver.prove(goal).is_unsat();
+        self.solver.set_step_limit(usually);
+        holds
     }
 
     /// Remembers what a fact says about the values of a variable.

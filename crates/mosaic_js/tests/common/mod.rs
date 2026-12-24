@@ -1,0 +1,42 @@
+//! What several tests need: running Node.
+
+#![allow(dead_code)]
+
+pub mod interp;
+pub mod module;
+pub mod run;
+pub mod values;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+/// A folder for the files of one test, empty at first.
+pub fn folder(name: &str) -> PathBuf {
+    let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::create_dir_all(&folder).expect("a folder for a test");
+    folder
+}
+
+/// Runs a script and gives what it prints. Stops the test if it fails.
+pub fn node(folder: &Path, script: &str, args: &[&str]) -> String {
+    let output = Command::new("node")
+        .current_dir(folder)
+        .arg(script)
+        .args(args)
+        .output()
+        .expect("Node runs");
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    assert!(
+        output.status.success(),
+        "node {script} in {} failed:\n{text}\n{}",
+        folder.display(),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    text
+}
+
+/// The folder of the runtime.
+pub fn runtime() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime")
+}

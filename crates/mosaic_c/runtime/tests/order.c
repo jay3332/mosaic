@@ -2034,6 +2034,7 @@ int main(int argc, char **argv) {
   if (programs[number].test) programs[number].test();
   mos_window_closed(main_frame);
   mos_end();
+  fake_reset();
   NO_BLOCKS_LEFT();
   return 0;
 }

@@ -13,9 +13,11 @@ mod block;
 mod call;
 mod handler;
 mod literal;
+mod native;
 mod root;
 mod sheet;
 mod style;
+mod text;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
@@ -24,8 +26,6 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast::Ident;
 
-pub(crate) use sheet::Sheet;
-
 use super::{Body, Ret, VarId};
 use crate::checker::Checker;
 use crate::comps::{CellInfo, CodeRole, Consumed, Sort};
@@ -33,7 +33,7 @@ use crate::comps::{CellInfo, CodeRole, Consumed, Sort};
 /// Views inside of code, whose variables they show as cells.
 pub(super) struct Shown {
     /// How many functions are around the views.
-    frame: usize,
+    pub(in crate::body) frame: usize,
     /// The block whose parameters hold the values.
     block: BlockId,
     captured: Vec<(VarId, CellId)>,
@@ -136,7 +136,12 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The cell by which views see a variable of the code around them.
-    pub(super) fn captured_cell(&mut self, around: usize, var: VarId, span: Span) -> (CellId, TyId) {
+    pub(super) fn captured_cell(
+        &mut self,
+        around: usize,
+        var: VarId,
+        span: Span,
+    ) -> (CellId, TyId) {
         let variable = &mut self.vars[var];
         if variable.kind.is_mutable() {
             variable.mentions.push(span);
@@ -196,7 +201,9 @@ impl<'a> Body<'_, 'a> {
         if role != Some(CodeRole::Default) {
             self.role = Some(CodeRole::View);
         }
+        let in_text = std::mem::take(&mut self.in_text);
         self.apart(|b| b.fill(block, views));
+        self.in_text = in_text;
         self.role = role;
         self.inside = outer;
         let captured = self.shown.pop().map(|s| s.captured).unwrap_or_default();

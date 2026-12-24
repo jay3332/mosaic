@@ -24,6 +24,7 @@ pub mod package;
 pub mod patterns;
 mod project;
 pub mod refine;
+pub mod services;
 mod signatures;
 pub mod suggest;
 mod syms;

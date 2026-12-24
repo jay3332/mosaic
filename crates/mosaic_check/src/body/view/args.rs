@@ -9,8 +9,10 @@ use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 use super::super::Body;
 use super::super::infer::Given;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
+use crate::decl::ParamSig;
 use crate::hash::Map;
-use crate::suggest::{Use as Place, foreign, similar};
+use crate::suggest::{Use as Place, foreign};
+use crate::text::similar;
 
 /// A call of a component.
 pub(super) struct Use<'a> {
@@ -67,6 +69,11 @@ impl Use<'_> {
         }
     }
 
+    /// Where the name and the parentheses end.
+    pub fn head_end(&self) -> u32 {
+        self.given.parens.map_or(self.given.name.end, |p| p.end)
+    }
+
     /// The word before which another argument can be inserted, and what comes before it.
     pub fn place_for_argument(&self) -> (Span, &'static str, &'static str) {
         match self.given.parens {
@@ -116,13 +123,17 @@ impl<'a> Body<'_, 'a> {
                         call.is_wrong = true;
                         self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
                         if name.name != Symbol::EMPTY {
-                            self.unknown_property(&call.sig.clone(), name);
+                            self.unknown_property(&call.sig.clone(), name, given.args);
                         }
                         continue;
                     };
                     let of = if is_universal { &call.every } else { &call.sig };
                     if arg.span.start == name.span.start && arg.span != value.span {
                         self.c.index.refer(name.span, of.prop_defs[prop]);
+                    } else {
+                        self.c
+                            .index
+                            .argument(value.span, false, &of.sig.params[prop]);
                     }
                     if let Some(first) = names.insert(name.name, arg.span) {
                         self.given_twice(name.name, arg.span, first);
@@ -264,8 +275,8 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
-    /// Reports the name of an argument that nothing here takes.
-    pub(super) fn unknown_property(&mut self, sig: &ViewSig, name: Ident) {
+    /// Reports the name of an argument that nothing here takes. `args` are all arguments, if it is one.
+    pub(super) fn unknown_property(&mut self, sig: &ViewSig, name: Ident, args: &[ast::Arg]) {
         let of = sig.sig.name;
         let text = name.name.as_str();
         let every = self.c.every_view();
@@ -276,7 +287,7 @@ impl<'a> Body<'_, 'a> {
         );
         let has = |name: &str| {
             let name = Symbol::new(name);
-            sig.prop(name).is_some() || every.prop(name).is_some()
+            (sig.prop(name).is_some() || every.prop(name).is_some()) && !is_given(sig, args, name)
         };
         // An event with this name, or one that is written like a property elsewhere.
         if sig.event(name.name).is_some() || every.event(name.name).is_some() {
@@ -285,10 +296,16 @@ impl<'a> Body<'_, 'a> {
             )));
             return;
         }
+        let free = |params: &'_ [ParamSig]| -> Vec<&'static str> {
+            let names = params.iter().map(|p| p.name);
+            let names = names.filter(|n| !is_given(sig, args, *n));
+            names.map(Symbol::as_str).collect()
+        };
         let own = sig.sig.params.iter().map(|p| p.name.as_str());
-        let known = every.sig.params.iter().map(|p| p.name.as_str());
+        let (free, known) = (free(&sig.sig.params), free(&every.sig.params));
+        let free = free.into_iter();
         // What is close to a property of the component itself is meant more likely than what the name says elsewhere.
-        let close = similar(text, own.clone());
+        let close = similar(text, free.clone());
         if close.is_none()
             && let Some(found) = foreign(text, Place::Argument)
         {
@@ -308,7 +325,7 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return;
         }
-        if let Some(better) = close.or_else(|| similar(text, own.clone().chain(known))) {
+        if let Some(better) = close.or_else(|| similar(text, free.chain(known))) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `{better}`"),
@@ -336,8 +353,15 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let text = name.name.as_str();
+        let (sig, args) = (&*call.sig, call.given.args);
+        let free = |events: &'_ [EventSig]| -> Vec<&'static str> {
+            let names = events.iter().map(|e| e.sig.name);
+            let names = names.filter(|n| !is_given(sig, args, *n));
+            names.map(Symbol::as_str).collect()
+        };
         let own = call.sig.events.iter().map(|e| e.sig.name.as_str());
-        let every = call.every.events.iter().map(|e| e.sig.name.as_str());
+        let (free, every) = (free(&call.sig.events), free(&call.every.events));
+        let free = free.into_iter();
         let mut diagnostic = Diagnostic::error(
             "event.unknown",
             name.span,
@@ -348,9 +372,10 @@ impl<'a> Body<'_, 'a> {
         );
         let has = |name: &str| {
             let name = Symbol::new(name);
-            call.sig.event(name).is_some() || call.every.event(name).is_some()
+            let is_known = call.sig.event(name).is_some() || call.every.event(name).is_some();
+            is_known && !is_given(sig, args, name)
         };
-        let close = similar(text, own.clone());
+        let close = similar(text, free.clone());
         if close.is_none()
             && let Some(found) = foreign(text, Place::Event)
         {
@@ -367,7 +392,7 @@ impl<'a> Body<'_, 'a> {
             if !found.hint.is_empty() {
                 diagnostic = diagnostic.note(found.hint);
             }
-        } else if let Some(better) = close.or_else(|| similar(text, own.clone().chain(every))) {
+        } else if let Some(better) = close.or_else(|| similar(text, free.chain(every))) {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `{better}`"),
@@ -405,4 +430,15 @@ impl<'a> Body<'_, 'a> {
             ),
         );
     }
+}
+
+/// Whether an argument or handler with this name is among the arguments.
+fn is_given(sig: &ViewSig, args: &[ast::Arg], name: Symbol) -> bool {
+    let first = sig.sig.params.first().map(|p| p.name);
+    args.iter().enumerate().any(|(i, arg)| match &arg.kind {
+        ArgKind::Value { name: None, .. } => i == 0 && first == Some(name),
+        ArgKind::Value { name: given, .. } => given.is_some_and(|n| n.name == name),
+        ArgKind::On(handler) => handler.event.name == name,
+        _ => false,
+    })
 }

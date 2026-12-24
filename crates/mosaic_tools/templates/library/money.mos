@@ -1,0 +1,23 @@
+//! Amounts of money, counted in cents so that nothing is lost.
+
+/// An amount of money.
+export struct Money {
+  cents: int
+
+  /// With two digits after the point: `12.50`.
+  computed text: string = "$sign${cents.abs() / 100}.${(cents.abs() % 100).padded(2)}"
+  computed sign: string = if cents < 0 { "-" } else { "" }
+
+  /// This amount and another one.
+  func plus(other: Money) -> Money = Money(cents + other.cents)
+}
+
+test "writes amounts" {
+  expect Money(1250).text == "12.50"
+  expect Money(5).text == "0.05"
+  expect Money(-1999).text == "-19.99"
+}
+
+test "adds amounts" {
+  expect Money(1250).plus(Money(50)) == Money(1300)
+}

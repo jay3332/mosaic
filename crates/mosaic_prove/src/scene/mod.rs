@@ -44,11 +44,32 @@ pub struct Scene {
     pub(crate) sizes: Vec<(Rc<Instance>, bool, Term)>,
     /// Names of places in the program.
     pub names: Rc<Names>,
+    /// Every instance, those around others first. Gestures are instances too.
+    pub instances: Vec<Shown>,
+    /// Parts of the view that aren't looked into, although they may listen to events or have something to do by themselves.
+    pub hidden: Vec<Issue>,
+    /// Conditions under which code of the view would stop the program. They aren't met if there is something on the screen.
+    pub stops: Vec<Formula>,
+    /// The view is made to see whether it stops, so that it does isn't ruled out.
+    pub(crate) may_stop: bool,
     /// The same, once they are known.
     pub(crate) sized: Vec<(Rc<Instance>, bool, Term)>,
     is_complete: bool,
     /// Instances around the one that is being made.
     inside: Vec<CompId>,
+}
+
+/// An instance of a component in the view.
+#[derive(Clone, Debug)]
+pub struct Shown {
+    /// The instance.
+    pub scope: Scope,
+    /// When it is there.
+    pub there: Formula,
+    /// How it was made: the call, the scope around it and the locals there. `None` for the component that is looked at.
+    pub made: Option<(Rc<CompUse>, Option<Scope>, Rc<[Option<Value>]>)>,
+    /// How many nodes there were before it.
+    pub nodes_before: usize,
 }
 
 /// What specs can ask about a node besides its box.
@@ -66,6 +87,8 @@ pub struct Seen {
     pub disabled: Formula,
     /// The events that it listens to, with what runs.
     pub handlers: Vec<(EventId, FuncId, Option<Scope>)>,
+    /// Its gestures.
+    pub gestures: Vec<Scope>,
     /// What a person does with it, where that decides something.
     pub interactions: Vec<(Interaction, Formula)>,
     /// Its name in paths: `Card#1/Row#2[3]`.
@@ -112,6 +135,7 @@ struct Layer<'a> {
     attrs: &'a [Attr],
     rules: &'a [Rule],
     handlers: &'a [Handler],
+    gestures: &'a [CompUse],
     scope: Option<Scope>,
     locals: &'a [Option<Value>],
 }
@@ -144,6 +168,12 @@ impl Machine<'_> {
             loops: "".into(),
             root_of: [scope.instance().clone()].into(),
         };
+        self.scene.instances.push(Shown {
+            scope: scope.clone(),
+            there: Formula::TRUE,
+            made: None,
+            nodes_before: self.scene.nodes.len(),
+        });
         self.scene.inside.push(comp);
         self.implementation(comp, &scope, &at, &[]);
         self.scene.inside.pop();
@@ -155,9 +185,11 @@ impl Machine<'_> {
     fn implementation(&mut self, comp: CompId, scope: &Scope, at: &At, outer: &[Layer<'_>]) {
         match self.program.comps[comp].kind {
             CompKind::View => self.show_block(scope, at, outer),
-            _ => {
+            ref kind => {
                 let what = "a component that doesn't consist of views";
-                self.not_followed(at, what);
+                let listens = |l: &Layer<'_>| !l.handlers.is_empty() || !l.gestures.is_empty();
+                let is_plain = matches!(kind, CompKind::Draw(_)) && !outer.iter().any(listens);
+                self.not_looked_into(at, what, is_plain);
             }
         }
     }
@@ -183,8 +215,17 @@ impl Machine<'_> {
         let (value, issues) = self.isolated(|m| m.under(&at.there, f));
         for issue in issues {
             match issue.kind {
-                IssueKind::Stop(_) => self.g.cx.fact(!issue.when),
-                IssueKind::Outside(_) => self.scene.outside.push(issue),
+                IssueKind::Stop(_) => {
+                    if !self.scene.may_stop {
+                        self.g.cx.fact(!&issue.when);
+                    }
+                    self.scene.stops.push(issue.when);
+                }
+                IssueKind::Outside(_) => {
+                    // It may decide what is there.
+                    self.scene.hidden.push(issue.clone());
+                    self.scene.outside.push(issue);
+                }
             }
         }
         value
@@ -192,11 +233,20 @@ impl Machine<'_> {
 
     /// Something is on the screen that the model can't follow at all.
     fn not_followed(&mut self, at: &At, what: &str) {
-        self.scene.outside.push(Issue {
+        self.not_looked_into(at, what, false);
+    }
+
+    /// The same. `is_plain` if it is known that it doesn't do anything.
+    fn not_looked_into(&mut self, at: &At, what: &str, is_plain: bool) {
+        let issue = Issue {
             when: at.there.clone(),
             span: self.g.cx.at,
             kind: IssueKind::Outside(what.into()),
-        });
+        };
+        if !is_plain {
+            self.scene.hidden.push(issue.clone());
+        }
+        self.scene.outside.push(issue);
     }
 
     /// The views of the block of a scope.
@@ -406,43 +456,22 @@ impl Machine<'_> {
             return;
         }
         self.g.cx.at = usage.span;
-        let comp = &self.program.comps[usage.comp];
         let path = format!("{}{name}{}", at.prefix, at.loops);
         let mut layers = vec![Layer {
             attrs: &usage.outer,
             rules: &usage.outer_rules,
             handlers: &usage.outer_handlers,
+            gestures: &usage.outer_gestures,
             scope: scope.cloned(),
             locals,
         }];
         layers.extend(outer.iter().cloned());
-        let props: Vec<_> = usage
-            .props
-            .iter()
-            .map(|(cell, code)| (*cell, self.seen_with(code, scope, locals, at)))
-            .collect();
         let again = self.scene.inside.iter().filter(|c| **c == usage.comp);
         if again.count() > 1 || self.scene.inside.len() >= DEEPEST {
             self.box_of_any_size(at, "a component that is too deep inside", &path, &layers);
             return;
         }
-        let mut instance = Instance::new(usage.comp, &path, at.around.clone());
-        instance.handlers = usage
-            .handlers
-            .iter()
-            .map(|handler| (handler.clone(), scope.cloned()))
-            .collect();
-        let inner = Scope::root(Rc::new(instance), BlockId(0));
-        for (cell, value) in props {
-            inner.set(cell, value);
-        }
-        for prop in &comp.props {
-            // Defaults that need the instance itself.
-            if let (None, Some(default)) = (inner.get(prop.cell), &prop.default) {
-                let value = self.seen_code(default, Some(&inner), at);
-                inner.set(prop.cell, value);
-            }
-        }
+        let inner = self.make_instance(usage, &path, scope, locals, at);
         let at = &At {
             prefix: format!("{path}/").into(),
             loops: "".into(),
@@ -459,6 +488,47 @@ impl Machine<'_> {
         self.scene.inside.pop();
     }
 
+    /// The scope of an instance, with its properties.
+    fn make_instance(
+        &mut self,
+        usage: &CompUse,
+        path: &str,
+        scope: Option<&Scope>,
+        locals: &[Option<Value>],
+        at: &At,
+    ) -> Scope {
+        let comp = &self.program.comps[usage.comp];
+        let props: Vec<_> = usage
+            .props
+            .iter()
+            .map(|(cell, code)| (*cell, self.seen_with(code, scope, locals, at)))
+            .collect();
+        let mut instance = Instance::new(usage.comp, path, at.around.clone());
+        instance.handlers = usage
+            .handlers
+            .iter()
+            .map(|handler| (handler.clone(), scope.cloned()))
+            .collect();
+        let inner = Scope::root(Rc::new(instance), BlockId(0));
+        for (cell, value) in props {
+            inner.set(cell, value);
+        }
+        for prop in &comp.props {
+            // Defaults that need the instance itself.
+            if let (None, Some(default)) = (inner.get(prop.cell), &prop.default) {
+                let value = self.seen_code(default, Some(&inner), at);
+                inner.set(prop.cell, value);
+            }
+        }
+        self.scene.instances.push(Shown {
+            scope: inner.clone(),
+            there: at.there.clone(),
+            made: Some((Rc::new(usage.clone()), scope.cloned(), locals.into())),
+            nodes_before: self.scene.nodes.len(),
+        });
+        inner
+    }
+
     /// A node of the tree, with what is inside.
     fn node(&mut self, node: &Node, scope: &Scope, at: &At, outer: &[Layer<'_>]) {
         self.g.cx.at = node.span;
@@ -466,6 +536,7 @@ impl Machine<'_> {
             attrs: &node.attrs,
             rules: &node.rules,
             handlers: &node.handlers,
+            gestures: &node.gestures,
             scope: Some(scope.clone()),
             locals: &[],
         }];
@@ -494,6 +565,16 @@ impl Machine<'_> {
                 })
         });
         let handlers = handlers.collect();
+        let mut gestures = Vec::new();
+        for layer in &layers {
+            for gesture in layer.gestures {
+                let name = self.program.comps[gesture.comp].name;
+                let path = format!("{path}/{name}{}", gestures.len());
+                let scope = layer.scope.as_ref();
+                gestures.push(self.make_instance(gesture, &path, scope, layer.locals, at));
+            }
+        }
+        self.g.cx.at = node.span;
         let inherited = Rc::new(self.inherit(&at.inherited, &look.settings));
         let (content, text) = self.content(node, scope, &look.settings, &inherited, &path, at);
         let style = self.on_screen(at, |m| m.layout_style(node.kind, &look.settings));
@@ -504,6 +585,7 @@ impl Machine<'_> {
             inherited: inherited.clone(),
             disabled: look.disabled.clone(),
             handlers,
+            gestures,
             interactions: look.interactions,
             path: path.into(),
             foreign: match node.kind {
@@ -559,6 +641,7 @@ impl Machine<'_> {
             inherited,
             disabled: at.disabled.clone(),
             handlers: Vec::new(),
+            gestures: Vec::new(),
             interactions: Vec::new(),
             path: format!("{}text{}", at.prefix, at.loops).into(),
             foreign: Foreign::No,

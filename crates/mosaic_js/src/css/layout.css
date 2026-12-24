@@ -1,0 +1,133 @@
+/* Every view. */
+.m { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; flex: none; }
+
+/* Containers: rows, columns, and boxes and grids, whose children have cells. */
+.R { display: flex; align-items: center; }
+.C { display: flex; flex-direction: column; align-items: stretch; }
+.B { display: grid; align-items: normal; justify-items: stretch; }
+.flow { flex-wrap: wrap; align-content: flex-start; }
+.box { grid-template: minmax(0, 1fr) / 100%; }
+.box > .m { grid-area: 1 / 1 !important; }
+.grid { grid-auto-rows: minmax(max-content, auto); align-content: start; }
+
+/* A span covers at most all columns. --in is the number of columns; these rules exist for every number that is used. */
+.B > .sp { grid-column: var(--col, span min(var(--span), var(--in))); }
+.c1 > .m { --in: 1; }
+.c2 > .m { --in: 2; }
+.c3 > .m { --in: 3; }
+.c4 > .m { --in: 4; }
+.fit > .m { --col: 1 / -1; }
+.grid:not(.fit) > .m { --col: initial; }
+
+/* Views of two elements: a grid with `.fit` columns and limits, and what is cut. */
+.limit { display: grid; grid-template: 100% / 100%; }
+.cut { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-rows: max-content; }
+
+/* What is inside of `.cut`: text, and fields, which cover its padding. */
+.ell { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; word-break: break-all; }
+.clip { white-space: pre; overflow: clip; }
+.cut > input, .cut > textarea { display: block; box-sizing: content-box; width: 160px; min-width: 100%; max-width: 100%; margin: 0; padding: inherit; border: 0; }
+.cut > textarea { field-sizing: content; min-height: 100%; max-height: 100%; }
+.area { grid-auto-rows: minmax(0, 1fr); }
+
+/* Scrolls: what scrolls, S…, is a plain block around the container of the children, X Y Z. `.scroll` is an element around both. */
+.Sy { overflow: hidden auto; }
+.Sx { overflow: auto hidden; }
+.Sb { overflow: auto; }
+.Sy > .Y.fy { min-height: 100%; }
+.Sx > .X { width: max-content; min-width: 100%; height: 100%; }
+.Sb > .Z { width: max-content; min-width: 100%; }
+.X { align-items: stretch; }
+.scroll { display: flex; }
+.scroll.cut { display: grid; grid-template-rows: 100%; }
+.scroll > * { flex: 1 1 auto; }
+
+/* `align_self`. */
+.R > .as { align-self: var(--ay); }
+.C > .as { align-self: var(--ax); }
+.B > .as { align-self: var(--ay); justify-self: var(--ax); }
+.B > .am { align-self: center; }
+
+/* Widths. */
+.R > .m { flex: 0 1 auto; }
+.R > .w { flex-shrink: 0; }
+.fx { --fx: 1; }
+.fy { --fy: 1; }
+.R > .fx { flex: var(--fx) 1 0%; }
+.C > .fx, .B > .fx { width: 100%; }
+.C > .hx, .B > .hx { width: fit-content; }
+
+.R > .Sy:not(.w), .R > .Sy.fl { min-width: min-content; }
+
+/* Heights. A picture's follows from its width, in Safari only with `auto`. That would be stretched in a row with `str`. */
+.hy { height: fit-content; }
+.pic.hy { height: auto; }
+.R.str > .pic.hy:not(.as), .X > .pic.hy:not(.as) { align-self: start; }
+.C > .fy { flex: var(--fy) 1 0%; }
+.R > .fy { align-self: stretch; }
+.B > .fy { height: 100%; }
+.R > .st, .B > .st:not(.fl) { align-self: stretch; }
+
+/* `aspect`. */
+.ratio { aspect-ratio: var(--ratio); min-height: 0; }
+.C > .ratio { min-width: 0; }
+.C > .ratio.fl, .B > .ratio.fl { aspect-ratio: auto; min-height: auto; }
+
+/* `fill`. */
+.R > .fl { flex: var(--fl) 1 0%; width: auto !important; }
+.C > .fl { flex: var(--fl) 1 0%; height: auto !important; }
+.Sy > .Y > .fy, .Sy > .Y > .fl { flex-basis: 0px; }
+.B > .fl { width: 100% !important; height: 100% !important; }
+
+/* Scrolls, and what holds them, shrink. */
+.C > .s:not(.h, .ratio), .C > .s.fl { flex-shrink: 1; min-height: 0; }
+.Y > .s:not(.h, .ratio), .Y > .s.fl { flex-shrink: 0; min-height: auto; }
+
+/* Content of scrolls is never narrower than it wants to be along the axis. */
+.X > .m { flex-shrink: 0; }
+.X > .fx, .X > .fl { min-width: max-content; }
+.Z > .m:not(.w, .L) { min-width: max-content; }
+
+/* Pictures. */
+.pic { min-width: 0; max-width: 100%; }
+.pic.w { max-width: none; }
+.R > .pic.fl, .B > .pic.fl { max-width: 100%; }
+.X > .pic.m, .Z > .pic.m { max-width: none; }
+.cover, .C > .pic.fl, .B > .pic.fl { contain: size; }
+.C > .pic.fl:not(.w, .icon), .C > .pic.fl.wr:not(.icon) { width: 100% !important; }
+.icon { contain: size; contain-intrinsic-size: var(--icon); }
+
+/* Canvases: the view itself, or `.over` in it. `.rel` is what elements that don't take part in layout are placed in. */
+.rel { position: relative; }
+canvas { display: block; contain: size; }
+.over { position: absolute; inset: 0; box-sizing: border-box; width: 100%; height: 100%; padding: inherit; }
+.B:not(.al) > canvas:not(.hy, .as) { align-self: stretch; }
+
+/* The width of a picture with a height in px follows from that, in Safari only with `auto`. A cell has room for it only with `min-width: auto`. */
+.wr { width: auto; }
+.B > .wr { min-width: auto; }
+.C:not(.al) > .wr:not(.as) { align-self: start; }
+.B:not(.al) > .wr:not(.as) { justify-self: start; }
+
+/* Firefox measures these wrong where they are stretched, as they are without `al` around them. */
+.C:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .ratio:not(.w, .hx, .as, .L), .B:not(.al) > .pic:not(.w, .hx, .as) { width: 100%; }
+
+/* Layers. --gx and --gy are what stays free at the edges of the window, --aw and --ah the size that percentages are of. */
+.L { position: fixed; inset-block: 0 auto; inset-inline: 0 auto; overflow: visible; --gx: 0px; --gy: 0px; --aw: calc(100% - var(--gx)); --ah: calc(100% - var(--gy)); }
+.L { width: max-content; max-width: calc(100% - var(--gx)); max-height: calc(100% - var(--gy)); }
+.L.lx { width: 100%; }
+.L.ly { height: 100% !important; }
+
+/* `sticky`. Only the nearest scroll counts, and only if it scrolls along that axis. */
+.Sy { --kt: 0px; --kb: 0px; --ks: auto; --ke: auto; }
+.Sx { --kt: auto; --kb: auto; --ks: 0px; --ke: 0px; }
+.Sb { --ks: 0px; --ke: 0px; }
+.L { --kt: auto; --kb: auto; --ks: auto; --ke: auto; }
+.kt, .kb, .ks, .ke { position: sticky; }
+.kt { inset-block-start: var(--kt, auto); }
+.kb { inset-block-end: var(--kb, auto); }
+.ks { inset-inline-start: var(--ks, auto); }
+.ke { inset-inline-end: var(--ke, auto); }
+
+/* Baselines: a height that depends on the parent can't take part. */
+.bl > .p:not(.as), .B.bl > .fy:not(.as), .B.bl > .fl:not(.as), .B > .ab.fy, .B > .ab.fl, .box > .ab { align-self: start; }

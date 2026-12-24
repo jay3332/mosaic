@@ -10,7 +10,7 @@ use mosaic_abi::EventId;
 use mosaic_base::{BitSet, Idx, IndexVec, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CellKind, Code, CompId, CompKind, ContextId, Expr, FuncId, HandlerEvent,
-    Local, LocalId, Program, ServiceId,
+    Local, LocalId, Program, ServiceId, text,
 };
 
 use crate::cells::CellPlace;
@@ -195,25 +195,24 @@ impl CompPlan {
         for (id, cell) in decl.cells.iter_enumerated() {
             match &cell.kind {
                 CellKind::State(code) => states.push((index(id), planner.quick(code, root))),
-                CellKind::Async { call, fallible } => {
+                CellKind::Async {
+                    call,
+                    fallible,
+                    text,
+                } => {
                     let last = decl
                         .cells
                         .iter_enumerated()
                         .find(|(_, c)| matches!(c.kind, CellKind::LastValue(of) if of == id));
-                    let reads = planner.reads(call);
-                    let writes = reads::writes(program, &call.expr);
+                    let text = (text.as_deref().cloned())
+                        .unwrap_or_else(|| text::load(program, comp, &call.expr));
                     loads.push(LoadPlan {
                         cell: index(id),
                         last: last.map(|(id, _)| index(id)),
                         call: planner.quick(call, root),
                         fallible: *fallible,
-                        inputs: reads
-                            .all
-                            .iter()
-                            .filter(|c| !writes.contains(*c))
-                            .map(CellId::new)
-                            .collect(),
-                        waits: reads.size,
+                        inputs: text.inputs,
+                        waits: text.waits,
                         id,
                         span: call.expr.span,
                     });
@@ -326,8 +325,13 @@ impl CompPlan {
             self.note(decl, &reads, &|readers| readers.watches = true);
         }
         for cell in &decl.cells {
-            if let CellKind::Async { call, .. } = &cell.kind {
-                let reads = planner.reads(call);
+            if let CellKind::Async { call, text, .. } = &cell.kind {
+                let mut reads = planner.reads(call);
+                if let Some(text) = text {
+                    for input in &text.inputs {
+                        reads.all.insert(input.index());
+                    }
+                }
                 self.note(decl, &reads, &|readers| readers.loads = true);
             }
         }

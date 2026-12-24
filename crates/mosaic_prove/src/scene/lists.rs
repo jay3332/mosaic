@@ -5,7 +5,7 @@ use mosaic_solver::{Formula, Rational, Term};
 
 use super::{At, Foreign, Layer, Seen, Settings};
 use crate::boxes::{Cases, Child, Content, Ext, Limit, NodeId, Style};
-use crate::exec::{Ask, Leaf, Machine, Origin};
+use crate::exec::{Ask, Issue, IssueKind, Leaf, Machine, Origin};
 use crate::math::{Cx, LooseId, Range, is_false};
 use crate::value::Value;
 use mosaic_abi::{Align, NodeKind, Sticky};
@@ -234,6 +234,7 @@ impl Machine<'_> {
             inherited: at.inherited.clone(),
             disabled: at.disabled.clone(),
             handlers: Vec::new(),
+            gestures: Vec::new(),
             interactions: Vec::new(),
             path: path.into(),
             foreign: Foreign::Passed,
@@ -255,6 +256,11 @@ impl Machine<'_> {
         path: &str,
         layers: &[Layer<'_>],
     ) {
+        self.scene.hidden.push(Issue {
+            when: at.there.clone(),
+            span: self.g.cx.at,
+            kind: IssueKind::Outside(what.into()),
+        });
         let why = self.g.cx.note(what);
         let mut style = any_style(&mut self.g.cx, why);
         // What is written at the call counts, whatever the component does itself.
@@ -288,6 +294,7 @@ impl Machine<'_> {
             inherited: at.inherited.clone(),
             disabled: at.disabled.clone(),
             handlers: Vec::new(),
+            gestures: Vec::new(),
             interactions: look.interactions,
             path: path.into(),
             foreign: Foreign::NotFollowed,

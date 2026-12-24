@@ -6,6 +6,7 @@ use mosaic_base::{BitSet, IndexVec, Span, Symbol};
 use mosaic_ir::{builder::*, *};
 
 pub mod generate;
+pub mod numbers;
 pub mod reference;
 
 type T = TypeTable;
@@ -489,6 +490,7 @@ pub fn sample() -> Sample {
         CellKind::Async {
             call,
             fallible: true,
+            text: None,
         },
     );
     let last = b.cell(page, "loaded.value", maybe_int, CellKind::LastValue(loaded));

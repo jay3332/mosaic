@@ -1,0 +1,125 @@
+[package]
+name = "mosaic_rt"
+description = "The library that every native Mosaic program is linked with"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+# Programs are linked with the first, tools use the notices of the second.
+crate-type = ["staticlib", "rlib"]
+
+[features]
+default = ["desktop", "x11", "wayland", "accessibility", "gpu", "terminal", "shaping", "picture-emoji", "images", "headless"]
+# Everything but the notices. All others below need it.
+runtime = [
+    "dep:mosaic_abi",
+    "dep:mosaic_image",
+    "dep:mosaic_ir",
+    "dep:mosaic_paint",
+    "dep:mosaic_scene",
+    "dep:mosaic_text",
+]
+# Windows, on every system. Linux and BSD need `x11`, `wayland` or both.
+desktop = ["runtime", "dep:mosaic_shell", "mosaic_scene?/fonts"]
+x11 = ["mosaic_shell?/x11"]
+wayland = ["mosaic_shell?/wayland"]
+# For screen readers.
+accessibility = ["mosaic_shell?/accessibility", "mosaic_scene?/accesskit"]
+# Painting with the graphics processor.
+gpu = ["mosaic_shell?/gpu"]
+# Running in a terminal.
+terminal = ["runtime", "dep:mosaic_tui"]
+# Arabic, Hindi and others, ligatures, and text from right to left.
+shaping = ["mosaic_scene?/shaping"]
+# Fonts whose emoji are pictures, as on many Linux systems and Android.
+picture-emoji = ["mosaic_scene?/picture-emoji"]
+# The formats of pictures.
+images = ["png", "jpeg", "webp", "gif", "svg"]
+png = ["mosaic_image?/png"]
+jpeg = ["mosaic_image?/jpeg"]
+webp = ["mosaic_image?/webp"]
+gif = ["mosaic_image?/gif"]
+svg = ["mosaic_image?/svg"]
+# Inter and JetBrains Mono inside of the program, so that it looks the same everywhere: about 1.6 MB.
+bundled-fonts = []
+# Running without a display: MOSAIC_PICTURE writes the first frame as a picture, and MOSAIC_SCRIPT plays a user.
+headless = ["runtime", "mosaic_scene?/fonts"]
+# Only for the tests of this crate: crates/mosaic_c/runtime/tests/fake_scene.h with the real scene behind it.
+test-host = ["headless"]
+
+[dependencies]
+mosaic_abi = { workspace = true, optional = true }
+# Only for its functions about colors and letters, so that they are the same in constants and while a program runs.
+mosaic_ir = { workspace = true, optional = true }
+mosaic_paint = { workspace = true, optional = true }
+mosaic_image = { path = "../mosaic_image", default-features = false, optional = true }
+mosaic_text = { path = "../mosaic_text", default-features = false, optional = true }
+mosaic_scene = { path = "../mosaic_scene", default-features = false, optional = true }
+mosaic_shell = { path = "../mosaic_shell", default-features = false, optional = true }
+mosaic_tui = { path = "../mosaic_tui", optional = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Networking_WinHttp",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# The same versions as in mosaic_shell, so that they aren't there twice.
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
+block2 = "0.5"
+objc2 = { version = "0.5", features = ["relax-sign-encoding"] }
+objc2-foundation = { version = "0.2", features = [
+    "block2",
+    "NSArray",
+    "NSBundle",
+    "NSData",
+    "NSDate",
+    "NSDictionary",
+    "NSEnumerator",
+    "NSError",
+    "NSGeometry",
+    "NSObject",
+    "NSString",
+    "NSURL",
+    "NSURLCache",
+    "NSURLRequest",
+    "NSURLResponse",
+    "NSURLSession",
+] }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = { version = "0.22", default-features = false }
+
+[dev-dependencies]
+mosaic_paint = { workspace = true, features = ["png"] }
+mosaic_scene = { path = "../mosaic_scene", default-features = false }
+
+[[test]]
+name = "core"
+required-features = ["test-host"]
+
+[[test]]
+name = "fronts"
+required-features = ["desktop", "x11", "terminal"]
+
+[[test]]
+name = "layout"
+required-features = ["runtime"]
+
+[[test]]
+name = "programs"
+required-features = ["headless"]
+
+[lints]
+workspace = true

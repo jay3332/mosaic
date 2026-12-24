@@ -26,6 +26,7 @@ export component TrackList {
   property album: int64 = 1
   event play?(track: Track)
   state query = ""
+  consume http
   async computed tracks = fetch_tracks(album)
 
   Page(title: "Tracks") {

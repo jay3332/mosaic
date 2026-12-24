@@ -24,6 +24,11 @@ impl Default for Grid {
 }
 
 impl Grid {
+    /// Whether it is that of a terminal.
+    pub fn is_cells(self) -> bool {
+        self != Self::default()
+    }
+
     /// Rounds a position from the left.
     pub fn round_x(self, v: f32) -> i32 {
         Self::side(v, self.x)

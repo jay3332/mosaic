@@ -12,8 +12,8 @@ enum Maker {
     Some(Type),
     Bool(bool),
     Tuple(Vec<Type>),
-    /// All numbers from this one to the next one that a pattern mentions. For `float`, numbers are doubled and those between
-    /// are odd.
+    /// All numbers from this one to the next one that a pattern mentions. For `float`, numbers are
+    /// doubled and those between are odd.
     Numbers(i128),
     /// NaN.
     Nan,
@@ -52,7 +52,9 @@ fn numbers(p: &Program, column: &[&Pat], ty: &Type) -> Vec<f64> {
 
 fn real(e: &Expr) -> Option<f64> {
     match &e.kind {
-        Kind::Lit(value @ (Value::Float(_) | Value::Float32(_) | Value::Dim(..)), _) => Some(value.as_float() + 0.0),
+        Kind::Lit(value @ (Value::Float(_) | Value::Float32(_) | Value::Dim(..)), _) => {
+            Some(value.as_float() + 0.0)
+        }
         _ => None,
     }
 }
@@ -69,10 +71,17 @@ fn makers(p: &Program, column: &[&Pat], ty: &Type) -> Vec<Maker> {
     match ty {
         Type::Named(def, args) => {
             let def = &p.types[*def];
-            let given: Vec<_> = def.params.iter().copied().zip(args.iter().cloned()).collect();
+            let given: Vec<_> = def
+                .params
+                .iter()
+                .copied()
+                .zip(args.iter().cloned())
+                .collect();
             match &def.shape {
                 Shape::Enum(cases) => (cases.iter().enumerate())
-                    .map(|(i, (_, parts))| Maker::Case(i, parts.iter().map(|f| f.ty.with(&given)).collect()))
+                    .map(|(i, (_, parts))| {
+                        Maker::Case(i, parts.iter().map(|f| f.ty.with(&given)).collect())
+                    })
                     .collect(),
                 Shape::Refined(base, ..) => makers(p, column, base),
                 Shape::Struct(_) => vec![Maker::Rest],
@@ -82,8 +91,11 @@ fn makers(p: &Program, column: &[&Pat], ty: &Type) -> Vec<Maker> {
         Type::Bool => vec![Maker::Bool(true), Maker::Bool(false)],
         Type::Tuple(parts) => vec![Maker::Tuple(parts.clone())],
         Type::Int(_) | Type::Char => {
-            let ranges: &[(i128, i128)] =
-                if let Type::Int(kind) = ty { &[kind.range()] } else { &[(0, 0xd7ff), (0xe000, 0x10_ffff)] };
+            let ranges: &[(i128, i128)] = if let Type::Int(kind) = ty {
+                &[kind.range()]
+            } else {
+                &[(0, 0xd7ff), (0xe000, 0x10_ffff)]
+            };
             let mut starts: Vec<i128> = ranges.iter().map(|r| r.0).collect();
             fn add(pat: &Pat, starts: &mut Vec<i128>) {
                 match pat {
@@ -111,15 +123,22 @@ fn makers(p: &Program, column: &[&Pat], ty: &Type) -> Vec<Maker> {
             all
         }
         Type::Float | Type::Float32 | Type::Dim(_) => {
-            // Each number `i` stands at `2 * i + 1`, and what is between two numbers has the even positions around.
+            // Each number `i` stands at `2 * i + 1`, and what is between two numbers has the even
+            // positions around.
             let count = numbers(p, column, ty).len() as i128;
-            (0..=2 * count).map(Maker::Numbers).chain([Maker::Nan]).collect()
+            (0..=2 * count)
+                .map(Maker::Numbers)
+                .chain([Maker::Nan])
+                .collect()
         }
         Type::Str => {
             let mut all = Vec::new();
             fn add(pat: &Pat, all: &mut Vec<String>) {
                 match pat {
-                    Pat::Lit(Expr { kind: Kind::Lit(Value::Str(s), _), .. }) => all.push(s.to_string()),
+                    Pat::Lit(Expr {
+                        kind: Kind::Lit(Value::Str(s), _),
+                        ..
+                    }) => all.push(s.to_string()),
                     Pat::Or(pats) => pats.iter().for_each(|p| add(p, all)),
                     _ => {}
                 }
@@ -127,7 +146,10 @@ fn makers(p: &Program, column: &[&Pat], ty: &Type) -> Vec<Maker> {
             column.iter().for_each(|pat| add(pat, &mut all));
             all.sort();
             all.dedup();
-            all.into_iter().map(Maker::Text).chain([Maker::Rest]).collect()
+            all.into_iter()
+                .map(Maker::Text)
+                .chain([Maker::Rest])
+                .collect()
         }
         _ => vec![Maker::Rest],
     }
@@ -149,7 +171,9 @@ fn inside(pat: &Pat, maker: &Maker, reals: &[f64]) -> Option<Vec<Pat>> {
             parts.clone().map_or_else(any, Some)
         }
         (Pat::Tuple(parts), Maker::Tuple(_)) => Some(parts.clone()),
-        (Pat::Lit(e), Maker::Bool(b)) => (matches!(&e.kind, Kind::Lit(Value::Bool(x), _) if x == b)).then(Vec::new),
+        (Pat::Lit(e), Maker::Bool(b)) => {
+            (matches!(&e.kind, Kind::Lit(Value::Bool(x), _) if x == b)).then(Vec::new)
+        }
         (Pat::Lit(e), Maker::Text(t)) => {
             (matches!(&e.kind, Kind::Lit(Value::Str(x), _) if **x == **t)).then(Vec::new)
         }
@@ -169,7 +193,9 @@ fn inside(pat: &Pat, maker: &Maker, reals: &[f64]) -> Option<Vec<Pat>> {
 
 /// Whether some value matches a row of patterns and none of the rows before it.
 fn useful(p: &Program, rows: &[Vec<Pat>], row: &[Pat], types: &[Type]) -> bool {
-    let Some((first, rest)) = row.split_first() else { return rows.is_empty() };
+    let Some((first, rest)) = row.split_first() else {
+        return rows.is_empty();
+    };
     if let Pat::Or(all) = first {
         return all.iter().any(|one| {
             let mut row = vec![one.clone()];
@@ -183,7 +209,11 @@ fn useful(p: &Program, rows: &[Vec<Pat>], row: &[Pat], types: &[Type]) -> bool {
             if let Pat::Or(all) = pat {
                 all.iter().for_each(|one| alternatives(one, rest, open));
             } else {
-                open.push(std::iter::once(pat.clone()).chain(rest.iter().cloned()).collect());
+                open.push(
+                    std::iter::once(pat.clone())
+                        .chain(rest.iter().cloned())
+                        .collect(),
+                );
             }
         }
         alternatives(&row[0], &row[1..], &mut open);
@@ -198,7 +228,9 @@ fn useful(p: &Program, rows: &[Vec<Pat>], row: &[Pat], types: &[Type]) -> bool {
     }
     let reals = numbers(p, &column, base);
     makers(p, &column, base).iter().any(|maker| {
-        let Some(mut inner) = inside(first, maker, &reals) else { return false };
+        let Some(mut inner) = inside(first, maker, &reals) else {
+            return false;
+        };
         inner.extend_from_slice(rest);
         let rows: Vec<Vec<Pat>> = (open.iter())
             .filter_map(|row| {
@@ -215,32 +247,57 @@ fn useful(p: &Program, rows: &[Vec<Pat>], row: &[Pat], types: &[Type]) -> bool {
 
 /// The alternatives of patterns, each on its own.
 fn alternatives(pats: &[Pat]) -> Vec<&Pat> {
-    pats.iter().flat_map(|pat| if let Pat::Or(all) = pat { alternatives(all) } else { vec![pat] }).collect()
+    pats.iter()
+        .flat_map(|pat| {
+            if let Pat::Or(all) = pat {
+                alternatives(all)
+            } else {
+                vec![pat]
+            }
+        })
+        .collect()
 }
 
-/// Whether a pattern matches a value that none of the patterns before it matches. In each alternative, too.
+/// Whether a pattern matches a value that none of the patterns before it matches. In each
+/// alternative, too.
 pub fn is_reached(p: &Program, before: &[Pat], pat: &Pat, ty: &Type) -> bool {
     let mut before = alternatives(before);
-    alternatives(std::slice::from_ref(pat)).into_iter().all(|one| {
-        let is = is_new(p, &before, one, ty);
-        before.push(one);
-        is
-    })
+    alternatives(std::slice::from_ref(pat))
+        .into_iter()
+        .all(|one| {
+            let is = is_new(p, &before, one, ty);
+            before.push(one);
+            is
+        })
 }
 
 /// As [`useful`], for patterns that open an optional first, as those of arms do.
 fn is_new(p: &Program, before: &[&Pat], pat: &Pat, ty: &Type) -> bool {
     let Type::Optional(inner) = ty else {
         let rows: Vec<Vec<Pat>> = before.iter().map(|pat| vec![(*pat).clone()]).collect();
-        return useful(p, &rows, std::slice::from_ref(pat), std::slice::from_ref(ty));
+        return useful(
+            p,
+            &rows,
+            std::slice::from_ref(pat),
+            std::slice::from_ref(ty),
+        );
     };
     let has_none = |pat: &Pat| matches!(pat, Pat::Any | Pat::None);
     if has_none(pat) && !before.iter().any(|pat| has_none(pat)) {
         return true;
     }
-    let rows: Vec<Vec<Pat>> =
-        before.iter().filter(|pat| !matches!(pat, Pat::None)).map(|pat| vec![(*pat).clone()]).collect();
-    !matches!(pat, Pat::None) && useful(p, &rows, std::slice::from_ref(pat), std::slice::from_ref(inner))
+    let rows: Vec<Vec<Pat>> = before
+        .iter()
+        .filter(|pat| !matches!(pat, Pat::None))
+        .map(|pat| vec![(*pat).clone()])
+        .collect();
+    !matches!(pat, Pat::None)
+        && useful(
+            p,
+            &rows,
+            std::slice::from_ref(pat),
+            std::slice::from_ref(inner),
+        )
 }
 
 /// Whether the patterns match every value of a type.

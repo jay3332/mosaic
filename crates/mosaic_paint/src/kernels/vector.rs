@@ -9,7 +9,7 @@
 //! function with the `#[target_feature]` attribute would be compiled without those instructions, and be many times
 //! slower.
 
-use super::{Blend, scalar};
+use super::{Blend, Weights, scalar};
 
 /// One instruction set. A value of the type is proof that the processor has it.
 pub(super) trait Simd: Copy {
@@ -50,10 +50,6 @@ pub(super) trait Simd: Copy {
             }
         }
     }
-    /// Reads `PX / 4` pixels and gives each channel 32 bits. `p` must be valid for that.
-    unsafe fn load_channels(self, p: *const u32) -> Self::I;
-    /// The reverse, for values up to 255. `p` must be valid for writing `PX / 4` pixels.
-    unsafe fn store_channels(self, p: *mut u32, v: Self::I);
     /// Reads `PX` floats. `p` must be valid for that.
     unsafe fn load_f(self, p: *const f32) -> Self::F;
     /// Writes `PX` floats. `p` must be valid for that.
@@ -89,8 +85,6 @@ pub(super) trait Simd: Copy {
     fn add8(self, a: Self::I, b: Self::I) -> Self::I;
     /// Wrapping sum of 32-bit lanes.
     fn add32(self, a: Self::I, b: Self::I) -> Self::I;
-    /// Wrapping difference of 32-bit lanes.
-    fn sub32(self, a: Self::I, b: Self::I) -> Self::I;
     /// Shifts 32-bit lanes to the left.
     fn shl32<const N: i32>(self, v: Self::I) -> Self::I;
     /// Shifts 32-bit lanes to the right.
@@ -223,7 +217,7 @@ macro_rules! steps {
 // Below the macros, so that it can use them.
 mod float;
 pub(super) use float::{
-    add_scaled, bilinear, blur_lines, conic, linear, radial, ramp, to_bytes, turn, weigh_lines,
+    add_scaled, bilinear, conic, linear, radial, ramp, to_bytes, turn,
 };
 
 #[inline(always)]
@@ -562,6 +556,52 @@ pub(super) fn halve<S: Simd>(s: S, dst: &mut [u32], top: &[u32], bottom: &[u32])
     );
 }
 
+#[inline(always)]
+pub(super) fn weigh_lines<S: Simd>(
+    s: S,
+    line: &[u32],
+    wide: &mut [u32],
+    dst: &mut [u32],
+    stride: usize,
+    n: usize,
+    weights: &Weights,
+) {
+    let reach = weights.reach();
+    let count = n + 2 * reach;
+    assert!(line.len() >= count * S::PX && wide.len() >= 2 * count * S::PX);
+    assert!(n == 0 || dst.len() >= (n - 1) * stride + S::PX);
+    let (p, q, r) = (dst.as_mut_ptr(), line.as_ptr(), wide.as_mut_ptr());
+    // The channels with 16 bits, times 128: one half of each group of pixels, and then the other.
+    for i in 0..count {
+        // SAFETY: `i < count`, checked against the lengths of `line` and `wide` above.
+        unsafe {
+            let v = s.load(q.add(i * S::PX));
+            s.store(r.add(2 * i * S::PX), s.shl32::<7>(s.low(v)));
+            s.store(r.add((2 * i + 1) * S::PX), s.shl32::<7>(s.high(v)));
+        }
+    }
+    let mut all = [s.splat(0); Weights::MAX_REACH + 1];
+    for (to, w) in all.iter_mut().zip(weights.get()) {
+        *to = s.splat(*w);
+    }
+    let add = s.splat(weights.add() * 0x0001_0001);
+    for i in 0..n {
+        let (mut low, mut high) = (add, add);
+        for (d, &w) in all[..=reach].iter().enumerate() {
+            // SAFETY: both positions are less than `count`, checked against the length of `wide` above.
+            unsafe {
+                let a = r.add(2 * (i + reach - d) * S::PX);
+                let b = r.add(2 * (i + reach + d) * S::PX);
+                let (c, e) = (a.add(S::PX), b.add(S::PX));
+                low = s.add16(low, s.mul_high16(s.add16(s.load(a), s.load(b)), w));
+                high = s.add16(high, s.mul_high16(s.add16(s.load(c), s.load(e)), w));
+            }
+        }
+        // SAFETY: `i < n`, checked against the length of `dst` above.
+        unsafe { s.store(p.add(i * stride), s.narrow(s.shr16::<7>(low), s.shr16::<7>(high))) };
+    }
+}
+
 /// Builds a [`super::Kernels`] table out of the functions of this module.
 ///
 /// `$token` makes a value of the [`Simd`] type and may be unsafe; `[$attr]` goes on every function, so that the
@@ -591,8 +631,7 @@ macro_rules! table {
             turn: $crate::kernels::vector::wrap!($attr $token, turn(out: &mut [f32], add: f32)),
             ramp: $crate::kernels::vector::wrap!($attr $token, ramp(dst: &mut [u32], t: &[f32], ramp: &super::Ramp)),
             bilinear: $crate::kernels::vector::wrap!($attr $token, bilinear(dst: &mut [u32], tex: &super::Texture, at: [i64; 2], step: [i64; 2])),
-            blur_lines: $crate::kernels::vector::wrap!($attr $token, blur_lines(line: &[u32], dst: &mut [u32], stride: usize, n: usize, plan: &super::BoxPlan)),
-            weigh_lines: $crate::kernels::vector::wrap!($attr $token, weigh_lines(line: &[u32], dst: &mut [u32], stride: usize, n: usize, weights: &[f32])),
+            weigh_lines: $crate::kernels::vector::wrap!($attr $token, weigh_lines(line: &[u32], wide: &mut [u32], dst: &mut [u32], stride: usize, n: usize, weights: &super::Weights)),
             add_scaled: $crate::kernels::vector::wrap!($attr $token, add_scaled(dst: &mut [f32], src: &[f32], w: f32)),
             to_bytes: $crate::kernels::vector::wrap!($attr $token, to_bytes(dst: &mut [u8], src: &[f32])),
         };

@@ -1,18 +1,21 @@
 //! Writing right programs.
 //!
-//! The generator goes from types to expressions: it is asked for an expression of a type, and picks one of many ways to make
-//! one. [`own`] says where the compiler would find another type or none, and there a type is written.
-//! `main` is written one statement after the other, and each is run at once, so that most programs go on to their end.
+//! The generator goes from types to expressions: it is asked for an expression of a type, and picks
+//! one of many ways to make one. [`own`] says where the compiler would find another type or none,
+//! and there a type is written. `main` is written one statement after the other, and each is run at
+//! once, so that most programs go on to their end.
 
+pub mod calls;
 pub mod containers;
+pub mod declare;
 pub mod expr;
 pub mod items;
 pub mod library;
 pub mod named;
 pub mod own;
 pub mod parts;
-pub mod scenery;
 pub mod patterns;
+pub mod scenery;
 pub mod stmt;
 pub mod types;
 pub mod ui;
@@ -29,8 +32,9 @@ pub struct Settings {
     pub size: u32,
     /// How deep expressions are.
     pub depth: u32,
-    /// In how many of 100 programs a kind of feature is there at all. Together, the features make more trouble than alone,
-    /// so this is high; it isn't 100, because a feature that is always there hides others behind its mistakes.
+    /// In how many of 100 programs a kind of feature is there at all. Together, the features make
+    /// more trouble than alone, so this is high; it isn't 100, because a feature that is always
+    /// there hides others behind its mistakes.
     pub mixing: u32,
     /// In how many of 100 programs the code may stop.
     pub stops: u32,
@@ -40,7 +44,13 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { size: 1, depth: 3, mixing: 75, stops: 15, allowed: Features::all() }
+        Self {
+            size: 1,
+            depth: 3,
+            mixing: 75,
+            stops: 15,
+            allowed: Features::all(),
+        }
     }
 }
 
@@ -114,7 +124,8 @@ features! {
     defers,
     /// Functions that call themselves.
     recursion,
-    /// JSON.
+    /// JSON as a value in expressions. Lists and other values without a text of their own are
+    /// always printed as JSON.
     json,
     /// `Result` and postfix `?`.
     results,
@@ -124,7 +135,8 @@ features! {
     colors,
     /// Quantifiers.
     quantifiers,
-    /// The functions that show the order of steps belong to a service that counts them, instead of being plain ones.
+    /// The functions that show the order of steps belong to a service that counts them, instead of
+    /// being plain ones.
     counting,
     /// Contexts.
     contexts,
@@ -144,8 +156,9 @@ features! {
     nested_none,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
     looks,
-    /// Layout, themes, layers, focus, gestures and more whose behavior isn't predicted here. Three of ten programs with an
-    /// interface have some, and the parts of Mosaic are compared with each other for them.
+    /// Layout, themes, layers, focus, gestures and more whose behavior isn't predicted here. Four
+    /// of ten programs with an interface have some, and the parts of Mosaic are compared with each
+    /// other for them.
     scenes,
 }
 
@@ -162,6 +175,15 @@ pub struct Case {
     pub script: Vec<Action>,
     /// What it prints and how it ends, if that can be known without running it.
     pub expected: Option<(Vec<String>, End)>,
+}
+
+/// The program of a seed: every other one has an interface.
+pub fn any(seed: u64, settings: Settings) -> Case {
+    if seed.is_multiple_of(2) {
+        pure(seed, settings)
+    } else {
+        interface(seed, settings)
+    }
 }
 
 impl Case {
@@ -229,7 +251,8 @@ pub struct Gen {
     pub(crate) lambdas: u32,
     /// The component or service around the code.
     pub(crate) around: Option<parts::Around>,
-    /// Contexts, services, implementations with what they stand in for, and components, by their parts.
+    /// Contexts, services, implementations with what they stand in for, and components, by their
+    /// parts.
     pub(crate) contexts: Vec<usize>,
     pub(crate) services: Vec<usize>,
     pub(crate) implementations: Vec<(usize, usize)>,
@@ -292,12 +315,18 @@ impl Gen {
     /// A new name in small letters.
     pub(crate) fn name(&mut self) -> Id {
         const WORDS: &[&str] = &[
-            "apple", "birch", "cedar", "daisy", "elm", "fern", "grape", "hazel", "iris", "jade", "kiwi", "lemon", "maple",
-            "nut", "olive", "pear", "quince", "rose", "sage", "tulip", "umber", "vine", "willow", "yew", "zinnia", "amber",
-            "beech", "clover", "dill", "eager", "frost", "ginger", "honey", "ivory", "juniper", "koala", "lily", "mint",
-            "nettle", "onion", "pine", "quartz", "reed", "straw", "thyme", "violet", "wheat", "yarrow", "é_x", "ß", "名前",
+            "apple", "birch", "cedar", "daisy", "elm", "fern", "grape", "hazel", "iris", "jade",
+            "kiwi", "lemon", "maple", "nut", "olive", "pear", "quince", "rose", "sage", "tulip",
+            "umber", "vine", "willow", "yew", "zinnia", "amber", "beech", "clover", "dill",
+            "eager", "frost", "ginger", "honey", "ivory", "juniper", "koala", "lily", "mint",
+            "nettle", "onion", "pine", "quartz", "reed", "straw", "thyme", "violet", "wheat",
+            "yarrow", "é_x", "ß", "名前",
         ];
-        let words = if self.has.unicode { WORDS } else { &WORDS[..WORDS.len() - 3] };
+        let words = if self.has.unicode {
+            WORDS
+        } else {
+            &WORDS[..WORDS.len() - 3]
+        };
         let word = *self.rng.pick(words);
         self.unused_name(word)
     }
@@ -305,8 +334,9 @@ impl Gen {
     /// A new name for a type or component.
     pub(crate) fn upper_name(&mut self) -> Id {
         const WORDS: &[&str] = &[
-            "Anchor", "Beacon", "Cabin", "Dune", "Ember", "Forge", "Gable", "Harbor", "Island", "Jetty", "Kiln", "Ledge",
-            "Meadow", "Nook", "Orchard", "Parcel", "Quarry", "Ridge", "Shelter", "Tower", "Urn", "Vault", "Wharf", "Yard",
+            "Anchor", "Beacon", "Cabin", "Dune", "Ember", "Forge", "Gable", "Harbor", "Island",
+            "Jetty", "Kiln", "Ledge", "Meadow", "Nook", "Orchard", "Parcel", "Quarry", "Ridge",
+            "Shelter", "Tower", "Urn", "Vault", "Wharf", "Yard",
         ];
         let word = *self.rng.pick(WORDS);
         self.unused_name(word)
@@ -328,8 +358,16 @@ impl Gen {
     }
 
     pub(crate) fn bind(&mut self, id: Id, ty: Type, is_var: bool) {
-        let local = Local { id, ty, is_var, is_member: false };
-        self.scopes.last_mut().expect("there is a block").push(local);
+        let local = Local {
+            id,
+            ty,
+            is_var,
+            is_member: false,
+        };
+        self.scopes
+            .last_mut()
+            .expect("there is a block")
+            .push(local);
     }
 
     /// Runs `f` with a block of its own for names.
@@ -345,9 +383,13 @@ impl Gen {
         self.scopes.iter().flatten()
     }
 
-    /// Whether a function of the library can't be called by its name alone, because `self` has a member that is called like it.
+    /// Whether a function of the library can't be called by its name alone, because `self` has a
+    /// member that is called like it.
     pub(crate) fn is_hidden(&self, name: &str) -> bool {
-        let this = self.locals().find(|l| l.id == crate::program::SELF).map(|l| self.base_of(&l.ty));
+        let this = self
+            .locals()
+            .find(|l| l.id == crate::program::SELF)
+            .map(|l| self.base_of(&l.ty));
         match this {
             Some(Type::Int(_) | Type::Float | Type::Float32 | Type::Dim(_)) => name == "clamp",
             Some(Type::List(_)) => matches!(name, "min" | "max"),
@@ -355,13 +397,21 @@ impl Gen {
         }
     }
 
-    /// Names of a type. In lambdas, variables aren't used: they would be copies, with a warning if they change later.
+    /// Names of a type. In lambdas, variables aren't used: they would be copies, with a warning if
+    /// they change later.
     pub(crate) fn locals_of(&self, ty: &Type) -> Vec<Local> {
-        self.locals().filter(|l| l.ty == *ty && (self.lambdas == 0 || !l.is_var || l.is_member)).cloned().collect()
+        self.locals()
+            .filter(|l| l.ty == *ty && (self.lambdas == 0 || !l.is_var || l.is_member))
+            .cloned()
+            .collect()
     }
 
     pub(crate) fn read(&self, local: &Local) -> Expr {
-        let kind = if local.is_member { Kind::Member(local.id) } else { Kind::Var(local.id) };
+        let kind = if local.is_member {
+            Kind::Member(local.id)
+        } else {
+            Kind::Var(local.id)
+        };
         Expr::new(kind, local.ty.clone())
     }
 }

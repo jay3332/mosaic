@@ -168,7 +168,7 @@ export intrinsic component Scroll {
   property axis: Axis = .vertical
   /// Follows new content at the end while it is scrolled to the end, as in a conversation.
   property stick_to_end: bool = false
-  event scroll(position: ScrollPosition)
+  event scroll?(position: ScrollPosition)
 }
 
 /// Text. Strings in a children block become this.

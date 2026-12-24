@@ -212,7 +212,10 @@ impl Runtime {
                 }
                 None => {
                     self.frame_waiters.push(task.clone());
-                    Pending::Frame(self.last_frame)
+                    Pending::Frame {
+                        since: self.time,
+                        last: self.last_frame,
+                    }
                 }
             },
             Wait::Operation(request, finish) => {
@@ -228,7 +231,7 @@ impl Runtime {
         match pending {
             Pending::Timer(number) => self.timers.remove(*number),
             Pending::Known(number) => self.known.retain(|(other, ..)| other != number),
-            Pending::Frame(_) => self
+            Pending::Frame { .. } => self
                 .frame_waiters
                 .retain(|task| task.state.get() != State::Cancelled),
             Pending::Operation(id, ..) => {

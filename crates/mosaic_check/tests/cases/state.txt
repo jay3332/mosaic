@@ -1,0 +1,549 @@
+States, computed values, loading, `watch`, `mount` and what components need.
+
+## states
+component A {
+  property start: int
+  state count = start
+  state names: List<string> = []
+  state open: bool? = none
+  state both = (count, names.count)
+  func add() { count += 1; names.push("x"); open = true; both.0 = 2 }
+  Text("$count ${names.count} ${open == none} ${both.0}", on click => add())
+}
+
+## states need a first value
+component A {
+  state count: int
+  Text("$count")
+}
+>> syntax.missing_value 2:19 ``: `state` needs a value: `count = …`
+
+## first values in order
+component A {
+  state a = b
+  state b = 1
+  state c = c + 1
+  state d = twice()
+  state e = later
+  computed later = f
+  state f = 3
+  func twice() -> int = f * 2
+  Text("$a $b $c $d $e $f")
+}
+>> state.order 2:13 `b`: `b` has no value yet when `a` gets its first one
+>>   3:9 `b`: declared here
+>>   fix (likely): declare `a` after `b`: 2:1 `  state a = b…` -> ``, 3:14 `` -> `\n  state a = b`
+>> state.order 4:13 `c`: the first value of `c` uses `c` itself
+>> state.order 5:13 `twice()`: `f` has no value yet when `d` gets its first one
+>>   8:9 `f`: declared here
+>>   note: `twice` uses `f`
+>>   fix (likely): declare `d` after `f`: 5:1 `  state d = twice()…` -> ``, 8:14 `` -> `\n  state d = twice()`
+>> state.order 6:13 `later`: `f` has no value yet when `e` gets its first one
+>>   8:9 `f`: declared here
+>>   note: `later` is made from `f`
+>>   fix (likely): declare `e` after `f`: 6:1 `  state e = later…` -> ``, 8:14 `` -> `\n  state e = later`
+
+## a state without an order problem
+component A {
+  state b = 1
+  computed c = b + d2
+  computed d2 = b
+  state d = c
+  state e = f()
+  func f() -> int = d
+  Text("$d $e")
+}
+
+## first values with effects
+component A {
+  consume clock, random, storage
+  state now = clock.now()
+  state id = random.id()
+  state saved = first()
+  func first() -> string = storage.get("name") ?? ""
+  Text("$id $saved ${now == now}")
+}
+
+## first values can't change states or wait
+async func load() -> int needs { } { return 3 }
+component A {
+  event change(n: int)
+  state a = 1
+  state b = add()
+  state c = load()
+  state d = await load()
+  state e = change(1)
+  func add() -> int { a += 1; return a }
+  Text("$a $b $d")
+}
+>> state.in_view 5:13 `add`: `add` changes `a`, and is called while a state gets its first value
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> async.task_value 6:13 `load()`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+>> async.no_wait 7:13 `await`: `await` can only stand in code that can wait, such as an `async` function
+>> type.void 8:13 `change(1)`: `change` doesn't give a value
+
+## states that hold views
+struct Entry { title: string, icon: View }
+struct Making { make: () -> View }
+context header: View = "none"
+component A {
+  state one: View = Text("x")
+  state many: List<View> = []
+  state entry = Entry(title: "a", icon: "b")
+  state maybe: Entry? = none
+  state fine = Making(make: () => Text("x"))
+  Column { one; for m in many { m }; entry.icon; fine.make(); if let m = maybe { m.title } }
+}
+>> state.view 3:17 `View`: a context can't hold a `View`, which belongs to the place where it is made
+>>   note: keep what the view shows, and make the view from it where it is shown
+>> state.view 5:9 `one`: a state can't hold a `View`, which belongs to the place where it is made
+>>   note: keep what the view shows, and make the view from it where it is shown
+>> state.view 6:9 `many`: a state can't hold a `View`, which belongs to the place where it is made
+>>   note: keep what the view shows, and make the view from it where it is shown
+>> state.view 7:9 `entry`: a state can't hold a `View`, which belongs to the place where it is made
+>>   note: keep what the view shows, and make the view from it where it is shown
+>> state.view 8:9 `maybe`: a state can't hold a `View`, which belongs to the place where it is made
+>>   note: keep what the view shows, and make the view from it where it is shown
+>> view.key 10:17 `for m in many`: this shows a view that can be anything, also one with a state, and nothing says which item it belongs to
+>>   note: write `key` and something that is different for each item
+
+## computed values
+component A {
+  property n: int = 1
+  state s = 1
+  computed a = b + n
+  computed b = s * 2
+  computed c: string = "$a"
+  computed d: List<int> = [a, b]
+  Text("$c ${d.count}")
+}
+
+## computed values in circles
+component A {
+  computed a = b
+  computed b = f()
+  func f() -> int = a
+  computed c: int = c + 1
+  computed d = [1, 2].map(x => x + e).count
+  computed e = d
+  Text("$a $c $d")
+}
+>> computed.cycle 2:16 `b`: `a` needs its own value
+>>   note: `a` uses `b`, which uses `a` through `f`
+>> computed.cycle 5:21 `c`: `c` needs its own value
+>> computed.cycle 6:36 `e`: `d` needs its own value
+>>   note: `d` uses `e`, which uses `d`
+
+## computed values are pure
+component A {
+  event change(n: int)
+  state s = 1
+  consume clock
+  computed a = clock.now()
+  computed b = add()
+  computed c = change(1)
+  computed e = run(() => { s = 2; return s })
+  func add() -> int { s += 1; return s }
+  Text("$b $e ${a == a}")
+}
+>> effect.not_pure 5:22 `now`: `clock.now` has effects, so it can't be called in pure code
+>>   note: a `state` can keep the result, set by `mount`, `watch` or a handler
+>> state.in_view 6:16 `add`: `add` changes `s`, and is called while a value is computed
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> type.void 7:16 `change(1)`: `change` doesn't give a value
+>> state.in_view 8:16 `run`: this lambda changes something while a value is computed
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+
+## assigning what can't change
+service store { state name = ""; computed long = name + "!"; func set(to: string) { name = to } }
+context size: int = 1
+component A {
+  property p: int
+  computed c = 1
+  consume store, size
+  func f() {
+    p = 2
+    p += 1
+    c = 3
+    store.name = "x"
+    store.long = "x"
+    size = 2
+    self.p = 3
+    window.width = 3px
+    dark = true
+    f = 3
+  }
+  Text("$p $c $size ${store.long}", on click => f())
+}
+>> component.assign_property 8:5 `p`: `p` is a property, which only the parent changes
+>>   note: tell the parent with an event, such as `event change(p: int)`, or keep a value of your own in a `state`
+>> component.assign_property 9:5 `p`: `p` is a property, which only the parent changes
+>>   note: tell the parent with an event, such as `event change(p: int)`, or keep a value of your own in a `state`
+>> assign.target 10:5 `c`: this is a computed value, so nothing can be assigned to it
+>> state.not_owner 11:5 `store.name`: only the service `store` changes its values
+>>   note: add a function to `store` that does it, and call that
+>> state.not_owner 12:5 `store.long`: only the service `store` changes its values
+>>   note: add a function to `store` that does it, and call that
+>> assign.target 13:5 `size`: this is a context, which only a `provide` around the component changes, so nothing can be assigned to it
+>> component.assign_property 14:5 `self.p`: `p` is a property, which only the parent changes
+>>   note: tell the parent with an event, such as `event change(p: int)`, or keep a value of your own in a `state`
+>> assign.target 15:5 `window.width`: this is a fact, which the program can't change, so nothing can be assigned to it
+>> assign.target 16:5 `dark`: this is a fact, which the program can't change, so nothing can be assigned to it
+>> assign.target 17:5 `f`: this is a function, so nothing can be assigned to it
+
+## changing parts and with mutating functions
+struct Item { name: string, done: bool = false }
+component A {
+  property fixed: List<int> = []
+  state items = [Item(name: "a")]
+  state seen: Set<string> = []
+  computed first = items[0]
+  func f(i: int) {
+    items[i].done = true
+    items.push(Item(name: "b"))
+    seen.insert("a")
+    fixed.push(3)
+    first.done = true
+  }
+  Text("${items.count} ${seen.count}", on click => f(0))
+}
+>> component.assign_property 11:5 `fixed`: `fixed` is a property, which only the parent changes
+>>   note: tell the parent with an event, such as `event change(fixed: List<int>)`, or keep a value of your own in a `state`
+>> assign.target 12:5 `first.done`: this is a computed value, so nothing can be assigned to it
+
+## states change only in effects
+component A {
+  state n = 0
+  func next() -> int { n += 1; return n }
+  Column {
+    "${next()}"
+    Text("x", opacity: if next() > 3 { 50% } else { 100% })
+    if next() == 2 { "two" }
+    for i in 0..next() { "$i" }
+    let x = next()
+    "$x"
+    Box { let y = next(); "$y" }
+  }
+}
+>> state.in_view 5:8 `next`: `next` changes `n`, and is called while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> state.in_view 6:27 `next`: `next` changes `n`, and is called while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> state.in_view 7:8 `next`: `next` changes `n`, and is called while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> state.in_view 8:17 `next`: `next` changes `n`, and is called while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> state.in_view 9:13 `next`: `next` changes `n`, and is called while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> state.in_view 11:19 `next`: `next` changes `n`, and is called while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+
+## lambdas with effects in views
+component A {
+  state n = 0
+  func next() -> int { n += 1; return n }
+  Column {
+    "${[1, 2].map(x => x + next()).count}"
+    for x in [1, 2].filter(x => next() > x) { "$x" }
+    Lister(run: () => { n += 1 }, name: x => "${next()}")
+  }
+}
+component Lister { property run: () -> void; property name: (int) -> string; Text(name(1), on click => run()) }
+>> state.in_view 5:15 `map`: this lambda changes something while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> state.in_view 6:21 `filter`: this lambda changes something while views are made
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> effect.hidden 7:41 `x => "${next()}"`: this lambda has effects, and the type that is expected here is for functions without
+>>   note: only the types `(…) -> void` and `async (…) -> T` allow effects
+>>   note: it calls `next`, which changes a state
+
+## loading
+enum Problem { case bad }
+async func load(page: int) -> Result<List<string>, Problem> needs { http } {
+  let response = await http.get("https://example.com/$page")
+  return if let .ok(r) = response { .ok([r.body]) } else { .error(.bad) }
+}
+async func count() -> int needs { } { return 3 }
+component A {
+  property page: int
+  consume http
+  async computed names = load(page)
+  async computed all = count()
+  computed known = names.value ?? []
+  Column {
+    match names {
+      case loading => "wait"
+      case failed(_) => Button(on click => names.reload()) { "again" }
+      case ready(list) { for n in list { n } }
+    }
+    match all { case loading => "wait"; case ready(n) => "$n" }
+    "${known.count} ${all.value ?? 0}"
+  }
+}
+
+## loading what isn't a call that waits
+async func count() -> int needs { } { return 3 }
+func now() -> int = 3
+component A {
+  async computed a = now()
+  async computed b = 3
+  async computed c = await count()
+  async computed d: int = count()
+  async computed e = nothing()
+  computed f = count()
+  Text("x", on click => a.reload())
+}
+>> load.call 4:22 `now()`: an `async computed` calls an `async` function, and this isn't such a call
+>>   note: a `computed` value without `async` has it at once
+>> load.call 5:22 `3`: an `async computed` calls an `async` function, and this isn't such a call
+>>   note: a `computed` value without `async` has it at once
+>> load.call 6:22 `await`: an `async computed` starts the call itself, and starts it again when something that it uses has changed
+>>   fix (certain): leave out the word: 6:22 `await ` -> ``
+>> type.mismatch 7:27 `count()`: this gives a `Load<int, never>`, and the type that is written is `int`
+>>   fix (certain): leave out the type: 7:19 `: int ` -> ` `
+>> name.unknown 8:22 `nothing`: there is no name `nothing` here
+>> async.task_value 9:16 `count()`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): load it with `async computed`: 9:3 `` -> `async `
+
+## loaded values in other values
+async func count(from: int) -> int needs { } { return from }
+component A {
+  async computed n = count(1)
+  state first = n.value ?? 0
+  state second = half
+  computed half = (n.value ?? 2) / 2
+  async computed again = count(again.value ?? 0)
+  async computed left = count(right.value ?? 0)
+  async computed right = count(left.value ?? 0)
+  async computed next = count(half)
+  Text("$first $second ${next.value ?? 0}")
+}
+>> state.order 4:19 `value`: `n` starts to load after `first` has its first value
+>>   3:18 `n`: declared here
+>>   note: a `computed` value follows `n`, and a `watch` can store what it brings
+>> state.order 5:18 `half`: `n` starts to load after `second` has its first value
+>>   3:18 `n`: declared here
+>>   note: `half` is made from `n`
+>>   note: a `computed` value follows `n`, and a `watch` can store what it brings
+>> computed.cycle 7:32 `again`: `again` needs its own value
+>> computed.cycle 8:31 `right`: `left` needs its own value
+>>   note: `left` uses `right`, which uses `left`
+
+## what a loaded value has
+async func count() -> int needs { } { return 3 }
+component A {
+  async computed n = count()
+  computed twice = n * 2
+  Column {
+    "$twice ${n.valu ?? 0} ${n.value}"
+    Button(on click => n.reload(1)) { "a" }
+    Button(on click => n.reload) { "a" }
+    Button(on click { n = 3 }) { "a" }
+    if n.reload() { "x" }
+  }
+}
+>> type.operator 4:20 `n * 2`: `*` doesn't work between a `Load<int, never>` and a number
+>>   note: `n.value` is what was loaded last, or `none` before that; `match` tells what is going on
+>> type.unknown_member 6:17 `valu`: `n` has no member `valu`
+>>   fix (likely): use `value`: 6:17 `valu` -> `value`
+>> type.not_describable 6:30 `n.value`: an `int?` can be `none`, which has no text
+>>   note: `??` gives a value for that case: `${x ?? …}`
+>> call.arguments 7:33 `1`: `reload` takes no arguments, and is given 1
+>> warning statement.unused 8:24 `n.reload`: this names a function, and doesn't call it
+>>   fix (likely): call it: 8:32 `` -> `()`
+>> assign.target 9:23 `n`: this is the result of an `async computed`, which only a new run changes, so nothing can be assigned to it
+>> type.void 10:8 `n.reload()`: `n.reload` doesn't give a value
+
+## watch
+component A {
+  property id: int
+  state n = 0
+  state names = [""]
+  event change(n: int)
+  watch n { change(n) }
+  watch (id, names.count) { n = 0 }
+  watch names needs { storage } { storage.set("names", names.join(",")) }
+  watch n > 3 { await clock_tick(); n = 1 }
+  async func clock_tick() { n += 1 }
+  Text("$n")
+}
+
+## what can't be watched
+struct Action { run: () -> void }
+component A {
+  property f: () -> void
+  state n = 0
+  state action = Action(run: () => { })
+  func next() -> int { n += 1; return n }
+  watch f { }
+  watch action { }
+  watch next() { }
+  watch nothing { }
+  Text("$n", on click => action.run())
+}
+>> watch.type 7:9 `f`: a `() -> void` can't be compared, so nobody can tell when it changes
+>> watch.type 8:9 `action`: an `Action` can't be compared, so nobody can tell when it changes
+>>   note: it holds a `() -> void`
+>> state.in_view 9:9 `next`: `next` changes `n`, and is called while a value is computed
+>>   note: change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value
+>> name.unknown 10:9 `nothing`: there is no name `nothing` here
+
+## mount
+component A {
+  state n = 0
+  mount { n = 1; await wait_a_bit(); n = 2; defer print("gone") }
+  mount needs { storage } { print(storage.get("a") ?? "") }
+  async func wait_a_bit() { n = 3 }
+  Text("$n")
+}
+
+## what members need
+func stamp() -> string needs { storage } = storage.get("a") ?? ""
+component A {
+  state text = ""
+  func f() { text = stamp() }
+  func g() needs { storage } { text = stamp() }
+  func h() needs { storage } { text = storage.get("a") ?? "" }
+  mount { text = stamp() }
+  mount needs { storage } { text = stamp() }
+  watch text { text = stamp() }
+  Column { text; Button(on click => f()) { "f" }; Button(on click => text = stamp()) { "g" }; Button(on click { g(); h() }) { "h" } }
+}
+
+## one consume helps all members
+func stamp() -> string needs { storage } = storage.get("a") ?? ""
+component A {
+  consume storage, random
+  state text = random.id()
+  func f() { text = stamp() }
+  Text(text, on click => f())
+}
+
+## what is consumed
+service store { state name = "" }
+context size: int = 1
+component A {
+  consume store, size, clock, nothing, int, store
+  Text("${store.name} $size")
+}
+>> warning needs.unused 4:24 `clock`: the component `A` doesn't use `clock`
+>>   fix (certain): remove `clock`: 4:24 `clock, ` -> ``
+>> name.unknown 4:31 `nothing`: there is no service or context `nothing` here
+>> name.unknown 4:40 `int`: `int` is a type, not a service or context
+>> name.duplicate 4:45 `store`: `store` is needed twice
+>>   4:11 `store`: the first time here
+
+## services without consume
+component A {
+  state now = ""
+  Column { now; Button(on click => now = storage.get("a") ?? "") { "a" }; Button(on click => print(random.id())) { "b" } }
+}
+>> context.not_consumed 3:42 `storage`: the service `storage` is used, but nothing here says that it is needed
+>>   fix (certain): let `A` use `storage`: 2:3 `` -> `consume storage\n  `
+>> context.not_consumed 3:100 `random`: the service `random` is used, but nothing here says that it is needed
+>>   fix (certain): let `A` use `random`: 2:3 `` -> `consume random\n  `
+
+## async functions of components
+component A {
+  state n = 0
+  async func step() -> int { n += 1; return n }
+  async func all() { let a = await step(); n = a + 1; let b = spawn step(); print("${await b}") }
+  Column {
+    "$n"
+    Button(on click => all()) { "a" }
+    Button(on click { let x = await step(); n = x }) { "b" }
+    Button(on click { n = step() }) { "c" }
+  }
+}
+>> async.task_value 9:27 `step()`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+
+## facts
+component A {
+  computed wide = window.width > 800px
+  computed tall = self.height > 100px
+  Column(width: .fill, height: 200px, opacity: if dark { 90% } else { 100% }) {
+    if wide && tall { "w" }
+    if !reduced_motion { "${window.height / 1px}" }
+    if self.width > 300px { "x" }
+  }
+}
+
+## facts outside of components
+func wide() -> bool = window.width > 3px
+const is_dark = dark
+service s { computed w = window.width; func d() -> bool = dark }
+component A { Text("${window.depth} ${window}") }
+component B { consume window; Text("${window.width > 3px}", on click => window.set_title("a")) }
+component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}") }
+>> name.unknown 1:23 `window.width`: `window.width` is only known in components
+>>   note: a function gets it as an argument, from the component that calls it
+>> name.unknown 2:17 `dark`: `dark` is only known in components
+>>   note: constants are evaluated while compiling
+>> name.unknown 3:26 `window.width`: `window.width` is only known in components
+>>   note: a function gets it as an argument, from the component that calls it
+>> name.unknown 3:59 `dark`: `dark` is only known in components
+>>   note: a function gets it as an argument, from the component that calls it
+>> type.unknown_member 4:30 `depth`: `window` has `width` and `height`, and no `depth`
+>> name.not_a_value 4:39 `window`: `window` isn't a value; it has the parts `window.width` and `window.height`
+
+## async computed values
+component A {
+  state id = 1
+  async func load(id: int) -> int { return id }
+  async computed a: int = load(id)
+  computed b = load(id)
+  async computed c = load(id)
+  state kept = c.value
+  func f() { a = 3; load = 4; c.reload() }
+  Column {
+    if c.valu == 1 { "a" }
+    "${c + 1}"
+    c
+    Text("${c.valeu ?? 0}", on click => f())
+    Box(width: c)
+    match c { case loading => "l"; case failed(_) => "f"; case ready(n) => "$n" }
+  }
+}
+>> type.mismatch 4:27 `load(id)`: this gives a `Load<int, never>`, and the type that is written is `int`
+>>   fix (certain): leave out the type: 4:19 `: int ` -> ` `
+>> async.task_value 5:16 `load(id)`: a task can only be named, awaited or left alone, not used as a value
+>>   fix (likely): load it with `async computed`: 5:3 `` -> `async `
+>> state.order 7:18 `value`: `c` starts to load after `kept` has its first value
+>>   6:18 `c`: declared here
+>>   note: a `computed` value follows `c`, and a `watch` can store what it brings
+>> assign.target 8:14 `a`: this is the result of an `async computed`, which only a new run changes, so nothing can be assigned to it
+>> assign.target 8:21 `load`: this is a function, so nothing can be assigned to it
+>> type.unknown_member 10:10 `valu`: `c` has no member `valu`
+>>   fix (likely): use `value`: 10:10 `valu` -> `value`
+>> type.operator 11:8 `c + 1`: `+` doesn't work between a `Load<int, never>` and a number
+>>   note: `c.value` is what was loaded last, or `none` before that; `match` tells what is going on
+>> view.type 12:5 `c`: this is a `Load<int, never>`, and only views and texts can be shown
+>>   note: `c.value` is what was loaded last, or `none` before that; `match` tells what is going on
+>> type.unknown_member 13:15 `valeu`: `c` has no member `valeu`
+>>   fix (likely): use `value`: 13:15 `valeu` -> `value`
+>> type.mismatch 14:16 `c`: this is a `Load<int, never>`, and an `Extent` is expected
+>>   note: `c.value` is what was loaded last, or `none` before that; `match` tells what is going on
+>> warning match.unreachable 15:41 `failed(_)`: no value can match this, because a part of it has a type without values
+>>   fix (likely): remove the arm: 15:36 `case failed(_) => "f"` -> ``
+
+## what members need and nobody has
+func stamp() -> string needs { storage } = storage.get("a") ?? ""
+component A {
+  state text = ""
+  func f() { text = stamp() }
+  mount { text = stamp() }
+  Column { text; Button(on click => f()) { "f" }; Button(on click => text = stamp()) { "g" } }
+}
+>> needs.missing 4:21 `stamp`: `stamp` needs `storage`, and `f` doesn't have it
+>>   fix (certain): let `A` use `storage`: 3:3 `` -> `consume storage\n  `
+
+## a member with needs doesn't give the name to others
+component A {
+  state text = ""
+  func f() needs { storage } { text = storage.get("a") ?? "" }
+  Column { text; Button(on click => f()) { "f" }; Button(on click => storage.remove("a")) { "g" } }
+}
+>> context.not_consumed 4:70 `storage`: the service `storage` is used, but nothing here says that it is needed
+>>   fix (certain): let `A` use `storage`: 2:3 `` -> `consume storage\n  `

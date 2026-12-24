@@ -1,0 +1,478 @@
+//! Parts of apps, right and wrong, with the answers that a person would give.
+
+/// The header of a chat: long names are cut.
+component ChatHeader {
+  property name: string
+  property is_online: bool
+  event call()
+  Row(pad_x: space.lg, height: control.bar, gap: space.md, align: .center) {
+    Avatar(name: name, photo: none, diameter: 32px)
+    Column(fill: true, min_width: 0px) {
+      Text(name, overflow: .ellipsis, font: font.label)
+      Text(if is_online { "Online" } else { "Away" }, overflow: .ellipsis, font: font.caption)
+    }
+    Button(on click => call()) { Text("Call", overflow: .ellipsis) }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.height == 56px  // proved
+    assert self.texts.count >= 3  // proved
+  }
+}
+
+/// The same with a name that nobody cut.
+component ChatHeaderWrong {
+  property name: string
+  Row(pad_x: space.lg, height: control.bar, gap: space.md, align: .center) {
+    Avatar(name: name, photo: none, diameter: 32px)
+    Text(name, font: font.label)
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // refuted
+    assert self.height == 56px  // proved
+  }
+}
+
+/// Messages on both sides, at most three quarters wide.
+component Bubble {
+  property text: string
+  property is_own: bool
+  Row(justify: if is_own { .end } else { .start }, pad_x: space.md) {
+    Column(max_width: 280px, pad: space.md, background: color.surface, radius: 12px) {
+      Text(text, min_width: 0px)
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.children[0].width <= 280px  // proved
+    assert !is_own || self.children[0].right == self.right - 12px  // proved
+    assert is_own || self.children[0].left == self.left + 12px  // proved
+    assert self.children[0].width >= 40px  // refuted
+  }
+}
+
+/// A price beside a title that wraps.
+component Product {
+  property title: string
+  property price: string
+  Row(pad: space.md, gap: space.md) {
+    Box(size: 64px, background: color.surface)
+    Column(fill: true, min_width: 0px, gap: space.xs) {
+      Text(title, font: font.label, max_lines: 2, overflow: .ellipsis)
+      Text(price, overflow: .ellipsis)
+    }
+  }
+  spec {
+    given self.width in 200px..7680px
+    assert fits(self)  // proved
+    assert self.height >= 88px  // proved
+    assert self.height <= 92px  // proved
+    assert self.height == 88px  // refuted
+  }
+}
+
+/// The columns are too wide for a phone.
+component Prices {
+  Row(gap: 16px, pad: 16px) {
+    Box(width: 160px, height: 200px)
+    Box(width: 160px, height: 200px)
+    Box(width: 160px, height: 200px)
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // refuted
+  }
+  spec {
+    given self.width >= 544px
+    assert fits(self)  // proved
+  }
+  spec {
+    given self.width >= 543px
+    assert fits(self)  // refuted
+  }
+}
+
+/// As many as fit on a line.
+component PricesInFlow {
+  Flow(gap: 16px, pad: 16px) {
+    Box(width: 160px, height: 200px)
+    Box(width: 160px, height: 200px)
+    Box(width: 160px, height: 200px)
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.width < 544px || self.height == 232px  // proved
+    assert self.height == 232px  // refuted
+  }
+}
+
+/// A name and a password with a button that is as wide as both.
+component Login {
+  property name: string
+  property password: string
+  event submit()
+  Column(pad: space.xl, gap: space.lg, max_width: 360px) {
+    Text("Welcome back", font: font.heading)
+    TextInput(value: name, label: "Name", height: control.height)
+    TextInput(value: password, label: "Password", height: control.height)
+    Button(height: control.large, on click => submit()) { Text("Log in", overflow: .ellipsis) }
+  }
+  spec {
+    given self.width in 280px..360px
+    assert forall c in self.controls { c.label != "" && c.height >= 36px }  // proved
+    assert self.children[1].width == self.width - 48px  // proved
+    assert forall a, b in self.children where a.index < b.index { a.bottom + 16px <= b.top }  // proved
+    assert forall c in self.controls { c.width == self.children[1].width }  // proved
+  }
+}
+
+/// Everybody forgets it for the field for a search.
+component Search {
+  property query: string
+  Row(height: control.height, pad_x: space.md, gap: space.sm, align: .center) {
+    Box(size: 16px)
+    TextInput(value: query, label: "", fill: true)
+  }
+  spec {
+    given self.width >= 200px
+    assert forall c in self.controls { c.label != "" }  // refuted
+    assert self.controls[0].width == self.width - 48px  // proved
+  }
+}
+
+/// A badge in the corner of an icon.
+component Inbox {
+  property unread: int
+  Box(width: 40px, height: 40px) {
+    Box(size: 24px, align_self: .center)
+    if unread > 0 {
+      Text(if unread > 99 { "99+" } else { "$unread" }, font: font.caption, align_self: .top_end, max_lines: 1)
+    }
+  }
+  spec {
+    assert self.width == 40px && self.height == 40px  // proved
+    assert (unread > 0) == (self.texts.count == 1)  // proved
+    assert forall t in self.texts { t.width >= t.natural_width }  // proved
+  }
+  spec {
+    given unread >= 0
+    assert fits(self)  // proved
+    assert self.texts.count == 0  // refuted
+  }
+}
+
+/// A form that is two columns wide where there is room.
+component Address {
+  property street: string
+  property city: string
+  Box {
+    if self.width >= 480px {
+      Row(gap: 16px) {
+        TextInput(value: street, label: "Street", fill: true, height: 36px)
+        TextInput(value: city, label: "City", width: 160px, height: 36px)
+      }
+    } else {
+      Column(gap: 16px) {
+        TextInput(value: street, label: "Street", height: 36px)
+        TextInput(value: city, label: "City", height: 36px)
+      }
+    }
+  }
+  spec {
+    given self.width in 200px..7680px
+    assert forall c in self.controls { c.width >= 160px }  // proved
+    assert forall c in self.controls { c.width >= 200px }  // refuted
+    assert self.height == (if self.width >= 480px { 36px } else { 88px })  // proved
+    assert self.controls.count == 2  // proved
+  }
+}
+
+/// Bars of two values next to each other.
+component Versus {
+  property mine: float
+  property yours: float
+  Row(width: 200px, height: 8px) {
+    Box(fill: mine, height: 8px)
+    Box(fill: yours, height: 8px)
+  }
+  spec {
+    given mine >= 1.0 && mine <= 100.0
+    given yours >= 1.0 && yours <= 100.0
+    assert self.children[1].right <= self.right + 1px  // proved
+    assert mine != yours || self.children[0].width == self.children[1].width  // proved
+    assert self.children[0].width >= 100px  // refuted
+  }
+}
+
+/// A total below a list.
+struct Item { title: string  price: string }
+component Cart {
+  property items: List<Item>
+  Column(gap: space.sm, pad: space.lg) {
+    for item in items {
+      Row(gap: space.md, height: 24px) {
+        Text(item.title, overflow: .ellipsis, fill: true, min_width: 0px)
+        Text(item.price, overflow: .ellipsis, max_width: 96px)
+      }
+    }
+    Box(height: 1px, background: color.line)
+    Text("Total", font: font.label, overflow: .ellipsis)
+  }
+  spec {
+    given self.width in 280px..7680px
+    assert fits(self)  // proved
+    assert items.count > 0 || self.height == 61px  // proved
+    assert self.height >= 61px  // proved
+    assert forall t in self.texts { t.right <= self.right - 16px }  // proved
+    assert self.height <= 1000px  // refuted
+  }
+}
+
+/// A list that isn't cut off is too long for its box.
+component Recent {
+  property names: List<string>
+  Column(height: 200px, gap: space.sm) {
+    for name in names { Text(name, overflow: .ellipsis) }
+  }
+  spec {
+    given self.width >= 100px
+    assert fits(self)  // refuted
+  }
+  spec {
+    given self.width >= 100px
+    given names.count <= 6
+    assert fits(self)  // proved
+  }
+}
+
+/// A picture that keeps its shape.
+component Cover {
+  Box(width: .fill, aspect: 2)
+  spec {
+    given self.width in 100px..2000px
+    assert self.height == self.width / 2  // proved
+    assert self.height <= 500px  // refuted
+  }
+}
+
+/// Two buttons share a line.
+component Confirm {
+  event no()
+  event yes()
+  Row(gap: space.sm, pad: space.lg) {
+    Button(fill: true, height: control.large, on click => no()) { Text("No", overflow: .ellipsis) }
+    Button(fill: true, height: control.large, on click => yes()) { Text("Yes", overflow: .ellipsis) }
+  }
+  spec {
+    given self.width in 240px..7680px
+    assert fits(self)  // proved
+    assert forall c in self.controls { c.width >= 44px && c.height >= 44px }  // proved
+    assert self.controls[1].left >= self.controls[0].right + 8px  // proved
+    assert accessible(self)  // proved
+  }
+}
+
+/// Small text on a colored ground.
+component Notice {
+  property text: string
+  Row(pad: space.sm, background: color.accent) {
+    Text(text, color: color.text_muted, fill: true, min_width: 0px)
+  }
+  spec {
+    given self.width >= 100px
+    assert forall t in self.texts { t.contrast >= 4.5 }  // refuted
+    assert fits(self)  // proved
+  }
+}
+
+/// A dash for what isn't there.
+component Optional {
+  property phone: string?
+  Row(gap: 8px) {
+    Text("Phone", width: 80px)
+    if let number = phone { Text(number, overflow: .ellipsis) } else { Text("-") }
+  }
+  spec {
+    given self.width >= 120px
+    assert self.texts.count == 2  // proved
+    assert self.texts[1].left == self.left + 88px  // proved
+    assert fits(self)  // proved
+  }
+}
+
+/// A share in percent with a sign.
+component Share {
+  property part: int
+  Row(gap: 8px, align: .center) {
+    Box(width: 100px, height: 6px) { Box(width: 1px * part, height: 6px) }
+    Text("$part%", overflow: .clip)
+  }
+  spec {
+    given self.width >= 240px
+    given part in 0..100
+    assert fits(self)  // proved
+    assert self.children[0].children[0].width <= 100px  // proved
+  }
+}
+
+/// The text needs more height than the row has.
+component Squeezed {
+  property title: string
+  Row(height: 28px, pad: 8px) { Text(title, fill: true, min_width: 0px, max_lines: 1, overflow: .ellipsis) }
+  spec {
+    given self.width >= 100px
+    assert fits(self)  // refuted
+  }
+}
+
+/// A sticky bar above a list that scrolls.
+component Files {
+  property names: List<string>
+  Column(height: 400px) {
+    Box(height: 48px)
+    Scroll(fill: true) {
+      Column(gap: 4px) { for name in names { Text(name, overflow: .ellipsis) } }
+    }
+  }
+  spec {
+    given self.width in 200px..7680px
+    assert fits(self)  // proved
+    assert self.children[1].height == 352px  // proved
+    assert self.children[1].top == self.top + 48px  // proved
+  }
+}
+
+/// Three equal parts with lines between them.
+component Stats {
+  Row(gap: 1px, height: 80px) {
+    Box(fill: true)
+    Box(fill: true)
+    Box(fill: true)
+  }
+  spec {
+    given self.width in 300px..7680px
+    assert self.children[2].right == self.right  // proved
+    assert forall a, b in self.children { a.width == b.width }  // proved
+    assert forall b in self.children { b.width >= 99px }  // proved
+    assert forall b in self.children { b.width >= 100px }  // refuted
+  }
+}
+
+/// The space inside is more than the whole.
+component Padded {
+  Box(width: 40px, height: 40px, pad: 24px) { Box(size: 20px) }
+  spec {
+    assert fits(self)  // refuted
+  }
+}
+
+/// A key for each kind of thing.
+enum Kind { case info  case warning  case error }
+component Status {
+  property kind: Kind
+  property text: string
+  Row(gap: space.sm, pad: space.md) {
+    Box(size: match kind { case info { 16px }  case warning { 20px }  case error { 24px } })
+    Text(text, fill: true, min_width: 0px)
+  }
+  spec {
+    given self.width in 200px..7680px
+    assert fits(self)  // proved
+    assert self.children[1].left >= self.left + 36px  // proved
+    assert self.children[1].left <= self.left + 44px  // proved
+    assert self.height >= 48px  // proved
+    assert self.children[0].width == 16px  // refuted
+  }
+  spec {
+    given self.width >= 200px
+    given kind is .error
+    assert self.children[0].width == 24px  // proved
+  }
+}
+
+/// A line that somebody moved out of its place.
+component Pulled {
+  Row(gap: 8px) {
+    Box(size: 40px)
+    Box(size: 40px)
+  }
+  spec {
+    given self.width >= 100px
+    assert self.children[1].left == self.left + 40px  // refuted
+    assert self.children[1].left == self.left + 48px  // proved
+  }
+}
+
+/// Numbers that must not lose a digit.
+component Score {
+  property points: int
+  Box(width: 80px, height: 24px) { Text("$points", overflow: .clip) }
+  spec {
+    given points in 0..999
+    assert forall t in self.texts { t.width >= t.natural_width }  // proved
+    assert fits(self)  // proved
+  }
+}
+
+/// Points without a limit.
+component Record {
+  property points: int
+  Box(width: 80px, height: 24px) { Text("$points", overflow: .clip) }
+  spec {
+    assert forall t in self.texts { t.width >= t.natural_width }  // refuted
+  }
+}
+
+/// Something to press that has no name for people who can't see it.
+component CloseButton {
+  event close()
+  Row { Box(role: .button, size: 32px, on click => close()) { Box(size: 12px) } }
+  spec {
+    assert accessible(self)  // refuted
+    assert forall c in self.controls { c.width >= 24px }  // proved
+    assert forall c in self.controls { c.width >= 44px }  // refuted
+  }
+}
+
+/// The same with one.
+component NamedCloseButton {
+  property what: string
+  event close()
+  Row { Box(role: .button, label: "Close $what", size: 32px, on click => close()) { Box(size: 12px) } }
+  spec {
+    assert accessible(self)  // proved
+  }
+}
+
+/// A sentence that depends on a number.
+component Unread {
+  property count: int
+  Text(if count == 1 { "1 new message" } else { "$count new messages" }, overflow: .ellipsis)
+  spec {
+    given count >= 0
+    given self.width >= 100px
+    assert self.height == 24px  // proved
+    assert self.width >= self.natural_width  // refuted
+  }
+}
+
+/// Everything at the end of a line, and nothing on top of each other.
+component Footer {
+  property version: string
+  Row(height: 40px, pad_x: 12px, gap: 12px, align: .center) {
+    Text(version, overflow: .ellipsis, font: font.caption, color: color.text_muted)
+    Box(fill: true)
+    Box(width: 72px, height: 24px)
+    Box(width: 72px, height: 24px)
+  }
+  spec {
+    given self.width in 240px..7680px
+    assert fits(self)  // proved
+    assert self.children[3].right == self.right - 12px  // proved
+    assert forall a, b in self.children where a.index < b.index { !a.overlaps(b) }  // proved
+  }
+}

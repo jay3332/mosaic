@@ -1,0 +1,122 @@
+# mosaic_tui
+
+Programs in a terminal, from the same scene as everywhere else. A host (the interpreter, or a compiled program) makes a `mosaic_scene::Scene`
+with the fonts of this crate; the crate turns what the scene shows into cells, sends the terminal only what is different, and turns what the terminal
+sends into input. It writes and reads all escape sequences itself, and depends on `libc` or `windows-sys` and nothing else outside of this workspace.
+
+```sh
+cargo run -p mosaic_tui --example tasks    # a whole program: list, field, buttons, dialog, scrolling text, progress
+cargo run -p mosaic_tui --example ask      # a question below the prompt, whose answer goes to the next command
+cargo run -p mosaic_tui --example speed --release
+```
+
+## The interface
+
+The same as that of `mosaic_shell`, with the terminal as the only window. The documentation of the crate has a complete example.
+
+```rust
+impl App for Program {
+    fn start(&mut self, cx: &mut Shell);                       // make the scene, with cx.fonts()
+    fn event(&mut self, cx: &mut Shell, event: Event) -> bool; // Input for Scene::input, or CloseRequested; whether it was used
+    fn frame(&mut self, cx: &mut Shell, target: Target<'_>);   // scene.frame(target.time, …), then target.show(&scene, &frame)
+    // Optional: wake (timers and other threads), notice (clipboard, colors, suspended and resumed, fonts)
+}
+mosaic_tui::run(Options { title, full_screen, least, mouse }, program)
+```
+
+What is different from `mosaic_shell`, and why:
+
+- `event` returns whether the program made use of the event, as `Scene::input` does. A key that types and wasn't used comes again as `Input::Text`,
+  and Ctrl+C, Ctrl+Z and Ctrl+L have their usual meaning only if the program has no other for them. Ctrl+C twice in a second always asks to close.
+- `Target::show` takes the scene and its `Frame` in place of pixels.
+- `Shell::answer` does what `Scene::take_asks` returns, and `Shell::follow` what `Frame::next` asks for.
+- `Notice::Fonts`: the terminal said how it measures letters after the first frame. Give the scene `cx.fonts()` and call `fonts_changed()`.
+
+`Options::full_screen` takes the whole terminal. Without it the program gets as many lines as its content needs below the prompt, and leaves them there
+when it ends. If the output isn't a terminal, the first frame is written as plain text, in `COLUMNS` × `LINES` or 80 × 24 cells, and the program ends.
+
+`Screen` (a scene in, bytes out) and `Parser` (bytes in, input out) work without a terminal, for one at the other end of a connection.
+
+## How views look
+
+One cell is 8 × 16 px. The scene lays out in whole cells; this crate decides which characters show what it says.
+
+| | |
+| --- | --- |
+| Text | One look per cell: 600 and more is bold. Sizes, fonts and letter spacing are ignored. Wide and combining characters and emoji take the cells that the terminal gives them; a terminal that doesn't join emoji gets the first of each sequence, and letters for flags. |
+| Right to left | Put in order and joined here, since most terminals do neither. |
+| Links | OSC 8. Only addresses of the web, mail and phones are opened when a program asks for it. |
+| Borders | `─` for 1 px, `━` for 2, `═` for 3, `▀ ▌` for thicker ones, dashes and dots, round corners. Lines of one layer that meet are joined: `├ ┼ ╆`. Next to a background, the border is as if it was inside of the box. |
+| One line high with a border | `▏ ▕` at the sides, as for text fields. A button in the color of what is behind it gets the color of its border as background. |
+| Thin boxes, dividers | Lines, or eighths of a cell: `▁ ▏`. Parts of cells for boxes without content, such as bars of a chart. |
+| Gradients | A color per cell. |
+| Shadows, blurs | Not shown. What is behind a blurred box shows its colors, without letters. |
+| Opacity, tints, disabled | Mixed with the colors below. With 16 colors or fewer, faint. |
+| Focus | No ring, which would need cells of others. A frame changes its color; other boxes get `▌ ▐` inside, only the first if they are wide; if there is no room, a tint. |
+| Icons | A table of over 300 names and characters that fonts for terminals have (`src/draw/icons.rs`), one or two cells, turned arrows, moving spinners. Without a good character it is `▪`, never a wrong one. |
+| Pictures | With Kitty's protocol (also Ghostty), iTerm2's (also WezTerm) or sixel in their own pixels; otherwise two colors per cell with `▀`. |
+| Canvas | Lines as braille, eight dots per cell, areas as half blocks, letters as letters. |
+| Scroll bars | Over the last column while something scrolls or the mouse is there, as in windows. They end at half cells. |
+| Caret | The cursor of the terminal, so that input methods and screen readers find it. |
+
+Colors are mixed in 24 bits and then reduced to what there is: 24 bits, 256, 16, or none, where bold, faint, underlined and inverse have to do. That comes from
+`NO_COLOR`, `COLORTERM`, `TERM`, `TERM_PROGRAM`, and from asking the terminal. Its own background (OSC 11) decides between dark and light, also when it
+changes (mode 2031).
+
+`TerminalTheme` in `std/ui/theme.mos` has the sizes that go with this: controls one line high, no rounding, no shadows.
+
+## How it works
+
+| Module | |
+| --- | --- |
+| `app.rs`, `run.rs` | The interface; the loop: read, call the program, paint, write once |
+| `caps.rs`, `modes.rs` | What the terminal can do, from the environment and its answers; what is turned on and off |
+| `draw/` | `CellPainter` of the scene: boxes, lines, letters, icons, pictures, canvas, opacity |
+| `grid.rs`, `screen/` | Cells as they should be and as they are, and the bytes for the difference |
+| `input/` | The parser: keys, mouse, pasted text, answers |
+| `sys/` | The terminal, signals, clipboard programs. The only place with `unsafe` |
+
+- **An update** is one write. Only cells that differ are sent, with the shortest way to move the cursor and to change the look, erasing and repeating
+  (`ESC[K`, `ESC[X`, `ESC[b`) where that is shorter. When something scrolls, the terminal moves the lines itself if that leaves less to send, with margins at
+  the sides where it has them. Updates of more than 256 bytes are shown at once (mode 2026).
+- **Input** is Kitty's protocol for keys if the terminal has it, else `modifyOtherKeys`, else the old sequences. Where Escape may be a key or a start, it is
+  the key after 25 ms (60 ms through SSH). Sequences may come in any pieces, and what isn't understood is dropped.
+- **The clipboard** is written with OSC 52 and with `wl-copy`, `xclip`, `xsel`, `pbcopy`, the buffer of tmux, or the system on Windows. It is read with these, or with OSC 52; if nobody
+  answers, the program gets what it copied itself.
+- **The end** is always clean: after `quit`, a panic, a signal, a crash, and while stopped with Ctrl+Z. Handlers for signals only write bytes that were made
+  before.
+- **Waiting costs nothing.** No timer runs unless something moves.
+
+## Speed and size
+
+`examples/speed.rs` in the release profile, on a shared machine with 4 busy cores, median:
+
+SPEED_TABLE
+
+## What was tried
+
+| | |
+| --- | --- |
+| The emulator in `tests/terminal/emulator.rs` | Understands exactly what is sent, and panics at anything else. After each of many random changes to random scenes, it has to show the same as if everything was sent afresh. |
+| tmux 3.4 | 1,500 random programs show the same cells as in our emulator (`MOSAIC_REAL=tmux`); `tasks` and `ask` by hand. |
+| xterm 390 | 500 random programs (`MOSAIC_REAL=xterm`), and `tasks` by hand, with pictures. |
+| Real pseudo-terminals, `script` | Start, end, panic, crash, signals, Ctrl+Z, resizing, output into files (`tests/terminal/ends.rs`). |
+
+Not tried, only written by what they document: Kitty, Ghostty, WezTerm, iTerm2, foot, Alacritty, the terminal of VS Code, Windows Terminal and the console of
+Windows, the terminals of macOS, GNOME and KDE. The code for Windows is compiled, but has never run.
+
+```sh
+cargo test -p mosaic_tui
+MOSAIC_PICTURES=/tmp/pictures cargo test -p mosaic_tui looks              # each screen as a PNG, to look at
+MOSAIC_SEEDS=0..40000 cargo test --release -p mosaic_tui fuzz             # more random programs
+MOSAIC_REAL=tmux cargo test -p mosaic_tui others_show_the_same            # against a real one; xterm needs an X server
+```
+
+## Limits
+
+- A terminal that doesn't say how it measures letters can get a wide emoji wrong. The rest of a line stays in its place, because the cursor is set again
+  after each character on which terminals disagree.
+- Inline programs have no mouse, since that would take the selection from the terminal, and no sixel or iTerm2 pictures, since those can't move with lines.
+- Windows below the main one, file dialogs and notifications of the system don't exist in a terminal.
+- In a terminal smaller than `Options::least` a message asks for more room.
+- Nothing is read out: screen readers get the text of the terminal and the place of the cursor, not the accessibility tree.

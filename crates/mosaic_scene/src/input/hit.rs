@@ -146,7 +146,7 @@ impl Scene {
             let children = &node.children.as_slice()[first as usize..last as usize];
             inside.extend(children.iter().filter(|&&c| !self.nodes[c].is_layer()));
             if node.has(Flags::HAS_Z) {
-                inside.sort_by_key(|&c| self.nodes[c].look.z);
+                self.nodes.sort_by_z(&mut inside);
             }
             work.extend(inside.drain(..).rev().map(|c| (c, inner, point)));
         }

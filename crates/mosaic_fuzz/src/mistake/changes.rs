@@ -85,11 +85,22 @@ impl Break {
     /// Breaks a right program somewhere, if it has a place for that.
     pub fn change(self, case: &Case, rng: &mut Rng) -> Option<Mistake> {
         let old = &case.program;
-        let mut breaker = Breaker { old, how: self, at: None, count: 0, chained: BTreeSet::new(), once: BTreeMap::new() };
+        let mut breaker = Breaker {
+            old,
+            how: self,
+            at: None,
+            count: 0,
+            chained: BTreeSet::new(),
+            once: BTreeMap::new(),
+        };
         if self == Self::Let {
             let mut writes = Writes::default();
             writes.walk_program(old);
-            breaker.once = writes.0.into_iter().filter(|(_, (declared, written))| *declared && *written == 1).collect();
+            breaker.once = writes
+                .0
+                .into_iter()
+                .filter(|(_, (declared, written))| *declared && *written == 1)
+                .collect();
         }
         breaker.walk(&mut old.clone());
         let count = breaker.count;
@@ -120,7 +131,11 @@ struct Writes(BTreeMap<Id, (bool, u32)>);
 impl Visit for Writes {
     fn stmt(&mut self, stmt: &Stmt) {
         match stmt {
-            Stmt::Let { mutable: true, pat: Pat::Name(id), .. } => self.0.entry(*id).or_default().0 = true,
+            Stmt::Let {
+                mutable: true,
+                pat: Pat::Name(id),
+                ..
+            } => self.0.entry(*id).or_default().0 = true,
             Stmt::Assign(place, ..) => {
                 if let Root::Local(id) = place.root {
                     self.0.entry(id).or_default().1 += 1;
@@ -172,12 +187,21 @@ impl Breaker<'_> {
         self.chained.is_empty() || crate::walk::uses(e).is_disjoint(&self.chained)
     }
 
-    /// A value that fits into no place for the type. A refinement type of the program can stand for any base.
+    /// A value that fits into no place for the type. A refinement type of the program can stand for
+    /// any base.
     fn misfit(&self, ty: &Type) -> Option<&'static str> {
         Some(match ty {
             Type::Str | Type::Char => "2.5",
-            Type::Int(_) | Type::Float | Type::Float32 | Type::Bool | Type::Dim(_) | Type::Bytes | Type::Tuple(_)
-            | Type::List(_) | Type::Map(..) | Type::Set(_) => "\"wrong\"",
+            Type::Int(_)
+            | Type::Float
+            | Type::Float32
+            | Type::Bool
+            | Type::Dim(_)
+            | Type::Bytes
+            | Type::Tuple(_)
+            | Type::List(_)
+            | Type::Map(..)
+            | Type::Set(_) => "\"wrong\"",
             Type::Named(def, _) => match &self.old.types[*def].shape {
                 Shape::Refined(base, ..) => self.misfit(base)?,
                 _ => "\"wrong\"",
@@ -212,7 +236,11 @@ impl Breaker<'_> {
             Break::Twice => {
                 for i in 0..program.items.len() {
                     let item = program.items[i].clone();
-                    if matches!(item, Item::Func(_) | Item::Const(..) | Item::Type(_) | Item::Part(_)) && self.here() {
+                    if matches!(
+                        item,
+                        Item::Func(_) | Item::Const(..) | Item::Type(_) | Item::Part(_)
+                    ) && self.here()
+                    {
                         let text = marked(&print::item(self.old, &item));
                         program.items[i] = Item::Raw(text.clone().into());
                         program.items.push(Item::Raw(text.into()));
@@ -245,9 +273,17 @@ impl Change for Breaker<'_> {
                 }
             }
             (Break::Operand, Kind::Binary(Op::Add | Op::Sub | Op::Mul | Op::Div, a, b)) => {
-                let is_number = matches!(a.ty, Type::Int(_) | Type::Float | Type::Float32 | Type::Dim(_));
-                // A literal takes the type that the other side asks for, and then it is another mistake.
-                if is_number && !matches!(a.kind, Kind::Lit(Value::Int(..), _)) && self.is_alone(a) && self.here() {
+                let is_number = matches!(
+                    a.ty,
+                    Type::Int(_) | Type::Float | Type::Float32 | Type::Dim(_)
+                );
+                // A literal takes the type that the other side asks for, and then it is another
+                // mistake.
+                if is_number
+                    && !matches!(a.kind, Kind::Lit(Value::Int(..), _))
+                    && self.is_alone(a)
+                    && self.here()
+                {
                     b.kind = Self::raw("\"wrong\"".into());
                     e.kind = Self::raw(format!("({})", marked(&print::expression(old, e))));
                 }
@@ -258,15 +294,23 @@ impl Change for Breaker<'_> {
                 if !def.generics.is_empty() || *written || !self.is_alone(e) {
                     return;
                 }
-                let Kind::Call { args, .. } = &mut e.kind else { return };
+                let Kind::Call { args, .. } = &mut e.kind else {
+                    return;
+                };
                 if self.how == Break::More {
                     if args.iter().all(|a| !a.named) && args.len() == count && self.here() {
                         let text = print::expression(old, e);
-                        let start = text.strip_suffix(')').expect("a call ends with its arguments");
+                        let start = text
+                            .strip_suffix(')')
+                            .expect("a call ends with its arguments");
                         let comma = if count == 0 { "" } else { ", " };
                         e.kind = Self::raw(marked(&format!("{start}{comma}1)")));
                     }
-                } else if args.last().is_some_and(|a| def.params[a.param].default.is_none()) && self.here() {
+                } else if args
+                    .last()
+                    .is_some_and(|a| def.params[a.param].default.is_none())
+                    && self.here()
+                {
                     args.pop();
                     e.kind = Self::raw(marked(&print::expression(old, e)));
                 }
@@ -275,7 +319,8 @@ impl Change for Breaker<'_> {
                 if !self.is_alone_match(choice) {
                     return;
                 }
-                if let Some(arm) = removable(choice.arms.iter().map(|a| (&a.pat, a.guard.is_some())))
+                if let Some(arm) =
+                    removable(choice.arms.iter().map(|a| (&a.pat, a.guard.is_some())))
                     && self.here()
                 {
                     choice.arms.remove(arm);
@@ -283,18 +328,26 @@ impl Change for Breaker<'_> {
                 }
             }
             (Break::Else, Kind::If(choice)) => {
-                let has_value = e.ty != Type::Void && matches!(choice.then.last(), Some(Stmt::Expr(_)));
+                let has_value =
+                    e.ty != Type::Void && matches!(choice.then.last(), Some(Stmt::Expr(_)));
                 if has_value && choice.other.is_some() && self.is_alone(e) && self.here() {
-                    let Kind::If(choice) = &mut e.kind else { return };
+                    let Kind::If(choice) = &mut e.kind else {
+                        return;
+                    };
                     choice.other = None;
                     e.kind = Self::raw(marked(&print::expression(old, e)));
                 }
             }
             (Break::Field, Kind::Field(on, _)) => {
                 if self.is_alone(on) && self.here() {
-                    // The printer leaves out `self.`, so another part of it is changed than the field.
+                    // The printer leaves out `self.`, so another part of it is changed than the
+                    // field.
                     let on = Expr::new(Kind::Tuple(vec![(**on).clone()]), on.ty.clone());
-                    e.kind = Self::raw(format!("{}.{}", print::expression(old, &on), marked("no_such_field")));
+                    e.kind = Self::raw(format!(
+                        "{}.{}",
+                        print::expression(old, &on),
+                        marked("no_such_field")
+                    ));
                 }
             }
             (Break::Type, Kind::Call { func, args, .. }) => {
@@ -311,11 +364,26 @@ impl Change for Breaker<'_> {
 
     fn stmt(&mut self, stmt: &mut Stmt) {
         match (self.how, &mut *stmt) {
-            (Break::Type, Stmt::Let { ty: Some(ty), value, other: None, .. }) => {
+            (
+                Break::Type,
+                Stmt::Let {
+                    ty: Some(ty),
+                    value,
+                    other: None,
+                    ..
+                },
+            ) => {
                 let ty = ty.clone();
                 self.mismatch(&ty, value);
             }
-            (Break::Let, Stmt::Let { mutable, pat: Pat::Name(id), .. }) => {
+            (
+                Break::Let,
+                Stmt::Let {
+                    mutable,
+                    pat: Pat::Name(id),
+                    ..
+                },
+            ) => {
                 if self.once.contains_key(id) && self.here() {
                     *mutable = false;
                     let id = *id;
@@ -337,7 +405,8 @@ impl Change for Breaker<'_> {
         let old = self.old;
         if let View::Match(_, arms) = view {
             if self.how == Break::Arm
-                && let Some(arm) = removable(arms.iter().map(|(pat, guard, _)| (pat, guard.is_some())))
+                && let Some(arm) =
+                    removable(arms.iter().map(|(pat, guard, _)| (pat, guard.is_some())))
                 && self.here()
             {
                 arms.remove(arm);
@@ -350,7 +419,9 @@ impl Change for Breaker<'_> {
         match self.how {
             Break::Property => {
                 let needed = |p: &Prop| part.props[p.prop].default.is_none();
-                let Some(at) = call.props.iter().rposition(needed) else { return };
+                let Some(at) = call.props.iter().rposition(needed) else {
+                    return;
+                };
                 // Values without names after it would move to another property.
                 if call.props[at..].iter().skip(1).any(|p| !p.named) || !self.here() {
                     return;
@@ -359,7 +430,9 @@ impl Change for Breaker<'_> {
             }
             Break::Handler => {
                 let is_needed = |h: &Handler| matches!(h.event, EventName::Own(i) if !part.events[i].is_optional);
-                let Some(at) = call.handlers.iter().position(is_needed) else { return };
+                let Some(at) = call.handlers.iter().position(is_needed) else {
+                    return;
+                };
                 if !self.here() {
                     return;
                 }
@@ -369,7 +442,8 @@ impl Change for Breaker<'_> {
                 if !self.here() {
                     return;
                 }
-                call.extra.push(("no_such_argument", NodeArg::Raw("1".into())));
+                call.extra
+                    .push(("no_such_argument", NodeArg::Raw("1".into())));
             }
             _ => return,
         }
@@ -379,7 +453,11 @@ impl Change for Breaker<'_> {
 
 impl Breaker<'_> {
     fn is_alone_match(&self, choice: &Match) -> bool {
-        self.chained.is_empty() || self.is_alone(&Expr::new(Kind::Match(Box::new(choice.clone())), Type::Void))
+        self.chained.is_empty()
+            || self.is_alone(&Expr::new(
+                Kind::Match(Box::new(choice.clone())),
+                Type::Void,
+            ))
     }
 }
 
@@ -387,11 +465,20 @@ impl Breaker<'_> {
 fn removable<'a>(arms: impl Iterator<Item = (&'a Pat, bool)>) -> Option<usize> {
     let mut seen: Vec<(usize, bool)> = Vec::new();
     for (pat, has_guard) in arms {
-        let Pat::Case(_, case, parts) = pat else { return None };
-        let takes_all = parts.iter().flatten().all(|p| matches!(p, Pat::Any | Pat::Name(_)));
+        let Pat::Case(_, case, parts) = pat else {
+            return None;
+        };
+        let takes_all = parts
+            .iter()
+            .flatten()
+            .all(|p| matches!(p, Pat::Any | Pat::Name(_)));
         seen.push((*case, takes_all && !has_guard));
     }
-    let is_single = |i: &usize| seen[*i].1 && seen.iter().filter(|(case, _)| *case == seen[*i].0).count() == 1;
+    let is_single =
+        |i: &usize| seen[*i].1 && seen.iter().filter(|(case, _)| *case == seen[*i].0).count() == 1;
     // A match without arms is another mistake.
-    (0..seen.len()).rev().find(is_single).filter(|_| seen.len() > 1)
+    (0..seen.len())
+        .rev()
+        .find(is_single)
+        .filter(|_| seen.len() > 1)
 }

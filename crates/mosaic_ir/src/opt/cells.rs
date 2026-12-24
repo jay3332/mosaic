@@ -4,6 +4,7 @@ use mosaic_base::{BitSet, Idx, IndexVec};
 
 use super::facts::Facts;
 use super::value::{Value, from_expr, is_constant};
+use super::waits;
 use crate::{
     Block, BlockId, Cell, CellId, CellKind, Code, CompId, CompKind, CompUse, Component, Expr,
     ExprKind, Func, FuncBody, FuncId, Program, Provided, Ty, View,
@@ -393,7 +394,10 @@ fn needed_props(program: &Program, facts: &Facts) -> IndexVec<CompId, BitSet> {
     }
     impl Needed<'_> {
         fn check(&mut self, comp: CompId, cell: CellId, e: &Expr) {
-            if !self.facts.droppable(self.program, self.inside, e) {
+            // A call waits for the size that it gives to a property, whether that is used or not.
+            if !self.facts.droppable(self.program, self.inside, e)
+                || waits::has_mark(self.facts, self.inside, e)
+            {
                 self.needed[comp].insert(cell.index());
             }
         }

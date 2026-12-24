@@ -8,6 +8,7 @@ use std::marker::PhantomData;
 use std::mem::size_of;
 use std::ops::Deref;
 use std::ptr::NonNull;
+use std::sync::OnceLock;
 
 /// What precedes the bytes of a [`Str`]. Compiled programs read it directly, so its layout is part of the C interface.
 #[repr(C)]
@@ -22,6 +23,21 @@ pub struct StrHeader {
 
 /// The count of text that lives as long as the program.
 pub const STATIC: u32 = u32::MAX;
+
+/// Who allocates the blocks of [`Str`]s: see [`Str::set_memory`].
+#[derive(Clone, Copy, Debug)]
+pub struct StrMemory {
+    /// Gives a block for a header and this many bytes of text, aligned for the header.
+    pub take: fn(bytes: u32) -> NonNull<StrHeader>,
+    /// Takes back such a block for the same number of bytes, which nothing uses anymore.
+    ///
+    /// # Safety
+    /// The block comes from `take`, or from an owner that allocates in the same way.
+    pub give_back: unsafe fn(block: NonNull<StrHeader>, bytes: u32),
+}
+
+/// Nothing until [`Str::set_memory`].
+static MEMORY: OnceLock<StrMemory> = OnceLock::new();
 
 /// Immutable UTF-8 text with shared ownership in one word.
 ///
@@ -42,6 +58,14 @@ static EMPTY: Empty = Empty(StrHeader {
 });
 
 impl Str {
+    /// Lets a compiled program and the scene free each other's text: from now on blocks come from `memory`.
+    ///
+    /// Must be called before the first text that isn't empty is made, because blocks go back to where new ones come from. False if it was called
+    /// before; then nothing changes.
+    pub fn set_memory(memory: StrMemory) -> bool {
+        MEMORY.set(memory).is_ok()
+    }
+
     /// Copies `text`.
     ///
     /// # Panics
@@ -52,13 +76,9 @@ impl Str {
         }
         let bytes = u32::try_from(text.len()).expect("text is shorter than 4 GB");
         let chars = text.chars().count() as u32;
-        let layout = Self::layout(bytes);
-        // SAFETY: the layout has a size above zero. Header and bytes are written before anything reads them, and the
-        // bytes start right after the header, inside the allocation.
-        let header = unsafe {
-            let Some(header) = NonNull::new(alloc(layout).cast::<StrHeader>()) else {
-                handle_alloc_error(layout)
-            };
+        let header = Self::take_block(bytes);
+        // SAFETY: header and bytes are written before anything reads them, and the bytes start right after the header, inside the block.
+        unsafe {
             header.write(StrHeader {
                 count: Cell::new(1),
                 bytes,
@@ -69,12 +89,21 @@ impl Str {
                 header.add(1).cast::<u8>().as_ptr(),
                 text.len(),
             );
-            header
-        };
+        }
         Self {
             header,
             not_send: PhantomData,
         }
+    }
+
+    fn take_block(bytes: u32) -> NonNull<StrHeader> {
+        if let Some(memory) = MEMORY.get() {
+            return (memory.take)(bytes);
+        }
+        let layout = Self::layout(bytes);
+        // SAFETY: the layout has a size above zero.
+        let block = unsafe { alloc(layout) };
+        NonNull::new(block.cast()).unwrap_or_else(|| handle_alloc_error(layout))
     }
 
     fn layout(bytes: u32) -> Layout {
@@ -133,7 +162,8 @@ impl Str {
     ///
     /// # Safety
     /// `raw` comes from [`Str::into_raw`] on this thread, or points to a [`StrHeader`] whose count is [`STATIC`] and
-    /// that is followed by as many bytes of valid UTF-8 as it says, all of it unchanged until the program ends.
+    /// that is followed by as many bytes of valid UTF-8 as it says, all of it unchanged until the program ends. Or it is a block like those
+    /// of the [`StrMemory`] that was set, filled in the same way, with an owner that the caller gives up.
     pub unsafe fn from_raw(raw: *const StrHeader) -> Self {
         // SAFETY: the caller promises a pointer to a header, which isn't null.
         Self {
@@ -163,12 +193,13 @@ impl Drop for Str {
         let count = self.header().count.get();
         match count {
             STATIC => {}
-            // SAFETY: this was the last owner, and `new` allocated with the same layout.
+            // SAFETY: this was the last owner, and `new` or the program took the block from the same place, for as many bytes.
             1 => unsafe {
-                dealloc(
-                    self.header.as_ptr().cast(),
-                    Self::layout(self.header().bytes),
-                )
+                let bytes = self.header().bytes;
+                match MEMORY.get() {
+                    Some(memory) => (memory.give_back)(self.header, bytes),
+                    None => dealloc(self.header.as_ptr().cast(), Self::layout(bytes)),
+                }
             },
             n => self.header().count.set(n - 1),
         }

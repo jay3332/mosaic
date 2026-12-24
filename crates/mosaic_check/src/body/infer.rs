@@ -9,6 +9,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
+use super::flexible::is_flexible;
 use super::{Body, Direct, Part, Passing, Want};
 use crate::checker::Checker;
 use crate::decl::{DefaultOf, ParamSig, Sig};
@@ -94,6 +95,21 @@ pub(super) struct Arg<'a> {
     found: Option<Expr>,
     /// Its type fits the parameter already.
     done: bool,
+    /// It stands after `bind`, and whether the rest of that is right.
+    bound: Option<bool>,
+}
+
+impl Arg<'_> {
+    /// For `bind`: the value, which must have exactly the type of the parameter. `is_right` says whether nothing else about
+    /// it was reported.
+    pub fn bound(self, value: Expr, is_right: bool) -> Self {
+        Self {
+            class: Class::Plain,
+            found: Some(value),
+            bound: Some(is_right),
+            ..self
+        }
+    }
 }
 
 impl<'a> Body<'_, 'a> {
@@ -205,6 +221,8 @@ impl<'a> Body<'_, 'a> {
             }
             let value = if arg.done || value.ty == ty {
                 value
+            } else if let Some(is_right) = arg.bound {
+                self.value_of_bind(value, sig.params[param].name, ty, is_right)
             } else {
                 self.convert(value, ty, arg.value.span)
             };
@@ -232,11 +250,19 @@ impl<'a> Body<'_, 'a> {
             class: self.class_of(value),
             found: None,
             done: false,
+            bound: None,
         }
     }
 
     /// Says who is responsible for the effects of a lambda that is an argument for a parameter without effects.
-    pub(super) fn lambda_runs(&mut self, func: FuncId, direct: Direct, ret: TyId, span: Span, call: Span) {
+    pub(super) fn lambda_runs(
+        &mut self,
+        func: FuncId,
+        direct: Direct,
+        ret: TyId,
+        span: Span,
+        call: Span,
+    ) {
         // It can't outlive the call if nothing in the result could hold it.
         let ends = !self.c.holds_function(ret);
         let directly_to = match direct {
@@ -268,7 +294,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The arguments that are values. Others belong to components.
-    fn arguments(&mut self, given: Given<'a>, failed: &mut bool) -> Vec<Arg<'a>> {
+    pub(super) fn arguments(&mut self, given: Given<'a>, failed: &mut bool) -> Vec<Arg<'a>> {
         let mut args = Vec::with_capacity(given.args.len());
         for arg in given.args {
             let problem = match &arg.kind {
@@ -281,6 +307,7 @@ impl<'a> Body<'_, 'a> {
                         class: self.class_of(value),
                         found: None,
                         done: false,
+                        bound: None,
                     });
                     match mode {
                         ArgMode::Plain => continue,
@@ -328,7 +355,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Finds the parameter of each argument, and gives which parameters have one.
-    fn match_arguments(
+    pub(super) fn match_arguments(
         &mut self,
         sig: &Sig,
         args: &mut [Arg<'a>],
@@ -396,6 +423,10 @@ impl<'a> Body<'_, 'a> {
             }
             by[param] = Some(arg.span);
             arg.param = Some(param);
+            let at = arg.name.map_or(arg.value.span, |name| name.span);
+            self.c
+                .index
+                .argument(at, arg.name.is_some(), &sig.params[param]);
         }
         if let (Some(first), Some(last)) = (too_many.first(), too_many.last()) {
             *failed = true;
@@ -490,40 +521,6 @@ impl<'a> Body<'_, 'a> {
         self.report(diagnostic);
     }
 
-    /// `decode<List<Track>>(…)`
-    fn written_type_args(
-        &mut self,
-        sig: &Sig,
-        known: &mut [Option<TyId>],
-        given: Given<'a>,
-        failed: &mut bool,
-    ) {
-        if given.type_args.is_empty() {
-            return;
-        }
-        let written: Vec<TyId> = given.type_args.iter().map(|t| self.written(t)).collect();
-        let free: Vec<usize> = (0..known.len()).filter(|i| known[*i].is_none()).collect();
-        if free.len() != written.len() {
-            *failed = true;
-            let first = given.type_args[0].span;
-            let last = given.type_args[given.type_args.len() - 1].span;
-            self.report(Diagnostic::error(
-                "type.arguments",
-                first.to(last),
-                format!(
-                    "`{}` has {}, and is given {}",
-                    sig.name,
-                    count_of(free.len(), "type parameter"),
-                    written.len()
-                ),
-            ));
-            return;
-        }
-        for (slot, ty) in free.into_iter().zip(written) {
-            known[slot] = Some(ty);
-        }
-    }
-
     /// Finds what the expected type says about the type arguments. Gives the expected type without what the result doesn't
     /// have anyway.
     fn use_expected(&mut self, ret: TyId, want: Want, known: &mut Vec<Option<TyId>>) -> Want {
@@ -563,11 +560,19 @@ impl<'a> Body<'_, 'a> {
                 arg.found = Some(self.value(arg.value, None));
                 continue;
             };
+            let ty = self.c.fill(types[param], known);
+            let is_open = self.c.is_open(ty);
+            let found = arg.found.take();
+            if let (Some(found), Some(is_right), false) = (&found, arg.bound, is_open) {
+                let name = sig.params[param].name;
+                arg.found = Some(self.value_of_bind(found.clone(), name, ty, is_right));
+                arg.done = true;
+                continue;
+            }
             self.passing = Some(Passing {
                 must_be_pure: must_be_pure(self.c, sig, param),
             });
-            let ty = self.c.fill(types[param], known);
-            if !self.c.is_open(ty) {
+            if !is_open {
                 arg.found = Some(self.check(arg.value, ty));
                 arg.done = true;
                 continue;
@@ -577,7 +582,11 @@ impl<'a> Body<'_, 'a> {
                 _ => None,
             };
             // The name of a function can be generic itself, so it needs to see what is expected.
-            let found = self.value(arg.value, Some(ty));
+            let found = match found {
+                Some(found) => found,
+                None => self.value(arg.value, Some(ty)),
+            };
+            self.passing = None;
             match unknown {
                 Some(i) => notes[i as usize].push(Part {
                     ty: found.ty,
@@ -744,52 +753,6 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    fn unknown_type_arg(&mut self, sig: &Sig, missing: usize, given: Given<'a>) {
-        let name = sig.generics[missing].name;
-        let mut diagnostic = Diagnostic::error(
-            "type.unknown",
-            given.name,
-            format!("nothing in this call says what `{name}` is"),
-        );
-        diagnostic = diagnostic.note(if given.type_args.is_empty() && given.args.is_empty() {
-            format!(
-                "write it in `< >`, or give the result a type: `let x: … = {}(…)`",
-                sig.name
-            )
-        } else {
-            format!(
-                "a value with a type for `{name}` does, or a type for the result: `let x: … = …`"
-            )
-        });
-        self.report(diagnostic);
-    }
-
-    fn check_bounds(&mut self, sig: &Sig, type_args: &[TyId], given: Given<'a>) {
-        for (param, arg) in sig.generics.iter().zip(type_args) {
-            for (of, args) in &param.bounds {
-                let args = self.c.subst_all(args, type_args, None);
-                if self.c.implements(*arg, *of, &args, &self.env) {
-                    continue;
-                }
-                let shown = self.show(*arg);
-                let name = self.c.show_trait(*of, &args);
-                let diagnostic = Diagnostic::error(
-                    "generic.bound",
-                    given.name,
-                    format!(
-                        "`{}` needs a type with the trait `{name}` for `{}`, and `{shown}` doesn't have it",
-                        sig.name, param.name
-                    ),
-                );
-                let how = self
-                    .c
-                    .with_trait(diagnostic, *arg, *of, given.name, &self.env);
-                self.report(how);
-                return;
-            }
-        }
-    }
-
     fn default_for(
         &mut self,
         of: Defaults,
@@ -808,12 +771,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Makes sure that parts are evaluated in the order in which they are written, `order`, and not in the one in which they
     /// are needed.
-    fn keep_order(
-        &mut self,
-        values: &mut [Option<Expr>],
-        order: &[usize],
-        before: &mut Vec<Stmt>,
-    ) {
+    fn keep_order(&mut self, values: &mut [Option<Expr>], order: &[usize], before: &mut Vec<Stmt>) {
         let mut last = None;
         let mut in_order = true;
         for param in order {
@@ -875,65 +833,6 @@ pub(super) fn is_inert(e: &Expr) -> bool {
         | ExprKind::Variant(_, parts)
         | ExprKind::Struct(parts)
         | ExprKind::List(parts) => parts.iter().all(is_inert),
-        _ => false,
-    }
-}
-
-/// Whether an expression has no type of its own, or takes on another easily.
-pub(super) fn is_flexible(e: &ast::Expr) -> bool {
-    use ast::ExprKind as K;
-    match &e.kind {
-        K::Number(n) => n.unit.is_none() && matches!(n.value, ast::NumberValue::Int(_)),
-        K::None | K::Implied(_) => true,
-        K::Paren(a) | K::Unary(ast::UnaryOp::Neg, a) => is_flexible(a),
-        K::Binary(op, a, b) => {
-            use ast::BinaryOp as O;
-            matches!(op, O::Add | O::Sub | O::Mul | O::Div | O::Rem)
-                && is_int_arithmetic(a)
-                && is_int_arithmetic(b)
-        }
-        K::Member { object, .. } | K::Index(object, _) => is_chain_flexible(object),
-        K::Call(call) => is_chain_flexible(&call.callee),
-        K::List(items) | K::Tuple(items) => items.iter().all(is_flexible),
-        K::Map(entries) => entries
-            .iter()
-            .all(|(k, v)| is_flexible(k) && is_flexible(v)),
-        K::If(i) => i
-            .or_else
-            .as_ref()
-            .is_some_and(|e| is_block_flexible(e) && is_block_flexible(&i.then)),
-        K::Match(m) => m.arms.iter().all(|a| is_block_flexible(&a.body)),
-        K::Block(block) => is_block_flexible(block),
-        _ => false,
-    }
-}
-
-/// A whole number without a unit, or arithmetic made only of them.
-pub(super) fn is_int_arithmetic(e: &ast::Expr) -> bool {
-    match &e.kind {
-        ast::ExprKind::Number(_) => is_flexible(e),
-        ast::ExprKind::Paren(a) | ast::ExprKind::Unary(ast::UnaryOp::Neg, a) => {
-            is_int_arithmetic(a)
-        }
-        ast::ExprKind::Binary(..) => is_flexible(e),
-        _ => false,
-    }
-}
-
-/// `.a`, `.a.b`, `.a(x).b`
-fn is_chain_flexible(e: &ast::Expr) -> bool {
-    use ast::ExprKind as K;
-    match &e.kind {
-        K::Implied(_) => true,
-        K::Member { object, .. } | K::Index(object, _) => is_chain_flexible(object),
-        K::Call(call) => is_chain_flexible(&call.callee),
-        _ => false,
-    }
-}
-
-fn is_block_flexible(block: &ast::Block) -> bool {
-    match block.stmts.last().map(|s| &s.kind) {
-        Some(ast::StmtKind::Expr(e)) => is_flexible(e),
         _ => false,
     }
 }

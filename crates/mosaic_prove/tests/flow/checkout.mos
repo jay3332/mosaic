@@ -1,0 +1,56 @@
+struct Order { number: string }
+enum PayError { case declined case offline }
+enum Charged { case ok(Order) case error(PayError) }
+service payments {
+  async func charge(cents: int) -> Charged
+}
+enum Step {
+  case review
+  case paying
+  case failed(PayError)
+  case paid(Order)
+}
+component Checkout {
+  property cents: int
+  event done(order: Order)
+  consume payments
+  state step: Step = .review
+
+  async func pay() {
+    step = .paying
+    match await payments.charge(cents) {
+      case ok(order) { step = .paid(order) }
+      case error(e) { step = .failed(e) }
+    }
+  }
+
+  Column(max_width: 420px) {
+    match step {
+      case review {
+        "Your order"
+        Row {
+          Text("Total")
+          Text("$cents")
+        }
+        Button(on click => pay()) { "Pay" }
+      }
+      case paying => Row { "Talking to your bank" }
+      case failed(e) {
+        "It didn't work"
+        Button(on click => pay()) { "Try again" }
+      }
+      case paid(order) {
+        "Order ${order.number} is on its way."
+        Button(on click => done(order)) { "Done" }
+      }
+    }
+  }
+
+  spec {
+    given cents in 1..100000000
+    assert forall s in self.states { s is paid || s.reaches(.paid) }
+    assert forall t in self.transitions where t.calls(payments.charge) {
+      t.from is review || t.from is failed
+    }
+  }
+}

@@ -450,3 +450,40 @@ fn alignment_in_the_middle_goes_to_a_cell() {
     // There is no middle, so it is a little after it.
     assert_eq!(notes.letters[0].0, 9);
 }
+
+/// Programs start before they know what kind of terminal they are in.
+#[test]
+fn a_terminal_turns_out_to_be_another_one() {
+    let fonts = |(width, height, joins)| {
+        FontDb::cells(Cells {
+            width,
+            height,
+            joins,
+        })
+    };
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467} and others";
+    let show = |world: &mut World| {
+        let field = view(NodeKind::TextInput)
+            .p(PropId::Value, super::string(family))
+            .size(90.0, 20.0);
+        let some = [text(family), field, text("short").size(61.0, 33.0)];
+        world.add(column().color(BLUE).f(PropId::Gap, 9.0).with(some));
+    };
+    let usual = (8.0, 16.0, false);
+    for after in [(8.0, 16.0, true), (10.0, 20.0, false), (7.0, 15.0, true)] {
+        let mut world = World::with(fonts(usual), 240.0, 160.0);
+        show(&mut world);
+        let before = everything(&mut world);
+        *world.scene.fonts() = fonts(after);
+        world.scene.fonts_changed();
+        let notes = everything(&mut world);
+        let mut other = World::with(fonts(after), 240.0, 160.0);
+        show(&mut other);
+        let expected = everything(&mut other);
+        assert_ne!(before.letters, expected.letters);
+        assert_eq!(notes.letters, expected.letters);
+        assert_eq!(notes.boxes, expected.boxes);
+        let dump = |world: &World| world.scene.dump(world.scene.root());
+        assert_eq!(dump(&world), dump(&other));
+    }
+}

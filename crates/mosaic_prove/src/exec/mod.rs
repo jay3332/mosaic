@@ -10,6 +10,7 @@
 //! - Everything code does besides computing goes through [`Effects`].
 
 mod callable;
+mod cells;
 mod expr;
 mod intrinsics;
 mod loops;
@@ -17,6 +18,7 @@ mod ops;
 mod pattern;
 mod place;
 mod services;
+mod tasks;
 mod unknown;
 
 use std::collections::HashMap;
@@ -24,18 +26,20 @@ use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    CellId, CellKind, Code, Expr, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId,
+    CellId, Code, Func, FuncBody, FuncId, Local, LocalId, Program, ServiceId,
     ThemeId, Ty, TyId,
 };
 use mosaic_solver::{Formula, Term};
 
+pub(crate) use tasks::Cut;
+pub use tasks::{Moment, Started, Waits};
 pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
 use crate::boxes::Geometry;
-use crate::math::{Range, is_false, is_larger_than};
+use crate::math::{is_false, is_larger_than};
 use crate::scene::Scene;
-use crate::scope::{Instance, Scope};
+use crate::scope::Scope;
 use crate::spec::{Judging, MoreFacts};
 use crate::text::Texts;
 use crate::value::Value;
@@ -85,11 +89,19 @@ pub trait Effects {
         m.any("the result of a service", ret)
     }
     /// `await`: something else may happen before the code goes on. `value` is what the call gives, if the machine ran it.
-    fn wait(&self, m: &mut Machine<'_>, value: Value, ret: TyId) -> Value {
+    fn wait(&self, m: &mut Machine<'_>, waits: Waits, value: Value, ret: TyId) -> Value {
         value
     }
-    /// `spawn`: the call runs by itself.
-    fn spawn(&self, m: &mut Machine<'_>, call: &Expr, frame: &mut Frame) {}
+    /// An async function runs by itself. Only asked if the machine follows tasks.
+    fn start(&self, m: &mut Machine<'_>, started: Started) {}
+    /// A function goes to where it can be called at any time from now on. The machine has forgotten what it can change already.
+    fn escapes(&self, m: &mut Machine<'_>, func: FuncId, scope: Option<&Scope>) {}
+    /// The code that runs lies in the past: the state graph wants to see how it goes on after waiting.
+    fn is_past(&self) -> bool {
+        false
+    }
+    /// Code of the past has waited, and everything may be different now.
+    fn time_passes(&self, m: &mut Machine<'_>) {}
     /// `reload()` of an async cell.
     fn reload(&self, m: &mut Machine<'_>, scope: &Scope, cell: CellId) {}
     /// Something else that isn't modelled, such as a function from another language.
@@ -238,6 +250,20 @@ pub struct Machine<'p> {
     pub(crate) positions: Vec<Term>,
     /// Cells whose value isn't up to whoever uses the component, but to what happened since it appeared.
     pub(crate) changing: Vec<(Scope, CellId)>,
+    /// Code that waits is taken apart, for the state graph. Otherwise waiting is only a call that gives anything.
+    pub(crate) follows: bool,
+    /// Ways through the task that runs which ended where it waits.
+    pub(crate) cuts: Vec<Cut>,
+    /// How often the present began. See [`Machine::arrive`].
+    pub(crate) arrivals: u32,
+    /// How often code did something that the state graph keeps a record of.
+    pub(crate) acts: u32,
+    /// The functions of the task that run, with where they were called.
+    calls: Vec<(FuncId, Span)>,
+    /// The call that comes next is awaited.
+    is_awaited: bool,
+    /// What the call that was made last has to wait for.
+    waits: Option<Waits>,
 }
 
 impl<'p> Machine<'p> {
@@ -271,6 +297,13 @@ impl<'p> Machine<'p> {
             lists: Vec::new(),
             positions: Vec::new(),
             changing: Vec::new(),
+            follows: false,
+            cuts: Vec::new(),
+            arrivals: 0,
+            acts: 0,
+            calls: Vec::new(),
+            is_awaited: false,
+            waits: None,
         }
     }
 
@@ -404,6 +437,9 @@ impl<'p> Machine<'p> {
         }
         self.running.push((id, self.path.clone()));
         let at = self.g.cx.at;
+        self.calls.push((id, at));
+        let cuts = self.cuts.len();
+        let arrivals = self.arrivals;
         let mut frame = Frame::new(&func.locals, scope.cloned());
         for (slot, value) in frame
             .locals
@@ -415,7 +451,9 @@ impl<'p> Machine<'p> {
         let value = self.expr(body, &mut frame);
         // The ways out exclude each other. The end of the body is one of them if it is reached.
         let mut result = (!is_false(&self.path)).then(|| (value, self.state(&frame)));
+        let mut goes_on = self.path.clone();
         for (when, early, state) in std::mem::take(&mut frame.returned) {
+            goes_on = goes_on | &when;
             result = Some(match result {
                 None => (early, state),
                 Some((value, other)) => (
@@ -425,7 +463,11 @@ impl<'p> Machine<'p> {
             });
         }
         self.g.cx.at = at;
+        self.calls.pop();
         self.path = self.running.pop().expect("pushed above").1;
+        if self.was_cut(cuts) || self.arrivals != arrivals {
+            self.path = goes_on;
+        }
         let Some((value, state)) = result else {
             return (Value::Void, None);
         };
@@ -456,10 +498,12 @@ impl<'p> Machine<'p> {
     /// Calls a function value.
     pub fn call_value(&mut self, callee: &Value, args: Vec<Value>, ret: TyId) -> Value {
         use crate::value::{Fragment, Function};
+        let is_awaited = std::mem::take(&mut self.is_awaited);
         match self.settle(callee) {
             Value::Func(func) => match &*func {
                 Function::Closure(id, captures, scope) => {
-                    self.call_with(*id, captures, args, scope.as_ref()).0
+                    self.call_or_start(*id, captures, args, scope.as_ref(), is_awaited)
+                        .0
                 }
                 Function::Block(block, scope) => {
                     Value::View(Rc::new(Fragment::Block(*block, scope.clone(), args)))
@@ -473,6 +517,10 @@ impl<'p> Machine<'p> {
                         return Value::View(Rc::new(Fragment::Unknown(path.clone())));
                     }
                     self.services_change();
+                    self.waits = Some(Waits::Service);
+                    for arg in &args {
+                        self.may_call(arg, 0);
+                    }
                     let effects = self.effects.clone();
                     effects.other(self, path);
                     let what = "what a function from outside gives";
@@ -484,8 +532,17 @@ impl<'p> Machine<'p> {
             },
             Value::Either(both) => self.either(
                 &both.when,
-                |m| m.call_value(&both.then, args.clone(), ret),
-                |m| m.call_value(&both.otherwise, args.clone(), ret),
+                |m| {
+                    m.is_awaited = is_awaited;
+                    m.call_value(&both.then, args.clone(), ret)
+                },
+                |m| {
+                    let waits = m.waits;
+                    m.is_awaited = is_awaited;
+                    let value = m.call_value(&both.otherwise, args.clone(), ret);
+                    m.waits = m.waits.or(waits);
+                    value
+                },
             ),
             _ => {
                 // The value of code that isn't reached is one of these too.
@@ -512,213 +569,28 @@ impl<'p> Machine<'p> {
         }
         let path = self.path.clone();
         let cells = self.cells.clone();
+        let cuts = self.cuts.len();
+        let arrivals = self.arrivals;
         self.path = path.clone() & when;
         let a = then(self);
+        if self.arrivals != arrivals {
+            // The present began on this way, so it is the one that was taken.
+            return a;
+        }
         let after = std::mem::replace(&mut self.cells, cells);
-        self.path = path.clone() & !when;
+        let left = std::mem::replace(&mut self.path, path.clone() & !when);
         let b = otherwise(self);
+        if self.arrivals != arrivals {
+            return b;
+        }
         let other = self.cells.clone();
         self.cells = self.join_cells(when, &after, &other);
-        self.path = path;
+        self.path = if self.was_cut(cuts) {
+            left | &self.path
+        } else {
+            path
+        };
         self.join(when, a, b)
-    }
-
-    fn join_cells(&mut self, when: &Formula, a: &Cells, b: &Cells) -> Cells {
-        if Rc::ptr_eq(a, b) {
-            return a.clone();
-        }
-        let mut all = HashMap::new();
-        let mut keys: Vec<_> = a.keys().chain(b.keys()).copied().collect();
-        keys.sort();
-        keys.dedup();
-        for key in keys {
-            let (scope, _) = a.get(&key).or(b.get(&key)).expect("from one of them");
-            let scope = scope.clone();
-            let mut value = |cells: &Cells| match cells.get(&key) {
-                Some((_, value)) => value.clone(),
-                None => self.start_of(&scope, key.1),
-            };
-            let (x, y) = (value(a), value(b));
-            let joined = self.join(when, x, y);
-            all.insert(key, (scope, joined));
-        }
-        Rc::new(all)
-    }
-
-    /// The value of a cell before the code that runs changed it.
-    fn start_of(&mut self, scope: &Scope, cell: CellId) -> Value {
-        let cells = std::mem::take(&mut self.cells);
-        let value = self.with_first_services(|m| m.cell(scope, cell));
-        self.cells = cells;
-        value
-    }
-
-    /// The value of a cell now.
-    pub fn cell(&mut self, scope: &Scope, id: CellId) -> Value {
-        let comp = &self.program.comps[scope.instance().comp];
-        let cell = &comp.cells[id];
-        let home = scope.home(cell.block);
-        if let Some((_, value)) = self.cells.get(&(home.id(), id)) {
-            return value.clone();
-        }
-        if let CellKind::Service(service, index) = cell.kind {
-            return self.service_cell(service, index);
-        }
-        // While code has changed cells, what is computed from them isn't what it was.
-        let changed = (!self.cells.is_empty() || self.have_services_changed())
-            && matches!(cell.kind, CellKind::Computed(_) | CellKind::Let(_));
-        if !changed {
-            let known = home.0.values.borrow().get(&id).cloned();
-            if let Some((value, issues)) = known {
-                self.raise(&issues);
-                return value;
-            }
-        }
-        let (value, issues) = self.isolated(|m| m.start_value(&home, id));
-        self.raise(&issues);
-        if !changed {
-            home.0
-                .values
-                .borrow_mut()
-                .insert(id, (value.clone(), Rc::new(issues)));
-        }
-        value
-    }
-
-    fn start_value(&mut self, home: &Scope, id: CellId) -> Value {
-        let instance = home.instance().clone();
-        let cell = &self.program.comps[instance.comp].cells[id];
-        match &cell.kind {
-            CellKind::Computed(code) | CellKind::Let(code) => self.code(code, Some(home)),
-            CellKind::Context(context) => {
-                if let Some(value) = instance.around.contexts.get(context) {
-                    return value.clone();
-                }
-                let context = &self.program.contexts[*context];
-                self.outside_value(context.name.as_str(), context.ty)
-            }
-            CellKind::SelfWidth => Value::Num(self.instance_size(&instance, true)),
-            CellKind::SelfHeight => Value::Num(self.instance_size(&instance, false)),
-            CellKind::Environment(name) => self.environment_cell(*name, cell.ty),
-            CellKind::Service(service, index) => self.service_cell(*service, *index),
-            CellKind::State(_) | CellKind::Async { .. } | CellKind::LastValue(_) => {
-                self.changing.push((home.clone(), id));
-                self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
-            }
-            CellKind::Prop | CellKind::Item | CellKind::Bound | CellKind::SlotParam => {
-                self.outside_value(&instance.name(cell.name.as_str()), cell.ty)
-            }
-        }
-    }
-
-    /// Width or height of the root of an instance.
-    pub fn instance_size(&mut self, instance: &Rc<Instance>, sideways: bool) -> Term {
-        let slot = &instance.size[usize::from(!sideways)];
-        if let Some(known) = slot.get() {
-            return known.clone();
-        }
-        let name = instance.size_name(sideways);
-        let size = match &self.origin {
-            Origin::Example(leaves) => match leaves.get(&name) {
-                Some(Leaf::Number(size)) => size.clone().into(),
-                _ => Term::zero(),
-            },
-            Origin::Unknown => self.g.cx.real(&name, Range::from(0)),
-        };
-        slot.set(size.clone()).expect("not known yet");
-        self.size_later(instance, sideways, size.clone());
-        size
-    }
-
-    /// A fact about the window or the settings of the person who uses it.
-    pub fn environment_cell(&mut self, name: Symbol, ty: TyId) -> Value {
-        if let Some(value) = self.environment.cells.get(&name) {
-            return value.clone();
-        }
-        let value = match name.as_str() {
-            "window.width" => Value::Num(self.g.window.0.clone()),
-            "window.height" => Value::Num(self.g.window.1.clone()),
-            "dark" => Value::Bool(self.find_dark(ty)),
-            other => self.outside_value(other, ty),
-        };
-        self.environment.cells.insert(name, value.clone());
-        value
-    }
-
-    /// The themes that may be in use.
-    pub fn themes(&mut self) -> Rc<Vec<(Formula, ThemeId)>> {
-        if self.environment.themes.is_empty() {
-            let mut all: Vec<ThemeId> = match &self.program.app {
-                Some(app) => vec![app.theme, app.dark_theme],
-                None => {
-                    let all = self.program.themes.iter_enumerated();
-                    all.map(|(id, _)| id).collect()
-                }
-            };
-            all.dedup();
-            let mut left = Formula::TRUE;
-            let mut themes = Vec::new();
-            for theme in all.iter().skip(1) {
-                let name = self.program.themes[*theme].name;
-                let bool = mosaic_ir::TypeTable::BOOL;
-                let value = self.outside_value(&format!("theme {name}"), bool);
-                let this = self.truth(&value);
-                themes.push((left.clone() & &this, *theme));
-                left = left & !this;
-            }
-            themes.extend(all.first().map(|theme| (left, *theme)));
-            self.environment.themes = Rc::new(themes);
-        }
-        self.environment.themes.clone()
-    }
-
-    /// `dark` is the token `look.dark` of the theme in use.
-    fn find_dark(&mut self, ty: TyId) -> Formula {
-        let tokens = self.program.tokens.iter_enumerated();
-        let token = tokens.into_iter().find(|(_, t)| t.name == "look.dark");
-        let value = match token.map(|(id, _)| id) {
-            Some(id) => self.token(id),
-            None => self.outside_value("dark", ty),
-        };
-        self.truth(&value)
-    }
-
-    /// Whether the dark theme is in use.
-    pub fn dark(&mut self) -> Formula {
-        let value = self.environment_cell(Symbol::new("dark"), mosaic_ir::TypeTable::BOOL);
-        self.truth(&value)
-    }
-
-    /// Sets a cell.
-    pub fn write_cell(&mut self, scope: &Scope, id: CellId, value: Value) {
-        let comp = &self.program.comps[scope.instance().comp];
-        let home = scope.home(comp.cells[id].block);
-        if comp.implements.is_some() {
-            self.services_change();
-        }
-        let effects = self.effects.clone();
-        effects.write(self, &home, id, &value);
-        self.write_cell_quietly(&home, id, value);
-    }
-
-    fn write_cell_quietly(&mut self, scope: &Scope, id: CellId, value: Value) {
-        let comp = &self.program.comps[scope.instance().comp];
-        let home = scope.home(comp.cells[id].block);
-        self.touched.push((home.clone(), id));
-        Rc::make_mut(&mut self.cells).insert((home.id(), id), (home, value));
-    }
-
-    /// Cells that code has changed since the start, with their values now.
-    pub fn written(&self) -> impl Iterator<Item = (&Scope, CellId, &Value)> {
-        self.cells
-            .iter()
-            .map(|((_, cell), (scope, value))| (scope, *cell, value))
-    }
-
-    /// Forgets what code has changed.
-    pub fn forget_written(&mut self) {
-        self.cells = Rc::default();
-        self.services.start_again();
     }
 
     /// A module-level constant.
@@ -783,7 +655,7 @@ impl<'p> Machine<'p> {
     /// Says how many steps the solver may take for one statement.
     pub fn limit_solver(&mut self, steps: u64) {
         self.limits.solver[0] = steps;
-        self.g.cx.solver.set_step_limit(steps);
+        self.g.cx.limit(steps);
     }
 
     /// Starts counting steps again.
@@ -834,6 +706,14 @@ impl Frame {
             types: locals.iter().map(|local| local.ty).collect(),
             scope,
             ..Self::default()
+        }
+    }
+
+    /// What happened so far lies in the past, also how the function or a round of a loop could have ended.
+    fn begin_here(&mut self) {
+        self.returned.clear();
+        for around in &mut self.loops {
+            *around = Loop::default();
         }
     }
 

@@ -322,6 +322,25 @@ fn drawings_have_a_size_like_others() {
     assert_eq!(opacity(&world), Value::F32(0.5));
 }
 
+/// Such a view has no size that is right. That may not keep the program from doing anything else.
+#[test]
+fn a_view_that_is_wide_while_it_is_narrow() {
+    let mut world = World::new(200.0, 100.0);
+    let narrow = Cond::SelfWidth(0.0, 60.0);
+    let wide = block(50.0, 10.0, RED).when(narrow, &[(PropId::Width, super::px(100.0))]);
+    let node = world.add(wide.watch().with([view(NodeKind::Custom)]));
+    let other = world.add(block(5.0, 5.0, RED).slot(PropId::Width, 0));
+    for n in 0..5 {
+        world.set(other, 0, super::px(10.0 + n as f32));
+        world.host.arranged = 0;
+        world.frame();
+        assert!(world.host.arranged < 50, "{} times", world.host.arranged);
+        assert_eq!(world.at(other)[2], 10.0 + n as f32);
+    }
+    world.scene.remove(node);
+    assert_eq!(world.check().next, None);
+}
+
 /// A condition about the size of a component holds or not by its size in the new place.
 #[test]
 fn a_component_that_moves_knows_its_size() {
@@ -409,6 +428,42 @@ fn drawings_have_the_letters_of_new_fonts() {
         world.check();
         assert!(super::difference(&before, &world.pixels).is_some());
     }
+}
+
+/// Fonts and families have numbers in the order in which they are used.
+#[test]
+fn other_fonts_with_the_same_numbers() {
+    let show = |world: &mut World| {
+        let font = crate::Font {
+            family: "mono".into(),
+            ..crate::Font::default()
+        };
+        let mono = text("in columns").p(PropId::Font, Value::Font(Rc::new(font)));
+        world.add(column().with([text("Some words"), mono, field("typed")]));
+        world.check();
+    };
+    let mut world = World::new(200.0, 100.0);
+    show(&mut world);
+    let others = || {
+        let mut others = FontDb::new();
+        let family = others.family("JetBrains Mono");
+        others.add_bundled();
+        // What was used second before is used first, and the other way round.
+        others.set_generic(mosaic_text::Generic::System, "JetBrains Mono");
+        others.set_generic(mosaic_text::Generic::Mono, "Inter");
+        others.find(&mosaic_text::TextStyle {
+            family,
+            ..Default::default()
+        });
+        others
+    };
+    let mut expected = World::with(others(), 200.0, 100.0);
+    show(&mut expected);
+    *world.scene.fonts() = others();
+    world.scene.fonts_changed();
+    world.check();
+    let difference = super::difference(&world.pixels, &expected.pixels);
+    assert!(difference.is_none(), "{difference:?}");
 }
 
 /// Assistive technology hears where letters are, and what is selected of them.
@@ -615,4 +670,135 @@ fn the_view_goes_in_the_middle_of_input() {
             assert!(how > 1 || went || world.scene.is_at_rest(), "{when:?} {how}");
         }
     }
+}
+
+// Layers that close while something else changes.
+
+fn hint(world: &mut World, inside: Spec) -> (NodeId, NodeId) {
+    let hint = view(NodeKind::Layer)
+        .p(PropId::HoverOnly, Value::Bool(true))
+        .slot(PropId::Exit, 0)
+        .with([inside]);
+    let node = world.add(block(50.0, 20.0, RED).with([hint]));
+    let hint = world.child(node, 0);
+    world.set(hint, 0, fade(300.0));
+    world.check();
+    (hint, world.child(hint, 0))
+}
+
+/// Goes on until nothing moves.
+fn rest(world: &mut World) {
+    for _ in 0..200 {
+        world.now += 100.0;
+        if world.check().next.is_none() {
+            return;
+        }
+    }
+    panic!("it never comes to rest");
+}
+
+#[test]
+fn a_view_removed_from_a_layer_that_closes_is_gone() {
+    let mut world = World::new(200.0, 100.0);
+    let inside = block(30.0, 30.0, BLUE).p(PropId::Exit, fade(5000.0));
+    let (_, child) = hint(&mut world, inside);
+    world.point_at(10.0, 10.0);
+    rest(&mut world);
+    let count = world.scene.node_count();
+    world.scene.remove(child);
+    world.check();
+    world.point_at(150.0, 90.0);
+    rest(&mut world);
+    assert_eq!(world.scene.node_count(), count - 1);
+    assert!(world.scene.nodes.find_any(child).is_none());
+}
+
+#[test]
+fn a_layer_that_forgets_how_it_closes_comes_back_whole() {
+    let mut world = World::new(200.0, 100.0);
+    let (layer, _) = hint(&mut world, block(30.0, 30.0, BLUE));
+    world.point_at(10.0, 10.0);
+    rest(&mut world);
+    let open = world.whole();
+    world.point_at(150.0, 90.0);
+    world.check();
+    world.now += 150.0;
+    world.check();
+    world.set(layer, 0, Value::Unset);
+    world.point_at(10.0, 10.0);
+    rest(&mut world);
+    assert_eq!(super::difference(&open, &world.pixels), None);
+    assert!(world.scene.kept_motions().is_empty());
+}
+
+// Painting only a part.
+
+/// Letters are painted where they are, not where their lines are.
+#[test]
+fn letters_that_are_higher_than_their_lines() {
+    let mut world = World::new(200.0, 100.0);
+    let words = text("A\nB\nC\nD\nE\nF").font(30.0, 1.0, 400);
+    let words = words.color(0xff).f(PropId::PadTop, 40.0);
+    world.add(words);
+    let small = block(200.0, 0.0, RED).slot(PropId::Height, 0);
+    let bar = view(NodeKind::Layer).with([small]);
+    let bar = world.add(bar);
+    let small = world.child(bar, 0);
+    for height in 0..60 {
+        world.set(small, 0, super::px(height as f32));
+        world.check();
+    }
+    for height in (0..60).rev() {
+        world.set(small, 0, super::px(height as f32));
+        world.check();
+    }
+}
+
+/// The color of what is selected follows from that of the ring, which nothing else of a text has.
+#[test]
+fn what_is_selected_has_the_color_of_a_new_theme() {
+    let mut world = World::new(200.0, 100.0);
+    world.scene.set_theme(vec![Value::Color(0x0000_ffff)], false);
+    let words = text("some words").p(PropId::Selectable, Value::Bool(true));
+    let node = world.add(column().token(PropId::FocusRing, 0).with([words]));
+    world.check();
+    world.scene.select(world.child(node, 0), 0, 6);
+    world.check();
+    let before = world.pixels.clone();
+    world.scene.set_theme(vec![Value::Color(0xff00_00ff)], true);
+    world.check();
+    assert!(super::difference(&before, &world.pixels).is_some());
+}
+
+/// A blur stays as wide as it is while the view that has it is stretched from the box of another one.
+#[test]
+fn shadows_of_what_is_stretched() {
+    let mut world = World::new(300.0, 300.0);
+    world.allowed = 1;
+    let shadow = crate::ShadowLayer {
+        x: 0.0,
+        y: 0.0,
+        blur: 30.0,
+        spread: 0.0,
+        color: 0xff,
+        inset: false,
+    };
+    let motion = Motion::Curve {
+        duration: 400.0,
+        points: [0.0, 0.0, 1.0, 1.0],
+        delay: 0.0,
+    };
+    let part = |width, height| {
+        let part = block(width, height, BLUE).p(PropId::Shared, string("part"));
+        part.p(PropId::Shadow, Value::Shadow([shadow].into()))
+            .p(PropId::Animate, Value::Motion(Rc::new(motion)))
+    };
+    let old = world.add(column().pad(60.0).with([part(150.0, 10.0)]));
+    world.check();
+    world.scene.remove(old);
+    world.add(column().pad(60.0).with([part(10.0, 150.0)]));
+    for _ in 0..30 {
+        world.check();
+    }
+    rest(&mut world);
 }

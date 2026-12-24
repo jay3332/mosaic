@@ -96,11 +96,7 @@ fn problems_of_whole_files_show_no_line() {
     let mut sources = SourceMap::new();
     let file = sources.add("src/App.mos", "const a = 1\n");
     let start = Span::new(file, 0, 0);
-    let d = Diagnostic::error(
-        "module.name",
-        start,
-        "`App` can't be the name of a module",
-    );
+    let d = Diagnostic::error("module.name", start, "`App` can't be the name of a module");
     assert_eq!(
         text(&sources, &d, PLAIN),
         "error[module.name]: `App` can't be the name of a module\n --> src/App.mos:1:1\n"
@@ -179,8 +175,7 @@ fn a_hundred_thousand_columns() {
     let line = "a + ".repeat(25_000);
     let file = sources.add("a.mos", line.as_str());
     let span = Span::new(file, 50_000, 50_001);
-    let d =
-        Diagnostic::error("x.y", span, "m").fix(FixStatus::Certain, "write `b`", span, "b");
+    let d = Diagnostic::error("x.y", span, "m").fix(FixStatus::Certain, "write `b`", span, "b");
     let style = Style {
         color: false,
         width: Some(60),
