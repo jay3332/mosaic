@@ -72,12 +72,15 @@ export extern c "./shapes.h" link "shapes" {
   /// Names that Mosaic has something else for.
   func match_(type: int, in_: int, for_: int, arg4: int) = "match"
 
+  // What can't cross.
   func shape_move(it: Shape, by: point)
   func shape_center(it: Shape) -> point
+
   func shape_inline(a: int) -> int
 }
 
 // Left out:
+// - is another name for a function: `SHAPES_DEFAULT`
 // - gives a handle that may belong to somebody else, and would be closed twice: `shape_child`
 // - gives a text that the caller has to free: `shape_text`
 // - takes any number of arguments: `shape_printf`

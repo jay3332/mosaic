@@ -476,9 +476,13 @@ fn number<'a>(text: &str, sizes: Sizes) -> Option<Value<'a>> {
     if base == 16 {
         return hex_float(digits);
     }
+    // Nothing in Mosaic is as exact as a `long double`.
+    if lower.ends_with('l') {
+        return None;
+    }
     let (digits, is_32) = match lower.strip_suffix('f') {
         Some(digits) => (digits, true),
-        None => (lower.trim_end_matches('l'), false),
+        None => (lower.as_str(), false),
     };
     if is_32 {
         digits
@@ -492,8 +496,8 @@ fn number<'a>(text: &str, sizes: Sizes) -> Option<Value<'a>> {
 
 /// `1.8p-3`, behind `0x`.
 fn hex_float<'a>(digits: &str) -> Option<Value<'a>> {
-    let (digits, power) = digits.trim_end_matches(['l', 'f']).split_once('p')?;
-    let power: i32 = power.trim_end_matches(['l', 'f']).parse().ok()?;
+    let (digits, power) = digits.split_once('p')?;
+    let power: i32 = power.strip_suffix('f').unwrap_or(power).parse().ok()?;
     let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
     let value = u64::from_str_radix(&format!("{whole}{fraction}"), 16).ok()?;
     let shift = power - 4 * i32::try_from(fraction.len()).ok()?;

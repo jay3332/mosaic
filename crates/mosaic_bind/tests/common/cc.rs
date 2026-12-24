@@ -40,17 +40,21 @@ pub fn compilers() -> Vec<&'static str> {
     ["gcc", "clang"].into_iter().filter(is_there).collect()
 }
 
-/// Says what is wrong with the declarations of a header, for one of the [`compilers`].
-pub fn problems(library: &Library, compiler: &str, folder: &Path) -> Option<String> {
+/// Says what is wrong with the declarations of a header, for one of the [`compilers`]. `more` are arguments for it.
+pub fn problems(
+    library: &Library,
+    compiler: &str,
+    folder: &Path,
+    more: &[String],
+) -> Option<String> {
     let mut child = Command::new(compiler)
         .args([
             "-std=gnu11",
             "-fsyntax-only",
             "-Wno-deprecated-declarations",
-            "-x",
-            "c",
-            "-",
         ])
+        .args(more)
+        .args(["-x", "c", "-"])
         .current_dir(folder)
         .stdin(Stdio::piped())
         .stderr(Stdio::piped())
@@ -72,7 +76,13 @@ pub fn problems(library: &Library, compiler: &str, folder: &Path) -> Option<Stri
 /// `None` if the library can't be linked. The program has a function for each declaration: `m_name` calls a function,
 /// `c_NAME` gives a constant, and `close_Name` closes a handle, each with the types that the compiler of Mosaic uses. Only
 /// what the program uses has to be in the library: headers declare more than some are built with.
-pub fn run(library: &Library, program: &str, compiler: &str, name: &str) -> Option<String> {
+pub fn run(
+    library: &Library,
+    program: &str,
+    compiler: &str,
+    headers: &Path,
+    name: &str,
+) -> Option<String> {
     let folder = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-{compiler}"));
     _ = std::fs::remove_dir_all(&folder);
     std::fs::create_dir_all(&folder).unwrap();
@@ -90,6 +100,8 @@ pub fn run(library: &Library, program: &str, compiler: &str, name: &str) -> Opti
         Command::new(compiler)
             .args(["-std=gnu11", "-g", "-Wno-deprecated-declarations"])
             .args(sanitize)
+            .arg("-iquote")
+            .arg(headers)
             .arg(&source)
             .arg("-o")
             .arg(&binary)

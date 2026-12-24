@@ -4,7 +4,7 @@ mod common;
 
 use std::path::Path;
 
-use common::{args, cc, golden, path, sound};
+use common::{args, cc, golden, path, sound, used_by};
 use mosaic_bind::{Args, Bound, Problem};
 
 fn bind(line: &str) -> Result<Bound, Problem> {
@@ -15,8 +15,13 @@ fn bind(line: &str) -> Result<Bound, Problem> {
 
 /// Each compiler has to accept what is declared.
 fn compiles(bound: &Bound) {
+    compiles_with(bound, &[]);
+}
+
+/// The same with arguments for the compiler: the folders of the headers, which `include` in `mosaic.toml` gives.
+fn compiles_with(bound: &Bound, more: &[String]) {
     for compiler in cc::compilers() {
-        if let Some(said) = cc::problems(&bound.library, compiler, &path("c")) {
+        if let Some(said) = cc::problems(&bound.library, compiler, &path("c"), more) {
             panic!("{}: {compiler} says\n{said}", bound.module);
         }
     }
@@ -86,22 +91,57 @@ fn zlib() {
     compiles(&bound);
 }
 
-/// Everything in the headers that are there. Nothing about them is known, except for what is always true.
+/// A program in Mosaic that uses what comes from the header of SQLite.
+#[test]
+fn used() {
+    match bind("sqlite3.h --link sqlite3") {
+        Ok(bound) => {
+            let file = "c/run/people.mos";
+            let program = std::fs::read_to_string(path(file)).unwrap();
+            let program = program.replace("\r\n", "\n");
+            golden(file, &mosaic_syntax::format(&program).unwrap());
+            used_by(&bound, "people", &program);
+        }
+        Err(problem) if problem.message.contains("isn't there") => eprintln!("not tested"),
+        Err(problem) => panic!("{problem}"),
+    }
+}
+
+/// Everything in the headers that are there. Nothing about them is known, except for what is always true. All of them take
+/// minutes, so this takes a few. `MOSAIC_BIND_HEADER` asks for others: `all`, or a part of a name.
 #[test]
 fn whole_headers() {
-    for line in [
+    const USUAL: &[&str] = &[
         "zlib.h",
         "sqlite3.h",
-        "curl/curl.h",
-        "SDL2/SDL.h --include /usr/include/SDL2",
-        "lua5.4/lua.h",
+        "curl/",
+        "SDL2/",
+        "lua5.4/",
         "math.h",
         "png.h",
-    ] {
+    ];
+    let only = std::env::var("MOSAIC_BIND_HEADER").ok();
+    let is_wanted = |line: &&str| match only.as_deref() {
+        None => USUAL.iter().any(|name| line.starts_with(name)),
+        Some(only) => only == "all" || line.contains(only),
+    };
+    // One is made of macros that take another type than the function of the same name, and one doesn't work without
+    // `stdio.h` before it.
+    let is_library =
+        |line: &&str| !line.starts_with("stdatomic.h") && !line.starts_with("jpeglib.h");
+    let lines = include_str!("c/headers.txt").lines();
+    for line in lines.filter(is_wanted).filter(is_library) {
         match bind(line) {
             Ok(bound) => {
                 sound(&bound);
-                compiles(&bound);
+                let words: Vec<&str> = line.split_whitespace().collect();
+                let more = words.windows(2).filter_map(|pair| match pair[0] {
+                    "--include" => Some(format!("-I{}", pair[1])),
+                    // A header of one's own would do this.
+                    "--define" => Some(format!("-D{}", pair[1])),
+                    _ => None,
+                });
+                compiles_with(&bound, &more.collect::<Vec<_>>());
             }
             Err(problem) if problem.message.contains("isn't there") => {
                 eprintln!("{line}: not tested")
@@ -114,7 +154,7 @@ fn whole_headers() {
 /// Programs that do with real libraries what one in Mosaic would do. The first line has the options.
 #[test]
 fn runs() {
-    for name in ["sqlite3", "zlib"] {
+    for name in ["sqlite3", "zlib", "curl", "lua", "sdl"] {
         let program = std::fs::read_to_string(path(&format!("c/run/{name}.c"))).unwrap();
         let line = program
             .lines()
@@ -129,7 +169,7 @@ fn runs() {
             Err(problem) => panic!("{name}: {problem}"),
         };
         for compiler in cc::compilers() {
-            if let Some(printed) = cc::run(&bound.library, &program, compiler, name) {
+            if let Some(printed) = cc::run(&bound.library, &program, compiler, &path("c"), name) {
                 assert_eq!(printed, "", "{name}: {compiler}");
             }
         }
@@ -165,7 +205,7 @@ fn mistakes() {
 
 /// Names that nobody has are said, with the ones that are near.
 #[test]
-fn unknown_names() {
+fn warnings() {
     let bound = bind("./shapes.h --only shape_fre,shape_new").unwrap();
     let shown: Vec<String> = bound.warnings.iter().map(ToString::to_string).collect();
     assert_eq!(
@@ -174,5 +214,13 @@ fn unknown_names() {
     );
     // What closes the handle comes along.
     assert!(bound.text.contains("func shape_free("), "{}", bound.text);
+    let bound = bind("./shapes.h --define NDEBUG=1").unwrap();
+    let shown: Vec<String> = bound.warnings.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        shown,
+        [
+            "nothing defines `NDEBUG` when the program is compiled\n  Write a header of your own that defines it and then includes this one, and take that."
+        ]
+    );
     assert!(Path::new(&path("c/shapes.h")).is_file());
 }

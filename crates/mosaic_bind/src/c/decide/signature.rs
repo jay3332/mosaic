@@ -16,8 +16,8 @@ const COUNTS: &[&str] = &[
 
 /// Names of parameters for memory that isn't a text.
 const DATA: &[&str] = &[
-    "data", "buf", "buffer", "blob", "bytes", "mem", "memory", "src", "source", "input", "in",
-    "payload",
+    "data", "buf", "buff", "buffer", "blob", "bytes", "mem", "memory", "src", "source", "input",
+    "in", "payload",
 ];
 
 /// Names of parameters that say where a file is.
@@ -35,6 +35,26 @@ const PATHS: &[&str] = &[
 const MANY: &[&str] = &[
     "v", "array", "arr", "list", "vec", "vector", "matrix", "mat", "data", "buf", "buffer", "mem",
     "dst", "dest", "src", "out_data",
+];
+
+/// Names of parameters that look like more than one value, and are for one.
+const NOT_PLURAL: &[&str] = &[
+    "flags", "pos", "bytes", "args", "seconds", "secs", "minutes", "hours", "days", "millis",
+    "status",
+];
+
+/// Words in the names of functions that need the same place again and again.
+const KEEPING: &[&str] = &[
+    "lock",
+    "unlock",
+    "trylock",
+    "atomic",
+    "once",
+    "swap",
+    "increment",
+    "decrement",
+    "inc",
+    "dec",
 ];
 
 const FUNCTION: &str = "takes a function, which can't be given to C";
@@ -90,6 +110,7 @@ impl<'h> Decide<'h> {
             return self.variadic(known, params);
         }
         let result = self.result(known, &mut unsure)?;
+        unsure.doubts.extend(self.ends_if(known));
         if sig.is_unsaid {
             unsure.doubts.push(Doubt::new(
                 "Does it take nothing?",
@@ -147,7 +168,7 @@ impl<'h> Decide<'h> {
             } else {
                 names.name(&name)
             };
-            let is_path = matches!(&ty, Type::String) && PATHS.contains(&name.as_str());
+            let is_path = is_text && PATHS.contains(&name.as_str());
             if is_path && !needs.iter().any(|service| service == "files") {
                 needs.push("files".to_owned());
             }
@@ -182,7 +203,7 @@ impl<'h> Decide<'h> {
             result,
             effect,
         });
-        let docs = if known.is_shared {
+        let docs = if known.is_shared || !self.section(known).is_empty() {
             String::new()
         } else {
             self.func_docs(known)
@@ -240,7 +261,8 @@ impl<'h> Decide<'h> {
         if let Some(name) = self.handle(ty) {
             self.ends(known, ty, &mut unsure.doubts)?;
             let is_optional = can_be_none == Some(true) && known.func.sig.params.len() > 1
-                || self.begins_with_none(known, ty);
+                || self.begins_with_none(known, i);
+            unsure.doubts.extend(self.keeps(known, i));
             let ty = Type::Named(name);
             return one(if is_optional { ty.optional() } else { ty });
         }
@@ -257,6 +279,37 @@ impl<'h> Decide<'h> {
             }
             other => other,
         }
+    }
+
+    /// Whether a place gets one value, although no comment says so: the length of the text that a function gives, a flag, or
+    /// one of several of which the others are described.
+    fn is_for_one(&self, known: &Known<'h>, i: usize) -> bool {
+        const FLAGS: &[&str] = &[
+            "isnum", "isnull", "isint", "isok", "isnew", "isset", "found", "success", "ok",
+        ];
+        let sig = &known.func.sig;
+        let name = known.names[i].to_lowercase();
+        let of = self.tree.inner(&sig.params[i].ty);
+        let is_size = of.is_some_and(|of| matches!(of.kind, Kind::Named("size_t")));
+        let result = self
+            .tree
+            .inner(&sig.result)
+            .map(|of| self.tree.bare(of).kind);
+        let is_text = matches!(result, Some(Kind::Char));
+        let is_place = |k: &usize| {
+            let of = self
+                .tree
+                .inner(&sig.params[*k].ty)
+                .filter(|of| !self.tree.bare(of).is_const);
+            *k != i && of.is_some_and(|of| self.number(of).is_some())
+        };
+        let others: Vec<Option<Way>> = (0..sig.params.len())
+            .filter(is_place)
+            .map(|k| known.way(k))
+            .collect();
+        is_text && (is_size || self.is_count(known, i))
+            || FLAGS.contains(&name.as_str())
+            || others.len() > 1 && others.iter().all(|way| *way == Some(Way::Out))
     }
 
     /// Whether a function writes many values to the place of a parameter, which has its size next to it.
@@ -307,7 +360,10 @@ impl<'h> Decide<'h> {
         };
         let bare = tree.bare(of);
         let is_array = matches!(tree.bare(ty).kind, Kind::Array(_, Some(_)));
-        let has_count = !is_array && self.is_count(known, i + 1);
+        let is_followed = !is_array && self.is_count(known, i + 1);
+        // `g_base64_decode(text, &out_len)`: that isn't the length of the text.
+        let next = known.func.sig.params.get(i + 1);
+        let has_count = is_followed && next.is_some_and(|next| tree.inner(&next.ty).is_none());
         // `gzfwrite(buf, size, nitems, file)`: the bytes are as many as both together.
         let next = known.func.sig.params.get(i + 2);
         if has_count
@@ -316,6 +372,9 @@ impl<'h> Decide<'h> {
         {
             return refused(TWO_COUNTS);
         }
+        if known.func.sig.params.len() == 1 && self.only_frees(known) {
+            return refused("frees memory that Mosaic has no name for");
+        }
         let words = parts(&known.names[i]);
         match (bare.kind, bare.is_const) {
             (Kind::Func(_), _) => match self.constant_handle(ty) {
@@ -323,17 +382,11 @@ impl<'h> Decide<'h> {
                 Some(name) => one(Type::Named(name)),
                 None => refused(FUNCTION),
             },
-            (Kind::Char | Kind::Void, true)
-                if known.func.sig.params.len() == 1 && self.only_frees(known) =>
-            {
-                refused("frees memory that Mosaic has no name for")
-            }
             (Kind::Char, true) if self.is_own_text(ty) => refused(MORE_THAN_TEXT),
             (Kind::Char, true) => {
-                if has_count
-                    && has_word(&words, DATA)
-                    && !has_word(&words, &["text", "string", "str"])
-                {
+                let is_data =
+                    has_word(&words, DATA) && !has_word(&words, &["text", "string", "str"]);
+                if has_count && (is_data || self.is_length(known, i + 1)) {
                     return Ok(Taken {
                         ty: Type::Bytes,
                         pass: Pass::In,
@@ -401,18 +454,25 @@ impl<'h> Decide<'h> {
                     && !name.ends_with("ss")
                     && !name.ends_with("us");
                 let is_many = is_array
-                    || has_count
+                    || is_followed
                     || self.is_count_before(known, i)
-                    || is_plural && !has_word(&words, &["flags", "pos", "bytes", "args"])
+                    || is_plural && !has_word(&words, NOT_PLURAL)
                     || has_word(&words, MANY)
                     || known.is_many(i);
                 match known.way(i) {
                     _ if is_many => refused(MEMORY),
                     Some(Way::Both) => refused(BOTH),
+                    // `SDL_AtomicLock(lock)`
+                    None if parts(known.func.name)
+                        .iter()
+                        .any(|part| KEEPING.contains(&part.as_str())) =>
+                    {
+                        refused(BOTH)
+                    }
                     Some(Way::In) => refused(HOW_MANY),
                     _ if !self.is_exactly(of) => refused(OTHER_TYPE),
                     way => {
-                        if way.is_none() {
+                        if way.is_none() && !self.is_for_one(known, i) {
                             unsure
                                 .outs
                                 .push(self.param_name(known, i, &number, Pass::Out));
@@ -447,8 +507,16 @@ impl<'h> Decide<'h> {
             {
                 return Err("takes a place with a handle, and changes it".to_owned());
             }
-            if of.is_const {
-                return Err(POINTER.to_owned());
+            // `const` can differ for the pointer itself, but not for one in a place.
+            let is_const = self
+                .tree
+                .inner(of)
+                .is_some_and(|of| self.tree.bare(of).is_const);
+            if of.is_const || is_const != self.is_const_handle(of) {
+                return Err(
+                    "takes a place for a pointer to something `const`, which is another type"
+                        .to_owned(),
+                );
             }
             self.belongs(known, of, Some(i))?;
             return out(Type::Named(name));
@@ -570,13 +638,17 @@ impl<'h> Decide<'h> {
         } else {
             kinds.push(("string".into(), Type::String));
             kinds.push(("int64".into(), Type::Int(Int::Int64)));
-            // Handles that the library has given so far, and those that come later in the header.
+            // Handles that the program can make, if something says that an option takes one.
             let own = params.first().map(|(_, ty, _)| ty.clone());
             for other in self.known {
                 let result = &other.func.sig.result;
                 if let Some(name) = self.handle(result) {
                     let ty = Type::Named(name.clone());
-                    if own.as_ref() != Some(&ty) && !kinds.iter().any(|(_, it)| *it == ty) {
+                    let is_wanted = self.is_for_option(known, result);
+                    if own.as_ref() != Some(&ty)
+                        && is_wanted
+                        && !kinds.iter().any(|(_, it)| *it == ty)
+                    {
                         kinds.push((crate::names::snake(&self.short(&name)), ty));
                     }
                 }
@@ -620,6 +692,40 @@ impl<'h> Decide<'h> {
         self.known.iter().any(gives)
     }
 
+    /// Whether the last parameter, which is of an enum, has a value for handles of this type: its name or its comment has the
+    /// name of the type, as in `CURLOPT_MIMEPOST`, or "a list, struct curl_slist kind".
+    fn is_for_option(&mut self, known: &Known<'h>, handle: &Ty<'h>) -> bool {
+        let Some(used) = self.key(handle).and_then(|key| self.handles.get(&key)) else {
+            return false;
+        };
+        if used.close.is_none() && used.doubts.is_empty() {
+            return false;
+        }
+        let foreign = used
+            .foreign
+            .trim_start_matches("struct ")
+            .trim_end_matches('*')
+            .to_owned();
+        let short = self.short(&used.name).to_lowercase();
+        let Some(Kind::Enum(id)) =
+            (known.func.sig.params.last()).map(|param| self.tree.bare(&param.ty).kind)
+        else {
+            return false;
+        };
+        let is_library = foreign.eq_ignore_ascii_case(&crate::names::module(self.header));
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let foreign_small = foreign.to_lowercase();
+        self.tree.enums[*id].constants.iter().any(|constant| {
+            let mut parts = constant.name.split('_').skip(1);
+            let docs = self.sources.of(self.tree, constant.at, constant.at);
+            parts.any(|part| short.len() > 3 && part.to_lowercase().starts_with(&short))
+                || docs.split(|c| !is_part(c)).any(|word| {
+                    word == foreign
+                        || !is_library && word.to_lowercase().starts_with(&foreign_small)
+                })
+        })
+    }
+
     /// Whether memory is all that a function takes, as `sqlite3_msize` does. It has nothing to do without it.
     fn is_only_memory(&self, known: &Known<'h>) -> bool {
         let [param] = known.func.sig.params.as_slice() else {
@@ -652,6 +758,22 @@ impl<'h> Decide<'h> {
         i > 0
             && self.is_count(known, i - 1)
             && !(i > 1 && is_pointer(&known.func.sig.params[i - 2].ty))
+    }
+
+    /// Whether a parameter is the length of the only text before it, as in `lua_pushlstring(L, s, len)`: then a wrong one is
+    /// read beyond the end, and none means "up to the 0". In `strncmp(a, b, n)` it is only a limit.
+    fn is_length(&self, known: &Known<'h>, i: usize) -> bool {
+        let params = &known.func.sig.params;
+        let words = parts(&known.names[i]);
+        let is_signed = matches!(
+            self.number(&params[i].ty),
+            Some(Type::Int(Int::Int32 | Int::Int64 | Int::Int8 | Int::Int16))
+        );
+        let is_same = i > 1 && self.tree.is_same(&params[i - 2].ty, &params[i - 1].ty);
+        !is_signed
+            && !is_same
+            && has_word(&words, &["len", "length", "size", "sz"])
+            && !has_word(&words, &["max", "limit"])
     }
 
     /// Whether a parameter says how many items another one has.

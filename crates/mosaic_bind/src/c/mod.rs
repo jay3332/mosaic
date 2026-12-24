@@ -39,7 +39,18 @@ pub(crate) fn library(
 ) -> Result<(Library, Vec<Problem>), Problem> {
     let head = include(header);
     let (compiler, text) = compiler::include(header, &head, options)?;
-    let read = Tokens::read(&text);
+    let expand = |names: &str| compiler.preprocess_macros(&format!("{head}{names}"), options);
+    Ok(decide(header, options, &text, expand))
+}
+
+/// Makes a library from a preprocessed header. `expand` puts in what macros stand for.
+fn decide(
+    header: &str,
+    options: &COptions,
+    text: &str,
+    expand: impl FnOnce(&str) -> String,
+) -> (Library, Vec<Problem>) {
+    let read = Tokens::read(text);
     let tree = parse::parse(&read);
     let mut sources = Sources::new(options.folder.clone());
     let own = family::own_files(&tree, &read.within, &mut sources);
@@ -54,10 +65,10 @@ pub(crate) fn library(
         .iter()
         .filter(|it| !it.is_function && !placed.contains(it.name));
     let plain: Vec<_> = plain.map(|it| (it.name, it.at)).collect();
-    let expanded =
-        compiler.preprocess_macros(&with_marks(&head, plain.iter().map(|it| it.0)), options);
+    let expanded = expand(&with_marks(plain.iter().map(|it| it.0)));
     let expanded = Tokens::read(&expanded);
-    let mut values: Vec<_> = (plain.iter().zip(constants(&expanded, &tree, plain.len())))
+    let computed = constants(&expanded, &tree, plain.len());
+    let mut values: Vec<_> = (plain.iter().zip(computed))
         .filter_map(|((name, at), value)| Some((*name, *at, value?)))
         .collect();
     values.sort_by_key(|(_, at, _)| *at);
@@ -66,14 +77,10 @@ pub(crate) fn library(
         .collect();
     let known = known::all(&tree, &funcs, &mut sources);
     let names: HashSet<&str> = funcs.iter().map(|it| it.name).collect();
-    // One in capital letters is for the preprocessor: `SQLITE_VERSION_CHECK(x)`.
-    let callable = (macros.iter())
-        .filter(|it| {
-            it.is_function
-                && !names.contains(it.name)
-                && it.name.contains(|c: char| c.is_lowercase())
-        })
-        .map(|it| it.name)
+    let is_value = |name: &str| values.iter().any(|(it, ..)| *it == name);
+    let others = (macros.iter())
+        .filter(|it| !names.contains(it.name) && !is_value(it.name))
+        .filter_map(|it| Some((it.name, why_not(it, &names)?)))
         .collect();
     let input = decide::Input {
         header,
@@ -82,10 +89,27 @@ pub(crate) fn library(
         own: &own,
         known: &known,
         values,
-        callable,
+        others,
         sources,
     };
-    Ok(decide::Decide::new(input).library())
+    decide::Decide::new(input).library()
+}
+
+/// Why a macro isn't a constant, if somebody could look for it.
+fn why_not(it: &lexer::Macro<'_>, funcs: &HashSet<&str>) -> Option<&'static str> {
+    if it.is_function {
+        // One in capital letters is for the preprocessor: `SQLITE_VERSION_CHECK(x)`.
+        let is_callable = it.name.contains(|c: char| c.is_lowercase());
+        return is_callable.then_some("is a macro that takes arguments");
+    }
+    if funcs.contains(it.value) {
+        return Some("is another name for a function");
+    }
+    let is_computed = it
+        .value
+        .starts_with(|c: char| c == '(' || c.is_ascii_digit())
+        || it.value.contains("sizeof");
+    is_computed.then_some("is a macro whose value can't be found out")
 }
 
 /// The line that includes a header.
@@ -98,8 +122,8 @@ fn include(header: &str) -> String {
 }
 
 /// A text in which the preprocessor puts in what macros stand for, each behind a mark.
-fn with_marks<'a>(include: &str, names: impl Iterator<Item = &'a str>) -> String {
-    let mut code = include.to_owned();
+fn with_marks<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let mut code = String::new();
     for (i, name) in names.enumerate() {
         _ = writeln!(code, "{MARK}{i} {name}");
     }

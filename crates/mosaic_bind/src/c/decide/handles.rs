@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use super::{Decide, Declared, has_word, parts, reader};
+use super::{Decide, Declared, has_word, parts, parts as parts_of, reader};
 use crate::c::known::{Fate, Known};
 use crate::c::spell::spell;
 use crate::c::tree::{Kind, Ty};
@@ -54,7 +54,7 @@ const MAKING: &[&str] = &[
 /// Words in the names of functions that give something which is there already.
 const FINDING: &[&str] = &[
     "get", "get0", "peek", "default", "current", "find", "parent", "root", "first", "next", "last",
-    "prev", "child", "lookup", "handle", "owner", "main", "top", "active", "focus", "search",
+    "prev", "child", "lookup", "owner", "main", "top", "active", "focus", "search",
 ];
 
 /// Which handle a type is.
@@ -104,7 +104,62 @@ impl<'h> Decide<'h> {
                 }
             }
         }
-        self.made = given.intersection(&taken).cloned().collect();
+        let both = given.intersection(&taken);
+        self.made = both.filter(|key| self.is_object(key)).cloned().collect();
+    }
+
+    /// Whether a pointer is for something that the library has made, and not for a struct like `SDL_Rect`, which every
+    /// program fills itself.
+    fn is_object(&self, key: &Key<'h>) -> bool {
+        let Key::Record(id) = key else {
+            return true;
+        };
+        if self.tree.records[*id].fields.is_none() {
+            return true;
+        }
+        let count = |known: &Known<'h>| {
+            let params = known.func.sig.params.iter();
+            params
+                .filter(|param| self.points_to(&param.ty).as_ref() == Some(key))
+                .count()
+        };
+        let ends = |known: &Known<'h>| {
+            known.func.sig.params.len() == 1
+                && count(known) == 1
+                && ending(&parts(known.func.name)).is_some()
+        };
+        if self.known.iter().any(ends) {
+            return true;
+        }
+        let gives = |known: &&Known<'h>| {
+            let sig = &known.func.sig;
+            let mut places = sig
+                .params
+                .iter()
+                .filter_map(|param| self.tree.inner(&param.ty));
+            self.points_to(&sig.result).as_ref() == Some(key)
+                || places.any(|of| self.points_to(of).as_ref() == Some(key))
+        };
+        // `SDL_GetClosestDisplayMode(index, mode, closest)` gives `closest` again.
+        let is_given = self
+            .known
+            .iter()
+            .filter(gives)
+            .any(|known| count(known) < 2);
+        is_given && !self.has_only_numbers(*id)
+    }
+
+    /// Whether a struct has nothing but numbers in it, and structs of these.
+    fn has_only_numbers(&self, id: usize) -> bool {
+        let Some(fields) = &self.tree.records[id].fields else {
+            return false;
+        };
+        fields
+            .iter()
+            .all(|field| match self.tree.bare(&field.ty).kind {
+                Kind::Record(of) => *of != id && self.has_only_numbers(*of),
+                _ => self.number(&field.ty).is_some(),
+            })
     }
 
     /// Which handle a type is.
@@ -171,6 +226,22 @@ impl<'h> Decide<'h> {
         self.order.push(key.clone());
         self.handles.insert(key, used);
         name
+    }
+
+    /// Whether a handle is declared as a pointer to something `const`.
+    pub(super) fn is_const_handle(&self, ty: &Ty<'_>) -> bool {
+        let used = self.key(ty).and_then(|key| self.handles.get(&key));
+        used.is_some_and(|used| {
+            let name = used.foreign.trim_end_matches('*');
+            let of = self.tree.typedefs.get(name).map(|(ty, _)| ty);
+            used.foreign.starts_with("const ")
+                || if used.foreign.ends_with('*') {
+                    of.is_some_and(|ty| self.tree.bare(ty).is_const)
+                } else {
+                    of.and_then(|ty| self.tree.inner(ty))
+                        .is_some_and(|of| self.tree.bare(of).is_const)
+                }
+        })
     }
 
     fn type_docs(&mut self, at: crate::c::lexer::At) -> String {
@@ -515,12 +586,17 @@ impl<'h> Decide<'h> {
             .any(|param| self.key(&param.ty).as_ref() == Some(key))
     }
 
-    /// Whether all functions that give this handle take one: the first of them needs `none`.
-    pub(super) fn begins_with_none(&self, known: &Known<'h>, ty: &Ty<'_>) -> bool {
-        let Some(key) = self.key(ty) else {
+    /// Whether all functions that give this handle take one: the first of them needs `none`. The same goes for
+    /// `curl_easy_option_next(prev)`.
+    pub(super) fn begins_with_none(&self, known: &Known<'h>, i: usize) -> bool {
+        let Some(key) = self.key(&known.func.sig.params[i].ty) else {
             return false;
         };
-        self.key(&known.func.sig.result).as_ref() == Some(&key)
+        let is_same = self.key(&known.func.sig.result).as_ref() == Some(&key);
+        if is_same && matches!(known.names[i].as_str(), "prev" | "previous") {
+            return true;
+        }
+        is_same
             && self
                 .known
                 .iter()
@@ -563,9 +639,23 @@ impl<'h> Decide<'h> {
         let parts = parts(known.func.name);
         // `SSL_get1_session` counts one more owner.
         let counts = has_word(&parts, &["get1", "up"]);
+        // `SDL_JoystickFromInstanceID` has only this word, and gives one that is open already.
+        let others: Vec<String> = parts
+            .iter()
+            .filter(|part| *part != "from")
+            .cloned()
+            .collect();
+        if !has_word(&others, MAKING) && known.only_finds() {
+            return refused;
+        }
         // `lua_newthread(L)` gives a part of `L`.
         let is_part = self.takes(known, &key) && !copies(known);
-        if counts || has_word(&parts, MAKING) && !has_word(&parts, FINDING) && !is_part {
+        // `luaL_newstate` gives a `lua_State`.
+        let noun = parts_of(self.handles.get(&key).map_or("", |used| &used.name)).pop();
+        let news = parts.iter().filter_map(|part| part.strip_prefix("new"));
+        let is_new = news.into_iter().any(|rest| Some(rest) == noun.as_deref());
+        let makes = is_new || has_word(&parts, MAKING);
+        if counts || makes && !has_word(&parts, FINDING) && !is_part {
             return Ok(());
         }
         refused
@@ -631,6 +721,90 @@ impl<'h> Decide<'h> {
         Ok(())
     }
 
+    /// Asks about a function that ends a handle if a number says so: `SDL_LoadBMP_RW(src, freesrc)`.
+    pub(super) fn ends_if(&self, known: &Known<'h>) -> Option<Doubt> {
+        let is_flag = |name: &&String| {
+            let name = name.to_lowercase();
+            [
+                "free",
+                "close",
+                "autofree",
+                "autoclose",
+                "take_own",
+                "takeown",
+                "own",
+            ]
+            .iter()
+            .any(|word| name.starts_with(word))
+        };
+        let params = &known.func.sig.params;
+        let numbers = params
+            .iter()
+            .zip(&known.names)
+            .filter(|(param, _)| self.number(&param.ty).is_some());
+        let flag = numbers.map(|(_, name)| name).find(is_flag)?;
+        let used = params.iter().zip(&known.names).filter_map(|(param, name)| {
+            let used = self.handles.get(&self.key(&param.ty)?)?;
+            used.close.map(|close| (name, &used.name, close))
+        });
+        // `freedst` is about `dst`.
+        let (_, name, close) =
+            used.min_by_key(|(name, ..)| name.is_empty() || !flag.ends_with(name.as_str()))?;
+        Some(Doubt::new(
+            format!("Is `{}` always 0?", crate::names::snake(flag)),
+            format!(
+                "With another number, this seems to end the `{name}`, and Mosaic would end it again with `{close}`."
+            ),
+        ))
+    }
+
+    /// The handles that also end when `close` ends one of `key`, as far as its comment says it: "Destroy the rendering
+    /// context for a window and free associated textures."
+    fn ends_others(&self, close: &str, key: &Key<'h>, all: &[(Key<'h>, String)]) -> Vec<Doubt> {
+        let Some(known) = self.known.iter().find(|known| known.func.name == close) else {
+            return Vec::new();
+        };
+        let mut out = Vec::new();
+        for (other, name) in all.iter().filter(|(other, _)| other != key) {
+            let is_child = self
+                .known
+                .iter()
+                .any(|it| self.gives(it, other) && self.takes(it, key));
+            if is_child && known.ends_all(&self.short(name).to_lowercase()) {
+                out.push(Doubt::new(
+                    format!("Does `{close}` also end each `{name}`?"),
+                    "Its documentation seems to say so. Then the program has to end those first, or Mosaic ends them again.",
+                ));
+            }
+        }
+        out
+    }
+
+    /// Asks about a function that puts a handle into something else: `curl_mime_subparts(part, subparts)` frees it later, and
+    /// only its manual says so.
+    pub(super) fn keeps(&self, known: &Known<'h>, i: usize) -> Option<Doubt> {
+        const PUTTING: &[&str] = &[
+            "set", "add", "attach", "append", "insert", "push", "assign", "adopt", "put", "parts",
+            "subparts",
+        ];
+        let params = &known.func.sig.params;
+        let used = self.handles.get(&self.key(&params[i].ty)?)?;
+        let close = used.close?;
+        let is_into = params[..i]
+            .iter()
+            .any(|param| self.key(&param.ty).is_some());
+        if !is_into || !has_word(&parts(known.func.name), PUTTING) || known.keeps_nothing() {
+            return None;
+        }
+        Some(Doubt::new(
+            format!(
+                "Does this take over the `{}`, or use it after the call?",
+                used.name
+            ),
+            format!("Mosaic ends it with `{close}` when the program doesn't use it any more."),
+        ))
+    }
+
     /// The handles of the given names, the functions that read texts, and the functions in C that close the handles.
     pub(super) fn handle_items(
         &mut self,
@@ -641,6 +815,10 @@ impl<'h> Decide<'h> {
     ) -> (Vec<Group>, Vec<Helper>, BTreeSet<&'h str>) {
         let (mut items, mut only_none): (Vec<Item>, Vec<Item>) = (Vec::new(), Vec::new());
         let (mut helpers, mut needed) = (Vec::new(), BTreeSet::new());
+        let closable = self.handles.iter().filter(|(_, used)| used.close.is_some());
+        let closable: Vec<(Key<'h>, String)> = closable
+            .map(|(key, used)| (key.clone(), used.name.clone()))
+            .collect();
         for key in std::mem::take(&mut self.order) {
             let Some(mut used) = self
                 .handles
@@ -663,6 +841,8 @@ impl<'h> Decide<'h> {
                     .find(|it| it.foreign == wanted && can_close(&it.item))
                 {
                     Some(found) => {
+                        used.doubts
+                            .extend(self.ends_others(wanted, &key, &closable));
                         close = Some(found.item.kind.name().to_owned());
                         needed.insert(wanted);
                     }

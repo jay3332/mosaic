@@ -11,110 +11,12 @@ use super::lexer::Tokens;
 use super::spell::spell;
 use super::tree::{Header, Kind, Ty};
 use super::value::Value;
-use super::{compiler, constants, family, include, parse, placed, with_marks};
+use super::{compiler, constants, decide, family, include, parse, placed, with_marks};
 use crate::args::Args;
+use crate::options::COptions;
 
-/// Headers, with the options that they need.
-const HEADERS: &[&str] = &[
-    "sqlite3.h",
-    "zlib.h",
-    "curl/curl.h",
-    "SDL2/SDL.h --include /usr/include/SDL2",
-    "lua5.4/lauxlib.h",
-    "math.h",
-    "stdio.h",
-    "stdlib.h",
-    "string.h",
-    "time.h",
-    "signal.h",
-    "pthread.h",
-    "sys/socket.h",
-    "sys/stat.h",
-    "sys/mman.h",
-    "netdb.h",
-    "unistd.h",
-    "fcntl.h",
-    "complex.h",
-    "wchar.h",
-    "tgmath.h",
-    "stdatomic.h",
-    "immintrin.h",
-    "linux/input.h",
-    "linux/bpf.h",
-    "png.h",
-    "libxml/parser.h --include /usr/include/libxml2",
-    "libxml/xpath.h --include /usr/include/libxml2",
-    "openssl/ssl.h",
-    "openssl/evp.h",
-    "openssl/bio.h",
-    "X11/Xlib.h",
-    "X11/Xutil.h",
-    "xcb/xcb.h",
-    "glib.h --include /usr/include/glib-2.0 --include /usr/lib/x86_64-linux-gnu/glib-2.0/include",
-    "glib-object.h --include /usr/include/glib-2.0 --include /usr/lib/x86_64-linux-gnu/glib-2.0/include",
-    "freetype/freetype.h --include /usr/include/freetype2",
-    "fontconfig/fontconfig.h",
-    "cairo/cairo.h",
-    "uv.h",
-    "vulkan/vulkan.h",
-    "wayland-client.h",
-    "xkbcommon/xkbcommon.h",
-    "ncurses.h",
-    "readline/readline.h --include /usr/include",
-    "expat.h",
-    "lzma.h",
-    "bzlib.h",
-    "brotli/decode.h",
-    "zstd.h",
-    "archive.h",
-    "archive_entry.h",
-    "libssh2.h",
-    "git2.h",
-    "hiredis/hiredis.h",
-    "event2/event.h",
-    "sodium.h",
-    "magic.h",
-    "postgresql/libpq-fe.h",
-    "jpeglib.h --define FILE=void --define size_t=__SIZE_TYPE__",
-    "tiffio.h",
-    "webp/decode.h",
-    "gmp.h",
-    "mpfr.h",
-    "libusb-1.0/libusb.h",
-    "GLFW/glfw3.h",
-    "AL/al.h",
-    "ogg/ogg.h",
-    "vorbis/vorbisfile.h",
-    "FLAC/stream_decoder.h",
-    "opus/opus.h",
-    "mosquitto.h",
-    "microhttpd.h",
-    "nghttp2/nghttp2.h",
-    "cjson/cJSON.h",
-    "jansson.h",
-    "pcap/pcap.h",
-    "seccomp.h",
-    "yaml.h",
-    "lmdb.h",
-    "leveldb/c.h",
-    "zip.h",
-    "libavcodec/avcodec.h",
-    "libavformat/avformat.h",
-    "EGL/egl.h",
-    "GL/gl.h",
-    "GLES3/gl3.h",
-    "alsa/asoundlib.h",
-    "pulse/pulseaudio.h",
-    "dbus/dbus.h --include /usr/include/dbus-1.0 --include /usr/lib/x86_64-linux-gnu/dbus-1.0/include",
-    "systemd/sd-bus.h",
-    "pcre2.h --define PCRE2_CODE_UNIT_WIDTH=8",
-    "ffi.h",
-    "gbm.h",
-    "xf86drm.h --include /usr/include/libdrm",
-    "pixman-1/pixman.h",
-    "python3.12/Python.h --include /usr/include/python3.12",
-    "gtk/gtk.h --include /usr/include/gtk-3.0 --include /usr/include/glib-2.0 --include /usr/lib/x86_64-linux-gnu/glib-2.0/include --include /usr/include/pango-1.0 --include /usr/include/harfbuzz --include /usr/include/cairo --include /usr/include/gdk-pixbuf-2.0 --include /usr/include/atk-1.0",
-];
+/// Headers that a system can have, with the options that they need.
+const HEADERS: &str = include_str!("../../tests/c/headers.txt");
 
 /// Whether C can spell a type that this reader has read.
 fn is_known(header: &Header<'_>, ty: &Ty<'_>) -> bool {
@@ -251,7 +153,8 @@ fn judge(line: &str, compiler: &str) -> Option<Result<String, String>> {
         .filter(is_plain)
         .map(|it| it.name)
         .collect();
-    let expanded = compiler.preprocess_macros(&with_marks(&head, names.iter().copied()), options);
+    let names_too = format!("{head}{}", with_marks(names.iter().copied()));
+    let expanded = compiler.preprocess_macros(&names_too, options);
     let expanded = Tokens::read(&expanded);
     let values = constants(&expanded, &tree, names.len());
     let mut computed = 0;
@@ -401,7 +304,8 @@ const LIBRARY: &[&str] = &[
 
 #[test]
 fn real_headers() {
-    all(HEADERS, &["gcc", "clang"]);
+    let headers: Vec<&str> = HEADERS.lines().collect();
+    all(&headers, &["gcc", "clang"]);
 }
 
 /// Other sizes of `long`, of addresses and of `wchar_t`, and `char` without a sign.
@@ -447,4 +351,164 @@ fn all(headers: &[&str], compilers: &[&str]) {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What the preprocessor would leave of a header, near enough: its macros stay, and comments and other lines for it go.
+fn preprocessed(path: &str, text: &str) -> String {
+    const KNOWN: &str =
+        "typedef unsigned long size_t; typedef unsigned char uint8_t; typedef short int16_t;
+        typedef long int64_t; typedef __builtin_va_list va_list;";
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((code, behind)) = rest.split_once("/*") {
+        out.push_str(code);
+        let (comment, behind) = behind.split_once("*/").unwrap_or((behind, ""));
+        out.extend(comment.chars().filter(|c| *c == '\n'));
+        rest = behind;
+    }
+    out.push_str(rest);
+    let is_gone = |line: &str| {
+        line.starts_with('#') && !line.starts_with("#define")
+            || line.starts_with("//")
+            || line.contains("extern \"C\"")
+    };
+    let lines = out
+        .lines()
+        .map(|line| if is_gone(line) { "" } else { line });
+    let code = lines.collect::<Vec<_>>().join("\n");
+    let code = code.replace("bool ", "_Bool ").replace("SHAPES_API ", "");
+    format!("# 1 \"<built-in>\"\n{KNOWN}\n# 1 \"<stdin>\"\n# 1 \"{path}\" 1\n{code}")
+}
+
+/// Small random numbers, the same ones each time.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % end.max(1)
+    }
+}
+
+/// Headers with mistakes at random places: the reader leaves out what it doesn't understand, never stops, and what it writes
+/// follows the rules.
+#[test]
+fn broken_headers() {
+    const WORDS: &[&str] = &[
+        "(",
+        ")",
+        "{",
+        "}",
+        "[",
+        "]",
+        ",",
+        ";",
+        "*",
+        "=",
+        "...",
+        ":",
+        "int",
+        "char",
+        "const",
+        "struct",
+        "enum",
+        "union",
+        "typedef",
+        "void",
+        "static",
+        "0",
+        "1",
+        "\"",
+        "'",
+        "\\",
+        "/*",
+        "*/",
+        "\n",
+        "#define X ",
+        "__attribute__((",
+        "é",
+        "unsigned",
+        "long",
+        "extern",
+        "inline",
+        "_Generic(",
+        "sizeof",
+        "-",
+        "<<",
+        "/",
+        "a",
+        "notes_book",
+        "notes_free",
+    ];
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/c");
+    let rounds = std::env::var("MOSAIC_BIND_ROUNDS").map_or(60, |rounds| rounds.parse().unwrap());
+    for name in ["notes.h", "old.h", "shapes.h"] {
+        let path = format!("{folder}/{name}");
+        let whole = preprocessed(&path, &std::fs::read_to_string(&path).unwrap());
+        // Where words begin and end.
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let start = whole.find(&path).unwrap() + path.len() + 4;
+        let mut places: Vec<usize> = whole
+            .char_indices()
+            .filter(|(_, c)| !is_word(*c))
+            .map(|(at, _)| at)
+            .collect();
+        places.retain(|at| *at >= start);
+        let options = COptions {
+            folder: folder.into(),
+            ..COptions::default()
+        };
+        let mut counts = Vec::new();
+        for round in 0..rounds {
+            let mut random = Random(round);
+            let mut text = whole.clone();
+            for _ in 0..random.below(6).min(round as usize) {
+                let at = places[random.below(places.len())];
+                let to = places[random.below(places.len())];
+                if !text.is_char_boundary(at) || !text.is_char_boundary(to) || at >= text.len() {
+                    continue;
+                }
+                match random.below(8) {
+                    // A part is missing, or is there twice.
+                    0 => text.replace_range(at..(at + random.below(80)).min(text.len()), " "),
+                    1 => {
+                        let part: String = text[at..].chars().take(random.below(300)).collect();
+                        text.insert_str(to.min(text.len()), &part);
+                    }
+                    2 if random.below(8) == 0 => text.truncate(at),
+                    _ => text.insert_str(at, WORDS[random.below(WORDS.len())]),
+                }
+            }
+            let expand = |marks: &str| {
+                let read = Tokens::read(&text);
+                let lines = marks.lines().map(|line| {
+                    let (mark, name) = line.split_once(' ').unwrap();
+                    let value = read
+                        .macros
+                        .iter()
+                        .find(|it| it.name == name)
+                        .map_or("", |it| it.value);
+                    format!("{mark} {value}")
+                });
+                lines.collect::<Vec<_>>().join("\n")
+            };
+            let (library, warnings) = decide(&format!("./{name}"), &options, &text, expand);
+            let count = library.items().count();
+            if let Err(problem) = crate::Bound::new(library, warnings) {
+                panic!("{name}, round {round}: {problem}\n{text}");
+            }
+            counts.push(count);
+        }
+        // A mistake doesn't take everything behind it away.
+        let whole = counts[0];
+        counts.sort_unstable();
+        let half = counts[counts.len() / 2];
+        assert!(
+            whole > 30 && half * 4 > whole * 3,
+            "{name}: {half} of {whole}"
+        );
+    }
 }
