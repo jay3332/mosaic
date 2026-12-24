@@ -85,8 +85,12 @@ fn paragraphs(text: &str) -> Vec<String> {
 /// Whether a line begins an item of a list, a heading or a row of a table.
 fn starts_item(line: &str) -> bool {
     let rest = line.trim_start_matches(|c: char| c.is_ascii_digit());
-    line.starts_with(['-', '*', '|', '#', '+'])
-        || rest.len() < line.len() && rest.starts_with(['.', ')'])
+    // `1. One`, but not `7.17.0, …`
+    let is_number = |rest: &str| {
+        let after = rest.strip_prefix(['.', ')']);
+        after.is_some_and(|after| after.is_empty() || after.starts_with(' '))
+    };
+    line.starts_with(['-', '*', '|', '#', '+']) || rest.len() < line.len() && is_number(rest)
 }
 
 /// The first paragraph, and of a long one the sentences that fit.
@@ -136,6 +140,10 @@ mod tests {
         assert_eq!(tidy(text, Docs::Short), "Opens a file, and more.");
         assert_eq!(tidy(text, Docs::None), "");
         assert_eq!(tidy("\n \n", Docs::Short), "");
+        assert_eq!(
+            tidy("Added in\n7.17.0, and later", Docs::Full),
+            "Added in 7.17.0, and later"
+        );
     }
 
     #[test]

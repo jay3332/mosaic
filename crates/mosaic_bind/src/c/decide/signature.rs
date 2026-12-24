@@ -37,6 +37,26 @@ const MANY: &[&str] = &[
     "dst", "dest", "src", "out_data",
 ];
 
+/// Names of parameters that look like more than one value, and are for one.
+const NOT_PLURAL: &[&str] = &[
+    "flags", "pos", "bytes", "args", "seconds", "secs", "minutes", "hours", "days", "millis",
+    "status",
+];
+
+/// Words in the names of functions that need the same place again and again.
+const KEEPING: &[&str] = &[
+    "lock",
+    "unlock",
+    "trylock",
+    "atomic",
+    "once",
+    "swap",
+    "increment",
+    "decrement",
+    "inc",
+    "dec",
+];
+
 const FUNCTION: &str = "takes a function, which can't be given to C";
 const STRUCT: &str = "takes a pointer to a struct";
 const MEMORY: &str = "takes a pointer to memory that the caller owns";
@@ -90,6 +110,7 @@ impl<'h> Decide<'h> {
             return self.variadic(known, params);
         }
         let result = self.result(known, &mut unsure)?;
+        unsure.doubts.extend(self.ends_if(known));
         if sig.is_unsaid {
             unsure.doubts.push(Doubt::new(
                 "Does it take nothing?",
@@ -240,7 +261,8 @@ impl<'h> Decide<'h> {
         if let Some(name) = self.handle(ty) {
             self.ends(known, ty, &mut unsure.doubts)?;
             let is_optional = can_be_none == Some(true) && known.func.sig.params.len() > 1
-                || self.begins_with_none(known, ty);
+                || self.begins_with_none(known, i);
+            unsure.doubts.extend(self.keeps(known, i));
             let ty = Type::Named(name);
             return one(if is_optional { ty.optional() } else { ty });
         }
@@ -403,12 +425,19 @@ impl<'h> Decide<'h> {
                 let is_many = is_array
                     || has_count
                     || self.is_count_before(known, i)
-                    || is_plural && !has_word(&words, &["flags", "pos", "bytes", "args"])
+                    || is_plural && !has_word(&words, NOT_PLURAL)
                     || has_word(&words, MANY)
                     || known.is_many(i);
                 match known.way(i) {
                     _ if is_many => refused(MEMORY),
                     Some(Way::Both) => refused(BOTH),
+                    // `SDL_AtomicLock(lock)`
+                    None if parts(known.func.name)
+                        .iter()
+                        .any(|part| KEEPING.contains(&part.as_str())) =>
+                    {
+                        refused(BOTH)
+                    }
                     Some(Way::In) => refused(HOW_MANY),
                     _ if !self.is_exactly(of) => refused(OTHER_TYPE),
                     way => {
@@ -570,13 +599,17 @@ impl<'h> Decide<'h> {
         } else {
             kinds.push(("string".into(), Type::String));
             kinds.push(("int64".into(), Type::Int(Int::Int64)));
-            // Handles that the library has given so far, and those that come later in the header.
+            // Handles that the program can make, if something says that an option takes one.
             let own = params.first().map(|(_, ty, _)| ty.clone());
             for other in self.known {
                 let result = &other.func.sig.result;
                 if let Some(name) = self.handle(result) {
                     let ty = Type::Named(name.clone());
-                    if own.as_ref() != Some(&ty) && !kinds.iter().any(|(_, it)| *it == ty) {
+                    let is_wanted = self.is_for_option(known, result);
+                    if own.as_ref() != Some(&ty)
+                        && is_wanted
+                        && !kinds.iter().any(|(_, it)| *it == ty)
+                    {
                         kinds.push((crate::names::snake(&self.short(&name)), ty));
                     }
                 }
@@ -618,6 +651,40 @@ impl<'h> Decide<'h> {
         let gives =
             |known: &Known<'h>| matches!(known.func.sig.result.kind, Kind::Named(it) if it == name);
         self.known.iter().any(gives)
+    }
+
+    /// Whether the last parameter, which is of an enum, has a value for handles of this type: its name or its comment has the
+    /// name of the type, as in `CURLOPT_MIMEPOST`, or "a list, struct curl_slist kind".
+    fn is_for_option(&mut self, known: &Known<'h>, handle: &Ty<'h>) -> bool {
+        let Some(used) = self.key(handle).and_then(|key| self.handles.get(&key)) else {
+            return false;
+        };
+        if used.close.is_none() && used.doubts.is_empty() {
+            return false;
+        }
+        let foreign = used
+            .foreign
+            .trim_start_matches("struct ")
+            .trim_end_matches('*')
+            .to_owned();
+        let short = self.short(&used.name).to_lowercase();
+        let Some(Kind::Enum(id)) =
+            (known.func.sig.params.last()).map(|param| self.tree.bare(&param.ty).kind)
+        else {
+            return false;
+        };
+        let is_library = foreign.eq_ignore_ascii_case(&crate::names::module(self.header));
+        let is_part = |c: char| c.is_alphanumeric() || c == '_';
+        let foreign_small = foreign.to_lowercase();
+        self.tree.enums[*id].constants.iter().any(|constant| {
+            let mut parts = constant.name.split('_').skip(1);
+            let docs = self.sources.of(self.tree, constant.at, constant.at);
+            parts.any(|part| short.len() > 3 && part.to_lowercase().starts_with(&short))
+                || docs.split(|c| !is_part(c)).any(|word| {
+                    word == foreign
+                        || !is_library && word.to_lowercase().starts_with(&foreign_small)
+                })
+        })
     }
 
     /// Whether memory is all that a function takes, as `sqlite3_msize` does. It has nothing to do without it.

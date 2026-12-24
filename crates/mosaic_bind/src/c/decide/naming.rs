@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use super::Decide;
 use super::handles::Key;
 use crate::c::known::Known;
+use crate::c::tree::Kind;
 use crate::model::{Pass, Type};
 
 /// How a library calls its handles most of the time: `db` for `sqlite3*`.
@@ -85,7 +86,7 @@ impl<'h> Decide<'h> {
         if !name.is_empty() {
             let is_function = matches!(
                 self.tree.inner(given).map(|of| self.tree.bare(of).kind),
-                Some(crate::c::tree::Kind::Func(_))
+                Some(Kind::Func(_))
             );
             return without(
                 name,
@@ -111,6 +112,21 @@ impl<'h> Decide<'h> {
         match of {
             Type::Named(_) => handle.unwrap_or_default(),
             Type::String => "text".to_owned(),
+            // `curl_easy_strerror(CURLcode)`
+            Type::Int(_) => match given.kind {
+                Kind::Named(name) => {
+                    let name = name.to_lowercase();
+                    let all = [
+                        "code", "error", "status", "option", "mode", "type", "kind", "format",
+                        "flags",
+                    ];
+                    all.into_iter()
+                        .find(|word| name.ends_with(word))
+                        .unwrap_or("")
+                        .to_owned()
+                }
+                _ => String::new(),
+            },
             Type::Bytes | Type::List(_) => "data".to_owned(),
             _ => String::new(),
         }

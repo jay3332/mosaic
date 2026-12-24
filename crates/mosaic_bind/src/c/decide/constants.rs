@@ -1,6 +1,8 @@
 //! Constants: macros that stand for a value, enums, and variables that never change. They stand in groups, as the header
 //! has them.
 
+use std::collections::HashMap;
+
 use super::{Decide, first_line};
 use crate::c::lexer::At;
 use crate::c::said;
@@ -14,25 +16,27 @@ struct Run {
     at: At,
     title: String,
     items: Vec<Item>,
-    /// How many items stand before the last empty line, and where the first one after it is.
-    before: (usize, At),
 }
 
 impl<'h> Decide<'h> {
     pub(super) fn constants(&mut self, left_out: &mut Vec<LeftOut>) -> Vec<Group> {
-        let mut runs = self.macros();
+        let mut runs = self.macros(left_out);
         for id in 0..self.tree.enums.len() {
             runs.extend(self.enumeration(id, left_out));
         }
         runs.extend(self.variables(left_out));
         runs.sort_by_key(|run| run.at);
         let mut out: Vec<Group> = Vec::new();
+        // The file of the last run, and how many items it had.
+        let mut last_run = (0, 0);
         for run in runs.into_iter().filter(|run| !run.items.is_empty()) {
+            let count = run.items.len();
+            // One or two that nobody has given a title can stand together with others.
+            let is_small =
+                run.title.is_empty() && run.at.file == last_run.0 && (count < 3 || last_run.1 < 3);
+            last_run = (run.at.file, count);
             match out.last_mut() {
-                // What nobody has given a title can stand together.
-                Some(last) if last.title.is_none() && run.title.is_empty() => {
-                    last.items.extend(run.items)
-                }
+                Some(last) if last.title.is_none() && is_small => last.items.extend(run.items),
                 _ => out.push(Group {
                     title: (!run.title.is_empty()).then_some(run.title),
                     items: run.items,
@@ -72,13 +76,53 @@ impl<'h> Decide<'h> {
         )
     }
 
-    fn macros(&mut self) -> Vec<Run> {
+    fn macros(&mut self, left_out: &mut Vec<LeftOut>) -> Vec<Run> {
         let tree = self.tree;
         let mut runs: Vec<Run> = Vec::new();
         let values = self.values.clone();
+        // `#define CURLOPT_ENCODING CURLOPT_ACCEPT_ENCODING`: a function that takes one takes the other too.
+        let enums = tree.enums.iter().enumerate();
+        let enums: HashMap<&str, usize> = enums
+            .flat_map(|(id, it)| it.constants.iter().map(move |it| (it.name, id)))
+            .collect();
+        let same: HashMap<&str, Type> = (tree.macros.iter())
+            .filter_map(|it| Some((it.name, *enums.get(it.value.trim_matches(['(', ')', ' ']))?)))
+            .map(|(name, id)| (name, self.enum_ty(id)))
+            .collect();
+        // A file that tells how the library was built, as `autoconf` writes it.
+        let is_built = |name: &str| {
+            ["HAVE_", "SIZEOF_", "STDC_HEADERS"]
+                .iter()
+                .any(|word| name.starts_with(word))
+        };
+        let mut counts: HashMap<u32, usize> = HashMap::new();
+        for (_, at, _) in values.iter().filter(|(name, ..)| is_built(name)) {
+            *counts.entry(at.file).or_default() += 1;
+        }
         let mut last: Option<At> = None;
         for (i, (name, at, value)) in values.iter().enumerate() {
+            if self.options.wanted.only.is_empty() {
+                let is_format =
+                    |text: &str| text.len() < 5 && text.ends_with(|c: char| "diouxXs".contains(c));
+                let reason = match value {
+                    _ if is_built(name) || counts.get(&at.file).is_some_and(|count| *count > 9) => {
+                        "tells how the library was built"
+                    }
+                    Value::Text(text) if name.contains("PRI") && is_format(text) => {
+                        "is a part of a text for `printf`"
+                    }
+                    _ => "",
+                };
+                if !reason.is_empty() {
+                    left_out.push(LeftOut {
+                        name: (*name).to_owned(),
+                        reason: reason.to_owned(),
+                    });
+                    continue;
+                }
+            }
             let ty = match value {
+                Value::Int { .. } if same.contains_key(name) => same[name].clone(),
                 Value::Int {
                     value,
                     is_unsigned,
@@ -126,22 +170,14 @@ impl<'h> Decide<'h> {
                     || (last.line + 1..at.line)
                         .any(|line| self.sources.is_empty(tree, At { line, ..*at }))
             });
-            let is_new = match runs.last() {
-                None => true,
-                Some(run) => !title.is_empty() || is_apart && !run.title.is_empty(),
-            };
-            if is_new || is_apart {
+            let is_new = !title.is_empty() || is_apart || runs.is_empty();
+            if is_new {
                 self.title_below(&mut runs, last);
-            }
-            if is_new || is_apart && runs.last().is_some_and(|run| !run.title.is_empty()) {
                 runs.push(Run {
                     at: *at,
                     title,
                     items: Vec::new(),
-                    before: (0, *at),
                 });
-            } else if is_apart && let Some(run) = runs.last_mut() {
-                run.before = (run.items.len(), *at);
             }
             let behind = self.sources.behind(tree, *at).to_owned();
             let docs = if !behind.is_empty() {
@@ -162,26 +198,14 @@ impl<'h> Decide<'h> {
     }
 
     /// zlib.h has the comment for a group below it.
-    fn title_below(&mut self, runs: &mut Vec<Run>, last: Option<At>) {
+    fn title_below(&mut self, runs: &mut [Run], last: Option<At>) {
         let (Some(run), Some(last)) = (runs.last_mut(), last) else {
             return;
         };
-        let (before, at) = run.before;
-        if !run.title.is_empty() || run.items.len() < before + 2 {
-            return;
+        if run.title.is_empty() && run.items.len() > 1 {
+            let below = self.sources.after(self.tree, last).to_owned();
+            run.title = self.title(&below);
         }
-        let below = self.sources.after(self.tree, last).to_owned();
-        let title = self.title(&below);
-        if title.is_empty() {
-            return;
-        }
-        let items = run.items.split_off(before);
-        runs.push(Run {
-            at,
-            title,
-            items,
-            before: (0, at),
-        });
     }
 
     /// The title of a group, from its comment.
@@ -243,6 +267,13 @@ impl<'h> Decide<'h> {
             }
             // The comment for the enum is above it, not above the first constant.
             let mut docs = self.sources.of(tree, constant.at, constant.at).to_owned();
+            // `CURLE_SSH, /* 79 - error from the SSH layer */`
+            if let Some(value) = constant.value
+                && let Some(text) = docs.strip_prefix(&value.to_string())
+                && text.starts_with(' ')
+            {
+                docs = text.trim_start_matches([' ', '-', ':']).to_owned();
+            }
             if constant.at.line == it.at.line && docs == above {
                 docs.clear();
             }
@@ -252,7 +283,6 @@ impl<'h> Decide<'h> {
             at: first.at,
             title,
             items,
-            before: (0, first.at),
         })
     }
 
@@ -324,7 +354,6 @@ impl<'h> Decide<'h> {
                 at: it.from,
                 title: String::new(),
                 items,
-                before: (0, it.from),
             });
         }
         runs
@@ -334,7 +363,9 @@ impl<'h> Decide<'h> {
 /// Whether a comment is a line of a table or a number of a requirement: `3rd ****** 4th ******`, `IMP: R-37514-35566`.
 fn is_mark(text: &str) -> bool {
     let has = |is: fn(char) -> bool| text.contains(is);
-    text.contains("***") || has(|c| c.is_ascii_digit()) && !has(char::is_lowercase)
+    text.contains("***")
+        || text.starts_with("TODO")
+        || has(|c| c.is_ascii_digit()) && !has(char::is_lowercase)
 }
 
 /// A comment that isn't a line of code which somebody has switched off, or a mark for a tool: `beginning-of-error-codes`.

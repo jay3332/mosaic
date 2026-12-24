@@ -195,6 +195,7 @@ fn is_border(line: &str) -> bool {
 fn is_label(line: &str) -> bool {
     let sqlite = ["KEYWORDS:", "METHOD:", "CONSTRUCTOR:", "DESTRUCTOR:"];
     line == "DESCRIPTION"
+        || line.starts_with("Name:")
         || sqlite.iter().any(|label| line.starts_with(label))
         || line
             .strip_prefix("NAME ")
@@ -220,6 +221,11 @@ fn command<'l>(line: &'l str, out: &mut Said, list: &mut Option<Way>) -> Option<
     for word in ["Returns:", "Return value:", "Return:"] {
         if lower(word) {
             return Some((Part::Returns, &line[word.len()..]));
+        }
+    }
+    for word in ["Desc:", "Description:"] {
+        if lower(word) {
+            return Some((Part::Text, line[word.len()..].trim_start()));
         }
     }
     if lower("Since:") || lower("Stability:") || lower("Rename to:") {

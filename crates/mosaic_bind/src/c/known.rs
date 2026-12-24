@@ -411,6 +411,8 @@ impl Known<'_> {
             "stores",
             "store the",
             "to store",
+            "for storing",
+            "store ",
             "receive",
             "receives",
             "written to",
@@ -467,8 +469,14 @@ impl Known<'_> {
             return Some(word.contains("opt"));
         }
         let mut can = None;
+        let others = self
+            .names
+            .iter()
+            .enumerate()
+            .filter(|(k, name)| *k != i && name.len() > 1);
+        let others: Vec<String> = others.map(|(_, name)| name.to_lowercase()).collect();
         for (words, at) in self.about(i) {
-            match says_null(&words, at) {
+            match says_null(&words, at, &others) {
                 Some(false) => return Some(false),
                 Some(true) => can = Some(true),
                 None => {}
@@ -515,6 +523,8 @@ impl Known<'_> {
             "don't free",
             "never free",
             "static string",
+            "a static ",
+            "static ascii",
             "statically",
             "owned by",
             "managed by",
@@ -528,6 +538,14 @@ impl Known<'_> {
             "not be modified or freed",
             "do not call free",
             "is a pointer to a static",
+        ];
+        const OURS: &[&str] = &[
+            "owned by the caller",
+            "owned by caller",
+            "owned by you",
+            "owned by the application",
+            "belongs to the caller",
+            "belongs to you",
         ];
         const FREE: &[&str] = &[
             "free",
@@ -557,7 +575,8 @@ impl Known<'_> {
                 matches!(plain(&two[0]).as_str(), "not" | "never" | "don't")
                     && two[1].to_lowercase().contains("free")
             });
-            if is_kept || STAY.iter().any(|says| text.contains(says)) {
+            let is_ours = OURS.iter().any(|says| text.contains(says));
+            if !is_ours && (is_kept || STAY.iter().any(|says| text.contains(says))) {
                 return Fate::Stay;
             }
             let called = words.iter().filter_map(|word| word.split_once('('));
@@ -576,9 +595,9 @@ impl Known<'_> {
                     .any(|name| name.to_lowercase().contains("free"));
             let is_duty = [
                 "must", "should", "caller", "need", "with", "using", "calling", "passing",
-                "passed", "use ", "avoid",
+                "passed", "use ", "avoid", "please",
             ];
-            if has_free && is_duty.iter().any(|says| text.contains(says)) {
+            if is_ours || has_free && is_duty.iter().any(|says| text.contains(says)) {
                 match &mut fate {
                     Fate::Free(by) => by.extend(called),
                     _ => fate = Fate::Free(called),
@@ -587,15 +606,77 @@ impl Known<'_> {
                 fate = Fate::Free(Vec::new());
             }
         }
-        fate
+        if fate != Fate::Unsaid || i.is_some() {
+            return fate;
+        }
+        // What functions of C do, those with the same name in a library do too.
+        let name = self.func.name.to_lowercase();
+        let is_like = |all: &[&str]| all.iter().any(|like| name.ends_with(like));
+        if is_like(&["strdup", "strndup"]) {
+            Fate::Free(Vec::new())
+        } else if is_like(&[
+            "strchr",
+            "strrchr",
+            "strstr",
+            "strcasestr",
+            "strpbrk",
+            "getenv",
+        ]) {
+            Fate::Stay
+        } else {
+            Fate::Unsaid
+        }
+    }
+
+    /// Whether the comment says that a function only looks something up: "Get the joystick with this number."
+    pub(super) fn only_finds(&self) -> bool {
+        let first = self.sentences.first().and_then(|words| words.first());
+        let first = first.map_or(String::new(), |word| word.to_lowercase());
+        matches!(
+            first.trim_end_matches('s'),
+            "get" | "find" | "return" | "retrieve" | "look" | "query"
+        ) && !self.is_new()
+    }
+
+    /// Whether the comment says that the end of something is also that of others, which it calls `noun`.
+    pub(super) fn ends_all(&self, noun: &str) -> bool {
+        self.sentences.iter().any(|words| {
+            let words: Vec<String> = words.iter().map(|word| plain(word)).collect();
+            let is_duty = words.iter().any(|word| {
+                matches!(
+                    word.as_str(),
+                    "should" | "must" | "before" | "not" | "if" | "application"
+                )
+            });
+            let is_end = |word: &String| {
+                matches!(
+                    word.trim_end_matches('s'),
+                    "free" | "destroy" | "delete" | "close" | "release" | "deallocate"
+                )
+            };
+            !is_duty
+                && words.iter().enumerate().any(|(i, word)| {
+                    word.trim_end_matches('s') == noun
+                        && words[i.saturating_sub(4)..i].iter().any(is_end)
+                })
+        })
     }
 
     /// Whether the result, or what parameter `i` gets, is called new.
     pub(super) fn is_new(&self) -> bool {
         let text = self.said.returns.to_lowercase();
-        ["new ", "newly", "created", "is opened"]
-            .iter()
-            .any(|says| text.contains(says))
+        // "Creates a new curl session handle with the same options"
+        let makes = self.sentences.first().is_some_and(|words| {
+            let first = words.first().map_or("", String::as_str).to_lowercase();
+            matches!(
+                first.trim_end_matches('s'),
+                "create" | "allocate" | "duplicate"
+            ) && words.iter().take(4).any(|word| word == "new")
+        });
+        makes
+            || ["new ", "newly", "created", "is opened"]
+                .iter()
+                .any(|says| text.contains(says))
     }
 
     /// Whether a sentence of the comment has all of these in it.
@@ -613,6 +694,20 @@ impl Known<'_> {
         text.contains("only on windows")
             || text.contains("windows only")
             || text.contains("windows-only")
+    }
+
+    /// Whether the comment says that a function copies what it is given, or counts one more owner.
+    pub(super) fn keeps_nothing(&self) -> bool {
+        const SAYS: &[&str] = &[
+            "copied",
+            "copies",
+            "a copy",
+            "reference count",
+            "adds a reference",
+            "refcount",
+        ];
+        let text = self.said.text.to_lowercase();
+        SAYS.iter().any(|says| text.contains(says))
     }
 
     /// Whether a function takes over what it is given.
@@ -687,8 +782,9 @@ fn annotation(word: &str) -> Option<Way> {
     }
 }
 
-/// Whether words say that a parameter can be `NULL`, which is mentioned at `at`, or is what all of them are about.
-fn says_null(words: &[String], at: Option<usize>) -> Option<bool> {
+/// Whether words say that a parameter can be `NULL`, which is mentioned at `at`, or is what all of them are about. `others`
+/// are the other parameters.
+fn says_null(words: &[String], at: Option<usize>, others: &[String]) -> Option<bool> {
     let words: Vec<String> = words.iter().map(|word| plain(word)).collect();
     // "zProc may be 0"
     let is_null = |i: usize| match words[i].as_str() {
@@ -726,6 +822,13 @@ fn says_null(words: &[String], at: Option<usize>) -> Option<bool> {
         });
         if is_refused || has(&["undefined", "misuse", "crash", "crashes"]) {
             return Some(false);
+        }
+        // "the format of desired, if obtained is NULL"
+        let from = at
+            .filter(|at| *at < null)
+            .map_or(null.saturating_sub(5), |at| at + 1);
+        if words[from..null].iter().any(|word| others.contains(word)) {
+            continue;
         }
         let holds = match at {
             // What a function gives can be `NULL` too.
