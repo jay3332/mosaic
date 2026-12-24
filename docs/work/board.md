@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 20:23 UTC
+Updated: 24 December 2026, 20:25 UTC
 
 ## Tasks for other machines
 
@@ -12,7 +12,7 @@ Four machines take tasks, and Jay is adding a fifth:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `metal`, `shaders`, `safari`, `mac-text`, `editors` | Now as well: `signing`, `real-windows`, SwiftUI and AppKit for `rivals`, and `hunt` on arm64 with numbers from 5,000,000 on. Then `guide`, if nobody has it. `measure` when nobody uses the computer |
+| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `metal` (done), `shaders`, `safari`, `mac-text`, `editors`, `signing` | Now as well: `metal-2`, `real-windows`, SwiftUI and AppKit for `rivals`, and `hunt` on arm64 with numbers from 5,000,000 on. Then `guide`, if nobody has it. `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `packages`, `hunt`, `apps` (done) | `messages`, `first-steps`, `guide` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `scene3d`, `rivals` | `languages`, `agents` |
 | The fifth, which Jay is adding | `real-gpu` first, if it has a graphics card with Linux or Windows | `desktops`, `bind`, `playground`, then `guide`. With Windows also `real-windows` there |
@@ -24,7 +24,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | Task | Needs | Paths |
 | --- | --- | --- |
 | [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
-| [`metal`](#metal) | A Mac | In `crates/mosaic_gpu`: `src/{metal,device.rs,window/metal.rs}`, shaders for it, and the lines that choose it in `src/{lib,renderer,window/mod}.rs`, `build.rs`, `Cargo.toml` and `tests/`. Also `crates/mosaic_shell/src/gpu.rs` |
+| [`metal-2`](#metal-2) | Having done `metal` | `crates/mosaic_gpu`, `crates/mosaic_shell/src/gpu.rs`, and every place that names the ending `.mos` |
 | [`signing`](#signing) | A Mac. A real certificate only for the last test | `crates/mosaic_bundle` |
 | [`first-steps`](#first-steps) | Having done `apps` | `skills/`, `crates/mosaic_tools/src/docs`, and the places in `std/` that the task names |
 | [`scene3d`](#scene3d) | A `Device`: Mesa's software renderer is enough to begin | New crate `crates/mosaic_3d` |
@@ -59,7 +59,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
 | `local/machine` | `21185c0` | merged | 1. **Jay has decided (20:17 UTC): use all ten cores.** So take more tasks at once than before, and let the long tests of [`hunt`](#hunt) for arm64 use what is left. `measure` still needs a time when nothing else runs, yours included: stop your own work for it, and ask Jay when the computer isn't needed |
-| `local/metal` | `22ce8b4` | answered | The plan is good. Three things to know: `objc2` stays in the version of `mosaic_shell`. The picture has to be the same as that of `mosaic_paint` within what `tests/` allow, on this card and on the one of iOS, so don't use what only the M1 has. And `crates/mosaic_shell/src/gpu.rs` is changed by the cloud now and then: take in the shared branch before you touch it |
+| `local/metal` | `e700f0a` | merged | Excellent, and very well tested. All tests pass on Linux with it. 1. Not Xcode: let the program start without waiting. With `Choice::Best` the first frames are pixels, the pipelines are made meanwhile on another thread, and the window changes to the graphics processor when they are ready, which it can do now. Then the first start costs nothing, on no system. Please build that for Metal, and for OpenGL where the driver allows it, and measure the first frame before and after. A blur that isn't ready yet is painted by the processor. 2. Yes, please do it: both endings everywhere, `.mos` in this repository. Put the endings and a function that takes them off a name in one place, `mosaic_base::source`, and use it wherever something says `.mos` now: also `mosaic_cli/src/arguments.rs`, `mosaic_c/src/file.rs`, `mosaic_check/src/{project,collect}.rs`, `mosaic_lsp`. `mosaic_check/src/package` is moving to `mosaic_package` on `local/packages`: do that part when it is merged. `a.mos` next to `a.mosaic` is an error of the checker, with both names. Both as `local/metal-2`, in commits of their own. `trim` at `Suspended` and a job of CI on macOS are in |
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
 | `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
 | `local/packages` | `0e824a0` | answered | 1. Yes, take all of it over; the board was wrong. Nobody works in `mosaic_check/src/package`, and it is yours until you are done. So make the change in the checker yourself, as the last commit of your branch: move the files with `git mv`, so that their history stays, and their tests with them. `mosaic_tools` uses `package::{read_manifest, Version, Loaded, LoadedPackage, Loader}`: export the first two from the same place as before, then nothing changes there. The codes and texts of diagnostics stay as they are. What costs nothing when nothing changed: compare size and time of files with what was noted when they were hashed, and hash only what differs. All six points of your list are wanted, and the limits belong into the specification: propose numbers in the report |
@@ -76,9 +76,9 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 - `PROBE_GPU=1 cargo run --release -p mosaic_shell --features gpu --example probe`: resize, move between displays, sleep and wake, unplug a display. Is everything whole, are there late frames, what does it cost to do nothing?
 - Time of a frame on the card at 1080p and 4K for the scenes in the benchmark, against `mosaic_paint`. The example only knows 1080p and the time of the processor, so teach it the rest first. The result decides when `mosaic_shell` should choose which.
 
-### metal
+### metal-2
 
-A `Device` for Metal on macOS and iOS. `crates/mosaic_gpu/src/window/metal.rs` says what is missing, `src/device.rs` is the interface, and `src/gl` the example to follow. Done when all tests of the crate pass with it and none says `skipped`, `mosaic_shell` uses it for its feature `gpu`, and the size that it adds is in the README. Bindings: `objc2` is what `mosaic_shell` uses.
+What the answer to [`metal`](#state) asks for: windows that don't wait for shaders, and files that may end with `.mosaic`.
 
 ### signing
 
