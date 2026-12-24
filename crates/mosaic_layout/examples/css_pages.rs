@@ -819,6 +819,10 @@ fn is_plain_column(arena: &Arena, children: &[u32]) -> bool {
         && style.align_self.is_none()
         && style.sticky == Sticky::Off
         && limits.iter().all(|limit| limit.is_nan())
+        && !node
+            .children
+            .iter()
+            .any(|&c| asks_height(arena, c, 'y', true))
 }
 
 /// `gaps` is what a layer leaves free at the edges of the window.

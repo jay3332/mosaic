@@ -363,7 +363,7 @@ This gives the same boxes when all of the following is true:
 - `sticky` isn't set, because `Sy` sets `--kt` and the like for what is in it.
 - There is something in it. Otherwise its baseline is its upper edge and not the lower one, which only matters in something that is aligned by `.baseline`.
 
-In both, a `Column` that is the only child can be the content itself: `<div class="m Sy …"><div class="m C Y …">`, with the classes and values that it has anyway and `Y`. The `Scroll` must have no padding, and the `Column` a width that is `.auto` or `.fill`, a height that is `.auto`, `.hug` or `.fill` with a weight of at least 1, and no `fill`, `aspect`, limits, `align_self` or `sticky`.
+In both, a `Column` that is the only child can be the content itself: `<div class="m Sy …"><div class="m C Y …">`, with the classes and values that it has anyway and `Y`. The `Scroll` must have no padding, and the `Column` a width that is `.auto` or `.fill`, a height that is `.auto`, `.hug` or `.fill` with a weight of at least 1, and no `fill`, `aspect`, limits, `align_self` or `sticky`. None of its children may be of a kind for which, directly in the scroll, the content would have to scroll itself (see below).
 
 **The content scrolls itself** where the size of a child depends on the size of what scrolls, in a way that a block can't express. The view is as with three elements, and in it is one element with the classes `C Y Sy`, `R X Sx` or `C Y Z Sy Sb`, without `m` and `fy`. It is needed
 
@@ -514,7 +514,7 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
 - **Text** breaks into lines by the browser's own rules and font metrics, unless the program is built with `.exact`.
 - **Custom layouts** run after the browser's layout, so a program that makes one depend on its own size settles one step later. It is done before anything is painted.
 
-**In numbers.** The random trees have about 40 views each and are six levels deep. In Chromium 161 all of them agree. Of 3,000 trees, at least one box differs in 21 in Firefox 162, in 82 in Safari 26.3 on macOS, and in 83 in Safari 26.5 on iOS. A newer WebKit (27.2, as Playwright has it) differs in 37. Such trees have far more unusual combinations than programs do. What differs, for example:
+**In numbers.** The random trees have about 40 views each and are six levels deep. In Chromium 161 all agree except 3 of 48,000. Of 3,000 trees, at least one box differs in 21 in Firefox 162, in 82 in Safari 26.3 on macOS, and in 83 in Safari 26.5 on iOS. A newer WebKit (27.2, as Playwright has it) differs in 37. Such trees have far more unusual combinations than programs do. What differs, for example:
 
 - *Firefox:* heights that follow from a limit, which are a `%` or the content of a horizontal `Scroll` in a view with `max_height` or in a `Flow`; the least width of columns that contain a view with `aspect`.
 - *Safari:*
