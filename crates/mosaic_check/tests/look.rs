@@ -43,7 +43,11 @@ fn own(looked: &Looked) -> Vec<String> {
 fn show(looked: &Looked, choice: &Choice) -> String {
     let kind = format!("{:?}", choice.kind).to_lowercase();
     match choice.ty {
-        Some(ty) => format!("{} {kind} {}", choice.name, print::ty(&looked.checked.program, ty)),
+        Some(ty) => format!(
+            "{} {kind} {}",
+            choice.name,
+            print::ty(&looked.checked.program, ty)
+        ),
         None => format!("{} {kind}", choice.name),
     }
 }
@@ -63,7 +67,12 @@ fn values() {
     assert!(found[0].starts_with("half variable "), "{found:?}");
     assert_eq!(
         found[1..],
-        ["count variable int", "f func float", "g func string", "most const int"]
+        [
+            "count variable int",
+            "f func float",
+            "g func string",
+            "most const int"
+        ]
     );
     let library = looked.here.choices.iter().find(|c| c.name == "min");
     assert_eq!(library.map(|c| c.kind), Some(ChoiceKind::Func));
@@ -75,13 +84,24 @@ fn members() {
     let text = "struct Song { title: string  parts: List<int> = []\n  computed size: int = parts.count\n  \
                 func louder(by: float) -> Song = self }\nfunc f(song: Song?) {\n  let a = song?.«x»\n}";
     let found = own(&at(text));
-    for one in ["title field string", "parts field List<int>", "size computed int", "louder func Song"] {
-        assert!(found.iter().any(|found| found == one), "no {one} in {found:?}");
+    for one in [
+        "title field string",
+        "parts field List<int>",
+        "size computed int",
+        "louder func Song",
+    ] {
+        assert!(
+            found.iter().any(|found| found == one),
+            "no {one} in {found:?}"
+        );
     }
     let looked = at("func f(all: List<string>) -> int = all.«x»");
     let found: Vec<&Choice> = looked.here.choices.iter().collect();
     assert!(found.iter().all(|c| c.origin == Origin::Member));
-    let first = found.iter().find(|c| c.name == "first").expect("a list has it");
+    let first = found
+        .iter()
+        .find(|c| c.name == "first")
+        .expect("a list has it");
     assert_eq!(show(&looked, first), "first computed string?");
 }
 
@@ -90,20 +110,41 @@ fn ready_values() {
     let text = "enum Size { case small  case large(by: int)\n  static const usual: Size = .small }\n\
                 func f() -> Size = «x»";
     let looked = at(text);
-    let names: Vec<String> = looked.here.implied.iter().map(|c| c.name.to_string()).collect();
+    let names: Vec<String> = looked
+        .here
+        .implied
+        .iter()
+        .map(|c| c.name.to_string())
+        .collect();
     for name in ["small", "large", "usual"] {
-        assert!(names.iter().any(|own| own == name), "no {name} in {names:?}");
+        assert!(
+            names.iter().any(|own| own == name),
+            "no {name} in {names:?}"
+        );
     }
     let large = looked.here.implied.iter().find(|c| c.name == "large");
-    assert_eq!(large.map(|c| c.kind), Some(ChoiceKind::Case { payload: true }));
+    assert_eq!(
+        large.map(|c| c.kind),
+        Some(ChoiceKind::Case { payload: true })
+    );
     // After the dot, only those.
     let looked = at("enum Size { case small  case large(by: int) }\nfunc f() -> Size = .«x»");
     assert_eq!(wanted(&looked).as_deref(), Some("Size"));
-    assert!(looked.here.choices.iter().all(|c| c.origin == Origin::Member));
+    assert!(
+        looked
+            .here
+            .choices
+            .iter()
+            .all(|c| c.origin == Origin::Member)
+    );
     let looked = at("component A { Row(gap: «x») { } }");
     assert_eq!(wanted(&looked).as_deref(), Some("px"));
     let has = |group: &str, name: &str| {
-        looked.here.tokens.iter().any(|(own, token)| *own == group && token.name == name)
+        looked
+            .here
+            .tokens
+            .iter()
+            .any(|(own, token)| *own == group && token.name == name)
     };
     assert!(has("space", "md") && !has("color", "accent"));
 }
@@ -138,7 +179,10 @@ fn calls() {
 fn types_and_items() {
     let found = own(&at("struct Song { a: int }\nfunc f<T>(song: «x») {}"));
     assert_eq!(found[0], "T type T");
-    assert!(found.iter().any(|one| one.starts_with("Song type")), "{found:?}");
+    assert!(
+        found.iter().any(|one| one.starts_with("Song type")),
+        "{found:?}"
+    );
     assert!(!found.iter().any(|one| one.starts_with("f ")), "{found:?}");
     let project = package(&[
         ("a.mos", "import b\nfunc f() { b.xx }"),
@@ -146,24 +190,56 @@ fn types_and_items() {
     ]);
     let file = project.find("a.mos").expect("it was added");
     let at = Some(Span::new(file, 22, 24));
-    let looked = look(&project, &Look { files: Some(&[file]), at, stop: None });
+    let looked = look(
+        &project,
+        &Look {
+            files: Some(&[file]),
+            at,
+            stop: None,
+        },
+    );
     assert_eq!(own(&looked.expect("nobody stops it")), ["one func void"]);
 }
 
 /// The definitions, references and types of one file, without numbers that depend on what else was checked.
 fn known(project: &Project, looked: &mosaic_check::Checked, file: FileId) -> Vec<String> {
     let index = &looked.index;
-    let place = |span: Span| format!("{}:{}..{}", project.sources().file(span.file).path, span.start, span.end);
+    let place = |span: Span| {
+        format!(
+            "{}:{}..{}",
+            project.sources().file(span.file).path,
+            span.start,
+            span.end
+        )
+    };
     let mut out = Vec::new();
-    for (span, id) in index.references.iter().filter(|(span, _)| span.file == file) {
+    for (span, id) in index
+        .references
+        .iter()
+        .filter(|(span, _)| span.file == file)
+    {
         let to = &index.definitions[*id];
-        out.push(format!("{} is {:?} {} at {}", place(*span), to.kind, to.name, place(to.span)));
+        out.push(format!(
+            "{} is {:?} {} at {}",
+            place(*span),
+            to.kind,
+            to.name,
+            place(to.span)
+        ));
     }
     for (span, ty) in index.types.iter().filter(|(span, _)| span.file == file) {
-        out.push(format!("{} has {}", place(*span), print::ty(&looked.program, *ty)));
+        out.push(format!(
+            "{} has {}",
+            place(*span),
+            print::ty(&looked.program, *ty)
+        ));
     }
     for (span, id) in index.arguments.iter().filter(|(span, _)| span.file == file) {
-        out.push(format!("{} for {}", place(*span), index.definitions[*id].name));
+        out.push(format!(
+            "{} for {}",
+            place(*span),
+            index.definitions[*id].name
+        ));
     }
     let problems = looked.diagnostics.iter().filter(|d| d.span.file == file);
     // Whether something is used can only be said by those who have seen everything.
@@ -185,16 +261,30 @@ fn one_file_is_like_all_files() {
     let texts: Vec<(String, String)> = files
         .iter()
         .map(|path| {
-            let name = path.file_name().expect("a name").to_string_lossy().into_owned();
+            let name = path
+                .file_name()
+                .expect("a name")
+                .to_string_lossy()
+                .into_owned();
             (name, std::fs::read_to_string(path).expect("an example"))
         })
         .collect();
-    let texts: Vec<(&str, &str)> = texts.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
+    let texts: Vec<(&str, &str)> = texts
+        .iter()
+        .map(|(a, b)| (a.as_str(), b.as_str()))
+        .collect();
     let project = package(&texts);
     let whole = check(&project);
     let mut count = 0;
     for file in project.files() {
-        let one = look(&project, &Look { files: Some(&[file]), at: None, stop: None });
+        let one = look(
+            &project,
+            &Look {
+                files: Some(&[file]),
+                at: None,
+                stop: None,
+            },
+        );
         let one = known(&project, &one.expect("nobody stops it").checked, file);
         let expected = known(&project, &whole, file);
         let path = &project.sources().file(file).path;
@@ -211,7 +301,16 @@ fn one_file_is_like_all_files() {
 fn stops_when_nobody_waits() {
     let stop = AtomicBool::new(true);
     let project = Project::single("a.mos", "func f() {}");
-    assert!(look(&project, &Look { stop: Some(&stop), ..Look::default() }).is_none());
+    assert!(
+        look(
+            &project,
+            &Look {
+                stop: Some(&stop),
+                ..Look::default()
+            }
+        )
+        .is_none()
+    );
 }
 
 #[test]

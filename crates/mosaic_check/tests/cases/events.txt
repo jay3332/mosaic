@@ -204,6 +204,8 @@ component Page {
     Box(on key { await save() })
   }
 }
+>> function.missing_return 10:12 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't
 >> warning name.unused 12:16 `k`: nothing uses the parameter `k`
 >>   fix (certain): use `_` where a value isn't needed: 12:16 `k` -> `_`
 
@@ -216,6 +218,55 @@ component Page {
 >> warning name.unused 4:17 `k`: nothing uses the parameter `k`
 >>   fix (certain): use `_` where a value isn't needed: 4:17 `k` -> `_`
 >> async.no_wait 4:22 `await`: `await` can only stand in code that can wait, such as an `async` function
+
+## answers of handlers for keys that get lost
+enum Mode { case calm; case busy }
+component Page {
+  state open = false
+  state names = ["a"]
+  state mode = Mode.calm
+  func pressed(k: Key) -> bool { open = k.is(.enter); return open }
+  func close() { open = false }
+  Column {
+    Box(on key(k) => if open { false } else { pressed(k) }) { "$open" }
+    Box(on key => match mode { case calm => { close(); open }; case busy => false }) { "${names.count}" }
+    Box(on key(k) => if open { return true } else { close(); open }) { "" }
+    Box(on key(k) => if k.is(.escape) { close() }) { "" }
+    Box(on key(k) => if k.is(.escape) { close(); true }) { "" }
+    Box(on key(k) => if open { close() } else { pressed(k) }) { "" }
+    Box(on key => if open { "no" } else { true }) { "" }
+    Box(on key(k) => "yes ${k.text}") { "" }
+    Box(on key => names.pop()) { "" }
+    Box(on key(k) { open = !open; pressed(k) }) { "" }
+    Box(on key(k) { if k.is(.escape) { return true }; if open { pressed(k) } else { close(); false } }) { "" }
+    Box(on key(k) { if k.is(.escape) { close() } }) { "" }
+    Box(on key { mode = .busy; return }) { "" }
+    Box(on key(k) { if k.is(.escape) { return true } }) { "" }
+  }
+}
+>> warning name.unused 11:16 `k`: nothing uses the parameter `k`
+>>   fix (certain): use `_` where a value isn't needed: 11:16 `k` -> `_`
+>> type.missing_else 13:22 `if k.is(.escape) { close(); true }`: without `else`, there is no answer when the condition is false
+>>   note: a `key` handler gives `true` if it has used the key, and with `false` the key goes on to the views around
+>>   fix (likely): pass the key on then: 13:56 `` -> ` else { false }`
+>> type.void 14:32 `close()`: this gives nothing, and the other branches give an answer
+>>   note: a `key` handler gives `true` if it has used the key, and with `false` the key goes on to the views around
+>>   fix (likely): say that the key is used: 14:39 `` -> `; true`
+>> type.mismatch 15:29 `"no"`: this is a `string`, and a `bool` is expected
+>>   note: a `key` handler gives `true` if it has used the key, and with `false` the key goes on to the views around
+>> type.mismatch 16:22 `"yes ${k.text}"`: this is a `string`, and a `bool` is expected
+>>   note: a `key` handler gives `true` if it has used the key, and with `false` the key goes on to the views around
+>> type.mismatch 17:19 `names.pop()`: this is a `string?`, and a `bool` is expected
+>>   note: a `key` handler gives `true` if it has used the key, and with `false` the key goes on to the views around
+>> function.missing_return 18:35 `pressed(k)`: whether the key is used stands after `return`, and this value is dropped
+>>   note: a `key` handler gives `true` if it has used the key, and with `false` the key goes on to the views around
+>>   fix (certain): return it: 18:35 `` -> `return `
+>> function.missing_return 19:65 `pressed(k)`: whether the key is used stands after `return`, and this value is dropped
+>>   note: a `key` handler gives `true` if it has used the key, and with `false` the key goes on to the views around
+>>   fix (certain): return it: 19:65 `` -> `return `, 19:94 `` -> `return `
+>> function.missing_return 20:12 `key`: this never says whether it has used the key, so the key also goes to the views around
+>>   note: write `return true` where the key is used, and `return false` where it isn't
+>> statement.return 21:32 `return`: a handler gives a `bool`, so `return` needs a value
 
 ## the arguments of an event
 component Field {

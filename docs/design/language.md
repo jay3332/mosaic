@@ -555,7 +555,7 @@ All three are used like components: `Masonry(columns: 3, gap: space.md) { … }`
 | `pointer_down` `pointer_move` `pointer_up` `pointer_cancel` | `(p: Pointer)` with `position`, `pressure`, `kind`, `modifiers` |
 | `drag` | `(d: Drag)` with `phase` (`.started` comes with the press), `start`, `position`, `delta`, `velocity`, and position within the view as `x_ratio`, `y_ratio` |
 | `wheel` | `(w: Wheel)` |
-| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise, also when it gives nothing, it goes on to the parent. A handler with `await` can't give a value (`async.no_wait`) |
+| `key` | `(k: Key)` with `k.is(.enter)`, `k.shortcut("s")`. A handler that gives `true` has used the key; otherwise it goes on to the parent. After `=>`, `if` and `match` are values. A block needs a `return` with an answer in it (`function.missing_return`), and its end is `false`. A handler with `await` can't give a value (`async.no_wait`) |
 | `focus` `blur` `appear` `disappear` | none. `focus` and `blur` also tell when focus enters and leaves something inside |
 | `resize` | `(size: Size)` |
 | `scroll` | `(position: ScrollPosition)` (on `Scroll`) |

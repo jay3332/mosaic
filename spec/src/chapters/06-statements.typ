@@ -28,7 +28,7 @@ A name can hide one from a block or declaration further out. Two names in the sa
 
 *The value of a block.* The blocks of an `if` with `else`, and of the arms of a `match`, have a value: that of the last statement if it is an expression, which includes `if` and `match`, and otherwise the value of `void`. The bodies of functions and lambdas, and all other blocks, have none. They need `return`.
 
-#error-rule("function.missing_return")[The end of the body of a function or lambda can be reached, though its result type isn't `void`. If the last statement is an expression that fits, the message suggests `return`.]
+#error-rule("function.missing_return")[The end of the body of a function or lambda can be reached, though its result type isn't `void`. If the last statement is an expression that fits, the message suggests `return`. #Sec("input-keys") says when the handler of a `key` needs one.]
 
 *Blocks that always leave.* Whether the end of a statement can be reached is decided by its form:
 

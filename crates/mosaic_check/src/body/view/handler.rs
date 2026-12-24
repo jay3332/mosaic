@@ -68,7 +68,7 @@ impl<'a> Body<'_, 'a> {
                     b.store(bound, types[0], &mut stmts);
                 }
                 match ast {
-                    Some(ast) => b.handler_code(ast, gives, stmts),
+                    Some(ast) => b.handler_code(ast, gives, waits.returns, stmts),
                     None => b.sequence(stmts, None, span),
                 }
             })
@@ -171,24 +171,28 @@ impl<'a> Body<'_, 'a> {
         })
     }
 
-    fn handler_code(&mut self, ast: &'a ast::Handler, gives: bool, mut stmts: Vec<Stmt>) -> Expr {
+    fn handler_code(
+        &mut self,
+        ast: &'a ast::Handler,
+        gives: bool,
+        returns: bool,
+        mut stmts: Vec<Stmt>,
+    ) -> Expr {
         let span = ast.body.span;
         if !gives {
             let code = self.steps(&ast.body);
             return self.sequence(stmts, Some(code), span);
         }
         let no = Expr::new(ExprKind::Const(Const::Bool(false)), TypeTable::BOOL, span);
-        // After `=>`, a `bool` is the value.
+        // After `=>`, a value is the answer.
         if ast.arrow
             && let [only] = &ast.body.stmts[..]
             && let ast::StmtKind::Expr(e) = &only.kind
             && !matches!(e.kind, ast::ExprKind::Block(_))
         {
             let value = self.run(e);
-            let base = self.c.underlying(value.ty);
-            if base == TypeTable::BOOL {
-                let value = self.without_refinement(value);
-                return self.sequence(stmts, Some(value), span);
+            if let Some(answer) = self.answer(&value) {
+                return self.sequence(stmts, Some(answer), span);
             }
             let value = self.dropped(value);
             if value.ty == TypeTable::NEVER {
@@ -204,6 +208,7 @@ impl<'a> Body<'_, 'a> {
         if code.ty == TypeTable::NEVER {
             return self.sequence(stmts, Some(code), span);
         }
+        self.answer_is_returned(ast, &code, returns);
         stmts.push(Stmt {
             kind: StmtKind::Expr(code),
             span,
