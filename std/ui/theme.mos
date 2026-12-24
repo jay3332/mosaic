@@ -227,5 +227,14 @@ export theme BaseDark: Base {
 export theme TerminalTheme: BaseDark {
   look { tint = 0.0  depth = 0.0  ruled = false }
   space { xs = 0px  sm = 8px  md = 8px  lg = 16px  xl = 16px  xxl = 32px  group = 32px  section = 48px }
-  control { small = 16px  height = 16px  large = 16px  target = 16px  track = 16px  entry = 16px  line = 16px  bar = 32px }
+  control {
+    small = 16px
+    height = 16px
+    large = 16px
+    target = 16px
+    track = 16px
+    entry = 16px
+    line = 16px
+    bar = 32px
+  }
 }

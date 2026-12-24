@@ -9,4 +9,5 @@ mod corpus;
 mod generate;
 mod random;
 mod range;
+mod size;
 mod style;

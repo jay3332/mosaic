@@ -7,14 +7,23 @@ use crate::common::{code_blocks, find_blocks, mos_files, parse_text, programs, r
 
 #[test]
 fn standard_library() {
+    let mut changed = Vec::new();
     for (name, text) in mos_files("std") {
         let formatted = must_hold(&name, &text);
-        assert!(formatted == text, "{name} is not formatted");
+        if formatted != text {
+            changed.push(name.clone());
+        }
         // Icons are one line each, with paths of any length.
         if !name.contains("icons/") {
             assert_eq!(long_lines(&formatted), [""; 0], "{name}");
         }
     }
+    let how = "cargo run -p mosaic_syntax --example format -- --write";
+    assert!(
+        changed.is_empty(),
+        "not formatted, use {how} {}",
+        changed.join(" ")
+    );
 }
 
 #[test]
@@ -57,6 +66,23 @@ fn specification() {
         }
     }
     assert!(count > 50, "found only {count} blocks");
+}
+
+/// Line ends of Windows and tabs become line breaks and spaces, in the code, in comments and in strings.
+#[test]
+fn line_ends_and_tabs() {
+    for folder in ["std", "examples", "spec/model/scenarios"] {
+        for (name, text) in mos_files(folder) {
+            let formatted = format(&text).unwrap();
+            let windows = text.replace('\n', "\r\n");
+            assert_eq!(must_hold(&name, &windows), formatted, "{name}");
+        }
+    }
+    let source = "func f() {\r\n\t\ta()\t// a\r\n\r\n\r\n\tb(\"\"\"\r\n  c\r\n  \"\"\")\r\n}\r\n";
+    let expected = "func f() {\n  a() // a\n\n  b(\"\"\"\n    c\n    \"\"\")\n}\n";
+    assert_eq!(must_hold("tabs", source), expected);
+    let source = "\u{feff}const  a = 1";
+    assert_eq!(must_hold("a byte order mark", source), "const a = 1\n");
 }
 
 #[test]
