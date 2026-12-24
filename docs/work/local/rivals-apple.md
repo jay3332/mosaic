@@ -12,6 +12,8 @@ On [the Mac](machine.md).
 - `appkit/shared/check.mjs` does the steps of `bench/web/programs.mjs` with real events and compares what the windows say. `appkit/shared/measure.mjs` measures size, first complete frame, memory, idling, keys and scrolling. The README in `appkit` says how each number is taken and why it is fair.
 - The programs contain nothing for measuring. `shared/probe.m` is linked into a second copy and is the same for both. It needs no permission, doesn't ask for the keyboard, and gives every window the same size, which AeroSpace, a tiling window manager that runs here, left alone.
 
+Since `7f72257`, which is merged already, `probe.m` has changed: AppKit's first frame came out too late before that, by about 160 ms here. Please take it before anybody measures.
+
 ## How it was tested
 
 On the Mac (M1 Max, macOS 26.3.1, Xcode 26.6, Swift 6.3.3, Node 26.8.2), after taking in the shared branch, with everything built anew:
@@ -26,7 +28,7 @@ Not tested: the copies without the probe were built and weighed, but never opene
 
 ## Questions
 
-1. `local/rivals` got its own SwiftUI and AppKit versions in `bench/native/apps/` while I was writing these. Which ones stay? I propose these, because they were compiled, tested and made fast here, moved to `apps/`. Meanwhile I leave both as they are.
+None left. The board has answered the one about the second versions in `local/rivals`: these stay, and that task moves them.
 
 ## For others
 
