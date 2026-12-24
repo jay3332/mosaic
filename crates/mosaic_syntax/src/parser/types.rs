@@ -382,7 +382,7 @@ impl Parser<'_> {
             // `T[]?[]` is one mistake as well.
             if self.at(T::Question) && self.nth(1) == T::LBracket && self.nth(2) == T::RBracket {
                 self.bump();
-                ty = self.optional(ty);
+                ty = self.optional(ty, start);
             }
             if !(self.at(T::LBracket) && self.touching() && self.nth(1) == T::RBracket) {
                 break;
