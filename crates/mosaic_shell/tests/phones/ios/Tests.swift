@@ -21,8 +21,13 @@ final class Tests: XCTestCase {
         XCTAssert(zip(focus, focus.dropFirst()).allSatisfy { $0 != $1 }, "the focus comes or goes twice: \(focus)")
         if let run = testRun, run.totalFailureCount > 0 || Date().timeIntervalSince(run.startDate ?? Date()) > 120 {
             picture("failed")
-            let known = lines().filter { !$0.hasPrefix("frame ") && !$0.hasPrefix("wake ") }
-            print("the probe has said:\n" + (known.suffix(30) + lines().suffix(3)).joined(separator: "\n"))
+            // Of many frames only the first and the last: their times show whether the program was slow or the system.
+            let all = lines()
+            let known = all.indices.filter { i in
+                let frame = { (j: Int) in all.indices.contains(j) && all[j].hasPrefix("frame ") }
+                return !all[i].hasPrefix("wake ") && !(frame(i - 1) && frame(i) && frame(i + 1))
+            }
+            print("the probe has said:\n" + known.suffix(40).map { all[$0] }.joined(separator: "\n"))
         }
         app.terminate()
     }
@@ -44,6 +49,9 @@ final class Tests: XCTestCase {
         return text.split(separator: "\n").map(String.init)
     }
 
+    /// Seconds to wait for what the system does. The machines are slow now and then: a way to the home screen has taken more than 20.
+    private let patience = 60.0
+
     private func find(_ parts: [String], _ patience: Double) -> String? {
         let end = Date(timeIntervalSinceNow: patience)
         repeat {
@@ -59,14 +67,14 @@ final class Tests: XCTestCase {
 
     @discardableResult
     private func waitFor(_ parts: String..., file: StaticString = #filePath, line: UInt = #line) -> String {
-        guard let found = find(parts, 20) else {
+        guard let found = find(parts, patience) else {
             XCTFail("no line with \(parts) after line \(read)", file: file, line: line)
             return ""
         }
         return found
     }
 
-    private func until(_ what: String, _ patience: Double = 20, file: StaticString = #filePath, line: UInt = #line, _ holds: () -> Bool) {
+    private func until(_ what: String, file: StaticString = #filePath, line: UInt = #line, _ holds: () -> Bool) {
         let end = Date(timeIntervalSinceNow: patience)
         while !holds() {
             if Date() > end {
@@ -325,8 +333,12 @@ final class Tests: XCTestCase {
         // Not an animation, because this waits minutes for programs to have nothing to do before it presses anything.
         start(["PROBE_THREAD": "500", "PROBE_LOG_FRAMES": "1"])
         XCTAssertFalse(lines().contains("notice Resumed"), "it wasn't away")
+        let pressed = Date()
         XCUIDevice.shared.press(.home)
+        waitFor("Focus(false)")
+        let left = Date()
         waitFor("notice Suspended")
+        print("a way home: no focus after \(left.timeIntervalSince(pressed)) s, suspended \(Date().timeIntervalSince(left)) s later")
         Thread.sleep(forTimeInterval: 1)
         read = lines().count
         Thread.sleep(forTimeInterval: 2)
