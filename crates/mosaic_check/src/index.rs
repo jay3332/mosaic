@@ -1,7 +1,7 @@
 //! What editors ask about a program: definitions, references, and the type of every expression.
 
 use mosaic_base::{FileId, IndexVec, Span, Symbol, define_index};
-use mosaic_ir::{FuncId, Program, Ty, TyId, print};
+use mosaic_ir::{FuncId, GenericParam, Program, Ty, TyId, print};
 
 define_index! {
     /// Something with a name that can be referred to.
@@ -121,11 +121,10 @@ impl SemanticIndex {
 
     /// Brings everything into order.
     pub(crate) fn finish(&mut self) {
-        self.references.sort_unstable();
+        // Most of both is in order already, which a stable sort makes use of.
+        self.references.sort_by_key(|(s, id)| (order(*s), *id));
         self.references.dedup();
-        // Outer expressions first.
-        self.types
-            .sort_unstable_by_key(|(s, ty)| (s.file, s.start, std::cmp::Reverse(s.end), *ty));
+        self.types.sort_by_key(|(s, _)| order(*s));
         self.types.dedup_by_key(|(span, _)| *span);
     }
 
@@ -160,8 +159,9 @@ impl SemanticIndex {
 
     /// The type of exactly this expression.
     pub fn type_of(&self, span: Span) -> Option<TyId> {
-        let key = |s: &Span| (s.file, s.start, std::cmp::Reverse(s.end));
-        let found = self.types.binary_search_by_key(&key(&span), |(s, _)| key(s));
+        let found = self
+            .types
+            .binary_search_by_key(&order(span), |(s, _)| order(*s));
         found.ok().map(|i| self.types[i].1)
     }
 
@@ -190,7 +190,11 @@ impl SemanticIndex {
             | DefinitionKind::Cell
             | DefinitionKind::Other => "",
         };
-        let start = if word.is_empty() { name.to_string() } else { format!("{word} {name}") };
+        let start = if word.is_empty() {
+            name.to_string()
+        } else {
+            format!("{word} {name}")
+        };
         match (d.meaning, d.kind) {
             (Meaning::None, _) => start,
             (Meaning::Type(ty), DefinitionKind::Alias | DefinitionKind::Refinement) => {
@@ -205,6 +209,12 @@ impl SemanticIndex {
     }
 }
 
+/// A number that is in the order of places, with outer ones before those that they contain.
+fn order(span: Span) -> u128 {
+    let end = u32::MAX - span.end;
+    u128::from(span.file.0) << 64 | u128::from(span.start) << 32 | u128::from(end)
+}
+
 /// `async func f<T: Comparable>(a: T, b: int) -> List<T>`, without `self`.
 pub(crate) fn func_signature(program: &Program, func: FuncId, name: Symbol) -> String {
     let f = &program.funcs[func];
@@ -217,6 +227,23 @@ pub(crate) fn func_signature(program: &Program, func: FuncId, name: Symbol) -> S
     }
     out.push_str("func ");
     out.push_str(name.as_str());
+    if !f.generics.is_empty() {
+        let bounds = |param: &GenericParam| {
+            let bounds = param
+                .bounds
+                .iter()
+                .map(|b| program.traits[b.0].name.to_string());
+            bounds.collect::<Vec<_>>().join(" + ")
+        };
+        let params = f
+            .generics
+            .iter()
+            .map(|param| match param.bounds.is_empty() {
+                true => param.name.to_string(),
+                false => format!("{}: {}", param.name, bounds(param)),
+            });
+        out.push_str(&format!("<{}>", params.collect::<Vec<_>>().join(", ")));
+    }
     let from = f.captures as usize;
     let params = &f.locals.raw[from..from + f.params as usize];
     let params = params.iter().filter(|p| p.name != "self");

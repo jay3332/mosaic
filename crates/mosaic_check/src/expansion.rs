@@ -52,7 +52,13 @@ impl Checker<'_> {
         for (id, of) in self.program.structs.iter_enumerated() {
             if !of.generics.is_empty() {
                 for field in &of.fields {
-                    types(&self.program, Generic::Struct(id), field.ty, of.span, &mut steps);
+                    types(
+                        &self.program,
+                        Generic::Struct(id),
+                        field.ty,
+                        of.span,
+                        &mut steps,
+                    );
                 }
             }
         }
@@ -98,7 +104,9 @@ impl Checker<'_> {
             let diagnostic = Diagnostic::error(
                 "generic.infinite",
                 step.span,
-                format!("`{name}` needs itself with ever larger types: with `{shown}` for `{param}`, and so on"),
+                format!(
+                    "`{name}` needs itself with ever larger types: with `{shown}` for `{param}`, and so on"
+                ),
             );
             self.report(diagnostic.note(
                 "generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them",
@@ -155,7 +163,14 @@ fn params_in(program: &Program, ty: TyId, found: &mut Vec<u32>) {
 }
 
 /// The steps that come from type arguments.
-fn arguments(program: &Program, from: Generic, to: Generic, args: &[TyId], span: Span, steps: &mut Vec<Step>) {
+fn arguments(
+    program: &Program,
+    from: Generic,
+    to: Generic,
+    args: &[TyId],
+    span: Span,
+    steps: &mut Vec<Step>,
+) {
     for (i, arg) in args.iter().enumerate() {
         let mut params = Vec::new();
         params_in(program, *arg, &mut params);
@@ -175,7 +190,9 @@ fn arguments(program: &Program, from: Generic, to: Generic, args: &[TyId], span:
 /// The steps from the parameters of a type to those of the types in a field.
 fn types(program: &Program, from: Generic, ty: TyId, span: Span, steps: &mut Vec<Step>) {
     match program.types.get(ty) {
-        Ty::Optional(t) | Ty::List(t) | Ty::Set(t) | Ty::Task(t) => types(program, from, *t, span, steps),
+        Ty::Optional(t) | Ty::List(t) | Ty::Set(t) | Ty::Task(t) => {
+            types(program, from, *t, span, steps)
+        }
         Ty::Map(k, v) => {
             types(program, from, *k, span, steps);
             types(program, from, *v, span, steps);
@@ -225,7 +242,14 @@ impl Calls<'_> {
     }
 
     fn call(&mut self, func: FuncId, args: &[TyId], span: Span) {
-        arguments(self.program, self.from, Generic::Func(func), args, span, self.steps);
+        arguments(
+            self.program,
+            self.from,
+            Generic::Func(func),
+            args,
+            span,
+            self.steps,
+        );
     }
 }
 

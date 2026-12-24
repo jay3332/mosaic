@@ -60,8 +60,7 @@ impl<'a> Body<'_, 'a> {
         let value = self.value(value, None);
         let ty = value.ty;
         let errors = self.c.diagnostics.len();
-        let Lowered { ir, pat } =
-            self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
+        let Lowered { ir, pat } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
         let span = pattern.span.to(value.span);
         if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
             return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
@@ -76,10 +75,18 @@ impl<'a> Body<'_, 'a> {
         {
             // `_` would also match `none`.
             let text = self.c.text(value.span);
-            let test = if text.contains(' ') { format!("({text}) != none") } else { format!("{text} != none") };
+            let test = if text.contains(' ') {
+                format!("({text}) != none")
+            } else {
+                format!("{text} != none")
+            };
             let before = &self.c.project.sources.file(span.file).text[..span.start as usize];
             let word = before.trim_end().strip_suffix("let");
-            let whole = Span::new(span.file, word.map_or(span.start, |w| w.len() as u32), span.end);
+            let whole = Span::new(
+                span.file,
+                word.map_or(span.start, |w| w.len() as u32),
+                span.end,
+            );
             self.vars[*var].instead = Some((whole, test));
         }
         let kind = ExprKind::Is(Box::new(value), Box::new(ir));
@@ -100,7 +107,11 @@ impl<'a> Body<'_, 'a> {
                     format!("this matches every `{shown}`, so there is nothing to test")
                 },
             )
-            .note(if is_optional { "`!= none` tests whether there is a value" } else { note }),
+            .note(if is_optional {
+                "`!= none` tests whether there is a value"
+            } else {
+                note
+            }),
         );
     }
 
@@ -183,7 +194,12 @@ impl<'a> Body<'_, 'a> {
             let own = branches.iter().enumerate().find(|(i, b)| {
                 found[*i].is_none() && last_value(b.block).is_some_and(|e| !can_be_none(e))
             });
-            let own = own.or_else(|| branches.iter().enumerate().find(|(i, _)| found[*i].is_none()));
+            let own = own.or_else(|| {
+                branches
+                    .iter()
+                    .enumerate()
+                    .find(|(i, _)| found[*i].is_none())
+            });
             if let Some((i, branch)) = own {
                 let (value, end) = self.branch(branch, |b, block| b.block_value(block, None));
                 parts.push(Part {
@@ -427,7 +443,11 @@ impl<'a> Body<'_, 'a> {
                 ends.push(end);
             }
             let leaves = ends.iter().all(Option::is_none);
-            let ty = if leaves { TypeTable::NEVER } else { TypeTable::VOID };
+            let ty = if leaves {
+                TypeTable::NEVER
+            } else {
+                TypeTable::VOID
+            };
             b.meet(before, ends);
             (values.into_iter().map(|v| to_type(v, ty)).collect(), ty)
         })
@@ -452,7 +472,11 @@ impl<'a> Body<'_, 'a> {
             return Expr { span, ..value };
         }
         if ty == TypeTable::ERROR || value.ty == TypeTable::ERROR || !is_complete {
-            let ty = if value.ty == TypeTable::ERROR { TypeTable::ERROR } else { ty };
+            let ty = if value.ty == TypeTable::ERROR {
+                TypeTable::ERROR
+            } else {
+                ty
+            };
             return Expr::new(ExprKind::Error, ty, span);
         }
         let arms = patterns
@@ -577,7 +601,11 @@ impl<'a> Body<'_, 'a> {
             patterns = vec!["_"];
         }
         let (at, text) = self.new_arms(m, &patterns, span);
-        let title = if patterns.len() == 1 { "add the arm" } else { "add the arms" };
+        let title = if patterns.len() == 1 {
+            "add the arm"
+        } else {
+            "add the arms"
+        };
         self.report(diagnostic.fix(FixStatus::Likely, title, at, text));
     }
 

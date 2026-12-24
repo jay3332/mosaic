@@ -132,7 +132,14 @@ impl<'a> Checker<'a> {
         let mut made = None;
         if !is_literal(value) {
             // The function that has the default can be called in it.
-            let id = self.synthesize(name, value.span, module, generics.clone(), names.clone(), ty);
+            let id = self.synthesize(
+                name,
+                value.span,
+                module,
+                generics.clone(),
+                names.clone(),
+                ty,
+            );
             self.defaults.insert(of, Default::Func(id));
             made = Some(id);
         }
@@ -166,9 +173,8 @@ impl<'a> Checker<'a> {
             self.defaults.insert(of, result.clone());
             return result;
         }
-        let id = made.unwrap_or_else(|| {
-            self.synthesize(name, value.span, module, generics, names, ty)
-        });
+        let id =
+            made.unwrap_or_else(|| self.synthesize(name, value.span, module, generics, names, ty));
         let func = &mut self.program.funcs[id];
         func.locals = frame.locals;
         func.body = FuncBody::Expr(expr);
@@ -229,7 +235,10 @@ impl<'a> Checker<'a> {
             }
             let generics = self.program.funcs[id].generics.clone();
             let params = self.program.funcs[id].params;
-            let first = info.sig.as_ref().map_or(0, |s| usize::from(s.this.is_some()));
+            let first = info
+                .sig
+                .as_ref()
+                .map_or(0, |s| usize::from(s.this.is_some()));
             let mut defaults: Vec<Option<Code>> = vec![None; params as usize];
             for (i, param) in ast.params.iter().enumerate() {
                 if param.default.is_some() {
@@ -266,7 +275,9 @@ impl<'a> Checker<'a> {
             Default::Simple(value) => value,
             Default::Func(func) => {
                 let args = generics.iter().enumerate();
-                let args = args.map(|(i, g)| self.ty(Ty::Param(i as u32, g.name))).collect();
+                let args = args
+                    .map(|(i, g)| self.ty(Ty::Param(i as u32, g.name)))
+                    .collect();
                 Expr::new(ExprKind::Call(func, args, Vec::new()), ty, span)
             }
             Default::Error => Expr::new(ExprKind::Error, ty, span),

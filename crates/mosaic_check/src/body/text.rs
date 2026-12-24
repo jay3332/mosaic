@@ -130,7 +130,8 @@ impl<'a> Body<'_, 'a> {
             )
             .note("`??` gives a value for that case: `${x ?? …}`");
             if inner == TypeTable::STR {
-                diagnostic = self.wrap_in_string(diagnostic, at, "use an empty text for `none`", " ?? \"\"");
+                diagnostic =
+                    self.wrap_in_string(diagnostic, at, "use an empty text for `none`", " ?? \"\"");
             }
             self.report(diagnostic);
             return;
@@ -140,20 +141,32 @@ impl<'a> Body<'_, 'a> {
             diagnostic = self.wrap_in_string(diagnostic, at, "use the name of the case", ".name");
         } else if let Ty::List(item) = *self.c.kind(ty)
             && item == TypeTable::STR
-            && !self.c.value_members(ty, Symbol::new("join"), &self.env).is_empty()
+            && !self
+                .c
+                .value_members(ty, Symbol::new("join"), &self.env)
+                .is_empty()
         {
-            diagnostic = self.wrap_in_string(diagnostic, at, "put its items in a row", ".join(\", \")");
+            diagnostic =
+                self.wrap_in_string(diagnostic, at, "put its items in a row", ".join(\", \")");
         } else if let Some(of) = self.c.lang.describable
-            && matches!(self.c.kind(ty), Ty::Struct(..) | Ty::Enum(..) | Ty::Param(..))
+            && matches!(
+                self.c.kind(ty),
+                Ty::Struct(..) | Ty::Enum(..) | Ty::Param(..)
+            )
         {
-            let how = self.c.how_to_get(ty, of);
-            diagnostic = diagnostic.note(how);
+            diagnostic = self.c.with_trait(diagnostic, ty, of, at, &self.env);
         }
         self.report(diagnostic);
     }
 
     /// A fix that adds something to a value in a string: `$a` becomes `${a.name}`.
-    fn wrap_in_string(&self, diagnostic: Diagnostic, at: Span, title: &str, add: &str) -> Diagnostic {
+    fn wrap_in_string(
+        &self,
+        diagnostic: Diagnostic,
+        at: Span,
+        title: &str,
+        add: &str,
+    ) -> Diagnostic {
         let file = &self.c.project.sources.file(at.file).text;
         let is_short = file[..at.start as usize].ends_with('$');
         if is_short {

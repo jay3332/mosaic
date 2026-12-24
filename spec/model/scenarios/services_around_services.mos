@@ -18,7 +18,9 @@ component App {
 
 component Gives {
   property children: View
-  provide bank = Around(name: "slot") { Column { children } }
+  provide bank = Around(name: "slot") {
+    Column { children }
+  }
 }
 
 component Asks {

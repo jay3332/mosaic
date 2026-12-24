@@ -4,7 +4,11 @@ enum Appearance {
   case system
   case light
   case dark
-  computed title: string = match self { case system => "Same as device"  case light => "Light"  case dark => "Dark" }
+  computed title: string = match self {
+    case system => "Same as device"
+    case light => "Light"
+    case dark => "Dark"
+  }
 }
 
 struct Settings {
@@ -32,7 +36,9 @@ service settings {
 func email_problem(email: string) -> string {
   let parts = email.split("@")
   if email == "" { return "Enter your email address" }
-  if parts.count != 2 || parts[0] == "" || !parts[1].contains(".") { return "This doesn't look like an email address" }
+  if parts.count != 2 || parts[0] == "" || !parts[1].contains(".") {
+    return "This doesn't look like an email address"
+  }
   return ""
 }
 
@@ -55,7 +61,9 @@ export component App {
     Page(
       title: "Settings",
       actions: Row(gap: space.sm) {
-        if changed { Button(use Quiet, on click => draft = settings.saved) { "Undo changes" } }
+        if changed {
+          Button(use Quiet, on click => draft = settings.saved) { "Undo changes" }
+        }
         Button(use Primary, disabled: !changed, on click => save()) { "Save" }
       },
     ) {
@@ -63,33 +71,67 @@ export component App {
         Card {
           Grid(columns: .fit(min: 260px), gap: space.lg, align: .top_start) {
             TextField(label: "Name", value: bind draft.name, input: .name)
-            TextField(label: "Email", value: bind draft.email, input: .email, error: problem, hint: "Only used to sign in")
+            TextField(
+              label: "Email",
+              value: bind draft.email,
+              input: .email,
+              error: problem,
+              hint: "Only used to sign in",
+            )
           }
-          Select(label: "Language", options: languages, name: l => l, value: bind draft.language, placeholder: "Same as device")
+          Select(
+            label: "Language",
+            options: languages,
+            name: l => l,
+            value: bind draft.language,
+            placeholder: "Same as device",
+          )
         }
       }
       Section(title: "Look") {
         Card {
-          RadioGroup(label: "Appearance", options: Appearance.cases, name: a => a.title, value: bind draft.appearance)
+          RadioGroup(
+            label: "Appearance",
+            options: Appearance.cases,
+            name: a => a.title,
+            value: bind draft.appearance,
+          )
           Divider()
-          Slider(label: "Text size", low: 12.0, high: 24.0, value: bind draft.text_size, name: v => "${v.round()} px")
-          Text("The quick brown fox jumps over the lazy dog", font: font.body.with(size: 1px * draft.text_size, line: 1.5px * draft.text_size))
+          Slider(
+            label: "Text size",
+            low: 12.0,
+            high: 24.0,
+            value: bind draft.text_size,
+            name: v => "${v.round()} px",
+          )
+          Text(
+            "The quick brown fox jumps over the lazy dog",
+            font: font.body.with(size: 1px * draft.text_size, line: 1.5px * draft.text_size),
+          )
         }
       }
       Section(title: "Notifications") {
         Card {
           Switch(label: "Notify me", hint: "When someone writes to you", value: bind draft.notify)
           Divider()
-          Switch(label: "Weekly summary", hint: "Every Monday morning", value: bind draft.digest, disabled: !draft.notify)
+          Switch(
+            label: "Weekly summary",
+            hint: "Every Monday morning",
+            value: bind draft.digest,
+            disabled: !draft.notify,
+          )
         }
       }
       Section(title: "Account") {
-        Row { Button(use Danger, icon: .trash, on click => leaving = true) { "Delete account" } }
+        Row {
+          Button(use Danger, icon: .trash, on click => leaving = true) { "Delete account" }
+        }
       }
     }
     if leaving {
       Dialog(
-        title: "Delete your account?", on close => leaving = false,
+        title: "Delete your account?",
+        on close => leaving = false,
         actions: Button(
           use Danger,
           on click {
@@ -97,7 +139,9 @@ export component App {
             toasts.show("Account deleted", action: "Undo")
           },
         ) { "Delete" },
-      ) { "All your notes and files are removed. This can't be undone after 30 days." }
+      ) {
+        "All your notes and files are removed. This can't be undone after 30 days."
+      }
     }
     Toasts()
   }

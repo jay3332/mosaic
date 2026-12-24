@@ -5,7 +5,8 @@ use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_syntax::ast::{self, Ident, ItemKind};
 
 use crate::checker::Checker;
-use crate::decl::{Def, ModuleId};
+use crate::decl::{Def, Entry, ModuleId};
+use crate::hash::Map;
 use crate::suggest::{Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
@@ -94,9 +95,9 @@ impl<'a> Checker<'a> {
             return;
         }
         if let Some((path, span)) = hidden {
-            diagnostic = diagnostic
-                .label(span, "declared here")
-                .note(format!("the module `{path}` has it, but doesn't `export` it"));
+            diagnostic = diagnostic.label(span, "declared here").note(format!(
+                "the module `{path}` has it, but doesn't `export` it"
+            ));
             self.report(diagnostic);
             return;
         }
@@ -140,16 +141,20 @@ impl<'a> Checker<'a> {
             return;
         }
 
-        let mut known: Vec<&str> = locals.iter().map(|n| n.as_str()).collect();
-        let names = self.modules[module].names.iter().chain(&self.prelude);
-        known.extend(
-            names
-                .filter(|(_, e)| wanted.accepts(e.def))
-                .map(|(n, _)| n.as_str()),
-        );
-        known.sort_unstable();
-        known.dedup();
-        if let Some(better) = similar(text, known) {
+        let accepted = |names: &Map<Symbol, Entry>| {
+            let names = names.iter().filter(|(_, e)| wanted.accepts(e.def));
+            names.map(|(n, _)| n.as_str()).collect::<Vec<_>>()
+        };
+        let mut own = accepted(&self.modules[module].names);
+        own.extend(locals.iter().map(|n| n.as_str()));
+        let own = similar(text, own);
+        let common = similar(text, accepted(&self.prelude));
+        // What this file has itself is meant, unless a name of the library only differs in upper and lower case.
+        let better = common
+            .filter(|c| c.eq_ignore_ascii_case(text))
+            .or(own)
+            .or(common);
+        if let Some(better) = better {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("use `{better}`"),
@@ -164,7 +169,9 @@ impl<'a> Checker<'a> {
     fn undeclared_parameter(&mut self, name: Ident, module: ModuleId) -> bool {
         let text = name.name.as_str();
         let mut chars = text.chars();
-        if !chars.next().is_some_and(|c| c.is_ascii_uppercase()) || !chars.all(|c| c.is_ascii_digit()) {
+        if !chars.next().is_some_and(|c| c.is_ascii_uppercase())
+            || !chars.all(|c| c.is_ascii_digit())
+        {
             return false;
         }
         let file = self.modules[module].file;
@@ -194,7 +201,8 @@ impl<'a> Checker<'a> {
                 let ty = self.text(extend.ty.span);
                 let words = ty.split(|c: char| !c.is_alphanumeric() && c != '_');
                 if words.into_iter().any(|word| word == text) {
-                    let before = &self.project.sources.file(file).text[..extend.ty.span.start as usize];
+                    let before =
+                        &self.project.sources.file(file).text[..extend.ty.span.start as usize];
                     let end = before.trim_end().len() as u32;
                     Some((item.span, &extend.generics, end))
                 } else {
@@ -210,7 +218,10 @@ impl<'a> Checker<'a> {
             return true;
         }
         let (at, new) = match generics.last() {
-            Some(last) => (last.bounds.last().map_or(last.name.span, |b| b.span).end, format!(", {text}")),
+            Some(last) => (
+                last.bounds.last().map_or(last.name.span, |b| b.span).end,
+                format!(", {text}"),
+            ),
             None => (end, format!("<{text}>")),
         };
         self.report(

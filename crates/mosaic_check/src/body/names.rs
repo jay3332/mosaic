@@ -109,7 +109,7 @@ impl<'a> Body<'_, 'a> {
             Some(Named::Instance(member)) => self.instance_member(&member, name.span),
             Some(Named::Member(var, found)) => {
                 let object = self.read(var, name.span);
-                self.candidates(object, Object::SelfValue(var), found, name)
+                self.candidates(object, Object::SelfValue, found, name)
             }
             Some(Named::Entry(entry)) => {
                 if let Some(def) = self.c.definition_of(entry.def) {
@@ -121,14 +121,21 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The value that a context has for the code: it is passed along like an argument.
-    pub(super) fn context(&mut self, id: mosaic_ir::ContextId, span: Span) -> Option<mosaic_ir::Expr> {
+    pub(super) fn context(
+        &mut self,
+        id: mosaic_ir::ContextId,
+        span: Span,
+    ) -> Option<mosaic_ir::Expr> {
         if let Some((_, var)) = self.contexts.iter().find(|(c, _)| *c == id) {
             return Some(self.read(*var, span));
         }
         let instance = self.instance.clone()?;
-        let mut consumed = instance.consumed.iter();
-        let (name, _) = consumed.find(|(_, n)| *n == Needed::Context(id))?;
-        let member = instance.members.get(name)?;
+        let need = self
+            .needs
+            .iter_mut()
+            .find(|n| n.what == Needed::Context(id))?;
+        need.used = true;
+        let member = instance.members.get(&need.name.name)?;
         match self.instance_member(member, span) {
             Target::Value(value) => Some(value),
             _ => None,
@@ -210,7 +217,9 @@ impl<'a> Body<'_, 'a> {
                 };
                 match self.find(*symbol)? {
                     Named::Param(ty) => {
-                        if let Some((_, def)) = self.scope.names.iter().rev().find(|(n, _)| n == symbol) {
+                        if let Some((_, def)) =
+                            self.scope.names.iter().rev().find(|(n, _)| n == symbol)
+                        {
                             self.c.index.refer(e.span, *def);
                         }
                         Some(Prefix::Type(TypeOrName::Type(ty)))
@@ -313,7 +322,10 @@ impl<'a> Body<'_, 'a> {
         let mut diagnostic = Diagnostic::error(
             "context.not_consumed",
             name.span,
-            format!("the {what} `{}` is used, but nothing here says that it is needed", name.name),
+            format!(
+                "the {what} `{}` is used, but nothing here says that it is needed",
+                name.name
+            ),
         );
         // Not once more for each function that is called.
         self.needs_wrong = true;
@@ -329,9 +341,13 @@ impl<'a> Body<'_, 'a> {
                     vec![edit],
                 );
         } else if self.instance.is_some() {
-            diagnostic = diagnostic.note(format!("`consume {}` in the component makes it known", name.name));
+            diagnostic = diagnostic.note(format!(
+                "`consume {}` in the component makes it known",
+                name.name
+            ));
         } else {
-            diagnostic = diagnostic.note("only functions with `needs`, components and services can use it");
+            diagnostic =
+                diagnostic.note("only functions with `needs`, components and services can use it");
         }
         self.report(diagnostic);
     }
@@ -352,7 +368,9 @@ impl<'a> Body<'_, 'a> {
             Diagnostic::error(
                 "call.default",
                 name.span,
-                format!("a default can't use {what}, because it is evaluated before that has a value"),
+                format!(
+                    "a default can't use {what}, because it is evaluated before that has a value"
+                ),
             )
             .note("make it an optional with the default `none`, and choose the value inside"),
         );
@@ -397,12 +415,19 @@ impl<'a> Body<'_, 'a> {
                     Candidate::Member { id, .. } => self.c.members[*id].kind.what(),
                     _ => "a member",
                 };
-                let written = if self.c.has_params(this) { "Self".to_string() } else { shown };
+                let written = if self.c.has_params(this) {
+                    "Self".to_string()
+                } else {
+                    shown
+                };
                 self.report(
                     Diagnostic::error(
                         "name.unknown",
                         name.span,
-                        format!("`{}` is {what} of the type, so it needs the type before it", name.name),
+                        format!(
+                            "`{}` is {what} of the type, so it needs the type before it",
+                            name.name
+                        ),
                     )
                     .fix(
                         FixStatus::Certain,
@@ -458,15 +483,11 @@ impl<'a> Body<'_, 'a> {
                 diagnostic = diagnostic.note(format!("its items are used as `{text}.name`"));
             }
             Def::Service(_) => {
-                diagnostic = diagnostic.note(format!("its functions are called as `{text}.name(…)`"));
+                diagnostic =
+                    diagnostic.note(format!("its functions are called as `{text}.name(…)`"));
             }
             Def::Other(id) if self.c.others[id].is_view() => {
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    "make one",
-                    span.at_end(),
-                    "()",
-                );
+                diagnostic = diagnostic.fix(FixStatus::Likely, "make one", span.at_end(), "()");
             }
             _ => {}
         }

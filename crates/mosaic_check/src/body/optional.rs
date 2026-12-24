@@ -19,7 +19,7 @@ impl<'a> Body<'_, 'a> {
         self.passing = None;
         let task_ok = self.task_ok;
         let found = self.object(object);
-        let found = self.to_base(found);
+        let found = self.without_refinement(found);
         if self.c.has_error(found.ty) {
             self.chain.push((part, self.error(object.span)));
             self.chain(e, None);
@@ -28,7 +28,11 @@ impl<'a> Body<'_, 'a> {
         }
         let Ty::Optional(inner) = *self.c.kind(found.ty) else {
             if found.ty != TypeTable::NEVER {
-                self.never_none(object.span, found.ty, Span::new(name.file, object.span.end, name.start));
+                self.never_none(
+                    object.span,
+                    found.ty,
+                    Span::new(name.file, object.span.end, name.start),
+                );
             }
             self.chain.push((part, found));
             let value = self.chain(e, want);
@@ -59,21 +63,29 @@ impl<'a> Body<'_, 'a> {
         let (ty, some, none) = match *self.c.kind(rest.ty) {
             Ty::Error => return self.error(span),
             Ty::Void | Ty::Never => {
-                let rest = self.to_void(rest);
+                let rest = self.discarded(rest);
                 (TypeTable::VOID, rest, self.void(span))
             }
             Ty::Task(_) if task_ok => {
-                let rest = self.to_void(rest);
+                let rest = self.discarded(rest);
                 (TypeTable::VOID, rest, self.void(span))
             }
             Ty::Task(_) => {
                 self.report(self.no_task_without_value(span));
                 return self.error(span);
             }
-            Ty::Optional(_) => (rest.ty, rest.clone(), Expr::new(ExprKind::None, rest.ty, span)),
+            Ty::Optional(_) => (
+                rest.ty,
+                rest.clone(),
+                Expr::new(ExprKind::None, rest.ty, span),
+            ),
             _ => {
                 let ty = self.c.optional(rest.ty);
-                let some = Expr::new(ExprKind::Convert(Conversion::Wrap, Box::new(rest)), ty, span);
+                let some = Expr::new(
+                    ExprKind::Convert(Conversion::Wrap, Box::new(rest)),
+                    ty,
+                    span,
+                );
                 (ty, some, Expr::new(ExprKind::None, ty, span))
             }
         };
@@ -91,7 +103,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Evaluates something for what it does.
-    pub(super) fn to_void(&mut self, value: Expr) -> Expr {
+    pub(super) fn discarded(&mut self, value: Expr) -> Expr {
         let span = value.span;
         if value.ty == TypeTable::VOID {
             return value;
@@ -129,10 +141,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The first `?.` in a chain whose left side wasn't evaluated yet, with that side and the name after it.
-    fn first_optional(
-        &self,
-        e: &'a ast::Expr,
-    ) -> Option<(*const ast::Expr, &'a ast::Expr, Span)> {
+    fn first_optional(&self, e: &'a ast::Expr) -> Option<(*const ast::Expr, &'a ast::Expr, Span)> {
         let mut found = None;
         let mut at = e;
         loop {
@@ -208,7 +217,7 @@ impl<'a> Body<'_, 'a> {
             _ => self.c.optional(w),
         });
         let left = self.value(a, optional);
-        let left = self.to_base(left);
+        let left = self.without_refinement(left);
         if self.c.has_error(left.ty) {
             self.value(b, Some(TypeTable::ERROR));
             return self.error(span);
@@ -217,7 +226,7 @@ impl<'a> Body<'_, 'a> {
             let shown = self.show(left.ty);
             let is_never = left.ty == TypeTable::NEVER;
             let before = self.flow.fork();
-            self.value(b, Some(left.ty).filter(|_| !is_never));
+            self.value(b, (!is_never).then_some(left.ty));
             self.flow.back(before);
             if !is_never {
                 let text = self.c.text(a.span).to_string();
@@ -233,7 +242,11 @@ impl<'a> Body<'_, 'a> {
             return left;
         };
         let before = self.flow.fork();
-        let first = if super::expr::can_be_none(b) { left.ty } else { inner };
+        let first = if super::expr::can_be_none(b) {
+            left.ty
+        } else {
+            inner
+        };
         let right = self.value(b, Some(first));
         let (right, ty) = if first == inner && self.fits(right.ty, inner) {
             (self.convert(right, inner, b.span), inner)
@@ -243,10 +256,7 @@ impl<'a> Body<'_, 'a> {
             (self.convert(right, inner, b.span), inner)
         };
         let after = self.flow.fork();
-        let is_never = matches!(
-            right.kind,
-            ExprKind::Convert(Conversion::FromNever, _)
-        );
+        let is_never = matches!(right.kind, ExprKind::Convert(Conversion::FromNever, _));
         if is_never {
             self.flow.back(before);
         } else {
@@ -257,7 +267,11 @@ impl<'a> Body<'_, 'a> {
         let some = if ty == inner {
             value
         } else {
-            Expr::new(ExprKind::Convert(Conversion::Wrap, Box::new(value)), ty, a.span)
+            Expr::new(
+                ExprKind::Convert(Conversion::Wrap, Box::new(value)),
+                ty,
+                a.span,
+            )
         };
         choose(left, local, some, right, ty, span)
     }
@@ -265,7 +279,7 @@ impl<'a> Body<'_, 'a> {
     /// `e?`
     pub(super) fn try_(&mut self, value: &'a ast::Expr, span: Span) -> Expr {
         let found = self.value(value, None);
-        let found = self.to_base(found);
+        let found = self.without_refinement(found);
         let ty = found.ty;
         let mark = Span::new(span.file, span.end - 1, span.end);
         if self.c.has_error(ty) || ty == TypeTable::NEVER {
@@ -371,8 +385,16 @@ impl<'a> Body<'_, 'a> {
             _ => {}
         }
         let (from, to) = (self.show(ty), self.show(ret));
-        let what = if error.is_none() { "`none`" } else { "the error" };
-        let place = if self.frames.len() > 1 { "this lambda" } else { "this function" };
+        let what = if error.is_none() {
+            "`none`"
+        } else {
+            "the error"
+        };
+        let place = if self.frames.len() > 1 {
+            "this lambda"
+        } else {
+            "this function"
+        };
         let message = if ret == TypeTable::VOID {
             format!("`?` returns {what}, and {place} has no result")
         } else {

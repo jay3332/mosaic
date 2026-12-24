@@ -1,18 +1,22 @@
 //! What names around code in a component or service mean, and how such code is checked.
 
-#![allow(dead_code, reason = "the part that checks components makes and reads all of this")]
+#![allow(
+    dead_code,
+    reason = "the part that checks components makes and reads all of this"
+)]
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{BlockId, CellId, Code, CompId, FuncId, TyId, TypeTable};
 use mosaic_syntax::ast;
 
-use super::{Body, Ret, VarKind, Want};
+use super::{Body, LocalName, Ret, VarKind, Want};
 use crate::checker::{Checker, Mention};
-use crate::decl::{Needed, Sig, TypeParams};
+use crate::decl::{Need, Needed, Sig, TypeParams};
 use crate::effects::Effect;
-use crate::hash::Map;
+use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
 use crate::members::Env;
 
@@ -29,6 +33,8 @@ pub(crate) struct Instance {
     pub members: Map<Symbol, InstanceName>,
     /// Services and contexts that it consumes, with the name that it gives them.
     pub consumed: Vec<(Symbol, Needed)>,
+    /// Those that some code has used.
+    pub used: RefCell<Set<Symbol>>,
 }
 
 /// A member of an [`Instance`].
@@ -71,6 +77,15 @@ pub(crate) enum InstanceCode {
     AsyncHandler,
 }
 
+/// Where code of a component is, and what it can name there.
+#[derive(Clone, Debug)]
+pub(crate) struct Inside {
+    pub env: Env,
+    /// The type parameters of the component.
+    pub names: TypeParams,
+    pub instance: Rc<Instance>,
+}
+
 /// What [`Checker::instance_code`] has found.
 #[derive(Debug)]
 pub(crate) struct CheckedCode {
@@ -92,15 +107,17 @@ impl<'a> Checker<'a> {
         value: &'a ast::Expr,
         want: Want,
         kind: InstanceCode,
-        env: Env,
-        names: TypeParams,
         given: &[(ast::Ident, TyId)],
-        instance: Rc<Instance>,
+        place: Inside,
     ) -> CheckedCode {
-        let mut body = Body::new(self, env, names, None);
-        body.instance = Some(instance);
+        let mut body = Body::new(self, place.env, place.names, None);
+        body.inside(place.instance);
         let is_async = kind == InstanceCode::AsyncHandler;
-        let ret = if kind == InstanceCode::Value { Ret::Nothing } else { Ret::Known(TypeTable::VOID) };
+        let ret = if kind == InstanceCode::Value {
+            Ret::Nothing
+        } else {
+            Ret::Known(TypeTable::VOID)
+        };
         body.enter(ret, is_async);
         for (name, ty) in given {
             body.declare(*name, *ty, VarKind::Param);
@@ -115,6 +132,7 @@ impl<'a> Checker<'a> {
                 body.dropped(value)
             }
         };
+        body.note_consumed();
         let frame = body.leave();
         CheckedCode {
             code: Code {
@@ -125,6 +143,32 @@ impl<'a> Checker<'a> {
             effects: frame.effects,
             uses: frame.uses,
             closures: frame.closures,
+        }
+    }
+}
+
+impl Body<'_, '_> {
+    /// Gives the code the names of a component. Those that it consumes are used like the `needs` of a function.
+    pub(super) fn inside(&mut self, instance: Rc<Instance>) {
+        for (name, what) in &instance.consumed {
+            self.names.push((*name, LocalName::Need(self.needs.len())));
+            self.needs.push(Need {
+                name: ast::Ident {
+                    name: *name,
+                    span: Span::default(),
+                },
+                what: *what,
+                used: false,
+            });
+        }
+        self.instance = Some(instance);
+    }
+
+    /// Remembers what the code has used of the things that the component consumes.
+    pub(super) fn note_consumed(&mut self) {
+        if let Some(instance) = &self.instance {
+            let used = self.needs.iter().filter(|n| n.used);
+            instance.used.borrow_mut().extend(used.map(|n| n.name.name));
         }
     }
 }

@@ -62,7 +62,12 @@ fn named(when: &str, problems: Vec<String>, program: &Program) -> Vec<String> {
         let code = func.and_then(|f| {
             let at = text.find(&format!("fn {f}"))?;
             let end = text[at..].find("\nfn ").map_or(text.len(), |e| at + e);
-            Some(text[at..].chars().take((end - at).min(1500)).collect::<String>())
+            Some(
+                text[at..]
+                    .chars()
+                    .take((end - at).min(1500))
+                    .collect::<String>(),
+            )
         });
         format!("{when}: {problem}\n{}", code.unwrap_or_default())
     };

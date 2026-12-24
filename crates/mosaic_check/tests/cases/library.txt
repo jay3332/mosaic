@@ -129,3 +129,44 @@ func c(xs: List<(int, string)>) -> List<int> = xs.map((n, _) => n)
 >> type.parameters 3:55 `(n, _) =>`: this lambda has 2 parameters, and the function that is expected here has 1
 >>   note: it gets one tuple with 2 parts, and `let (n, _) = pair` takes it apart
 >>   fix (certain): take one tuple: 3:55 `(n, _) => n` -> `pair => { let (n, _) = pair; return n }`
+
+## maps
+func a(m: Map<string, int>) -> int {
+  var copy = m
+  copy["a"] = 1
+  copy["b"] = none
+  copy["a"] += 1
+  return copy["a"] ?? 0
+}
+func b(m: Map<string, int>) -> int = m["a"]
+func c(m: Map<string, int>) -> int? = m[1]
+func d(m: Map<string, int>) { m["a"] = 2 }
+>> type.mismatch 4:15 `none`: an entry of a map is always a value, so it can't be `none`
+>>   fix (certain): remove the entry: 4:3 `copy["b"] = none` -> `copy.remove("b")`
+>> assign.map_entry 5:3 `copy["a"]`: an entry of a map can't be changed with an operator, because it may be missing
+>>   fix (likely): start with `0` when there is no entry: 5:3 `copy["a"] += 1` -> `copy["a"] = (copy["a"] ?? 0) + 1`
+>> type.optional 8:38 `m["a"]`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>> type.mismatch 9:41 `1`: this is an `int`, and a `string` is expected
+>>   fix (certain): write it as a text: 9:41 `1` -> `"1"`
+>> assign.target 10:31 `m["a"]`: `m` is a parameter, so it can't be assigned to
+>>   note: a `var` can start with its value: `var new = m`
+
+## sets
+func a(xs: List<int>) -> int { let s = Set.from(xs); return s.count }
+func b(s: Set<string>) -> bool = "a" in s
+func c(s: Set<string>) -> bool = 1 in s
+>> type.mismatch 3:34 `1`: this is an `int`, and a `string` is expected
+>>   fix (certain): write it as a text: 3:34 `1` -> `"1"`
+
+## tuples and pairs
+func a(m: Map<string, int>) -> List<string> {
+  var out: List<string> = []
+  for (name, count) in m { out.append("$name $count") }
+  return out
+}
+func b(p: (int, string)) -> string { let (n, s) = p; return s.repeated(n) }
+func c(p: (int, string)) -> int { let (n, s, x) = p; return n }
+>> type.mismatch 3:39 `"$name $count"`: this is a `string`, and a `List<string>` is expected
+>>   fix (likely): make a list with this one item: 3:39 `"$name $count"` -> `["$name $count"]`
+>> match.pattern_type 7:39 `(n, s, x)`: this pattern has 3 parts, and the value is a `(int, string)`

@@ -105,7 +105,11 @@ impl Project {
     pub fn single(path: &str, text: impl Into<Arc<str>>) -> Self {
         let mut project = Self::new();
         let (folder, file) = path.rsplit_once('/').map_or(("", path), |(f, p)| (f, p));
-        let folder = if folder.is_empty() { String::new() } else { format!("{folder}/") };
+        let folder = if folder.is_empty() {
+            String::new()
+        } else {
+            format!("{folder}/")
+        };
         let name = file.trim_end_matches(".mos");
         let package = project.add_package(name, folder);
         project.add_file(package, file, text);
@@ -129,7 +133,12 @@ impl Project {
     }
 
     /// Adds a file. `path` leads to it below the source root of the package: `cards/track_row.mos`.
-    pub fn add_file(&mut self, package: PackageId, path: &str, text: impl Into<Arc<str>>) -> FileId {
+    pub fn add_file(
+        &mut self,
+        package: PackageId,
+        path: &str,
+        text: impl Into<Arc<str>>,
+    ) -> FileId {
         let shown = format!("{}{path}", self.packages[package].folder);
         let id = self.sources.add(shown, text);
         let file = File {
@@ -199,7 +208,9 @@ impl Project {
     /// Ids of the files that are there.
     pub fn files(&self) -> impl Iterator<Item = FileId> + '_ {
         let files = self.files.iter_enumerated();
-        files.filter(|(_, f)| !f.removed).map(|(ix, _)| FileId(ix.0))
+        files
+            .filter(|(_, f)| !f.removed)
+            .map(|(ix, _)| FileId(ix.0))
     }
 
     /// Parses every file that hasn't been, on several threads when that pays off.

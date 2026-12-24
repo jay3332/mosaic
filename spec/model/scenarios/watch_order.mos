@@ -2,10 +2,12 @@
 component App {
   state a = 0
   state b = 0
-  Button(on click {
-    a = 1
-    b = 1
-  }) { "go" }
+  Button(
+    on click {
+      a = 1
+      b = 1
+    },
+  ) { "go" }
   watch a {
     print("a is $a, b is $b")
     b += 10

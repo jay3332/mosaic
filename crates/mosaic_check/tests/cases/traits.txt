@@ -120,11 +120,11 @@ func d<T>(x: T, y: T) -> bool = x < y
 func e<T>(x: T) -> string = "${x}"
 func f<T: Describable>(x: T) -> string = "${x}"
 >> type.not_equatable 1:33 `x == y`: two values of type `T` can't be compared with `==`
->>   note: a bound says that it can: `T: Equatable`
+>>   fix (likely): ask for it with the bound `T: Equatable`: 1:9 `` -> `: Equatable`
 >> type.not_comparable 4:33 `x < y`: values of type `T` have no order, because it isn't `Comparable`
->>   note: a bound says that they have: `T: Comparable`
+>>   fix (likely): ask for it with the bound `T: Comparable`: 4:9 `` -> `: Comparable`
 >> type.not_describable 5:32 `x`: a `T` has no text
->>   note: a bound asks for it: `T: Describable`
+>>   fix (likely): ask for it with the bound `T: Describable`: 5:9 `` -> `: Describable`
 
 ## static functions of a trait
 trait Zero { static func zero() -> Self  func plus(other: Self) -> Self }
@@ -134,7 +134,7 @@ func total<T: Zero>(xs: List<T>) -> T = xs.fold(T.zero(), (a, b) => a.plus(b))
 const a = total([1, 2, 3])
 const b = total(["a", "b"])
 >> extend.clash 2:32 `zero`: `int` already has a member with the name `zero`
->>   collections.mos:219:36 `zero`: the other one is here
+>>   collections.mos `zero`: the other one is here
 
 ## extending with members
 extend int { computed squared: int = self * self }
@@ -160,7 +160,7 @@ extend string { func upper() -> string = "" }
 >> extend.clash 4:17 `y`: `A` already has a member with the name `y`
 >>   3:17 `y`: the other one is here
 >> extend.clash 5:22 `upper`: `string` already has a member with the name `upper`
->>   text.mos:20:18 `upper`: the other one is here
+>>   text.mos `upper`: the other one is here
 
 ## what can't be extended
 extend (int) -> int { func f() { } }

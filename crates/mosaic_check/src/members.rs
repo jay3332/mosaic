@@ -13,7 +13,7 @@ use crate::syms::sym;
 use crate::text::similar;
 
 /// Where code stands, as far as types and members are concerned.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct Env {
     pub module: ModuleId,
     /// Type parameters around the code, whose bounds say what they can do.
@@ -78,7 +78,9 @@ impl<'a> Checker<'a> {
     pub fn func_named(&self, ty: TyId, name: &str) -> Option<FuncId> {
         let found = self.by_name.get(&(self.head(ty)?, Symbol::new(name)))?;
         found.iter().find_map(|m| match self.members[*m].kind {
-            MemberKind::Func(func) | MemberKind::Mutating(func) if self.is_std_func(func) => Some(func),
+            MemberKind::Func(func) | MemberKind::Mutating(func) if self.is_std_func(func) => {
+                Some(func)
+            }
             _ => None,
         })
     }
@@ -186,13 +188,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Functions that a type has from a trait: by the bounds of a type parameter, by a default, or built in.
-    fn trait_members(
-        &mut self,
-        ty: TyId,
-        name: Symbol,
-        values: bool,
-        env: &Env,
-    ) -> Vec<Candidate> {
+    fn trait_members(&mut self, ty: TyId, name: Symbol, values: bool, env: &Env) -> Vec<Candidate> {
         let mut found = Vec::new();
         for (of, method) in self.trait_methods.get(&name).cloned().unwrap_or_default() {
             let func = self.program.traits[of].methods[method as usize];
@@ -309,7 +305,15 @@ impl<'a> Checker<'a> {
 
     /// Reports that there is no such member, with the best help there is. `object` is what stands before the `.`,
     /// and `needs_value` says that the member can't be `none` where it stands.
-    pub fn unknown_member(&mut self, ty: TyId, name: Ident, values: bool, object: Span, needs_value: bool, env: &Env) {
+    pub fn unknown_member(
+        &mut self,
+        ty: TyId,
+        name: Ident,
+        values: bool,
+        object: Span,
+        needs_value: bool,
+        env: &Env,
+    ) {
         if self.has_error(ty) || name.name == Symbol::EMPTY {
             return;
         }
@@ -317,12 +321,19 @@ impl<'a> Checker<'a> {
         // Below a `?`?
         if let Ty::Optional(_) = self.kind(ty) {
             let below = self.below_optionals(ty);
-            let found = if values { self.value_members(below, name.name, env) } else { Vec::new() };
+            let found = if values {
+                self.value_members(below, name.name, env)
+            } else {
+                Vec::new()
+            };
             if let Some(first) = found.first() {
                 let diagnostic = Diagnostic::error(
                     "type.optional",
                     name.span,
-                    format!("this is a `{shown}`, which can be `none` and then has no `{}`", name.name),
+                    format!(
+                        "this is a `{shown}`, which can be `none` and then has no `{}`",
+                        name.name
+                    ),
                 );
                 let mutates = self.changes_value(first);
                 self.report(if needs_value && !mutates {
@@ -365,9 +376,15 @@ impl<'a> Checker<'a> {
             };
             let of_type = values && !shown.contains(['<', '(', '?']);
             let message = if values {
-                format!("`{}` is {what} of the type, and is written `{shown}.{}`", name.name, name.name)
+                format!(
+                    "`{}` is {what} of the type, and is written `{shown}.{}`",
+                    name.name, name.name
+                )
             } else {
-                format!("`{}` is {what} of values, and `{shown}` is the type", name.name)
+                format!(
+                    "`{}` is {what} of values, and `{shown}` is the type",
+                    name.name
+                )
             };
             diagnostic = Diagnostic::error("type.unknown_member", name.span, message);
             if of_type {
@@ -377,10 +394,27 @@ impl<'a> Checker<'a> {
             self.report(diagnostic);
             return;
         }
-        if let Some(reason) = self.why_unfit(ty, name.name, values, env) {
-            diagnostic = diagnostic.note(reason);
-            self.report(diagnostic);
-            return;
+        match self.why_unfit(ty, name.name, values, env) {
+            Some(WhyUnfit::Lacks(arg, of)) => {
+                let shown = self.show(arg);
+                let wanted = self.program.traits[of].name;
+                let diagnostic = Diagnostic::error(
+                    "generic.missing",
+                    name.span,
+                    format!(
+                        "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
+                        name.name
+                    ),
+                );
+                let how = self.with_trait(diagnostic, arg, of, name.span, env);
+                self.report(how);
+                return;
+            }
+            Some(WhyUnfit::Other(reason)) => {
+                self.report(diagnostic.note(reason));
+                return;
+            }
+            None => {}
         }
         let names = self.member_names(ty, values, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
@@ -410,9 +444,14 @@ impl<'a> Checker<'a> {
         } else if names.is_empty() {
             diagnostic = diagnostic.note(match self.kind(ty) {
                 Ty::Param(_, p) => {
-                    format!("nothing is known about `{p}`, except what a bound says: `{p}: Comparable`")
+                    format!(
+                        "nothing is known about `{p}`, except what a bound says: `{p}: Comparable`"
+                    )
                 }
-                _ => format!("`{shown}` has no members{}", if values { "" } else { " of the type itself" }),
+                _ => format!(
+                    "`{shown}` has no members{}",
+                    if values { "" } else { " of the type itself" }
+                ),
             });
         }
         self.report(diagnostic);
@@ -451,7 +490,13 @@ impl<'a> Checker<'a> {
     }
 
     /// Why a member that exists can't be used on this type here.
-    fn why_unfit(&mut self, ty: TyId, name: Symbol, values: bool, env: &Env) -> Option<String> {
+    fn why_unfit(
+        &mut self,
+        ty: TyId,
+        name: Symbol,
+        values: bool,
+        env: &Env,
+    ) -> Option<WhyUnfit> {
         let mut ty = ty;
         loop {
             if let Some(head) = self.head(ty) {
@@ -464,16 +509,17 @@ impl<'a> Checker<'a> {
                     let (on, module) = (extend.ty, extend.module);
                     match self.applies(&member, Some(ty), env) {
                         Err(Unfit::Bound(arg, of)) => {
-                            let arg = self.show(arg);
-                            let of = self.program.traits[of].name;
-                            return Some(format!("it needs `{arg}` to have the trait `{of}`"));
+                            return Some(WhyUnfit::Lacks(arg, of));
                         }
                         Err(Unfit::OtherArguments) => {
-                            return Some(format!("only `{}` has it", self.show(on)));
+                            let reason = format!("only `{}` has it", self.show(on));
+                            return Some(WhyUnfit::Other(reason));
                         }
                         Err(Unfit::Hidden) => {
                             let path = &self.modules[module].path;
-                            return Some(format!("the module `{path}` adds it, only for itself; `export extend` shares it"));
+                            return Some(WhyUnfit::Other(format!(
+                                "the module `{path}` adds it, only for itself; `export extend` shares it"
+                            )));
                         }
                         Ok(_) => {}
                     }
@@ -531,6 +577,14 @@ impl<'a> Checker<'a> {
     }
 }
 
+/// What to say about a member that isn't for a type.
+enum WhyUnfit {
+    /// This type argument lacks a trait.
+    Lacks(TyId, TraitId),
+    /// Something that a note says.
+    Other(String),
+}
+
 /// Why a member isn't for a type.
 enum Unfit {
     Hidden,
@@ -546,5 +600,8 @@ fn has_what_is_written(foreign: &Foreign, names: &[&str]) -> bool {
     let end = write.find(|c: char| !(c.is_alphanumeric() || c == '_'));
     let (word, rest) = write.split_at(end.unwrap_or(write.len()));
     let is_member = rest.is_empty() || rest.starts_with(['(', '[', '.']);
-    !is_member || word.is_empty() || names.contains(&word) || matches!(word, "if" | "x" | "int" | "float" | "min" | "max")
+    !is_member
+        || word.is_empty()
+        || names.contains(&word)
+        || matches!(word, "if" | "x" | "int" | "float" | "min" | "max")
 }

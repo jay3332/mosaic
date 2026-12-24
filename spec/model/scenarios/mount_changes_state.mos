@@ -1,7 +1,9 @@
 /// The panel is made after the first layout of App, and still knows its size before anything is painted.
 component App {
   state ready = false
-  Column { if ready { Panel() } else { "wait" } }
+  Column {
+    if ready { Panel() } else { "wait" }
+  }
   mount {
     print("app is mounted")
     ready = true
@@ -9,7 +11,9 @@ component App {
 }
 
 component Panel {
-  Box(width: 300px) { if self.width >= 200px { "wide" } else { "narrow" } }
+  Box(width: 300px) {
+    if self.width >= 200px { "wide" } else { "narrow" }
+  }
   mount { print("panel is ${(self.width / 1px).round()} wide") }
 }
 

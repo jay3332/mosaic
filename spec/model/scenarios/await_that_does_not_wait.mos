@@ -1,10 +1,12 @@
 /// `await` of a call that has ended already goes straight on. A sleep of no time does wait.
 component App {
   consume clock
-  Button(on click {
-    spawn go_on()
-    print("clicked")
-  }) { "go" }
+  Button(
+    on click {
+      spawn go_on()
+      print("clicked")
+    },
+  ) { "go" }
 
   async func go_on() {
     spawn slow()

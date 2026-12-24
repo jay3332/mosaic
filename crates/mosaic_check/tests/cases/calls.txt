@@ -182,9 +182,9 @@ const a = ["a"].map(twice)
 const b = [1].map(two)
 const c: (int) -> string = twice
 >> type.mismatch 3:21 `twice`: `change` must be a `(string) -> U`, and this is a `(int) -> int`
->>   collections.mos:43:15 `change`: declared here
+>>   collections.mos `change`: declared here
 >> type.mismatch 4:19 `two`: `change` must be a `(int) -> U`, and this is a `(int, int) -> int`
->>   collections.mos:43:15 `change`: declared here
+>>   collections.mos `change`: declared here
 >> type.mismatch 5:28 `twice`: this is a `(int) -> int`, and a `(int) -> string` is expected
 
 ## generic functions as values

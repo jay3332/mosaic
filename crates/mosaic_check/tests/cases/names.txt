@@ -263,3 +263,21 @@ const a: Shape = Shape.circle
 ## self outside of types
 func f() -> int = self
 >> name.self 1:19 `self`: there is no `self` here, because this isn't part of a type
+
+## words before func
+pure func a(n: int) -> int = n
+intrinsic func b(n: int) -> int
+static func c() -> int = 1
+mutating func d() { }
+struct S { x: int
+  static mutating func e() { }
+}
+>> function.modifier 1:1 `pure`: `pure` is for functions of an `extern` block; every other function without `needs` is pure anyway
+>>   fix (likely): remove `pure`: 1:1 `pure ` -> ``
+>> function.modifier 2:1 `intrinsic`: `intrinsic` functions are part of the compiler, so only the standard library has them
+>> syntax.modifier 3:1 `static`: only functions inside a type can be `static`
+>>   fix (certain): remove `static`: 3:1 `static ` -> ``
+>> syntax.modifier 4:1 `mutating`: only functions inside a type can be `mutating`
+>>   fix (certain): remove `mutating`: 4:1 `mutating ` -> ``
+>> function.modifier 6:3 `static`: a `static` function has no `self` that it could change
+>>   fix (likely): remove `static`: 6:3 `static ` -> ``

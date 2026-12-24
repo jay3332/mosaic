@@ -1,10 +1,14 @@
 //! What the language itself knows of its library.
 
 use mosaic_base::{IndexVec, Span, Symbol};
-use mosaic_ir::{EnumId, FuncBody, FuncId, GenericParam, Local, StructId, TraitId, Ty, TyId, TypeTable};
+use mosaic_ir::{
+    EnumId, FuncBody, FuncId, GenericParam, Local, StructId, TraitId, Ty, TyId, TypeTable,
+};
 
 use crate::checker::Checker;
-use crate::decl::{Def, Entry, FuncInfo, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef};
+use crate::decl::{
+    Def, Entry, FuncInfo, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef,
+};
 use crate::hash::Map;
 use crate::syms::sym;
 
@@ -89,7 +93,11 @@ impl Checker<'_> {
     /// Declares what `list[i]` and `map[key]` call. The library can't, because no function there has an index in `[ ]`.
     fn indexing(&mut self) {
         let param = |c: &mut Self, i, name| c.ty(Ty::Param(i, Symbol::new(name)));
-        let (item, key, value) = (param(self, 0, "T"), param(self, 0, "K"), param(self, 1, "V"));
+        let (item, key, value) = (
+            param(self, 0, "T"),
+            param(self, 0, "K"),
+            param(self, 1, "V"),
+        );
         let generic = |name, bounds| GenericParam {
             name: Symbol::new(name),
             bounds,
@@ -98,7 +106,12 @@ impl Checker<'_> {
         let map = self.ty(Ty::Map(key, value));
         let found = self.optional(value);
         let hashable = vec![(Structural::Hashable.id(), Vec::new())];
-        let at = self.made_intrinsic("list.at", vec![generic("T", vec![])], &[list, TypeTable::INT], item);
+        let at = self.made_intrinsic(
+            "list.at",
+            vec![generic("T", vec![])],
+            &[list, TypeTable::INT],
+            item,
+        );
         let get = self.made_intrinsic(
             "map.get",
             vec![generic("K", hashable), generic("V", vec![])],
@@ -109,7 +122,13 @@ impl Checker<'_> {
         self.lang.map_get = Some(get);
     }
 
-    fn made_intrinsic(&mut self, name: &str, generics: Vec<GenericParam>, params: &[TyId], ret: TyId) -> FuncId {
+    fn made_intrinsic(
+        &mut self,
+        name: &str,
+        generics: Vec<GenericParam>,
+        params: &[TyId],
+        ret: TyId,
+    ) -> FuncId {
         let nowhere = Span::new(mosaic_base::FileId(0), 0, 0);
         let info = FuncInfo::made(ModuleId(0), Owner::Made, std::rc::Rc::from([]));
         let id = self.new_func(Symbol::new(name), nowhere, info);

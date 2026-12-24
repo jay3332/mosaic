@@ -2,40 +2,21 @@
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::visit::VisitorMut;
-use mosaic_ir::{
-    Conversion, Expr, ExprKind, FuncBody, FuncId, JsonOp, Local, LocalId,
-    ServiceId, TraitId, Ty, TyId, TypeTable,
-};
+use mosaic_ir::{Expr, ExprKind, FuncBody, FuncId, LocalId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
-use super::members::known_types;
-use super::{Body, Frame, Part, Passing, Ret, Returned, VarKind, Want};
+use super::{Body, Frame, Part, Ret, Returned, VarKind, Want};
 use crate::checker::Mention;
-use crate::decl::{FuncInfo, Owner, Structural};
-use crate::effects::{Effect, EffectKind, Passed};
+use crate::decl::{FuncInfo, Owner};
+use crate::effects::{EffectKind, Passed};
 use crate::hash::Set;
 use crate::text::count_of;
 
 /// How often lambdas with an unknown result can be inside of each other. Each of them may have to be checked twice.
 const DEEP: u32 = 6;
 
-/// Something with a name that can be called, and is used without a call.
-#[derive(Clone, Debug)]
-pub(super) enum Named {
-    Func(FuncId),
-    /// A function of a trait, for a type whose own function isn't known here.
-    Trait {
-        of: TraitId,
-        args: Vec<TyId>,
-        method: u32,
-        on: TyId,
-    },
-    Service(ServiceId, u32),
-}
-
 /// Why a lambda can't wait in some places.
-pub(super) const ONLY_ASYNC: &str =
-    "only a function that takes an `async` one waits for it, as `map_async` does for the items of a list";
+pub(super) const ONLY_ASYNC: &str = "only a function that takes an `async` one waits for it, as `map_async` does for the items of a list";
 
 /// What the place of a lambda says about it.
 struct Shape {
@@ -84,10 +65,9 @@ impl<'a> Body<'_, 'a> {
             Some(ret) => ret,
             None => {
                 let end = code.ty == TypeTable::VOID;
-                let (found, again) = match (block, std::mem::replace(&mut frame.ret, Ret::Nothing)) {
-                    (Some(_), Ret::Open(returned)) => {
-                        self.result_of(&returned, frame.returns_none)
-                    }
+                let (found, again) = match (block, std::mem::replace(&mut frame.ret, Ret::Nothing))
+                {
+                    (Some(_), Ret::Open(returned)) => self.result_of(&returned, frame.returns_none),
                     _ => {
                         let is_never = code.ty == TypeTable::NEVER;
                         let ty = if is_never { TypeTable::VOID } else { code.ty };
@@ -100,7 +80,11 @@ impl<'a> Body<'_, 'a> {
                     (frame, code) = self.lambda_code(l, &shape, Some(found), span);
                     self.reruns -= 1;
                 } else if again {
-                    self.unknown_type(span, "the result of this lambda", "`let f: (int) -> int = …`");
+                    self.unknown_type(
+                        span,
+                        "the result of this lambda",
+                        "`let f: (int) -> int = …`",
+                    );
                     return self.error(span);
                 } else if let Some(block) = block
                     && end
@@ -123,7 +107,11 @@ impl<'a> Body<'_, 'a> {
             && !passing.is_some_and(|p| p.must_be_pure)
             && let ExprKind::Closure(func, _) = &value.kind
         {
-            let at = if block.is_some() { self.head_of(l, span) } else { span };
+            let at = if block.is_some() {
+                self.head_of(l, span)
+            } else {
+                span
+            };
             self.c.passed.push(Passed {
                 func: *func,
                 span: at,
@@ -196,7 +184,9 @@ impl<'a> Body<'_, 'a> {
                     let diagnostic = Diagnostic::error(
                         "type.mismatch",
                         Span::new(span.file, span.start, span.start + 5),
-                        format!("this lambda is `async`, and the type that is expected isn't: `{shown}`"),
+                        format!(
+                            "this lambda is `async`, and the type that is expected isn't: `{shown}`"
+                        ),
                     );
                     self.report(if self.c.text(l.body.span).contains("await") {
                         diagnostic.note(ONLY_ASYNC)
@@ -310,7 +300,11 @@ impl<'a> Body<'_, 'a> {
             format!(
                 "this lambda has {}, and the function that is expected here has {}",
                 count_of(given, "parameter"),
-                if wanted == 0 { "none".to_string() } else { wanted.to_string() }
+                if wanted == 0 {
+                    "none".to_string()
+                } else {
+                    wanted.to_string()
+                }
             ),
         );
         if let [one] = params
@@ -405,7 +399,11 @@ impl<'a> Body<'_, 'a> {
             Some(ty) => self.check(body, ty),
             None => {
                 let value = self.expr(body, shape.ret);
-                if value.ty == TypeTable::VOID { value } else { self.as_value(value, body) }
+                if value.ty == TypeTable::VOID {
+                    value
+                } else {
+                    self.as_value(value, body)
+                }
             }
         }
     }
@@ -447,11 +445,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The type of what is returned, and whether the code has to be checked again now that it is known.
-    fn result_of(
-        &mut self,
-        returned: &[Returned],
-        returns_none: bool,
-    ) -> (TyId, bool) {
+    fn result_of(&mut self, returned: &[Returned], returns_none: bool) -> (TyId, bool) {
         let fixed: Vec<Part> = returned
             .iter()
             .filter(|r| r.has_type && !r.is_flexible)
@@ -498,9 +492,11 @@ impl<'a> Body<'_, 'a> {
         {
             ty = self.c.optional(ty);
         }
-        let again = returned
-            .iter()
-            .any(|r| r.is_flexible || !r.has_type || !matches!(r.part.ty, t if t == ty || t == TypeTable::NEVER));
+        let again = returned.iter().any(|r| {
+            r.is_flexible
+                || !r.has_type
+                || !matches!(r.part.ty, t if t == ty || t == TypeTable::NEVER)
+        });
         (ty, again)
     }
 
@@ -528,13 +524,22 @@ impl<'a> Body<'_, 'a> {
         let inside = |s: Span| s.file == span.file && span.start <= s.start && s.end <= span.end;
         let c = &mut *self.c;
         keep(&mut c.diagnostics, mark.diagnostics, |d| !inside(d.span));
-        keep(&mut c.index.references, mark.references, |(s, _)| !inside(*s));
+        keep(&mut c.index.references, mark.references, |(s, _)| {
+            !inside(*s)
+        });
         keep(&mut c.index.types, mark.types, |(s, _)| !inside(*s));
-        keep(&mut c.pending_unused, mark.unused, |p| !inside(p.diagnostic.span));
+        keep(&mut c.pending_unused, mark.unused, |p| {
+            !inside(p.diagnostic.span)
+        });
         keep(&mut c.passed, mark.passed, |p| !inside(p.span));
-        keep(&mut c.pending_proofs, mark.proofs, |p| !inside(p.value.span));
+        keep(&mut c.pending_proofs, mark.proofs, |p| {
+            !inside(p.value.span)
+        });
         let definitions = &mut c.index.definitions.raw;
-        if definitions[mark.definitions..].iter().all(|d| inside(d.span)) {
+        if definitions[mark.definitions..]
+            .iter()
+            .all(|d| inside(d.span))
+        {
             definitions.truncate(mark.definitions);
         }
         self.unknown = mark.unknown;
@@ -584,7 +589,11 @@ impl<'a> Body<'_, 'a> {
             // Copies of variables come first, then parameters, then the rest.
             let mut order: Vec<LocalId> = frame.captures.iter().map(|(_, l)| *l).collect();
             let copies: Set<LocalId> = order.iter().copied().collect();
-            order.extend((0..count as u32).map(LocalId).filter(|l| !copies.contains(l)));
+            order.extend(
+                (0..count as u32)
+                    .map(LocalId)
+                    .filter(|l| !copies.contains(l)),
+            );
             let mut new = vec![LocalId(0); count];
             for (i, old) in order.iter().enumerate() {
                 new[old.0 as usize] = LocalId(i as u32);
@@ -621,7 +630,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Makes room for a function that is made in the code around it.
-    fn new_closure(&mut self, span: Span) -> FuncId {
+    pub(super) fn new_closure(&mut self, span: Span) -> FuncId {
         let outer = self.func.map(|f| self.c.program.funcs[f].name);
         let name = match outer {
             Some(outer) => Symbol::new(&format!("{outer}.lambda")),
@@ -637,251 +646,6 @@ impl<'a> Body<'_, 'a> {
         frame.uses.push((Mention::Func(id), span));
         id
     }
-
-    /// A function that is used as a value.
-    pub(super) fn func_value(
-        &mut self,
-        named: Named,
-        mut known: Vec<Option<TyId>>,
-        this: Option<Box<Expr>>,
-        function: Want,
-        passing: Option<Passing>,
-        span: Span,
-    ) -> Expr {
-        let (func, on) = match &named {
-            Named::Func(func) => (*func, None),
-            Named::Trait { of, method, on, .. } => {
-                (self.c.program.traits[*of].methods[*method as usize], Some(*on))
-            }
-            Named::Service(id, method) => {
-                (self.c.program.services[*id].methods[*method as usize], None)
-            }
-        };
-        let sig = self.c.sig(func);
-        self.mention(Mention::Func(func), span);
-        known.resize(sig.generics.len(), None);
-        let expected = match function.map(|f| self.c.kind(f).clone()) {
-            Some(Ty::Func { params, ret, .. }) => Some((params, ret)),
-            _ => None,
-        };
-        let unknowns: Vec<TyId> = (0..known.len())
-            .map(|i| self.c.ty(Ty::Infer(i as u32)))
-            .collect();
-        let types: Vec<TyId> = sig.params.iter().map(|p| p.ty).collect();
-        let types = self.c.subst_all(&types, &unknowns, on);
-        let ret = self.c.subst(sig.ret, &unknowns, on);
-        if let Some((params, result)) = &expected
-            && params.len() == types.len()
-        {
-            let pairs = types.iter().zip(params).chain([(&ret, result)]);
-            for (own, wanted) in pairs {
-                if self.c.is_open(*own) && !self.c.is_open(*wanted) {
-                    let mut found = known.clone();
-                    if self.c.unify_call(*own, *wanted, &mut found) {
-                        known = found;
-                    }
-                }
-            }
-        }
-        if let Some(missing) = known.iter().position(Option::is_none) {
-            let name = sig.generics[missing].name;
-            self.report(
-                Diagnostic::error(
-                    "type.unknown",
-                    span,
-                    format!("nothing here says what `{name}` is for `{}`", sig.name),
-                )
-                .note(format!("its parameters: {}", self.c.show_params(&sig)))
-                .note("a lambda whose parameters have types says it"),
-            );
-            return self.error(span);
-        }
-        for (param, arg) in sig.generics.iter().zip(&known) {
-            let args = known_types(&known);
-            let arg = arg.unwrap_or(TypeTable::ERROR);
-            for (of, trait_args) in &param.bounds {
-                let trait_args = self.c.subst_all(trait_args, &args, None);
-                if !self.c.implements(arg, *of, &trait_args, &self.env) {
-                    let shown = self.show(arg);
-                    let wanted = self.c.show_trait(*of, &trait_args);
-                    self.report(
-                        Diagnostic::error(
-                            "generic.bound",
-                            span,
-                            format!(
-                                "`{}` needs a type with the trait `{wanted}` for `{}`, and `{shown}` doesn't have it",
-                                sig.name, param.name
-                            ),
-                        )
-                        .note(self.c.how_to_get(arg, *of)),
-                    );
-                    return self.error(span);
-                }
-            }
-        }
-        let params: Vec<TyId> = types.iter().map(|t| self.c.fill(*t, &known)).collect();
-        let mut ret = self.c.fill(ret, &known);
-        // `panic` fits every result.
-        let never = ret == TypeTable::NEVER;
-        if never {
-            let wanted = expected.map(|(_, ret)| ret);
-            ret = wanted.filter(|r| !self.c.is_open(*r)).unwrap_or(TypeTable::VOID);
-        }
-        if self.c.has_error(ret) || params.iter().any(|p| self.c.has_error(*p)) {
-            return self.error(span);
-        }
-        let ty = self.c.ty(Ty::Func {
-            is_async: sig.is_async,
-            params: params.clone(),
-            ret,
-        });
-        if passing.is_some_and(|p| p.must_be_pure) || !sig.is_async && ret != TypeTable::VOID {
-            self.c.passed.push(Passed {
-                func,
-                span,
-                directly_to: None,
-            });
-        }
-        let has_code = match self.c.funcs[func].source {
-            crate::decl::Source::Func(ast) => ast.body.is_some(),
-            _ => false,
-        };
-        let is_itself = has_code
-            && !never
-            && matches!(named, Named::Func(_))
-            && this.is_none()
-            && sig.generics.is_empty()
-            && self.c.funcs[func].needs.as_ref().is_none_or(Vec::is_empty);
-        if is_itself {
-            return Expr::new(ExprKind::Closure(func, Vec::new()), ty, span);
-        }
-        let call = Wrapped {
-            named,
-            func,
-            type_args: known_types(&known),
-            is_async: sig.is_async,
-            params,
-            ret,
-            declared: if never { TypeTable::NEVER } else { ret },
-        };
-        self.wrapper(call, this, ty, span)
-    }
-
-    /// A function that calls something which can't be a value by itself.
-    fn wrapper(&mut self, call: Wrapped, this: Option<Box<Expr>>, ty: TyId, span: Span) -> Expr {
-        // What it takes along: the object, and values of contexts.
-        let mut kept: Vec<Expr> = this.map(|t| *t).into_iter().collect();
-        let of_self = kept.len();
-        self.add_contexts(call.func, &mut kept, span);
-        let id = self.new_closure(span);
-        let mut locals: IndexVec<LocalId, Local> = IndexVec::new();
-        let mut local = |ty: TyId| {
-            let id = locals.push(Local {
-                name: Symbol::EMPTY,
-                ty,
-                mutable: false,
-                span,
-            });
-            Expr::new(ExprKind::Local(id), ty, span)
-        };
-        let captured: Vec<Expr> = kept.iter().map(|k| local(k.ty)).collect();
-        let args: Vec<Expr> = call.params.iter().map(|p| local(*p)).collect();
-        let mut captured = captured.into_iter();
-        let mut values: Vec<Expr> = captured.by_ref().take(of_self).collect();
-        values.extend(args);
-        values.extend(captured);
-        let kind = self.wrapped(&call, values, span);
-        let mut code = Expr::new(kind, call.declared, span);
-        if call.is_async {
-            code.ty = self.c.ty(Ty::Task(call.declared));
-            code = Expr::new(ExprKind::Await(Box::new(code)), call.declared, span);
-        }
-        if call.declared == TypeTable::NEVER && call.ret != TypeTable::VOID {
-            code = Expr::new(
-                ExprKind::Convert(Conversion::FromNever, Box::new(code)),
-                call.ret,
-                span,
-            );
-        }
-        let func = &mut self.c.program.funcs[id];
-        func.locals = locals;
-        func.captures = kept.len() as u32;
-        func.params = call.params.len() as u32;
-        func.defaults = vec![None; call.params.len()];
-        func.ret = call.ret;
-        func.is_async = call.is_async;
-        func.body = FuncBody::Expr(code);
-        let info = &mut self.c.funcs[id];
-        info.uses.push((Mention::Func(call.func), span));
-        info.effects.push(Effect {
-            kind: EffectKind::Call(call.func),
-            span,
-        });
-        if call.is_async {
-            info.effects.push(Effect {
-                kind: EffectKind::Wait,
-                span,
-            });
-        }
-        Expr::new(ExprKind::Closure(id, kept), ty, span)
-    }
-
-    fn wrapped(&mut self, call: &Wrapped, mut values: Vec<Expr>, span: Span) -> ExprKind {
-        match &call.named {
-            Named::Service(id, method) => ExprKind::CallService(*id, *method, values),
-            Named::Trait {
-                of,
-                args,
-                method,
-                on,
-            } => ExprKind::CallTrait {
-                of: *of,
-                args: args.clone(),
-                method: *method,
-                self_ty: *on,
-                type_args: call.type_args[args.len()..].to_vec(),
-                values,
-            },
-            Named::Func(func) => {
-                let lang = &self.c.lang;
-                let is_json = lang.decode == Some(*func) || lang.encode == Some(*func);
-                if lang.panic == Some(*func)
-                    && let Some(message) = values.pop()
-                {
-                    return ExprKind::Panic(Box::new(message));
-                }
-                let is_decode = lang.decode == Some(*func);
-                if is_json && !self.c.has(call.type_args[0], Structural::Codable, &self.env) {
-                    let shown = self.show(call.type_args[0]);
-                    self.report(Diagnostic::error(
-                        "generic.bound",
-                        span,
-                        format!("a `{shown}` can't be turned into JSON, because it isn't `Codable`"),
-                    ));
-                }
-                if is_decode
-                    && values.len() == 1
-                    && let Some(text) = values.pop()
-                {
-                    return ExprKind::Json(JsonOp::Decode, Box::new(text));
-                }
-                ExprKind::Call(*func, call.type_args.clone(), values)
-            }
-        }
-    }
-}
-
-/// A call that is put into a function of its own.
-struct Wrapped {
-    named: Named,
-    func: FuncId,
-    type_args: Vec<TyId>,
-    is_async: bool,
-    params: Vec<TyId>,
-    /// The result of the function value.
-    ret: TyId,
-    /// The result of the call.
-    declared: TyId,
 }
 
 /// Gives locals their new numbers.

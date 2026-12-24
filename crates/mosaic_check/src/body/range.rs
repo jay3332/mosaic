@@ -1,0 +1,273 @@
+//! Ranges, and `x in xs`.
+
+use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_ir::{
+    Expr, ExprKind, Iter, Pattern, PatternVar, Place, PlaceRoot, Stmt, StmtKind, Ty, TyId,
+    TypeTable,
+};
+use mosaic_syntax::ast::{self, BinaryOp as Op};
+
+use super::call::after;
+use super::infer::is_inert;
+use super::{Body, Part, Want};
+use crate::decl::Structural;
+
+impl<'a> Body<'_, 'a> {
+    pub(super) fn contained_in(&mut self, x: &'a ast::Expr, s: &'a ast::Expr, span: Span) -> Expr {
+        let failed = Expr::new(ExprKind::Error, TypeTable::BOOL, span);
+        let mut inner = s;
+        while let ast::ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        if let ast::ExprKind::Range {
+            exclusive,
+            start,
+            end,
+        } = &inner.kind
+        {
+            return self.in_range(x, start, end, *exclusive, span);
+        }
+        // Items such as `.name` take on the type of what is looked for.
+        let mut found = None;
+        let mut want = None;
+        if self.is_flexible(s) && !self.is_flexible(x) {
+            let value = self.value(x, None);
+            want = Some(if self.c.has_error(value.ty) {
+                TypeTable::ERROR
+            } else {
+                self.c.list(value.ty)
+            });
+            found = Some(value);
+        }
+        let place = self.value(s, want);
+        let place = self.without_refinement(place);
+        let (item, needed) = match self.c.kind(place.ty) {
+            Ty::Error => {
+                if found.is_none() {
+                    self.value(x, Some(TypeTable::ERROR));
+                }
+                return failed;
+            }
+            Ty::List(item) => (*item, Structural::Equatable),
+            Ty::Set(item) | Ty::Map(item, _) => (*item, Structural::Hashable),
+            _ => {
+                let shown = self.show(place.ty);
+                let mut diagnostic = Diagnostic::error(
+                    "type.operator",
+                    s.span,
+                    format!(
+                        "`in` looks into a list, a set, the keys of a map or a range, and this is a `{shown}`"
+                    ),
+                );
+                if place.ty == TypeTable::STR {
+                    let (part, text) = (self.c.text(x.span), self.c.text(s.span));
+                    diagnostic = diagnostic.fix(
+                        FixStatus::Likely,
+                        "use `contains`",
+                        span,
+                        format!("{text}.contains({part})"),
+                    );
+                }
+                self.report(diagnostic);
+                self.value(x, None);
+                return failed;
+            }
+        };
+        let value = match found {
+            Some(value) => self.convert(value, item, x.span),
+            None => self.check(x, item),
+        };
+        if self.c.has_error(value.ty) || self.c.has_error(place.ty) {
+            return failed;
+        }
+        if !self.c.has(item, needed, &self.env) {
+            let shown = self.show(item);
+            self.report(Diagnostic::error(
+                "type.not_equatable",
+                span,
+                format!("two values of type `{shown}` can't be compared, so nothing can be found"),
+            ));
+            return failed;
+        }
+        let Some(func) = self.c.func_named(place.ty, "contains") else {
+            return failed;
+        };
+        // What is looked for is evaluated first.
+        let mut before = Vec::new();
+        let value = if is_inert(&place) {
+            value
+        } else {
+            self.name_value(value, &mut before)
+        };
+        let type_args = match self.c.kind(place.ty) {
+            Ty::Map(k, v) => vec![*k, *v],
+            _ => vec![item],
+        };
+        self.mention(crate::checker::Mention::Func(func), span);
+        let call = Expr::new(
+            ExprKind::Call(func, type_args, vec![place, value]),
+            TypeTable::BOOL,
+            span,
+        );
+        after(before, call)
+    }
+
+    /// `x in a..b`: `x`, `a` and `b` once each, in this order.
+    fn in_range(
+        &mut self,
+        x: &'a ast::Expr,
+        start: &'a ast::Expr,
+        end: &'a ast::Expr,
+        exclusive: bool,
+        span: Span,
+    ) -> Expr {
+        let failed = Expr::new(ExprKind::Error, TypeTable::BOOL, span);
+        let sides = [x, start, end];
+        let (values, ty) = self.together(&sides);
+        if ty == TypeTable::ERROR || values.iter().any(|v| self.c.has_error(v.ty)) {
+            return failed;
+        }
+        if !self.must_be_comparable(ty, span) {
+            return failed;
+        }
+        let mut before = Vec::new();
+        let values: Vec<Expr> = values
+            .into_iter()
+            .map(|v| match v.kind {
+                // Used twice, or evaluated only sometimes.
+                ExprKind::Local(_) => v,
+                _ => self.name_value(v, &mut before),
+            })
+            .collect();
+        let [value, low, high] = &values[..] else {
+            return failed;
+        };
+        let above = self.compare(Op::Le, low.clone(), value.clone(), span);
+        let how = if exclusive { Op::Lt } else { Op::Le };
+        let below = self.compare(how, value.clone(), high.clone(), span);
+        let both = Expr::new(
+            ExprKind::And(Box::new(above), Box::new(below)),
+            TypeTable::BOOL,
+            span,
+        );
+        after(before, both)
+    }
+
+    /// Several values with one type, where literals follow the others: also `1` beside a `float`, and a ratio.
+    fn together(&mut self, sides: &[&'a ast::Expr]) -> (Vec<Expr>, TyId) {
+        let mut found: Vec<Option<Expr>> = Vec::new();
+        let mut parts = Vec::new();
+        for side in sides {
+            if self.is_flexible(side) {
+                found.push(None);
+                continue;
+            }
+            let value = self.value(side, None);
+            parts.push(Part {
+                ty: value.ty,
+                span: side.span,
+            });
+            found.push(Some(value));
+        }
+        if parts.is_empty() {
+            return self.joined(sides, None);
+        }
+        let ty = self.join(&parts);
+        if ty == TypeTable::ERROR {
+            return (Vec::new(), ty);
+        }
+        let values = sides.iter().zip(found).map(|(side, found)| match found {
+            Some(value) => self.convert(value, ty, side.span),
+            None => self.check(side, ty),
+        });
+        (values.collect(), ty)
+    }
+
+    /// `a..b` where a list is meant.
+    pub(super) fn range_list(
+        &mut self,
+        exclusive: bool,
+        start: &'a ast::Expr,
+        end: &'a ast::Expr,
+        span: Span,
+        want: Want,
+    ) -> Expr {
+        let Some((start, end, ty)) = self.range_ends(start, end, span, want) else {
+            return self.error(span);
+        };
+        let list = self.c.list(ty);
+        // `{ var out: List<T> = []; for i in a..b { out.push(i) }; out }`
+        let Some(push) = self.c.func_named(list, "push") else {
+            return self.error(span);
+        };
+        let out = self.temporary(list, span);
+        self.frame().locals[out].mutable = true;
+        let item = self.temporary(ty, span);
+        let empty = Expr::new(ExprKind::List(Vec::new()), list, span);
+        let place = Place {
+            root: PlaceRoot::Local(out),
+            path: Vec::new(),
+            ty: list,
+        };
+        let value = Expr::new(ExprKind::Local(item), ty, span);
+        let add = Expr::new(
+            ExprKind::CallMut(push, vec![ty], Box::new(place), vec![value]),
+            TypeTable::VOID,
+            span,
+        );
+        let stmt = |kind| Stmt { kind, span };
+        let body = ExprKind::Block(vec![stmt(StmtKind::Expr(add))], None);
+        let fill = StmtKind::For {
+            pattern: Pattern::Bind(PatternVar::Local(item)),
+            iter: Iter::Range {
+                start,
+                end,
+                exclusive,
+            },
+            body: Expr::new(body, TypeTable::VOID, span),
+        };
+        let result = Expr::new(ExprKind::Local(out), list, span);
+        let stmts = vec![stmt(StmtKind::Let(out, empty)), stmt(fill)];
+        Expr::new(ExprKind::Block(stmts, Some(Box::new(result))), list, span)
+    }
+
+    /// Both ends of a range of integers.
+    pub(super) fn range_ends(
+        &mut self,
+        start: &'a ast::Expr,
+        end: &'a ast::Expr,
+        span: Span,
+        want: Want,
+    ) -> Option<(Expr, Expr, TyId)> {
+        let item = want.and_then(|w| match self.c.kind(self.c.below_optionals(w)) {
+            Ty::List(item) => Some(*item),
+            _ => None,
+        });
+        let item = item.filter(|i| matches!(self.c.kind(*i), Ty::Int(_)));
+        let both_flexible = self.is_flexible(start) && self.is_flexible(end);
+        let (mut values, ty) = match item {
+            Some(item) if both_flexible => self.joined(&[start, end], Some(item)),
+            _ => self.together(&[start, end]),
+        };
+        if ty == TypeTable::ERROR {
+            return None;
+        }
+        let end_value = values.pop()?;
+        let start_value = values.pop()?;
+        let base = self.c.underlying(ty);
+        if !matches!(self.c.kind(base), Ty::Int(_)) {
+            let shown = self.show(ty);
+            self.report(
+                Diagnostic::error(
+                    "type.range",
+                    span,
+                    format!("a range of `{shown}` has no list of values, only one of integers has"),
+                )
+                .note("`x in a..b` tests whether a value is between two others"),
+            );
+            return None;
+        }
+        let start_value = self.without_refinement(start_value);
+        Some((start_value, self.without_refinement(end_value), base))
+    }
+}

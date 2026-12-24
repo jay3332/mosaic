@@ -3,17 +3,14 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{
-    Conversion, EnumId, Expr, ExprKind, FuncId, JsonOp, RefinedId, StmtKind, StructId, Ty, TyId,
-    TypeTable,
-};
+use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
 use super::infer::{Called, Callee, Defaults, Given};
 use super::members::{Object, Target, known_types};
 use super::{Body, Direct, Want};
 use crate::checker::Mention;
-use crate::decl::{Def, OtherId, ParamSig, Sig, Structural};
+use crate::decl::{OtherId, ParamSig, Sig, Structural};
 use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 use crate::syms::sym;
@@ -161,7 +158,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Checks arguments of something that is wrong itself, so that names in them count as used.
-    fn quietly(&mut self, given: Given<'a>) {
+    pub(super) fn quietly(&mut self, given: Given<'a>) {
         let marks = self.c.diagnostics.len();
         for arg in given.args {
             if let ast::ArgKind::Value { value, .. } = &arg.kind {
@@ -171,7 +168,10 @@ impl<'a> Body<'_, 'a> {
         // What only follows from the missing function isn't worth a word, but unknown names are.
         let new = self.c.diagnostics.split_off(marks);
         let kept = new.into_iter().filter(|d| {
-            matches!(d.code, "name.unknown" | "context.not_consumed" | "name.self")
+            matches!(
+                d.code,
+                "name.unknown" | "context.not_consumed" | "name.self"
+            )
         });
         self.c.diagnostics.extend(kept);
     }
@@ -220,15 +220,7 @@ impl<'a> Body<'_, 'a> {
         let sig = self.c.sig(func);
         if matches!(self.c.funcs[func].source, crate::decl::Source::Value(_)) && this.is_none() {
             // `List.empty()` for a constant: the parentheses are too much, or call what it is.
-            let value = self.use_target(
-                Target::Func {
-                    func,
-                    known,
-                    this,
-                },
-                want,
-                given.name,
-            );
+            let value = self.use_target(Target::Func { func, known, this }, want, given.name);
             return self.call_value(value, given, want);
         }
         let has_self = sig.this.is_some();
@@ -322,9 +314,12 @@ impl<'a> Body<'_, 'a> {
             given.name,
             format!("a `{shown}` can't be turned into JSON, because it isn't `Codable`"),
         );
-        if let Some(part) = self.c.culprit(ty, Structural::Codable, &self.env) {
+        let part = self.c.culprit(ty, Structural::Codable, &self.env);
+        if let Some(part) = part {
             diagnostic = diagnostic.note(format!("it holds a `{}`", self.show(part)));
         }
+        let part = part.unwrap_or(ty);
+        diagnostic = self.c.with_bound(diagnostic, part, "Codable", given.name);
         self.report(diagnostic);
     }
 
@@ -393,7 +388,9 @@ impl<'a> Body<'_, 'a> {
                     given.name,
                     format!("`{text}` can be `none`, and then there is nothing to call"),
                 )
-                .note(format!("`if let f = {text} {{ f(…) }}` calls it if it is there"))
+                .note(format!(
+                    "`if let f = {text} {{ f(…) }}` calls it if it is there"
+                ))
             } else {
                 let diagnostic = Diagnostic::error(
                     "call.not_callable",
@@ -401,8 +398,9 @@ impl<'a> Body<'_, 'a> {
                     format!("`{text}` is a `{shown}`, not a function"),
                 );
                 match given.parens {
-                    Some(parens) if given.args.is_empty() && given.children.is_none() => diagnostic
-                        .fix(FixStatus::Certain, "remove the parentheses", parens, ""),
+                    Some(parens) if given.args.is_empty() && given.children.is_none() => {
+                        diagnostic.fix(FixStatus::Certain, "remove the parentheses", parens, "")
+                    }
                     _ => diagnostic,
                 }
             };
@@ -431,7 +429,11 @@ impl<'a> Body<'_, 'a> {
             known: Vec::new(),
             this: None,
             defaults: Defaults::None,
-            direct: if is_async || ret == TypeTable::VOID { Direct::No } else { Direct::Pure },
+            direct: if is_async || ret == TypeTable::VOID {
+                Direct::No
+            } else {
+                Direct::Pure
+            },
         };
         let called = self.call_with(&callee, given, want);
         if is_async || ret == TypeTable::VOID {
@@ -490,7 +492,7 @@ impl<'a> Body<'_, 'a> {
 
     // Making values
 
-    fn make_struct(
+    pub(super) fn make_struct(
         &mut self,
         id: StructId,
         known: Vec<Option<TyId>>,
@@ -652,314 +654,6 @@ impl<'a> Body<'_, 'a> {
         let expr = Expr::new(ExprKind::Struct(fields), ty, given.span);
         after(before, expr)
     }
-
-    // Types
-
-    fn call_type_name(
-        &mut self,
-        def: crate::decl::TypeDef,
-        given: Given<'a>,
-        want: Want,
-    ) -> Expr {
-        let def = match def {
-            crate::decl::TypeDef::Alias(id) => match self.c.alias(id).1 {
-                ty if matches!(self.c.kind(ty), Ty::Struct(..)) => match self.c.kind(ty) {
-                    Ty::Struct(id, _) => crate::decl::TypeDef::Struct(*id),
-                    _ => def,
-                },
-                _ => def,
-            },
-            other => other,
-        };
-        if let crate::decl::TypeDef::Struct(id) = def {
-            return self.make_struct(id, Vec::new(), given, want);
-        }
-        self.quietly(given);
-        self.no_such_call(None, given);
-        self.error(given.span)
-    }
-
-    fn call_type(&mut self, ty: TyId, given: Given<'a>, want: Want) -> Expr {
-        match self.c.kind(ty).clone() {
-            Ty::Error => {
-                self.quietly(given);
-                self.error(given.span)
-            }
-            Ty::Struct(id, args) => {
-                let known = args.iter().map(|a| Some(*a)).collect();
-                self.make_struct(id, known, given, want)
-            }
-            Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) => self.convert_call(ty, given, want),
-            _ => {
-                self.quietly(given);
-                self.no_such_call(Some(ty), given);
-                self.error(given.span)
-            }
-        }
-    }
-
-    /// A type that can't be called, with what makes values of it instead.
-    fn no_such_call(&mut self, ty: Option<TyId>, given: Given<'a>) {
-        let text = self.shorten(given.name);
-        let mut diagnostic = Diagnostic::error(
-            "call.not_callable",
-            given.name,
-            format!("`{text}` can't be called"),
-        );
-        match ty.map(|ty| self.c.kind(ty)) {
-            Some(Ty::Refined(_)) => {
-                diagnostic = Diagnostic::error(
-                    "type.conversion",
-                    given.name,
-                    format!("`{text}(…)` doesn't say what happens if the value isn't allowed"),
-                )
-                .note(format!("`{text}.from(…)` gives `none` then, and `{text}.clamp(…)` the nearest value that is"));
-            }
-            Some(Ty::Enum(id, _)) => {
-                let cases = self.c.program.enums[*id].cases.iter().take(4);
-                let cases: Vec<String> = cases.map(|c| format!("{text}.{}", c.name)).collect();
-                diagnostic = diagnostic.note(format!(
-                    "a value of it is one of its cases: {}",
-                    crate::text::list_of_names(cases.iter())
-                ));
-            }
-            Some(Ty::Str) => {
-                diagnostic = Diagnostic::error(
-                    "type.conversion",
-                    given.name,
-                    "a value becomes a text inside of one: `\"$value\"`",
-                );
-                if let [arg] = given.args
-                    && let Some(parens) = given.parens
-                {
-                    let value = self.c.text(arg.span).to_string();
-                    let plain = value.chars().all(|c| c.is_alphanumeric() || c == '_')
-                        && value.starts_with(|c: char| c.is_lowercase());
-                    let new = if plain { format!("\"${value}\"") } else { format!("\"${{{value}}}\"") };
-                    diagnostic = diagnostic.fix(
-                        FixStatus::Likely,
-                        "use an interpolation",
-                        given.name.to(parens),
-                        new,
-                    );
-                }
-            }
-            _ => {
-                let has_from = matches!(text.as_str(), "Set");
-                if has_from {
-                    diagnostic = diagnostic.note("`Set.from(items)` makes a set of a list, and `[a, b]` is one where a set is expected");
-                } else if matches!(text.as_str(), "List" | "Map") {
-                    diagnostic = diagnostic.note("a list is written `[a, b]`, and a map `[key: value]`");
-                }
-            }
-        }
-        self.report(diagnostic);
-    }
-
-    fn not_callable(&mut self, def: Def, given: Given<'a>) {
-        let what = self.c.what(def);
-        let text = self.shorten(given.name);
-        self.report(Diagnostic::error(
-            "call.not_callable",
-            given.name,
-            format!("`{text}` is {what}, so it can't be called"),
-        ));
-    }
-
-    /// The single argument of `float(x)` or `Percent.from(x)`.
-    fn single(&mut self, given: Given<'a>, of: &str) -> Option<&'a ast::Expr> {
-        if let [arg] = given.args
-            && let ast::ArgKind::Value { name, value, .. } = &arg.kind
-            && given.children.is_none()
-        {
-            if let Some(name) = name {
-                self.report(Diagnostic::error(
-                    "call.unknown_name",
-                    name.span,
-                    format!("`{of}` takes one value without a name"),
-                ));
-            }
-            return Some(value);
-        }
-        self.quietly(given);
-        self.report(Diagnostic::error(
-            "call.arguments",
-            given.parens.unwrap_or(given.name),
-            format!("`{of}` takes one value"),
-        ));
-        None
-    }
-
-    /// `int64(n)`, `float(n)`, `px(x)`
-    fn convert_call(&mut self, ty: TyId, given: Given<'a>, want: Want) -> Expr {
-        let span = given.span;
-        let name = self.show(ty);
-        if matches!(ty, TypeTable::DURATION | TypeTable::RATIO | TypeTable::BYTES) {
-            self.quietly(given);
-            let unit = match ty {
-                TypeTable::DURATION => "1ms",
-                TypeTable::RATIO => "1x",
-                _ => "1kb",
-            };
-            self.report(
-                Diagnostic::error(
-                    "type.conversion",
-                    given.name,
-                    format!("`{name}(…)` doesn't say which unit is meant"),
-                )
-                .note(format!("multiply a number by the unit: `{unit} * n`")),
-            );
-            return self.error(span);
-        }
-        let Some(arg) = self.single(given, &name) else {
-            return Expr::new(ExprKind::Error, ty, span);
-        };
-        let is_dimension = matches!(self.c.kind(ty), Ty::Dim(_));
-        let through = if is_dimension { TypeTable::FLOAT } else { ty };
-        let value = self.value(arg, Some(through));
-        if value.ty == TypeTable::ERROR || value.ty == TypeTable::NEVER {
-            return Expr { ty: if value.ty == TypeTable::NEVER { value.ty } else { ty }, ..value };
-        }
-        let value = self.to_base(value);
-        let is_u32 = matches!(self.c.kind(value.ty), Ty::Int(mosaic_ir::IntTy::U32));
-        let converted = if through == TypeTable::FLOAT && is_u32 {
-            Ok(Expr::new(
-                ExprKind::Convert(Conversion::IntToFloat, Box::new(value)),
-                through,
-                span,
-            ))
-        } else {
-            self.try_convert(value, through)
-        };
-        match converted {
-            Ok(value) if is_dimension => Expr::new(
-                ExprKind::Convert(Conversion::Retag, Box::new(value)),
-                ty,
-                span,
-            ),
-            // `float(1.5)` changes nothing, but its place is the whole call.
-            Ok(value) => Expr { span, ..value },
-            Err(value) => {
-                self.lossy(ty, &value, arg, given, want);
-                Expr::new(ExprKind::Error, ty, span)
-            }
-        }
-    }
-
-    /// A conversion that could lose something.
-    fn lossy(&mut self, ty: TyId, value: &Expr, arg: &'a ast::Expr, given: Given<'a>, want: Want) {
-        // Where the number itself is needed, what is `none` needs another one.
-        let needs_value = want.is_some_and(|w| !matches!(self.c.kind(w), Ty::Optional(_)));
-        let (to, from) = (self.show(ty), self.show(value.ty));
-        let text = self.c.text(arg.span).to_string();
-        let simple = matches!(
-            arg.kind,
-            ast::ExprKind::Name(_)
-                | ast::ExprKind::Member { .. }
-                | ast::ExprKind::Call(_)
-                | ast::ExprKind::Paren(_)
-                | ast::ExprKind::Index(..)
-        );
-        let object = if simple { text.clone() } else { format!("({text})") };
-        let whole = given.span;
-        let mut diagnostic = Diagnostic::error(
-            "type.conversion",
-            given.name,
-            format!("a `{from}` can't always become a `{to}` without losing something"),
-        );
-        let (a, b) = (self.c.kind(value.ty).clone(), self.c.kind(ty).clone());
-        match (a, b) {
-            (Ty::Float | Ty::Float32, Ty::Int(_)) if ty == TypeTable::INT => {
-                diagnostic = diagnostic
-                    .note("`round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes")
-                    .fix(
-                        FixStatus::Likely,
-                        "round to the nearest whole number",
-                        whole,
-                        format!("{object}.round()"),
-                    );
-            }
-            (Ty::Int(_), Ty::Float) => {
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    "take the nearest `float`",
-                    whole,
-                    format!("{object}.to_float()"),
-                );
-            }
-            (Ty::Float | Ty::Float32 | Ty::Int(_), Ty::Int(_)) => {
-                if let Some(new) = self.fallible(value.ty, ty, arg.span) {
-                    diagnostic = diagnostic
-                        .note(format!("`{new}` gives a `{to}?`, which is `none` for a number that doesn't fit"));
-                    diagnostic = or_zero(diagnostic, new, whole, needs_value);
-                }
-            }
-            (Ty::Dim(_), Ty::Float | Ty::Int(_)) => {
-                let unit = unit_word(value.ty);
-                diagnostic = Diagnostic::error(
-                    "type.conversion",
-                    given.name,
-                    format!("a `{from}` has a unit, so it isn't clear which number is meant"),
-                )
-                .fix(
-                    FixStatus::Likely,
-                    format!("divide by a unit: the number of `{}`", unit.trim_start_matches('1')),
-                    whole,
-                    format!("{object} / {unit}"),
-                );
-            }
-            (Ty::Str, Ty::Int(_) | Ty::Float) => {
-                diagnostic = Diagnostic::error(
-                    "type.conversion",
-                    given.name,
-                    format!("a text doesn't always hold a `{to}`"),
-                )
-                .note(format!("`{to}.parse({text})` gives a `{to}?`, which is `none` for other texts"));
-                diagnostic = or_zero(diagnostic, format!("{to}.parse({text})"), whole, needs_value);
-            }
-            (Ty::Optional(_), _) => {
-                diagnostic = Diagnostic::error(
-                    "type.conversion",
-                    given.name,
-                    format!("a `{from}` can be `none`, which isn't a `{to}`"),
-                )
-                .note("`??` gives another value in that case");
-            }
-            _ => {
-                diagnostic = Diagnostic::error(
-                    "type.conversion",
-                    given.name,
-                    format!("a `{from}` isn't a number, so it can't become a `{to}`"),
-                );
-            }
-        }
-        self.report(diagnostic);
-    }
-
-    /// `Percent.from(x)`
-    fn refined_from(&mut self, id: RefinedId, given: Given<'a>) -> Expr {
-        let name = self.c.program.refined[id].name;
-        let ty = self.c.ty(Ty::Refined(id));
-        let ret = self.c.optional(ty);
-        let Some(arg) = self.single(given, &format!("{name}.from")) else {
-            return Expr::new(ExprKind::Error, ret, given.span);
-        };
-        let base = self.c.program.refined[id].base;
-        let value = self.check(arg, base);
-        Expr::new(ExprKind::CheckRefined(id, Box::new(value)), ret, given.span)
-    }
-
-    /// `Percent.clamp(x)`, for conditions that are a range.
-    fn refined_clamp(&mut self, id: RefinedId, given: Given<'a>) -> Expr {
-        let name = self.c.program.refined[id].name;
-        let ty = self.c.ty(Ty::Refined(id));
-        let base = self.c.program.refined[id].base;
-        let Some(arg) = self.single(given, &format!("{name}.clamp")) else {
-            return Expr::new(ExprKind::Error, ty, given.span);
-        };
-        let value = self.check(arg, base);
-        self.clamp_into(id, value, given)
-    }
 }
 
 /// How the unit of a dimension is written, with the number 1.
@@ -1000,15 +694,4 @@ pub(super) fn after(before: Vec<mosaic_ir::Stmt>, value: Expr) -> Expr {
         ExprKind::Block(before, Some(Box::new(value)))
     };
     Expr::new(kind, ty, span)
-}
-
-/// The fix for a conversion that can fail: `new`, whose value can be `none`.
-fn or_zero(diagnostic: Diagnostic, new: String, whole: Span, needs_value: bool) -> Diagnostic {
-    if needs_value {
-        let title = "use 0 where there is no such number";
-        diagnostic.fix(FixStatus::Likely, title, whole, format!("{new} ?? 0"))
-    } else {
-        let title = "use `none` where there is no such number";
-        diagnostic.fix(FixStatus::Likely, title, whole, new)
-    }
 }

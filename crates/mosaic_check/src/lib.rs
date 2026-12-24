@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod body;
+mod bounds;
 mod checker;
 pub mod codes;
 mod collect;
@@ -10,7 +11,9 @@ mod decl;
 mod declarations;
 mod effects;
 mod expansion;
+mod exports;
 mod finish;
+mod functions;
 mod hash;
 mod index;
 mod lang;

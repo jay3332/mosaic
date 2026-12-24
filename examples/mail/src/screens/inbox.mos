@@ -4,13 +4,22 @@ export component Inbox {
   property folder: string
   consume mail, router
   state query = ""
-  computed letters = mail.letters.filter(l => l.folder == folder && (l.subject.lower().contains(query.lower()) || l.from.lower().contains(query.lower())))
+  computed letters = mail.letters.filter(
+    l =>
+      l.folder == folder
+      && (l.subject.lower().contains(query.lower()) || l.from.lower().contains(query.lower())),
+  )
 
   Page(title: folder.capitalized()) {
     SearchField(label: "Search mail", value: bind query)
     RowList(
-      items: letters, key: l => l.id,
-      empty: EmptyState(title: "No mail", text: if query == "" { "New messages show up here." } else { "Nothing matches “$query”." }, icon: .mail_open),
+      items: letters,
+      key: l => l.id,
+      empty: EmptyState(
+        title: "No mail",
+        text: if query == "" { "New messages show up here." } else { "Nothing matches “$query”." },
+        icon: .mail_open,
+      ),
       row: letter => LetterRow(letter: letter, on open => router.push("/message/${letter.id}")),
     )
   }
@@ -20,13 +29,23 @@ component LetterRow {
   property letter: Letter
   event open()
   Row(
-    pad_x: space.lg, pad_y: space.md, gap: space.md, cursor: .pointer, label: "${letter.from}: ${letter.subject}",
-    when hovered { set background = color.hover }, on click => open(),
+    pad_x: space.lg,
+    pad_y: space.md,
+    gap: space.md,
+    cursor: .pointer,
+    label: "${letter.from}: ${letter.subject}",
+    when hovered { set background = color.hover },
+    on click => open(),
   ) {
     Avatar(name: letter.from)
     Column(fill: true, gap: space.xxs) {
       Text(letter.from, font: if letter.read { font.small } else { font.label.semibold }, overflow: .ellipsis)
-      Text(letter.subject, font: font.small, color: if letter.read { color.text_muted } else { color.text }, overflow: .ellipsis)
+      Text(
+        letter.subject,
+        font: font.small,
+        color: if letter.read { color.text_muted } else { color.text },
+        overflow: .ellipsis,
+      )
     }
     if !letter.read { Dot(tone: .accent) }
   }

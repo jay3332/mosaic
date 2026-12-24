@@ -20,22 +20,36 @@ export component App {
     chosen = 0
   }
   func up() {
-    folder = if folder.contains("/") { folder.split("/").slice(0, folder.split("/").count - 1).join("/") } else { "." }
+    folder = if folder.contains("/") {
+      folder.split("/").slice(0, folder.split("/").count - 1).join("/")
+    } else {
+      "."
+    }
     chosen = 0
   }
 
   Column(
-    width: .fill, height: .fill,
+    width: .fill,
+    height: .fill,
     on key(k) {
-      if k.is(.down) || k.text == "j" { chosen = min(chosen + 1, max(shown.count - 1, 0)) }
-      else if k.is(.up) || k.text == "k" { chosen = max(chosen - 1, 0) }
-      else if k.is(.enter) || k.is(.right) { open(name) }
-      else if k.is(.left) || k.is(.backspace) { up() }
-      else { return false }
+      if k.is(.down) || k.text == "j" {
+        chosen = min(chosen + 1, max(shown.count - 1, 0))
+      } else if k.is(.up) || k.text == "k" {
+        chosen = max(chosen - 1, 0)
+      } else if k.is(.enter) || k.is(.right) {
+        open(name)
+      } else if k.is(.left) || k.is(.backspace) {
+        up()
+      } else {
+        return false
+      }
       return true
     },
   ) {
-    Row(pad_x: space.sm, gap: space.sm, background: color.surface_sunken) { Icon(.folder, size: 16px)  Text(folder, font: font.label, overflow: .ellipsis) }
+    Row(pad_x: space.sm, gap: space.sm, background: color.surface_sunken) {
+      Icon(.folder, size: 16px)
+      Text(folder, font: font.label, overflow: .ellipsis)
+    }
     Row(fill: true, align: .stretch, gap: space.sm) {
       Scroll(width: 40%, border_end: color.line) {
         match names {
@@ -44,8 +58,14 @@ export component App {
           case ready(_) => Column(role: .list_box, label: "Files") {
             for (i, name) in shown.enumerated() key name {
               Text(
-                name, role: .option, selected: i == chosen, pad_x: space.sm, overflow: .ellipsis,
-                background: if i == chosen { color.accent } else { .clear }, color: if i == chosen { color.on_accent } else { color.text }, on click => chosen = i,
+                name,
+                role: .option,
+                selected: i == chosen,
+                pad_x: space.sm,
+                overflow: .ellipsis,
+                background: if i == chosen { color.accent } else { .clear },
+                color: if i == chosen { color.on_accent } else { color.text },
+                on click => chosen = i,
               )
             }
           }

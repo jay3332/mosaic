@@ -18,7 +18,11 @@ impl<'a> Body<'_, 'a> {
             let mut stmts = Vec::new();
             let leaves = b.statements(&block.stmts, &mut stmts);
             b.after_defers(block);
-            let ty = if leaves.is_some() { TypeTable::NEVER } else { TypeTable::VOID };
+            let ty = if leaves.is_some() {
+                TypeTable::NEVER
+            } else {
+                TypeTable::VOID
+            };
             if stmts.is_empty() && ty == TypeTable::VOID {
                 return b.void(block.span);
             }
@@ -139,7 +143,11 @@ impl<'a> Body<'_, 'a> {
                 if let Some(last) = self.frame().loops.last_mut() {
                     *last |= is_break;
                     out.push(Stmt {
-                        kind: if is_break { StmtKind::Break } else { StmtKind::Continue },
+                        kind: if is_break {
+                            StmtKind::Break
+                        } else {
+                            StmtKind::Continue
+                        },
                         span,
                     });
                 } else {
@@ -267,7 +275,7 @@ impl<'a> Body<'_, 'a> {
         let otherwise = self.steps(block);
         self.flow.back(before);
         if otherwise.ty != TypeTable::NEVER {
-            self.else_continues(block);
+            self.else_continues(block, &otherwise, found, value_span);
         }
         let errors = self.c.diagnostics.len();
         let Lowered { ir, pat } = self.pattern(pattern, found, true, Role::Bind(kind));
@@ -300,7 +308,8 @@ impl<'a> Body<'_, 'a> {
         (Stmt { kind, span }, false)
     }
 
-    fn else_continues(&mut self, block: &ast::Block) {
+    /// The block of a `let … else` whose end can be reached.
+    fn else_continues(&mut self, block: &ast::Block, code: &Expr, found: TyId, value: Span) {
         let end = Span::new(
             block.span.file,
             block.span.end.saturating_sub(1).max(block.span.start),
@@ -311,6 +320,34 @@ impl<'a> Body<'_, 'a> {
             end,
             "the block after `else` must leave, because the names before it have no value then",
         );
+        // `else { 0 }` is meant as `?? 0`.
+        if let [only] = &block.stmts[..]
+            && let ast::StmtKind::Expr(e) = &only.kind
+            && let Ty::Optional(inner) = *self.c.kind(found)
+            && let ExprKind::Block(stmts, _) = &code.kind
+            && let [only] = &stmts[..]
+            && let StmtKind::Expr(instead) = &only.kind
+            && self.fits(instead.ty, inner)
+        {
+            self.is_meant_as_result(e.span);
+            let text = self.c.text(e.span);
+            let text = match e.kind {
+                ast::ExprKind::Binary(..)
+                | ast::ExprKind::If(_)
+                | ast::ExprKind::Match(_)
+                | ast::ExprKind::Lambda(_) => format!("({text})"),
+                _ => text.to_string(),
+            };
+            let rest = Span::new(value.file, value.end, block.span.end);
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                "use this value in place of `none`",
+                rest,
+                format!(" ?? {text}"),
+            );
+            self.report(diagnostic);
+            return;
+        }
         let ret = match &self.frame().ret {
             Ret::Known(ret) => Some(*ret),
             _ => None,
@@ -326,7 +363,11 @@ impl<'a> Body<'_, 'a> {
         };
         if let Some(word) = word {
             let before = &self.c.project.sources.file(end.file).text[..end.start as usize];
-            let space = if before.ends_with(char::is_whitespace) { "" } else { " " };
+            let space = if before.ends_with(char::is_whitespace) {
+                ""
+            } else {
+                " "
+            };
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,
                 format!("leave with `{word}`"),
@@ -397,8 +438,18 @@ impl<'a> Body<'_, 'a> {
                     span,
                     format!("`{name}` is `async`, and nothing says whether to wait for it"),
                 )
-                .fix(FixStatus::Likely, "wait until it has ended", span.at_start(), "await ")
-                .fix(FixStatus::Likely, "let it run on its own", span.at_start(), "spawn "),
+                .fix(
+                    FixStatus::Likely,
+                    "wait until it has ended",
+                    span.at_start(),
+                    "await ",
+                )
+                .fix(
+                    FixStatus::Likely,
+                    "let it run on its own",
+                    span.at_start(),
+                    "spawn ",
+                ),
             );
             return self.error(span);
         }
@@ -408,8 +459,10 @@ impl<'a> Body<'_, 'a> {
 
     /// Warns about a value that nothing uses, unless making it did something.
     fn must_be_used(&mut self, e: &'a ast::Expr, value: &Expr, mark: usize) {
-        if matches!(value.ty, TypeTable::VOID | TypeTable::NEVER | TypeTable::ERROR)
-            || super::proof::has_errors(value)
+        if matches!(
+            value.ty,
+            TypeTable::VOID | TypeTable::NEVER | TypeTable::ERROR
+        ) || super::proof::has_errors(value)
         {
             return;
         }
@@ -445,7 +498,9 @@ impl<'a> Body<'_, 'a> {
         if calls.is_empty() {
             self.report(diagnostic);
         } else {
-            self.c.pending_unused.push(PendingUnused { calls, diagnostic });
+            self.c
+                .pending_unused
+                .push(PendingUnused { calls, diagnostic });
         }
     }
 
@@ -455,9 +510,9 @@ impl<'a> Body<'_, 'a> {
             Ty::Void | Ty::Never => value,
             Ty::Task(_) if !matches!(value.kind, ExprKind::Spawn(_) | ExprKind::Local(_)) => {
                 let value = self.start(value);
-                self.to_void(value)
+                self.discarded(value)
             }
-            _ => self.to_void(value),
+            _ => self.discarded(value),
         }
     }
 
@@ -501,7 +556,10 @@ impl<'a> Body<'_, 'a> {
                 self.report(Diagnostic::error(
                     "statement.return",
                     word,
-                    format!("{} gives a `{shown}`, so `return` needs a value", self.this_code()),
+                    format!(
+                        "{} gives a `{shown}`, so `return` needs a value",
+                        self.this_code()
+                    ),
                 ));
                 None
             }
@@ -546,7 +604,10 @@ impl<'a> Body<'_, 'a> {
         let mut diagnostic = Diagnostic::error(
             "statement.return",
             e.span,
-            format!("this is a `{shown}`, and {} has no result", self.this_code()),
+            format!(
+                "this is a `{shown}`, and {} has no result",
+                self.this_code()
+            ),
         );
         let ast = self.func.and_then(|f| self.c.funcs[f].source.func());
         if self.frames.len() == 1
@@ -679,8 +740,7 @@ impl<'a> Body<'_, 'a> {
         }
         let before = self.flow.fork();
         let (pattern, body) = self.scoped(|b| {
-            let Lowered { ir, pat } =
-                b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
+            let Lowered { ir, pat } = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
             b.must_always_match(pattern, &pat, item, false);
             if let Some(key) = key {
                 b.report(
@@ -753,7 +813,7 @@ impl<'a> Body<'_, 'a> {
             return (Some(iter), ty);
         }
         let value = self.value(e, None);
-        let value = self.to_base(value);
+        let value = self.without_refinement(value);
         let ty = value.ty;
         if self.c.has_error(ty) || ty == TypeTable::NEVER {
             return (None, TypeTable::ERROR);
@@ -777,9 +837,7 @@ impl<'a> Body<'_, 'a> {
                 e.span.at_start(),
                 "0..<",
             ),
-            Ty::Optional(_) if has_items => {
-                diagnostic.note("`if let` takes care of `none` first")
-            }
+            Ty::Optional(_) if has_items => diagnostic.note("`if let` takes care of `none` first"),
             _ => diagnostic.note("lists, sets, maps, texts and ranges of integers have items"),
         };
         self.report(diagnostic);
@@ -808,7 +866,7 @@ impl<'a> Body<'_, 'a> {
     fn dropped_after_start(&mut self, value: Expr) -> Expr {
         match self.c.kind(value.ty) {
             Ty::Void | Ty::Never => value,
-            _ => self.to_void(value),
+            _ => self.discarded(value),
         }
     }
 }

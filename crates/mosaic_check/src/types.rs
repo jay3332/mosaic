@@ -6,8 +6,8 @@ use mosaic_syntax::ast::{self, Ident, TypeKind};
 
 use crate::checker::Checker;
 use crate::decl::{
-    AliasId, AliasState, Def, Entry, FuncInfo, ModuleId, OpaqueDeclId, Owner, Place, Structural,
-    TypeDef, TypeParams,
+    AliasId, AliasState, Def, Entry, FuncInfo, ModuleId, Owner, Place, Structural, TypeDef,
+    TypeParams,
 };
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
 use crate::syms::sym;
@@ -267,7 +267,10 @@ impl<'a> Checker<'a> {
                 self.report(Diagnostic::error(
                     "type.arguments",
                     first.name.span,
-                    format!("`{}` has a condition, so it can't have type parameters", ast.name.name),
+                    format!(
+                        "`{}` has a condition, so it can't have type parameters",
+                        ast.name.name
+                    ),
                 ));
                 generics.clear();
             }
@@ -388,7 +391,11 @@ impl<'a> Checker<'a> {
                 self.report(Diagnostic::error(
                     "type.unknown_member",
                     part.span,
-                    format!("`{}` is {what}, and has nothing named `{}` that could stand here", self.text(first.span), part.name),
+                    format!(
+                        "`{}` is {what}, and has nothing named `{}` that could stand here",
+                        self.text(first.span),
+                        part.name
+                    ),
                 ));
                 return None;
             };
@@ -476,7 +483,10 @@ impl<'a> Checker<'a> {
                     Diagnostic::error(
                         "function.duplicate_parameter",
                         name.span,
-                        format!("there are two type parameters with the name `{}`", name.name),
+                        format!(
+                            "there are two type parameters with the name `{}`",
+                            name.name
+                        ),
                     )
                     .label(same.name.span, "the first one is here"),
                 );
@@ -503,10 +513,10 @@ impl<'a> Checker<'a> {
         let from = params.len() - generics.len();
         for (param, ast) in params[from..].iter_mut().zip(generics) {
             for bound in &ast.bounds {
-                if let Some((of, args)) = self.trait_ref(bound, scope) {
-                    if !param.bounds.contains(&(of, args.clone())) {
-                        param.bounds.push((of, args));
-                    }
+                if let Some(bound) = self.trait_ref(bound, scope)
+                    && !param.bounds.contains(&bound)
+                {
+                    param.bounds.push(bound);
                 }
             }
         }
@@ -616,11 +626,6 @@ impl<'a> Checker<'a> {
         let args = params_of(&self.program.enums[id].generics);
         let args = args.into_iter().map(|t| self.ty(t)).collect();
         self.ty(Ty::Enum(id, args))
-    }
-
-    /// An opaque type without type parameters.
-    pub fn plain_opaque(&mut self, id: OpaqueDeclId) -> TyId {
-        self.opaque(id, Vec::new())
     }
 }
 

@@ -12,7 +12,11 @@ enum Show {
   case done
 
   computed title: string = match self { case all => "All"  case open => "Open"  case done => "Done" }
-  func accepts(todo: Todo) -> bool = match self { case all => true  case open => !todo.done  case done => todo.done }
+  func accepts(todo: Todo) -> bool = match self {
+    case all => true
+    case open => !todo.done
+    case done => todo.done
+  }
 }
 
 service todos {
@@ -22,11 +26,15 @@ service todos {
 
   func add(text: string) { items.push(Todo(id: random.id(), text: text)) }
   func toggle(id: string) {
-    for (i, t) in items.enumerated() { if t.id == id { items[i].done = !t.done } }
+    for (i, t) in items.enumerated() {
+      if t.id == id { items[i].done = !t.done }
+    }
   }
   func rename(id: string, text: string) {
     if text.trim() == "" { return remove(id) }
-    for (i, t) in items.enumerated() { if t.id == id { items[i].text = text.trim() } }
+    for (i, t) in items.enumerated() {
+      if t.id == id { items[i].text = text.trim() }
+    }
   }
   func remove(id: string) { items.remove_where(t => t.id == id) }
   func clear_done() { items.remove_where(t => t.done) }
@@ -54,7 +62,15 @@ export component App {
   Scroll(width: .fill, height: .fill) {
     Page(title: "To do", subtitle: if todos.left == 0 { "All done" } else { "${todos.left} left" }) {
       Row(gap: space.sm) {
-        TextField(label: "New item", placeholder: "What needs doing?", hide_label: true, value: bind draft, autofocus: true, fill: true, on submit => add())
+        TextField(
+          label: "New item",
+          placeholder: "What needs doing?",
+          hide_label: true,
+          value: bind draft,
+          autofocus: true,
+          fill: true,
+          on submit => add(),
+        )
         Button(use Primary, disabled: draft.trim() == "", on click => add()) { "Add" }
       }
       Segments(label: "Show", options: Show.cases, name: s => s.title, value: bind show)
@@ -64,13 +80,22 @@ export component App {
         Column(role: .list, gap: space.xs) {
           for todo in shown key todo.id {
             TodoRow(
-              todo: todo, animate: motion.settle, enter: .expand, exit: .expand,
-              on toggle => todos.toggle(todo.id), on rename(text) => todos.rename(todo.id, text), on remove => todos.remove(todo.id),
+              todo: todo,
+              animate: motion.settle,
+              enter: .expand,
+              exit: .expand,
+              on toggle => todos.toggle(todo.id),
+              on rename(text) => todos.rename(todo.id, text),
+              on remove => todos.remove(todo.id),
             )
           }
         }
       }
-      if todos.items.any(t => t.done) { Row { Button(use Quiet, use Small, on click => clear()) { "Clear done" } } }
+      if todos.items.any(t => t.done) {
+        Row {
+          Button(use Quiet, use Small, on click => clear()) { "Clear done" }
+        }
+      }
     }
     Toasts()
   }
@@ -83,10 +108,22 @@ component TodoRow {
   event remove()
   state draft: string? = none
 
-  Row(role: .list_item, min_height: 44px, pad_x: space.sm, gap: space.sm, radius: radius.md, when hovered { set background = color.hover }) {
+  Row(
+    role: .list_item,
+    min_height: 44px,
+    pad_x: space.sm,
+    gap: space.sm,
+    radius: radius.md,
+    when hovered { set background = color.hover },
+  ) {
     if let text = draft {
       TextField(
-        label: "Edit item", hide_label: true, value: text, autofocus: true, fill: true, on change(v) => draft = v,
+        label: "Edit item",
+        hide_label: true,
+        value: text,
+        autofocus: true,
+        fill: true,
+        on change(v) => draft = v,
         on submit {
           rename(text)
           draft = none
@@ -94,7 +131,13 @@ component TodoRow {
         on blur => draft = none,
       )
     } else {
-      Checkbox(label: todo.text, value: todo.done, fill: true, opacity: if todo.done { 60% } else { 100% }, on change(_) => toggle())
+      Checkbox(
+        label: todo.text,
+        value: todo.done,
+        fill: true,
+        opacity: if todo.done { 60% } else { 100% },
+        on change(_) => toggle(),
+      )
       IconButton(use Small, icon: .pencil, label: "Edit ${todo.text}", on click => draft = todo.text)
       IconButton(use Small, icon: .trash, label: "Delete ${todo.text}", on click => remove())
     }

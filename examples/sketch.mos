@@ -8,7 +8,9 @@ struct Line {
 
 draw Sketch(lines: List<Line>) {
   func paint(canvas: Canvas, size: Size) {
-    for line in lines { canvas.stroke_path(smooth(line.points), Stroke(line.width, line.color, cap: .round)) }
+    for line in lines {
+      canvas.stroke_path(smooth(line.points), Stroke(line.width, line.color, cap: .round))
+    }
   }
 }
 
@@ -52,11 +54,16 @@ export component App {
   state width: px = 4px
   computed inks = [color.text, color.accent, color.danger, color.success, color.warning]
 
-  func undo() { if let line = lines.pop() { undone.push(line) } }
-  func redo() { if let line = undone.pop() { lines.push(line) } }
+  func undo() {
+    if let line = lines.pop() { undone.push(line) }
+  }
+  func redo() {
+    if let line = undone.pop() { lines.push(line) }
+  }
 
   Column(
-    width: .fill, height: .fill,
+    width: .fill,
+    height: .fill,
     on key(k) {
       if k.shortcut("z") {
         undo()
@@ -68,21 +75,49 @@ export component App {
       }
     },
   ) {
-    Row(role: .toolbar, label: "Tools", height: 56px, pad_x: space.md, gap: space.sm, border_bottom: color.line) {
+    Row(
+      role: .toolbar,
+      label: "Tools",
+      height: 56px,
+      pad_x: space.md,
+      gap: space.sm,
+      border_bottom: color.line,
+    ) {
       for (i, tint) in inks.enumerated() {
         Box(
-          role: .radio, label: "Ink ${i + 1}", checked: ink == i, size: 28px, radius: radius.full, background: tint, cursor: .pointer, animate: motion.quick,
-          border: Border(if ink == i { color.surface } else { .clear }, 3px), shadow: if ink == i { Shadow([ShadowLayer(0px, 0px, 0px, 2px, color: tint)]) } else { .off },
+          role: .radio,
+          label: "Ink ${i + 1}",
+          checked: ink == i,
+          size: 28px,
+          radius: radius.full,
+          background: tint,
+          cursor: .pointer,
+          animate: motion.quick,
+          border: Border(if ink == i { color.surface } else { .clear }, 3px),
+          shadow: if ink == i { Shadow([ShadowLayer(0px, 0px, 0px, 2px, color: tint)]) } else { .off },
           on click => ink = i,
         )
       }
-      Slider(label: "Width", low: 1.0, high: 24.0, value: width / 1px, width: 160px, name: v => "${v.round()} px", on change(v) => width = 1px * v)
+      Slider(
+        label: "Width",
+        low: 1.0,
+        high: 24.0,
+        value: width / 1px,
+        width: 160px,
+        name: v => "${v.round()} px",
+        on change(v) => width = 1px * v,
+      )
       Spacer()
       IconButton(icon: .undo_2, label: "Undo", disabled: lines.is_empty, on click => undo())
       IconButton(icon: .redo_2, label: "Redo", disabled: undone.is_empty, on click => redo())
     }
     Box(
-      fill: true, background: color.surface_raised, cursor: .crosshair, clip: true, role: .image, label: "Drawing with ${lines.count} lines",
+      fill: true,
+      background: color.surface_raised,
+      cursor: .crosshair,
+      clip: true,
+      role: .image,
+      label: "Drawing with ${lines.count} lines",
       use Trace(
         on start(at, pressure) {
           undone = []
@@ -92,7 +127,9 @@ export component App {
       ),
     ) {
       Sketch(lines: lines)
-      if lines.is_empty { Text("Draw something", align_self: .center, color: color.text_muted) }
+      if lines.is_empty {
+        Text("Draw something", align_self: .center, color: color.text_muted)
+      }
     }
   }
 }

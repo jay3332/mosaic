@@ -4,7 +4,10 @@ struct Order { number: string }
 enum PayError {
   case declined
   case offline
-  computed message: string = match self { case declined => "The bank declined the payment"  case offline => "No internet connection" }
+  computed message: string = match self {
+    case declined => "The bank declined the payment"
+    case offline => "No internet connection"
+  }
 }
 
 service payments {
@@ -36,10 +39,16 @@ export component Checkout {
     match step {
       case review {
         Heading("Your order", level: 2)
-        Row { Text("Total", fill: true)  Text("${cents / 100}.${(cents % 100).padded(2)} €", font: font.label.numeric) }
+        Row {
+          Text("Total", fill: true)
+          Text("${cents / 100}.${(cents % 100).padded(2)} €", font: font.label.numeric)
+        }
         Button(use Primary, on click => pay()) { "Pay" }
       }
-      case paying => Row(gap: space.sm) { Spinner(label: "Paying")  "Talking to your bank…" }
+      case paying => Row(gap: space.sm) {
+        Spinner(label: "Paying")
+        "Talking to your bank…"
+      }
       case failed(e) => ErrorNote(message: e.message, on retry => pay())
       case paid(order) {
         Callout(title: "Thank you", text: "Order ${order.number} is on its way.", tone: .success)
@@ -51,7 +60,9 @@ export component Checkout {
   spec {
     given cents in 1..100000000
     assert forall s in self.states { s is paid || s.reaches(.paid) }
-    assert forall t in self.transitions where t.calls(payments.charge) { t.from is .review || t.from is .failed }
+    assert forall t in self.transitions where t.calls(payments.charge) {
+      t.from is .review || t.from is .failed
+    }
     budget self.update_time <= 2ms on .mid_android
     budget self.memory <= 1mb on .mid_android
   }

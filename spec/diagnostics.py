@@ -7,7 +7,7 @@
 A code is used by the crates where a diagnostic is made: in `Diagnostic::error("…"`, `::warning(` and `::new(`, and in
 calls of functions that pass their parameter `code` on to these. Tests don't count. The design uses a code where it is
 written in backticks and its first part is that of a known code, or where it stands alone in parentheses or after "error". What a code means comes from `CODES` in
-crates/mosaic_*/src/codes.rs.
+crates/mosaic_*/src/codes.rs, and from the entries in crates/mosaic_check/src/codes/.
 """
 
 import argparse
@@ -36,7 +36,7 @@ def without_tests(text):
 
 def rust_files():
     for path in sorted(ROOT.glob("crates/*/src/**/*.rs")):
-        if path.name not in ("tests.rs", "testing.rs", "codes.rs") and "tests" not in path.parts:
+        if path.name not in ("tests.rs", "testing.rs", "codes.rs") and not {"tests", "codes"} & set(path.parts):
             yield path, without_tests(path.read_text(encoding="utf-8"))
 
 
@@ -80,6 +80,11 @@ def explained():
     for path in sorted(ROOT.glob("crates/*/src/codes.rs")):
         for code, text in re.findall(rf'\(\s*"({CODE})",\s*"((?:[^"\\]|\\.)*)",?\s*\)', path.read_text(encoding="utf-8")):
             found[code] = re.sub(r"\\(.)", r"\1", text)
+    # `error("code", "title", "text", wrong, right)`
+    for path in sorted(ROOT.glob("crates/*/src/codes/*.rs")):
+        string = r'"((?:[^"\\]|\\.)*)"'
+        for code, _, text in re.findall(rf'\b(?:error|warning)\(\s*"({CODE})",\s*{string},\s*{string},', path.read_text(encoding="utf-8")):
+            found.setdefault(code, re.sub(r"\\(.)", r"\1", text))
     return found
 
 

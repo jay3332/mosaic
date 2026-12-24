@@ -11,7 +11,8 @@ use mosaic_syntax::ast;
 
 use crate::decl::{
     AliasDecl, AliasId, DefaultOf, Entry, Extend, ExtendId, FuncInfo, Head, Member, MemberId,
-    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, Place, Sig, Structural, TypeParams,
+    Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, Place, Sig, Structural,
+    TypeParams,
 };
 use crate::effects::Effect;
 use crate::finish::Broken;
@@ -135,8 +136,8 @@ pub(crate) struct Checker<'a> {
     pub defaults: Map<DefaultOf, crate::body::DefaultValue>,
     /// Effects of defaults of parameters and fields.
     pub default_effects: Vec<Vec<Effect>>,
-    /// Effects of the defaults of contexts, and what they mention.
-    pub context_code: Vec<(Vec<Effect>, Vec<(Mention, Span)>)>,
+    /// Effects of the defaults of contexts.
+    pub context_effects: Vec<Vec<Effect>>,
     /// Statements that may do nothing, which is known when effects are.
     pub pending_unused: Vec<crate::effects::PendingUnused>,
     /// Functions used as values of types that promise to have no effects.
@@ -157,7 +158,7 @@ pub(crate) struct Checker<'a> {
     pub refinements: Map<RefinedId, Option<crate::refine::Refinement>>,
     /// Names of functions that change what they are called on.
     pub mutating: Set<Symbol>,
-    /// Modules with something that isn't checked yet, where nobody can tell what is unused.
+    /// Modules with something that isn't checked yet, such as components, where nobody can tell what is unused.
     pub partial: Set<ModuleId>,
     /// Mistakes in how files are written.
     pub broken: Broken,
@@ -192,7 +193,7 @@ pub fn check(project: &Project) -> Checked {
 const STACK: usize = 256 << 20;
 
 impl<'a> Checker<'a> {
-    fn new(project: &'a Project) -> Self {
+    pub fn new(project: &'a Project) -> Self {
         Self {
             project,
             program: Program::default(),
@@ -231,7 +232,7 @@ impl<'a> Checker<'a> {
             lang: Lang::default(),
             defaults: Map::default(),
             default_effects: Vec::new(),
-            context_code: Vec::new(),
+            context_effects: Vec::new(),
             pending_unused: Vec::new(),
             passed: Vec::new(),
             does: Vec::new(),
@@ -271,7 +272,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Facts at each place cost time, and only proofs for refinement types ask for them.
-    fn prepare_facts(&mut self) {
+    pub fn prepare_facts(&mut self) {
         self.follow_facts = !self.refined.is_empty();
         if !self.follow_facts {
             return;
@@ -396,11 +397,7 @@ impl<'a> Checker<'a> {
     }
 
     /// Makes a type anew from its parts, where `f` doesn't say what a part becomes.
-    fn replace(
-        &mut self,
-        ty: TyId,
-        f: &mut dyn FnMut(&mut Self, TyId) -> Option<TyId>,
-    ) -> TyId {
+    fn replace(&mut self, ty: TyId, f: &mut dyn FnMut(&mut Self, TyId) -> Option<TyId>) -> TyId {
         if let Some(new) = f(self, ty) {
             return new;
         }
@@ -507,9 +504,8 @@ impl<'a> Checker<'a> {
             }
             return true;
         }
-        let one = |a: TyId, b: TyId, found: &mut [Option<TyId>]| {
-            self.unify_with::<CALL>(a, b, found)
-        };
+        let one =
+            |a: TyId, b: TyId, found: &mut [Option<TyId>]| self.unify_with::<CALL>(a, b, found);
         let all = |a: &[TyId], b: &[TyId], found: &mut [Option<TyId>]| {
             a.len() == b.len() && a.iter().zip(b).all(|(a, b)| one(*a, *b, found))
         };
@@ -622,7 +618,11 @@ impl<'a> Checker<'a> {
     pub fn show_params(&self, sig: &Sig) -> String {
         let params = sig.params.iter().map(|p| {
             let ty = self.show(p.ty);
-            if p.name == Symbol::EMPTY { format!("`{ty}`") } else { format!("`{}: {ty}`", p.name) }
+            if p.name == Symbol::EMPTY {
+                format!("`{ty}`")
+            } else {
+                format!("`{}: {ty}`", p.name)
+            }
         });
         params.collect::<Vec<_>>().join(", ")
     }
@@ -634,7 +634,8 @@ impl<'a> Checker<'a> {
 
     /// Whether what `func` belongs to makes it one that can have effects without saying so.
     pub fn is_of_instance(&self, func: FuncId) -> bool {
-        matches!(self.funcs[func].owner, Owner::Service(_)) || self.program.funcs[func].owner.is_some()
+        matches!(self.funcs[func].owner, Owner::Service(_))
+            || self.program.funcs[func].owner.is_some()
     }
 }
 

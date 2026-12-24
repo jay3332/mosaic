@@ -47,7 +47,10 @@ impl Checker<'_> {
                 .iter()
                 .map(|g| g.bounds.clone())
                 .collect();
-            let known: Vec<TyId> = found.iter().map(|a| a.unwrap_or(TypeTable::ERROR)).collect();
+            let known: Vec<TyId> = found
+                .iter()
+                .map(|a| a.unwrap_or(TypeTable::ERROR))
+                .collect();
             let holds = known.iter().zip(&bounds).all(|(arg, bounds)| {
                 bounds.iter().all(|(of, trait_args)| {
                     let trait_args = self.subst_all(trait_args, &known, None);
@@ -65,13 +68,9 @@ impl Checker<'_> {
                 let base = self.program.refined[id].base;
                 self.search(base, of, args, env, depth + 1)
             }
-            Ty::Int(_)
-            | Ty::Float
-            | Ty::Float32
-            | Ty::Dim(_)
-            | Ty::Char
-            | Ty::Str
-            | Ty::Bool => comparable || describable,
+            Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) | Ty::Char | Ty::Str | Ty::Bool => {
+                comparable || describable
+            }
             Ty::Tuple(parts) if comparable => parts
                 .iter()
                 .all(|p| self.search(*p, of, args, env, depth + 1)),

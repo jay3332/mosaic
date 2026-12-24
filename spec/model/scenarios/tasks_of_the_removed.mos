@@ -9,11 +9,13 @@ component App {
 
 component Editor {
   consume store, clock
-  Box(on disappear {
-    note()
-    save("the draft")
-    store.keep("the copy")
-  }) { "editor" }
+  Box(
+    on disappear {
+      note()
+      save("the draft")
+      store.keep("the copy")
+    },
+  ) { "editor" }
 
   async func note() { print("noted") }
   async func save(name: string) needs { clock } {

@@ -3,10 +3,12 @@ component App {
   state open = true
   state more = false
   Column {
-    Button(on click {
-      open = false
-      more = true
-    }) { "both" }
+    Button(
+      on click {
+        open = false
+        more = true
+      },
+    ) { "both" }
     Button(on click => open = true) { "open" }
     Panel(open: open) {
       "inside"
@@ -18,7 +20,9 @@ component App {
 component Panel {
   property open: bool
   property children: View
-  Column { if open { children } }
+  Column {
+    if open { children }
+  }
 }
 
 component Noisy {

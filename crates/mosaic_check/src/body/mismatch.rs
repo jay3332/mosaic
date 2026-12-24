@@ -76,7 +76,11 @@ impl<'a> Body<'_, 'a> {
             || text.starts_with('(') && text.ends_with(')') && text.matches('(').count() == 1;
         // Calls and indexes bind as tightly as the `.` that follows.
         let postfix = !text.contains([' ', '\n', '"', '-', '!']) && text.ends_with([')', ']']);
-        if simple || postfix { text.to_string() } else { format!("({text})") }
+        if simple || postfix {
+            text.to_string()
+        } else {
+            format!("({text})")
+        }
     }
 
     /// Adds how to convert between two types, if there is a usual way.
@@ -96,8 +100,8 @@ impl<'a> Body<'_, 'a> {
             diagnostic.fix(status, title, span, new)
         };
         let digits = text.trim_start_matches('-').replace('_', "");
-        let is_literal = digits.starts_with(|c: char| c.is_ascii_digit())
-            && digits.parse::<f64>().is_ok();
+        let is_literal =
+            digits.starts_with(|c: char| c.is_ascii_digit()) && digits.parse::<f64>().is_ok();
         match (self.c.kind(base).clone(), self.c.kind(target).clone()) {
             (Ty::Float | Ty::Float32, Ty::Int(_)) if is_literal => {
                 let whole = text.split('.').next().unwrap_or_default().to_string();
@@ -118,7 +122,9 @@ impl<'a> Body<'_, 'a> {
                 format!("\"{text}\""),
             ),
             (Ty::Float | Ty::Float32, Ty::Int(IntTy::I32)) => replace(
-                diagnostic.note("`round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes"),
+                diagnostic.note(
+                    "`round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes",
+                ),
                 FixStatus::Likely,
                 "round to the nearest whole number".into(),
                 format!("{object}.round()"),
@@ -135,21 +141,23 @@ impl<'a> Body<'_, 'a> {
                 "take the nearest `float`".into(),
                 format!("{object}.to_float()"),
             ),
-            (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Int(_)) => match self.fallible(base, target, span) {
-                Some(new) => {
-                    let diagnostic = diagnostic.note(format!(
+            (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Int(_)) => {
+                match self.fallible(base, target, span) {
+                    Some(new) => {
+                        let diagnostic = diagnostic.note(format!(
                         "`{new}` gives a `{name}?`, which is `none` for a number that doesn't fit"
                     ));
-                    if target == to {
-                        let title = "use 0 for a number that doesn't fit".into();
-                        replace(diagnostic, FixStatus::Likely, title, format!("{new} ?? 0"))
-                    } else {
-                        let title = "use `none` for a number that doesn't fit".into();
-                        replace(diagnostic, FixStatus::Likely, title, new)
+                        if target == to {
+                            let title = "use 0 for a number that doesn't fit".into();
+                            replace(diagnostic, FixStatus::Likely, title, format!("{new} ?? 0"))
+                        } else {
+                            let title = "use `none` for a number that doesn't fit".into();
+                            replace(diagnostic, FixStatus::Likely, title, new)
+                        }
                     }
+                    None => diagnostic,
                 }
-                None => diagnostic,
-            },
+            }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Dim(dim)) => {
                 self.number_to_dimension(diagnostic, dim, target, &text, &object, span)
             }
@@ -159,14 +167,21 @@ impl<'a> Body<'_, 'a> {
                 let (title, new) = if target == TypeTable::FLOAT {
                     (format!("divide by `{unit}`"), number)
                 } else {
-                    (format!("divide by `{unit}`, and round"), format!("({number}).round()"))
+                    (
+                        format!("divide by `{unit}`, and round"),
+                        format!("({number}).round()"),
+                    )
                 };
                 replace(diagnostic, FixStatus::Likely, title, new)
             }
             (_, Ty::Str) if self.c.is_describable(base, &self.env) => {
                 let plain = text.chars().all(|c| c.is_alphanumeric() || c == '_')
                     && text.starts_with(|c: char| c.is_lowercase());
-                let new = if plain { format!("\"${text}\"") } else { format!("\"${{{text}}}\"") };
+                let new = if plain {
+                    format!("\"${text}\"")
+                } else {
+                    format!("\"${{{text}}}\"")
+                };
                 if text.contains(['"', '\n']) {
                     return diagnostic.note("a value becomes a text inside of one: `\"${…}\"`");
                 }
@@ -209,15 +224,22 @@ impl<'a> Body<'_, 'a> {
             (Ty::Func { ret, params, .. }, _) if params.is_empty() && self.fits(ret, to) => {
                 diagnostic.fix(FixStatus::Likely, "call it", span.at_end(), "()")
             }
-            (Ty::Func { is_async: a, params: p, ret: r }, Ty::Func { is_async: b, params: q, ret: s })
-                if p == q && r == s && a != b =>
-            {
-                diagnostic.note(if b {
-                    "an `async` lambda waits: `async x => …`"
-                } else {
-                    "whoever calls it doesn't wait for a result"
-                })
-            }
+            (
+                Ty::Func {
+                    is_async: a,
+                    params: p,
+                    ret: r,
+                },
+                Ty::Func {
+                    is_async: b,
+                    params: q,
+                    ret: s,
+                },
+            ) if p == q && r == s && a != b => diagnostic.note(if b {
+                "an `async` lambda waits: `async x => …`"
+            } else {
+                "whoever calls it doesn't wait for a result"
+            }),
             _ => diagnostic,
         }
     }
@@ -232,10 +254,16 @@ impl<'a> Body<'_, 'a> {
         span: Span,
     ) -> Diagnostic {
         let is_literal = text.starts_with(|c: char| c.is_ascii_digit())
-            && text.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | '_'));
+            && text
+                .chars()
+                .all(|c| c.is_ascii_digit() || matches!(c, '.' | '_'));
         let unit = unit_word(target).trim_start_matches('1');
         if is_literal {
-            let status = if unit == "px" { FixStatus::Certain } else { FixStatus::Likely };
+            let status = if unit == "px" {
+                FixStatus::Certain
+            } else {
+                FixStatus::Likely
+            };
             return diagnostic.fix(
                 status,
                 format!("give it the unit `{unit}`"),
@@ -253,8 +281,9 @@ impl<'a> Body<'_, 'a> {
                     format!("{name}({text})"),
                 )
             }
-            _ => diagnostic
-                .note(format!("a unit says what the number means: `{object} * 1{unit}`")),
+            _ => diagnostic.note(format!(
+                "a unit says what the number means: `{object} * 1{unit}`"
+            )),
         }
     }
 }

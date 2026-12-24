@@ -1,10 +1,12 @@
 /// Bank uses the clock that stands after it, and so does a service that the test doesn't name.
 component App {
   consume payments, ticker
-  Button(on click {
-    ticker.start()
-    print(await payments.pay())
-  }) { "pay" }
+  Button(
+    on click {
+      ticker.start()
+      print(await payments.pay())
+    },
+  ) { "pay" }
 }
 
 service payments {

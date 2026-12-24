@@ -26,7 +26,9 @@ export component MessageScreen {
       Text(letter.text, max_width: 640px, selectable: true)
     }
   } else {
-    EmptyState(title: "This message is gone", icon: .mail_x) { Button(on click => router.push("/")) { "Go to the inbox" } }
+    EmptyState(title: "This message is gone", icon: .mail_x) {
+      Button(on click => router.push("/")) { "Go to the inbox" }
+    }
   }
 
   mount { mail.mark_read(id) }

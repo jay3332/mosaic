@@ -155,3 +155,72 @@ const c: Word = "word"
 const d: Word = "two words"
 >> refine.unproved 3:17 `5`: `5` isn't an `Even`, which is only for `self % 2 == 0`
 >> refine.unproved 6:17 `"two words"`: `"two words"` isn't a `Word`, which is only for `self.chars().all(c => c.is_letter())`
+
+## after a check that leaves
+type Percent = int where 0 <= self and self <= 100
+func a(n: int) -> Percent {
+  if n < 0 or n > 100 { return 0 }
+  return n
+}
+func b(n: int) -> Percent {
+  if n < 0 { return 0 }
+  return n
+}
+func c(n: int) -> Percent = if n in 0..=100 { n } else { 50 }
+>> syntax.operator 1:36 `and`: `and` is written `&&`
+>>   fix (certain): write `&&`: 1:36 `and` -> `&&`
+>> syntax.operator 3:12 `or`: `or` is written `||`
+>>   fix (certain): write `||`: 3:12 `or` -> `||`
+>> refine.unproved 8:10 `n`: this can be at least 0, and `Percent` is only for `0 <= self and self <= 100`
+>>   note: for example, 101 doesn't fit
+>>   note: `Percent.from(n)` gives a `Percent?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 100: 8:10 `n` -> `clamp(n, 0, 100)`
+>> syntax.operator 10:38 `..=`: ranges that include their end are written `..`, not `..=`
+>>   fix (certain): write `..`: 10:38 `..=` -> `..`
+
+## a variable that changes after the check
+type Small = int where self < 10
+func a(n: int) -> Small {
+  var x = n
+  if x < 10 {
+    x += 1
+    return x
+  }
+  return 0
+}
+>> refine.unproved 6:12 `x`: nothing here shows that this is a `Small`, which is only for `self < 10`
+>>   note: for example, 10 doesn't fit
+>>   note: `Small.from(x)` gives a `Small?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): use at most 9: 6:12 `x` -> `min(x, 9)`
+
+## asking for it
+type Even = int where self % 2 == 0
+func a(n: int) -> Even = Even.from(n) ?? 0
+func b(n: int) -> Even = Even.clamp(n)
+func c(n: int) -> Even = n * 2
+func d(n: Even) -> int = n
+func e(n: Even) -> Even = n + 1
+>> type.unknown_member 3:31 `clamp`: `Even` has no `clamp`, because its condition isn't a range
+>>   note: `Even.from(…)` gives an `Even?`, which is `none` for other values
+>> refine.unproved 6:27 `n + 1`: this is never an `Even`, which is only for `self % 2 == 0`
+>>   note: `Even.from(n + 1)` gives an `Even?`, which is `none` for other values; an `if` with the condition shows it too
+
+## arguments and fields
+type Volume = int where 0 <= self and self <= 10
+struct Song { volume: Volume = 5 }
+func play(volume: Volume) -> int = volume
+func a() -> int = play(11)
+func b(n: int) -> Song = Song(volume: n)
+func c(song: Song) -> Song = song.with(volume: song.volume)
+func d(song: Song) -> Song = song.with(volume: song.volume + 1)
+>> syntax.operator 1:35 `and`: `and` is written `&&`
+>>   fix (certain): write `&&`: 1:35 `and` -> `&&`
+>> refine.unproved 4:24 `11`: `11` isn't a `Volume`, which is only for `0 <= self and self <= 10`
+>> refine.unproved 5:39 `n`: nothing here shows that this is a `Volume`, which is only for `0 <= self and self <= 10`
+>>   note: for example, 11 doesn't fit
+>>   note: `Volume.from(n)` gives a `Volume?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 10: 5:39 `n` -> `clamp(n, 0, 10)`
+>> refine.unproved 7:48 `song.volume + 1`: this can be 1 to 11, and `Volume` is only for `0 <= self and self <= 10`
+>>   note: for example, it is 11 when `song.volume` is 10
+>>   note: `Volume.from(song.volume + 1)` gives a `Volume?`, which is `none` for other values; an `if` with the condition shows it too
+>>   fix (likely): bring it into the range from 0 to 10: 7:48 `song.volume + 1` -> `clamp(song.volume + 1, 0, 10)`

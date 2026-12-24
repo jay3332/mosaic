@@ -33,7 +33,11 @@ impl<'a> Body<'_, 'a> {
         value: &'a ast::Expr,
         span: Span,
     ) -> Vec<Stmt> {
-        let how = if op.is_some() { Use::Change } else { Use::Assign };
+        let how = if op.is_some() {
+            Use::Change
+        } else {
+            Use::Assign
+        };
         let outer = self.assigning.replace(target.span);
         let mut read = self.expr(target, None);
         self.assigning = outer;
@@ -116,7 +120,10 @@ impl<'a> Body<'_, 'a> {
         let new = match self.c.kind(ty) {
             Ty::Float => format!("{number}.0"),
             Ty::Dim(Dim::Px | Dim::Fr | Dim::Deg | Dim::Bytes) => {
-                format!("{number}{}", super::call::unit_word(ty).trim_start_matches('1'))
+                format!(
+                    "{number}{}",
+                    super::call::unit_word(ty).trim_start_matches('1')
+                )
             }
             Ty::Dim(Dim::Duration) if number == "0" => "0s".into(),
             _ => return None,
@@ -125,7 +132,10 @@ impl<'a> Body<'_, 'a> {
         Some(Fix {
             title: format!("start with `{new}`, which makes it a `{}`", self.c.show(ty)),
             status: FixStatus::Certain,
-            edits: vec![Edit { span: start, text: new }],
+            edits: vec![Edit {
+                span: start,
+                text: new,
+            }],
         })
     }
 
@@ -259,9 +269,8 @@ impl<'a> Body<'_, 'a> {
 
     fn cell_name(&self, cell: mosaic_ir::CellId) -> Symbol {
         let members = self.instance.iter().flat_map(|i| &i.members);
-        let mut cells = members.filter(|(_, m)| {
-            matches!(m.kind, InstanceKind::Cell(id, ..) if id == cell)
-        });
+        let mut cells =
+            members.filter(|(_, m)| matches!(m.kind, InstanceKind::Cell(id, ..) if id == cell));
         cells.next().map_or(Symbol::EMPTY, |(name, _)| *name)
     }
 
@@ -276,7 +285,10 @@ impl<'a> Body<'_, 'a> {
                     mention,
                     format!("this lambda keeps the value that `{name}` has now"),
                 )
-                .label(span, format!("`{name}` gets another value here, which the lambda doesn't see")),
+                .label(
+                    span,
+                    format!("`{name}` gets another value here, which the lambda doesn't see"),
+                ),
             );
         }
     }
@@ -295,7 +307,7 @@ impl<'a> Body<'_, 'a> {
         }
         let span = match at {
             Object::Written(e) => e.span,
-            Object::SelfValue(_) => read.span,
+            Object::SelfValue => read.span,
         };
         let mut path = Vec::new();
         let mut of_entry = ty;
@@ -325,25 +337,23 @@ impl<'a> Body<'_, 'a> {
                     self.not_a_place(whole, how, "the result of an expression");
                     return None;
                 };
-                self.writable(var, whole, how).then_some(PlaceRoot::Local(local))
+                self.writable(var, whole, how)
+                    .then_some(PlaceRoot::Local(local))
             }
             ExprKind::Cell(cell) => {
                 let instance = self.instance.clone();
-                let change = instance.iter().flat_map(|i| i.members.values()).find_map(|m| {
-                    match m.kind {
+                let change = instance
+                    .iter()
+                    .flat_map(|i| i.members.values())
+                    .find_map(|m| match m.kind {
                         InstanceKind::Cell(id, _, change) if id == cell => Some(change),
                         _ => None,
-                    }
-                });
+                    });
                 if change == Some(Change::Assigned) {
                     return Some(PlaceRoot::Cell(cell));
                 }
                 let name = self.cell_name(cell);
-                self.not_a_place(
-                    whole,
-                    how,
-                    &format!("`{name}`, which isn't a `state`"),
-                );
+                self.not_a_place(whole, how, &format!("`{name}`, which isn't a `state`"));
                 None
             }
             ExprKind::Field(of, i) => {
@@ -389,7 +399,11 @@ impl<'a> Body<'_, 'a> {
                 None
             }
             ExprKind::ServiceCell(..) => {
-                self.not_a_place(whole, how, "a value of a service, which only the service changes");
+                self.not_a_place(
+                    whole,
+                    how,
+                    "a value of a service, which only the service changes",
+                );
                 None
             }
             ExprKind::Error => None,
@@ -491,23 +505,17 @@ impl<'a> Body<'_, 'a> {
             VarKind::SelfValue => Diagnostic::error(
                 code,
                 span,
-                format!("this changes `self`, and only a `mutating func` can do that"),
+                "this changes `self`, and only a `mutating func` can do that",
             ),
-            VarKind::Let => Diagnostic::error(
-                code,
-                span,
-                format!("`{name}` is a `let`, so it {what}"),
-            ),
+            VarKind::Let => {
+                Diagnostic::error(code, span, format!("`{name}` is a `let`, so it {what}"))
+            }
             VarKind::Pattern => Diagnostic::error(
                 code,
                 span,
                 format!("`{name}` is bound by a pattern, so it {what}"),
             ),
-            _ => Diagnostic::error(
-                code,
-                span,
-                format!("`{name}` is a parameter, so it {what}"),
-            ),
+            _ => Diagnostic::error(code, span, format!("`{name}` is a parameter, so it {what}")),
         };
         match variable.kind {
             VarKind::Let => {
@@ -537,7 +545,9 @@ impl<'a> Body<'_, 'a> {
                 }
             }
             _ => {
-                diagnostic = diagnostic.note(format!("a `var` can start with its value: `var new = {name}`"));
+                diagnostic = diagnostic.note(format!(
+                    "a `var` can start with its value: `var new = {name}`"
+                ));
             }
         }
         self.report(diagnostic);

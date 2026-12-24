@@ -5,8 +5,8 @@ mod common;
 use common::{check_all, sound};
 use mosaic_check::Project;
 use mosaic_ir::{
-    Expr, ExprKind, Func, FuncBody, FuncId, GenericParam, Local, LocalId, Place, PlaceRoot, Program, Stmt, StmtKind,
-    TraitId, Ty, TyId, TypeTable,
+    Expr, ExprKind, Func, FuncBody, FuncId, GenericParam, Local, LocalId, Place, PlaceRoot,
+    Program, Stmt, StmtKind, TraitId, Ty, TyId, TypeTable,
 };
 
 #[test]
@@ -59,13 +59,22 @@ fn subst(program: &mut Program, ty: TyId, args: &[TyId]) -> TyId {
 /// Types to try for a type parameter with some traits.
 fn choices(program: &mut Program, param: &GenericParam) -> Vec<TyId> {
     let name = |program: &Program, id: TraitId| program.traits[id].name.as_str().to_owned();
-    let bounds: Vec<String> = param.bounds.iter().map(|(id, _)| name(program, *id)).collect();
+    let bounds: Vec<String> = param
+        .bounds
+        .iter()
+        .map(|(id, _)| name(program, *id))
+        .collect();
     if bounds.iter().any(|b| b == "Summable") {
         return vec![TypeTable::INT, TypeTable::PX, TypeTable::FLOAT];
     }
-    let pair = program.types.intern(Ty::Tuple(vec![TypeTable::INT, TypeTable::STR]));
+    let pair = program
+        .types
+        .intern(Ty::Tuple(vec![TypeTable::INT, TypeTable::STR]));
     let mut all = vec![TypeTable::INT, TypeTable::STR, pair];
-    if bounds.iter().all(|b| b != "Comparable" && b != "Describable") {
+    if bounds
+        .iter()
+        .all(|b| b != "Comparable" && b != "Describable")
+    {
         let list = program.types.intern(Ty::List(TypeTable::STR));
         all.push(program.types.intern(Ty::Optional(list)));
     } else if bounds.iter().any(|b| b == "Describable") {
@@ -91,7 +100,9 @@ fn call_with(program: &mut Program, id: FuncId, args: &[TyId]) {
     }
     let ret = subst(program, ret, args);
     let count = locals.len() as u32;
-    let read = |i: usize, locals: &[Local]| Expr::new(ExprKind::Local(LocalId(i as u32)), locals[i].ty, span);
+    let read = |i: usize, locals: &[Local]| {
+        Expr::new(ExprKind::Local(LocalId(i as u32)), locals[i].ty, span)
+    };
     let first = usize::from(inout);
     let values: Vec<Expr> = (first..locals.len()).map(|i| read(i, &locals)).collect();
     let mut body = if inout {
@@ -121,7 +132,10 @@ fn call_with(program: &mut Program, id: FuncId, args: &[TyId]) {
         body.ty = task;
         body = Expr::new(ExprKind::Await(Box::new(body)), ret, span);
     }
-    let shown: Vec<String> = args.iter().map(|a| mosaic_ir::print::ty(program, *a)).collect();
+    let shown: Vec<String> = args
+        .iter()
+        .map(|a| mosaic_ir::print::ty(program, *a))
+        .collect();
     let name = format!("{}<{}>", program.funcs[id].name, shown.join(","));
     let old = &program.funcs[id];
     let new = Func {

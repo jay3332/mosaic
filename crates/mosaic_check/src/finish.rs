@@ -39,7 +39,10 @@ impl Broken {
 
     fn import(&mut self, span: Span) {
         let places = self.places.get(&span.file).into_iter().flatten();
-        if places.into_iter().any(|p| span.start <= p.start && p.start <= span.end) {
+        if places
+            .into_iter()
+            .any(|p| span.start <= p.start && p.start <= span.end)
+        {
             self.imports.insert(span.file);
         }
     }
@@ -51,7 +54,8 @@ impl Broken {
         };
         let lost = self.places.iter().filter(|(_, places)| {
             places.iter().any(|place| {
-                !self.units.iter().any(|unit| around(place, unit)) || self.heads.iter().any(|h| around(place, h))
+                !self.units.iter().any(|unit| around(place, unit))
+                    || self.heads.iter().any(|h| around(place, h))
             })
         });
         lost.map(|(file, _)| *file).collect()
@@ -96,7 +100,9 @@ impl<'a> Checker<'a> {
                         ast::TypeMember::Const(_, of) => of.name.span.start,
                         ast::TypeMember::Computed { name, .. } => name.span.start,
                     });
-                    self.broken.heads.push(Span::new(item.span.file, item.span.start, end));
+                    self.broken
+                        .heads
+                        .push(Span::new(item.span.file, item.span.start, end));
                 }
                 for member in &extend.members {
                     if let ast::TypeMember::Func(func) = member {
@@ -123,7 +129,9 @@ impl<'a> Checker<'a> {
         }
         for module in &self.modules {
             let mut imports = module.ast.items.iter().filter_map(|item| match &item.kind {
-                ast::ItemKind::Import(_) => self.text(item.span).trim_start().strip_prefix("import"),
+                ast::ItemKind::Import(_) => {
+                    self.text(item.span).trim_start().strip_prefix("import")
+                }
                 _ => None,
             });
             if imports.any(|i| paths.iter().any(|path| i.trim_start().starts_with(path))) {
@@ -137,7 +145,12 @@ impl<'a> Checker<'a> {
     pub fn finish_diagnostics(&mut self) {
         let confused = self.broken.confused();
         // In code that isn't checked yet, or can't be read, a name may well be used.
-        let partial: Set<FileId> = self.partial.iter().map(|m| self.modules[*m].file).collect();
+        let partial = self
+            .partial
+            .iter()
+            .copied()
+            .chain(self.others.iter().map(|o| o.module));
+        let partial: Set<FileId> = partial.map(|m| self.modules[m].file).collect();
         let lost = self.without_items();
         // What is wrong itself isn't unused as well.
         let wrong: Set<(FileId, u32)> = self
@@ -153,10 +166,13 @@ impl<'a> Checker<'a> {
                 .iter()
                 .any(|c| c.file == at.file && c.start <= at.start && at.end <= c.end);
             let in_broken = self.broken.places.contains_key(&at.file);
-            let may_be_lost = matches!(d.code, "name.unknown" | "type.unknown_member" | "import.unknown_item")
-                && lost.contains(&at.file);
+            let may_be_lost = matches!(
+                d.code,
+                "name.unknown" | "type.unknown_member" | "import.unknown_item"
+            ) && lost.contains(&at.file);
             let missing_import = d.code == "name.unknown" && self.broken.imports.contains(&at.file);
-            let is_moot = is_unused && (partial.contains(&at.file) || wrong.contains(&(at.file, at.start)));
+            let is_moot =
+                is_unused && (partial.contains(&at.file) || wrong.contains(&(at.file, at.start)));
             !(follows || missing_import || may_be_lost || in_broken && !d.is_error() || is_moot)
         });
         self.rename_uses();
@@ -186,7 +202,11 @@ impl<'a> Checker<'a> {
                 let Some(new) = fix.edits.first().map(|e| e.text.clone()) else {
                     continue;
                 };
-                let uses = self.index.references.iter().filter(|(span, to)| *to == def && *span != at);
+                let uses = self
+                    .index
+                    .references
+                    .iter()
+                    .filter(|(span, to)| *to == def && *span != at);
                 fix.edits.extend(uses.map(|(span, _)| Edit {
                     span: *span,
                     text: new.clone(),
@@ -204,7 +224,10 @@ fn with_articles(diagnostic: &mut Diagnostic) {
         while let Some(at) = text[from..].find("a `") {
             let at = from + at;
             from = at + 3;
-            let starts_word = text[..at].chars().next_back().is_none_or(|c| c == ' ' || c == '(');
+            let starts_word = text[..at]
+                .chars()
+                .next_back()
+                .is_none_or(|c| c == ' ' || c == '(');
             if starts_word && vowel(&text[from..]) {
                 text.insert(at + 1, 'n');
                 from += 1;
@@ -212,9 +235,15 @@ fn with_articles(diagnostic: &mut Diagnostic) {
         }
     };
     correct(&mut diagnostic.message);
-    diagnostic.labels.iter_mut().for_each(|label| correct(&mut label.message));
+    diagnostic
+        .labels
+        .iter_mut()
+        .for_each(|label| correct(&mut label.message));
     diagnostic.notes.iter_mut().for_each(correct);
-    diagnostic.fixes.iter_mut().for_each(|fix| correct(&mut fix.title));
+    diagnostic
+        .fixes
+        .iter_mut()
+        .for_each(|fix| correct(&mut fix.title));
 }
 
 #[cfg(test)]
@@ -224,8 +253,9 @@ mod tests {
     #[test]
     fn articles_fit_the_word_after_them() {
         let span = Span::new(FileId(0), 0, 0);
-        let mut diagnostic = Diagnostic::error("type.mismatch", span, "a `int`, a `px` and data `is`")
-            .note("this is a `uint8` or a `Any`");
+        let mut diagnostic =
+            Diagnostic::error("type.mismatch", span, "a `int`, a `px` and data `is`")
+                .note("this is a `uint8` or a `Any`");
         with_articles(&mut diagnostic);
         assert_eq!(diagnostic.message, "an `int`, a `px` and data `is`");
         assert_eq!(diagnostic.notes, ["this is a `uint8` or an `Any`"]);

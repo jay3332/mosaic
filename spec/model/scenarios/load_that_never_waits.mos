@@ -10,7 +10,11 @@ component App {
     }
   }
   watch data {
-    if let .ready(value) = data { print("ready with $value") } else { print("loading") }
+    if let .ready(value) = data {
+      print("ready with $value")
+    } else {
+      print("loading")
+    }
   }
 
   async func fetch(n: int) -> int {

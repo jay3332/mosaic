@@ -61,7 +61,8 @@ fn pieces(text: &str) -> Vec<&str> {
         let end = if is_word(first) {
             rest.find(|c| !is_word(c)).unwrap_or(rest.len())
         } else if first.is_whitespace() {
-            rest.find(|c: char| !c.is_whitespace()).unwrap_or(rest.len())
+            rest.find(|c: char| !c.is_whitespace())
+                .unwrap_or(rest.len())
         } else {
             first.len_utf8()
         };
@@ -94,7 +95,10 @@ fn changed(text: &str, all: &[&str], dice: &mut Dice) -> String {
             }
             8 => pieces.insert(any, pieces[dice.below(pieces.len())]),
             _ => {
-                const SIGNS: &[&str] = &["(", ")", "{", "}", "?", ".", ",", "=>", "->", "??", ":", "=", "<", ">", "await ", "!", "&&", "\n"];
+                const SIGNS: &[&str] = &[
+                    "(", ")", "{", "}", "?", ".", ",", "=>", "->", "??", ":", "=", "<", ">",
+                    "await ", "!", "&&", "\n",
+                ];
                 pieces[any] = SIGNS[dice.below(SIGNS.len())];
             }
         }
@@ -123,7 +127,8 @@ fn nothing_makes_it_fail() {
             let (texts, all, failed) = (&texts, &all, &failed);
             scope.spawn(move || {
                 for round in (thread..rounds).step_by(threads as usize) {
-                    let mut dice = Dice((seed << 32 | round).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+                    let mut dice =
+                        Dice((seed << 32 | round).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
                     dice.next();
                     let text = &texts[dice.below(texts.len())];
                     let text = changed(text, all, &mut dice);
@@ -137,14 +142,22 @@ fn nothing_makes_it_fail() {
                                 .unwrap_or_default()
                         }
                     };
-                    failed.lock().unwrap().push(format!("== round {round}: {problem}\n{text}"));
+                    failed
+                        .lock()
+                        .unwrap()
+                        .push(format!("== round {round}: {problem}\n{text}"));
                 }
             });
         }
     });
     let _ = std::panic::take_hook();
     let failed = failed.into_inner().unwrap();
-    assert!(failed.is_empty(), "{} failed\n{}", failed.len(), failed[..failed.len().min(5)].join("\n"));
+    assert!(
+        failed.is_empty(),
+        "{} failed\n{}",
+        failed.len(),
+        failed[..failed.len().min(5)].join("\n")
+    );
 }
 
 fn examine(text: &str) -> Option<String> {

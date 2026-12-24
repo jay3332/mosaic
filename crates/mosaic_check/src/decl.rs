@@ -126,7 +126,6 @@ pub(crate) enum Head {
 pub(crate) struct OpaqueDecl<'a> {
     pub name: Symbol,
     pub module: ModuleId,
-    pub exported: bool,
     pub generics: Vec<GenericParam>,
     /// The declaration, for its type parameters.
     pub item: Option<&'a ast::Item>,
@@ -135,7 +134,6 @@ pub(crate) struct OpaqueDecl<'a> {
 
 /// Something that only views, tests or the app use. Collected here, checked by the modules for components.
 pub(crate) struct Other<'a> {
-    pub name: Symbol,
     pub module: ModuleId,
     pub item: &'a ast::Item,
     pub def: DefinitionId,

@@ -1,11 +1,13 @@
 /// A watch compares the value at the end of the turn with the one that it remembers. What was in between doesn't count.
 component App {
   state open = false
-  Button(on click {
-    open = true
-    print("open is $open")
-    open = false
-  }) { "go" }
+  Button(
+    on click {
+      open = true
+      print("open is $open")
+      open = false
+    },
+  ) { "go" }
   watch open { print("changed") }
 }
 

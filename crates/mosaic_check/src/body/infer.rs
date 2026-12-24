@@ -96,9 +96,7 @@ impl<'a> Body<'_, 'a> {
         self.written_type_args(&sig, &mut known, given, &mut failed);
 
         // The signature with unknowns.
-        let unknowns: Vec<TyId> = (0..count)
-            .map(|i| self.c.ty(Ty::Infer(i as u32)))
-            .collect();
+        let unknowns: Vec<TyId> = (0..count).map(|i| self.c.ty(Ty::Infer(i as u32))).collect();
         let types: Vec<TyId> = sig
             .params
             .iter()
@@ -178,7 +176,11 @@ impl<'a> Body<'_, 'a> {
         Called {
             values,
             type_args,
-            ret: if failed && self.c.has_error(ret) { TypeTable::ERROR } else { ret },
+            ret: if failed && self.c.has_error(ret) {
+                TypeTable::ERROR
+            } else {
+                ret
+            },
             given: filled,
             before,
         }
@@ -233,8 +235,12 @@ impl<'a> Body<'_, 'a> {
                     });
                     match mode {
                         ArgMode::Plain => continue,
-                        ArgMode::Bind => "`bind` connects a property of a component to a state, and this isn't a component",
-                        ArgMode::Raw => "`raw` is for the arguments of components, and this isn't one",
+                        ArgMode::Bind => {
+                            "`bind` connects a property of a component to a state, and this isn't a component"
+                        }
+                        ArgMode::Raw => {
+                            "`raw` is for the arguments of components, and this isn't one"
+                        }
                     }
                 }
                 ArgKind::On(_) => "`on` handles events of components, and this isn't one",
@@ -246,11 +252,18 @@ impl<'a> Body<'_, 'a> {
         }
         if let Some(children) = given.children {
             *failed = true;
-            let brace = Span::new(children.span.file, children.span.start, children.span.start + 1);
+            let brace = Span::new(
+                children.span.file,
+                children.span.start,
+                children.span.start + 1,
+            );
             self.report(Diagnostic::error(
                 "call.arguments",
                 brace,
-                format!("`{}` isn't a component, so it takes no block", self.c.text(given.name)),
+                format!(
+                    "`{}` isn't a component, so it takes no block",
+                    self.c.text(given.name)
+                ),
             ));
         }
         args
@@ -344,7 +357,8 @@ impl<'a> Body<'_, 'a> {
                 format!("`{}` takes {takes}, and is given {}", sig.name, args.len()),
             );
             if !sig.params.is_empty() {
-                diagnostic = diagnostic.note(format!("its parameters: {}", self.c.show_params(sig)));
+                diagnostic =
+                    diagnostic.note(format!("its parameters: {}", self.c.show_params(sig)));
             }
             self.report(diagnostic);
         }
@@ -362,7 +376,11 @@ impl<'a> Body<'_, 'a> {
                 .iter()
                 .map(|p| {
                     let ty = self.show(p.ty);
-                    if p.name == Symbol::EMPTY { format!("a `{ty}`") } else { format!("`{}: {ty}`", p.name) }
+                    if p.name == Symbol::EMPTY {
+                        format!("a `{ty}`")
+                    } else {
+                        format!("`{}: {ty}`", p.name)
+                    }
                 })
                 .collect();
             let shown = match &shown[..] {
@@ -371,7 +389,11 @@ impl<'a> Body<'_, 'a> {
                 [] => String::new(),
             };
             let at = match given.parens {
-                Some(parens) => Span::new(parens.file, parens.end.saturating_sub(1).max(parens.start), parens.end),
+                Some(parens) => Span::new(
+                    parens.file,
+                    parens.end.saturating_sub(1).max(parens.start),
+                    parens.end,
+                ),
                 None => given.name,
             };
             self.report(
@@ -596,19 +618,19 @@ impl<'a> Body<'_, 'a> {
     ) {
         // Several for one unknown are joined like the items of a list.
         let mut groups: Vec<Vec<usize>> = vec![Vec::new(); known.len()];
-        for i in 0..args.len() {
-            if args[i].class != Class::Flexible {
+        for (i, arg) in args.iter_mut().enumerate() {
+            if arg.class != Class::Flexible {
                 continue;
             }
-            let value = args[i].value;
-            let Some(param) = args[i].param else {
-                args[i].found = Some(self.value(value, Some(TypeTable::ERROR)));
+            let value = arg.value;
+            let Some(param) = arg.param else {
+                arg.found = Some(self.value(value, Some(TypeTable::ERROR)));
                 continue;
             };
             let ty = self.c.fill(types[param], known);
             if !self.c.is_open(ty) {
-                args[i].found = Some(self.check(value, ty));
-                args[i].done = true;
+                arg.found = Some(self.check(value, ty));
+                arg.done = true;
                 continue;
             }
             if let Ty::Infer(x) = self.c.kind(ty) {
@@ -619,7 +641,7 @@ impl<'a> Body<'_, 'a> {
             if !self.unify_argument(ty, found.ty, known) {
                 *failed = true;
             }
-            args[i].found = Some(found);
+            arg.found = Some(found);
         }
         for (x, group) in groups.into_iter().enumerate() {
             if group.is_empty() {
@@ -681,9 +703,14 @@ impl<'a> Body<'_, 'a> {
             format!("nothing in this call says what `{name}` is"),
         );
         diagnostic = diagnostic.note(if given.type_args.is_empty() && given.args.is_empty() {
-            format!("write it in `< >`, or give the result a type: `let x: … = {}(…)`", sig.name)
+            format!(
+                "write it in `< >`, or give the result a type: `let x: … = {}(…)`",
+                sig.name
+            )
         } else {
-            format!("a value with a type for `{name}` does, or a type for the result: `let x: … = …`")
+            format!(
+                "a value with a type for `{name}` does, or a type for the result: `let x: … = …`"
+            )
         });
         self.report(diagnostic);
     }
@@ -697,17 +724,18 @@ impl<'a> Body<'_, 'a> {
                 }
                 let shown = self.show(*arg);
                 let name = self.c.show_trait(*of, &args);
-                self.report(
-                    Diagnostic::error(
-                        "generic.bound",
-                        given.name,
-                        format!(
-                            "`{}` needs a type with the trait `{name}` for `{}`, and `{shown}` doesn't have it",
-                            sig.name, param.name
-                        ),
-                    )
-                    .note(self.c.how_to_get(*arg, *of)),
+                let diagnostic = Diagnostic::error(
+                    "generic.bound",
+                    given.name,
+                    format!(
+                        "`{}` needs a type with the trait `{name}` for `{}`, and `{shown}` doesn't have it",
+                        sig.name, param.name
+                    ),
                 );
+                let how = self
+                    .c
+                    .with_trait(diagnostic, *arg, *of, given.name, &self.env);
+                self.report(how);
                 return;
             }
         }
@@ -818,12 +846,13 @@ pub(super) fn is_flexible(e: &ast::Expr) -> bool {
         K::Member { object, .. } | K::Index(object, _) => is_chain_flexible(object),
         K::Call(call) => is_chain_flexible(&call.callee),
         K::List(items) | K::Tuple(items) => items.iter().all(is_flexible),
-        K::Map(entries) => entries.iter().all(|(k, v)| is_flexible(k) && is_flexible(v)),
-        K::If(i) => {
-            i.or_else
-                .as_ref()
-                .is_some_and(|e| is_block_flexible(e) && is_block_flexible(&i.then))
-        }
+        K::Map(entries) => entries
+            .iter()
+            .all(|(k, v)| is_flexible(k) && is_flexible(v)),
+        K::If(i) => i
+            .or_else
+            .as_ref()
+            .is_some_and(|e| is_block_flexible(e) && is_block_flexible(&i.then)),
         K::Match(m) => m.arms.iter().all(|a| is_block_flexible(&a.body)),
         K::Block(block) => is_block_flexible(block),
         _ => false,
@@ -834,7 +863,9 @@ pub(super) fn is_flexible(e: &ast::Expr) -> bool {
 pub(super) fn is_int_arithmetic(e: &ast::Expr) -> bool {
     match &e.kind {
         ast::ExprKind::Number(_) => is_flexible(e),
-        ast::ExprKind::Paren(a) | ast::ExprKind::Unary(ast::UnaryOp::Neg, a) => is_int_arithmetic(a),
+        ast::ExprKind::Paren(a) | ast::ExprKind::Unary(ast::UnaryOp::Neg, a) => {
+            is_int_arithmetic(a)
+        }
         ast::ExprKind::Binary(..) => is_flexible(e),
         _ => false,
     }

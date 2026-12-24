@@ -17,9 +17,7 @@ component Page {
   }
 }
 
-test "branches depend on the width" {
-  let view = render App()
-}
+test "branches depend on the width" { let view = render App() }
 
 /* log
 load the wide page

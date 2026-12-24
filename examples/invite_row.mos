@@ -10,7 +10,9 @@ export component InviteRow {
   Row(pad: space.lg, gap: space.md) {
     Avatar(name: person.name, photo: person.photo, diameter: 40px)
     Text(person.name, fill: true, min_width: 48px, overflow: .ellipsis)
-    Button(min_width: 44px, max_width: 160px, height: 44px, on click => invite()) { Text(action, overflow: .ellipsis) }
+    Button(min_width: 44px, max_width: 160px, height: 44px, on click => invite()) {
+      Text(action, overflow: .ellipsis)
+    }
   }
 
   spec {

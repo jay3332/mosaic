@@ -1,9 +1,9 @@
 //! Finds every module, item and import, and gives each an id. Nothing is looked up in them yet.
 
+use std::sync::LazyLock;
+
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
-use mosaic_ir::{
-    Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable,
-};
+use mosaic_ir::{Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, Item, ItemKind};
 use mosaic_syntax::token::TokenKind;
 
@@ -191,7 +191,9 @@ impl<'a> Checker<'a> {
             };
         }
         let (name, def) = match &item.kind {
-            ItemKind::Import(_) | ItemKind::Extend(_) | ItemKind::Test(_) | ItemKind::Explore(_) => {
+            ItemKind::Import(_) | ItemKind::Extend(_) => return,
+            ItemKind::Test(_) | ItemKind::Explore(_) => {
+                self.partial.insert(module);
                 return;
             }
             ItemKind::Const(ast) => {
@@ -271,7 +273,6 @@ impl<'a> Checker<'a> {
                 let id = self.opaque_decls.push(OpaqueDecl {
                     name: name.name,
                     module,
-                    exported,
                     generics: Vec::new(),
                     item: Some(item),
                     def,
@@ -291,6 +292,7 @@ impl<'a> Checker<'a> {
                 (ast.name, Def::Context(id))
             }
             ItemKind::Service(ast) if ast.implements.is_none() => {
+                self.partial.insert(module);
                 let def = self.define(item, ast.name, DefinitionKind::Service);
                 let id = self.services.push(ServiceInfo {
                     place: place!(ast, def),
@@ -314,7 +316,7 @@ impl<'a> Checker<'a> {
             | ItemKind::Draw(ast::Primitive { name, .. })
             | ItemKind::Platform(ast::Platform { name, .. }) => {
                 let def = self.define(item, *name, DefinitionKind::Component);
-                let other = self.other(module, item, *name, def);
+                let other = self.other(module, item, def);
                 if self.modules[module].is_std && name.name.as_str() == "View" {
                     // The name means the type of views.
                     if let Def::Other(id) = other {
@@ -331,19 +333,14 @@ impl<'a> Checker<'a> {
             | ItemKind::Kernel(ast::Kernel { name, .. })
             | ItemKind::App(ast::App { name, .. }) => {
                 let def = self.define(item, *name, DefinitionKind::Other);
-                (*name, self.other(module, item, *name, def))
+                (*name, self.other(module, item, def))
             }
         };
         self.add_name(module, name, def, exported);
     }
 
-    fn other(&mut self, module: ModuleId, item: &'a Item, name: Ident, def: DefinitionId) -> Def {
-        Def::Other(self.others.push(Other {
-            name: name.name,
-            module,
-            item,
-            def,
-        }))
+    fn other(&mut self, module: ModuleId, item: &'a Item, def: DefinitionId) -> Def {
+        Def::Other(self.others.push(Other { module, item, def }))
     }
 
     /// The names in an `extern` block are items of the module. Their meaning comes with foreign code.
@@ -355,7 +352,7 @@ impl<'a> Checker<'a> {
                 ast::ExternItem::Func(f, _) => f.name,
             };
             let def = self.define(item, name, DefinitionKind::Other);
-            let def = self.other(module, item, name, def);
+            let def = self.other(module, item, def);
             self.add_name(module, name, def, item.exported);
         }
     }
@@ -390,7 +387,10 @@ impl<'a> Checker<'a> {
             Diagnostic::error(
                 "name.duplicate",
                 name.span,
-                format!("this module already has something with the name `{}`", name.name),
+                format!(
+                    "this module already has something with the name `{}`",
+                    name.name
+                ),
             )
             .label(old.span, "the first one is here"),
         );
@@ -405,7 +405,10 @@ impl<'a> Checker<'a> {
             Diagnostic::error(
                 "name.reserved",
                 name.span,
-                format!("`{}` always means the built-in type, so nothing else can have this name", name.name),
+                format!(
+                    "`{}` always means the built-in type, so nothing else can have this name",
+                    name.name
+                ),
             )
             .fix(
                 FixStatus::Likely,
@@ -514,17 +517,14 @@ impl<'a> Checker<'a> {
                 Some(target) => self.import_item(module, one.name, target, item, names.len()),
                 None => Def::Error,
             };
-            let span = one.alias.map_or(one.name.span, |a| one.name.span.to(a.span));
+            let span = one
+                .alias
+                .map_or(one.name.span, |a| one.name.span.to(a.span));
             self.bind_import(module, bound, span, def, item, names.len() == 1);
         }
     }
 
-    fn find_module(
-        &self,
-        from: ModuleId,
-        path: &[Ident],
-        tree: &ModuleTree,
-    ) -> Option<ModuleId> {
+    fn find_module(&self, from: ModuleId, path: &[Ident], tree: &ModuleTree) -> Option<ModuleId> {
         let package = self.modules[from].package;
         let first = path[0].name;
         let find = |package: PackageId, path: &[Ident]| {
@@ -536,7 +536,10 @@ impl<'a> Checker<'a> {
             return find(package, path);
         }
         let dependencies = &self.project.packages[package].dependencies;
-        if let Some((_, on)) = dependencies.iter().find(|(name, _)| *name == first.as_str()) {
+        if let Some((_, on)) = dependencies
+            .iter()
+            .find(|(name, _)| *name == first.as_str())
+        {
             return find(*on, if path.len() == 1 { path } else { &path[1..] });
         }
         if path.len() == 1 && first == sym().json {
@@ -572,10 +575,17 @@ impl<'a> Checker<'a> {
             && entry.exported
         {
             let owner = &self.modules[owner].path;
-            let dot = Span::new(last.span.file, before[before.len() - 1].span.end, last.span.end);
+            let dot = Span::new(
+                last.span.file,
+                before[before.len() - 1].span.end,
+                last.span.end,
+            );
             self.report(
                 diagnostic
-                    .note(format!("`{}` is an item of the module `{owner}`", last.name))
+                    .note(format!(
+                        "`{}` is an item of the module `{owner}`",
+                        last.name
+                    ))
                     .fix(
                         FixStatus::Certain,
                         format!("import the item `{}`", last.name),
@@ -601,9 +611,10 @@ impl<'a> Checker<'a> {
                 ));
             }
         }
-        let paths = self.modules.iter().filter(|m| {
-            m.package == package && m.path != self.modules[module].path
-        });
+        let paths = self
+            .modules
+            .iter()
+            .filter(|m| m.package == package && m.path != self.modules[module].path);
         let dependencies = self.project.packages[package].dependencies.iter();
         let known = paths
             .map(|m| m.path.as_str())
@@ -758,8 +769,7 @@ impl<'a> Checker<'a> {
                 .label(old.span, "the first time here");
                 if alone {
                     let line = self.whole_line(item.span);
-                    diagnostic =
-                        diagnostic.fix(FixStatus::Certain, "remove this import", line, "");
+                    diagnostic = diagnostic.fix(FixStatus::Certain, "remove this import", line, "");
                 }
                 self.modules[module].imports[place as usize].used = true;
                 self.report(diagnostic);
@@ -769,7 +779,10 @@ impl<'a> Checker<'a> {
                 Diagnostic::error(
                     "name.duplicate",
                     name.span,
-                    format!("this module already has something with the name `{}`", name.name),
+                    format!(
+                        "this module already has something with the name `{}`",
+                        name.name
+                    ),
                 )
                 .label(old.span, "the first one is here")
                 .note(format!(
@@ -787,7 +800,11 @@ impl<'a> Checker<'a> {
         let text = &self.project.sources.file(span.file).text;
         let rest = &text[span.end as usize..];
         let blank = rest.len() - rest.trim_start_matches([' ', '\t', '\r']).len();
-        let end = if rest[blank..].starts_with('\n') { blank + 1 } else { 0 };
+        let end = if rest[blank..].starts_with('\n') {
+            blank + 1
+        } else {
+            0
+        };
         Span::new(span.file, span.start, span.end + end as u32)
     }
 
@@ -864,8 +881,11 @@ impl<'a> Checker<'a> {
 
 /// Whether a name always means a built-in type.
 pub(crate) fn is_reserved(name: Symbol) -> bool {
-    let name = name.as_str();
-    name.starts_with(|c: char| c.is_ascii_lowercase())
-        && (RESERVED.iter().any(|(reserved, _)| *reserved == name)
-            || ["image", "int8", "int16", "uint16", "uint32", "uint64"].contains(&name))
+    static NAMES: LazyLock<Set<Symbol>> = LazyLock::new(|| {
+        let others = ["image", "int8", "int16", "uint16", "uint32", "uint64"];
+        let names = RESERVED.iter().map(|(name, _)| *name).chain(others);
+        let lower = names.filter(|n| n.starts_with(|c: char| c.is_ascii_lowercase()));
+        lower.map(Symbol::new).collect()
+    });
+    NAMES.contains(&name)
 }

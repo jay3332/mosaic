@@ -17,7 +17,7 @@ func one<T: Named>(x: T) -> string = x.title()
 func two<T>(x: T) -> string = one(x)
 func three<T: Named>(x: T) -> string = one(x)
 >> generic.bound 3:31 `one`: `one` needs a type with the trait `Named` for `T`, and `T` doesn't have it
->>   note: a bound asks for it: `T: Named`
+>>   fix (likely): ask for it with the bound `T: Named`: 3:11 `` -> `: Named`
 
 ## Comparable and ==
 func biggest<T: Comparable>(xs: List<T>) -> T? {
@@ -33,9 +33,9 @@ func less<T: Equatable>(a: T, b: T) -> bool = a < b
 const a = biggest([3, 1, 2])
 const b = biggest([(1, "a"), (2, "b")])
 >> type.not_equatable 8:36 `a == b`: two values of type `T` can't be compared with `==`
->>   note: a bound says that it can: `T: Equatable`
+>>   fix (likely): ask for it with the bound `T: Equatable`: 8:12 `` -> `: Equatable`
 >> type.not_comparable 10:47 `a < b`: values of type `T` have no order, because it isn't `Comparable`
->>   note: a bound says that they have: `T: Comparable`
+>>   fix (likely): ask for it with the bound `T: Comparable`: 10:23 `` -> ` + Comparable`
 
 ## a generic enum
 enum Tree<T> { case leaf  case node(value: T, children: List<Tree<T>>) }
@@ -94,7 +94,7 @@ const b = sum(["a"])
 trait Zero { static func zero() -> Self }
 extend int: Zero { static func zero() -> int = 0 }
 >> extend.clash 2:32 `zero`: `int` already has a member with the name `zero`
->>   collections.mos:219:36 `zero`: the other one is here
+>>   collections.mos `zero`: the other one is here
 
 ## a trait with a default that uses the other functions
 trait Animal {
@@ -157,3 +157,56 @@ const a = other(1, "a", 3)
 >>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
 >> generic.infinite 3:8 `Nest`: `Nest` needs itself with ever larger types: with `T?` for `T`, and so on
 >>   note: generic code is copied for each type that it is used with, so it can only use itself with the same types, or a fixed set of them
+
+## bounds that are missing
+func has<T>(xs: List<T>, x: T) -> bool = xs.contains(x)
+func same<T>(a: T, b: T) -> bool = a == b
+func same_lists<T>(a: List<T>, b: List<T>) -> bool = a == b
+func less<T: Equatable>(a: T, b: T) -> bool = a < b
+func show<T>(x: T) -> string = "${x}"
+func index<K, V>(k: K, v: V) -> Map<K, V> = [k: v]
+func unique<T>(xs: List<T>) -> Set<T> = Set.from(xs)
+func total<T>(xs: List<T>) -> T = xs.sum()
+struct Pair<T> { a: T, b: T }
+extend<T> Pair<T> {
+  func is_same() -> bool = a == b
+  func has<U>(xs: List<U>, x: U) -> bool = xs.contains(x)
+}
+func has_action(xs: List<() -> int>, x: () -> int) -> bool = xs.contains(x)
+struct Wrapped { act: () -> void }
+func sum(xs: List<Wrapped>) -> Wrapped = xs.sum()
+>> generic.missing 1:45 `contains`: `contains` needs the trait `Equatable`, which `T` doesn't have
+>>   fix (likely): ask for it with the bound `T: Equatable`: 1:11 `` -> `: Equatable`
+>> type.not_equatable 2:36 `a == b`: two values of type `T` can't be compared with `==`
+>>   fix (likely): ask for it with the bound `T: Equatable`: 2:12 `` -> `: Equatable`
+>> type.not_equatable 3:54 `a == b`: two values of type `List<T>` can't be compared with `==`
+>>   note: it holds a `T`
+>>   fix (likely): ask for it with the bound `T: Equatable`: 3:18 `` -> `: Equatable`
+>> type.not_comparable 4:47 `a < b`: values of type `T` have no order, because it isn't `Comparable`
+>>   fix (likely): ask for it with the bound `T: Comparable`: 4:23 `` -> ` + Comparable`
+>> type.not_describable 5:35 `x`: a `T` has no text
+>>   fix (likely): ask for it with the bound `T: Describable`: 5:12 `` -> `: Describable`
+>> generic.missing 8:38 `sum`: `sum` needs the trait `Summable`, which `T` doesn't have
+>>   fix (likely): ask for it with the bound `T: Summable`: 8:13 `` -> `: Summable`
+>> type.not_equatable 11:28 `a == b`: two values of type `T` can't be compared with `==`
+>>   fix (likely): ask for it with the bound `T: Equatable`: 10:9 `` -> `: Equatable`
+>> generic.missing 12:47 `contains`: `contains` needs the trait `Equatable`, which `U` doesn't have
+>>   fix (likely): ask for it with the bound `U: Equatable`: 12:13 `` -> `: Equatable`
+>> generic.missing 14:65 `contains`: `contains` needs the trait `Equatable`, which `() -> int` doesn't have
+>>   note: a type has `Equatable` when all its parts do; functions, views and handles don't
+>> generic.missing 16:45 `sum`: `sum` needs the trait `Summable`, which `Wrapped` doesn't have
+>>   note: `extend Wrapped: Summable { … }` gives it
+
+## bounds of traits of one's own
+trait Shape { func area() -> float }
+struct Square { side: float }
+struct Dot { x: float }
+extend Square: Shape { func area() -> float = side * side }
+func larger<T: Shape>(a: T, b: T) -> T = if a.area() > b.area() { a } else { b }
+func a() -> Square = larger(Square(1.0), Square(2.0))
+func b() -> Dot = larger(Dot(1.0), Dot(2.0))
+func c<T>(x: T) -> T = larger(x, x)
+>> generic.bound 7:19 `larger`: `larger` needs a type with the trait `Shape` for `T`, and `Dot` doesn't have it
+>>   note: `extend Dot: Shape { … }` gives it
+>> generic.bound 8:24 `larger`: `larger` needs a type with the trait `Shape` for `T`, and `T` doesn't have it
+>>   fix (likely): ask for it with the bound `T: Shape`: 8:9 `` -> `: Shape`

@@ -12,7 +12,8 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use common::{apply, check_all, project, sound};
-use mosaic_base::{Diagnostic, FixStatus, SourceMap};
+use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_check::Project;
 
 /// One program of a file.
 struct Case {
@@ -50,7 +51,8 @@ fn cases(text: &str) -> Vec<Case> {
 }
 
 /// Diagnostics as they stand in the files.
-fn shown(sources: &SourceMap, diagnostics: &[Diagnostic]) -> String {
+fn shown(project: &Project, diagnostics: &[Diagnostic]) -> String {
+    let sources = project.sources();
     let mut out = String::new();
     let place = |span: mosaic_base::Span| {
         let file = sources.file(span.file);
@@ -63,6 +65,10 @@ fn shown(sources: &SourceMap, diagnostics: &[Diagnostic]) -> String {
             None => text.to_owned(),
         };
         let path = file.path.rsplit('/').next().unwrap_or("");
+        if project.is_std(span.file) {
+            // Its lines move with every change of the library.
+            return format!("{path} `{text}`");
+        }
         let path = if path == "main.mos" {
             String::new()
         } else {
@@ -90,7 +96,12 @@ fn shown(sources: &SourceMap, diagnostics: &[Diagnostic]) -> String {
                 .iter()
                 .map(|e| format!("{} -> `{}`", place(e.span), e.text.replace('\n', "\\n")))
                 .collect();
-            let _ = writeln!(out, ">>   fix ({status}): {}: {}", fix.title, edits.join(", "));
+            let _ = writeln!(
+                out,
+                ">>   fix ({status}): {}: {}",
+                fix.title,
+                edits.join(", ")
+            );
         }
     }
     out
@@ -100,7 +111,7 @@ fn shown(sources: &SourceMap, diagnostics: &[Diagnostic]) -> String {
 fn run(case: &Case) -> (String, Vec<String>) {
     let project = project(&case.code);
     let checked = check_all(&project);
-    let found = shown(project.sources(), &checked.diagnostics);
+    let found = shown(&project, &checked.diagnostics);
     let mut problems = Vec::new();
     if checked.diagnostics.iter().any(Diagnostic::is_error) {
         fixes_help(&case.code, &checked.diagnostics, &mut problems);
@@ -113,7 +124,11 @@ fn run(case: &Case) -> (String, Vec<String>) {
 /// Each fix by itself removes its diagnostic, and brings no error that wasn't there.
 fn fixes_help(code: &str, diagnostics: &[Diagnostic], problems: &mut Vec<String>) {
     let errors = |diagnostics: &[Diagnostic]| -> Vec<&'static str> {
-        diagnostics.iter().filter(|d| d.is_error()).map(|d| d.code).collect()
+        diagnostics
+            .iter()
+            .filter(|d| d.is_error())
+            .map(|d| d.code)
+            .collect()
     };
     let before = errors(diagnostics);
     for d in diagnostics {

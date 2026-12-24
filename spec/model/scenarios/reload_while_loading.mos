@@ -3,13 +3,17 @@ component App {
   consume clock
   state runs = 0
   async computed data = fetch()
-  Button(on click {
-    data.reload()
-    data.reload()
-    print("asked while it is ${name(data)}")
-  }) { "again" }
+  Button(
+    on click {
+      data.reload()
+      data.reload()
+      print("asked while it is ${name(data)}")
+    },
+  ) { "again" }
 
-  watch data { print("now it is ${name(data)}, and the last value is ${data.value ?? 0}") }
+  watch data {
+    print("now it is ${name(data)}, and the last value is ${data.value ?? 0}")
+  }
 
   async func fetch() -> int {
     runs += 1

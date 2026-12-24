@@ -1,19 +1,21 @@
 /// One task ends, and four wait for it. They go on in the order in which they began to wait, all in one turn.
 component App {
   consume clock
-  Button(on click {
-    let t = spawn load()
-    let wait = async (name: string) => {
-      let value = await t
-      print("$name has $value")
-      return value
-    }
-    spawn wait("first")
-    spawn wait("second")
-    let (a, b) = await (wait("third"), wait("fourth"))
-    print("both: ${a + b}")
-    print("again: ${await t}")
-  }) { "go" }
+  Button(
+    on click {
+      let t = spawn load()
+      let wait = async (name: string) => {
+        let value = await t
+        print("$name has $value")
+        return value
+      }
+      spawn wait("first")
+      spawn wait("second")
+      let (a, b) = await (wait("third"), wait("fourth"))
+      print("both: ${a + b}")
+      print("again: ${await t}")
+    },
+  ) { "go" }
 
   async func load() -> int {
     await clock.sleep(100ms)

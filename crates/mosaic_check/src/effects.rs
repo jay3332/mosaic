@@ -205,8 +205,10 @@ impl<'a> Checker<'a> {
     /// Whether a function is one that must have no effects because it doesn't say that it has some.
     fn must_be_pure(&self, id: FuncId) -> bool {
         let info = &self.funcs[id];
-        matches!(info.owner, Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_))
-            && info.needs.is_none()
+        matches!(
+            info.owner,
+            Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_)
+        ) && info.needs.is_none()
     }
 
     fn hidden_effects(&mut self, does: &[Does]) {
@@ -252,7 +254,10 @@ impl<'a> Checker<'a> {
         let mut at = func;
         let mut out = String::new();
         for step in 0..4 {
-            let found = self.funcs[at].effects.iter().find(|e| self.is_effect(e, does))?;
+            let found = self.funcs[at]
+                .effects
+                .iter()
+                .find(|e| self.is_effect(e, does))?;
             let subject = match step {
                 0 if self.funcs[at].owner == Owner::Made => "it".to_string(),
                 0 => format!("`{}`", self.func_name(at)),
@@ -282,9 +287,10 @@ impl<'a> Checker<'a> {
     }
 
     fn is_effect(&self, effect: &Effect, does: &[Does]) -> bool {
-        let called = effect.kind.calls().is_some_and(|f| {
-            does[f.0 as usize].effects && !self.must_be_pure(f)
-        });
+        let called = effect
+            .kind
+            .calls()
+            .is_some_and(|f| does[f.0 as usize].effects && !self.must_be_pure(f));
         effect.kind.is_certain() || called
     }
 
@@ -343,7 +349,10 @@ impl<'a> Checker<'a> {
     pub fn not_pure(&self, effect: &Effect, does: &[Does]) -> Diagnostic {
         let message = match effect.kind {
             EffectKind::Call(func) => {
-                format!("`{}` has effects, so it can't be called in pure code", self.func_name(func))
+                format!(
+                    "`{}` has effects, so it can't be called in pure code",
+                    self.func_name(func)
+                )
             }
             EffectKind::Closure(_) => {
                 "this lambda has effects, so it can't run in pure code".to_string()
@@ -380,6 +389,22 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Whether a function belongs to a component that has something for all of its code.
+    fn consumes(&self, id: FuncId, what: Needed) -> bool {
+        let instance = self.funcs[id].instance.as_ref();
+        let found = instance.and_then(|i| {
+            i.consumed
+                .iter()
+                .find(|(_, n)| *n == what)
+                .map(|(name, _)| (i, name))
+        });
+        let Some((instance, name)) = found else {
+            return false;
+        };
+        instance.used.borrow_mut().insert(*name);
+        true
+    }
+
     /// Reports calls of functions that need something which this one doesn't have.
     fn missing_needs(&mut self, id: FuncId, calls: &[(FuncId, Span)]) -> bool {
         let mut missing: Vec<(Needed, Symbol, Span, FuncId)> = Vec::new();
@@ -388,7 +413,7 @@ impl<'a> Checker<'a> {
                 continue;
             }
             for need in self.funcs[*func].needs.clone().unwrap_or_default() {
-                if need.what == Needed::Error {
+                if need.what == Needed::Error || self.consumes(id, need.what) {
                     continue;
                 }
                 let own = self.funcs[id].needs.as_mut();
@@ -417,7 +442,13 @@ impl<'a> Checker<'a> {
             ),
         );
         let _ = name;
-        if is_code && let Some(edit) = self.needs_edit(id, &names) {
+        if self.funcs[id].instance.is_some() {
+            let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
+            diagnostic = diagnostic.note(format!(
+                "`consume {}` in the component makes it known",
+                names.join(", ")
+            ));
+        } else if is_code && let Some(edit) = self.needs_edit(id, &names) {
             diagnostic = diagnostic.fix_edits(
                 FixStatus::Certain,
                 format!("add {what} to `needs`"),
@@ -447,7 +478,9 @@ impl<'a> Checker<'a> {
             let name = need.name;
             let span = match (needs.get(i + 1), i.checked_sub(1).map(|b| &needs[b])) {
                 (Some(next), _) => Span::new(name.span.file, name.span.start, next.name.span.start),
-                (None, Some(before)) => Span::new(name.span.file, before.name.span.end, name.span.end),
+                (None, Some(before)) => {
+                    Span::new(name.span.file, before.name.span.end, name.span.end)
+                }
                 (None, None) => name.span,
             };
             self.report(
@@ -456,7 +489,12 @@ impl<'a> Checker<'a> {
                     name.span,
                     format!("`{}` doesn't use `{}`", self.func_name(id), name.name),
                 )
-                .fix(FixStatus::Certain, format!("remove `{}`", name.name), span, ""),
+                .fix(
+                    FixStatus::Certain,
+                    format!("remove `{}`", name.name),
+                    span,
+                    "",
+                ),
             );
         }
     }

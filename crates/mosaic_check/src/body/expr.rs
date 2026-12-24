@@ -301,9 +301,16 @@ impl<'a> Body<'_, 'a> {
                 make(Const::Float(value * sign), TypeTable::FLOAT)
             }
             NumberValue::Int(n) => {
-                let value = if negative { -i128::from(n) } else { i128::from(n) };
+                let value = if negative {
+                    -i128::from(n)
+                } else {
+                    i128::from(n)
+                };
                 match want.map(|w| self.c.kind(w)) {
-                    Some(Ty::Float) => make(Const::Float(value as f64 * zero(value, sign)), TypeTable::FLOAT),
+                    Some(Ty::Float) => make(
+                        Const::Float(value as f64 * zero(value, sign)),
+                        TypeTable::FLOAT,
+                    ),
                     Some(Ty::Float32) => make(
                         Const::Float(f64::from(value as f32) * zero(value, sign)),
                         TypeTable::FLOAT32,
@@ -377,7 +384,9 @@ impl<'a> Body<'_, 'a> {
                 span,
                 format!("nothing here says which type {what} has"),
             )
-            .note(format!("write the type where the value goes, as in {example}")),
+            .note(format!(
+                "write the type where the value goes, as in {example}"
+            )),
         );
     }
 
@@ -409,7 +418,11 @@ impl<'a> Body<'_, 'a> {
             let reported = self.c.diagnostics.len();
             let values = items.iter().map(|i| self.check(i, item)).collect();
             self.merge_same(reported, items);
-            let ty = if is_set { self.c.ty(Ty::Set(item)) } else { self.c.list(item) };
+            let ty = if is_set {
+                self.c.ty(Ty::Set(item))
+            } else {
+                self.c.list(item)
+            };
             return Expr::new(ExprKind::List(values), ty, span);
         }
         if items.is_empty() {
@@ -434,7 +447,11 @@ impl<'a> Body<'_, 'a> {
         if item == TypeTable::ERROR {
             return self.error(span);
         }
-        let ty = if is_set { self.c.ty(Ty::Set(item)) } else { self.c.list(item) };
+        let ty = if is_set {
+            self.c.ty(Ty::Set(item))
+        } else {
+            self.c.list(item)
+        };
         Expr::new(ExprKind::List(values), ty, span)
     }
 
@@ -457,9 +474,13 @@ impl<'a> Body<'_, 'a> {
             match same {
                 Some(first) => {
                     let label = "here too".to_owned();
-                    first.labels.push(Label { span: d.span, message: label });
+                    first.labels.push(Label {
+                        span: d.span,
+                        message: label,
+                    });
                     first.fixes.truncate(1);
-                    if let (Some(fix), Some(more)) = (first.fixes.first_mut(), d.fixes.first_mut()) {
+                    if let (Some(fix), Some(more)) = (first.fixes.first_mut(), d.fixes.first_mut())
+                    {
                         fix.edits.append(&mut more.edits);
                     }
                 }
@@ -518,15 +539,24 @@ impl<'a> Body<'_, 'a> {
         }
         if !self.c.has(k, Structural::Hashable, &self.env) {
             let shown = self.show(k);
-            self.report(Diagnostic::error(
+            let at = entries[0].0.span;
+            let diagnostic = Diagnostic::error(
                 "generic.missing",
-                entries[0].0.span,
+                at,
                 format!("a `{shown}` can't be the key of a map, because it isn't `Hashable`"),
-            ));
+            );
+            let part = self.c.culprit(k, Structural::Hashable, &self.env);
+            let part = part.unwrap_or(k);
+            let how = self.c.with_bound(diagnostic, part, "Hashable", at);
+            self.report(how);
             return self.error(span);
         }
         let ty = self.c.ty(Ty::Map(k, v));
-        Expr::new(ExprKind::Map(keys.into_iter().zip(items).collect()), ty, span)
+        Expr::new(
+            ExprKind::Map(keys.into_iter().zip(items).collect()),
+            ty,
+            span,
+        )
     }
 
     fn duplicate_keys(&mut self, entries: &[(ast::Expr, ast::Expr)]) {
@@ -553,7 +583,10 @@ impl<'a> Body<'_, 'a> {
                     Diagnostic::warning(
                         "map.duplicate_key",
                         key.span,
-                        format!("the key `{}` is given twice, and only this value counts", self.c.text(key.span)),
+                        format!(
+                            "the key `{}` is given twice, and only this value counts",
+                            self.c.text(key.span)
+                        ),
                     )
                     .label(first, "the first time here"),
                 );
@@ -599,14 +632,15 @@ impl<'a> Body<'_, 'a> {
         for part in parts.iter().filter(|p| p.ty != TypeTable::NEVER) {
             result = match result {
                 None => Some(part.ty),
-                Some(so_far) => match self.join_two(so_far, part.ty) {
-                    Some(joined) => Some(joined),
-                    None => {
-                        let first = parts.iter().find(|p| p.ty != TypeTable::NEVER);
-                        let first = first.map_or(part.span, |p| p.span);
-                        let (a, b) = (self.show(so_far), self.show(part.ty));
-                        if !self.c.has_error(so_far) && !self.c.has_error(part.ty) {
-                            self.report(
+                Some(so_far) => {
+                    match self.join_two(so_far, part.ty) {
+                        Some(joined) => Some(joined),
+                        None => {
+                            let first = parts.iter().find(|p| p.ty != TypeTable::NEVER);
+                            let first = first.map_or(part.span, |p| p.span);
+                            let (a, b) = (self.show(so_far), self.show(part.ty));
+                            if !self.c.has_error(so_far) && !self.c.has_error(part.ty) {
+                                self.report(
                                 Diagnostic::error(
                                     "type.no_join",
                                     part.span,
@@ -615,10 +649,11 @@ impl<'a> Body<'_, 'a> {
                                 .label(first, format!("a `{a}`"))
                                 .note("if both fit one type, write that type where the value goes"),
                             );
+                            }
+                            return TypeTable::ERROR;
                         }
-                        return TypeTable::ERROR;
                     }
-                },
+                }
             };
         }
         result.unwrap_or(TypeTable::NEVER)
@@ -631,7 +666,13 @@ impl<'a> Body<'_, 'a> {
         let kind = self.c.kind(base);
         matches!(
             kind,
-            Ty::Int(_) | Ty::Float | Ty::Float32 | Ty::Dim(_) | Ty::Error | Ty::Never | Ty::Infer(_)
+            Ty::Int(_)
+                | Ty::Float
+                | Ty::Float32
+                | Ty::Dim(_)
+                | Ty::Error
+                | Ty::Never
+                | Ty::Infer(_)
         )
     }
 
@@ -686,7 +727,10 @@ impl<'a> Body<'_, 'a> {
                         Some(expr) => expr.ty,
                         None => is_int_arithmetic(value).then_some(TypeTable::INT)?,
                     };
-                    Some(Part { ty, span: value.span })
+                    Some(Part {
+                        ty,
+                        span: value.span,
+                    })
                 })
                 .collect();
             ty = self.join(&all);
@@ -696,12 +740,11 @@ impl<'a> Body<'_, 'a> {
             let own = values
                 .iter()
                 .zip(&mut found)
-                .filter(|(v, f)| f.is_none() && !is_only_none(v));
-            for (value, slot) in own {
+                .find(|(v, f)| f.is_none() && !is_only_none(v));
+            if let Some((value, slot)) = own {
                 let expr = self.value(value, None);
                 ty = expr.ty;
                 *slot = Some(expr);
-                break;
             }
             if ty == TypeTable::NEVER
                 && let Some(value) = values.iter().find(|v| is_only_none(v))
@@ -734,12 +777,15 @@ impl<'a> Body<'_, 'a> {
                 self.report(Diagnostic::error(
                     "type.not_iterable",
                     q.domain.span,
-                    format!("`{}` goes through a list or a set, and this is a `{shown}`", if q.exists { "exists" } else { "forall" }),
+                    format!(
+                        "`{}` goes through a list or a set, and this is a `{shown}`",
+                        if q.exists { "exists" } else { "forall" }
+                    ),
                 ));
                 TypeTable::ERROR
             }
         };
-        let domain = self.to_base(domain);
+        let domain = self.without_refinement(domain);
         self.scoped(|b| {
             let names = q
                 .names
@@ -761,7 +807,11 @@ impl<'a> Body<'_, 'a> {
                 filter,
                 body,
             };
-            Expr::new(ExprKind::Quantifier(Box::new(quantifier)), TypeTable::BOOL, span)
+            Expr::new(
+                ExprKind::Quantifier(Box::new(quantifier)),
+                TypeTable::BOOL,
+                span,
+            )
         })
     }
 

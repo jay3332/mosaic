@@ -26,7 +26,7 @@ func b() needs { int } { }
 >> name.unknown 1:18 `randm`: there is no service or context `randm` here
 >>   fix (likely): use `random`: 1:18 `randm` -> `random`
 >> name.unknown 2:18 `int`: `int` is a type, and `needs` lists services and contexts
->>   collections.mos:1:1 ``: declared here
+>>   collections.mos ``: declared here
 
 ## effects without needs
 func each<T>(xs: List<T>, act: (T) -> void) { for x in xs { act(x) } }
@@ -135,3 +135,33 @@ async func a() -> Result<int, string> needs { } {
   let y = (await load(2))?
   return .ok(x + y)
 }
+
+## functions of a service
+service store {
+  func load(id: int) -> string
+  async func save(id: int, text: string)
+}
+func a(id: int) -> string needs { store } = store.load(id)
+func b(id: int) -> string needs { store } = stor.load(id)
+func c(id: int) -> string needs { store } = store.lod(id)
+async func e(id: int) needs { store } { await store.save(id, a(id)) }
+func f(id: int) needs { store } { store.save(id, "x") }
+async func g(id: int) { await e(id) }
+func h(ids: List<int>) -> List<string> needs { store } = ids.map(id => store.load(id))
+>> name.unknown 6:45 `stor`: there is no name `stor` here
+>>   fix (likely): use `store`: 6:45 `stor` -> `store`
+>> type.unknown_member 7:51 `lod`: the service `store` has no member `lod`
+>>   fix (likely): use `load`: 7:51 `lod` -> `load`
+>> needs.missing 10:31 `e`: `e` needs `store`, and `g` doesn't have it
+>>   fix (certain): add `store` to `needs`: 10:22 `` -> ` needs { store }`
+
+## what a service gives from another file
+// file: main.mos
+import disk.{store}
+func a() -> string needs { store } = store.load(1)
+func b() -> string = store.load("1")
+// file: disk.mos
+export service store { func load(id: int) -> string }
+>> context.not_consumed 3:22 `store`: the service `store` is used, but nothing here says that it is needed
+>>   note: `needs` tells callers and tests what a function depends on
+>>   fix (certain): add `store` to `needs`: 3:19 `` -> ` needs { store }`

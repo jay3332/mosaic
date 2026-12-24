@@ -29,7 +29,7 @@ impl<'a> Checker<'a> {
             let effects = self.globals[id].effects.clone();
             self.constant_effects(&effects, "a constant");
         }
-        for (effects, _) in std::mem::take(&mut self.context_code) {
+        for effects in std::mem::take(&mut self.context_effects) {
             self.constant_effects(&effects, "the default of a context");
         }
         for effects in std::mem::take(&mut self.default_effects) {
@@ -129,7 +129,9 @@ impl<'a> Checker<'a> {
                 let mut bad = None;
                 self.has_view_or_action(ty, &mut Vec::new(), &mut bad);
                 match bad {
-                    Some(TypeTable::VIEW) => "holds a `View`, which only exists in a component".into(),
+                    Some(TypeTable::VIEW) => {
+                        "holds a `View`, which only exists in a component".into()
+                    }
                     Some(action) => {
                         let shown = self.show(action);
                         format!("holds a `{shown}`, which can have effects")
@@ -141,7 +143,10 @@ impl<'a> Checker<'a> {
         self.report(Diagnostic::error(
             "const.type",
             ast.ty.as_ref().map_or(ast.name.span, |t| t.span),
-            format!("a constant can't have the type `{}`: it {what}", self.show(ty)),
+            format!(
+                "a constant can't have the type `{}`: it {what}",
+                self.show(ty)
+            ),
         ));
     }
 

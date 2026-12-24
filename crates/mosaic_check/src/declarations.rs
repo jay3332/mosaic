@@ -3,20 +3,17 @@
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, FuncId, Impl, StructId, TraitId, Ty, TyId, TypeTable};
-use mosaic_syntax::ast::{self, ItemKind, TypeKind, TypeMember};
+use mosaic_syntax::ast::{self, TypeMember};
 
-use crate::checker::{Checker, GlobalState};
-use crate::decl::{
-    Def, ExtendId, Head, Member, MemberId, MemberKind, ModuleId, Owner, Structural, TypeDef,
-    TypeParams, Visibility,
-};
+use crate::checker::Checker;
+use crate::decl::{ExtendId, Head, Member, MemberId, MemberKind, ModuleId, Structural, Visibility};
 use crate::hash::{Map, Set};
 use crate::index::DefinitionId;
 use crate::members::Env;
 use crate::project::STD_PACKAGE;
 use crate::syms::sym;
 use crate::text::list_of_names;
-use crate::types::{Duty, Obligation, TypeScope};
+use crate::types::{Duty, Obligation};
 
 impl<'a> Checker<'a> {
     pub fn declarations(&mut self) {
@@ -344,8 +341,12 @@ impl<'a> Checker<'a> {
         let mut diagnostic = Diagnostic::error("trait.missing_function", span, message)
             .label(first, format!("`{trait_name}` is declared here"));
         if let Some((at, text)) = fix {
-            diagnostic =
-                diagnostic.fix(FixStatus::Likely, format!("change it to `{text}`"), at, text);
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                format!("change it to `{text}`"),
+                at,
+                text,
+            );
         }
         self.report(diagnostic);
         false
@@ -380,7 +381,10 @@ impl<'a> Checker<'a> {
                     if !same {
                         continue;
                     }
-                    let (first, second) = (self.impl_blocks[*first as usize], self.impl_blocks[*second as usize]);
+                    let (first, second) = (
+                        self.impl_blocks[*first as usize],
+                        self.impl_blocks[*second as usize],
+                    );
                     if wrong.contains(&first) || !wrong.insert(second) {
                         continue;
                     }
@@ -483,14 +487,16 @@ impl<'a> Checker<'a> {
                         }
                         let shown = self.show(args[i]);
                         let name = self.show_trait(*of, &trait_args);
-                        self.report(
-                            Diagnostic::error(
-                                "generic.bound",
-                                spans[i],
-                                format!("`{}` must have the trait `{name}`, and `{shown}` doesn't", param.name),
-                            )
-                            .note(self.how_to_get(args[i], *of)),
+                        let diagnostic = Diagnostic::error(
+                            "generic.bound",
+                            spans[i],
+                            format!(
+                                "`{}` must have the trait `{name}`, and `{shown}` doesn't",
+                                param.name
+                            ),
                         );
+                        let how = self.with_trait(diagnostic, args[i], *of, spans[i], &env);
+                        self.report(how);
                     }
                 }
             }
@@ -507,12 +513,11 @@ impl<'a> Checker<'a> {
             span,
             format!("`{shown}` can't be hashed, so {what} can't have this type"),
         );
-        if let Some(part) = self.culprit(ty, Structural::Hashable, env) {
+        let part = self.culprit(ty, Structural::Hashable, env);
+        if let Some(part) = part {
             diagnostic = diagnostic.note(format!("it contains `{}`", self.show(part)));
         }
-        if let Ty::Param(_, name) = self.kind(ty) {
-            diagnostic = diagnostic.note(format!("a bound asks for it: `{name}: Hashable`"));
-        }
+        diagnostic = self.with_bound(diagnostic, part.unwrap_or(ty), "Hashable", span);
         self.report(diagnostic);
     }
 
@@ -524,18 +529,6 @@ impl<'a> Checker<'a> {
         }
         let args: Vec<String> = args.iter().map(|a| self.show(*a)).collect();
         format!("{name}<{}>", args.join(", "))
-    }
-
-    /// How a type can get a trait, for a note.
-    pub fn how_to_get(&self, ty: TyId, of: TraitId) -> String {
-        let name = self.program.traits[of].name;
-        match self.kind(ty) {
-            Ty::Param(_, param) => format!("a bound asks for it: `{param}: {name}`"),
-            _ if Structural::of(of).is_some() => {
-                format!("a type has `{name}` when all its parts do; functions, views and handles don't")
-            }
-            _ => format!("`extend {}: {name} {{ … }}` gives it", self.show(ty)),
-        }
     }
 
     // Finite types
@@ -567,7 +560,10 @@ impl<'a> Checker<'a> {
                 "type.infinite",
                 ast_name.span,
                 if path.len() == 1 {
-                    format!("every `{}` would contain another one, without end", ast_name.name)
+                    format!(
+                        "every `{}` would contain another one, without end",
+                        ast_name.name
+                    )
                 } else {
                     format!(
                         "every `{}` would contain another one, through {}",
@@ -597,8 +593,11 @@ impl<'a> Checker<'a> {
         match self.kind(ty).clone() {
             Ty::Struct(id, args) => {
                 let ast = self.structs[id].ast;
-                let fields: Vec<TyId> =
-                    self.program.structs[id].fields.iter().map(|f| f.ty).collect();
+                let fields: Vec<TyId> = self.program.structs[id]
+                    .fields
+                    .iter()
+                    .map(|f| f.ty)
+                    .collect();
                 let fields = self.subst_all(&fields, &args, None);
                 let spans = ast.fields.iter().map(|f| Some(f.ty.span));
                 vec![fields.into_iter().zip(spans).collect()]
@@ -727,7 +726,10 @@ impl<'a> Checker<'a> {
                     Diagnostic::error(
                         "extend.clash",
                         second.span,
-                        format!("`{shown}` already has a member with the name `{}`", second.name),
+                        format!(
+                            "`{shown}` already has a member with the name `{}`",
+                            second.name
+                        ),
                     )
                     .label(first.span, "the other one is here"),
                 );
@@ -746,8 +748,7 @@ impl<'a> Checker<'a> {
                     let taken = match head {
                         Head::Struct(_) => values && name == sym().with,
                         Head::Enum(e) if self.is_plain_enum(*e) => {
-                            values && name == sym().name
-                                || !values && name == sym().cases
+                            values && name == sym().name || !values && name == sym().cases
                         }
                         _ => false,
                     };
@@ -814,258 +815,8 @@ impl<'a> Checker<'a> {
         has_own_label(&a, &b) || has_own_label(&b, &a)
     }
 
-    // Exports
-
-    fn private_types(&mut self) {
-        for module in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
-            let ast = self.modules[module].ast;
-            for item in ast.items.iter().filter(|i| i.exported) {
-                self.exported_item(module, &item.kind);
-            }
-        }
-    }
-
-    fn exported_item(&mut self, module: ModuleId, item: &'a ItemKind) {
-        let scope = TypeScope::module(module);
-        match item {
-            ItemKind::Const(c) => {
-                if let Some(ty) = &c.ty {
-                    self.no_private(ty, &scope, &[]);
-                }
-            }
-            ItemKind::Func(f) => self.no_private_in_func(f, &scope, &[]),
-            ItemKind::Struct(s) => {
-                self.no_private_bounds(&s.generics, &scope);
-                for field in &s.fields {
-                    self.no_private(&field.ty, &scope, &s.generics);
-                }
-                self.no_private_in_members(&s.members, &scope, &s.generics);
-            }
-            ItemKind::Enum(e) => {
-                self.no_private_bounds(&e.generics, &scope);
-                for (_, ty) in e.cases.iter().flat_map(|c| &c.payload) {
-                    self.no_private(ty, &scope, &e.generics);
-                }
-                self.no_private_in_members(&e.members, &scope, &e.generics);
-            }
-            ItemKind::Alias(a) => {
-                if let Some(ty) = &a.ty {
-                    self.no_private(ty, &scope, &a.generics);
-                }
-            }
-            ItemKind::Trait(t) => {
-                self.no_private_bounds(&t.generics, &scope);
-                for f in &t.funcs {
-                    self.no_private_in_func(f, &scope, &t.generics);
-                }
-            }
-            ItemKind::Extend(e) => {
-                self.no_private_bounds(&e.generics, &scope);
-                self.no_private_in_members(&e.members, &scope, &e.generics);
-            }
-            ItemKind::Context(c) => self.no_private(&c.ty, &scope, &[]),
-            ItemKind::Service(s) if s.implements.is_none() => {
-                for member in &s.members {
-                    match &member.kind {
-                        ast::MemberKind::Func(f) => self.no_private_in_func(f, &scope, &[]),
-                        ast::MemberKind::State(d) | ast::MemberKind::Computed { decl: d, .. } => {
-                            if let Some(ty) = &d.ty {
-                                self.no_private(ty, &scope, &[]);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn no_private_in_members(
-        &mut self,
-        members: &'a [TypeMember],
-        scope: &TypeScope,
-        generics: &[ast::Generic],
-    ) {
-        for member in members {
-            match member {
-                TypeMember::Func(f) => self.no_private_in_func(f, scope, generics),
-                TypeMember::Const(_, c) => {
-                    if let Some(ty) = &c.ty {
-                        self.no_private(ty, scope, generics);
-                    }
-                }
-                TypeMember::Computed { ty, .. } => self.no_private(ty, scope, generics),
-            }
-        }
-    }
-
-    fn no_private_bounds(&mut self, generics: &'a [ast::Generic], scope: &TypeScope) {
-        for bound in generics.iter().flat_map(|g| &g.bounds) {
-            self.no_private(bound, scope, generics);
-        }
-    }
-
-    fn no_private_in_func(
-        &mut self,
-        f: &'a ast::Func,
-        scope: &TypeScope,
-        outer: &[ast::Generic],
-    ) {
-        self.no_private_bounds(&f.generics, scope);
-        let all: Vec<ast::Generic> = outer.iter().chain(&f.generics).cloned().collect();
-        for ty in f.params.iter().filter_map(|p| p.ty.as_ref()).chain(&f.ret) {
-            self.no_private(ty, scope, &all);
-        }
-        for need in &f.needs {
-            let entry = self.lookup(scope.module, need.name);
-            if let Some(entry) = entry
-                && entry.import.is_none()
-                && !entry.exported
-                && matches!(entry.def, Def::Service(_) | Def::Context(_))
-            {
-                self.private(need.span, need.name, entry.span, entry.def);
-            }
-        }
-    }
-
-    /// Reports types that aren't exported in a type that users of the module see.
-    fn no_private(&mut self, ty: &ast::Type, scope: &TypeScope, generics: &[ast::Generic]) {
-        match &ty.kind {
-            TypeKind::Named(path, args) => {
-                for arg in args {
-                    self.no_private(arg, scope, generics);
-                }
-                let [name] = path.parts[..] else {
-                    return;
-                };
-                if generics.iter().any(|g| g.name.name == name.name) {
-                    return;
-                }
-                if let Some(entry) = self.lookup(scope.module, name.name)
-                    && entry.import.is_none()
-                    && !entry.exported
-                    && matches!(entry.def, Def::Type(_) | Def::Trait(_))
-                {
-                    self.private(name.span, name.name, entry.span, entry.def);
-                }
-            }
-            TypeKind::Optional(inner) => self.no_private(inner, scope, generics),
-            TypeKind::Tuple(parts) => {
-                for part in parts {
-                    self.no_private(part, scope, generics);
-                }
-            }
-            TypeKind::Func { params, ret, .. } => {
-                for part in params.iter().chain([&**ret]) {
-                    self.no_private(part, scope, generics);
-                }
-            }
-            TypeKind::Error => {}
-        }
-    }
-
-    fn private(&mut self, span: Span, name: Symbol, declared: Span, def: Def) {
-        let what = match def {
-            Def::Trait(_) => "trait",
-            Def::Service(_) => "service",
-            Def::Context(_) => "context",
-            _ => "type",
-        };
-        let mut diagnostic = Diagnostic::error(
-            "export.private_type",
-            span,
-            format!("this is exported, but the {what} `{name}` in it isn't, so others couldn't name it"),
-        )
-        .label(declared, format!("`{name}` is declared here"));
-        let module = self.modules.iter().find(|m| m.file == declared.file);
-        let item = module.and_then(|m| {
-            m.ast
-                .items
-                .iter()
-                .find(|i| i.span.start <= declared.start && declared.end <= i.span.end)
-        });
-        if let Some(item) = item {
-            diagnostic = diagnostic.fix(
-                FixStatus::Likely,
-                format!("export `{name}` too"),
-                item.span.at_start(),
-                "export ",
-            );
-        }
-        self.report(diagnostic);
-    }
-
-    /// Constants without a written type can have one that isn't exported.
-    pub fn private_types_of_constants(&mut self) {
-        let mut found = Vec::new();
-        for (id, info) in self.globals.iter_enumerated() {
-            let exported = match info.owner {
-                Some(_) => false,
-                None => self.modules[info.module]
-                    .names
-                    .get(&info.ast.name.name)
-                    .is_some_and(|e| e.exported),
-            };
-            if exported && info.ast.ty.is_none() && info.state == GlobalState::Done {
-                found.push((info.ast.name.span, self.program.globals[id].ty));
-            }
-        }
-        for (span, ty) in found {
-            let mut hidden = None;
-            self.each_declared(ty, &mut |def, name, declared, exported| {
-                if !exported && hidden.is_none() {
-                    hidden = Some((def, name, declared));
-                }
-            });
-            if let Some((def, name, declared)) = hidden {
-                self.private(span, name, declared, def);
-            }
-        }
-    }
-
-    /// Calls `f` for the declared types in a type, with name, place and whether they are exported.
-    fn each_declared(&self, ty: TyId, f: &mut dyn FnMut(Def, Symbol, Span, bool)) {
-        let kind = self.kind(ty);
-        match kind {
-            Ty::Struct(id, _) => {
-                let p = &self.structs[*id];
-                f(
-                    Def::Type(TypeDef::Struct(*id)),
-                    p.ast.name.name,
-                    p.ast.name.span,
-                    p.exported,
-                );
-            }
-            Ty::Enum(id, _) => {
-                let p = &self.enums[*id];
-                f(
-                    Def::Type(TypeDef::Enum(*id)),
-                    p.ast.name.name,
-                    p.ast.name.span,
-                    p.exported,
-                );
-            }
-            Ty::Refined(id) => {
-                let p = &self.refined[*id];
-                f(Def::Error, p.ast.name.name, p.ast.name.span, p.exported);
-            }
-            _ => {}
-        }
-        crate::checker::each_part(kind, &mut |part| self.each_declared(part, f));
-    }
-
     /// Whether a function belongs to the standard library.
     pub fn is_std_func(&self, func: FuncId) -> bool {
         self.modules[self.funcs[func].module].package == STD_PACKAGE
-    }
-
-    /// The names of type parameters that code in a block sees.
-    pub fn names_of_owner(&self, owner: Owner) -> TypeParams {
-        match owner {
-            Owner::Extend(id) => self.extends[id].names.clone(),
-            Owner::Trait(id) => self.trait_names[id].clone(),
-            _ => TypeParams::from([]),
-        }
     }
 }

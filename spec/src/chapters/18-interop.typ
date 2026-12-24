@@ -50,6 +50,19 @@ In an expression for `js`, each export of the package is known by its name, and 
   [`features "x"`], [`rust`], [Turn on the feature `x`. It can be repeated],
 )
 
+*Where a native library is found.* The table `link.x` in `mosaic.toml` (#sec("declarations-modules")) says it for the library `x`. All of it can be left out; then the library is one of the system.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Key][Meaning],
+  [`include`], [folders with headers],
+  [`folders`], [folders with the library],
+  [`sources`], [C files that are compiled into the program. No library is looked for then],
+  [`static`], [`true`: the library becomes a part of the program. `false`: it is loaded when the program starts],
+)
+
+The first three are lists of paths, relative to the package. A table with the name of a platform inside, such as `link.sqlite3.windows`, holds for this platform in addition to the others; its `static` wins.
+
 #error-rule("extern.language")[The language isn't one of the six.]
 #error-rule("extern.option")[The language doesn't have the option, or an option that can't be repeated is.]
 #error-rule("extern.version")[A `js`, `rust`, `swift` or `kotlin` library that comes from elsewhere has no `version`.]

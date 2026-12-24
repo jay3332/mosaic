@@ -10,7 +10,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 
 use super::names::Prefix;
-use super::{Body, Passing, VarId, Want};
+use super::{Body, Passing, Want};
 use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, Needed, OtherId, Sig};
 use crate::effects::EffectKind;
@@ -75,7 +75,7 @@ pub(super) enum Target<'a> {
 pub(super) enum Object<'a> {
     Written(&'a ast::Expr),
     /// `self`, which isn't written.
-    SelfValue(VarId),
+    SelfValue,
 }
 
 impl<'a> Body<'_, 'a> {
@@ -200,26 +200,32 @@ impl<'a> Body<'_, 'a> {
             if self.is_entry(&value)
                 && let below = self.c.below_optionals(value.ty)
                 && let Some(first) = self.c.value_members(below, name.name, &self.env).first()
-                && (self.assigning.is_some_and(|a| is_inside(name.span, a)) || self.c.changes_value(first))
+                && (self.assigning.is_some_and(|a| is_inside(name.span, a))
+                    || self.c.changes_value(first))
             {
                 self.change_in_entry(value.span, name.span);
                 return Target::Error;
             }
-            let needs_value = self.needs_value.file == name.span.file && self.needs_value.end == name.span.end;
-            self.c.unknown_member(value.ty, name, true, object.span, needs_value, &self.env);
+            let needs_value =
+                self.needs_value.file == name.span.file && self.needs_value.end == name.span.end;
+            self.c
+                .unknown_member(value.ty, name, true, object.span, needs_value, &self.env);
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)
     }
 
     fn tuple_part(&mut self, value: Expr, name: Ident) -> Target<'a> {
-        let value = self.to_base(value);
+        let value = self.without_refinement(value);
         let shown = self.show(value.ty);
         let Ty::Tuple(parts) = self.c.kind(value.ty).clone() else {
             self.report(Diagnostic::error(
                 "type.unknown_member",
                 name.span,
-                format!("`.{}` is a part of a tuple, and this is a `{shown}`", name.name),
+                format!(
+                    "`.{}` is a part of a tuple, and this is a `{shown}`",
+                    name.name
+                ),
             ));
             return Target::Error;
         };
@@ -261,7 +267,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The value without its refinement types.
-    pub(super) fn to_base(&mut self, value: Expr) -> Expr {
+    pub(super) fn without_refinement(&mut self, value: Expr) -> Expr {
         let base = self.c.underlying(value.ty);
         self.up_to(value, base)
     }
@@ -295,11 +301,7 @@ impl<'a> Body<'_, 'a> {
                             }
                             _ => TypeTable::ERROR,
                         };
-                        Target::Value(Expr::new(
-                            ExprKind::Field(Box::new(value), index),
-                            ty,
-                            span,
-                        ))
+                        Target::Value(Expr::new(ExprKind::Field(Box::new(value), index), ty, span))
                     }
                     MemberKind::Computed(func) => {
                         let args = known_types(&args);
@@ -307,11 +309,7 @@ impl<'a> Body<'_, 'a> {
                         let ty = self.c.subst(ret, &args, None);
                         self.effect(EffectKind::Call(func), name.span);
                         self.mention(Mention::Func(func), name.span);
-                        Target::Value(Expr::new(
-                            ExprKind::Call(func, args, vec![value]),
-                            ty,
-                            span,
-                        ))
+                        Target::Value(Expr::new(ExprKind::Call(func, args, vec![value]), ty, span))
                     }
                     MemberKind::Func(func) => Target::Func {
                         func,
@@ -356,11 +354,7 @@ impl<'a> Body<'_, 'a> {
                 let arms = cases.map(|(i, case)| Arm {
                     pattern: Pattern::Variant(i as u32, Vec::new()),
                     guard: None,
-                    body: Expr::new(
-                        ExprKind::Const(Const::Str(case.name)),
-                        TypeTable::STR,
-                        span,
-                    ),
+                    body: Expr::new(ExprKind::Const(Const::Str(case.name)), TypeTable::STR, span),
                 });
                 let arms = arms.collect();
                 Target::Value(Expr::new(
@@ -440,19 +434,15 @@ impl<'a> Body<'_, 'a> {
                     self.c.applied(def, args)
                 }
             };
-            self.c.unknown_member(ty, name, false, name.span, false, &self.env);
+            self.c
+                .unknown_member(ty, name, false, name.span, false, &self.env);
             return Target::Error;
         }
         self.type_candidates(&found, name, of)
     }
 
     /// Members of a type that were found under a name.
-    fn type_candidates(
-        &mut self,
-        found: &[Candidate],
-        name: Ident,
-        of: TypeOrName,
-    ) -> Target<'a> {
+    fn type_candidates(&mut self, found: &[Candidate], name: Ident, of: TypeOrName) -> Target<'a> {
         let span = name.span;
         let one = match found {
             [one] => one.clone(),
@@ -507,9 +497,8 @@ impl<'a> Body<'_, 'a> {
                 let ty = self.c.ty(Ty::Enum(id, Vec::new()));
                 let list = self.c.list(ty);
                 let count = self.c.program.enums[id].cases.len();
-                let cases = (0..count).map(|i| {
-                    Expr::new(ExprKind::Variant(i as u32, Vec::new()), ty, span)
-                });
+                let cases = (0..count)
+                    .map(|i| Expr::new(ExprKind::Variant(i as u32, Vec::new()), ty, span));
                 Target::Value(Expr::new(ExprKind::List(cases.collect()), list, span))
             }
             _ => {
@@ -532,7 +521,10 @@ impl<'a> Body<'_, 'a> {
                         name.span,
                         format!("nothing here says which type `.{}` belongs to", name.name),
                     )
-                    .note(format!("write the type before it: `Direction.{}`", name.name)),
+                    .note(format!(
+                        "write the type before it: `Direction.{}`",
+                        name.name
+                    )),
                 );
             }
             return Target::Error;
@@ -583,7 +575,9 @@ impl<'a> Body<'_, 'a> {
         } else if let Some((other, how)) = self.implied_of_similar_type(ty, name) {
             // `.white` where a `Paint` is expected.
             diagnostic = diagnostic
-                .note(format!("`{other}` has it, and becomes a `{shown}` by itself{how}"))
+                .note(format!(
+                    "`{other}` has it, and becomes a `{shown}` by itself{how}"
+                ))
                 .fix(
                     FixStatus::Certain,
                     format!("use `{other}.{}`", name.name),
@@ -637,7 +631,14 @@ impl<'a> Body<'_, 'a> {
                 {
                     return self.generic_const(func, &known, want, span);
                 }
-                self.func_value(super::lambda::Named::Func(func), known, this, function, passing, span)
+                self.func_value(
+                    super::func_value::Named::Func(func),
+                    known,
+                    this,
+                    function,
+                    passing,
+                    span,
+                )
             }
             Target::Several { funcs, this } => {
                 let wanted = function.map(|w| self.c.kind(w).clone());
@@ -649,7 +650,14 @@ impl<'a> Body<'_, 'a> {
                     .iter()
                     .find(|(f, _)| Some(self.c.sig(*f).params.len()) == count);
                 let (func, known) = fits.unwrap_or(&funcs[0]).clone();
-                self.func_value(super::lambda::Named::Func(func), known, this, function, passing, span)
+                self.func_value(
+                    super::func_value::Named::Func(func),
+                    known,
+                    this,
+                    function,
+                    passing,
+                    span,
+                )
             }
             Target::Trait {
                 of,
@@ -659,7 +667,7 @@ impl<'a> Body<'_, 'a> {
                 this,
             } => {
                 let known = args.iter().map(|a| Some(*a)).collect();
-                let named = super::lambda::Named::Trait {
+                let named = super::func_value::Named::Trait {
                     of,
                     args,
                     method,
@@ -668,7 +676,7 @@ impl<'a> Body<'_, 'a> {
                 self.func_value(named, known, this, function, passing, span)
             }
             Target::Service(id, method) => self.func_value(
-                super::lambda::Named::Service(id, method),
+                super::func_value::Named::Service(id, method),
                 Vec::new(),
                 None,
                 function,
@@ -702,9 +710,14 @@ impl<'a> Body<'_, 'a> {
                     Diagnostic::error(
                         "name.not_a_value",
                         span,
-                        format!("`{name}` changes the value it is called on, so it can only be called"),
+                        format!(
+                            "`{name}` changes the value it is called on, so it can only be called"
+                        ),
                     )
-                    .note(format!("a lambda can call it: `() => {}(…)`", self.shorten(span))),
+                    .note(format!(
+                        "a lambda can call it: `() => {}(…)`",
+                        self.shorten(span)
+                    )),
                 );
                 self.error(span)
             }
@@ -816,7 +829,10 @@ impl<'a> Body<'_, 'a> {
                     Diagnostic::error(
                         "name.not_a_value",
                         span,
-                        format!("the case `{}` of `{name}` has a payload, so it needs one here", sig.name),
+                        format!(
+                            "the case `{}` of `{name}` has a payload, so it needs one here",
+                            sig.name
+                        ),
                     )
                     .label(param.span, "declared here")
                     .note(format!("it takes {shown}")),
@@ -842,5 +858,8 @@ impl<'a> Body<'_, 'a> {
 
 /// Type arguments, with errors for those that nobody knows.
 pub(super) fn known_types(known: &[Option<TyId>]) -> Vec<TyId> {
-    known.iter().map(|k| k.unwrap_or(TypeTable::ERROR)).collect()
+    known
+        .iter()
+        .map(|k| k.unwrap_or(TypeTable::ERROR))
+        .collect()
 }

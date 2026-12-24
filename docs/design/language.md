@@ -715,6 +715,7 @@ extern js "marked" version "18" {
 }
 ```
 
+- `[link.sqlite3]` in `mosaic.toml` says where a C library is: `include`, `folders`, `sources` (C files to compile into the program) and `static`; `[link.sqlite3.windows]` adds what holds for one platform.
 - C declarations are checked against the real header by the C compiler. `out` parameters become part of the result. Handles are opaque types that can be stored and passed but not inspected, closed with `close:`.
 - Rust functions go through a generated crate with a C interface. JavaScript is called directly on the web and through an embedded engine elsewhere.
 - Foreign functions have effects unless `pure`. Results are checked against their declared types on the way in.

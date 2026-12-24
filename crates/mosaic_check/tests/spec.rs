@@ -16,9 +16,36 @@ fn is_later(code: &str) -> bool {
 }
 
 const LATER: &[&str] = &[
-    "access.", "app.", "asset.", "bind.", "budget.", "component.", "computed.", "context.", "event.", "explore.",
-    "expect.", "extern.", "gesture.", "kernel.", "layout.", "load.", "platform.", "property.", "ref.", "route.",
-    "service.", "spec.", "state.", "style.", "task.", "template.", "test.", "theme.", "view.", "watch.",
+    "access.",
+    "app.",
+    "asset.",
+    "bind.",
+    "budget.",
+    "component.",
+    "computed.",
+    "context.",
+    "event.",
+    "explore.",
+    "expect.",
+    "extern.",
+    "gesture.",
+    "kernel.",
+    "layout.",
+    "load.",
+    "platform.",
+    "property.",
+    "ref.",
+    "route.",
+    "service.",
+    "spec.",
+    "state.",
+    "style.",
+    "task.",
+    "template.",
+    "test.",
+    "theme.",
+    "view.",
+    "watch.",
 ];
 
 #[test]
@@ -30,7 +57,11 @@ fn examples_are_right() {
         .collect();
     files.sort();
     // The first chapters show how things are written, with names that don't exist.
-    files.retain(|f| !["01", "02", "03"].iter().any(|n| f.file_name().unwrap().to_str().unwrap().starts_with(n)));
+    files.retain(|f| {
+        !["01", "02", "03"]
+            .iter()
+            .any(|n| f.file_name().unwrap().to_str().unwrap().starts_with(n))
+    });
     let mut wrong = String::new();
     let mut count = 0;
     for path in files {
@@ -51,7 +82,11 @@ fn examples_are_right() {
 fn compare(name: &str, code: &str, wrong: &mut String) {
     // Views and statements by themselves belong to something around them.
     let parsed = mosaic_syntax::parse(mosaic_base::FileId(0), code);
-    if parsed.diagnostics.iter().any(|d| d.code == "syntax.misplaced") {
+    if parsed
+        .diagnostics
+        .iter()
+        .any(|d| d.code == "syntax.misplaced")
+    {
         return;
     }
     let mut expected: Vec<(usize, &str)> = Vec::new();

@@ -1,0 +1,268 @@
+//! Goes through all functions, constants and defaults, and checks the code of each.
+
+use std::rc::Rc;
+
+use mosaic_base::{Span, Symbol};
+use mosaic_ir::{Code, Expr, FuncBody, FuncId, GenericParam, GlobalId, Local, Ty, TyId, TypeTable};
+use mosaic_syntax::ast;
+
+use super::{Body, Frame, LocalName, Ret, Want};
+use crate::checker::{Checker, GlobalState, Mention};
+use crate::decl::{DefaultOf, FuncInfo, ModuleId, Owner, Source, TypeParams};
+use crate::effects::Effect;
+use crate::index::Meaning;
+use crate::members::Env;
+use crate::syms::sym;
+
+impl<'a> Checker<'a> {
+    /// Checks all code.
+    pub fn bodies(&mut self) {
+        // Conditions of refinement types first: proofs need them. Closures and defaults are added at the end while this
+        // runs.
+        for id in (0..self.refined.len()).map(|i| mosaic_ir::RefinedId(i as u32)) {
+            self.function_body(self.program.refined[id].condition);
+        }
+        self.service_cells_without_types();
+        for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
+            self.function_body(id);
+        }
+        for id in (0..self.globals.len()).map(|i| GlobalId(i as u32)) {
+            self.global(id);
+        }
+        self.all_defaults();
+        for id in (0..self.contexts.len()).map(|i| mosaic_ir::ContextId(i as u32)) {
+            let place = self.contexts[id];
+            let ty = self.program.contexts[id].ty;
+            let env = Env::module(place.module);
+            let (code, effects, _) = self.constant_code(&place.ast.default, Some(ty), env, None);
+            self.program.contexts[id].default = code;
+            self.context_effects.push(effects);
+        }
+        self.private_types_of_constants();
+    }
+
+    /// Finds the types of states of services from their first values, for the code that uses the services. What is wrong
+    /// with the values is reported when the services themselves are checked.
+    fn service_cells_without_types(&mut self) {
+        for id in (0..self.services.len()).map(|i| mosaic_ir::ServiceId(i as u32)) {
+            let place = self.services[id].place;
+            for member in &place.ast.members {
+                let ast::MemberKind::State(cell) = &member.kind else {
+                    continue;
+                };
+                let Some(def) = self.service_cells.get(&(id, cell.name.name)).copied() else {
+                    continue;
+                };
+                if cell.ty.is_some() {
+                    continue;
+                }
+                let reported = self.diagnostics.len();
+                let env = Env::module(place.module);
+                let ty = self.constant_code(&cell.value, None, env, None).0.expr.ty;
+                self.diagnostics.truncate(reported);
+                let cells = &mut self.program.services[id].cells;
+                if let Some((_, slot)) = cells.iter_mut().find(|(name, _)| *name == cell.name.name)
+                {
+                    *slot = ty;
+                    self.index.definitions[def].meaning = Meaning::Type(ty);
+                }
+            }
+        }
+    }
+
+    pub(super) fn env_of(&self, func: FuncId, generics: Rc<[GenericParam]>) -> Env {
+        let info = &self.funcs[func];
+        Env {
+            module: info.module,
+            generics,
+            this_trait: match info.owner {
+                Owner::Trait(id) => Some(id),
+                _ => None,
+            },
+        }
+    }
+
+    /// `Self` for the code of a function.
+    pub(super) fn this_of(&mut self, owner: Owner) -> Option<TyId> {
+        match owner {
+            Owner::Extend(id) => Some(self.extends[id].ty),
+            Owner::Trait(_) => Some(self.ty(Ty::SelfTy)),
+            _ => None,
+        }
+    }
+
+    /// Checks the code of a function, unless that has been done.
+    pub(super) fn function_body(&mut self, id: FuncId) {
+        if !matches!(self.program.funcs[id].body, FuncBody::None) {
+            return;
+        }
+        let info = &self.funcs[id];
+        let (owner, module, source) = (info.owner, info.module, info.source);
+        let instance = info.instance.clone();
+        if let Owner::Condition(refined) = owner {
+            self.condition_body(id, refined, module);
+            return;
+        }
+        if matches!(owner, Owner::Service(_) | Owner::Made) {
+            return;
+        }
+        let names = info.names.clone();
+        let needs = info.needs.clone().unwrap_or_default();
+        let generics: Rc<[GenericParam]> = self.program.funcs[id].generics.clone().into();
+        let env = self.env_of(id, generics);
+        let this = self.this_of(owner);
+        match source {
+            Source::None | Source::Intrinsic => {}
+            Source::Value(value) => {
+                let ret = self.program.funcs[id].ret;
+                let mut body = Body::new(self, env, names, this);
+                body.func = Some(id);
+                body.enter(Ret::Known(ret), false);
+                if let Some(instance) = instance {
+                    body.inside(instance);
+                }
+                body.parameters(id);
+                let expr = body.check(value, ret);
+                body.finish(id, expr);
+            }
+            Source::Func(ast) => {
+                let Some(code) = &ast.body else {
+                    return;
+                };
+                let ret = self.program.funcs[id].ret;
+                let mut body = Body::new(self, env, names, this);
+                body.func = Some(id);
+                body.enter(Ret::Known(ret), ast.is_async);
+                for (i, need) in needs.iter().enumerate() {
+                    body.names.push((need.name.name, LocalName::Need(i)));
+                }
+                body.needs = needs;
+                if let Some(instance) = instance {
+                    body.inside(instance);
+                }
+                body.parameters(id);
+                let expr = body.function_code(code, ret, ast);
+                body.finish(id, expr);
+            }
+        }
+    }
+
+    fn condition_body(&mut self, id: FuncId, refined: mosaic_ir::RefinedId, module: ModuleId) {
+        let place = self.refined[refined];
+        let base = self.program.refined[refined].base;
+        let func = &mut self.program.funcs[id];
+        if func.params > 0 {
+            // Its own condition makes values of the type.
+            return;
+        }
+        let Some(condition) = &place.ast.condition else {
+            return;
+        };
+        func.locals.push(Local {
+            name: sym().self_,
+            ty: base,
+            mutable: false,
+            span: place.ast.name.span,
+        });
+        func.params = 1;
+        func.defaults = vec![None];
+        func.ret = TypeTable::BOOL;
+        let mut body = Body::new(self, Env::module(module), TypeParams::from([]), None);
+        body.func = Some(id);
+        body.enter(Ret::Known(TypeTable::BOOL), false);
+        body.parameters(id);
+        let expr = body.check(condition, TypeTable::BOOL);
+        body.finish(id, expr);
+    }
+
+    /// Checks the value of a constant, unless that has been done.
+    pub fn global(&mut self, id: GlobalId) {
+        let info = &self.globals[id];
+        if info.state != GlobalState::New {
+            return;
+        }
+        let (ast, module, owner) = (info.ast, info.module, info.owner);
+        let declared = ast.ty.is_some().then(|| self.program.globals[id].ty);
+        self.globals[id].state = GlobalState::Open;
+        let this = owner.map(|o| self.extends[o].ty);
+        let env = Env::module(module);
+        let (code, effects, uses) = self.constant_code(&ast.value, declared, env, this);
+        let ty = code.expr.ty;
+        let global = &mut self.program.globals[id];
+        if global.ty == TypeTable::ERROR && declared.is_none() {
+            global.ty = ty;
+        }
+        global.value = code;
+        let ty = global.ty;
+        self.const_type(id, ty);
+        let info = &mut self.globals[id];
+        info.state = GlobalState::Done;
+        info.effects = effects;
+        info.uses = uses;
+        let def = info.def;
+        self.index.definitions[def].meaning = Meaning::Type(ty);
+    }
+
+    /// Checks an expression outside of functions.
+    pub fn constant_code(
+        &mut self,
+        value: &'a ast::Expr,
+        ty: Want,
+        env: Env,
+        this: Option<TyId>,
+    ) -> (Code, Vec<Effect>, Vec<(Mention, Span)>) {
+        let mut body = Body::new(self, env, TypeParams::from([]), this);
+        body.is_constant = true;
+        body.enter(Ret::Nothing, false);
+        let expr = match ty {
+            Some(ty) => body.check(value, ty),
+            None => body.value(value, None),
+        };
+        let frame = body.leave();
+        let code = Code {
+            locals: frame.locals,
+            expr,
+            deps: Default::default(),
+        };
+        (code, frame.effects, frame.uses)
+    }
+
+    /// The expression of a default, checked in a place of its own.
+    pub(super) fn default_code(
+        &mut self,
+        of: DefaultOf,
+        value: &'a ast::Expr,
+        ty: TyId,
+        env: Env,
+        names: TypeParams,
+        this: Option<TyId>,
+    ) -> (Expr, Frame) {
+        let mut body = Body::new(self, env, names, this);
+        body.default_of = Some(of);
+        body.func = match of {
+            DefaultOf::Param(func, _) => Some(func),
+            DefaultOf::Field(..) => None,
+        };
+        body.enter(Ret::Nothing, false);
+        let expr = body.check(value, ty);
+        let frame = body.leave();
+        (expr, frame)
+    }
+
+    /// Makes a function for code that has none of its own.
+    pub(super) fn synthesize(
+        &mut self,
+        name: Symbol,
+        span: Span,
+        module: ModuleId,
+        generics: Vec<GenericParam>,
+        names: TypeParams,
+        ret: TyId,
+    ) -> FuncId {
+        let id = self.new_func(name, span, FuncInfo::made(module, Owner::Made, names));
+        let func = &mut self.program.funcs[id];
+        func.generics = generics;
+        func.ret = ret;
+        id
+    }
+}

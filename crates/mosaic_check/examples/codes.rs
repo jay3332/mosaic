@@ -28,7 +28,9 @@ fn main() {
                 diagnostics.is_empty()
             } else {
                 diagnostics.iter().any(|d| d.code == entry.code)
-                    && diagnostics.iter().all(|d| d.code == entry.code || !d.is_error())
+                    && diagnostics
+                        .iter()
+                        .all(|d| d.code == entry.code || !d.is_error())
             };
             if fits {
                 good += 1;
@@ -38,10 +40,17 @@ fn main() {
             if fits && !show_all {
                 continue;
             }
-            println!("==== {} {which}{}", entry.code, if fits { "" } else { ", UNEXPECTED" });
+            println!(
+                "==== {} {which}{}",
+                entry.code,
+                if fits { "" } else { ", UNEXPECTED" }
+            );
             print!("{example}");
             for diagnostic in &diagnostics {
-                print!("{}", mosaic_base::render::text(project.sources(), diagnostic, false));
+                print!(
+                    "{}",
+                    mosaic_base::render::text(project.sources(), diagnostic, false)
+                );
             }
         }
     }

@@ -37,3 +37,59 @@ const a = ["1"].map(s => parse(s)?)
 func b(xs: List<string>) -> List<int?> = xs.map(s => int.parse(s)?)
 >> try.type 2:34 `?`: nothing says what this lambda returns, so `?` can't return the error
 >>   note: write the type where the lambda goes: `let load: () -> Result<int, string> = …`
+
+## a question mark in a chain
+struct Address { city: string? }
+struct User { address: Address? }
+func a(u: User?) -> string? = u?.address?.city
+func b(u: User?) -> string? {
+  let address = u?.address?
+  return address.city?.trim()
+}
+func c(u: User?) -> int = (u?.address?.city ?? "").count
+
+## a question mark without a use of its value
+func check(n: int) -> Result<void, string> = if n > 0 { .ok } else { .error("too small") }
+func a(n: int) -> Result<void, string> {
+  check(n)?
+  check(n + 1)
+  return .ok
+}
+>> warning statement.unused 4:3 `check(n + 1)`: nothing uses this value, and making it does nothing else
+
+## giving up in a loop
+func total(xs: List<string>) -> int? {
+  var sum = 0
+  for x in xs { sum += int.parse(x)? }
+  return sum
+}
+func wrong(xs: List<string>) -> int {
+  var sum = 0
+  for x in xs { sum += int.parse(x)? }
+  return sum
+}
+>> try.type 8:36 `?`: `?` returns `none` of the `int?`, and this function gives an `int`
+>>   note: `let x = … else { … }` says what happens without a value
+
+## leaving when there is no value
+func a(xs: List<int>) -> int {
+  let x = xs.first else { return 0 }
+  let y = xs.last else { 5 }
+  return x + y
+}
+func b(xs: List<int?>) -> int {
+  var sum = 0
+  for x in xs {
+    let n = x else { continue }
+    sum += n
+  }
+  return sum
+}
+func c(n: int) -> int {
+  let x = n else { return 0 }
+  return x
+}
+>> statement.else_continues 3:28 `}`: the block after `else` must leave, because the names before it have no value then
+>>   fix (likely): use this value in place of `none`: 3:18 ` else { 5 }` -> ` ?? 5`
+>> match.always 15:7 `x`: this matches every `int`, so the block after `else` never runs
+>>   fix (certain): remove the `else`: 15:12 ` else { return 0 }` -> ``

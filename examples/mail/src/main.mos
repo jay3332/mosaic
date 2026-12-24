@@ -1,9 +1,9 @@
 //! An app of several files: routes, a shared service, a theme of its own, and screens.
 
+import data.{mail}
+import screens.compose.{Compose}
 import screens.inbox.{Inbox}
 import screens.message.{MessageScreen}
-import screens.compose.{Compose}
-import data.{mail}
 
 theme Postcard {
   look { hue = 45.0  accent_hue = 28.0  roundness = 1.4  title_font = "system_serif" }

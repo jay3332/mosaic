@@ -321,7 +321,10 @@ impl<'a> Body<'_, 'a> {
                     Diagnostic::error(
                         "match.alternatives",
                         name.span,
-                        format!("`{}` is a `{b}` here, and a `{a}` in the first alternative", name.name),
+                        format!(
+                            "`{}` is a `{b}` here, and a `{a}` in the first alternative",
+                            name.name
+                        ),
                     )
                     .label(same.name.span, format!("a `{a}`")),
                 );
@@ -412,7 +415,9 @@ impl<'a> Body<'_, 'a> {
                             format!("this alternative doesn't bind `{}`", name.name),
                         )
                         .label(name.span, "the first one does")
-                        .note("all alternatives bind the same names, so that the code can use them"),
+                        .note(
+                            "all alternatives bind the same names, so that the code can use them",
+                        ),
                     );
                 }
             }
@@ -511,13 +516,18 @@ impl<'a> Body<'_, 'a> {
             self.report(Diagnostic::error(
                 "match.pattern_type",
                 p.span,
-                format!("`{}` is a case of an enum, and the value is a `{shown}`", name.name),
+                format!(
+                    "`{}` is a case of an enum, and the value is a `{shown}`",
+                    name.name
+                ),
             ));
             self.bind_unknown(p, names);
             return (Pattern::Any, PatKind::Any);
         };
         if let Some(path) = path {
-            let of = self.c.path_entry(path, self.env.module, crate::types::Wanted::Type);
+            let of = self
+                .c
+                .path_entry(path, self.env.module, crate::types::Wanted::Type);
             let head = match of.map(|e| e.def) {
                 Some(crate::decl::Def::Type(def)) => self.c.head_of_name(def),
                 _ => None,
@@ -547,7 +557,9 @@ impl<'a> Body<'_, 'a> {
         let Some(args) = args else {
             return self.any_payload(id, case);
         };
-        let payload = self.c.program.enums[id].cases[case as usize].payload.clone();
+        let payload = self.c.program.enums[id].cases[case as usize]
+            .payload
+            .clone();
         let types: Vec<TyId> = payload.iter().map(|(_, ty)| *ty).collect();
         let types = self.c.subst_all(&types, &type_args, None);
         let count = types.iter().filter(|t| **t != TypeTable::VOID).count();
@@ -566,7 +578,11 @@ impl<'a> Body<'_, 'a> {
                 let after = Span::new(p.span.file, name.span.end, p.span.end);
                 let binds = args.iter().any(|a| !matches!(a.kind, PatternKind::Any));
                 diagnostic = diagnostic.fix(
-                    if binds { FixStatus::Likely } else { FixStatus::Certain },
+                    if binds {
+                        FixStatus::Likely
+                    } else {
+                        FixStatus::Certain
+                    },
                     "leave out the parentheses, which matches any payload",
                     after,
                     "",
@@ -600,7 +616,10 @@ impl<'a> Body<'_, 'a> {
             parts.push(ir);
             pats.push(Pat::new(p.span, kind));
         }
-        (Pattern::Variant(case, parts), PatKind::Case(case, Some(pats)))
+        (
+            Pattern::Variant(case, parts),
+            PatKind::Case(case, Some(pats)),
+        )
     }
 
     // Literals
@@ -731,7 +750,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Checks that a pattern matches every value, as in a `let` without `else`.
-    pub(super) fn must_always_match(&mut self, p: &'a ast::Pattern, pat: &Pat, ty: TyId, is_let: bool) {
+    pub(super) fn must_always_match(
+        &mut self,
+        p: &'a ast::Pattern,
+        pat: &Pat,
+        ty: TyId,
+        is_let: bool,
+    ) {
         if self.c.always_matches(ty, pat) {
             return;
         }

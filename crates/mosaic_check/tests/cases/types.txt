@@ -225,8 +225,8 @@ struct Point2 { x: int, y: int }
 const a = [Point2(1, 2): 1]
 func f(m: Map<(int) -> int, int>) -> int = m.count
 >> generic.missing 3:15 `(int) -> int`: `(int) -> int` can't be hashed, so the keys of a map can't have this type
->> type.unknown_member 3:46 `count`: `Map<(int) -> int, int>` has no member `count`
->>   note: it needs `(int) -> int` to have the trait `Hashable`
+>> generic.missing 3:46 `count`: `count` needs the trait `Hashable`, which `(int) -> int` doesn't have
+>>   note: a type has `Hashable` when all its parts do; functions, views and handles don't
 
 ## sets
 const a: Set<int> = [1, 2, 2]

@@ -47,9 +47,6 @@ const NOT_YET: &[&str] = &[
     "extern.out",
     "extern.type",
     "extern.version",
-    "generic.infinite",
-    // says that lists have no `contains`, instead of what is missing
-    "generic.missing",
     "gesture.claim",
     "gesture.go",
     "gesture.handler",
@@ -104,10 +101,6 @@ const NOT_YET: &[&str] = &[
     "theme.pair",
     "token.no_theme",
     "token.unknown",
-    // `extend.clash` comes on top
-    "trait.overlap",
-    // gives `type.mismatch`, though no type is expected
-    "type.no_join",
     "view.key",
     "view.statement",
     "view.type",
@@ -118,12 +111,7 @@ const NOT_YET: &[&str] = &[
 const RIGHT_NOT_YET: &[&str] = &["token.no_theme"];
 
 /// Codes whose fix leaves an error.
-const FIX_NOT_YET: &[&str] = &[
-    // The declaration gets another name, but its uses keep the old one.
-    "name.reserved",
-    // `?.` alone still gives an optional where none is expected.
-    "type.optional",
-];
+const FIX_NOT_YET: &[&str] = &[];
 
 /// Codes that something else than the checker gives, and what does.
 const ELSEWHERE: &[(&str, &str)] = &[

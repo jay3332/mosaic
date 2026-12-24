@@ -35,7 +35,9 @@ export component TrackList {
       case failed(e) => ErrorNote(message: e.message, on retry => tracks.reload())
       case ready(list) {
         let found = list.filter(t => t.title.lower().contains(query.lower()))
-        if found.is_empty { EmptyState(title: "No tracks", text: "Nothing matches “$query”.", icon: .search_x) }
+        if found.is_empty {
+          EmptyState(title: "No tracks", text: "Nothing matches “$query”.", icon: .search_x)
+        }
         Column {
           for track in found key track.id { TrackRow(track: track, on play => play(track)) }
         }
@@ -50,9 +52,16 @@ component TrackRow {
   state hot = false
 
   Row(
-    height: 52px, pad_x: space.md, gap: space.md, radius: radius.md, cursor: .pointer, label: "Play ${track.title}", animate: motion.quick,
+    height: 52px,
+    pad_x: space.md,
+    gap: space.md,
+    radius: radius.md,
+    cursor: .pointer,
+    label: "Play ${track.title}",
+    animate: motion.quick,
     when hovered { set background = color.hover },
-    on hover(inside) => hot = inside, on click => play(),
+    on hover(inside) => hot = inside,
+    on click => play(),
   ) {
     Icon(if hot { .play } else { .eighth_notes }, size: 18px, color: color.text_muted)
     Text(track.title, fill: true, overflow: .ellipsis)
@@ -61,12 +70,15 @@ component TrackRow {
 }
 
 service FakeHttp for http {
-  async func send(request: Request) -> Result<Response, HttpError> =
-    if request.url.ends_with("/1/tracks") {
-      .ok(Response(status: 200, headers: [:], body: "[{\"id\": 1, \"title\": \"Intro\", \"seconds\": 95}, {\"id\": 2, \"title\": \"Harbor\", \"seconds\": 214}]"))
-    } else {
-      .error(.offline)
-    }
+  async func send(request: Request) -> Result<Response, HttpError> = if request.url.ends_with("/1/tracks") {
+    .ok(Response(
+      status: 200,
+      headers: [:],
+      body: "[{\"id\": 1, \"title\": \"Intro\", \"seconds\": 95}, {\"id\": 2, \"title\": \"Harbor\", \"seconds\": 214}]",
+    ))
+  } else {
+    .error(.offline)
+  }
 }
 
 test "shows tracks and filters them" {

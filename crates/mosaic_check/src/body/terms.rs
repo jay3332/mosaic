@@ -1,0 +1,467 @@
+//! What lowered expressions mean in proofs: [`Reader`] turns them into terms of [`crate::refine`].
+
+use mosaic_ir::{
+    BinaryOp, CellId, Const, Conversion, Expr, ExprKind, FuncBody, FuncId, LocalId, Pattern,
+    PatternVar, RefinedId, StmtKind, Ty, TyId, TypeTable, UnaryOp,
+};
+
+use super::proof::{has_errors, is_never};
+use crate::checker::Checker;
+use crate::hash::Map;
+use crate::refine::{Compare, Kind, Refinement, Term};
+
+/// Reads lowered expressions.
+pub(super) struct Reader<'r, 'a> {
+    pub c: &'r mut Checker<'a>,
+    pub locals: &'r mut Map<LocalId, Term>,
+    pub cells: &'r Map<CellId, Term>,
+}
+
+/// Something that a pattern is held against.
+#[derive(Clone, Copy)]
+pub(super) struct Subject<'e> {
+    /// The expression, whose parts are better known than those of an unknown value.
+    pub expr: Option<&'e Expr>,
+    pub term: Term,
+    pub ty: TyId,
+}
+
+impl<'a> Checker<'a> {
+    /// The kind of the values of a type.
+    pub(super) fn kind_of(&self, ty: TyId) -> Kind {
+        Kind::of(self.kind(self.underlying(ty)))
+    }
+
+    /// The refinement type of the values of a type, if it is one and its condition has no mistakes.
+    pub(super) fn refinement_of(&mut self, ty: TyId) -> Option<Refinement> {
+        match *self.kind(ty) {
+            Ty::Refined(id) => self.refinement(id),
+            _ => None,
+        }
+    }
+
+    pub(super) fn refinement(&mut self, id: RefinedId) -> Option<Refinement> {
+        if let Some(known) = self.refinements.get(&id) {
+            return *known;
+        }
+        // Its own condition can mention values of the type.
+        self.refinements.insert(id, None);
+        let (base, condition) = {
+            let refined = &self.program.refined[id];
+            (refined.base, refined.condition)
+        };
+        self.function_body(condition);
+        let FuncBody::Expr(body) = self.program.funcs[condition].body.clone() else {
+            return None;
+        };
+        if has_errors(&body) {
+            return None;
+        }
+        let outer = self.refinement_of(base);
+        let kind = self.kind_of(base);
+        let subject = self.terms.subject(kind);
+        let mut locals = Map::default();
+        locals.insert(LocalId(0), subject);
+        let condition = Reader {
+            c: self,
+            locals: &mut locals,
+            cells: &Map::default(),
+        }
+        .term(&body);
+        let refinement = self.terms.refinement(outer, subject, condition);
+        self.refinements.insert(id, Some(refinement));
+        Some(refinement)
+    }
+
+    /// What a function of the library means in arithmetic, by its name.
+    fn arithmetic(&self, func: FuncId) -> Option<&'static str> {
+        if !self.is_std_func(func) {
+            return None;
+        }
+        let name = self.program.funcs[func].name.as_str();
+        let (_, last) = name.rsplit_once('.').unwrap_or(("", name));
+        ["min", "max", "clamp", "abs", "count"]
+            .into_iter()
+            .find(|n| *n == last)
+    }
+}
+
+impl Reader<'_, '_> {
+    fn fresh(&mut self, ty: TyId) -> Term {
+        let kind = self.c.kind_of(ty);
+        let refinement = self.c.refinement_of(ty);
+        self.c.terms.fresh(kind, refinement)
+    }
+
+    fn unknown(&mut self, operation: &str, operands: &[Term], ty: TyId) -> Term {
+        let kind = self.c.kind_of(ty);
+        let refinement = self.c.refinement_of(ty);
+        self.c.terms.unknown(operation, operands, kind, refinement)
+    }
+
+    fn all(&mut self, exprs: &[Expr]) -> Vec<Term> {
+        exprs.iter().map(|e| self.term(e)).collect()
+    }
+
+    fn local(&mut self, local: LocalId, ty: TyId) -> Term {
+        if let Some(term) = self.locals.get(&local) {
+            return *term;
+        }
+        let term = self.fresh(ty);
+        self.locals.insert(local, term);
+        term
+    }
+
+    fn constant(&mut self, c: &Const, kind: Kind) -> Term {
+        let terms = &mut self.c.terms;
+        match c {
+            Const::Bool(b) => terms.bool(*b),
+            Const::Int(n) => terms.whole(*n, kind),
+            Const::Char(c) => terms.whole(i128::from(u32::from(*c)), Kind::Char),
+            Const::Float(f) => {
+                let float = terms.float(*f);
+                terms.convert(float, kind)
+            }
+            Const::Str(text) => terms.unknown(format!("{text:?}").as_str(), &[], Kind::Other, None),
+            Const::Color(c) => terms.unknown(format!("#{c:08x}").as_str(), &[], Kind::Other, None),
+            Const::Void => terms.unknown("()", &[], Kind::Other, None),
+        }
+    }
+
+    /// The term of an expression that was just evaluated.
+    pub(super) fn term(&mut self, e: &Expr) -> Term {
+        let ty = e.ty;
+        let kind = self.c.kind_of(ty);
+        match &e.kind {
+            ExprKind::Const(c) => self.constant(c, kind),
+            ExprKind::Local(local) => self.local(*local, ty),
+            ExprKind::Cell(cell) => match self.cells.get(cell) {
+                Some(term) => *term,
+                None => self.fresh(ty),
+            },
+            ExprKind::Global(id) => {
+                let global = &self.c.program.globals[*id];
+                let name = global.name;
+                // Numbers and choices between them; what they are made of isn't needed for others.
+                if kind == Kind::Other {
+                    return self.unknown(name.as_str(), &[], ty);
+                }
+                let value = global.value.expr.clone();
+                if has_errors(&value) || value.ty != ty {
+                    return self.unknown(name.as_str(), &[], ty);
+                }
+                Reader {
+                    c: self.c,
+                    locals: &mut Map::default(),
+                    cells: &Map::default(),
+                }
+                .term(&value)
+            }
+            ExprKind::ServiceCell(service, cell) => {
+                let states = self.c.terms.states();
+                let name = format!("{service:?}.{cell}");
+                self.unknown(&name, &[states], ty)
+            }
+            ExprKind::Convert(how, a) => {
+                let term = self.term(a);
+                match how {
+                    Conversion::IntToInt
+                    | Conversion::IntToFloat
+                    | Conversion::FloatToFloat
+                    | Conversion::Retag => self.c.terms.convert(term, kind),
+                    Conversion::Refine => term,
+                    _ => self.unknown("value", &[term], ty),
+                }
+            }
+            ExprKind::Unary(op, a) => {
+                let a = self.term(a);
+                match op {
+                    UnaryOp::Neg => self.c.terms.neg(a, kind),
+                    UnaryOp::Not if kind == Kind::Bool => self.c.terms.not(a),
+                    UnaryOp::Not => self.unknown("!", &[a], ty),
+                }
+            }
+            ExprKind::Binary(op, a, b) => {
+                let (left, right) = (self.term(a), self.term(b));
+                self.binary(*op, left, right, a.ty, ty)
+            }
+            ExprKind::And(a, b) => {
+                let (a, b) = (self.term(a), self.term(b));
+                self.c.terms.and(a, b)
+            }
+            ExprKind::Or(a, b) => {
+                let (a, b) = (self.term(a), self.term(b));
+                self.c.terms.or(a, b)
+            }
+            ExprKind::If(c, a, Some(b)) if kind != Kind::Other && !is_never(a) && !is_never(b) => {
+                let (c, a, b) = (self.term(c), self.term(a), self.term(b));
+                self.c.terms.choose(c, a, b)
+            }
+            ExprKind::Is(value, pattern) => {
+                let subject = Subject {
+                    expr: Some(value),
+                    term: self.term(value),
+                    ty: value.ty,
+                };
+                self.pattern(subject, pattern, &mut Vec::new())
+            }
+            ExprKind::Field(of, i) => {
+                let name = match self.c.kind(of.ty) {
+                    Ty::Struct(id, _) => {
+                        let field = &self.c.program.structs[*id].fields[*i as usize];
+                        format!(".{}", field.name)
+                    }
+                    _ => format!(".{i}"),
+                };
+                let of = self.term(of);
+                self.unknown(&name, &[of], ty)
+            }
+            ExprKind::Tuple(parts)
+            | ExprKind::Struct(parts)
+            | ExprKind::List(parts)
+            | ExprKind::Concat(parts) => {
+                let parts = self.all(parts);
+                let name = self.c.show(ty);
+                self.unknown(&name, &parts, ty)
+            }
+            ExprKind::Variant(case, parts) => {
+                let parts = self.all(parts);
+                let name = format!("{}.{case}", self.c.show(ty));
+                self.unknown(&name, &parts, ty)
+            }
+            ExprKind::None => self.unknown("none", &[], ty),
+            ExprKind::Some(a) => {
+                let a = self.term(a);
+                self.unknown("value", &[a], ty)
+            }
+            ExprKind::Call(func, type_args, args) => {
+                if self.c.may_change_state(*func) {
+                    return self.fresh(ty);
+                }
+                let args = self.all(args);
+                self.call(*func, type_args, &args, ty)
+            }
+            ExprKind::CallTrait {
+                of,
+                method,
+                self_ty,
+                values,
+                ..
+            } => {
+                let func = self.c.program.traits[*of].methods[*method as usize];
+                if self.c.may_change_state(func) {
+                    return self.fresh(ty);
+                }
+                let values = self.all(values);
+                let name = format!("{}.{}", self.c.show(*self_ty), self.c.func_name(func));
+                self.unknown(&name, &values, ty)
+            }
+            ExprKind::CallValue(f, args) if matches!(self.c.kind(f.ty), Ty::Func { is_async: false, ret, .. } if *ret != TypeTable::VOID) =>
+            {
+                let mut parts = vec![self.term(f)];
+                parts.extend(self.all(args));
+                self.unknown("call", &parts, ty)
+            }
+            ExprKind::CheckRefined(id, a) => {
+                let a = self.term(a);
+                let name = format!("{}.from", self.c.program.refined[*id].name);
+                self.unknown(&name, &[a], ty)
+            }
+            ExprKind::Block(stmts, Some(value)) => {
+                for stmt in stmts {
+                    let StmtKind::Let(local, value) = &stmt.kind else {
+                        return self.fresh(ty);
+                    };
+                    let term = self.term(value);
+                    self.locals.entry(*local).or_insert(term);
+                }
+                self.term(value)
+            }
+            _ => self.fresh(ty),
+        }
+    }
+
+    fn binary(&mut self, op: BinaryOp, a: Term, b: Term, side: TyId, ty: TyId) -> Term {
+        let kind = self.c.kind_of(ty);
+        let compared = match op {
+            BinaryOp::Eq => Some(Compare::Eq),
+            BinaryOp::Ne => Some(Compare::Ne),
+            BinaryOp::Lt => Some(Compare::Lt),
+            BinaryOp::Le => Some(Compare::Le),
+            BinaryOp::Gt => Some(Compare::Gt),
+            BinaryOp::Ge => Some(Compare::Ge),
+            _ => None,
+        };
+        if let Some(how) = compared {
+            if self.c.kind_of(side) != Kind::Other {
+                return self.c.terms.compare(how, a, b);
+            }
+            if how == Compare::Ne {
+                let same = self.unknown("==", &[a, b], ty);
+                return self.c.terms.not(same);
+            }
+            return self.unknown(how.text(), &[a, b], ty);
+        }
+        let terms = &mut self.c.terms;
+        match op {
+            BinaryOp::Add => terms.plus(a, b, kind),
+            BinaryOp::Sub => terms.minus(a, b, kind),
+            BinaryOp::Mul => terms.times(a, b, kind),
+            BinaryOp::Div => terms.over(a, b, kind),
+            BinaryOp::Rem => terms.rem(a, b, kind),
+            BinaryOp::BitAnd => self.unknown("&", &[a, b], ty),
+            BinaryOp::BitOr => self.unknown("|", &[a, b], ty),
+            BinaryOp::BitXor => self.unknown("^", &[a, b], ty),
+            BinaryOp::Shl => self.unknown("<<", &[a, b], ty),
+            BinaryOp::Shr => self.unknown(">>", &[a, b], ty),
+            _ => self.fresh(ty),
+        }
+    }
+
+    fn call(&mut self, func: FuncId, type_args: &[TyId], args: &[Term], ty: TyId) -> Term {
+        let is_number = self.c.kind_of(ty).is_number();
+        if self.c.lang.list_at == Some(func) {
+            return self.unknown("[]", args, ty);
+        }
+        let known = self.c.arithmetic(func);
+        let terms = &mut self.c.terms;
+        match (known, args) {
+            (Some("count"), [of]) => return terms.count(*of),
+            (Some("abs"), [a]) if is_number => return terms.abs(*a),
+            (Some("min"), [a, b]) if is_number => return terms.min(*a, *b),
+            (Some("max"), [a, b]) if is_number => return terms.max(*a, *b),
+            (Some("clamp"), [v, low, high]) if is_number => return terms.clamp(*v, *low, *high),
+            _ => {}
+        }
+        let name = self.c.func_name(func);
+        let is_member = self.c.funcs[func]
+            .sig
+            .as_ref()
+            .is_some_and(|s| s.this.is_some());
+        let mut name = match name.as_str().rsplit_once('.') {
+            Some((_, last)) if is_member => format!(".{last}"),
+            _ => name.to_string(),
+        };
+        // `decode<int>` and `decode<string>` of the same text are different.
+        if !type_args.is_empty() && !is_member {
+            let shown: Vec<String> = type_args.iter().map(|t| self.c.show(*t)).collect();
+            name = format!("{name}<{}>", shown.join(", "));
+        }
+        self.unknown(&name, args, ty)
+    }
+
+    /// The condition for a value to match a pattern. Names in the pattern go to `bound` with their values.
+    pub(super) fn pattern(
+        &mut self,
+        subject: Subject<'_>,
+        pattern: &Pattern,
+        bound: &mut Vec<(LocalId, Term)>,
+    ) -> Term {
+        let value = subject.term;
+        let kind = self.c.kind_of(subject.ty);
+        match pattern {
+            Pattern::Any => self.c.terms.bool(true),
+            Pattern::Bind(PatternVar::Local(local)) => {
+                bound.push((*local, value));
+                self.c.terms.bool(true)
+            }
+            Pattern::Bind(PatternVar::Cell(_)) => self.c.terms.bool(true),
+            Pattern::Const(c) => {
+                let c = self.constant(c, kind);
+                if kind == Kind::Other {
+                    self.unknown("==", &[value, c], TypeTable::BOOL)
+                } else {
+                    self.c.terms.compare(Compare::Eq, value, c)
+                }
+            }
+            Pattern::Range(low, high, exclusive) => {
+                let (low, high) = (self.constant(low, kind), self.constant(high, kind));
+                let terms = &mut self.c.terms;
+                let above = terms.compare(Compare::Ge, value, low);
+                let how = if *exclusive { Compare::Lt } else { Compare::Le };
+                let below = terms.compare(how, value, high);
+                terms.and(above, below)
+            }
+            Pattern::Variant(case, parts) => {
+                let types = self.payload(subject.ty, *case);
+                let mut all = self.unknown(&format!(".is_{case}"), &[value], TypeTable::BOOL);
+                for (i, part) in parts.iter().enumerate() {
+                    let ty = types.get(i).copied().unwrap_or(TypeTable::ERROR);
+                    let term = self.unknown(&format!(".{case}_{i}"), &[value], ty);
+                    let part = self.pattern(
+                        Subject {
+                            expr: None,
+                            term,
+                            ty,
+                        },
+                        part,
+                        bound,
+                    );
+                    all = self.c.terms.and(all, part);
+                }
+                all
+            }
+            Pattern::None => {
+                let some = self.unknown(".is_some", &[value], TypeTable::BOOL);
+                self.c.terms.not(some)
+            }
+            Pattern::Some(inner) => {
+                let ty = match self.c.kind(subject.ty) {
+                    Ty::Optional(inner) => *inner,
+                    _ => TypeTable::ERROR,
+                };
+                let is_some = self.unknown(".is_some", &[value], TypeTable::BOOL);
+                let term = self.unknown(".some", &[value], ty);
+                let inner = self.pattern(
+                    Subject {
+                        expr: None,
+                        term,
+                        ty,
+                    },
+                    inner,
+                    bound,
+                );
+                self.c.terms.and(is_some, inner)
+            }
+            Pattern::Tuple(parts) => {
+                let mut all = self.c.terms.bool(true);
+                let types = match self.c.kind(subject.ty) {
+                    Ty::Tuple(types) => types.clone(),
+                    _ => Vec::new(),
+                };
+                let exprs = match subject.expr.map(|e| &e.kind) {
+                    Some(ExprKind::Tuple(exprs)) => Some(exprs),
+                    _ => None,
+                };
+                for (i, part) in parts.iter().enumerate() {
+                    let ty = types.get(i).copied().unwrap_or(TypeTable::ERROR);
+                    let expr = exprs.and_then(|e| e.get(i));
+                    let term = match expr {
+                        Some(expr) => self.term(expr),
+                        None => self.unknown(&format!(".{i}"), &[value], ty),
+                    };
+                    let part = self.pattern(Subject { expr, term, ty }, part, bound);
+                    all = self.c.terms.and(all, part);
+                }
+                all
+            }
+            Pattern::Or(all) => {
+                let mut any = self.c.terms.bool(false);
+                for one in all {
+                    let one = self.pattern(subject, one, &mut Vec::new());
+                    any = self.c.terms.or(any, one);
+                }
+                any
+            }
+        }
+    }
+
+    fn payload(&mut self, ty: TyId, case: u32) -> Vec<TyId> {
+        let Ty::Enum(id, args) = self.c.kind(self.c.underlying(ty)).clone() else {
+            return Vec::new();
+        };
+        let parts = self.c.program.enums[id].cases[case as usize].payload.iter();
+        let parts: Vec<TyId> = parts.map(|(_, ty)| *ty).collect();
+        self.c.subst_all(&parts, &args, None)
+    }
+}

@@ -3,6 +3,7 @@
 /// Adds two colors with 8 bits per channel, stopping at white.
 kernel add_light(a: uint8, b: uint8) -> uint8 {
   reference = uint8.clamped(int(a) + int(b))
+  impl simd = a.saturating_add(b)
   verify exhaustive
 }
 

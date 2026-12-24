@@ -1,6 +1,6 @@
 //! Conversions that happen by themselves where a type is expected.
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{
     Arm, Const, Conversion, Dim, Expr, ExprKind, FuncId, IntTy, Pattern, RefinedId, Ty, TyId,
     TypeTable,
@@ -133,9 +133,7 @@ impl Checker<'_> {
 
     fn is_extent(&self, ty: TyId) -> bool {
         match self.kind(ty) {
-            Ty::Enum(id, _) => {
-                self.lang.enums.get(&Symbol::new("Extent")) == Some(id)
-            }
+            Ty::Enum(id, _) => self.lang.enums.get(&Symbol::new("Extent")) == Some(id),
             _ => false,
         }
     }
@@ -186,15 +184,16 @@ impl<'a> Body<'_, 'a> {
         let Some(steps) = self.c.conversion(value.ty, to) else {
             return Err(value);
         };
-        Ok(steps.into_iter().fold(value, |value, step| self.step(value, step)))
+        Ok(steps
+            .into_iter()
+            .fold(value, |value, step| self.step(value, step)))
     }
 
     fn step(&mut self, value: Expr, step: Step) -> Expr {
         let span = value.span;
         match step {
-            Step::Convert(how, to) => constant(&value, how, to).unwrap_or_else(|| {
-                Expr::new(ExprKind::Convert(how, Box::new(value)), to, span)
-            }),
+            Step::Convert(how, to) => constant(&value, how, to)
+                .unwrap_or_else(|| Expr::new(ExprKind::Convert(how, Box::new(value)), to, span)),
             Step::Prove(id, to) => {
                 self.prove(id, &value, span);
                 Expr::new(
@@ -266,12 +265,9 @@ impl<'a> Body<'_, 'a> {
                     given.name,
                     format!("`{name}` has no `clamp`, because its condition isn't a range"),
                 )
-                .fix(
-                    FixStatus::Likely,
-                    format!("use `{name}.from`, which gives `none` for other values"),
-                    given.name,
-                    "from",
-                ),
+                .note(format!(
+                    "`{name}.from(…)` gives a `{name}?`, which is `none` for other values"
+                )),
             );
             return Expr::new(ExprKind::Error, ty, span);
         };

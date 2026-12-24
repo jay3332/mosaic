@@ -12,7 +12,9 @@ use crate::effects::EffectKind;
 impl<'a> Body<'_, 'a> {
     /// Whether `await` can stand here.
     pub(super) fn can_wait(&self) -> bool {
-        self.frames.last().is_some_and(|f| f.is_async && !f.in_defer)
+        self.frames
+            .last()
+            .is_some_and(|f| f.is_async && !f.in_defer)
     }
 
     /// The call of an async function gives a task.
@@ -179,8 +181,12 @@ impl<'a> Body<'_, 'a> {
             "async.no_wait",
             word,
             match &self.frame().lambda {
-                Some(_) => format!("`{name}` can only stand in an `async` lambda, and this one isn't `async`"),
-                None => format!("`{name}` can only stand in code that can wait, such as an `async` function"),
+                Some(_) => format!(
+                    "`{name}` can only stand in an `async` lambda, and this one isn't `async`"
+                ),
+                None => format!(
+                    "`{name}` can only stand in code that can wait, such as an `async` function"
+                ),
             },
         );
         if self.frame().sync_wanted {
