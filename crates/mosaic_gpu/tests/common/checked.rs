@@ -199,6 +199,7 @@ impl Device for Checked {
         if self.is_gone() {
             return;
         }
+        assert!(self.pass.is_none(), "smaller versions made during a pass");
         self.inner.make_mipmaps(texture);
         self.ok("make_mipmaps");
     }
@@ -313,6 +314,15 @@ impl Device for Checked {
         }
         self.inner.submit();
         self.ok("submit");
+    }
+
+    fn rest(&mut self) {
+        if self.is_gone() {
+            return;
+        }
+        assert!(self.pass.is_none(), "a rest during a pass");
+        self.inner.rest();
+        self.ok("rest");
     }
 }
 

@@ -205,6 +205,20 @@ impl<'p> Prover<'p> {
         statement: &Code,
         example: Example,
     ) -> Result<Replay<'p>, Option<String>> {
+        let mut replay = self.runs(comp, givens, example)?;
+        if replay.holds(statement, &slack_to_refute(), false)? {
+            return Err(None);
+        }
+        Ok(replay)
+    }
+
+    /// Runs an example that meets some conditions. `Err(None)` if it doesn't meet them.
+    pub(super) fn runs(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        example: Example,
+    ) -> Result<Replay<'p>, Option<String>> {
         let more = self.options.more.clone();
         let mut replay = Replay::new(self.program, comp, example, more, &self.names)?;
         if self.assumed.passed_fits && !is_true(&replay.machine.passed_fits()) {
@@ -214,9 +228,6 @@ impl<'p> Prover<'p> {
             if !replay.holds(given, &slack_of_givens(), true)? {
                 return Err(None);
             }
-        }
-        if replay.holds(statement, &slack_to_refute(), false)? {
-            return Err(None);
         }
         Ok(replay)
     }

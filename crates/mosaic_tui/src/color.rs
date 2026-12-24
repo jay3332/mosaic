@@ -48,6 +48,11 @@ pub(crate) fn brightness(color: u32) -> i32 {
     (r * 54 + g * 183 + b * 19) >> 8
 }
 
+/// Whether a color is so different from that of the page that inverse letters stand for it where there are no colors.
+pub(crate) fn stands_out(color: u32, page: u32) -> bool {
+    (brightness(color) - brightness(page)).abs() > 56
+}
+
 /// Whether two colors can hardly be told apart.
 pub(crate) fn is_near(a: u32, b: u32) -> bool {
     is_within(a, b, 20)

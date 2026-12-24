@@ -33,7 +33,7 @@ await new Promise((done) => server.on("listening", done));
 const address = `http://127.0.0.1:${server.address().port}/`;
 
 const profile = mkdtempSync(join(tmpdir(), "mosaic-web-"));
-const child = spawn(browser, ["--headless", "--no-sandbox", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-proxy-server", "about:blank"]);
+const child = spawn(browser, ["--headless", "--remote-debugging-port=0", `--user-data-dir=${profile}`, "--no-proxy-server", "about:blank"]);
 let failed = true;
 try {
   const devtools = await new Promise((done, fail) => {

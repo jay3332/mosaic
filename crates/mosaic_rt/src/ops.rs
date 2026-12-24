@@ -84,6 +84,7 @@ fn inbox() -> MutexGuard<'static, Inbox> {
 }
 
 /// What wakes the main thread when something arrives.
+#[cfg(any(feature = "desktop", feature = "terminal"))]
 pub(crate) fn set_waker(wake: impl Fn() + Send + 'static) {
     inbox().wake = Some(Box::new(wake));
 }
@@ -176,6 +177,7 @@ pub(crate) fn finish_line() {
 pub(crate) struct Dropped(Arc<AtomicBool>);
 
 impl Dropped {
+    #[cfg(not(any(target_family = "wasm", target_os = "android")))]
     pub fn is(&self) -> bool {
         self.0.load(Ordering::Relaxed)
     }
@@ -229,6 +231,7 @@ pub(crate) fn start_in_order(op: *mut Op, job: impl FnOnce() -> Answer + Send + 
 }
 
 /// Starts an operation on a thread of its own, which looks now and then whether someone still waits.
+#[cfg(not(target_family = "wasm"))]
 pub(crate) fn start(
     op: *mut Op,
     name: &str,
@@ -294,7 +297,9 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
             error: abi::HttpError { tag, value },
         },
     };
-    let nothing = abi::HttpErrorValue { failed: ptr::null_mut() };
+    let nothing = abi::HttpErrorValue {
+        failed: ptr::null_mut(),
+    };
     match result {
         // The error of the standard library for a server that refuses.
         Ok(answer) if !(200..300).contains(&answer.status) => {

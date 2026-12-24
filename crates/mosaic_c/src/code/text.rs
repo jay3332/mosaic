@@ -4,7 +4,7 @@ use mosaic_ir::{Const, Conversion, Dim, Expr, ExprKind, IntTy, Ty, TyId};
 
 use super::Fun;
 use super::args::Want;
-use super::value::{Fx, Own, Val};
+use super::value::{Fx, Own, Val, in_macro};
 use crate::items::Item;
 use crate::types::layout::Repr;
 
@@ -39,7 +39,7 @@ impl<'p> Fun<'_, 'p> {
             (Ty::Color, _) => Val::given(format!("mos_color_hex({})", val.text), val.fx),
             (Ty::Char, _) => Val::given(format!("mos_str_of_char({})", val.text), val.fx),
             (Ty::Int(int), _) if *int != IntTy::U64 => Val::given(format!("mos_str_of_i64({})", val.text), val.fx),
-            (_, Some(part)) => Val::given(format!("MOS_FORMAT({part}({}))", val.text), val.fx),
+            (_, Some(part)) => Val::given(format!("MOS_FORMAT({part}({}))", in_macro(&val.text)), val.fx),
             _ => val,
         }
     }
@@ -76,8 +76,8 @@ impl<'p> Fun<'_, 'p> {
                 (ExprKind::Const(Const::Str(s)), _) if s.as_str().chars().count() == 1 => {
                     format!("MOS_C({})", super::constant::char(s.as_str().chars().next().unwrap_or_default()))
                 }
-                (_, Some(of)) => format!("{of}({})", val.text),
-                _ => format!("MOS_S({})", val.text),
+                (_, Some(of)) => format!("{of}({})", in_macro(&val.text)),
+                _ => format!("MOS_S({})", in_macro(&val.text)),
             });
             fx = fx.and(val.fx);
         }

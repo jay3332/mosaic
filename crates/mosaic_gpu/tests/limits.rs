@@ -29,9 +29,11 @@ fn software(width: u32, height: u32, draw: &dyn Fn(&mut dyn Painter)) -> Pixmap 
     out
 }
 
-/// Compares a picture with that of the software renderer.
+/// Compares a picture with that of the software renderer, or its first part if textures can't be that large.
 #[track_caller]
 fn same(gpu: &Gpu, width: u32, height: u32, draw: &dyn Fn(&mut dyn Painter)) {
+    let most = gpu.info().max_texture;
+    let (width, height) = (width.min(most), height.min(most));
     let right = software(width, height, draw);
     let is = gpu.picture(width, height, |p| draw(p)).unwrap();
     let d = compare(&right, &is);

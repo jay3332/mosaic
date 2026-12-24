@@ -124,7 +124,7 @@ static const mos_prop Action_77_props[] = {
 static mos_style Action_77 = {Action_77_props, NULL, 2, 0, 1, 0};
 // examples/rows.mos:47 Scroll
 static const mos_prop App_47_props[] = {
-  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_PART, 1), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_PART, 1),
+  MOS_PROP_EXTENT(MOS_P_WIDTH, MOS_EXTENT_WEIGHT, 1), MOS_PROP_EXTENT(MOS_P_HEIGHT, MOS_EXTENT_WEIGHT, 1),
 };
 static mos_style App_47 = {App_47_props, NULL, 2, 0, 0, 0};
 // examples/rows.mos:48 Column

@@ -1,0 +1,165 @@
+//! The bar at the bottom: what plays, how far it is, and what comes next.
+
+import cover.{Cover}
+import deck.{deck}
+import music.{Song}
+
+draw Bars(levels: List<float>, done: Ratio, tint: Color, rest: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let slot = size.width / float(levels.count)
+    for (i, level) in levels.enumerated() {
+      let height = size.height * level
+      let played = float(i) / float(levels.count) < done
+      canvas.fill_rect(
+        Rect(slot * i, (size.height - height) / 2.0, max(slot - 1px, 1px), height),
+        if played { tint } else { rest },
+      )
+    }
+  }
+}
+
+/// The loudness of a track. Press or drag to go to another place in it.
+component Waveform {
+  property levels: List<float>
+  property progress: Ratio
+  property length: Duration
+  event seek(to: Ratio)
+
+  func move(by: Ratio) { seek(clamp(progress + by, 0%, 100%)) }
+
+  Box(
+    role: .slider,
+    label: "Position",
+    value_text: "${(length * progress).clock_text()} of ${length.clock_text()}",
+    value_now: progress / 1%,
+    value_min: 0.0,
+    value_max: 100.0,
+    focusable: true,
+    height: 40px,
+    cursor: .pointer,
+    on pointer_down(p) => seek(p.position.x / p.view_size.width * 1x),
+    on drag(d) => seek(d.x_ratio),
+    on increment => move(5%),
+    on decrement => move(-5%),
+    on key(k) {
+      if k.is(.right) {
+        move(2%)
+      } else if k.is(.left) {
+        move(-2%)
+      } else if k.is(.home) {
+        seek(0%)
+      } else {
+        return false
+      }
+      return true
+    },
+  ) {
+    Bars(levels: levels, done: progress, tint: color.accent, rest: color.line_strong)
+  }
+}
+
+export component NowPlaying {
+  consume deck
+  state open = false
+
+  Column(
+    role: .region,
+    label: "Now playing",
+    width: .fill,
+    background: color.surface_raised,
+    border_top: color.line_strong,
+    enter: .slide_up,
+  ) {
+    if let song = deck.song {
+      Row(gap: space.lg, pad: space.md) {
+        Cover(album: song.album, size: 56px)
+        Column(width: 200px) {
+          Text(song.track.title, font: font.body.semibold, overflow: .ellipsis, live: .polite)
+          Text(song.album.artist, font: font.small, color: color.text_muted, overflow: .ellipsis)
+        }
+        Row(gap: space.xs) {
+          IconButton(icon: .skip_back, label: "Previous", on click => deck.previous())
+          IconButton(
+            icon: if deck.playing { .pause } else { .play },
+            label: if deck.playing { "Pause" } else { "Play" },
+            on click => deck.toggle(),
+          )
+          IconButton(icon: .skip_forward, label: "Next", disabled: !deck.has_next, on click => deck.next())
+        }
+        if self.width >= 860px {
+          Position(song: song, fill: true)
+          Slider(
+            label: "Volume",
+            width: 140px,
+            value: deck.volume,
+            step: 5.0,
+            name: v => "${v.round()}%",
+            on change(v) => deck.set_volume(v),
+          )
+        } else {
+          Spacer()
+        }
+        IconButton(
+          icon: if deck.loop == .one { .repeat_1 } else { .repeat },
+          label: deck.loop.title,
+          active: deck.loop != .off,
+          on click => deck.set_loop(deck.loop.next),
+        )
+        IconButton(icon: .list_music, label: "What comes next", active: open, on click => open = !open)
+      }
+      if self.width < 860px { Position(song: song, pad_x: space.md, pad_bottom: space.md) }
+    }
+    if open { Queue(on close => open = false) }
+  }
+}
+
+component Position {
+  property song: Song
+  consume deck
+
+  Row(gap: space.sm) {
+    Text(deck.position.clock_text(), font: font.caption.numeric, color: color.text_muted)
+    Waveform(
+      levels: song.track.levels,
+      progress: deck.progress,
+      length: deck.length,
+      fill: true,
+      on seek(to) => deck.seek(to),
+    )
+    Text(deck.length.clock_text(), font: font.caption.numeric, color: color.text_muted)
+  }
+}
+
+component Queue {
+  event close()
+  consume deck
+
+  Sheet(title: "What comes next", on close => close()) {
+    RowList(
+      items: deck.queue.enumerated(),
+      key: e => e.1.track.id,
+      row: e => ListRow(
+        title: e.1.track.title,
+        text: e.1.album.artist,
+        lead: Cover(album: e.1.album, size: 40px),
+      ) {
+        if e.0 == deck.at {
+          Badge("Playing", tone: .accent)
+        } else {
+          IconButton(icon: .play, label: "Play ${e.1.track.title}", on click => deck.jump(e.0))
+          IconButton(icon: .x, label: "Remove ${e.1.track.title}", on click => deck.drop(e.0))
+        }
+      },
+    )
+  }
+}
+
+test "the waveform is a slider" {
+  let view = render Waveform(levels: [0.5, 1.0], progress: 50%, length: 4min)
+  let slider = view.find(.slider, "Position")
+  expect slider.value == "2:00 of 4:00"
+  slider.focus()
+  view.press(.right)
+  view.press(.home)
+  expect view.events == [.seek(52%), .seek(0%)]
+}

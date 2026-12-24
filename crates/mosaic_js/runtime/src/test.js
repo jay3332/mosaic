@@ -1,16 +1,26 @@
 // What the code of tests needs.
 import { stop } from './stop.js';
+import { emptyInside, inside, standIn, untilIdle } from './outside.js';
 import { randomFrom } from './service.js';
-import { resume, start } from './task.js';
+import { resume } from './task.js';
 import { child, kill, top, turn } from './tree.js';
 
-/** Runs a test from the list `tests`, outside of all turns, until its end. What it started is gone then. A program that has stopped can't run another one. */
+/**
+ * Runs a test from the list `tests`, outside of all turns, until its end. What it started is gone then. A program that has stopped can't run another one, and
+ * an error in the result of a foreign function has to be caught where the test runs.
+ */
 export const runTest = async test => {
+  emptyInside();
   const o = child(top), steps = test(o);
-  if (steps?.next) {
-    const t = start(o, steps);
-    turn(idle);
-    await new Promise(done => t._over ? done() : t._then.push(done));
+  for (let r = steps?.next ? steps.next() : { done: true }, got; !r.done; r = steps.next(got[0])) {
+    got = undefined;
+    r.value(standIn(value => { got = [value] }));
+    for (;;) {
+      untilIdle();
+      if (got) break;
+      if (!inside._open) stop('test.waits', 'the test waits for something that never happens');
+      await new Promise(done => setTimeout(done));
+    }
   }
   kill(o);
 };
@@ -50,7 +60,7 @@ export function* testSleep(o, at, ms, value) {
 }
 /** Lets time pass. What waits for a moment on the way goes on in a turn of its own. */
 export const advance = (o, at, ms) => {
-  turn(idle);
+  untilIdle();
   const end = testTime(o, at) + (ms > 0 ? ms : 0), timers = o._timers ||= [];
   for (let moments = 0; timers.length && timers[0][0] <= end;) {
     const now = testTime(o, at), next = Math.max(timers[0][0], now);
@@ -62,10 +72,9 @@ export const advance = (o, at, ms) => {
       timers.splice(timers.indexOf(timer), 1);
       turn(resume, timer[1], timer[2]);
     }
+    untilIdle();
   }
   o._moved = end;
-  turn(idle);
 };
-export const idle = () => {};
 /** `random.float` of a `TestRandom`. */
 export const testFloat = (o, seed) => (o._random ||= randomFrom(seed))();

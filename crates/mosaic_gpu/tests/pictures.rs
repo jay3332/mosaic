@@ -152,7 +152,9 @@ fn random_pictures_match() {
     for p in problems.iter().take(40) {
         println!("{p:?}");
     }
-    assert!(mean < 0.02, "{mean}");
+    // Mesa's software rounds colors before it blends them, as the software renderer does, and has 0.006. Graphics processors
+    // blend what isn't rounded yet, and then one channel in 40 is off by 1.
+    assert!(mean < 0.03, "{mean}");
     // Something thin that lies exactly between two pixels is on one of them, which depends on the last bit of a number. That
     // happens once in several hundred of these pictures, for example with a dash, and changes few pixels.
     assert!(problems.len() <= 1 + n as usize / 400);

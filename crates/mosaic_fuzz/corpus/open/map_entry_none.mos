@@ -1,0 +1,10 @@
+// Chapter 6, "Places": for `m[k] = e` on a `Map<K, V>`, `e` is a `V`, which can be an optional.
+
+func main() {
+  var map: Map<string, int?> = ["a": 1]
+  map["b"] = none
+  print("${map.count} ${json.encode(map)}")
+}
+
+// prints "2 {\"a\":1,\"b\":null}"
+// ends

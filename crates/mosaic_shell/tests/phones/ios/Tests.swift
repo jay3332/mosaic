@@ -290,6 +290,8 @@ final class Tests: XCTestCase {
     /// Goes to the files of this device until the dialog has this. The dialog belongs to another program, which takes up to half a minute to
     /// start the first time, and may begin with the list of places, where nothing can be saved.
     private func reach(_ element: XCUIElement) -> Bool {
+        continueAfterFailure = true
+        defer { continueAfterFailure = false }
         for _ in 0..<20 {
             if element.waitForExistence(timeout: 3) { return true }
             // A dialog that is loading replaces its parts, and it is a failure to ask one that is gone. Then the next round finds the new one.

@@ -1,0 +1,390 @@
+> click #run
+> wait 100
+> tree seen
+Scroll at 0 0 size 800 600
+  Column at 0 0 size 800 41178
+    Text text="Rows" at 16 16 size 768 34
+    Flow at 16 66 size 768 80
+      Box id="run" at 16 66 size 145.3 36 focused
+        Text text="Create 1,000 rows" at 28 74 size 121.3 20
+      Box id="runlots" at 169.3 66 size 154 36
+        Text text="Create 10,000 rows" at 181.3 74 size 130 20
+      Box id="add" at 331.3 66 size 153.3 36
+        Text text="Append 1,000 rows" at 343.3 74 size 129.3 20
+      Box id="update" at 492.6 66 size 174.5 36
+        Text text="Update every 10th row" at 504.6 74 size 150.5 20
+      Box id="clear" at 675.2 66 size 59.5 36
+        Text text="Clear" at 687.2 74 size 35.5 20
+      Box id="swaprows" at 16 110 size 97.5 36
+        Text text="Swap rows" at 28 118 size 73.5 20
+    Column id="tbody" at 16 162 size 768 41000
+      Row at 16 162 size 768 41
+        Text text="1" at 16 163 size 80 40
+        Box at 96 163 size 608 40
+          Text text="mushy red car" at 104 171 size 592 24
+        Box label="Remove" at 704 168 size 80 30
+          Icon at 712 176 size 14 14
+      Row at 16 203 size 768 41
+        Text text="2" at 16 204 size 80 40
+        Box at 96 204 size 608 40
+          Text text="plain red cookie" at 104 212 size 592 24
+        Box label="Remove" at 704 209 size 80 30
+          Icon at 712 217 size 14 14
+      Row at 16 244 size 768 41
+        Text text="3" at 16 245 size 80 40
+        Box at 96 245 size 608 40
+          Text text="pretty orange mouse" at 104 253 size 592 24
+        Box label="Remove" at 704 250 size 80 30
+          Icon at 712 258 size 14 14
+      Row at 16 285 size 768 41
+        Text text="4" at 16 286 size 80 40
+        Box at 96 286 size 608 40
+          Text text="crazy purple chair" at 104 294 size 592 24
+        Box label="Remove" at 704 291 size 80 30
+          Icon at 712 299 size 14 14
+      Row at 16 326 size 768 41
+        Text text="5" at 16 327 size 80 40
+        Box at 96 327 size 608 40
+          Text text="long white chair" at 104 335 size 592 24
+        Box label="Remove" at 704 332 size 80 30
+          Icon at 712 340 size 14 14
+      Row at 16 367 size 768 41
+        Text text="6" at 16 368 size 80 40
+        Box at 96 368 size 608 40
+          Text text="tall green burger" at 104 376 size 592 24
+        Box label="Remove" at 704 373 size 80 30
+          Icon at 712 381 size 14 14
+      Row at 16 408 size 768 41
+        Text text="7" at 16 409 size 80 40
+        Box at 96 409 size 608 40
+          Text text="angry yellow house" at 104 417 size 592 24
+        Box label="Remove" at 704 414 size 80 30
+          Icon at 712 422 size 14 14
+      Row at 16 449 size 768 41
+        Text text="8" at 16 450 size 80 40
+        Box at 96 450 size 608 40
+          Text text="quaint black house" at 104 458 size 592 24
+        Box label="Remove" at 704 455 size 80 30
+          Icon at 712 463 size 14 14
+      Row at 16 490 size 768 41
+        Text text="9" at 16 491 size 80 40
+        Box at 96 491 size 608 40
+          Text text="cheap black cookie" at 104 499 size 592 24
+        Box label="Remove" at 704 496 size 80 30
+          Icon at 712 504 size 14 14
+      Row at 16 531 size 768 41
+        Text text="10" at 16 532 size 80 40
+        Box at 96 532 size 608 40
+          Text text="fancy white bbq" at 104 540 size 592 24
+        Box label="Remove" at 704 537 size 80 30
+          Icon at 712 545 size 14 14
+      Row at 16 572 size 768 41
+        Text text="11" at 16 573 size 80 40
+        Box at 96 573 size 608 40
+          Text text="tall purple cookie" at 104 581 size 592 24
+        Box label="Remove" at 704 578 size 80 30
+          Icon at 712 586 size 14 14
+> scroll #tbody 30000
+> wait 100
+> tree seen
+Scroll at 0 0 size 800 600
+  Column at 0 -30000 size 800 41178
+    Column id="tbody" at 16 -29838 size 768 41000
+      Row at 16 -31 size 768 41
+        Text text="728" at 16 -30 size 80 40
+        Box at 96 -30 size 608 40
+          Text text="clean blue burger" at 104 -22 size 592 24
+        Box label="Remove" at 704 -25 size 80 30
+      Row at 16 10 size 768 41
+        Text text="729" at 16 11 size 80 40
+        Box at 96 11 size 608 40
+          Text text="crazy red sandwich" at 104 19 size 592 24
+        Box label="Remove" at 704 16 size 80 30
+          Icon at 712 24 size 14 14
+      Row at 16 51 size 768 41
+        Text text="730" at 16 52 size 80 40
+        Box at 96 52 size 608 40
+          Text text="cheap pink keyboard" at 104 60 size 592 24
+        Box label="Remove" at 704 57 size 80 30
+          Icon at 712 65 size 14 14
+      Row at 16 92 size 768 41
+        Text text="731" at 16 93 size 80 40
+        Box at 96 93 size 608 40
+          Text text="plain brown pizza" at 104 101 size 592 24
+        Box label="Remove" at 704 98 size 80 30
+          Icon at 712 106 size 14 14
+      Row at 16 133 size 768 41
+        Text text="732" at 16 134 size 80 40
+        Box at 96 134 size 608 40
+          Text text="unsightly yellow pizza" at 104 142 size 592 24
+        Box label="Remove" at 704 139 size 80 30
+          Icon at 712 147 size 14 14
+      Row at 16 174 size 768 41
+        Text text="733" at 16 175 size 80 40
+        Box at 96 175 size 608 40
+          Text text="odd brown house" at 104 183 size 592 24
+        Box label="Remove" at 704 180 size 80 30
+          Icon at 712 188 size 14 14
+      Row at 16 215 size 768 41
+        Text text="734" at 16 216 size 80 40
+        Box at 96 216 size 608 40
+          Text text="inexpensive brown desk" at 104 224 size 592 24
+        Box label="Remove" at 704 221 size 80 30
+          Icon at 712 229 size 14 14
+      Row at 16 256 size 768 41
+        Text text="735" at 16 257 size 80 40
+        Box at 96 257 size 608 40
+          Text text="small yellow table" at 104 265 size 592 24
+        Box label="Remove" at 704 262 size 80 30
+          Icon at 712 270 size 14 14
+      Row at 16 297 size 768 41
+        Text text="736" at 16 298 size 80 40
+        Box at 96 298 size 608 40
+          Text text="mushy black pony" at 104 306 size 592 24
+        Box label="Remove" at 704 303 size 80 30
+          Icon at 712 311 size 14 14
+      Row at 16 338 size 768 41
+        Text text="737" at 16 339 size 80 40
+        Box at 96 339 size 608 40
+          Text text="helpful yellow desk" at 104 347 size 592 24
+        Box label="Remove" at 704 344 size 80 30
+          Icon at 712 352 size 14 14
+      Row at 16 379 size 768 41
+        Text text="738" at 16 380 size 80 40
+        Box at 96 380 size 608 40
+          Text text="expensive orange house" at 104 388 size 592 24
+        Box label="Remove" at 704 385 size 80 30
+          Icon at 712 393 size 14 14
+      Row at 16 420 size 768 41
+        Text text="739" at 16 421 size 80 40
+        Box at 96 421 size 608 40
+          Text text="small red house" at 104 429 size 592 24
+        Box label="Remove" at 704 426 size 80 30
+          Icon at 712 434 size 14 14
+      Row at 16 461 size 768 41
+        Text text="740" at 16 462 size 80 40
+        Box at 96 462 size 608 40
+          Text text="cheap blue cookie" at 104 470 size 592 24
+        Box label="Remove" at 704 467 size 80 30
+          Icon at 712 475 size 14 14
+      Row at 16 502 size 768 41
+        Text text="741" at 16 503 size 80 40
+        Box at 96 503 size 608 40
+          Text text="important white sandwich" at 104 511 size 592 24
+        Box label="Remove" at 704 508 size 80 30
+          Icon at 712 516 size 14 14
+      Row at 16 543 size 768 41
+        Text text="742" at 16 544 size 80 40
+        Box at 96 544 size 608 40
+          Text text="clean orange sandwich" at 104 552 size 592 24
+        Box label="Remove" at 704 549 size 80 30
+          Icon at 712 557 size 14 14
+      Row at 16 584 size 768 41
+        Text text="743" at 16 585 size 80 40
+        Box at 96 585 size 608 40
+          Text text="plain blue burger" at 104 593 size 592 24
+        Box label="Remove" at 704 590 size 80 30
+          Icon at 712 598 size 14 14
+> scroll #tbody -30000
+> click #update
+> click #swaprows
+> click #add
+> wait 100
+> tree seen
+Scroll at 0 0 size 800 600
+  Column at 0 0 size 800 82178
+    Text text="Rows" at 16 16 size 768 34
+    Flow at 16 66 size 768 80
+      Box id="run" at 16 66 size 145.3 36
+        Text text="Create 1,000 rows" at 28 74 size 121.3 20
+      Box id="runlots" at 169.3 66 size 154 36
+        Text text="Create 10,000 rows" at 181.3 74 size 130 20
+      Box id="add" at 331.3 66 size 153.3 36 focused
+        Text text="Append 1,000 rows" at 343.3 74 size 129.3 20
+      Box id="update" at 492.6 66 size 174.5 36
+        Text text="Update every 10th row" at 504.6 74 size 150.5 20
+      Box id="clear" at 675.2 66 size 59.5 36
+        Text text="Clear" at 687.2 74 size 35.5 20
+      Box id="swaprows" at 16 110 size 97.5 36
+        Text text="Swap rows" at 28 118 size 73.5 20
+    Column id="tbody" at 16 162 size 768 82000
+      Row at 16 162 size 768 41
+        Text text="1" at 16 163 size 80 40
+        Box at 96 163 size 608 40
+          Text text="mushy red car !!!" at 104 171 size 592 24
+        Box label="Remove" at 704 168 size 80 30
+          Icon at 712 176 size 14 14
+      Row at 16 203 size 768 41
+        Text text="999" at 16 204 size 80 40
+        Box at 96 204 size 608 40
+          Text text="helpful red car" at 104 212 size 592 24
+        Box label="Remove" at 704 209 size 80 30
+          Icon at 712 217 size 14 14
+      Row at 16 244 size 768 41
+        Text text="3" at 16 245 size 80 40
+        Box at 96 245 size 608 40
+          Text text="pretty orange mouse" at 104 253 size 592 24
+        Box label="Remove" at 704 250 size 80 30
+          Icon at 712 258 size 14 14
+      Row at 16 285 size 768 41
+        Text text="4" at 16 286 size 80 40
+        Box at 96 286 size 608 40
+          Text text="crazy purple chair" at 104 294 size 592 24
+        Box label="Remove" at 704 291 size 80 30
+          Icon at 712 299 size 14 14
+      Row at 16 326 size 768 41
+        Text text="5" at 16 327 size 80 40
+        Box at 96 327 size 608 40
+          Text text="long white chair" at 104 335 size 592 24
+        Box label="Remove" at 704 332 size 80 30
+          Icon at 712 340 size 14 14
+      Row at 16 367 size 768 41
+        Text text="6" at 16 368 size 80 40
+        Box at 96 368 size 608 40
+          Text text="tall green burger" at 104 376 size 592 24
+        Box label="Remove" at 704 373 size 80 30
+          Icon at 712 381 size 14 14
+      Row at 16 408 size 768 41
+        Text text="7" at 16 409 size 80 40
+        Box at 96 409 size 608 40
+          Text text="angry yellow house" at 104 417 size 592 24
+        Box label="Remove" at 704 414 size 80 30
+          Icon at 712 422 size 14 14
+      Row at 16 449 size 768 41
+        Text text="8" at 16 450 size 80 40
+        Box at 96 450 size 608 40
+          Text text="quaint black house" at 104 458 size 592 24
+        Box label="Remove" at 704 455 size 80 30
+          Icon at 712 463 size 14 14
+      Row at 16 490 size 768 41
+        Text text="9" at 16 491 size 80 40
+        Box at 96 491 size 608 40
+          Text text="cheap black cookie" at 104 499 size 592 24
+        Box label="Remove" at 704 496 size 80 30
+          Icon at 712 504 size 14 14
+      Row at 16 531 size 768 41
+        Text text="10" at 16 532 size 80 40
+        Box at 96 532 size 608 40
+          Text text="fancy white bbq" at 104 540 size 592 24
+        Box label="Remove" at 704 537 size 80 30
+          Icon at 712 545 size 14 14
+      Row at 16 572 size 768 41
+        Text text="11" at 16 573 size 80 40
+        Box at 96 573 size 608 40
+          Text text="tall purple cookie !!!" at 104 581 size 592 24
+        Box label="Remove" at 704 578 size 80 30
+          Icon at 712 586 size 14 14
+> scroll #tbody 100000
+> tree seen
+Scroll at 0 0 size 800 600
+  Column at 0 -81578 size 800 82178
+    Column id="tbody" at 16 -81416 size 768 82000
+      Row at 16 -31 size 768 41
+        Text text="1986" at 16 -30 size 80 40
+        Box at 96 -30 size 608 40
+          Text text="small brown chair" at 104 -22 size 592 24
+        Box label="Remove" at 704 -25 size 80 30
+      Row at 16 10 size 768 41
+        Text text="1987" at 16 11 size 80 40
+        Box at 96 11 size 608 40
+          Text text="crazy purple sandwich" at 104 19 size 592 24
+        Box label="Remove" at 704 16 size 80 30
+          Icon at 712 24 size 14 14
+      Row at 16 51 size 768 41
+        Text text="1988" at 16 52 size 80 40
+        Box at 96 52 size 608 40
+          Text text="long orange burger" at 104 60 size 592 24
+        Box label="Remove" at 704 57 size 80 30
+          Icon at 712 65 size 14 14
+      Row at 16 92 size 768 41
+        Text text="1989" at 16 93 size 80 40
+        Box at 96 93 size 608 40
+          Text text="odd green keyboard" at 104 101 size 592 24
+        Box label="Remove" at 704 98 size 80 30
+          Icon at 712 106 size 14 14
+      Row at 16 133 size 768 41
+        Text text="1990" at 16 134 size 80 40
+        Box at 96 134 size 608 40
+          Text text="important green car" at 104 142 size 592 24
+        Box label="Remove" at 704 139 size 80 30
+          Icon at 712 147 size 14 14
+      Row at 16 174 size 768 41
+        Text text="1991" at 16 175 size 80 40
+        Box at 96 175 size 608 40
+          Text text="tall brown house" at 104 183 size 592 24
+        Box label="Remove" at 704 180 size 80 30
+          Icon at 712 188 size 14 14
+      Row at 16 215 size 768 41
+        Text text="1992" at 16 216 size 80 40
+        Box at 96 216 size 608 40
+          Text text="helpful black burger" at 104 224 size 592 24
+        Box label="Remove" at 704 221 size 80 30
+          Icon at 712 229 size 14 14
+      Row at 16 256 size 768 41
+        Text text="1993" at 16 257 size 80 40
+        Box at 96 257 size 608 40
+          Text text="long black keyboard" at 104 265 size 592 24
+        Box label="Remove" at 704 262 size 80 30
+          Icon at 712 270 size 14 14
+      Row at 16 297 size 768 41
+        Text text="1994" at 16 298 size 80 40
+        Box at 96 298 size 608 40
+          Text text="adorable purple desk" at 104 306 size 592 24
+        Box label="Remove" at 704 303 size 80 30
+          Icon at 712 311 size 14 14
+      Row at 16 338 size 768 41
+        Text text="1995" at 16 339 size 80 40
+        Box at 96 339 size 608 40
+          Text text="mushy purple desk" at 104 347 size 592 24
+        Box label="Remove" at 704 344 size 80 30
+          Icon at 712 352 size 14 14
+      Row at 16 379 size 768 41
+        Text text="1996" at 16 380 size 80 40
+        Box at 96 380 size 608 40
+          Text text="fancy purple cookie" at 104 388 size 592 24
+        Box label="Remove" at 704 385 size 80 30
+          Icon at 712 393 size 14 14
+      Row at 16 420 size 768 41
+        Text text="1997" at 16 421 size 80 40
+        Box at 96 421 size 608 40
+          Text text="unsightly brown mouse" at 104 429 size 592 24
+        Box label="Remove" at 704 426 size 80 30
+          Icon at 712 434 size 14 14
+      Row at 16 461 size 768 41
+        Text text="1998" at 16 462 size 80 40
+        Box at 96 462 size 608 40
+          Text text="mushy black bbq" at 104 470 size 592 24
+        Box label="Remove" at 704 467 size 80 30
+          Icon at 712 475 size 14 14
+      Row at 16 502 size 768 41
+        Text text="1999" at 16 503 size 80 40
+        Box at 96 503 size 608 40
+          Text text="angry yellow house" at 104 511 size 592 24
+        Box label="Remove" at 704 508 size 80 30
+          Icon at 712 516 size 14 14
+      Row at 16 543 size 768 41
+        Text text="2000" at 16 544 size 80 40
+        Box at 96 544 size 608 40
+          Text text="plain blue chair" at 104 552 size 592 24
+        Box label="Remove" at 704 549 size 80 30
+          Icon at 712 557 size 14 14
+> scroll #tbody -100000
+> click #clear
+> tree
+Scroll at 0 0 size 800 600
+  Column at 0 0 size 800 178
+    Text text="Rows" at 16 16 size 768 34
+    Flow at 16 66 size 768 80
+      Box id="run" at 16 66 size 145.3 36
+        Text text="Create 1,000 rows" at 28 74 size 121.3 20
+      Box id="runlots" at 169.3 66 size 154 36
+        Text text="Create 10,000 rows" at 181.3 74 size 130 20
+      Box id="add" at 331.3 66 size 153.3 36
+        Text text="Append 1,000 rows" at 343.3 74 size 129.3 20
+      Box id="update" at 492.6 66 size 174.5 36
+        Text text="Update every 10th row" at 504.6 74 size 150.5 20
+      Box id="clear" at 675.2 66 size 59.5 36 focused
+        Text text="Clear" at 687.2 74 size 35.5 20
+      Box id="swaprows" at 16 110 size 97.5 36
+        Text text="Swap rows" at 28 118 size 73.5 20
+    Column id="tbody" at 16 162 size 768 0

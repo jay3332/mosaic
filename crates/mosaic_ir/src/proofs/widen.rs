@@ -107,18 +107,27 @@ impl Widen<'_> {
             let is_same = |s: &&super::join::Shared| (s.to, s.is_above) == (to, is_above);
             m.shared.iter().find(is_same)?.both()
         };
-        self.bounds(before, m.range(), Some(j), find)
+        let new = Bounds {
+            not: m.not,
+            ..Bounds::within(m.range().0, m.range().1)
+        };
+        self.bounds(before, &new, Some(j), find)
     }
 
-    /// What is left of `old`, when a round ends between `lo` and `hi` with the differences that `find` gives.
+    /// What is left of `old`, when a round ends within `new` and with the differences that `find` gives.
     fn bounds(
         &mut self,
         old: &Bounds,
-        (lo, hi): (i128, i128),
+        new: &Bounds,
         at: Option<usize>,
         find: impl Fn(Sym, bool) -> Option<i128>,
     ) -> Bounds {
-        let mut out = Bounds::within(old.lo, old.hi);
+        let (lo, hi) = (new.lo, new.hi);
+        let mut out = Bounds {
+            not: old.not.filter(|not| new.excludes(*not)),
+            ..Bounds::within(old.lo, old.hi)
+        };
+        self.is_stable &= out.not == old.not;
         if lo < old.lo {
             self.is_stable = false;
             out.lo = jump_down(lo, self.round);
@@ -244,7 +253,7 @@ impl Widen<'_> {
             let edges = if is_above { &new.above } else { &new.below };
             edges.get(to).map(i128::from)
         };
-        Rc::new(self.bounds(old, (new.lo, new.hi), None, find))
+        Rc::new(self.bounds(old, new, None, find))
     }
 }
 

@@ -20,6 +20,7 @@ mod decide;
 mod demand;
 mod domain;
 mod fits;
+mod floats;
 mod graph;
 mod normal;
 mod op;
@@ -36,7 +37,7 @@ mod value;
 mod values;
 mod versus;
 
-use mosaic_ir::{KernelId, Verify};
+use mosaic_ir::{FuncId, KernelId, Verify};
 
 pub use answer::{Difference, How, KernelAnswer, Outcome, Ran};
 pub use fits::Fit;
@@ -62,12 +63,7 @@ impl Prover<'_> {
 
     /// Whether two functions with the same parameters do the same: give the same value, or both stop. `Lanes<T>` in one stands for `T` in the
     /// other.
-    pub fn matches(
-        &self,
-        reference: mosaic_ir::FuncId,
-        other: mosaic_ir::FuncId,
-        verify: Verify,
-    ) -> Outcome {
+    pub fn matches(&self, reference: FuncId, other: FuncId, verify: Verify) -> Outcome {
         let question = decide::Question {
             program: self.program,
             funcs: [reference, other],
@@ -80,70 +76,36 @@ impl Prover<'_> {
         }
     }
 
-    fn by_arithmetic(&self, [reference, other]: [mosaic_ir::FuncId; 2]) -> Outcome {
+    fn by_arithmetic(&self, funcs: [FuncId; 2]) -> Outcome {
+        let because = |why| Reason {
+            span: self.program.funcs[funcs[1]].span,
+            why,
+        };
+        // Numbers are exact there.
+        if floats::has_floats(self.program, funcs) {
+            return Outcome::Unknown(vec![because(Why::Loose("a float".into()))]);
+        }
+        let mut is_proved = true;
         let mut reasons = Vec::new();
         // One direction says nothing about inputs for which only the first one stops.
+        let [reference, other] = funcs;
         for (a, b) in [(reference, other), (other, reference)] {
             match self.same(a, b) {
-                Verdict::Proved(_) => {}
+                Verdict::Proved(_) => continue,
                 Verdict::Unknown(more) => reasons.extend(more),
-                Verdict::Refuted(_) => reasons.push(Reason {
-                    span: self.program.funcs[other].span,
-                    why: Why::TooHard,
-                }),
+                Verdict::Refuted(_) => reasons.push(because(Why::TooHard)),
             }
+            is_proved = false;
         }
-        if reasons.is_empty() && !has_floats(self.program, reference) {
+        if is_proved {
             return Outcome::Proved {
                 inputs: None,
                 how: How::Arithmetic,
             };
         }
         if reasons.is_empty() {
-            // Numbers are exact there: -0 is 0, and there is no NaN.
-            reasons.push(Reason {
-                span: self.program.funcs[other].span,
-                why: Why::Loose("a float".into()),
-            });
+            reasons.push(because(Why::TooHard));
         }
         Outcome::Unknown(reasons)
     }
-}
-
-/// Whether a function takes or gives a float.
-fn has_floats(program: &mosaic_ir::Program, func: mosaic_ir::FuncId) -> bool {
-    fn inside(
-        program: &mosaic_ir::Program,
-        ty: mosaic_ir::TyId,
-        seen: &mut Vec<mosaic_ir::TyId>,
-    ) -> bool {
-        use mosaic_ir::{Dim, Ty};
-        if seen.contains(&ty) {
-            return false;
-        }
-        seen.push(ty);
-        let parts: Vec<mosaic_ir::TyId> = match program.types.get(ty) {
-            Ty::Float | Ty::Float32 => return true,
-            Ty::Dim(dim) => return *dim != Dim::Bytes,
-            Ty::Optional(t) | Ty::List(t) | Ty::Set(t) => vec![*t],
-            Ty::Map(k, v) => vec![*k, *v],
-            Ty::Tuple(ts) => ts.clone(),
-            Ty::Struct(id, _) => program.structs[*id].fields.iter().map(|f| f.ty).collect(),
-            Ty::Enum(id, _) => {
-                let parts = program.enums[*id].cases.iter().flat_map(|c| &c.payload);
-                parts.map(|(_, ty)| *ty).collect()
-            }
-            Ty::Refined(id) => vec![program.refined[*id].base],
-            _ => return false,
-        };
-        parts.into_iter().any(|ty| inside(program, ty, seen))
-    }
-    let func = &program.funcs[func];
-    let params = func
-        .locals
-        .raw
-        .iter()
-        .take((func.captures + func.params) as usize);
-    let mut types = params.map(|p| p.ty).chain([func.ret]);
-    types.any(|ty| inside(program, ty, &mut Vec::new()))
 }

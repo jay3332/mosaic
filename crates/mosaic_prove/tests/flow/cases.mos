@@ -28,6 +28,8 @@ component Toggle {
     // The window can get another size, and then nothing happens here.
     assert forall t in self.transitions { t.from.is_on != t.to.is_on }  // unknown
     assert forall t in self.transitions { t.to.presses > 1 }  // refuted
+    // The state now isn't the one that it is about.
+    assert forall s in self.states { s.presses == presses }  // unknown
     assert exists s in self.states { s.is_on }  // proved
     assert exists s in self.states { s.presses < 0 }  // refuted
     assert exists t in self.transitions { t.from.is_on && !t.to.is_on }  // proved
@@ -105,7 +107,9 @@ component Saver {
     assert forall t in self.transitions where t.from is busy { !(t.to is idle) }  // proved
     assert forall t in self.transitions where t.event == "result" { t.from is busy }  // proved
     assert forall t in self.transitions where t.event == "result" { t.to is done }  // refuted
-    assert forall t in self.transitions where t.event == "change" { !(t.from is busy) }  // proved
+    // The window can change as well.
+    assert forall t in self.transitions where t.event == "change" { !(t.from is busy) }  // unknown
+    assert forall t in self.transitions where t.from is busy { t.from.text == t.to.text }  // proved
     assert forall s in self.states { s is busy || s.handles(change) }  // proved
     assert forall s in self.states { s.handles(click) }  // refuted
   }
@@ -181,7 +185,7 @@ component Doubled {
 component Loaded {
   consume api
   state id = 1
-  async func load(id: int) -> string? => await api.load(id)
+  async func load(id: int) -> string? = await api.load(id)
   async computed item = load(id)
   Column {
     match item {
@@ -234,8 +238,8 @@ component Pages {
   }
   spec {
     assert no_dead_ends(self)  // proved
-    assert page in 1..=3  // proved
-    assert page in 1..=2  // refuted
+    assert page in 1..3  // proved
+    assert page in 1..2  // refuted
   }
 }
 

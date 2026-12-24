@@ -6,8 +6,13 @@ use mosaic_check::{Project, check};
 use mosaic_ir::mono::mono;
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::style::{Layer, Styles};
-use mosaic_ir::{BlockId, CompId, CompUse, ExprKind, Optimize, Program, View};
+use mosaic_ir::{BlockId, CompId, CompUse, ExprKind, Optimize, Program, ThemeId, View};
 use mosaic_js::css::{Css, Meaning, Options, Sheet, ViewId};
+
+use super::browser;
+use super::program::Made;
+use super::shown::Views;
+use super::trees::Rng;
 
 /// A program as backends get it.
 pub fn program(source: &str) -> Program {
@@ -173,18 +178,48 @@ impl<'p> Walk<'p> {
     }
 }
 
+/// The style sheets of all examples and of random programs. A browser understands every word of them, and they are the same each time.
 #[test]
-fn examples() {
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
-    let folder = std::env::var("MOSAIC_EXAMPLES").unwrap_or(folder.into());
-    let mut paths: Vec<_> = std::fs::read_dir(folder).expect("examples").map(|e| e.expect("a file").path()).collect();
+fn every_style_sheet_is_right() {
+    let folder = browser::folder("css_valid");
+    let put = |name: &str, write: &dyn Fn(bool) -> String| {
+        for is_readable in [true, false] {
+            let text = write(is_readable);
+            assert_eq!(text, write(is_readable), "the style sheet of {name} isn't always the same");
+            let name = format!("{name}-{is_readable}.css");
+            std::fs::write(folder.join(name), text).expect("a file");
+        }
+    };
+    let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
+    let mut paths: Vec<_> =
+        std::fs::read_dir(examples).expect("examples").map(|e| e.expect("a file").path()).collect();
     paths.sort();
     for path in paths.iter().filter(|path| path.extension().is_some_and(|e| e == "mos")) {
-        let source = std::fs::read_to_string(path).expect("source");
-        let Ok(program) = std::panic::catch_unwind(|| program(&source)) else { continue };
-        let start = std::time::Instant::now();
-        let sheet = sheet(&program, Options { is_readable: std::env::var("READ").is_ok(), ..Options::default() });
-        println!("{path:?}: {} views, {} bytes, {:?}", sheet.views.len(), sheet.text.len(), start.elapsed());
-        std::fs::write(std::env::temp_dir().join(path.file_name().unwrap()).with_extension("css"), &sheet.text).unwrap();
+        let program = program(&std::fs::read_to_string(path).expect("source"));
+        put(&path.file_stem().expect("a name").to_string_lossy(), &|is_readable| {
+            let options = Options { is_readable, ..Options::default() };
+            sheet(&program, options).text
+        });
     }
+    for seed in 0..60 {
+        let made = Made::new(&mut Rng(seed));
+        put(&seed.to_string(), &|is_readable| {
+            let options = Options {
+                is_readable,
+                can_mirror: seed % 2 == 0,
+                sets_dark: seed % 3 == 0,
+                can_claim: seed % 5 == 0,
+                themes: if made.nights.is_empty() { Vec::new() } else { vec![ThemeId(2)] },
+                ..Options::default()
+            };
+            let mut css = Css::new(&made.program, options);
+            let root = Views::new(&made).component(&mut css, made.main);
+            css.put_in_window(root);
+            css.finish().text
+        });
+    }
+    if browser::is_there() {
+        print!("{}", browser::run(&folder, "valid.js"));
+    }
+    let _ = std::fs::remove_dir_all(&folder);
 }

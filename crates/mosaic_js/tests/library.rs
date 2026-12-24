@@ -20,18 +20,17 @@ use mosaic_js::js::tree::Expr as E;
 
 use common::values::Writer;
 
-/// Compiles a project, which must have no mistakes.
-fn compile(project: &Project) -> Program {
+/// Compiles a project, or says what is wrong with it.
+fn compile(project: &Project) -> Result<Program, String> {
     let checked = mosaic_check::check(project);
     if let Some(found) = checked.diagnostics.iter().find(|_| !checked.is_ok()) {
-        let shown = mosaic_base::render::text(project.sources(), found, false);
-        panic!("{shown}");
+        return Err(mosaic_base::render::text(project.sources(), found, false));
     }
     let options = MonoOptions {
         keep_all: true,
         ..Default::default()
     };
-    mono_with(checked.program, &options).expect("a program that ends")
+    mono_with(checked.program, &options).map_err(|e| format!("{e:?}"))
 }
 
 /// Tests made into functions, for code that needs no window.
@@ -53,11 +52,15 @@ fn functions_of_tests(source: &str) -> String {
 }
 
 /// Functions that make something as big as an argument says.
-const MAKES_BIG: &[&str] = &["repeated", "pad_start", "pad_end", "filled", "range", "table"];
+const MAKES_BIG: &[&str] = &["repeated", "pad_start", "pad_end", "padded", "filled", "range", "table"];
 
 /// Compares all functions of a program that can be called with constants.
 fn check(name: &str, project: &Project) {
-    let original = compile(project);
+    let original = compile(project).unwrap_or_else(|e| panic!("{e}"));
+    compare(name, &original);
+}
+
+fn compare(name: &str, original: &Program) {
     for is_dev in [true, false] {
         let options = if is_dev {
             Options::dev(Default::default())
@@ -77,10 +80,15 @@ fn check(name: &str, project: &Project) {
         for id in program.funcs.indices().collect::<Vec<_>>() {
             let f = &program.funcs[id];
             let params: Vec<_> = f.locals.iter().take(f.params as usize).map(|l| l.ty).collect();
-            let is_there = !matches!(f.body, FuncBody::Missing);
+            // Those that aren't pure belong to services.
+            let is_there = match &f.body {
+                FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
+                FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
+                FuncBody::Extern(..) | FuncBody::None => false,
+            };
             let is_plain = is_there && !f.is_async && f.owner.is_none() && f.captures == 0;
-            let mut types = params.iter().chain([&f.ret]);
-            if !is_plain || !types.all(|ty| is_data(&program, *ty)) {
+            let has_data = params.iter().chain([&f.ret]).all(|ty| is_data(&program, *ty));
+            if !is_plain || !has_data {
                 continue;
             }
             functions += 1;
@@ -102,7 +110,7 @@ fn check(name: &str, project: &Project) {
         let program = Rc::new(program);
         let folder = common::folder(&format!("library_{name}_{mode}"));
         let limits = mosaic_interp::Options {
-            step_limit: Some(20_000_000),
+            step_limit: Some(2_000_000),
             ..Default::default()
         };
         let mut runtime = Runtime::new(Rc::clone(&program), Box::new(Memory::default()), limits);
@@ -152,7 +160,9 @@ fn check(name: &str, project: &Project) {
                     && match (&found.end, wanted) {
                         (End::Stop(message, at), End::Stop(code, wanted)) => {
                             stops += 1;
-                            at == wanted && message.split(':').next() == Some(code)
+                            // Functions that the checker makes have no place, and how many calls fit is up to the machine.
+                            let has_place = *wanted != Some(Span::default()) && code != "program.too_deep";
+                            (!has_place || at == wanted) && message.split(':').next() == Some(code)
                         }
                         (a, b) => {
                             values += 1;
@@ -237,4 +247,23 @@ fn json() {
 fn generic() {
     let source = include_str!("programs/library.mos");
     check("generic", &Project::single("library.mos", source));
+}
+
+#[test]
+fn examples() {
+    let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples");
+    let mut files: Vec<_> = (std::fs::read_dir(folder).expect("the examples"))
+        .map(|entry| entry.expect("a file").path())
+        .filter(|path| path.extension().is_some_and(|e| e == "mos"))
+        .collect();
+    files.sort();
+    for path in files {
+        let name = path.file_stem().expect("a name").to_string_lossy();
+        let source = std::fs::read_to_string(&path).expect("a text");
+        match compile(&Project::single(&format!("{name}.mos"), source)) {
+            Ok(program) => compare(&name, &program),
+            // Checking the examples is the work of other tests.
+            Err(e) => println!("{name}: left out, {}", e.lines().next().unwrap_or("")),
+        }
+    }
 }

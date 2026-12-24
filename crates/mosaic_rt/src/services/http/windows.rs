@@ -55,7 +55,12 @@ fn wide(text: &str) -> Vec<u16> {
 fn set_option(handle: &Handle, option: u32, value: u32) {
     // SAFETY: the option has the type of a number. One that this Windows doesn't know has no effect.
     unsafe {
-        WinHttpSetOption(handle.0, option, (&raw const value).cast(), size_of::<u32>() as u32);
+        WinHttpSetOption(
+            handle.0,
+            option,
+            (&raw const value).cast(),
+            size_of::<u32>() as u32,
+        );
     }
 }
 
@@ -67,6 +72,8 @@ fn limit(handle: &Handle, start: Instant, timeout: f64) -> Result<(), HttpProble
     }
     // 0 is no limit.
     let ms = left.clamp(1.0, f64::from(i32::MAX)) as i32;
+    // The time until the answer begins has a limit of its own, which is usually 90 s.
+    set_option(handle, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, ms as u32);
     // SAFETY: the handle is open.
     check(unsafe { WinHttpSetTimeouts(handle.0, ms, ms, ms, ms) })
 }
@@ -141,11 +148,20 @@ pub(super) fn send(call: &Call, dropped: &Dropped) -> Result<Reply, HttpProblem>
             if is_secure { WINHTTP_FLAG_SECURE } else { 0 },
         ))?;
         // Cookies would be shared by all requests of the program, which others don't do either.
-        set_option(&request, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES);
+        set_option(
+            &request,
+            WINHTTP_OPTION_DISABLE_FEATURE,
+            WINHTTP_DISABLE_COOKIES,
+        );
         for (name, value) in &call.headers {
             let line = wide(&format!("{name}: {value}"));
             let how = WINHTTP_ADDREQ_FLAG_ADD;
-            check(WinHttpAddRequestHeaders(request.0, line.as_ptr(), u32::MAX, how))?;
+            check(WinHttpAddRequestHeaders(
+                request.0,
+                line.as_ptr(),
+                u32::MAX,
+                how,
+            ))?;
         }
         let length = u32::try_from(call.body.len())
             .map_err(|_| HttpProblem::Failed("The body is too large".to_owned()))?;

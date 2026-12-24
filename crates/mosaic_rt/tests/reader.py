@@ -1,4 +1,4 @@
-"""Starts a program and prints what a screen reader finds in it, then presses its first button, and prints it again.
+"""Starts a program and prints what a screen reader finds in it, then presses the first button that can be pressed, and prints it again.
 
     python3 reader.py folder ./program      `folder` is an empty one, for the message bus
 
@@ -52,10 +52,12 @@ def walk(node, depth=0):
 def tree(app):
     lines = []
     for depth, node in walk(app):
-        text = f"{'  ' * depth}{node.get_role_name()} {node.get_name() or ''}".rstrip()
+        # Newer versions call a "push button" a "button".
+        role = node.get_role_name().removeprefix("push ")
+        text = f"{'  ' * depth}{role} {node.get_name() or ''}".rstrip()
         states = node.get_state_set()
-        if states.contains(Atspi.StateType.CHECKED):
-            text += " (checked)"
+        if not states.contains(Atspi.StateType.ENABLED):
+            text += " (disabled)"
         lines.append(text)
     return "\n".join(lines)
 
@@ -69,7 +71,7 @@ def until(what, find):
         except GLib.Error:
             pass  # Something that is gone.
         time.sleep(0.05)
-    sys.exit(f"waited too long: {what} {[a and (a.get_name(), a.get_process_id(), a.get_child_count()) for a in [Atspi.get_desktop(0).get_child_at_index(i) for i in range(Atspi.get_desktop(0).get_child_count())]]}")
+    sys.exit(f"waited too long: {what}")
 
 
 try:
@@ -85,13 +87,14 @@ try:
 
     def button():
         nodes = [node for _, node in walk(app) if node.get_role_name() in ("push button", "button")]
-        return nodes and nodes[0]
+        enabled = [node for node in nodes if node.get_action_iface()]
+        return enabled and enabled[0]
 
     app = until("the program", ours)
-    first = until("a button", button)
+    until("a button", button)
     before = tree(app)
     print(before)
-    first.get_action_iface().do_action(0)
+    button().get_action_iface().do_action(0)
     print("---")
     until("a change", lambda: tree(app) != before)
     print(tree(app))

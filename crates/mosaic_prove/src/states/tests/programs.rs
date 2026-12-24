@@ -23,7 +23,7 @@ component Loader {
   consume api
   state page = 1
   state seen = 0
-  async func load(page: int) -> string? => await api.get(page)
+  async func load(page: int) -> string? = await api.get(page)
   async computed item = load(page)
   watch item { seen = if seen < 2 { seen + 1 } else { seen } }
   Column {
@@ -31,7 +31,7 @@ component Loader {
       case loading => "Loading"
       case failed(e) => "It didn't work"
       case ready(found) {
-        if let text = found { Text(text) } else { Button(on click => reload(item)) { "Again" } }
+        if let text = found { Text(text) } else { Button(on click => item.reload()) { "Again" } }
       }
     }
     Button(on click => page = if page < 3 { page + 1 } else { 1 }) { "Next" }
@@ -116,11 +116,11 @@ component Both {
     is_busy = true
     if await api.ask() {
       let (a, b) = await (get(1), get(2))
-      sum = some(a)
+      sum = a
     }
     is_busy = false
   }
-  async func get(id: int) -> int => await api.get(id)
+  async func get(id: int) -> int = await api.get(id)
   Column {
     if let known = sum { Text("$known") }
     Button(disabled: is_busy, on click => load()) { "Load" }
@@ -159,12 +159,12 @@ component Form {
 /// Items that come and go.
 const OPTIONS: &str = r#"
 component Options {
-  state items: [int] = [1, 2]
+  state items: List<int> = [1, 2]
   state chosen: int? = none
-  func add() { if items.count < 3 { items.append(items.count + 10) } }
+  func add() { if items.count < 3 { items.push(items.count + 10) } }
   Column {
     for item in items {
-      Button(on click => chosen = some(item)) { Text("$item") }
+      Button(on click => chosen = item) { Text("$item") }
     }
     Button(on click => add()) { "Add" }
     Button(on click { items = []; chosen = none }) { "Clear" }

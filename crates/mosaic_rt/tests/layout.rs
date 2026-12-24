@@ -36,9 +36,25 @@ fn structs_are_the_same_in_c() {
     let mut c = String::from("#include <stddef.h>\n#include \"mosaic/program.h\"\n");
     let out = &mut c;
     same!(out, abi::Text, "mos_text", owners, bytes, chars);
-    same!(out, abi::List<f64>, "struct mos_children_data", owners = "head.owners", count = "head.count", room = "head.room");
-    same!(out, abi::Map<abi::DictEntry>, "struct mos_dict_data",
-        owners = "head.owners", count = "head.count", used = "head.used", room = "head.room", mask = "head.mask", at);
+    same!(
+        out,
+        abi::List<f64>,
+        "struct mos_children_data",
+        owners = "head.owners",
+        count = "head.count",
+        room = "head.room"
+    );
+    same!(
+        out,
+        abi::Map<abi::DictEntry>,
+        "struct mos_dict_data",
+        owners = "head.owners",
+        count = "head.count",
+        used = "head.used",
+        room = "head.room",
+        mask = "head.mask",
+        at
+    );
     same!(out, abi::DictEntry, "mos_dict_entry", hash, key, value);
     same!(out, abi::Type, "mos_type", size, keep, drop);
     same!(out, abi::OptF64, "mos_opt_f64", value, has);
@@ -46,7 +62,18 @@ fn structs_are_the_same_in_c() {
     same!(out, abi::Size, "mos_size", width, height);
     same!(out, abi::Rect, "mos_rect", x, y, width, height);
     same!(out, abi::Extent, "mos_extent", tag, value);
-    same!(out, abi::Font, "mos_font", family, size, line, weight, tracking, italic, tabular);
+    same!(
+        out,
+        abi::Font,
+        "mos_font",
+        family,
+        size,
+        line,
+        weight,
+        tracking,
+        italic,
+        tabular
+    );
     same!(out, abi::Stop, "mos_stop_at", color, at);
     same!(out, abi::Paint, "mos_paint", tag, value = "as");
     same!(out, abi::Paint, "mos_paint", value = "as.solid");
@@ -63,50 +90,216 @@ fn structs_are_the_same_in_c() {
         ("as.layers", 0),
         ("as.picture", 0),
     ] {
-        number(out, &format!("offsetof(mos_paint, {path})"), (base + at) as u32);
+        number(
+            out,
+            &format!("offsetof(mos_paint, {path})"),
+            (base + at) as u32,
+        );
     }
-    same!(out, abi::ShadowLayer, "mos_shadow_layer", x, y, blur, spread, color, inset);
+    same!(
+        out,
+        abi::ShadowLayer,
+        "mos_shadow_layer",
+        x,
+        y,
+        blur,
+        spread,
+        color,
+        inset
+    );
     same!(out, abi::Shadow, "mos_shadow", layers);
     same!(out, abi::Motion, "mos_motion", tag, parts = "as");
-    same!(out, abi::Transition, "mos_transition",
-        opacity, offset_x, offset_y, scale, rotate, collapse, motion, delay, repeats, with_parent);
+    same!(
+        out,
+        abi::Transition,
+        "mos_transition",
+        opacity,
+        offset_x,
+        offset_y,
+        scale,
+        rotate,
+        collapse,
+        motion,
+        delay,
+        repeats,
+        with_parent
+    );
     same!(out, abi::Tracks, "mos_tracks", tag, value = "as");
     same!(out, abi::Icon, "mos_icon", name, size, path, stroke);
-    same!(out, abi::Modifiers, "mos_modifiers", shift, control, alt, meta);
-    same!(out, abi::Pointer, "mos_pointer",
-        position, window_position, view_size, kind, button, pressure, modifiers, id, clicks);
-    same!(out, abi::Drag, "mos_drag", phase, start, position, offset, delta, velocity, size);
+    same!(
+        out,
+        abi::Modifiers,
+        "mos_modifiers",
+        shift,
+        control,
+        alt,
+        meta
+    );
+    same!(
+        out,
+        abi::Pointer,
+        "mos_pointer",
+        position,
+        window_position,
+        view_size,
+        kind,
+        button,
+        pressure,
+        modifiers,
+        id,
+        clicks
+    );
+    same!(
+        out,
+        abi::Drag,
+        "mos_drag",
+        phase,
+        start,
+        position,
+        offset,
+        delta,
+        velocity,
+        size
+    );
     same!(out, abi::Wheel, "mos_wheel", delta, modifiers);
-    same!(out, abi::Key, "mos_key", named, text, modifiers, repeated, command);
-    same!(out, abi::ScrollPosition, "mos_scroll_position", offset, viewport, content);
-    same!(out, abi::DropItem, "mos_drop_item", tag, text = "as.file.name", data = "as.file.data");
+    same!(
+        out,
+        abi::Key,
+        "mos_key",
+        named,
+        text,
+        modifiers,
+        repeated,
+        command
+    );
+    same!(
+        out,
+        abi::ScrollPosition,
+        "mos_scroll_position",
+        offset,
+        viewport,
+        content
+    );
+    same!(
+        out,
+        abi::DropItem,
+        "mos_drop_item",
+        tag,
+        text = "as.file.name",
+        data = "as.file.data"
+    );
     same!(out, abi::DropItem, "mos_drop_item", text = "as.text");
     same!(out, abi::Prop, "mos_prop", prop, from, tag, bits = "as");
     same!(out, abi::Cond, "mos_cond", what, which, from, below);
     same!(out, abi::Rule, "mos_rule", cond, props, count);
-    same!(out, abi::Style, "mos_style", props, rules, prop_count, rule_count, slot_count, id);
+    same!(
+        out,
+        abi::Style,
+        "mos_style",
+        props,
+        rules,
+        prop_count,
+        rule_count,
+        slot_count,
+        id
+    );
     same!(out, abi::Handler, "mos_handler", event, call);
     same!(out, abi::PathCommand, "mos_path_command", tag, points);
     same!(out, abi::Stroke, "mos_stroke", width, color, cap, dash);
-    same!(out, abi::Request, "mos_request", url, method, headers, body, timeout);
+    same!(
+        out,
+        abi::Request,
+        "mos_request",
+        url,
+        method,
+        headers,
+        body,
+        timeout
+    );
     same!(out, abi::Response, "mos_response", status, headers, body);
     same!(out, abi::HttpError, "mos_http_error", tag, value = "as");
-    same!(out, abi::Status, "struct { int32_t code; mos_str body; }", code);
+    same!(
+        out,
+        abi::Status,
+        "struct { int32_t code; mos_str body; }",
+        code
+    );
     same!(out, abi::HttpResult, "mos_http_result", tag, value = "as");
     same!(out, abi::FileError, "mos_file_error", tag, failed);
-    same!(out, abi::FileResult<abi::Text>, "mos_file_text", tag, value = "as");
-    same!(out, abi::FileResult<abi::List<u8>>, "mos_file_bytes", tag, value = "as");
-    same!(out, abi::FileResult<abi::List<abi::TextRef>>, "mos_file_names", tag, value = "as");
+    same!(
+        out,
+        abi::FileResult<abi::Text>,
+        "mos_file_text",
+        tag,
+        value = "as"
+    );
+    same!(
+        out,
+        abi::FileResult<abi::List<u8>>,
+        "mos_file_bytes",
+        tag,
+        value = "as"
+    );
+    same!(
+        out,
+        abi::FileResult<abi::List<abi::TextRef>>,
+        "mos_file_names",
+        tag,
+        value = "as"
+    );
     same!(out, abi::FileDone, "mos_file_done", tag, error = "as.error");
     same!(out, abi::Theme, "mos_theme", name, dark, tokens);
-    same!(out, abi::Window, "mos_window",
-        name, open, title, width, height, min_width, min_height, max_width, max_height);
-    same!(out, abi::App, "mos_app",
-        interface, id, name, title, version, files, constants, themes, windows, constant_count, theme_count,
-        token_count, window_count, light_theme, dark_theme, terminal_theme, fidelity, optimize, renderer,
-        enter_motion, exit_motion);
-    same!(out, abi::Surroundings, "mos_surroundings",
-        window_width, window_height, dark, reduced_motion, right_to_left, theme);
+    same!(
+        out,
+        abi::Window,
+        "mos_window",
+        name,
+        open,
+        title,
+        width,
+        height,
+        min_width,
+        min_height,
+        max_width,
+        max_height
+    );
+    same!(
+        out,
+        abi::App,
+        "mos_app",
+        interface,
+        id,
+        name,
+        title,
+        version,
+        files,
+        constants,
+        themes,
+        windows,
+        constant_count,
+        theme_count,
+        token_count,
+        window_count,
+        light_theme,
+        dark_theme,
+        terminal_theme,
+        fidelity,
+        optimize,
+        renderer,
+        enter_motion,
+        exit_motion
+    );
+    same!(
+        out,
+        abi::Surroundings,
+        "mos_surroundings",
+        window_width,
+        window_height,
+        dark,
+        reduced_motion,
+        right_to_left,
+        theme
+    );
     numbers(out);
 
     let folder = common::folder();
@@ -118,7 +311,11 @@ fn structs_are_the_same_in_c() {
         .arg(&source)
         .output()
         .expect("the compiler runs");
-    assert!(built.status.success(), "{}", String::from_utf8_lossy(&built.stderr));
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
 }
 
 /// What the scene counts the same way as the header.
@@ -152,4 +349,25 @@ fn numbers(out: &mut String) {
     number(out, "MOS_LARGE", abi::LARGE.into());
     number(out, "MOS_TOKEN", abi::TOKEN.into());
     number(out, "MOS_SLOT", abi::SLOT.into());
+}
+
+/// The page calls what the program has, and the linker keeps it.
+#[test]
+fn the_page_knows_the_program() {
+    let read = |path: &str| {
+        let path = std::path::Path::new(common::CRATE).join(path);
+        std::fs::read_to_string(path).expect("it is a part of this crate")
+    };
+    let names = |text: &str, start: &str| -> std::collections::BTreeSet<String> {
+        let found = text.split(start).skip(1);
+        let name = |rest: &str| {
+            let end = rest.find(|c: char| !c.is_ascii_lowercase() && c != '_');
+            rest[..end.unwrap_or(rest.len())].to_owned()
+        };
+        found.map(name).collect()
+    };
+    let there = names(&read("src/front/web.rs"), "extern \"C\" fn mos_page_");
+    assert!(there.len() > 15);
+    assert_eq!(there, names(&read("web/link.txt"), "--export=mos_page_"));
+    assert_eq!(there, names(&read("web/mosaic.js"), "wasm.mos_page_"));
 }

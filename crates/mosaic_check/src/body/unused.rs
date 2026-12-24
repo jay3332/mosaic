@@ -1,0 +1,95 @@
+//! Statements that are only a value, which nothing uses.
+
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+use mosaic_ir::{Expr, Ty, TyId, TypeTable};
+use mosaic_syntax::ast;
+
+use super::Body;
+use crate::effects::{EffectKind, PendingUnused};
+
+impl<'a> Body<'_, 'a> {
+    /// Warns about a value that nothing uses, unless making it did something.
+    pub(super) fn must_be_used(&mut self, e: &'a ast::Expr, value: &Expr, mark: usize) {
+        if matches!(
+            value.ty,
+            TypeTable::VOID | TypeTable::NEVER | TypeTable::ERROR
+        ) || super::proof::has_errors(value)
+        {
+            return;
+        }
+        let mut calls = Vec::new();
+        for effect in &self.frame().effects[mark..] {
+            match effect.kind {
+                EffectKind::Call(func) | EffectKind::Closure(func) => calls.push(func),
+                EffectKind::Read(_) => {}
+                _ => return,
+            }
+        }
+        let is_func = matches!(self.c.kind(value.ty), Ty::Func { .. });
+        let mut diagnostic = Diagnostic::warning(
+            "statement.unused",
+            e.span,
+            match &e.kind {
+                ast::ExprKind::Lambda(_) => "this makes a function, and nothing calls it",
+                _ if is_func => "this names a function, and doesn't call it",
+                _ => "nothing uses this value, and making it does nothing else",
+            },
+        );
+        diagnostic = match &e.kind {
+            ast::ExprKind::Binary(ast::BinaryOp::Eq, a, b) => {
+                let between = Span::new(e.span.file, a.span.end, b.span.start);
+                let at = self.c.text(between).find("==").map_or(0, |at| at as u32);
+                let sign = Span::new(e.span.file, between.start + at, between.start + at + 2);
+                diagnostic.fix(FixStatus::Likely, "assign the value with `=`", sign, "=")
+            }
+            ast::ExprKind::Lambda(lambda) if lambda.params.is_empty() => {
+                let before = Span::new(e.span.file, e.span.start, lambda.body.span.start);
+                let title = "do it here, without a function";
+                diagnostic.fix(FixStatus::Likely, title, before, "")
+            }
+            ast::ExprKind::Lambda(_) => diagnostic,
+            _ => match self.c.kind(value.ty) {
+                Ty::Func { params, .. } => {
+                    let params = params.clone();
+                    self.call_it(diagnostic, e.span, &params)
+                }
+                _ => diagnostic,
+            },
+        };
+        if calls.is_empty() {
+            self.report(diagnostic);
+        } else {
+            self.c
+                .pending_unused
+                .push(PendingUnused { calls, diagnostic });
+        }
+    }
+
+    /// Adds a fix that calls a function, if its arguments are evident: what the event brings, in a handler.
+    fn call_it(&self, diagnostic: Diagnostic, func: Span, params: &[TyId]) -> Diagnostic {
+        let mut edits = Vec::new();
+        let mut args = String::new();
+        if !params.is_empty() {
+            let brings = self.frames.last().and_then(|f| f.handler.as_ref());
+            let Some(brings) = brings.filter(|b| b.types.starts_with(params)) else {
+                return diagnostic;
+            };
+            let Some(names) = brings.names.get(..params.len()) else {
+                return diagnostic;
+            };
+            let names: Vec<&str> = names.iter().map(|name| name.as_str()).collect();
+            args = names.join(", ");
+            if let Some(place) = brings.place {
+                edits.push(Edit {
+                    span: place,
+                    text: format!("({args})"),
+                });
+            }
+        }
+        edits.push(Edit {
+            span: func.at_end(),
+            text: format!("({args})"),
+        });
+        diagnostic.fix_edits(FixStatus::Likely, "call it", edits)
+    }
+}

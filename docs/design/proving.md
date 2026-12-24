@@ -32,7 +32,7 @@ Every item is either covered by a containment test or is a limit of this list, n
 - Numbers from outside are finite and at most 2¹⁰⁰ in size; windows are at most 16,384 px in each direction.
 - Lists and strings from outside have at most 2²⁴ items and characters. No window shows more, and a program that adds a few to such a count stays within `int`.
 - `px` are exact real numbers in code. `float` and `float32` are rounded after each operation, and a result that doesn't fit is *unknown*.
-- A font can make a text as wide as it wants within limits: a letter that is usual in texts of the program (Latin, Greek, Cyrillic, digits, punctuation) is at most 1.5 times as wide as its size, or 8 px if that is more. So `"99+"` at 12 px surely fits into 54 px, and a text from outside, which can have any letters and any number of them, has no limit. Equal texts in the same font have the same width, the least width is that of the longest word or less, and the baseline is within one size of the middle of the line. `tests/fonts.rs` asks the bundled fonts about the letters; a font that somebody brings along and that is wider than that is a limit of the model.
+- A font can make a text as wide as it wants within limits: a digit, a sign or a small letter of ASCII is at most as wide as its size, and any other letter that is usual in texts of the program (Latin, Greek, Cyrillic, `m`, `w`, `%`, `&`, `@`) 1.5 times, or 8 px if that is more. So `"99+"` at 12 px surely fits into 36 px, as does a number that is known to have at most three digits, and a text from outside, which can have any letters and any number of them, has no limit. Equal texts in the same font have the same width, the least width is that of the longest word or less, and the baseline is within one size of the middle of the line. `tests/fonts.rs` asks the bundled fonts about the letters; a font that somebody brings along and that is wider than that is a limit of the model.
 - What a component gets as `children` can be any views of any size. Their boxes are among `children` and `descendants`. What they are and what is inside of them belongs to whoever passes them in, so `texts`, `images` and `controls` don't have them.
 - Without an `app`, every theme of the program may be in use; with one, only its themes.
 
@@ -151,8 +151,8 @@ What the IR of these facts looks like: `s is p` is `SpecStateIs(s, cell, pattern
 refuted
   cents = 1
   then click button "Pay"
-  then payments.charge answers .error(.declined)
-  where s is {step: .failed(.declined)}
+  then payments.charge answers .error(.offline)
+  where s is {step: .failed(.offline)}
 ```
 
 Limits: 3 choices of what the component gets, 1,500 questions, 12 runs. Nothing changes the properties, contexts or service cells in such a run yet, nor answers foreign functions, so an assertion that is only wrong after that is *unknown*. If the graph has a way and no run is found, the answer says so.
@@ -198,7 +198,7 @@ The graph is evaluated on columns of 1,024 inputs, with numbers of 32 or 64 bits
 
 Operations on floats aren't taken apart in circuits. A result stands for any number, except that equal operands give equal results. So *proved* is right, and an example that uses this freedom fails its run and isn't shown.
 
-Functions with strings and lists can't be proved this way. For them the solver asks `Prover::same` in both directions, whose answer counts if no float is taken or given.
+Functions with strings and lists can't be proved this way. For them the solver asks `Prover::same` in both directions, whose answer counts if neither function has to do with floats, because numbers are exact there.
 
 ### Sampling
 
@@ -223,7 +223,7 @@ Texts are shown as an example string whose width in the theme's font is closest 
 `Checker` turns answers into diagnostics. A sentence says **what fails, then for which input**, and the labels in the source say **why**, with numbers that add up:
 
 ```text
-error[spec.refuted]: `Text` sticks out of its `Row` by 23px when `self` is 320px wide and `name` is 143px wide
+error[spec.refuted]: `Text` sticks out of its `Row` by 23px when `self.width` is 320px and `name` is 143px wide
 ```
 
 - Sizes are named with the property whose text has them, not with a variable of the solver. A text from outside is shown as a string that has about this width in a usual font, made of names, words and sentences, and the shortest that still fails.

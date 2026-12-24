@@ -1,0 +1,204 @@
+//! The rules: pieces of four squares fall into a well, and full rows go away. Nothing in here knows
+//! about time or the screen.
+
+export const columns = 10
+export const rows = 20
+
+const free: List<Shape?> = List.filled(columns, none)
+
+export enum Shape {
+  case i
+  case o
+  case t
+  case s
+  case z
+  case j
+  case l
+
+  /// The four squares in a field of `size` by `size`, before any turn.
+  computed squares: List<(int, int)> = match self {
+    case i => [(0, 1), (1, 1), (2, 1), (3, 1)]
+    case o => [(0, 0), (1, 0), (0, 1), (1, 1)]
+    case t => [(1, 0), (0, 1), (1, 1), (2, 1)]
+    case s => [(1, 0), (2, 0), (0, 1), (1, 1)]
+    case z => [(0, 0), (1, 0), (1, 1), (2, 1)]
+    case j => [(0, 0), (0, 1), (1, 1), (2, 1)]
+    case l => [(2, 0), (0, 1), (1, 1), (2, 1)]
+  }
+
+  computed size: int = match self {
+    case i => 4
+    case o => 2
+    case _ => 3
+  }
+}
+
+export struct Piece {
+  shape: Shape
+  x: int
+  y: int = 0
+  turns: int = 0
+
+  /// Where its squares are in the well.
+  computed squares: List<(int, int)> = shape.squares.map(square => {
+    var at = square
+    for _ in 0..<turns { at = (shape.size - 1 - at.1, at.0) }
+    return (x + at.0, y + at.1)
+  })
+
+  static func new(shape: Shape) -> Piece = Piece(shape: shape, x: (columns - shape.size) / 2)
+}
+
+export struct Game {
+  /// What lies in the well, row by row from the top. `none` is a free square.
+  well: List<List<Shape?>> = List.filled(rows, free)
+  piece: Piece
+  next: Shape
+  /// The piece put aside, and whether that was done with this one already.
+  held: Shape? = none
+  swapped: bool = false
+  /// Shapes that come after the next one. Each of the seven comes once before any comes again.
+  bag: List<Shape> = []
+  score: int = 0
+  cleared: int = 0
+  over: bool = false
+
+  computed level: int = cleared / 10 + 1
+  /// How long a piece stays in a row.
+  computed pace: Duration = 800ms * 0.8.pow(float(min(level, 15) - 1))
+  /// Where the piece would land.
+  computed ghost: Piece = run(() => {
+    var low = piece
+    while fits(low.with(y: low.y + 1)) { low.y += 1 }
+    return low
+  })
+
+  func fits(piece: Piece) -> bool = piece.squares.all(square => {
+    let (x, y) = square
+    return x >= 0 && x < columns && y < rows && (y < 0 || well[y][x] == none)
+  })
+
+  /// Moves sideways when there is room.
+  mutating func shift(by: int) {
+    let moved = piece.with(x: piece.x + by)
+    if !over && fits(moved) { piece = moved }
+  }
+
+  /// Turns to the right. Beside a wall, the piece makes room for itself.
+  mutating func turn() {
+    if over { return }
+    for step in [0, -1, 1, -2, 2] {
+      let turned = piece.with(turns: (piece.turns + 1) % 4, x: piece.x + step)
+      if fits(turned) {
+        piece = turned
+        return
+      }
+    }
+  }
+
+  /// One row down, or the piece stays where it is and the next one comes. `more` are seven shapes in
+  /// a new order, for when the bag is empty.
+  mutating func fall(more: List<Shape>) {
+    if over { return }
+    let lower = piece.with(y: piece.y + 1)
+    if fits(lower) { piece = lower } else { land(more) }
+  }
+
+  mutating func drop(more: List<Shape>) {
+    if over { return }
+    score += 2 * (ghost.y - piece.y)
+    piece = ghost
+    land(more)
+  }
+
+  mutating func hold(more: List<Shape>) {
+    if over || swapped { return }
+    let aside = piece.shape
+    if let shape = held { piece = Piece.new(shape) } else { bring(more) }
+    held = aside
+    swapped = true
+    over = !fits(piece)
+  }
+
+  mutating func land(more: List<Shape>) {
+    for (x, y) in piece.squares {
+      if y >= 0 { well[y][x] = piece.shape }
+    }
+    let rest = well.filter(row => row.any(square => square == none))
+    let full = rows - rest.count
+    well = List.filled(full, free).concat(rest)
+    score += [0, 100, 300, 500, 800][full] * level
+    cleared += full
+    swapped = false
+    bring(more)
+  }
+
+  mutating func bring(more: List<Shape>) {
+    piece = Piece.new(next)
+    if bag.is_empty { bag = more }
+    next = bag.pop() ?? .t
+    over = !fits(piece)
+  }
+}
+
+/// The seven shapes in a new order.
+export func shuffled() -> List<Shape> needs { random } {
+  var rest = Shape.cases
+  var out: List<Shape> = []
+  while !rest.is_empty { out.push(rest.remove(at: random.int(0, rest.count - 1))) }
+  return out
+}
+
+export func new_game() -> Game needs { random } {
+  var bag = shuffled()
+  let first = bag.pop() ?? .t
+  let next = bag.pop() ?? .o
+  return Game(piece: Piece.new(first), next: next, bag: bag)
+}
+
+const bag = [Shape.o, .t]
+
+test "a piece stops at the walls" {
+  var game = Game(piece: Piece.new(.o), next: .o)
+  for _ in 1..20 { game.shift(-1) }
+  expect game.piece.x == 0
+  for _ in 1..20 { game.shift(1) }
+  expect game.piece.x == columns - 2
+}
+
+test "four turns lead back" {
+  for shape in Shape.cases {
+    var game = Game(piece: Piece.new(shape).with(y: 5), next: .o)
+    let before = game.piece.squares
+    for _ in 1..4 { game.turn() }
+    expect game.piece.squares == before
+  }
+}
+
+test "a full row goes away and counts" {
+  var game = Game(piece: Piece.new(.o), next: .o)
+  for x in [0, 2, 4, 6, 8] {
+    game.piece = Piece(shape: .o, x: x)
+    game.drop(bag)
+  }
+  expect game.cleared == 2
+  expect game.well.all(row => row.all(square => square == none))
+  expect game.score == 300 + 5 * 2 * 18
+}
+
+test "the well can be full" {
+  var game = Game(piece: Piece.new(.o), next: .o)
+  for _ in 1..10 { game.drop([.o, .o]) }
+  expect game.over
+  let score = game.score
+  game.drop(bag)
+  expect game.score == score
+}
+
+test "a piece can be put aside once" {
+  var game = Game(piece: Piece.new(.i), next: .t)
+  game.hold(bag)
+  expect game.held == .i && game.piece.shape == .t
+  game.hold(bag)
+  expect game.held == .i && game.piece.shape == .t
+}

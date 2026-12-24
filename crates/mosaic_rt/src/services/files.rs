@@ -35,13 +35,13 @@ pub(crate) fn replace(path: &Path, bytes: &[u8]) -> io::Result<()> {
             // Where that isn't allowed, a file with the usual ones is better than none.
             let _ = file.set_permissions(old.permissions());
         }
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&new, path)
+        file.sync_all()
     };
-    write().inspect_err(|_| {
-        let _ = fs::remove_file(&new);
-    })
+    write()
+        .and_then(|()| fs::rename(&new, path))
+        .inspect_err(|_| {
+            let _ = fs::remove_file(&new);
+        })
 }
 
 /// Where a file is. A path without a start is one in the folder of the app.
@@ -220,7 +220,10 @@ mod tests {
             std::os::unix::fs::symlink(&path, &link).unwrap();
             write(&link, b"two").unwrap();
             assert!(fs::symlink_metadata(&link).unwrap().is_symlink());
-            assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+            assert_eq!(
+                fs::metadata(&path).unwrap().permissions().mode() & 0o777,
+                0o600
+            );
             assert_eq!(fs::read(&path).unwrap(), b"two");
         }
         write(&path, b"three").unwrap();

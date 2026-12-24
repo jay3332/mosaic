@@ -269,14 +269,14 @@ impl<'a> Pieces<'a> {
         for func in roots {
             let func = crate::analysis::target(cx.program, *func);
             let f = &cx.program.funcs[func];
-            if f.params > 0 || f.is_async || f.owner.is_some() {
+            if f.params > 0 || f.is_async || cx.has_instance(func) {
                 continue;
             }
             self.need(cx, Item::Func(func));
             let (name, ty) = (&cx.funcs[func], cx.layouts.base(f.ret));
             let mut needs = Needs::default();
             let text = if cx.is_unit(ty) || cx.is_never(ty) {
-                format!("  {name}();\n  MOS_UNUSED(to);\n")
+                format!("  {name}();\n  MOS_EXTEND(to, MOS_C('_'));\n")
             } else {
                 let c_type = cx.ty(&mut needs, ty).to_owned();
                 let show = cx.show_place(&mut needs, ty, "x");

@@ -39,8 +39,8 @@
 //! The environment variable `MOSAIC_RENDERER` overrides what the program wants: `cpu` never uses a graphics processor, and `gpu` also uses one that
 //! is only emulated, which tests do.
 //!
-//! This is for Linux, BSD and Windows. On macOS and iOS there is no renderer for Metal yet, and on Android it was never tried, so windows there
-//! always have pixels.
+//! It paints with Metal on macOS and iOS, and with OpenGL on Linux, BSD and Windows. On Android it was never tried, so windows there always have
+//! pixels.
 
 pub use mosaic_gpu::mosaic_paint::{IRect, Painter};
 pub use mosaic_gpu::{Canvas, Stats, mosaic_paint};
@@ -65,7 +65,7 @@ pub enum Choice {
     Best,
     /// Never the graphics processor.
     Cpu,
-    /// OpenGL, even if it is emulated.
+    /// The graphics processor, even if it is emulated.
     Gpu,
 }
 
@@ -113,11 +113,7 @@ impl Graphics {
             // OpenGL has no transparent windows there.
             !options.transparent
         } else {
-            cfg!(all(
-                unix,
-                not(target_vendor = "apple"),
-                not(target_os = "android")
-            ))
+            cfg!(all(unix, not(target_os = "android")))
         };
         let wanted = match self.choice {
             Choice::Best => window::has_processor(),
@@ -159,6 +155,9 @@ impl Graphics {
                 match self.windows[i].1.paint(width, height, &self.changed, draw) {
                     Ok(stats) => {
                         self.stats = stats;
+                        if self.windows[i].1.is_behind() {
+                            cx.request_frame(window);
+                        }
                         self.frames = self.frames.saturating_add(1);
                         if self.frames > A_WHILE {
                             self.losses = 0;
@@ -234,7 +233,9 @@ impl Graphics {
         self.windows.retain(|w| w.0 != window);
     }
 
-    /// Frees memory that is only needed when something is painted, for example when no window can be seen.
+    /// Frees memory that is only needed when something is painted, for example when no window can be seen. Phones want this
+    /// at [`Notice::Suspended`](crate::Notice::Suspended): it also makes sure that the last frame is on its way before the
+    /// system forbids it.
     pub fn trim(&self) {
         self.gpus.iter().for_each(Gpu::trim);
     }
