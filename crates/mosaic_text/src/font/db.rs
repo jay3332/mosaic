@@ -390,6 +390,15 @@ impl FontDb {
         self.fonts.get(id.index()).unwrap_or(&self.fonts[0])
     }
 
+    /// The file that a font is from, and its place there, which is 0 unless the file is a collection. None for fonts
+    /// that were registered.
+    pub fn source(&self, id: FontId) -> Option<(&Path, u32)> {
+        let ((f, _), _) = self.instances.iter().find(|(_, other)| **other == id)?;
+        let face = &self.faces[*f as usize];
+        let path = self.files[face.file as usize].path.as_ref()?;
+        Some((path, face.info.index))
+    }
+
     /// Another font for a character that the font of the style doesn't have. `emoji` asks for a colored picture.
     pub(crate) fn fallback(&mut self, style: &TextStyle, c: char, emoji: bool) -> Option<FontId> {
         let code = c as u32 | u32::from(emoji) << 31;

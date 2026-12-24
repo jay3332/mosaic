@@ -8,6 +8,7 @@ use read_fonts::{
         head::{Head, MacStyle},
         name::Name,
         os2::{Os2, SelectionFlags},
+        post::Post,
     },
     types::Tag,
 };
@@ -97,14 +98,24 @@ impl Directory {
         self.0.as_chunks::<16>().0.iter().any(|r| &r[..4] == tag)
     }
 
+    fn find(&self, tag: &[u8; 4]) -> Option<(u64, u32)> {
+        let record = self.0.as_chunks::<16>().0.iter().find(|r| &r[..4] == tag)?;
+        Some((u64::from(u32_at(record, 8)), u32_at(record, 12)))
+    }
+
     /// Reads a table, unless it is missing or larger than makes sense.
     fn table(&self, file: &mut impl Bytes, tag: &[u8; 4], limit: u32) -> Option<Vec<u8>> {
-        let record = self.0.as_chunks::<16>().0.iter().find(|r| &r[..4] == tag)?;
-        let (offset, len) = (u32_at(record, 8), u32_at(record, 12));
+        let (offset, len) = self.find(tag)?;
         if len > limit {
             return None;
         }
-        file.part(u64::from(offset), len as usize).ok()
+        file.part(offset, len as usize).ok()
+    }
+
+    /// Reads the first bytes of a table.
+    fn start(&self, file: &mut impl Bytes, tag: &[u8; 4], len: u32) -> Option<Vec<u8>> {
+        let (offset, all) = self.find(tag)?;
+        file.part(offset, all.min(len) as usize).ok()
     }
 }
 
@@ -171,6 +182,11 @@ fn face(file: &mut impl Bytes, directory: &Directory, index: u32) -> Option<Face
         }
         info.italic = head.mac_style().contains(MacStyle::ITALIC);
     }
+    // San Francisco Mono and others have an italic that calls itself regular. Only the angle tells. The rest of the
+    // table can be long, and isn't needed.
+    info.italic |= directory.start(file, b"post", 32).is_some_and(|post| {
+        Post::read(FontData::new(&post)).is_ok_and(|p| p.italic_angle().to_f64() != 0.0)
+    });
     if let Some(fvar) = directory.table(file, b"fvar", 1 << 16)
         && let Ok(fvar) = Fvar::read(FontData::new(&fvar))
         && let Ok(axes) = fvar.axes()
