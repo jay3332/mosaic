@@ -483,6 +483,29 @@ fn files_are_only_read_again_when_they_look_different() {
 }
 
 #[test]
+fn only_its_own_things_are_removed() {
+    // `$MOSAIC_CACHE` can be a folder with other things in it, such as the home of the user.
+    let folder = Folder::new("own");
+    folder.write("a/a.mos", "");
+    folder.commit("a", &["1.0.0"]);
+    let others = [
+        "cache/work/letter",
+        "cache/work/2026-12-notes/a",
+        "cache/work/1-x-2/a",
+        "cache/packages/mine/a",
+    ];
+    for other in others {
+        folder.write(other, "");
+    }
+    folder.write("cache/work/12-0-1f/git/config", "");
+    folder.get("a", "1.0").unwrap();
+    for other in others {
+        assert!(folder.at(other).exists(), "{other}");
+    }
+    assert!(!folder.at("cache/work/12-0-1f").exists());
+}
+
+#[test]
 fn a_damaged_note_counts_as_none() {
     let folder = Folder::new("note");
     folder.write("charts/a.txt", "1");

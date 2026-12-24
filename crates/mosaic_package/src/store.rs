@@ -15,6 +15,7 @@
 //! names it. If somebody has changed files, the right ones get another folder, and then the note names that one. Those who
 //! write into the folder of a repository wait for each other, so nothing is fetched twice.
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, SystemTime};
@@ -375,7 +376,7 @@ impl Work {
         // If nobody works there, whatever is there was left by somebody who was stopped.
         if lock.try_lock().is_ok() {
             let entries = fs::read_dir(&all).into_iter().flatten().flatten();
-            for entry in entries.filter(|entry| entry.file_name() != "lock") {
+            for entry in entries.filter(|entry| is_unfinished(&entry.file_name())) {
                 let _ = fs::remove_dir_all(entry.path());
             }
             let _ = lock.unlock();
@@ -393,6 +394,15 @@ impl Work {
             _lock: is_held.then_some(lock),
         })
     }
+}
+
+/// Whether a folder has a name that [`Work`] gives. The cache can be any folder, even one in which somebody keeps other
+/// things in `work`, so nothing else is ever removed.
+fn is_unfinished(name: &OsStr) -> bool {
+    let parts: Vec<&str> = name.to_str().unwrap_or_default().split('-').collect();
+    let is_number = |text: &str, base| u128::from_str_radix(text, base).is_ok();
+    matches!(parts[..], [process, next, time]
+        if is_number(process, 10) && is_number(next, 10) && is_number(time, 16))
 }
 
 impl Drop for Work {
