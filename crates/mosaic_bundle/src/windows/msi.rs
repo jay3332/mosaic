@@ -196,12 +196,15 @@ struct Texts {
 impl Texts {
     /// `None` when there are too many.
     fn number(&mut self, text: &str) -> Option<u16> {
-        let next = u16::try_from(self.all.len() + 1);
-        let next = next.ok().or_else(|| self.numbers.get(text).copied())?;
-        let number = *self.numbers.entry(text.to_owned()).or_insert(next);
-        if number == next {
-            self.all.push((text.to_owned(), 0));
-        }
+        let number = match self.numbers.get(text) {
+            Some(number) => *number,
+            None => {
+                let next = u16::try_from(self.all.len() + 1).ok()?;
+                self.numbers.insert(text.to_owned(), next);
+                self.all.push((text.to_owned(), 0));
+                next
+            }
+        };
         let uses = &mut self.all[usize::from(number) - 1].1;
         *uses = uses.saturating_add(1);
         Some(number)
@@ -434,9 +437,10 @@ fn installer(
         all.extend(name.as_bytes());
         all.extend(sha256(data));
     }
-    // The icon is in the program already.
+    // The icon is in the program already, and where the files come from doesn't matter.
     let rest = App {
         icon: None,
+        files: Vec::new(),
         ..app.clone()
     };
     all.extend(format!("{rest:?}{arch:?}{time}").as_bytes());
@@ -730,6 +734,7 @@ mod tests {
         }
         assert_eq!(texts.number("one more"), None);
         assert_eq!(texts.number("7"), Some(7));
+        assert_eq!((texts.all.len(), texts.all[6].1), (65_535, 2));
     }
 
     #[test]

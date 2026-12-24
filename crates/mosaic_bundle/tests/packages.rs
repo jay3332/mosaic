@@ -254,6 +254,34 @@ fn packages_for_apple_say_the_oldest_system() {
 }
 
 #[test]
+fn where_files_come_from_does_not_matter() {
+    let folder = Folder::new("places");
+    let options = options(&folder);
+    let program = Program::read(&folder.file("program", &pe())).unwrap();
+    let make = |place: &str, name: &str, data: &[u8]| {
+        std::fs::create_dir_all(folder.0.join(place)).unwrap();
+        let app = App {
+            files: vec![File {
+                name: name.into(),
+                path: folder.file(&format!("{place}/x"), data),
+            }],
+            ..App::new("A", "org.example.a", "1")
+        };
+        let programs = std::slice::from_ref(&program);
+        let made = bundle(&app, programs, Kind::Msi, &options, &folder.0).unwrap();
+        std::fs::read(&made[0].path).unwrap()
+    };
+    let one = make("one", "a.txt", b"a");
+    assert!(one == make("two", "a.txt", b"a"));
+    let code = |data: &[u8]| {
+        let at = data.windows(12).position(|w| w == b"ProductCode{").unwrap();
+        data[at + 11..at + 49].to_vec()
+    };
+    assert_ne!(code(&one), code(&make("one", "a.txt", b"b")));
+    assert_ne!(code(&one), code(&make("one", "b.txt", b"a")));
+}
+
+#[test]
 fn nothing_unknown_begins_an_appimage() {
     let folder = Folder::new("unknown");
     let (app, options, programs) = (app(&folder), options(&folder), programs(&folder));
