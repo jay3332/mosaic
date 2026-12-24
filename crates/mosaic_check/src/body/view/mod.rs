@@ -7,6 +7,7 @@
 //! [`Body::view_value`] makes a block for them, or a component of their own outside of components. Variables of the code
 //! around arrive there as cells, which [`Shown`] keeps track of.
 
+mod answer;
 mod args;
 mod bind;
 mod block;
@@ -144,7 +145,8 @@ impl<'a> Body<'_, 'a> {
     ) -> (CellId, TyId) {
         let variable = &mut self.vars[var];
         if variable.kind.is_mutable() {
-            variable.mentions.push(span);
+            // What views show is there until they are removed.
+            variable.mentions.push((span, vec![None]));
         }
         let ty = variable.ty;
         let name = Ident {

@@ -148,6 +148,52 @@ functions! {
     }
 }
 
+/// Functions that give programs as the driver has compiled them, and take them back.
+#[cfg(not(target_arch = "wasm32"))]
+#[allow(non_snake_case)]
+#[derive(Clone, Copy)]
+pub struct Binaries {
+    pub glProgramParameteri: unsafe extern "system" fn(Name, Enum, Int),
+    pub glGetProgramBinary: unsafe extern "system" fn(Name, Int, *mut Int, *mut Enum, *mut c_void),
+    pub glProgramBinary: unsafe extern "system" fn(Name, Enum, *const c_void, Int),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Binaries {
+    /// Finds them, or `None` if one is missing.
+    ///
+    /// # Safety
+    /// `find` must return null, or the function of OpenGL with that name, which must stay valid.
+    pub unsafe fn load(find: &mut dyn FnMut(&CStr) -> *const c_void) -> Option<Self> {
+        let names = [
+            c"glProgramParameteri",
+            c"glGetProgramBinary",
+            c"glProgramBinary",
+        ];
+        let [parameter, get, set] = names.map(find);
+        if parameter.is_null() || get.is_null() || set.is_null() {
+            return None;
+        }
+        // SAFETY: none is null, and functions with these names have these types.
+        unsafe {
+            Some(Self {
+                glProgramParameteri: std::mem::transmute::<
+                    *const c_void,
+                    unsafe extern "system" fn(Name, Enum, Int),
+                >(parameter),
+                glGetProgramBinary: std::mem::transmute::<
+                    *const c_void,
+                    unsafe extern "system" fn(Name, Int, *mut Int, *mut Enum, *mut c_void),
+                >(get),
+                glProgramBinary: std::mem::transmute::<
+                    *const c_void,
+                    unsafe extern "system" fn(Name, Enum, *const c_void, Int),
+                >(set),
+            })
+        }
+    }
+}
+
 /// Numbers from the C headers.
 pub mod c {
     #![allow(missing_docs)]
@@ -218,6 +264,12 @@ pub mod c {
     pub const COMPILE_STATUS: Enum = 0x8b81;
     pub const LINK_STATUS: Enum = 0x8b82;
     pub const INFO_LOG_LENGTH: Enum = 0x8b84;
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const PROGRAM_BINARY_RETRIEVABLE_HINT: Enum = 0x8257;
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const PROGRAM_BINARY_LENGTH: Enum = 0x8741;
+    #[cfg(not(target_arch = "wasm32"))]
+    pub const NUM_PROGRAM_BINARY_FORMATS: Enum = 0x87fe;
     pub const READ_FRAMEBUFFER: Enum = 0x8ca8;
     pub const DRAW_FRAMEBUFFER: Enum = 0x8ca9;
     pub const COLOR_ATTACHMENT0: Enum = 0x8ce0;

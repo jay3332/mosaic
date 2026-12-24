@@ -151,7 +151,9 @@ impl Tree {
     pub fn new(indices: &[u32], position: impl Fn(u32) -> Vec3) -> Self {
         let count = indices.len() / 3;
         let bounds: Vec<Bounds> = indices
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|t| Bounds::of(t.iter().map(|&i| position(i))))
             .collect();
         let mut triangles: Vec<u32> = (0..count as u32).collect();
@@ -388,7 +390,9 @@ mod tests {
         let mut random = Random(5);
         let targets: Vec<Vec3> = mesh
             .indices()
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .flat_map(|t| {
                 let [a, b, c] = std::array::from_fn(|i| mesh.vertices()[t[i] as usize].at);
                 [a, (a + b) * 0.5, (b + c) * 0.5, a.mix(c, 0.3)]

@@ -341,7 +341,7 @@ mod tests {
     fn volumes_and_surfaces() {
         for (name, mesh, volume, surface) in all() {
             let (mut v, mut s) = (0.0, 0.0);
-            for t in mesh.indices().chunks_exact(3) {
+            for t in mesh.indices().as_chunks::<3>().0 {
                 let [a, b, c] = std::array::from_fn(|i| mesh.vertices()[t[i] as usize]);
                 let out = (b.at - a.at).cross(c.at - a.at);
                 s += out.length() * 0.5;
@@ -372,7 +372,7 @@ mod tests {
                     .map(|v| (v * 1e4).round() as i32)
             };
             let mut edges = std::collections::HashMap::new();
-            for t in mesh.indices().chunks_exact(3) {
+            for t in mesh.indices().as_chunks::<3>().0 {
                 for i in 0..3 {
                     let (a, b) = (key(t[i]), key(t[(i + 1) % 3]));
                     *edges.entry((a, b)).or_insert(0) += 1;

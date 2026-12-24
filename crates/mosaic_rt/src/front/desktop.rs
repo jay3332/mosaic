@@ -353,15 +353,14 @@ impl App for Program {
     fn start(&mut self, cx: &mut Shell) {
         let waker = cx.waker();
         ops::set_waker(move || waker.wake());
-        #[allow(unused_mut)]
-        let mut options = window_options(self.app);
+        let options = window_options(self.app);
         #[cfg(feature = "accessibility")]
         self.name.title.clone_from(&options.title);
         #[cfg(feature = "gpu")]
-        {
-            options.presentation = self.graphics.presentation(&options);
-        }
-        match cx.open_window(options) {
+        let opened = self.graphics.open_window(cx, options);
+        #[cfg(not(feature = "gpu"))]
+        let opened = cx.open_window(options);
+        match opened {
             Ok(window) => {
                 self.window = Some(window);
                 super::begin(self.app, cx.appearance().language);
@@ -483,6 +482,8 @@ impl App for Program {
     }
 
     fn wake(&mut self, cx: &mut Shell) {
+        #[cfg(feature = "gpu")]
+        self.graphics.wake(cx);
         if !self.is_open {
             return;
         }

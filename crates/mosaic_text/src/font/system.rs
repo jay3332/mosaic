@@ -1,7 +1,7 @@
 //! Where each platform keeps its fonts, and which of them are good for what.
 
-use super::Generic;
-use crate::unicode::Script;
+use super::{Generic, cascade};
+use crate::unicode::Props;
 use std::path::{Path, PathBuf};
 
 /// A family that may be installed. File names say which files to look at first, so that finding a common font
@@ -10,14 +10,20 @@ pub(crate) struct Candidate {
     pub family: &'static str,
     /// Beginnings of file names, in lower case with only letters and digits.
     pub files: &'static [&'static str],
+    /// Scripts to look for here before the families that are better.
+    pub scripts: &'static [&'static [u8; 4]],
 }
 
 const fn family(family: &'static str) -> Candidate {
-    Candidate { family, files: &[] }
+    files(family, &[])
 }
 
 const fn files(family: &'static str, files: &'static [&'static str]) -> Candidate {
-    Candidate { family, files }
+    Candidate {
+        family,
+        files,
+        scripts: &[],
+    }
 }
 
 /// Families for a generic name, best first.
@@ -175,7 +181,10 @@ pub(crate) const fn generic(which: Generic) -> &'static [Candidate] {
 
 /// Families with color emoji.
 pub(crate) const EMOJI: &[Candidate] = if cfg!(target_vendor = "apple") {
-    &[files("Apple Color Emoji", &["applecoloremoji"])]
+    &[
+        files(".Apple Color Emoji UI", &["applecoloremoji"]),
+        files("Apple Color Emoji", &["applecoloremoji"]),
+    ]
 } else if cfg!(windows) {
     &[files("Segoe UI Emoji", &["seguiemj"])]
 } else {
@@ -188,55 +197,33 @@ pub(crate) const EMOJI: &[Candidate] = if cfg!(target_vendor = "apple") {
     ]
 };
 
-/// Families for a script that the chosen font doesn't have, best first. Scripts not listed here are found by
-/// looking through all installed fonts. `locale` decides between the regional forms of Chinese characters.
-pub(crate) fn for_script(script: Script, locale: &str) -> &'static [Candidate] {
-    let tag = &script.tag();
-    let han = match tag {
-        b"Hani" => Region::of(locale),
-        b"Hira" | b"Kana" => Region::Japan,
-        b"Hang" => Region::Korea,
-        b"Bopo" => Region::Taiwan,
-        _ => return other_script(tag),
-    };
+/// Families for a character that the font of the text doesn't have, best first. More may be found by looking
+/// through all installed fonts. `languages` are those of the user, separated by commas. They decide between the regional
+/// forms of Chinese characters. `design` is the family of the text.
+pub(crate) fn for_character(c: char, design: Generic, languages: &str) -> Vec<&'static Candidate> {
+    let tag = &Props::of(c).script().tag();
     if cfg!(target_vendor = "apple") {
-        match han {
-            Region::China => {
-                const {
-                    &[
-                        files("PingFang SC", &["pingfang"]),
-                        files("Hiragino Sans GB", &["hiraginosansgb"]),
-                        files("Heiti SC", &["stheiti"]),
-                    ]
-                }
-            }
-            Region::Taiwan => {
-                const {
-                    &[
-                        files("PingFang TC", &["pingfang"]),
-                        files("Heiti TC", &["stheiti"]),
-                    ]
-                }
-            }
-            Region::HongKong => {
-                const {
-                    &[
-                        files("PingFang HK", &["pingfang"]),
-                        files("Heiti TC", &["stheiti"]),
-                    ]
-                }
-            }
-            Region::Japan => {
-                const {
-                    &[
-                        family("Hiragino Sans"),
-                        files("Hiragino Kaku Gothic ProN", &["hiragino"]),
-                    ]
-                }
-            }
-            Region::Korea => const { &[family("Apple SD Gothic Neo")] },
-        }
-    } else if cfg!(windows) {
+        // The signs of Arabic belong to several scripts, but not to other fonts.
+        let tag = match c {
+            '\u{600}'..='\u{6FF}' => b"Arab",
+            _ => tag,
+        };
+        let all = cascade::cascade(c, design, languages);
+        let main = all.iter().filter(|c| c.scripts.contains(&tag));
+        return main.chain(&all).copied().collect();
+    }
+    let region = match tag {
+        b"Hani" => languages.split(',').find_map(Region::of),
+        b"Hira" | b"Kana" => Some(Region::Japan),
+        b"Hang" => Some(Region::Korea),
+        b"Bopo" => Some(Region::Taiwan),
+        _ => return other_script(tag).iter().collect(),
+    };
+    regional(region.unwrap_or(Region::China)).iter().collect()
+}
+
+const fn regional(han: Region) -> &'static [Candidate] {
+    if cfg!(windows) {
         match han {
             Region::China => {
                 const {
@@ -246,7 +233,7 @@ pub(crate) fn for_script(script: Script, locale: &str) -> &'static [Candidate] {
                     ]
                 }
             }
-            Region::Taiwan | Region::HongKong => {
+            Region::Taiwan | Region::HongKong | Region::Macao => {
                 const {
                     &[
                         files("Microsoft JhengHei UI", &["msjh"]),
@@ -289,7 +276,7 @@ pub(crate) fn for_script(script: Script, locale: &str) -> &'static [Candidate] {
                     ]
                 }
             }
-            Region::HongKong => {
+            Region::HongKong | Region::Macao => {
                 const {
                     &[
                         files("Noto Sans CJK HK", &["notosanscjk"]),
@@ -326,26 +313,7 @@ pub(crate) fn for_script(script: Script, locale: &str) -> &'static [Candidate] {
 }
 
 const fn other_script(tag: &[u8; 4]) -> &'static [Candidate] {
-    if cfg!(target_vendor = "apple") {
-        match tag {
-            b"Arab" => const { &[files(".SF Arabic", &["sfarabic"]), family("Geeza Pro")] },
-            b"Hebr" => const { &[files(".SF Hebrew", &["sfhebrew"]), family("Arial Hebrew")] },
-            b"Thai" => const { &[family("Thonburi")] },
-            b"Deva" => {
-                const {
-                    &[
-                        family("Kohinoor Devanagari"),
-                        family("Devanagari Sangam MN"),
-                    ]
-                }
-            }
-            b"Beng" => const { &[family("Kohinoor Bangla")] },
-            b"Telu" => const { &[family("Kohinoor Telugu")] },
-            b"Gujr" => const { &[family("Kohinoor Gujarati")] },
-            b"Zyyy" => const { &[family("Apple Symbols")] },
-            _ => &[],
-        }
-    } else if cfg!(windows) {
+    if cfg!(windows) {
         match tag {
             b"Arab" | b"Hebr" | b"Armn" | b"Geor" | b"Copt" | b"Lisu" => {
                 const { &[files("Segoe UI", &["segoeui", "segui"])] }
@@ -402,33 +370,62 @@ pub(crate) enum Region {
     China,
     Taiwan,
     HongKong,
+    Macao,
     Japan,
     Korea,
 }
 
 impl Region {
-    /// Of a locale such as `zh-Hant-HK` or `ja`.
-    pub fn of(locale: &str) -> Self {
-        let mut parts = locale.split(['-', '_']);
-        let is = |part: &str, name: &str| part.eq_ignore_ascii_case(name);
-        match parts.next().unwrap_or("") {
-            p if is(p, "ja") => return Self::Japan,
-            p if is(p, "ko") => return Self::Korea,
-            p if is(p, "yue") => return Self::HongKong,
-            p if !is(p, "zh") => return Self::China,
-            _ => {}
+    /// In the order in which they are tried when the user's languages don't say more.
+    pub const ALL: [Self; 6] = [
+        Self::China,
+        Self::Taiwan,
+        Self::HongKong,
+        Self::Macao,
+        Self::Japan,
+        Self::Korea,
+    ];
+
+    /// Of a language that is written with them, such as `zh-Hant-HK` or `ja`.
+    pub fn of(language: &str) -> Option<Self> {
+        if language_is(language, "ja") {
+            return Some(Self::Japan);
         }
-        let mut region = Self::China;
-        for part in parts {
-            if is(part, "HK") || is(part, "MO") {
-                return Self::HongKong;
-            }
-            if is(part, "TW") || is(part, "Hant") {
-                region = Self::Taiwan;
-            }
+        if language_is(language, "ko") {
+            return Some(Self::Korea);
         }
-        region
+        let has = |part: &str| {
+            let mut parts = language.trim().split(['-', '_']);
+            parts.any(|p| p.eq_ignore_ascii_case(part))
+        };
+        if !language_is(language, "zh") && !language_is(language, "yue") {
+            None
+        } else if has("MO") {
+            Some(Self::Macao)
+        } else if has("HK") || has("yue") {
+            Some(Self::HongKong)
+        } else if has("TW") || has("Hant") {
+            Some(Self::Taiwan)
+        } else {
+            Some(Self::China)
+        }
     }
+}
+
+/// True for `zh-Hant-TW` and `zh`.
+pub(crate) fn language_is(language: &str, code: &str) -> bool {
+    let first = language.trim().split(['-', '_']).next();
+    first.is_some_and(|p| p.eq_ignore_ascii_case(code))
+}
+
+/// Where the files of the system are. Programs in the simulator of an iPhone find those of the Mac under `/`.
+fn root() -> PathBuf {
+    let simulated = if cfg!(target_abi = "sim") {
+        std::env::var_os("IPHONE_SIMULATOR_ROOT")
+    } else {
+        None
+    };
+    simulated.map_or_else(|| "/".into(), PathBuf::from)
 }
 
 /// Directories that hold fonts, in the order they are searched.
@@ -450,10 +447,12 @@ pub(crate) fn directories() -> Vec<PathBuf> {
         }
         add("/Library/Fonts".into());
         add("/System/Library/Fonts".into());
+        // The fonts for Chinese.
+        add("/System/Library/PrivateFrameworks/FontServices.framework/Resources/Reserved".into());
         add("/Network/Library/Fonts".into());
     } else if cfg!(target_vendor = "apple") {
-        add("/System/Library/Fonts".into());
-        add("/System/Library/PrivateFrameworks/FontServices.framework".into());
+        add(root().join("System/Library/Fonts"));
+        add(root().join("System/Library/PrivateFrameworks/FontServices.framework"));
     } else if cfg!(windows) {
         if let Some(local) = var("LOCALAPPDATA") {
             add(local.join("Microsoft/Windows/Fonts"));
@@ -525,6 +524,63 @@ fn walk(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// The weight that Core Text looks for in other fonts than that of the text. There are only the weights with a name,
+/// and none that the font of the text doesn't have.
+pub(crate) fn weight(css: u16, design: Generic) -> u16 {
+    let named = match css {
+        ..350 => (css + 50) / 100 * 100,
+        350..500 => 400,
+        _ => css / 100 * 100,
+    };
+    match design {
+        Generic::Serif => named.clamp(400, 900),
+        Generic::Mono => named.clamp(300, 800),
+        _ => named.clamp(100, 900),
+    }
+}
+
+/// The number that Core Text has for a weight, plus 1 and times 1000.
+pub(crate) fn stroke(css: u16) -> u16 {
+    const NAMED: [u16; 11] = [0, 200, 400, 600, 1000, 1230, 1300, 1400, 1560, 1620, 2000];
+    let at = usize::from(css / 100).min(9);
+    NAMED[at] + (NAMED[at + 1] - NAMED[at]) * (css - at as u16 * 100).min(100) / 100
+}
+
+/// The weight of a font of Apple's, from its PostScript name and the number in the file. Some have the same number for
+/// all of a family.
+pub(crate) fn weight_by_name(postscript: &str, weight: u16) -> u16 {
+    // Those of Hiragino are used for others than their number says, and call themselves bold too early.
+    if let Some((family, number)) = postscript.rsplit_once("-W") {
+        const USED_FOR: [u16; 10] = [100, 200, 300, 350, 400, 500, 700, 800, 900, 1000];
+        let number: Option<usize> = number.parse().ok();
+        return match number {
+            Some(3) if family.starts_with("HiraMin") || family.contains("SansGB") => 400,
+            // On an iPhone it is the closest one for both 600 and 700.
+            Some(6) if family.starts_with(".HiraKaku") && !cfg!(target_os = "macos") => 650,
+            Some(n) if family.starts_with(".HiraKaku") => *USED_FOR.get(n).unwrap_or(&weight),
+            _ => weight,
+        };
+    }
+    match postscript.rsplit_once('-').map_or("", |name| name.1) {
+        "Light" if weight == 400 => 300,
+        "Bold" => 700,
+        "" if postscript == ".LucidaGrandeUI" => 400,
+        "ExtraBold" if weight == 400 => 800,
+        // The heavy one of the same family is used instead.
+        "ExtraBold" if postscript.starts_with(".AppleSDGothicNeo") => 750,
+        _ => weight,
+    }
+}
+
+/// True for a font that comes with a system of Apple, which means other things with weights than CSS does, see
+/// [`Setup::named`](super::Setup::named).
+pub(crate) fn is_apple(path: &Path) -> bool {
+    cfg!(target_vendor = "apple") && path.starts_with(root().join("System"))
+}
+
+/// From this size on, in half px, fonts are used that are drawn for large text.
+pub(crate) const DISPLAY: u16 = 40;
+
 /// Reduces a family or file name to lower-case letters and digits.
 pub(crate) fn squash(name: &str) -> String {
     name.chars()
@@ -553,12 +609,18 @@ mod tests {
 
     #[test]
     fn regions() {
-        assert_eq!(Region::of("ja-JP"), Region::Japan);
-        assert_eq!(Region::of("zh"), Region::China);
-        assert_eq!(Region::of("zh-Hant"), Region::Taiwan);
-        assert_eq!(Region::of("zh_TW"), Region::Taiwan);
-        assert_eq!(Region::of("zh-Hant-HK"), Region::HongKong);
-        assert_eq!(Region::of("en"), Region::China);
+        for (language, region) in [
+            ("ja-JP", Some(Region::Japan)),
+            ("zh", Some(Region::China)),
+            ("zh-Hant", Some(Region::Taiwan)),
+            ("zh_TW", Some(Region::Taiwan)),
+            ("zh-Hant-HK", Some(Region::HongKong)),
+            ("yue", Some(Region::HongKong)),
+            ("zh-MO", Some(Region::Macao)),
+            ("en", None),
+        ] {
+            assert_eq!(Region::of(language), region, "{language}");
+        }
     }
 
     #[test]

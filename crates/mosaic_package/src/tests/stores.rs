@@ -342,6 +342,19 @@ fn names_that_are_the_same_elsewhere() {
             ],
             "`\u{1112}\u{1161}\u{11ab}` and `한` differ only in how",
         ),
+        // macOS compares what is left when all letters are in upper case.
+        (
+            vec![("100644", "Maß", ""), ("100644", "mass", "")],
+            "`Maß` and `mass` are the same in upper case",
+        ),
+        (
+            vec![("100644", "ﬁn", ""), ("100644", "fin", "")],
+            "`fin` and `ﬁn` are the same in upper case",
+        ),
+        (
+            vec![("100644", "ος", ""), ("100644", "οσ", "")],
+            "`ος` and `οσ` are the same in upper case",
+        ),
         // Folders that would become one.
         (
             vec![("040000", "Src", &*one), ("040000", "src", &*two)],
@@ -375,7 +388,10 @@ fn names_that_are_the_same_elsewhere() {
         "한",
         "하",
         "ß",
-        "ss",
+        "s",
+        "ı",
+        "i",
+        "σ",
     ];
     let entries: Vec<_> = fine.iter().map(|name| ("100644", *name, "")).collect();
     folder.commit_tree("inner", "3.0.0", &entries);

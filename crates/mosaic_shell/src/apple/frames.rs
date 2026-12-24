@@ -49,11 +49,11 @@ impl Frames {
         }
     }
 
-    /// Shows them in a layer inside this one, if they are pixels.
+    /// Shows them in a layer inside this one, if they are pixels. If they aren't any more, the last ones stay until there is something else.
     pub(super) fn set_layer(&self, parent: &CALayer, opaque: bool) {
-        let is_pixels = self.presentation.get() == Presentation::Pixels;
-        self.screen
-            .replace(is_pixels.then(|| Screen::new(parent, opaque)));
+        if self.presentation.get() == Presentation::Pixels {
+            self.screen.replace(Some(Screen::new(parent, opaque)));
+        }
     }
 
     /// From the next one on. The layer has to be set again.
@@ -202,7 +202,11 @@ impl Frames {
                     time,
                     previous: None,
                 };
-                app.frame(shell, self.window, target);
+                let shown = app.frame(shell, self.window, target);
+                if shown != Damage::NONE {
+                    // Together with the first picture of the graphics processor.
+                    self.screen.replace(None);
+                }
                 return;
             }
             let drawing = self

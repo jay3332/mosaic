@@ -29,7 +29,7 @@ use crate::{
     App, Code, CompId, CompKind, Component, ContextId, Dimension, Enum, EnumId, Explore, Extern,
     ExternFunc, ExternId, Func, FuncBody, FuncId, GenericParam, Global, GlobalId, JsonOp, Kernel,
     KernelId, Lang, Opaque, OpaqueId, Program, Refined, RefinedId, Service, ServiceId, Struct,
-    StructId, Test, Token, TyId, effects, text, visit::write,
+    StructId, Test, Token, TyId, effects, locale, text, visit::write,
 };
 use rewrite::Rewrite;
 
@@ -99,6 +99,7 @@ pub fn mono_with(program: Program, options: &MonoOptions) -> Result<Program, Box
         return Err(error);
     }
     let mut new = m.finish();
+    locale::resolve(&mut new);
     text::record(&mut new);
     effects::compute(&mut new);
     Ok(new)
@@ -802,6 +803,7 @@ impl<'a> Mono<'a> {
             }
         }
         self.new.lang = lang;
+        self.new.languages = self.old.languages;
         self.new
     }
 }
