@@ -1,12 +1,14 @@
 """Builds `examples/hello.rs` as small as it gets, and measures it on this machine: size, start to end after the first frame, memory, and what an idle
 window costs. Prints lines for the tables in the README.
 
-    python3 crates/mosaic_shell/tools/measure.py            # from the root of the repository
+    python3 crates/mosaic_shell/tools/measure.py                        # from the root of the repository
+    python3 crates/mosaic_shell/tools/measure.py aarch64-apple-ios …    # only builds for these targets, and prints sizes
 """
 
 import ctypes
 import os
 import pathlib
+import shutil
 import statistics
 import subprocess
 import sys
@@ -18,15 +20,52 @@ SETTLED = 10
 IDLE = 10
 SMALL = {"OPT_LEVEL": "s", "LTO": "fat", "CODEGEN_UNITS": "1", "PANIC": "abort", "STRIP": "symbols"}
 
-target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", "target")) / "small"
+target = pathlib.Path(os.environ.get("CARGO_TARGET_DIR", "target")).resolve() / "small"
 suffix = ".exe" if os.name == "nt" else ""
 
 
-def build(*features):
+def cargo(*arguments):
     small = {f"CARGO_PROFILE_RELEASE_{k}": v for k, v in SMALL.items()}
-    command = ["cargo", "build", "-q", "--release", "-p", "mosaic_shell", "--example", "hello", "--target-dir", target, *features]
-    subprocess.run(command, check=True, env=os.environ | small)
-    return target / "release" / "examples" / f"hello{suffix}"
+    subprocess.run(["cargo", "build", "-q", "--release", "--target-dir", target, *arguments], check=True, env=os.environ | small)
+
+
+def build(*features, triple="."):
+    here = [] if triple == "." else ["--target", triple]
+    cargo("-p", "mosaic_shell", "--example", "hello", *here, *features)
+    return target / triple / "release" / "examples" / f"hello{suffix}"
+
+
+def library(triple, accessibility):
+    """The same for Android, which wants a library."""
+    shell = pathlib.Path(__file__).resolve().parents[1]
+    folder = target / "hello"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "Cargo.toml").write_text(f"""
+[package]
+name = "hello"
+version = "0.0.0"
+edition = "2024"
+[lib]
+crate-type = ["cdylib"]
+path = "{shell}/examples/hello.rs"
+[dependencies]
+mosaic_shell = {{ path = "{shell}", default-features = {str(accessibility).lower()} }}
+[workspace]
+""")
+    shutil.copy("Cargo.lock", folder)
+    cargo("--manifest-path", folder / "Cargo.toml", "--target", triple)
+    return target / triple / "release" / "libhello.so"
+
+
+def sizes(triples):
+    for triple in triples:
+        subprocess.run(["rustup", "-q", "target", "add", triple], check=True)
+        for accessibility in (False, True):
+            if "android" in triple:
+                program = library(triple, accessibility)
+            else:
+                program = build(*([] if accessibility else ["--no-default-features"]), triple=triple)
+            print(f"{triple}, {'with' if accessibility else 'without'} accessibility: {program.stat().st_size:,} bytes", flush=True)
 
 
 def empty():
@@ -109,4 +148,4 @@ def main():
     print(f"hello: {after[2]:.1f} MB of memory, {after[4]:.1f} its own, {after[3]:.1f} at most")
 
 
-main()
+sizes(sys.argv[1:]) if sys.argv[1:] else main()

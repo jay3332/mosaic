@@ -17,7 +17,7 @@ final class Tests: XCTestCase {
     }
 
     override func tearDown() {
-        if let run = testRun, !run.hasSucceeded {
+        if let run = testRun, run.totalFailureCount > 0 {
             picture("failed")
             print("the probe has said:\n" + lines().suffix(30).joined(separator: "\n"))
         }
@@ -220,17 +220,6 @@ final class Tests: XCTestCase {
         shows("upright again")
     }
 
-    func testAppearance() {
-        XCUIDevice.shared.appearance = .light
-        start()
-        XCTAssert(lines()[0].contains("dark: false"), lines()[0])
-        XCUIDevice.shared.appearance = .dark
-        waitFor("appearance", "dark: true")
-        picture("dark")
-        XCUIDevice.shared.appearance = .light
-        waitFor("appearance", "dark: false")
-    }
-
     func testBackground() {
         start(["PROBE_ANIMATE": "1", "PROBE_LOG_FRAMES": "1"])
         XCTAssertFalse(lines().contains("notice Resumed"), "it wasn't away")
@@ -251,11 +240,12 @@ final class Tests: XCTestCase {
         start()
         app.open(URL(string: "mosaic:hello?a=1")!)
         waitFor("notice Open", "mosaic:hello?a=1")
-        // Started for it.
+        // Started for it. Then it has no variables, and doesn't know where to write.
         app.terminate()
         app.open(URL(string: "mosaic:again")!)
-        waitFor("start Appearance")
-        waitFor("notice Open", "mosaic:again")
+        let field = app.textFields["Text"]
+        XCTAssert(field.waitForExistence(timeout: 20))
+        until("it knows the address") { field.value as? String == "mosaic:again" }
     }
 
     func testAccessibility() {
@@ -267,6 +257,9 @@ final class Tests: XCTestCase {
         XCTAssertEqual(button.frame.minX, 10 / scale, accuracy: 0.5)
         XCTAssertEqual(button.frame.width, 100 / scale, accuracy: 0.5)
         XCTAssert(app.descendants(matching: .any)["Check me"].exists)
+        // VoiceOver does this with two taps.
+        app.descendants(matching: .any)["Check me"].tap()
+        waitFor("Pointer", "phase: Down")
     }
 
     func testAnimation() {

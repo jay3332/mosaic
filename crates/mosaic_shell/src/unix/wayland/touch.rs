@@ -111,7 +111,8 @@ impl Wayland {
         let down = matches!(phase, PointerPhase::Down | PointerPhase::Move);
         let pointer = Pointer {
             kind: PointerKind::Touch,
-            id,
+            // They start with 0 there.
+            id: id.saturating_add(1),
             phase,
             position,
             button: matches!(phase, PointerPhase::Down | PointerPhase::Up)

@@ -122,7 +122,7 @@ impl Buttons {
 pub struct Pointer {
     /// What it is.
     pub kind: PointerKind,
-    /// Tells fingers apart. 0 for the mouse.
+    /// Tells fingers apart. Only the mouse has 0.
     pub id: u32,
     /// What it did.
     pub phase: PointerPhase,

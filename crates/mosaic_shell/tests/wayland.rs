@@ -299,12 +299,8 @@ fn two_windows_and_animation() {
         let span = steady[steady.len() - 1] - steady[0];
         let rate = (steady.len() - 1) as f64 / span * 1000.0;
         assert!((40.0..63.0).contains(&rate), "{rate} frames per second");
-        // The first one is a guess, because the display hasn't told its rhythm yet, so only the others are a period apart.
-        assert!(times[1] > times[0], "{times:?}");
-        assert!(
-            times[1..].windows(2).all(|t| t[1] > t[0] + 5.0),
-            "{times:?}"
-        );
+        assert!(times.windows(2).all(|t| t[1] > t[0]), "{times:?}");
+        assert!(steady.windows(2).all(|t| t[1] > t[0] + 5.0), "{times:?}");
         // After the first frames the buffers are used again.
         let last = lines.iter().rfind(|l| l.starts_with(window)).unwrap();
         assert!(!last.contains("age=0"), "{last}");

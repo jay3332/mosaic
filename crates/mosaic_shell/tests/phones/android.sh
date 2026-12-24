@@ -12,11 +12,12 @@ newest() { ls -d "$@" | sort -V | tail -1; }
 tools=$(newest "$ANDROID_HOME"/build-tools/*)
 platform=$(newest "$ANDROID_HOME"/platforms/android-*)/android.jar
 ndk=$(newest "$ANDROID_HOME"/ndk/*)
-clang=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/"$arch"-linux-android23-clang)
+for one in aarch64 x86_64; do
+  name=$(echo "$one" | tr a-z A-Z)
+  export "CARGO_TARGET_${name}_LINUX_ANDROID_LINKER=$(ls "$ndk"/toolchains/llvm/prebuilt/*/bin/"$one"-linux-android23-clang)"
+done
 
 rustup target add "$arch-linux-android"
-name=$(echo "$arch" | tr a-z A-Z)
-export "CARGO_TARGET_${name}_LINUX_ANDROID_LINKER=$clang"
 work=$out/apk
 abi=${arch/aarch64/arm64-v8a}
 rm -rf "$work" && mkdir -p "$work/probe/lib/$abi" "$work/tests" "$work/crate"
@@ -36,6 +37,8 @@ accessibility = []
 mosaic_shell.path = "$PWD/crates/mosaic_shell"
 accesskit = { version = "0.25", default-features = false }
 [workspace]
+[profile.dev]
+opt-level = 1
 TOML
 cp Cargo.lock "$work/crate/"
 cargo build --manifest-path "$work/crate/Cargo.toml" --target "$arch-linux-android" --target-dir "${CARGO_TARGET_DIR:-target}/phone"
@@ -79,6 +82,14 @@ package() {
 package probe crates/mosaic_shell/android/java
 package tests crates/mosaic_shell/tests/phones/android
 
+# The smallest program, as small as it gets.
+python3 crates/mosaic_shell/tools/measure.py aarch64-linux-android x86_64-linux-android | tee "$out/hello.log"
+mkdir -p "$work/hello/lib/$abi"
+cp "${CARGO_TARGET_DIR:-target}/small/$arch-linux-android/release/libhello.so" "$work/hello/lib/$abi/"
+sed 's/org.mosaic.probe/org.mosaic.hello/;s/"probe"/"hello"/;s/"Probe"/"Hello"/;s/android:debuggable="true"//' "$work/probe/AndroidManifest.xml" > "$work/hello/AndroidManifest.xml"
+package hello crates/mosaic_shell/android/java
+echo "Android $arch, all of the package: $(stat -c %s "$work/hello.apk") bytes, the Java in it $(stat -c %s "$work/hello/classes.dex")" | tee -a "$out/hello.log"
+
 export PATH=$ANDROID_HOME/platform-tools:$PATH
 adb install -r "$work/probe.apk"
 adb install -r "$work/tests.apk"
@@ -94,5 +105,23 @@ finish() {
 trap finish EXIT
 hidden=
 [ "$(adb shell getprop ro.build.version.sdk | tr -d '\r')" -lt 28 ] || hidden=--no-hidden-api-checks
+
+# What Android itself says about the start, until the first frame is drawn, and about the memory.
+adb install -r "$work/hello.apk"
+hello=org.mosaic.hello
+for _ in 1 2 3 4 5 6 7 8 9; do
+  adb shell am force-stop $hello
+  sleep 1
+  adb shell am start -W -n $hello/dev.mosaic.MosaicActivity | tr -d '\r' | sed -n 's/^TotalTime: //p'
+done | sort -n | tr '\n' ' ' | sed 's/^/start to first frame in ms: /' | tee -a "$out/hello.log"
+echo >> "$out/hello.log"
+used() { adb shell cat "/proc/$(adb shell pidof $hello | tr -d '\r')/stat" | sed 's/.*) //' | awk '{print ($12 + $13) * 10}'; }
+sleep 5
+before=$(used)
+sleep 10
+echo "10 seconds of waiting: $(($(used) - before)) ms of work" | tee -a "$out/hello.log"
+adb shell dumpsys meminfo $hello | grep -E "^ *(Native Heap|Dalvik Heap|Graphics|GL|EGL|Gfx|Code|TOTAL)" | tee -a "$out/hello.log"
+adb shell am force-stop $hello
+
 timeout 900 adb shell am instrument -w $hidden org.mosaic.probe.test/.Tests | tee "$out/results.log"
 grep -q "^all tests passed" "$out/results.log"

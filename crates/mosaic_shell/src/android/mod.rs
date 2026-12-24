@@ -183,6 +183,10 @@ impl State {
             };
             reactor::post(Item::Notice(notice));
         }
+        // What was asked for meanwhile.
+        if let Some(window) = self.any_window() {
+            window.schedule(self);
+        }
     }
 
     fn set_metrics(&self, new: Metrics) {

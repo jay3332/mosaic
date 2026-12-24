@@ -580,7 +580,7 @@ fn an_input_method_composes() {
         .iter()
         .filter(|l| l.contains("Key(") && l.contains("pressed: true"));
     let leaked: Vec<_> = keys
-        .filter(|l| !l.contains("text: \"\"") || l.contains("Enter"))
+        .filter(|l| !l.contains("text: \"\"") || l.contains("named: Enter"))
         .collect();
     assert!(leaked.is_empty(), "{leaked:#?}");
 }
@@ -694,10 +694,38 @@ fn the_user_moves_the_window_while_it_draws() {
     }
 }
 
+/// Windows show their content while they are dragged. The setting of before comes back with the end.
+struct FullDrag(i32);
+
+impl FullDrag {
+    fn set(on: i32) {
+        // SAFETY: no pointers.
+        unsafe { SystemParametersInfoW(SPI_SETDRAGFULLWINDOWS, on as u32, null_mut(), 0) };
+    }
+
+    fn new() -> Self {
+        let mut before = 0;
+        // SAFETY: valid for writing.
+        unsafe {
+            SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS, 0, (&raw mut before).cast(), 0);
+        }
+        Self::set(1);
+        Self(before)
+    }
+}
+
+impl Drop for FullDrag {
+    fn drop(&mut self) {
+        Self::set(self.0);
+    }
+}
+
 /// Resizes it by its corner, and looks at each size on the way: an old picture in a new frame would be seen.
 #[test]
 fn the_user_resizes_the_window() {
     let _alone = alone();
+    // Servers only show an outline until the button is let go.
+    let _full = FullDrag::new();
     let mut d = Desktop::start(&[]);
     let (width, height) = d.size();
     // The edge that can be held is just outside of the content.
@@ -795,23 +823,32 @@ fn fingers_and_pens() {
         eprintln!("skipped: Wine has no devices that don't exist");
         return;
     }
-    let part = |x: i32, y: i32| {
-        let (x, y) = (x as f32 / d.scale, y as f32 / d.scale);
-        format!("position: Point {{ x: {x:?}, y: {y:?} }}")
+    // Not exactly there, because devices have units of their own.
+    let near = |line: &str, x: i32, y: i32| {
+        let place = line.split("position: Point { x: ").nth(1).unwrap();
+        let (is_x, rest) = place.split_once(", y: ").unwrap();
+        let is_y = rest.split_once(' ').unwrap().0;
+        for (is, wanted) in [(is_x, x), (is_y, y)] {
+            let off = is.parse::<f32>().unwrap() - wanted as f32 / d.scale;
+            assert!(off.abs() < 0.1, "{line}");
+        }
     };
-    let (start, end) = (part(60, 80), part(160, 130));
+    let (start, end) = ((60, 80), (160, 130));
     let finger = Contact::new(PT_TOUCH).expect("a finger");
     finger.at(60, 80, DOWN);
     for step in 1..=10 {
         finger.at(60 + step * 10, 80 + step * 5, MOVE);
     }
     finger.at(160, 130, POINTER_FLAG_UP);
-    for (phase, place) in [("Down", &start), ("Move", &end), ("Up", &end)] {
-        let line = d
-            .probe
-            .wait_for(&["Pointer", &format!("phase: {phase}"), place]);
-        assert!(line.contains("kind: Touch"), "{line}");
+    let line = d.probe.wait_for(&["kind: Touch, id: 1", "phase: Down"]);
+    near(&line, start.0, start.1);
+    let mut last = String::new();
+    for _ in 1..=10 {
+        last = d.probe.wait_for(&["kind: Touch, id: 1", "phase: Move"]);
     }
+    near(&last, end.0, end.1);
+    let line = d.probe.wait_for(&["kind: Touch, id: 1", "phase: Up"]);
+    near(&line, end.0, end.1);
     // It isn't a mouse as well.
     std::thread::sleep(Duration::from_millis(500));
     let lines = d.probe.lines();
@@ -827,16 +864,22 @@ fn fingers_and_pens() {
     pen.at(60, 80, DOWN);
     pen.at(160, 130, MOVE);
     pen.at(160, 130, POINTER_FLAG_INRANGE | POINTER_FLAG_UP);
-    d.probe
-        .wait_for(&["kind: Pen", "phase: Move", &start, "pressure: 0.0"]);
-    let line = d.probe.wait_for(&["kind: Pen", "phase: Down", &start]);
+    let line = d
+        .probe
+        .wait_for(&["kind: Pen", "phase: Move", "pressure: 0.0"]);
+    near(&line, start.0, start.1);
+    let line = d.probe.wait_for(&["kind: Pen", "phase: Down"]);
+    near(&line, start.0, start.1);
     assert!(
         line.contains("pressure: 0.25") && line.contains("tilt: (30.0, -15.0)"),
         "{line}"
     );
-    d.probe
-        .wait_for(&["kind: Pen", "phase: Move", &end, "pressure: 0.25"]);
-    d.probe.wait_for(&["kind: Pen", "phase: Up", &end]);
+    let line = d
+        .probe
+        .wait_for(&["kind: Pen", "phase: Move", "pressure: 0.25"]);
+    near(&line, end.0, end.1);
+    let line = d.probe.wait_for(&["kind: Pen", "phase: Up"]);
+    near(&line, end.0, end.1);
 }
 
 /// Keeps a picture of all of the screen.

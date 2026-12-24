@@ -38,6 +38,9 @@ cat > "$app/Info.plist" <<'PLIST'
 PLIST
 codesign --force --sign - "$app"
 
+# With the real libraries, and for a real phone.
+python3 crates/mosaic_shell/tools/measure.py aarch64-apple-ios | tee "$out/hello.log"
+
 phone=$(xcrun simctl list devices available -j | python3 -c '
 import json, sys
 print(next(d["udid"] for _, all in sorted(json.load(sys.stdin)["devices"].items(), reverse=True) if "iOS" in _ for d in all if "iPhone" in d["name"]))')
@@ -48,6 +51,29 @@ xcrun simctl install "$phone" "$app"
 # By itself, with what it has drawn.
 SIMCTL_CHILD_PROBE_SECONDS=2 SIMCTL_CHILD_PROBE_SAVE=$out/drawn.png xcrun simctl launch --console-pty "$phone" org.mosaic.Probe | tee "$out/alone.log"
 grep -q '^saved ' "$out/alone.log"
+
+# The user changes the settings meanwhile.
+settings=$out/settings.log
+rm -f "$settings"
+expect() {
+  for _ in $(seq 100); do
+    if grep -q "$1" "$settings" 2> /dev/null; then echo "$1: ok"; return; fi
+    sleep 0.2
+  done
+  echo "no line with $1 in:"
+  cat "$settings"
+  failed=1
+}
+SIMCTL_CHILD_PROBE_LOG=$settings xcrun simctl launch "$phone" org.mosaic.Probe
+expect '^event 1 Focus(true)'
+xcrun simctl ui "$phone" appearance dark
+expect '^appearance .*dark: true'
+xcrun simctl io "$phone" screenshot "$out/dark.png"
+xcrun simctl ui "$phone" increase_contrast enabled
+expect '^appearance .*high_contrast: true'
+xcrun simctl ui "$phone" increase_contrast disabled
+xcrun simctl ui "$phone" appearance light
+xcrun simctl terminate "$phone" org.mosaic.Probe
 
 cp -R crates/mosaic_shell/tests/phones/ios "$out/tests"
 TEST_RUNNER_OUT=$out xcodebuild test -project "$out/tests/Tests.xcodeproj" -scheme Tests -destination "id=$phone" -derivedDataPath "$out/xcode" \

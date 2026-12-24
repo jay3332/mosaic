@@ -173,13 +173,14 @@ fn used(variables: &[(&str, &str)]) -> Option<Probe> {
     Some(probe)
 }
 
-/// Whether a picture shows the content of this size at this place, both in pixels. Where the window has round corners and the pointer may be, it may differ.
-fn shows(image: &Image, place: Place) -> Result<(), String> {
+/// Whether a picture shows the content of this size at this place, both in pixels. The round corners of the window don't count.
+fn shows(image: &Image, place: Place, scale: usize) -> Result<(), String> {
+    let round = 32 * scale;
     let Place(left, top, width, height) = place;
     let mut most = 0;
     for y in 0..height {
         for x in 0..width {
-            let corner = |a: usize, all: usize| a < 32 || a + 32 >= all;
+            let corner = |a: usize, all: usize| a < round || a + round >= all;
             if corner(x, width) && corner(y, height) {
                 continue;
             }
@@ -196,14 +197,14 @@ fn shows(image: &Image, place: Place) -> Result<(), String> {
 }
 
 /// Waits until the screen shows it.
-fn until_shown(place: Place) {
+fn until_shown(place: Place, scale: usize) {
     let folder = Folder::new("mac");
     let mut last = Ok(());
     for _ in 0..10 {
         let Some(image) = screenshot(&folder) else {
             return;
         };
-        last = shows(&image, place);
+        last = shows(&image, place, scale);
         if last.is_ok() {
             return;
         }
@@ -322,11 +323,14 @@ fn the_user_moves_and_resizes_the_window() {
                 width * scale,
                 height * scale,
             );
-            shows(&image, place).unwrap();
+            shows(&image, place, scale).unwrap();
         }
     }
     mac::release(mac::LEFT, corner.0 + 120.0, corner.1 + 80.0);
-    until_shown(Place(260 * scale, 190 * scale, 600 * scale, 400 * scale));
+    until_shown(
+        Place(260 * scale, 190 * scale, 600 * scale, 400 * scale),
+        scale,
+    );
 }
 
 /// Pixels in a point, from the line about the first frame.
@@ -354,7 +358,7 @@ fn windows_change_their_state() {
         mac::with(COMMAND, code(key));
         probe.wait_for(&["State", &name.replace("true", "false")]);
         probe.wait_for(&["frame 1 480x320", "scale"]);
-        until_shown(normal);
+        until_shown(normal, scale);
     }
     // Minimized, it draws nothing.
     let window = &mac::Element::program(probe.child.id()).list("AXWindows")[0];
@@ -362,7 +366,7 @@ fn windows_change_their_state() {
     probe.wait_for(&["State", "hidden: true"]);
     assert!(window.set_flag("AXMinimized", false));
     probe.wait_for(&["State", "hidden: false"]);
-    until_shown(normal);
+    until_shown(normal, scale);
 }
 
 #[test]
@@ -376,6 +380,9 @@ fn covered_windows_draw_nothing() {
         return;
     };
     probe.wait_for(&["frame 2 "]);
+    // The one in front fills the screen. Where it has the same place as the other one, its round corners let something of that be seen.
+    mac::with(COMMAND, code('m'));
+    probe.wait_for(&["event 2 State", "maximized: true"]);
     probe.read = 0;
     probe.wait_for(&["event 1 State", "hidden: true"]);
     std::thread::sleep(Duration::from_millis(500));
@@ -509,7 +516,7 @@ fn displays_with_many_pixels() {
     );
     if let Some(image) = convert(&folder, &png) {
         image.keep("second");
-        shows(&image, Place(200, 180, 960, 640)).unwrap();
+        shows(&image, Place(200, 180, 960, 640), 2).unwrap();
     }
 }
 

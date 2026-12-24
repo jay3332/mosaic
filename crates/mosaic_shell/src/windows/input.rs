@@ -199,11 +199,11 @@ fn wheel(window: &Window, sideways: bool, w: WPARAM, l: LPARAM) {
     }));
 }
 
-/// The place of a finger or pen in our list, and whether it is new there.
+/// A small number for a finger or pen, from 1: its place in our list.
 fn number(system: u32) -> u32 {
     CONTACTS.with_borrow_mut(|contacts| {
         if let Some(i) = contacts.iter().position(|c| *c == Some(system)) {
-            return i as u32;
+            return i as u32 + 1;
         }
         let free = contacts
             .iter()
@@ -213,7 +213,7 @@ fn number(system: u32) -> u32 {
             contacts.push(None);
         }
         contacts[free] = Some(system);
-        free as u32
+        free as u32 + 1
     })
 }
 
@@ -444,11 +444,11 @@ mod tests {
 
     #[test]
     fn fingers_have_small_numbers() {
-        assert_eq!((number(900), number(77), number(900)), (0, 1, 0));
+        assert_eq!((number(900), number(77), number(900)), (1, 2, 1));
         forget(900);
-        assert_eq!((number(5), number(77), number(6)), (0, 1, 2));
+        assert_eq!((number(5), number(77), number(6)), (1, 2, 3));
         [5, 6, 77].into_iter().for_each(forget);
-        assert_eq!(number(1), 0);
+        assert_eq!(number(1), 1);
         forget(1);
     }
 }

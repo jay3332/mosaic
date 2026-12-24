@@ -9,7 +9,7 @@ use std::time::Duration;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2::{class, msg_send, msg_send_id};
-use objc2_foundation::{NSArray, NSNumber, NSObject, NSString};
+use objc2_foundation::{NSArray, NSNumber, NSObject, NSPoint, NSSize, NSString};
 
 type Ref = *const c_void;
 
@@ -325,21 +325,6 @@ pub struct Display {
     pub number: u32,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Size {
-    width: f64,
-    height: f64,
-}
-
-// SAFETY: the structure is the one of CoreGraphics.
-unsafe impl objc2::Encode for Size {
-    const ENCODING: objc2::Encoding = objc2::Encoding::Struct(
-        "CGSize",
-        &[objc2::Encoding::Double, objc2::Encoding::Double],
-    );
-}
-
 impl Display {
     /// So many points, and pictures a second.
     pub fn new(width: u32, height: u32, rate: f64) -> Option<Self> {
@@ -365,10 +350,12 @@ impl Display {
             let _: () = msg_send![&about, setName: &*name("Test")];
             let _: () = msg_send![&about, setMaxPixelsWide: width * 2];
             let _: () = msg_send![&about, setMaxPixelsHigh: height * 2];
-            let size = Size {
-                width: 300.0,
-                height: 200.0,
-            };
+            // The colors of sRGB.
+            let _: () = msg_send![&about, setRedPrimary: NSPoint::new(0.64, 0.33)];
+            let _: () = msg_send![&about, setGreenPrimary: NSPoint::new(0.3, 0.6)];
+            let _: () = msg_send![&about, setBluePrimary: NSPoint::new(0.15, 0.06)];
+            let _: () = msg_send![&about, setWhitePoint: NSPoint::new(0.3127, 0.329)];
+            let size = NSSize::new(300.0, 200.0);
             let _: () = msg_send![&about, setSizeInMillimeters: size];
             for (i, set) in [0x1234u32, 0x5678, 1].into_iter().enumerate() {
                 match i {

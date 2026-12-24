@@ -153,6 +153,7 @@ public final class Tests extends Instrumentation {
     /** Starts it anew with these variables. */
     private void probe(String variables) throws Exception {
         shell("am force-stop " + PROBE);
+        ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
         shell("setprop debug.mosaic.probe " + (variables.isEmpty() ? "none" : variables));
         mark = "=== " + test + " " + SystemClock.uptimeMillis();
         Log.i("Probe", mark);
@@ -235,6 +236,17 @@ public final class Tests extends Instrumentation {
         check(Math.abs(is - wanted) <= distance, name + " is " + is + " instead of " + wanted + ": " + line);
     }
 
+    /** The last line that starts like this. */
+    private String last(String start) {
+        String last = "";
+        for (String line : lines()) {
+            if (line.startsWith(start)) {
+                last = line;
+            }
+        }
+        return last;
+    }
+
     /** The last thing it said about its size. */
     private String metrics() {
         String last = null;
@@ -277,6 +289,17 @@ public final class Tests extends Instrumentation {
         throw new AssertionError(what + ": " + difference[0]);
     }
 
+    /** The graphics of the emulator with Android 7 are off by one here and there. */
+    private static boolean far(int is, int wanted) {
+        int most = Build.VERSION.SDK_INT < 26 ? 1 : 0;
+        for (int shift = 0; shift < 32; shift += 8) {
+            if (Math.abs((is >> shift & 0xff) - (wanted >> shift & 0xff)) > most) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private String difference() {
         String metrics = metrics();
         float scale = number(metrics, "scale");
@@ -307,7 +330,7 @@ public final class Tests extends Instrumentation {
             for (int x = left; x < right; x++) {
                 int blue = ((x / 16 + y / 16) & 1) == 0 ? 200 : 120;
                 int wanted = 0xff000000 | (x * 255 / width) << 16 | (y * 255 / height) << 8 | blue;
-                if (pixels[y * width + x] != wanted) {
+                if (far(pixels[y * width + x], wanted)) {
                     if (first == null) {
                         first = String.format("%08x instead of %08x at %d, %d", pixels[y * width + x], wanted, x, y);
                     }
@@ -431,9 +454,12 @@ public final class Tests extends Instrumentation {
         probe("");
         String metrics = metrics();
         near(metrics, "scale", density(), 0.001f);
-        int bar = getContext().getResources().getIdentifier("status_bar_height", "dimen", "android");
-        float height = getContext().getResources().getDimensionPixelSize(bar) / density();
-        check(number(metrics, "top") >= height - 1, "the status bar has " + height + ": " + metrics);
+        // At least as high as the bar has always been. It is higher where a camera is in it.
+        check(number(metrics, "top") >= 24, metrics);
+        // The bar for going back is there, and isn't the keyboard.
+        check(number(metrics, "bottom") >= 24 && number(metrics, "keyboard") == 0, metrics);
+        // The system lets it appear slowly.
+        SystemClock.sleep(1000);
         picture("start");
         shows("the first picture");
     }
@@ -459,9 +485,8 @@ public final class Tests extends Instrumentation {
         check(find(0, "") == null, "it did something: " + tail());
     }
 
-    @SuppressWarnings("deprecation")
-    private void animation() throws Exception {
-        float rate = ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRefreshRate();
+    /** Frames per second. */
+    private float rate() throws Exception {
         probe("PROBE_ANIMATE=1;PROBE_LOG_FRAMES=1");
         SystemClock.sleep(4000);
         List<Float> times = new ArrayList<>();
@@ -474,14 +499,31 @@ public final class Tests extends Instrumentation {
         }
         // The first ones are slow, because the system animates the start.
         times = times.subList(times.size() / 2, times.size());
-        float span = times.get(times.size() - 1) - times.get(0);
-        float is = (times.size() - 1) / span * 1000;
-        say(is + " frames per second on a display with " + rate);
-        check(is > 10 && is < rate * 1.05f, is + " frames per second on a display with " + rate);
         for (int i = 1; i < times.size(); i++) {
             check(times.get(i) > times.get(i - 1), "time goes back: " + times);
         }
         check(!last.contains("age=0"), last);
+        return (times.size() - 1) / (times.get(times.size() - 1) - times.get(0)) * 1000;
+    }
+
+    @SuppressWarnings("deprecation")
+    private void animation() throws Exception {
+        float display = ((WindowManager) getContext().getSystemService(Context.WINDOW_SERVICE)).getDefaultDisplay().getRefreshRate();
+        float is = rate();
+        say(is + " frames per second on a display with " + display);
+        check(is > 10 && is < display * 1.05f, "not at the rhythm of the display");
+        // The emulator puts pictures together without a GPU, so large ones take it longer than one period.
+        try {
+            shell("wm size 360x640");
+            shell("wm density 160");
+            SystemClock.sleep(1000);
+            is = rate();
+            say(is + " when it is small");
+            check(is > 10 && is < display * 1.05f, "not at the rhythm of the display");
+        } finally {
+            shell("wm size reset");
+            shell("wm density reset");
+        }
     }
 
     private void fingers() throws Exception {
@@ -491,23 +533,24 @@ public final class Tests extends Instrumentation {
         String line = waitFor("Pointer", "kind: Touch", "phase: Down");
         near(line, "x", 300 / scale, 0.01f);
         near(line, "y", 900 / scale, 0.01f);
-        near(line, "id", 0, 0);
+        // A mouse has the number 0.
+        near(line, "id", 1, 0);
         picture("pressed");
         // A second one.
         int second = MotionEvent.ACTION_POINTER_DOWN | 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
         finger(second, new float[] {300, 900}, new float[] {600, 1200});
-        line = waitFor("Pointer", "phase: Down", "id: 1");
+        line = waitFor("Pointer", "phase: Down", "id: 2");
         near(line, "x", 600 / scale, 0.01f);
         for (int i = 1; i <= 10; i++) {
             finger(MotionEvent.ACTION_MOVE, new float[] {300 - 5 * i, 900 - 5 * i}, new float[] {600 + 5 * i, 1200 + 5 * i});
             SystemClock.sleep(16);
         }
-        waitFor("Pointer", "phase: Move", "id: 1", "x: " + 650 / scale);
+        waitFor("Pointer", "phase: Move", "id: 2", "x: " + 650 / scale);
         second = MotionEvent.ACTION_POINTER_UP | 1 << MotionEvent.ACTION_POINTER_INDEX_SHIFT;
         finger(second, new float[] {250, 850}, new float[] {650, 1250});
-        waitFor("Pointer", "phase: Up", "id: 1");
+        waitFor("Pointer", "phase: Up", "id: 2");
         finger(MotionEvent.ACTION_UP, new float[] {250, 850});
-        waitFor("Pointer", "phase: Up", "id: 0");
+        waitFor("Pointer", "phase: Up", "id: 1");
         // The system takes it away, for a gesture of its own.
         finger(MotionEvent.ACTION_DOWN, new float[] {300, 900});
         finger(MotionEvent.ACTION_CANCEL, new float[] {300, 900});
@@ -559,7 +602,7 @@ public final class Tests extends Instrumentation {
         key(KeyEvent.KEYCODE_DEL, 0);
         waitFor("text \"h\"");
         key(KeyEvent.KEYCODE_DPAD_LEFT, 0);
-        waitFor("Key", "named: ArrowLeft");
+        waitFor("Key", "named: Left");
         // The clipboard goes both ways.
         key(KeyEvent.KEYCODE_C, CONTROL);
         waitFor("Key", "character: \"c\"", "shortcut: true");
@@ -591,10 +634,10 @@ public final class Tests extends Instrumentation {
         }
         picture("typed");
         tapOn("Space");
-        String text = waitFor("text \"", " \"");
-        check(text.equalsIgnoreCase("text \"hello \""), text);
+        // Some compose the word, others don't.
+        until("the text is there", () -> last("text ").equalsIgnoreCase("text \"hello \""));
         tapOn("Delete");
-        waitFor("text \"");
+        until("a letter is gone", () -> last("text ").equalsIgnoreCase("text \"hello\""));
         // Going back only hides the keyboard.
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
         until("the keyboard is gone", () -> number(metrics(), "keyboard") == 0);
@@ -622,7 +665,6 @@ public final class Tests extends Instrumentation {
         waitFor("Resized", "width: " + upright.x + ", height: " + upright.y);
         SystemClock.sleep(1000);
         shows("upright again");
-        ui.setRotation(UiAutomation.ROTATION_UNFREEZE);
         check(pid.equals(shell("pidof " + PROBE)), "it was started again");
         check(String.join("\n", lines()).split("start Appearance").length == 2, "the activity was started again");
     }
@@ -634,6 +676,7 @@ public final class Tests extends Instrumentation {
             shell("wm density 320");
             waitFor("Resized", "scale: 2.0");
             SystemClock.sleep(1000);
+            picture("denser");
             shows("with another scale");
             shell("wm size 900x1200");
             waitFor("Resized", "width: 900, height: 1200");
@@ -680,11 +723,12 @@ public final class Tests extends Instrumentation {
         forget();
         SystemClock.sleep(2000);
         check(find(0, "frame 1 ") == null, "it draws although nobody sees it");
-        // Not a picture that moves.
-        shell("setprop debug.mosaic.probe none");
         front();
         waitFor("notice Resumed");
+        // The frame that it wanted when it went away.
         waitFor("frame 1 ");
+        // Its pictures are compared when they don't move.
+        shell("setprop debug.mosaic.probe none");
         waitFor("Focus(true)");
         SystemClock.sleep(1000);
         picture("back");
@@ -710,11 +754,9 @@ public final class Tests extends Instrumentation {
         String pid = shell("pidof " + PROBE);
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
         waitFor("notice Suspended");
-        // The system only takes away what has been out of sight for a moment.
-        until("the process is gone", () -> {
-            shell("am kill " + PROBE);
-            return !pid.equals(shell("pidof " + PROBE));
-        });
+        // The system does this when it needs the memory.
+        shell("run-as " + PROBE + " kill -9 " + pid.trim());
+        until("the process is gone", () -> !pid.equals(shell("pidof " + PROBE)));
         front();
         waitFor("start Appearance");
         waitFor("frame 1 ");
@@ -764,11 +806,12 @@ public final class Tests extends Instrumentation {
             SystemClock.sleep(1000);
             ui.executeAndWaitForEvent(
                     () -> {
-                        finger(MotionEvent.ACTION_DOWN, new float[] {30, 65});
-                        SystemClock.sleep(500);
-                        finger(MotionEvent.ACTION_MOVE, new float[] {35, 65});
-                        SystemClock.sleep(500);
-                        finger(MotionEvent.ACTION_UP, new float[] {35, 65});
+                        // The system makes this of a finger. It doesn't do that with fingers of tests, so they start here.
+                        int touch = InputDevice.SOURCE_TOUCHSCREEN;
+                        int tool = MotionEvent.TOOL_TYPE_FINGER;
+                        motion(MotionEvent.ACTION_HOVER_ENTER, touch, tool, 0, 0, new float[] {30, 65});
+                        motion(MotionEvent.ACTION_HOVER_MOVE, touch, tool, 0, 0, new float[] {35, 65});
+                        motion(MotionEvent.ACTION_HOVER_EXIT, touch, tool, 0, 0, new float[] {35, 65});
                     },
                     event -> {
                         AccessibilityNodeInfo source = event.getSource();
@@ -801,6 +844,14 @@ public final class Tests extends Instrumentation {
         StringBuilder tree = new StringBuilder();
         describe(ui.getRootInActiveWindow(), "", tree);
         Log.i("Tests", tree.toString());
+        if (Build.VERSION.SDK_INT < 26) {
+            // It starts with what was used last, and nothing can be saved there.
+            tapOn("Show roots");
+            SystemClock.sleep(1000);
+            tapOn("Downloads");
+            SystemClock.sleep(1000);
+            picture("folder");
+        }
         tapOn("Save");
         waitFor("notice Dialog", "probe.png");
         waitFor("Focus(true)");

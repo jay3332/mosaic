@@ -460,8 +460,14 @@ impl App for Probe {
 
     fn notice(&mut self, cx: &mut Shell, notice: Notice) {
         log!("notice {notice:?}");
-        if notice == Notice::Appearance {
-            log!("appearance {:?}", cx.appearance());
+        match notice {
+            Notice::Appearance => log!("appearance {:?}", cx.appearance()),
+            // Into the text field, where tests see it that can't read the log.
+            Notice::Open(addresses) => {
+                self.text = addresses.join(" ");
+                self.windows.iter().for_each(|w| self.describe(cx, w.id));
+            }
+            _ => {}
         }
     }
 

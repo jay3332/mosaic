@@ -127,8 +127,16 @@ impl Desktop {
     }
 
     pub fn window(&self) -> String {
-        let windows = self.hands(&["search", "--sync", "--onlyvisible", "--name", "^Probe 1$"]);
-        windows.lines().next().unwrap().to_owned()
+        let words = ["search", "--sync", "--onlyvisible", "--name", "^Probe 1$"];
+        let mut found = None;
+        // It gives up when a window of somebody else goes away while it looks at all of them.
+        until("xdotool finds the window", || {
+            let result = self.command("xdotool").args(words).output().unwrap();
+            let windows = String::from_utf8_lossy(&result.stdout);
+            found = windows.lines().next().map(str::to_owned);
+            result.status.success() && found.is_some()
+        });
+        found.unwrap()
     }
 
     pub fn screenshot(&self) -> Image {

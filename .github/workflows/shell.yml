@@ -43,7 +43,11 @@ jobs:
       - run: mkdir -p screen
       - if: matrix.os == 'macos-latest'
         run: sw_vers; system_profiler SPHardwareDataType SPDisplaysDataType | grep -v UUID; pmset -g assertions || true
-      - run: cargo test -p mosaic_shell --no-fail-fast -- --show-output
+      # One after the other, and heard at once, so that the last words of a program that crashes aren't lost.
+      - run: cargo test -p mosaic_shell --no-fail-fast -- --nocapture --test-threads=1
+      - if: failure() && matrix.os == 'macos-latest'
+        name: What macOS says about crashes
+        run: sleep 5; cp ~/Library/Logs/DiagnosticReports/*.ips screen/ || true
       # A quarter of an hour, so only by hand, or when the commit says that it is about an input method. Without it that test is skipped.
       - if: >-
           always() && matrix.os == 'windows-latest' &&
