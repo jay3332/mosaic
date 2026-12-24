@@ -70,7 +70,9 @@ fn check<'a>(a: &'a Value, b: &'a Value, how: Relation, depth: u32, later: &mut 
         (V::UInt64(a), V::UInt64(b)) => a == b,
         (V::Float(a), V::Float(b)) => match how {
             Relation::Equal => a == b,
-            Relation::Identical | Relation::Unchanged => a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan()),
+            Relation::Identical | Relation::Unchanged => {
+                a.to_bits() == b.to_bits() || (a.is_nan() && b.is_nan())
+            }
             Relation::SameKey => a == b || (a.is_nan() && b.is_nan()),
         },
         (V::Char(a), V::Char(b)) => a == b,
@@ -96,7 +98,9 @@ fn check<'a>(a: &'a Value, b: &'a Value, how: Relation, depth: u32, later: &mut 
         (V::Set(a), V::Set(b)) => {
             a.len() == b.len()
                 && if matches!(how, Relation::Identical | Relation::Unchanged) {
-                    a.iter().zip(b.iter()).all(|(k, l)| check(k, l, how, depth - 1, later))
+                    a.iter()
+                        .zip(b.iter())
+                        .all(|(k, l)| check(k, l, how, depth - 1, later))
                 } else {
                     a.iter().all(|k| b.contains(k))
                 }
@@ -111,9 +115,18 @@ fn check<'a>(a: &'a Value, b: &'a Value, how: Relation, depth: u32, later: &mut 
     }
 }
 
-fn parts<'a>(a: &'a Fields, b: &'a Fields, how: Relation, depth: u32, later: &mut Later<'a>) -> bool {
+fn parts<'a>(
+    a: &'a Fields,
+    b: &'a Fields,
+    how: Relation,
+    depth: u32,
+    later: &mut Later<'a>,
+) -> bool {
     let (a, b) = (a.as_slice(), b.as_slice());
-    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| check(a, b, how, depth - 1, later))
+    a.len() == b.len()
+        && a.iter()
+            .zip(b)
+            .all(|(a, b)| check(a, b, how, depth - 1, later))
 }
 
 fn lists<'a>(a: &'a List, b: &'a List, how: Relation, depth: u32, later: &mut Later<'a>) -> bool {
@@ -121,7 +134,10 @@ fn lists<'a>(a: &'a List, b: &'a List, how: Relation, depth: u32, later: &mut La
         return false;
     }
     match (a.as_values(), b.as_values()) {
-        (Some(a), Some(b)) => a.iter().zip(b).all(|(a, b)| check(a, b, how, depth - 1, later)),
+        (Some(a), Some(b)) => a
+            .iter()
+            .zip(b)
+            .all(|(a, b)| check(a, b, how, depth - 1, later)),
         // One of them holds bytes, so both do.
         _ => a.to_bytes() == b.to_bytes(),
     }
@@ -195,7 +211,9 @@ fn hash_deep(value: &Value, depth: u32) -> u64 {
         return 1;
     }
     let all = |start: u64, parts: &[Value]| {
-        parts.iter().fold(start, |state, part| mix(state, hash_deep(part, depth - 1)))
+        parts
+            .iter()
+            .fold(start, |state, part| mix(state, hash_deep(part, depth - 1)))
     };
     match value {
         V::Void => 2,
@@ -214,13 +232,17 @@ fn hash_deep(value: &Value, depth: u32) -> u64 {
         V::Enum(case, payload) => all(mix(12, u64::from(*case)), payload),
         V::List(list) => match list.as_values() {
             Some(items) => all(13, items),
-            None => list.iter().fold(13, |state, v| mix(state, hash_deep(&v, depth - 1))),
+            None => list
+                .iter()
+                .fold(13, |state, v| mix(state, hash_deep(&v, depth - 1))),
         },
         // In any order.
         V::Map(map) => map.iter().fold(14u64, |sum, (k, v)| {
             sum.wrapping_add(mix(hash_deep(k, depth - 1), hash_deep(v, depth - 1)))
         }),
-        V::Set(set) => set.iter().fold(15u64, |sum, k| sum.wrapping_add(hash_deep(k, depth - 1))),
+        V::Set(set) => set
+            .iter()
+            .fold(15u64, |sum, k| sum.wrapping_add(hash_deep(k, depth - 1))),
         V::Image(image) => match &**image {
             Image::Url(text) | Image::Asset(text) => hash_text(text),
             Image::Bytes(bytes) => mix(16, bytes.len() as u64),
@@ -244,7 +266,11 @@ mod tests {
     fn three_relations() {
         let nan = f(f64::NAN);
         assert!(!equal(&nan, &nan) && identical(&nan, &nan) && same_key(&nan, &nan));
-        assert!(equal(&f(0.0), &f(-0.0)) && !identical(&f(0.0), &f(-0.0)) && same_key(&f(0.0), &f(-0.0)));
+        assert!(
+            equal(&f(0.0), &f(-0.0))
+                && !identical(&f(0.0), &f(-0.0))
+                && same_key(&f(0.0), &f(-0.0))
+        );
         // Also when they share memory.
         let shared = Value::structure([nan.clone(), Value::Int(1)]);
         let copy = shared.clone();
@@ -255,7 +281,13 @@ mod tests {
 
     #[test]
     fn order_of_maps_and_sets() {
-        let map = |keys: &[i64]| Value::Map(keys.iter().map(|k| (Value::Int(*k), Value::Int(k * 2))).collect::<Map>());
+        let map = |keys: &[i64]| {
+            Value::Map(
+                keys.iter()
+                    .map(|k| (Value::Int(*k), Value::Int(k * 2)))
+                    .collect::<Map>(),
+            )
+        };
         assert!(equal(&map(&[1, 2]), &map(&[2, 1])) && !identical(&map(&[1, 2]), &map(&[2, 1])));
         assert!(identical(&map(&[1, 2]), &map(&[1, 2])) && !equal(&map(&[1, 2]), &map(&[1, 3])));
         assert_eq!(hash(&map(&[1, 2])), hash(&map(&[2, 1])));
@@ -277,9 +309,18 @@ mod tests {
     #[test]
     fn ordering() {
         assert_eq!(compare(&f(f64::NAN), &f(1.0)), None);
-        assert_eq!(compare(&Value::str("a"), &Value::str("ab")), Some(Ordering::Less));
-        assert_eq!(compare(&Value::str("\u{ff61}"), &Value::str("\u{1f600}")), Some(Ordering::Less));
-        assert_eq!(compare(&Value::UInt64(u64::MAX), &Value::UInt64(1)), Some(Ordering::Greater));
+        assert_eq!(
+            compare(&Value::str("a"), &Value::str("ab")),
+            Some(Ordering::Less)
+        );
+        assert_eq!(
+            compare(&Value::str("\u{ff61}"), &Value::str("\u{1f600}")),
+            Some(Ordering::Less)
+        );
+        assert_eq!(
+            compare(&Value::UInt64(u64::MAX), &Value::UInt64(1)),
+            Some(Ordering::Greater)
+        );
         let pair = |a, b| Value::structure([Value::Int(a), Value::Int(b)]);
         assert_eq!(compare(&pair(1, 5), &pair(1, 7)), Some(Ordering::Less));
     }

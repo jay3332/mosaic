@@ -27,7 +27,7 @@ pub(crate) struct LayerNode {
 }
 
 /// The sizes that a layer's own depend on.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub(crate) struct Limits {
     /// What percentages are of.
     pub anchor: Size,
@@ -36,6 +36,18 @@ pub(crate) struct Limits {
 }
 
 impl Limits {
+    /// Before anything is known, which is different from everything that is found out.
+    const NONE: Self = Self {
+        anchor: Size {
+            width: 0.0,
+            height: 0.0,
+        },
+        room: Size {
+            width: f32::INFINITY,
+            height: f32::INFINITY,
+        },
+    };
+
     fn of(anchor: Anchor, window: Size, parent: Size, gap: f32) -> Self {
         // How many gaps to the edges of the window have to stay free.
         let (x, y) = match anchor {
@@ -95,7 +107,7 @@ impl Scene {
                     open: false,
                     at: Point::default(),
                     flipped: false,
-                    limits: Limits::default(),
+                    limits: Limits::NONE,
                     pointer,
                 }));
             }

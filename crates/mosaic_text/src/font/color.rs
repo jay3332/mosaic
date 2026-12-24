@@ -397,7 +397,7 @@ impl Font {
         text_color: u32,
         sink: &mut dyn ColorSink,
     ) -> bool {
-        let Some(model) = self.model.as_ref().filter(|_| self.has_color) else {
+        let Some(model) = self.model().filter(|_| self.has_color) else {
             return false;
         };
         let Some(glyph) = model.color_glyphs().get(GlyphId::new(glyph)) else {
@@ -421,7 +421,7 @@ impl Font {
 
     /// The picture for a glyph, from the strike closest to `size` device pixels, placed for text of that size.
     pub fn bitmap(&self, glyph: u32, size: f32) -> Option<GlyphBitmap<'_>> {
-        let model = self.model.as_ref().filter(|_| self.has_bitmaps)?;
+        let model = self.model().filter(|_| self.has_bitmaps)?;
         let bitmap = model
             .bitmap_strikes_with(BITMAPS)
             .select_bitmap(GlyphId::new(glyph), Some(size))?;

@@ -12,8 +12,9 @@
 //! scripts. Without it an app is about 550 kB smaller and lays all text out from left to right, with kerning and
 //! accents, which is right for Latin, Greek, Cyrillic, Chinese, Japanese and Korean.
 //!
-//! `bidi`, which is part of `shaping`, is only about the order of text that is read from the right. A program for
-//! terminals needs nothing else: there, [`FontDb::cells`] takes the place of fonts.
+//! `fonts`, which is part of `shaping`, reads font files. `bidi`, also a part of it, is only about the order of text
+//! that is read from the right. A program for terminals needs nothing else than that: there, [`FontDb::cells`] takes the
+//! place of fonts.
 
 pub mod assets;
 mod bidi;

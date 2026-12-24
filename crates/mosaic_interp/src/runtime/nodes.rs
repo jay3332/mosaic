@@ -15,8 +15,14 @@ use crate::views::{NodeView, Place, Root};
 use crate::{Code, Trap, Value};
 
 /// The attributes that say how much room a view takes.
-const SIZES: [PropId; 6] =
-    [PropId::Width, PropId::Height, PropId::MinWidth, PropId::MaxWidth, PropId::MinHeight, PropId::MaxHeight];
+const SIZES: [PropId; 6] = [
+    PropId::Width,
+    PropId::Height,
+    PropId::MinWidth,
+    PropId::MaxWidth,
+    PropId::MinHeight,
+    PropId::MaxHeight,
+];
 
 impl Runtime {
     /// The scene of a window.
@@ -36,7 +42,10 @@ impl Runtime {
 
     pub(super) fn forget_node(&mut self, window: u32, view: &NodeView) {
         let nodes = &mut self.windows[window as usize].nodes;
-        if let Some(place) = nodes.get_mut(index_of(view.id)).filter(|n| n.as_ref().is_some_and(|n| n.id == view.id)) {
+        if let Some(place) = nodes
+            .get_mut(index_of(view.id))
+            .filter(|n| n.as_ref().is_some_and(|n| n.id == view.id))
+        {
             place.take();
         }
         for root in view.root.iter().flat_map(|root| root.chain()) {
@@ -49,7 +58,12 @@ impl Runtime {
 
     /// The view that a node belongs to.
     pub(super) fn view_of(&self, window: u32, node: NodeId) -> Option<Rc<NodeView>> {
-        let view = self.windows.get(window as usize)?.nodes.get(index_of(node))?.as_ref()?;
+        let view = self
+            .windows
+            .get(window as usize)?
+            .nodes
+            .get(index_of(node))?
+            .as_ref()?;
         (view.id == node).then(|| view.clone())
     }
 
@@ -78,11 +92,21 @@ impl Runtime {
             let value = |(prop, value): &(PropId, ir::StyleValue)| {
                 let value = match value {
                     ir::StyleValue::Const(constant) => {
-                        let value = crate::compile::constant::value(&rt.program, constant.expr()).unwrap_or(Value::None);
-                        let slot = if wants_motion(&value) && prop.kind() == ValueKind::Transition { themed.next() } else { None };
+                        let value = crate::compile::constant::value(&rt.program, constant.expr())
+                            .unwrap_or(Value::None);
+                        let slot = if wants_motion(&value) && prop.kind() == ValueKind::Transition {
+                            themed.next()
+                        } else {
+                            None
+                        };
                         match slot {
                             Some((slot, ..)) => StyleValue::Slot(slot),
-                            None => StyleValue::Const(to_scene(&value, prop.kind(), None, &mut rt.images)),
+                            None => StyleValue::Const(to_scene(
+                                &value,
+                                prop.kind(),
+                                None,
+                                &mut rt.images,
+                            )),
                         }
                     }
                     ir::StyleValue::Token(token) => StyleValue::Token(token.index() as u32),
@@ -93,8 +117,14 @@ impl Runtime {
             list.iter().map(value).collect::<Vec<_>>()
         };
         let base = values(self, &style.base);
-        let rules =
-            style.rules.iter().map(|rule| StyleRule { cond: cond(&rule.cond), values: values(self, &rule.values) }).collect();
+        let rules = style
+            .rules
+            .iter()
+            .map(|rule| StyleRule {
+                cond: cond(&rule.cond),
+                values: values(self, &rule.values),
+            })
+            .collect();
         StyleDef { base, rules }
     }
 
@@ -104,13 +134,20 @@ impl Runtime {
             return style;
         }
         let base = vec![(PropId::Text, StyleValue::Slot(0))];
-        let style = self.scene_of(window).define_style(StyleDef { base, rules: Vec::new() });
+        let style = self.scene_of(window).define_style(StyleDef {
+            base,
+            rules: Vec::new(),
+        });
         self.windows[window as usize].text_style = Some(style);
         style
     }
 
     /// The style for the box in place of a root view that waits for its size: what all views that could be there say about their size.
-    pub(super) fn stand_in_style(&mut self, scope: &Rc<Scope>, window: u32) -> Result<StyleId, Trap> {
+    pub(super) fn stand_in_style(
+        &mut self,
+        scope: &Rc<Scope>,
+        window: u32,
+    ) -> Result<StyleId, Trap> {
         let plan = scope.plan.clone();
         let def = match plan.stand_in.get() {
             Some(def) => def.clone(),
@@ -119,7 +156,12 @@ impl Runtime {
                 self.roots(&plan, mosaic_ir::BlockId(0), &mut found, 0)?;
                 let mut base = found.first().cloned().unwrap_or_default();
                 base.retain(|entry| found.iter().all(|other| other.contains(entry)));
-                plan.stand_in.get_or_init(|| StyleDef { base, rules: Vec::new() }).clone()
+                plan.stand_in
+                    .get_or_init(|| StyleDef {
+                        base,
+                        rules: Vec::new(),
+                    })
+                    .clone()
             }
         };
         Ok(self.scene_of(window).define_style(def))
@@ -133,7 +175,9 @@ impl Runtime {
         found: &mut Vec<Vec<(PropId, StyleValue)>>,
         depth: u32,
     ) -> Result<(), Trap> {
-        let Some(block) = plan.blocks.get(block) else { return Ok(()) };
+        let Some(block) = plan.blocks.get(block) else {
+            return Ok(());
+        };
         for view in &block.views {
             match view {
                 ViewPlan::Node(node) => found.push(self.sizes_of(&node.layer)),
@@ -153,17 +197,26 @@ impl Runtime {
                 ViewPlan::For(items) => self.roots(plan, items.body, found, depth)?,
                 // Nobody knows what it shows.
                 ViewPlan::Slot(_) => {}
-                ViewPlan::Context { body, .. } | ViewPlan::Service { body, .. } => self.roots(plan, *body, found, depth)?,
+                ViewPlan::Context { body, .. } | ViewPlan::Service { body, .. } => {
+                    self.roots(plan, *body, found, depth)?
+                }
             }
         }
         Ok(())
     }
 
-    fn roots_of_call(&mut self, usage: &UsePlan, found: &mut Vec<Vec<(PropId, StyleValue)>>, depth: u32) -> Result<(), Trap> {
+    fn roots_of_call(
+        &mut self,
+        usage: &UsePlan,
+        found: &mut Vec<Vec<(PropId, StyleValue)>>,
+        depth: u32,
+    ) -> Result<(), Trap> {
         let inner = self.plan(usage.comp)?;
         let from = found.len();
         self.roots(&inner, mosaic_ir::BlockId(0), found, depth + 1)?;
-        let Some(outer) = &usage.outer else { return Ok(()) };
+        let Some(outer) = &usage.outer else {
+            return Ok(());
+        };
         for (prop, value) in self.sizes_of(outer) {
             for root in &mut found[from..] {
                 match root.binary_search_by_key(&prop, |(p, _)| *p) {
@@ -179,7 +232,9 @@ impl Runtime {
     fn sizes_of(&mut self, layer: &LayerPlan) -> Vec<(PropId, StyleValue)> {
         let style = self.facts.styles.borrow().list()[layer.style].clone();
         let def = self.style_def(&style);
-        let wanted = |(prop, value): &(PropId, StyleValue)| SIZES.contains(prop) && !matches!(value, StyleValue::Slot(_));
+        let wanted = |(prop, value): &(PropId, StyleValue)| {
+            SIZES.contains(prop) && !matches!(value, StyleValue::Slot(_))
+        };
         def.base.into_iter().filter(wanted).collect()
     }
 
@@ -219,13 +274,16 @@ impl Runtime {
     ) -> Result<(), Trap> {
         if let Some(some) = slot.some {
             let is_there = !matches!(value, Value::None);
-            self.scene_of(window).set(node, layer, some, mosaic_scene::Value::Bool(is_there));
+            self.scene_of(window)
+                .set(node, layer, some, mosaic_scene::Value::Bool(is_there));
             if !is_there {
                 return Ok(());
             }
         }
         let usual = match slot.kind {
-            ValueKind::Transition if wants_motion(value) => self.usual_motion(scope, slot.leaves)?,
+            ValueKind::Transition if wants_motion(value) => {
+                self.usual_motion(scope, slot.leaves)?
+            }
             _ => None,
         };
         let value = to_scene(value, slot.kind, usual, &mut self.images);
@@ -234,17 +292,34 @@ impl Runtime {
     }
 
     /// The level for what is in a node, if it has another theme.
-    pub(super) fn level_of(&mut self, plan: &NodePlan, scope: &Rc<Scope>, place: &Place) -> Result<Option<Rc<crate::instance::Level>>, Trap> {
+    pub(super) fn level_of(
+        &mut self,
+        plan: &NodePlan,
+        scope: &Rc<Scope>,
+        place: &Place,
+    ) -> Result<Option<Rc<crate::instance::Level>>, Trap> {
         self.themed_level(plan.layer.theme.as_ref(), Some(scope), None, &place.level)
     }
 
     /// Whether a component can be used with values only for these properties, as the content of a window.
-    pub(super) fn needs_nothing_but(&self, comp: mosaic_ir::CompId, given: &[mosaic_ir::CellId]) -> Result<(), Trap> {
+    pub(super) fn needs_nothing_but(
+        &self,
+        comp: mosaic_ir::CompId,
+        given: &[mosaic_ir::CellId],
+    ) -> Result<(), Trap> {
         let comp = &self.program.comps[comp];
-        match comp.props.iter().find(|prop| prop.default.is_none() && !given.contains(&prop.cell)) {
+        match comp
+            .props
+            .iter()
+            .find(|prop| prop.default.is_none() && !given.contains(&prop.cell))
+        {
             Some(prop) => {
                 let (name, prop) = (comp.name, comp.cells[prop.cell].name);
-                Err(Trap::new(Code::Unsupported, format!("`{name}` needs a value for `{prop}`")).at(comp.span))
+                Err(Trap::new(
+                    Code::Unsupported,
+                    format!("`{name}` needs a value for `{prop}`"),
+                )
+                .at(comp.span))
             }
             None => Ok(()),
         }

@@ -143,7 +143,11 @@ impl Inst {
 /// Those of a list that are still there. Forgets the others.
 pub(crate) fn living(list: &RefCell<Vec<Weak<Scope>>>) -> Vec<Rc<Scope>> {
     let mut list = list.borrow_mut();
-    let found: Vec<Rc<Scope>> = list.iter().filter_map(Weak::upgrade).filter(|scope| !scope.gone.get()).collect();
+    let found: Vec<Rc<Scope>> = list
+        .iter()
+        .filter_map(Weak::upgrade)
+        .filter(|scope| !scope.gone.get())
+        .collect();
     if found.len() < list.len() {
         *list = found.iter().map(Rc::downgrade).collect();
     }
@@ -281,7 +285,9 @@ impl Scope {
         while let Some(outer) = &at.outer {
             at = outer;
         }
-        at.inst.as_ref().expect("the outermost block is an instance")
+        at.inst
+            .as_ref()
+            .expect("the outermost block is an instance")
     }
 
     /// The block so many blocks further out.
@@ -364,7 +370,9 @@ impl Scope {
     pub fn native<T: Default + 'static, R>(&self, f: impl FnOnce(&mut T) -> R) -> R {
         let mut data = self.native.borrow_mut();
         let data = data.get_or_insert_with(|| Box::new(T::default()));
-        f(data.downcast_mut().expect("one type of data for each service"))
+        f(data
+            .downcast_mut()
+            .expect("one type of data for each service"))
     }
 
     /// Forgets everything that could hold on to it.
@@ -450,7 +458,12 @@ pub(crate) enum How {
 
 impl Provided {
     pub(crate) fn new(how: How) -> Rc<Self> {
-        Rc::new(Self { how, instance: OnceCell::new(), above: RefCell::default(), is_making: Cell::new(false) })
+        Rc::new(Self {
+            how,
+            instance: OnceCell::new(),
+            above: RefCell::default(),
+            is_making: Cell::new(false),
+        })
     }
 }
 
@@ -478,14 +491,30 @@ pub(crate) fn context_in(entries: &[Entry], wanted: ContextId) -> Option<Rc<Cont
 }
 
 impl Level {
-    pub(crate) fn new(around: Option<Rc<Self>>, entries: Vec<Entry>, theme: Option<Rc<ThemeAt>>) -> Rc<Self> {
-        Rc::new(Self { around, entries: Rc::new(RefCell::new(entries)), hidden: None, theme, defaults: None })
+    pub(crate) fn new(
+        around: Option<Rc<Self>>,
+        entries: Vec<Entry>,
+        theme: Option<Rc<ThemeAt>>,
+    ) -> Rc<Self> {
+        Rc::new(Self {
+            around,
+            entries: Rc::new(RefCell::new(entries)),
+            hidden: None,
+            theme,
+            defaults: None,
+        })
     }
 
     /// What `app` or `with` provides.
     pub(crate) fn outermost(around: Option<Rc<Self>>, entries: Vec<Entry>) -> Rc<Self> {
         let entries = Rc::new(RefCell::new(entries));
-        Rc::new(Self { around, entries, hidden: None, theme: None, defaults: Some(Rc::default()) })
+        Rc::new(Self {
+            around,
+            entries,
+            hidden: None,
+            theme: None,
+            defaults: Some(Rc::default()),
+        })
     }
 
     /// What the implementations see that nobody provides, and where they are kept.

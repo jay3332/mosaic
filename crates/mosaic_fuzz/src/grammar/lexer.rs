@@ -5,37 +5,51 @@ use std::ops::Range;
 /// What a token is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Kind {
+    /// A name or a word of the language.
     Word,
+    /// A number, with its unit.
     Number,
     /// The number after a `.`, as in `pair.0`.
     Index,
     /// A whole string without interpolation.
     Str,
+    /// `"` before a string with interpolation.
     StrStart,
+    /// The text between two interpolations.
     StrText,
     /// `$name` in a string.
     StrName,
+    /// `"` after a string with interpolation.
     StrEnd,
+    /// A character in `'…'`.
     Char,
+    /// `#` and hexadecimal digits.
     Color,
+    /// Any sign.
     Symbol,
+    /// The end of the text.
     End,
 }
 
 /// A token with its place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Token {
+    /// What it is.
     pub kind: Kind,
     /// Whether a line break stands before it.
     pub newline: bool,
+    /// Its bytes.
     pub range: Range<usize>,
 }
 
 /// Why a text isn't a program: the code that the specification gives for it, and the place.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Wrong {
+    /// The code, or `syntax` if the productions don't match.
     pub code: &'static str,
+    /// The byte at which it was noticed.
     pub at: usize,
+    /// What is wrong, for people.
     pub message: String,
 }
 

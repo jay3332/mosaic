@@ -1,6 +1,8 @@
 //! Statements, and leaving blocks.
 
-use mosaic_ir::{BinaryOp, Expr, ExprKind, IntTy, Iter, LocalId, Pattern, PatternVar, Stmt, StmtKind, Ty, TyId};
+use mosaic_ir::{
+    BinaryOp, Expr, ExprKind, IntTy, Iter, LocalId, Pattern, PatternVar, Stmt, StmtKind, Ty, TyId,
+};
 
 use super::{Compiler, Deferred, Label, Loop};
 use crate::cells::underlying;
@@ -47,7 +49,11 @@ impl<'p> Compiler<'p> {
         match &stmt.kind {
             StmtKind::Let(local, value) => {
                 let d = self.registers[*local];
-                if d == Register::None { self.run(value) } else { self.put(value, d) }
+                if d == Register::None {
+                    self.run(value)
+                } else {
+                    self.put(value, d)
+                }
             }
             StmtKind::LetPattern(pattern, value, or_else) => {
                 let s = self.get(value);
@@ -72,7 +78,11 @@ impl<'p> Compiler<'p> {
                     Some(value) if self.defers.is_empty() => self.get(value),
                     Some(value) => {
                         let d = self.fresh(self.repr(value.ty));
-                        if d == Register::None { self.run(value) } else { self.put(value, d) }
+                        if d == Register::None {
+                            self.run(value)
+                        } else {
+                            self.put(value, d)
+                        }
                         d
                     }
                 };
@@ -80,7 +90,11 @@ impl<'p> Compiler<'p> {
             }
             StmtKind::Break | StmtKind::Continue => {
                 if let Some(around) = self.loops.last() {
-                    let to = if matches!(stmt.kind, StmtKind::Break) { around.leave } else { around.next };
+                    let to = if matches!(stmt.kind, StmtKind::Break) {
+                        around.leave
+                    } else {
+                        around.next
+                    };
                     self.run_defers(around.defers);
                     self.jump(to);
                 }
@@ -93,8 +107,16 @@ impl<'p> Compiler<'p> {
                 self.emit(Op::Again { to: head.0 });
                 self.place(leave);
             }
-            StmtKind::For { pattern, iter, body } => match iter {
-                Iter::Range { start, end, exclusive } => self.count(pattern, start, end, *exclusive, body),
+            StmtKind::For {
+                pattern,
+                iter,
+                body,
+            } => match iter {
+                Iter::Range {
+                    start,
+                    end,
+                    exclusive,
+                } => self.count(pattern, start, end, *exclusive, body),
                 Iter::Value(items) => self.for_each(pattern, items, body),
             },
             StmtKind::Defer(code) => {
@@ -116,7 +138,13 @@ impl<'p> Compiler<'p> {
         let (fail, end) = (self.label(), self.label());
         self.pattern(pattern, s, ty, fail);
         // Nothing jumps there when the pattern has no tests, and then there is nothing to emit.
-        let used = self.chunk.ops.iter_mut().rev().filter_map(Op::target).any(|to| *to == fail.0);
+        let used = self
+            .chunk
+            .ops
+            .iter_mut()
+            .rev()
+            .filter_map(Op::target)
+            .any(|to| *to == fail.0);
         if used {
             self.jump(end);
             self.place(fail);
@@ -128,17 +156,30 @@ impl<'p> Compiler<'p> {
     }
 
     fn loop_body(&mut self, body: &'p Expr, leave: Label, next: Label) {
-        self.loops.push(Loop { leave, next, defers: self.defers.len() });
+        self.loops.push(Loop {
+            leave,
+            next,
+            defers: self.defers.len(),
+        });
         self.run(body);
         self.loops.pop();
     }
 
     /// `for i in a..b`
-    fn count(&mut self, pattern: &'p Pattern, start: &'p Expr, end: &'p Expr, exclusive: bool, body: &'p Expr) {
+    fn count(
+        &mut self,
+        pattern: &'p Pattern,
+        start: &'p Expr,
+        end: &'p Expr,
+        exclusive: bool,
+        body: &'p Expr,
+    ) {
         let ty = start.ty;
         // The name can be the counter itself if nothing changes it.
         let own = match pattern {
-            Pattern::Bind(PatternVar::Local(local)) if !self.locals[*local].mutable => Some(self.registers[*local]),
+            Pattern::Bind(PatternVar::Local(local)) if !self.locals[*local].mutable => {
+                Some(self.registers[*local])
+            }
             _ => None,
         };
         // `end` can't see the name, but it may use a variable that has its register for a moment.
@@ -148,15 +189,30 @@ impl<'p> Compiler<'p> {
         let last = self.new_number();
         self.put(end, Register::N(last));
         let (leave, head, next) = (self.label(), self.label(), self.label());
-        let unsigned = matches!(self.program.types.get(underlying(self.program, ty)), Ty::Int(IntTy::U64));
+        let unsigned = matches!(
+            self.program.types.get(underlying(self.program, ty)),
+            Ty::Int(IntTy::U64)
+        );
         if unsigned {
             let d = self.new_number();
-            self.emit(if exclusive { Op::LtU { d, a: i, b: last } } else { Op::LeU { d, a: i, b: last } });
+            self.emit(if exclusive {
+                Op::LtU { d, a: i, b: last }
+            } else {
+                Op::LeU { d, a: i, b: last }
+            });
             self.emit(Op::IfNot { s: d, to: leave.0 });
         } else if exclusive {
-            self.emit(Op::IfLe { a: last, b: i, to: leave.0 });
+            self.emit(Op::IfLe {
+                a: last,
+                b: i,
+                to: leave.0,
+            });
         } else {
-            self.emit(Op::IfLt { a: last, b: i, to: leave.0 });
+            self.emit(Op::IfLt {
+                a: last,
+                b: i,
+                to: leave.0,
+            });
         }
         self.place(head);
         if own.is_none() {
@@ -165,10 +221,26 @@ impl<'p> Compiler<'p> {
         self.loop_body(body, leave, next);
         self.place(next);
         self.emit(match (exclusive, unsigned) {
-            (true, false) => Op::LoopLt { i, end: last, to: head.0 },
-            (false, false) => Op::LoopLe { i, end: last, to: head.0 },
-            (true, true) => Op::LoopLtU { i, end: last, to: head.0 },
-            (false, true) => Op::LoopLeU { i, end: last, to: head.0 },
+            (true, false) => Op::LoopLt {
+                i,
+                end: last,
+                to: head.0,
+            },
+            (false, false) => Op::LoopLe {
+                i,
+                end: last,
+                to: head.0,
+            },
+            (true, true) => Op::LoopLtU {
+                i,
+                end: last,
+                to: head.0,
+            },
+            (false, true) => Op::LoopLeU {
+                i,
+                end: last,
+                to: head.0,
+            },
         });
         self.place(leave);
     }
@@ -192,7 +264,12 @@ impl<'p> Compiler<'p> {
             }
             Ty::Map(key, value) => {
                 let (k, v) = (self.new_value(), self.new_value());
-                self.emit(Op::NextEntry { d: k, map: s, i, to });
+                self.emit(Op::NextEntry {
+                    d: k,
+                    map: s,
+                    i,
+                    to,
+                });
                 if let Pattern::Tuple(parts) = pattern {
                     for (part, (register, ty)) in parts.iter().zip([(k, *key), (v, *value)]) {
                         if !matches!(part, Pattern::Any) {
@@ -202,7 +279,11 @@ impl<'p> Compiler<'p> {
                     }
                 } else if !matches!(pattern, Pattern::Any) {
                     self.emit(Op::Struct { d: k, at: k, n: 2 });
-                    self.always(pattern, Register::V(k), self.pair(*key, *value).unwrap_or(items.ty));
+                    self.always(
+                        pattern,
+                        Register::V(k),
+                        self.pair(*key, *value).unwrap_or(items.ty),
+                    );
                 }
             }
             Ty::Set(item) => {
@@ -264,7 +345,12 @@ impl<'p> Compiler<'p> {
             ExprKind::Binary(op, a, b)
                 if matches!(
                     op,
-                    BinaryOp::Eq | BinaryOp::Ne | BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge
+                    BinaryOp::Eq
+                        | BinaryOp::Ne
+                        | BinaryOp::Lt
+                        | BinaryOp::Le
+                        | BinaryOp::Gt
+                        | BinaryOp::Ge
                 ) =>
             {
                 let first = self.operand(a, &[b]);
@@ -364,7 +450,10 @@ impl<'p> Compiler<'p> {
 
     /// How many of the active `defer`s of a `mount` stand directly in its body.
     fn own_defers(&self) -> usize {
-        self.defers.iter().take_while(|d| self.in_mount(**d)).count()
+        self.defers
+            .iter()
+            .take_while(|d| self.in_mount(**d))
+            .count()
     }
 
     fn in_mount(&self, defer: u32) -> bool {
@@ -390,7 +479,9 @@ impl<'p> Compiler<'p> {
         }
         // Those that run later were made earlier, so going from the last to the first finds all of them.
         for defer in (0..self.every_defer.len() as u32).rev() {
-            let Some(label) = self.every_defer[defer as usize].cleanup else { continue };
+            let Some(label) = self.every_defer[defer as usize].cleanup else {
+                continue;
+            };
             self.place(label);
             let code = self.every_defer[defer as usize].code;
             self.defers.clear();

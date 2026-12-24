@@ -1,6 +1,8 @@
 //! Calls, tasks, and values that are made of code.
 
-use mosaic_ir::{Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Place, TyId, intrinsics::normalized};
+use mosaic_ir::{
+    Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Place, TyId, intrinsics::normalized,
+};
 
 use super::Compiler;
 use crate::cells::hops;
@@ -12,16 +14,27 @@ impl<'p> Compiler<'p> {
     pub(super) fn call(&mut self, e: &'p Expr, want: Option<Register>, awaited: bool) -> Register {
         match &e.kind {
             ExprKind::Call(func, _, args) => self.call_function(*func, args, e.ty, want, awaited),
-            ExprKind::CallMut(func, _, place, args) => self.call_mut(*func, place, args, e.ty, want),
+            ExprKind::CallMut(func, _, place, args) => {
+                self.call_mut(*func, place, args, e.ty, want)
+            }
             ExprKind::CallValue(callee, args) => {
                 let after: Vec<&Expr> = args.iter().collect();
                 let start = self.top;
                 let f = self.operand(callee, &after);
                 let f = self.value(f);
                 let window = self.window(args.iter());
-                self.emit_call(Op::CallValue { f, n: window.0, v: window.1, awaited });
+                self.emit_call(Op::CallValue {
+                    f,
+                    n: window.0,
+                    v: window.1,
+                    awaited,
+                });
                 let result = self.result_at(window, 0, e.ty, want);
-                if want.is_none() { self.close_gap(start, result, e.ty) } else { result }
+                if want.is_none() {
+                    self.close_gap(start, result, e.ty)
+                } else {
+                    result
+                }
             }
             ExprKind::CallService(service, method, args) => {
                 let window = self.window(args.iter());
@@ -45,7 +58,11 @@ impl<'p> Compiler<'p> {
         for arg in args {
             let d = self.fresh(self.repr(arg.ty));
             let mark = self.top;
-            if d == Register::None { self.run(arg) } else { self.put(arg, d) }
+            if d == Register::None {
+                self.run(arg)
+            } else {
+                self.put(arg, d)
+            }
             self.top = mark;
         }
         window
@@ -58,7 +75,13 @@ impl<'p> Compiler<'p> {
     }
 
     /// Where the result of a call is found, or `want` after moving it there. `skip` registers of the same kind are in front of it.
-    fn result_at(&mut self, window: (u16, u16), skip: Skip, ty: TyId, want: Option<Register>) -> Register {
+    fn result_at(
+        &mut self,
+        window: (u16, u16),
+        skip: Skip,
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
         (self.top.numbers, self.top.values) = window;
         let repr = self.repr(ty);
         for _ in 0..skip {
@@ -94,7 +117,14 @@ impl<'p> Compiler<'p> {
         }
     }
 
-    fn call_function(&mut self, id: FuncId, args: &'p [Expr], ty: TyId, want: Option<Register>, awaited: bool) -> Register {
+    fn call_function(
+        &mut self,
+        id: FuncId,
+        args: &'p [Expr],
+        ty: TyId,
+        want: Option<Register>,
+        awaited: bool,
+    ) -> Register {
         let func = &self.program.funcs[id];
         if args.len() > func.params as usize
             && let [service, args @ ..] = args
@@ -105,13 +135,28 @@ impl<'p> Compiler<'p> {
             let f = self.operand(service, &after);
             let f = self.value(f);
             let window = self.window(args.iter());
-            self.emit_call(Op::CallIn { f, func: id, n: window.0, v: window.1, awaited });
+            self.emit_call(Op::CallIn {
+                f,
+                func: id,
+                n: window.0,
+                v: window.1,
+                awaited,
+            });
             let result = self.result_at(window, 0, ty, want);
-            return if want.is_none() { self.close_gap(start, result, ty) } else { result };
+            return if want.is_none() {
+                self.close_gap(start, result, ty)
+            } else {
+                result
+            };
         }
         if func.is_async {
             let window = self.window(args.iter());
-            self.emit_call(Op::CallAsync { func: id, awaited, n: window.0, v: window.1 });
+            self.emit_call(Op::CallAsync {
+                func: id,
+                awaited,
+                n: window.0,
+                v: window.1,
+            });
             return self.result_at(window, 0, ty, want);
         }
         match &func.body {
@@ -128,7 +173,12 @@ impl<'p> Compiler<'p> {
             }
             _ => {
                 let window = self.window(args.iter());
-                self.emit_call(Op::Call { func: id, hops: self.hops_to(func), n: window.0, v: window.1 });
+                self.emit_call(Op::Call {
+                    func: id,
+                    hops: self.hops_to(func),
+                    n: window.0,
+                    v: window.1,
+                });
                 self.result_at(window, 0, ty, want)
             }
         }
@@ -137,13 +187,21 @@ impl<'p> Compiler<'p> {
     /// How many blocks the code of a function is outside of here.
     fn hops_to(&self, func: &Func) -> u8 {
         match (self.home, func.owner) {
-            (Some((comp, from)), Some((owner, to))) if comp == owner => hops(self.program, comp, from, Some(to)),
+            (Some((comp, from)), Some((owner, to))) if comp == owner => {
+                hops(self.program, comp, from, Some(to))
+            }
             _ => 0,
         }
     }
 
     /// A result that is a value but may be wanted as a number.
-    fn result_from_value(&mut self, start: crate::code::Size, v: V, ty: TyId, want: Option<Register>) -> Register {
+    fn result_from_value(
+        &mut self,
+        start: crate::code::Size,
+        v: V,
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
         self.top = start;
         let repr = self.repr(ty);
         if want.is_none() && repr == Repr::Value && v == start.values {
@@ -156,11 +214,22 @@ impl<'p> Compiler<'p> {
     }
 
     pub(super) fn library_index(&mut self, func: FuncId, what: Intrinsic) -> u32 {
-        self.chunk.library.push(Library { func, what, mutating: self.program.funcs[func].inout_self });
+        self.chunk.library.push(Library {
+            func,
+            what,
+            mutating: self.program.funcs[func].inout_self,
+        });
         self.chunk.library.len() as u32 - 1
     }
 
-    fn call_library(&mut self, id: FuncId, name: &str, args: &'p [Expr], ty: TyId, want: Option<Register>) -> Register {
+    fn call_library(
+        &mut self,
+        id: FuncId,
+        name: &str,
+        args: &'p [Expr],
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
         let start = self.top;
         let name = normalized(name);
         // Those worth an instruction of their own.
@@ -225,7 +294,14 @@ impl<'p> Compiler<'p> {
         true
     }
 
-    fn call_mut(&mut self, id: FuncId, place: &'p Place, args: &'p [Expr], ty: TyId, want: Option<Register>) -> Register {
+    fn call_mut(
+        &mut self,
+        id: FuncId,
+        place: &'p Place,
+        args: &'p [Expr],
+        ty: TyId,
+        want: Option<Register>,
+    ) -> Register {
         let func = &self.program.funcs[id];
         let start = self.top;
         let target = self.target(place);
@@ -233,7 +309,9 @@ impl<'p> Compiler<'p> {
             FuncBody::Intrinsic(name) => Some(normalized(name.as_str())),
             _ => None,
         };
-        if let (Some("list.push"), Some(list), [item]) = (library.as_deref(), self.in_place(&target), args) {
+        if let (Some("list.push"), Some(list), [item]) =
+            (library.as_deref(), self.in_place(&target), args)
+        {
             let s = self.new_value();
             self.value_into(item, s);
             self.emit(Op::Push { list, s });
@@ -270,8 +348,19 @@ impl<'p> Compiler<'p> {
             let own = self.fresh(self.repr(this));
             self.window(args.iter());
             self.take(&target, own, watched);
-            self.emit_call(Op::Call { func: id, hops: self.hops_to(func), n: window.0, v: window.1 });
-            let skip = usize::from(self.repr(this) == self.repr(ty) || matches!((self.repr(this), self.repr(ty)), (Repr::Number(_), Repr::Number(_))));
+            self.emit_call(Op::Call {
+                func: id,
+                hops: self.hops_to(func),
+                n: window.0,
+                v: window.1,
+            });
+            let skip = usize::from(
+                self.repr(this) == self.repr(ty)
+                    || matches!(
+                        (self.repr(this), self.repr(ty)),
+                        (Repr::Number(_), Repr::Number(_))
+                    ),
+            );
             // `own` stays in the window until it is written back.
             let r = self.result_at(window, skip, ty, None);
             let above = self.top;
@@ -338,7 +427,9 @@ impl<'p> Compiler<'p> {
                 self.span = outer;
             }
             ExprKind::Block(stmts, Some(value))
-                if !stmts.iter().any(|s| matches!(s.kind, mosaic_ir::StmtKind::Defer(_))) =>
+                if !stmts
+                    .iter()
+                    .any(|s| matches!(s.kind, mosaic_ir::StmtKind::Defer(_))) =>
             {
                 stmts.iter().for_each(|s| self.stmt(s));
                 self.task(value, d);
@@ -355,18 +446,30 @@ impl<'p> Compiler<'p> {
             ExprKind::Closure(func, captures) => {
                 let (at, n) = self.values_in_a_row(captures);
                 let hops = self.hops_to(&self.program.funcs[*func]);
-                self.emit(Op::Closure { d, func: *func, at, n, hops });
+                self.emit(Op::Closure {
+                    d,
+                    func: *func,
+                    at,
+                    n,
+                    hops,
+                });
             }
             ExprKind::ViewBlock(block) => {
                 let (comp, from) = self.home.expect("view blocks are in components");
                 let parent = self.program.comps[comp].blocks[*block].parent;
                 let hops = hops(self.program, comp, from, parent);
-                self.emit(Op::Block { d, block: *block, hops });
+                self.emit(Op::Block {
+                    d,
+                    block: *block,
+                    hops,
+                });
             }
             ExprKind::MakeService(comp, props) => {
                 let (at, _) = self.values_in_a_row(props.iter().map(|(_, e)| e));
                 let k = self.chunk.services.len() as u32;
-                self.chunk.services.push((*comp, props.iter().map(|(cell, _)| *cell).collect()));
+                self.chunk
+                    .services
+                    .push((*comp, props.iter().map(|(cell, _)| *cell).collect()));
                 self.emit(Op::MakeService { d, k, at });
             }
             ExprKind::MakeView(usage) => {
@@ -404,7 +507,11 @@ impl<'p> Compiler<'p> {
             comp: render.comp,
             props: render.props.iter().map(|(cell, _)| *cell).collect(),
             services: Vec::new(),
-            contexts: render.contexts.iter().map(|(context, _)| *context).collect(),
+            contexts: render
+                .contexts
+                .iter()
+                .map(|(context, _)| *context)
+                .collect(),
             sized: render.size.is_some(),
         };
         let at = self.top.values;

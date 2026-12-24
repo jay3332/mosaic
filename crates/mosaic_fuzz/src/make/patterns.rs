@@ -12,8 +12,9 @@ enum Maker {
     Some(Type),
     Bool(bool),
     Tuple(Vec<Type>),
-    /// Numbers from one to another one, both included. For `float`, numbers are doubled and those between are odd.
-    Numbers(i128, i128),
+    /// All numbers from this one to the next one that a pattern mentions. For `float`, numbers are doubled and those between
+    /// are odd.
+    Numbers(i128),
     /// NaN.
     Nan,
     Text(String),
@@ -103,7 +104,7 @@ fn makers(p: &Program, column: &[&Pat], ty: &Type) -> Vec<Maker> {
                 for (low, high) in ranges {
                     let end = starts.get(i + 1).map_or(*high, |n| n - 1).min(*high);
                     if start >= low && *start <= end {
-                        all.push(Maker::Numbers(*start, end));
+                        all.push(Maker::Numbers(*start));
                     }
                 }
             }
@@ -112,7 +113,7 @@ fn makers(p: &Program, column: &[&Pat], ty: &Type) -> Vec<Maker> {
         Type::Float | Type::Float32 | Type::Dim(_) => {
             // Each number `i` stands at `2 * i + 1`, and what is between two numbers has the even positions around.
             let count = numbers(p, column, ty).len() as i128;
-            (0..=2 * count).map(|i| Maker::Numbers(i, i)).chain([Maker::Nan]).collect()
+            (0..=2 * count).map(Maker::Numbers).chain([Maker::Nan]).collect()
         }
         Type::Str => {
             let mut all = Vec::new();
@@ -152,11 +153,11 @@ fn inside(pat: &Pat, maker: &Maker, reals: &[f64]) -> Option<Vec<Pat>> {
         (Pat::Lit(e), Maker::Text(t)) => {
             (matches!(&e.kind, Kind::Lit(Value::Str(x), _) if **x == **t)).then(Vec::new)
         }
-        (Pat::Lit(e), Maker::Numbers(low, _)) => {
+        (Pat::Lit(e), Maker::Numbers(low)) => {
             let at = |x: f64| 2 * reals.iter().position(|r| *r == x).map_or(-1, |i| i as i128) + 1;
             (whole(e).or_else(|| real(e).map(at)) == Some(*low)).then(Vec::new)
         }
-        (Pat::Range(a, b, closed), Maker::Numbers(low, _)) => {
+        (Pat::Range(a, b, closed), Maker::Numbers(low)) => {
             let at = |x: f64| 2 * reals.iter().position(|r| *r == x).map_or(-1, |i| i as i128) + 1;
             let a = whole(a).or_else(|| real(a).map(at))?;
             let b = whole(b).or_else(|| real(b).map(at))?;

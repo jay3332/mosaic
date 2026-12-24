@@ -11,9 +11,9 @@ use mosaic_ir::{
 
 use super::assigned::Assigned;
 use super::call::unit_word;
-use super::instance::Change;
 use super::terms::{Reader, Subject};
 use super::{Body, LocalName, VarId};
+use crate::comps::Change;
 use crate::consts::PendingProof;
 use crate::hash::Map;
 use crate::refine::{
@@ -75,6 +75,14 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let variable = &self.vars[var];
+        if let Some(cell) = variable.cell {
+            let (name, ty) = (variable.name, variable.ty);
+            self.track_cell(cell, name, ty, Change::Derived);
+            if let Some(term) = self.flow.cells.get(&cell) {
+                self.flow.vars.insert(var, *term);
+            }
+            return;
+        }
         let (name, ty, local, frame) = (variable.name, variable.ty, variable.local, variable.frame);
         let stability = if variable.kind.is_mutable() {
             Stability::Variable
@@ -107,8 +115,7 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let stability = match change {
-            Change::Never => Stability::Fixed,
-            Change::Derived => Stability::Derived,
+            Change::Derived | Change::Property => Stability::Derived,
             Change::Assigned => Stability::State,
         };
         let kind = self.c.kind_of(ty);
@@ -169,8 +176,11 @@ impl<'a> Body<'_, 'a> {
             ty: value.ty,
         };
         let condition = reader.pattern(subject, pattern, &mut bound);
-        for (local, term) in bound {
-            let name = self.frame().terms.get(&local).copied();
+        for (var, term) in bound {
+            let name = match var {
+                PatternVar::Local(local) => self.frame().terms.get(&local).copied(),
+                PatternVar::Cell(cell) => self.flow.cells.get(&cell).copied(),
+            };
             if let Some(name) = name {
                 self.flow.facts.set(&mut self.c.terms, name, term);
             }
@@ -194,22 +204,22 @@ impl<'a> Body<'_, 'a> {
         if !self.flow.on {
             return;
         }
-        let (local, low, high, how) = match (iter, pattern) {
+        let (var, low, high, how) = match (iter, pattern) {
             (
                 Iter::Range {
                     start,
                     end,
                     exclusive,
                 },
-                Pattern::Bind(PatternVar::Local(local)),
+                Pattern::Bind(var),
             ) => {
                 let mut reader = self.reader();
                 let (low, high) = (reader.term(start), reader.term(end));
                 let how = if *exclusive { Compare::Lt } else { Compare::Le };
-                (*local, low, high, how)
+                (*var, low, high, how)
             }
             (Iter::Value(items), Pattern::Tuple(parts)) => {
-                let (ExprKind::Call(func, _, args), [Pattern::Bind(PatternVar::Local(local)), _]) =
+                let (ExprKind::Call(func, _, args), [Pattern::Bind(var), _]) =
                     (&items.kind, &parts[..])
                 else {
                     return;
@@ -223,11 +233,15 @@ impl<'a> Body<'_, 'a> {
                 };
                 let list = self.reader().term(list);
                 let count = self.c.terms.count(list);
-                (*local, self.c.terms.int(0), count, Compare::Lt)
+                (*var, self.c.terms.int(0), count, Compare::Lt)
             }
             _ => return,
         };
-        let Some(name) = self.frame().terms.get(&local).copied() else {
+        let name = match var {
+            PatternVar::Local(local) => self.frame().terms.get(&local).copied(),
+            PatternVar::Cell(cell) => self.flow.cells.get(&cell).copied(),
+        };
+        let Some(name) = name else {
             return;
         };
         let terms = &mut self.c.terms;
@@ -325,21 +339,21 @@ impl<'a> Body<'_, 'a> {
             if let Some(term) = self.self_var.and_then(|v| self.flow.vars.get(&v)) {
                 self.flow.facts.forget(&self.c.terms, *term);
             }
-            if self.instance.is_some() {
+            if self.inside.is_some() {
                 self.flow.facts.effect(&self.c.terms);
             }
         }
-        if self.instance.is_some() && (assigned.waits || self.calls_may_change(assigned)) {
+        if self.inside.is_some() && (assigned.waits || self.calls_may_change(assigned)) {
             self.flow.facts.effect(&self.c.terms);
         }
     }
 
     fn calls_may_change(&mut self, assigned: &Assigned) -> bool {
-        let Some(instance) = self.instance.clone() else {
+        if self.inside.is_none() {
             return false;
-        };
+        }
         assigned.calls.iter().any(|name| {
-            if instance.members.contains_key(name) || self.names.iter().any(|(n, _)| n == name) {
+            if self.instance_name(*name).is_some() || self.names.iter().any(|(n, _)| n == name) {
                 return true;
             }
             match self.c.lookup(self.env.module, *name).map(|e| e.def) {

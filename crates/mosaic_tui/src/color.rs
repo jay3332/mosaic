@@ -141,7 +141,8 @@ mod tests {
             _ => [36, 6, 1].map(|by| [0, 95, 135, 175, 215, 255][(n as usize - 16) / by % 6]),
         };
         for n in 0..4096_u32 {
-            let color = (n & 0xf00) * 0x11_0000 | (n & 0xf0) * 0x1_1000 | (n & 0xf) * 0x1100 | 0xff;
+            let color =
+                ((n & 0xf00) * 0x11_0000) | ((n & 0xf0) * 0x1_1000) | ((n & 0xf) * 0x1100) | 0xff;
             let c = channels(color);
             let best = (16..=255).map(|n| distance(c, all(n))).min().unwrap();
             let found = distance(c, all(indexed(color)));

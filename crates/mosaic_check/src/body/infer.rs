@@ -69,8 +69,23 @@ enum Class {
     Lambda,
 }
 
+/// The arguments of a call, matched and converted, with the type arguments that they lead to.
+pub(super) struct Inferred {
+    /// The values that are written, for each parameter.
+    pub values: Vec<Option<Expr>>,
+    /// The parameters in the order of the arguments.
+    pub order: Vec<usize>,
+    pub type_args: Vec<TyId>,
+    /// The types of the parameters, with the type arguments in them.
+    pub types: Vec<TyId>,
+    pub ret: TyId,
+    /// Lambdas for parameters that take only functions without effects.
+    pub lambdas: Vec<(usize, Span)>,
+    pub failed: bool,
+}
+
 /// One written argument.
-struct Arg<'a> {
+pub(super) struct Arg<'a> {
     name: Option<Ident>,
     value: &'a ast::Expr,
     span: Span,
@@ -84,13 +99,55 @@ struct Arg<'a> {
 impl<'a> Body<'_, 'a> {
     /// Checks arguments against a signature.
     pub(super) fn call_with(&mut self, callee: &Callee, given: Given<'a>, want: Want) -> Called {
-        // The effects of lambdas belong to the call, which comes after all arguments.
         let sig = callee.sig.clone();
-        let count = sig.generics.len();
         let mut failed = false;
         let mut args = self.arguments(given, &mut failed);
         let filled = self.match_arguments(&sig, &mut args, given, &mut failed);
+        let mut found = self.infer(callee, args, given, want, failed);
+        let mut before = Vec::new();
+        self.keep_order(&mut found.values, &found.order, &mut before);
+        let values = std::mem::take(&mut found.values).into_iter().enumerate();
+        let values = values.map(|(i, value)| {
+            value.unwrap_or_else(|| {
+                let ty = found.types[i];
+                if !filled[i] && sig.params[i].has_default {
+                    self.default_for(callee.defaults, i as u32, &found.type_args, ty, given.span)
+                } else {
+                    Expr::new(ExprKind::Error, ty, given.span)
+                }
+            })
+        });
+        let values: Vec<Expr> = values.collect();
+        // The effects of lambdas belong to the call, which comes after all arguments.
+        for (param, span) in found.lambdas {
+            if let Some(func) = closure_in(&values[param]) {
+                self.lambda_runs(func, callee.direct, found.ret, span, given.name);
+            }
+        }
+        Called {
+            values,
+            type_args: found.type_args,
+            ret: if found.failed && self.c.has_error(found.ret) {
+                TypeTable::ERROR
+            } else {
+                found.ret
+            },
+            given: filled,
+            before,
+        }
+    }
 
+    /// Finds the type arguments of a call from its arguments, each of which knows its parameter, and converts them.
+    pub(super) fn infer(
+        &mut self,
+        callee: &Callee,
+        mut args: Vec<Arg<'a>>,
+        given: Given<'a>,
+        want: Want,
+        mut failed: bool,
+    ) -> Inferred {
+        let sig = callee.sig.clone();
+        let count = sig.generics.len();
         let mut known = callee.known.clone();
         known.resize(count, None);
         self.written_type_args(&sig, &mut known, given, &mut failed);
@@ -154,40 +211,32 @@ impl<'a> Body<'_, 'a> {
             values[param] = Some(value);
             order.push(param);
         }
-        let mut before = Vec::new();
-        self.keep_order(&mut values, &order, &mut before);
-        let values = values.into_iter().enumerate().map(|(i, value)| {
-            value.unwrap_or_else(|| {
-                let ty = self.c.fill(types[i], &found);
-                if !filled[i] && sig.params[i].has_default {
-                    self.default_for(callee.defaults, i as u32, &type_args, ty, given.span)
-                } else {
-                    Expr::new(ExprKind::Error, ty, given.span)
-                }
-            })
-        });
-        let values: Vec<Expr> = values.collect();
-        let ret = self.c.fill(ret, &found);
-        for (param, span) in lambdas {
-            if let Some(func) = closure_in(&values[param]) {
-                self.lambda_runs(func, callee.direct, ret, span, given.name);
-            }
-        }
-        Called {
+        Inferred {
             values,
+            order,
             type_args,
-            ret: if failed && self.c.has_error(ret) {
-                TypeTable::ERROR
-            } else {
-                ret
-            },
-            given: filled,
-            before,
+            types: types.iter().map(|t| self.c.fill(*t, &found)).collect(),
+            ret: self.c.fill(ret, &found),
+            lambdas,
+            failed,
+        }
+    }
+
+    /// An argument for a parameter that is known.
+    pub(super) fn argument(&mut self, value: &'a ast::Expr, param: usize) -> Arg<'a> {
+        Arg {
+            name: None,
+            value,
+            span: value.span,
+            param: Some(param),
+            class: self.class_of(value),
+            found: None,
+            done: false,
         }
     }
 
     /// Says who is responsible for the effects of a lambda that is an argument for a parameter without effects.
-    fn lambda_runs(&mut self, func: FuncId, direct: Direct, ret: TyId, span: Span, call: Span) {
+    pub(super) fn lambda_runs(&mut self, func: FuncId, direct: Direct, ret: TyId, span: Span, call: Span) {
         // It can't outlive the call if nothing in the result could hold it.
         let ends = !self.c.holds_function(ret);
         let directly_to = match direct {
@@ -759,7 +808,7 @@ impl<'a> Body<'_, 'a> {
 
     /// Makes sure that parts are evaluated in the order in which they are written, `order`, and not in the one in which they
     /// are needed.
-    pub(super) fn keep_order(
+    fn keep_order(
         &mut self,
         values: &mut [Option<Expr>],
         order: &[usize],
@@ -809,7 +858,7 @@ fn must_be_pure(c: &Checker<'_>, sig: &Sig, param: usize) -> bool {
 }
 
 /// The function of a lambda that was converted to the type of its place.
-fn closure_in(value: &Expr) -> Option<FuncId> {
+pub(super) fn closure_in(value: &Expr) -> Option<FuncId> {
     match &value.kind {
         ExprKind::Closure(func, _) => Some(*func),
         ExprKind::Convert(_, value) => closure_in(value),

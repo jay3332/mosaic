@@ -3,7 +3,9 @@
 use std::time::Instant;
 
 use mosaic_abi::{NodeKind, PropId, TextAlign};
-use mosaic_scene::{ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Point, Scene, Size, Value};
+use mosaic_scene::{
+    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Point, Scene, Size, Value,
+};
 use mosaic_tui::{CELL_HEIGHT, CELL_WIDTH, Capabilities, Screen};
 
 mod kit;
@@ -47,7 +49,9 @@ fn page() -> View {
         let end = |view: View| view.p(PropId::TextAlign, Value::Enum(TextAlign::End as u8));
         look.option(n == 3).with([
             icon("file-text", 16.0).color(look.muted),
-            text(&format!("crates/mosaic_tui/src/screen/file_{n}.rs")).grow().short(),
+            text(&format!("crates/mosaic_tui/src/screen/file_{n}.rs"))
+                .grow()
+                .short(),
             text("changed by somebody a while ago").color(look.muted),
             end(text(&format!("{n} KB"))).width(72.0),
             text("Yesterday").color(look.muted).width(96.0),
@@ -58,8 +62,15 @@ fn page() -> View {
         text("mosaic").font(700).pad(8.0, 0.0),
         look.divider(),
         row().grow().full_width().with([
-            column().width(224.0).full_height().fill(look.sunken).with(side),
-            column().grow().full_height().with([list.with([column().with(rows)])]),
+            column()
+                .width(224.0)
+                .full_height()
+                .fill(look.sunken)
+                .with(side),
+            column()
+                .grow()
+                .full_height()
+                .with([list.with([column().with(rows)])]),
         ]),
         look.divider(),
         text("").set(PropId::Text, 1, string("Ready")).named("line"),
@@ -96,7 +107,13 @@ impl Program {
         );
         let root = scene.root();
         let (_, names) = page().add_to(&mut scene, root);
-        Self { scene, screen, names, now: 0.0, bytes: Vec::new() }
+        Self {
+            scene,
+            screen,
+            names,
+            now: 0.0,
+            bytes: Vec::new(),
+        }
     }
 
     /// Microseconds for the scene and for the screen.
@@ -106,7 +123,10 @@ impl Program {
         let frame = self.scene.frame(self.now, &mut Nobody);
         let middle = Instant::now();
         self.show(&frame);
-        ((middle - start).as_secs_f64() * 1e6, middle.elapsed().as_secs_f64() * 1e6)
+        (
+            (middle - start).as_secs_f64() * 1e6,
+            middle.elapsed().as_secs_f64() * 1e6,
+        )
     }
 
     fn show(&mut self, frame: &Frame) {
@@ -146,14 +166,18 @@ fn main() {
     });
     let line = program.names["line"];
     report("A changed line", 1000, |n| {
-        let words = format!("Saved file number {n} of a thousand, and that is a line of nearly a hundred letters or so.");
+        let words = format!(
+            "Saved file number {n} of a thousand, and that is a line of nearly a hundred letters or so."
+        );
         program.scene.set(line, 0, 1, string(&words));
         let (scene, screen) = program.frame();
         (scene, screen, program.bytes.len())
     });
     let list = program.names["list"];
     report("Three lines further down", 60, |n| {
-        program.scene.scroll_to(list, Point::new(0.0, (n + 1) as f32 * 48.0));
+        program
+            .scene
+            .scroll_to(list, Point::new(0.0, (n + 1) as f32 * 48.0));
         let (scene, screen) = program.frame();
         (scene, screen, program.bytes.len())
     });

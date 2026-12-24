@@ -1,0 +1,391 @@
+//! Implementations of services: which members each of them has, and whether they fit the service.
+
+use std::rc::Rc;
+
+use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_ir::{CellId, CompId, CompKind, FuncId, Implements, ServiceId, TyId, TypeTable};
+use mosaic_syntax::ast::{self, Ident, ItemKind, MemberKind};
+
+use super::signature::Declared;
+use super::{InstanceKind, Sort, ViewSig, ViewTarget, Written};
+use crate::checker::{Checker, ServiceMember};
+use crate::decl::{Def, ModuleId, OtherId, Sig, TypeParams};
+use crate::index::{DefinitionId, Meaning};
+use crate::members::Env;
+use crate::text::list_of_names;
+
+impl<'a> Checker<'a> {
+    /// Declares the implementations of all services: those that services have themselves, and those with `for`.
+    pub(super) fn service_implementations(&mut self) {
+        for id in (0..self.services.len()).map(|i| ServiceId(i as u32)) {
+            let place = self.services[id].place;
+            if !place.ast.members.iter().all(has_code) {
+                continue;
+            }
+            let name = place.ast.name;
+            let written = place.ast.members.iter().map(|member| Written {
+                member,
+                module: place.module,
+                quiet: false,
+            });
+            let written = written.collect();
+            let made = self.implementation(id, name, place.module, place.def, written);
+            let (comp, declared) = made;
+            self.program.services[id].default = Some(comp);
+            let sig = service_sig(name, comp, declared, place.def);
+            self.services[id].made = Some(Rc::new(sig));
+            self.services[id].is_checked = true;
+        }
+        for other in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+            let ItemKind::Service(ast) = &self.others[other].item.kind else {
+                continue;
+            };
+            let (module, def) = (self.others[other].module, self.others[other].def);
+            let Some(path) = &ast.implements else {
+                continue;
+            };
+            let Some(service) = self.service_named(path, module) else {
+                continue;
+            };
+            self.implementation_for(other, ast, service, module, def);
+        }
+    }
+
+    /// What `for s` means.
+    fn service_named(&mut self, path: &'a ast::Path, module: ModuleId) -> Option<ServiceId> {
+        let entry = self.path_entry(path, module, crate::types::Wanted::Need)?;
+        let name = *path.parts.last()?;
+        match entry.def {
+            Def::Service(id) => Some(id),
+            Def::Error => None,
+            other => {
+                let what = self.what(other);
+                self.report(
+                    Diagnostic::error(
+                        "service.not_a_service",
+                        name.span,
+                        format!("`{}` is {what}, not a service", name.name),
+                    )
+                    .label(entry.span, "declared here"),
+                );
+                None
+            }
+        }
+    }
+
+    fn implementation_for(
+        &mut self,
+        other: OtherId,
+        ast: &'a ast::Service,
+        service: ServiceId,
+        module: ModuleId,
+        def: DefinitionId,
+    ) {
+        let place = self.services[service].place;
+        // Mistakes in what it takes over are reported once.
+        let quiet = std::mem::replace(&mut self.services[service].is_checked, true);
+        let mut own: Vec<&'a ast::Member> = ast.members.iter().collect();
+        let mut written = Vec::with_capacity(own.len() + place.ast.members.len());
+        let mut missing = Vec::new();
+        for member in &place.ast.members {
+            let Some(name) = member_name(member) else {
+                written.push(Written {
+                    member,
+                    module: place.module,
+                    quiet,
+                });
+                continue;
+            };
+            let instead = own
+                .iter()
+                .position(|m| member_name(m).is_some_and(|n| n.name == name.name));
+            if let Some(at) = instead {
+                written.push(Written {
+                    member: own.remove(at),
+                    module,
+                    quiet: false,
+                });
+            } else {
+                if matches!(&member.kind, MemberKind::Func(f) if f.body.is_none() && !f.is_intrinsic)
+                {
+                    missing.push(name);
+                }
+                written.push(Written {
+                    member,
+                    module: place.module,
+                    quiet,
+                });
+            }
+        }
+        written.extend(own.into_iter().map(|member| Written {
+            member,
+            module,
+            quiet: false,
+        }));
+        let (comp, declared) = self.implementation(service, ast.name, module, def, written);
+        if !missing.is_empty() {
+            self.missing_functions(ast, service, &missing);
+            self.comps[comp].is_broken = true;
+        }
+        self.same_signatures(comp, service);
+        let sig = service_sig(ast.name, comp, declared, def);
+        self.views.insert(other, Rc::new(sig));
+    }
+
+    /// Makes something with instances that implements a service.
+    fn implementation(
+        &mut self,
+        service: ServiceId,
+        name: Ident,
+        module: ModuleId,
+        def: DefinitionId,
+        written: Vec<Written<'a>>,
+    ) -> (CompId, Declared) {
+        let env = Env::module(module);
+        let names = TypeParams::from([]);
+        let sort = Sort::Service(service);
+        let comp = self.new_comp(name, module, sort, CompKind::Service, env, names);
+        self.comps[comp].def = Some(def);
+        self.comps[comp].written = written;
+        let declared = self.declare_members(comp, def);
+        self.program.comps[comp].implements = Some(self.implements_of(comp, service));
+        (comp, declared)
+    }
+
+    /// The functions and cells of an implementation, in the order of the service.
+    fn implements_of(&mut self, comp: CompId, service: ServiceId) -> Implements {
+        let members = self.comps[comp].members.clone();
+        let of = &self.program.services[service];
+        let methods = of.methods.iter().map(|func| {
+            let name = self.funcs[*func].sig.as_ref().map(|s| s.name);
+            let found = name.and_then(|name| members.get(&name));
+            match found.map(|m| &m.kind) {
+                Some(InstanceKind::Func(own)) => *own,
+                _ => *func,
+            }
+        });
+        let methods: Vec<FuncId> = methods.collect();
+        let cells = of.cells.iter().map(|(name, _)| {
+            match members.get(name).map(|m| &m.kind) {
+                Some(InstanceKind::Cell(cell, _)) => *cell,
+                _ => CellId(u32::MAX),
+            }
+        });
+        let cells = cells.collect();
+        Implements {
+            service,
+            methods,
+            cells,
+        }
+    }
+
+    fn missing_functions(&mut self, ast: &ast::Service, service: ServiceId, missing: &[Ident]) {
+        let names = list_of_names(missing.iter().map(|n| n.name));
+        let of = self.program.services[service].name;
+        let mut diagnostic = Diagnostic::error(
+            "service.incomplete",
+            ast.name.span,
+            format!("`{}` doesn't say what {names} of `{of}` does", ast.name.name),
+        );
+        for name in missing {
+            diagnostic = diagnostic.label(name.span, "declared here");
+        }
+        let heads: Vec<String> = missing.iter().map(|name| self.head_of_func(service, name)).collect();
+        diagnostic = diagnostic.note(format!("it needs {}", heads.join(", ")));
+        self.report(diagnostic);
+    }
+
+    /// `` `func now() -> Instant` ``
+    fn head_of_func(&self, service: ServiceId, name: &Ident) -> String {
+        let Some(ServiceMember::Method(method)) = self.services[service].members.get(&name.name)
+        else {
+            return format!("`{}`", name.name);
+        };
+        let func = self.program.services[service].methods[*method as usize];
+        let head = crate::index::func_signature(&self.program, func, name.name);
+        format!("`{head}`")
+    }
+
+    /// Holds the functions of an implementation against those of the service.
+    fn same_signatures(&mut self, comp: CompId, service: ServiceId) {
+        let methods = self.program.services[service].methods.clone();
+        let own = self.program.comps[comp].implements.as_ref();
+        let own = own.map(|i| i.methods.clone()).unwrap_or_default();
+        for (own, wanted) in own.into_iter().zip(methods) {
+            if own == wanted || self.funcs[own].quiet {
+                continue;
+            }
+            let (Some(a), Some(b)) = (self.funcs[own].sig.clone(), self.funcs[wanted].sig.clone())
+            else {
+                continue;
+            };
+            let has_error = a.params.iter().chain(&b.params).any(|p| self.has_error(p.ty))
+                || self.has_error(a.ret)
+                || self.has_error(b.ret);
+            let same_params = a.params.len() == b.params.len()
+                && a.params.iter().zip(&b.params).all(|(a, b)| {
+                    a.name == b.name && a.ty == b.ty && a.has_default == b.has_default
+                });
+            if has_error || same_params && a.ret == b.ret && a.is_async == b.is_async {
+                continue;
+            }
+            let name = a.name;
+            let head = crate::index::func_signature(&self.program, wanted, name);
+            let Some(ast) = self.funcs[own].source.func() else {
+                continue;
+            };
+            let start = self.func_start(ast);
+            let end = match &ast.ret {
+                Some(ret) => ret.span.end,
+                None => self.after_params(ast).map_or(ast.name.span.end, |s| s.end),
+            };
+            let place = Span::new(ast.span.file, start, end);
+            let of = self.program.services[service].name;
+            let mut diagnostic = Diagnostic::error(
+                "service.signature",
+                ast.name.span,
+                format!("`{name}` isn't declared as in the service `{of}`"),
+            )
+            .label(self.program.funcs[wanted].span, "the service has it here")
+            .note(format!("the service says `{head}`"));
+            if b.params.iter().all(|p| !p.has_default) {
+                diagnostic = diagnostic.fix(
+                    FixStatus::Likely,
+                    "declare it as the service does",
+                    place,
+                    head,
+                );
+            }
+            self.report(diagnostic);
+            self.comps[comp].is_broken = true;
+        }
+    }
+
+    /// Where the words of a function start, `async` included.
+    fn func_start(&self, ast: &ast::Func) -> u32 {
+        let head = Span::new(ast.span.file, ast.span.start, ast.name.span.start);
+        let text = self.text(head);
+        let word = text.rfind("async").or_else(|| text.rfind("func"));
+        head.start + word.unwrap_or(0) as u32
+    }
+
+    /// The type of a state or computed value of a service. Where it isn't written, that of the first value counts.
+    pub fn service_cell_type(&mut self, service: ServiceId, index: u32) -> TyId {
+        let (name, ty) = self.program.services[service].cells[index as usize];
+        if ty != TypeTable::ERROR {
+            return ty;
+        }
+        let place = self.services[service].place;
+        let decl = place.ast.members.iter().find_map(|m| match &m.kind {
+            MemberKind::State(decl) | MemberKind::Computed { decl, .. }
+                if decl.name.name == name =>
+            {
+                Some(decl)
+            }
+            _ => None,
+        });
+        let Some(decl) = decl.filter(|d| d.ty.is_none()) else {
+            return ty;
+        };
+        let ty = match self.program.services[service].default {
+            Some(comp) => {
+                let implements = self.program.comps[comp].implements.as_ref();
+                let cell = implements.map(|i| i.cells[index as usize]);
+                match cell.filter(|c| *c != CellId(u32::MAX)) {
+                    Some(cell) => self.cell_type(comp, cell, Span::default()),
+                    None => TypeTable::ERROR,
+                }
+            }
+            None => {
+                let reported = self.diagnostics.len();
+                let env = Env::module(place.module);
+                let ty = self.constant_code(&decl.value, None, env, None).0.expr.ty;
+                self.diagnostics.truncate(reported);
+                ty
+            }
+        };
+        self.program.services[service].cells[index as usize].1 = ty;
+        if let Some(def) = self.service_cells.get(&(service, name)) {
+            self.index.definitions[*def].meaning = Meaning::Type(ty);
+        }
+        ty
+    }
+
+    /// Holds the values of an implementation against those of the service, now that all types are known.
+    pub(super) fn same_values(&mut self, comp: CompId) {
+        let Some(implements) = &self.program.comps[comp].implements else {
+            return;
+        };
+        let (service, cells) = (implements.service, implements.cells.clone());
+        for (i, cell) in cells.into_iter().enumerate() {
+            let wanted = self.service_cell_type(service, i as u32);
+            let name = self.program.services[service].cells[i].0;
+            let word = self.program.services[service].name;
+            if cell == CellId(u32::MAX) {
+                self.comps[comp].is_broken = true;
+                if let Some(member) = self.comps[comp].members.get(&name) {
+                    let span = self.index.definitions[member.def].span;
+                    self.report(Diagnostic::error(
+                        "service.signature",
+                        span,
+                        format!("`{name}` is a value of the service `{word}`, and something else here"),
+                    ));
+                }
+                continue;
+            }
+            let found = self.cell_type(comp, cell, Span::default());
+            if found == wanted || self.has_error(found) || self.has_error(wanted) {
+                continue;
+            }
+            let (shown, own) = (self.show(wanted), self.show(found));
+            let span = self.program.comps[comp].cells[cell].span;
+            self.comps[comp].is_broken = true;
+            self.report(Diagnostic::error(
+                "service.signature",
+                span,
+                format!("`{name}` is a `{shown}` in the service `{word}`, and a `{own}` here"),
+            ));
+        }
+    }
+}
+
+/// The name of a member, if it has one.
+fn member_name(member: &ast::Member) -> Option<Ident> {
+    match &member.kind {
+        MemberKind::Property(p) => Some(p.name),
+        MemberKind::Event { name, .. } => Some(*name),
+        MemberKind::State(d) | MemberKind::Computed { decl: d, .. } => Some(d.name),
+        MemberKind::Func(f) => Some(f.name),
+        _ => None,
+    }
+}
+
+/// Whether nothing is missing for a service to work with this member as it is.
+fn has_code(member: &ast::Member) -> bool {
+    match &member.kind {
+        MemberKind::Func(f) => f.body.is_some() || f.is_intrinsic,
+        MemberKind::Property(p) => p.default.is_some(),
+        _ => true,
+    }
+}
+
+/// How an implementation is made: `StripePayments(key: "…")`.
+fn service_sig(name: Ident, comp: CompId, declared: Declared, def: DefinitionId) -> ViewSig {
+    let sig = Rc::new(Sig {
+        name: name.name,
+        generics: Vec::new(),
+        params: declared.params,
+        this: None,
+        ret: TypeTable::VOID,
+        is_async: false,
+    });
+    ViewSig {
+        sig,
+        prop_defs: declared.prop_defs,
+        cells: declared.cells,
+        events: Vec::new(),
+        def,
+        what: "a service",
+        target: ViewTarget::Comp(comp),
+    }
+}

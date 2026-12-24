@@ -52,15 +52,27 @@ scenarios! {
 #[test]
 fn things_that_wait_for_a_size() {
     let source = include_str!("../../../spec/model/scenarios/things_that_wait_for_a_size.mos");
-    common::check("things_that_wait_for_a_size", &source.replace("make cell 2\n*/", "make cell 2\nmake cell 30\n*/"));
+    common::check(
+        "things_that_wait_for_a_size",
+        &source.replace("make cell 2\n*/", "make cell 2\nmake cell 30\n*/"),
+    );
 }
 
 /// A new scenario belongs in the list above.
 #[test]
 fn every_scenario_is_here() {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../spec/model/scenarios");
-    let names = std::fs::read_dir(folder).expect("the scenarios").map(|file| file.expect("a file").file_name().into_string().expect("a name"));
+    let names = std::fs::read_dir(folder)
+        .expect("the scenarios")
+        .map(|file| {
+            file.expect("a file")
+                .file_name()
+                .into_string()
+                .expect("a name")
+        });
     let known = include_str!("model.rs");
-    let missing: Vec<String> = names.filter(|name| !known.contains(name.trim_end_matches(".mos"))).collect();
+    let missing: Vec<String> = names
+        .filter(|name| !known.contains(name.trim_end_matches(".mos")))
+        .collect();
     assert!(missing.is_empty(), "{missing:?}");
 }

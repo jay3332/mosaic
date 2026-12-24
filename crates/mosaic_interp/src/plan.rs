@@ -9,7 +9,8 @@ use std::rc::Rc;
 use mosaic_abi::EventId;
 use mosaic_base::{BitSet, Idx, IndexVec, Symbol};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, Code, CompId, CompKind, ContextId, Expr, FuncId, HandlerEvent, Local, LocalId, Program, ServiceId,
+    BlockId, CellId, CellKind, Code, CompId, CompKind, ContextId, Expr, FuncId, HandlerEvent,
+    Local, LocalId, Program, ServiceId,
 };
 
 use crate::cells::CellPlace;
@@ -95,7 +96,10 @@ pub(crate) struct Piece {
 pub(crate) enum Quick {
     Value(Value),
     /// A cell that is simply there.
-    Cell { hops: u8, index: u16 },
+    Cell {
+        hops: u8,
+        index: u16,
+    },
     /// One of the values that a function gave with a component: see [`crate::views::Made`].
     Given(u16),
     Chunk(Rc<Chunk>),
@@ -105,7 +109,10 @@ pub(crate) enum Quick {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Dep {
     /// A cell that is simply there.
-    Cell { hops: u8, index: u16 },
+    Cell {
+        hops: u8,
+        index: u16,
+    },
     /// Any other cell of the component.
     Lazy(CellId),
     /// A function of a service, which can read all of its cells.
@@ -163,26 +170,36 @@ impl CompPlan {
                 CellKind::Prop => source.facts.changing_default(program, comp, id),
                 _ => None,
             };
-            lazy.push(code.map(|code| Rc::new(Lazy { piece: planner.piece(code, block) })));
+            lazy.push(code.map(|code| {
+                Rc::new(Lazy {
+                    piece: planner.piece(code, block),
+                })
+            }));
         }
         let mut defaults = Vec::new();
         for prop in &decl.props {
             if let Some(code) = &prop.default {
                 let default = match &lazy[prop.cell] {
                     Some(_) => Default::Lazy,
-                    None => Default::Value(compile::constant::value(program, &code.expr).unwrap_or_default()),
+                    None => Default::Value(
+                        compile::constant::value(program, &code.expr).unwrap_or_default(),
+                    ),
                 };
                 defaults.push((prop.cell, default));
             }
         }
 
         let (mut states, mut loads) = (Vec::new(), Vec::new());
-        let (mut uses_size, mut contexts) = (source.facts.styles.borrow().uses_size(comp), Vec::new());
+        let (mut uses_size, mut contexts) =
+            (source.facts.styles.borrow().uses_size(comp), Vec::new());
         for (id, cell) in decl.cells.iter_enumerated() {
             match &cell.kind {
                 CellKind::State(code) => states.push((index(id), planner.quick(code, root))),
                 CellKind::Async { call, fallible } => {
-                    let last = decl.cells.iter_enumerated().find(|(_, c)| matches!(c.kind, CellKind::LastValue(of) if of == id));
+                    let last = decl
+                        .cells
+                        .iter_enumerated()
+                        .find(|(_, c)| matches!(c.kind, CellKind::LastValue(of) if of == id));
                     let reads = planner.reads(call);
                     let writes = reads::writes(program, &call.expr);
                     loads.push(LoadPlan {
@@ -190,21 +207,31 @@ impl CompPlan {
                         last: last.map(|(id, _)| index(id)),
                         call: planner.quick(call, root),
                         fallible: *fallible,
-                        inputs: reads.all.iter().filter(|c| !writes.contains(*c)).map(CellId::new).collect(),
+                        inputs: reads
+                            .all
+                            .iter()
+                            .filter(|c| !writes.contains(*c))
+                            .map(CellId::new)
+                            .collect(),
                         waits: reads.size,
                         id,
                         span: call.expr.span,
                     });
                 }
                 CellKind::SelfWidth | CellKind::SelfHeight => uses_size = true,
-                CellKind::Context(context) if !contexts.contains(context) => contexts.push(*context),
+                CellKind::Context(context) if !contexts.contains(context) => {
+                    contexts.push(*context)
+                }
                 _ => {}
             }
         }
         let watches: Vec<WatchPlan> = decl
             .watches
             .iter()
-            .map(|watch| WatchPlan { value: planner.piece(&watch.value, root), func: watch.func })
+            .map(|watch| WatchPlan {
+                value: planner.piece(&watch.value, root),
+                func: watch.func,
+            })
             .collect();
 
         let mut services = decl.consumes.clone();
@@ -216,13 +243,19 @@ impl CompPlan {
         for (_, func) in &decl.funcs {
             services.extend(&program.funcs[*func].needs);
         }
-        for func in decl.mounts.iter().chain(decl.watches.iter().map(|w| &w.func)) {
+        for func in decl
+            .mounts
+            .iter()
+            .chain(decl.watches.iter().map(|w| &w.func))
+        {
             services.extend(&program.funcs[*func].needs);
         }
         let mut seen = Vec::new();
-        services.retain(|s| !seen.contains(s) && {
-            seen.push(*s);
-            true
+        services.retain(|s| {
+            !seen.contains(s) && {
+                seen.push(*s);
+                true
+            }
         });
 
         let mut plan = Self {
@@ -344,7 +377,9 @@ impl CompPlan {
 
     /// What is found under a service or context.
     pub(crate) fn readers_of<K: PartialEq>(list: &[(K, Readers)], key: K) -> Option<&Readers> {
-        list.iter().find(|(k, _)| *k == key).map(|(_, readers)| readers)
+        list.iter()
+            .find(|(k, _)| *k == key)
+            .map(|(_, readers)| readers)
     }
 }
 
@@ -366,7 +401,12 @@ impl<'p> Planner<'p> {
         self.piece_of(&code.expr, &code.locals, block)
     }
 
-    pub(crate) fn piece_of(self, expr: &Expr, locals: &IndexVec<LocalId, Local>, block: BlockId) -> Piece {
+    pub(crate) fn piece_of(
+        self,
+        expr: &Expr,
+        locals: &IndexVec<LocalId, Local>,
+        block: BlockId,
+    ) -> Piece {
         let reads = self.reads_of(expr);
         Piece {
             code: self.quick_of(expr, locals, block),
@@ -379,18 +419,31 @@ impl<'p> Planner<'p> {
         self.quick_of(&code.expr, &code.locals, block)
     }
 
-    pub(crate) fn quick_of(self, expr: &Expr, locals: &IndexVec<LocalId, Local>, block: BlockId) -> Quick {
+    pub(crate) fn quick_of(
+        self,
+        expr: &Expr,
+        locals: &IndexVec<LocalId, Local>,
+        block: BlockId,
+    ) -> Quick {
         if let Some(value) = compile::constant::value(self.source.program, expr) {
             return Quick::Value(value);
         }
         if let mosaic_ir::ExprKind::Cell(cell) = expr.kind
-            && self.source.facts.is_plain(self.source.program, self.comp, cell)
+            && self
+                .source
+                .facts
+                .is_plain(self.source.program, self.comp, cell)
         {
             let CellPlace { block: to, index } = self.source.facts.places[self.comp][cell];
             let hops = crate::cells::hops(self.source.program, self.comp, block, to);
             return Quick::Cell { hops, index };
         }
-        Quick::Chunk(Rc::new(compile::expression(self.source, self.home(block), locals, expr)))
+        Quick::Chunk(Rc::new(compile::expression(
+            self.source,
+            self.home(block),
+            locals,
+            expr,
+        )))
     }
 
     pub(crate) fn home(self, block: BlockId) -> Home {
@@ -423,7 +476,10 @@ impl<'p> Planner<'p> {
         let mut deps = Vec::new();
         let decl = &program.comps[self.comp];
         for cell in &reads.direct {
-            if matches!(decl.cells[*cell].kind, CellKind::SelfWidth | CellKind::SelfHeight) {
+            if matches!(
+                decl.cells[*cell].kind,
+                CellKind::SelfWidth | CellKind::SelfHeight
+            ) {
                 deps.push(Dep::Size);
                 continue;
             }
@@ -433,7 +489,10 @@ impl<'p> Planner<'p> {
             }
             deps.push(if facts.is_plain(program, self.comp, *cell) {
                 let hops = crate::cells::hops(program, self.comp, block, place.block);
-                Dep::Cell { hops, index: place.index }
+                Dep::Cell {
+                    hops,
+                    index: place.index,
+                }
             } else {
                 Dep::Lazy(*cell)
             });

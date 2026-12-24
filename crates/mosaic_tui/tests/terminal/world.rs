@@ -67,6 +67,10 @@ pub struct World {
     pub now: f64,
     /// Bytes of the last frame.
     pub sent: Vec<u8>,
+    /// Those of all frames.
+    pub all: Vec<u8>,
+    /// The window keeps its size.
+    pub is_fixed: bool,
     cursor: Option<(i32, i32)>,
     /// Not on the whole screen, but below what was there.
     pub in_lines: bool,
@@ -116,6 +120,8 @@ impl World {
             names: Names::default(),
             now: 0.0,
             sent: Vec::new(),
+            all: Vec::new(),
+            is_fixed: in_lines,
             cursor: None,
             in_lines,
         };
@@ -196,6 +202,7 @@ impl World {
         self.sent.clear();
         self.screen.flush(&mut self.sent);
         self.terminal.feed(&self.sent);
+        self.all.extend_from_slice(&self.sent);
         assert!(self.terminal.is_done());
         assert!(
             !self.terminal.modes.contains(&2026),

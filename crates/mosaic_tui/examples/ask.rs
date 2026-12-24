@@ -5,7 +5,6 @@
 //! name=$(ask "What is it called?" 3>&1 1>&2 2>&3)
 //! ```
 
-#[allow(dead_code)]
 mod kit;
 
 use std::ops::Range;

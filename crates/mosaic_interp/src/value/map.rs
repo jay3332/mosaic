@@ -2,8 +2,8 @@
 
 use std::rc::Rc;
 
-use super::compare::{hash, same_key};
 use super::Value;
+use super::compare::{hash, same_key};
 
 /// A map, shared until changed.
 #[derive(Clone, Default)]
@@ -56,7 +56,12 @@ impl Table {
         if self.entries.len() >= FEW && self.entries.len() * 2 >= self.index.len() {
             self.rebuild(self.count + 1);
         }
-        self.entries.push(Entry { hash, gone: false, key, value });
+        self.entries.push(Entry {
+            hash,
+            gone: false,
+            key,
+            value,
+        });
         self.count += 1;
         if !self.index.is_empty() {
             self.note(self.entries.len() - 1);
@@ -120,7 +125,9 @@ impl Map {
     /// The value for a key.
     pub fn get(&self, key: &Value) -> Option<&Value> {
         let table = self.0.as_deref()?;
-        table.find(hash(key), key).map(|at| &table.entries[at].value)
+        table
+            .find(hash(key), key)
+            .map(|at| &table.entries[at].value)
     }
 
     /// The value for a key, for changing it.
@@ -153,7 +160,10 @@ impl Map {
     /// Every key with its value, in order.
     pub fn iter(&self) -> impl Iterator<Item = (&Value, &Value)> + Clone {
         let entries = self.0.as_deref().map_or(&[][..], |t| &t.entries);
-        entries.iter().filter(|e| !e.gone).map(|e| (&e.key, &e.value))
+        entries
+            .iter()
+            .filter(|e| !e.gone)
+            .map(|e| (&e.key, &e.value))
     }
 
     /// The first entry at or after a place, and the place after it. Places start at 0 and mean nothing else.
@@ -252,7 +262,9 @@ mod tests {
         let mut simple: Vec<(i64, i64)> = Vec::new();
         let mut random = 12345u64;
         for step in 0..20_000i64 {
-            random = random.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            random = random
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
             let range = if step % 4000 < 2000 { 200 } else { 6 };
             let key = (random >> 33) as i64 % range;
             let at = simple.iter().position(|e| e.0 == key);
@@ -273,7 +285,11 @@ mod tests {
             }
             let check = |map: &Map, simple: &[(i64, i64)]| {
                 assert_eq!(map.len(), simple.len());
-                assert!(map.iter().map(|(k, v)| (k.as_int(), v.as_int())).eq(simple.iter().copied()));
+                assert!(
+                    map.iter()
+                        .map(|(k, v)| (k.as_int(), v.as_int()))
+                        .eq(simple.iter().copied())
+                );
                 let mut place = 0;
                 for (k, _) in simple {
                     let (next, key, _) = map.entry_from(place).unwrap();

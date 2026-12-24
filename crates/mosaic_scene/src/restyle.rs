@@ -103,7 +103,7 @@ impl Scene {
     }
 
     /// Width of the nearest node outward whose size the program watches, or of the window.
-    fn component_width(&self, ix: u32) -> f32 {
+    pub(crate) fn component_width(&self, ix: u32) -> f32 {
         let mut at = ix;
         loop {
             let node = &self.nodes[at];
@@ -377,6 +377,9 @@ impl Scene {
         if matches!(kind, NodeKind::Text | NodeKind::TextInput) {
             // Its letters can be somewhere else in a box that stays the same.
             access::changed(self, ix);
+        } else if self.nodes[ix].clips() {
+            // Less can be seen of what is inside if a border is wider.
+            access::moved(self);
         }
         // Borders are part of it, but only painted.
         self.mark_paint(ix, Flags::REPAINT);
@@ -571,10 +574,11 @@ impl Scene {
             _ => ix,
         };
         let node = &mut self.nodes[ix];
-        if !node.has(Flags::STALE_TEXT) {
-            node.set(Flags::STALE_TEXT);
+        // Others are listed when they are put into the tree.
+        if node.has(Flags::ATTACHED) && !node.has(Flags::STALE_TEXT) {
             self.stale_texts.push(ix);
         }
+        node.set(Flags::STALE_TEXT);
     }
 
     fn repaint_text(&mut self, ix: u32) {

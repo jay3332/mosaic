@@ -230,13 +230,13 @@ impl<'a> Body<'_, 'a> {
             }
             return self.read(var, span);
         }
-        if let Some(instance) = self.instance.clone() {
+        if let Some(comp) = self.comp() {
+            let name = self.c.comps[comp].name;
             self.report(Diagnostic::error(
-                "name.self",
+                "component.self",
                 span,
                 format!(
-                    "`self` stands for the instance of `{}` and isn't a value; use its members, as in `self.name`",
-                    instance.name
+                    "`self` stands for the instance of `{name}` and isn't a value; use its members, as in `self.name`",
                 ),
             ));
             return self.error(span);

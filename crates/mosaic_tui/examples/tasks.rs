@@ -7,7 +7,6 @@
 //!
 //! With `--crash` it panics when F12 is pressed, to see what is left of the terminal.
 
-#[allow(dead_code)]
 mod kit;
 
 use std::ops::Range;

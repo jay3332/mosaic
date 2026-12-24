@@ -1,0 +1,250 @@
+//! Finding a short, real use of something: in the example programs, the package that is open, and the library itself.
+
+use mosaic_base::FileId;
+use mosaic_check::Project;
+use mosaic_syntax::token::{Token, TokenKind as T};
+
+use crate::declarations::{Kind, PartKind};
+
+use super::{Library, Topic};
+
+include!(concat!(env!("OUT_DIR"), "/examples.rs"));
+
+/// A use of something.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Example {
+    /// The file that it is from.
+    pub path: String,
+    /// The line where it starts.
+    pub line: u32,
+    /// One or more lines without a line break at the end.
+    pub text: String,
+}
+
+/// Longer examples aren't quoted.
+const MOST_LINES: usize = 10;
+
+/// What a use looks like.
+enum Pattern {
+    /// `Button(…) { … }`: the whole view.
+    View(String),
+    /// `use Primary`, `gradient(…)`, `Border(…)`: the line around it.
+    Name(String),
+    /// `files.read`, `color.accent`, `.sorted`: the line around it. The first part can be missing.
+    Member(Option<String>, String),
+}
+
+impl Library<'_> {
+    /// The best use of a topic that there is.
+    pub fn example(&self, topic: Topic) -> Option<Example> {
+        let page = self.page(topic);
+        let first = &page.declarations[0];
+        let pattern = match self.part(topic) {
+            None if first.kind == Kind::Component => Pattern::View(page.name.clone()),
+            None => match page.name.split_once('.') {
+                Some((first, second)) => Pattern::Member(Some(first.into()), second.into()),
+                None => Pattern::Name(page.name.clone()),
+            },
+            Some((_, part)) => {
+                let name = part.name.rsplit('.').next().unwrap_or_default().to_owned();
+                let owner = match (first.kind, part.kind) {
+                    (_, PartKind::Token) => part.name.split_once('.').map(|(group, _)| group),
+                    (Kind::Service, _) => Some(page.name.as_str()),
+                    _ => None,
+                };
+                Pattern::Member(owner.map(str::to_owned), name)
+            }
+        };
+        self.programs(&pattern)
+    }
+
+    fn programs(&self, pattern: &Pattern) -> Option<Example> {
+        let mut best = None;
+        for (path, text) in EXAMPLES {
+            let parsed = mosaic_syntax::parse(FileId::default(), text);
+            find(path, text, &parsed.tokens, pattern, &mut best);
+        }
+        // Own programs are next, and the library is the last, because it uses what others don't have.
+        if best.is_none() {
+            self.files(pattern, &mut best, |project, file| !project.is_std(file));
+        }
+        if best.is_none() {
+            self.files(pattern, &mut best, |project, file| {
+                project.is_std(file) && !project.sources().file(file).path.starts_with("std/icons/")
+            });
+        }
+        best.map(|(_, example)| example)
+    }
+
+    fn files(
+        &self,
+        pattern: &Pattern,
+        best: &mut Option<(i64, Example)>,
+        filter: fn(&Project, FileId) -> bool,
+    ) {
+        for file in self.project.files().filter(|file| filter(self.project, *file)) {
+            let source = self.sources().file(file);
+            find(&source.path, &source.text, &self.project.parsed(file).tokens, pattern, best);
+        }
+    }
+}
+
+/// Compares every use in a file with the best one so far.
+fn find(
+    path: &str,
+    text: &str,
+    tokens: &[Token],
+    pattern: &Pattern,
+    best: &mut Option<(i64, Example)>,
+) {
+    let word = |at: usize| tokens.get(at).map_or("", |t| &text[t.span.start as usize..t.span.end as usize]);
+    let kind = |at: usize| tokens.get(at).map_or(T::Eof, |t| t.kind);
+    for at in 0..tokens.len() {
+        let before = at.checked_sub(1);
+        let before_kind = before.map_or(T::Eof, &kind);
+        let is_declared = matches!(
+            before_kind,
+            T::Component | T::Template | T::Func | T::Struct | T::Enum | T::Trait | T::Service | T::Context
+        );
+        let (start, end, richness) = match pattern {
+            Pattern::View(name) => {
+                let is_view = word(at) == name
+                    && matches!(kind(at + 1), T::LParen | T::LBrace)
+                    && !is_declared
+                    // The names of a rule, a property and a test.
+                    && !matches!(before_kind, T::For | T::Dot | T::Colon | T::Render | T::Explore);
+                if !is_view {
+                    continue;
+                }
+                let mut end = at;
+                let mut names = 0;
+                if kind(at + 1) == T::LParen {
+                    end = matching(tokens, at + 1);
+                    names = count_arguments(tokens, at + 1, end);
+                }
+                if kind(end + 1) == T::LBrace {
+                    end = matching(tokens, end + 1);
+                    names += 1;
+                }
+                (at, end, names.min(4))
+            }
+            Pattern::Name(name) if word(at) == name && !is_declared && before_kind != T::Dot => {
+                let Some(line) = line_around(text, tokens, at) else {
+                    continue;
+                };
+                (line.0, line.1, usize::from(before_kind != T::Colon))
+            }
+            Pattern::Member(owner, name)
+                if word(at) == name
+                    && matches!(before_kind, T::Dot | T::QuestionDot)
+                    && owner.as_ref().is_none_or(|owner| at >= 2 && word(at - 2) == owner) =>
+            {
+                let Some(line) = line_around(text, tokens, at) else {
+                    continue;
+                };
+                (line.0, line.1, usize::from(kind(at + 1) == T::LParen))
+            }
+            _ => continue,
+        };
+        let (from, to) = (tokens[start].span.start as usize, tokens[end].span.end as usize);
+        let quote = without_indent(text, from, to);
+        let lines = quote.lines().count();
+        if lines > MOST_LINES {
+            continue;
+        }
+        // Many arguments teach more, and long lines are hard to read.
+        let score = richness as i64 * 40 - quote.len() as i64 - lines as i64 * 10;
+        if best.as_ref().is_none_or(|(best, _)| score > *best) {
+            let line = text[..from].matches('\n').count() as u32 + 1;
+            let example = Example {
+                path: path.to_owned(),
+                line,
+                text: quote,
+            };
+            *best = Some((score, example));
+        }
+    }
+}
+
+/// The token that closes the bracket at `open`.
+fn matching(tokens: &[Token], open: usize) -> usize {
+    let mut depth = 0i32;
+    for (at, token) in tokens.iter().enumerate().skip(open) {
+        match token.kind {
+            T::LParen | T::LBrace | T::LBracket | T::StrOpen => depth += 1,
+            T::RParen | T::RBrace | T::RBracket | T::StrClose => depth -= 1,
+            _ => {}
+        }
+        if depth <= 0 {
+            return at;
+        }
+    }
+    tokens.len().saturating_sub(1)
+}
+
+/// How many arguments there are between two brackets.
+fn count_arguments(tokens: &[Token], open: usize, close: usize) -> usize {
+    let mut at = open + 1;
+    let mut count = usize::from(at < close);
+    while at < close {
+        match tokens[at].kind {
+            T::LParen | T::LBrace | T::LBracket | T::StrOpen => at = matching(tokens, at),
+            T::Comma if at + 1 < close => count += 1,
+            _ => {}
+        }
+        at += 1;
+    }
+    count
+}
+
+/// The first and last token of the line around a token, with what is opened in it.
+fn line_around(text: &str, tokens: &[Token], at: usize) -> Option<(usize, usize)> {
+    let place = tokens[at].span.start as usize;
+    let line = text[..place].rfind('\n').map_or(0, |at| at + 1);
+    let first = tokens.partition_point(|token| (token.span.start as usize) < line);
+    let line_end = text[place..].find('\n').map_or(text.len(), |end| place + end);
+    let mut last = first;
+    while last + 1 < tokens.len() && (tokens[last + 1].span.end as usize) <= line_end {
+        if tokens[last + 1].kind == T::Eof {
+            break;
+        }
+        last += 1;
+    }
+    // A line that is only a part of something can't be understood alone.
+    let mut depth = 0i32;
+    for token in &tokens[first..=last] {
+        match token.kind {
+            T::LParen | T::LBrace | T::LBracket => depth += 1,
+            T::RParen | T::RBrace | T::RBracket => depth -= 1,
+            _ => {}
+        }
+        if depth < 0 {
+            return None;
+        }
+    }
+    if depth > 0 {
+        let open = (first..=last).find(|at| {
+            matches!(tokens[*at].kind, T::LParen | T::LBrace | T::LBracket) && matching(tokens, *at) > last
+        })?;
+        last = matching(tokens, open);
+    }
+    Some((first, last))
+}
+
+/// A part of a text whose lines all start as far to the left as possible.
+fn without_indent(text: &str, from: usize, to: usize) -> String {
+    let start = text[..from].rfind('\n').map_or(0, |at| at + 1);
+    let indent = text[start..].len() - text[start..].trim_start_matches(' ').len();
+    let quote = &text[from..to];
+    let lines = quote.lines().map(|line| {
+        let spaces = line.len() - line.trim_start_matches(' ').len();
+        &line[spaces.min(indent)..]
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+/// Which programs [`Library::example`] looks at first.
+#[cfg(test)]
+pub(super) fn programs() -> impl Iterator<Item = &'static str> {
+    EXAMPLES.iter().map(|(path, _)| *path)
+}

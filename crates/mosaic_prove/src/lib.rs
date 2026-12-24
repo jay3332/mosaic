@@ -48,6 +48,7 @@
 pub mod answer;
 pub mod boxes;
 pub mod exec;
+pub mod kernel;
 pub mod key;
 pub mod math;
 pub mod prove;

@@ -1,0 +1,218 @@
+//! Code of components that isn't a function must be pure, and may only call functions whose `needs` the component has.
+
+use mosaic_base::{Diagnostic, Span, Symbol};
+use mosaic_ir::{CompId, FuncId};
+
+use crate::checker::Checker;
+use crate::comps::{CodeRole, Noted, Sort};
+use crate::decl::{Needed, Owner, Source};
+use crate::effects::{Does, Effect, EffectKind};
+use crate::text::list_of_names;
+
+impl Checker<'_> {
+    /// Holds what the code of components does against what it may do.
+    pub fn component_effects(&mut self, does: &[Does]) {
+        self.made_needs();
+        // First values may ask services and foreign code, so nothing that only these do counts for them.
+        let mut without_services: Option<Vec<Does>> = None;
+        for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
+            for noted in std::mem::take(&mut self.comps[comp].codes) {
+                if noted.quiet || self.code_needs(comp, &noted) {
+                    continue;
+                }
+                let mut effects = &noted.effects[..];
+                if noted.role == CodeRole::Load
+                    && let Some((last, before)) = effects.split_last()
+                    && matches!(last.kind, EffectKind::Call(_) | EffectKind::Action)
+                {
+                    // This is the call that loads.
+                    effects = before;
+                }
+                let Some(effect) = effects.iter().find(|e| self.is_effect(e, does)) else {
+                    continue;
+                };
+                if noted.role != CodeRole::State {
+                    self.impure_code(effect, noted.role, does);
+                    continue;
+                }
+                let does = without_services.get_or_insert_with(|| self.follow_calls(true));
+                if let Some(effect) = effects.iter().find(|e| self.is_effect(e, does)) {
+                    let does = std::mem::take(does);
+                    self.impure_code(effect, noted.role, &does);
+                    without_services = Some(does);
+                }
+            }
+        }
+    }
+
+    fn impure_code(&mut self, effect: &Effect, role: CodeRole, does: &[Does]) {
+        let found = self.reached(*effect, does);
+        if !matches!(found, EffectKind::Write(_) | EffectKind::Emit(_)) {
+            let mut diagnostic = self.not_pure(effect, does);
+            diagnostic = match role {
+                CodeRole::View => {
+                    diagnostic.note("views are made again whenever something changes; do this in a handler, `watch` or `mount`")
+                }
+                CodeRole::State => diagnostic.note("start it in `mount`, or load it with `async computed`"),
+                _ => diagnostic,
+            };
+            self.report(diagnostic);
+            return;
+        }
+        let when = match role {
+            CodeRole::View => "while views are made",
+            _ => "while a value is computed",
+        };
+        let message = match (effect.kind, found) {
+            (EffectKind::Write(name), _) => format!("this changes `{name}` {when}"),
+            (EffectKind::Emit(name), _) => format!("this sends the event `{name}` {when}"),
+            (EffectKind::Call(func), EffectKind::Write(name)) => {
+                format!("`{}` changes `{name}`, and is called {when}", self.func_name(func))
+            }
+            (EffectKind::Call(func), EffectKind::Emit(name)) => {
+                format!("`{}` sends the event `{name}`, and is called {when}", self.func_name(func))
+            }
+            _ => format!("this lambda changes something {when}"),
+        };
+        self.report(
+            Diagnostic::error("state.in_view", effect.span, message)
+                .note("change it in a handler, `watch` or `mount`; what follows from a state is a `computed` value"),
+        );
+    }
+
+    /// What an effect is in the end, after all calls.
+    fn reached(&self, effect: Effect, does: &[Does]) -> EffectKind {
+        let mut at = effect.kind;
+        for _ in 0..self.funcs.len() {
+            let (EffectKind::Call(func) | EffectKind::Closure(func)) = at else {
+                break;
+            };
+            let next = self.funcs[func].effects.iter();
+            let Some(next) = next.copied().find(|e| self.is_effect(e, does)) else {
+                break;
+            };
+            at = next.kind;
+        }
+        at
+    }
+
+    // Needs
+
+    /// Notes which `needs` of functions are used by the views that they make.
+    fn made_needs(&mut self) {
+        let mut calls: Vec<(CompId, FuncId)> = Vec::new();
+        for (id, info) in self.funcs.iter_enumerated() {
+            if let Owner::Component(comp) = info.owner
+                && self.comps[comp].made_for.is_some()
+            {
+                calls.extend(self.called_by(id).into_iter().map(|(func, _)| (comp, func)));
+            }
+        }
+        for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
+            if self.comps[comp].made_for.is_some() {
+                for i in 0..self.comps[comp].codes.len() {
+                    let found = self.calls_of(&self.comps[comp].codes[i]);
+                    calls.extend(found.into_iter().map(|(func, _)| (comp, func)));
+                }
+            }
+        }
+        for (comp, func) in calls {
+            for need in self.funcs[func].needs.clone().unwrap_or_default() {
+                self.comp_has(comp, need.what);
+            }
+        }
+        for info in &self.comps {
+            let Some(func) = info.made_for else {
+                continue;
+            };
+            for used in info.consumed.iter().filter(|c| c.used) {
+                let needs = self.funcs[func].needs.iter_mut().flatten();
+                needs.filter(|n| n.what == used.what).for_each(|n| n.used = true);
+            }
+        }
+    }
+
+    fn called_by(&self, id: FuncId) -> Vec<(FuncId, Span)> {
+        let mut calls = Vec::new();
+        self.each_call(id, &mut calls);
+        calls
+    }
+
+    /// All calls in a code, with those in its lambdas.
+    fn calls_of(&self, noted: &Noted) -> Vec<(FuncId, Span)> {
+        let mut calls = Vec::new();
+        for effect in &noted.effects {
+            if let EffectKind::Call(func) = effect.kind {
+                calls.push((func, effect.span));
+            }
+        }
+        for inner in &noted.closures {
+            self.each_call(*inner, &mut calls);
+        }
+        calls
+    }
+
+    /// Reports calls of functions that need something which the component doesn't have.
+    fn code_needs(&mut self, comp: CompId, noted: &Noted) -> bool {
+        let mut missing: Vec<(Needed, Symbol)> = Vec::new();
+        let mut first = None;
+        for (func, span) in self.calls_of(noted) {
+            if matches!(self.funcs[func].owner, Owner::Service(_)) {
+                continue;
+            }
+            for need in self.funcs[func].needs.clone().unwrap_or_default() {
+                let is_known = need.what == Needed::Error || self.comp_has(comp, need.what);
+                if !is_known && !missing.iter().any(|m| m.0 == need.what) {
+                    missing.push((need.what, need.name.name));
+                    first.get_or_insert((func, span));
+                }
+            }
+        }
+        let Some((func, span)) = first else {
+            return false;
+        };
+        let names: Vec<Symbol> = missing.iter().map(|m| m.1).collect();
+        let what = list_of_names(names.iter());
+        let info = &self.comps[comp];
+        let who = match info.made_for {
+            Some(func) => format!("`{}`", self.func_name(func)),
+            None => format!("the {} `{}`", self.comp_word(comp), info.name),
+        };
+        let diagnostic = Diagnostic::error(
+            "needs.missing",
+            span,
+            format!(
+                "`{}` needs {what}, and {who} doesn't have {}",
+                self.func_name(func),
+                if names.len() == 1 { "it" } else { "them" }
+            ),
+        );
+        let diagnostic = self.with_consume(comp, diagnostic, &names);
+        self.report(diagnostic);
+        true
+    }
+
+    /// Functions of services that are written with a body, each with the copies that implementations have taken over.
+    pub fn service_copies(&self) -> Vec<(FuncId, FuncId)> {
+        let mut copies = Vec::new();
+        for (comp, info) in self.comps.iter_enumerated() {
+            let Sort::Service(service) = info.sort else {
+                continue;
+            };
+            let Some(implements) = &self.program.comps[comp].implements else {
+                continue;
+            };
+            let wanted = &self.program.services[service].methods;
+            for (own, wanted) in implements.methods.iter().zip(wanted) {
+                if let (Source::Func(a), Source::Func(b)) =
+                    (self.funcs[*own].source, self.funcs[*wanted].source)
+                    && own != wanted
+                    && std::ptr::eq(a, b)
+                {
+                    copies.push((*wanted, *own));
+                }
+            }
+        }
+        copies
+    }
+}

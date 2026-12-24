@@ -72,6 +72,11 @@ impl Machine<'_> {
         let range = int_range(int);
         let (least, most) = (range.lo.expect("limited"), range.hi.expect("limited"));
         let inside = self.g.cx.le(&least.into(), &exact) & self.g.cx.le(&exact, &most.into());
+        if is_false(&inside) {
+            // Whatever comes after this doesn't matter, but it would go on with a longer number.
+            self.stop_if(Formula::TRUE, "this number is too large for its type");
+            return Value::Num(Term::zero());
+        }
         // In a loop, numbers would get longer with each round.
         let limit = Rational::from(1i64 << 50) * Rational::from(1i64 << 50);
         let is_long = !self.g.cx.range(&exact).is_within(&-&limit, &limit);

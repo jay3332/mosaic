@@ -19,7 +19,11 @@ struct Shown {
 
 impl Shown {
     fn with(source: &str, options: Options) -> Self {
-        let mut rt = Runtime::new(Rc::new(common::lower(source)), Box::new(Memory::default()), options);
+        let mut rt = Runtime::new(
+            Rc::new(common::lower(source)),
+            Box::new(Memory::default()),
+            options,
+        );
         rt.start(None, 0.0);
         let mut shown = Self { rt, now: 0.0 };
         for window in shown.rt.windows().collect::<Vec<_>>() {
@@ -34,7 +38,14 @@ impl Shown {
     }
 
     fn resize(&mut self, window: u32, width: f32, height: f32) {
-        self.rt.input(window, Input::Resize { size: Size::new(width, height), scale: 1.0, insets: [0.0; 4] });
+        self.rt.input(
+            window,
+            Input::Resize {
+                size: Size::new(width, height),
+                scale: 1.0,
+                insets: [0.0; 4],
+            },
+        );
     }
 
     /// Lets time pass, and makes a frame of each window.
@@ -52,7 +63,11 @@ impl Shown {
                 time: self.now,
                 action,
                 position: Point::new(x, y),
-                kind: if id == 0 { PointerKind::Mouse } else { PointerKind::Touch },
+                kind: if id == 0 {
+                    PointerKind::Mouse
+                } else {
+                    PointerKind::Touch
+                },
                 id,
                 button: Button::Primary,
                 pressure: 1.0,
@@ -74,7 +89,12 @@ impl Shown {
     /// The names of everything that a window shows.
     fn labels(&mut self, window: u32) -> String {
         let scene = self.rt.window_scene(window);
-        items(scene).into_iter().map(|item| item.label.to_string()).filter(|label| !label.is_empty()).collect::<Vec<_>>().join("; ")
+        items(scene)
+            .into_iter()
+            .map(|item| item.label.to_string())
+            .filter(|label| !label.is_empty())
+            .collect::<Vec<_>>()
+            .join("; ")
     }
 
     fn stopped(&self) -> Option<Code> {
@@ -123,7 +143,14 @@ component Nothing {
 }
 "#,
     );
-    for wanted in ["home", "note a b", "now 7, 1", "files x/y", "nothing at none/of/these", ""] {
+    for wanted in [
+        "home",
+        "note a b",
+        "now 7, 1",
+        "files x/y",
+        "nothing at none/of/these",
+        "",
+    ] {
         assert_eq!(shown.printed(), wanted);
         shown.click(0, 50.0, 50.0);
     }
@@ -159,7 +186,11 @@ component App {
 #[test]
 fn timers_and_frames_go_by_the_clock_of_the_platform() {
     let mut shown = Shown::new(CLOCK);
-    assert_eq!(shown.rt.wake_at(), Some(0.0), "somebody waits for the next frame");
+    assert_eq!(
+        shown.rt.wake_at(),
+        Some(0.0),
+        "somebody waits for the next frame"
+    );
     shown.frame(16.0);
     shown.frame(20.0);
     assert_eq!(shown.printed(), "frames 16 20");
@@ -235,10 +266,21 @@ component App {
 "#;
     let mut shown = Shown::new(source);
     assert_eq!(shown.labels(0), "day");
-    shown.rt.set_look(Look { dark: true, reduced_motion: false, rtl: false });
+    shown.rt.set_look(Look {
+        dark: true,
+        reduced_motion: false,
+        rtl: false,
+    });
     shown.frame(16.0);
-    assert_eq!((shown.labels(0).as_str(), shown.printed().as_str()), ("night", "space 20, dark: true"));
-    shown.rt.set_look(Look { dark: true, reduced_motion: true, rtl: false });
+    assert_eq!(
+        (shown.labels(0).as_str(), shown.printed().as_str()),
+        ("night", "space 20, dark: true")
+    );
+    shown.rt.set_look(Look {
+        dark: true,
+        reduced_motion: true,
+        rtl: false,
+    });
     shown.frame(16.0);
     assert_eq!(shown.printed(), "");
 }
@@ -256,7 +298,13 @@ component App {
 
 #[test]
 fn endless_loops_can_be_stopped() {
-    let mut shown = Shown::with(ENDLESS, Options { step_limit: Some(1_000_000), ..Options::default() });
+    let mut shown = Shown::with(
+        ENDLESS,
+        Options {
+            step_limit: Some(1_000_000),
+            ..Options::default()
+        },
+    );
     shown.click(0, 50.0, 50.0);
     assert_eq!(shown.stopped(), Some(Code::Interrupted));
     assert!(shown.rt.steps() <= 1_100_000, "{}", shown.rt.steps());
@@ -310,7 +358,10 @@ component App {
     assert_eq!(shown.printed(), "one down 1; two down 1; outer down 1");
     // The first gesture takes both fingers. Nobody else hears of the second one.
     shown.pointer(0, PointerAction::Down, 2, 60.0, 60.0);
-    assert_eq!(shown.printed(), "one also 2; two cancelled 1; outer cancelled");
+    assert_eq!(
+        shown.printed(),
+        "one also 2; two cancelled 1; outer cancelled"
+    );
     shown.pointer(0, PointerAction::Move, 2, 250.0, 60.0);
     assert_eq!(shown.printed(), "one move 2");
     shown.pointer(0, PointerAction::Up, 1, 50.0, 50.0);

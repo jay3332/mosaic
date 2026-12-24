@@ -13,5 +13,7 @@ mod kit;
 mod looks;
 mod picture;
 mod random;
+#[cfg(unix)]
+mod real;
 mod widths;
 mod world;

@@ -39,7 +39,7 @@ struct Names {
 struct Bound {
     name: Ident,
     ty: TyId,
-    local: LocalId,
+    place: PatternVar,
     var: VarId,
 }
 
@@ -251,12 +251,12 @@ impl<'a> Body<'_, 'a> {
             }
         }
         match self.bind(name, ty, names) {
-            Some(local) => (Pattern::Bind(PatternVar::Local(local)), PatKind::Any),
+            Some(var) => (Pattern::Bind(var), PatKind::Any),
             None => (Pattern::Any, PatKind::Any),
         }
     }
 
-    fn bind(&mut self, name: Ident, ty: TyId, names: &mut Names) -> Option<LocalId> {
+    fn bind(&mut self, name: Ident, ty: TyId, names: &mut Names) -> Option<PatternVar> {
         if names.role == Role::Test {
             let mut diagnostic = Diagnostic::error(
                 "match.binds_nothing",
@@ -330,20 +330,20 @@ impl<'a> Body<'_, 'a> {
                 );
             }
             names.bound.push(Bound { name, ..same });
-            return Some(same.local);
+            return Some(same.place);
         }
         let kind = match names.role {
             Role::Bind(kind) => kind,
             _ => VarKind::Pattern,
         };
-        let (var, local) = self.declare(name, ty, kind);
+        let (var, place) = self.bind_name(name, ty, kind);
         names.bound.push(Bound {
             name,
             ty,
-            local,
+            place,
             var,
         });
-        Some(local)
+        Some(place)
     }
 
     /// Gives the names of a wrong pattern a meaning, so that their uses aren't errors too.
@@ -809,11 +809,12 @@ fn some(span: Span, ir: Pattern, kind: PatKind) -> (Pattern, PatKind) {
     )
 }
 
-/// The locals that a pattern sets, sorted.
-fn binds(p: &Pattern) -> Vec<LocalId> {
-    fn go(p: &Pattern, out: &mut Vec<LocalId>) {
+/// The locals and cells that a pattern sets, sorted.
+fn binds(p: &Pattern) -> Vec<(bool, u32)> {
+    fn go(p: &Pattern, out: &mut Vec<(bool, u32)>) {
         match p {
-            Pattern::Bind(PatternVar::Local(local)) => out.push(*local),
+            Pattern::Bind(PatternVar::Local(local)) => out.push((false, local.0)),
+            Pattern::Bind(PatternVar::Cell(cell)) => out.push((true, cell.0)),
             Pattern::Some(p) => go(p, out),
             Pattern::Variant(_, parts) | Pattern::Tuple(parts) => {
                 parts.iter().for_each(|p| go(p, out));

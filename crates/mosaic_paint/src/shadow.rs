@@ -511,7 +511,7 @@ mod tests {
     use super::*;
     use crate::blur::{Beyond, Blur};
     use crate::geom::{Affine, Rect};
-    use crate::path::{FillRule, outline_rrect};
+    use crate::path::{Arc, FillRule, outline_rrect};
     use crate::raster::{Cover, Raster, Run, Sink};
     use crate::test_util::Random;
 
@@ -561,8 +561,8 @@ mod tests {
         let large = m.bounds(&area.into()).outer();
         let sigma = f64::from(sigma) * f64::from(N);
         let mut raster = Raster::default();
-        raster.begin(large);
-        outline_rrect(shape, &m, false, &mut vec![], &mut raster);
+        raster.begin(large, &m);
+        outline_rrect(shape, N.into(), false, &mut Arc::default(), &mut raster);
         let mut out = Alpha::new(large);
         raster.finish(FillRule::NonZero, &mut out);
         let (w, h) = (large.width() as i32, large.height() as i32);

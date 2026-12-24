@@ -126,6 +126,12 @@ impl Scene {
         self.input.focus.chain = new;
         self.input.focus.visible = visible && to.is_some();
         if was == is {
+            if let Some(ix) = self.text_input()
+                && !self.input.focus.away
+            {
+                // Typing ended when it was moved to another place.
+                edit::focused(self, ix, true);
+            }
             return;
         }
         if let Some(ix) = was.and_then(|id| self.nodes.find(id))
@@ -136,8 +142,8 @@ impl Scene {
         if let Some(ix) = to {
             self.input.focus.place = None;
             self.remember_item(ix);
-            if self.is_text_input(ix) && !self.input.focus.away {
-                edit::focused(self, ix, true);
+            if self.is_text_input(ix) {
+                edit::focused(self, ix, !self.input.focus.away);
             }
         }
     }

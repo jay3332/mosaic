@@ -133,7 +133,7 @@ impl Shaper {
     pub fn shape(&mut self, request: &Request<'_>, out: &mut Vec<Glyph>) -> bool {
         let first = out.len();
         let (size, rtl) = (request.style.size, request.rtl);
-        if request.font.model.is_none() {
+        if request.font.model().is_none() {
             for i in request.range.clone() {
                 out.push(Glyph::new(0, i as u32, size * 0.6));
             }
@@ -205,7 +205,7 @@ impl Shaper {
         let plan = match self.plans.iter().position(|p| p.key == rules) {
             Some(n) => n,
             None => {
-                if let Some(model) = &request.font.model {
+                if let Some(model) = request.font.model() {
                     let (features, count) = features(set);
                     let plan = ShapePlan::new(
                         model,
@@ -440,7 +440,7 @@ impl Shaper {
 
     /// Shapes what is in the buffer.
     fn run(&mut self, request: &Request<'_>, voice: usize) {
-        let Some(model) = &request.font.model else {
+        let Some(model) = request.font.model() else {
             return;
         };
         let size = request.style.size;
@@ -771,7 +771,7 @@ impl Default for Advances {
 impl Advances {
     /// The advance of a glyph in the voice in use.
     fn get(&self, request: &Request<'_>, glyph: u32) -> i32 {
-        request.font.model.as_ref().map_or(0, |model| {
+        request.font.model().map_or(0, |model| {
             self.glyph_h_advance(&self.font(model, request.style.size), GlyphId::new(glyph))
         })
     }

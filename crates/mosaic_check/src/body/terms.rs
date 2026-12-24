@@ -355,17 +355,16 @@ impl Reader<'_, '_> {
         &mut self,
         subject: Subject<'_>,
         pattern: &Pattern,
-        bound: &mut Vec<(LocalId, Term)>,
+        bound: &mut Vec<(PatternVar, Term)>,
     ) -> Term {
         let value = subject.term;
         let kind = self.c.kind_of(subject.ty);
         match pattern {
             Pattern::Any => self.c.terms.bool(true),
-            Pattern::Bind(PatternVar::Local(local)) => {
-                bound.push((*local, value));
+            Pattern::Bind(var) => {
+                bound.push((*var, value));
                 self.c.terms.bool(true)
             }
-            Pattern::Bind(PatternVar::Cell(_)) => self.c.terms.bool(true),
             Pattern::Const(c) => {
                 let c = self.constant(c, kind);
                 if kind == Kind::Other {

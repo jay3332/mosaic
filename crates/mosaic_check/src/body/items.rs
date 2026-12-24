@@ -41,31 +41,11 @@ impl<'a> Checker<'a> {
         self.private_types_of_constants();
     }
 
-    /// Finds the types of states of services from their first values, for the code that uses the services. What is wrong
-    /// with the values is reported when the services themselves are checked.
+    /// Finds the types of states and computed values of services whose types aren't written, for the code that uses them.
     fn service_cells_without_types(&mut self) {
         for id in (0..self.services.len()).map(|i| mosaic_ir::ServiceId(i as u32)) {
-            let place = self.services[id].place;
-            for member in &place.ast.members {
-                let ast::MemberKind::State(cell) = &member.kind else {
-                    continue;
-                };
-                let Some(def) = self.service_cells.get(&(id, cell.name.name)).copied() else {
-                    continue;
-                };
-                if cell.ty.is_some() {
-                    continue;
-                }
-                let reported = self.diagnostics.len();
-                let env = Env::module(place.module);
-                let ty = self.constant_code(&cell.value, None, env, None).0.expr.ty;
-                self.diagnostics.truncate(reported);
-                let cells = &mut self.program.services[id].cells;
-                if let Some((_, slot)) = cells.iter_mut().find(|(name, _)| *name == cell.name.name)
-                {
-                    *slot = ty;
-                    self.index.definitions[def].meaning = Meaning::Type(ty);
-                }
+            for cell in 0..self.program.services[id].cells.len() as u32 {
+                self.service_cell_type(id, cell);
             }
         }
     }
@@ -98,7 +78,8 @@ impl<'a> Checker<'a> {
         }
         let info = &self.funcs[id];
         let (owner, module, source) = (info.owner, info.module, info.source);
-        let instance = info.instance.clone();
+        let quiet = info.quiet;
+        let reported = self.diagnostics.len();
         if let Owner::Condition(refined) = owner {
             self.condition_body(id, refined, module);
             return;
@@ -118,8 +99,8 @@ impl<'a> Checker<'a> {
                 let mut body = Body::new(self, env, names, this);
                 body.func = Some(id);
                 body.enter(Ret::Known(ret), false);
-                if let Some(instance) = instance {
-                    body.inside(instance);
+                if let Owner::Component(comp) = owner {
+                    body.inside = Some((comp, mosaic_ir::BlockId(0)));
                 }
                 body.parameters(id);
                 let expr = body.check(value, ret);
@@ -137,13 +118,16 @@ impl<'a> Checker<'a> {
                     body.names.push((need.name.name, LocalName::Need(i)));
                 }
                 body.needs = needs;
-                if let Some(instance) = instance {
-                    body.inside(instance);
+                if let Owner::Component(comp) = owner {
+                    body.inside = Some((comp, mosaic_ir::BlockId(0)));
                 }
                 body.parameters(id);
                 let expr = body.function_code(code, ret, ast);
                 body.finish(id, expr);
             }
+        }
+        if quiet {
+            self.diagnostics.truncate(reported);
         }
     }
 
@@ -201,6 +185,15 @@ impl<'a> Checker<'a> {
         info.uses = uses;
         let def = info.def;
         self.index.definitions[def].meaning = Meaning::Type(ty);
+    }
+
+    /// The value of a token, as far as its type goes.
+    pub fn theme_value(&mut self, value: &'a ast::Expr, env: Env) -> Expr {
+        let mut body = Body::new(self, env, TypeParams::from([]), None);
+        body.enter(Ret::Nothing, false);
+        let expr = body.value(value, None);
+        body.leave();
+        expr
     }
 
     /// Checks an expression outside of functions.

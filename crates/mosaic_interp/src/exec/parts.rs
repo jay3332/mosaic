@@ -132,7 +132,13 @@ pub(super) fn set(v: &mut [Value], n: &[u64], target: V, s: V, steps: &[Step]) -
 }
 
 /// Takes a value out along a path, and leaves nothing there.
-pub(super) fn take(v: &mut [Value], n: &[u64], target: V, d: V, steps: &[Step]) -> Result<(), Trap> {
+pub(super) fn take(
+    v: &mut [Value],
+    n: &[u64],
+    target: V,
+    d: V,
+    steps: &[Step],
+) -> Result<(), Trap> {
     let mut root = v[target as usize].take();
     let mut taken = Value::Void;
     let result = change(&mut root, steps, n, v, &mut |place| taken = place.take());
@@ -141,7 +147,13 @@ pub(super) fn take(v: &mut [Value], n: &[u64], target: V, d: V, steps: &[Step]) 
     result
 }
 
-fn change(root: &mut Value, steps: &[Step], n: &[u64], v: &mut [Value], f: &mut dyn FnMut(&mut Value)) -> Result<(), Trap> {
+fn change(
+    root: &mut Value,
+    steps: &[Step],
+    n: &[u64],
+    v: &mut [Value],
+    f: &mut dyn FnMut(&mut Value),
+) -> Result<(), Trap> {
     let Some((step, rest)) = steps.split_first() else {
         f(root);
         return Ok(());

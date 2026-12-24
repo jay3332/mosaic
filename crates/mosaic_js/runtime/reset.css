@@ -33,6 +33,7 @@ img, canvas, svg { display: block; }
 
 /* @part popover, dialog */
 [popover], dialog { color: inherit; background: none; overflow: visible; inset: auto; width: auto; height: auto; }
+:is([popover], dialog):not(:popover-open, :modal) { display: none; }
 ::backdrop { background: var(--scrim, transparent); }
 
 /* @part hidden text for assistive technology */

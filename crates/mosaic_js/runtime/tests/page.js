@@ -10,14 +10,18 @@ export const program = make => {
   m.now._busy = 0, m.now._inner = m.now._at = undefined, m.now._late = [], m.now._later.length = 0, m.now._mounts.length = 0, m.ready.length = 0;
   Object.assign(m.now, { _starts: 0, _focus: undefined });
   if (m.now._first) m.now._first.length = 0;
+  m.playNow();
   document.querySelector('#stage')?.remove();
   const stage = document.body.appendChild(document.createElement('div'));
   stage.id = 'stage';
   let o;
   m.turn(() => {
+    m.freshNodes().add(stage);
     o = make(m.top);
     m.placeNodes(o, stage, null);
   });
+  // What follows happens to a page that has been seen.
+  m.playNow();
   return Object.assign(stage, { root: o });
 };
 const { clock, timers } = m, real = { ...clock };

@@ -13,7 +13,8 @@ mod stmt;
 
 use mosaic_base::{IndexVec, Span};
 use mosaic_ir::{
-    BlockId, CellId, CompId, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId, Program, StmtKind, TyId,
+    BlockId, CellId, CompId, Expr, ExprKind, Func, FuncBody, FuncId, Local, LocalId, Program,
+    StmtKind, TyId,
 };
 
 use crate::cells::{Facts, can_be_none};
@@ -83,7 +84,12 @@ fn compile_function(source: Source<'_>, id: FuncId, mount: bool) -> Result<Chunk
 }
 
 /// Compiles an expression that runs on its own. Its result is always a value.
-pub(crate) fn expression(source: Source<'_>, home: Home, locals: &IndexVec<LocalId, Local>, expr: &Expr) -> Chunk {
+pub(crate) fn expression(
+    source: Source<'_>,
+    home: Home,
+    locals: &IndexVec<LocalId, Local>,
+    expr: &Expr,
+) -> Chunk {
     let mut c = Compiler::new(source, home, locals);
     for local in locals.indices() {
         c.local(local);
@@ -97,7 +103,12 @@ pub(crate) fn expression(source: Source<'_>, home: Home, locals: &IndexVec<Local
 }
 
 /// Compiles a test whether the one parameter, a value of type `ty`, matches a pattern. Gives a `bool`.
-pub(crate) fn matching(source: Source<'_>, home: Home, pattern: &mosaic_ir::Pattern, ty: TyId) -> Chunk {
+pub(crate) fn matching(
+    source: Source<'_>,
+    home: Home,
+    pattern: &mosaic_ir::Pattern,
+    ty: TyId,
+) -> Chunk {
     let locals = IndexVec::new();
     let mut c = Compiler::new(source, home, &locals);
     let s = c.new_value();
@@ -167,7 +178,10 @@ impl<'p> Compiler<'p> {
             home,
             locals,
             registers: locals.iter().map(|_| Register::None).collect(),
-            chunk: Chunk { result: Repr::Value, ..Chunk::default() },
+            chunk: Chunk {
+                result: Repr::Value,
+                ..Chunk::default()
+            },
             top: Size::default(),
             labels: Vec::new(),
             defers: Vec::new(),
@@ -241,14 +255,18 @@ impl<'p> Compiler<'p> {
 
     fn new_number(&mut self) -> N {
         let register = self.top.numbers;
-        self.top.numbers = register.checked_add(1).expect("fewer than 65536 numbers in a function");
+        self.top.numbers = register
+            .checked_add(1)
+            .expect("fewer than 65536 numbers in a function");
         self.chunk.size.numbers = self.chunk.size.numbers.max(self.top.numbers);
         register
     }
 
     fn new_value(&mut self) -> V {
         let register = self.top.values;
-        self.top.values = register.checked_add(1).expect("fewer than 65536 values in a function");
+        self.top.values = register
+            .checked_add(1)
+            .expect("fewer than 65536 values in a function");
         self.chunk.size.values = self.chunk.size.values.max(self.top.values);
         register
     }
@@ -346,7 +364,11 @@ impl<'p> Compiler<'p> {
 
     fn returns_bool(&mut self, d: N) {
         let v = self.new_value();
-        self.emit(Op::Box { d: v, s: d, class: Class::Bool });
+        self.emit(Op::Box {
+            d: v,
+            s: d,
+            class: Class::Bool,
+        });
         self.emit(Op::RetV { s: v });
     }
 
@@ -376,12 +398,18 @@ impl<'p> Compiler<'p> {
     /// Calls the reference with the parameters of a kernel.
     fn kernel(&mut self, func: &Func, reference: FuncId) {
         let window = self.top;
-        let params: Vec<Register> = self.registers.raw[..(func.captures + func.params) as usize].to_vec();
+        let params: Vec<Register> =
+            self.registers.raw[..(func.captures + func.params) as usize].to_vec();
         for (register, repr) in params.into_iter().zip(self.chunk.params.clone()) {
             let d = self.fresh(repr);
             self.copy(d, register);
         }
-        self.emit(Op::Call { func: reference, hops: 0, n: window.numbers, v: window.values });
+        self.emit(Op::Call {
+            func: reference,
+            hops: 0,
+            n: window.numbers,
+            v: window.values,
+        });
         self.top = window;
         let result = self.fresh(self.ret);
         self.leave(result);
@@ -406,7 +434,10 @@ impl<'p> Compiler<'p> {
             self.waits_here();
         } else {
             let what = intrinsics::find(name).ok_or_else(|| {
-                Trap::new(crate::Code::Unsupported, format!("the library function `{name}` doesn't exist"))
+                Trap::new(
+                    crate::Code::Unsupported,
+                    format!("the library function `{name}` doesn't exist"),
+                )
             })?;
             let k = self.library_index(id, what);
             match what {
@@ -448,6 +479,9 @@ impl<'p> Compiler<'p> {
     fn cell_place(&self, cell: CellId) -> (u8, u16) {
         let (comp, block) = self.home.expect("cells are used only in components");
         let place = self.source.facts.places[comp][cell];
-        (crate::cells::hops(self.program, comp, block, place.block), place.index)
+        (
+            crate::cells::hops(self.program, comp, block, place.block),
+            place.index,
+        )
     }
 }

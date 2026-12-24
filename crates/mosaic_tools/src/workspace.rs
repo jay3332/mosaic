@@ -1,0 +1,366 @@
+//! A package that is open: its files, with what editors have changed in them, and what checking them gives.
+
+#[cfg(test)]
+mod tests;
+
+use std::cell::OnceCell;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::{env, fs};
+
+use mosaic_base::{Diagnostic, FileId, SourceMap};
+use mosaic_check::package::{Loaded, LoadedPackage, Loader};
+use mosaic_check::{Checked, Project};
+
+use crate::answer::Failure;
+use crate::report::{Report, View, count};
+use crate::style::printable;
+
+/// A package with everything that it depends on, kept in memory.
+///
+/// Checking happens when somebody asks for the result, and once after each change. Files that didn't change aren't parsed
+/// again.
+///
+/// ```no_run
+/// # fn main() -> Result<(), mosaic_tools::Failure> {
+/// use mosaic_tools::{Answer, Style, View, Workspace};
+///
+/// let mut workspace = Workspace::open("examples/mail".as_ref())?;
+/// print!("{}", workspace.report(View::default()).text(Style::default()));
+///
+/// // What an editor shows, before it is saved.
+/// workspace.set_text("examples/mail/src/main.mos".as_ref(), "const a = b");
+/// assert!(!workspace.report(View::default()).is_ok());
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug)]
+pub struct Workspace {
+    /// Where to look for the package. An absolute path.
+    path: PathBuf,
+    loader: Loader,
+    loaded: Loaded,
+    /// Texts of files as editors have them, by their one absolute path. They count in place of those on the disk.
+    texts: BTreeMap<PathBuf, Arc<str>>,
+    /// Files that exist only in an editor so far.
+    unsaved: BTreeMap<PathBuf, FileId>,
+    checked: OnceCell<Checked>,
+}
+
+impl Workspace {
+    /// Opens the package that a path belongs to: a folder with a `mosaic.toml`, something inside of one, or a single file.
+    ///
+    /// Problems of the package are part of the [report](Self::report). It is a failure if there is nothing to open.
+    pub fn open(path: &Path) -> Result<Self, Failure> {
+        Self::open_with(path, Loader::default())
+    }
+
+    /// The same with settings for packages from repositories.
+    pub fn open_with(path: &Path, loader: Loader) -> Result<Self, Failure> {
+        let loaded = loader.load(path);
+        if loaded.packages.is_empty() {
+            return Err(nothing_to_open(path, &loaded));
+        }
+        Ok(Self {
+            path: one_path(path),
+            loader,
+            loaded,
+            texts: BTreeMap::new(),
+            unsaved: BTreeMap::new(),
+            checked: OnceCell::new(),
+        })
+    }
+
+    /// The packages, as they were loaded.
+    pub fn loaded(&self) -> &Loaded {
+        &self.loaded
+    }
+
+    /// The files of all packages and of the standard library.
+    pub fn project(&self) -> &Project {
+        &self.loaded.project
+    }
+
+    /// The texts of all files.
+    pub fn sources(&self) -> &SourceMap {
+        self.loaded.project.sources()
+    }
+
+    /// The package that was opened. The others are its dependencies.
+    pub fn package(&self) -> &LoadedPackage {
+        &self.loaded.packages[0]
+    }
+
+    /// What checking gives. Does the work the first time after a change.
+    pub fn checked(&self) -> &Checked {
+        self.checked
+            .get_or_init(|| mosaic_check::check(&self.loaded.project))
+    }
+
+    /// Everything that is wrong: with the packages, and in their modules.
+    pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
+        self.loaded
+            .diagnostics
+            .iter()
+            .chain(&self.checked().diagnostics)
+    }
+
+    /// Everything that is wrong, ordered for people and agents.
+    pub fn report(&self, view: View) -> Report<'_> {
+        let subject = format!("{}, {}", self.name(), count(self.files().count(), "file"));
+        let can_edit = |file| self.can_edit(file);
+        Report::new(self.sources(), subject, self.diagnostics(), &can_edit, view)
+    }
+
+    /// The name of the package for messages.
+    pub fn name(&self) -> String {
+        let package = self.package();
+        if package.name.is_empty() {
+            let folder = package.folder.file_name().unwrap_or_default();
+            printable(&folder.to_string_lossy()).into_owned()
+        } else {
+            package.name.clone()
+        }
+    }
+
+    /// The modules of the package that was opened, in the order of their paths.
+    pub fn files(&self) -> impl Iterator<Item = FileId> {
+        self.files_of(self.package())
+    }
+
+    /// The modules of one of the packages.
+    pub fn files_of<'a>(&'a self, package: &'a LoadedPackage) -> impl Iterator<Item = FileId> + 'a {
+        let files = self.project().files();
+        files.filter(|file| {
+            self.place(*file)
+                .and_then(|place| self.package_around(place))
+                .is_some_and(|around| around.id == package.id)
+        })
+    }
+
+    /// The path of a module in an import: `cards.track_row` for `src/cards/track_row.mos`. `None` for files outside of the
+    /// packages, such as those of the standard library.
+    pub fn module_path(&self, file: FileId) -> Option<String> {
+        let place = self.place(file)?;
+        let package = self.package_around(place)?;
+        let inside = place.strip_prefix(&package.source).ok()?;
+        let inside = inside.with_extension("");
+        let parts = inside.iter().map(|part| part.to_string_lossy());
+        Some(parts.collect::<Vec<_>>().join("."))
+    }
+
+    /// Where a file is. Those of the standard library are nowhere.
+    pub fn place(&self, file: FileId) -> Option<&Path> {
+        self.loaded.place(file).or_else(|| {
+            let found = self.unsaved.iter().find(|(_, id)| **id == file);
+            found.map(|(place, _)| place.as_path())
+        })
+    }
+
+    /// The file at a place. Also finds `mosaic.toml` and files that can't be read, which aren't among the modules.
+    pub fn file_at(&self, place: &Path) -> Option<FileId> {
+        let place = one_path(place);
+        let unsaved = self.unsaved.get(&place).copied();
+        unsaved.or_else(|| self.loaded.file_at(&place))
+    }
+
+    /// Whether a file belongs to the user, and not to the library or a repository of somebody else.
+    pub fn can_edit(&self, file: FileId) -> bool {
+        self.place(file)
+            .and_then(|place| self.package_around(place))
+            .is_some_and(|package| package.git.is_none())
+    }
+
+    /// Whether a place belongs to one of the packages.
+    pub(crate) fn is_in(&self, package: &LoadedPackage, place: &Path) -> bool {
+        self.package_around(place)
+            .is_some_and(|around| around.id == package.id)
+    }
+
+    /// The package that a place is in. One can lie inside of the folder of another.
+    fn package_around(&self, place: &Path) -> Option<&LoadedPackage> {
+        let packages = self.loaded.packages.iter();
+        let around = packages.filter(|package| {
+            if package.version.is_none() {
+                // A single file is all there is of its package.
+                self.loaded.packages.len() == 1 && place.parent() == Some(&package.folder)
+            } else {
+                place.starts_with(&package.source) || place.starts_with(&package.folder)
+            }
+        });
+        around.max_by_key(|package| package.folder.components().count())
+    }
+
+    /// Gives a file the text that an editor has, saved or not. Files that aren't on the disk yet are added if they are in a
+    /// package that is open. Returns whether the file belongs to the packages that are open.
+    pub fn set_text(&mut self, place: &Path, text: impl Into<Arc<str>>) -> bool {
+        let place = one_path(place);
+        let text = text.into();
+        self.texts.insert(place.clone(), text.clone());
+        let is_known = self.put(&place, &text);
+        if is_known {
+            self.checked = OnceCell::new();
+        }
+        is_known
+    }
+
+    /// Forgets the text of an editor that was closed. What is on the disk counts again.
+    pub fn forget_text(&mut self, place: &Path) -> Result<bool, Failure> {
+        match self.texts.remove(&one_path(place)) {
+            Some(_) => self.refresh(),
+            None => Ok(false),
+        }
+    }
+
+    /// Whether an editor has a text for this file.
+    pub fn is_open_in_editor(&self, place: &Path) -> bool {
+        self.texts.contains_key(&one_path(place))
+    }
+
+    /// Puts a text in the place of the one in the project.
+    fn put(&mut self, place: &Path, text: &Arc<str>) -> bool {
+        let known = self.loaded.file_at(place);
+        if let Some(file) = known.or_else(|| self.unsaved.get(place).copied()) {
+            if place.extension().is_none_or(|extension| extension != "mos") {
+                // `mosaic.toml` says which files there are, which is read from the disk.
+                return true;
+            }
+            self.loaded.project.set_file(file, text.clone());
+            // Whatever was wrong with reading it doesn't matter any more.
+            self.loaded.diagnostics.retain(|d| {
+                d.span.file != file || !matches!(d.code, "syntax.encoding" | "package.file")
+            });
+            return true;
+        }
+        let Some(package) = self.package_around(place) else {
+            return false;
+        };
+        let is_module = place.extension().is_some_and(|extension| extension == "mos");
+        if package.version.is_none() || package.git.is_some() || !is_module {
+            return false;
+        }
+        let Ok(inside) = place.strip_prefix(&package.source) else {
+            return false;
+        };
+        let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
+        let (id, path) = (package.id, parts.join("/"));
+        let file = self.loaded.project.add_file(id, &path, text.clone());
+        self.unsaved.insert(place.to_owned(), file);
+        true
+    }
+
+    /// Changes a text in memory, without an editor that has it.
+    pub(crate) fn change(&mut self, file: FileId, text: impl Into<Arc<str>>) {
+        let is_module = self.project().files().any(|other| other == file);
+        self.loaded.project.set_file(file, text);
+        if !is_module {
+            self.loaded.project.remove_file(file);
+        }
+        self.checked = OnceCell::new();
+    }
+
+    /// Reads everything from the disk again, and gives whether something has changed. Numbers of files can be others then.
+    ///
+    /// When there is nothing to open any more, that is a failure, and everything stays as it was.
+    pub fn refresh(&mut self) -> Result<bool, Failure> {
+        let new = self.loader.load(&self.path);
+        if new.packages.is_empty() {
+            return Err(nothing_to_open(&self.path, &new));
+        }
+        let old = std::mem::replace(&mut self.loaded, new);
+        self.unsaved.clear();
+        for (place, text) in std::mem::take(&mut self.texts) {
+            self.put(&place, &text);
+            self.texts.insert(place, text);
+        }
+        if !has_same_files(&old, &self.loaded) {
+            self.checked = OnceCell::new();
+            return Ok(true);
+        }
+        // Then the syntax trees of files that are as they were can stay.
+        let mut has_changed = old.diagnostics != self.loaded.diagnostics;
+        let mut project = old.project;
+        for file in self.loaded.project.files() {
+            let text = &self.loaded.project.sources().file(file).text;
+            if project.sources().file(file).text != *text {
+                has_changed = true;
+                project.set_file(file, text.clone());
+            }
+        }
+        self.loaded.project = project;
+        if has_changed {
+            self.checked = OnceCell::new();
+        }
+        Ok(has_changed)
+    }
+
+    /// Folders and files whose changes matter to this program.
+    pub fn watched(&self) -> Vec<PathBuf> {
+        let mut places = Vec::new();
+        for package in &self.loaded.packages {
+            if package.git.is_some() {
+                continue;
+            }
+            if package.version.is_none() {
+                places.extend(self.files_of(package).filter_map(|f| self.place(f)).map(Path::to_owned));
+                continue;
+            }
+            places.push(package.folder.join("mosaic.toml"));
+            places.push(package.source.clone());
+        }
+        places
+    }
+}
+
+/// Whether two states of a program have the same packages with the same files, whatever is in the modules.
+fn has_same_files(a: &Loaded, b: &Loaded) -> bool {
+    let has_same_packages = a.packages.len() == b.packages.len()
+        && a.packages.iter().zip(&b.packages).all(|(a, b)| {
+            (&a.name, &a.folder, &a.source, a.version) == (&b.name, &b.folder, &b.source, b.version)
+        });
+    let (old, new) = (a.project.sources(), b.project.sources());
+    has_same_packages
+        && a.project.files().eq(b.project.files())
+        && old.iter().count() == new.iter().count()
+        && old.iter().zip(new.iter()).all(|((_, a), (_, b))| {
+            // `mosaic.toml` and `mosaic.lock` say which packages depend on which.
+            a.path == b.path && (a.path.ends_with(".mos") || a.text == b.text)
+        })
+}
+
+/// Why there is no package at a path.
+fn nothing_to_open(path: &Path, loaded: &Loaded) -> Failure {
+    let message = match loaded.diagnostics.first() {
+        Some(reason) => reason.message.clone(),
+        None => format!("there is nothing to open at `{}`", path.display()),
+    };
+    let mut failure = Failure::usage(message);
+    if let Some(reason) = loaded.diagnostics.first() {
+        failure.hints.extend(reason.notes.iter().cloned());
+    }
+    if path.is_dir() {
+        failure = failure.hint("`mosaic new <name>` makes a package.");
+    }
+    failure
+}
+
+/// The one absolute path to a file, also if it isn't there yet.
+pub(crate) fn one_path(place: &Path) -> PathBuf {
+    if let Ok(found) = fs::canonicalize(place) {
+        return without_prefix(found);
+    }
+    let whole = env::current_dir().unwrap_or_default().join(place);
+    match (whole.parent().map(fs::canonicalize), whole.file_name()) {
+        (Some(Ok(folder)), Some(name)) => without_prefix(folder).join(name),
+        _ => whole,
+    }
+}
+
+/// Windows gives paths in a form that not all programs understand.
+fn without_prefix(path: PathBuf) -> PathBuf {
+    match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
+        Some(plain) if plain.as_bytes().get(1) == Some(&b':') => plain.into(),
+        _ => path,
+    }
+}

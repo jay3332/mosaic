@@ -1,17 +1,15 @@
 // `draw`: a <canvas> that is painted again when something that `paint` reads has changed, or its size has. `c` is the 2D context.
-import { sizeOf } from './scroll.js';
-
 /** The std's `LineCap`, `TextAlign` */
 export const caps = ['butt', 'round', 'square'];
 export const aligns = ['start', 'center', 'end', 'start'];
 
 export const canvases = { _listens: false };
-/** `paint(c, size)` runs once before the next frame, however often the function is called that this gives. */
+/** `paint(c, size)` runs once before the next frame, however often the function is called that this gives. `size` is that of the content, inside of the padding. */
 export const drawing = (el, paint) => {
-  let asked = 0;
+  let asked = 0, width = 0, height = 0;
   const run = () => {
     asked = 0;
-    const [width, height] = sizeOf(el), scale = devicePixelRatio, c = el.getContext('2d'), w = Math.round(width * scale), h = Math.round(height * scale);
+    const scale = devicePixelRatio, c = el.getContext('2d'), w = Math.round(width * scale), h = Math.round(height * scale);
     if (el.width !== w || el.height !== h) el.width = w, el.height = h;
     else c.reset();
     if (!w || !h) return;
@@ -21,7 +19,8 @@ export const drawing = (el, paint) => {
     paint(c, { $width: width, $height: height });
   }, again = () => { asked ||= requestAnimationFrame(run) };
   // Runs after layout and before the frame, so a new size never shows the old picture.
-  new ResizeObserver(() => {
+  new ResizeObserver(([e]) => {
+    ({ width, height } = e.contentRect);
     cancelAnimationFrame(asked);
     run();
   }).observe(el);

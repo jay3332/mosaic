@@ -3,7 +3,9 @@
 use std::rc::Rc;
 
 use mosaic_abi::{EventId, PropId};
-use mosaic_scene::{Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, Str};
+use mosaic_scene::{
+    Drag, DropItem, EventData, Key, Modifiers, NodeId, Point, Pointer, PointerKind, Size, Str,
+};
 
 use super::Runtime;
 use crate::context::Outside;
@@ -17,7 +19,10 @@ fn point(point: Point) -> Value {
 }
 
 fn size(size: Size) -> Value {
-    Value::structure([Value::Float(size.width.into()), Value::Float(size.height.into())])
+    Value::structure([
+        Value::Float(size.width.into()),
+        Value::Float(size.height.into()),
+    ])
 }
 
 fn modifiers(keys: Modifiers) -> Value {
@@ -67,7 +72,9 @@ fn key(k: &Key) -> Value {
 fn drop_item(item: &DropItem) -> Value {
     match item {
         DropItem::Text(text) => Value::case(0, [Value::Str(text.clone())]),
-        DropItem::File { name, data } => Value::case(1, [Value::Str(name.clone()), Value::bytes(data.to_vec())]),
+        DropItem::File { name, data } => {
+            Value::case(1, [Value::Str(name.clone()), Value::bytes(data.to_vec())])
+        }
     }
 }
 
@@ -78,11 +85,20 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
         EventData::Pointer(p) => pointer(p),
         EventData::Hover(inside) => Value::Bool(*inside),
         EventData::Drag(d) => drag(d),
-        EventData::Wheel { delta, modifiers: keys } => Value::structure([point(*delta), modifiers(*keys)]),
+        EventData::Wheel {
+            delta,
+            modifiers: keys,
+        } => Value::structure([point(*delta), modifiers(*keys)]),
         EventData::Key(k) => key(k),
         EventData::Size(s) => size(*s),
-        EventData::Scroll { offset, viewport, content } => Value::structure([point(*offset), size(*viewport), size(*content)]),
-        EventData::Drop(items) => Value::List(items.iter().map(drop_item).collect::<Vec<_>>().into()),
+        EventData::Scroll {
+            offset,
+            viewport,
+            content,
+        } => Value::structure([point(*offset), size(*viewport), size(*content)]),
+        EventData::Drop(items) => {
+            Value::List(items.iter().map(drop_item).collect::<Vec<_>>().into())
+        }
         EventData::Text(text) => Value::Str(text.clone()),
     };
     vec![one]
@@ -90,7 +106,12 @@ pub(super) fn arguments(data: &EventData) -> Vec<Value> {
 
 impl Runtime {
     /// An event of the scene for a node: a turn. True if a handler has used the key.
-    pub(super) fn event_for(&mut self, view: &Rc<NodeView>, event: EventId, data: &EventData) -> bool {
+    pub(super) fn event_for(
+        &mut self,
+        view: &Rc<NodeView>,
+        event: EventId,
+        data: &EventData,
+    ) -> bool {
         let args = arguments(data);
         let pointer = match data {
             EventData::Pointer(pointer) => Some((pointer.kind, pointer.id)),
@@ -108,12 +129,24 @@ impl Runtime {
     ///
     /// A press that a gesture has claimed is only for that one. The scene tells the node once that such a press is over, which is for
     /// everyone else here that has heard of it.
-    fn offer(&mut self, view: &Rc<NodeView>, event: EventId, pointer: Option<(PointerKind, i32)>, args: &[Value]) -> Result<bool, Trap> {
+    fn offer(
+        &mut self,
+        view: &Rc<NodeView>,
+        event: EventId,
+        pointer: Option<(PointerKind, i32)>,
+        args: &[Value],
+    ) -> Result<bool, Trap> {
         let press = pointer.and_then(|pointer| view.press(pointer, event == EventId::PointerDown));
-        let owner = press.as_ref().and_then(|press| press.claimed.borrow().clone());
-        let is_for_others =
-            event == EventId::PointerCancel && owner.is_some() && press.as_ref().is_some_and(|press| !press.told.replace(true));
-        let is_over = event == EventId::PointerUp || event == EventId::PointerCancel && !is_for_others;
+        let owner = press
+            .as_ref()
+            .and_then(|press| press.claimed.borrow().clone());
+        let is_for_others = event == EventId::PointerCancel
+            && owner.is_some()
+            && press
+                .as_ref()
+                .is_some_and(|press| !press.told.replace(true));
+        let is_over =
+            event == EventId::PointerUp || event == EventId::PointerCancel && !is_for_others;
         if let Some(press) = &press {
             press.is_over.set(is_over);
         }
@@ -135,43 +168,73 @@ impl Runtime {
         let gestures = view.all_gestures();
         let mut is_used = false;
         for (number, gesture) in gestures.iter().enumerate() {
-            is_used = is_used || hears(number, Some(gesture)) && self.offer_gesture(view, gesture, event, args)?;
+            is_used = is_used
+                || hears(number, Some(gesture))
+                    && self.offer_gesture(view, gesture, event, args)?;
         }
         // Also asked if there is no handler: the press has come this far.
         if !is_used && hears(gestures.len(), None) {
             for (func, scope) in view.handlers(event) {
-                is_used = is_used || self.call_handler(func, scope.as_ref(), args)? && event == EventId::Key;
+                is_used = is_used
+                    || self.call_handler(func, scope.as_ref(), args)? && event == EventId::Key;
             }
         }
         if is_over {
-            view.presses.borrow_mut().retain(|press| Some(press.pointer) != pointer);
+            view.presses
+                .borrow_mut()
+                .retain(|press| Some(press.pointer) != pointer);
         }
         Ok(is_used)
     }
 
     /// Runs the handlers of a gesture in its phase.
-    fn offer_gesture(&mut self, view: &NodeView, gesture: &Rc<Scope>, event: EventId, args: &[Value]) -> Result<bool, Trap> {
+    fn offer_gesture(
+        &mut self,
+        view: &NodeView,
+        gesture: &Rc<Scope>,
+        event: EventId,
+        args: &[Value],
+    ) -> Result<bool, Trap> {
         if gesture.gone.get() {
             return Ok(false);
         }
         let plan = gesture.plan.clone();
-        let Some(phases) = &plan.gesture else { return Ok(false) };
+        let Some(phases) = &plan.gesture else {
+            return Ok(false);
+        };
         let phase = phase_of(&gesture.cells[phases.phase as usize].value.borrow());
         let mut is_used = false;
-        for (_, func) in phases.phases.get(phase).into_iter().flatten().filter(|(e, _)| *e == event) {
+        for (_, func) in phases
+            .phases
+            .get(phase)
+            .into_iter()
+            .flatten()
+            .filter(|(e, _)| *e == event)
+        {
             is_used |= self.call_handler(*func, Some(gesture), args)? && event == EventId::Key;
             if is_used {
                 break;
             }
         }
-        if event == EventId::PointerCancel && !view.presses.borrow().iter().any(|press| press.is_of(gesture) && !press.is_over.get()) {
+        if event == EventId::PointerCancel
+            && !view
+                .presses
+                .borrow()
+                .iter()
+                .any(|press| press.is_of(gesture) && !press.is_over.get())
+        {
             self.now.write(gesture, phases.phase, Value::Int(0));
         }
         Ok(is_used)
     }
 
     /// Calls a handler. True if it gives `true`.
-    fn call_handler(&mut self, func: mosaic_ir::FuncId, scope: Option<&Rc<Scope>>, args: &[Value]) -> Result<bool, Trap> {
+    fn call_handler(
+        &mut self,
+        func: mosaic_ir::FuncId,
+        scope: Option<&Rc<Scope>>,
+        args: &[Value],
+    ) -> Result<bool, Trap> {
         let mut args = args.to_vec();
         let chunk = self.compiled(func)?;
         if chunk.is_async {
@@ -186,7 +249,9 @@ impl Runtime {
     /// `claim()`: every press that began in the view and that nobody has claimed belongs to this gesture now.
     pub(crate) fn claim(&mut self, gesture: &Rc<Scope>) {
         let gesture = gesture.instance();
-        let Some(view) = self.node_with(gesture).filter(|_| !gesture.gone.get()) else { return };
+        let Some(view) = self.node_with(gesture).filter(|_| !gesture.gone.get()) else {
+            return;
+        };
         for pointer in self.scene_of(gesture.inst().window).claim(view.id) {
             if let Some(press) = view.press(pointer, true) {
                 press.claimed.replace(Some(gesture.clone()));
@@ -198,18 +263,31 @@ impl Runtime {
     fn node_with(&self, gesture: &Rc<Scope>) -> Option<Rc<NodeView>> {
         let window = self.windows.get(gesture.inst().window as usize)?;
         let mut nodes = window.nodes.iter().flatten();
-        nodes.find(|node| node.all_gestures().iter().any(|other| Rc::ptr_eq(other, gesture))).cloned()
+        nodes
+            .find(|node| {
+                node.all_gestures()
+                    .iter()
+                    .any(|other| Rc::ptr_eq(other, gesture))
+            })
+            .cloned()
     }
 
     /// A component tells whoever uses it that something happened. The handlers run at once.
-    pub(crate) fn emit(&mut self, scope: &Rc<Scope>, event: u32, args: &mut [Value]) -> Result<(), Trap> {
+    pub(crate) fn emit(
+        &mut self,
+        scope: &Rc<Scope>,
+        event: u32,
+        args: &mut [Value],
+    ) -> Result<(), Trap> {
         let instance = scope.instance().clone();
         if instance.gone.get() {
             return Ok(());
         }
         let inst = instance.inst();
         if let Some(heard) = &inst.heard {
-            heard.borrow_mut().push(Value::Enum(event, Fields::from(args.to_vec())));
+            heard
+                .borrow_mut()
+                .push(Value::Enum(event, Fields::from(args.to_vec())));
         }
         for (number, func) in &inst.handlers {
             if *number == event {
@@ -222,21 +300,34 @@ impl Runtime {
     /// The events that a rendered component has sent.
     pub(crate) fn events(&mut self, window: u32) -> Result<Value, Trap> {
         let heard = self.windows[window as usize].heard.as_ref();
-        Ok(Value::List(heard.and_then(|top| Some(top.inst().heard.as_ref()?.borrow().clone())).map_or_else(List::new, List::from)))
+        Ok(Value::List(
+            heard
+                .and_then(|top| Some(top.inst().heard.as_ref()?.borrow().clone()))
+                .map_or_else(List::new, List::from),
+        ))
     }
 
     // The focus
 
     /// `focus.to` and `focus.clear`: remembered until the turn is over. Belongs to the component that called.
     pub(crate) fn request_focus(&mut self, id: Option<Str>) {
-        let caller = self.stack.frames.iter().rev().filter_map(|frame| frame.scope.as_ref());
-        let caller = caller.map(|scope| scope.instance()).find(|scope| scope.plan.implements.is_none());
+        let caller = self
+            .stack
+            .frames
+            .iter()
+            .rev()
+            .filter_map(|frame| frame.scope.as_ref());
+        let caller = caller
+            .map(|scope| scope.instance())
+            .find(|scope| scope.plan.implements.is_none());
         self.wanted_focus = Some((id, caller.cloned()));
     }
 
     /// Gives the focus to where the turn wanted it.
     pub(super) fn move_focus(&mut self) {
-        let Some((id, caller)) = self.wanted_focus.take() else { return };
+        let Some((id, caller)) = self.wanted_focus.take() else {
+            return;
+        };
         let Some(id) = id else {
             for window in 0..self.windows.len() {
                 if self.windows[window].top.is_some() {
@@ -245,13 +336,18 @@ impl Runtime {
             }
             return;
         };
-        let Some(caller) = caller.filter(|caller| !caller.gone.get()) else { return };
+        let Some(caller) = caller.filter(|caller| !caller.gone.get()) else {
+            return;
+        };
         let window = caller.inst().window;
         let mut nodes = Vec::new();
         nodes_made_by(&caller, &caller, &mut nodes);
         let scene = self.scene_of(window);
-        let named = |node: &NodeId| scene.prop(*node, PropId::Id) == mosaic_scene::Value::Str(id.clone());
-        let Some(found) = nodes.into_iter().find(named) else { return };
+        let named =
+            |node: &NodeId| scene.prop(*node, PropId::Id) == mosaic_scene::Value::Str(id.clone());
+        let Some(found) = nodes.into_iter().find(named) else {
+            return;
+        };
         if let Some(target) = first_focusable(scene, found) {
             scene.focus(Some(target), true);
         }
@@ -272,12 +368,19 @@ fn nodes_made_by(instance: &Rc<Scope>, scope: &Rc<Scope>, found: &mut Vec<NodeId
             if Rc::ptr_eq(node.scope.instance(), instance) {
                 found.push(node.id);
             }
-            node.children.borrow().iter().for_each(|child| look(instance, child, found));
+            node.children
+                .borrow()
+                .iter()
+                .for_each(|child| look(instance, child, found));
         } else {
             item.scopes(&mut |inner| nodes_made_by(instance, inner, found));
         }
     }
-    scope.contents.borrow().iter().for_each(|item| look(instance, item, found));
+    scope
+        .contents
+        .borrow()
+        .iter()
+        .for_each(|item| look(instance, item, found));
 }
 
 /// The node itself, or the first one in it that can have the focus.
@@ -286,5 +389,7 @@ fn first_focusable(scene: &mosaic_scene::Scene, node: NodeId) -> Option<NodeId> 
         return Some(node);
     }
     let children: Vec<NodeId> = scene.children(node).collect();
-    children.into_iter().find_map(|child| first_focusable(scene, child))
+    children
+        .into_iter()
+        .find_map(|child| first_focusable(scene, child))
 }

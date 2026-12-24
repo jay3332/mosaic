@@ -84,7 +84,7 @@ impl Scene {
         self.add_areas(&list, When::Now, window);
         for &ix in &list {
             let node = &mut self.nodes[ix];
-            node.shown = node.rect();
+            node.is_painted();
             node.clear(
                 Flags::PAINT_QUEUED
                     .and(Flags::REPAINT)
@@ -153,6 +153,9 @@ impl Scene {
         if (before.x, before.y) != (after.x, after.y) {
             return true;
         }
+        if node.was_placed() == node.cache.is_hidden() {
+            return true;
+        }
         before != after && (node.clips() || self.paints_itself(ix))
     }
 
@@ -171,6 +174,7 @@ impl Scene {
             }
             let (before, after) = (node.shown, node.rect());
             if node.any(Flags::MOVED.and(Flags::FRESH))
+                || node.was_placed() == node.cache.is_hidden()
                 || (before.x, before.y) != (after.x, after.y)
                 || (before != after && node.clips())
             {
@@ -290,14 +294,20 @@ impl Scene {
         node.children.set_order(order.0, order.1);
     }
 
+    /// How far smooth edges reach beyond shapes, in px: a pixel, which can be larger than a px.
+    fn edge(&self) -> f32 {
+        (1.0 / self.window.scale).max(1.0)
+    }
+
     /// What a node paints itself, relative to its own corner, in px.
     fn own_extent(&self, ix: u32, rect: &Rect) -> PxRect {
         let node = &self.nodes[ix];
         let own = PxRect::new(0.0, 0.0, rect.width, rect.height);
+        let edge = self.edge();
         let mut all = own;
         if let Some(layers) = &node.look.shadow {
             for s in layers.iter().filter(|s| !s.inset && s.color & 0xff != 0) {
-                let by = s.spread + s.blur.max(0.0) * 1.5 + 3.0;
+                let by = s.spread + s.blur.max(0.0) * 1.5 + 3.0 * edge;
                 let area = own
                     .inset(-by, -by, -by, -by)
                     .translate(PxPoint::new(s.x, s.y));
@@ -307,7 +317,7 @@ impl Scene {
             }
         }
         if self.nodes[ix].has_ring() {
-            let by = RING.0 + RING.1 + 1.0;
+            let by = RING.0.max(edge) + RING.1 + edge;
             all = union(&all, &own.inset(-by, -by, -by, -by));
         }
         if self.in_cells() && node.is_bar() {
@@ -324,7 +334,7 @@ impl Scene {
             Content::Canvas(drawing) => {
                 let [top, _, _, left] = self.geometry().insets(&node.layout);
                 let area = drawing.bounds.translate(PxPoint::new(left, top));
-                all = union(&all, &area.inset(-1.0, -1.0, -1.0, -1.0));
+                all = union(&all, &area.inset(-edge, -edge, -edge, -edge));
             }
             Content::Text(text) => {
                 let [top, right, _, left] = self.geometry().insets(&node.layout);
@@ -342,7 +352,7 @@ impl Scene {
                 }
             }
             Content::Icon(icon) => {
-                let by = icon.lines.max(0.0) + 1.0;
+                let by = icon.lines.max(0.0) + edge;
                 all = union(&all, &own.inset(-by, -by, -by, -by));
             }
             _ => {}
@@ -361,7 +371,8 @@ impl Scene {
         if pose.transforms() {
             let size = (rect.width, rect.height);
             let turn = pose.turn(look, self.rtl, PxPoint::default(), size);
-            all = turn.bounds(&all).inset(-1.0, -1.0, -1.0, -1.0);
+            let edge = self.edge();
+            all = turn.bounds(&all).inset(-edge, -edge, -edge, -edge);
         }
         all
     }

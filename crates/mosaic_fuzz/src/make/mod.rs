@@ -4,10 +4,14 @@
 //! one. [`own`] says where the compiler would find another type or none, and there a type is written.
 //! `main` is written one statement after the other, and each is run at once, so that most programs go on to their end.
 
+pub mod containers;
 pub mod expr;
 pub mod items;
 pub mod library;
+pub mod named;
 pub mod own;
+pub mod parts;
+pub mod scenery;
 pub mod patterns;
 pub mod stmt;
 pub mod types;
@@ -36,7 +40,7 @@ pub struct Settings {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { size: 2, depth: 4, mixing: 75, stops: 15, allowed: Features::all() }
+        Self { size: 1, depth: 3, mixing: 75, stops: 15, allowed: Features::all() }
     }
 }
 
@@ -140,6 +144,9 @@ features! {
     nested_none,
     /// Styles, themes, motion and layers. Nothing that is printed depends on them.
     looks,
+    /// Layout, themes, layers, focus, gestures and more whose behavior isn't predicted here. Three of ten programs with an
+    /// interface have some, and the parts of Mosaic are compared with each other for them.
+    scenes,
 }
 
 /// A program with everything that is known about it.
@@ -221,7 +228,7 @@ pub struct Gen {
     /// Lambdas around the code.
     pub(crate) lambdas: u32,
     /// The component or service around the code.
-    pub(crate) around: Option<ui::Around>,
+    pub(crate) around: Option<parts::Around>,
     /// Contexts, services, implementations with what they stand in for, and components, by their parts.
     pub(crate) contexts: Vec<usize>,
     pub(crate) services: Vec<usize>,
@@ -242,7 +249,7 @@ pub fn pure(seed: u64, settings: Settings) -> Case {
 
 /// Writes a program with an interface and a script for it.
 pub fn interface(seed: u64, settings: Settings) -> Case {
-    let mut g = Gen::new(seed ^ 0x5eed_0f_1e55, settings);
+    let mut g = Gen::new(seed ^ 0x005e_ed0f_1e55, settings);
     g.interface_program()
 }
 

@@ -1,8 +1,8 @@
 // `Scroll`, sizes, and lists that only make what is near the visible part.
-import { inOrder, kill, turn, now } from './tree.js';
+import { inOrder, kill, turn, turnInFrame, now } from './tree.js';
 import { eachKeyed, removeNodes } from './block.js';
 import { press } from './event.js';
-import { elementsOf, places } from './motion.js';
+import { elementsOf, entering, seen } from './motion.js';
 
 /** The std's `ScrollPosition` */
 export const scrollPosition = el => ({
@@ -11,14 +11,15 @@ export const scrollPosition = el => ({
   $content: { $width: el.scrollWidth, $height: el.scrollHeight },
 });
 export const onScroll = (el, f) => el.addEventListener('scroll', () => turn(f, scrollPosition(el)), { passive: true });
-/** `stick_to_end` */
+/** `stick_to_end`. `el` is the element that scrolls. */
 export const stickToEnd = el => {
   let end = true;
   const follow = () => { if (end) el.scrollTop = el.scrollHeight };
   el.addEventListener('scroll', () => { end = el.scrollTop + el.clientHeight >= el.scrollHeight - 1 }, { passive: true });
-  const observer = new ResizeObserver(follow);
-  observer.observe(el);
-  observer.observe(el.firstElementChild);
+  const sizes = new ResizeObserver(follow), each = (nodes, how) => nodes.forEach(n => { if (n.nodeType === 1) sizes[how](n) });
+  each([el, ...el.children], 'observe');
+  // Where the content scrolls itself, any of its children can grow, and there can be new ones.
+  new MutationObserver(list => list.forEach(r => (each(r.removedNodes, 'unobserve'), each(r.addedNodes, 'observe')))).observe(el, { childList: true });
 };
 
 /** The size of an element's box, without transforms. */
@@ -38,7 +39,7 @@ export const watchSize = (o, el, f, rank) => {
     const size = sizeOf(el);
     if (o._path >= 0 && el.isConnected && (size[0] !== old[0] || size[1] !== old[1])) f(...old = size);
   }, el];
-  observed._sizes ||= new ResizeObserver(entries => turn(() =>
+  observed._sizes ||= new ResizeObserver(entries => turnInFrame(() =>
     entries.flatMap(e => of.get(e.target)).sort((a, b) => a[0] - b[0] || inOrder(a[2], b[2])).forEach(c => c[1]())));
   if (!of.has(el)) of.set(el, []);
   of.get(el).push(check);
@@ -65,6 +66,7 @@ export const eachLazy = (r, items, d) => {
       _items: items,
       _pairs: new Map,      // by number, those that have blocks
       _index: undefined,    // numbers by key
+      _added: undefined,    // keys that weren't in the list before it changed last
       _heights: new Map,    // by key, with the gap behind
       _usual: 0,            // their average
       _tops: undefined,     // where each item begins, and where the last one ends
@@ -73,8 +75,8 @@ export const eachLazy = (r, items, d) => {
       _bottom: 0,           // the element's own padding
     };
     now._first.push([0, () => {
-      const l = r._lazy, style = getComputedStyle(el), scroller = l._scroller = scrollerOf(el), all = scroller === document.scrollingElement ? globalThis : scroller, again = () => {
-        if (el.isConnected) return turn(fillLazy, r, 0);
+      const l = r._lazy, style = getComputedStyle(el), scroller = l._scroller = scrollerOf(el), all = scroller === document.scrollingElement ? globalThis : scroller, again = e => {
+        if (el.isConnected) return (e.type ? turn : turnInFrame)(fillLazy, r, 0);
         observer.disconnect();
         all.removeEventListener('scroll', again);
         all.removeEventListener('resize', again);
@@ -103,6 +105,9 @@ export const rowsOf = b => elementsOf(b).filter(el => !el._layer);
 export const fillLazy = (r, d, again = 9) => {
   const l = r._lazy, el = r._parent, items = l._items, n = items.length, key = r._key, heights = l._heights, topOf = b => rowsOf(b)[0]?.getBoundingClientRect().top;
   let stale = d;
+  const known = l._index;
+  // What appears because of a scroll was there.
+  if (d || again === 9) l._added = new Set;
   // What was measured stays known for items that are gone, until those are most of it.
   if (heights.size > n * 2 + 100) heights.clear();
   r._in.forEach(b => {
@@ -116,7 +121,7 @@ export const fillLazy = (r, d, again = 9) => {
     const tops = l._tops = [0];
     items.forEach((v, i) => {
       const k = key([v, i]);
-      if (d) l._index.set(k, i);
+      if (d) l._index.set(k, i), known?.has(k) || l._added.add(k);
       tops.push(tops[i] + (heights.get(k) ?? l._usual));
     });
   }
@@ -149,6 +154,7 @@ export const fillLazy = (r, d, again = 9) => {
   }));
   l._pairs = pairs;
   eachKeyed(r, [...pairs.values()], d);
+  for (const b of r._in) if (!l._added.has(key(b._v))) elementsOf(b).forEach(el => entering.delete(el));   //?ENTER
   let at = 0;
   r._in.forEach((b, i) => {
     const [first] = rowsOf(b), top = tops[numbers[i]];
@@ -158,9 +164,12 @@ export const fillLazy = (r, d, again = 9) => {
   });
   el.style.paddingBottom = l._bottom + tops[n] - at + 'px';
   if (!d) {
-    for (const child of el.children) places.delete(child);   //?PLACES
     const moved = anchor && topOf(anchor) - before;
-    if (moved) l._scroller.scrollTop += moved;
+    if (moved) {
+      l._scroller.scrollTop += moved;
+      // They stay where they are on the screen.
+      for (const child of el.children) if (seen.has(child)) seen.get(child)._at[1] += moved;   //?PLACES
+    }
   }
   // Until what shows was measured.
   if ((fresh || d) && again) fillLazy(r, 0, again - 1);

@@ -292,11 +292,12 @@ impl<'a> Checker<'a> {
                 (ast.name, Def::Context(id))
             }
             ItemKind::Service(ast) if ast.implements.is_none() => {
-                self.partial.insert(module);
                 let def = self.define(item, ast.name, DefinitionKind::Service);
                 let id = self.services.push(ServiceInfo {
                     place: place!(ast, def),
                     members: Map::default(),
+                    made: None,
+                    is_checked: false,
                 });
                 self.program.services.push(Service {
                     name: ast.name.name,

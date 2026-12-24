@@ -1,0 +1,481 @@
+//! Applying the fixes that diagnostics come with.
+//!
+//! In each round, the program is checked, and all fixes that don't get in each other's way are made. What they make possible
+//! or necessary comes in the next round, until there is nothing left to fix. Three things are never done:
+//!
+//! - A file without mistakes in how it is written doesn't get any.
+//! - A fix that didn't help isn't tried again.
+//! - Warnings aren't fixed in a file that still has errors: an import that nothing uses may be needed when a misspelled name
+//!   is corrected.
+
+#[cfg(test)]
+mod tests;
+
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use mosaic_base::diagnostic::Edit;
+use mosaic_base::json::Json;
+use mosaic_base::{Diagnostic, FileId, Fix, FixStatus, Span, obj};
+use mosaic_check::package::read_manifest;
+
+use crate::answer::{Answer, Exit, Failure};
+use crate::files::{describe, line_break, replace, with_breaks};
+use crate::position::line_col;
+use crate::report::{Report, View, count};
+use crate::style::{Style, printable};
+use crate::workspace::Workspace;
+
+/// More rounds than any program needs. A mistake in the compiler must not keep anybody waiting forever.
+const ROUNDS: usize = 100;
+
+/// A fix that was made.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Applied {
+    /// The file with the problem.
+    pub file: String,
+    /// Where the problem was when it was found. Lines before it can have changed since.
+    pub line: u32,
+    /// Column in characters.
+    pub column: u32,
+    /// What was wrong.
+    pub code: &'static str,
+    /// What was done.
+    pub title: String,
+}
+
+/// A file with another text.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Changed {
+    /// The file.
+    pub file: FileId,
+    /// Its path as messages show it.
+    pub path: String,
+    /// Where it is.
+    pub place: PathBuf,
+    /// What was in it.
+    pub before: Arc<str>,
+    /// What is in it now.
+    pub after: Arc<str>,
+}
+
+/// What fixing a program has done.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Fixes {
+    /// Every fix, in the order that they were made.
+    pub applied: Vec<Applied>,
+    /// Every file that is different now.
+    pub changed: Vec<Changed>,
+}
+
+/// Makes every fix that is certain, or with `likely` also the best of those that are guesses, and changes the files.
+pub fn fix(workspace: &mut Workspace, likely: bool) -> Result<Fixes, Failure> {
+    let mut all = Fixes::default();
+    // What `mosaic.toml` says is read from the disk, so a change there needs another go.
+    for _ in 0..ROUNDS {
+        let fixes = fix_in_memory(workspace, likely);
+        for changed in &fixes.changed {
+            save(changed)?;
+        }
+        all.applied.extend(fixes.applied);
+        let is_manifest = |changed: &Changed| !changed.path.ends_with(".mos");
+        let again = fixes.changed.iter().any(is_manifest);
+        for new in fixes.changed {
+            match all.changed.iter_mut().find(|old| old.place == new.place) {
+                Some(old) => old.after = new.after,
+                None => all.changed.push(new),
+            }
+        }
+        if !again {
+            break;
+        }
+        workspace.refresh()?;
+    }
+    all.changed.retain(|changed| changed.before != changed.after);
+    Ok(all)
+}
+
+/// The same without writing anything: only the texts in the workspace change.
+pub fn fix_in_memory(workspace: &mut Workspace, likely: bool) -> Fixes {
+    let mut state = State {
+        likely,
+        useless: Vec::new(),
+        changed: BTreeMap::new(),
+        manifests: HashSet::new(),
+    };
+    let mut applied = Vec::new();
+    let mut seen: HashSet<Vec<(FileId, Arc<str>)>> = HashSet::new();
+    for _ in 0..ROUNDS {
+        let done = state.round(workspace);
+        if done.is_empty() {
+            break;
+        }
+        applied.extend(done);
+        // Two fixes can undo each other.
+        let texts = state.changed.keys();
+        let texts = texts.map(|f| (*f, workspace.sources().file(*f).text.clone()));
+        if !seen.insert(texts.collect()) {
+            break;
+        }
+    }
+    let changed = state.changed.into_iter().filter_map(|(file, before)| {
+        let source = workspace.sources().file(file);
+        (source.text != before).then(|| Changed {
+            file,
+            path: source.path.clone(),
+            place: workspace.place(file).map(Into::into).unwrap_or_default(),
+            before,
+            after: source.text.clone(),
+        })
+    });
+    let changed = changed.collect();
+    Fixes { applied, changed }
+}
+
+/// Writes a file, unless somebody else has changed it in the meantime.
+fn save(changed: &Changed) -> Result<(), Failure> {
+    let path = &changed.path;
+    match fs::read(&changed.place) {
+        Ok(now) if now == changed.before.as_bytes() => {}
+        Ok(_) => {
+            return Err(Failure::tool(format!("`{path}` was changed while it was being fixed"))
+                .hint("It was left alone. Run `mosaic fix` again."));
+        }
+        Err(error) => {
+            return Err(Failure::tool(format!("`{path}` can't be read: {}", describe(&error))));
+        }
+    }
+    replace(&changed.place, changed.after.as_bytes()).map_err(|error| {
+        Failure::tool(format!("`{path}` can't be written: {}", describe(&error)))
+            .hint("Allow changes to it, then run `mosaic fix` again.")
+    })
+}
+
+/// A fix that was made and didn't help, or that would have done harm.
+struct Useless {
+    code: &'static str,
+    title: String,
+    file: FileId,
+    /// Where its problem is now.
+    at: u32,
+}
+
+/// A problem with the fix that was chosen for it.
+struct Chosen {
+    code: &'static str,
+    span: Span,
+    fix: Fix,
+}
+
+struct State {
+    likely: bool,
+    useless: Vec<Useless>,
+    /// Files that were changed, with their first text.
+    changed: BTreeMap<FileId, Arc<str>>,
+    /// Files that say which packages there are. They are only read again from the disk, so they are changed once.
+    manifests: HashSet<FileId>,
+}
+
+impl State {
+    /// Makes all fixes that fit together, and gives them.
+    fn round(&mut self, workspace: &mut Workspace) -> Vec<Applied> {
+        let chosen = self.choose(workspace);
+        if chosen.is_empty() {
+            return Vec::new();
+        }
+        let mut taken: Vec<Chosen> = Vec::new();
+        let mut edits: Vec<Edit> = Vec::new();
+        for candidate in chosen {
+            if let Some(new) = fits(&edits, &candidate.fix.edits) {
+                edits.extend(new);
+                taken.push(candidate);
+            }
+        }
+        let texts = match self.texts(workspace, &edits) {
+            Some(texts) => texts,
+            // One of them breaks a file. Find out which.
+            None => {
+                edits.clear();
+                let mut good = Vec::new();
+                for candidate in taken {
+                    let mut with = edits.clone();
+                    with.extend(fits(&edits, &candidate.fix.edits).unwrap_or_default());
+                    if self.texts(workspace, &with).is_some() {
+                        edits = with;
+                        good.push(candidate);
+                    } else {
+                        self.useless.push(Useless::of(&candidate));
+                    }
+                }
+                taken = good;
+                self.texts(workspace, &edits).unwrap_or_default()
+            }
+        };
+        let applied = taken.iter().map(|chosen| {
+            let file = workspace.sources().file(chosen.span.file);
+            let at = line_col(file, chosen.span.start);
+            Applied {
+                file: file.path.clone(),
+                line: at.line,
+                column: at.col,
+                code: chosen.code,
+                title: chosen.fix.title.clone(),
+            }
+        });
+        let applied: Vec<Applied> = applied.collect();
+        for (file, text) in texts {
+            let before = workspace.sources().file(file).text.clone();
+            self.changed.entry(file).or_insert(before);
+            if !workspace.sources().file(file).path.ends_with(".mos") {
+                self.manifests.insert(file);
+            }
+            workspace.change(file, text);
+        }
+        self.look_back(workspace, &taken, &edits);
+        applied
+    }
+
+    /// The problems that can be fixed, the most basic ones first.
+    fn choose(&self, workspace: &Workspace) -> Vec<Chosen> {
+        let view = View {
+            limit: usize::MAX,
+            first: None,
+        };
+        let report = workspace.report(view);
+        let has_errors: HashSet<FileId> = report
+            .problems
+            .iter()
+            .filter(|d| d.is_error())
+            .map(|d| d.span.file)
+            .collect();
+        let mut chosen = Vec::new();
+        for d in &report.problems {
+            let is_known = self.useless.iter().any(|useless| useless.is(d));
+            let is_fresh = |fix: &&Fix| {
+                let can_edit = |edit: &Edit| {
+                    let file = edit.span.file;
+                    workspace.can_edit(file) && !self.manifests.contains(&file)
+                };
+                let is_useless = is_known
+                    && self.useless.iter().any(|u| u.is(d) && u.title == fix.title);
+                (self.likely || fix.status != FixStatus::Likely)
+                    && !is_useless
+                    && !fix.edits.is_empty()
+                    && fix.edits.iter().all(can_edit)
+            };
+            if let Some(fix) = d.fixes.iter().find(is_fresh) {
+                chosen.push((d.is_error(), d.span, d.code, fix));
+            }
+        }
+        // Errors go first, wherever they are: a warning can be about something that nobody would write with them mended.
+        let any_error = chosen.iter().any(|(is_error, ..)| *is_error);
+        chosen.retain(|(is_error, span, ..)| {
+            *is_error || !any_error && !has_errors.contains(&span.file)
+        });
+        chosen
+            .into_iter()
+            .map(|(_, span, code, fix)| Chosen {
+                code,
+                span,
+                fix: fix.clone(),
+            })
+            .collect()
+    }
+
+    /// The files with these edits made, or nothing if a file would no longer be one that can be parsed.
+    fn texts(&self, workspace: &Workspace, edits: &[Edit]) -> Option<Vec<(FileId, String)>> {
+        let mut by_file: BTreeMap<FileId, Vec<&Edit>> = BTreeMap::new();
+        for edit in edits {
+            by_file.entry(edit.span.file).or_default().push(edit);
+        }
+        let mut texts = Vec::new();
+        for (file, mut edits) in by_file {
+            edits.sort_by_key(|edit| (edit.span.start, edit.span.end));
+            let source = workspace.sources().file(file);
+            let before = &source.text;
+            let line_break = line_break(before);
+            let mut after = String::with_capacity(before.len() + 64);
+            let mut at = 0;
+            for edit in edits {
+                let (start, end) = (edit.span.start as usize, edit.span.end as usize);
+                after.push_str(before.get(at..start)?);
+                after.push_str(&with_breaks(&edit.text, line_break));
+                at = end;
+            }
+            after.push_str(before.get(at..)?);
+            if source.path.ends_with(".mos") {
+                let parsed = workspace.project().parsed(file);
+                if parsed.is_ok() {
+                    let new = mosaic_syntax::parse(file, &after);
+                    if !new.is_ok() {
+                        return None;
+                    }
+                    // What was formatted stays so.
+                    let format = |text: &str, parsed| {
+                        mosaic_syntax::format_parsed(text, parsed)
+                            .map(|new| with_breaks(&new, line_break))
+                    };
+                    if format(before, parsed).as_deref() == Some(before)
+                        && let Some(formatted) = format(&after, &new)
+                    {
+                        after = formatted;
+                    }
+                }
+            } else {
+                let mistakes = |text: &str| read_manifest(file, text).1.len();
+                if mistakes(&after) > mistakes(before) {
+                    return None;
+                }
+            }
+            texts.push((file, after));
+        }
+        Some(texts)
+    }
+
+    /// Finds the fixes after which their problem is still there.
+    fn look_back(&mut self, workspace: &Workspace, taken: &[Chosen], edits: &[Edit]) {
+        for useless in &mut self.useless {
+            useless.at = moved(edits, useless.file, useless.at);
+        }
+        let now: Vec<(&'static str, FileId, u32, Vec<&str>)> = workspace
+            .diagnostics()
+            .map(|d| {
+                let titles = d.fixes.iter().map(|fix| fix.title.as_str());
+                (d.code, d.span.file, d.span.start, titles.collect())
+            })
+            .collect();
+        for chosen in taken {
+            let mut useless = Useless::of(chosen);
+            let before = useless.at;
+            useless.at = moved(edits, useless.file, before);
+            let is_still_there = now.iter().any(|(code, file, at, titles)| {
+                (*code, *file) == (useless.code, useless.file)
+                    && titles.contains(&useless.title.as_str())
+                    && (*at == useless.at || *at == before)
+            });
+            let is_manifest = self.manifests.contains(&useless.file);
+            if is_still_there && !is_manifest {
+                self.useless.push(useless);
+            }
+        }
+    }
+}
+
+impl Useless {
+    fn of(chosen: &Chosen) -> Self {
+        Self {
+            code: chosen.code,
+            title: chosen.fix.title.clone(),
+            file: chosen.span.file,
+            at: chosen.span.start,
+        }
+    }
+
+    fn is(&self, d: &Diagnostic) -> bool {
+        (self.code, self.file, self.at) == (d.code, d.span.file, d.span.start)
+    }
+}
+
+/// Where a place is after edits.
+fn moved(edits: &[Edit], file: FileId, at: u32) -> u32 {
+    let mut to = i64::from(at);
+    for edit in edits {
+        if edit.span.file == file && edit.span.start < at {
+            let end = edit.span.end.min(at);
+            to += edit.text.len() as i64 - i64::from(end - edit.span.start);
+        }
+    }
+    u32::try_from(to).unwrap_or(0)
+}
+
+/// The edits of a fix that are new, if all of them can be made together with those that are `taken`. Two fixes often want the
+/// same thing, such as one import for two names.
+fn fits(taken: &[Edit], new: &[Edit]) -> Option<Vec<Edit>> {
+    let added: Vec<Edit> = new
+        .iter()
+        .filter(|edit| !taken.contains(edit))
+        .cloned()
+        .collect();
+    let is_free = |edit: &Edit| !taken.iter().any(|other| clash(other, edit));
+    // One of two equal edits isn't enough for the other fix, if that wants more.
+    let is_partly_done = !added.is_empty() && added.len() < new.len();
+    (!is_partly_done && added.iter().all(is_free)).then_some(added)
+}
+
+/// Whether the result would depend on which of two edits comes first.
+fn clash(a: &Edit, b: &Edit) -> bool {
+    if a.span.file != b.span.file {
+        return false;
+    }
+    let (from, to) = (a.span.start.max(b.span.start), a.span.end.min(b.span.end));
+    match (a.span.is_empty(), b.span.is_empty()) {
+        (false, false) => from < to,
+        // Whole lines can be added in any order.
+        (true, true) => from == to && !(a.text.ends_with('\n') && b.text.ends_with('\n')),
+        _ => from <= to,
+    }
+}
+
+/// What `mosaic fix` says: what was done, and what is left.
+#[derive(Clone, Debug)]
+pub struct FixReport<'a> {
+    /// What was done.
+    pub fixes: Fixes,
+    /// What is left.
+    pub rest: Report<'a>,
+}
+
+impl Answer for FixReport<'_> {
+    fn text(&self, style: Style) -> String {
+        let mut out = String::new();
+        for fix in &self.fixes.applied {
+            let place = format!("{}:{}:{}", printable(&fix.file), fix.line, fix.column);
+            let code = style.dim(&format!("({})", fix.code));
+            out.push_str(&format!(
+                "{} {place} {} {code}\n",
+                style.good("fixed"),
+                printable(&fix.title)
+            ));
+        }
+        let done = self.fixes.applied.len();
+        if done > 0 {
+            let problems = count(done, "problem");
+            let files = count(self.fixes.changed.len(), "file");
+            out.push_str(&format!("{problems} fixed in {files}\n"));
+            if !self.rest.problems.is_empty() {
+                out.push('\n');
+            }
+        } else if self.rest.problems.is_empty() {
+            return format!("nothing to fix in {}\n", self.rest.subject);
+        }
+        if done == 0 || !self.rest.problems.is_empty() {
+            out.push_str(&self.rest.text(style));
+        }
+        out
+    }
+
+    fn json(&self) -> Json {
+        let applied = self.fixes.applied.iter().map(|fix| {
+            obj! {
+                "file" => fix.file.as_str(), "line" => fix.line, "column" => fix.column,
+                "code" => fix.code, "title" => fix.title.as_str(),
+            }
+        });
+        let changed = self.fixes.changed.iter().map(|c| c.path.as_str().into());
+        let mut answer = obj! {
+            "ok" => self.rest.is_ok(),
+            "fixed" => Json::Arr(applied.collect()),
+            "files" => Json::Arr(changed.collect()),
+        };
+        if let (Json::Obj(fields), Json::Obj(rest)) = (&mut answer, self.rest.json()) {
+            fields.extend(rest.into_iter().filter(|(key, _)| key != "ok"));
+        }
+        answer
+    }
+
+    fn exit(&self) -> Exit {
+        self.rest.exit()
+    }
+}

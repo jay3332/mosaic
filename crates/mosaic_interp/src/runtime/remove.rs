@@ -33,7 +33,10 @@ impl Runtime {
             other => {
                 let mut scopes = Vec::new();
                 other.scopes(&mut |scope| scopes.push(scope.clone()));
-                scopes.iter().rev().try_for_each(|scope| self.remove_scope(scope))
+                scopes
+                    .iter()
+                    .rev()
+                    .try_for_each(|scope| self.remove_scope(scope))
             }
         }
     }
@@ -70,7 +73,12 @@ impl Runtime {
                 self.run_kept(&task)?;
             }
             for service in inst.services.borrow().iter() {
-                service.1.inst().users.borrow_mut().retain(|user| !std::ptr::eq(user.as_ptr(), Rc::as_ptr(scope)));
+                service
+                    .1
+                    .inst()
+                    .users
+                    .borrow_mut()
+                    .retain(|user| !std::ptr::eq(user.as_ptr(), Rc::as_ptr(scope)));
             }
             self.removed.push(Rc::downgrade(scope));
         } else {
@@ -95,7 +103,12 @@ impl Runtime {
     }
 
     /// Calls the handlers of an event for a node.
-    pub(super) fn tell(&mut self, node: &NodeView, event: EventId, args: &mut [Value]) -> Result<(), Trap> {
+    pub(super) fn tell(
+        &mut self,
+        node: &NodeView,
+        event: EventId,
+        args: &mut [Value],
+    ) -> Result<(), Trap> {
         for (func, scope) in node.handlers(event) {
             let mut args = args.to_vec();
             self.call_func(func, scope.as_ref(), &mut args)?;
@@ -116,6 +129,9 @@ impl Runtime {
 fn own_nodes(item: &Item, found: &mut Vec<Rc<NodeView>>) {
     if let Item::Node(node) | Item::StandIn(node) | Item::Slot(Shown::Text(node)) = item {
         found.push(node.clone());
-        node.children.borrow().iter().for_each(|child| own_nodes(child, found));
+        node.children
+            .borrow()
+            .iter()
+            .for_each(|child| own_nodes(child, found));
     }
 }

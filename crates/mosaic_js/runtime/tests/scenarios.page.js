@@ -396,16 +396,39 @@ scenarios.callback_after_the_end = () => [up => column(up, (o, n) => {
 scenarios.tasks_of_the_removed = () => {
   const saving = function* (name) { print(`${name} starts`); try { yield* sleep(100), print(`${name} is saved`) } finally { print(`${name} ends`) } };
   const make_store = up => { const o = child(up); o.$keep = name => { start(o, saving(name)) }; return o };
+  const both = function* (o) { try { yield* all([begin(o, saving('one')), begin(o, saving('two'))]) } finally { print('both end') } };
   return [up => column(up, (o, n) => {
     let open = true;
     n.append(push('close', () => { open = false, mark(o, 1) }));
     const r = spot(o, undefined, n.appendChild(box()), [b => {
       const o = child(b), store = service(o, 'store', make_store);
       b._n = o._n = box();
-      gone(o, () => { start(o, function* () { print('noted') }()), start(o, saving('the draft')), store.$keep('the copy') });
+      gone(o, () => { start(o, function* () { print('noted') }()), start(o, saving('the draft')), start(o, both(o)), store.$keep('the copy') });
     }]);
     (o._u = d => choose(r, open ? 0 : 1, d))(-1);
   }), () => { click('close'), clock.advance(100) }];
+};
+scenarios.gone_before_it_appears = () => {
+  const Panel = (up, refused) => {
+    const o = child(up), ask = function* () { print('asks to be closed'), emit(o, refused); return 0 };
+    load(o, 1, false, () => 0, ask);
+    mount(o, () => start(o, function* () { try { print('panel: mount'), yield* sleep(1000) } finally { print('panel: defer') } }()));
+    const n = o._n = text(line, 'panel');
+    mount(o, () => { print('panel: appear'), gone(o, () => print('panel: disappear')) }, n), startLoads(o);
+    return o;
+  };
+  return [up => column(up, (o, n) => {
+    let open = false, shy = true;
+    n.append(push('open', () => { open = true, mark(o, 1) }), push('dare', () => { shy = false }), push('close', () => { open = false, mark(o, 1) }));
+    const r = spot(o, undefined, n.appendChild(box()), [b => {
+      const n = b._n = text(line, 'before'), c = Panel(b, () => { if (shy) open = false, mark(o, 1) });
+      mount(b, () => { print('before: appear'), gone(b, () => print('before: disappear')) }, n), document.createDocumentFragment().append(n, c._n), b._e = c._n;
+    }]);
+    (o._u = d => choose(r, open ? 0 : 1, d))(-1);
+  }), () => {
+    click('open'), same(document.querySelector('#stage p'), null, 'still there');
+    print('--'), click('dare'), click('open'), print('--'), click('close');
+  }];
 };
 scenarios.the_end_of_the_program = () => {
   const make_store = up => { const o = child(up); o.$start = () => { start(o, function* () { try { yield* sleep(1000) } finally { print('service ends') } }()) }; return o };

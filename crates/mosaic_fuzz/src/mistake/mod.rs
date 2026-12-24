@@ -194,7 +194,7 @@ impl Rule {
             Place::Stmt | Place::View | Place::Member => rng.below(place),
             Place::File | Place::Package | Place::Test => 0,
         };
-        let inner = rng.next();
+        let inner = rng.bits();
         Some(self.mistake(|text| {
             let raw: Rc<str> = text.into();
             let mut new = case.clone();

@@ -7,6 +7,7 @@ use crate::make::Case;
 
 /// Everything that this build can compare programs with.
 #[derive(Debug, Default)]
+#[cfg_attr(not(feature = "syntax"), allow(dead_code, unused_mut, unused_variables, reason = "nothing is there to compare with"))]
 pub struct Parts {
     /// The names of those to use, or all.
     only: Vec<String>,
@@ -17,10 +18,15 @@ pub struct Parts {
 /// How many programs are checked at once.
 pub const TOGETHER: usize = 32;
 
+#[cfg_attr(not(feature = "syntax"), allow(dead_code, unused_mut, unused_variables, reason = "nothing is there to compare with"))]
 impl Parts {
     /// Those with these names, or all.
     pub fn new(only: Vec<String>) -> Self {
-        Self { only, ..Self::default() }
+        Self {
+            only,
+            #[cfg(feature = "check")]
+            checker: Checker::default(),
+        }
     }
 
     fn has(&self, name: &str) -> bool {
@@ -50,7 +56,7 @@ impl Parts {
                         if let Some(expected) = super::expected(&cases[i]) {
                             found[i].extend(super::compare(&expected, "interp", &plain).err());
                         } else if let super::Ending::Broken(why) = &plain.end {
-                            found[i].push(Finding::new("interp: broken", why.as_str()));
+                            found[i].push(super::broken("interp", why));
                         }
                         if self.has("opt") {
                             found[i].extend(super::compare(&plain, "opt", &run(&accepted.fast)).err());

@@ -1,0 +1,536 @@
+//! Arguments about the look of a view, and `when`.
+
+use mosaic_abi::{Interaction, PropId};
+use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
+use mosaic_ir::{
+    Arm, Attr, BinaryOp, CellId, Code, Const, Expr, ExprKind, Local, LocalId, Pattern, PatternVar,
+    StyleCond, TyId, TypeTable, UnaryOp,
+};
+use mosaic_syntax::ast::{self, Ident, StyleKind};
+
+use super::super::Body;
+use super::args::Use;
+use super::sheet::{Own, Sheet, Styling, is_zero, moved, part};
+use crate::comps::ViewTarget;
+
+/// How specific a name is. In one list of arguments, the more specific one wins, wherever it stands.
+const RANKS: usize = 3;
+
+/// Values for properties of a node, by how specific their names are.
+#[derive(Default)]
+pub(super) struct Ranked([Vec<Attr>; RANKS]);
+
+impl Ranked {
+    /// Puts them together.
+    pub fn sheet(self, types: &TypeTable) -> Sheet {
+        let mut sheet = Sheet::default();
+        for attrs in self.0 {
+            // Of equal ones, as two edges that both say something about the color, the later one counts.
+            for attr in attrs {
+                let one = Sheet {
+                    attrs: vec![attr],
+                    rules: Vec::new(),
+                };
+                sheet.over(one, types);
+            }
+        }
+        sheet
+    }
+}
+
+impl<'a> Body<'_, 'a> {
+    /// Splits an argument into the properties that it stands for.
+    pub(super) fn attrs(&mut self, name: Symbol, value: Code, out: &mut Ranked) {
+        use PropId as P;
+        if self.c.has_error(value.expr.ty) {
+            return;
+        }
+        let with = |expr: Expr| Code {
+            locals: value.locals.clone(),
+            expr,
+            deps: Default::default(),
+        };
+        let mut set = |rank: usize, prop: PropId, expr: Expr| {
+            let value = with(expr);
+            out.0[rank].push(Attr { prop, value });
+        };
+        let whole = &value.expr;
+        let px = |index| part(whole, index, TypeTable::PX);
+        match name.as_str() {
+            "size" => {
+                set(0, P::Width, whole.clone());
+                set(0, P::Height, whole.clone());
+            }
+            "width" => set(1, P::Width, whole.clone()),
+            "height" => set(1, P::Height, whole.clone()),
+            "pad" => {
+                for (i, prop) in [P::PadTop, P::PadEnd, P::PadBottom, P::PadStart]
+                    .into_iter()
+                    .enumerate()
+                {
+                    set(0, prop, px(i));
+                }
+            }
+            "pad_x" => {
+                set(1, P::PadStart, whole.clone());
+                set(1, P::PadEnd, whole.clone());
+            }
+            "pad_y" => {
+                set(1, P::PadTop, whole.clone());
+                set(1, P::PadBottom, whole.clone());
+            }
+            "pad_top" => set(2, P::PadTop, whole.clone()),
+            "pad_end" => set(2, P::PadEnd, whole.clone()),
+            "pad_bottom" => set(2, P::PadBottom, whole.clone()),
+            "pad_start" => set(2, P::PadStart, whole.clone()),
+            "radius" => {
+                let corners = [
+                    P::RadiusTopStart,
+                    P::RadiusTopEnd,
+                    P::RadiusBottomEnd,
+                    P::RadiusBottomStart,
+                ];
+                for (i, prop) in corners.into_iter().enumerate() {
+                    set(0, prop, px(i));
+                }
+            }
+            "border" => {
+                let Some(style) = self.c.style_enum("LineStyle") else {
+                    return;
+                };
+                for prop in [
+                    P::BorderTopWidth,
+                    P::BorderEndWidth,
+                    P::BorderBottomWidth,
+                    P::BorderStartWidth,
+                ] {
+                    set(0, prop, px(1));
+                }
+                set(0, P::BorderColor, part(whole, 0, TypeTable::COLOR));
+                set(0, P::BorderStyle, part(whole, 2, style));
+            }
+            "border_top" | "border_end" | "border_bottom" | "border_start" => {
+                let Some(style) = self.c.style_enum("LineStyle") else {
+                    return;
+                };
+                let prop = match name.as_str() {
+                    "border_top" => P::BorderTopWidth,
+                    "border_end" => P::BorderEndWidth,
+                    "border_bottom" => P::BorderBottomWidth,
+                    _ => P::BorderStartWidth,
+                };
+                let width = px(1);
+                set(1, prop, width.clone());
+                // An edge without a line says nothing about the color of the others.
+                for (prop, index, ty) in [
+                    (P::BorderColor, 0, TypeTable::COLOR),
+                    (P::BorderStyle, 2, style),
+                ] {
+                    let value = part(whole, index, ty);
+                    match self.where_line(&width, value) {
+                        Some(value) => set(1, prop, value),
+                        None => break,
+                    }
+                }
+            }
+            "label" => {
+                for (prop, value) in self.label(&value) {
+                    out.0[0].push(Attr { prop, value });
+                }
+            }
+            other => {
+                if let Some(prop) = PropId::from_name(other) {
+                    set(1, prop, whole.clone());
+                }
+            }
+        }
+    }
+
+    /// Something about a line, as long as the line isn't `0px` thick. `None` if it is.
+    fn where_line(&mut self, width: &Expr, value: Expr) -> Option<Expr> {
+        let span = value.span;
+        if is_zero(width) {
+            return None;
+        }
+        if let ExprKind::Const(_) = width.kind {
+            return Some(value);
+        }
+        let optional = self.c.optional(value.ty);
+        let zero = Expr::new(ExprKind::Const(Const::Float(0.0)), TypeTable::PX, span);
+        let is_there = Expr::new(
+            ExprKind::Binary(BinaryOp::Gt, Box::new(width.clone()), Box::new(zero)),
+            TypeTable::BOOL,
+            span,
+        );
+        let kind = ExprKind::If(
+            Box::new(is_there),
+            Box::new(Expr::new(ExprKind::Some(Box::new(value)), optional, span)),
+            Some(Box::new(Expr::new(ExprKind::None, optional, span))),
+        );
+        Some(Expr::new(kind, optional, span))
+    }
+
+    /// Takes a `Label` apart: into its text, and whether the view is hidden from assistive technology.
+    fn label(&mut self, value: &Code) -> Vec<(PropId, Code)> {
+        let whole = &value.expr;
+        let span = whole.span;
+        let with = |locals: IndexVec<LocalId, Local>, expr: Expr| Code {
+            locals,
+            expr,
+            deps: Default::default(),
+        };
+        let yes = Expr::new(ExprKind::Const(Const::Bool(true)), TypeTable::BOOL, span);
+        match &whole.kind {
+            ExprKind::Variant(0, parts) if parts.len() == 1 => {
+                return vec![(PropId::Label, with(value.locals.clone(), parts[0].clone()))];
+            }
+            ExprKind::Variant(1, _) => {
+                return vec![(PropId::Hidden, with(IndexVec::new(), yes))];
+            }
+            _ => {}
+        }
+        let mut one_case = |case: u32, parts: Vec<Pattern>, shown: Expr| {
+            let optional = self.c.optional(shown.ty);
+            let arms = vec![
+                Arm {
+                    pattern: Pattern::Variant(case, parts),
+                    guard: None,
+                    body: Expr::new(ExprKind::Some(Box::new(shown)), optional, span),
+                },
+                Arm {
+                    pattern: Pattern::Any,
+                    guard: None,
+                    body: Expr::new(ExprKind::None, optional, span),
+                },
+            ];
+            let kind = ExprKind::Match(Box::new(whole.clone()), arms);
+            Expr::new(kind, optional, span)
+        };
+        let mut locals = value.locals.clone();
+        let text = locals.push(Local {
+            name: Symbol::EMPTY,
+            ty: TypeTable::STR,
+            mutable: false,
+            span,
+        });
+        let shown = Expr::new(ExprKind::Local(text), TypeTable::STR, span);
+        let bound = Pattern::Bind(PatternVar::Local(text));
+        let text = one_case(0, vec![bound], shown);
+        let is_hidden = one_case(1, Vec::new(), yes);
+        vec![
+            (PropId::Label, with(locals, text)),
+            (PropId::Hidden, with(value.locals.clone(), is_hidden)),
+        ]
+    }
+
+    // Rules
+
+    /// `when c { … }`. `is_live` says that a condition around it depends on the pointer or the focus.
+    pub(super) fn rule(
+        &mut self,
+        of: &Use<'a>,
+        cond: &'a ast::Expr,
+        styles: &'a [ast::Style],
+        is_live: bool,
+    ) -> Styling {
+        let before = self.flow.fork();
+        let is_live = is_live || self.has_interaction(cond);
+        let cond = self.style_cond(cond);
+        let body = self.styles(of, styles, is_live);
+        self.flow.back(before);
+        body.when(&cond)
+    }
+
+    /// The block of a rule: `set`s win over templates, and rules inside over both.
+    fn styles(&mut self, of: &Use<'a>, styles: &'a [ast::Style], is_live: bool) -> Styling {
+        let mut all = Styling::default();
+        let mut rules = Styling::default();
+        let mut own = Vec::new();
+        let mut ranked = Ranked::default();
+        for style in styles {
+            match &style.kind {
+                StyleKind::Use(template) => {
+                    let template = self.template(of, template);
+                    all.over(template, &self.c.program.types);
+                }
+                StyleKind::Set { name, raw, value } => {
+                    self.set(of, *name, *raw, value, is_live, &mut ranked, &mut own);
+                }
+                StyleKind::When { cond, rules: inner } => {
+                    let inner = self.rule(of, cond, inner, is_live);
+                    rules.over(inner, &self.c.program.types);
+                }
+            }
+        }
+        let types = &self.c.program.types;
+        let sheet = ranked.sheet(types);
+        all.over(Styling { sheet, own }, types);
+        all.over(rules, types);
+        all
+    }
+
+    /// `set name = value`
+    #[allow(clippy::too_many_arguments)]
+    fn set(
+        &mut self,
+        of: &Use<'a>,
+        name: Ident,
+        raw: bool,
+        value: &'a ast::Expr,
+        is_live: bool,
+        ranked: &mut Ranked,
+        own: &mut Vec<Own>,
+    ) {
+        if name.name == Symbol::EMPTY {
+            self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+            return;
+        }
+        let is_node = matches!(of.sig.target, ViewTarget::Node(_));
+        if let Some(prop) = of.sig.prop(name.name) {
+            self.c.index.refer(name.span, of.sig.prop_defs[prop]);
+            let ty = of.types[prop];
+            let value = self.styled(name.name, raw, value, ty);
+            if is_node && ty == TypeTable::VIEW {
+                self.not_in_rule(name, "is a view, which can't depend on a condition here");
+            } else if is_node {
+                self.attrs(name.name, value, ranked);
+            } else if is_live {
+                self.not_in_rule(
+                    name,
+                    "is a property of the component, whose code can't know about the pointer and the focus",
+                );
+            } else {
+                own.push(Own {
+                    prop,
+                    cond: None,
+                    value,
+                });
+            }
+            return;
+        }
+        let Some(prop) = of.every.prop(name.name) else {
+            self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+            self.unknown_property(&of.sig, name);
+            return;
+        };
+        self.c.index.refer(name.span, of.every.prop_defs[prop]);
+        let ty = of.every.sig.params[prop].ty;
+        let value = self.styled(name.name, raw, value, ty);
+        if name.name == "theme" {
+            self.not_in_rule(name, "is one for the whole view, so it can't depend on a condition");
+            return;
+        }
+        self.attrs(name.name, value, ranked);
+    }
+
+    /// The value of an argument about looks.
+    pub(super) fn styled(
+        &mut self,
+        name: Symbol,
+        raw: bool,
+        value: &'a ast::Expr,
+        ty: TyId,
+    ) -> Code {
+        let code = self.code(|b| b.check(value, ty));
+        if !raw {
+            self.literal(name, value);
+        }
+        code
+    }
+
+    fn not_in_rule(&mut self, name: Ident, why: &str) {
+        self.report(Diagnostic::error(
+            "style.rule_property",
+            name.span,
+            format!("`{}` {why}", name.name),
+        ));
+    }
+
+    // Conditions
+
+    /// The name of something that only the running program knows about a view, such as `hovered`.
+    fn interaction(&mut self, name: Symbol) -> Option<Interaction> {
+        let found = Interaction::from_name(name.as_str())?;
+        (!self.is_near(name)).then_some(found)
+    }
+
+    /// Whether a condition uses one of these names where it can.
+    fn has_interaction(&mut self, e: &'a ast::Expr) -> bool {
+        match &e.kind {
+            ast::ExprKind::Paren(inner) | ast::ExprKind::Unary(ast::UnaryOp::Not, inner) => {
+                self.has_interaction(inner)
+            }
+            ast::ExprKind::Binary(ast::BinaryOp::And | ast::BinaryOp::Or, a, b) => {
+                self.has_interaction(a) || self.has_interaction(b)
+            }
+            ast::ExprKind::Name(name) => self.interaction(*name).is_some(),
+            _ => false,
+        }
+    }
+
+    /// The condition of a rule.
+    pub(super) fn style_cond(&mut self, e: &'a ast::Expr) -> StyleCond {
+        if !self.has_interaction(e) {
+            let code = self.code(|b| {
+                let value = b.condition(e);
+                b.assume(&value, true);
+                value
+            });
+            return self.c.native(self.here().0, code);
+        }
+        match &e.kind {
+            ast::ExprKind::Paren(inner) => self.style_cond(inner),
+            ast::ExprKind::Unary(_, inner) => {
+                StyleCond::Not(Box::new(self.style_cond(inner)))
+            }
+            ast::ExprKind::Name(name) => {
+                self.c.index.types.push((e.span, TypeTable::BOOL));
+                match self.interaction(*name) {
+                    Some(found) => StyleCond::Interaction(found),
+                    None => StyleCond::All(Vec::new()),
+                }
+            }
+            ast::ExprKind::Binary(op, ..) => {
+                let mut parts = Vec::new();
+                operands(e, *op, &mut parts);
+                // What isn't about the view stays together, because one part can rely on those before it.
+                let mut all = Vec::new();
+                let mut others = Vec::new();
+                for part in parts {
+                    if self.has_interaction(part) {
+                        all.push(self.style_cond(part));
+                    } else {
+                        others.push(part);
+                    }
+                }
+                let is_and = *op == ast::BinaryOp::And;
+                if !others.is_empty() {
+                    let before = self.flow.fork();
+                    let code = self.code(|b| b.joined_conditions(&others, is_and));
+                    if !is_and {
+                        self.flow.back(before);
+                    }
+                    all.push(self.c.native(self.here().0, code));
+                }
+                if is_and {
+                    StyleCond::All(all)
+                } else {
+                    StyleCond::Any(all)
+                }
+            }
+            _ => StyleCond::All(Vec::new()),
+        }
+    }
+
+    fn joined_conditions(&mut self, parts: &[&'a ast::Expr], is_and: bool) -> Expr {
+        let mut all: Option<Expr> = None;
+        for part in parts {
+            let value = self.condition(part);
+            self.assume(&value, is_and);
+            all = Some(match all {
+                None => value,
+                Some(before) => {
+                    let span = before.span.to(value.span);
+                    let (a, b) = (Box::new(before), Box::new(value));
+                    let kind = match is_and {
+                        true => ExprKind::And(a, b),
+                        false => ExprKind::Or(a, b),
+                    };
+                    Expr::new(kind, TypeTable::BOOL, span)
+                }
+            });
+        }
+        all.unwrap_or_else(|| self.error(Span::default()))
+    }
+
+    /// A condition as code, for properties that the component has itself. `None` if only the running program knows it.
+    pub(super) fn cond_value(
+        &mut self,
+        cond: &StyleCond,
+        locals: &mut IndexVec<LocalId, Local>,
+        span: Span,
+    ) -> Option<Expr> {
+        let (comp, _) = self.here();
+        let bool_of = |kind| Expr::new(kind, TypeTable::BOOL, span);
+        Some(match cond {
+            StyleCond::Interaction(_) => return None,
+            StyleCond::Dark => bool_of(ExprKind::Cell(self.c.fact_cell(comp, "dark"))),
+            StyleCond::ReducedMotion => {
+                bool_of(ExprKind::Cell(self.c.fact_cell(comp, "reduced_motion")))
+            }
+            StyleCond::SelfWidth(from, below) => {
+                let cell = self.c.fact_cell(comp, "self.width");
+                in_range(cell, *from, *below, span)
+            }
+            StyleCond::WindowWidth(from, below) => {
+                let cell = self.c.fact_cell(comp, "window.width");
+                in_range(cell, *from, *below, span)
+            }
+            StyleCond::Code(code) => moved(&code.locals, code.expr.clone(), locals),
+            StyleCond::Not(inner) => {
+                let inner = self.cond_value(inner, locals, span)?;
+                bool_of(ExprKind::Unary(UnaryOp::Not, Box::new(inner)))
+            }
+            StyleCond::All(parts) | StyleCond::Any(parts) => {
+                let is_and = matches!(cond, StyleCond::All(_));
+                let mut all: Option<Expr> = None;
+                for part in parts {
+                    let part = Box::new(self.cond_value(part, locals, span)?);
+                    all = Some(match all {
+                        None => *part,
+                        Some(before) if is_and => bool_of(ExprKind::And(Box::new(before), part)),
+                        Some(before) => bool_of(ExprKind::Or(Box::new(before), part)),
+                    });
+                }
+                all.unwrap_or_else(|| bool_of(ExprKind::Const(Const::Bool(is_and))))
+            }
+        })
+    }
+
+    /// What a template says about a view. Its values stand in the place where it is used, so they are lowered here.
+    ///
+    /// Templates and gestures aren't checked yet, so nothing is known of what they say, and the module counts as
+    /// checked in part.
+    pub(super) fn template(&mut self, _of: &Use<'a>, template: &'a ast::Use) -> Styling {
+        for arg in template.args.iter().flatten() {
+            if let ast::ArgKind::Value { value, .. } = &arg.kind {
+                self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+            }
+        }
+        self.c.partial.insert(self.env.module);
+        Styling::default()
+    }
+}
+
+/// A test whether a size is in a range.
+fn in_range(cell: CellId, from: Option<f64>, below: Option<f64>, span: Span) -> Expr {
+    let test = |op, limit: f64| {
+        let size = Expr::new(ExprKind::Cell(cell), TypeTable::PX, span);
+        let limit = Expr::new(ExprKind::Const(Const::Float(limit)), TypeTable::PX, span);
+        let kind = ExprKind::Binary(op, Box::new(size), Box::new(limit));
+        Expr::new(kind, TypeTable::BOOL, span)
+    };
+    let from = from.map(|from| test(BinaryOp::Ge, from));
+    let below = below.map(|below| test(BinaryOp::Lt, below));
+    match (from, below) {
+        (Some(a), Some(b)) => Expr::new(
+            ExprKind::And(Box::new(a), Box::new(b)),
+            TypeTable::BOOL,
+            span,
+        ),
+        (Some(one), None) | (None, Some(one)) => one,
+        (None, None) => Expr::new(ExprKind::Const(Const::Bool(true)), TypeTable::BOOL, span),
+    }
+}
+
+/// The parts of a chain of the same operator.
+fn operands<'a>(e: &'a ast::Expr, op: ast::BinaryOp, out: &mut Vec<&'a ast::Expr>) {
+    match &e.kind {
+        ast::ExprKind::Paren(inner) => operands(inner, op, out),
+        ast::ExprKind::Binary(found, a, b) if *found == op => {
+            operands(a, op, out);
+            operands(b, op, out);
+        }
+        _ => out.push(e),
+    }
+}

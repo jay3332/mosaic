@@ -3,17 +3,25 @@
 //! Each side of a line becomes an outline that goes around it clockwise. Where the line crosses itself the outline goes
 //! around twice, which the non-zero rule treats as inside, so the parts of a line need not be separated.
 
-use crate::geom::{Affine, IRect, Point, Rect};
+use crate::geom::{Affine, IRect};
 use crate::math;
 use crate::paint::{Cap, Join, Stroke};
-use crate::path::{Outline, TOLERANCE};
+use crate::path::{MAX_LINES, Outline, TOLERANCE};
+use crate::raster::is_beside;
+use crate::wide::{Map, Pos};
 
-/// More dashes than this can't be told apart; the line is drawn without gaps.
-pub(crate) const MAX_DASHES: f32 = 100_000.0;
+/// With more dashes than this, and less than a pixel for each, a line is drawn without gaps.
+pub(crate) const MANY_DASHES: f64 = 100_000.0;
+
+/// The most dashes whose places can still be computed. Lines that are longer are drawn without gaps.
+const MAX_DASHES: f64 = 1e12;
+
+/// Lines are cut if they go farther than this many pixels: their sides would be lost to rounding.
+const FAR: f64 = 1e9;
 
 #[derive(Clone, Copy, Debug)]
 struct Vertex {
-    at: Point,
+    at: Pos,
     /// Within a curve, where the direction changes only a little.
     smooth: bool,
 }
@@ -24,19 +32,117 @@ pub(crate) struct StrokeBuf {
     line: Vec<Vertex>,
     dash: Vec<Vertex>,
     first: Vec<Vertex>,
+    points: Vec<Vertex>,
+    changes: Vec<f64>,
 }
 
 /// Receives lines and passes on their outlines.
 pub(crate) struct Stroker<'a> {
     stroke: &'a Stroke<'a>,
-    half: f32,
+    half: f64,
     /// Largest step of a round corner, in degrees.
     step: f64,
-    m: Affine,
+    /// What will be applied to the outlines.
+    m: Map,
     /// Pixels that will be looked at.
-    area: Rect,
+    area: IRect,
+    /// How many pixels away from the path its line may reach.
+    reach: f64,
+    /// Coordinates that are farther from the origin than this are cut.
+    far: f64,
     buf: &'a mut StrokeBuf,
     out: &'a mut dyn Outline,
+}
+
+/// Where dashes start and end along a line.
+struct Pattern<'a> {
+    /// The length after which everything repeats.
+    period: f64,
+    /// How much of the first period is before the line.
+    offset: f64,
+    /// Where dashes start and end by turns, from the start of a period.
+    changes: &'a [f64],
+}
+
+/// The start or end of a dash.
+#[derive(Clone, Copy)]
+struct Change {
+    period: f64,
+    /// Even if a dash starts there.
+    index: usize,
+}
+
+impl Change {
+    fn ends_dash(self) -> bool {
+        self.index % 2 == 1
+    }
+}
+
+impl<'a> Pattern<'a> {
+    fn new(stroke: &Stroke, changes: &'a mut Vec<f64>) -> Self {
+        let mut period = 0.0;
+        changes.clear();
+        // An odd number of lengths is used twice, once for dashes and once for gaps.
+        for _ in 0..1 + stroke.dash.len() % 2 {
+            for &length in stroke.dash {
+                changes.push(period);
+                // `max` also replaces what is not a number.
+                period += f64::from(length.max(0.0));
+            }
+        }
+        let offset = f64::from(stroke.dash_offset);
+        let offset = offset - (offset / period).floor() * period;
+        Self {
+            period,
+            offset: if offset > 0.0 && offset < period { offset } else { 0.0 },
+            changes,
+        }
+    }
+
+    /// The distance of a change from the start of the line. Not added up along the line, so that nothing is lost on the
+    /// way, and so that changes can be skipped.
+    fn at(&self, c: Change) -> f64 {
+        c.period * self.period + self.changes[c.index] - self.offset
+    }
+
+    fn after(&self, c: Change) -> Change {
+        if c.index + 1 < self.changes.len() {
+            Change {
+                index: c.index + 1,
+                ..c
+            }
+        } else {
+            Change {
+                period: c.period + 1.0,
+                index: 0,
+            }
+        }
+    }
+
+    /// The first change after the start of the line. If a dash has just started there, that is its end, even if the dash
+    /// has no length.
+    fn first(&self) -> Change {
+        let mut c = Change {
+            period: 0.0,
+            index: 0,
+        };
+        let mut before = -1.0;
+        while self.at(c) < 0.0 || self.at(c) == 0.0 && !(c.ends_dash() && before == 0.0) {
+            before = self.at(c);
+            c = self.after(c);
+        }
+        c
+    }
+
+    /// The start of the last whole period before a distance, or `c` if that comes later.
+    fn skip(&self, c: Change, to: f64) -> Change {
+        let period = ((to + self.offset) / self.period).floor() - 1.0;
+        if period > c.period {
+            Change { period, index: 0 }
+        } else {
+            c
+        }
+    }
 }
 
 /// The distance on each side of a path that its line may reach.
@@ -49,8 +155,8 @@ pub(crate) fn reach(stroke: &Stroke) -> f32 {
 }
 
 impl<'a> Stroker<'a> {
-    /// Lines are given in coordinates without `m`, which transforms their outlines. Those that can't touch `area` are
-    /// left out.
+    /// Lines are given in coordinates without `m`, and so are the outlines, to which it is applied later. Those that can't
+    /// touch `area` are left out.
     pub fn new(
         stroke: &'a Stroke<'a>,
         m: &Affine,
@@ -58,55 +164,65 @@ impl<'a> Stroker<'a> {
         buf: &'a mut StrokeBuf,
         out: &'a mut dyn Outline,
     ) -> Self {
-        let half = stroke.width * 0.5;
-        let radius = f64::from(half * m.max_scale()).max(0.01);
-        // As in `quarter_circle`: with steps of an angle s, points are r s^2 / 12 outside the circle.
-        let step = (12.0 * f64::from(TOLERANCE) / radius).sqrt() * (180.0 / std::f64::consts::PI);
+        let half = f64::from(stroke.width) * 0.5;
+        let m = Map::new(m);
+        let scale = m.scale();
+        let radius = (half * scale).max(0.01);
+        // As in `Quarter`: with steps of an angle s, points are r s^2 / 12 outside the circle.
+        let step = (12.0 * TOLERANCE / radius).sqrt() * (180.0 / std::f64::consts::PI);
         Self {
             stroke,
             half,
-            step: step.clamp(0.1, 60.0),
-            m: *m,
-            area: (*area).into(),
+            step: step.clamp(1e-3, 60.0),
+            m,
+            area: *area,
+            reach: f64::from(reach(stroke)) * scale + 1.0,
+            far: FAR / scale,
             buf,
             out,
         }
     }
 
+    /// The part of a line that may be seen, as numbers from 0 to 1, or a little more.
+    fn visible(&self, from: Pos, to: Pos) -> Option<(f64, f64)> {
+        let a = &self.area;
+        let (from, to) = (self.m.apply(from), self.m.apply(to));
+        let (mut start, mut end) = (0.0_f64, 1.0_f64);
+        for (p, d, low, high) in [
+            (from.x, to.x - from.x, a.left, a.right),
+            (from.y, to.y - from.y, a.top, a.bottom),
+        ] {
+            let (low, high) = (f64::from(low) - self.reach, f64::from(high) + self.reach);
+            if d == 0.0 {
+                if p < low || p > high {
+                    return None;
+                }
+            } else {
+                let (a, b) = ((low - p) / d, (high - p) / d);
+                (start, end) = (start.max(a.min(b)), end.min(a.max(b)));
+            }
+        }
+        (start <= end).then_some((start, end))
+    }
+
     fn dashes(&mut self, closed: bool) {
         let line = std::mem::take(&mut self.buf.line);
-        let pattern = self.stroke.dash;
-        let total: f32 = pattern.iter().map(|d| d.max(0.0)).sum();
+        let mut changes = std::mem::take(&mut self.buf.changes);
         let ends = line.iter().skip(1).chain(line.first().filter(|_| closed));
         let segments = line.iter().zip(ends);
-        let length: f32 = segments.clone().map(|(a, b)| (b.at - a.at).length()).sum();
-        // Also false for sums that are not numbers.
-        let sensible = total > 0.0 && total.is_finite() && length / total < MAX_DASHES;
+        let length: f64 = segments.clone().map(|(a, b)| (b.at - a.at).length()).sum();
+        let pattern = Pattern::new(self.stroke, &mut changes);
+        let dashes = length / pattern.period;
+        // Also false for lengths that are not numbers.
+        let sensible = pattern.period.is_finite() && dashes < MAX_DASHES;
         if !sensible || line.len() < 2 {
             self.outline(&line, None, closed);
             self.buf.line = line;
+            self.buf.changes = changes;
             return;
         }
-        // An odd number of lengths is used twice, once for dashes and once for gaps.
-        let count = pattern.len() * (1 + pattern.len() % 2);
-        let nth = |i: usize| pattern[i % pattern.len()].max(0.0);
-        let period = total * (count / pattern.len()) as f32;
-        let offset = self.stroke.dash_offset;
-        let offset = if offset.is_finite() { offset } else { 0.0 };
-        let mut left = offset - (offset / period).floor() * period;
-        if !(left > 0.0 && left < period) {
-            left = 0.0;
-        }
-        let mut i = 0;
-        for _ in 0..count {
-            if left > 0.0 && left >= nth(i) {
-                left -= nth(i);
-                i = (i + 1) % count;
-            }
-        }
-        // What is left of the current dash or gap.
-        let mut left = (nth(i) - left).max(0.0);
-        let mut on = i % 2 == 0;
+        let mut next = pattern.first();
+        let mut on = next.ends_dash();
         // The dash at the start of a closed line continues the one at its end.
         let mut is_first = on && closed;
         let mut dash = std::mem::take(&mut self.buf.dash);
@@ -116,7 +232,8 @@ impl<'a> Stroker<'a> {
         if on {
             dash.push(line[0]);
         }
-        let mut direction = Point::new(1.0, 0.0);
+        let mut direction = Pos::new(1.0, 0.0);
+        let mut end = 0.0;
         for (from, to) in segments {
             let step = to.at - from.at;
             let length = step.length();
@@ -124,30 +241,49 @@ impl<'a> Stroker<'a> {
                 continue;
             }
             direction = step * (1.0 / length);
-            let mut done = 0.0;
-            while length - done > left {
-                done += left;
-                let at = Vertex {
-                    at: from.at + direction * done,
+            let start = end;
+            end += length;
+            if dashes > MANY_DASHES && length / pattern.period > self.m.turn(step).length() {
+                // No gaps along this part, and after it whatever comes there.
+                if !on {
+                    dash.push(*from);
+                }
+                next = pattern.skip(next, end);
+                while pattern.at(next) < end {
+                    next = pattern.after(next);
+                }
+                on = next.ends_dash();
+                dash.push(*to);
+                if !on {
+                    self.finish_dash(&mut dash, &mut first, &mut is_first, direction);
+                }
+                continue;
+            }
+            // Where dashes may be seen. A little more, for rounding.
+            let (seen_from, seen_to) = self
+                .visible(from.at, to.at)
+                .map(|(a, b)| (start + a * length, start + b * length + 1e-12 * end))
+                .unwrap_or((end, start));
+            loop {
+                if !on {
+                    // Dashes that can't be seen are left out.
+                    let until = if pattern.at(next) <= seen_to { seen_from } else { end };
+                    next = pattern.skip(next, until - 1e-12 * end);
+                }
+                let at = pattern.at(next);
+                if at >= end {
+                    break;
+                }
+                dash.push(Vertex {
+                    at: from.at + direction * (at - start),
                     smooth: false,
-                };
+                });
                 if on {
-                    dash.push(at);
-                    if is_first {
-                        std::mem::swap(&mut dash, &mut first);
-                        is_first = false;
-                    } else {
-                        self.outline(&dash, Some(direction), false);
-                    }
-                    dash.clear();
-                } else {
-                    dash.push(at);
+                    self.finish_dash(&mut dash, &mut first, &mut is_first, direction);
                 }
                 on = !on;
-                i = (i + 1) % count;
-                left = nth(i);
+                next = pattern.after(next);
             }
-            left -= length - done;
             if on {
                 dash.push(*to);
             }
@@ -170,10 +306,26 @@ impl<'a> Stroker<'a> {
         self.buf.line = line;
         self.buf.dash = dash;
         self.buf.first = first;
+        self.buf.changes = changes;
     }
 
-    fn emit(&mut self, start: &mut bool, p: Point) {
-        let p = self.m.apply(p);
+    /// Passes on the outline of a dash, or keeps the first one of a closed line.
+    fn finish_dash(
+        &mut self,
+        dash: &mut Vec<Vertex>,
+        first: &mut Vec<Vertex>,
+        is_first: &mut bool,
+        direction: Pos,
+    ) {
+        if std::mem::take(is_first) {
+            std::mem::swap(dash, first);
+        } else {
+            self.outline(dash, Some(direction), false);
+        }
+        dash.clear();
+    }
+
+    fn emit(&mut self, start: &mut bool, p: Pos) {
         if std::mem::take(start) {
             self.out.start(p);
         } else {
@@ -183,23 +335,28 @@ impl<'a> Stroker<'a> {
 
     /// Whether no part of a line is in the visible area.
     fn invisible(&self, line: &[Vertex]) -> bool {
-        let reach = reach(self.stroke) * self.m.max_scale() + 1.0;
-        let a = self.area.inset(-reach, -reach, -reach, -reach);
-        let all = |f: &dyn Fn(Point) -> bool| line.iter().all(|v| f(self.m.apply(v.at)));
-        all(&|p| p.x < a.left)
-            || all(&|p| p.x > a.right)
-            || all(&|p| p.y < a.top)
-            || all(&|p| p.y > a.bottom)
+        let Some(first) = line.first() else {
+            return true;
+        };
+        let mut low = self.m.apply(first.at);
+        let mut high = low;
+        for v in &line[1..] {
+            let p = self.m.apply(v.at);
+            low = Pos::new(low.x.min(p.x), low.y.min(p.y));
+            high = Pos::new(high.x.max(p.x), high.y.max(p.y));
+        }
+        is_beside(&self.area, low, high, self.reach)
     }
 
     /// Passes on the outline of one line. `direction` is that of a line without length.
-    fn outline(&mut self, line: &[Vertex], direction: Option<Point>, closed: bool) {
+    fn outline(&mut self, line: &[Vertex], direction: Option<Pos>, closed: bool) {
         if self.invisible(line) {
             return;
         }
         // Points in the same place give no direction.
         let same = |a: &Vertex, b: &Vertex| a.at == b.at;
-        let mut points: Vec<Vertex> = Vec::with_capacity(line.len());
+        let mut points = std::mem::take(&mut self.buf.points);
+        points.clear();
         for v in line {
             match points.last_mut() {
                 Some(last) if same(last, v) => last.smooth &= v.smooth,
@@ -209,11 +366,70 @@ impl<'a> Stroker<'a> {
         while closed && points.len() > 1 && same(&points[0], &points[points.len() - 1]) {
             points.pop();
         }
+        if points.iter().all(|v| v.at.size() < self.far) {
+            self.sides(&points, direction, closed);
+        } else {
+            self.cut(&points, closed);
+        }
+        self.buf.points = points;
+    }
+
+    /// Passes on the outlines of those parts of a line that are not extremely far away.
+    #[cold]
+    fn cut(&mut self, points: &[Vertex], closed: bool) {
+        // A box around everything whose place can be computed after the transform, and around everything from where the
+        // line's thickness reaches that.
+        let by = 4.0e6;
+        let around = [(-by, -by), (by, -by), (by, by), (-by, by)]
+            .map(|(x, y)| self.m.undo(Pos::new(x, y)));
+        let [Some(a), Some(b), Some(c), Some(d)] = around else {
+            // The transform leaves no area.
+            return;
+        };
+        let reach = f64::from(reach(self.stroke));
+        let sides = |v: [f64; 4]| {
+            let (low, high) = v.iter().fold((v[0], v[0]), |(l, h), v| (l.min(*v), h.max(*v)));
+            (low - reach, high + reach)
+        };
+        let (x, y) = (sides([a.x, b.x, c.x, d.x]), sides([a.y, b.y, c.y, d.y]));
+        let is_inside = |p: Pos| p.x >= x.0 && p.x <= x.1 && p.y >= y.0 && p.y <= y.1;
+        // A closed line begins and ends at a point that is cut off.
+        let first = points.iter().position(|v| !is_inside(v.at));
+        let (first, n) = match first {
+            Some(i) if closed => (i, points.len()),
+            None => return self.sides(points, None, closed),
+            _ => (0, points.len() - 1),
+        };
+        let mut part: Vec<Vertex> = Vec::new();
+        for i in 0..n {
+            let ends = [first + i, first + i + 1].map(|i| points[i % points.len()]);
+            let Some([from, to]) = part_inside(ends.map(|v| v.at), x, y) else {
+                continue;
+            };
+            if part.is_empty() {
+                part.push(Vertex {
+                    at: from,
+                    ..ends[0]
+                });
+            }
+            part.push(Vertex { at: to, ..ends[1] });
+            if !is_inside(ends[1].at) {
+                self.sides(&part, None, false);
+                part.clear();
+            }
+        }
+        if !part.is_empty() {
+            self.sides(&part, None, false);
+        }
+    }
+
+    /// Passes on both sides of a line whose points are all in different places.
+    fn sides(&mut self, points: &[Vertex], direction: Option<Pos>, closed: bool) {
         let n = points.len();
         let mut start = true;
         if n < 2 {
             let Some(point) = points.first() else { return };
-            let d = direction.unwrap_or(Point::new(1.0, 0.0));
+            let d = direction.unwrap_or(Pos::new(1.0, 0.0));
             if self.stroke.cap != Cap::Butt {
                 self.cap(&mut start, point.at, d);
                 self.cap(&mut start, point.at, d * -1.0);
@@ -228,17 +444,21 @@ impl<'a> Stroker<'a> {
         };
         let corner = |i: usize, back: bool| {
             let (before, after) = (segment((i + n - 1) % n), segment(i));
-            let turned = |(d, l): (Point, f32)| (d * -1.0, l);
+            let turned = |(d, l): (Pos, f64)| (d * -1.0, l);
             if back {
                 (points[i], turned(after), turned(before))
             } else {
                 (points[i], before, after)
             }
         };
-        if closed && n > 2 {
+        if closed {
             for i in 0..n {
                 let (p, a, b) = corner(i, false);
                 self.join(&mut start, p, a, b, false);
+            }
+            if n == 2 {
+                // There and back again is all the way around already.
+                return self.out.end(true);
             }
             self.out.end(true);
             start = true;
@@ -262,12 +482,12 @@ impl<'a> Stroker<'a> {
     }
 
     /// The side to the left of a direction.
-    fn normal(&self, d: Point) -> Point {
-        Point::new(d.y, -d.x) * self.half
+    fn normal(&self, d: Pos) -> Pos {
+        Pos::new(d.y, -d.x) * self.half
     }
 
     /// From the left side of a line's end around to the right side.
-    fn cap(&mut self, start: &mut bool, p: Point, d: Point) {
+    fn cap(&mut self, start: &mut bool, p: Pos, d: Pos) {
         let side = self.normal(d);
         self.emit(start, p + side);
         match self.stroke.cap {
@@ -282,17 +502,16 @@ impl<'a> Stroker<'a> {
     }
 
     /// The points strictly between the ends of an arc around `p`, clockwise from `p + from`.
-    fn round(&mut self, start: &mut bool, p: Point, from: Point, degrees: f64) {
+    fn round(&mut self, start: &mut bool, p: Pos, from: Pos, degrees: f64) {
         let n = (degrees / self.step).ceil();
         if n > 1.0 {
             let (sin, cos) = math::sin_cos(degrees / n);
-            let (mut x, mut y) = (f64::from(from.x), f64::from(from.y));
             // Slightly outside the circle, so that the lines between the points enclose the right area on average.
             let angle = degrees / n * (std::f64::consts::PI / 180.0);
             let out = 1.0 + angle * angle / 12.0;
+            let mut to = from * out;
             for _ in 1..n as i32 {
-                (x, y) = (x * cos - y * sin, x * sin + y * cos);
-                let to = Point::new((x * out) as f32, (y * out) as f32);
+                to = Pos::new(to.x * cos - to.y * sin, to.x * sin + to.y * cos);
                 self.emit(start, p + to);
             }
         }
@@ -300,11 +519,11 @@ impl<'a> Stroker<'a> {
 
     /// The left side of a corner between two directions, given with the lengths of their lines. `back` is set on the way
     /// back along the other side.
-    fn join(&mut self, start: &mut bool, v: Vertex, a: (Point, f32), b: (Point, f32), back: bool) {
+    fn join(&mut self, start: &mut bool, v: Vertex, a: (Pos, f64), b: (Pos, f64), back: bool) {
         let (p, (da, la), (db, lb)) = (v.at, a, b);
         let (na, nb) = (self.normal(da), self.normal(db));
         let cos = da.x * db.x + da.y * db.y;
-        let sin = da.x * db.y - da.y * db.x;
+        let sin = da.cross(db);
         self.emit(start, p + na);
         // For a line that turns back on itself, only one of the sides is the outer one.
         if sin < 0.0 || sin == 0.0 && (cos > 0.0 || back) {
@@ -316,15 +535,15 @@ impl<'a> Stroker<'a> {
         } else {
             // Curves are round. Usually their points are close enough together that nothing needs to be added.
             let join = match v.smooth {
-                true if cos > 0.0 && f64::from(sin) < self.step * 0.017 => Join::Bevel,
+                true if cos > 0.0 && sin < self.step * 0.017 => Join::Bevel,
                 true => Join::Round,
                 false => self.stroke.join,
             };
             match join {
                 Join::Bevel => {}
-                Join::Round => self.round(start, p, na, math::atan2(sin.into(), cos.into())),
+                Join::Round => self.round(start, p, na, math::atan2(sin, cos)),
                 Join::Miter => {
-                    let limit = self.stroke.miter_limit;
+                    let limit = f64::from(self.stroke.miter_limit);
                     if limit * limit * (1.0 + cos) >= 2.0 {
                         self.emit(start, p + (na + nb) * (1.0 / (1.0 + cos)));
                     }
@@ -335,17 +554,47 @@ impl<'a> Stroker<'a> {
     }
 }
 
+/// The part of a line inside a rectangle, which is given by its limits in both directions.
+fn part_inside([a, b]: [Pos; 2], x: (f64, f64), y: (f64, f64)) -> Option<[Pos; 2]> {
+    let is_beyond = |a: f64, b: f64, (low, high)| a.max(b) < low || a.min(b) > high;
+    if is_beyond(a.x, b.x, x) {
+        return None;
+    }
+    // Places on the line are computed from the end that is closer, to be as exact as they can.
+    let near = if a.size() < b.size() { a } else { b };
+    let d = b - a;
+    let [a, b] = [a, b].map(|p| {
+        let v = p.x.clamp(x.0, x.1);
+        if v == p.x {
+            p
+        } else {
+            Pos::new(v, near.y + d.y * ((v - near.x) / d.x))
+        }
+    });
+    if is_beyond(a.y, b.y, y) {
+        return None;
+    }
+    Some([a, b].map(|p| {
+        let v = p.y.clamp(y.0, y.1);
+        if v == p.y {
+            p
+        } else {
+            Pos::new(near.x + d.x * ((v - near.y) / d.y), v)
+        }
+    }))
+}
+
 impl Outline for Stroker<'_> {
-    fn start(&mut self, p: Point) {
+    fn start(&mut self, p: Pos) {
         self.buf.line.clear();
         self.line(p, false);
     }
 
-    fn line(&mut self, p: Point, smooth: bool) {
+    fn line(&mut self, p: Pos, smooth: bool) {
         // Keeps lengths finite. `max` also replaces what is not a number.
         #[allow(clippy::manual_clamp)]
-        let limit = |v: f32| v.max(-1.0e7).min(1.0e7);
-        let at = Point::new(limit(p.x), limit(p.y));
+        let limit = |v: f64| v.max(-1e60).min(1e60);
+        let at = Pos::new(limit(p.x), limit(p.y));
         self.buf.line.push(Vertex { at, smooth });
     }
 
@@ -362,12 +611,23 @@ impl Outline for Stroker<'_> {
             self.dashes(closed);
         }
     }
+
+    fn is_hidden(&self, a: Pos, b: Pos, off: f64) -> bool {
+        // Dashes depend on the length of the whole line.
+        self.stroke.dash.is_empty()
+            && is_beside(&self.area, self.m.apply(a), self.m.apply(b), self.reach + off)
+    }
+
+    fn most_lines(&self) -> f64 {
+        // As nothing is left out with dashes, there must not be too many.
+        if self.stroke.dash.is_empty() { MAX_LINES } else { 8192.0 }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::RRect;
+    use crate::geom::{Point, RRect, Rect};
     use crate::path::{FillRule, Path};
     use crate::raster::{Cover, Raster, Run, Sink};
 
@@ -396,10 +656,10 @@ mod tests {
 
     fn area(path: &Path, stroke: &Stroke) -> f64 {
         let mut raster = Raster::default();
-        raster.begin(CLIP);
+        raster.begin(CLIP, &Affine::IDENTITY);
         let mut buf = StrokeBuf::default();
         let mut stroker = Stroker::new(stroke, &Affine::IDENTITY, &CLIP, &mut buf, &mut raster);
-        path.flatten(&Affine::IDENTITY, TOLERANCE, &mut stroker);
+        path.flatten(&Map::new(&Affine::IDENTITY), &mut stroker);
         let mut area = Area::default();
         raster.finish(FillRule::NonZero, &mut area);
         area.0

@@ -35,10 +35,15 @@ impl Runtime {
         self.is_test = true;
         let program = self.program.clone();
         for (service, stand_in) in STAND_INS {
-            let service = program.services.iter_enumerated().find(|(_, s)| s.name.as_str() == service);
+            let service = program
+                .services
+                .iter_enumerated()
+                .find(|(_, s)| s.name.as_str() == service);
             let comp = program.comps.iter_enumerated().find(|(_, comp)| {
                 let implemented = comp.implements.as_ref().map(|i| i.service);
-                comp.name.as_str() == stand_in && implemented.is_some() && implemented == service.map(|(id, _)| id)
+                comp.name.as_str() == stand_in
+                    && implemented.is_some()
+                    && implemented == service.map(|(id, _)| id)
             });
             if let (Some((service, _)), Some((comp, _))) = (service, comp) {
                 self.stand_ins.push((service, comp));
@@ -54,7 +59,9 @@ impl Runtime {
     }
 
     fn run_body(&mut self, func: FuncId) -> Result<(), Trap> {
-        let Some(task) = self.call_func(func, None, &mut [])? else { return Ok(()) };
+        let Some(task) = self.call_func(func, None, &mut [])? else {
+            return Ok(());
+        };
         while !task.is_done() {
             if let Some(trap) = &self.stopped {
                 return Err(trap.clone());
@@ -67,7 +74,10 @@ impl Runtime {
                 None => self.do_what_is_left()?,
             };
             if !went_on && !task.is_done() && self.ready_outside.is_empty() {
-                return Err(Trap::new(Code::TestWaits, "the test waits for something that never happens"));
+                return Err(Trap::new(
+                    Code::TestWaits,
+                    "the test waits for something that never happens",
+                ));
             }
         }
         self.stopped.clone().map_or(Ok(()), Err)
@@ -81,7 +91,10 @@ impl Runtime {
     /// The code of a test is about to do something with the program, which first follows what that code has changed.
     pub(super) fn leave_test(&mut self) -> Result<(), Trap> {
         if self.is_in_turn {
-            return Err(Trap::new(Code::Unsupported, "this can only be called by the code of a test itself"));
+            return Err(Trap::new(
+                Code::Unsupported,
+                "this can only be called by the code of a test itself",
+            ));
         }
         if self.is_unsettled() {
             self.turn("the code of a test", |_| Ok(()));
@@ -105,11 +118,16 @@ impl Runtime {
                 answers += 1;
                 frames = 0;
                 if answers > MOMENTS {
-                    return self.endless("the program starts one operation after the other, without an end");
+                    return self.endless(
+                        "the program starts one operation after the other, without an end",
+                    );
                 }
                 continue;
             }
-            let open: Vec<u32> = self.windows().filter(|window| self.needs_frame(*window)).collect();
+            let open: Vec<u32> = self
+                .windows()
+                .filter(|window| self.needs_frame(*window))
+                .collect();
             if open.is_empty() && !self.has_fresh() {
                 return Ok(frames + answers > 0);
             }
@@ -139,7 +157,10 @@ impl Runtime {
 
     fn needs_frame(&self, window: u32) -> bool {
         let state = &self.windows[window as usize];
-        state.is_stale || state.next.is_some_and(|next| next <= self.window_time(window))
+        state.is_stale
+            || state
+                .next
+                .is_some_and(|next| next <= self.window_time(window))
     }
 
     /// Lets the program run until it is idle, as it does after everything that a test does.
@@ -149,7 +170,8 @@ impl Runtime {
 
     /// The time of the clock that a window of a test has.
     pub(super) fn window_time(&self, window: u32) -> f64 {
-        self.window_clock(window).map_or(self.time, |clock| self.time_of(Some(&clock)))
+        self.window_clock(window)
+            .map_or(self.time, |clock| self.time_of(Some(&clock)))
     }
 
     /// The `TestClock` that a window of a test goes by, once somebody needed it.
@@ -164,19 +186,31 @@ impl Runtime {
     }
 
     /// `render C(…) with { … } at (w, h)`: `values` has what the plan lists, in this order.
-    pub(crate) fn render(&mut self, plan: &Render, values: Vec<Value>, scope: Option<&Rc<Scope>>) -> Result<Value, Trap> {
+    pub(crate) fn render(
+        &mut self,
+        plan: &Render,
+        values: Vec<Value>,
+        scope: Option<&Rc<Scope>>,
+    ) -> Result<Value, Trap> {
         self.leave_test()?;
         let mut values = values.into_iter();
         let props: Vec<_> = plan.props.iter().copied().zip(values.by_ref()).collect();
         let mut entries = Vec::new();
         for (service, made) in &plan.services {
             let provided = match made {
-                Some((comp, cells)) => Provided::new(How::Values(*comp, cells.iter().copied().zip(values.by_ref()).collect())),
+                Some((comp, cells)) => Provided::new(How::Values(
+                    *comp,
+                    cells.iter().copied().zip(values.by_ref()).collect(),
+                )),
                 None => given_service(values.next()),
             };
             entries.push(Entry::Service(*service, provided));
         }
-        let mut look = Look { dark: false, reduced_motion: false, rtl: false };
+        let mut look = Look {
+            dark: false,
+            reduced_motion: false,
+            rtl: false,
+        };
         let mut theme = None;
         for (context, value) in plan.contexts.iter().zip(values.by_ref()) {
             // Facts about the window are given like contexts, with these names.
@@ -187,25 +221,46 @@ impl Runtime {
                 ("theme", Value::Theme(given)) => theme = Some(*given),
                 _ => {}
             }
-            let cell = ContextCell { value: value.into(), ..ContextCell::default() };
+            let cell = ContextCell {
+                value: value.into(),
+                ..ContextCell::default()
+            };
             entries.push(Entry::Context(*context, Rc::new(cell)));
         }
         let size = match (values.next(), values.next()) {
-            (Some(width), Some(height)) => Size::new(width.as_float() as f32, height.as_float() as f32),
+            (Some(width), Some(height)) => {
+                Size::new(width.as_float() as f32, height.as_float() as f32)
+            }
             _ => USUAL,
         };
         let around = scope.map_or(&self.root, |scope| &scope.level).clone();
-        let level = if entries.is_empty() { around } else { Level::outermost(Some(around), entries) };
+        let level = if entries.is_empty() {
+            around
+        } else {
+            Level::outermost(Some(around), entries)
+        };
         let window = self.new_window(size, look, theme);
-        let resize = mosaic_scene::Input::Resize { size, scale: 1.0, insets: [0.0; 4] };
+        let resize = mosaic_scene::Input::Resize {
+            size,
+            scale: 1.0,
+            insets: [0.0; 4],
+        };
         self.with_host(window, |scene, host| scene.input(resize, host));
         self.start_rendered(window, plan.comp, &props, level);
         self.run_until_idle()?;
         Ok(Value::Handle(Rc::new(Handle::TestView(window))))
     }
 
-    fn start_rendered(&mut self, window: u32, comp: CompId, props: &[(mosaic_ir::CellId, Value)], level: Rc<Level>) {
-        self.turn("the start", |rt| rt.fill_window(window, comp, props, level, true));
+    fn start_rendered(
+        &mut self,
+        window: u32,
+        comp: CompId,
+        props: &[(mosaic_ir::CellId, Value)],
+        level: Rc<Level>,
+    ) {
+        self.turn("the start", |rt| {
+            rt.fill_window(window, comp, props, level, true)
+        });
     }
 
     /// Lets time pass on a `TestClock`, and runs everything that was waiting for it, in order.
@@ -215,7 +270,9 @@ impl Runtime {
         let mut moments = 0;
         loop {
             let now = self.time_of(Some(clock));
-            let Some(next) = self.next_moment(clock).filter(|next| *next <= target) else { break };
+            let Some(next) = self.next_moment(clock).filter(|next| *next <= target) else {
+                break;
+            };
             moments = if next <= now { moments + 1 } else { 0 };
             if moments > MOMENTS {
                 return self.endless("things that wait for no time come again and again");
@@ -245,8 +302,14 @@ impl Runtime {
 
     /// The service that tells the time, if the program has one.
     pub(super) fn find_clock(program: &mosaic_ir::Program) -> (Option<ServiceId>, Option<CompId>) {
-        let service = program.services.iter_enumerated().find(|(_, service)| service.name.as_str() == "clock");
-        let stand_in = program.comps.iter_enumerated().find(|(_, comp)| comp.name.as_str() == "TestClock" && comp.implements.is_some());
+        let service = program
+            .services
+            .iter_enumerated()
+            .find(|(_, service)| service.name.as_str() == "clock");
+        let stand_in = program
+            .comps
+            .iter_enumerated()
+            .find(|(_, comp)| comp.name.as_str() == "TestClock" && comp.implements.is_some());
         (service.map(|(id, _)| id), stand_in.map(|(id, _)| id))
     }
 }

@@ -6,8 +6,9 @@
 //! of each pixel. The sums are integers, so the result depends neither on the order of the lines nor on where the
 //! visible part of the picture begins; painting part of a picture gives the same pixels as painting all of it.
 
-use crate::geom::{IRect, Point};
+use crate::geom::{Affine, IRect};
 use crate::path::{FillRule, Outline};
+use crate::wide::{Map, Pos};
 
 /// Units per pixel.
 const ONE: i32 = 256;
@@ -16,6 +17,9 @@ const FULL: i32 = 2 * ONE * ONE;
 /// Runs of equal pixels shorter than this are stored as bytes among their neighbors.
 const SHORT: i32 = 8;
 const NONE: u32 = u32::MAX;
+/// Nothing is painted farther from the origin than this many pixels. Lines are cut there, always at the same places, so
+/// that they don't depend on what can be seen.
+const LIMIT: f64 = 4.0e6;
 
 /// Coverage of the pixels of a [`Run`].
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -88,6 +92,8 @@ struct Cell {
 #[derive(Default)]
 pub(crate) struct Raster {
     clip: IRect,
+    /// From the coordinates of outlines to pixels.
+    m: Map,
     edges: Vec<Edge>,
     /// First edge of each row, counted from `top`.
     rows: Vec<u32>,
@@ -98,27 +104,105 @@ pub(crate) struct Raster {
     touched: Vec<u64>,
     runs: Vec<Run>,
     bytes: Vec<u8>,
-    // The outline being added.
-    start: [i32; 2],
-    last: [i32; 2],
+    // The first and last point of the outline being added.
+    start: End,
+    last: End,
+}
+
+/// A point of an outline.
+#[derive(Clone, Copy, Default)]
+struct End {
+    at: Pos,
+    /// After the transform and rounded, unless that is beyond the limit.
+    units: Option<[i32; 2]>,
 }
 
 impl Raster {
-    /// Starts a new shape, of which only the part inside `clip` is needed.
-    pub fn begin(&mut self, clip: IRect) {
-        self.clip = clip;
+    /// Starts a new shape, of which only the part inside `clip` is needed. `m` is applied to its outlines.
+    pub fn begin(&mut self, clip: IRect, m: &Affine) {
+        let limit = LIMIT as i32;
+        self.m = Map::new(m);
+        self.clip = if self.m.is_finite() {
+            clip.intersect(&IRect::new(-limit, -limit, 2 * limit, 2 * limit))
+        } else {
+            IRect::EMPTY
+        };
         self.edges.clear();
     }
 
-    fn fixed(&self, p: Point) -> [i32; 2] {
-        // Far outside the picture only the direction matters, so stopping at two million pixels does no visible harm.
-        let fixed = |v: f32| {
-            let v = (v * ONE as f32 + 0.5).clamp(-5.0e8, 5.0e8);
+    /// The transformed point in 1/256 pixel, unless it is too far away.
+    #[inline]
+    fn place(&self, at: Pos) -> End {
+        let p = self.m.apply(at);
+        End {
+            at,
+            // Not true for what isn't a number.
+            units: (p.x.abs() < LIMIT && p.y.abs() < LIMIT).then(|| self.units(p)),
+        }
+    }
+
+    #[inline]
+    fn units(&self, p: Pos) -> [i32; 2] {
+        let round = |v: f64| {
+            let v = v * f64::from(ONE) + 0.5;
             // Rounded down. Without SSE4.1, `floor` is a call.
             let toward_zero = v as i32;
-            toward_zero - i32::from(toward_zero as f32 > v)
+            toward_zero - i32::from(f64::from(toward_zero) > v)
         };
-        [fixed(p.x) - self.clip.left * ONE, fixed(p.y)]
+        [round(p.x) - self.clip.left * ONE, round(p.y)]
+    }
+
+    #[inline]
+    fn join(&mut self, from: End, to: End) {
+        match (from.units, to.units) {
+            (Some(from), Some(to)) => self.edge(from, to),
+            _ => self.far_edge(from, to),
+        }
+    }
+
+    /// Adds a line with an end that is beyond the limit.
+    ///
+    /// Above and below it is cut off, and what is to the left or right of the limit is moved there: it only matters how
+    /// high such a part goes. So what is within the limit keeps its place and direction.
+    #[cold]
+    fn far_edge(&mut self, from: End, to: End) {
+        // What isn't a number becomes one, and the squares of all stay finite.
+        let sane = |p: Pos| {
+            let v = |v: f64| if v.is_nan() { 0.0 } else { v.clamp(-1e60, 1e60) };
+            Pos::new(v(p.x), v(p.y))
+        };
+        let (a, b) = (sane(from.at), sane(to.at));
+        // The transformed line has all points p with cross(p, d) = k. Computing that from the transformed ends would lose
+        // the position of a line that goes far in both directions; the original ends have it at least for lines along
+        // an axis, such as the sides of very large boxes.
+        let near = if a.size() < b.size() { a } else { b };
+        let d = self.m.turn(b - a);
+        let k = self.m.determinant() * near.cross(b - a) + self.m.origin().cross(d);
+        let (p, q) = (self.m.apply(a), self.m.apply(b));
+        let (y0, y1) = (p.y.clamp(-LIMIT, LIMIT), q.y.clamp(-LIMIT, LIMIT));
+        if y0 == y1 {
+            return;
+        }
+        // Rounding can leave a line without a direction, but it still has to close the outline.
+        let sensible = |v: f64, other: f64| if v.is_nan() { other } else { v };
+        let x = |y: f64| sensible((k + d.x * y) / d.y, 0.0);
+        // An end within the limit has to be where the next line starts.
+        let (x0, x1) = (
+            if from.units.is_some() { p.x } else { x(y0) },
+            if to.units.is_some() { q.x } else { x(y1) },
+        );
+        let limited = |x: f64| x.clamp(-LIMIT, LIMIT);
+        let mut at = self.units(Pos::new(limited(x0), y0));
+        for side in if x0 < x1 { [-LIMIT, LIMIT] } else { [LIMIT, -LIMIT] } {
+            if (x0 < side) != (x1 < side) {
+                let y = sensible((d.y * side - k) / d.x, y0).clamp(y0.min(y1), y0.max(y1));
+                let cut = self.units(Pos::new(side, y));
+                self.edge(at, cut);
+                at = cut;
+            }
+        }
+        let end = self.units(Pos::new(limited(x1), y1));
+        self.edge(at, end);
     }
 
     fn edge(&mut self, from: [i32; 2], to: [i32; 2]) {
@@ -330,21 +414,34 @@ impl Raster {
 }
 
 impl Outline for Raster {
-    fn start(&mut self, p: Point) {
-        self.start = self.fixed(p);
+    fn start(&mut self, p: Pos) {
+        self.start = self.place(p);
         self.last = self.start;
     }
 
-    fn line(&mut self, p: Point, _smooth: bool) {
-        let p = self.fixed(p);
-        self.edge(self.last, p);
-        self.last = p;
+    fn line(&mut self, p: Pos, _smooth: bool) {
+        let to = self.place(p);
+        self.join(self.last, to);
+        self.last = to;
     }
 
     fn end(&mut self, _closed: bool) {
-        self.edge(self.last, self.start);
+        self.join(self.last, self.start);
         self.last = self.start;
     }
+
+    fn is_hidden(&self, a: Pos, b: Pos, off: f64) -> bool {
+        is_beside(&self.clip, self.m.apply(a), self.m.apply(b), off + 1.0)
+    }
+}
+
+/// Whether everything within a distance from a line is above, below, to the left or to the right of an area. Otherwise it
+/// may still be outside.
+pub(crate) fn is_beside(area: &IRect, a: Pos, b: Pos, distance: f64) -> bool {
+    a.x.max(b.x) + distance < f64::from(area.left)
+        || a.x.min(b.x) - distance > f64::from(area.right)
+        || a.y.max(b.y) + distance < f64::from(area.top)
+        || a.y.min(b.y) - distance > f64::from(area.bottom)
 }
 
 /// Quotient, rounded down, and remainder for a positive `b`.
@@ -492,8 +589,8 @@ fn add_line(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::geom::{Affine, Rect};
-    use crate::path::{Path, TOLERANCE};
+    use crate::geom::{Point, Rect};
+    use crate::path::Path;
     use crate::test_util::Random;
 
     /// Coverage as a picture, checking what sinks may rely on.
@@ -547,8 +644,8 @@ mod tests {
         // The second time finds the memory used by the first.
         for _ in 0..2 {
             picture = Picture::new(clip);
-            raster.begin(clip);
-            path.flatten(&Affine::IDENTITY, TOLERANCE, &mut raster);
+            raster.begin(clip, &Affine::IDENTITY);
+            path.flatten(&Map::new(&Affine::IDENTITY), &mut raster);
             raster.finish(rule, &mut picture);
         }
         picture
@@ -599,10 +696,10 @@ mod tests {
             }
         }
         let mut raster = Raster::default();
-        raster.begin(IRect::new(0, 0, 100, 100));
+        raster.begin(IRect::new(0, 0, 100, 100), &Affine::IDENTITY);
         let mut path = Path::new();
         path.rect(Rect::new(2.0, 3.0, 68.0, 87.0));
-        path.flatten(&Affine::IDENTITY, TOLERANCE, &mut raster);
+        path.flatten(&Map::new(&Affine::IDENTITY), &mut raster);
         let mut sink = Whole(0);
         raster.finish(FillRule::NonZero, &mut sink);
         assert_eq!(sink.0, 1);

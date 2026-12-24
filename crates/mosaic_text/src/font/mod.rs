@@ -134,8 +134,8 @@ const EMBOLDEN: f32 = 1.0 / 28.0;
 
 /// A font ready for use.
 pub struct Font {
-    /// None for the font that stands in when the machine has no fonts at all.
-    pub(crate) model: Option<model::Font>,
+    /// None for the font that stands in when the machine has no fonts at all. See [`Font::model`].
+    model: Option<model::Font>,
     /// Everything below is a fraction of the em.
     metrics: FontMetrics,
     decoration: Decoration,
@@ -301,13 +301,23 @@ impl Font {
         }
     }
 
+    /// The font file. Without `fonts` there never is one, and with it goes everything that reads them.
+    #[inline]
+    pub(crate) fn model(&self) -> Option<&model::Font> {
+        if cfg!(any(feature = "fonts", test)) {
+            self.model.as_ref()
+        } else {
+            None
+        }
+    }
+
     /// The glyph for a character, before any shaping.
     pub fn glyph(&self, c: char) -> Option<u32> {
         if self.is_terminal {
             // Not every terminal has the hyphen that isn't the ASCII one.
             return (c != '\u{2010}').then_some(c as u32);
         }
-        let glyph = self.model.as_ref()?.charmap().map_unicode(c)?;
+        let glyph = self.model()?.charmap().map_unicode(c)?;
         (glyph != GlyphId::NOTDEF).then_some(glyph.to_u32())
     }
 
@@ -328,7 +338,7 @@ impl Font {
 
     /// Width of a glyph at a size, before kerning.
     pub fn advance(&self, glyph: u32, size: f32) -> f32 {
-        match &self.model {
+        match self.model() {
             Some(m) => {
                 m.glyph_metrics().h_advance(GlyphId::new(glyph)) * size
                     / f32::from(m.units_per_em())
@@ -350,7 +360,7 @@ impl Font {
     /// What a glyph is made of.
     pub fn format(&self, glyph: u32) -> GlyphFormat {
         let id = GlyphId::new(glyph);
-        match &self.model {
+        match self.model() {
             Some(m) if self.has_color && m.color_glyphs().get(id).is_some() => GlyphFormat::Color,
             Some(m)
                 if self.has_bitmaps

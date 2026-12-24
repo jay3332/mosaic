@@ -8,7 +8,6 @@ use mosaic_ir::{
 };
 use mosaic_syntax::ast;
 
-use super::instance::{Change, InstanceKind};
 use super::members::Object;
 use super::{Body, VarId, VarKind};
 use crate::effects::EffectKind;
@@ -268,10 +267,8 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn cell_name(&self, cell: mosaic_ir::CellId) -> Symbol {
-        let members = self.instance.iter().flat_map(|i| &i.members);
-        let mut cells =
-            members.filter(|(_, m)| matches!(m.kind, InstanceKind::Cell(id, ..) if id == cell));
-        cells.next().map_or(Symbol::EMPTY, |(name, _)| *name)
+        let comp = self.comp().expect("cells belong to a component");
+        self.c.program.comps[comp].cells[cell].name
     }
 
     /// Warns about lambdas before this assignment that keep the old value.
@@ -341,19 +338,9 @@ impl<'a> Body<'_, 'a> {
                     .then_some(PlaceRoot::Local(local))
             }
             ExprKind::Cell(cell) => {
-                let instance = self.instance.clone();
-                let change = instance
-                    .iter()
-                    .flat_map(|i| i.members.values())
-                    .find_map(|m| match m.kind {
-                        InstanceKind::Cell(id, _, change) if id == cell => Some(change),
-                        _ => None,
-                    });
-                if change == Some(Change::Assigned) {
+                if self.is_state(cell, whole, how) {
                     return Some(PlaceRoot::Cell(cell));
                 }
-                let name = self.cell_name(cell);
-                self.not_a_place(whole, how, &format!("`{name}`, which isn't a `state`"));
                 None
             }
             ExprKind::Field(of, i) => {

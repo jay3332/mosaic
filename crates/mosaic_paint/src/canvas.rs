@@ -3,17 +3,18 @@
 use crate::blur::{self, Beyond, Blur};
 use crate::border;
 use crate::compose::{Compose, Scratch, Shader, Surface};
-use crate::geom::{Affine, IRect, Point, RRect, Rect};
+use crate::geom::{Affine, IRect, RRect, Rect};
 use crate::glyph::PlacedGlyph;
 use crate::kernels::{Blend, Kernels, Ramp};
 use crate::mask::{Clip, Clipped, Mask, RowBuf};
 use crate::paint::{Border, Layer, LineStyle, Paint, Shadow, Stroke};
 use crate::painter::Painter;
-use crate::path::{FillRule, Path, TOLERANCE, outline_rrect};
+use crate::path::{Arc, FillRule, Path, outline_rrect};
 use crate::pixmap::Pixmap;
 use crate::raster::{Cover, Raster, Run, Sink};
 use crate::shadow::{self, Shadows};
 use crate::stroke::{self, StrokeBuf, Stroker};
+use crate::wide::Map;
 
 /// Shadows of larger corners are blurred as pictures.
 const MAX_CORNER: f32 = 400.0;
@@ -34,7 +35,7 @@ pub struct Renderer {
 #[derive(Default)]
 struct Tools {
     raster: Raster,
-    arc: Vec<Point>,
+    arc: Arc,
     stroke: StrokeBuf,
     cutout: Mask,
     row: RowBuf,
@@ -172,7 +173,7 @@ impl Canvas<'_> {
 
     /// The pixels a shape within `bounds` may touch.
     fn visible(&self, bounds: &Rect) -> IRect {
-        let area = self.state.m.bounds(bounds).outer();
+        let area = self.state.m.pixels(bounds);
         area.intersect(&self.state.clip.bounds)
     }
 
@@ -181,14 +182,14 @@ impl Canvas<'_> {
         &mut self,
         paint: &Paint,
         area: IRect,
-        outline: impl FnOnce(&mut Raster, &mut Vec<Point>, &mut StrokeBuf, &Affine),
+        outline: impl FnOnce(&mut Raster, &mut Arc, &mut StrokeBuf, &Affine),
     ) {
         if area.is_empty() {
             return;
         }
         let m = self.state.m;
         self.compose(paint, area, |tools, _, sink| {
-            tools.raster.begin(area);
+            tools.raster.begin(area, &m);
             outline(&mut tools.raster, &mut tools.arc, &mut tools.stroke, &m);
             tools.raster.finish(FillRule::NonZero, sink);
         });
@@ -196,21 +197,7 @@ impl Canvas<'_> {
 
     /// The rectangle of whole pixels that a shape is after the transform, if it is one.
     fn whole_pixels(&self, shape: &RRect) -> Option<IRect> {
-        if !shape.is_rect() || !self.state.m.is_upright() {
-            return None;
-        }
-        let r = self.state.m.bounds(&shape.rect);
-        // To the precision with which other shapes are painted.
-        let whole = |v: f32| {
-            let near = (v + 0.5).floor();
-            ((v - near).abs() < 1.0 / 512.0 && near.abs() < 1.0e9).then_some(near as i32)
-        };
-        Some(IRect {
-            left: whole(r.left)?,
-            top: whole(r.top)?,
-            right: whole(r.right)?,
-            bottom: whole(r.bottom)?,
-        })
+        shape.is_rect().then(|| self.state.m.whole_pixels(&shape.rect))?
     }
 
     /// A shadow by painting a shape and blurring the picture, for shapes that are turned or have very large corners.
@@ -218,7 +205,7 @@ impl Canvas<'_> {
         let m = self.state.m;
         let reach = blur::reach(sigma);
         let outside = if shadow.inset { shape } else { caster };
-        let area = m.bounds(&outside.rect).outer().grow(1 + reach);
+        let area = m.pixels(&outside.rect).grow(1 + reach);
         if area.intersect(&self.state.clip.bounds).is_empty() {
             return;
         }
@@ -324,8 +311,9 @@ impl Canvas<'_> {
         match shape {
             None => compose.rect(visible, mask),
             Some(shape) => compose.through(mask, |sink| {
-                tools.raster.begin(visible);
-                outline_rrect(shape, &m, false, &mut tools.arc, &mut tools.raster);
+                tools.raster.begin(visible, &m);
+                let scale = Map::new(&m).scale();
+                outline_rrect(shape, scale, false, &mut tools.arc, &mut tools.raster);
                 tools.raster.finish(FillRule::NonZero, sink);
             }),
         }
@@ -366,16 +354,11 @@ impl ShadowShape {
                 &mut |y0, y1, row| part.rows(y0, y1, row.runs, row.bytes),
             );
         } else {
-            raster.begin(self.area);
-            outline_rrect(&self.shape, &Affine::IDENTITY, false, arc, raster);
+            raster.begin(self.area, &Affine::IDENTITY);
+            outline_rrect(&self.shape, 1.0, false, arc, raster);
             if self.inset {
-                outline_rrect(
-                    &Rect::from(self.area.grow(1)).into(),
-                    &Affine::IDENTITY,
-                    false,
-                    arc,
-                    raster,
-                );
+                let around = Rect::from(self.area.grow(1)).into();
+                outline_rrect(&around, 1.0, false, arc, raster);
                 raster.finish(FillRule::EvenOdd, &mut part);
             } else {
                 raster.finish(FillRule::NonZero, &mut part);
@@ -464,11 +447,11 @@ impl Painter for Canvas<'_> {
         let m = self.state.m;
         self.state
             .clip
-            .intersect_rect(&m.bounds(&shape.rect).outer());
+            .intersect_rect(&m.pixels(&shape.rect));
         let Tools { raster, arc, .. } = &mut self.r.tools;
         self.state.clip.intersect_shape(self.r.k, |area, sink| {
-            raster.begin(area);
-            outline_rrect(shape, &m, false, arc, raster);
+            raster.begin(area, &m);
+            outline_rrect(shape, Map::new(&m).scale(), false, arc, raster);
             raster.finish(FillRule::NonZero, sink);
         });
     }
@@ -477,11 +460,11 @@ impl Painter for Canvas<'_> {
         let m = self.state.m;
         self.state
             .clip
-            .intersect_rect(&m.bounds(&path.bounds()).outer());
+            .intersect_rect(&m.pixels(&path.bounds()));
         let raster = &mut self.r.tools.raster;
         self.state.clip.intersect_shape(self.r.k, |area, sink| {
-            raster.begin(area);
-            path.flatten(&m, TOLERANCE, raster);
+            raster.begin(area, &m);
+            path.flatten(&Map::new(&m), raster);
             raster.finish(rule, sink);
         });
     }
@@ -503,7 +486,7 @@ impl Painter for Canvas<'_> {
         }
         let area = self.visible(&shape.rect);
         self.fill(paint, area, |raster, arc, _, m| {
-            outline_rrect(shape, m, false, arc, raster);
+            outline_rrect(shape, Map::new(m).scale(), false, arc, raster);
         });
     }
 
@@ -514,7 +497,7 @@ impl Painter for Canvas<'_> {
         let area = self.visible(&shape.rect);
         if border.style == LineStyle::Solid {
             self.fill(paint, area, |raster, arc, _, m| {
-                border::outline_ring(shape, widths, m, arc, raster);
+                border::outline_ring(shape, widths, Map::new(m).scale(), arc, raster);
             });
             return;
         }
@@ -538,8 +521,8 @@ impl Painter for Canvas<'_> {
                 self.clip_path(&path, FillRule::NonZero);
                 let Tools { raster, arc, .. } = &mut self.r.tools;
                 self.state.clip.intersect_shape(self.r.k, |area, sink| {
-                    raster.begin(area);
-                    border::outline_ring(shape, widths, &outer.m, arc, raster);
+                    raster.begin(area, &outer.m);
+                    border::outline_ring(shape, widths, Map::new(&outer.m).scale(), arc, raster);
                     raster.finish(FillRule::NonZero, sink);
                 });
                 dashes(self, width);
@@ -603,8 +586,8 @@ impl Painter for Canvas<'_> {
         if shadow.covered && !shadow.inset {
             cut_middle(&shape, &area, cutout);
         } else {
-            raster.begin(area);
-            outline_rrect(&shape, &Affine::IDENTITY, false, arc, raster);
+            raster.begin(area, &Affine::IDENTITY);
+            outline_rrect(&shape, 1.0, false, arc, raster);
             raster.finish(FillRule::NonZero, cutout);
         }
         let shape = ShadowShape {
@@ -627,8 +610,8 @@ impl Painter for Canvas<'_> {
         }
         let m = self.state.m;
         self.compose(paint, area, |tools, _, sink| {
-            tools.raster.begin(area);
-            path.flatten(&m, TOLERANCE, &mut tools.raster);
+            tools.raster.begin(area, &m);
+            path.flatten(&Map::new(&m), &mut tools.raster);
             tools.raster.finish(rule, sink);
         });
     }
@@ -638,9 +621,8 @@ impl Painter for Canvas<'_> {
         let bounds = path.bounds().inset(-r, -r, -r, -r);
         let area = self.visible(&bounds);
         self.fill(paint, area, |raster, _, buf, m| {
-            let tolerance = TOLERANCE / m.max_scale().max(1e-6);
             let mut stroker = Stroker::new(stroke, m, &area, buf, raster);
-            path.flatten(&Affine::IDENTITY, tolerance, &mut stroker);
+            path.flatten(&Map::new(m), &mut stroker);
         });
     }
 
@@ -688,7 +670,7 @@ impl Painter for Canvas<'_> {
         if !blur::visible(sigma) || visible.is_empty() {
             return;
         }
-        let area = self.state.m.bounds(&shape.rect).outer();
+        let area = self.state.m.pixels(&shape.rect);
         let area = area.intersect(&self.state.clip.outer);
         let (pixels, bounds) = match self.layers.last() {
             None => (&*self.base.pixels, self.base.bounds),
@@ -701,7 +683,7 @@ impl Painter for Canvas<'_> {
     }
 
     fn push_layer(&mut self, layer: &Layer) {
-        let area = self.state.m.bounds(&layer.bounds).outer();
+        let area = self.state.m.pixels(&layer.bounds);
         let opacity = (layer.opacity.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
         let sigma = layer.blur * self.state.m.mean_scale();
         let sigma = if blur::visible(sigma) { sigma } else { 0.0 };

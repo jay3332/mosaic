@@ -157,8 +157,10 @@ impl Scene {
 
     /// Computes styles and layout until nothing changes anymore.
     pub(crate) fn arrange(&mut self, host: &mut dyn Host) {
+        // Boxes changed, and what depends on them doesn't know yet.
+        let mut unknown = false;
         for round in 0..=MOST_ROUNDS {
-            if self.is_settled() {
+            if !unknown && self.is_settled() {
                 // Pictures that the host has at hand are part of this layout.
                 if self.pictures.wanted.is_empty() || round == MOST_ROUNDS {
                     return;
@@ -172,9 +174,10 @@ impl Scene {
             self.update_styles();
             motion::start_enters(self);
             self.update_paragraphs();
-            let laid_out = self.update_layout(host);
-            if laid_out && motion::measured(self) {
-                // Sizes that nothing had before, and that nothing has yet.
+            let laid_out = self.update_layout(host) || unknown;
+            // Sizes that nothing had before, and that nothing has yet.
+            unknown = laid_out && motion::measured(self);
+            if unknown {
                 continue;
             }
             let scrolled = std::mem::take(&mut self.scroll_moved);
@@ -235,12 +238,14 @@ impl Scene {
                 .iter()
                 .filter(|&&ix| nodes[ix].has(Flags::ATTACHED)),
         );
+        let ran = RefCell::default();
         let view = View {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
             rtl: self.rtl,
             host: Some(RefCell::new(host)),
+            ran: Some(&ran),
         };
         let window = self.window.size.into();
         let moved = self.layout.update(&view, &roots, window, self.rtl);
@@ -253,6 +258,16 @@ impl Scene {
             self.box_changed(ix);
         }
         self.moved = moved;
+        for parent in ran.into_inner() {
+            for at in 0..self.nodes.children(parent).len() {
+                let ix = self.nodes.children(parent)[at];
+                let node = &self.nodes[ix];
+                // Its box may be the one that views have that aren't placed.
+                if !node.is_layer() && node.was_placed() == node.cache.is_hidden() {
+                    self.box_changed(ix);
+                }
+            }
+        }
         for ix in canvases {
             self.mark_redraw_if_resized(ix);
         }
@@ -289,10 +304,11 @@ impl Scene {
         {
             self.nodes[parent].set(Flags::SCROLL_CHECK);
         }
-        let node = &self.nodes[ix];
         if kind == NodeKind::Canvas {
             self.mark_redraw_if_resized(ix);
-        } else if node.has(Flags::WATCHED) || node.listens(EventId::Resize) {
+        }
+        let node = &self.nodes[ix];
+        if node.has(Flags::WATCHED) || node.listens(EventId::Resize) {
             self.component_resized(ix);
         }
     }

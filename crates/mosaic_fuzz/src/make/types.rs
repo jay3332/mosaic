@@ -154,6 +154,15 @@ impl Gen {
         })
     }
 
+    /// Whether values can be keys.
+    pub(crate) fn is_hashable(&self, ty: &Type) -> bool {
+        !self.any_part(ty, &|t| match t {
+            Type::Func(..) | Type::View => true,
+            Type::Param(id) => !self.has_bound(*id, Bound::Hashable),
+            _ => false,
+        })
+    }
+
     /// Whether `json.encode` works.
     pub(crate) fn is_codable(&self, ty: &Type) -> bool {
         !self.any_part(ty, &|t| match t {
@@ -274,7 +283,7 @@ impl Gen {
                 Some(Expr::text(&text))
             }
             Type::Color => {
-                let n = self.rng.next() as u32;
+                let n = self.rng.bits() as u32;
                 let alpha = if self.chance(70) { 0xff } else { n & 0xff };
                 lit(Value::Color(n & 0xffff_ff00 | alpha))
             }

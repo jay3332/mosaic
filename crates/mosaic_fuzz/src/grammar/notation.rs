@@ -9,8 +9,11 @@ pub enum Node {
     Quoted(String),
     /// `<mark>`
     Mark(String),
+    /// `A | B`: the first that matches.
     Choice(Vec<Node>),
+    /// `A B`
     Sequence(Vec<Node>),
+    /// `A?`
     Optional(Box<Node>),
     /// `A*`, or `A+` if it is needed at least once.
     Repeated(Box<Node>, bool),

@@ -43,7 +43,7 @@ impl Shrinker<'_> {
     /// Goes over everything once. Says whether something is gone.
     fn round(&mut self) -> bool {
         let mut any = false;
-        let mut groups: Vec<Range<usize>> = vec![0..self.tokens.len()];
+        let mut groups: Vec<Range<usize>> = std::iter::once(0..self.tokens.len()).collect();
         let mut at = 0;
         while at < groups.len() && self.left > 0 {
             let group = groups[at].clone();
@@ -84,7 +84,7 @@ impl Shrinker<'_> {
                 let mut tries = Vec::new();
                 while at + size <= units.len().max(at + 1) && at < units.len() && tries.len() < TOGETHER {
                     let end = (at + size).min(units.len());
-                    tries.push(vec![units[at].start..units[end - 1].end]);
+                    tries.push(std::iter::once(units[at].start..units[end - 1].end).collect::<Vec<_>>());
                     at += step;
                 }
                 if tries.is_empty() || self.left == 0 {

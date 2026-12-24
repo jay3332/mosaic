@@ -138,6 +138,7 @@ impl Scene {
             pictures: &self.pictures,
             rtl: self.rtl,
             host: None,
+            ran: None,
         }
     }
 

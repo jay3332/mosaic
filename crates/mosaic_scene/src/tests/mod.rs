@@ -18,6 +18,7 @@ mod pictures;
 mod problems;
 mod random;
 mod scrolling;
+mod seams;
 mod styles;
 mod torture;
 mod trees;

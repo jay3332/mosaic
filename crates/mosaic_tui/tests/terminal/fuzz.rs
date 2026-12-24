@@ -3,6 +3,8 @@
 //!
 //! `MOSAIC_SEEDS=from..to` tries others.
 
+use std::ops::Range;
+
 use mosaic_abi::{
     Align, Anchor, Axis, EventId, Extent, Fit, Interaction, Justify, LineStyle, NodeKind, Overflow,
     PropId, TextAlign,
@@ -340,7 +342,7 @@ fn change(world: &mut World, random: &mut Random) -> String {
             format!("{key:?} and something typed")
         }
         _ => {
-            if random.one_in(2) && !world.in_lines {
+            if random.one_in(2) && !world.is_fixed {
                 let (columns, rows) = (1 + random.below(50) as i32, 1 + random.below(20) as i32);
                 world.resize(columns, rows);
                 return format!("{columns} by {rows}");
@@ -354,15 +356,17 @@ fn change(world: &mut World, random: &mut Random) -> String {
     }
 }
 
-fn play(seed: u64) {
+/// Plays a random program. With `real`, it is one for a terminal that can do this and keeps its size.
+pub fn play(seed: u64, real: Option<Abilities>) -> World {
     let random = &mut Random::new(seed);
     let mut yes = || random.below(4) > 0;
-    let can = Abilities {
+    let any_can = Abilities {
         joins: yes(),
         erases_in_color: yes(),
         repeats: yes(),
         margins: yes(),
     };
+    let can = real.unwrap_or(any_can);
     let depth = *random.pick(&[
         Depth::True,
         Depth::True,
@@ -374,8 +378,10 @@ fn play(seed: u64) {
     let (columns, rows) = (10 + random.below(40) as i32, 4 + random.below(16) as i32);
     let mut capabilities = capabilities(can);
     capabilities.colors = depth;
-    capabilities.graphics = graphics;
-    let mut world = World::make(columns, rows, can, capabilities, random.one_in(6));
+    capabilities.graphics = if real.is_some() { Graphics::None } else { graphics };
+    let in_lines = random.one_in(6) && real.is_none();
+    let mut world = World::make(columns, rows, can, capabilities, in_lines);
+    world.is_fixed |= real.is_some();
     world.host.image = Some(photo());
     world.host.draw = Some(Box::new(|node, canvas, size: Size| {
         let color = COLORS[3 + format!("{node:?}").len() % 3];
@@ -421,20 +427,29 @@ fn play(seed: u64) {
                 done.join("\n")
             );
         }
+        if step == steps {
+            break;
+        }
         let changes = 1 + random.below(3);
         for _ in 0..changes {
             done.push(format!("{step}: {}", change(&mut world, random)));
         }
     }
+    world
 }
 
-#[test]
-fn small_updates_are_the_same_as_everything() {
+/// `MOSAIC_SEEDS`, or those that are usual.
+pub fn seeds(usual: Range<u64>) -> Range<u64> {
     let seeds = std::env::var("MOSAIC_SEEDS").ok().and_then(|s| {
         let (from, to) = s.split_once("..")?;
         Some(from.parse().ok()?..to.parse().ok()?)
     });
-    for seed in seeds.unwrap_or(0..1500) {
-        play(seed);
+    seeds.unwrap_or(usual)
+}
+
+#[test]
+fn small_updates_are_the_same_as_everything() {
+    for seed in seeds(0..1500) {
+        play(seed, None);
     }
 }

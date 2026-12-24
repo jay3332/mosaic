@@ -8,7 +8,9 @@ use mosaic_scene::{NodeId, Str};
 
 use super::theme::InForce;
 use super::{Props, Runtime};
-use crate::instance::{ContextCell, Entry, Flags, GIVEN, How, Inst, Level, Load, Provided, Scope, Watch};
+use crate::instance::{
+    ContextCell, Entry, Flags, GIVEN, How, Inst, Level, Load, Provided, Scope, Watch,
+};
 use crate::plan::{Default as PropDefault, LayerPlan, NodePlan, UsePlan, ViewPlan};
 use crate::value::View;
 use crate::views::{Item, Items, Made, NodeView, Place, Root, Shown, nodes_of};
@@ -16,13 +18,20 @@ use crate::{Trap, Value};
 
 impl Runtime {
     /// Fills an instance that is in its place in the tree already.
-    pub(super) fn create(&mut self, scope: &Rc<Scope>, props: Props<'_>, moved: Option<&Place>) -> Result<(), Trap> {
+    pub(super) fn create(
+        &mut self,
+        scope: &Rc<Scope>,
+        props: Props<'_>,
+        moved: Option<&Place>,
+    ) -> Result<(), Trap> {
         let plan = scope.plan.clone();
         let inst = scope.inst();
         // 1. Properties
         for (cell, default) in &plan.defaults {
             if let PropDefault::Value(value) = default {
-                scope.cells[self.place_of(scope, *cell)].value.replace(value.clone());
+                scope.cells[self.place_of(scope, *cell)]
+                    .value
+                    .replace(value.clone());
             }
         }
         match props {
@@ -57,7 +66,9 @@ impl Runtime {
             self.service_for(Some(scope), *service)?;
         }
         for load in &plan.loads {
-            scope.cells[load.cell as usize].value.replace(Value::case(0, []));
+            scope.cells[load.cell as usize]
+                .value
+                .replace(Value::case(0, []));
             if let Some(last) = load.last {
                 scope.cells[last as usize].value.replace(Value::None);
             }
@@ -68,14 +79,20 @@ impl Runtime {
             scope.cells[*index as usize].value.replace(value);
         }
         // 4. What loads
-        inst.loads.borrow_mut().extend(plan.loads.iter().map(|_| Load::default()));
+        inst.loads
+            .borrow_mut()
+            .extend(plan.loads.iter().map(|_| Load::default()));
         for (at, load) in plan.loads.iter().enumerate() {
             if !load.waits {
                 self.start_load(scope, at)?;
             }
         }
         // 5. Views
-        if plan.blocks.get(BlockId(0)).is_some_and(|block| !block.views.is_empty()) {
+        if plan
+            .blocks
+            .get(BlockId(0))
+            .is_some_and(|block| !block.views.is_empty())
+        {
             let place = Place {
                 level: scope.level.clone(),
                 root: inst.root.clone(),
@@ -124,7 +141,12 @@ impl Runtime {
         place: &Place,
     ) -> Result<Rc<Scope>, Trap> {
         let plan = self.plan(usage.comp)?;
-        let root = Root::new(Some(usage.clone()), site.cloned(), given, place.root.clone());
+        let root = Root::new(
+            Some(usage.clone()),
+            site.cloned(),
+            given,
+            place.root.clone(),
+        );
         let mut inst = Inst::new(place.window);
         inst.handlers = usage.handlers.clone().into();
         inst.handler_scope = site.cloned();
@@ -132,14 +154,17 @@ impl Runtime {
         let cells = self.facts.sizes[usage.comp].0;
         let theme = usage.outer.as_ref().and_then(|outer| outer.theme.as_ref());
         let level = self.themed_level(theme, site, Some(&root), &place.level)?;
-        let around = level.as_ref().map(|level| std::mem::replace(&mut self.theme_now, InForce::on(level)));
+        let around = level
+            .as_ref()
+            .map(|level| std::mem::replace(&mut self.theme_now, InForce::on(level)));
         let level = level.unwrap_or_else(|| place.level.clone());
         let scope = Scope::new(plan, BlockId(0), cells, None, level, Some(Box::new(inst)));
         *root.instance.borrow_mut() = Rc::downgrade(&scope);
         if let Some(above) = above {
             *scope.above.borrow_mut() = Rc::downgrade(above);
         }
-        self.create(&scope, Props::Call, Some(place)).map_err(|trap| trap.at(usage.span))?;
+        self.create(&scope, Props::Call, Some(place))
+            .map_err(|trap| trap.at(usage.span))?;
         if let Some(around) = around {
             self.theme_now = around;
         }
@@ -147,9 +172,22 @@ impl Runtime {
     }
 
     /// Makes an instance of a block without its views. `outer` is the block around it in the source.
-    pub(super) fn new_block(&self, outer: &Rc<Scope>, block: BlockId, above: &Rc<Scope>, level: &Rc<Level>) -> Rc<Scope> {
+    pub(super) fn new_block(
+        &self,
+        outer: &Rc<Scope>,
+        block: BlockId,
+        above: &Rc<Scope>,
+        level: &Rc<Level>,
+    ) -> Rc<Scope> {
         let cells = self.facts.sizes[outer.plan.comp].1[block];
-        let scope = Scope::new(outer.plan.clone(), block, cells, Some(outer.clone()), level.clone(), None);
+        let scope = Scope::new(
+            outer.plan.clone(),
+            block,
+            cells,
+            Some(outer.clone()),
+            level.clone(),
+            None,
+        );
         *scope.above.borrow_mut() = Rc::downgrade(above);
         scope
     }
@@ -167,8 +205,16 @@ impl Runtime {
         Ok(())
     }
 
-    fn make_all(&mut self, views: &[ViewPlan], scope: &Rc<Scope>, place: &Place) -> Result<Vec<Item>, Trap> {
-        views.iter().map(|view| self.make(view, scope, place)).collect()
+    fn make_all(
+        &mut self,
+        views: &[ViewPlan],
+        scope: &Rc<Scope>,
+        place: &Place,
+    ) -> Result<Vec<Item>, Trap> {
+        views
+            .iter()
+            .map(|view| self.make(view, scope, place))
+            .collect()
     }
 
     /// Whether a view waits for the size of the instance that it belongs to.
@@ -177,7 +223,12 @@ impl Runtime {
     }
 
     /// Makes one view.
-    pub(super) fn make(&mut self, view: &ViewPlan, scope: &Rc<Scope>, place: &Place) -> Result<Item, Trap> {
+    pub(super) fn make(
+        &mut self,
+        view: &ViewPlan,
+        scope: &Rc<Scope>,
+        place: &Place,
+    ) -> Result<Item, Trap> {
         if self.must_wait(view, scope) {
             scope.flags.set(scope.flags.get().and(Flags::WAITS));
             return Ok(match &place.root {
@@ -191,10 +242,20 @@ impl Runtime {
         item
     }
 
-    fn make_now(&mut self, view: &ViewPlan, scope: &Rc<Scope>, place: &Place) -> Result<Item, Trap> {
+    fn make_now(
+        &mut self,
+        view: &ViewPlan,
+        scope: &Rc<Scope>,
+        place: &Place,
+    ) -> Result<Item, Trap> {
         Ok(match view {
-            ViewPlan::Node(plan) => Item::Node(self.make_node(plan, scope, place).map_err(|trap| trap.at(plan.span))?),
-            ViewPlan::Comp(usage) => Item::Comp(self.make_instance(usage, Some(scope), None, Some(scope), place)?),
+            ViewPlan::Node(plan) => Item::Node(
+                self.make_node(plan, scope, place)
+                    .map_err(|trap| trap.at(plan.span))?,
+            ),
+            ViewPlan::Comp(usage) => {
+                Item::Comp(self.make_instance(usage, Some(scope), None, Some(scope), place)?)
+            }
             ViewPlan::If(_) | ViewPlan::Match(_) => {
                 let mut item = Item::Choice(None, None);
                 self.choose(view, &mut item, scope, place)?;
@@ -211,18 +272,37 @@ impl Runtime {
                 self.show(&mut shown, value, scope, place)?;
                 Item::Slot(shown)
             }
-            ViewPlan::Context { context, value, body } => {
+            ViewPlan::Context {
+                context,
+                value,
+                body,
+            } => {
                 let value = self.run_part(value, Some(scope), None)?;
-                let cell = Rc::new(ContextCell { value: value.into(), ..ContextCell::default() });
-                let level = Level::new(Some(place.level.clone()), vec![Entry::Context(*context, cell)], None);
+                let cell = Rc::new(ContextCell {
+                    value: value.into(),
+                    ..ContextCell::default()
+                });
+                let level = Level::new(
+                    Some(place.level.clone()),
+                    vec![Entry::Context(*context, cell)],
+                    None,
+                );
                 let block = self.new_block(scope, *body, scope, &level);
                 self.fill(&block, &place.with(level))?;
                 Item::Provide(block, None)
             }
-            ViewPlan::Service { service, plan, body } => {
+            ViewPlan::Service {
+                service,
+                plan,
+                body,
+            } => {
                 let provided = Provided::new(How::Plan(plan.clone(), Some(scope.clone())));
                 *provided.above.borrow_mut() = Rc::downgrade(scope);
-                let level = Level::new(Some(place.level.clone()), vec![Entry::Service(*service, provided.clone())], None);
+                let level = Level::new(
+                    Some(place.level.clone()),
+                    vec![Entry::Service(*service, provided.clone())],
+                    None,
+                );
                 let block = self.new_block(scope, *body, scope, &level);
                 self.fill(&block, &place.with(level))?;
                 Item::Provide(block, Some(provided))
@@ -231,7 +311,12 @@ impl Runtime {
     }
 
     /// Makes a node with everything in it.
-    fn make_node(&mut self, plan: &Rc<NodePlan>, scope: &Rc<Scope>, place: &Place) -> Result<Rc<NodeView>, Trap> {
+    fn make_node(
+        &mut self,
+        plan: &Rc<NodePlan>,
+        scope: &Rc<Scope>,
+        place: &Place,
+    ) -> Result<Rc<NodeView>, Trap> {
         let window = place.window;
         let style = self.style_for(window, plan.layer.style)?;
         let id = self.scene_of(window).create(plan.kind, style);
@@ -239,10 +324,14 @@ impl Runtime {
         if let Some(level) = &level {
             self.use_theme(window, id, level);
         }
-        let theme = level.as_ref().map(|level| std::mem::replace(&mut self.theme_now, InForce::on(level)));
+        let theme = level
+            .as_ref()
+            .map(|level| std::mem::replace(&mut self.theme_now, InForce::on(level)));
         let inside = Place::inside(level.as_ref().unwrap_or(&place.level), window);
         let inner = match &plan.inner {
-            Some(usage) => Some(self.make_instance(usage, Some(scope), None, Some(scope), &inside)?),
+            Some(usage) => {
+                Some(self.make_instance(usage, Some(scope), None, Some(scope), &inside)?)
+            }
             None => None,
         };
         self.apply_all(window, id, 0, &plan.layer, Some(scope), None)?;
@@ -290,7 +379,11 @@ impl Runtime {
         }
         // Whatever phases a gesture has, it must know which presses are there.
         if !layer.gestures.is_empty() {
-            for event in [EventId::PointerDown, EventId::PointerUp, EventId::PointerCancel] {
+            for event in [
+                EventId::PointerDown,
+                EventId::PointerUp,
+                EventId::PointerCancel,
+            ] {
                 scene.listen(node, event);
             }
         }
@@ -308,7 +401,10 @@ impl Runtime {
             let instance = root.instance.borrow().upgrade();
             if let Some(outer) = root.outer() {
                 // The code of the call has the theme of the place where the component is.
-                let theme = instance.as_ref().map(|instance| InForce::on(&instance.level)).unwrap_or_default();
+                let theme = instance
+                    .as_ref()
+                    .map(|instance| InForce::on(&instance.level))
+                    .unwrap_or_default();
                 let theme = std::mem::replace(&mut self.theme_now, theme);
                 if let Some(instance) = instance.as_ref().filter(|_| outer.theme.is_some()) {
                     self.use_theme(window, id, &instance.level);
@@ -320,7 +416,13 @@ impl Runtime {
                 let inside = Place::inside(&place.level, window);
                 for gesture in &outer.gestures {
                     let given = root.given.borrow().clone();
-                    let gesture = self.make_instance(gesture, root.site.as_ref(), given, instance.as_ref(), &inside)?;
+                    let gesture = self.make_instance(
+                        gesture,
+                        root.site.as_ref(),
+                        given,
+                        instance.as_ref(),
+                        &inside,
+                    )?;
                     root.gestures.borrow_mut().push(gesture);
                 }
                 self.listen(window, id, outer);
@@ -333,7 +435,11 @@ impl Runtime {
         if let Some(inner) = view.inner.as_ref().filter(|inner| inner.plan.uses_size) {
             view.sized.borrow_mut().push(inner.clone());
         }
-        if let Some(root) = view.inner.as_ref().and_then(|inner| inner.inst().root.as_ref()) {
+        if let Some(root) = view
+            .inner
+            .as_ref()
+            .and_then(|inner| inner.inst().root.as_ref())
+        {
             root.node.set(Some(id));
         }
         if !view.sized.borrow().is_empty() {
@@ -350,14 +456,21 @@ impl Runtime {
     /// Makes a box in place of the root view of a component that waits for its size.
     fn make_stand_in(&mut self, scope: &Rc<Scope>, place: &Place) -> Result<Rc<NodeView>, Trap> {
         let style = self.stand_in_style(scope, place.window)?;
-        let id = self.scene_of(place.window).create(mosaic_abi::NodeKind::Box, style);
+        let id = self
+            .scene_of(place.window)
+            .create(mosaic_abi::NodeKind::Box, style);
         let view = Rc::new(self.plain_view(id, scope, place));
         self.settle_in(&view, place)?;
         Ok(view)
     }
 
     /// Makes text in a slot.
-    pub(super) fn make_text(&mut self, text: &Str, scope: &Rc<Scope>, place: &Place) -> Result<Rc<NodeView>, Trap> {
+    pub(super) fn make_text(
+        &mut self,
+        text: &Str,
+        scope: &Rc<Scope>,
+        place: &Place,
+    ) -> Result<Rc<NodeView>, Trap> {
         let style = self.text_style(place.window);
         let scene = self.scene_of(place.window);
         let id = scene.create(mosaic_abi::NodeKind::Text, style);
@@ -384,7 +497,13 @@ impl Runtime {
     }
 
     /// Brings a slot up to date with the value that it shows.
-    pub(super) fn show(&mut self, shown: &mut Shown, value: Value, scope: &Rc<Scope>, place: &Place) -> Result<(), Trap> {
+    pub(super) fn show(
+        &mut self,
+        shown: &mut Shown,
+        value: Value,
+        scope: &Rc<Scope>,
+        place: &Place,
+    ) -> Result<(), Trap> {
         let view = match value.into_option() {
             Some(Value::View(view)) => Some(view),
             Some(Value::Str(text)) => Some(Rc::new(View::Text(text))),
@@ -394,11 +513,16 @@ impl Runtime {
             (Shown::Nothing, None) => return Ok(()),
             (Shown::Text(node), Some(View::Text(text))) => {
                 let id = node.id;
-                self.scene_of(place.window).set(id, 0, 0, mosaic_scene::Value::Str(text.clone()));
+                self.scene_of(place.window)
+                    .set(id, 0, 0, mosaic_scene::Value::Str(text.clone()));
                 return Ok(());
             }
             (Shown::Block(block), Some(View::Block(new)))
-                if block.block == new.block && block.outer.as_ref().is_some_and(|outer| Rc::ptr_eq(outer, &new.scope)) =>
+                if block.block == new.block
+                    && block
+                        .outer
+                        .as_ref()
+                        .is_some_and(|outer| Rc::ptr_eq(outer, &new.scope)) =>
             {
                 let plan = block.plan.clone();
                 let params = plan.blocks[block.block].params.iter().copied();
@@ -406,7 +530,8 @@ impl Runtime {
                 return Ok(());
             }
             (Shown::Comp(instance, old), Some(View::Comp(new)))
-                if Rc::ptr_eq(&old.usage, &new.usage) && same_scope(old.scope.as_ref(), new.scope.as_ref()) =>
+                if Rc::ptr_eq(&old.usage, &new.usage)
+                    && same_scope(old.scope.as_ref(), new.scope.as_ref()) =>
             {
                 let (instance, new) = (instance.clone(), new.clone());
                 self.give_again(&instance, &new, place)?;
@@ -431,7 +556,13 @@ impl Runtime {
                 Shown::Block(block)
             }
             Some(View::Comp(made)) => {
-                let instance = self.make_instance(&made.usage, made.scope.as_ref(), Some(made.clone()), Some(scope), place)?;
+                let instance = self.make_instance(
+                    &made.usage,
+                    made.scope.as_ref(),
+                    Some(made.clone()),
+                    Some(scope),
+                    place,
+                )?;
                 Shown::Comp(instance, made.clone())
             }
         };
@@ -439,7 +570,12 @@ impl Runtime {
     }
 
     /// What an `if` or `match` shows: which block, counted in the plan, and an instance of it with the names that it binds.
-    fn choice(&mut self, view: &ViewPlan, scope: &Rc<Scope>, level: &Rc<Level>) -> Result<Option<(u32, Rc<Scope>)>, Trap> {
+    fn choice(
+        &mut self,
+        view: &ViewPlan,
+        scope: &Rc<Scope>,
+        level: &Rc<Level>,
+    ) -> Result<Option<(u32, Rc<Scope>)>, Trap> {
         match view {
             ViewPlan::If(plan) => {
                 let block = self.new_block(scope, plan.then, scope, level);
@@ -453,7 +589,9 @@ impl Runtime {
             }
             ViewPlan::Match(plan) => {
                 let value = self.run_part(&plan.value, Some(scope), None)?;
-                plan.guards.iter().for_each(|guard| self.note_run(scope, guard.at));
+                plan.guards
+                    .iter()
+                    .for_each(|guard| self.note_run(scope, guard.at));
                 for (at, arm) in plan.arms.iter().enumerate() {
                     let block = self.new_block(scope, arm.body, scope, level);
                     if !self.bind(&arm.pattern, &block, value.clone())? {
@@ -473,22 +611,38 @@ impl Runtime {
     }
 
     /// Runs a piece of code of `scope` in a block inside of it.
-    pub(super) fn evaluate_for(&mut self, part: &crate::plan::Part, home: &Rc<Scope>, scope: &Rc<Scope>) -> Result<Value, Trap> {
+    pub(super) fn evaluate_for(
+        &mut self,
+        part: &crate::plan::Part,
+        home: &Rc<Scope>,
+        scope: &Rc<Scope>,
+    ) -> Result<Value, Trap> {
         let value = self.evaluate(&part.code, home)?;
         self.note_run(scope, part.at);
         Ok(value)
     }
 
     /// Brings an `if` or `match` up to date.
-    pub(super) fn choose(&mut self, view: &ViewPlan, item: &mut Item, scope: &Rc<Scope>, place: &Place) -> Result<(), Trap> {
+    pub(super) fn choose(
+        &mut self,
+        view: &ViewPlan,
+        item: &mut Item,
+        scope: &Rc<Scope>,
+        place: &Place,
+    ) -> Result<(), Trap> {
         let chosen = self.choice(view, scope, &place.level)?;
-        let Item::Choice(which, shown) = item else { unreachable!("an `if` stays one") };
+        let Item::Choice(which, shown) = item else {
+            unreachable!("an `if` stays one")
+        };
         if let (Some(old), Some(block), Some((new, fresh))) = (&which, &shown, &chosen)
             && old == new
         {
             let plan = block.plan.clone();
             let params = plan.blocks[block.block].params.iter();
-            self.rebind(block, params.map(|param| (*param, fresh.cells[*param as usize].value.take())));
+            self.rebind(
+                block,
+                params.map(|param| (*param, fresh.cells[*param as usize].value.take())),
+            );
             return Ok(());
         }
         if which.is_none() && chosen.is_none() {

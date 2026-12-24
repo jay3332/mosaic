@@ -96,20 +96,18 @@ impl<'a> Checker<'a> {
         let info = &mut self.funcs[id];
         info.needs = needs;
         // The intermediate representation has no contexts outside of components, so their values are arguments.
-        if !matches!(info.owner, Owner::Service(_)) {
-            for context in info.contexts() {
-                let of = &self.program.contexts[context];
-                let (name, ty) = (of.name, of.ty);
-                let func = &mut self.program.funcs[id];
-                func.locals.push(Local {
-                    name,
-                    ty,
-                    mutable: false,
-                    span: ast.name.span,
-                });
-                func.params += 1;
-                func.defaults.push(None);
-            }
+        for context in info.contexts() {
+            let of = &self.program.contexts[context];
+            let (name, ty) = (of.name, of.ty);
+            let func = &mut self.program.funcs[id];
+            func.locals.push(Local {
+                name,
+                ty,
+                mutable: false,
+                span: ast.name.span,
+            });
+            func.params += 1;
+            func.defaults.push(None);
         }
         let info = &mut self.funcs[id];
         info.names = names;
@@ -216,6 +214,10 @@ impl<'a> Checker<'a> {
         let mut wrong: Vec<(Span, String)> = Vec::new();
         let place = match info.owner {
             Owner::Service(_) => "a function of a service",
+            Owner::Component(comp) => match self.comp_word(comp) {
+                "service" => "a function of a service",
+                _ => "a function of a component",
+            },
             _ => "a function of a module",
         };
         if ast.is_static && !of_type {

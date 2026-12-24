@@ -3,13 +3,14 @@
 //! What this passes on is exactly what [`Canvas`](crate::Canvas) uses.
 
 use crate::border;
-use crate::geom::{Affine, IRect, Point, RRect, Rect};
+use crate::geom::{Affine, IRect, RRect, Rect};
 use crate::kernels::Kernels;
 use crate::mask::{Clip, Clipped, RowBuf};
 use crate::paint::{Border, LineStyle, Stroke};
-use crate::path::{FillRule, Outline, Path, TOLERANCE, outline_rrect};
+use crate::path::{Arc, FillRule, Outline, Path, outline_rrect};
 use crate::raster::{Cover, Raster, Run, Sink};
 use crate::stroke::{self, StrokeBuf, Stroker};
+use crate::wide::{Map, Pos};
 
 pub use crate::shadow::{BlurredBox, Part};
 
@@ -31,7 +32,7 @@ pub struct Span<'a> {
 #[derive(Default)]
 pub struct Coverage {
     raster: Raster,
-    arc: Vec<Point>,
+    arc: Arc,
     stroke: StrokeBuf,
     row: RowBuf,
 }
@@ -72,8 +73,8 @@ impl Coverage {
         area: IRect,
         out: &mut dyn FnMut(Span),
     ) {
-        self.raster.begin(area);
-        path.flatten(m, TOLERANCE, &mut self.raster);
+        self.raster.begin(area, m);
+        path.flatten(&Map::new(m), &mut self.raster);
         self.raster.finish(rule, &mut Spans(out));
     }
 
@@ -86,10 +87,9 @@ impl Coverage {
         area: IRect,
         out: &mut dyn FnMut(Span),
     ) {
-        self.raster.begin(area);
-        let tolerance = TOLERANCE / m.max_scale().max(1e-6);
+        self.raster.begin(area, m);
         let mut stroker = Stroker::new(stroke, m, &area, &mut self.stroke, &mut self.raster);
-        path.flatten(&Affine::IDENTITY, tolerance, &mut stroker);
+        path.flatten(&Map::new(m), &mut stroker);
         self.raster.finish(FillRule::NonZero, &mut Spans(out));
     }
 
@@ -128,13 +128,13 @@ impl Coverage {
             row,
         } = self;
         if border.style == LineStyle::Solid {
-            raster.begin(area);
-            border::outline_ring(shape, widths, m, arc, raster);
+            raster.begin(area, m);
+            border::outline_ring(shape, widths, Map::new(m).scale(), arc, raster);
             raster.finish(FillRule::NonZero, &mut Spans(out));
             return;
         }
         let mut dashes = |raster: &mut Raster, width: f32, area: IRect, sink: &mut dyn Sink| {
-            raster.begin(area);
+            raster.begin(area, m);
             border::outline_dashes(shape, widths, width, border.style, m, &area, stroke, raster);
             raster.finish(FillRule::NonZero, sink);
         };
@@ -150,18 +150,18 @@ impl Coverage {
         let k = Kernels::best();
         let mut clip = Clip::rect(area);
         clip.intersect_shape(k, |area, sink| {
-            raster.begin(area);
+            raster.begin(area, m);
             let [first, rest @ ..] = border::side_area(shape, widths, part);
-            raster.start(m.apply(first));
+            raster.start(Pos::from(first));
             for p in rest {
-                raster.line(m.apply(p), false);
+                raster.line(Pos::from(p), false);
             }
             raster.end(true);
             raster.finish(FillRule::NonZero, sink);
         });
         clip.intersect_shape(k, |area, sink| {
-            raster.begin(area);
-            border::outline_ring(shape, widths, m, arc, raster);
+            raster.begin(area, m);
+            border::outline_ring(shape, widths, Map::new(m).scale(), arc, raster);
             raster.finish(FillRule::NonZero, sink);
         });
         let area = clip.bounds;
@@ -187,8 +187,8 @@ impl Coverage {
 
     /// A filled rounded rectangle after a transform.
     pub fn rrect(&mut self, shape: &RRect, m: &Affine, area: IRect, out: &mut dyn FnMut(Span)) {
-        self.raster.begin(area);
-        outline_rrect(shape, m, false, &mut self.arc, &mut self.raster);
+        self.raster.begin(area, m);
+        outline_rrect(shape, Map::new(m).scale(), false, &mut self.arc, &mut self.raster);
         self.raster.finish(FillRule::NonZero, &mut Spans(out));
     }
 }
@@ -196,7 +196,7 @@ impl Coverage {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Color, Paint, Painter, Pixmap, Renderer};
+    use crate::{Color, Paint, Painter, Pixmap, Point, Renderer};
 
     /// Spans added up in a picture of white on black.
     fn picture(area: IRect, draw: impl FnOnce(&mut dyn FnMut(Span))) -> Vec<u8> {

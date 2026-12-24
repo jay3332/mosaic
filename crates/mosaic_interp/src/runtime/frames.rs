@@ -3,10 +3,12 @@
 use std::rc::Rc;
 
 use mosaic_abi::EventId;
-use mosaic_scene::{ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size};
+use mosaic_scene::{
+    ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size,
+};
 
-use super::turns::ROUNDS;
 use super::Runtime;
+use super::turns::ROUNDS;
 use crate::context::Outside;
 use crate::instance::{Flags, Scope};
 use crate::task::Pending;
@@ -29,10 +31,18 @@ pub(super) fn find_fresh(scope: &Rc<Scope>, found: &mut Vec<Fresh>) {
         return;
     }
     scope.clear(wanted);
-    if scope.inst.as_ref().is_some_and(|inst| inst.is_fresh.replace(false)) {
+    if scope
+        .inst
+        .as_ref()
+        .is_some_and(|inst| inst.is_fresh.replace(false))
+    {
         found.push(Fresh::Instance(scope.clone()));
     }
-    scope.contents.borrow().iter().for_each(|item| fresh_in(item, found));
+    scope
+        .contents
+        .borrow()
+        .iter()
+        .for_each(|item| fresh_in(item, found));
 }
 
 fn fresh_in(item: &Item, found: &mut Vec<Fresh>) {
@@ -44,8 +54,13 @@ fn fresh_in(item: &Item, found: &mut Vec<Fresh>) {
         found.push(Fresh::Node(node.clone()));
     }
     node.inner.iter().for_each(|inner| find_fresh(inner, found));
-    node.all_gestures().iter().for_each(|gesture| find_fresh(gesture, found));
-    node.children.borrow().iter().for_each(|child| fresh_in(child, found));
+    node.all_gestures()
+        .iter()
+        .for_each(|gesture| find_fresh(gesture, found));
+    node.children
+        .borrow()
+        .iter()
+        .for_each(|child| fresh_in(child, found));
 }
 
 impl Runtime {
@@ -58,7 +73,9 @@ impl Runtime {
         // These are the start of a frame for the program. What they start waits for the next one, and that of another window at the same time
         // isn't the next one.
         for task in std::mem::take(&mut self.frame_waiters) {
-            let Some(Pending::Frame(since)) = *task.pending.borrow() else { continue };
+            let Some(Pending::Frame(since)) = *task.pending.borrow() else {
+                continue;
+            };
             if since < self.time {
                 task.pending.take();
                 self.go_on("a frame", &task, Value::Float(self.time - since));
@@ -83,7 +100,8 @@ impl Runtime {
         let frame = self.with_host(window, |scene, host| scene.frame(time, host));
         let goes_on = |rt: &Self| rt.has_fresh() || frame.next.is_some_and(|next| next <= time);
         if self.frame_rounds >= ROUNDS && goes_on(self) {
-            let message = "what the program does after a layout leads to another layout, without an end";
+            let message =
+                "what the program does after a layout leads to another layout, without an end";
             self.stop(Trap::new(Code::TurnEndless, message).in_turn(|| "a frame".to_owned()));
         }
         frame
@@ -96,7 +114,9 @@ impl Runtime {
     }
 
     pub(super) fn input_now(&mut self, window: u32, input: Input) -> bool {
-        if let Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } = &input {
+        if let Input::Pointer { time, .. } | Input::Wheel { time, .. } | Input::Key { time, .. } =
+            &input
+        {
             self.pass_time(*time);
         }
         if let Input::Resize { size, .. } = &input {
@@ -106,8 +126,15 @@ impl Runtime {
     }
 
     /// Lends a scene and the program to something that needs both.
-    pub(super) fn with_host<R>(&mut self, window: u32, f: impl FnOnce(&mut Scene, &mut Self) -> R) -> R {
-        let spare = self.spare.take().unwrap_or_else(|| Scene::new(mosaic_text::FontDb::new()));
+    pub(super) fn with_host<R>(
+        &mut self,
+        window: u32,
+        f: impl FnOnce(&mut Scene, &mut Self) -> R,
+    ) -> R {
+        let spare = self
+            .spare
+            .take()
+            .unwrap_or_else(|| Scene::new(mosaic_text::FontDb::new()));
         let mut scene = std::mem::replace(self.scene_of(window), spare);
         let before = self.lent.replace(window);
         self.windows[window as usize].is_stale = true;
@@ -134,12 +161,20 @@ impl Runtime {
                 for func in &plan.mounts {
                     if !scope.gone.get() {
                         let chunk = self.compiled_mount(*func)?;
-                        self.start_task(chunk, Some(scope.clone()), &[], &mut [], Some(scope.clone()))?;
+                        self.start_task(
+                            chunk,
+                            Some(scope.clone()),
+                            &[],
+                            &mut [],
+                            Some(scope.clone()),
+                        )?;
                     }
                 }
                 Ok(())
             }
-            Fresh::Node(node) if node.listens(EventId::Appear) => self.tell(node, EventId::Appear, &mut []),
+            Fresh::Node(node) if node.listens(EventId::Appear) => {
+                self.tell(node, EventId::Appear, &mut [])
+            }
             Fresh::Node(_) => Ok(()),
         }
     }
@@ -177,7 +212,12 @@ impl Runtime {
     }
 
     /// Runs the code of a `draw` or `layout`.
-    fn run_look(&mut self, view: &NodeView, args: &mut [Value], outside: &mut Outside<'_>) -> Result<Value, Trap> {
+    fn run_look(
+        &mut self,
+        view: &NodeView,
+        args: &mut [Value],
+        outside: &mut Outside<'_>,
+    ) -> Result<Value, Trap> {
         let nothing = || Trap::new(Code::Unsupported, "nothing draws or places this view");
         let inner = view.inner.clone().ok_or_else(nothing)?;
         let func = inner.plan.look.as_ref().ok_or_else(nothing)?.0;
@@ -190,7 +230,9 @@ impl Runtime {
 impl Host for Runtime {
     fn event(&mut self, scene: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool {
         self.with_scene(scene, |rt, window| {
-            let Some(view) = rt.view_of(window, node) else { return false };
+            let Some(view) = rt.view_of(window, node) else {
+                return false;
+            };
             if event == EventId::Resize {
                 rt.begin_sizes();
                 rt.take_values();
@@ -203,14 +245,26 @@ impl Host for Runtime {
     }
 
     fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Size) -> Size {
-        let Some(view) = self.lent.and_then(|window| self.view_of(window, node)) else { return Size::default() };
+        let Some(view) = self.lent.and_then(|window| self.view_of(window, node)) else {
+            return Size::default();
+        };
         if self.stopped.is_some() {
             return Size::default();
         }
-        let child = |at: usize| Handle::Child(ChildHandle { index: at as u32, size: std::cell::Cell::default() });
-        let children = (0..cx.len()).map(|at| Value::Handle(Rc::new(child(at)))).collect();
+        let child = |at: usize| {
+            Handle::Child(ChildHandle {
+                index: at as u32,
+                size: std::cell::Cell::default(),
+            })
+        };
+        let children = (0..cx.len())
+            .map(|at| Value::Handle(Rc::new(child(at))))
+            .collect();
         let side = |side: f32| Value::Float(f64::from(side));
-        let mut args = [Value::list(children), Value::structure([side(limits.width), side(limits.height)])];
+        let mut args = [
+            Value::list(children),
+            Value::structure([side(limits.width), side(limits.height)]),
+        ];
         match self.run_look(&view, &mut args, &mut Outside::Children(cx)) {
             Ok(size) => {
                 let parts = size.as_struct();
@@ -224,12 +278,17 @@ impl Host for Runtime {
     }
 
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size) {
-        let Some(view) = self.lent.and_then(|window| self.view_of(window, node)) else { return };
+        let Some(view) = self.lent.and_then(|window| self.view_of(window, node)) else {
+            return;
+        };
         if self.stopped.is_some() {
             return;
         }
         let side = |side: f32| Value::Float(f64::from(side));
-        let mut args = [Value::Handle(Rc::new(Handle::Canvas)), Value::structure([side(size.width), side(size.height)])];
+        let mut args = [
+            Value::Handle(Rc::new(Handle::Canvas)),
+            Value::structure([side(size.width), side(size.height)]),
+        ];
         if let Err(trap) = self.run_look(&view, &mut args, &mut Outside::Canvas(canvas)) {
             self.stop(trap.in_turn(|| "a drawing".to_owned()));
         }
@@ -237,7 +296,9 @@ impl Host for Runtime {
 
     fn resized(&mut self, scene: &mut Scene, node: NodeId, size: Size) {
         self.with_scene(scene, |rt, window| {
-            let Some(view) = rt.view_of(window, node) else { return };
+            let Some(view) = rt.view_of(window, node) else {
+                return;
+            };
             rt.begin_sizes();
             let instances = view.sized.borrow().clone();
             for instance in instances.iter().filter(|instance| !instance.gone.get()) {
@@ -248,7 +309,9 @@ impl Host for Runtime {
 
     fn items(&mut self, scene: &mut Scene, node: NodeId, range: std::ops::Range<u32>) {
         self.with_scene(scene, |rt, window| {
-            let Some(view) = rt.view_of(window, node) else { return };
+            let Some(view) = rt.view_of(window, node) else {
+                return;
+            };
             rt.turn("scrolling", |rt| rt.lazy_range(&view, range, window));
         });
     }
@@ -278,10 +341,10 @@ impl Host for Runtime {
 
     fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef) {
         let source: Option<Rc<Image>> = self.images.get(image).cloned();
-        if let Some(source) = source {
-            if let Some(picture) = self.platform.picture(image, &source) {
-                scene.set_image(image, Some(picture));
-            }
+        if let Some(source) = source
+            && let Some(picture) = self.platform.picture(image, &source)
+        {
+            scene.set_image(image, Some(picture));
         }
     }
 }

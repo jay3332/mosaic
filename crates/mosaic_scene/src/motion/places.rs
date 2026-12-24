@@ -114,6 +114,7 @@ pub(super) fn start_shifts(scene: &mut Scene) {
                 || node.any(Flags::FRESH.and(Flags::LEAVING))
                 || node.is_layer()
                 || node.cache.is_hidden()
+                || !node.was_placed()
             {
                 continue;
             }

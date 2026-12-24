@@ -24,5 +24,17 @@ harfrust = { version = "0.16.2", default-features = false, features = ["std"], o
 # Character classes come from our own tables.
 unicode-bidi = { version = "0.3.18", default-features = false, features = ["std"], optional = true }
 
+[[test]]
+name = "editing"
+required-features = ["fonts"]
+
+[[test]]
+name = "fonts"
+required-features = ["fonts"]
+
+[[test]]
+name = "layout"
+required-features = ["fonts"]
+
 [lints]
 workspace = true

@@ -12,9 +12,13 @@ theme Light {
     danger = #b3261e
     line = #d5d8de
   }
-  space { xs = 4px  sm = 8px  md = 12px  lg = 16px  xl = 24px }
+  space { xs = 4px  sm = 8px  md = 12px  lg = 16px  xl = 24px  xxs = 2px  xxl = 32px }
+  control { small = 28px  height = 36px  large = 44px  icon = 16px  target = 24px  track = 24px  entry = 32px  line = 40px  bar = 56px }
   font {
     body = Font()
+    caption = Font(size: 12px, line: 16px)
+    small = Font(size: 14px, line: 20px)
+    heading = Font(size: 18px, line: 26px, weight: 600)
     label = Font(size: 14px, line: 20px, weight: 500)
     title = Font(size: 28px, line: 36px, weight: 700)
   }

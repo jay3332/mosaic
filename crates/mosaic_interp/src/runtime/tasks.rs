@@ -37,9 +37,16 @@ impl Runtime {
     }
 
     /// Calls a function value for a task that awaits it. Gives the result if it isn't `async`.
-    pub(crate) fn call_for(&mut self, closure: &Closure, args: &mut [Value], caller: &Rc<Task>) -> Result<Result<Value, Rc<Task>>, Trap> {
+    pub(crate) fn call_for(
+        &mut self,
+        closure: &Closure,
+        args: &mut [Value],
+        caller: &Rc<Task>,
+    ) -> Result<Result<Value, Rc<Task>>, Trap> {
         let crate::value::Callee::Func(func) = closure.callee else {
-            return self.call_closure(closure, args, &mut Outside::Nothing).map(Ok);
+            return self
+                .call_closure(closure, args, &mut Outside::Nothing)
+                .map(Ok);
         };
         let chunk = self.compiled(func)?;
         if !chunk.is_async {
@@ -81,7 +88,11 @@ impl Runtime {
             waiting.left.set(waiting.left.get().saturating_sub(1));
             if waiting.left.get() == 0 && waiting.state.get() == State::Waiting {
                 waiting.state.set(State::Ready);
-                let queue = if self.is_outside(&waiting) { &mut self.ready_outside } else { &mut self.ready };
+                let queue = if self.is_outside(&waiting) {
+                    &mut self.ready_outside
+                } else {
+                    &mut self.ready
+                };
                 queue.push_back(waiting);
             }
         }
@@ -156,7 +167,13 @@ impl Runtime {
     }
 
     /// Notes what a task waits for outside of the program.
-    pub(crate) fn begin_waiting(&mut self, task: &Rc<Task>, wait: Wait, func: FuncId, scope: Option<&Rc<Scope>>) -> Result<Pending, Trap> {
+    pub(crate) fn begin_waiting(
+        &mut self,
+        task: &Rc<Task>,
+        wait: Wait,
+        func: FuncId,
+        scope: Option<&Rc<Scope>>,
+    ) -> Result<Pending, Trap> {
         let number = self.numbers;
         self.numbers += 1;
         Ok(match wait {
@@ -167,14 +184,30 @@ impl Runtime {
             }
             Wait::Sleep(ms) => {
                 let clock = self.test_clock(scope);
-                let due = self.time_of(clock.as_ref()) + if ms.is_nan() { 0.0 } else { ms.max(0.0) };
-                self.timers.insert(Timer { due, number, clock, task: task.clone(), gives: Value::Void });
+                let due =
+                    self.time_of(clock.as_ref()) + if ms.is_nan() { 0.0 } else { ms.max(0.0) };
+                self.timers.insert(Timer {
+                    due,
+                    number,
+                    clock,
+                    task: task.clone(),
+                    gives: Value::Void,
+                });
                 Pending::Timer(number)
             }
             Wait::Frame => match self.test_clock(scope) {
                 Some(clock) => {
-                    let (due, gives) = (self.time_of(Some(&clock)) + super::time::TEST_FRAME, Value::Float(super::time::TEST_FRAME));
-                    self.timers.insert(Timer { due, number, clock: Some(clock), task: task.clone(), gives });
+                    let (due, gives) = (
+                        self.time_of(Some(&clock)) + super::time::TEST_FRAME,
+                        Value::Float(super::time::TEST_FRAME),
+                    );
+                    self.timers.insert(Timer {
+                        due,
+                        number,
+                        clock: Some(clock),
+                        task: task.clone(),
+                        gives,
+                    });
                     Pending::Timer(number)
                 }
                 None => {
@@ -195,7 +228,9 @@ impl Runtime {
         match pending {
             Pending::Timer(number) => self.timers.remove(*number),
             Pending::Known(number) => self.known.retain(|(other, ..)| other != number),
-            Pending::Frame(_) => self.frame_waiters.retain(|task| task.state.get() != State::Cancelled),
+            Pending::Frame(_) => self
+                .frame_waiters
+                .retain(|task| task.state.get() != State::Cancelled),
             Pending::Operation(id, ..) => {
                 self.operations.remove(&id.0);
                 self.platform.cancel(*id);
@@ -205,14 +240,29 @@ impl Runtime {
 
     /// Lets the task go on that waits for an operation.
     pub(super) fn answer(&mut self, task: &Rc<Task>, answer: Answer) -> Result<(), Trap> {
-        let Some(Pending::Operation(_, finish, func)) = task.pending.take() else { return Ok(()) };
+        let Some(Pending::Operation(_, finish, func)) = task.pending.take() else {
+            return Ok(());
+        };
         let (scope, span) = match &*task.body.borrow() {
-            Body::Code(Saved { scope, chunk, pc, .. }) => {
-                (scope.clone(), chunk.spans.get((*pc as usize).wrapping_sub(1)).copied().unwrap_or_default())
-            }
+            Body::Code(Saved {
+                scope, chunk, pc, ..
+            }) => (
+                scope.clone(),
+                chunk
+                    .spans
+                    .get((*pc as usize).wrapping_sub(1))
+                    .copied()
+                    .unwrap_or_default(),
+            ),
             _ => (None, Span::default()),
         };
-        let mut cx = Cx { runtime: self, outside: Outside::Nothing, scope: scope.as_ref(), func, span };
+        let mut cx = Cx {
+            runtime: self,
+            outside: Outside::Nothing,
+            scope: scope.as_ref(),
+            func,
+            span,
+        };
         let value = finish(&mut cx, answer).map_err(|trap| trap.at(span))?;
         self.resume(task, Some(value))
     }
@@ -261,7 +311,12 @@ impl Runtime {
     pub(super) fn watch_sizes(&mut self, scope: &Rc<Scope>) -> Result<(), Trap> {
         let plan = scope.plan.clone();
         for (at, watch) in plan.watches.iter().enumerate() {
-            let waits = scope.inst().watches.borrow().get(at).is_some_and(|state| state.seen == 0);
+            let waits = scope
+                .inst()
+                .watches
+                .borrow()
+                .get(at)
+                .is_some_and(|state| state.seen == 0);
             if waits {
                 let value = self.evaluate(&watch.value.code, scope)?;
                 let mut watches = scope.inst().watches.borrow_mut();
@@ -320,10 +375,21 @@ impl Runtime {
             self.cancel(&run)?;
         }
         self.now.write(scope, load.cell, Value::case(0, []));
-        let inputs = load.inputs.iter().map(|cell| self.read_cell(scope, *cell)).collect::<Result<Vec<_>, _>>()?;
+        let inputs = load
+            .inputs
+            .iter()
+            .map(|cell| self.read_cell(scope, *cell))
+            .collect::<Result<Vec<_>, _>>()?;
         scope.inst().loads.borrow_mut()[at].inputs = Some(inputs);
-        let Value::Task(task) = self.evaluate(&load.call, scope).map_err(|trap| trap.at(load.span))? else {
-            return Err(Trap::new(crate::Code::Unsupported, "an `async computed` calls something that isn't `async`").at(load.span));
+        let Value::Task(task) = self
+            .evaluate(&load.call, scope)
+            .map_err(|trap| trap.at(load.span))?
+        else {
+            return Err(Trap::new(
+                crate::Code::Unsupported,
+                "an `async computed` calls something that isn't `async`",
+            )
+            .at(load.span));
         };
         if task.is_done() {
             let value = task.value.borrow().clone();
@@ -343,14 +409,19 @@ impl Runtime {
         }
         let ready = match value {
             Value::Enum(case, mut parts) if load.fallible => {
-                let part = parts.make_mut().first_mut().map(Value::take).unwrap_or_default();
+                let part = parts
+                    .make_mut()
+                    .first_mut()
+                    .map(Value::take)
+                    .unwrap_or_default();
                 if case == 0 { Ok(part) } else { Err(part) }
             }
             value => Ok(value),
         };
         match ready {
             Ok(value) => {
-                self.now.write(scope, load.cell, Value::case(2, [value.clone()]));
+                self.now
+                    .write(scope, load.cell, Value::case(2, [value.clone()]));
                 if let Some(last) = load.last {
                     self.now.write(scope, last, Value::some(value));
                 }

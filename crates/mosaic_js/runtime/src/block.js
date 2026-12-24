@@ -1,6 +1,6 @@
 // Nodes and blocks: templates, `if`, `match`, `for`, slots.
 import { owner, adopt, kill, flag, now, upTo, top, turn, VIEWS } from './tree.js';
-import { leave, leavers, beforeLeaving, enter, beforeMoves, freshNodes } from './motion.js';
+import { leave, looked, beforeChange, enter, freshNodes } from './motion.js';
 
 /** Gives a function that makes the node in `html`, or with `many` a fragment with all of them. */
 export const template = (html, many) => {
@@ -109,6 +109,7 @@ export const spot = (up, at, parent, make, uses, key) => {
     _uses: uses,          // cells that the contents of its blocks depend on
     _key: key,            //?KEYS
     _leaving: undefined,  //?EXIT
+    _looked: false,       //?STAGE
   };
   if (up) adopt(up, r);
   return r;
@@ -125,7 +126,7 @@ export const settleMarker = r => { if (adopting._nodes && r._at && r._in.length)
 /** Removes all blocks of a place, the last one first, and empties the list. */
 export const dropAll = (r, blocks) => {
   if (r._parent
-    && !r._leaving?.size && ![...leavers.values()].some(at => at)   //?EXIT
+    && !looked.has(r._parent)                                  //?EXIT
   ) {
     while (blocks.length) kill(blocks.pop());
     r._parent.textContent = '';
@@ -140,8 +141,7 @@ export const choose = (r, which, d, v) => {
     return;
   }
   upTo(r, d);                                                  //?ORDER
-  beforeLeaving(r);                                            //?EXIT
-  beforeMoves(r);                                              //?PLACES
+  beforeChange(r);                                             //?STAGE
   r._v = which;
   r._in = [];
   if (b) drop(b);
@@ -159,8 +159,7 @@ export const each = (r, items, d) => {
   const blocks = r._in, kept = Math.min(blocks.length, items.length);
   if (blocks.length !== items.length) {
     upTo(r, d);                                                //?ORDER
-    beforeLeaving(r);                                          //?EXIT
-    beforeMoves(r);                                            //?PLACES
+    beforeChange(r);                                           //?STAGE
   }
   if (!kept) dropAll(r, blocks);
   while (blocks.length > kept) drop(blocks.pop());
@@ -205,8 +204,7 @@ export const rearrange = (r, items, start) => {
   const key = r._key, old = r._in, n = items.length, m = old.length;
   let end = n, oldEnd = m, i, j, b, k, found, matched = 0, last = -1, moved = false;
   while (end > start && oldEnd > start && ((b = old[oldEnd - 1])._v === items[end - 1] || key(b._v) === key(items[end - 1]))) end--, oldEnd--;
-  beforeLeaving(r);                                            //?EXIT
-  beforeMoves(r);                                              //?PLACES
+  beforeChange(r);                                             //?STAGE
   for (;;) {
     found = new Map;
     // An equal start changes nothing about which blocks belong together. An equal end does when a key occurs in it and before.
@@ -297,8 +295,7 @@ export const show = (r, v, d) => {
     return;
   }
   upTo(r, d);                                                  //?ORDER
-  beforeLeaving(r);                                            //?EXIT
-  beforeMoves(r);                                              //?PLACES
+  beforeChange(r);                                             //?STAGE
   r._in = [];
   if (b) drop(b);
   if (v) {

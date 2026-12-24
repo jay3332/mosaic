@@ -45,7 +45,10 @@ impl Stack {
     pub(crate) fn top(&self) -> (u32, u32) {
         self.frames.last().map_or((0, 0), |frame| {
             let size = frame.chunk.size;
-            (frame.n + u32::from(size.numbers), frame.v + u32::from(size.values))
+            (
+                frame.n + u32::from(size.numbers),
+                frame.v + u32::from(size.values),
+            )
         })
     }
 
@@ -54,11 +57,13 @@ impl Stack {
     pub(crate) fn reserve(&mut self, n: u32, v: u32, chunk: &Chunk) {
         let numbers = n as usize + chunk.size.numbers as usize;
         if self.numbers.len() < numbers {
-            self.numbers.resize(numbers.next_power_of_two().max(1024), 0);
+            self.numbers
+                .resize(numbers.next_power_of_two().max(1024), 0);
         }
         let values = v as usize + chunk.size.values as usize;
         if self.values.len() < values {
-            self.values.resize_with(values.next_power_of_two().max(1024), Value::default);
+            self.values
+                .resize_with(values.next_power_of_two().max(1024), Value::default);
         }
     }
 
@@ -71,7 +76,10 @@ impl Stack {
             pc,
             scope: frame.scope.take(),
             numbers: self.numbers[n..n + size.numbers as usize].into(),
-            values: self.values[v..v + size.values as usize].iter_mut().map(Value::take).collect(),
+            values: self.values[v..v + size.values as usize]
+                .iter_mut()
+                .map(Value::take)
+                .collect(),
         };
         (saved, frame)
     }
@@ -84,7 +92,15 @@ impl Stack {
         for (register, value) in self.values[v as usize..].iter_mut().zip(saved.values) {
             *register = value;
         }
-        self.frames.push(Frame { chunk: saved.chunk, pc: saved.pc, n, v, scope: saved.scope, task, is_last: true });
+        self.frames.push(Frame {
+            chunk: saved.chunk,
+            pc: saved.pc,
+            n,
+            v,
+            scope: saved.scope,
+            task,
+            is_last: true,
+        });
     }
 
     /// Forgets the frames above `depth`.

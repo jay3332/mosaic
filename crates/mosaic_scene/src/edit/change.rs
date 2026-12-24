@@ -10,7 +10,6 @@ use std::ops::Range;
 use mosaic_abi::{EventId, PropId};
 use mosaic_text::unicode::{Graphemes, Props};
 
-use crate::node::Flags;
 use crate::text::string;
 use crate::{EventData, Host, Scene, Str};
 
@@ -99,9 +98,7 @@ fn show(scene: &mut Scene, ix: u32, value: &Str, new: Str, after: Selection) {
         };
         editor.refused = (!taken).then_some((new, distance));
     }
-    if scene.nodes[ix].has(Flags::ATTACHED) {
-        scene.stale_text(ix);
-    }
+    scene.stale_text(ix);
     selection_changed(scene, ix);
 }
 

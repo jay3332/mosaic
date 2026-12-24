@@ -3,7 +3,10 @@
 use std::cell::RefCell;
 
 use mosaic_base::{Idx, IndexVec};
-use mosaic_ir::{BlockId, Cell, CellId, CellKind, Code, CompId, Dim, IntTy, Program, Ty, TyId, TypeTable, style::Styles};
+use mosaic_ir::{
+    BlockId, Cell, CellId, CellKind, Code, CompId, Dim, IntTy, Program, Ty, TyId, TypeTable,
+    style::Styles,
+};
 
 use crate::code::{Class, Repr};
 use crate::compile;
@@ -52,13 +55,22 @@ impl Facts {
                         let block = home(cell);
                         let count = block.map_or(&mut own, |b| &mut blocks[b]);
                         *count += 1;
-                        CellPlace { block, index: *count - 1 }
+                        CellPlace {
+                            block,
+                            index: *count - 1,
+                        }
                     })
                     .collect(),
             );
             sizes.push((own, blocks));
         }
-        Self { reprs, opaque, places, sizes, styles: RefCell::new(Styles::new(program)) }
+        Self {
+            reprs,
+            opaque,
+            places,
+            sizes,
+            styles: RefCell::new(Styles::new(program)),
+        }
     }
 
     pub(crate) fn repr(&self, ty: TyId) -> Repr {
@@ -66,9 +78,16 @@ impl Facts {
     }
 
     /// The default of a property, if it has to be computed: it follows what it uses.
-    pub(crate) fn changing_default<'p>(&self, program: &'p Program, comp: CompId, cell: CellId) -> Option<&'p Code> {
+    pub(crate) fn changing_default<'p>(
+        &self,
+        program: &'p Program,
+        comp: CompId,
+        cell: CellId,
+    ) -> Option<&'p Code> {
         let prop = program.comps[comp].props.iter().find(|p| p.cell == cell)?;
-        prop.default.as_ref().filter(|code| compile::constant::value(program, &code.expr).is_none())
+        prop.default
+            .as_ref()
+            .filter(|code| compile::constant::value(program, &code.expr).is_none())
     }
 
     /// Whether the value of a cell is simply there, and nothing has to be done to read it.
@@ -104,7 +123,9 @@ pub(crate) fn hops(program: &Program, comp: CompId, from: BlockId, to: Option<Bl
         at = at
             .and_then(|b| program.comps[comp].blocks[b].parent)
             .filter(|b| b.index() != 0);
-        count = count.checked_add(1).expect("fewer than 256 blocks inside each other");
+        count = count
+            .checked_add(1)
+            .expect("fewer than 256 blocks inside each other");
     }
     count
 }
@@ -126,7 +147,14 @@ fn repr(program: &Program, ty: TyId) -> Repr {
         Ty::Float | Ty::Float32 | Ty::Dim(_) => Class::Float,
         Ty::Char => Class::Char,
         Ty::Color => Class::Color,
-        Ty::Enum(id, _) if program.enums[*id].cases.iter().all(|c| c.payload.is_empty()) => Class::Case,
+        Ty::Enum(id, _)
+            if program.enums[*id]
+                .cases
+                .iter()
+                .all(|c| c.payload.is_empty()) =>
+        {
+            Class::Case
+        }
         Ty::Refined(_) => return repr(program, underlying(program, ty)),
         _ => return Repr::Value,
     };
@@ -149,7 +177,10 @@ fn holds_functions(program: &Program, ty: TyId) -> bool {
             Ty::Map(a, b) => [a, b].iter().for_each(|t| add(&mut todo, **t)),
             Ty::Tuple(parts) => parts.iter().for_each(|t| add(&mut todo, *t)),
             Ty::Struct(id, _) => {
-                program.structs[*id].fields.iter().for_each(|f| add(&mut todo, f.ty));
+                program.structs[*id]
+                    .fields
+                    .iter()
+                    .for_each(|f| add(&mut todo, f.ty));
             }
             Ty::Enum(id, _) => program.enums[*id]
                 .cases

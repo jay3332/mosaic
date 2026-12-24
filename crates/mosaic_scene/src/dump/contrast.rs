@@ -148,7 +148,7 @@ impl Pictures {
         let mut all: Vec<f32> = places
             .into_iter()
             .filter(|&(x, y)| {
-                let place = IRect::new(x, y, 1, 1);
+                let place = pixel(x, y);
                 clip.contains(&place) && self.without.bounds().contains(&place)
             })
             .map(|(x, y)| {
@@ -181,6 +181,15 @@ impl Pictures {
                 });
             }
         }
+    }
+}
+
+fn pixel(x: i32, y: i32) -> IRect {
+    IRect {
+        left: x,
+        top: y,
+        right: x.saturating_add(1),
+        bottom: y.saturating_add(1),
     }
 }
 
@@ -487,8 +496,8 @@ fn edge(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Sample> {
             // From the edge outwards.
             let at = |out: i32| match side {
                 0 => (along, r.top.saturating_sub(out)),
-                1 => ((r.right - 1).saturating_add(out), along),
-                2 => (along, (r.bottom - 1).saturating_add(out)),
+                1 => (r.right.saturating_sub(1).saturating_add(out), along),
+                2 => (along, r.bottom.saturating_sub(1).saturating_add(out)),
                 _ => (r.left.saturating_sub(out), along),
             };
             let places = [
@@ -498,7 +507,7 @@ fn edge(sight: &Sight<'_>, pictures: &Pictures, n: usize) -> Option<Sample> {
             ];
             let clip = &sight.all[n].found.clip;
             let can_be_seen = places.iter().all(|&(x, y)| {
-                let place = IRect::new(x, y, 1, 1);
+                let place = pixel(x, y);
                 clip.contains(&place) && !is_covered(sight, n, &place)
             });
             if !can_be_seen {

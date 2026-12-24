@@ -438,6 +438,7 @@ pub struct LibArg {
 
 /// A condition of `if` or `while`.
 #[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there are few, and they are never moved around")]
 pub enum Cond {
     /// A `bool`.
     Test(Expr),
@@ -706,6 +707,8 @@ pub struct Func {
 pub enum Bound {
     /// `Equatable`.
     Equatable,
+    /// `Hashable`.
+    Hashable,
     /// `Comparable`.
     Comparable,
     /// `Describable`.

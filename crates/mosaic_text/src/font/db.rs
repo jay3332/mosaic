@@ -110,6 +110,9 @@ impl Look {
 
 const NONE: u32 = u32::MAX;
 
+/// Without the feature, no font file is ever read, and what does that isn't part of the program.
+const READS_FILES: bool = cfg!(any(feature = "fonts", test));
+
 /// Finds fonts, and keeps the ones in use.
 ///
 /// Fonts of the machine are looked for the first time they are needed, by file name where possible, so starting an
@@ -241,6 +244,9 @@ impl FontDb {
     /// Adds the fonts in a file. They are used before those of the machine. Returns the name of the first family.
     pub fn register(&mut self, data: impl Into<FontData>) -> Result<Family, FontError> {
         let data = data.into();
+        if !READS_FILES {
+            return Err(FontError::Format);
+        }
         let mut found = info::faces(&mut data.0.as_ref()).map_err(|_| FontError::Format)?;
         if found.is_empty() {
             return Err(FontError::Format);
@@ -564,6 +570,9 @@ impl FontDb {
     }
 
     fn instance(&mut self, f: u32, look: Look) -> Option<FontId> {
+        if !READS_FILES {
+            return None;
+        }
         self.load(f)?;
         let face = &self.faces[f as usize];
         let info = &face.info;
@@ -629,6 +638,9 @@ impl FontDb {
     // Looking for a character.
 
     fn covers(&self, f: u32, c: char) -> bool {
+        if !READS_FILES {
+            return false;
+        }
         let face = &self.faces[f as usize];
         if face.broken || face.pages.as_ref().is_some_and(|p| !p.may_have(c)) {
             return false;
@@ -647,6 +659,9 @@ impl FontDb {
     }
 
     fn search(&mut self, c: char, emoji: bool) -> Option<u32> {
+        if !READS_FILES {
+            return None;
+        }
         let registered = |db: &Self, color: bool| {
             (0..db.faces.len() as u32).find(|f| {
                 db.is_registered(*f)
@@ -736,6 +751,9 @@ impl FontDb {
 
     /// Reads what the chosen files say about themselves.
     fn scan(&mut self, choose: impl Fn(&Path) -> bool) {
+        if !READS_FILES {
+            return;
+        }
         self.list();
         for (index, file) in self.files.iter_mut().enumerate() {
             let Some(path) = file.path.as_ref().filter(|p| !file.scanned && choose(p)) else {

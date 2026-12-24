@@ -24,15 +24,28 @@ pub(super) fn bits(c: &Const) -> Option<u64> {
 
 /// The value of an expression that is only made of constants.
 pub(crate) fn value(program: &Program, e: &Expr) -> Option<Value> {
-    let all = |parts: &[Expr]| parts.iter().map(|p| value(program, p)).collect::<Option<Vec<_>>>();
+    let all = |parts: &[Expr]| {
+        parts
+            .iter()
+            .map(|p| value(program, p))
+            .collect::<Option<Vec<_>>>()
+    };
     Some(match &e.kind {
         ExprKind::Const(c) => match c {
             Const::Bool(v) => Value::Bool(*v),
-            Const::Int(v) if matches!(program.types.get(underlying(program, e.ty)), Ty::Int(mosaic_ir::IntTy::U64)) => {
+            Const::Int(v)
+                if matches!(
+                    program.types.get(underlying(program, e.ty)),
+                    Ty::Int(mosaic_ir::IntTy::U64)
+                ) =>
+            {
                 Value::UInt64(*v as u64)
             }
             Const::Int(v) => match program.types.get(e.ty) {
-                Ty::Opaque(_) => Value::Theme(Theme { id: mosaic_ir::ThemeId(*v as u32), dark: None }),
+                Ty::Opaque(_) => Value::Theme(Theme {
+                    id: mosaic_ir::ThemeId(*v as u32),
+                    dark: None,
+                }),
                 _ => Value::Int(*v as i64),
             },
             Const::Float(v) => Value::Float(*v),
@@ -44,7 +57,11 @@ pub(crate) fn value(program: &Program, e: &Expr) -> Option<Value> {
         ExprKind::None => Value::None,
         ExprKind::Some(inner) => {
             let v = value(program, inner)?;
-            if can_be_none(program, inner.ty) { Value::some(v) } else { v }
+            if can_be_none(program, inner.ty) {
+                Value::some(v)
+            } else {
+                v
+            }
         }
         ExprKind::Struct(parts) | ExprKind::Tuple(parts) => Value::Struct(all(parts)?.into()),
         ExprKind::Variant(case, parts) => Value::Enum(*case, all(parts)?.into()),
@@ -83,10 +100,15 @@ impl Compiler<'_> {
             self.emit(Op::Int { d, k });
             return;
         }
-        let k = self.chunk.numbers.iter().position(|b| *b == bits).unwrap_or_else(|| {
-            self.chunk.numbers.push(bits);
-            self.chunk.numbers.len() - 1
-        });
+        let k = self
+            .chunk
+            .numbers
+            .iter()
+            .position(|b| *b == bits)
+            .unwrap_or_else(|| {
+                self.chunk.numbers.push(bits);
+                self.chunk.numbers.len() - 1
+            });
         self.emit(Op::Num { d, k: k as u32 });
     }
 }

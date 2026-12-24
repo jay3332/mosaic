@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_base::{FileId, Severity};
+use mosaic_base::{Diagnostic, FileId, Severity};
 use mosaic_check::{Checked, Project, check};
 use mosaic_ir::{Optimize, Program};
 use mosaic_ir::mono::{MonoOptions, mono_with};
@@ -20,9 +20,6 @@ pub fn checked(source: &str) -> (Project, Checked) {
     let checked = check(&project);
     (project, checked)
 }
-
-/// Warnings that the specification doesn't have, and which therefore say nothing about a program.
-pub(super) const UNKNOWN: &[&str] = &["name.unused"];
 
 /// A program that the checker accepted.
 #[derive(Clone, Debug)]
@@ -84,6 +81,12 @@ impl Checker {
                 continue;
             }
             let ready = Self::prepared(checked.program);
+            if ready.is_err() && results.iter().filter(|r| r.is_none()).count() > 1 {
+                // One of them is the reason. Each is looked at alone.
+                return (sources.iter().zip(results))
+                    .map(|(source, result)| result.map_or_else(|| Self::default().accepts(&[source]).remove(0), Err))
+                    .collect();
+            }
             return (self.files.iter().zip(results))
                 .map(|(file, result)| match (result, &ready) {
                     (Some(finding), _) => Err(finding),
@@ -117,7 +120,19 @@ impl Checker {
 
     /// What the checker says about a file, errors first, because a warning can follow from one.
     fn finding(&self, checked: &Checked, file: FileId) -> Option<Finding> {
-        let all = || checked.diagnostics.iter().filter(|d| d.span.file == file && !UNKNOWN.contains(&d.code));
+        let source = &*self.project.sources().file(file).text;
+        // Many programs have names that nothing uses, and names are different everywhere in a program. So this one is right if it is
+        // about a name that isn't mentioned again.
+        let is_unused = move |d: &Diagnostic| {
+            let name = self.project.sources().slice(d.span);
+            let is_word = |c: char| c.is_alphanumeric() || c == '_';
+            source.split(|c| !is_word(c)).filter(|word| *word == name).count() == 1
+        };
+        let all = || {
+            // Whether children fit is a question for the prover, and the generator doesn't know the answer.
+            let is_known = |d: &Diagnostic| d.code == "layout.overflow" || d.code == "name.unused" && is_unused(d);
+            checked.diagnostics.iter().filter(move |d| d.span.file == file && !is_known(d))
+        };
         let of = |severity| all().filter(move |d| d.severity == severity);
         let mut sorted = of(Severity::Error).chain(of(Severity::Warning)).peekable();
         let first = sorted.peek()?;

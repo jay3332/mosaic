@@ -184,6 +184,9 @@ impl Stage {
     }
 
     fn looks_right(&mut self) -> Result<(), String> {
+        if facts::is_enormous(&self.scene) {
+            return Ok(());
+        }
         let whole = Self::whole(&mut self.scene, &mut self.renderer);
         match difference_beyond(&self.pixels, &whole, self.allowed) {
             Some(what) => {
@@ -251,7 +254,8 @@ impl Stage {
                 self.scene.set_still(true);
             }
             if frames > 60 {
-                return Err(format!("never comes to rest: {frame:?}"));
+                let kept = self.scene.kept_motions();
+                return Err(format!("never comes to rest: {frame:?} {kept:?}"));
             }
         }
         self.looks_right()?;
@@ -284,6 +288,9 @@ impl Stage {
             }
             new.frame(now, &mut quiet);
             facts::compare(&self.scene, &new, &same)?;
+            if facts::is_enormous(&self.scene) {
+                return self.go_on(reduced);
+            }
             let here = Self::whole(&mut self.scene, &mut self.renderer);
             let there = Self::whole(&mut new, &mut self.renderer);
             if let Some(what) = difference_beyond(&here, &there, 0) {
@@ -292,6 +299,11 @@ impl Stage {
                 return Err(format!("from scratch: {what}"));
             }
         }
+        self.go_on(reduced)
+    }
+
+    /// After a rest.
+    fn go_on(&mut self, reduced: bool) -> Result<(), String> {
         self.scene.set_reduced_motion(reduced);
         self.scene.set_still(false);
         Ok(())
@@ -673,7 +685,9 @@ fn play(seed: u64, steps: &[u32], log: bool) -> Result<usize, (String, Vec<Strin
     let mut random = Random::new(seed);
     let mut stage = Stage::new(&mut random);
     if log {
-        stage.program.log = Some(Vec::new());
+        let styles = stage.program.styles.iter().enumerate();
+        let styles = styles.map(|(n, style)| format!("style {n}: {style:?}"));
+        stage.program.log = Some(styles.collect());
     }
     let mut last = 0;
     catch_panics();
@@ -686,6 +700,10 @@ fn play(seed: u64, steps: &[u32], log: bool) -> Result<usize, (String, Vec<Strin
                 stage.rest()?;
             } else {
                 stage.step(seed << 16 | u64::from(step))?;
+            }
+            if log && std::env::var_os("MOSAIC_DUMP").is_some() {
+                let shown = stage.scene.dump(stage.scene.root());
+                note!(stage.program, "{shown}");
             }
         }
         Ok(())

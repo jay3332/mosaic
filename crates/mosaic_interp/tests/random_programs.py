@@ -4,13 +4,12 @@
     python3 crates/mosaic_interp/tests/random_programs.py FIRST COUNT [MOST_BYTES] > programs.txt
     PROGRAMS=programs.txt cargo test -p mosaic_interp --test random_programs
 
-`random_programs.txt` is made with `0 40 8000`. Each program is made once as data, and turned both into source and into what `spec/model/turns.py` runs. Everything random is decided
-before it runs. `random_programs.rs` compares what the interpreter prints.
+`random_programs.txt` is made with `0 40 8000`. Each program is made once as data, and turned both into source and into what
+`spec/model/turns.py` runs. Everything random is decided before it runs. `random_programs.rs` compares what the interpreter prints.
 """
 
 import random
 import sys
-from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "spec" / "model"))
@@ -65,18 +64,6 @@ class Model(Machine):
                 return
             self.turn(cause)
             rounds += 1
-
-    # A node that was removed before it could appear isn't told that it disappears.
-
-    def mount(self):
-        self.appeared.update(n for w in self.windows for n in self.all_nodes(w))
-        super().mount()
-
-    def remove(self, x):
-        for n in self.nodes_in(x):
-            if n not in self.appeared:
-                n.decl = replace(n.decl, on={event: code for event, code in n.decl.on.items() if event != "disappear"})
-        super().remove(x)
 
 
 # Expressions: ("n", 3), ("cell", "a"), ("sum", "a", "b", 1). Conditions: ("more", "a", 1).

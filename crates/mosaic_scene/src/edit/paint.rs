@@ -100,8 +100,8 @@ pub(crate) fn paint(
     let border = walk.geometry.inside(&node.layout, edges);
     let reach = if offset.x == 0.0 { round(4.0 * s) } else { 0 };
     let cut = IRect {
-        left: inside.left - reach,
-        right: inside.right + reach,
+        left: inside.left.saturating_sub(reach),
+        right: inside.right.saturating_add(reach),
         ..border
     }
     .intersect(&border);

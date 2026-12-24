@@ -19,7 +19,10 @@ pub(crate) fn questions(probe: bool) -> Vec<u8> {
     out.extend_from_slice(b"\x1b[48;2;17;34;51m\x1bP$qm\x1b\\\x1b[m");
     if probe {
         // Hidden, and gone before anyone could see it.
-        out.extend_from_slice(b"\x1b[8m\x1b[H-\x1b[3b\x1b[6n\x1b[H\x1b[K");
+        out.extend_from_slice(b"\x1b[8m\x1b[H");
+        // Tmux only repeats letters of ASCII.
+        out.extend_from_slice("─".as_bytes());
+        out.extend_from_slice(b"\x1b[3b\x1b[6n\x1b[H\x1b[K");
         out.extend_from_slice("\u{1F469}\u{200D}\u{1F680}".as_bytes());
         out.extend_from_slice(b"\x1b[6n\x1b[m\x1b[H\x1b[K");
     }
@@ -156,7 +159,8 @@ mod tests {
             off.extend(modes(&all.on, 'l'));
             let mut on = modes(&all.on, 'h');
             on.extend(modes(&all.off, 'h').into_iter().filter(|m| m != "25"));
-            (on.sort(), off.sort());
+            on.sort();
+            off.sort();
             assert_eq!(on, off);
         }
         let place = String::from_utf8(Modes::place(&capabilities, &options).on).unwrap();

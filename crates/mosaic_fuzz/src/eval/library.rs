@@ -219,8 +219,11 @@ impl Eval<'_> {
             "modulo" => {
                 let by = Value::Int(kind, number(0, "by"));
                 let rest = ops::binary(Op::Rem, &Value::Int(kind, n), &by)?;
-                let sum = ops::binary(Op::Add, &rest, &by)?;
-                return ops::binary(Op::Rem, &sum, &by);
+                return match (rest.as_int() < 0, by.as_int() < 0) {
+                    (false, _) => Ok(rest),
+                    (true, true) => ops::binary(Op::Sub, &rest, &by),
+                    (true, false) => ops::binary(Op::Add, &rest, &by),
+                };
             }
             "clamp" => Value::Int(kind, number(0, "low").max(n.min(number(1, "high")))),
             "pow" => {

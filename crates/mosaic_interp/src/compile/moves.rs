@@ -33,8 +33,12 @@ pub(super) fn shorten(chunk: &mut Chunk, labels: &mut [Option<Pc>], calls: &[(Pc
         each(chunk, op, calls_at(calls, pc), &mut |v, access| {
             let v = usize::from(v);
             match access {
-                Access::Take => drop(full.remove(v)),
-                Access::Read | Access::Write => drop(full.insert(v)),
+                Access::Take => {
+                    full.remove(v);
+                }
+                Access::Read | Access::Write => {
+                    full.insert(v);
+                }
             }
         });
         if let Op::Copy { d, s } = *op
@@ -70,7 +74,10 @@ pub(super) fn shorten(chunk: &mut Chunk, labels: &mut [Option<Pc>], calls: &[(Pc
 
     // Everything moves by the number of instructions put in before it.
     let mut moved = Vec::with_capacity(count + 1);
-    let (mut new, mut spans) = (Vec::with_capacity(count * 5 / 4), Vec::with_capacity(count * 5 / 4));
+    let (mut new, mut spans) = (
+        Vec::with_capacity(count * 5 / 4),
+        Vec::with_capacity(count * 5 / 4),
+    );
     let mut starts = Vec::with_capacity(count + 1);
     for (pc, op) in ops.into_iter().enumerate() {
         starts.push(new.len() as Pc);
@@ -96,7 +103,10 @@ pub(super) fn shorten(chunk: &mut Chunk, labels: &mut [Option<Pc>], calls: &[(Pc
 }
 
 fn calls_at(calls: &[(Pc, V)], pc: usize) -> Option<V> {
-    calls.binary_search_by_key(&(pc as Pc), |c| c.0).ok().map(|at| calls[at].1)
+    calls
+        .binary_search_by_key(&(pc as Pc), |c| c.0)
+        .ok()
+        .map(|at| calls[at].1)
 }
 
 fn target(op: &Op) -> Option<Pc> {
@@ -118,14 +128,20 @@ fn next(chunk: &Chunk, pc: usize) -> impl Iterator<Item = usize> + use<> {
             | Op::Panic { .. }
             | Op::Broken { .. }
     );
-    (!ends && pc + 1 < chunk.ops.len()).then_some(pc + 1).into_iter()
+    (!ends && pc + 1 < chunk.ops.len())
+        .then_some(pc + 1)
+        .into_iter()
 }
 
 /// The registers whose values are needed where each instruction starts.
 fn live(chunk: &Chunk, labels: &[Option<Pc>], calls: &[(Pc, V)]) -> Vec<BitSet> {
     let count = chunk.ops.len();
     let mut before = vec![BitSet::new(); count];
-    let position = |label: Pc| labels[label as usize].map(|pc| pc as usize).filter(|pc| *pc < count);
+    let position = |label: Pc| {
+        labels[label as usize]
+            .map(|pc| pc as usize)
+            .filter(|pc| *pc < count)
+    };
     loop {
         let mut changed = false;
         for pc in (0..count).rev() {
@@ -206,7 +222,11 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
             f(a, Read);
             f(b, Read);
         }
-        Op::Struct { d, at, n } | Op::Enum { d, at, n, .. } | Op::List { d, at, n } | Op::Concat { d, at, n } | Op::Closure { d, at, n, .. } => {
+        Op::Struct { d, at, n }
+        | Op::Enum { d, at, n, .. }
+        | Op::List { d, at, n }
+        | Op::Concat { d, at, n }
+        | Op::Closure { d, at, n, .. } => {
             row(at, n).for_each(|v| f(v, Take));
             f(d, Write);
         }
@@ -218,7 +238,9 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
             f(map, Read);
             row(at, 2 * n).for_each(|v| f(v, Take));
         }
-        Op::Item { d, list, .. } | Op::NextItem { d, list, .. } | Op::NextInSet { d, set: list, .. } => {
+        Op::Item { d, list, .. }
+        | Op::NextItem { d, list, .. }
+        | Op::NextInSet { d, set: list, .. } => {
             f(list, Read);
             f(d, Write);
         }
@@ -227,8 +249,15 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
             f(d, Write);
             f(d + 1, Write);
         }
-        Op::ItemN { list, .. } | Op::NextItemN { list, .. } | Op::NextChar { text: list, .. } | Op::SetItemN { list, .. } => f(list, Read),
-        Op::Push { list, s } | Op::SetItem { list, s, .. } | Op::SetField { target: list, s, .. } => {
+        Op::ItemN { list, .. }
+        | Op::NextItemN { list, .. }
+        | Op::NextChar { text: list, .. }
+        | Op::SetItemN { list, .. } => f(list, Read),
+        Op::Push { list, s }
+        | Op::SetItem { list, s, .. }
+        | Op::SetField {
+            target: list, s, ..
+        } => {
             f(list, Read);
             f(s, Take);
         }
@@ -257,7 +286,9 @@ fn each(chunk: &Chunk, op: &Op, call: Option<V>, f: &mut impl FnMut(V, Access)) 
                 f(0, Read);
             }
         }
-        Op::Call { v, .. } | Op::CallAsync { v, .. } | Op::CallService { v, .. } => called(v, call, f),
+        Op::Call { v, .. } | Op::CallAsync { v, .. } | Op::CallService { v, .. } => {
+            called(v, call, f)
+        }
         Op::CallValue { f: callee, v, .. } | Op::CallIn { f: callee, v, .. } => {
             f(callee, Read);
             called(v, call, f);
@@ -306,8 +337,10 @@ fn called(v: V, above: Option<V>, f: &mut impl FnMut(V, Access)) {
 }
 
 fn keys(chunk: &Chunk, path: u32) -> impl Iterator<Item = V> + '_ {
-    chunk.paths[path as usize].iter().filter_map(|step| match step {
-        Step::Key(v) => Some(*v),
-        _ => None,
-    })
+    chunk.paths[path as usize]
+        .iter()
+        .filter_map(|step| match step {
+            Step::Key(v) => Some(*v),
+            _ => None,
+        })
 }

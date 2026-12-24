@@ -10,9 +10,11 @@ export const start = (o, steps) => {
   // Before it runs: what it starts is newer.
   (o._tasks ||= []).push(t);
   resume(t);
+  // What a removed owner starts runs up to its first wait.
+  if (o._path < 0) cancel(t);
   return t;
 };
-/** The same without adding it to the owner's tasks: for the parts of a tuple, which belong to the task that waits for them. */
+/** The same without adding it to the owner's tasks: for the parts of a tuple, which belong to the task that waits for them, and are only cancelled with it. */
 export const begin = (o, steps) => {
   const t = task(o, steps);
   resume(t);
@@ -35,10 +37,7 @@ export const resume = (t, value) => {
     t._value = r.value;
     leaveOwner(t);
     t._then.forEach(f => f());
-  } else {
-    t._drop = r.value(t);
-    if (t._owner._path < 0) cancel(t);
-  }
+  } else t._drop = r.value(t);
 };
 export const leaveOwner = t => {
   const tasks = t._owner._tasks, i = tasks ? tasks.indexOf(t) : -1;

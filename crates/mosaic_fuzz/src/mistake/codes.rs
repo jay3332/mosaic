@@ -22,4 +22,27 @@ pub fn codes_of(chapter: &str) -> Vec<Code> {
 
 /// Codes without a program here, and why.
 pub const NOT_COVERED: &[(&str, &str)] = &[
+    ("app.missing", "only running or building a package says it; checking a package without an app is fine"),
+    ("asset.font", "it depends on the fonts of the package, and `family` with another name is right with `.native`"),
+    ("export.name", "only building a library says it"),
+    ("export.type", "only building a library says it"),
+    ("extern.library", "only building for a target looks for the library"),
+    ("extern.mismatch", "it needs the header of a library and a C compiler"),
+    ("extern.target", "it depends on the target of the build"),
+    ("generic.missing", "the text of the rule fits everything that `generic.bound` is given for"),
+    ("kernel.unknown", "which questions a solver can't answer depends on the solver"),
+    ("package.changed", "it needs a repository of versions and a lock file"),
+    ("package.cycle", "it needs packages in several folders"),
+    ("package.file", "it is about `mosaic.toml`, not about a program"),
+    ("package.version", "it needs a repository of versions"),
+    ("platform.target", "it depends on the targets of an app, and only building for one says it"),
+    ("service.missing", "it needs an app; the programs here are started by tests, where the code of a stop says it"),
+    ("spec.contradiction", "only the prover says it"),
+    ("spec.refuted", "only the prover says it"),
+    ("spec.unknown", "which questions a solver can't answer depends on the solver"),
+    ("spec.weakened", "it needs two versions of a program"),
+    ("syntax.encoding", "a program is a text here, and not bytes"),
+    ("syntax.file_size", "a file of 4 GB is too large for a test"),
+    ("theme.missing_token", "all tokens of the standard groups have values in `Base`, and a new one has a value where it is declared"),
+    ("view.duplicate_key", "it is reported while a program runs"),
 ];

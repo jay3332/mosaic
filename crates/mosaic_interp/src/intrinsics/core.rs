@@ -31,7 +31,11 @@ fn claim(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
 fn now(cx: &mut Cx<'_>, _: &mut [Value]) -> Result<Value, Trap> {
     let clock = cx.runtime.test_clock(cx.scope);
     let time = cx.runtime.time_of(clock.as_ref());
-    let epoch = if clock.is_some() { 0.0 } else { cx.platform().epoch() };
+    let epoch = if clock.is_some() {
+        0.0
+    } else {
+        cx.platform().epoch()
+    };
     Ok(Value::structure([Value::Float(epoch + time)]))
 }
 

@@ -174,7 +174,8 @@ pub(super) fn of_rest(scene: &mut Scene, program: &Program) -> Result<(), String
     for ix in scene.nodes.alive() {
         let node = &scene.nodes[ix];
         check!(!node.has(Flags::LEAVING), "{ix} doesn't go");
-        check!(!node.has(Flags::HAS_LEAVING), "{ix} waits for a child");
+        let waits = node.has(Flags::HAS_LEAVING) && node.has(Flags::ATTACHED);
+        check!(!waits, "{ix} waits for a child");
     }
     if !program.any {
         let mut hovered = scene.fresh_hover().unwrap_or_default();
@@ -350,4 +351,13 @@ pub(super) fn first_difference(a: &str, b: &str) -> String {
         text.chars().take(200).collect::<String>()
     };
     format!("{}\nand not\n{}", near(a), near(b))
+}
+
+/// Whether there are boxes so large that not all of their pixels can be told apart: then it matters for the edges of
+/// what is turned which part of it is painted.
+pub(super) fn is_enormous(scene: &Scene) -> bool {
+    scene.nodes.alive().any(|ix| {
+        let r = scene.nodes[ix].rect();
+        [r.x, r.y, r.width, r.height].iter().any(|v| v.abs() > 1e6)
+    })
 }

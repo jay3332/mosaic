@@ -54,9 +54,6 @@ impl<'a> Body<'_, 'a> {
             ast::ExprKind::Block(block) => Some(block),
             _ => None,
         };
-        if shape.ret == Some(TypeTable::VIEW) && block.is_some() {
-            return self.later(span);
-        }
         let is_known = shape.ret.is_some_and(|ret| !self.c.is_open(ret));
         let mark = self.mark();
         let known = if is_known { shape.ret } else { None };
@@ -384,6 +381,7 @@ impl<'a> Body<'_, 'a> {
         let body = &l.body;
         if let ast::ExprKind::Block(block) = &body.kind {
             return match known {
+                Some(TypeTable::VIEW) => self.view_value(block.span, |b, out| b.views(block, out)),
                 Some(ret) => self.function_block(block, ret, None),
                 None => self.steps(block),
             };
@@ -640,7 +638,7 @@ impl<'a> Body<'_, 'a> {
         let id = self.c.new_func(name, span, info);
         let func = &mut self.c.program.funcs[id];
         func.generics = self.env.generics.to_vec();
-        func.owner = self.instance.as_ref().map(|i| i.owner);
+        func.owner = self.inside;
         let frame = self.frame();
         frame.closures.push(id);
         frame.uses.push((Mention::Func(id), span));

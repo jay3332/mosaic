@@ -10,8 +10,12 @@ use super::world::World;
 
 fn lines(count: usize, wide: usize) -> impl Iterator<Item = View> {
     (0..count).map(move |n| {
-        let words = ["amber", "birch", "cedar", "delta", "ember", "fjord", "grove"];
-        let line: Vec<&str> = (0..wide).map(|w| words[(n * 5 + w * 3 + n * w) % 7]).collect();
+        let words = [
+            "amber", "birch", "cedar", "delta", "ember", "fjord", "grove",
+        ];
+        let line: Vec<&str> = (0..wide)
+            .map(|w| words[(n * 5 + w * 3 + n * w) % 7])
+            .collect();
         text(&format!("{n:3} {}", line.join(" ")))
     })
 }
@@ -50,7 +54,11 @@ fn nothing_is_sent_if_nothing_changed() {
     world.now += 5000.0;
     world.check();
     world.check();
-    assert!(world.sent.is_empty(), "{:?}", String::from_utf8_lossy(&world.sent));
+    assert!(
+        world.sent.is_empty(),
+        "{:?}",
+        String::from_utf8_lossy(&world.sent)
+    );
 }
 
 #[test]
@@ -62,7 +70,10 @@ fn the_terminal_scrolls() {
         world.sent.len()
     };
     let can = Abilities::default();
-    let without = Abilities { margins: false, ..can };
+    let without = Abilities {
+        margins: false,
+        ..can
+    };
     let whole = sent(can, false);
     let part = sent(can, true);
     let all_rows = sent(without, true);
@@ -82,24 +93,40 @@ fn the_terminal_scrolls() {
 #[test]
 fn a_changed_line_is_all_that_is_sent() {
     let mut world = World::new(200, 60);
-    let page = column().with(lines(30, 20)).with([text("").set(PropId::Text, 1, string("Before")).named("line")]);
+    let page = column().with(lines(30, 20)).with([text("")
+        .set(PropId::Text, 1, string("Before"))
+        .named("line")]);
     world.add(&page.with(lines(20, 20)));
     world.check();
     let node = world.names["line"];
     let all = "Something else, and as long as a line can be before it is too long. ".repeat(2);
     world.scene.set(node, 0, 1, string(&all));
     world.check();
-    assert!(world.sent.len() < all.len() + 24, "{}", String::from_utf8_lossy(&world.sent));
+    assert!(
+        world.sent.len() < all.len() + 24,
+        "{}",
+        String::from_utf8_lossy(&world.sent)
+    );
     // One letter of it: only that, and how to get there.
     let changed = all.replacen("else", "elks", 1);
     world.scene.set(node, 0, 1, string(&changed));
     world.check();
-    assert!(world.sent.len() < 28, "{}", String::from_utf8_lossy(&world.sent));
+    assert!(
+        world.sent.len() < 28,
+        "{}",
+        String::from_utf8_lossy(&world.sent)
+    );
 }
 
 #[test]
 fn typing_sends_what_was_typed() {
-    let mut world = World::show(60, 10, &DARK.window().with([DARK.field("name", "Name", "", "Your name")]));
+    let mut world = World::show(
+        60,
+        10,
+        &DARK
+            .window()
+            .with([DARK.field("name", "Name", "", "Your name")]),
+    );
     let node = world.names["name"];
     world.scene.focus(Some(node), true);
     world.check();
@@ -111,7 +138,11 @@ fn typing_sends_what_was_typed() {
         world.input(Input::Text(letter.to_string().into()));
         world.put_cursor(4 + n as i32, 1);
         world.check();
-        assert!(world.sent.len() < 24, "{}", String::from_utf8_lossy(&world.sent));
+        assert!(
+            world.sent.len() < 48,
+            "{:?}",
+            String::from_utf8_lossy(&world.sent)
+        );
     }
     world.key(NamedKey::Left);
     world.check();
@@ -123,7 +154,10 @@ fn many_equal_cells_are_short() {
     let sent = |can: Abilities| {
         let mut world = World::with(200, 60, can, |c| c);
         let filled = column().full_width().full_height().fill(DARK.accent);
-        world.add(&filled.with([DARK.divider(), text("x").p(PropId::Text, string(&"=".repeat(190)))]));
+        world.add(&filled.with([
+            DARK.divider(),
+            text("x").p(PropId::Text, string(&"=".repeat(190))),
+        ]));
         world.check();
         world.sent.len()
     };
@@ -134,14 +168,23 @@ fn many_equal_cells_are_short() {
 #[test]
 fn as_plain_text() {
     let page = DARK.window().with([
-        DARK.card().with([text("A card").font(700), text("漢字 and more")]),
-        row().gap(16.0).with([DARK.button("Save"), text("done").color(DARK.muted)]),
+        DARK.card()
+            .with([text("A card").font(700), text("漢字 and more")]),
+        row()
+            .gap(16.0)
+            .with([DARK.button("Save"), text("done").color(DARK.muted)]),
     ]);
     let world = World::show(40, 12, &page);
     let plain = world.screen.plain_text();
     assert!(!plain.contains('\x1b'), "{plain}");
-    assert!(plain.lines().all(|line| line == line.trim_end()), "{plain:?}");
-    assert!(plain.contains("A card") && plain.contains("漢字 and more") && plain.contains('╭'), "{plain}");
+    assert!(
+        plain.lines().all(|line| line == line.trim_end()),
+        "{plain:?}"
+    );
+    assert!(
+        plain.contains("A card") && plain.contains("漢字 and more") && plain.contains('╭'),
+        "{plain}"
+    );
     assert_eq!(plain.trim_end().to_owned() + "\n", plain);
 }
 

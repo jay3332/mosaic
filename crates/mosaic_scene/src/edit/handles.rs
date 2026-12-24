@@ -160,7 +160,7 @@ fn handle(scene: &Scene, ix: u32, what: What, cursor: Cursor) -> Option<Handle> 
         (round(p.x * scale), round(p.y * scale))
     };
     let (top, bottom) = (on_screen(y), on_screen(y + caret.height));
-    let (x, y) = ((top.0 + bottom.0) / 2, (top.1 + bottom.1) / 2);
+    let (x, y) = (top.0.midpoint(bottom.0), top.1.midpoint(bottom.1));
     let clip = found.clip;
     let visible = clip.left <= x && x <= clip.right && clip.top <= y && y <= clip.bottom;
     visible.then_some(Handle {

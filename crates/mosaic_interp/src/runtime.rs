@@ -172,14 +172,22 @@ impl Default for Options {
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: 1 << 20,
-            look: Look { dark: false, reduced_motion: false, rtl: false },
+            look: Look {
+                dark: false,
+                reduced_motion: false,
+                rtl: false,
+            },
         }
     }
 }
 
 impl fmt::Debug for Options {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Options {{ step_limit: {:?}, look: {:?} }}", self.step_limit, self.look)
+        write!(
+            f,
+            "Options {{ step_limit: {:?}, look: {:?} }}",
+            self.step_limit, self.look
+        )
     }
 }
 
@@ -352,7 +360,9 @@ impl Runtime {
         self.enter();
         let chunk = self.compiled(func)?;
         if chunk.is_async {
-            return self.start_task(chunk, None, &[], args, None).map(Value::Task);
+            return self
+                .start_task(chunk, None, &[], args, None)
+                .map(Value::Task);
         }
         self.call_chunk(chunk, None, &[], args, &mut Outside::Nothing)
     }
@@ -374,7 +384,12 @@ impl Runtime {
     }
 
     /// Calls a function in a foreign library.
-    pub(crate) fn foreign(&mut self, library: mosaic_ir::ExternId, function: u32, arguments: &[Value]) -> Result<Value, Trap> {
+    pub(crate) fn foreign(
+        &mut self,
+        library: mosaic_ir::ExternId,
+        function: u32,
+        arguments: &[Value],
+    ) -> Result<Value, Trap> {
         let function = crate::foreign::Name::new(&self.program, library, function);
         self.platform.foreign(&function, arguments)
     }
@@ -384,7 +399,10 @@ impl Runtime {
             return Ok(chunk.clone());
         }
         let program = self.program.clone();
-        let source = crate::compile::Source { program: &program, facts: &self.facts };
+        let source = crate::compile::Source {
+            program: &program,
+            facts: &self.facts,
+        };
         let chunk = Rc::new(crate::compile::mount(source, func)?);
         self.mounts.insert(func, chunk.clone());
         Ok(chunk)
@@ -397,7 +415,10 @@ impl Drop for Runtime {
         for top in self.tops() {
             top.dissolve();
         }
-        for scope in std::mem::take(&mut self.removed).iter().filter_map(Weak::upgrade) {
+        for scope in std::mem::take(&mut self.removed)
+            .iter()
+            .filter_map(Weak::upgrade)
+        {
             scope.dissolve();
         }
         self.root.dissolve();
@@ -406,6 +427,11 @@ impl Drop for Runtime {
 
 impl fmt::Debug for Runtime {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "a program with {} windows, stopped: {:?}", self.windows().count(), self.stopped)
+        write!(
+            f,
+            "a program with {} windows, stopped: {:?}",
+            self.windows().count(),
+            self.stopped
+        )
     }
 }

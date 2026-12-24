@@ -140,7 +140,7 @@ pub(super) fn fact(scene: &Scene, ix: u32) -> Fact {
     let (mut read_only, mut selectable) = (false, false);
     scene.each_value(ix, Group::Meaning, |prop, value| {
         let number = || match value {
-            Value::F32(v) => *v,
+            Value::F32(v) if v.is_finite() => *v,
             _ => 0.0,
         };
         match prop {

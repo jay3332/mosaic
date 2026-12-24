@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{
-    Arm, Const, Conversion, EnumId, Expr, ExprKind, FuncId, Pattern, RefinedId, ServiceId,
+    Arm, CellId, Const, Conversion, EnumId, Expr, ExprKind, FuncId, Pattern, RefinedId, ServiceId,
     StructId, TraitId, Ty, TyId, TypeTable,
 };
 use mosaic_syntax::ast::{self, Ident};
@@ -12,7 +12,7 @@ use mosaic_syntax::ast::{self, Ident};
 use super::names::Prefix;
 use super::{Body, Passing, Want};
 use crate::checker::{Mention, ServiceMember};
-use crate::decl::{Def, MemberKind, Needed, OtherId, Sig};
+use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
 use crate::syms::sym;
@@ -63,6 +63,8 @@ pub(super) enum Target<'a> {
     Event(u32, Rc<Sig>),
     /// A function of a service.
     Service(ServiceId, u32),
+    /// `x.reload` of an `async computed`.
+    Reload(CellId),
     /// Something of components, views or tests.
     Other(OtherId),
     NotAValue(Def),
@@ -97,18 +99,38 @@ impl<'a> Body<'_, 'a> {
                 };
             }
             Some(Prefix::Type(of)) => return self.type_member(of, name),
-            Some(Prefix::Need(i)) => {
-                let Needed::Service(id) = self.needs[i].what else {
-                    return Target::Error;
+            Some(Prefix::Service(id)) => return self.service_member(id, name),
+            Some(Prefix::Group(group)) => return self.token(group, name),
+            Some(Prefix::Window) => {
+                let fact = match name.name.as_str() {
+                    "width" => "window.width",
+                    "height" => "window.height",
+                    _ => {
+                        self.report(Diagnostic::error(
+                            "type.unknown_member",
+                            name.span,
+                            format!("`window` has `width` and `height`, and no `{}`", name.name),
+                        ));
+                        return Target::Error;
+                    }
                 };
-                return self.service_member(id, name);
+                let whole = object.span.to(name.span);
+                return Target::Value(self.fact(fact, whole));
             }
+            Some(Prefix::Other(id)) => return self.component_member(id, name),
             Some(Prefix::Instance) => {
-                let instance = self.instance.clone();
-                let member = instance.and_then(|i| i.members.get(&name.name).cloned());
-                return match member {
+                return match self.instance_name(name.name) {
                     Some(member) => self.instance_member(&member, name.span),
                     None => {
+                        let fact = match name.name.as_str() {
+                            "width" => Some("self.width"),
+                            "height" => Some("self.height"),
+                            _ => None,
+                        };
+                        if let Some(fact) = fact.filter(|_| self.has_facts()) {
+                            let whole = object.span.to(name.span);
+                            return Target::Value(self.fact(fact, whole));
+                        }
                         self.unknown_of_instance(name);
                         Target::Error
                     }
@@ -122,15 +144,19 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn unknown_of_instance(&mut self, name: Ident) {
-        let Some(instance) = self.instance.clone() else {
+        let Some(comp) = self.comp() else {
             return;
         };
+        let instance = &self.c.comps[comp];
         let mut diagnostic = Diagnostic::error(
             "type.unknown_member",
             name.span,
             format!("`{}` has no member `{}`", instance.name, name.name),
         );
         let mut names: Vec<&str> = instance.members.keys().map(|n| n.as_str()).collect();
+        if self.has_facts() {
+            names.extend(["width", "height"]);
+        }
         names.sort_unstable();
         if let Some(better) = similar(name.name.as_str(), names) {
             diagnostic = diagnostic.fix(
@@ -144,6 +170,11 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn service_member(&mut self, id: ServiceId, name: Ident) -> Target<'a> {
+        if self.role == Some(crate::comps::CodeRole::Default) {
+            self.not_in_default(self.c.program.services[id].name, "the service", name.span);
+            return Target::Error;
+        }
+        self.uses_service(id);
         let service = &self.c.services[id];
         match service.members.get(&name.name).copied() {
             Some(ServiceMember::Method(method)) => {
@@ -158,8 +189,13 @@ impl<'a> Body<'_, 'a> {
                     self.c.index.refer(name.span, *def);
                 }
                 self.effect(EffectKind::Read(name.name), name.span);
-                let ty = self.c.program.services[id].cells[cell as usize].1;
-                Target::Value(Expr::new(ExprKind::ServiceCell(id, cell), ty, name.span))
+                let ty = self.c.service_cell_type(id, cell);
+                // An instance follows the cells of a service like its own.
+                let kind = match self.comp() {
+                    Some(comp) => ExprKind::Cell(self.c.service_cell(comp, id, cell)),
+                    None => ExprKind::ServiceCell(id, cell),
+                };
+                Target::Value(Expr::new(kind, ty, name.span))
             }
             None => {
                 let mut names: Vec<&str> = service.members.keys().map(|n| n.as_str()).collect();
@@ -186,6 +222,11 @@ impl<'a> Body<'_, 'a> {
 
     /// A member of a value.
     fn value_member(&mut self, value: Expr, object: &'a ast::Expr, name: Ident) -> Target<'a> {
+        if let ExprKind::Cell(cell) = value.kind
+            && let Some(target) = self.load_member(cell, name)
+        {
+            return target;
+        }
         if value.ty == TypeTable::ERROR || name.name == Symbol::EMPTY {
             return Target::Error;
         }
@@ -694,6 +735,8 @@ impl<'a> Body<'_, 'a> {
                 passing,
                 span,
             ),
+            Target::Event(number, sig) => self.event_value(number, &sig, span),
+            Target::Reload(cell) => self.reload_value(cell, span),
             Target::Case(id, case, known) => self.case_value(id, case, known, want, span),
             Target::Type(of) => {
                 let shown = self.shorten(span);
@@ -732,7 +775,7 @@ impl<'a> Body<'_, 'a> {
                 );
                 self.error(span)
             }
-            Target::With(..) | Target::From(_) | Target::Clamp(_) | Target::Event(..) => {
+            Target::With(..) | Target::From(_) | Target::Clamp(_) => {
                 let shown = self.shorten(span);
                 self.report(
                     Diagnostic::error(

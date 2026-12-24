@@ -49,6 +49,8 @@ export const limitField = el => {
 /** Makes a multi-line field as high as its text, where `field-sizing` doesn't exist. */
 export const growField = el => {
   if (CSS.supports('field-sizing', 'content')) return;
+  const { paddingTop, paddingBottom } = getComputedStyle(el);
   el.style.height = 'auto';
-  el.style.height = el.scrollHeight + 'px';
+  // Its height is that of the content, without the padding.
+  el.style.height = el.scrollHeight - parseFloat(paddingTop) - parseFloat(paddingBottom) + 'px';
 };

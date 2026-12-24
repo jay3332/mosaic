@@ -3,7 +3,9 @@ import * as m from 'mosaic';
 import { dice, same, test } from './check.js';
 import { frames, listen, page, until } from './page.js';
 
-const { mark, turn } = m;
+const { mark } = m;
+/** A turn, and what the next frame shows after it. */
+const turn = f => { m.turn(f), m.playNow() };
 const near = (a, b, by, note) => { if (!(Math.abs(a - b) <= by)) throw Error(`${note || ''}: ${a}, not ${b}`) };
 const slow = { _ease: 'linear', _ms: 1000, _wait: 0 }, fade = { _look: { opacity: 0 }, _motion: slow }, folding = { ...fade, _collapse: true };
 const seek = ms => document.getAnimations().forEach(a => { a.pause(), a.currentTime = ms }), finish = () => document.getAnimations().forEach(a => a.finish());
@@ -16,7 +18,8 @@ const column = (use, style = '', start = ['a', 'b', 'c']) => {
     const r = m.spot(o, undefined, o._n, (b, v) => { const n = b._n = document.createElement('p'); n.style.cssText = 'height:20px;flex:none', n.textContent = v, use(n, v), b._u = () => {} }, 0, v => v);
     m.eachKeyed(r, items, 0), o._u = d => m.eachKeyed(r, items, d);
   }), top = v => { const n = Array.from(stage.querySelectorAll('p')).findLast(n => n.textContent === v); return n && n.getBoundingClientRect().top - stage.getBoundingClientRect().top };
-  return { stage, set: v => turn(() => { items = v, mark(o, 1) }), top, of: v => Array.from(stage.querySelectorAll('p')).filter(n => n.textContent === v) };
+  const change = v => { items = v, mark(o, 1) };
+  return { stage, set: Object.assign(v => turn(() => change(v)), { items: change }), top, of: v => Array.from(stage.querySelectorAll('p')).filter(n => n.textContent === v) };
 };
 
 test('what is there from the start does not enter, what is added does', () => {
@@ -202,10 +205,12 @@ test('random changes at two levels while transitions run: the right views are th
     for (let step = 0; step < 12; step++) {
       if (chance(.3)) await frames(1);
       if (chance(.2)) finish(), await frames(1);
-      turn(() => { if (chance(.7)) outer = random(['a', 'b', 'c', 'd']); change(), open = chance(.5), mark(o, 1) });
+      // Some turns follow each other within a frame.
+      const shown = chance(.7);
+      (shown ? turn : m.turn)(() => { if (chance(.7)) outer = random(['a', 'b', 'c', 'd']); change(), open = chance(.5), mark(o, 1) });
       same(there(section), [...outer, 'u'], `seed ${seed}, step ${step}`);
       for (const n of section.children) if (!n._leaves && n.id) same([there(n.firstChild), there(n).slice(1)], [inner[n.id].map(w => n.id + w), open ? [n.id + 'if'] : []], `seed ${seed}, step ${step}, ${n.id}`);
-      same([m.leavers.size, m.places.size], [0, 0]);
+      if (shown) same([m.looked.size, m.seen.size, m.entering.size, m.leaving.length], [0, 0, 0, 0]);
     }
     for (let i = 0; i < 3; i++) finish(), await frames(1);
     same([section.querySelectorAll('[inert]').length, places.filter(r => r._path >= 0 && r._leaving?.size).length, section.children.length], [0, 0, outer.length + 1], `seed ${seed}`);
@@ -230,10 +235,10 @@ test('enter: not when the view around it is just as new', async () => {
       n._enter = fade, (x._u = d => m.choose(s, b ? 0 : 1, d))(-1);
     }], 2);
     o._u = d => m.choose(r, a ? 0 : 1, d);
-  }), playing = () => document.getAnimations().filter(a => !a.finished.done).map(a => a.effect.target.localName), set = (x, y) => turn(() => { a = x, b = y, mark(o, 3) });
+  }), playing = () => document.getAnimations().filter(a => !a.finished.done).map(a => a.effect.target.localName), together = (x, y) => m.turn(() => { a = x, b = y, mark(o, 3) }), set = (x, y) => { together(x, y), m.playNow() };
   await frames(), set(true, true), same(playing(), ['section']), set(false, false);
   // Both in one frame, though in two turns.
-  await frames(), set(true, false), set(true, true), same(playing(), ['section']), set(true, false), await frames(), set(true, true), same(playing(), ['section', 'p']), finish();
+  await frames(), together(true, false), set(true, true), same(playing(), ['section']), set(true, false), await frames(), set(true, true), same(playing(), ['section', 'p']), finish();
 });
 test('enter: not on the first screen, also what `mount` adds to it', async () => {
   document.querySelector('#stage')?.remove();
@@ -293,6 +298,36 @@ test('enter and exit: many at once lay out the page a few times, not once for ea
     set(list), near(await input('layouts') - before, 4, 4, 'layouts');
   }
   finish();
+});
+test('many turns in one frame count as one change, from what was there in the last frame', async () => {
+  const { stage, set, top, of } = column(n => { n._enter = n._exit = fade, n._motion = slow }, '', ['a', 'b', 'c', 'd']), once = v => m.turn(() => set.items(v));
+  const before = await input('layouts');
+  // x is never seen, d comes back, and the others end up where the last turn puts them.
+  for (const list of [['d', 'a', 'b', 'c'], ['x', 'a', 'b', 'c'], ['b'], ['c', 'b', 'a', 'd'], ['c', 'b', 'd']]) once(list);
+  near(await input('layouts') - before, 3, 3, 'layouts'), m.playNow(), seek(0);
+  same([top('b'), of('x').length, of('a').length, of('a')[0].inert, stage.querySelectorAll('p').length], [30, 0, 1, true, 4]);
+  // It is another view in the place of the one that was there, which nobody can tell.
+  same(+getComputedStyle(of('d')[0]).opacity, 1), finish(), await frames(), same([...stage.querySelectorAll('p')].map(p => p.textContent), ['c', 'b', 'd']);
+});
+test('what changes while a frame is made is right in that frame', async () => {
+  const { set, of } = column(n => { n._enter = n._exit = fade, n._motion = slow });
+  const seen = await new Promise(done => requestAnimationFrame(() => {
+    const { port1, port2 } = new MessageChannel;
+    // This comes after the frame was painted.
+    port1.onmessage = () => done([of('x')[0], of('b')[0], of('c')[0]].map(n => n.getAnimations().length)), port2.postMessage(0);
+    m.turn(() => set.items(['c', 'a', 'x']));
+  }));
+  same(seen, [1, 1, 1]), finish();
+});
+test('nothing moves where nobody can see it, but what is above and changes its size does', async () => {
+  const names = Array.from({ length: 400 }, (_, i) => 'r' + i), { set, of, top } = column(n => { n._enter = n._exit = fade, n._motion = slow }, '', names);
+  const moving = () => new Set(document.getAnimations().map(a => a.effect.target.textContent));
+  set(names.slice(1)), near(moving().size, 2 * innerHeight / 30, 3), same([moving().has('r1'), moving().has('r300')], [true, false]), finish(), await frames();
+  set(names.filter(v => v !== 'r300' && v !== 'r0')), same([of('r300').length, moving().size], [0, 0]);
+  // From far away to where it is seen.
+  set(['r350', ...names.slice(1, 300)]), same([moving().has('r350'), moving().has('r1')], [true, true]), seek(0), same(top('r350') > 9000, true), finish();
+  const all = column(n => { n._enter = n._exit = folding }, '', names), scroll = window.scrollY;
+  document.querySelector('#stage').style.marginTop = '-6000px', all.set(names.filter(v => v !== 'r3' && v !== 'r390')), same([all.of('r3').length, all.of('r390').length], [1, 0]), finish();
 });
 test('less motion: all but the opacity is at its end at once', async () => {
   await input('media', { reducedMotion: 'reduce' });
@@ -355,7 +390,7 @@ test('shared: a view moves between places with the same name', () => {
     m.choose(r, 0, 0), o._u = d => m.choose(r, where, d);
   }), box = () => { const r = stage.querySelector('i').getBoundingClientRect(); return [r.x, r.width] };
   turn(() => { where = 1, mark(o, 1) }), same(document.getAnimations().length, 1), seek(0), same(box(), [0, 50]), seek(500), same(box(), [100, 75]), finish(), same(box(), [200, 100]);
-  turn(() => { mark(o, 1) }), same([document.getAnimations().length, m.shared._live.size, m.shared._was.size], [0, 1, 0]);
+  turn(() => { mark(o, 1) }), same([document.getAnimations().length, m.shared._live.size, m.shared._was], [0, 1, undefined]);
 });
 /** Two places, and in each a photo or none, with a name. */
 const photos = (names, more) => {

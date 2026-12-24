@@ -16,8 +16,8 @@ pub(super) fn try_file(o: &Options) -> Result<bool, String> {
     let path = o.words.get(1).ok_or("which file?")?;
     let source = std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
     let mut found: Vec<_> = syntax::accepts(&source).err().into_iter().collect();
-    let main = Some(o.words.get(2).cloned().unwrap_or_else(|| "main".to_string()));
-    let job = Job { source, app: "App".to_string(), main, script: Vec::new() };
+    let mut job = Job::of_file(source);
+    job.main = o.words.get(2).cloned().or(job.main);
     match Checker::default().accepts(&[&job.source]).remove(0) {
         Ok(accepted) => {
             let plain = Interpreter::run_program(&accepted.program, accepted.file, &job);
@@ -33,6 +33,24 @@ pub(super) fn try_file(o: &Options) -> Result<bool, String> {
         println!("{}\n{}", finding.kind, finding.detail);
     }
     Ok(found.is_empty())
+}
+
+/// Looks at all programs of the corpus or another folder, and says which are right: `corpus [folder]`.
+#[cfg(feature = "interp")]
+pub(super) fn corpus(o: &Options) -> Result<bool, String> {
+    use crate::compare::corpus;
+
+    let folder = o.words.get(1).map_or_else(corpus::folder, std::path::PathBuf::from);
+    let mut is_right = true;
+    for (path, entry) in corpus::programs(&folder)? {
+        let found = entry.findings();
+        is_right &= found.is_empty();
+        println!("{}: {}", path.display(), if found.is_empty() { "right" } else { "wrong" });
+        for finding in found {
+            println!("  {}", format!("{}\n{}", finding.kind, finding.detail).trim_end().replace('\n', "\n  "));
+        }
+    }
+    Ok(is_right)
 }
 
 /// Makes a file smaller as long as a command ends with 0 for it: `reduce <file> <command> [arguments]`. The command gets the

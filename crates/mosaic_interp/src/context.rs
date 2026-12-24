@@ -136,7 +136,10 @@ impl Cx<'_> {
     /// The canvas of the `paint` that runs.
     pub fn canvas<R>(&mut self, f: impl FnOnce(&mut Canvas<'_>) -> R) -> Result<R, Trap> {
         let Outside::Canvas(canvas) = &mut self.outside else {
-            return Err(Trap::new(Code::Unsupported, "a canvas can be used only while its `paint` runs"));
+            return Err(Trap::new(
+                Code::Unsupported,
+                "a canvas can be used only while its `paint` runs",
+            ));
         };
         let (mut f, mut result) = (Some(f), None);
         canvas.with(&mut |canvas| result = f.take().map(|f| f(canvas)));
@@ -144,9 +147,15 @@ impl Cx<'_> {
     }
 
     /// The children of the `arrange` that runs, and the host that measuring them needs.
-    pub fn children<R>(&mut self, f: impl FnOnce(&mut ArrangeCx<'_>, &mut dyn Host) -> R) -> Result<R, Trap> {
+    pub fn children<R>(
+        &mut self,
+        f: impl FnOnce(&mut ArrangeCx<'_>, &mut dyn Host) -> R,
+    ) -> Result<R, Trap> {
         let Outside::Children(children) = &mut self.outside else {
-            return Err(Trap::new(Code::Unsupported, "a child can be used only while its `arrange` runs"));
+            return Err(Trap::new(
+                Code::Unsupported,
+                "a child can be used only while its `arrange` runs",
+            ));
         };
         let runtime = &mut *self.runtime;
         let (mut f, mut result) = (Some(f), None);
@@ -165,7 +174,11 @@ impl Cx<'_> {
     /// Does something with the window of a test as a person would, and then lets the program run until it is idle.
     ///
     /// `act` gets the time of the clock of the window in ms, for the input that it makes.
-    pub fn act(&mut self, window: u32, act: &mut dyn FnMut(&mut Scene, &mut dyn Host, f64)) -> Result<(), Trap> {
+    pub fn act(
+        &mut self,
+        window: u32,
+        act: &mut dyn FnMut(&mut Scene, &mut dyn Host, f64),
+    ) -> Result<(), Trap> {
         self.runtime.act(window, act)
     }
 

@@ -8,25 +8,32 @@ use mosaic_syntax::{Parsed, format_parsed, lex, parse};
 use super::Finding;
 use crate::grammar::{Grammar, Kind, Token, tokens};
 
-/// The tree without positions. The formatter may give the names of an import another order.
+/// The tree without positions. The formatter puts imports first, and may give them and their names another order.
 fn shape(parsed: &Parsed) -> String {
-    let tree = Tree::from(&parsed.module).to_string();
-    let in_order = |line: &str| match line.split_once("(names ") {
-        Some((before, names)) if before.contains("(import ") => {
-            let mut depth = 0;
-            let mut names: Vec<&str> = names
-                .split(|c: char| {
-                    depth += i32::from(c == '(') - i32::from(c == ')');
-                    c == ' ' && depth == 0
-                })
-                .map(|name| name.trim_end_matches("))"))
-                .collect();
-            names.sort_unstable();
-            format!("{before}(names {}", names.join(" "))
-        }
-        _ => line.to_string(),
-    };
-    tree.lines().map(in_order).collect::<Vec<_>>().join("\n")
+    let mut tree = Tree::from(&parsed.module);
+    tree.children.sort_by_cached_key(|item| {
+        let is_import = item.label.starts_with("import");
+        (!is_import, if is_import { sorted_names(&item.to_string()) } else { String::new() })
+    });
+    tree.to_string().lines().map(sorted_names).collect::<Vec<_>>().join("\n")
+}
+
+/// A line of a tree. The names of an import are in alphabetical order.
+fn sorted_names(line: &str) -> String {
+    let Some((before, names)) = line.split_once("(names ") else { return line.to_string() };
+    if !before.contains("(import ") {
+        return line.to_string();
+    }
+    let mut depth = 0;
+    let mut names: Vec<&str> = names
+        .split(|c: char| {
+            depth += i32::from(c == '(') - i32::from(c == ')');
+            c == ' ' && depth == 0
+        })
+        .map(|name| name.trim_end_matches("))"))
+        .collect();
+    names.sort_unstable();
+    format!("{before}(names {}", names.join(" "))
 }
 
 /// A program that is right has no syntax errors, and stays the same program when it is formatted, once and twice.
@@ -63,9 +70,9 @@ fn formats(source: &str, parsed: &Parsed) -> Result<(), Finding> {
 
 /// What the parser may reject although the productions match, because a rule in words says so.
 /// `import a.B` names a module like a type, so it is wrong anyway.
-const BY_WORDS: [&str; 7] = [
+const BY_WORDS: [&str; 8] = [
     "syntax.modifier", "syntax.missing_body", "syntax.duplicate", "syntax.reserved", "syntax.too_deep", "syntax.number",
-    "syntax.import",
+    "syntax.import", "syntax.mode",
 ];
 
 /// The parser and the productions of the specification agree on a text: whether it is a program, and its tokens.
@@ -91,7 +98,7 @@ pub fn agrees(grammar: &Grammar, text: &str) -> Result<(), Finding> {
         return Ok(());
     }
     if let Ok(own) = tokens(text) {
-        let all = lex(FileId::default(), text).tokens;
+        let all = one_by_one(lex(FileId::default(), text).tokens);
         let same = |a: &Token, b: &mosaic_syntax::token::Token| {
             // Whether the end is on a line of its own is a matter of taste.
             (a.newline == b.newline_before || a.kind == Kind::End)
@@ -104,6 +111,22 @@ pub fn agrees(grammar: &Grammar, text: &str) -> Result<(), Finding> {
         }
     }
     formats(text, &parsed).map_err(|f| Finding { detail: format!("{}\nin\n{text}", f.detail), ..f })
+}
+
+/// Their tokens with `>=` as two, as the specification has them.
+fn one_by_one(tokens: Vec<mosaic_syntax::token::Token>) -> Vec<mosaic_syntax::token::Token> {
+    let mut all = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        if token.kind != TokenKind::Ge {
+            all.push(token);
+            continue;
+        }
+        let (mut first, mut second) = (token, token);
+        (first.span.end, second.span.start) = (token.span.start + 1, token.span.start + 1);
+        second.newline_before = false;
+        all.extend([first, second]);
+    }
+    all
 }
 
 fn is_kind(own: Kind, theirs: TokenKind) -> bool {

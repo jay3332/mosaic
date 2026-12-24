@@ -240,7 +240,9 @@ impl Scene {
         if opacity != 1.0 {
             let _ = write!(out, " opacity {}", (opacity * 100.0).round() / 100.0);
         }
-        if let Some((at, size, inside)) = self.scroll_state(self.nodes.id(ix)) {
+        if let Some((at, size, inside)) = self.scroll_state(self.nodes.id(ix))
+            && self.geometry().is_shown(ix, When::Now)
+        {
             dump_scroll(out, at, inside, size);
         }
         if let Some(lazy) = node.lazy() {

@@ -1,0 +1,11 @@
+// Chapter 5, T-Neg: `-` works for every number type. For an unsigned one, everything but 0 is out of range.
+
+func f(a: uint8) -> uint8 = -a
+
+func main() {
+  print("${f(0)}")
+  print("${f(1)}")
+}
+
+// prints "0"
+// stops with int.overflow

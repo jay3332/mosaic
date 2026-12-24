@@ -47,6 +47,7 @@ mod stroke;
 mod svg;
 #[cfg(test)]
 mod test_util;
+mod wide;
 
 pub use canvas::{Canvas, Renderer};
 pub use color::Color;

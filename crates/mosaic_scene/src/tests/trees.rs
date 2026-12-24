@@ -1,9 +1,14 @@
 //! Trees of unusual shapes, and what happens to ids.
 
-use mosaic_abi::{EventId, NodeKind, PropId};
+use std::rc::Rc;
+
+use mosaic_abi::{EventId, NodeKind, PropId, Repeat};
 
 use super::{Spec, World, block, column, row, text, view};
-use crate::{NodeId, Point, StyleDef, Value};
+use crate::{
+    Button, Input, Key, Modifiers, Motion, NamedKey, NodeId, Point, PointerAction, PointerKind,
+    StyleDef, Transition, Value,
+};
 
 const RED: u32 = 0xff00_00ff;
 
@@ -236,4 +241,175 @@ fn huge_sizes() {
     }
     world.resize(1e4, 1e2, 1.0);
     world.check();
+}
+
+/// Every part of the scene once, in a tree with this many views. Prints how long each takes.
+fn use_everything(world: &mut World, nodes: &[NodeId], name: &str) {
+    let mut before = std::time::Instant::now();
+    let mut done = |what: &str| {
+        let now = std::time::Instant::now();
+        println!("{name}: {what} {:?}", now - before);
+        before = now;
+    };
+    let last = nodes[nodes.len() - 1];
+    world.check();
+    done("first frame");
+    for named in [NamedKey::Tab, NamedKey::Tab, NamedKey::Down, NamedKey::Enter] {
+        let key = Key {
+            named,
+            ..Key::default()
+        };
+        let time = world.now;
+        world.input(Input::Key { time, key });
+    }
+    world.check();
+    done("keys");
+    world.scene.focus(Some(last), true);
+    world.check();
+    done("focus");
+    for (action, y) in [
+        (PointerAction::Down, 5.0),
+        (PointerAction::Move, 9.0),
+        (PointerAction::Up, 9.0),
+    ] {
+        world.input(Input::Pointer {
+            time: world.now,
+            action,
+            position: Point::new(5.0, y),
+            kind: PointerKind::Mouse,
+            id: 0,
+            button: Button::Primary,
+            pressure: 0.5,
+            modifiers: Modifiers::default(),
+        });
+        world.check();
+    }
+    done("press");
+    world.input(Input::Wheel {
+        time: world.now,
+        position: Point::new(5.0, 5.0),
+        delta: Point::new(0.0, 100.0),
+        precise: false,
+        modifiers: Modifiers::default(),
+    });
+    world.check();
+    done("wheel");
+    world.scene.access_update();
+    done("first access tree");
+    world.scene.focus(Some(nodes[0]), false);
+    world.check();
+    assert!(world.scene.access_update().is_some());
+    done("access update");
+    world.scene.focus(None, false);
+    for text in ["a", "c"] {
+        let command = Key {
+            named: NamedKey::Character,
+            text: text.into(),
+            command: true,
+            ..Key::default()
+        };
+        world.scene.select(last, 0, 1);
+        let time = world.now;
+        world.input(Input::Key { time, key: command });
+        world.check();
+    }
+    done("select and copy");
+    world.scene.set_theme(vec![Value::Color(0x1234_56ff)], true);
+    world.check();
+    done("theme");
+    world.scene.set_rtl(true);
+    world.check();
+    done("rtl");
+    world.scene.fonts_changed();
+    world.check();
+    done("fonts");
+    world.resize(210.0, 100.0, 2.0);
+    world.check();
+    done("window");
+    world.scene.set_reduced_motion(true);
+    world.scene.set_reduced_motion(false);
+    world.check();
+    done("motion");
+    let _ = world.scene.dump(world.scene.root());
+    done("dump");
+    // From the end, which is where what comes after changes places least.
+    let some: Vec<NodeId> = nodes.iter().rev().step_by(2).copied().take(5000).collect();
+    let parent = world.scene.parent(some[0]).expect("a parent");
+    for &node in &some {
+        world.scene.insert(parent, node, Some(last));
+    }
+    world.check();
+    done("moves");
+    world.scene.remove(nodes[1]);
+    world.check();
+    world.now += 1000.0;
+    world.check();
+    done("one goes");
+    world.scene.remove(world.child(world.scene.root(), 0));
+    world.check();
+    world.now += 1000.0;
+    world.check();
+    done("all go");
+    assert_eq!(world.scene.nodes.alive().count(), 1);
+}
+
+/// A button with everything that costs something.
+fn busy(n: usize) -> Spec {
+    let way = Value::Transition(Rc::new(Transition {
+        opacity: 0.0,
+        offset_x: 0.0,
+        offset_y: 4.0,
+        scale: 1.0,
+        rotate: 0.0,
+        collapse: n % 2 == 0,
+        motion: Motion::Curve {
+            duration: 100.0,
+            points: [0.0, 0.0, 1.0, 1.0],
+            delay: 0.0,
+        },
+        delay: 0.0,
+        repeats: Repeat::Once,
+        with_parent: true,
+    }));
+    column()
+        .token(PropId::Color, 0)
+        .p(PropId::Enter, way.clone())
+        .p(PropId::Exit, way)
+        .p(PropId::Animate, Value::Motion(Rc::new(Motion::Curve {
+            duration: 100.0,
+            points: [0.0, 0.0, 1.0, 1.0],
+            delay: 0.0,
+        })))
+        .on(EventId::Click)
+        .on(EventId::Hover)
+        .on(EventId::Focus)
+}
+
+#[test]
+fn everything_in_a_deep_tree() {
+    let mut world = World::new(200.0, 100.0);
+    world.allowed = 255;
+    let nodes = nest(&mut world, 10_000, |n| match n {
+        9_999 => text("the end").on(EventId::Click),
+        _ if n % 100 == 0 => busy(n),
+        _ => column().on(EventId::PointerDown),
+    });
+    use_everything(&mut world, &nodes, "deep");
+}
+
+#[test]
+fn everything_in_a_wide_tree() {
+    let mut world = World::new(200.0, 100.0);
+    world.allowed = 255;
+    let scroll = world.add(view(NodeKind::Scroll).size(200.0, 100.0));
+    let list = world.add_to(scroll, column().with([block(10.0, 10.0, RED)]));
+    let nodes: Vec<NodeId> = (0..20_000)
+        .map(|n| match n % 4 {
+            0 => world.add_to(list, busy(n).size(20.0, 10.0)),
+            1 => world.add_to(list, block(20.0, 10.0, RED).on(EventId::Click)),
+            2 => world.add_to(list, text("word").p(PropId::Selectable, Value::Bool(true))),
+            _ => world.add_to(list, block(20.0, 10.0, RED).p(PropId::Focusable, Value::Bool(true))),
+        })
+        .collect();
+    use_everything(&mut world, &nodes, "wide");
 }

@@ -33,7 +33,10 @@ impl Runtime {
         }
         if self.is_in_turn {
             // Nothing in the runtime does this.
-            self.stop(Trap::new(Code::Unsupported, "a turn began inside of another one"));
+            self.stop(Trap::new(
+                Code::Unsupported,
+                "a turn began inside of another one",
+            ));
             return;
         }
         self.begin_turn();
@@ -44,12 +47,18 @@ impl Runtime {
     pub(super) fn begin_turn(&mut self) {
         self.is_in_turn = true;
         // Any window can depend on any service.
-        self.windows.iter_mut().for_each(|window| window.is_stale = true);
+        self.windows
+            .iter_mut()
+            .for_each(|window| window.is_stale = true);
         self.now.begin_code();
     }
 
     /// Runs code of the turn that has begun.
-    pub(super) fn do_in_turn(&mut self, cause: &str, code: impl FnOnce(&mut Self) -> Result<(), Trap>) {
+    pub(super) fn do_in_turn(
+        &mut self,
+        cause: &str,
+        code: impl FnOnce(&mut Self) -> Result<(), Trap>,
+    ) {
         if self.stopped.is_some() {
             return;
         }
@@ -83,7 +92,10 @@ impl Runtime {
     /// Something happens in this round of the turn, if it still may.
     pub(super) fn work(&mut self) -> Result<(), Trap> {
         if self.rounds_left == 0 {
-            return Err(Trap::new(Code::TurnEndless, "what the program does in this turn leads to more of the same, without an end"));
+            return Err(Trap::new(
+                Code::TurnEndless,
+                "what the program does in this turn leads to more of the same, without an end",
+            ));
         }
         self.has_worked = true;
         Ok(())
@@ -104,7 +116,10 @@ impl Runtime {
                 return Ok(());
             }
         }
-        Err(Trap::new(Code::Unsupported, "a turn doesn't end, though nothing is left to do"))
+        Err(Trap::new(
+            Code::Unsupported,
+            "a turn doesn't end, though nothing is left to do",
+        ))
     }
 
     fn round(&mut self) -> Result<(), Trap> {
@@ -126,7 +141,11 @@ impl Runtime {
 
     /// The instances that aren't in others: services of the program, then what windows show.
     pub(super) fn tops(&self) -> Vec<Rc<Scope>> {
-        self.services.iter().chain(self.windows.iter().filter_map(|window| window.top.as_ref())).cloned().collect()
+        self.services
+            .iter()
+            .chain(self.windows.iter().filter_map(|window| window.top.as_ref()))
+            .cloned()
+            .collect()
     }
 
     /// Goes to every instance with a flag, in the order of the tree.
@@ -138,7 +157,13 @@ impl Runtime {
         Ok(started)
     }
 
-    fn sweep_in(&mut self, scope: &Rc<Scope>, own: Flags, inside: Flags, look: Look) -> Result<bool, Trap> {
+    fn sweep_in(
+        &mut self,
+        scope: &Rc<Scope>,
+        own: Flags,
+        inside: Flags,
+        look: Look,
+    ) -> Result<bool, Trap> {
         let flags = scope.flags.get();
         if scope.gone.get() || !flags.has(own.and(inside)) {
             return Ok(false);
@@ -156,7 +181,9 @@ impl Runtime {
     }
 
     pub(super) fn has_fresh(&self) -> bool {
-        self.tops().iter().any(|top| top.flags.get().has(Flags::FRESH.and(Flags::FRESH_IN)))
+        self.tops()
+            .iter()
+            .any(|top| top.flags.get().has(Flags::FRESH.and(Flags::FRESH_IN)))
     }
 
     /// Runs what the last frame has shown for the first time: `mount`s and `appear` handlers, in the order of the tree. False if there is
@@ -167,7 +194,9 @@ impl Runtime {
         }
         self.turn("the first frame of a view", |rt| {
             let mut fresh = Vec::new();
-            rt.tops().iter().for_each(|top| super::frames::find_fresh(top, &mut fresh));
+            rt.tops()
+                .iter()
+                .for_each(|top| super::frames::find_fresh(top, &mut fresh));
             fresh.into_iter().try_for_each(|new| rt.greet(&new))
         });
         true

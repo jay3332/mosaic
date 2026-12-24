@@ -16,7 +16,7 @@ pub fn case(case: &Case) -> String {
 pub fn script(program: &Program, app: usize, script: &[Action]) -> String {
     let app = program.name(program.parts[app].name);
     let mut out = String::from("test \"script\" {\n");
-    let has_clock = script.iter().any(|a| matches!(a, Action::Advance(_)));
+    let has_clock = script.iter().any(|a| matches!(a, Action::Advance(_)) || matches!(a, Action::Raw(text) if text.contains("clock.")));
     let has_view = script.iter().any(|a| !matches!(a, Action::Advance(_)));
     if has_clock {
         out.push_str("  let clock = TestClock()\n");
@@ -32,7 +32,7 @@ pub fn script(program: &Program, app: usize, script: &[Action]) -> String {
                 writeln!(out, "  view.find(.text_field, {}).type({})", string_literal(label), string_literal(text))
             }
             Action::Advance(time) => writeln!(out, "  clock.advance({time}ms)"),
-            Action::Resize(width, height) => writeln!(out, "  view.resize({width}, {height})"),
+            Action::Resize(width, height) => writeln!(out, "  view.resize({width}px, {height}px)"),
             Action::Text => writeln!(out, "  print(\"text: ${{view.text.words().join(\" \")}}\")"),
             Action::Spoken => writeln!(out, "  print(\"spoken: ${{view.spoken.join(\" | \")}}\")"),
             Action::Press(key) => writeln!(out, "  view.press(.{key})"),

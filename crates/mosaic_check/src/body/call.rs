@@ -18,11 +18,22 @@ use crate::syms::sym;
 impl<'a> Body<'_, 'a> {
     /// `f(a, b: c)`
     pub(super) fn call(&mut self, e: &'a ast::Expr, call: &'a ast::Call, want: Want) -> Expr {
+        let (target, given) = self.call_head(call, e.span, want);
+        self.call_target(target, given, want)
+    }
+
+    /// What a call calls, and with what.
+    pub(super) fn call_head(
+        &mut self,
+        call: &'a ast::Call,
+        span: Span,
+        want: Want,
+    ) -> (Target<'a>, Given<'a>) {
         let callee = &call.callee;
         let given = Given {
             type_args: &call.type_args,
             args: call.args.as_deref().unwrap_or(&[]),
-            span: e.span,
+            span,
             name: name_span(callee),
             children: call.children.as_ref(),
             parens: call.args_span,
@@ -46,10 +57,10 @@ impl<'a> Body<'_, 'a> {
                 Target::Value(value)
             }
         };
-        self.call_target(target, given, want)
+        (target, given)
     }
 
-    fn call_target(&mut self, target: Target<'a>, given: Given<'a>, want: Want) -> Expr {
+    pub(super) fn call_target(&mut self, target: Target<'a>, given: Given<'a>, want: Want) -> Expr {
         match target {
             Target::Error => {
                 self.quietly(given);
@@ -149,6 +160,16 @@ impl<'a> Body<'_, 'a> {
                 self.maybe_task(expr, is_async, given)
             }
             Target::Other(id) => self.call_other(id, given),
+            Target::Reload(cell) => {
+                self.no_arguments(given);
+                self.reload(cell, given.span)
+            }
+            Target::NotAValue(crate::decl::Def::Service(id)) if self.c.services[id].made.is_some() => {
+                match self.c.services[id].made.clone() {
+                    Some(sig) => self.make_service(&sig, given),
+                    None => self.error(given.span),
+                }
+            }
             Target::NotAValue(def) => {
                 self.quietly(given);
                 self.not_callable(def, given);
@@ -177,15 +198,20 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn call_other(&mut self, id: OtherId, given: Given<'a>) -> Expr {
-        self.quietly(given);
-        let value = self.later(given.span);
         if self.c.others[id].is_view() {
-            return Expr {
-                ty: TypeTable::ERROR,
-                ..value
+            return self.view_value(given.span, |b, out| b.use_component(id, given, out));
+        }
+        if let ast::ItemKind::Service(_) = self.c.others[id].item.kind {
+            return match self.c.view_sig(id) {
+                Some(sig) => self.make_service(&sig, given),
+                None => {
+                    self.quietly(given);
+                    self.error(given.span)
+                }
             };
         }
-        value
+        self.quietly(given);
+        self.later(given.span)
     }
 
     /// Notes that a function is called.

@@ -1,0 +1,753 @@
+//! What components and everything else that a view can call look like from outside.
+
+use std::rc::Rc;
+
+use mosaic_abi::NodeKind;
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{
+    Block, BlockId, Cell, CellId, CellKind, CompId, CompKind, Event, Prop, TyId, TypeTable,
+};
+use mosaic_syntax::ast::{self, Ident, ItemKind, MemberKind};
+
+use super::{
+    CellInfo, CellState, Change, Consumed, EventSig, InstanceKind, InstanceName, Sort, ViewSig,
+    ViewTarget, Written, no_code,
+};
+use crate::checker::Checker;
+use crate::decl::{
+    Def, FuncInfo, ModuleId, Needed, OtherId, Owner, ParamSig, Sig, TypeParams,
+};
+use crate::hash::Map;
+use crate::index::{DefinitionId, DefinitionKind, Meaning};
+use crate::members::Env;
+use crate::syms::sym;
+use crate::types::TypeScope;
+
+/// The members that were declared so far, with where.
+type Members = Map<Symbol, (InstanceName, Span)>;
+
+impl<'a> Checker<'a> {
+    /// Resolves what everything with instances declares.
+    pub fn component_signatures(&mut self) {
+        for id in (0..self.others.len()).map(|i| OtherId(i as u32)) {
+            let (module, def) = (self.others[id].module, self.others[id].def);
+            let sig = match &self.others[id].item.kind {
+                ItemKind::Component(ast) if ast.is_intrinsic => {
+                    self.intrinsic_component(id, ast, module, def)
+                }
+                ItemKind::Component(ast) => self.component_signature(id, ast, module, def),
+                ItemKind::Layout(ast) | ItemKind::Draw(ast) => {
+                    self.primitive_signature(id, ast, module, def)
+                }
+                ItemKind::Platform(ast) => self.platform_signature(id, ast, module, def),
+                _ => continue,
+            };
+            self.views.insert(id, Rc::new(sig));
+        }
+        self.service_implementations();
+    }
+
+    /// Type parameters with their bounds, for the inside of a component.
+    fn component_generics(
+        &mut self,
+        generics: &'a [ast::Generic],
+        module: ModuleId,
+    ) -> (Env, TypeParams) {
+        let (mut params, names) = self.generics(generics, &TypeScope::module(module));
+        let scope = self.declared_scope(module, &names);
+        self.bounds(generics, &mut params, &scope);
+        let env = Env {
+            module,
+            generics: params.into(),
+            this_trait: None,
+        };
+        (env, names)
+    }
+
+    /// The type of a property or of a parameter of an event.
+    fn declared_type(&mut self, param: &'a ast::Param, scope: &TypeScope, what: &str) -> TyId {
+        let Some(written) = &param.ty else {
+            return TypeTable::ERROR;
+        };
+        let ty = self.written(written, scope);
+        if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
+            self.no_value(written.span, ty, what);
+            return TypeTable::ERROR;
+        }
+        ty
+    }
+
+    fn event_sig(
+        &mut self,
+        name: Ident,
+        params: &'a [ast::Param],
+        scope: &TypeScope,
+    ) -> Rc<Sig> {
+        let mut sigs: Vec<ParamSig> = Vec::with_capacity(params.len());
+        for (i, param) in params.iter().enumerate() {
+            let ty = self.declared_type(param, scope, "a parameter");
+            if let Some(first) = params[..i].iter().find(|p| p.name.name == param.name.name) {
+                self.report(
+                    Diagnostic::error(
+                        "function.duplicate_parameter",
+                        param.name.span,
+                        format!(
+                            "there are two parameters with the name `{}`",
+                            param.name.name
+                        ),
+                    )
+                    .label(first.name.span, "the first one is here"),
+                );
+            }
+            sigs.push(ParamSig {
+                name: param.name.name,
+                ty,
+                has_default: false,
+                span: param.name.span,
+            });
+        }
+        Rc::new(Sig {
+            name: name.name,
+            generics: Vec::new(),
+            params: sigs,
+            this: None,
+            ret: TypeTable::VOID,
+            is_async: false,
+        })
+    }
+
+    fn define_member(
+        &mut self,
+        name: Ident,
+        docs: Option<&str>,
+        parent: DefinitionId,
+        ty: TyId,
+    ) -> DefinitionId {
+        let def = self.define_once(name, DefinitionKind::Cell, docs, parent);
+        self.index.definitions[def].meaning = Meaning::Type(ty);
+        def
+    }
+
+    /// The definition of a member. Those of a service have one already, however many implementations take them over.
+    fn define_once(
+        &mut self,
+        name: Ident,
+        kind: DefinitionKind,
+        docs: Option<&str>,
+        parent: DefinitionId,
+    ) -> DefinitionId {
+        if let Some(def) = self.service_defs.get(&name.span) {
+            return *def;
+        }
+        self.index
+            .define(name.name, kind, name.span, docs, Some(parent))
+    }
+
+    /// One of the components that every target implements.
+    fn intrinsic_component(
+        &mut self,
+        id: OtherId,
+        ast: &'a ast::Component,
+        module: ModuleId,
+        def: DefinitionId,
+    ) -> ViewSig {
+        if !self.modules[module].is_std {
+            self.modifier_place(ast.name.span, "intrinsic", "the standard library");
+        }
+        let scope = TypeScope::module(module);
+        let target = match NodeKind::from_name(ast.name.name.as_str()) {
+            Some(kind) => ViewTarget::Node(kind),
+            None => ViewTarget::Every,
+        };
+        if target == ViewTarget::Every {
+            self.lang.every_view = Some(id);
+        }
+        let mut params = Vec::new();
+        let mut prop_defs = Vec::new();
+        let mut events = Vec::new();
+        for member in &ast.members {
+            let docs = member.docs.as_deref();
+            match &member.kind {
+                MemberKind::Property(param) => {
+                    let ty = self.declared_type(param, &scope, "a property");
+                    prop_defs.push(self.define_member(param.name, docs, def, ty));
+                    params.push(ParamSig {
+                        name: param.name.name,
+                        ty,
+                        has_default: param.default.is_some() || ty == TypeTable::VIEW,
+                        span: param.name.span,
+                    });
+                }
+                MemberKind::Event {
+                    name,
+                    optional,
+                    params,
+                } => {
+                    let sig = self.event_sig(*name, params, &scope);
+                    let def = self.define_member(*name, docs, def, TypeTable::VOID);
+                    self.index.definitions[def].meaning = Meaning::None;
+                    events.push(EventSig {
+                        sig,
+                        optional: *optional || target == ViewTarget::Every,
+                        def,
+                    });
+                }
+                _ => {}
+            }
+        }
+        ViewSig {
+            sig: view_sig(ast.name.name, Vec::new(), params),
+            prop_defs,
+            cells: Vec::new(),
+            events,
+            def,
+            what: "a component",
+            target,
+        }
+    }
+
+    fn component_signature(
+        &mut self,
+        id: OtherId,
+        ast: &'a ast::Component,
+        module: ModuleId,
+        def: DefinitionId,
+    ) -> ViewSig {
+        let from = self.obligations.len();
+        let (mut env, names) = self.component_generics(&ast.generics, module);
+        let comp = self.new_comp(
+            ast.name,
+            module,
+            Sort::Component,
+            CompKind::View,
+            env.clone(),
+            names,
+        );
+        self.program.comps[comp].exported = self.is_exported(module, ast.name.name, Def::Other(id));
+        self.program.comps[comp].blocks.push(Block {
+            parent: None,
+            params: Vec::new(),
+            lets: Vec::new(),
+            views: Vec::new(),
+        });
+        self.comps[comp].def = Some(def);
+        let written = ast.members.iter().map(|member| Written {
+            member,
+            module,
+            quiet: false,
+        });
+        self.comps[comp].written = written.collect();
+        let sig = self.declare_members(comp, def);
+        // A type parameter that is the key of a map is hashable without saying so.
+        let mut generics = env.generics.to_vec();
+        self.settle(from, &mut generics);
+        env.generics = generics.clone().into();
+        self.program.comps[comp].generics = generics.clone();
+        self.comps[comp].env = env;
+        ViewSig {
+            sig: view_sig(ast.name.name, generics, sig.params),
+            prop_defs: sig.prop_defs,
+            cells: sig.cells,
+            events: sig.events,
+            def,
+            what: "a component",
+            target: ViewTarget::Comp(comp),
+        }
+    }
+
+    /// Whether an item of a module can be used outside of its package.
+    fn is_exported(&self, module: ModuleId, name: Symbol, def: Def) -> bool {
+        let entry = self.modules[module].names.get(&name);
+        entry.is_some_and(|e| e.exported && e.def == def)
+    }
+
+    /// Makes cells, events and functions of the members, and the names by which code finds them.
+    pub(super) fn declare_members(&mut self, comp: CompId, parent: DefinitionId) -> Declared {
+        let mut members = Members::default();
+        let mut declared = Declared::default();
+        let written = self.comps[comp].written.clone();
+        for of in &written {
+            let reported = self.diagnostics.len();
+            self.declare_member(comp, *of, parent, &mut members, &mut declared);
+            if of.quiet {
+                self.diagnostics.truncate(reported);
+            }
+        }
+        let names = members.into_iter().map(|(name, (what, _))| (name, what));
+        self.comps[comp].members = Rc::new(names.collect());
+        declared
+    }
+
+    fn declare_member(
+        &mut self,
+        comp: CompId,
+        of: Written<'a>,
+        parent: DefinitionId,
+        members: &mut Members,
+        declared: &mut Declared,
+    ) {
+        let scope = self.declared_scope(of.module, &self.comps[comp].names.clone());
+        let docs = of.member.docs.as_deref();
+        let (name, what) = match &of.member.kind {
+            MemberKind::Property(param) => {
+                let ty = self.declared_type(param, &scope, "a property");
+                let def = self.define_member(param.name, docs, parent, ty);
+                let cell = self.member_cell(
+                    comp,
+                    param.name,
+                    ty,
+                    CellKind::Prop,
+                    param.default.as_ref(),
+                    of,
+                    def,
+                );
+                let default = param.default.as_ref().map(|d| no_code(d.span));
+                self.program.comps[comp].props.push(Prop { cell, default });
+                declared.prop_defs.push(def);
+                declared.cells.push(cell);
+                declared.params.push(ParamSig {
+                    name: param.name.name,
+                    ty,
+                    has_default: param.default.is_some() || ty == TypeTable::VIEW,
+                    span: param.name.span,
+                });
+                let kind = InstanceKind::Cell(cell, Change::Property);
+                (param.name, InstanceName { def, kind })
+            }
+            MemberKind::Event {
+                name,
+                optional,
+                params,
+            } => {
+                let sig = self.event_sig(*name, params, &scope);
+                let def = self.define_member(*name, docs, parent, TypeTable::VOID);
+                self.index.definitions[def].meaning = Meaning::None;
+                let events = &mut self.program.comps[comp].events;
+                events.push(Event {
+                    name: name.name,
+                    params: sig.params.iter().map(|p| (p.name, p.ty)).collect(),
+                    optional: *optional,
+                    span: name.span,
+                });
+                let number = events.len() as u32 - 1;
+                declared.events.push(EventSig {
+                    sig: sig.clone(),
+                    optional: *optional,
+                    def,
+                });
+                let kind = InstanceKind::Event(number, sig);
+                (*name, InstanceName { def, kind })
+            }
+            MemberKind::State(decl) => {
+                let kind = CellKind::State(no_code(decl.value.span));
+                self.declare_value(comp, decl, kind, Change::Assigned, of, parent, &scope)
+            }
+            MemberKind::Computed { is_async, decl } => {
+                let kind = match is_async {
+                    true => CellKind::Async {
+                        call: no_code(decl.value.span),
+                        fallible: false,
+                    },
+                    false => CellKind::Computed(no_code(decl.value.span)),
+                };
+                self.declare_value(comp, decl, kind, Change::Derived, of, parent, &scope)
+            }
+            MemberKind::Func(ast) => {
+                let docs = docs.or(ast.docs.as_deref());
+                let def = self.define_once(ast.name, DefinitionKind::Func, docs, parent);
+                let info = FuncInfo::written(ast, of.module, Owner::Component(comp), def, false);
+                let full = format!("{}.{}", self.comps[comp].name, ast.name.name);
+                let func = self.new_func(Symbol::new(&full), ast.name.span, info);
+                if !self.service_defs.contains_key(&ast.name.span) {
+                    self.index.definitions[def].meaning = Meaning::Func(func);
+                }
+                let outer = self.comps[comp].env.generics.clone();
+                self.function(func, &scope, &outer, None);
+                self.funcs[func].quiet = of.quiet;
+                self.program.funcs[func].owner = Some((comp, BlockId(0)));
+                self.program.comps[comp].funcs.push((ast.name.name, func));
+                for need in self.funcs[func].needs.clone().unwrap_or_default() {
+                    self.also_consume(comp, need.name, need.what);
+                }
+                let kind = InstanceKind::Func(func);
+                (ast.name, InstanceName { def, kind })
+            }
+            MemberKind::Consume(names) => {
+                for need in self.needs(names, of.module) {
+                    self.consume(comp, need.name, need.what, members);
+                }
+                return;
+            }
+            MemberKind::Watch { needs, .. } | MemberKind::Mount { needs, .. } => {
+                for need in self.needs(needs, of.module) {
+                    self.also_consume(comp, need.name, need.what);
+                }
+                return;
+            }
+            MemberKind::Semantics(_) | MemberKind::Spec(_) | MemberKind::View(_) => return,
+        };
+        self.add_member(comp, name, what, members);
+    }
+
+    /// Gives a member its name.
+    fn add_member(
+        &mut self,
+        comp: CompId,
+        name: Ident,
+        what: InstanceName,
+        members: &mut Members,
+    ) {
+        if name.name == Symbol::EMPTY {
+            return;
+        }
+        if name.name == sym().self_ || name.name == sym().underscore {
+            self.check_reserved(name);
+            return;
+        }
+        if let Some((_, first)) = members.get(&name.name) {
+            let word = self.comp_word(comp);
+            self.report(
+                Diagnostic::error(
+                    "component.duplicate_member",
+                    name.span,
+                    format!("this {word} already has a member `{}`", name.name),
+                )
+                .label(*first, "the first one is here"),
+            );
+            return;
+        }
+        members.insert(name.name, (what, name.span));
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn declare_value(
+        &mut self,
+        comp: CompId,
+        decl: &'a ast::Const,
+        kind: CellKind,
+        change: Change,
+        of: Written<'a>,
+        parent: DefinitionId,
+        scope: &TypeScope,
+    ) -> (Ident, InstanceName) {
+        let ty = match &decl.ty {
+            Some(written) => {
+                let ty = self.written(written, scope);
+                if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
+                    self.no_value(written.span, ty, "a value of a component");
+                    TypeTable::ERROR
+                } else {
+                    ty
+                }
+            }
+            None => TypeTable::ERROR,
+        };
+        let docs = of.member.docs.as_deref();
+        let def = self.define_member(decl.name, docs, parent, ty);
+        let cell = self.member_cell(comp, decl.name, ty, kind, Some(&decl.value), of, def);
+        self.comps[comp].cells[cell].typed = decl.ty.is_some();
+        let kind = InstanceKind::Cell(cell, change);
+        (decl.name, InstanceName { def, kind })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn member_cell(
+        &mut self,
+        comp: CompId,
+        name: Ident,
+        ty: TyId,
+        kind: CellKind,
+        value: Option<&'a ast::Expr>,
+        of: Written<'a>,
+        def: DefinitionId,
+    ) -> CellId {
+        let cell = Cell {
+            name: name.name,
+            ty,
+            kind,
+            block: None,
+            span: name.span,
+        };
+        let info = CellInfo {
+            state: match value {
+                Some(_) => CellState::New,
+                None => CellState::Done,
+            },
+            value,
+            typed: true,
+            module: of.module,
+            quiet: of.quiet,
+            def: Some(def),
+        };
+        self.new_cell(comp, cell, info)
+    }
+
+    /// `consume store`
+    fn consume(&mut self, comp: CompId, name: Ident, what: Needed, members: &mut Members) {
+        if let Some((_, first)) = members.get(&name.name) {
+            let word = self.comp_word(comp);
+            self.report(
+                Diagnostic::error(
+                    "component.duplicate_member",
+                    name.span,
+                    format!("this {word} already has a member `{}`", name.name),
+                )
+                .label(*first, "the first one is here"),
+            );
+            return;
+        }
+        let same = self.comps[comp].consumed.iter().find(|c| {
+            c.name.name == name.name && c.name.span != Span::default() && c.is_everywhere
+        });
+        if let Some(first) = same.map(|c| c.name.span) {
+            self.report(
+                Diagnostic::error(
+                    "component.duplicate_member",
+                    name.span,
+                    format!("`{}` is consumed twice", name.name),
+                )
+                .label(first, "the first time here"),
+            );
+            return;
+        }
+        let cell = self.context_cell(comp, name, what);
+        self.comps[comp].consumed.push(Consumed {
+            name,
+            what,
+            used: what == Needed::Error,
+            cell,
+            is_everywhere: true,
+        });
+        if let Needed::Service(service) = what {
+            let consumes = &mut self.program.comps[comp].consumes;
+            if !consumes.contains(&service) {
+                consumes.push(service);
+            }
+        }
+    }
+
+    /// A function, `watch` or `mount` of a component needs something, so the component has it too, but only under the name
+    /// that it has there.
+    fn also_consume(&mut self, comp: CompId, name: Ident, what: Needed) {
+        if what == Needed::Error || self.comps[comp].consumed.iter().any(|c| c.what == what) {
+            return;
+        }
+        let cell = self.context_cell(comp, name, what);
+        self.comps[comp].consumed.push(Consumed {
+            name,
+            what,
+            used: true,
+            cell,
+            is_everywhere: false,
+        });
+        if let Needed::Service(service) = what {
+            self.program.comps[comp].consumes.push(service);
+        }
+    }
+
+    fn context_cell(&mut self, comp: CompId, name: Ident, what: Needed) -> Option<CellId> {
+        let Needed::Context(context) = what else {
+            return None;
+        };
+        if let Some(same) = self.comps[comp].consumed.iter().find(|c| c.what == what) {
+            return same.cell;
+        }
+        let cell = Cell {
+            name: name.name,
+            ty: self.program.contexts[context].ty,
+            kind: CellKind::Context(context),
+            block: None,
+            span: name.span,
+        };
+        let module = self.comps[comp].module;
+        Some(self.new_cell(comp, cell, CellInfo::done(module)))
+    }
+
+    // Layouts, drawings and platform views
+
+    fn primitive_signature(
+        &mut self,
+        id: OtherId,
+        ast: &'a ast::Primitive,
+        module: ModuleId,
+        def: DefinitionId,
+    ) -> ViewSig {
+        let is_layout = matches!(self.others[id].item.kind, ItemKind::Layout(_));
+        let (word, node, wanted) = match is_layout {
+            true => ("a layout", NodeKind::Custom, "arrange"),
+            false => ("a drawing", NodeKind::Canvas, "paint"),
+        };
+        let scope = TypeScope::module(module);
+        let names = TypeParams::from([]);
+        // Its function is known after the others, which it can call.
+        let nowhere = mosaic_ir::FuncId(u32::MAX);
+        let kind = match is_layout {
+            true => CompKind::Layout(nowhere),
+            false => CompKind::Draw(nowhere),
+        };
+        let env = Env::module(module);
+        let comp = self.new_comp(ast.name, module, Sort::Primitive, kind, env, names);
+        self.comps[comp].def = Some(def);
+        self.program.comps[comp].exported = self.is_exported(module, ast.name.name, Def::Other(id));
+        let mut members = Members::default();
+        let mut declared = Declared::default();
+        for param in &ast.params {
+            let ty = self.declared_type(param, &scope, "a parameter");
+            let cell_def = self.define_member(param.name, None, def, ty);
+            let cell = Cell {
+                name: param.name.name,
+                ty,
+                kind: CellKind::Prop,
+                block: None,
+                span: param.name.span,
+            };
+            let info = CellInfo {
+                state: match param.default {
+                    Some(_) => CellState::New,
+                    None => CellState::Done,
+                },
+                value: param.default.as_ref(),
+                def: Some(cell_def),
+                ..CellInfo::done(module)
+            };
+            let cell = self.new_cell(comp, cell, info);
+            let default = param.default.as_ref().map(|d| no_code(d.span));
+            self.program.comps[comp].props.push(Prop { cell, default });
+            declared.prop_defs.push(cell_def);
+            declared.cells.push(cell);
+            declared.params.push(ParamSig {
+                name: param.name.name,
+                ty,
+                has_default: param.default.is_some(),
+                span: param.name.span,
+            });
+            let kind = InstanceKind::Cell(cell, Change::Property);
+            let what = InstanceName {
+                def: cell_def,
+                kind,
+            };
+            self.add_member(comp, param.name, what, &mut members);
+        }
+        let mut main = None;
+        for ast in &ast.funcs {
+            let of = self.index.define(
+                ast.name.name,
+                DefinitionKind::Func,
+                ast.name.span,
+                ast.docs.as_deref(),
+                Some(def),
+            );
+            let info = FuncInfo::written(ast, module, Owner::Component(comp), of, false);
+            let full = format!("{}.{}", self.comps[comp].name, ast.name.name);
+            let func = self.new_func(Symbol::new(&full), ast.name.span, info);
+            self.index.definitions[of].meaning = Meaning::Func(func);
+            self.function(func, &scope, &[], None);
+            self.program.funcs[func].owner = Some((comp, BlockId(0)));
+            self.program.comps[comp].funcs.push((ast.name.name, func));
+            if ast.name.name == wanted {
+                main = Some(func);
+            }
+            let kind = InstanceKind::Func(func);
+            self.add_member(comp, ast.name, InstanceName { def: of, kind }, &mut members);
+        }
+        if let Some(main) = main {
+            self.program.comps[comp].kind = match is_layout {
+                true => CompKind::Layout(main),
+                false => CompKind::Draw(main),
+            };
+            self.comps[comp].used.insert(Symbol::new(wanted));
+        }
+        let names = members.into_iter().map(|(name, (what, _))| (name, what));
+        self.comps[comp].members = Rc::new(names.collect());
+        ViewSig {
+            sig: view_sig(ast.name.name, Vec::new(), declared.params),
+            prop_defs: declared.prop_defs,
+            cells: declared.cells,
+            events: Vec::new(),
+            def,
+            what: word,
+            target: ViewTarget::Canvas(comp, node),
+        }
+    }
+
+    fn platform_signature(
+        &mut self,
+        id: OtherId,
+        ast: &'a ast::Platform,
+        module: ModuleId,
+        def: DefinitionId,
+    ) -> ViewSig {
+        let impls = ast.impls.iter();
+        let impls = impls.map(|(target, path)| (target.name, path.value.clone()));
+        let kind = CompKind::Platform(impls.collect());
+        let env = Env::module(module);
+        let names = TypeParams::from([]);
+        let comp = self.new_comp(ast.name, module, Sort::Primitive, kind, env, names);
+        self.comps[comp].def = Some(def);
+        self.program.comps[comp].exported = self.is_exported(module, ast.name.name, Def::Other(id));
+        let written = ast.members.iter().map(|member| Written {
+            member,
+            module,
+            quiet: false,
+        });
+        self.comps[comp].written = written.collect();
+        let declared = self.declare_members(comp, def);
+        ViewSig {
+            sig: view_sig(ast.name.name, Vec::new(), declared.params),
+            prop_defs: declared.prop_defs,
+            cells: declared.cells,
+            events: declared.events,
+            def,
+            what: "a platform view",
+            target: ViewTarget::Canvas(comp, NodeKind::Platform),
+        }
+    }
+
+    /// Says that a member that is only read inside of a component is never used.
+    pub(super) fn unused_member(&mut self, comp: CompId, name: Ident, what: &str) {
+        let of = self.comps[comp].name;
+        let member = self.comps[comp]
+            .written
+            .iter()
+            .find(|w| w.member.span.file == name.span.file && {
+                let span = w.member.span;
+                span.start <= name.span.start && name.span.end <= span.end
+            });
+        let Some(member) = member else {
+            return;
+        };
+        let line = self.whole_line(member.member.span);
+        self.report(
+            Diagnostic::warning(
+                "name.unused",
+                name.span,
+                format!("nothing in `{of}` uses the {what} `{}`", name.name),
+            )
+            .fix(FixStatus::Likely, "remove it", line, ""),
+        );
+    }
+}
+
+/// What [`Checker::declare_members`] finds for callers.
+#[derive(Default)]
+pub(super) struct Declared {
+    pub params: Vec<ParamSig>,
+    pub prop_defs: Vec<DefinitionId>,
+    pub cells: Vec<CellId>,
+    pub events: Vec<EventSig>,
+}
+
+pub(super) fn view_sig(
+    name: Symbol,
+    generics: Vec<mosaic_ir::GenericParam>,
+    params: Vec<ParamSig>,
+) -> Rc<Sig> {
+    Rc::new(Sig {
+        name,
+        generics,
+        params,
+        this: None,
+        ret: TypeTable::VIEW,
+        is_async: false,
+    })
+}

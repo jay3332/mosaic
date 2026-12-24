@@ -48,7 +48,8 @@ pub(super) fn focused(scene: &mut Scene, ix: u32, on: bool) {
         scene.edit.restart = true;
     } else {
         if scene.edit.active != Some(ix) {
-            return;
+            // In a window without the keyboard, what is selected can be seen as long as the field has the focus.
+            return scene.mark_paint(ix, Flags::REPAINT);
         }
         change::settle(scene, ix);
         scene.edit.active = None;

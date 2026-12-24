@@ -14,6 +14,10 @@ pub(super) struct Assigned {
     pub is_self: bool,
     /// There is an `await`.
     pub waits: bool,
+    /// There is a `spawn`.
+    pub spawns: bool,
+    /// There is a `return` with a value.
+    pub returns: bool,
     /// Names of what is called.
     pub calls: Vec<Symbol>,
 }
@@ -42,6 +46,7 @@ impl Assigned {
             StmtKind::Expr(e) | StmtKind::Defer(e) | StmtKind::Expect(e) => self.expr(e, m),
             StmtKind::Return(value) => {
                 if let Some(value) = value {
+                    self.returns = true;
                     self.expr(value, m);
                 }
             }
@@ -124,10 +129,13 @@ impl Assigned {
             | ExprKind::Unary(_, a)
             | ExprKind::Is(a, _)
             | ExprKind::Try(a)
-            | ExprKind::Spawn(a)
             | ExprKind::Member { object: a, .. } => self.expr(a, m),
             ExprKind::Await(a) => {
                 self.waits = true;
+                self.expr(a, m);
+            }
+            ExprKind::Spawn(a) => {
+                self.spawns = true;
                 self.expr(a, m);
             }
             ExprKind::Binary(_, a, b) | ExprKind::Index(a, b) => {

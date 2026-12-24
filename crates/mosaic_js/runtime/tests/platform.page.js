@@ -175,11 +175,18 @@ test('http: cancelling aborts', async () => {
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   turn(() => start(o, function* () { yield* m.send(request('slow')) }())), m.kill(o), globalThis.fetch = real, same(taken(), ['aborted']);
 });
-test('storage', () => {
+test('storage', async () => {
   m.setKept('k', 'v'), same([m.getKept('k'), m.getKept('nothing')], ['v', undefined]), m.removeKept('k'), same(m.getKept('k'), undefined);
+  // Many changes are written once, soon or when the page is left.
+  let writes = [];
+  const set = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (...a) { writes.push(a.join('=')), set.apply(this, a) };
+  m.setKept('k', '1'), m.setKept('j', '1'), m.setKept('k', '2'), same(writes, []), await pause(20), same([writes, localStorage.getItem('k'), m.kept.size], [['k=2', 'j=1'], '2', 0]);
+  m.setKept('k', '3'), dispatchEvent(new Event('pagehide')), same(localStorage.getItem('k'), '3'), m.removeKept('k'), same(localStorage.getItem('k'), '3'), await pause(20), same([localStorage.getItem('k'), writes.length], [null, 3]);
+  Storage.prototype.setItem = set, m.removeKept('j');
   const real = Storage.prototype.setItem;
   Storage.prototype.setItem = () => { throw Error('full') };
-  m.setKept('k', 'w'), Storage.prototype.setItem = real, same(m.getKept('k'), 'w'), m.removeKept('k'), same(m.getKept('k'), undefined);
+  m.setKept('k', 'w'), await pause(20), Storage.prototype.setItem = real, same([m.getKept('k'), localStorage.getItem('k')], ['w', null]), m.removeKept('k'), same(m.getKept('k'), undefined), await pause(20), same(m.kept.size, 0);
 });
 test('files', async () => {
   same(await result(() => m.readText('nothing.txt')), { _tag: 1, _0: { _tag: 0 } });

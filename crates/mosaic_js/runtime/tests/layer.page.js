@@ -25,12 +25,12 @@ test('layers go where mosaic_layout puts them', () => {
 });
 
 /** A page with a button that a layer is attached to. `open()` shows it. */
-const withLayer = (inside, at = {}, tag = 'div popover=manual') => {
+const withLayer = (inside, at = {}, tag = 'div popover=manual', dress) => {
   let o, r, open = false, el;
   const stage = page('<div style="width:400px"><button id=before>before</button><div id=host style="width:100px;height:30px"><i>host</i><!></div><button id=after>after</button></div>', (p, find) => {
     o = p;
     r = m.spot(o, find('#host').lastChild, undefined, [b => {
-      el = b._n = m.template(`<${tag} class=L style="background:#eee">${inside}</${tag.split(' ')[0]}>`)();
+      el = b._n = m.template(`<${tag} class=L style="background:#eee">${inside}</${tag.split(' ')[0]}>`)(), dress?.(el);
       m.openLayer(b, el, { _anchor: 7, _gap: 4, _modal: false, _dismiss: () => { log.push('dismiss'), open = false, mark(o, 1) }, ...at });
     }]);
     find('#host')._click = say('host clicked');
@@ -44,7 +44,7 @@ test('a layer is above everything, next to what it is attached to, and follows i
   open(true);
   const host = stage.querySelector('#host').getBoundingClientRect(), r = el().getBoundingClientRect();
   same([r.x, r.y, el().matches(':popover-open')], [host.x, host.bottom + 4, true]);
-  stage.style.paddingTop = '50px', turn(() => {}), same(el().getBoundingClientRect().y, r.y + 50);
+  stage.style.paddingTop = '50px', turn(() => {}), await frames(), same(el().getBoundingClientRect().y, r.y + 50);
   open(false), same([stage.querySelector('.L'), m.layers.length], [null, 0]);
 });
 test('dismiss: Escape, a press outside, and not one inside or on what it is attached to', async () => {
@@ -140,9 +140,9 @@ test('nothing is measured when all layers are gone', async () => {
 });
 test('a modal layer that fades out does not block the page, is seen, and can come back', async () => {
   listen();
-  const { stage, open, el } = withLayer('<button id=in>ok</button>', { _anchor: 0, _modal: true }, 'dialog');
-  const fade = { _look: { opacity: 0 }, _motion: { _ease: 'linear', _ms: 300, _wait: 0 } }, before = stage.querySelector('#before');
-  before._click = say('before'), before.focus(), open(true), el()._exit = fade, el()._enter = fade;
+  const fade = { _look: { opacity: 0 }, _motion: { _ease: 'linear', _ms: 300, _wait: 0 } };
+  const { stage, open, el } = withLayer('<button id=in>ok</button>', { _anchor: 0, _modal: true }, 'dialog', el => { el._exit = el._enter = fade }), before = stage.querySelector('#before');
+  before._click = say('before'), before.focus(), open(true), await frames();
   const first = el();
   open(false), await frames(2), same([first.isConnected, getComputedStyle(first).display !== 'none', first.matches(':popover-open'), first.matches(':modal'), document.activeElement.id], [true, true, true, false, 'before']);
   await input('click', ...middle(before)), same(taken(), ['before']);
@@ -382,14 +382,14 @@ test('lazy lists with items of different height keep what is on the screen in it
   }
 });
 /** A lazy list where each item may have state, several views and a place in the list. */
-const listed = (items, { key = v => v.id, uses = 0, height = () => 20, style = '', body } = {}) => {
+const listed = (items, { key = v => v.id, uses = 0, height = () => 20, style = '', dress, body } = {}) => {
   let o, made = [], gone = [];
   const stage = page(`<div style="height:200px;width:200px;overflow:auto;overflow-anchor:none;${style}"><div style="display:flex;flex-direction:column;gap:4px;padding:10px 0"></div></div>`, p => {
     o = p;
     const r = m.spot(o, undefined, o._n.firstChild, body || ((b, v, i) => {
       let taps = 0;
       const n = b._n = m.template('<p style="flex:none;margin:0" tabindex=0> </p>')();
-      made.push(v.id), n.style.height = height(v) + 'px', n._click = () => { taps++, m.mark(b, 1) }, m.gone(b, () => gone.push(v.id));
+      made.push(v.id), dress?.(n), n.style.height = height(v) + 'px', n._click = () => { taps++, m.mark(b, 1) }, m.gone(b, () => gone.push(v.id));
       (b._u = (d, w, j) => { v = w, i = j, n.style.height = height(v) + 'px', n.firstChild.data = `${v.id} ${i} ${taps}` })(-1, v, i);
     }), uses, key);
     m.eachLazy(r, items, 0), o._u = d => m.eachLazy(r, items, d);
@@ -458,10 +458,18 @@ test('lazy lists: items of no view, of several, and with a layer', async () => {
   for (let i = 0; i < all; i += 150) el.scrollTop = i, await frames(1);
   await frames(2), same(Math.abs(el.scrollHeight - all) < 2, true, `${el.scrollHeight}, not ${all}`);
 });
-test('lazy lists: an exit is seen when an item goes, but not when it only gets far away', async () => {
-  const fade = { _look: { opacity: 0 }, _motion: { _ease: 'linear', _ms: 5000, _wait: 0 } }, { el, set, rows } = listed(numbered(500));
-  await frames(2), rows().forEach(p => p._exit = fade), el.scrollTop = 6000, await frames(3), same(rows().filter(p => p.inert).length, 0);
-  rows().forEach(p => p._exit = fade), set(items => items.filter(v => v.id !== 252)), same(rows().filter(p => p.inert).map(p => p.textContent), ['252 252 0']);
+test('lazy lists: items that the program adds, moves or removes do so with transitions, but not those that a scroll brings or takes', async () => {
+  const slow = { _ease: 'linear', _ms: 5000, _wait: 0 }, fade = { _look: { opacity: 0 }, _motion: slow }, { el, set, rows, top } = listed(numbered(500), { dress: n => { n._enter = n._exit = fade, n._motion = slow } });
+  const id = p => +p.textContent.split(' ')[0], playing = () => rows().filter(p => p.getAnimations().length).map(id);
+  await frames(3), same(playing(), []), el.scrollTop = 6000, await frames(4), same([rows().filter(p => p.inert).length, playing(), rows().some(p => id(p) === 260)], [0, [], true]);
+  set(items => items.filter(v => v.id !== 252)), same(rows().filter(p => p.inert).map(id), [252]), await frames(3);
+  // What is behind it, or comes near because of it, moves up or is there, and what is before it stays.
+  const moved = playing();
+  same([moved.includes(252), moved.includes(253), moved.includes(251), top(251)], [true, true, false, 10 + 251 * 24 - 6000]);
+  document.getAnimations().forEach(a => a.finish()), await frames(3), set(items => [...items.slice(0, 255), { id: 1000 }, ...items.slice(255)]), await frames(3);
+  same([playing().includes(1000), playing().includes(251), rows().find(p => id(p) === 1000).getAnimations()[0].effect.getKeyframes()[0].opacity], [true, false, '0']);
+  // A scroll in the same frame isn't a movement.
+  document.getAnimations().forEach(a => a.finish()), await frames(3), el.scrollTop += 100, await frames(3), same(playing(), []);
 });
 test('lazy lists: nothing listens when the list is gone', async () => {
   const { el } = listed(numbered(500)), real = globalThis.getComputedStyle;

@@ -35,6 +35,11 @@ test "numbers are rounded" {
   expect (2.0).sqrt() * (2.0).sqrt() > 1.99
   expect (1234567).grouped() == "1,234,567"
   expect (-7).modulo(3) == 2
+  expect (-7).modulo(-3) == 2
+  expect (1073741823).modulo(1073741825) == 1073741823
+  expect (-1).modulo(int.least) == int.greatest
+  expect (0.1).to_float32() != 0.1
+  expect (0.5).to_float32() == 0.5
   expect (3).pow(4) == 81
 }
 

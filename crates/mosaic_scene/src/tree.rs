@@ -4,7 +4,7 @@ use std::cell::RefCell;
 
 use mosaic_abi::NodeKind;
 use mosaic_layout::{
-    Children, LayoutStyle, Lines, NodeCache, Rect, Size as LayoutSize, Tree, Widths,
+    Children, LayoutStyle, Lines, NodeCache, Size as LayoutSize, Tree, Widths,
 };
 use mosaic_text::FontDb;
 
@@ -21,6 +21,8 @@ pub(crate) struct View<'a> {
     pub rtl: bool,
     /// Not there when only finished boxes are looked at.
     pub host: Option<RefCell<&'a mut dyn Host>>,
+    /// The nodes whose layouts were run.
+    pub ran: Option<&'a RefCell<Vec<u32>>>,
 }
 
 impl Tree for View<'_> {
@@ -95,6 +97,9 @@ impl Tree for View<'_> {
         let Some(mut host) = self.host.as_ref().and_then(|h| h.try_borrow_mut().ok()) else {
             return LayoutSize::default();
         };
+        if let Some(ran) = self.ran {
+            ran.borrow_mut().push(id);
+        }
         let mut arrange = Arranged {
             view: self,
             children,
@@ -124,7 +129,7 @@ impl View<'_> {
         let placed = placed.filter(|&&child| !self.nodes[child].is_layer());
         for (at, &child) in placed.enumerate() {
             let was = self.nodes[child].shown;
-            if was == Rect::default() {
+            if self.nodes[child].has(Flags::FRESH) || !self.nodes[child].was_placed() {
                 continue;
             }
             let x = match self.rtl {
@@ -159,6 +164,7 @@ impl Arranged<'_, '_, '_> {
             pictures: self.view.pictures,
             rtl: self.view.rtl,
             host: Some(RefCell::new(host)),
+            ran: self.view.ran,
         };
         f(&mut self.children.through(&view))
     }

@@ -9,7 +9,7 @@ use mosaic_text::{Cursor, Direction};
 use crate::geometry::{Located, When};
 use crate::node::{Content, Flags};
 use crate::place::to_px;
-use crate::{Ask, Key, Point, Scene, Str, System};
+use crate::{Ask, access, Key, Point, Scene, Str, System};
 
 use super::field::{self, block_of, content_box, prepare};
 use super::history::part;
@@ -223,6 +223,7 @@ fn set_selected(scene: &mut Scene, ix: u32, range: Range<usize>) {
     {
         text.selected = new;
         scene.mark_paint(ix, Flags::REPAINT);
+        access::changed(scene, ix);
     }
 }
 
@@ -233,6 +234,9 @@ fn mark(scene: &mut Scene) {
     };
     let (anchor, caret) = (marked.anchor, marked.caret);
     let selected = if anchor.node == caret.node {
+        if !super::is_text(scene, anchor.node) {
+            return clear(scene);
+        }
         vec![anchor.node]
     } else {
         let mut all = all_around(scene, anchor.node);
@@ -275,10 +279,10 @@ fn mark(scene: &mut Scene) {
     let Some(marked) = &mut scene.edit.marked else {
         return;
     };
-    let old = std::mem::replace(&mut marked.nodes, new);
-    for ix in old {
-        let still = scene.edit.marked.as_ref();
-        if still.is_some_and(|marked| !marked.nodes.contains(&ix)) {
+    let mut still = new.clone();
+    still.sort_unstable();
+    for ix in std::mem::replace(&mut marked.nodes, new) {
+        if still.binary_search(&ix).is_err() {
             set_selected(scene, ix, 0..0);
         }
     }

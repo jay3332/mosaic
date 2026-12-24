@@ -532,6 +532,11 @@ pub(crate) fn layer_stays_open(scene: &mut Scene, ix: u32, wanted: bool) -> bool
                 super::apply(scene, at);
                 super::tidy(scene, at);
             }
+            // It waited for something in it, and may have no `exit` itself.
+            if let Some(moving) = super::moving_mut(scene, ix) {
+                moving.exit = None;
+                super::tidy(scene, ix);
+            }
             false
         }
     }

@@ -193,6 +193,7 @@ impl<'a> Geometry<'a> {
         let node = &self.nodes[ix];
         match node.layer() {
             Some(layer) => self.old(ix, when).map_or(layer.open, |old| old.layer.1),
+            None if when == When::Shown => node.was_placed(),
             None => !node.cache.is_hidden(),
         }
     }

@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol, define_index};
 use mosaic_ir::{
-    ContextId, Dim, EnumId, FuncId, GenericParam, GlobalId, IntTy, OpaqueId, RefinedId, ServiceId,
+    CompId, ContextId, Dim, EnumId, FuncId, GenericParam, GlobalId, IntTy, OpaqueId, RefinedId, ServiceId,
     StructId, TraitId, Ty, TyId,
 };
 use mosaic_syntax::ast;
@@ -163,6 +163,11 @@ impl Other<'_> {
         matches!(self.item.kind, ast::ItemKind::Extern(_))
     }
 
+    /// Whether everything in it is checked, so that names which nothing uses are known.
+    pub fn is_checked(&self) -> bool {
+        self.is_view() || matches!(self.item.kind, ast::ItemKind::Service(_))
+    }
+
     /// Whether a call of it gives a `View`.
     pub fn is_view(&self) -> bool {
         use ast::ItemKind as K;
@@ -293,6 +298,8 @@ pub(crate) enum Owner {
     Extend(ExtendId),
     Trait(TraitId),
     Service(ServiceId),
+    /// Anything with instances: a component, an implementation of a service, a drawing. Handlers belong to it too.
+    Component(CompId),
     /// The condition of a refinement type.
     Condition(RefinedId),
     /// Made by the compiler: a default value, a closure.
@@ -340,13 +347,17 @@ pub(crate) struct FuncInfo<'a> {
     pub closures: Vec<FuncId>,
     /// It uses a service or context that isn't in its `needs`, which was reported.
     pub needs_wrong: bool,
-    /// What the names around it mean, for a function of a component.
-    pub instance: Option<Rc<crate::body::Instance>>,
+    /// Mistakes in it are reported elsewhere.
+    pub quiet: bool,
 }
 
 impl<'a> FuncInfo<'a> {
-    /// The contexts that callers pass along, in the order of the parameters for them, which come after the written ones.
+    /// The contexts that callers pass along, in the order of the parameters for them, which come after the written ones. A
+    /// component has the contexts that its functions need, so nobody passes them.
     pub fn contexts(&self) -> Vec<ContextId> {
+        if matches!(self.owner, Owner::Service(_) | Owner::Component(_)) {
+            return Vec::new();
+        }
         let needs = self.needs.iter().flatten();
         let mut contexts: Vec<ContextId> = needs
             .filter_map(|n| match n.what {
@@ -380,7 +391,7 @@ impl<'a> FuncInfo<'a> {
             exported,
             closures: Vec::new(),
             needs_wrong: false,
-            instance: None,
+            quiet: false,
         }
     }
 
@@ -399,7 +410,7 @@ impl<'a> FuncInfo<'a> {
             exported: false,
             closures: Vec::new(),
             needs_wrong: false,
-            instance: None,
+            quiet: false,
         }
     }
 }

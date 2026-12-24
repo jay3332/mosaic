@@ -252,7 +252,11 @@ macro_rules! accessors {
 #[cold]
 #[track_caller]
 fn wrong(value: &Value, wanted: &str) -> ! {
-    panic!("{} instead of {}", value.kind(), wanted.trim_start_matches("as_"))
+    panic!(
+        "{} instead of {}",
+        value.kind(),
+        wanted.trim_start_matches("as_")
+    )
 }
 
 accessors! {
@@ -388,7 +392,11 @@ impl fmt::Debug for Value {
             Self::Struct(parts) => tuple(f, parts.as_slice()),
             Self::Enum(case, payload) => {
                 write!(f, ".{case}")?;
-                if payload.is_empty() { Ok(()) } else { tuple(f, payload.as_slice()) }
+                if payload.is_empty() {
+                    Ok(())
+                } else {
+                    tuple(f, payload.as_slice())
+                }
             }
             Self::List(list) => f.debug_list().entries(list.iter()).finish(),
             Self::Map(map) => f.debug_map().entries(map.iter()).finish(),
@@ -434,6 +442,9 @@ mod tests {
         assert_eq!(some_some_none.into_option(), Some(some_none.clone()));
         assert_eq!(some_none.into_option(), Some(Value::None));
         assert_eq!(none.into_option(), None);
-        assert_eq!(some_some_1.into_option().unwrap().into_option(), Some(Value::Int(1)));
+        assert_eq!(
+            some_some_1.into_option().unwrap().into_option(),
+            Some(Value::Int(1))
+        );
     }
 }

@@ -51,7 +51,11 @@ impl<'p> Compiler<'p> {
             }
             _ => {
                 let s = self.number_of(e);
-                self.emit(if when { Op::If { s, to: to.0 } } else { Op::IfNot { s, to: to.0 } });
+                self.emit(if when {
+                    Op::If { s, to: to.0 }
+                } else {
+                    Op::IfNot { s, to: to.0 }
+                });
             }
         }
         self.top = mark;
@@ -59,9 +63,14 @@ impl<'p> Compiler<'p> {
     }
 
     fn jump_if_compares(&mut self, op: BinaryOp, a: &'p Expr, b: &'p Expr, when: bool, to: Label) {
-        let Repr::Number(class) = self.repr(a.ty) else { unreachable!("checked by the caller") };
+        let Repr::Number(class) = self.repr(a.ty) else {
+            unreachable!("checked by the caller")
+        };
         let to = to.0;
-        if class != Class::Float && class != Class::UInt64 && let Some(k) = Self::small(b) {
+        if class != Class::Float
+            && class != Class::UInt64
+            && let Some(k) = Self::small(b)
+        {
             let a = self.number_of(a);
             // Everything in terms of `<`, `>=`, `==` and `!=`.
             use BinaryOp as B;
@@ -119,7 +128,11 @@ impl<'p> Compiler<'p> {
                     (_, B::Lt) => Op::LtU { d, a, b },
                     _ => Op::LeU { d, a, b },
                 });
-                if when { Op::If { s: d, to } } else { Op::IfNot { s: d, to } }
+                if when {
+                    Op::If { s: d, to }
+                } else {
+                    Op::IfNot { s: d, to }
+                }
             }
             (_, op) => match if when { op } else { opposite(op) } {
                 B::Lt => Op::IfLt { a, b, to },
@@ -164,7 +177,11 @@ impl<'p> Compiler<'p> {
                 self.load_bits(b, constant::bits(low).unwrap_or_default());
                 self.jump_unless(ty, BinaryOp::Le, b, s, fail);
                 self.load_bits(b, constant::bits(high).unwrap_or_default());
-                let op = if *exclusive { BinaryOp::Lt } else { BinaryOp::Le };
+                let op = if *exclusive {
+                    BinaryOp::Lt
+                } else {
+                    BinaryOp::Le
+                };
                 self.jump_unless(ty, op, s, b, fail);
             }
             Pattern::Variant(case, parts) => {
@@ -175,14 +192,24 @@ impl<'p> Compiler<'p> {
                 let cases = &self.program.enums[*id].cases;
                 match s {
                     Register::N(a) => {
-                        self.emit(Op::IfNeK { a, k: *case as i32, to: fail.0 });
+                        self.emit(Op::IfNeK {
+                            a,
+                            k: *case as i32,
+                            to: fail.0,
+                        });
                     }
                     _ => {
                         let s = self.value(s);
                         if cases.len() > 1 {
-                            self.emit(Op::IfNotCase { s, case: *case, to: fail.0 });
+                            self.emit(Op::IfNotCase {
+                                s,
+                                case: *case,
+                                to: fail.0,
+                            });
                         }
-                        for (i, (part, (_, ty))) in parts.iter().zip(&cases[*case as usize].payload).enumerate() {
+                        for (i, (part, (_, ty))) in
+                            parts.iter().zip(&cases[*case as usize].payload).enumerate()
+                        {
                             self.part(part, s, i as u32, *ty, true, fail);
                         }
                     }
@@ -268,7 +295,13 @@ impl<'p> Compiler<'p> {
             Repr::Number(class) => class,
             _ => Class::Int,
         };
-        debug_assert!(class != Class::UInt64 || matches!(self.program.types.get(underlying(self.program, ty)), Ty::Int(IntTy::U64)));
+        debug_assert!(
+            class != Class::UInt64
+                || matches!(
+                    self.program.types.get(underlying(self.program, ty)),
+                    Ty::Int(IntTy::U64)
+                )
+        );
         self.jump_if_related(class, op, a, b, false, fail.0);
     }
 }

@@ -5,6 +5,8 @@
 #[cfg(feature = "check")]
 pub mod check;
 #[cfg(feature = "interp")]
+pub mod corpus;
+#[cfg(feature = "interp")]
 pub mod interp;
 #[cfg(feature = "check")]
 pub mod mistakes;
@@ -39,6 +41,11 @@ impl Job {
         let app = name(case.program.parts[case.app].name);
         let main = case.main.map(|func| name(case.program.funcs[func].name));
         Self { source: case.source(), app, main, script: case.script.clone() }
+    }
+
+    /// The job of running a program that somebody wrote: its only test, or its function `main`.
+    pub fn of_file(source: String) -> Self {
+        Self { source, app: "App".to_string(), main: Some("main".to_string()), script: Vec::new() }
     }
 }
 
@@ -126,10 +133,19 @@ pub fn expected(case: &Case) -> Option<Outcome> {
     Some(Outcome { lines, trees: Vec::new(), end })
 }
 
+/// What is found if a backend fails.
+fn broken(name: &str, why: &str) -> Finding {
+    // The parts of the program that the reason mentions change when the program is made smaller.
+    let first = why.lines().next().unwrap_or_default();
+    let words = first.split('`').step_by(2).collect::<Vec<_>>().join("`…`");
+    let words: String = words.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
+    Finding::new(format!("{name}: broken: {words}"), why)
+}
+
 /// Compares what two parts say about the same program. `a` is the one that is right if they aren't the same.
 pub fn compare(a: &Outcome, name: &str, b: &Outcome) -> Result<(), Finding> {
     if let Ending::Broken(why) = &b.end {
-        return Err(Finding::new(format!("{name}: broken"), why));
+        return Err(broken(name, why));
     }
     if a.end == Ending::TooLong || b.end == Ending::TooLong {
         return Ok(());

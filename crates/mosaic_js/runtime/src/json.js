@@ -4,7 +4,10 @@ import { stop } from './stop.js';
 
 export const writeNumber = x => x * 0 === 0 ? '' + x : 'null';
 /** `JSON.stringify` has two short forms more than the language. */
-export const writeText = text => JSON.stringify(text).replace(/\\[\\bf]/g, t => t === '\\b' ? '\\u0008' : t === '\\f' ? '\\u000c' : t);
+export const writeText = text => {
+  const s = JSON.stringify(text);
+  return s.includes('\\') ? s.replace(/\\[\\bf]/g, t => t === '\\b' ? '\\u0008' : t === '\\f' ? '\\u000c' : t) : s;
+};
 /** For lists and sets. */
 export const writeList = (items, write) => '[' + Array.from(items, x => write(x)) + ']';
 /** `name` gives the text for a key that isn't one. */

@@ -8,6 +8,7 @@ mod small;
 
 use std::time::{Duration, Instant};
 
+use mosaic_ir::CompId;
 use mosaic_prove::answer::{Answer, Verdict};
 use mosaic_prove::prove::{Prover, SpecAnswer};
 use small::cases::{FILES, own_comps};
@@ -24,6 +25,19 @@ fn line_at(source: &str, at: usize) -> (&str, &str) {
     (statement.trim(), comment.trim())
 }
 
+/// Says how long every statement takes.
+fn each(source: &str, prover: &Prover<'_>, comp: CompId, index: usize) {
+    let spec = &prover.program.comps[comp].specs[index];
+    for statement in &spec.asserts {
+        let (text, expected) = line_at(source, statement.expr.span.start as usize);
+        println!("{}: {text}", prover.program.comps[comp].name);
+        let start = Instant::now();
+        let verdict = prover.statement(comp, &spec.givens, statement);
+        println!("  {}, not {expected}, {:?}", verdict.name(), start.elapsed());
+        println!("{verdict}\n");
+    }
+}
+
 #[test]
 fn cases_get_the_expected_answers() {
     let only = std::env::var("MOSAIC_PROVE_ONLY").unwrap_or_default();
@@ -38,9 +52,16 @@ fn cases_get_the_expected_answers() {
                 continue;
             }
             for index in 0..program.comps[comp].specs.len() {
+                if std::env::var_os("MOSAIC_PROVE_EACH").is_some() {
+                    each(source, &prover, comp, index);
+                    continue;
+                }
                 let start = Instant::now();
                 let answer = prover.spec(comp, index);
                 slowest.push((start.elapsed(), format!("{file}.{name}")));
+                if !only.is_empty() {
+                    println!("{file}.{name}, spec {index}: {:?}\n", start.elapsed());
+                }
                 match answer {
                     SpecAnswer::Answers(answers) => {
                         for answer in &answers {

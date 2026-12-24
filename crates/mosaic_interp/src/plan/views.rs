@@ -5,9 +5,12 @@ use std::rc::Rc;
 use mosaic_abi::{EventId, NodeKind, PropId, ValueKind};
 use mosaic_base::{BitSet, IndexVec, Span};
 use mosaic_ir::{
-    BlockId, CellId, CompId, CompUse, ContextId, Expr, FuncId, Handler, HandlerEvent, Local, LocalId, Node, Pattern,
-    PatternVar, ServiceId, View,
-    style::{Events, Layer, MAX_SLOTS, Source as SlotSource, Style, StyleId, StyleValue, TooManySlots, Widths},
+    BlockId, CellId, CompId, CompUse, ContextId, Expr, FuncId, Handler, HandlerEvent, Local,
+    LocalId, Node, Pattern, PatternVar, ServiceId, View,
+    style::{
+        Events, Layer, MAX_SLOTS, Source as SlotSource, Style, StyleId, StyleValue, TooManySlots,
+        Widths,
+    },
 };
 
 use super::{Dep, Planner, Quick, Reads};
@@ -46,7 +49,11 @@ impl Part {
     pub(crate) const GIVEN: u16 = u16::MAX;
 
     fn constant(value: crate::Value) -> Self {
-        Self { code: Quick::Value(value), at: Self::GIVEN, waits: false }
+        Self {
+            code: Quick::Value(value),
+            at: Self::GIVEN,
+            waits: false,
+        }
     }
 }
 
@@ -58,8 +65,16 @@ pub(crate) enum ViewPlan {
     Match(MatchPlan),
     For(Rc<ForPlan>),
     Slot(SlotPlan),
-    Context { context: ContextId, value: Part, body: BlockId },
-    Service { service: ServiceId, plan: Rc<ProvidePlan>, body: BlockId },
+    Context {
+        context: ContextId,
+        value: Part,
+        body: BlockId,
+    },
+    Service {
+        service: ServiceId,
+        plan: Rc<ProvidePlan>,
+        body: BlockId,
+    },
 }
 
 /// `if`
@@ -200,7 +215,10 @@ enum Codes<'p, 'a> {
         reactions: &'a mut IndexVec<BlockId, Vec<Reaction>>,
     },
     /// It is part of a view that a function makes, which evaluates it then. This collects it.
-    Given { source: Source<'p>, codes: &'a mut Vec<&'p Expr> },
+    Given {
+        source: Source<'p>,
+        codes: &'a mut Vec<&'p Expr>,
+    },
 }
 
 impl<'p> Codes<'p, '_> {
@@ -215,7 +233,12 @@ impl<'p> Codes<'p, '_> {
         self.part_with(expr, locals, false)
     }
 
-    fn part_with(&mut self, expr: &'p Expr, locals: &IndexVec<LocalId, Local>, theme: bool) -> Part {
+    fn part_with(
+        &mut self,
+        expr: &'p Expr,
+        locals: &IndexVec<LocalId, Local>,
+        theme: bool,
+    ) -> Part {
         match self {
             Self::Block { planner, block, .. } => {
                 let (planner, block) = (*planner, *block);
@@ -225,7 +248,11 @@ impl<'p> Codes<'p, '_> {
                         let mut found = planner.reads_of(expr);
                         found.theme |= theme;
                         let waits = found.size;
-                        Part { code, at: self.reaction(found), waits }
+                        Part {
+                            code,
+                            at: self.reaction(found),
+                            waits,
+                        }
                     }
                 }
             }
@@ -233,7 +260,11 @@ impl<'p> Codes<'p, '_> {
                 Some(value) => Part::constant(value),
                 None => {
                     codes.push(expr);
-                    Part { code: Quick::Given(codes.len() as u16 - 1), at: Part::GIVEN, waits: false }
+                    Part {
+                        code: Quick::Given(codes.len() as u16 - 1),
+                        at: Part::GIVEN,
+                        waits: false,
+                    }
                 }
             },
         }
@@ -241,9 +272,20 @@ impl<'p> Codes<'p, '_> {
 
     /// Gives a number to code with these dependencies.
     fn reaction(&mut self, found: Reads) -> u16 {
-        let Self::Block { planner, block, reads, reactions } = self else { return Part::GIVEN };
+        let Self::Block {
+            planner,
+            block,
+            reads,
+            reactions,
+        } = self
+        else {
+            return Part::GIVEN;
+        };
         let list = &mut reactions[*block];
-        list.push(Reaction { deps: planner.deps(&found, *block), cells: found.all.clone() });
+        list.push(Reaction {
+            deps: planner.deps(&found, *block),
+            cells: found.all.clone(),
+        });
         reads.push((*block, found));
         list.len() as u16 - 1
     }
@@ -254,10 +296,19 @@ impl<'p> Codes<'p, '_> {
 
     /// What says whether the width of the instance has changed.
     fn width(&mut self) -> u16 {
-        self.reaction(Reads { width: true, ..Reads::default() })
+        self.reaction(Reads {
+            width: true,
+            ..Reads::default()
+        })
     }
 
-    fn layer(&mut self, layer: Layer<'p>, attrs: &'p [mosaic_ir::Attr], handlers: &'p [Handler], gestures: &'p [CompUse]) -> Result<LayerPlan, Trap> {
+    fn layer(
+        &mut self,
+        layer: Layer<'p>,
+        attrs: &'p [mosaic_ir::Attr],
+        handlers: &'p [Handler],
+        gestures: &'p [CompUse],
+    ) -> Result<LayerPlan, Trap> {
         let source = self.source();
         let (exits, themed) = {
             let styles = source.facts.styles.borrow();
@@ -274,20 +325,37 @@ impl<'p> Codes<'p, '_> {
                 some: slot.some,
                 source: match slot.source {
                     // Without a motion, a transition has that of the theme.
-                    SlotSource::Code { code, expr } => {
-                        SlotValue::Code(self.part_with(expr, &code.locals, slot.kind == ValueKind::Transition))
-                    }
+                    SlotSource::Code { code, expr } => SlotValue::Code(self.part_with(
+                        expr,
+                        &code.locals,
+                        slot.kind == ValueKind::Transition,
+                    )),
                     SlotSource::SelfWidth(widths) => SlotValue::Width(widths, self.width()),
                 },
             })
             .collect();
         for (index, prop, value) in themed {
-            let at = self.reaction(Reads { theme: true, ..Reads::default() });
-            let part = Part { code: Quick::Value(value), at, waits: false };
+            let at = self.reaction(Reads {
+                theme: true,
+                ..Reads::default()
+            });
+            let part = Part {
+                code: Quick::Value(value),
+                at,
+                waits: false,
+            };
             let source = SlotValue::Code(part);
-            slots.push(SlotCode { index, kind: ValueKind::Transition, leaves: prop == PropId::Exit, some: None, source });
+            slots.push(SlotCode {
+                index,
+                kind: ValueKind::Transition,
+                leaves: prop == PropId::Exit,
+                some: None,
+                source,
+            });
         }
-        let theme = theme_prop().and_then(|prop| attrs.iter().find(|a| a.prop == prop)).map(|a| self.part(&a.value));
+        let theme = theme_prop()
+            .and_then(|prop| attrs.iter().find(|a| a.prop == prop))
+            .map(|a| self.part(&a.value));
         Ok(LayerPlan {
             style: layer.style,
             slots,
@@ -299,17 +367,36 @@ impl<'p> Codes<'p, '_> {
                     HandlerEvent::Comp(_) => None,
                 })
                 .collect(),
-            gestures: gestures.iter().map(|g| self.usage(g).map(Rc::new)).collect::<Result<_, _>>()?,
+            gestures: gestures
+                .iter()
+                .map(|g| self.usage(g).map(Rc::new))
+                .collect::<Result<_, _>>()?,
             theme,
         })
     }
 
     fn usage(&mut self, usage: &'p CompUse) -> Result<UsePlan, Trap> {
         let source = self.source();
-        let props = usage.props.iter().map(|(cell, code)| (*cell, self.part(code))).collect();
-        let layer = source.facts.styles.borrow_mut().outer(source.program, usage).map_err(too_many)?;
+        let props = usage
+            .props
+            .iter()
+            .map(|(cell, code)| (*cell, self.part(code)))
+            .collect();
+        let layer = source
+            .facts
+            .styles
+            .borrow_mut()
+            .outer(source.program, usage)
+            .map_err(too_many)?;
         let outer = layer
-            .map(|layer| self.layer(layer, &usage.outer, &usage.outer_handlers, &usage.outer_gestures))
+            .map(|layer| {
+                self.layer(
+                    layer,
+                    &usage.outer,
+                    &usage.outer_handlers,
+                    &usage.outer_gestures,
+                )
+            })
             .transpose()?;
         Ok(UsePlan {
             comp: usage.comp,
@@ -331,8 +418,14 @@ impl<'p> Codes<'p, '_> {
 
 /// Constant transitions that leave their motion to the theme. The scene gets them through slots after those that the program computes: these are
 /// their numbers.
-pub(crate) fn themed(program: &mosaic_ir::Program, style: &Style) -> Vec<(u8, PropId, crate::Value)> {
-    let values = style.base.iter().chain(style.rules.iter().flat_map(|rule| &rule.values));
+pub(crate) fn themed(
+    program: &mosaic_ir::Program,
+    style: &Style,
+) -> Vec<(u8, PropId, crate::Value)> {
+    let values = style
+        .base
+        .iter()
+        .chain(style.rules.iter().flat_map(|rule| &rule.values));
     let transitions = values.filter_map(|(prop, value)| match value {
         StyleValue::Const(constant) if prop.kind() == ValueKind::Transition => {
             let value = compile::constant::value(program, constant.expr())?;
@@ -340,12 +433,18 @@ pub(crate) fn themed(program: &mosaic_ir::Program, style: &Style) -> Vec<(u8, Pr
         }
         _ => None,
     });
-    transitions.zip(style.slots()..MAX_SLOTS).map(|((prop, value), index)| (index as u8, prop, value)).collect()
+    transitions
+        .zip(style.slots()..MAX_SLOTS)
+        .map(|((prop, value), index)| (index as u8, prop, value))
+        .collect()
 }
 
 /// The slots that are used for the property `exit`.
 fn exits(style: &Style) -> Vec<u8> {
-    let values = style.base.iter().chain(style.rules.iter().flat_map(|rule| &rule.values));
+    let values = style
+        .base
+        .iter()
+        .chain(style.rules.iter().flat_map(|rule| &rule.values));
     let exits = values.filter_map(|(prop, value)| match value {
         StyleValue::Slot(index) if *prop == PropId::Exit => Some(*index),
         _ => None,
@@ -362,20 +461,37 @@ fn too_many(error: TooManySlots) -> Trap {
     Trap::new(Code::Unsupported, error.to_string()).at(error.span)
 }
 
+type BlockPlans = IndexVec<BlockId, BlockPlan>;
+
 /// Prepares every block of a component. Also gives what the code of each block reads.
-pub(super) fn blocks(planner: Planner<'_>) -> Result<(IndexVec<BlockId, BlockPlan>, Vec<(BlockId, Reads)>), Trap> {
+pub(super) fn blocks(planner: Planner<'_>) -> Result<(BlockPlans, Vec<(BlockId, Reads)>), Trap> {
     let comp = &planner.program().comps[planner.comp];
-    let mut builder = Builder { planner, reads: Vec::new(), reactions: comp.blocks.iter().map(|_| Vec::new()).collect() };
+    let mut builder = Builder {
+        planner,
+        reads: Vec::new(),
+        reactions: comp.blocks.iter().map(|_| Vec::new()).collect(),
+    };
     let places = &planner.source.facts.places[planner.comp];
     let mut views = Vec::with_capacity(comp.blocks.len());
     for (id, block) in comp.blocks.iter_enumerated() {
-        views.push(block.views.iter().map(|v| builder.view(v, id)).collect::<Result<Vec<_>, _>>()?);
+        views.push(
+            block
+                .views
+                .iter()
+                .map(|v| builder.view(v, id))
+                .collect::<Result<Vec<_>, _>>()?,
+        );
     }
-    let plans = comp.blocks.iter().zip(views).zip(builder.reactions.raw).map(|((block, views), reactions)| BlockPlan {
-        params: block.params.iter().map(|c| places[*c].index).collect(),
-        views,
-        reactions,
-    });
+    let plans = comp
+        .blocks
+        .iter()
+        .zip(views)
+        .zip(builder.reactions.raw)
+        .map(|((block, views), reactions)| BlockPlan {
+            params: block.params.iter().map(|c| places[*c].index).collect(),
+            views,
+            reactions,
+        });
     Ok((plans.collect(), builder.reads))
 }
 
@@ -387,17 +503,34 @@ struct Builder<'p> {
 
 impl<'p> Builder<'p> {
     fn codes(&mut self, block: BlockId) -> Codes<'p, '_> {
-        Codes::Block { planner: self.planner, block, reads: &mut self.reads, reactions: &mut self.reactions }
+        Codes::Block {
+            planner: self.planner,
+            block,
+            reads: &mut self.reads,
+            reactions: &mut self.reactions,
+        }
     }
 
     fn view(&mut self, view: &'p View, block: BlockId) -> Result<ViewPlan, Trap> {
         Ok(match view {
             View::Node(node) => ViewPlan::Node(Rc::new(self.node(node, block)?)),
             View::Comp(usage) => ViewPlan::Comp(Rc::new(self.codes(block).usage(usage)?)),
-            View::If { cond, then, or_else, .. } => {
-                let binds = !self.planner.program().comps[self.planner.comp].blocks[*then].params.is_empty();
+            View::If {
+                cond,
+                then,
+                or_else,
+                ..
+            } => {
+                let binds = !self.planner.program().comps[self.planner.comp].blocks[*then]
+                    .params
+                    .is_empty();
                 let cond = self.inside(cond, block, if binds { *then } else { block });
-                ViewPlan::If(IfPlan { cond, binds, then: *then, or_else: *or_else })
+                ViewPlan::If(IfPlan {
+                    cond,
+                    binds,
+                    then: *then,
+                    or_else: *or_else,
+                })
             }
             View::Match { value, arms, .. } => {
                 let value_part = self.codes(block).part(value);
@@ -408,11 +541,26 @@ impl<'p> Builder<'p> {
                         guards.push(self.inside(guard, block, arm.body));
                         guards.len() - 1
                     });
-                    plans.push(ArmPlan { pattern: self.matching(&arm.pattern, value.expr.ty, arm.body), guard, body: arm.body });
+                    plans.push(ArmPlan {
+                        pattern: self.matching(&arm.pattern, value.expr.ty, arm.body),
+                        guard,
+                        body: arm.body,
+                    });
                 }
-                ViewPlan::Match(MatchPlan { value: value_part, guards, arms: plans })
+                ViewPlan::Match(MatchPlan {
+                    value: value_part,
+                    guards,
+                    arms: plans,
+                })
             }
-            View::For { iter, range, pattern, key, body, span } => {
+            View::For {
+                iter,
+                range,
+                pattern,
+                key,
+                body,
+                span,
+            } => {
                 let item = self.item_type(iter.expr.ty, range.is_some());
                 ViewPlan::For(Rc::new(ForPlan {
                     items: self.codes(block).part(iter),
@@ -424,14 +572,37 @@ impl<'p> Builder<'p> {
                     warned: std::cell::Cell::new(false),
                 }))
             }
-            View::Slot { value, .. } => ViewPlan::Slot(SlotPlan { value: self.codes(block).part(value) }),
-            View::ProvideContext { context, value, body } => {
-                ViewPlan::Context { context: *context, value: self.codes(block).part(value), body: *body }
-            }
-            View::ProvideService { service, value, body } => {
+            View::Slot { value, .. } => ViewPlan::Slot(SlotPlan {
+                value: self.codes(block).part(value),
+            }),
+            View::ProvideContext {
+                context,
+                value,
+                body,
+            } => ViewPlan::Context {
+                context: *context,
+                value: self.codes(block).part(value),
+                body: *body,
+            },
+            View::ProvideService {
+                service,
+                value,
+                body,
+            } => {
                 let mut codes = self.codes(block);
-                let props = value.props.iter().map(|(cell, code)| (*cell, codes.part(code))).collect();
-                ViewPlan::Service { service: *service, plan: Rc::new(ProvidePlan { comp: value.comp, props }), body: *body }
+                let props = value
+                    .props
+                    .iter()
+                    .map(|(cell, code)| (*cell, codes.part(code)))
+                    .collect();
+                ViewPlan::Service {
+                    service: *service,
+                    plan: Rc::new(ProvidePlan {
+                        comp: value.comp,
+                        props,
+                    }),
+                    body: *body,
+                }
             }
         })
     }
@@ -443,15 +614,26 @@ impl<'p> Builder<'p> {
             quick => {
                 let found = self.planner.reads(code);
                 let waits = found.size;
-                Part { code: quick, at: self.codes(block).reaction(found), waits }
+                Part {
+                    code: quick,
+                    at: self.codes(block).reaction(found),
+                    waits,
+                }
             }
         }
     }
 
     fn node(&mut self, node: &'p Node, block: BlockId) -> Result<NodePlan, Trap> {
         let source = self.planner.source;
-        let layer = source.facts.styles.borrow_mut().node(source.program, node).map_err(too_many)?;
-        let layer = self.codes(block).layer(layer, &node.attrs, &node.handlers, &node.gestures)?;
+        let layer = source
+            .facts
+            .styles
+            .borrow_mut()
+            .node(source.program, node)
+            .map_err(too_many)?;
+        let layer = self
+            .codes(block)
+            .layer(layer, &node.attrs, &node.handlers, &node.gestures)?;
         let inner = match &node.comp {
             Some(usage) => Some(Rc::new(self.codes(block).usage(usage)?)),
             None => None,
@@ -460,13 +642,21 @@ impl<'p> Builder<'p> {
         let one_each = matches!(&node.children[..], [View::For { body, .. }]
             if matches!(blocks[*body].views[..], [View::Node(_) | View::Comp(_)]));
         let is_lazy = node.attrs.iter().any(|a| a.prop == PropId::Lazy)
-            || node.rules.iter().flat_map(|r| &r.attrs).any(|a| a.prop == PropId::Lazy);
+            || node
+                .rules
+                .iter()
+                .flat_map(|r| &r.attrs)
+                .any(|a| a.prop == PropId::Lazy);
         Ok(NodePlan {
             kind: node.kind,
             layer,
             inner,
             can_be_lazy: node.kind == NodeKind::Column && is_lazy && one_each,
-            children: node.children.iter().map(|v| self.view(v, block)).collect::<Result<_, _>>()?,
+            children: node
+                .children
+                .iter()
+                .map(|v| self.view(v, block))
+                .collect::<Result<_, _>>()?,
             span: node.span,
         })
     }
@@ -479,7 +669,12 @@ impl<'p> Builder<'p> {
             }
             _ => {
                 let home = self.planner.home(body);
-                Matching::Chunk(Rc::new(compile::matching(self.planner.source, home, pattern, ty)))
+                Matching::Chunk(Rc::new(compile::matching(
+                    self.planner.source,
+                    home,
+                    pattern,
+                    ty,
+                )))
             }
         }
     }
@@ -502,9 +697,16 @@ impl<'p> Builder<'p> {
 }
 
 /// Prepares a view that a function makes, and gives the codes whose values the function has to put with it.
-pub(crate) fn made<'p>(source: Source<'p>, usage: &'p CompUse) -> Result<(Rc<UsePlan>, Vec<&'p Expr>), Trap> {
+pub(crate) fn made<'p>(
+    source: Source<'p>,
+    usage: &'p CompUse,
+) -> Result<(Rc<UsePlan>, Vec<&'p Expr>), Trap> {
     let mut codes = Vec::new();
-    let mut plan = Codes::Given { source, codes: &mut codes }.usage(usage)?;
+    let mut plan = Codes::Given {
+        source,
+        codes: &mut codes,
+    }
+    .usage(usage)?;
     plan.given = codes.len() as u16;
     Ok((Rc::new(plan), codes))
 }

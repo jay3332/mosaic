@@ -109,7 +109,11 @@ impl List {
 
     /// Every item.
     pub fn iter(&self) -> ListIter<'_> {
-        ListIter { list: self, next: 0, end: self.len() }
+        ListIter {
+            list: self,
+            next: 0,
+            end: self.len(),
+        }
     }
 
     /// True when both are the same in memory.
@@ -123,7 +127,10 @@ impl List {
 
     /// The items for changing them, copied first if they are shared.
     fn items(&mut self) -> &mut Items {
-        Rc::make_mut(self.0.get_or_insert_with(|| Rc::new(Items::Values(Vec::new()))))
+        Rc::make_mut(
+            self.0
+                .get_or_insert_with(|| Rc::new(Items::Values(Vec::new()))),
+        )
     }
 
     /// An item for changing it. Nothing without such an item, or if items are kept as bytes; use [`set`](Self::set) then.
@@ -296,7 +303,7 @@ mod tests {
             assert_eq!(items(&list), [7, 0, 9, 3, 4]);
             assert_eq!(items(&copy), [0, 1, 2, 3, 4]);
             assert_eq!(items(&list.slice(1, 3)), [0, 9]);
-            assert_eq!(list.iter().rev().next(), Some(Value::Int(4)));
+            assert_eq!(list.iter().next_back(), Some(Value::Int(4)));
             list.append(&copy.slice(0, 2));
             list.append(&List::from(vec![Value::Int(8)]));
             list.append(&List::from(vec![6u8]));

@@ -61,7 +61,7 @@ impl Font {
     /// Curves are not hinted, so a glyph may be placed at any fraction of a pixel; [`subpixel`](crate::subpixel)
     /// picks one of four.
     pub fn outline(&self, glyph: u32, size: f32, sink: &mut dyn OutlineSink) -> bool {
-        let Some(model) = &self.model else {
+        let Some(model) = self.model() else {
             missing(size, sink);
             return true;
         };

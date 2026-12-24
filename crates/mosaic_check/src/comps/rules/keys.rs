@@ -1,0 +1,168 @@
+//! Loops over views that remember something, which need a `key`.
+
+use mosaic_abi::{NodeKind, PropId};
+use mosaic_base::{Diagnostic, FixStatus, Symbol};
+use mosaic_ir::{Attr, BlockId, CellKind, CompId, CompUse, Component, Node, Program, Rule};
+
+use super::walk::{Look, inside, parts};
+use crate::checker::Checker;
+use crate::comps::Loop;
+use crate::decl::Structural;
+use crate::hash::Map;
+use crate::members::Env;
+
+/// What makes the place of a view matter.
+type Memory = Option<String>;
+
+/// Which components remember something.
+struct Memories<'p> {
+    program: &'p Program,
+    comps: Map<CompId, Memory>,
+}
+
+fn moves(attrs: &[Attr], rules: &[Rule]) -> Memory {
+    let mut all = attrs.iter().chain(rules.iter().flat_map(|r| &r.attrs));
+    let found = all.find(|a| matches!(a.prop, PropId::Enter | PropId::Exit | PropId::Shared))?;
+    Some(match found.prop {
+        PropId::Shared => "a view with `shared`, which moves to its new place".to_string(),
+        prop => format!("a view with `{}`, which moves when it comes or goes", prop.name()),
+    })
+}
+
+impl Memories<'_> {
+    fn node(&mut self, node: &Node) -> Memory {
+        match node.kind {
+            NodeKind::TextInput => Some("a `TextInput`, which has a cursor".into()),
+            NodeKind::Scroll => Some("a `Scroll`, which has a position".into()),
+            NodeKind::Layer => Some("a `Layer`, which can be open".into()),
+            _ => moves(&node.attrs, &node.rules),
+        }
+    }
+
+    fn comp_use(&mut self, usage: &CompUse) -> Memory {
+        let name = self.program.comps[usage.comp].name;
+        let of = self.comp(usage.comp).map(|why| format!("`{name}`, which {why}"));
+        of.or_else(|| moves(&usage.outer, &usage.outer_rules))
+    }
+
+    /// What a component remembers: `has the state x`.
+    fn comp(&mut self, id: CompId) -> Memory {
+        if let Some(known) = self.comps.get(&id) {
+            return known.clone();
+        }
+        // One that shows itself remembers something if anything else in it does.
+        self.comps.insert(id, None);
+        let comp = &self.program.comps[id];
+        let own = comp.cells.iter().find_map(|cell| match cell.kind {
+            CellKind::State(_) => Some(format!("has the state `{}`", cell.name)),
+            CellKind::Async { .. } => Some(format!("loads `{}`", cell.name)),
+            _ => None,
+        });
+        let own = own.or_else(|| (!comp.watches.is_empty()).then(|| "has a `watch`".into()));
+        let own = own.or_else(|| (!comp.mounts.is_empty()).then(|| "has a `mount`".into()));
+        let found = own.or_else(|| {
+            let blocks: Vec<BlockId> = comp.blocks.indices().collect();
+            self.in_blocks(comp, &blocks, false).map(|what| format!("holds {what}"))
+        });
+        self.comps.insert(id, found.clone());
+        found
+    }
+
+    /// What the views of some blocks remember. For the component with the loop, `is_here`, also what others give to it.
+    fn in_blocks(&mut self, comp: &Component, blocks: &[BlockId], is_here: bool) -> Memory {
+        let found = parts(comp, blocks);
+        for node in &found.nodes {
+            if let Some(memory) = self.node(node) {
+                return Some(memory);
+            }
+        }
+        for usage in &found.comps {
+            if let Some(memory) = self.comp_use(usage) {
+                return Some(memory);
+            }
+        }
+        for slot in &found.slots {
+            let mut look = Look::new(self.program);
+            look.view(&slot.expr);
+            if is_here && look.passed {
+                return Some("a view that the component was given, which can be anything".into());
+            }
+            for usage in &look.comps {
+                if let Some(memory) = self.comp_use(usage) {
+                    return Some(memory);
+                }
+            }
+            // Functions of the component have blocks of their own.
+            for block in look.blocks {
+                if blocks.contains(&block) {
+                    continue;
+                }
+                let more = inside(comp, block);
+                let new: Vec<BlockId> =
+                    more.into_iter().filter(|b| !blocks.contains(b)).collect();
+                if let Some(memory) = self.in_blocks(comp, &new, is_here) {
+                    return Some(memory);
+                }
+            }
+        }
+        None
+    }
+}
+
+impl Checker<'_> {
+    pub(super) fn keys(&mut self) {
+        let mut found: Vec<(Loop, String)> = Vec::new();
+        let mut memories = Memories {
+            program: &self.program,
+            comps: Map::default(),
+        };
+        for (id, info) in self.comps.iter_enumerated() {
+            let comp = &self.program.comps[id];
+            for of in &info.loops {
+                let blocks = inside(comp, of.body);
+                if let Some(memory) = memories.in_blocks(comp, &blocks, true) {
+                    found.push((of.clone(), memory));
+                }
+            }
+        }
+        for (of, memory) in found {
+            let mut diagnostic = Diagnostic::error(
+                "view.key",
+                of.head,
+                format!("this shows {memory}, and nothing says which item it belongs to"),
+            );
+            if let Some(key) = self.key_for(&of) {
+                diagnostic = diagnostic.fix(
+                    FixStatus::Likely,
+                    format!("use `{key}` to tell the items apart"),
+                    of.head.at_end(),
+                    format!(" key {key}"),
+                );
+            } else {
+                diagnostic =
+                    diagnostic.note("write `key` and something that is different for each item");
+            }
+            self.report(diagnostic);
+        }
+    }
+
+    /// What tells items apart: their `id`, or the items themselves.
+    fn key_for(&mut self, of: &Loop) -> Option<String> {
+        let env = Env::module(of.module);
+        let id = Symbol::new("id");
+        for (name, ty) in of.names.iter().filter(|(n, _)| *n != Symbol::EMPTY) {
+            if let mosaic_ir::Ty::Struct(of, args) = self.kind(*ty).clone() {
+                let field = self.program.structs[of].fields.iter().find(|f| f.name == id);
+                if let Some(ty) = field.map(|f| f.ty) {
+                    let ty = self.subst(ty, &args, None);
+                    if self.has(ty, Structural::Equatable, &env) {
+                        return Some(format!("{name}.id"));
+                    }
+                }
+            }
+        }
+        // In `(i, item)`, the last one is the item.
+        let (name, ty) = of.names.last().copied().filter(|(n, _)| *n != Symbol::EMPTY)?;
+        self.has(ty, Structural::Equatable, &env).then(|| name.to_string())
+    }
+}

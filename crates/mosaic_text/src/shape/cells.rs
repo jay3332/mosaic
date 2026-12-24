@@ -34,6 +34,8 @@ fn width_of(c: Char, props: Props) -> u32 {
     1 + u32::from(props.is_east_asian() && !half)
 }
 
+/// The letters that flags are made of.
+const FLAGS: std::ops::RangeInclusive<u32> = 0x1F1E6..=0x1F1FF;
 const JOINER: u32 = 0x200D;
 const AS_EMOJI: u32 = 0xFE0F;
 const SKIN: std::ops::RangeInclusive<u32> = 0x1F3FB..=0x1F3FF;
@@ -82,6 +84,16 @@ pub(crate) fn shape(cells: &Cells, request: &Request<'_>, out: &mut Vec<Glyph>) 
             to += 1;
         }
         let cluster = &request.chars[at..to];
+        if !cells.joins && FLAGS.contains(&cluster[0].code()) {
+            // The letters of the country, as terminals don't agree on how wide flags are.
+            let letters = cluster.iter().map(|c| c.code());
+            out.extend(letters.filter(|c| FLAGS.contains(c)).map(|c| {
+                let letter = c - FLAGS.start() + u32::from(b'A');
+                Glyph::new(letter, at as u32, cells.width)
+            }));
+            at = to;
+            continue;
+        }
         let (width, count) = if cluster.len() == 1 && cluster[0].is_ascii() {
             (1, 1)
         } else {
@@ -255,6 +267,7 @@ mod tests {
             ("👍\u{1F3FD}", 2.0, 2.0),
             ("🇩🇪", 2.0, 2.0),
             ("zero\u{200B}width", 9.0, 9.0),
+            ("1\u{FE0F}\u{20E3}", 2.0, 1.0),
             ("…–—", 3.0, 3.0),
         ] {
             assert_eq!(width(text, true), joined, "{text}");
@@ -278,6 +291,8 @@ mod tests {
         );
         assert_eq!(all("a👩\u{200D}🚀b", false), ["0a", "1👩", "3b"]);
         assert_eq!(all("❤\u{FE0F}!", false), ["0❤", "1!"]);
+        assert_eq!(all("a🇩🇪b", true), ["0a", "1🇩🇪", "3b"]);
+        assert_eq!(all("a🇩🇪b", false), ["0a", "1D", "2E", "3b"]);
     }
 
     #[test]

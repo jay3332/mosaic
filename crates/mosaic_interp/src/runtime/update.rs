@@ -27,12 +27,20 @@ impl Runtime {
     pub(super) fn update_all(&mut self) -> Result<(), Trap> {
         let mut at = 0;
         while let Some(service) = self.services.get(at).cloned() {
-            self.update(&service, &Place::inside(&service.level, service.inst().window))?;
+            self.update(
+                &service,
+                &Place::inside(&service.level, service.inst().window),
+            )?;
             at += 1;
         }
         for window in 0..self.windows.len() {
-            let Some(top) = self.windows[window].top.clone() else { continue };
-            let place = Place { root: top.inst().root.clone(), ..Place::inside(&top.level, window as u32) };
+            let Some(top) = self.windows[window].top.clone() else {
+                continue;
+            };
+            let place = Place {
+                root: top.inst().root.clone(),
+                ..Place::inside(&top.level, window as u32)
+            };
             self.update(&top, &place)?;
             if place.moved.get() {
                 let root = self.windows[window].scene.root();
@@ -53,7 +61,9 @@ impl Runtime {
         }
         scope.clear(Flags::VIEWS_IN.and(Flags::DUE));
         let plan = scope.plan.clone();
-        let Some(block) = plan.blocks.get(scope.block) else { return Ok(()) };
+        let Some(block) = plan.blocks.get(scope.block) else {
+            return Ok(());
+        };
         let mut items = scope.contents.take();
         let mut result = Ok(());
         for (view, item) in block.views.iter().zip(&mut items) {
@@ -66,7 +76,9 @@ impl Runtime {
             // Is that about something behind the walk, or was it done on the way?
             let mut left = false;
             let wanted = Flags::BEGIN.and(Flags::VIEWS_IN).and(Flags::DUE);
-            items.iter().for_each(|item| item.scopes(&mut |inner| left |= inner.flags.get().has(wanted)));
+            items
+                .iter()
+                .for_each(|item| item.scopes(&mut |inner| left |= inner.flags.get().has(wanted)));
             if !left {
                 scope.clear(Flags::VIEWS_IN);
             }
@@ -84,11 +96,16 @@ impl Runtime {
             if block.gone.get() {
                 continue;
             }
-            let Some(plan) = block.plan.blocks.get(block.block) else { continue };
+            let Some(plan) = block.plan.blocks.get(block.block) else {
+                continue;
+            };
             let mut due = inst.is_sized.get() && block.flags.get().has(Flags::WAITS);
             for (ran, reaction) in block.ran.iter().zip(&plan.reactions) {
                 // What has never run waits for the size, or it didn't have to.
-                if ran.due.get() == Due::No && ran.seen.get() != 0 && self.any_since(&block, &reaction.deps, ran.seen.get()) {
+                if ran.due.get() == Due::No
+                    && ran.seen.get() != 0
+                    && self.any_since(&block, &reaction.deps, ran.seen.get())
+                {
                     ran.due.set(Due::Maybe);
                     due = true;
                 }
@@ -107,7 +124,14 @@ impl Runtime {
         }
     }
 
-    fn update_item(&mut self, view: &ViewPlan, item: &mut Item, scope: &Rc<Scope>, place: &Place, due: bool) -> Result<(), Trap> {
+    fn update_item(
+        &mut self,
+        view: &ViewPlan,
+        item: &mut Item,
+        scope: &Rc<Scope>,
+        place: &Place,
+        due: bool,
+    ) -> Result<(), Trap> {
         if let Item::Waiting | Item::StandIn(_) = item {
             if due && scope.inst().is_sized.get() {
                 self.work()?;
@@ -117,29 +141,54 @@ impl Runtime {
             }
             return Ok(());
         }
-        let theme = if due { Some(self.enter_theme(scope, place)) } else { None };
-        let result = if due { self.update_here(view, item, scope, place) } else { Ok(()) };
+        let theme = if due {
+            Some(self.enter_theme(scope, place))
+        } else {
+            None
+        };
+        let result = if due {
+            self.update_here(view, item, scope, place)
+        } else {
+            Ok(())
+        };
         if let Some(theme) = theme {
             self.theme_now = theme;
         }
         result?;
         match item {
-            Item::Waiting | Item::StandIn(_) | Item::Choice(_, None) | Item::Slot(Shown::Nothing | Shown::Text(_)) => Ok(()),
+            Item::Waiting
+            | Item::StandIn(_)
+            | Item::Choice(_, None)
+            | Item::Slot(Shown::Nothing | Shown::Text(_)) => Ok(()),
             Item::Node(node) => self.update_node(&node.clone(), scope, place, due),
             Item::Comp(instance) | Item::Slot(Shown::Comp(instance, _)) => {
                 let root = instance.inst().root.clone();
-                self.update(instance, &Place { root, ..place.clone() })
+                self.update(
+                    instance,
+                    &Place {
+                        root,
+                        ..place.clone()
+                    },
+                )
             }
-            Item::Choice(_, Some(block)) | Item::Slot(Shown::Block(block)) => self.update(block, place),
+            Item::Choice(_, Some(block)) | Item::Slot(Shown::Block(block)) => {
+                self.update(block, place)
+            }
             Item::For(items) => {
-                let inside = Place { root: None, ..place.clone() };
+                let inside = Place {
+                    root: None,
+                    ..place.clone()
+                };
                 for block in &items.blocks {
                     self.update(block, &inside)?;
                 }
                 Ok(())
             }
             Item::Provide(block, provided) => {
-                if let Some(service) = provided.as_ref().and_then(|provided| provided.instance.get()) {
+                if let Some(service) = provided
+                    .as_ref()
+                    .and_then(|provided| provided.instance.get())
+                {
                     self.update(service, &Place::inside(&service.level, place.window))?;
                 }
                 self.update(block, &place.with(block.level.clone()))
@@ -148,7 +197,13 @@ impl Runtime {
     }
 
     /// Runs the code of a view, but not of what is in it.
-    fn update_here(&mut self, view: &ViewPlan, item: &mut Item, scope: &Rc<Scope>, place: &Place) -> Result<(), Trap> {
+    fn update_here(
+        &mut self,
+        view: &ViewPlan,
+        item: &mut Item,
+        scope: &Rc<Scope>,
+        place: &Place,
+    ) -> Result<(), Trap> {
         match (view, item) {
             (ViewPlan::Comp(_), Item::Comp(instance)) => {
                 let root = instance.inst().root.clone().expect("a view has a call");
@@ -183,18 +238,26 @@ impl Runtime {
                 }
                 Ok(())
             }
-            (ViewPlan::Slot(plan), Item::Slot(shown)) => match self.again(&plan.value, Some(scope), Again::Due)? {
-                Some(value) => self.show(shown, value, scope, place),
-                None => Ok(()),
-            },
+            (ViewPlan::Slot(plan), Item::Slot(shown)) => {
+                match self.again(&plan.value, Some(scope), Again::Due)? {
+                    Some(value) => self.show(shown, value, scope, place),
+                    None => Ok(()),
+                }
+            }
             (ViewPlan::Context { context, value, .. }, Item::Provide(block, _)) => {
                 if let Some(value) = self.again(value, Some(scope), Again::Due)? {
-                    let cell = block.level.context(*context).expect("the block has the value");
+                    let cell = block
+                        .level
+                        .context(*context)
+                        .expect("the block has the value");
                     self.set_context(*context, &cell, value);
                 }
                 Ok(())
             }
-            (ViewPlan::Service { plan, .. }, Item::Provide(_, Some(provided))) => match provided.instance.get() {
+            (ViewPlan::Service { plan, .. }, Item::Provide(_, Some(provided))) => match provided
+                .instance
+                .get()
+            {
                 Some(instance) => self.update_props(instance, &plan.props, Some(scope), Again::Due),
                 None => Ok(()),
             },
@@ -203,7 +266,12 @@ impl Runtime {
     }
 
     /// The new value of a piece of code, if it has to run again.
-    fn again(&mut self, part: &Part, scope: Option<&Rc<Scope>>, again: Again<'_>) -> Result<Option<Value>, Trap> {
+    fn again(
+        &mut self,
+        part: &Part,
+        scope: Option<&Rc<Scope>>,
+        again: Again<'_>,
+    ) -> Result<Option<Value>, Trap> {
         match (&part.code, again) {
             (Quick::Given(at), Again::Given(old, new)) => {
                 let (old, new) = (&old.given[*at as usize], &new.given[*at as usize]);
@@ -241,7 +309,13 @@ impl Runtime {
     }
 
     /// Updates what a call gives to an instance: its properties, and what it adds to the root view.
-    fn update_call(&mut self, instance: &Rc<Scope>, root: &Rc<Root>, again: Again<'_>, place: &Place) -> Result<(), Trap> {
+    fn update_call(
+        &mut self,
+        instance: &Rc<Scope>,
+        root: &Rc<Root>,
+        again: Again<'_>,
+        place: &Place,
+    ) -> Result<(), Trap> {
         let usage: Rc<UsePlan> = root.usage.clone().expect("a view has a call");
         let site = root.site.clone();
         if let Some(part) = usage.outer.as_ref().and_then(|outer| outer.theme.as_ref())
@@ -272,7 +346,14 @@ impl Runtime {
         again: Again<'_>,
         window: u32,
     ) -> Result<(), Trap> {
-        self.update_layer(window, root.node.get(), root.layer.get(), outer, site, again)?;
+        self.update_layer(
+            window,
+            root.node.get(),
+            root.layer.get(),
+            outer,
+            site,
+            again,
+        )?;
         let gestures = root.gestures.borrow().clone();
         for (gesture, plan) in gestures.iter().zip(&outer.gestures) {
             self.update_props(gesture, &plan.props, site, again)?;
@@ -281,9 +362,17 @@ impl Runtime {
     }
 
     /// Updates a component that a function gave, after it gave the same again with new values.
-    pub(super) fn give_again(&mut self, instance: &Rc<Scope>, new: &Rc<Made>, place: &Place) -> Result<(), Trap> {
+    pub(super) fn give_again(
+        &mut self,
+        instance: &Rc<Scope>,
+        new: &Rc<Made>,
+        place: &Place,
+    ) -> Result<(), Trap> {
         let root = instance.inst().root.clone().expect("a view has a call");
-        let old = root.given.replace(Some(new.clone())).expect("a function gave it");
+        let old = root
+            .given
+            .replace(Some(new.clone()))
+            .expect("a function gave it");
         self.update_call(instance, &root, Again::Given(&old, new), place)
     }
 
@@ -307,21 +396,36 @@ impl Runtime {
         Ok(())
     }
 
-    fn slot_again(&mut self, slot: &crate::plan::SlotCode, scope: Option<&Rc<Scope>>, again: Again<'_>) -> Result<Option<Value>, Trap> {
+    fn slot_again(
+        &mut self,
+        slot: &crate::plan::SlotCode,
+        scope: Option<&Rc<Scope>>,
+        again: Again<'_>,
+    ) -> Result<Option<Value>, Trap> {
         match &slot.source {
             crate::plan::SlotValue::Code(part) => self.again(part, scope, again),
             crate::plan::SlotValue::Width(widths, at) => match scope {
                 Some(scope) if self.is_due(scope, *at)? => {
                     self.note_run(scope, *at);
-                    Ok(Some(Value::Bool(widths.contains(self.size_of(scope).0 as f32))))
+                    Ok(Some(Value::Bool(
+                        widths.contains(self.size_of(scope).0 as f32),
+                    )))
                 }
                 _ => Ok(None),
             },
         }
     }
 
-    fn update_node(&mut self, node: &Rc<NodeView>, scope: &Rc<Scope>, place: &Place, due: bool) -> Result<(), Trap> {
-        let Some(plan) = node.plan.clone() else { return Ok(()) };
+    fn update_node(
+        &mut self,
+        node: &Rc<NodeView>,
+        scope: &Rc<Scope>,
+        place: &Place,
+        due: bool,
+    ) -> Result<(), Trap> {
+        let Some(plan) = node.plan.clone() else {
+            return Ok(());
+        };
         let window = place.window;
         let level = node.level.as_ref().unwrap_or(&place.level);
         let inside = Place::inside(level, window);
@@ -350,7 +454,13 @@ impl Runtime {
     }
 
     /// Runs the code of a node itself.
-    fn update_node_here(&mut self, plan: &NodePlan, node: &NodeView, scope: &Rc<Scope>, window: u32) -> Result<(), Trap> {
+    fn update_node_here(
+        &mut self,
+        plan: &NodePlan,
+        node: &NodeView,
+        scope: &Rc<Scope>,
+        window: u32,
+    ) -> Result<(), Trap> {
         if let Some(part) = &plan.layer.theme
             && let Some(value) = self.again(part, Some(scope), Again::Due)?
         {
@@ -364,7 +474,14 @@ impl Runtime {
         if let (Some(inner), Some(usage)) = (&node.inner, &plan.inner) {
             self.update_props(inner, &usage.props, Some(scope), Again::Due)?;
         }
-        self.update_layer(window, Some(node.id), 0, &plan.layer, Some(scope), Again::Due)?;
+        self.update_layer(
+            window,
+            Some(node.id),
+            0,
+            &plan.layer,
+            Some(scope),
+            Again::Due,
+        )?;
         let gestures = node.gestures.borrow().clone();
         for (gesture, plan) in gestures.iter().zip(&plan.layer.gestures) {
             self.update_props(gesture, &plan.props, Some(scope), Again::Due)?;
@@ -386,10 +503,17 @@ impl Runtime {
         for (at, node) in scene.children(parent).enumerate() {
             place.insert(node.to_u64(), at as u32);
         }
-        let old: Vec<Option<u32>> = wanted.iter().map(|node| place.get(&node.to_u64()).copied()).collect();
+        let old: Vec<Option<u32>> = wanted
+            .iter()
+            .map(|node| place.get(&node.to_u64()).copied())
+            .collect();
         let stays = longest_run(&old);
         // What goes before the same node is put there from first to last.
-        let mut staying = wanted.iter().zip(&stays).filter(|(_, stays)| **stays).map(|(node, _)| *node);
+        let mut staying = wanted
+            .iter()
+            .zip(&stays)
+            .filter(|(_, stays)| **stays)
+            .map(|(node, _)| *node);
         let mut next = staying.next();
         for (node, stays) in wanted.iter().zip(&stays) {
             if *stays {
@@ -433,7 +557,10 @@ mod tests {
     fn only_moves_what_has_to() {
         let run = |places: &[i32]| {
             let places: Vec<_> = places.iter().map(|p| u32::try_from(*p).ok()).collect();
-            longest_run(&places).iter().map(|s| u8::from(*s)).collect::<Vec<_>>()
+            longest_run(&places)
+                .iter()
+                .map(|s| u8::from(*s))
+                .collect::<Vec<_>>()
         };
         assert_eq!(run(&[0, 1, 2]), [1, 1, 1]);
         assert_eq!(run(&[2, 0, 1]), [0, 1, 1]);

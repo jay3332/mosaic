@@ -76,7 +76,10 @@ fn visible(program: &Program) -> BTreeSet<Rc<str>> {
     for def in &program.types {
         match &def.shape {
             Shape::Struct(fields) => all.extend(fields.iter().filter_map(|f| f.name).map(|id| program.names[id as usize].clone())),
-            Shape::Enum(cases) => all.extend(cases.iter().map(|(id, _)| program.names[*id as usize].clone())),
+            Shape::Enum(cases) => {
+                let names = cases.iter().flat_map(|(id, fields)| [Some(*id)].into_iter().chain(fields.iter().map(|f| f.name)));
+                all.extend(names.flatten().map(|id| program.names[id as usize].clone()));
+            }
             Shape::Refined(..) => {}
         }
     }
@@ -381,9 +384,9 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
             let ends = block.last().is_none_or(|s| matches!(s, Stmt::Expr(_)));
             if self.rng.chance(25) {
                 const NEVER: &[&str] = &[
-                    "if \"left\" == \"right\" { let never = 1 }",
+                    "if \"left\" == \"right\" { print(\"no\") }",
                     "while \"left\".count > 9 { break }",
-                    "for never in [1].take(0) { if never > 1 { continue } }",
+                    "for unneeded in [1].take(0) { if unneeded > 1 { continue } }",
                     "if [1, 2].count > 2 { panic(\"never\") }",
                 ];
                 // The last statement can be the value of the block.
@@ -410,7 +413,7 @@ fn dead_code(program: &mut Program, rng: &mut Rng) -> bool {
     let rng = dead.rng;
     const ITEMS: &[&str] = &[
         "func never_used(n: int) -> int = if n > 0 { never_used(n - 1) } else { n }",
-        "const NEVER_USED = [1, 2, 3].map(n => n * 2)",
+        "const no_need = [1, 2, 3].map(n => n * 2)",
         "struct NeverUsed { a: int = 1; b: string? = none }",
         "component NeverUsedView { property label: string; state n = 0; Text(\"$label $n\") }",
     ];

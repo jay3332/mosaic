@@ -75,10 +75,15 @@ fn found(is_found: bool) -> Own {
 #[derive(Clone, Copy)]
 pub struct Types<'p>(pub &'p Program);
 
+/// The parameters of a type, and the types in each of its cases.
+type ShapeOf = (Vec<Id>, Vec<Vec<Type>>);
+/// The type parameters of a function, its parameters and its result.
+type FuncOf = (Vec<Id>, Vec<Type>, Type);
+
 thread_local! {
     /// The definitions that [`own`] needs: for each type its parameters and the types of its fields and payloads.
-    static SHAPES: std::cell::RefCell<Vec<(Vec<Id>, Vec<Vec<Type>>)>> = const { std::cell::RefCell::new(Vec::new()) };
-    static FUNCS: std::cell::RefCell<Vec<(Vec<Id>, Vec<Type>, Type)>> = const { std::cell::RefCell::new(Vec::new()) };
+    static SHAPES: std::cell::RefCell<Vec<ShapeOf>> = const { std::cell::RefCell::new(Vec::new()) };
+    static FUNCS: std::cell::RefCell<Vec<FuncOf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
 impl Types<'_> {
@@ -235,12 +240,29 @@ fn of_lambda(e: &Expr) -> bool {
     match &e.kind {
         Kind::Lambda(lambda) => match &lambda.body {
             Body::Expr(e) => matches!(own(e), Own::Fixed | Own::Flexible(true)),
-            Body::Block(block) => match block.last() {
-                Some(Stmt::Return(Some(e))) => matches!(own(e), Own::Fixed | Own::Flexible(true)),
-                _ => false,
-            },
+            Body::Block(block) => {
+                let mut results = Vec::new();
+                returns(block, &mut results);
+                !results.is_empty() && matches!(join(results), Own::Fixed | Own::Flexible(true))
+            }
         },
         _ => own(e) == Own::Fixed,
+    }
+}
+
+/// What the expressions after `return` in a block say about their types.
+fn returns(block: &Block, all: &mut Vec<Own>) {
+    for stmt in block {
+        match stmt {
+            Stmt::Return(Some(e)) => all.push(own(e)),
+            Stmt::Expr(Expr { kind: Kind::If(choice), .. }) => {
+                returns(&choice.then, all);
+                choice.other.iter().for_each(|other| returns(other, all));
+            }
+            Stmt::Expr(Expr { kind: Kind::Match(choice), .. }) => choice.arms.iter().for_each(|arm| returns(&arm.body, all)),
+            Stmt::For(_, _, block) | Stmt::While(_, block) | Stmt::Let { other: Some(block), .. } => returns(block, all),
+            _ => {}
+        }
     }
 }
 

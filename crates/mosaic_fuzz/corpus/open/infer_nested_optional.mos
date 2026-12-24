@@ -1,0 +1,10 @@
+// Chapter 4, "Infer a call": the expected type loses one `?` and not all of them.
+
+func e() -> int?? = run(() => none)
+
+func main() {
+  print("${(e() ?? 5) == 5}")
+}
+
+// prints "false"
+// ends

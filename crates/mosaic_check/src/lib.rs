@@ -6,6 +6,7 @@ mod bounds;
 mod checker;
 pub mod codes;
 mod collect;
+mod comps;
 mod consts;
 mod decl;
 mod declarations;
@@ -27,6 +28,7 @@ mod signatures;
 pub mod suggest;
 mod syms;
 mod text;
+mod tokens;
 mod traits;
 mod types;
 

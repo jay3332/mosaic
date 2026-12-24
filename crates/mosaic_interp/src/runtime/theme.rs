@@ -49,7 +49,11 @@ impl Runtime {
     /// Code in the views of a block, at this place, uses the theme in force there. Gives what was in force before.
     pub(super) fn enter_theme(&mut self, scope: &Rc<Scope>, place: &Place) -> InForce {
         let own = &scope.instance().level;
-        let here = if Rc::ptr_eq(own, &place.level) { InForce::Own } else { InForce::on(&place.level) };
+        let here = if Rc::ptr_eq(own, &place.level) {
+            InForce::Own
+        } else {
+            InForce::on(&place.level)
+        };
         std::mem::replace(&mut self.theme_now, here)
     }
 
@@ -60,13 +64,29 @@ impl Runtime {
             return theme;
         }
         let Some(app) = &self.program.app else {
-            let base = self.program.themes.iter_enumerated().find(|(_, theme)| theme.name.as_str() == "Base");
-            return Theme { id: base.map_or(ThemeId(0), |(id, _)| id), dark: around.dark.then_some(true) };
+            let base = self
+                .program
+                .themes
+                .iter_enumerated()
+                .find(|(_, theme)| theme.name.as_str() == "Base");
+            return Theme {
+                id: base.map_or(ThemeId(0), |(id, _)| id),
+                dark: around.dark.then_some(true),
+            };
         };
         match around.dark {
-            false => Theme { id: app.theme, dark: None },
-            true if app.dark_theme == app.theme => Theme { id: app.theme, dark: Some(true) },
-            true => Theme { id: app.dark_theme, dark: None },
+            false => Theme {
+                id: app.theme,
+                dark: None,
+            },
+            true if app.dark_theme == app.theme => Theme {
+                id: app.theme,
+                dark: Some(true),
+            },
+            true => Theme {
+                id: app.dark_theme,
+                dark: None,
+            },
         }
     }
 
@@ -78,13 +98,19 @@ impl Runtime {
         let part = match (&self.theme_now, scope) {
             (InForce::Part(part), _) => part.theme.get(),
             (InForce::Window, _) | (InForce::Own, None) => None,
-            (InForce::Own, Some(scope)) => scope.level.theme_here().and_then(|part| part.theme.get()),
+            (InForce::Own, Some(scope)) => {
+                scope.level.theme_here().and_then(|part| part.theme.get())
+            }
         };
         part.unwrap_or_else(|| self.window_theme(scope.map_or(0, |scope| scope.inst().window)))
     }
 
     /// The value of a token for code of a block.
-    pub(crate) fn token_at(&mut self, scope: Option<&Rc<Scope>>, token: TokenId) -> Result<Value, Trap> {
+    pub(crate) fn token_at(
+        &mut self,
+        scope: Option<&Rc<Scope>>,
+        token: TokenId,
+    ) -> Result<Value, Trap> {
         let table = self.table(self.theme_for(scope));
         self.token_in(&table, token)
     }
@@ -108,7 +134,12 @@ impl Runtime {
         }
         let table = Rc::new(Table {
             theme,
-            values: self.program.tokens.iter().map(|_| OnceCell::new()).collect(),
+            values: self
+                .program
+                .tokens
+                .iter()
+                .map(|_| OnceCell::new())
+                .collect(),
             running: RefCell::default(),
             tokens: OnceCell::new(),
             scenes: RefCell::default(),
@@ -125,14 +156,26 @@ impl Runtime {
             return Ok(Value::Bool(dark));
         }
         if table.running.borrow().contains(&token) {
-            let message = format!("the token `{}` needs itself", self.program.tokens[token].name);
+            let message = format!(
+                "the token `{}` needs itself",
+                self.program.tokens[token].name
+            );
             return Err(Trap::new(Code::TooDeep, message));
         }
         let program = self.program.clone();
-        let values = program.themes.get(table.theme.id).map(|theme| &theme.values);
-        let expr = program.tokens[token].derived.as_ref().or_else(|| values?.get(token));
+        let values = program
+            .themes
+            .get(table.theme.id)
+            .map(|theme| &theme.values);
+        let expr = program.tokens[token]
+            .derived
+            .as_ref()
+            .or_else(|| values?.get(token));
         let Some(expr) = expr else {
-            let message = format!("the theme has no value for `{}`", program.tokens[token].name);
+            let message = format!(
+                "the theme has no value for `{}`",
+                program.tokens[token].name
+            );
             return Err(Trap::new(Code::Unsupported, message));
         };
         table.running.borrow_mut().push(token);
@@ -151,7 +194,8 @@ impl Runtime {
         }
         let program = self.program.clone();
         let tokens = program.tokens.iter_enumerated().map(|(id, token)| {
-            let (Some(kind), Ok(value)) = (kind_of(&program, token.ty), self.token_in(table, id)) else {
+            let (Some(kind), Ok(value)) = (kind_of(&program, token.ty), self.token_in(table, id))
+            else {
                 return mosaic_scene::Value::Unset;
             };
             to_scene(&value, kind, None, &mut self.images)
@@ -163,7 +207,9 @@ impl Runtime {
     /// Makes sure that a style can be used: all of its tokens have a value.
     pub(super) fn check_tokens(&mut self, window: u32, tokens: &[TokenId]) -> Result<(), Trap> {
         let table = self.table(self.window_theme(window));
-        tokens.iter().try_for_each(|token| self.token_in(&table, *token).map(drop))
+        tokens
+            .iter()
+            .try_for_each(|token| self.token_in(&table, *token).map(drop))
     }
 
     /// Gives a window the theme that is right for its surroundings.
@@ -191,8 +237,14 @@ impl Runtime {
     ) -> Result<Option<Rc<Level>>, Trap> {
         let Some(part) = theme else { return Ok(None) };
         let value = self.run_part(part, scope, root)?;
-        let theme = Rc::new(ThemeAt { theme: Cell::new(as_theme(&value)) });
-        Ok(Some(Level::new(Some(around.clone()), Vec::new(), Some(theme))))
+        let theme = Rc::new(ThemeAt {
+            theme: Cell::new(as_theme(&value)),
+        });
+        Ok(Some(Level::new(
+            Some(around.clone()),
+            Vec::new(),
+            Some(theme),
+        )))
     }
 
     /// Tells the scene which theme a node uses.
@@ -215,7 +267,13 @@ impl Runtime {
     }
 
     /// Changes the theme for a part of the tree, and notes the code there that depends on it.
-    pub(super) fn change_theme(&mut self, level: &Level, value: &Value, items: &[Item], scope: Option<&Rc<Scope>>) {
+    pub(super) fn change_theme(
+        &mut self,
+        level: &Level,
+        value: &Value,
+        items: &[Item],
+        scope: Option<&Rc<Scope>>,
+    ) {
         let Some(at) = &level.theme else { return };
         if at.theme.replace(as_theme(value)) == as_theme(value) {
             return;
@@ -228,9 +286,19 @@ impl Runtime {
     }
 
     /// The usual motion of a transition that comes or goes.
-    pub(super) fn usual_motion(&mut self, scope: Option<&Rc<Scope>>, leaves: bool) -> Result<Option<mosaic_scene::Motion>, Trap> {
-        let token = if leaves { self.exit_token } else { self.enter_token };
-        token.map(|token| self.token_at(scope, token).map(|value| motion(&value))).transpose()
+    pub(super) fn usual_motion(
+        &mut self,
+        scope: Option<&Rc<Scope>>,
+        leaves: bool,
+    ) -> Result<Option<mosaic_scene::Motion>, Trap> {
+        let token = if leaves {
+            self.exit_token
+        } else {
+            self.enter_token
+        };
+        token
+            .map(|token| self.token_at(scope, token).map(|value| motion(&value)))
+            .transpose()
     }
 }
 
@@ -261,7 +329,9 @@ pub(super) fn scope_moved(scope: &Rc<Scope>) {
 }
 
 pub(super) fn expect_theme(scope: &Rc<Scope>) {
-    let Some(block) = scope.plan.blocks.get(scope.block) else { return };
+    let Some(block) = scope.plan.blocks.get(scope.block) else {
+        return;
+    };
     let mut due = false;
     for (ran, reaction) in scope.ran.iter().zip(&block.reactions) {
         if reaction.deps.contains(&Dep::Theme) && ran.due.get() == Due::No {
@@ -276,5 +346,9 @@ pub(super) fn expect_theme(scope: &Rc<Scope>) {
 
 /// The number of a token with this name.
 pub(super) fn token_named(program: &mosaic_ir::Program, name: &str) -> Option<TokenId> {
-    program.tokens.iter_enumerated().find(|(_, token)| token.name.as_str() == name).map(|(id, _)| id)
+    program
+        .tokens
+        .iter_enumerated()
+        .find(|(_, token)| token.name.as_str() == name)
+        .map(|(id, _)| id)
 }

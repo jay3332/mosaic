@@ -323,10 +323,11 @@ impl Change for Breaker<'_> {
                     self.at = Some(usize::MAX);
                 }
             }
-            (Break::Let, Stmt::Assign(place, ..)) => {
-                if self.at == Some(usize::MAX) && matches!(place.root, Root::Local(id) if self.once.contains_key(&id)) {
-                    *stmt = Stmt::Raw(marked(&print::statement(self.old, stmt)).into());
-                }
+            (Break::Let, Stmt::Assign(place, ..))
+                if self.at == Some(usize::MAX)
+                    && matches!(place.root, Root::Local(id) if self.once.contains_key(&id)) =>
+            {
+                *stmt = Stmt::Raw(marked(&print::statement(self.old, stmt)).into());
             }
             _ => {}
         }

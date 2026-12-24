@@ -3,9 +3,14 @@
 // A motion is `{ _ease, _ms, _wait, _spring }`: a CSS easing, times in ms, and `[stiffness, damping, mass]` for springs.
 // A transition is `{ _look, _motion, _collapse }`: CSS properties where it starts or ends. One of `exit` that also runs together with its surroundings has the
 // attribute `data-leave`; `enter` that does so, or that repeats, is an animation of the style sheet.
+//
+// All of these go from what the last frame showed to what the next one will, however many turns there are in between. So places are read once, before the
+// first change since the last frame, when nothing has to be laid out for it, and everything starts once, in `playNow`, after the layout of the next frame and
+// before it is painted.
 import { unit } from './color.js';
 import { isMirrored } from './event.js';
 import { lastOf, parentOf, adopting } from './block.js';
+import { layers, placeLayers } from './layer.js';
 
 export const elementsOf = b => {
   const list = [];
@@ -15,7 +20,7 @@ export const elementsOf = b => {
 export const lessMotion = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 /** Starts an animation between two looks. With reduced motion only the opacity changes, and all else is at the end at once. */
 export const play = (el, frames, m, options) => {
-  const less = lessMotion(), end = frames.at(-1), fades = frames.some(f => f.opacity !== undefined);
+  const less = lessMotion(), end = frames.at(-1), own = less && getComputedStyle(el).opacity, fades = (frames[0].opacity ?? own) != (end.opacity ?? own);
   return el.animate(less ? frames.map(f => fades ? { ...end, opacity: f.opacity } : end) : frames, { easing: m._ease, duration: less && !fades ? 0 : m._ms, delay: m._wait, ...options });
 };
 
@@ -39,117 +44,161 @@ export const lookNow = (el, size) => {
 };
 export const lookOf = (el, t) => t._collapse ? { ...t._look, ...collapsed(el) } : t._look;
 
-/** What was added since the last frame. */
-export const fresh = { _nodes: undefined };
-export const freshNodes = () => fresh._nodes ||= (requestAnimationFrame(() => { fresh._nodes = undefined }), new WeakSet);
-export const isFresh = node => node && (fresh._nodes.has(node) || isFresh(node.parentNode));
-/** Nodes with `enter` that were added in this turn, and for each the one that was still going away, if there is one. */
+/** `_nodes`: what was added since the last frame. `_soon`: whether something waits for the next one. */
+export const fresh = { _nodes: undefined, _soon: false, _frame: undefined };
+/** What a new `ResizeObserver` watches is told to it after the next layout, also when a frame is being made already. That would be too late for `requestAnimationFrame`. */
+export const playSoon = () => {
+  if (!fresh._soon) fresh._soon = true, (fresh._frame ||= new ResizeObserver(playNow)).observe(document.documentElement);
+};
+export const freshNodes = () => (playSoon(), fresh._nodes ||= new WeakSet);
+export const isFresh = node => !!node && (fresh._nodes.has(node) || isFresh(node.parentNode));
+/** Whether something can be seen, or soon could by scrolling. One that is above and changes its size moves what can be seen. */
+export const isNear = ({ left, right, top, bottom }, size) => top < innerHeight * 2 && (size || bottom > -innerHeight && left < innerWidth * 2 && right > -innerWidth);
+
+/** Nodes with `enter` that were added since the last frame, and for each the one that was still going away, if there is one. */
 export const entering = new Map;
-/** Called for a block that was put into something that is on the screen already. */
+/** Called for a block that was put into something. */
 export const enter = b => {
-  const parent = b._n.parentNode, list = elementsOf(b);
+  const parent = b._n.parentNode;
   if (adopting._nodes || !parent.isConnected) return;
   const nodes = freshNodes(), late = isFresh(parent), from = b._up._leaving?.get(b._id);
   if (from) b._up._leaving.delete(b._id);
-  list.forEach((el, i) => {
+  elementsOf(b).forEach((el, i) => {
     nodes.add(el);
-    if (el._enter && !late) entering.set(el, from?.[i]);
+    if (el._motion || el._exit) addStage(parent);               //?STAGE
+    if (el._enter && !late && !document.hidden) entering.set(el, from?.[i]);
     else from?.[i]?.remove();
   });
 };
-/** Called at the end of the turn, when all are there: looking at each one after adding it would lay out the page each time. */
-export const playEnters = () => {
-  const list = [...entering].filter(([el]) => el.isConnected), looks = list.map(([el, old]) => old && lookNow(old, el._enter._collapse || old._exit?._collapse));
-  entering.clear();
-  // One that was going away disappears, and the new one goes on from there.
-  list.forEach(([, old]) => old?.remove());
-  list.map(([el], i) => {
-    const t = el._enter;
-    return [el, [looks[i] || lookOf(el, t), t._collapse || looks[i]?.height ? lookNow(el, true) : {}], t._motion, { fill: 'backwards' }];
-  }).forEach(args => play(...args));
-};
 
-/**
- * Before the first change in this turn: which parents were looked at, by their `children`, and the place and size of each view in them that may leave, and its
- * look if that is changing. Other changes move them, and finding this out later, one by one, would lay out the page each time.
- */
-export const leavers = new Map;
-/** Called before blocks go. */
-export const beforeLeaving = r => {
-  const parent = parentOf(r), { children } = parent;
-  if (leavers.has(children) || !parent.isConnected || document.hidden) return;
-  leavers.set(children);
-  const deep = parent.querySelector('[data-leave]'), list = [...children].filter(el => (el._exit || deep) && !el._leaves);
-  if (!list[0]) return;
-  if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
-  const moving = new Set(parent.getAnimations({ subtree: true }).map(a => a.effect.target));
-  for (const el of list) {
-    const { width, height } = getComputedStyle(el);
-    leavers.set(el, [{ left: el.offsetLeft + 'px', top: el.offsetTop + 'px', width, height }, moving.has(el) && lookNow(el)]);
+/** Elements in which there are views with `exit` or `animate`. */
+export const stages = new Set;
+export const addStage = parent => {
+  if (stages.has(parent)) return;
+  stages.add(parent);
+  if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';   //?EXIT
+};
+/** Which of them were looked at since the last frame, and whether something in them has changed; and what was seen: for each view in them its place, whether that is near what is visible, and for `exit` its box. */
+export const looked = new Map;
+export const seen = new Map;
+/** From the top start corner of the parent. */
+export const placeIn = (own, outer) => [isMirrored() ? own.right - outer.right : own.x - outer.x, own.y - outer.y];
+export const lookAt = parent => {
+  if (looked.has(parent)) return;
+  if (!parent.isConnected) return void stages.delete(parent);
+  looked.set(parent, false);
+  const outer = parent.getBoundingClientRect();
+  for (const el of parent.children) {
+    let goes = el._exit && !el._exit._collapse;                 //?EXIT
+    goes ||= el.querySelector('[data-leave]') && !el._exit;     //?DEEP
+    if (el._leaves || fresh._nodes?.has(el) || !(el._motion || el._exit
+      || goes                                                   //?DEEP
+    )) continue;
+    const own = el.getBoundingClientRect(), at = { _at: placeIn(own, outer), _near: isNear(own), _box: undefined };
+    seen.set(el, at);
+    if (goes && (at._near || el._layer)) {                      //?EXIT
+      const { width, height } = getComputedStyle(el);           //?EXIT
+      at._box = { left: el.offsetLeft + 'px', top: el.offsetTop + 'px', width, height };   //?EXIT
+    }                                                           //?EXIT
   }
 };
-/** Runs `exit` for the nodes of a block, and removes them after that. False when it has none. */
+/** Called before blocks come, go or move. Looking at another parent after that lays out the page, so then the rest are looked at too. */
+export const beforeChange = r => {
+  const parent = parentOf(r);
+  if (!parent.isConnected || document.hidden || adopting._nodes) return;
+  // Views that came with the parent, and not one by one.
+  if (!r._looked) r._looked = true, Array.from(parent.children).some(el => el._motion || el._exit) && addStage(parent);
+  if (!looked.has(parent)) {
+    if (!stages.has(parent)
+      && !parent.querySelector('[data-leave]')                  //?DEEP
+      || fresh._nodes && isFresh(parent)) return;
+    if (looked.size) stages.forEach(lookAt);
+    lookAt(parent);
+  }
+  looked.set(parent, true);
+  playSoon();
+};
+
+/** Views that are about to go away: each with the views in it whose `exit` runs, and what happens when that is over. */
+export const leaving = [];
+/** Keeps the nodes of a block with `exit`, and removes them after that. False when it has none. */
 export const leave = b => {
   // With holes, so that each has the number that it has in the block.
-  const list = elementsOf(b).map(el => leavers.has(el) && (el._exit || el.querySelector('[data-leave]')) ? el : undefined), last = lastOf(b);
+  const last = lastOf(b), list = elementsOf(b).map(el => {
+    const at = seen.get(el), nodes = at?._box || at && el._exit?._collapse ? [el
+      , ...el.querySelectorAll('[data-leave]')                  //?DEEP
+    ].filter(n => n._exit && !n._leaves) : [];
+    if (!nodes[0]) return;
+    leaving.push([el, nodes, () => {
+      if (b._up._leaving.get(b._id) === list) b._up._leaving.delete(b._id);
+      el.remove();
+    }]);
+    el.inert = el._leaves = true;
+    // It keeps its place among the others if it collapses, or else its place on the screen.
+    if (el._exit?._collapse) el.style.flexShrink = 0;
+    else if (!el._layer) for (const [name, value] of Object.entries({
+      position: 'absolute', inset: 'auto', ...at._box, minWidth: 0, maxWidth: 'none', minHeight: 0, maxHeight: 'none', margin: 0, gridArea: 'auto',
+    })) el.style.setProperty(name.replace(/[A-Z]/, '-$&'), value, 'important');
+    el.querySelectorAll('[popover]:not([data-leave]):popover-open').forEach(layer => layer.hidePopover());   //?LAYER
+    return el;
+  });
   if (!list.some(el => el)) return false;
   (b._up._leaving ||= new Map).set(b._id, list);
   for (let n = b._n, next; n; n = next) {
     next = n === last ? null : n.nextSibling;
     if (!list.includes(n)) n.remove();
   }
-  list.forEach(el => {
-    if (!el) return;
-    const [place, look] = leavers.get(el), { width, height } = place, t = el._exit, size = t?._collapse, over = () => {
-      if (b._up._leaving.get(b._id) === list) b._up._leaving.delete(b._id);
-      el.remove();
-    };
-    const plays = [el, ...el.querySelectorAll('[data-leave]')].filter(n => n._exit && !n._leaves).map(n => [n, [
-      { ...n === el ? look : n.getAnimations()[0] && lookNow(n), ...n === el && size && { width, height, minWidth: '0px', minHeight: '0px', overflow: 'clip' } },
-      n === el ? lookOf(el, t) : n._exit._look,
-    ], n._exit._motion, { fill: 'forwards' }]);
-    el.inert = el._leaves = true;
-    // It keeps its place among the others if it collapses, or else its place on the screen.
-    if (size) el.style.flexShrink = 0;
-    else if (getComputedStyle(el).position !== 'fixed') for (const [name, value] of Object.entries({
-      position: 'absolute', inset: 'auto', ...place, minWidth: 0, maxWidth: 'none', minHeight: 0, maxHeight: 'none', margin: 0, gridArea: 'auto',
-    })) el.style.setProperty(name.replace(/[A-Z]/, '-$&'), value, 'important');
-    el.querySelectorAll('[popover]:not([data-leave]):popover-open').forEach(layer => layer.hidePopover());   //?LAYER
-    Promise.all(plays.map(args => play(...args).finished)).then(over, over);
-  });
   return true;
 };
 
-/** Before the first change in this turn: which parents were looked at, by their `children`, and where views with `animate` were in them. */
-export const places = new Map;
-/** From the top start corner of the parent. */
-export const placeIn = (el, outer) => {
-  const own = el.getBoundingClientRect();
-  return [isMirrored() ? own.right - outer.right : own.x - outer.x, own.y - outer.y];
-};
-/** Called before blocks come, go or move. */
-export const beforeMoves = r => {
-  const parent = parentOf(r), { children } = parent;
-  if (places.has(children) || !parent.isConnected || adopting._nodes) return;
-  places.set(children);
-  let outer;
-  for (const el of children) if (el._motion && !el._leaves) places.set(el, placeIn(el, outer ||= parent.getBoundingClientRect()));
-};
-/** Called at the end of the turn: what is somewhere else now moves there from where it was. */
-export const playMoves = () => {
-  const list = [...places].filter(([el, at]) => at && el.isConnected && !el._leaves), outer = new Map;
-  places.clear();
-  list.forEach(([el]) => el._gliding?._animation.cancel());
-  list.map(([el, [x, y]]) => {
-    const parent = el.parentNode;
-    if (!outer.has(parent)) outer.set(parent, parent.getBoundingClientRect());
-    const [toX, toY] = placeIn(el, outer.get(parent));
-    return [el, x - toX, y - toY];
-  }).forEach(([el, x, y]) => {
-    const old = el._gliding;
-    el._gliding = undefined;
-    if (x || y) el._gliding = glide(el, [x, y], m => play(el, [{ transform: `translate(${x}px,${y}px)` }, {}], m, { composite: 'add' }), old);
+/** Starts everything that goes on since the last frame, once the page is laid out. First all that has to be known is read. */
+export const playNow = () => {
+  if (!fresh._soon) return;
+  fresh._soon = false;
+  fresh._frame.unobserve(document.documentElement);
+  const links = linkShared();                                   //?SHARED
+  const comes = [];
+  entering.forEach((old, el) => {
+    if (!el.isConnected) return;
+    const t = el._enter, look = old?.isConnected && lookNow(old, t._collapse || old._exit?._collapse);
+    // One that was going away disappears, and the new one goes on from there.
+    if (look || isNear(el.getBoundingClientRect(), t._collapse)) comes.push([el, [look || lookOf(el, t), t._collapse || look?.height ? lookNow(el, true) : {}], t._motion, { fill: 'backwards' }]);
   });
+  const goes = leaving.splice(0).map(([el, nodes, over]) => {   //?EXIT
+    const size = el._exit?._collapse;                           //?EXIT
+    return [el, over, !el.isConnected || size && !isNear(el.getBoundingClientRect(), size) ? [] : nodes.map(n => {   //?EXIT
+      const whole = n === el && size;                           //?EXIT
+      return [n, [lookNow(n, whole), whole ? lookOf(n, n._exit) : n._exit._look], n._exit._motion, { fill: 'forwards' }];   //?EXIT
+    })];                                                        //?EXIT
+  });                                                           //?EXIT
+  // One that came and went again leaves the old one alone.
+  entering.forEach((old, el) => el.isConnected && old?.remove());
+  entering.clear();
+  comes.forEach(args => play(...args));
+  // Where things are now, when those that come have no size yet.
+  const starts = moves();                                       //?PLACES
+  links.forEach(playLink);                                      //?SHARED
+  starts.forEach(start => start());                             //?PLACES
+  goes.forEach(([el, over, plays]) => plays[0] && el.isConnected ? Promise.all(plays.map(args => play(...args).finished)).then(over, over) : over());   //?EXIT
+  looked.clear();                                               //?STAGE
+  seen.clear();                                                 //?STAGE
+  fresh._nodes = undefined;
+  placeLayers();                                                //?LAYER
+};
+
+/** What is somewhere else than it was in the last frame goes there. Gives functions that start it. */
+export const moves = () => {
+  const outers = new Map, list = [...seen].filter(([el]) => el._motion && !el._leaves && looked.get(el.parentNode));
+  list.forEach(([el]) => el._gliding?._animation.cancel());
+  return list.map(([el, { _at: [x, y], _near: near }]) => {
+    const parent = el.parentNode, own = el.getBoundingClientRect(), old = el._gliding;
+    if (!outers.has(parent)) outers.set(parent, parent.getBoundingClientRect());
+    const [toX, toY] = placeIn(own, outers.get(parent)), by = [x - toX, y - toY];
+    el._gliding = undefined;
+    return by.some(x => Math.abs(x) > .01) && (near || isNear(own)) && (() => {
+      el._gliding = glide(el, by, m => play(el, [{ transform: `translate(${by[0]}px,${by[1]}px)` }, {}], m, { composite: 'add' }), old);
+    });
+  }).filter(start => start);
 };
 /** Starts a movement from `from`, a vector relative to where it ends. A spring goes on with the speed that `old` has now. */
 export const glide = (el, from, start, old) => {
@@ -214,38 +263,46 @@ export const onTransition = e => {
   runs[name] = { _from: from, _to: to, _f: f, _start: (animation.startTime ?? document.timeline.currentTime) + m._wait };
 };
 
-/** Views with `shared: "name"`: names by element, where they were before this turn changed anything, what has gone since the last frame, and what is new. */
-export const shared = { _live: new Map, _was: new Map, _gone: new Map, _new: [] };
+/** Views with `shared: "name"`: names by element, where they were in the last frame, what has gone since then, and what is new. */
+export const shared = { _live: new Map, _was: undefined, _gone: new Map, _new: [] };
 /** Called before views are updated. */
 export const measureShared = () => {
-  if (!shared._was.size) shared._live.forEach((_, el) => shared._was.set(el, el.getBoundingClientRect()));
+  if (shared._was) return;
+  shared._was = new Map(Array.from(shared._live.keys(), el => [el, el.getBoundingClientRect()]));
+  playSoon();
 };
 /** For a new node; `m` is how it moves. Gives a function for when it is removed or gets another name. */
 export const shareView = (el, name, m) => {
   shared._live.set(el, name);
   if (name) shared._new.push([el, name, m]);
   return () => {
-    const was = shared._was.get(el);
+    const was = shared._was?.get(el);
     shared._live.delete(el);
     if (name && was) shared._gone.set(name, [el, was]);
   };
 };
-/** Called at the end of the turn: a new view takes the place of one with its name that is gone, and moves from there. */
-export const playShared = () => {
-  shared._new.splice(0).forEach(([el, name, m]) => {
+/** A new view takes the place of one with its name that is gone. Gives `[el, from, motion]` for each. */
+export const linkShared = () => {
+  const links = shared._new.splice(0).map(([el, name, m]) => {
     const [old, from] = shared._gone.get(name) || [];
     // One that has only got another name isn't new, or gone.
     if (!old || shared._live.has(old) || shared._was.has(el) || !el.isConnected) return;
     shared._gone.delete(name);
     // Neither of the two enters or exits.
     el.getAnimations().forEach(a => a.cancel());
+    entering.get(el)?.remove();
+    entering.delete(el);
     old._leaves ? old.remove() : old.style.visibility = 'hidden';
-    const to = el.getBoundingClientRect();
-    if (to.width && to.height) play(el, [
-      { transformOrigin: '0 0', transform: `translate(${from.x - to.x}px,${from.y - to.y}px) scale(${from.width / to.width},${from.height / to.height})` },
-      { transformOrigin: '0 0', transform: 'none' },
-    ], m);
-  });
-  shared._was.clear();
-  if (shared._gone.size) requestAnimationFrame(() => shared._gone.clear());
+    return [el, from, m];
+  }).filter(link => link);
+  shared._was = undefined;
+  shared._gone.clear();
+  return links;
+};
+export const playLink = ([el, from, m]) => {
+  const to = el.getBoundingClientRect();
+  if (to.width && to.height) play(el, [
+    { transformOrigin: '0 0', transform: `translate(${from.x - to.x}px,${from.y - to.y}px) scale(${from.width / to.width},${from.height / to.height})` },
+    { transformOrigin: '0 0', transform: 'none' },
+  ], m);
 };

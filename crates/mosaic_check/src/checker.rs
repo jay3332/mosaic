@@ -4,11 +4,12 @@ use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
-    Code, ContextId, EnumId, Expr, ExprKind, Func, FuncBody, FuncId, Global, GlobalId, OpaqueId,
+    Code, CompId, ContextId, EnumId, Expr, ExprKind, Func, FuncBody, FuncId, Global, GlobalId, OpaqueId,
     Program, RefinedId, ServiceId, StructId, TraitId, Ty, TyId, TypeTable, print,
 };
 use mosaic_syntax::ast;
 
+use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
     AliasDecl, AliasId, DefaultOf, Entry, Extend, ExtendId, FuncInfo, Head, Member, MemberId,
     Module, ModuleId, OpaqueDecl, OpaqueDeclId, Other, OtherId, Owner, Place, Sig, Structural,
@@ -20,6 +21,7 @@ use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, SemanticIndex};
 use crate::lang::Lang;
 use crate::project::Project;
+use crate::tokens::Tokens;
 
 /// What checking a [`Project`] gives.
 #[derive(Debug)]
@@ -73,6 +75,10 @@ pub(crate) struct ServiceInfo<'a> {
     pub place: Place<&'a ast::Service>,
     /// Functions and cells by name.
     pub members: Map<Symbol, ServiceMember>,
+    /// How its own implementation is made, if it has code for everything.
+    pub made: Option<Rc<ViewSig>>,
+    /// Its code belongs to an implementation that is checked, so others that take it over don't report mistakes again.
+    pub is_checked: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -97,6 +103,11 @@ pub(crate) struct Checker<'a> {
     pub contexts: IndexVec<ContextId, Place<&'a ast::Context>>,
     pub services: IndexVec<ServiceId, ServiceInfo<'a>>,
     pub others: IndexVec<OtherId, Other<'a>>,
+    /// What everything that views can call looks like from outside.
+    pub views: Map<OtherId, Rc<ViewSig>>,
+    /// Everything with instances, as in [`Program::comps`].
+    pub comps: IndexVec<CompId, CompInfo<'a>>,
+    pub tokens: Tokens<'a>,
     pub aliases: IndexVec<AliasId, AliasDecl<'a>>,
     pub opaque_decls: IndexVec<OpaqueDeclId, OpaqueDecl<'a>>,
     /// The declaration and type arguments of each opaque type.
@@ -127,6 +138,8 @@ pub(crate) struct Checker<'a> {
     pub trait_names: IndexVec<TraitId, TypeParams>,
     /// Definitions of the states and computed values of services.
     pub service_cells: Map<(ServiceId, Symbol), DefinitionId>,
+    /// Definitions of all members of services, by their names in the text.
+    pub service_defs: Map<Span, DefinitionId>,
     pub struct_sigs: Map<StructId, Rc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
@@ -207,6 +220,9 @@ impl<'a> Checker<'a> {
             contexts: IndexVec::new(),
             services: IndexVec::new(),
             others: IndexVec::new(),
+            views: Map::default(),
+            comps: IndexVec::new(),
+            tokens: Tokens::default(),
             aliases: IndexVec::new(),
             opaque_decls: IndexVec::new(),
             opaques: IndexVec::new(),
@@ -226,6 +242,7 @@ impl<'a> Checker<'a> {
             enum_names: IndexVec::new(),
             trait_names: IndexVec::new(),
             service_cells: Map::default(),
+            service_defs: Map::default(),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
@@ -257,11 +274,13 @@ impl<'a> Checker<'a> {
         self.declarations();
         self.prepare_facts();
         self.bodies();
+        self.component_bodies();
         self.effects();
         self.endless_copies();
         self.constants();
         self.unused_imports();
         mosaic_ir::effects::compute(&mut self.program);
+        self.component_rules();
         self.index.finish();
         self.finish_diagnostics();
         Checked {
@@ -634,7 +653,7 @@ impl<'a> Checker<'a> {
 
     /// Whether what `func` belongs to makes it one that can have effects without saying so.
     pub fn is_of_instance(&self, func: FuncId) -> bool {
-        matches!(self.funcs[func].owner, Owner::Service(_))
+        matches!(self.funcs[func].owner, Owner::Service(_) | Owner::Component(_))
             || self.program.funcs[func].owner.is_some()
     }
 }

@@ -315,9 +315,17 @@ pub(crate) struct Node {
     pub content: Content,
     pub own: Option<Box<Own>>,
     pub cache: NodeCache,
-    /// Its box when it was last painted.
+    /// Its box when it was last painted, [`NOWHERE`] if the `layout` it is in didn't place it.
     pub shown: Rect,
 }
+
+/// Where a view was that couldn't be seen.
+const NOWHERE: Rect = Rect {
+    x: 0.0,
+    y: 0.0,
+    width: -1.0,
+    height: -1.0,
+};
 
 impl Node {
     pub fn has(&self, flags: Flags) -> bool {
@@ -416,6 +424,19 @@ impl Node {
     /// Its box, its edges included. Relative to its parent's.
     pub fn rect(&self) -> Rect {
         self.cache.rect()
+    }
+
+    /// Whether the `layout` it is in placed it when it was last painted.
+    pub fn was_placed(&self) -> bool {
+        self.shown.width >= 0.0
+    }
+
+    /// Notes that it is painted where it is now.
+    pub fn is_painted(&mut self) {
+        self.shown = match self.cache.is_hidden() {
+            true => NOWHERE,
+            false => self.rect(),
+        };
     }
 
     /// The box that its content is made for: that of layout, but with all the [`room`](Self::room) it needs.

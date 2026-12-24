@@ -1,0 +1,152 @@
+//! The code of the members of everything with instances.
+
+use mosaic_base::{Diagnostic, Span};
+use mosaic_ir::{
+    BlockId, CellId, CellKind, Code, CompId, ContextId, Expr, ExprKind, Ty, TyId, TypeTable, Watch,
+};
+use mosaic_syntax::ast::{self, MemberKind};
+
+use super::{Sort, Written};
+use crate::checker::{Checker, each_part};
+use crate::hash::Set;
+
+impl<'a> Checker<'a> {
+    /// Checks the members of all components, services and drawings, and lowers their views.
+    pub fn component_bodies(&mut self) {
+        for id in (0..self.contexts.len()).map(|i| ContextId(i as u32)) {
+            let place = self.contexts[id].ast;
+            let ty = self.program.contexts[id].ty;
+            let at = place.ty.as_ref().map_or(place.name.span, |t| t.span);
+            self.no_view_inside(ty, at, "a context");
+        }
+        // What was made for functions while they were checked is complete.
+        for comp in (0..self.comps.len()).map(|i| CompId(i as u32)) {
+            if self.comps[comp].sort != Sort::Made {
+                self.member_code(comp);
+            }
+        }
+    }
+
+    fn member_code(&mut self, comp: CompId) {
+        let written = self.comps[comp].written.clone();
+        for cell in (0..self.comps[comp].cells.len()).map(|i| CellId(i as u32)) {
+            self.cell_code(comp, cell, Span::default());
+            let of = &self.program.comps[comp].cells[cell];
+            if matches!(of.kind, CellKind::State(_)) && !self.comps[comp].cells[cell].quiet {
+                self.no_view_inside(of.ty, of.span, "a state");
+            }
+        }
+        let mut views = Vec::new();
+        let mut semantics: Vec<&'a [ast::Arg]> = Vec::new();
+        let mut first_semantics = None;
+        for of in &written {
+            match &of.member.kind {
+                MemberKind::Watch { value, needs, body } => {
+                    let code = self.watched_value(comp, of.module, value, of.quiet);
+                    let func = self.started_block(comp, of.module, needs, body, "watch", of.quiet);
+                    let watches = &mut self.program.comps[comp].watches;
+                    watches.push(Watch { value: code, func });
+                }
+                MemberKind::Mount { needs, body } => {
+                    let func = self.started_block(comp, of.module, needs, body, "mount", of.quiet);
+                    self.program.comps[comp].mounts.push(func);
+                }
+                MemberKind::Semantics(args) => {
+                    let word = self.first_word(of);
+                    if let Some(first) = first_semantics.replace(word) {
+                        self.report(
+                            Diagnostic::error(
+                                "component.semantics",
+                                word,
+                                "a component has one `semantics`, which can say everything",
+                            )
+                            .label(first, "the first one is here"),
+                        );
+                    }
+                    semantics.push(args);
+                }
+                MemberKind::View(stmt) => views.push(stmt),
+                // Statements about the component are proven or tested by others.
+                MemberKind::Spec(_) => {
+                    self.partial.insert(of.module);
+                }
+                _ => {}
+            }
+        }
+        match self.comps[comp].sort {
+            Sort::Component => {
+                let module = self.comps[comp].module;
+                self.root_view(comp, module, &views, &semantics);
+                self.empty_slots(comp);
+            }
+            Sort::Service(_) => self.same_values(comp),
+            Sort::Primitive | Sort::Made => {}
+        }
+    }
+
+    fn first_word(&self, of: &Written<'a>) -> Span {
+        let span = of.member.span;
+        let text = self.text(span);
+        let len = text.find(|c: char| !c.is_ascii_alphabetic());
+        Span::new(span.file, span.start, span.start + len.unwrap_or(0) as u32)
+    }
+
+    /// A `View` that isn't given shows nothing.
+    fn empty_slots(&mut self, comp: CompId) {
+        for i in 0..self.program.comps[comp].props.len() {
+            let of = &self.program.comps[comp];
+            let prop = &of.props[i];
+            let cell = &of.cells[prop.cell];
+            if prop.default.is_some() || cell.ty != TypeTable::VIEW {
+                continue;
+            }
+            let span = cell.span;
+            let block = self.new_block(comp, Some(BlockId(0)));
+            let value = Expr::new(ExprKind::ViewBlock(block), TypeTable::VIEW, span);
+            self.program.comps[comp].props[i].default = Some(Code::constant(value));
+        }
+    }
+
+    /// Reports a place that keeps a value with views in it.
+    fn no_view_inside(&mut self, ty: TyId, at: Span, what: &str) {
+        if !self.holds_view(ty, &mut Set::default()) {
+            return;
+        }
+        let diagnostic = Diagnostic::error(
+            "state.view",
+            at,
+            format!("{what} can't hold a `View`, which belongs to the place where it is made"),
+        );
+        self.report(diagnostic.note(
+            "keep what the view shows, and make the view from it where it is shown",
+        ));
+    }
+
+    /// Whether a `View` is a part of the values of a type. Functions only make one.
+    fn holds_view(&self, ty: TyId, seen: &mut Set<TyId>) -> bool {
+        if !seen.insert(ty) {
+            return false;
+        }
+        match self.kind(ty) {
+            Ty::View => return true,
+            Ty::Func { .. } => return false,
+            Ty::Struct(id, _) => {
+                let fields = &self.program.structs[*id].fields;
+                if fields.iter().any(|f| self.holds_view(f.ty, seen)) {
+                    return true;
+                }
+            }
+            Ty::Enum(id, _) => {
+                let cases = &self.program.enums[*id].cases;
+                let mut parts = cases.iter().flat_map(|c| &c.payload);
+                if parts.any(|(_, ty)| self.holds_view(*ty, seen)) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+        let mut found = false;
+        each_part(self.kind(ty), &mut |part| found = found || self.holds_view(part, seen));
+        found
+    }
+}

@@ -1,0 +1,296 @@
+//! Waiting for changes to files.
+//!
+//! This looks at all files again and again, which works everywhere: in containers, on network disks, and for editors that
+//! replace files instead of writing them. A look at a thousand files takes a few milliseconds, and the pause between two
+//! grows with the time that one takes, so that waiting needs about two percent of a processor at most.
+
+use std::collections::BTreeMap;
+use std::fs::{self, Metadata};
+use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+use std::path::{Path, PathBuf};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
+
+/// The shortest pause between two looks.
+const PAUSE: Duration = Duration::from_millis(60);
+
+/// How long nothing must change before a change counts as complete: editors and version control write many files at once.
+const QUIET: Duration = Duration::from_millis(30);
+
+/// Some systems only remember to the second or two when a file was changed. So a file that was changed a moment ago is
+/// also compared by what is in it.
+const RECENT: Duration = Duration::from_millis(2500);
+
+/// Notices when files change.
+#[derive(Debug)]
+pub struct Watcher {
+    /// Files and folders to look at.
+    places: Vec<PathBuf>,
+    /// Which files in folders count.
+    filter: fn(&Path) -> bool,
+    known: BTreeMap<PathBuf, State>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct State {
+    changed: Option<SystemTime>,
+    size: u64,
+    /// Of what is in the file, if it was changed a moment ago.
+    content: Option<u64>,
+}
+
+impl Watcher {
+    /// Remembers how the files are now. `filter` says which files in folders count; hidden ones never do.
+    pub fn new(places: Vec<PathBuf>, filter: fn(&Path) -> bool) -> Self {
+        let known = look(&places, filter, &BTreeMap::new());
+        Self {
+            places,
+            filter,
+            known,
+        }
+    }
+
+    /// For the sources of a program: `.mos` files, `mosaic.toml`, and whatever is named itself.
+    pub fn for_sources(places: Vec<PathBuf>) -> Self {
+        Self::new(places, |path| {
+            path.extension().is_some_and(|extension| extension == "mos")
+        })
+    }
+
+    /// Looks at other files from now on. What has changed in those that were there before is still noticed.
+    pub fn set_places(&mut self, places: Vec<PathBuf>) {
+        if places == self.places {
+            return;
+        }
+        let now = look(&places, self.filter, &self.known);
+        for (place, state) in now {
+            self.known.entry(place).or_insert(state);
+        }
+        self.places = places;
+    }
+
+    /// What has changed since the last time, without waiting: files that are new, different or gone, sorted.
+    pub fn changes(&mut self) -> Vec<PathBuf> {
+        let now = look(&self.places, self.filter, &self.known);
+        let is_other = |(place, state): &(&PathBuf, &State)| match self.known.get(*place) {
+            Some(before) => before.differs(state),
+            None => true,
+        };
+        let mut changed: Vec<PathBuf> =
+            now.iter().filter(is_other).map(|(p, _)| p.clone()).collect();
+        let gone = self.known.keys().filter(|place| !now.contains_key(*place));
+        changed.extend(gone.cloned());
+        changed.sort();
+        self.known = now;
+        changed
+    }
+
+    /// Waits until something changes, and then until nothing changes any more. Gives nothing if that takes longer than
+    /// `limit`, or if `go_on`, which is asked between two looks, says no.
+    pub fn wait(&mut self, limit: Option<Duration>, go_on: &dyn Fn() -> bool) -> Vec<PathBuf> {
+        let start = Instant::now();
+        loop {
+            let look = Instant::now();
+            let mut changed = self.changes();
+            if !changed.is_empty() {
+                loop {
+                    thread::sleep(QUIET);
+                    let more = self.changes();
+                    if more.is_empty() {
+                        break;
+                    }
+                    changed.extend(more);
+                }
+                changed.sort();
+                changed.dedup();
+                return changed;
+            }
+            if limit.is_some_and(|limit| start.elapsed() >= limit) || !go_on() {
+                return Vec::new();
+            }
+            thread::sleep(PAUSE.max(look.elapsed() * 50));
+        }
+    }
+}
+
+impl State {
+    /// Whether a file isn't what it was.
+    fn differs(&self, now: &Self) -> bool {
+        if (self.size, self.changed) != (now.size, now.changed) {
+            // Something may have written the same text again, which is no change.
+            return self.size != now.size
+                || self.content.is_none()
+                || now.content.is_none()
+                || self.content != now.content;
+        }
+        self.content.is_some() && now.content.is_some() && self.content != now.content
+    }
+}
+
+/// The state of every file.
+fn look(
+    places: &[PathBuf],
+    filter: fn(&Path) -> bool,
+    known: &BTreeMap<PathBuf, State>,
+) -> BTreeMap<PathBuf, State> {
+    let mut found = BTreeMap::new();
+    for place in places {
+        match fs::metadata(place) {
+            Ok(data) if data.is_dir() => below(place, filter, known, &mut found),
+            Ok(data) => {
+                let state = state(place, &data, known.get(place));
+                found.insert(place.clone(), state);
+            }
+            Err(_) => {}
+        }
+    }
+    found
+}
+
+fn below(
+    folder: &Path,
+    filter: fn(&Path) -> bool,
+    known: &BTreeMap<PathBuf, State>,
+    found: &mut BTreeMap<PathBuf, State>,
+) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with('.') {
+            continue;
+        }
+        let place = entry.path();
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        if kind.is_dir() {
+            below(&place, filter, known, found);
+        } else if filter(&place)
+            // For a link, what it leads to counts.
+            && let Ok(data) = fs::metadata(&place)
+            && data.is_file()
+        {
+            let state = state(&place, &data, known.get(&place));
+            found.insert(place, state);
+        }
+    }
+}
+
+fn state(place: &Path, data: &Metadata, before: Option<&State>) -> State {
+    let changed = data.modified().ok();
+    let size = data.len();
+    // A time in the future is one of another clock, and says nothing.
+    let is_recent = changed.is_none_or(|time| time.elapsed().map_or(true, |age| age < RECENT));
+    let content = if is_recent {
+        fs::read(place)
+            .ok()
+            .map(|bytes| BuildHasherDefault::<DefaultHasher>::default().hash_one(bytes))
+    } else {
+        // Nothing has changed since it was read.
+        let same = before.filter(|b| (b.changed, b.size) == (changed, size));
+        same.and_then(|before| before.content)
+    };
+    State {
+        changed,
+        size,
+        content,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::TestFolder;
+
+    fn names(folder: &TestFolder, changed: &[PathBuf]) -> Vec<String> {
+        let inside = changed
+            .iter()
+            .map(|p| p.strip_prefix(folder.path()).unwrap());
+        inside
+            .map(|p| p.to_string_lossy().replace('\\', "/"))
+            .collect()
+    }
+
+    #[test]
+    fn everything_that_changes() {
+        let folder = TestFolder::new(&[
+            ("mosaic.toml", "x"),
+            ("src/a.mos", "one"),
+            ("src/deep/b.mos", "one"),
+            ("src/note.txt", "one"),
+        ]);
+        let mut watcher =
+            Watcher::for_sources(vec![folder.join("mosaic.toml"), folder.join("src")]);
+        assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
+        // The same size, within the same moment.
+        folder.write("src/a.mos", "two");
+        folder.write("src/note.txt", "two");
+        assert_eq!(names(&folder, &watcher.changes()), ["src/a.mos"]);
+        assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
+        // The same text again.
+        folder.write("src/a.mos", "two");
+        assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
+        folder.write("src/new/c.mos", "");
+        folder.write("mosaic.toml", "y");
+        fs::remove_file(folder.join("src/deep/b.mos")).unwrap();
+        assert_eq!(
+            names(&folder, &watcher.changes()),
+            ["mosaic.toml", "src/deep/b.mos", "src/new/c.mos"]
+        );
+        // As some editors do it: write another file and give it the name.
+        folder.write("src/.a.tmp", "xxx");
+        assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
+        fs::rename(folder.join("src/.a.tmp"), folder.join("src/a.mos")).unwrap();
+        assert_eq!(names(&folder, &watcher.changes()), ["src/a.mos"]);
+        // Hidden folders don't count.
+        folder.write("src/.git/x.mos", "");
+        assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
+    }
+
+    #[test]
+    fn old_files_are_not_read() {
+        let folder = TestFolder::new(&[("a.mos", "one")]);
+        let old = SystemTime::now() - Duration::from_secs(60);
+        let set = |text: &str, time| {
+            folder.write("a.mos", text);
+            let file = fs::File::options()
+                .append(true)
+                .open(folder.join("a.mos"))
+                .unwrap();
+            file.set_modified(time).unwrap();
+        };
+        set("one", old);
+        let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
+        assert_eq!(watcher.known[&folder.join("a.mos")].content, None);
+        // A backup with an older time is a change, too.
+        set("two", old - Duration::from_secs(60));
+        assert_eq!(names(&folder, &watcher.changes()), ["a.mos"]);
+    }
+
+    #[test]
+    fn waiting() {
+        let folder = TestFolder::new(&[("a.mos", "one")]);
+        let mut watcher = Watcher::for_sources(vec![folder.path().to_owned()]);
+        let limit = Some(Duration::from_millis(50));
+        assert_eq!(watcher.wait(limit, &|| true), Vec::<PathBuf>::new());
+        assert_eq!(watcher.wait(None, &|| false), Vec::<PathBuf>::new());
+        thread::scope(|scope| {
+            scope.spawn(|| {
+                thread::sleep(Duration::from_millis(100));
+                folder.write("a.mos", "two");
+                folder.write("b.mos", "two");
+            });
+            let changed = watcher.wait(Some(Duration::from_secs(20)), &|| true);
+            assert_eq!(names(&folder, &changed), ["a.mos", "b.mos"]);
+        });
+    }
+
+    #[test]
+    fn other_places() {
+        let folder = TestFolder::new(&[("a/x.mos", "one"), ("b/y.mos", "one")]);
+        let mut watcher = Watcher::for_sources(vec![folder.join("a")]);
+        folder.write("a/x.mos", "two");
+        watcher.set_places(vec![folder.join("a"), folder.join("b")]);
+        assert_eq!(names(&folder, &watcher.changes()), ["a/x.mos"]);
+        folder.write("b/y.mos", "two");
+        assert_eq!(names(&folder, &watcher.changes()), ["b/y.mos"]);
+    }
+}

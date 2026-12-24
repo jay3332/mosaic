@@ -4,7 +4,8 @@
 //! there, if there is one, and gives an [`mosaic_ir::Expr`] with its own type; [`Body::check`] converts it to the expected
 //! one. The rules are chapters 4 to 6 of the specification.
 //!
-//! What the names around the code mean comes from an [`Instance`] if the code belongs to a component or service.
+//! Code of a component or service sees its members. Views are lowered by the same [`Body`], in [`view`]: every value in them
+//! is a [`mosaic_ir::Code`] with locals of its own, and names that views introduce are cells of the component.
 
 mod assigned;
 mod async_;
@@ -32,19 +33,21 @@ mod stmt;
 mod terms;
 mod text;
 mod type_call;
+mod view;
 
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{
-    ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, StmtKind, Ty, TyId, TypeTable,
+    BlockId, CellId, CompId, ContextId, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, PatternVar, StmtKind, Ty, TyId,
+    TypeTable,
 };
 use mosaic_syntax::ast;
 
-pub(crate) use instance::Instance;
 pub(crate) use simple::Default as DefaultValue;
 
 use crate::checker::{Checker, Mention};
+use crate::comps::CodeRole;
 use crate::decl::{DefaultOf, Need, TypeParams};
 use crate::effects::{Effect, EffectKind};
 use crate::hash::{Map, Set};
@@ -70,6 +73,8 @@ struct Variable {
     /// How many functions are around the one that has it.
     frame: usize,
     local: LocalId,
+    /// The cell that it is instead of a local, for names that views introduce.
+    cell: Option<CellId>,
     ty: TyId,
     kind: VarKind,
     used: bool,
@@ -205,7 +210,16 @@ pub(crate) struct Body<'c, 'a> {
     block: usize,
     self_var: Option<VarId>,
     needs: Vec<Need>,
-    instance: Option<Rc<Instance>>,
+    /// The component that the code belongs to, and the innermost of its blocks around the code.
+    inside: Option<(CompId, BlockId)>,
+    /// What the code is for, if it isn't in a function.
+    role: Option<CodeRole>,
+    /// Mistakes in the code are reported elsewhere.
+    quiet: bool,
+    /// Views around the code, in which variables of functions around them are cells.
+    shown: Vec<view::Shown>,
+    /// Names of the next pattern become cells of this block.
+    binding: Option<BlockId>,
     /// The function that is checked, or that a constant or default is for.
     func: Option<FuncId>,
     /// The parameter or field whose default this is. Nothing beside it can be used.
@@ -257,7 +271,11 @@ impl<'c, 'a> Body<'c, 'a> {
             block: 0,
             self_var: None,
             needs: Vec::new(),
-            instance: None,
+            inside: None,
+            role: None,
+            quiet: false,
+            shown: Vec::new(),
+            binding: None,
             func: None,
             default_of: None,
             contexts: Vec::new(),
@@ -340,6 +358,42 @@ impl<'c, 'a> Body<'c, 'a> {
         })
     }
 
+    /// Introduces a name for a value in the innermost block. In a pattern of a view, it is a cell.
+    fn bind_name(&mut self, name: ast::Ident, ty: TyId, kind: VarKind) -> (VarId, PatternVar) {
+        let Some(block) = self.binding else {
+            let (var, local) = self.declare(name, ty, kind);
+            return (var, PatternVar::Local(local));
+        };
+        let cell = self.new_bound(block, name, ty);
+        (self.declare_cell(name, ty, cell), PatternVar::Cell(cell))
+    }
+
+    /// Introduces a name for a cell in the innermost block.
+    fn declare_cell(&mut self, name: ast::Ident, ty: TyId, cell: CellId) -> VarId {
+        self.c.check_reserved(name);
+        self.check_duplicate(name);
+        let kind = DefinitionKind::Let;
+        let def = self.c.index.define(name.name, kind, name.span, None, None);
+        self.c.index.definitions[def].meaning = Meaning::Type(ty);
+        let var = self.vars.push(Variable {
+            name: name.name,
+            span: name.span,
+            def,
+            frame: usize::MAX,
+            local: LocalId(u32::MAX),
+            cell: Some(cell),
+            ty,
+            kind: VarKind::Let,
+            used: false,
+            mentions: Vec::new(),
+            instead: None,
+            start: None,
+        });
+        self.names.push((name.name, LocalName::Var(var)));
+        self.track(var);
+        var
+    }
+
     /// Introduces a name for a value in the innermost block.
     fn declare(&mut self, name: ast::Ident, ty: TyId, kind: VarKind) -> (VarId, LocalId) {
         let what = match kind {
@@ -377,6 +431,7 @@ impl<'c, 'a> Body<'c, 'a> {
             def,
             frame,
             local,
+            cell: None,
             ty,
             kind,
             used: false,
@@ -483,9 +538,18 @@ impl<'c, 'a> Body<'c, 'a> {
 
     /// Reads a variable.
     fn read(&mut self, var: VarId, span: Span) -> Expr {
-        let frame = self.frames.len() - 1;
         let variable = &mut self.vars[var];
         variable.used = true;
+        if let Some(cell) = variable.cell {
+            return Expr::new(ExprKind::Cell(cell), variable.ty, span);
+        }
+        let home = variable.frame;
+        if let Some(around) = self.shown.iter().position(|s| home < s.frame) {
+            let (cell, ty) = self.captured_cell(around, var, span);
+            return Expr::new(ExprKind::Cell(cell), ty, span);
+        }
+        let frame = self.frames.len() - 1;
+        let variable = &mut self.vars[var];
         if variable.frame < frame && variable.kind.is_mutable() {
             variable.mentions.push(span);
         }
@@ -579,6 +643,12 @@ impl<'a> Body<'_, 'a> {
     /// The body of a function that is written with `=` or as a block.
     fn function_code(&mut self, code: &'a ast::FuncBody, ret: TyId, ast: &'a ast::Func) -> Expr {
         match code {
+            ast::FuncBody::Expr(e) if ret == TypeTable::VIEW => {
+                self.view_value(e.span, |b, out| b.view(e, out))
+            }
+            ast::FuncBody::Block(block) if ret == TypeTable::VIEW => {
+                self.view_value(block.span, |b, out| b.views(block, out))
+            }
             ast::FuncBody::Expr(e) if ret == TypeTable::VOID => {
                 let value = self.run(e);
                 let ty = match self.c.kind(value.ty) {
@@ -688,7 +758,6 @@ impl<'a> Body<'_, 'a> {
     /// Stores what was found in the function that was checked.
     fn finish(mut self, id: FuncId, expr: Expr) {
         self.end_names(0);
-        self.note_consumed();
         let needs = std::mem::take(&mut self.needs);
         let needs_wrong = self.needs_wrong;
         let frame = self.leave();

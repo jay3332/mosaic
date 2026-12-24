@@ -37,7 +37,7 @@ pub(crate) use scrolls::{aim, fling, glide, hold, push};
 pub(crate) use values::{measured, shown};
 
 /// Nothing but what repeats takes longer, in ms.
-const LONG: f64 = 1e9;
+const LONG: f64 = 1e300;
 
 /// What is moving, and what may start to.
 pub(crate) struct MotionState {
@@ -285,10 +285,15 @@ fn apply(scene: &mut Scene, ix: u32) {
 pub(crate) fn after_layout(scene: &mut Scene) {
     places::start_shifts(scene);
     places::start_links(scene);
-    let motion = &mut scene.motion;
-    motion.gone.clear();
-    motion.coming.clear();
-    motion.dropped.clear();
+    for id in std::mem::take(&mut scene.motion.coming) {
+        // It isn't in the tree, so it is too late to go on for another view.
+        let ix = scene.nodes.find(id);
+        if let Some(moving) = ix.and_then(|ix| moving_mut(scene, ix)) {
+            moving.resumes = None;
+        }
+    }
+    scene.motion.gone.clear();
+    scene.motion.dropped.clear();
 }
 
 /// When the next frame is needed because something moves. A time that isn't later than now means as soon as possible.
@@ -410,6 +415,10 @@ impl Scene {
             let Some(moving) = moving(self, ix) else {
                 continue;
             };
+            if !self.nodes[ix].has(Flags::ATTACHED) {
+                // It waits until it is put into the tree.
+                continue;
+            }
             // Those that repeat never end, but nothing wakes the program for those that nobody sees.
             let going = moving.going.as_ref();
             let kept = [
@@ -421,7 +430,6 @@ impl Scene {
                 ("link", moving.link.is_some()),
                 ("hidden", moving.hidden),
                 ("roll", moving.roll.is_some()),
-                ("nothing", moving.is_empty()),
             ];
             all.extend(kept.iter().filter(|kept| kept.1).map(|kept| (ix, kept.0)));
         }

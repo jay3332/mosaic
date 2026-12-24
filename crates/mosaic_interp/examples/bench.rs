@@ -1,6 +1,6 @@
 //! How long a few functions take: `cargo run --release -p mosaic_interp --example bench`.
 //!
-//! `bench.c` beside this has the same functions in C.
+//! `bench.c` beside this has the same functions in C. With `-- --plain`, the program isn't optimized.
 
 #[path = "../tests/common/mod.rs"]
 mod common;
@@ -10,6 +10,8 @@ use std::time::Instant;
 
 use mosaic_interp::platform::Memory;
 use mosaic_interp::{Options, Runtime, Value};
+use mosaic_ir::Program;
+use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 
 const SOURCE: &str = r#"
 func collatz(most: int) -> int {
@@ -90,17 +92,42 @@ func words(count: int) -> int {
 }
 "#;
 
+const CASES: [(&str, i64); 7] = [
+    ("collatz", 100_000),
+    ("mix", 20_000_000),
+    ("fib", 32),
+    ("waves", 20_000_000),
+    ("sieve", 5_000_000),
+    ("bodies", 20_000),
+    ("words", 500_000),
+];
+
+/// The program as it is written, or optimized as for people.
+fn program(is_plain: bool) -> Program {
+    let program = common::lower(SOURCE);
+    if is_plain {
+        return program;
+    }
+    let options = OptOptions {
+        level: OptLevel::Release,
+        // Nothing in the program calls these functions.
+        keep_unused: true,
+        ..OptOptions::default()
+    };
+    opt(program, &options)
+}
+
 fn main() {
-    let program = Rc::new(common::optimized(&common::lower(SOURCE), mosaic_ir::opt::OptLevel::Release));
-    let program = if std::env::args().any(|arg| arg == "--plain") { Rc::new(common::lower(SOURCE)) } else { program };
-    let mut rt = Runtime::new(program.clone(), Box::new(Memory::default()), Options::default());
-    let cases = [("collatz", 100_000), ("mix", 20_000_000), ("fib", 32), ("waves", 20_000_000), ("sieve", 5_000_000), ("bodies", 20_000), ("words", 500_000)];
-    for (name, size) in cases {
-        let (func, _) = program.funcs.iter_enumerated().find(|(_, f)| f.name.as_str() == name).expect("it is in the source");
-        let (steps, start) = (rt.steps(), Instant::now());
-        let result = rt.call(func, &mut [Value::Int(size)]);
-        let time = start.elapsed();
-        let steps = rt.steps() - steps;
-        println!("{name:8} {:8.1} ms  {:5.2} ns a step  {result:?}", time.as_secs_f64() * 1e3, time.as_secs_f64() * 1e9 / steps.max(1) as f64);
+    let program = Rc::new(program(std::env::args().any(|arg| arg == "--plain")));
+    let platform = Box::new(Memory::default());
+    let mut runtime = Runtime::new(program.clone(), platform, Options::default());
+    for (name, size) in CASES {
+        let mut funcs = program.funcs.iter_enumerated();
+        let func = funcs.find(|(_, func)| func.name.as_str() == name);
+        let (func, _) = func.expect("the source has it");
+        let start = Instant::now();
+        let result = runtime.call(func, &mut [Value::Int(size)]);
+        let time = start.elapsed().as_secs_f64() * 1e3;
+        println!("{name:8} {time:8.1} ms  {result:?}");
     }
 }

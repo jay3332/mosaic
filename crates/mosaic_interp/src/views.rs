@@ -105,7 +105,10 @@ pub(crate) struct Press {
 impl Press {
     /// Whether this gesture has claimed it.
     pub(crate) fn is_of(&self, gesture: &Rc<Scope>) -> bool {
-        self.claimed.borrow().as_ref().is_some_and(|claimed| Rc::ptr_eq(claimed, gesture))
+        self.claimed
+            .borrow()
+            .as_ref()
+            .is_some_and(|claimed| Rc::ptr_eq(claimed, gesture))
     }
 }
 
@@ -137,7 +140,12 @@ pub(crate) struct Place {
 }
 
 impl Root {
-    pub(crate) fn new(usage: Option<Rc<UsePlan>>, site: Option<Rc<Scope>>, given: Option<Rc<Made>>, next: Option<Rc<Self>>) -> Rc<Self> {
+    pub(crate) fn new(
+        usage: Option<Rc<UsePlan>>,
+        site: Option<Rc<Scope>>,
+        given: Option<Rc<Made>>,
+        next: Option<Rc<Self>>,
+    ) -> Rc<Self> {
         Rc::new(Self {
             instance: RefCell::default(),
             usage,
@@ -162,7 +170,10 @@ impl Root {
 
     /// The value that a function gave with a view.
     pub(crate) fn given(&self, index: u16) -> Value {
-        self.given.borrow().as_ref().map_or(Value::Void, |made| made.given[index as usize].clone())
+        self.given
+            .borrow()
+            .as_ref()
+            .map_or(Value::Void, |made| made.given[index as usize].clone())
     }
 }
 
@@ -179,7 +190,10 @@ impl NodeView {
     /// What is known about a pointer that is down on the node. A new one is noted if this says so.
     pub(crate) fn press(&self, pointer: (PointerKind, i32), is_new: bool) -> Option<Rc<Press>> {
         let mut presses = self.presses.borrow_mut();
-        let known = presses.iter().find(|press| press.pointer == pointer).cloned();
+        let known = presses
+            .iter()
+            .find(|press| press.pointer == pointer)
+            .cloned();
         known.or_else(|| {
             is_new.then(|| {
                 let press = Rc::new(Press {
@@ -215,8 +229,15 @@ impl NodeView {
 
     /// Whether it, a call or a gesture has a handler for the event.
     pub(crate) fn listens(&self, event: EventId) -> bool {
-        self.plan.as_ref().is_some_and(|plan| plan.layer.events.contains(event))
-            || self.root.iter().flat_map(|root| root.chain()).filter_map(|root| root.outer()).any(|layer| layer.events.contains(event))
+        self.plan
+            .as_ref()
+            .is_some_and(|plan| plan.layer.events.contains(event))
+            || self
+                .root
+                .iter()
+                .flat_map(|root| root.chain())
+                .filter_map(|root| root.outer())
+                .any(|layer| layer.events.contains(event))
     }
 }
 
@@ -226,10 +247,16 @@ impl Item {
         match self {
             Self::Waiting | Self::Choice(_, None) | Self::Slot(Shown::Nothing) => {}
             Self::Node(node) | Self::StandIn(node) | Self::Slot(Shown::Text(node)) => f(node.id),
-            Self::Comp(scope) | Self::Choice(_, Some(scope)) | Self::Slot(Shown::Block(scope) | Shown::Comp(scope, _)) | Self::Provide(scope, _) => {
+            Self::Comp(scope)
+            | Self::Choice(_, Some(scope))
+            | Self::Slot(Shown::Block(scope) | Shown::Comp(scope, _))
+            | Self::Provide(scope, _) => {
                 nodes_of(&scope.contents.borrow(), f);
             }
-            Self::For(items) => items.blocks.iter().for_each(|block| nodes_of(&block.contents.borrow(), f)),
+            Self::For(items) => items
+                .blocks
+                .iter()
+                .for_each(|block| nodes_of(&block.contents.borrow(), f)),
         }
     }
 
@@ -240,9 +267,14 @@ impl Item {
             Self::Node(node) | Self::StandIn(node) | Self::Slot(Shown::Text(node)) => {
                 node.inner.iter().for_each(&mut *f);
                 node.all_gestures().iter().for_each(&mut *f);
-                node.children.borrow().iter().for_each(|item| item.scopes(f));
+                node.children
+                    .borrow()
+                    .iter()
+                    .for_each(|item| item.scopes(f));
             }
-            Self::Comp(scope) | Self::Choice(_, Some(scope)) | Self::Slot(Shown::Block(scope) | Shown::Comp(scope, _)) => f(scope),
+            Self::Comp(scope)
+            | Self::Choice(_, Some(scope))
+            | Self::Slot(Shown::Block(scope) | Shown::Comp(scope, _)) => f(scope),
             Self::For(items) => items.blocks.iter().for_each(f),
             Self::Provide(scope, provided) => {
                 if let Some(service) = provided.as_ref().and_then(|p| p.instance.get()) {
@@ -274,18 +306,30 @@ pub(crate) fn nodes_of(items: &[Item], f: &mut impl FnMut(NodeId)) {
 /// Instances and block instances directly in something, in the order of the tree.
 pub(crate) fn scopes_in(scope: &Scope) -> Vec<Rc<Scope>> {
     let mut found = Vec::new();
-    scope.contents.borrow().iter().for_each(|item| item.scopes(&mut |inner| found.push(inner.clone())));
+    scope
+        .contents
+        .borrow()
+        .iter()
+        .for_each(|item| item.scopes(&mut |inner| found.push(inner.clone())));
     found
 }
 
 impl Place {
     /// The same place, for something that isn't the root view of anything.
     pub(crate) fn inside(level: &Rc<Level>, window: u32) -> Self {
-        Self { level: level.clone(), root: None, window, moved: Rc::default() }
+        Self {
+            level: level.clone(),
+            root: None,
+            window,
+            moved: Rc::default(),
+        }
     }
 
     /// The same place with another level.
     pub(crate) fn with(&self, level: Rc<Level>) -> Self {
-        Self { level, ..self.clone() }
+        Self {
+            level,
+            ..self.clone()
+        }
     }
 }

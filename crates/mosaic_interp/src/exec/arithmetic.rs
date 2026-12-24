@@ -7,13 +7,21 @@ use mosaic_ir::{BinaryOp, IntTy};
 use crate::Trap;
 
 fn wide(ty: IntTy, bits: u64) -> i128 {
-    if ty == IntTy::U64 { i128::from(bits) } else { i128::from(bits as i64) }
+    if ty == IntTy::U64 {
+        i128::from(bits)
+    } else {
+        i128::from(bits as i64)
+    }
 }
 
 #[inline(never)]
 pub(super) fn int_op(op: BinaryOp, ty: IntTy, a: u64, b: u64) -> Result<u64, Stop> {
     // The amount of a shift is an `int`, whatever is shifted.
-    let right = if matches!(op, BinaryOp::Shl | BinaryOp::Shr) { i128::from(b as i64) } else { wide(ty, b) };
+    let right = if matches!(op, BinaryOp::Shl | BinaryOp::Shr) {
+        i128::from(b as i64)
+    } else {
+        wide(ty, b)
+    };
     shared::int_op(op, ty, wide(ty, a), right).map(|v| v as u64)
 }
 

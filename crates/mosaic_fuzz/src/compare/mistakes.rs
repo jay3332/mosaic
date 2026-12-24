@@ -4,7 +4,6 @@ use mosaic_base::Severity;
 use mosaic_check::{Checked, Project, check};
 
 use super::Finding;
-use super::check::UNKNOWN;
 use crate::mistake::{File, Mistake};
 
 /// One diagnostic of a file.
@@ -26,7 +25,6 @@ fn package(files: &[File], names: impl Fn(usize) -> String) -> (Project, Vec<mos
 
 fn said(project: &Project, checked: &Checked, ids: &[mosaic_base::FileId]) -> Vec<Said> {
     let mut all: Vec<Said> = (checked.diagnostics.iter())
-        .filter(|d| !UNKNOWN.contains(&d.code))
         .filter_map(|d| {
             let file = ids.iter().position(|id| *id == d.span.file)?;
             Some(Said {
@@ -50,6 +48,11 @@ fn is_there(file: &File, at: &std::ops::Range<usize>) -> bool {
 
 fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
     let code = mistake.code;
+    // The programs around a mistake have names that nothing uses.
+    let without_unused = |all: &[Said]| -> Vec<Said> {
+        all.iter().filter(|s| s.code != "name.unused" || code == "name.unused").cloned().collect()
+    };
+    let (right, wrong) = (&without_unused(right)[..], &without_unused(wrong)[..]);
     let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
     let source = |files: &[File]| files.iter().map(|f| f.text.as_str()).collect::<Vec<_>>().join("\n--- next file\n");
     let finding = |kind: String, said: &[Said], files: &[File]| {
@@ -81,19 +84,44 @@ fn alone(files: &[File]) -> Vec<Said> {
     said(&project, &check(&project), &ids)
 }
 
-/// Checks the right and the wrong form of programs, many at once.
+/// What is said about files that are changed after a first check, as in an editor. It must be the same as for a new project.
+fn after_edit(old: &[File], new: &[File]) -> Vec<Said> {
+    let (mut project, ids) = package(old, |i| old[i].path.clone());
+    check(&project);
+    for (id, file) in ids.iter().zip(new) {
+        project.set_file(*id, file.text.as_str());
+    }
+    said(&project, &check(&project), &ids)
+}
+
+/// Looks at one program with a mistake by itself.
+fn judge_alone(mistake: &Mistake) -> Option<Finding> {
+    let wrong = alone(&mistake.wrong);
+    if mistake.right.len() == mistake.wrong.len() {
+        let texts = |all: &[Said]| all.iter().map(|s| s.text.as_str()).collect::<String>();
+        let (new, edited) = (texts(&wrong), texts(&after_edit(&mistake.right, &mistake.wrong)));
+        if new != edited {
+            let detail = format!("a new project:\n{new}\nafter an edit:\n{edited}");
+            return Some(Finding::new(format!("mistake {}: another answer after an edit", mistake.code), detail));
+        }
+    }
+    judge(mistake, &alone(&mistake.right), &wrong)
+}
+
+/// Checks the right and the wrong form of programs, many at once: first the right forms, and then the wrong ones as an edit.
 pub fn mistakes(all: &[Mistake]) -> Vec<Option<Finding>> {
     // Files that don't belong together are checked as modules of one package, and what isn't as it should be is looked at again.
     let single: Vec<usize> = (0..all.len()).filter(|i| all[*i].right.len() == 1 && all[*i].wrong.len() == 1).collect();
-    let together = |files: Vec<File>| {
-        let (project, ids) = package(&files, |i| format!("p{i}.mos"));
-        said(&project, &check(&project), &ids)
-    };
+    let right: Vec<File> = single.iter().map(|i| all[*i].right[0].clone()).collect();
+    let (mut project, ids) = package(&right, |i| format!("p{i}.mos"));
+    let right = said(&project, &check(&project), &ids);
+    for (id, i) in ids.iter().zip(&single) {
+        project.set_file(*id, all[*i].wrong[0].text.as_str());
+    }
+    let wrong = said(&project, &check(&project), &ids);
     let of = |said: &[Said], i: usize| -> Vec<Said> {
         said.iter().filter(|s| s.at.0 == i).map(|s| Said { at: (0, s.at.1.clone()), ..s.clone() }).collect()
     };
-    let right = together(single.iter().map(|i| all[*i].right[0].clone()).collect());
-    let wrong = together(single.iter().map(|i| all[*i].wrong[0].clone()).collect());
     (all.iter().enumerate())
         .map(|(i, mistake)| {
             if let Some(at) = single.iter().position(|s| *s == i)
@@ -101,7 +129,7 @@ pub fn mistakes(all: &[Mistake]) -> Vec<Option<Finding>> {
             {
                 return None;
             }
-            judge(mistake, &alone(&mistake.right), &alone(&mistake.wrong))
+            judge_alone(mistake)
         })
         .collect()
 }

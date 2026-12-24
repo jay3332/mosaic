@@ -80,7 +80,10 @@ impl Runtime {
         let Some(app) = &program.app else {
             match comp.or_else(|| main_component(&program)) {
                 Some(comp) => drop(self.open(comp, Vec::new())),
-                None => self.stop(Trap::new(Code::Unsupported, "there is no `app` and no component to show")),
+                None => self.stop(Trap::new(
+                    Code::Unsupported,
+                    "there is no `app` and no component to show",
+                )),
             }
             return;
         };
@@ -93,10 +96,10 @@ impl Runtime {
                 self.windows[number as usize].of_app = Some(at);
             }
         }
-        if app.windows.is_empty() {
-            if let Err(trap) = self.open_router() {
-                self.stop(trap);
-            }
+        if app.windows.is_empty()
+            && let Err(trap) = self.open_router()
+        {
+            self.stop(trap);
         }
     }
 
@@ -175,7 +178,11 @@ impl Runtime {
 
     /// The numbers of the windows that are open.
     pub fn windows(&self) -> impl Iterator<Item = u32> + '_ {
-        self.windows.iter().enumerate().filter(|(_, window)| window.top.is_some()).map(|(at, _)| at as u32)
+        self.windows
+            .iter()
+            .enumerate()
+            .filter(|(_, window)| window.top.is_some())
+            .map(|(at, _)| at as u32)
     }
 
     /// What the app says about a window.
@@ -185,14 +192,27 @@ impl Runtime {
     pub fn window_info(&mut self, window: u32) -> Result<WindowInfo, Trap> {
         let program = self.program.clone();
         let at = &self.windows[window as usize];
-        let of_app = at.of_app.and_then(|at| program.app.as_ref()?.windows.get(at));
+        let of_app = at
+            .of_app
+            .and_then(|at| program.app.as_ref()?.windows.get(at));
         let Some(of_app) = of_app else {
-            let name = at.top.as_ref().map_or(Symbol::new(""), |top| program.comps[top.plan.comp].name);
-            return Ok(WindowInfo { name, args: Vec::new() });
+            let name = at
+                .top
+                .as_ref()
+                .map_or(Symbol::new(""), |top| program.comps[top.plan.comp].name);
+            return Ok(WindowInfo {
+                name,
+                args: Vec::new(),
+            });
         };
-        let value = |(name, expr): &(Symbol, Expr)| Ok((*name, self.run_expr(None, &Default::default(), expr)?));
+        let value = |(name, expr): &(Symbol, Expr)| {
+            Ok((*name, self.run_expr(None, &Default::default(), expr)?))
+        };
         let args = of_app.args.iter().map(value).collect::<Result<_, Trap>>()?;
-        Ok(WindowInfo { name: of_app.name, args })
+        Ok(WindowInfo {
+            name: of_app.name,
+            args,
+        })
     }
 
     /// The scene of a window, for painting it and for what it asks of the system.
@@ -205,7 +225,10 @@ impl Runtime {
 
     pub(super) fn around(&self, window: u32) -> &Around {
         // Services outside of any window go by the first one.
-        self.windows.get(window as usize).or(self.windows.first()).map_or(&self.nowhere, |window| &window.around)
+        self.windows
+            .get(window as usize)
+            .or(self.windows.first())
+            .map_or(&self.nowhere, |window| &window.around)
     }
 
     pub(super) fn environment_changed(&self, window: u32) -> u64 {
@@ -214,7 +237,10 @@ impl Runtime {
 
     /// A window has another size.
     pub(super) fn window_resized(&mut self, window: u32, size: Size) {
-        let (width, height) = (f64::from(size.width.max(0.0)), f64::from(size.height.max(0.0)));
+        let (width, height) = (
+            f64::from(size.width.max(0.0)),
+            f64::from(size.height.max(0.0)),
+        );
         if self.around(window).width == width && self.around(window).height == height {
             return;
         }
@@ -243,7 +269,10 @@ impl Runtime {
                 if was_dark != look.dark {
                     rt.show_theme(window)?;
                     let top = rt.windows[window as usize].top.clone();
-                    rt.services.iter().chain(&top).for_each(super::theme::scope_moved);
+                    rt.services
+                        .iter()
+                        .chain(&top)
+                        .for_each(super::theme::scope_moved);
                 }
                 rt.environment_is_new(window);
             }
@@ -272,7 +301,9 @@ impl Runtime {
 
     pub(super) fn close_window(&mut self, window: u32) {
         self.turn("the end of a window", |rt| {
-            let Some(top) = rt.windows[window as usize].top.clone() else { return Ok(()) };
+            let Some(top) = rt.windows[window as usize].top.clone() else {
+                return Ok(());
+            };
             let items = [crate::views::Item::Comp(top.clone())];
             let done = rt.remove_items(&items, window);
             rt.windows[window as usize].top = None;
@@ -280,17 +311,21 @@ impl Runtime {
         });
     }
 
-    /// Ends the program: windows from the last to the first, then services.
+    /// Ends the program: windows from the last to the first, then services from the last made to the first, each in a turn.
     pub fn end(&mut self) {
         let open: Vec<u32> = self.windows().collect();
-        open.into_iter().rev().for_each(|window| self.close_window(window));
-        self.turn("the end of the program", |rt| {
-            while let Some(service) = rt.services.last().cloned() {
+        open.into_iter()
+            .rev()
+            .for_each(|window| self.close_window(window));
+        while self.stopped.is_none()
+            && let Some(service) = self.services.last().cloned()
+        {
+            self.turn("the end of a service", |rt| {
                 rt.remove_scope(&service)?;
                 rt.services.retain(|other| !Rc::ptr_eq(other, &service));
-            }
-            Ok(())
-        });
+                Ok(())
+            });
+        }
     }
 
     // Time and answers
@@ -299,7 +334,11 @@ impl Runtime {
     pub fn wake_at(&self) -> Option<f64> {
         let waiting = !self.frame_waiters.is_empty() || !self.known.is_empty();
         let timer = self.timers.first(None);
-        if waiting { Some(timer.map_or(self.time, |timer| timer.min(self.time))) } else { timer }
+        if waiting {
+            Some(timer.map_or(self.time, |timer| timer.min(self.time)))
+        } else {
+            timer
+        }
     }
 
     /// Lets everything go on that is due by a time in ms, without making a frame.
@@ -322,7 +361,9 @@ impl Runtime {
 
     /// An operation of the platform has finished. Nothing happens if nobody waits for it any more.
     pub fn finished(&mut self, id: OperationId, answer: Answer) {
-        let Some(task) = self.operations.remove(&id.0) else { return };
+        let Some(task) = self.operations.remove(&id.0) else {
+            return;
+        };
         if self.is_outside(&task) {
             if let Err(trap) = self.answer(&task, answer) {
                 self.stop(trap);
@@ -350,13 +391,20 @@ impl Runtime {
     /// The scene of a window of a test.
     pub(crate) fn scene(&mut self, window: u32) -> Result<&mut Scene, Trap> {
         if self.is_in_turn && self.lent.is_none() {
-            return Err(Trap::new(Code::Unsupported, "only the code of a test can look at what it has rendered"));
+            return Err(Trap::new(
+                Code::Unsupported,
+                "only the code of a test can look at what it has rendered",
+            ));
         }
         Ok(self.scene_of(window))
     }
 
     /// Does something with the window of a test, and lets the program run until it is idle.
-    pub(crate) fn act(&mut self, window: u32, act: &mut dyn FnMut(&mut Scene, &mut dyn Host, f64)) -> Result<(), Trap> {
+    pub(crate) fn act(
+        &mut self,
+        window: u32,
+        act: &mut dyn FnMut(&mut Scene, &mut dyn Host, f64),
+    ) -> Result<(), Trap> {
         self.leave_test()?;
         let time = self.window_time(window);
         self.with_host(window, |scene, host| act(scene, host, time));
@@ -366,13 +414,28 @@ impl Runtime {
     /// Changes the size of the window of a test.
     pub(crate) fn resize_test(&mut self, window: u32, size: Size) -> Result<(), Trap> {
         self.leave_test()?;
-        self.input_now(window, Input::Resize { size, scale: 1.0, insets: [0.0; 4] });
+        self.input_now(
+            window,
+            Input::Resize {
+                size,
+                scale: 1.0,
+                insets: [0.0; 4],
+            },
+        );
         self.run_until_idle()
     }
 
     /// The root node of what a window shows, for tools.
     pub fn root_node(&self, window: u32) -> Option<NodeId> {
-        self.windows.get(window as usize)?.top.as_ref()?.inst().root.as_ref()?.node.get()
+        self.windows
+            .get(window as usize)?
+            .top
+            .as_ref()?
+            .inst()
+            .root
+            .as_ref()?
+            .node
+            .get()
     }
 }
 
@@ -392,6 +455,17 @@ fn mark_environment(scope: &Rc<Scope>, window: u32) {
 /// What a program without an `app` shows: its only component, or the one called `App`.
 fn main_component(program: &mosaic_ir::Program) -> Option<CompId> {
     let is_view = |comp: &mosaic_ir::Component| matches!(comp.kind, mosaic_ir::CompKind::View);
-    let named = program.comps.iter_enumerated().find(|(_, comp)| comp.name.as_str() == "App" && is_view(comp));
-    named.or_else(|| program.comps.iter_enumerated().rev().find(|(_, comp)| is_view(comp))).map(|(id, _)| id)
+    let named = program
+        .comps
+        .iter_enumerated()
+        .find(|(_, comp)| comp.name.as_str() == "App" && is_view(comp));
+    named
+        .or_else(|| {
+            program
+                .comps
+                .iter_enumerated()
+                .rev()
+                .find(|(_, comp)| is_view(comp))
+        })
+        .map(|(id, _)| id)
 }

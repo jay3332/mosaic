@@ -130,7 +130,7 @@ pub(super) fn outside(sight: &Sight<'_>, out: &mut Vec<Found>) {
         if node.is_layer() && !seen.is_tilted {
             let s = sight.scene.window.scale;
             let r = seen.found.edges;
-            let beyond = (-r.left).max(-r.top) as f32 / s;
+            let beyond = -(r.left.min(r.top) as f32) / s;
             let beyond = beyond
                 .max(r.right as f32 / s - window.width)
                 .max(r.bottom as f32 / s - window.height);

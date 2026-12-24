@@ -25,9 +25,14 @@ impl Runtime {
     pub(crate) fn route_view(&mut self, path: &str) -> Value {
         let program = self.program.clone();
         let routes = program.app.iter().flat_map(|app| &app.routes);
-        let found = routes.enumerate().find_map(|(at, (pattern, comp))| Some((at, *comp, matches(pattern, path)?)));
+        let found = routes
+            .enumerate()
+            .find_map(|(at, (pattern, comp))| Some((at, *comp, matches(pattern, path)?)));
         let Some((at, comp, found)) = found else {
-            let warning = Warning { message: format!("no `route` matches {path:?}"), span: Span::default() };
+            let warning = Warning {
+                message: format!("no `route` matches {path:?}"),
+                span: Span::default(),
+            };
             if !self.warnings.contains(&warning) {
                 self.warn(warning);
             }
@@ -36,19 +41,28 @@ impl Runtime {
         while self.routes.len() <= at {
             self.routes.push(None);
         }
-        let route = self.routes[at].get_or_insert_with(|| Rc::new(Route::new(&program, comp))).clone();
+        let route = self.routes[at]
+            .get_or_insert_with(|| Rc::new(Route::new(&program, comp)))
+            .clone();
         let value = |name: &Symbol| {
             let found = found.iter().find(|(n, _)| *n == name.as_str());
             Value::Str(found.map_or_else(|| Str::new(""), |(_, value)| Str::new(value)))
         };
         let given = route.names.iter().map(value).collect();
-        Value::View(Rc::new(View::Comp(Rc::new(Made { usage: route.usage.clone(), scope: None, given }))))
+        Value::View(Rc::new(View::Comp(Rc::new(Made {
+            usage: route.usage.clone(),
+            scope: None,
+            given,
+        }))))
     }
 
     /// An app without windows has one that shows its current route.
     pub(super) fn open_router(&mut self) -> Result<(), Trap> {
         let program = self.program.clone();
-        let router = program.comps.iter_enumerated().find(|(_, comp)| comp.name.as_str() == "Router");
+        let router = program
+            .comps
+            .iter_enumerated()
+            .find(|(_, comp)| comp.name.as_str() == "Router");
         match router {
             Some((router, _)) => drop(self.open(router, Vec::new())),
             None => {
@@ -63,8 +77,17 @@ impl Runtime {
 impl Route {
     fn new(program: &mosaic_ir::Program, comp: CompId) -> Self {
         let decl = &program.comps[comp];
-        let part = |at: usize| Part { code: Quick::Given(at as u16), at: Part::GIVEN, waits: false };
-        let props = decl.props.iter().enumerate().map(|(at, prop)| (prop.cell, part(at))).collect();
+        let part = |at: usize| Part {
+            code: Quick::Given(at as u16),
+            at: Part::GIVEN,
+            waits: false,
+        };
+        let props = decl
+            .props
+            .iter()
+            .enumerate()
+            .map(|(at, prop)| (prop.cell, part(at)))
+            .collect();
         let usage = UsePlan {
             comp,
             props,
@@ -73,14 +96,26 @@ impl Route {
             given: decl.props.len() as u16,
             span: decl.span,
         };
-        Self { usage: Rc::new(usage), names: decl.props.iter().map(|prop| decl.cells[prop.cell].name).collect() }
+        Self {
+            usage: Rc::new(usage),
+            names: decl
+                .props
+                .iter()
+                .map(|prop| decl.cells[prop.cell].name)
+                .collect(),
+        }
     }
 }
 
 /// The parameters of a pattern such as `/notes/:id` or `/files/*path`, if a path matches it.
 fn matches<'p>(pattern: &'p str, path: &str) -> Option<Vec<(&'p str, String)>> {
     let path = path.split(['?', '#']).next().unwrap_or("");
-    let parts = |text: &'_ str| -> Vec<String> { text.split('/').filter(|part| !part.is_empty()).map(str::to_owned).collect() };
+    let parts = |text: &'_ str| -> Vec<String> {
+        text.split('/')
+            .filter(|part| !part.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
     let path = parts(path);
     let mut rest = &path[..];
     let mut found = Vec::new();
@@ -108,7 +143,11 @@ fn decode(text: &str) -> String {
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {
-        if let (b'%', Some(high), Some(low)) = (bytes[at], digit(bytes.get(at + 1)), digit(bytes.get(at + 2))) {
+        if let (b'%', Some(high), Some(low)) = (
+            bytes[at],
+            digit(bytes.get(at + 1)),
+            digit(bytes.get(at + 2)),
+        ) {
             out.push((high * 16 + low) as u8);
             at += 3;
         } else {
@@ -124,7 +163,13 @@ mod tests {
     use super::matches;
 
     fn found(pattern: &str, path: &str) -> Option<String> {
-        matches(pattern, path).map(|found| found.iter().map(|(name, value)| format!("{name}={value}")).collect::<Vec<_>>().join(" "))
+        matches(pattern, path).map(|found| {
+            found
+                .iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
     }
 
     #[test]
@@ -132,11 +177,17 @@ mod tests {
         assert_eq!(found("/", "/").as_deref(), Some(""));
         assert_eq!(found("/", "/a"), None);
         assert_eq!(found("/notes/:id", "/notes/12").as_deref(), Some("id=12"));
-        assert_eq!(found("/notes/:id", "/notes/a%20b%2Fc?x=1").as_deref(), Some("id=a b/c"));
+        assert_eq!(
+            found("/notes/:id", "/notes/a%20b%2Fc?x=1").as_deref(),
+            Some("id=a b/c")
+        );
         assert_eq!(found("/notes/:id", "/notes"), None);
         assert_eq!(found("/notes/:id", "/notes/1/2"), None);
         assert_eq!(found("/files/*path", "/files").as_deref(), Some("path="));
-        assert_eq!(found("/files/*path", "/files/a/b%25").as_deref(), Some("path=a/b%"));
+        assert_eq!(
+            found("/files/*path", "/files/a/b%25").as_deref(),
+            Some("path=a/b%")
+        );
         assert_eq!(found("/*rest", "/").as_deref(), Some("rest="));
         assert_eq!(found("/%zz", "/%zz").as_deref(), Some(""));
     }

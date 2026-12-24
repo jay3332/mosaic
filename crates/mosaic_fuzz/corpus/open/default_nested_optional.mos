@@ -1,0 +1,11 @@
+// Chapter 5, "Working with optionals": T-Or-Else comes first, and checks the right side against the type of the left one.
+
+func f(a: int??) -> int? = a ?? none
+func g(a: int??) -> int = (a ?? none) ?? 7
+
+func main() {
+  print("${f(3) ?? 0} ${f(none) == none} ${g(none)}")
+}
+
+// prints "3 true 7"
+// ends

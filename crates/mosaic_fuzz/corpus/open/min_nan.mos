@@ -1,0 +1,8 @@
+// Chapter 4, built-in traits: `compare` puts NaN after everything else, and `<` on a type parameter is `compare`.
+
+func main() {
+  print("${min(0ms % 0ms, 0ms)} ${min(0.0 / 0.0, 1.5)} ${max(1.5, 0.0 / 0.0)}")
+}
+
+// prints "0ms 1.5 NaN"
+// ends

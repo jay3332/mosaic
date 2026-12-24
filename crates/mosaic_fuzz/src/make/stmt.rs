@@ -1,10 +1,7 @@
 //! Statements.
 
-use std::rc::Rc;
-
 use super::expr::boxed;
 use super::own::{Own, own};
-use super::patterns::is_complete;
 use super::{Gen, Local};
 use crate::ast::*;
 use crate::value::Value;
@@ -427,16 +424,5 @@ impl Gen {
             self.bind(*id, ty.clone(), false);
         }
         Some(Stmt::MutateOwn { on, func, args, into })
-    }
-
-    /// Whether a pattern can't fail.
-    #[allow(dead_code)]
-    fn is_sure(&self, pat: &Pat, ty: &Type) -> bool {
-        is_complete(&self.p, std::slice::from_ref(pat), ty)
-    }
-
-    /// The type of an action.
-    pub(crate) fn action_type() -> Type {
-        Type::Func(Vec::new(), Rc::new(Type::Void))
     }
 }

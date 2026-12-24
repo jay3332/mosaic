@@ -2,8 +2,9 @@
 
 use crate::fingerprint::unique;
 use crate::geom::{Affine, IRect};
-use crate::path::{FillRule, Path, TOLERANCE};
+use crate::path::{FillRule, Path};
 use crate::raster::{Cover, Raster, Run, Sink};
+use crate::wide::Map;
 
 /// The largest side of a mask.
 const MAX_SIDE: usize = 4096;
@@ -147,12 +148,12 @@ impl GlyphRasterizer {
     /// Shapes larger than 4096 pixels on a side give an empty mask; paint those as paths.
     pub fn mask(&mut self, path: &Path, m: &Affine, rule: FillRule) -> GlyphMask {
         // The control points may be farther out than the shape itself, so the result is cut to size afterwards.
-        let area = m.bounds(&path.bounds()).outer();
+        let area = m.pixels(&path.bounds());
         let Some(mut mask) = GlyphMask::empty(area) else {
             return GlyphMask::default();
         };
-        self.raster.begin(area);
-        path.flatten(m, TOLERANCE, &mut self.raster);
+        self.raster.begin(area, m);
+        path.flatten(&Map::new(m), &mut self.raster);
         let mut used = Fill {
             mask: &mut mask,
             used: IRect::EMPTY,

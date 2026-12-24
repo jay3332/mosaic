@@ -149,7 +149,12 @@ impl<'a> Checker<'a> {
             .partial
             .iter()
             .copied()
-            .chain(self.others.iter().map(|o| o.module));
+            .chain(
+                self.others
+                    .iter()
+                    .filter(|o| !o.is_checked())
+                    .map(|o| o.module),
+            );
         let partial: Set<FileId> = partial.map(|m| self.modules[m].file).collect();
         let lost = self.without_items();
         // What is wrong itself isn't unused as well.

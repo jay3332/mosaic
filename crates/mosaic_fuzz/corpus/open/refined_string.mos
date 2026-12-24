@@ -1,0 +1,11 @@
+// `from` of a refinement type whose base is a string or a list.
+
+type Name = string where self.count >= 1
+type Some = List<int> where self.count >= 1
+
+func main() {
+  print("${Name.from("ab") ?? "none"} ${Name.from("") == none} ${Some.from([]) == none}")
+}
+
+// prints "ab true true"
+// ends

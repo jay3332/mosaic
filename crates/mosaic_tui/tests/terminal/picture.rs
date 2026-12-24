@@ -115,7 +115,7 @@ pub fn draw(screen: &Emulator, palette: &Palette) -> Pixmap {
         }
         if pen.dim {
             let half =
-                |shift: u32| ((fg >> shift & 0xff) * 6 + (bg >> shift & 0xff) * 4) / 10 << shift;
+                |shift: u32| (((fg >> shift & 0xff) * 6 + (bg >> shift & 0xff) * 4) / 10) << shift;
             fg = half(16) | half(8) | half(0);
         }
         (fg, bg)

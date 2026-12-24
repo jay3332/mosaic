@@ -1,7 +1,8 @@
 //! Expressions.
 
 use mosaic_ir::{
-    BinaryOp, Conversion, Dim, Expr, ExprKind, IntTy, LocalId, PlaceRoot, Quantifier, StmtKind, Ty, TyId, TypeTable, UnaryOp,
+    BinaryOp, Conversion, Dim, Expr, ExprKind, IntTy, LocalId, PlaceRoot, Quantifier, StmtKind, Ty,
+    TyId, TypeTable, UnaryOp,
     visit::{Visitor, read},
 };
 
@@ -78,7 +79,10 @@ impl<'p> Compiler<'p> {
     }
 
     /// Evaluates several expressions to values that follow each other.
-    pub(super) fn values_in_a_row(&mut self, parts: impl IntoIterator<Item = &'p Expr>) -> (V, u16) {
+    pub(super) fn values_in_a_row(
+        &mut self,
+        parts: impl IntoIterator<Item = &'p Expr>,
+    ) -> (V, u16) {
         let (at, mut n) = (self.top.values, 0);
         for part in parts {
             let d = self.new_value();
@@ -107,7 +111,9 @@ impl<'p> Compiler<'p> {
     fn expr_here(&mut self, e: &'p Expr, want: Option<Register>) -> Register {
         match &e.kind {
             ExprKind::Local(id) => return self.registers[*id],
-            ExprKind::Block(stmts, value) => return self.block(stmts, value.as_deref(), e.ty, want),
+            ExprKind::Block(stmts, value) => {
+                return self.block(stmts, value.as_deref(), e.ty, want);
+            }
             ExprKind::Call(..)
             | ExprKind::CallMut(..)
             | ExprKind::CallValue(..)
@@ -164,14 +170,28 @@ impl<'p> Compiler<'p> {
                         self.load(d, value);
                     } else {
                         let (at, n) = self.values_in_a_row(parts);
-                        self.emit(Op::Enum { d, at, n, case: *case });
+                        self.emit(Op::Enum {
+                            d,
+                            at,
+                            n,
+                            case: *case,
+                        });
                     }
                 }
             },
-            ExprKind::Field(a, i) if matches!(self.program.types.get(underlying(self.program, a.ty)), Ty::Service(..)) => {
+            ExprKind::Field(a, i)
+                if matches!(
+                    self.program.types.get(underlying(self.program, a.ty)),
+                    Ty::Service(..)
+                ) =>
+            {
                 // A cell of a service that code holds in its hands, by its number in the implementation.
                 let s = self.value_of(a);
-                self.read_slowly(d, |d| Op::CellIn { d, s, cell: mosaic_ir::CellId(*i) });
+                self.read_slowly(d, |d| Op::CellIn {
+                    d,
+                    s,
+                    cell: mosaic_ir::CellId(*i),
+                });
             }
             ExprKind::Field(a, i) => {
                 let s = self.value_of(a);
@@ -258,7 +278,12 @@ impl<'p> Compiler<'p> {
                 let (n, v) = (self.top.numbers, self.top.values);
                 let param = self.fresh(self.repr(a.ty));
                 self.copy(param, value);
-                self.emit(Op::Call { func: self.program.refined[*id].condition, hops: 0, n, v });
+                self.emit(Op::Call {
+                    func: self.program.refined[*id].condition,
+                    hops: 0,
+                    n,
+                    v,
+                });
                 let (no, end) = (self.label(), self.label());
                 self.emit(Op::IfNot { s: n, to: no.0 });
                 self.chunk.size.numbers = self.chunk.size.numbers.max(n + 1);
@@ -275,7 +300,11 @@ impl<'p> Compiler<'p> {
             }
             ExprKind::Emit(event, args) => {
                 let (v, n) = self.values_in_a_row(args);
-                self.emit(Op::Emit { event: *event, v, n });
+                self.emit(Op::Emit {
+                    event: *event,
+                    v,
+                    n,
+                });
             }
             ExprKind::Reload(cell) => self.emit(Op::Reload { cell: *cell }),
             ExprKind::Closure(..)
@@ -287,8 +316,13 @@ impl<'p> Compiler<'p> {
                 let d = self.value(d);
                 self.make(e, d);
             }
-            ExprKind::CallTrait { .. } => self.broken("a trait function is still called after specialization"),
-            ExprKind::SpecAttr(..) | ExprKind::SpecCall(..) | ExprKind::SpecSelf | ExprKind::SpecStateIs(..) => {
+            ExprKind::CallTrait { .. } => {
+                self.broken("a trait function is still called after specialization")
+            }
+            ExprKind::SpecAttr(..)
+            | ExprKind::SpecCall(..)
+            | ExprKind::SpecSelf
+            | ExprKind::SpecStateIs(..) => {
                 self.broken("this has a meaning only in a spec");
             }
             ExprKind::Error => self.broken("the checker has reported this as wrong"),
@@ -366,7 +400,11 @@ impl<'p> Compiler<'p> {
         for some in items.chunks(AT_ONCE) {
             let mark = self.top;
             let (at, n) = self.values_in_a_row(some);
-            self.emit(if is_set { Op::SetAdd { set: list, at, n } } else { Op::Extend { list, at, n } });
+            self.emit(if is_set {
+                Op::SetAdd { set: list, at, n }
+            } else {
+                Op::Extend { list, at, n }
+            });
             self.top = mark;
         }
         self.emit(Op::Move { d, s: list });
@@ -380,7 +418,11 @@ impl<'p> Compiler<'p> {
             (UnaryOp::Not, Ty::Int(ty)) => Op::NotBits { ty: *ty, d, s },
             (UnaryOp::Not, _) => Op::Not { d, s },
             (UnaryOp::Neg, Ty::Int(ty)) => Op::Neg { ty: *ty, d, s },
-            (UnaryOp::Neg, Ty::Dim(Dim::Bytes)) => Op::Neg { ty: IntTy::I64, d, s },
+            (UnaryOp::Neg, Ty::Dim(Dim::Bytes)) => Op::Neg {
+                ty: IntTy::I64,
+                d,
+                s,
+            },
             (UnaryOp::Neg, _) => Op::NegF { d, s },
         });
     }
@@ -409,7 +451,11 @@ impl<'p> Compiler<'p> {
             };
             if let Some((k, mul)) = with {
                 let a = self.number_of(a);
-                self.emit(if mul { Op::MulK { d, a, k } } else { Op::AddK { d, a, k } });
+                self.emit(if mul {
+                    Op::MulK { d, a, k }
+                } else {
+                    Op::AddK { d, a, k }
+                });
                 return;
             }
         }
@@ -420,7 +466,16 @@ impl<'p> Compiler<'p> {
 
     /// Emits a two-sided operator on types that have been checked.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn operate(&mut self, op: BinaryOp, left: TyId, right: TyId, ty: TyId, a: Register, b: Register, d: N) {
+    pub(super) fn operate(
+        &mut self,
+        op: BinaryOp,
+        left: TyId,
+        right: TyId,
+        ty: TyId,
+        a: Register,
+        b: Register,
+        d: N,
+    ) {
         let Repr::Number(class) = self.repr(left) else {
             self.operate_on_values(op, left, a, b, d);
             return;
@@ -447,7 +502,13 @@ impl<'p> Compiler<'p> {
                 (B::BitAnd, _) => Op::And { d, a, b },
                 (B::BitOr, _) => Op::Or { d, a, b },
                 (B::BitXor, _) => Op::Xor { d, a, b },
-                (op, ty) => Op::IntOp { op, ty: *ty, d, a, b },
+                (op, ty) => Op::Integer {
+                    op,
+                    ty: *ty,
+                    d,
+                    a,
+                    b,
+                },
             }),
             Ty::Dim(Dim::Bytes) => {
                 let other = self.program.types.get(underlying(self.program, right));
@@ -490,7 +551,14 @@ impl<'p> Compiler<'p> {
     }
 
     /// Conversions that change nothing give the register of what is converted.
-    fn convert(&mut self, conversion: Conversion, a: &'p Expr, to: TyId, d: Register, mark: crate::code::Size) -> Register {
+    fn convert(
+        &mut self,
+        conversion: Conversion,
+        a: &'p Expr,
+        to: TyId,
+        d: Register,
+        mark: crate::code::Size,
+    ) -> Register {
         let from = self.program.types.get(underlying(self.program, a.ty));
         let narrow = *self.program.types.get(underlying(self.program, to)) == Ty::Float32;
         match conversion {
@@ -555,7 +623,10 @@ impl<'p> Compiler<'p> {
     fn try_(&mut self, value: &'p Expr, wrap: Option<u32>, d: Register, ty: TyId) {
         let s = self.value_of(value);
         let fine = self.label();
-        let is_optional = matches!(self.program.types.get(underlying(self.program, value.ty)), Ty::Optional(_));
+        let is_optional = matches!(
+            self.program.types.get(underlying(self.program, value.ty)),
+            Ty::Optional(_)
+        );
         if is_optional {
             self.emit(Op::IfSome { s, to: fine.0 });
             let none = self.new_value();
@@ -574,13 +645,27 @@ impl<'p> Compiler<'p> {
             return;
         }
         // `.ok` is the first case of a `Result`.
-        self.emit(Op::IfCase { s, case: 0, to: fine.0 });
+        self.emit(Op::IfCase {
+            s,
+            case: 0,
+            to: fine.0,
+        });
         let error = self.new_value();
         self.emit(Op::Payload { d: error, s, i: 0 });
         if let Some(case) = wrap {
-            self.emit(Op::Enum { d: error, at: error, n: 1, case });
+            self.emit(Op::Enum {
+                d: error,
+                at: error,
+                n: 1,
+                case,
+            });
         }
-        self.emit(Op::Enum { d: error, at: error, n: 1, case: 1 });
+        self.emit(Op::Enum {
+            d: error,
+            at: error,
+            n: 1,
+            case: 1,
+        });
         self.leave(Register::V(error));
         self.place(fine);
         match d {
@@ -594,7 +679,12 @@ impl<'p> Compiler<'p> {
     fn quantifier(&mut self, q: &'p Quantifier, d: N) {
         let domain = self.new_value();
         self.value_into(&q.domain, domain);
-        let is_set = matches!(self.program.types.get(underlying(self.program, q.domain.ty)), Ty::Set(_));
+        let is_set = matches!(
+            self.program
+                .types
+                .get(underlying(self.program, q.domain.ty)),
+            Ty::Set(_)
+        );
         let (known, end) = (self.label(), self.label());
         let mut nexts = Vec::new();
         for name in &q.names {
@@ -605,9 +695,19 @@ impl<'p> Compiler<'p> {
             let mark = self.top;
             let item = self.new_value();
             self.emit(if is_set {
-                Op::NextInSet { d: item, set: domain, i, to: done.0 }
+                Op::NextInSet {
+                    d: item,
+                    set: domain,
+                    i,
+                    to: done.0,
+                }
             } else {
-                Op::NextItem { d: item, list: domain, i, to: done.0 }
+                Op::NextItem {
+                    d: item,
+                    list: domain,
+                    i,
+                    to: done.0,
+                }
             });
             self.open_into(self.registers[*name], item);
             self.top = mark;
@@ -622,10 +722,16 @@ impl<'p> Compiler<'p> {
             self.emit(Op::Again { to: head.0 });
             self.place(done);
         }
-        self.emit(Op::Int { d, k: i32::from(!q.exists) });
+        self.emit(Op::Int {
+            d,
+            k: i32::from(!q.exists),
+        });
         self.jump(end);
         self.place(known);
-        self.emit(Op::Int { d, k: i32::from(q.exists) });
+        self.emit(Op::Int {
+            d,
+            k: i32::from(q.exists),
+        });
         self.place(end);
     }
 }

@@ -1,0 +1,666 @@
+//! What a library of controls has, written like the one in `std/ui`. Each has to fit into every window.
+
+enum Tone { case neutral  case accent  case danger  case warning }
+struct Item { id: string  title: string  text: string  icon: IconData? = none  count: int }
+struct Toast { id: int  text: string  tone: Tone  action: string }
+struct Bar { name: string  part: float }
+
+func numbered(items: List<string>) -> List<(int, string)> {
+  var out: List<(int, string)> = []
+  for i in 0..<items.count { out.push((i, items[i])) }
+  return out
+}
+
+component Divider { Box(height: 1px, background: color.line) }
+
+component Badge {
+  property text: string
+  property tone: Tone = .neutral
+  Row(height: 20px, pad_x: space.sm, radius: 10px, background: color.surface) {
+    Text(text, font: font.caption, overflow: .ellipsis)
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.height == 20px  // proved
+  }
+}
+
+component Field {
+  property label: string
+  property hint: string = ""
+  property error: string = ""
+  property children: View
+  Column(gap: 6px) {
+    if label != "" { Text(label, font: font.label, hidden: true) }
+    children
+    if error != "" {
+      Row(gap: space.xs, color: color.danger) {
+        Box(size: 14px)
+        Text(error, font: font.caption, fill: true)
+      }
+    } else if hint != "" {
+      Text(hint, font: font.caption, color: color.text_muted)
+    }
+  }
+}
+
+component TextField {
+  property label: string
+  property value: string
+  property placeholder: string = ""
+  property hint: string = ""
+  property error: string = ""
+  property icon: IconData? = none
+  property hide_label: bool = false
+  event change(value: string)
+  Field(label: if hide_label { "" } else { label }, hint: hint, error: error) {
+    Row(height: control.height, pad_x: space.md, gap: space.sm, border: color.line, radius: 8px) {
+      if let mark = icon { Icon(mark, size: control.icon, color: color.text_muted) }
+      TextInput(value: value, label: label, placeholder: placeholder, font: font.small, fill: true, on change(v) => change(v))
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.height >= 36px  // proved
+    assert self.height >= 62px  // refuted
+    assert accessible(self)  // refuted
+  }
+  spec {
+    given label != ""
+    given dark == false
+    assert forall c in self.controls { c.label != "" && c.reachable_by_keyboard }  // proved
+    assert accessible(self)  // proved
+  }
+}
+
+component Checkbox {
+  property label: string
+  property value: bool
+  property hint: string = ""
+  event change(value: bool)
+  Row(role: .checkbox, label: label, gap: space.sm, align: .start, on click => change(!value)) {
+    Box(size: 18px, offset_y: 1px, align: .center) {
+      if value { Box(size: 14px) }
+    }
+    Column(fill: true) {
+      Text(label, font: font.small)
+      if hint != "" { Text(hint, font: font.caption, color: color.text_muted) }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert self.children[0].width == 18px  // proved
+    assert self.children[0].right + 8px == self.children[1].left  // proved
+    assert self.height >= 20px  // proved
+    assert forall t in self.texts { t.width >= t.natural_width || t.overflow != .clip }  // proved
+    // The box sits 1 px lower, and the row is higher than that.
+    assert fits(self)  // proved
+    assert self.height == 20px  // refuted
+  }
+}
+
+component Switch {
+  property label: string
+  property value: bool
+  property hint: string = ""
+  event change(value: bool)
+  Row(role: .switch, label: label, gap: space.lg, on click => change(!value)) {
+    Column(fill: true) {
+      Text(label, font: font.small)
+      if hint != "" { Text(hint, font: font.caption) }
+    }
+    Box(width: control.track + 16px, height: control.track, pad: 3px) {
+      Box(size: 18px, align_self: .top_start, offset_x: if value { 16px } else { 0px })
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.children[1].width == 40px  // proved
+    assert self.children[1].right == self.right  // proved
+    assert self.height >= 24px  // proved
+  }
+}
+
+component Choices {
+  property label: string
+  property options: List<string>
+  property value: string
+  event change(value: string)
+  Column(role: .radio_group, label: label, gap: space.sm) {
+    Text(label, font: font.label, hidden: true)
+    for option in options {
+      let chosen = option == value
+      Row(role: .radio, label: option, checked: if chosen { .on } else { .off }, gap: space.sm, on click => change(option)) {
+        Box(size: 18px, border: if chosen { color.accent } else { color.line })
+        Text(option, font: font.small)
+      }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.children.count == options.count + 1  // proved
+    assert forall a, b in self.children where b.index == a.index + 1 { a.bottom + 8px <= b.top }  // proved
+    assert forall c in self.controls { c.handles(click) }  // proved
+  }
+}
+
+component Segments {
+  property label: string
+  property options: List<string>
+  property value: string
+  event change(value: string)
+  Row(role: .radio_group, label: label, pad: 3px, gap: 2px, align: .stretch) {
+    for option in options {
+      Box(fill: true, role: .radio, label: option, height: control.height - 6px, pad_x: space.md, align: .center,
+        on click => change(option)) { Text(option, overflow: .ellipsis, font: font.label) }
+    }
+  }
+  // Made for two to five.
+  spec {
+    given self.width in 320px..7680px
+    given options.count in 2..5
+    assert fits(self)  // proved
+    assert self.height == 36px  // proved
+    assert forall a, b in self.children where a.index < b.index { a.right + 2px <= b.left }  // proved
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // refuted
+  }
+}
+
+component Select {
+  property label: string
+  property options: List<string>
+  property value: string? = none
+  property placeholder: string = "Choose"
+  event change(value: string)
+  state open = false
+  Row(role: .combo_box, label: label, height: control.height, pad_x: space.md, gap: space.sm, on click { open = !open }) {
+    Text(value ?? placeholder, fill: true, font: font.small, overflow: .ellipsis)
+    Box(size: control.icon)
+    if open {
+      Layer(anchor: .below, gap: space.xs, width: 100%) {
+        Scroll(max_height: 320px) {
+          Column(role: .list_box, label: label, pad: space.xs) {
+            for option in options {
+              Row(role: .option, label: option, height: control.entry, pad_x: space.sm, gap: space.sm, on click { change(option); open = false }) {
+                Text(option, fill: true, overflow: .ellipsis)
+                if value == option { Box(size: control.icon) }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    given window.height >= 480px
+    assert fits(self)  // proved
+    assert self.children[0].width == self.width - 48px  // proved
+    assert self.height == 36px  // proved
+  }
+}
+
+component Slider {
+  property label: string
+  property value: float
+  property low: float = 0.0
+  property high: float = 100.0
+  computed span = if high - low > 0.001 { high - low } else { 0.001 }
+  computed raw_part = (value - low) / span
+  computed part = if raw_part < 0.0 { 0.0 } else if raw_part > 1.0 { 1.0 } else { raw_part }
+  Column(gap: 6px) {
+    Row(hidden: true) {
+      Text(label, font: font.label, fill: true)
+      Text("${round(value)}", font: font.small)
+    }
+    Row(role: .slider, label: label, focusable: true, height: control.track) {
+      Box(fill: part, height: 4px)
+      Box(size: 18px)
+      Box(fill: 1.0 - part, height: 4px)
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    // Of the thumb and the parts beside it.
+    assert forall v in self.children[1].children { v.inside(self) }  // proved
+    assert self.children[1].children[1].width == 18px  // proved
+    assert self.children[1].children[2].right == self.right  // proved
+  }
+}
+
+component StepButton {
+  property icon: IconData
+  property label: string
+  event click()
+  Box(role: .button, label: label, width: control.height, height: 100%, align: .center, on click => click()) { Icon(icon, size: control.icon) }
+}
+
+component NumberField {
+  property value: int
+  property low: int = 0
+  property high: int = 999999
+  property minus: IconData
+  property plus: IconData
+  event change(value: int)
+  Row(role: .stepper, label: "Amount", height: control.height, clip: true) {
+    StepButton(icon: minus, label: "Less", disabled: value <= low, on click => change(value - 1))
+    Text("$value", font: font.small, fill: true, min_width: 40px, text_align: .center)
+    StepButton(icon: plus, label: "More", disabled: value >= high, on click => change(value + 1))
+  }
+  spec {
+    given self.width in 320px..7680px
+    given value in 0..999999
+    assert self.children[0].width == 36px  // proved
+    assert self.children[1].width == self.width - 72px  // proved
+    assert forall c in self.controls { c.height == 36px && c.width >= 36px }  // proved
+    assert forall a, b in self.children where a.index != b.index { !a.overlaps(b) }  // proved
+  }
+}
+
+component ListRow {
+  property title: string
+  property text: string = ""
+  property time: string = ""
+  Row(pad_x: space.lg, pad_y: space.md, gap: space.md) {
+    Avatar(name: title)
+    Column(fill: true, gap: space.xxs) {
+      Text(title, font: font.label, overflow: .ellipsis)
+      if text != "" { Text(text, font: font.small, color: color.text_muted, overflow: .ellipsis) }
+    }
+    if time != "" { Badge(text: time) }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.height == 66px || self.height == 64px  // proved
+    assert self.texts[0].width >= 20px  // refuted
+  }
+}
+
+component RowList {
+  property items: List<Item>
+  Column(role: .list, border: color.line, clip: true) {
+    if items.is_empty { Text("Nothing here", pad: space.lg) }
+    for item in items key item.id {
+      Column(role: .list_item) {
+        Divider
+        ListRow(title: item.title, text: item.text)
+      }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.children.count >= 1  // proved
+    assert forall a, b in self.children where b.index == a.index + 1 { a.bottom == b.top }  // proved
+  }
+}
+
+component Steps {
+  property titles: List<string>
+  property current: int
+  Row(role: .list, label: "Steps", gap: space.sm, align: .start) {
+    for step in numbered(titles) {
+      Column(role: .list_item, fill: true, gap: space.sm) {
+        Box(height: 4px, background: if step.0 <= current { color.accent } else { color.line })
+        Text(step.1, font: font.caption, overflow: .ellipsis)
+      }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    given titles.count <= 10
+    assert fits(self)  // proved
+    assert self.height == 28px || titles.count == 0  // proved
+    assert self.children.count == titles.count  // proved
+    assert forall a, b in self.children where a.index < b.index { a.right < b.left }  // proved
+  }
+}
+
+component Breadcrumbs {
+  property items: List<string>
+  Flow(role: .navigation, label: "Breadcrumbs", gap: space.xs, font: font.small) {
+    for item in numbered(items) {
+      if item.0 > 0 { Box(size: 14px) }
+      if item.0 == items.count - 1 { Text(item.1, color: color.text) } else { Text(item.1, color: color.text_muted) }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    given items.count <= 4
+    assert fits(self)  // proved
+  }
+}
+
+component Tooltip {
+  property text: string
+  property keys: string = ""
+  Box(size: 20px) {
+    Layer(anchor: .above_center, gap: space.sm, hover_only: true, hidden: true, max_width: 280px) {
+      Row(pad_x: space.sm, pad_y: space.xs, gap: space.sm) {
+        Text(text, font: font.caption)
+        if keys != "" { Text(keys, font: font.caption) }
+      }
+    }
+  }
+  spec {
+    assert forall t in self.texts { t.right <= window.width }  // unknown
+  }
+}
+
+component MenuItem {
+  property text: string
+  property icon: IconData? = none
+  property keys: string = ""
+  property checked: bool = false
+  event click()
+  Row(role: .menu_item, label: text, height: control.entry, pad_x: space.sm, gap: space.sm, on click => click()) {
+    if let mark = icon { Icon(mark, size: control.icon) }
+    Text(text, fill: true, overflow: .ellipsis)
+    if checked { Box(size: control.icon) }
+    if keys != "" { Text(keys, font: font.caption, overflow: .ellipsis, hidden: true) }
+  }
+  spec {
+    given self.width in 200px..400px
+    assert fits(self)  // proved
+    assert self.height == 32px  // proved
+    assert self.texts[0].left >= 8px  // proved
+    assert icon == none || self.texts[0].left == 32px  // proved
+  }
+}
+
+component Dialog {
+  property title: string
+  property text: string
+  property action: string
+  event close()
+  event accept()
+  Layer(role: .dialog, label: title, anchor: .window, modal: true, gap: space.lg, width: 440px, on dismiss => close()) {
+    Column(clip: true) {
+      Text(title, font: font.heading, pad_x: space.xl, pad_top: space.xl, pad_bottom: space.sm)
+      Scroll(pad_x: space.xl, pad_bottom: space.xl) { Text(text, font: font.small) }
+      Flow(pad_x: space.xl, pad_bottom: space.xl, gap: space.sm, justify: .end) {
+        Button(on click => close()) { Text("Cancel", overflow: .ellipsis) }
+        Button(on click => accept()) { Text(action, overflow: .ellipsis) }
+      }
+    }
+  }
+}
+
+component Dialogs {
+  property title: string
+  Column { Dialog(title: title, text: "It can't be brought back.", action: "Delete") }
+  spec {
+    given window.width in 320px..7680px
+    assert self.children[0].width <= 440px  // proved
+    assert self.children[0].width <= window.width - 32px  // proved
+  }
+}
+
+component Tabs {
+  property label: string
+  property options: List<string>
+  property value: string
+  event change(value: string)
+  Scroll(axis: .horizontal, border_bottom: color.line) {
+    Row(role: .tab_list, label: label, gap: space.lg) {
+      for option in options {
+        Column(role: .tab, label: option, height: control.line, justify: .end, gap: 9px, on click => change(option)) {
+          Text(option, overflow: .clip, font: font.label)
+          Box(height: 2px)
+        }
+      }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.height == 41px  // proved
+  }
+}
+
+component NavItem {
+  property text: string
+  property icon: IconData? = none
+  property count: int = 0
+  property here: bool = false
+  event click()
+  Row(role: .link, label: text, height: control.height, pad_x: space.md, gap: space.md, on click => click()) {
+    if let mark = icon { Icon(mark, size: 18px) }
+    Text(text, fill: true, overflow: .ellipsis)
+    if count > 0 { Badge(text: if count > 99 { "99+" } else { "$count" }) }
+  }
+  spec {
+    given self.width in 200px..320px
+    assert fits(self)  // proved
+    assert self.controls.count == 0 || self.height == 36px  // proved
+  }
+}
+
+component Sidebar {
+  property title: string
+  property places: List<string>
+  property message: string
+  state open = false
+  Box {
+    if self.width >= 800px {
+      Row(align: .stretch) {
+        Column(role: .navigation, label: title, width: 248px, pad: space.md, gap: space.sm) {
+          Row(height: control.large, pad_x: space.md) { Text(title, font: font.heading, overflow: .ellipsis) }
+          Column(gap: space.xxs) {
+            for place in places { NavItem(text: place) }
+          }
+        }
+        Text(message, fill: true)
+      }
+    } else {
+      Column {
+        Row(role: .banner, height: control.bar, pad_x: space.md, gap: space.sm) {
+          Box(role: .button, label: "Menu", size: control.height, on click { open = true })
+          Text(title, font: font.heading, overflow: .ellipsis, fill: true)
+        }
+        Text(message)
+      }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.width < 800px || self.texts[0].width <= 200px  // proved
+  }
+}
+
+component Page {
+  property title: string
+  property subtitle: string = ""
+  property text: string
+  Column(align: .center, width: .fill) {
+    Column(width: 100%, max_width: 960px, pad_x: space.xl, pad_y: space.xxl, gap: space.xl,
+      when self.width < 600px { set pad_x = space.lg  set pad_y = space.xl }) {
+      Column(gap: space.xs) {
+        Text(title, font: font.title)
+        if subtitle != "" { Text(subtitle, color: color.text_muted) }
+      }
+      Text(text)
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.children[0].width <= 960px  // proved
+    assert self.children[0].left == self.width - self.children[0].right  // proved
+    assert self.children[0].children[0].width <= 912px  // proved
+    assert self.children[0].children[0].width >= 288px  // proved
+  }
+}
+
+component Disclosure {
+  property title: string
+  property text: string
+  state open = false
+  Column {
+    Row(role: .button, label: title, height: control.large, gap: space.sm, on click { open = !open }) {
+      Box(size: control.icon)
+      Text(title, font: font.label, fill: true, overflow: .ellipsis)
+    }
+    if open { Box(pad_start: space.xl, pad_bottom: space.md) { Text(text) } }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.height >= 44px  // proved
+    assert self.children.count == 1 || self.children[1].top == 44px  // proved
+  }
+}
+
+component Pages {
+  property page: int
+  property count: int
+  property back: IconData
+  property next: IconData
+  event change(page: int)
+  Row(role: .navigation, label: "Pages", gap: space.xxs) {
+    Box(role: .button, label: "Previous page", size: control.height, align: .center, disabled: page <= 1, on click => change(page - 1)) { Icon(back, size: 18px) }
+    Text("$page of $count", overflow: .ellipsis, pad_x: space.sm)
+    Box(role: .button, label: "Next page", size: control.height, align: .center, disabled: page >= count, on click => change(page + 1)) { Icon(next, size: 18px) }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.controls.count == 2  // proved
+    assert forall c in self.controls { c.width >= 36px && c.height >= 36px }  // proved
+  }
+}
+
+component Rating {
+  property value: int
+  property high: int = 5
+  event change(value: int)
+  Row(role: .slider, label: "Rating", gap: 2px) {
+    for n in 1..high { Box(size: 20px, background: if n <= value { color.accent } else { color.line }) }
+  }
+  spec {
+    given self.width in 320px..7680px
+    given high in 1..10
+    assert fits(self)  // proved
+    assert self.children.count == high  // proved
+    assert forall v in self.children { v.width == 20px }  // proved
+  }
+}
+
+component Progress {
+  property part: float
+  property label: string
+  computed shown = if part < 0.0 { 0.0 } else if part > 1.0 { 1.0 } else { part }
+  Box(role: .progress, label: label, height: 6px, clip: true, background: color.line) {
+    Box(width: 100% * shown, height: 6px, align_self: .start, background: color.accent)
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.children[0].width <= self.width  // proved
+    assert part != 0.5 || self.children[0].width * 2.0 == self.width  // proved
+  }
+}
+
+component BarChart {
+  property bars: List<Bar>
+  Row(height: 200px, gap: 1px, align: .end) {
+    for bar in bars {
+      let part = if bar.part < 0.0 { 0.0 } else if bar.part > 1.0 { 1.0 } else { bar.part }
+      Box(fill: true, height: 200px * part)
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    given bars.count <= 100
+    assert fits(self)  // proved
+    assert forall v in self.children { v.bottom == 200px }  // proved
+    assert forall a, b in self.children where b.index == a.index + 1 { a.width == b.width }  // proved
+  }
+}
+
+component Callout {
+  property title: string
+  property text: string = ""
+  property tone: Tone
+  property icon: IconData
+  Row(role: .status, pad: space.lg, gap: space.md, align: .start, background: color.surface) {
+    Icon(icon, size: 18px)
+    Column(fill: true, gap: space.xs) {
+      Text(title, font: font.label)
+      if text != "" { Text(text, font: font.small) }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert self.children[1].left == 46px  // proved
+    assert self.height >= 52px  // proved
+  }
+}
+
+component EmptyState {
+  property title: string
+  property text: string = ""
+  property action: string = ""
+  property icon: IconData
+  Column(align: .center, pad: space.xxl, gap: space.md) {
+    Icon(icon, size: 32px)
+    Text(title, font: font.heading, text_align: .center)
+    if text != "" { Text(text, max_width: 420px, text_align: .center) }
+    if action != "" { Button { Text(action, overflow: .ellipsis) } }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert forall v in self.children { v.left - 32px == self.width - 32px - v.right }  // proved
+    assert self.children[0].top == 32px  // proved
+  }
+}
+
+component Toasts {
+  property shown: List<Toast>
+  Column(gap: space.sm, align: .center) {
+    for toast in shown key toast.id {
+      Row(role: .status, height: control.large, pad_start: space.lg, pad_end: if toast.action == "" { space.lg } else { space.xs }, gap: space.sm) {
+        match toast.tone {
+          case accent => Box(size: 18px)
+          case warning | danger => Box(size: 20px)
+          case _ {}
+        }
+        Text(toast.text, overflow: .ellipsis, font: font.small)
+        if toast.action != "" {
+          Box(role: .button, pad_x: space.md, height: control.height, align: .center) { Text(toast.action, font: font.label, overflow: .ellipsis) }
+        }
+      }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    assert fits(self)  // proved
+    assert forall v in self.children { v.height == 44px }  // proved
+  }
+}
+
+component Keycap {
+  property keys: List<string>
+  Row(gap: space.xxs) {
+    for key in keys {
+      Box(min_width: 20px, height: 20px, pad_x: space.xs, align: .center, border: color.line) { Text(key, font: font.caption, overflow: .ellipsis) }
+    }
+  }
+  spec {
+    given self.width in 320px..7680px
+    given keys.count <= 4
+    assert fits(self)  // proved
+    assert forall v in self.children { v.width >= 20px }  // proved
+  }
+}

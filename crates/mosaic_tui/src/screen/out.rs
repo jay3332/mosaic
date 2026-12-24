@@ -269,7 +269,10 @@ impl Out {
 
     /// Lets letters look as they do in the terminal itself.
     pub fn plain(&mut self) {
-        self.look(&Cell::blank(OWN), |_| String::new());
+        if self.pen.link != 0 {
+            self.text("\x1b]8;;\x1b\\");
+            self.pen.link = 0;
+        }
         self.style(Pen::default());
     }
 

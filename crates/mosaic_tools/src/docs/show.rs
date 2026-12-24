@@ -1,0 +1,444 @@
+//! Pages of documentation as text and as JSON.
+
+use std::collections::BTreeMap;
+
+use mosaic_base::json::Json;
+use mosaic_base::obj;
+
+use crate::answer::Answer;
+use crate::declarations::{Declaration, Kind, PartKind, first_sentence};
+use crate::outline::head;
+use crate::style::{Style, prose, table};
+
+use super::{Example, Library, Page, Topic};
+
+/// An answer from the documentation.
+#[derive(Clone, Debug)]
+pub struct Docs<'a> {
+    library: &'a Library<'a>,
+    view: View,
+}
+
+#[derive(Clone, Debug)]
+enum View {
+    /// Everything by name.
+    Overview,
+    /// Every token of every theme.
+    Tokens,
+    Found {
+        question: String,
+        /// What is shown completely.
+        shown: Vec<Topic>,
+        /// What gets one line.
+        others: Vec<Topic>,
+        /// How many of those there are in all.
+        found: usize,
+    },
+}
+
+/// How many results a search shows.
+const RESULTS: usize = 10;
+
+impl<'a> Docs<'a> {
+    pub(super) fn overview(library: &'a Library<'a>) -> Self {
+        let view = View::Overview;
+        Self { library, view }
+    }
+
+    pub(super) fn tokens(library: &'a Library<'a>) -> Self {
+        let view = View::Tokens;
+        Self { library, view }
+    }
+
+    /// `named` has what the question names, and `found` what it could mean.
+    pub(super) fn found(
+        library: &'a Library<'a>,
+        question: &str,
+        named: Vec<Topic>,
+        found: Vec<Topic>,
+    ) -> Self {
+        let pages = named.iter().filter(|topic| matches!(topic, Topic::Page(_)));
+        let is_clear = !named.is_empty() && (pages.count() > 0 || named.len() <= 3);
+        let (shown, mut others) = if is_clear {
+            let is_new = |topic: &Topic| {
+                let page = library.page(*topic);
+                !named.iter().any(|known| std::ptr::eq(library.page(*known), page))
+            };
+            let others = found.into_iter().filter(is_new).collect();
+            (named, others)
+        } else {
+            let mut others = named;
+            for topic in found {
+                if !others.contains(&topic) {
+                    others.push(topic);
+                }
+            }
+            (Vec::new(), others)
+        };
+        let found = others.len();
+        others.truncate(if is_clear { RESULTS / 2 } else { RESULTS });
+        Self {
+            library,
+            view: View::Found {
+                question: question.to_owned(),
+                shown,
+                others,
+                found,
+            },
+        }
+    }
+
+    /// The topics that are shown, first those with everything about them.
+    pub fn topics(&self) -> Vec<Topic> {
+        match &self.view {
+            View::Found { shown, others, .. } => shown.iter().chain(others).copied().collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// One line about a topic: how it is declared, and its first sentence.
+    fn line(&self, topic: Topic, style: Style) -> (String, String) {
+        let page = self.library.page(topic);
+        let name = style.name(&self.library.name(topic));
+        let (kind, docs) = match self.library.part(topic) {
+            Some((_, part)) => (part.kind.name(), first_sentence(&part.docs)),
+            None => {
+                let docs = page.declarations.iter().map(|d| first_sentence(&d.docs));
+                let docs = docs.into_iter().find(|docs| !docs.is_empty());
+                (kind_of(page), docs.unwrap_or_default())
+            }
+        };
+        let kind = style.dim(kind);
+        let package = match &page.package {
+            Some(package) => style.dim(&format!(" in {package}")),
+            None => String::new(),
+        };
+        (format!("{name} {kind}{package}"), prose(&docs, style))
+    }
+
+    fn overview_text(&self, style: Style) -> String {
+        let mut out = String::new();
+        for (heading, names) in self.areas() {
+            out.push_str(&style.bold(&heading));
+            out.push_str("\n  ");
+            out.push_str(&style.wrap(&names.join(", "), 2, 2));
+            out.push('\n');
+        }
+        out.push_str(&format!(
+            "\n{} shows one of them, {} finds what is about something, {} lists the tokens of the theme, {} finds icons\n",
+            style.name("mosaic docs Button"),
+            style.name("mosaic docs pick a date"),
+            style.name("mosaic docs tokens"),
+            style.name("mosaic icons <words>"),
+        ));
+        out
+    }
+
+    /// The names in each file, with what the file is about.
+    fn areas(&self) -> Vec<(String, Vec<String>)> {
+        let mut areas: Vec<(String, Vec<String>)> = Vec::new();
+        for page in &self.library.pages {
+            let file = page.declarations[0].file;
+            let about = self.library.project.parsed(file).module.docs.as_deref();
+            let about = first_sentence(about.unwrap_or_default());
+            let about = about.trim_end_matches('.').to_owned();
+            let path = &self.library.sources().file(file).path;
+            let about = match (&page.package, about.is_empty()) {
+                (_, true) => path.clone(),
+                (None, _) => about,
+                (Some(package), _) => format!("{package}: {about}"),
+            };
+            match areas.iter_mut().find(|(known, _)| *known == about) {
+                Some((_, names)) => names.push(page.name.clone()),
+                None => areas.push((about, vec![page.name.clone()])),
+            }
+        }
+        areas
+    }
+
+    /// The themes with their tokens. Those of the library that only change others are left out.
+    fn themes(&self) -> Vec<&'a Declaration> {
+        let mut themes = Vec::new();
+        for page in &self.library.pages {
+            let is_theme = |d: &&Declaration| d.kind == Kind::Theme;
+            let found = page.declarations.iter().filter(is_theme);
+            themes.extend(found.filter(|theme| page.package.is_some() || theme.of.is_none()));
+        }
+        themes
+    }
+
+    fn tokens_text(&self, style: Style) -> String {
+        let mut out = String::new();
+        for theme in self.themes() {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(&head(theme, style));
+            out.push('\n');
+            let rows: Vec<_> = theme
+                .parts
+                .iter()
+                .map(|part| (part.text.clone(), prose(&first_sentence(&part.docs), style)))
+                .collect();
+            out.push_str(&table(&rows, style, 2));
+        }
+        out.push_str(&format!(
+            "\n{} shows how one is made\n",
+            style.name("mosaic docs color.accent")
+        ));
+        out
+    }
+
+    /// All about a topic.
+    fn page_text(&self, topic: Topic, quoted: &mut Vec<Example>, style: Style) -> String {
+        let mut out = String::new();
+        let page = self.library.page(topic);
+        match self.library.part(topic) {
+            Some((declaration, part)) => {
+                let owner = match part.kind {
+                    PartKind::Token => format!("in theme {}", page.name),
+                    _ => format!("in {}", declaration.head),
+                };
+                out.push_str(&format!("{} {}\n", style.name(&part.text), style.dim(&owner)));
+                paragraphs(&part.docs, style, &mut out);
+                if part.kind == PartKind::Token {
+                    self.versions(&part.name, style, &mut out);
+                }
+            }
+            None => {
+                let mut is_first = true;
+                for declaration in &page.declarations {
+                    if declaration.parts.is_empty() && declaration.kind == Kind::Extend {
+                        continue;
+                    }
+                    if !is_first {
+                        out.push('\n');
+                    }
+                    is_first = false;
+                    self.declaration_text(page, declaration, style, &mut out);
+                }
+                self.templates(page, style, &mut out);
+            }
+        }
+        if let Some(example) = self.library.example(topic)
+            && !quoted.contains(&example)
+        {
+            out.push_str(&format!("\n{}\n", style.dim(&format!("{}:{}", example.path, example.line))));
+            for line in example.text.lines() {
+                out.push_str(&format!("  {line}\n"));
+            }
+            quoted.push(example);
+        }
+        out
+    }
+
+    fn declaration_text(&self, page: &Page, d: &Declaration, style: Style, out: &mut String) {
+        out.push_str(&head(d, style));
+        if let Some(package) = &page.package {
+            out.push_str(&style.dim(&format!(" in {package}")));
+        }
+        out.push('\n');
+        paragraphs(&d.docs, style, out);
+        if d.kind == Kind::Theme {
+            out.push_str(&format!("{} lists its tokens\n", style.name("mosaic docs tokens")));
+            return;
+        }
+        let rows: Vec<_> = d
+            .parts
+            .iter()
+            .map(|part| (part.text.clone(), prose(&part.docs, style)))
+            .collect();
+        out.push_str(&table(&rows, style, 2));
+        if d.kind == Kind::Component && page.name != "View" {
+            let more = style.name("mosaic docs View");
+            out.push_str(&format!("  and everything that all views take: {more}\n"));
+        }
+    }
+
+    /// What can be written after `use` in a component.
+    fn templates(&self, page: &Page, style: Style, out: &mut String) {
+        let mut rows = Vec::new();
+        for other in &self.library.pages {
+            for template in &other.declarations {
+                if template.kind == Kind::Template && template.of.as_deref() == Some(&page.name) {
+                    let name = format!("use {}", style.name(&template.name));
+                    rows.push((name, prose(&first_sentence(&template.docs), style)));
+                }
+            }
+        }
+        if !rows.is_empty() {
+            out.push('\n');
+            out.push_str(&table(&rows, style, 2));
+        }
+    }
+
+    /// How a token is made, in every theme that has it.
+    fn versions(&self, token: &str, style: Style, out: &mut String) {
+        for page in &self.library.pages {
+            for theme in page.declarations.iter().filter(|d| d.kind == Kind::Theme) {
+                let part = theme.parts.iter().find(|part| part.name == token);
+                let Some(value) = part.and_then(|part| part.value) else {
+                    continue;
+                };
+                let text = &self.library.sources().file(theme.file).text;
+                let value = &text[value.start as usize..value.end as usize];
+                let value = value.split_whitespace().collect::<Vec<_>>().join(" ");
+                out.push_str(&format!("  {} {value}\n", style.dim(&format!("{}:", theme.name))));
+            }
+        }
+    }
+
+    fn topic_json(&self, topic: Topic, is_whole: bool) -> Json {
+        let library = self.library;
+        let page = library.page(topic);
+        let name = library.name(topic);
+        let mut fields: Vec<(String, Json)> = vec![("name".into(), name.into())];
+        let mut add = |key: &str, value: Json| fields.push((key.into(), value));
+        if let Some(package) = &page.package {
+            add("package", package.as_str().into());
+        }
+        match library.part(topic) {
+            Some((declaration, part)) => {
+                add("kind", part.kind.name().into());
+                add("in", declaration.head.as_str().into());
+                add("signature", part.text.as_str().into());
+                if !part.docs.is_empty() {
+                    add("docs", part.docs.as_str().into());
+                }
+            }
+            None if is_whole => {
+                let declarations = page.declarations.iter().map(|d| d.json(library.sources()));
+                add("kind", kind_of(page).into());
+                add("declarations", Json::Arr(declarations.collect()));
+            }
+            None => {
+                let first = &page.declarations[0];
+                add("kind", kind_of(page).into());
+                add("signature", first.head.as_str().into());
+                let docs = page.declarations.iter().map(|d| first_sentence(&d.docs));
+                if let Some(docs) = docs.into_iter().find(|docs| !docs.is_empty()) {
+                    add("docs", docs.into());
+                }
+            }
+        }
+        if is_whole && let Some(example) = library.example(topic) {
+            add(
+                "example",
+                obj! { "file" => example.path, "line" => example.line, "text" => example.text },
+            );
+        }
+        Json::Obj(fields)
+    }
+}
+
+/// What a page is about: the first thing with the name that isn't only an addition to a type.
+fn kind_of(page: &Page) -> &'static str {
+    let kinds = page.declarations.iter().map(|d| d.kind);
+    match kinds.into_iter().find(|kind| *kind != Kind::Extend) {
+        Some(kind) => kind.name(),
+        None => Kind::Type.name(),
+    }
+}
+
+/// Documentation as it stands in the source, with paragraphs that fit into the terminal.
+fn paragraphs(docs: &str, style: Style, out: &mut String) {
+    let mut paragraph = String::new();
+    let mut is_code = false;
+    let flush = |paragraph: &mut String, out: &mut String| {
+        if !paragraph.is_empty() {
+            out.push_str(&style.wrap(&prose(paragraph, style), 0, 0));
+            out.push('\n');
+            paragraph.clear();
+        }
+    };
+    for line in docs.lines() {
+        if line.trim_start().starts_with("```") {
+            flush(&mut paragraph, out);
+            is_code = !is_code;
+        } else if is_code {
+            out.push_str(&format!("  {line}\n"));
+        } else {
+            let line = line.trim();
+            if line.is_empty() || line.starts_with("- ") {
+                flush(&mut paragraph, out);
+            }
+            paragraph.push_str(line);
+            paragraph.push(' ');
+        }
+    }
+    flush(&mut paragraph, out);
+}
+
+impl Answer for Docs<'_> {
+    fn text(&self, style: Style) -> String {
+        let (question, shown, others, found) = match &self.view {
+            View::Overview => return self.overview_text(style),
+            View::Tokens => return self.tokens_text(style),
+            View::Found {
+                question,
+                shown,
+                others,
+                found,
+            } => (question, shown, others, *found),
+        };
+        let mut out = String::new();
+        let mut quoted = Vec::new();
+        for (i, topic) in shown.iter().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            out.push_str(&self.page_text(*topic, &mut quoted, style));
+        }
+        let rows: Vec<_> = others.iter().map(|topic| self.line(*topic, style)).collect();
+        if !rows.is_empty() {
+            if !shown.is_empty() {
+                out.push_str(&format!("\n{}\n", style.dim("see also")));
+            }
+            out.push_str(&table(&rows, style, 2));
+        }
+        if shown.is_empty() {
+            let first = others.first().map(|topic| self.library.name(*topic));
+            let first = style.name(&format!("mosaic docs {}", first.unwrap_or_default()));
+            let more = match found.saturating_sub(others.len()) {
+                0 => String::new(),
+                n => format!(", and {n} more fit `{question}`"),
+            };
+            out.push_str(&format!("\n{first} shows all of it{more}\n"));
+        }
+        out
+    }
+
+    fn json(&self) -> Json {
+        match &self.view {
+            View::Overview => {
+                let pages = (0..self.library.pages.len()).map(Topic::Page);
+                let pages = pages.map(|topic| self.topic_json(topic, false));
+                obj! { "ok" => true, "found" => Json::Arr(pages.collect()) }
+            }
+            View::Tokens => {
+                let sources = self.library.sources();
+                let mut themes = BTreeMap::new();
+                for theme in self.themes() {
+                    themes.insert(theme.name.clone(), theme.json(sources));
+                }
+                obj! { "ok" => true, "themes" => Json::Arr(themes.into_values().collect()) }
+            }
+            View::Found {
+                question,
+                shown,
+                others,
+                found,
+            } => {
+                let shown = shown.iter().map(|topic| self.topic_json(*topic, true));
+                let lines = others.iter().map(|topic| self.topic_json(*topic, false));
+                obj! {
+                    "ok" => true,
+                    "question" => question.as_str(),
+                    "shown" => Json::Arr(shown.collect()),
+                    "found" => Json::Arr(lines.collect()),
+                    "omitted" => found - others.len(),
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,11 @@
+// Chapter 15: the result of an async function without `await` or `spawn`.
+
+async func alpha() -> int = 1
+
+async func bravo() -> int {
+  let a = await alpha()
+  alpha()
+  return a
+}
+
+// error async.forgotten in line 7

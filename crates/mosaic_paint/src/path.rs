@@ -3,12 +3,16 @@
 use crate::fingerprint::Fingerprint;
 use crate::geom::{Affine, Point, RRect, Rect};
 use crate::math;
+use crate::wide::{Map, Pos};
 
 /// How far a line may be from the curve it stands for, in pixels of the picture.
-pub(crate) const TOLERANCE: f32 = 0.01;
+pub(crate) const TOLERANCE: f64 = 0.01;
 
-/// The most lines a single curve becomes.
-const MAX_LINES: f32 = 1024.0;
+/// The most lines that a single curve becomes without looking at whether they matter.
+const MANY_LINES: i32 = 1024;
+
+/// The most lines a single curve becomes. That is enough for ten billion pixels.
+pub(crate) const MAX_LINES: f64 = (1 << 20) as f64;
 
 /// Which points are inside a path that crosses itself.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -133,6 +137,9 @@ impl Path {
         let r = shape.rect;
         let [tl, tr, br, bl] = shape.radii;
         let corner = |x: f32, y: f32| Point::new(x, y);
+        if !shape.fits() {
+            return self.overlapping(shape);
+        }
         self.move_to(corner(r.left + tl.x, r.top));
         self.line_to(corner(r.right - tr.x, r.top));
         self.quarters(corner(r.right - tr.x, r.top + tr.y), tr, -90.0, 90.0);
@@ -142,6 +149,24 @@ impl Path {
         self.quarters(corner(r.left + bl.x, r.bottom - bl.y), bl, 90.0, 90.0);
         self.line_to(corner(r.left, r.top + tl.y));
         self.quarters(corner(r.left + tl.x, r.top + tl.y), tl, 180.0, 90.0);
+        self.close();
+    }
+
+    /// Adds a rounded rectangle without enough room for its corners.
+    fn overlapping(&mut self, shape: &RRect) {
+        let near = |p: Pos| Point::new(p.x as f32, p.y as f32);
+        let mut is_first = true;
+        for (i, (corner, part)) in corners(shape).iter().zip(rests(shape)).enumerate() {
+            let Some((from, to)) = part else { continue };
+            let p = near(corner.at_angle(from));
+            if std::mem::take(&mut is_first) {
+                self.move_to(p);
+            } else {
+                self.line_to(p);
+            }
+            let start = i as f64 * 90.0 - 180.0 + from;
+            self.ellipse(near(corner.center), shape.radii[i], 0.0, start, to - from);
+        }
         self.close();
     }
 
@@ -296,14 +321,15 @@ impl Path {
         }
     }
 
-    /// Turns every outline into points joined by lines, transformed by `m`.
+    /// Turns every outline into points joined by lines.
     ///
-    /// Curves stay within `tolerance` of their true shape, measured after the transform.
-    pub(crate) fn flatten(&self, m: &Affine, tolerance: f32, out: &mut dyn Outline) {
-        let mut points = self.points.iter().map(|p| m.apply(*p));
+    /// Curves stay within the tolerance of their true shape, measured after the transform `m`. The points themselves are
+    /// not transformed.
+    pub(crate) fn flatten(&self, m: &Map, out: &mut dyn Outline) {
+        let mut points = self.points.iter().map(|p| Pos::from(*p));
         let mut next = || points.next().unwrap_or_default();
         let mut open = false;
-        let (mut start, mut from) = (Point::ZERO, Point::ZERO);
+        let (mut start, mut from) = (Pos::default(), Pos::default());
         for verb in &self.verbs {
             match verb {
                 Verb::Move => {
@@ -321,30 +347,22 @@ impl Path {
                 }
                 Verb::Quad => {
                     let (c, p) = (next(), next());
-                    let bend = (from - c * 2.0 + p).length();
-                    let n = count(bend * 0.25, tolerance);
                     let (a, b) = (from - c * 2.0 + p, (c - from) * 2.0);
-                    for i in 1..n {
-                        let t = i as f32 / n as f32;
-                        out.line((a * t + b) * t + from, true);
-                    }
-                    out.line(p, false);
+                    let at = |t: f64| (a * t + b) * t + from;
+                    curve(from, p, m.turn(a).length() * 0.25, &at, out);
                     from = p;
                 }
                 Verb::Cubic => {
                     let (c1, c2, p) = (next(), next(), next());
-                    let bend = (from - c1 * 2.0 + c2)
+                    let bend = m
+                        .turn(from - c1 * 2.0 + c2)
                         .length()
-                        .max((c1 - c2 * 2.0 + p).length());
-                    let n = count(bend * 0.75, tolerance);
+                        .max(m.turn(c1 - c2 * 2.0 + p).length());
                     let c = (c1 - from) * 3.0;
                     let b = (c2 - c1) * 3.0 - c;
                     let a = p - from - c - b;
-                    for i in 1..n {
-                        let t = i as f32 / n as f32;
-                        out.line(((a * t + b) * t + c) * t + from, true);
-                    }
-                    out.line(p, false);
+                    let at = |t: f64| ((a * t + b) * t + c) * t + from;
+                    curve(from, p, bend * 0.75, &at, out);
                     from = p;
                 }
                 Verb::Close => {
@@ -371,96 +389,318 @@ impl Verb {
     }
 }
 
-/// Number of lines for a curve that is `bend` away from being straight (Wang's formula).
-fn count(bend: f32, tolerance: f32) -> i32 {
-    (bend / tolerance).sqrt().ceil().clamp(1.0, MAX_LINES) as i32
+/// Passes on the lines of a curve from `from` to `to`. It is at most `bend` pixels away from being straight, and a part of
+/// it a square of that part closer (Wang's formula).
+#[inline]
+fn curve(from: Pos, to: Pos, bend: f64, at: &dyn Fn(f64) -> Pos, out: &mut dyn Outline) {
+    let n = (bend / TOLERANCE)
+        .sqrt()
+        .ceil()
+        .clamp(1.0, out.most_lines());
+    // Not true for what isn't a number.
+    if n > f64::from(MANY_LINES) && bend.is_finite() {
+        let steps = Steps {
+            at: &|i| at(f64::from(i) / n),
+            off: &|steps| {
+                let part = f64::from(steps) / n;
+                bend * part * part
+            },
+        };
+        steps.lines((0, from), (n as i32, to), out);
+        return out.line(to, false);
+    }
+    for i in 1..n as i32 {
+        out.line(at(f64::from(i) / n), true);
+    }
+    out.line(to, false);
 }
 
-/// Receives outlines as points.
+/// A curve that would become very many lines.
+///
+/// Most of them are far from what can be seen, where one line does as well as many: only how high it goes matters there.
+struct Steps<'a> {
+    /// The ends of the lines.
+    at: &'a dyn Fn(i32) -> Pos,
+    /// How far the curve is from a straight line during some steps, in pixels.
+    off: &'a dyn Fn(i32) -> f64,
+}
+
+impl Steps<'_> {
+    /// Passes on the points strictly between two others, as far as they matter.
+    fn lines(&self, a: (i32, Pos), b: (i32, Pos), out: &mut dyn Outline) {
+        let steps = b.0 - a.0;
+        if steps > 1 && !out.is_hidden(a.1, b.1, (self.off)(steps)) {
+            let middle = a.0 + steps / 2;
+            let middle = (middle, (self.at)(middle));
+            self.lines(a, middle, out);
+            out.line(middle.1, true);
+            self.lines(middle, b, out);
+        }
+    }
+}
+
+/// Receives outlines as points, in the coordinates of whatever is drawn.
 pub(crate) trait Outline {
     /// A new outline starts at `p`.
-    fn start(&mut self, p: Point);
+    fn start(&mut self, p: Pos);
     /// A line to `p`. `smooth` tells that the outline goes on in nearly the same direction there, within a curve.
-    fn line(&mut self, p: Point, smooth: bool);
+    fn line(&mut self, p: Pos, smooth: bool);
     /// The outline ends, and if `closed` it goes back to its start.
     fn end(&mut self, closed: bool);
+    /// Whether anything that is at most `off` pixels away from the line between two points can be replaced by that line,
+    /// because it is all above, below, to the left or to the right of what can be seen.
+    fn is_hidden(&self, a: Pos, b: Pos, off: f64) -> bool;
+    /// The most lines that a curve may have. Not all of them have to be passed on.
+    fn most_lines(&self) -> f64 {
+        MAX_LINES
+    }
 }
 
-/// The points between the ends of a quarter circle: pairs of cosine and sine, from 0 to 90 degrees without those.
-pub(crate) fn quarter_circle(radius: f32, out: &mut Vec<Point>) {
-    out.clear();
-    // The points are r s^2 / 12 outside the circle, see below, and the lines between them come half as close to its
-    // center. Each half of the quarter gets the same number of steps s, of which the first is the largest:
-    // 2 tan(22.5 degrees) / n.
-    let n = (0.828_43 * (radius / (12.0 * TOLERANCE)).sqrt())
-        .ceil()
-        .clamp(1.0, 256.0) as usize;
-    // Slightly outside the circle, so that the lines between the points enclose the right area on average.
-    let step = std::f32::consts::FRAC_PI_4 / n as f32;
-    let out_by = 1.0 + step * step / 12.0;
-    let half = |i: usize| {
+/// Points on the round corner of a radius of 1 pixel.
+#[derive(Clone, Copy)]
+struct Quarter {
+    /// Number of steps in each half of the quarter.
+    half: f64,
+    /// Slightly outside the circle, so that the lines between the points enclose the right area on average.
+    out_by: f64,
+}
+
+impl Quarter {
+    /// The points are r s^2 / 12 outside the circle, and the lines between them come half as close to its center. Each
+    /// half of the quarter gets the same number of steps s, of which the first is the largest:
+    /// 2 tan(22.5 degrees) / n.
+    fn new(radius: f64) -> Self {
+        let n = (0.828_43 * (radius / (12.0 * TOLERANCE)).sqrt())
+            .ceil()
+            .clamp(1.0, MAX_LINES);
+        let step = std::f64::consts::FRAC_PI_4 / n;
+        Self {
+            half: n,
+            out_by: 1.0 + step * step / 12.0,
+        }
+    }
+
+    /// Cosine and sine of point `i` of `2 * half`, from 0 to 90 degrees.
+    #[inline]
+    fn at(&self, i: i32) -> Pos {
         // Half-angle formulas, with t up to tan(22.5 degrees).
-        let t = i as f32 / n as f32 * 0.414_213_57;
-        let k = out_by / (1.0 + t * t);
-        Point::new((1.0 - t * t) * k, 2.0 * t * k)
-    };
-    out.extend((1..=n).map(half));
-    // The second half mirrors the first, so that round corners are symmetric.
-    out.extend((1..n).rev().map(|i| {
-        let p = half(i);
-        Point::new(p.y, p.x)
-    }));
+        let point = |i: f64| {
+            let t = i / self.half * 0.414_213_562_373_095_1;
+            let k = self.out_by / (1.0 + t * t);
+            Pos::new((1.0 - t * t) * k, 2.0 * t * k)
+        };
+        // The second half mirrors the first, so that round corners are symmetric.
+        let i = f64::from(i);
+        if i <= self.half {
+            point(i)
+        } else {
+            let p = point(2.0 * self.half - i);
+            Pos::new(p.y, p.x)
+        }
+    }
+
+    /// How far the circle is from a straight line during some steps, as a part of the radius.
+    fn off(&self, steps: i32) -> f64 {
+        let step = 0.828_43 / self.half;
+        let angle = step * f64::from(steps);
+        angle * angle / 8.0 + step * step / 12.0
+    }
 }
 
-/// Passes a transformed rounded rectangle on as an outline, clockwise, or counterclockwise if `reverse`.
+/// Memory for the points of round corners.
+#[derive(Default)]
+pub(crate) struct Arc {
+    points: Vec<Pos>,
+}
+
+/// A corner of a rounded rectangle.
+#[derive(Clone, Copy)]
+struct Corner {
+    /// Of the ellipse that the arc is a part of.
+    center: Pos,
+    /// From there to where the arc starts and ends, clockwise.
+    from: Pos,
+    to: Pos,
+}
+
+impl Corner {
+    /// The point for a cosine and sine.
+    #[inline]
+    fn at(&self, p: Pos) -> Pos {
+        Pos::new(
+            self.center.x + self.from.x * p.x + self.to.x * p.y,
+            self.center.y + self.from.y * p.x + self.to.y * p.y,
+        )
+    }
+
+    /// The point at an angle between 0 and 90 degrees.
+    fn at_angle(&self, degrees: f64) -> Pos {
+        let (sin, cos) = math::sin_cos(degrees);
+        self.at(Pos::new(cos, sin))
+    }
+
+    /// Whether a point is beyond the arc.
+    fn cuts(&self, p: Pos) -> bool {
+        let d = p - self.center;
+        // How far it is in both directions, as parts of the radii. One of the two is 0 in each direction.
+        let part = |r: Pos| (d.x * r.x + d.y * r.y) / (r.x * r.x + r.y * r.y);
+        let (a, b) = (part(self.from), part(self.to));
+        a > 0.0 && b > 0.0 && a * a + b * b > 1.0 + 1e-9
+    }
+}
+
+/// The corners of a rounded rectangle, clockwise from the upper left one.
+fn corners(shape: &RRect) -> [Corner; 4] {
+    let r = shape.rect;
+    let [left, top, right, bottom] = [r.left, r.top, r.right, r.bottom].map(f64::from);
+    let [tl, tr, br, bl] = shape.radii.map(Pos::from);
+    let corner = |x, y, from: (f64, f64), to: (f64, f64)| Corner {
+        center: Pos::new(x, y),
+        from: Pos::new(from.0, from.1),
+        to: Pos::new(to.0, to.1),
+    };
+    [
+        corner(left + tl.x, top + tl.y, (-tl.x, 0.0), (0.0, -tl.y)),
+        corner(right - tr.x, top + tr.y, (0.0, -tr.y), (tr.x, 0.0)),
+        corner(right - br.x, bottom - br.y, (br.x, 0.0), (0.0, br.y)),
+        corner(left + bl.x, bottom - bl.y, (0.0, bl.y), (-bl.x, 0.0)),
+    ]
+}
+
+/// The first and last angle of what the other corners and sides leave of each corner.
+///
+/// What is inside all of them is convex, and its outline has their arcs in the same order as the rectangle. So whatever
+/// is left of a corner is in one piece, and between them there are only straight lines.
+fn rests(shape: &RRect) -> [Option<(f64, f64)>; 4] {
+    let corners = corners(shape);
+    let r = shape.rect;
+    let [left, top, right, bottom] = [r.left, r.top, r.right, r.bottom].map(f64::from);
+    // Rounding must not put the ends of an arc outside.
+    let by = (right - left).max(bottom - top) * 1e-9;
+    std::array::from_fn(|i| {
+        let is_inside = |angle: f64| {
+            let p = corners[i].at_angle(angle);
+            let others = (0..4).filter(|&k| k != i);
+            p.x >= left - by
+                && p.x <= right + by
+                && p.y >= top - by
+                && p.y <= bottom + by
+                && !others.into_iter().any(|k| corners[k].cuts(p))
+        };
+        const PARTS: i32 = 180;
+        let angle = |i: i32| f64::from(i) * (90.0 / f64::from(PARTS));
+        let first = (0..=PARTS).find(|&i| is_inside(angle(i)))?;
+        let last = (first..=PARTS).rev().find(|&i| is_inside(angle(i)))?;
+        // The exact place is between that and the one next to it.
+        let end = |mut inside: f64, mut outside: f64| {
+            for _ in 0..50 {
+                let middle = (inside + outside) * 0.5;
+                if is_inside(middle) {
+                    inside = middle;
+                } else {
+                    outside = middle;
+                }
+            }
+            inside
+        };
+        let from = if first == 0 { 0.0 } else { end(angle(first), angle(first - 1)) };
+        let to = if last == PARTS { 90.0 } else { end(angle(last), angle(last + 1)) };
+        Some((from, to))
+    })
+}
+
+/// Passes a rounded rectangle on as an outline, clockwise, or counterclockwise if `reverse`. It will be scaled by `scale`.
 pub(crate) fn outline_rrect(
     shape: &RRect,
-    m: &Affine,
+    scale: f64,
     reverse: bool,
-    arc: &mut Vec<Point>,
+    arc: &mut Arc,
     out: &mut dyn Outline,
 ) {
-    let r = shape.rect;
-    let [tl, tr, br, bl] = shape.radii;
-    let scale = m.max_scale();
-    // The corner's center, and the directions from there to where its arc starts and ends.
-    let corners = [
-        (tl, r.left + tl.x, r.top + tl.y, (-1.0, 0.0), (0.0, -1.0)),
-        (tr, r.right - tr.x, r.top + tr.y, (0.0, -1.0), (1.0, 0.0)),
-        (br, r.right - br.x, r.bottom - br.y, (1.0, 0.0), (0.0, 1.0)),
-        (bl, r.left + bl.x, r.bottom - bl.y, (0.0, 1.0), (-1.0, 0.0)),
-    ];
+    if !shape.fits() {
+        return outline_overlapping(shape, scale, reverse, out);
+    }
+    let mut corners = corners(shape);
+    if reverse {
+        corners.reverse();
+    }
     let mut first = true;
-    let mut last = f32::NAN;
-    for i in 0..4 {
-        let (radius, x, y, mut from, mut to) = corners[if reverse { 3 - i } else { i }];
+    let mut last = f64::NAN;
+    for mut c in corners {
         if reverse {
-            (from, to) = (to, from);
+            std::mem::swap(&mut c.from, &mut c.to);
         }
-        let mut point = |cos: f32, sin: f32| {
-            let p = m.apply(Point::new(
-                x + radius.x * (from.0 * cos + to.0 * sin),
-                y + radius.y * (from.1 * cos + to.1 * sin),
-            ));
-            if first {
-                out.start(p);
-                first = false;
-            } else {
-                out.line(p, true);
-            }
-        };
-        point(1.0, 0.0);
-        let size = radius.x.max(radius.y) * scale;
+        let from = c.center + c.from;
+        if std::mem::take(&mut first) {
+            out.start(from);
+        } else {
+            out.line(from, true);
+        }
+        let size = (c.from + c.to).size() * scale;
         if size > 0.0 {
-            if size != last {
-                quarter_circle(size, arc);
-                last = size;
+            let to = c.center + c.to;
+            let quarter = Quarter::new(size);
+            let n = 2 * quarter.half as i32;
+            if n > MANY_LINES {
+                let steps = Steps {
+                    at: &|i| c.at(quarter.at(i)),
+                    off: &|steps| size * quarter.off(steps),
+                };
+                steps.lines((0, from), (n, to), out);
+            } else {
+                if size != last {
+                    arc.points.clear();
+                    arc.points.extend((1..n).map(|i| quarter.at(i)));
+                    last = size;
+                }
+                arc.points.iter().for_each(|p| out.line(c.at(*p), true));
             }
-            arc.iter().for_each(|p| point(p.x, p.y));
-            point(0.0, 1.0);
+            out.line(to, true);
         }
     }
     out.end(true);
+}
+
+/// Like [`outline_rrect`], for shapes without enough room for their corners.
+#[cold]
+fn outline_overlapping(shape: &RRect, scale: f64, reverse: bool, out: &mut dyn Outline) {
+    let corners = corners(shape);
+    let rests = rests(shape);
+    let mut first = true;
+    for i in 0..4 {
+        let i = if reverse { 3 - i } else { i };
+        let Some((mut from, mut to)) = rests[i] else {
+            continue;
+        };
+        let c = corners[i];
+        if reverse {
+            (from, to) = (to, from);
+        }
+        let p = c.at_angle(from);
+        if std::mem::take(&mut first) {
+            out.start(p);
+        } else {
+            out.line(p, true);
+        }
+        let size = (c.from + c.to).size() * scale;
+        if size > 0.0 && from != to {
+            // As in `Quarter`.
+            let angle = (to - from) * (std::f64::consts::PI / 180.0);
+            let n = (angle.abs() * (size / (12.0 * TOLERANCE)).sqrt())
+                .ceil()
+                .clamp(1.0, 65536.0);
+            let step = angle / n;
+            let out_by = 1.0 + step * step / 12.0;
+            for i in 1..n as i32 {
+                let (sin, cos) = math::sin_cos(from + (to - from) * f64::from(i) / n);
+                out.line(c.at(Pos::new(cos, sin) * out_by), true);
+            }
+            out.line(c.at_angle(to), true);
+        }
+    }
+    if !first {
+        out.end(true);
+    }
 }
 
 #[cfg(test)]
@@ -469,51 +709,59 @@ mod tests {
 
     #[derive(Default)]
     struct Collect {
-        outlines: Vec<Vec<Point>>,
+        outlines: Vec<Vec<Pos>>,
         closed: Vec<bool>,
+        /// Hides everything to the left of this.
+        from: Option<f64>,
     }
 
     impl Outline for Collect {
-        fn start(&mut self, p: Point) {
+        fn start(&mut self, p: Pos) {
             self.outlines.push(vec![p]);
         }
-        fn line(&mut self, p: Point, _: bool) {
+        fn line(&mut self, p: Pos, _: bool) {
             self.outlines.last_mut().unwrap().push(p);
         }
         fn end(&mut self, closed: bool) {
             self.closed.push(closed);
         }
+        fn is_hidden(&self, a: Pos, b: Pos, off: f64) -> bool {
+            self.from.is_some_and(|x| a.x.max(b.x) + off < x)
+        }
     }
 
     fn flatten(path: &Path) -> Collect {
         let mut out = Collect::default();
-        path.flatten(&Affine::IDENTITY, TOLERANCE, &mut out);
+        path.flatten(&Map::new(&Affine::IDENTITY), &mut out);
         out
     }
 
     /// Farthest distance of the lines from a circle, sampled at points and between them.
-    fn off_circle(points: &[Point], center: Point, radius: f32) -> f32 {
+    fn off_circle(points: &[Pos], center: Pos, radius: f64) -> f64 {
         points
             .windows(2)
             .flat_map(|w| [w[0], (w[0] + w[1]) * 0.5])
             .map(|p| ((p - center).length() - radius).abs())
-            .fold(0.0, f32::max)
+            .fold(0.0, f64::max)
     }
 
     #[test]
     fn circles_are_round() {
-        for radius in [0.5, 3.0, 40.0, 900.0] {
+        let center = Pos::new(10.0, 20.0);
+        for radius in [0.5, 3.0, 40.0, 900.0, 65536.0, 4194304.0] {
             let mut path = Path::new();
             path.circle(Point::new(10.0, 20.0), radius);
             let out = flatten(&path);
             assert_eq!(out.outlines.len(), 1);
-            assert!(off_circle(&out.outlines[0], Point::new(10.0, 20.0), radius) < 0.02);
+            // The path has points with fewer digits, and cubic curves are no circles.
+            let curve = f64::from(radius) * 4.4e-6;
+            assert!(off_circle(&out.outlines[0], center, radius.into()) < 0.02 + curve);
 
-            let shape = RRect::circle(Point::new(10.0, 20.0), radius);
+            let shape = RRect::circle(Point::ZERO, radius);
             for reverse in [false, true] {
                 let mut out = Collect::default();
-                outline_rrect(&shape, &Affine::IDENTITY, reverse, &mut vec![], &mut out);
-                let off = off_circle(&out.outlines[0], Point::new(10.0, 20.0), radius);
+                outline_rrect(&shape, 1.0, reverse, &mut Arc::default(), &mut out);
+                let off = off_circle(&out.outlines[0], Pos::default(), radius.into());
                 assert!(off < 0.012, "{radius}: {off}");
             }
         }
@@ -531,6 +779,7 @@ mod tests {
         path.line_to(p(1.0, 9.0));
         path.move_to(p(3.0, 3.0));
         let out = flatten(&path);
+        let p = Pos::new;
         assert_eq!(out.outlines[0], [p(1.0, 1.0), p(5.0, 1.0)]);
         assert_eq!(out.outlines[1], [p(1.0, 1.0), p(1.0, 9.0)]);
         assert_eq!(out.outlines[2], [p(3.0, 3.0)]);
@@ -553,7 +802,7 @@ mod tests {
                 Point::new(10.0, 0.0),
             );
             let out = flatten(&path);
-            assert!(off_circle(&out.outlines[0], Point::new(5.0, 0.0), 5.0) < 0.02);
+            assert!(off_circle(&out.outlines[0], Pos::new(5.0, 0.0), 5.0) < 0.02);
             assert_eq!(path.current(), Point::new(10.0, 0.0));
             // Clockwise from left to right goes over the top.
             assert!(out.outlines[0].iter().all(|p| p.y <= 0.001));
@@ -565,8 +814,8 @@ mod tests {
         let mut path = Path::new();
         path.arc(Point::new(0.0, 0.0), 10.0, 0.0, 90.0);
         let out = flatten(&path);
-        assert_eq!(out.outlines[0][0], Point::new(10.0, 0.0));
+        assert_eq!(out.outlines[0][0], Pos::new(10.0, 0.0));
         assert!((path.current() - Point::new(0.0, 10.0)).length() < 1e-5);
-        assert!(off_circle(&out.outlines[0], Point::ZERO, 10.0) < 0.02);
+        assert!(off_circle(&out.outlines[0], Pos::default(), 10.0) < 0.02);
     }
 }

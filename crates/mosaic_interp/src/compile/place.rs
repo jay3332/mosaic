@@ -47,7 +47,11 @@ impl<'p> Compiler<'p> {
                 }
             });
         }
-        Target { root, steps, ty: place.ty }
+        Target {
+            root,
+            steps,
+            ty: place.ty,
+        }
     }
 
     fn path(&mut self, steps: &[Step]) -> u32 {
@@ -63,7 +67,9 @@ impl<'p> Compiler<'p> {
                 Root::Local(Register::None) => self.run(value),
                 Root::Local(d) => self.put(value, d),
                 Root::Cell(hops, i) => match (self.get(value), self.repr(value.ty)) {
-                    (Register::N(s), Repr::Number(class)) => self.emit(Op::SetCellN { hops, i, s, class }),
+                    (Register::N(s), Repr::Number(class)) => {
+                        self.emit(Op::SetCellN { hops, i, s, class })
+                    }
                     (Register::V(s), _) => {
                         let own = self.new_value();
                         self.emit(Op::Copy { d: own, s });
@@ -88,8 +94,13 @@ impl<'p> Compiler<'p> {
     /// `place op= value`
     pub(super) fn assign_op(&mut self, op: BinaryOp, place: &'p Place, value: &'p Expr) {
         let target = self.target(place);
-        if let (PlaceRoot::Local(local), [], Root::Local(Register::N(d))) = (place.root, &target.steps[..], target.root) {
-            let is_int = matches!(self.program.types.get(underlying(self.program, place.ty)), Ty::Int(IntTy::I32));
+        if let (PlaceRoot::Local(local), [], Root::Local(Register::N(d))) =
+            (place.root, &target.steps[..], target.root)
+        {
+            let is_int = matches!(
+                self.program.types.get(underlying(self.program, place.ty)),
+                Ty::Int(IntTy::I32)
+            );
             let k = Self::small(value).filter(|_| is_int);
             let with = match (op, k) {
                 (BinaryOp::Add, Some(k)) => Some(Op::AddK { d, a: d, k }),
@@ -145,14 +156,26 @@ impl<'p> Compiler<'p> {
         };
         match (&target.steps[..], d) {
             (_, Register::None) => {}
-            ([Step::Index(i)], Register::N(d)) => self.emit(Op::ItemN { d, list: root, i: *i }),
-            ([Step::Index(i)], Register::V(d)) => self.emit(Op::Item { d, list: root, i: *i }),
+            ([Step::Index(i)], Register::N(d)) => self.emit(Op::ItemN {
+                d,
+                list: root,
+                i: *i,
+            }),
+            ([Step::Index(i)], Register::V(d)) => self.emit(Op::Item {
+                d,
+                list: root,
+                i: *i,
+            }),
             ([Step::Field(i)], Register::N(d)) => self.emit(Op::FieldN { d, s: root, i: *i }),
             ([Step::Field(i)], Register::V(d)) => self.emit(Op::Field { d, s: root, i: *i }),
             (steps, d) => {
                 let path = self.path(steps);
                 let v = self.new_value();
-                self.emit(Op::GetPath { d: v, s: root, path });
+                self.emit(Op::GetPath {
+                    d: v,
+                    s: root,
+                    path,
+                });
                 self.open_into(d, v);
             }
         }
@@ -171,10 +194,14 @@ impl<'p> Compiler<'p> {
         };
         match (target.root, &target.steps[..], s) {
             (Root::Local(d), [], _) => self.copy(d, s),
-            (Root::Cell(hops, i), [], Register::N(s)) => self.emit(Op::SetCellN { hops, i, s, class }),
+            (Root::Cell(hops, i), [], Register::N(s)) => {
+                self.emit(Op::SetCellN { hops, i, s, class })
+            }
             (_, [Step::Index(i)], Register::N(s)) => {
                 let i = *i;
-                self.change(target.root, |c, list| c.emit(Op::SetItemN { list, i, s, class }));
+                self.change(target.root, |c, list| {
+                    c.emit(Op::SetItemN { list, i, s, class })
+                });
             }
             _ => {
                 let v = self.new_value();
@@ -223,7 +250,8 @@ impl<'p> Compiler<'p> {
     /// Whether something could see the place while a mutating function changes its value.
     pub(super) fn is_watched(&self, target: &Target, func: FuncId, args: &[Expr]) -> bool {
         matches!(target.root, Root::Cell(..))
-            && (!self.program.funcs[func].needs.is_empty() || args.iter().any(|a| self.source.facts.opaque[a.ty]))
+            && (!self.program.funcs[func].needs.is_empty()
+                || args.iter().any(|a| self.source.facts.opaque[a.ty]))
     }
 
     /// Puts the value of a place into a register for changing it. Unless it is watched, the place is empty until it is written.

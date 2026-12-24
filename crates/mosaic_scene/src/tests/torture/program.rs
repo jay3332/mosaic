@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::rc::Rc;
 
-use mosaic_abi::{EventId, Extent, NodeKind, PropId, TextAlign};
+use mosaic_abi::{EventId, Extent, Interaction, NodeKind, PropId, TextAlign};
 
 use super::super::stairs;
 use super::values::{self, COLORS, FIRST, one_in, pick};
@@ -555,8 +555,18 @@ impl Program {
                     note!(self, "listen {node:?} {event:?}");
                     scene.listen(node, event);
                     // It may hear of an end without a start, or the other way round.
-                    self.made.get_mut(&node).expect("made").events.push(event);
+                    let events = &mut self.made.get_mut(&node).expect("made").events;
+                    let known = events.contains(&event);
+                    events.push(event);
+                    let hovers = match event {
+                        EventId::Hover if !known => scene.has_pointer(node),
+                        _ => self.heard.hovered.contains(&node),
+                    };
+                    let focused = !matches!(event, EventId::Focus | EventId::Blur)
+                        && self.heard.focused.contains(&node);
                     self.unhear(&[node]);
+                    self.heard.hovered.extend(hovers.then_some(node));
+                    self.heard.focused.extend(focused.then_some(node));
                 }
             }
             114 => {

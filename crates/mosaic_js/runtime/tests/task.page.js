@@ -70,6 +70,18 @@ test('map_async: so many at once, results in the order of the items, cancelled a
   time.advance(10), taken(), kill(o), same(taken(), ['-2']), time.advance(100), same([taken(), o._tasks.length], [[], 0]);
 });
 
+test('what a removed owner starts runs up to its first wait, and calls that are awaited together are cancelled together', () => {
+  const time = testClock(), o = root();
+  const part = (name, ms) => function* () { log.push('+' + name); try { if (ms) yield* sleep(ms); return name } finally { log.push('-' + name) } }();
+  const both = function* (name, a, b) { try { yield* all([begin(o, a), begin(o, b)]), log.push('never') } finally { log.push('-' + name) } };
+  m.gone(o, () => { start(o, both('outer', part('a', 5), both('inner', part('b', 5), part('c', 5)))), start(o, part('d', 0)), start(o, part('e', 5)) });
+  kill(o), same(taken(), ['+a', '+b', '+c', '-c', '-b', '-inner', '-a', '-outer', '+d', '-d', '+e', '-e']);
+  // One with a name is a task of its own.
+  start(o, function* () { const t = start(o, part('named', 5)); try { yield* all([begin(o, part('call', 5)), t]) } finally { log.push('-both') } }()), same(taken(), ['+named', '-named', '+call', '-call', '-both']);
+  start(o, m.mapAsync(o, [1, 2, 3], i => part(i, 5), 2)), same(taken(), ['+1', '+2', '-2', '-1']);
+  time.advance(100), same([taken(), o._tasks.length], [[], 0]);
+});
+
 test('several wait for one task: they go on in the order in which they began to wait', () => {
   const time = testClock(), o = root();
   turn(() => {

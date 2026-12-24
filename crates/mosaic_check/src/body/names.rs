@@ -1,14 +1,16 @@
 //! What a name in code stands for.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{ExprKind, GlobalId, Ty, TyId};
+use mosaic_ir::{ExprKind, GlobalId, ServiceId, Ty, TyId};
 use mosaic_syntax::ast::{self, Ident};
 
-use super::instance::{Change, InstanceKind, InstanceName};
+use super::instance::FACTS;
 use super::members::{Object, Target};
 use super::{Body, LocalName, VarId};
 use crate::checker::{GlobalState, Mention};
-use crate::decl::{Def, DefaultOf, Entry, ModuleId, Needed, TypeDef};
+use crate::comps::{CodeRole, InstanceKind, InstanceName, Sort};
+use crate::comps::Change;
+use crate::decl::{Def, DefaultOf, Entry, ModuleId, Needed, OtherId, TypeDef};
 use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName};
 use crate::types::Wanted;
@@ -19,7 +21,16 @@ enum Named {
     Need(usize),
     /// A type parameter.
     Param(TyId),
+    /// A group of tokens.
+    Group(Symbol),
+    /// A member of the component around the code.
     Instance(InstanceName),
+    /// Something that the component consumes, by its place.
+    Consumed(usize),
+    /// `dark`, `reduced_motion`
+    Fact(&'static str),
+    /// `window`
+    Window,
     /// A member of `self`.
     Member(VarId, Vec<Candidate>),
     Entry(Entry),
@@ -29,9 +40,15 @@ enum Named {
 pub(super) enum Prefix {
     Module(ModuleId),
     Type(TypeOrName),
-    Need(usize),
+    Service(ServiceId),
+    /// A component, for its events.
+    Other(OtherId),
     /// `self` in a component.
     Instance,
+    /// `window`, whose size a component can use.
+    Window,
+    /// A group of tokens.
+    Group(Symbol),
     /// Reported.
     Error,
 }
@@ -54,10 +71,16 @@ impl<'a> Body<'_, 'a> {
             let ty = self.c.ty(Ty::Param(i as u32, name));
             return Some(Named::Param(ty));
         }
-        if let Some(instance) = &self.instance
-            && let Some(found) = instance.members.get(&name)
-        {
-            return Some(Named::Instance(found.clone()));
+        if self.inside.is_some() {
+            if self.c.tokens.groups.contains_key(&name) {
+                return Some(Named::Group(name));
+            }
+            if let Some(found) = self.instance_name(name) {
+                return Some(Named::Instance(found));
+            }
+            if let Some(i) = self.consumed(name) {
+                return Some(Named::Consumed(i));
+            }
         }
         if let Some(var) = self.self_var
             && self.default_of.is_none()
@@ -68,7 +91,26 @@ impl<'a> Body<'_, 'a> {
                 return Some(Named::Member(var, found));
             }
         }
-        self.c.lookup(module, name).map(Named::Entry)
+        if self.has_facts() {
+            if let Some(fact) = FACTS.iter().find(|f| name == **f) {
+                return Some(Named::Fact(fact));
+            }
+            if name == "window" {
+                return Some(Named::Window);
+            }
+        }
+        if let Some(entry) = self.c.lookup(module, name) {
+            return Some(Named::Entry(entry));
+        }
+        // Functions see the tokens of the place that calls them.
+        let is_group = self.c.tokens.groups.contains_key(&name);
+        is_group.then_some(Named::Group(name))
+    }
+
+    /// Whether the code belongs to something that is shown.
+    pub(super) fn has_facts(&self) -> bool {
+        self.comp()
+            .is_some_and(|c| !matches!(self.c.comps[c].sort, Sort::Service(_)))
     }
 
     /// What a name by itself stands for.
@@ -105,6 +147,45 @@ impl<'a> Body<'_, 'a> {
                     }
                 }
             }
+            Some(Named::Consumed(i)) => {
+                let Some(comp) = self.comp() else {
+                    return Target::Error;
+                };
+                let found = &mut self.c.comps[comp].consumed[i];
+                found.used = true;
+                let what = found.what;
+                match what {
+                    Needed::Error => Target::Error,
+                    Needed::Context(id) => {
+                        let def = self.c.contexts[id].def;
+                        self.c.index.refer(name.span, def);
+                        match self.consumed_context(what, name.span) {
+                            Some(value) => Target::Value(value),
+                            None => Target::Error,
+                        }
+                    }
+                    Needed::Service(id) => {
+                        let def = self.c.services[id].place.def;
+                        self.c.index.refer(name.span, def);
+                        Target::NotAValue(Def::Service(id))
+                    }
+                }
+            }
+            Some(Named::Fact(fact)) => Target::Value(self.fact(fact, name.span)),
+            Some(Named::Group(group)) => {
+                self.group_alone(group, name.span);
+                Target::Error
+            }
+            Some(Named::Window) => {
+                self.report(
+                    Diagnostic::error(
+                        "name.not_a_value",
+                        name.span,
+                        "`window` isn't a value; it has the parts `window.width` and `window.height`",
+                    ),
+                );
+                Target::Error
+            }
             Some(Named::Param(ty)) => Target::Type(TypeOrName::Type(ty)),
             Some(Named::Instance(member)) => self.instance_member(&member, name.span),
             Some(Named::Member(var, found)) => {
@@ -129,29 +210,101 @@ impl<'a> Body<'_, 'a> {
         if let Some((_, var)) = self.contexts.iter().find(|(c, _)| *c == id) {
             return Some(self.read(*var, span));
         }
-        let instance = self.instance.clone()?;
-        let need = self
-            .needs
-            .iter_mut()
-            .find(|n| n.what == Needed::Context(id))?;
-        need.used = true;
-        let member = instance.members.get(&need.name.name)?;
-        match self.instance_member(member, span) {
-            Target::Value(value) => Some(value),
-            _ => None,
+        let what = Needed::Context(id);
+        if let Some(need) = self.needs.iter_mut().find(|n| n.what == what) {
+            need.used = true;
         }
+        self.consumed_context(what, span)
+    }
+
+    /// A fact about the window or the instance.
+    pub(super) fn fact(&mut self, name: &'static str, span: Span) -> mosaic_ir::Expr {
+        let Some(comp) = self.comp() else {
+            return self.error(span);
+        };
+        if self.role == Some(CodeRole::Default) && name.starts_with("self.") {
+            self.not_in_default(Symbol::new(name), "the size", span);
+            return self.error(span);
+        }
+        let cell = self.c.fact_cell(comp, name);
+        if name.starts_with("self.") {
+            self.c.comps[comp].sizes.push((Symbol::new(name), span));
+        }
+        self.effect(EffectKind::Read(Symbol::new(name)), span);
+        let ty = self.c.program.comps[comp].cells[cell].ty;
+        mosaic_ir::Expr::new(ExprKind::Cell(cell), ty, span)
+    }
+
+    /// `color` without a token after it.
+    fn group_alone(&mut self, group: Symbol, span: Span) {
+        let mut diagnostic = Diagnostic::error(
+            "name.not_a_value",
+            span,
+            format!("`{group}` is a group of tokens, not a value"),
+        );
+        diagnostic = if self.instance_name(group).is_some() {
+            let shown = format!("self.{group}");
+            diagnostic.fix(
+                FixStatus::Certain,
+                format!("use the member with this name: `{shown}`"),
+                span,
+                shown,
+            )
+        } else {
+            let tokens = self.c.tokens.groups[&group].keys();
+            match tokens.map(|n| n.as_str()).min() {
+                Some(first) => diagnostic.note(format!("a token is written as `{group}.{first}`")),
+                None => diagnostic,
+            }
+        };
+        self.report(diagnostic);
+    }
+
+    /// `color.accent`
+    pub(super) fn token(&mut self, group: Symbol, name: Ident) -> Target<'a> {
+        if name.name == Symbol::EMPTY {
+            return Target::Error;
+        }
+        let Some(id) = self.c.tokens.groups[&group].get(&name.name).copied() else {
+            // The member that the group hides may be meant.
+            self.c.unknown_token(group, name);
+            return Target::Error;
+        };
+        let def = self.c.tokens.infos[id].def;
+        self.c.index.refer(name.span, def);
+        if !self.has_theme(name.span) {
+            return Target::Error;
+        }
+        let ty = self.c.token_type(id);
+        self.effect(EffectKind::Token(id), name.span);
+        Target::Value(mosaic_ir::Expr::new(ExprKind::Token(id), ty, name.span))
     }
 
     pub(super) fn instance_member(&mut self, member: &InstanceName, span: Span) -> Target<'a> {
         self.c.index.refer(span, member.def);
+        let name = self.c.index.definitions[member.def].name;
+        if let Some(comp) = self.comp() {
+            self.c.comps[comp].used.insert(name);
+        }
+        if self.role == Some(CodeRole::Default) {
+            let what = match &member.kind {
+                InstanceKind::Cell(_, Change::Property) => None,
+                InstanceKind::Cell(_, Change::Assigned) => Some("the state"),
+                InstanceKind::Cell(_, Change::Derived) => Some("the computed value"),
+                InstanceKind::Func(_) => Some("the function"),
+                InstanceKind::Event(..) => Some("the event"),
+            };
+            if let Some(what) = what {
+                self.not_in_default(name, what, span);
+                return Target::Error;
+            }
+        }
         match &member.kind {
-            InstanceKind::Cell(cell, ty, change) => {
-                let name = self.c.index.definitions[member.def].name;
-                self.track_cell(*cell, name, *ty, *change);
-                if *change != Change::Never {
-                    self.effect(EffectKind::Read(name), span);
-                }
-                Target::Value(mosaic_ir::Expr::new(ExprKind::Cell(*cell), *ty, span))
+            InstanceKind::Cell(cell, change) => {
+                let ty = self.type_of_cell(*cell, span);
+                self.track_cell(*cell, name, ty, *change);
+                self.effect(EffectKind::Read(name), span);
+                Target::Value(mosaic_ir::Expr::new(ExprKind::Cell(*cell), ty, span))
             }
             InstanceKind::Func(func) => Target::Func {
                 func: *func,
@@ -231,16 +384,30 @@ impl<'a> Body<'_, 'a> {
                             Needed::Service(id) => {
                                 need.used = true;
                                 self.c.index.refer(e.span, self.c.services[id].place.def);
-                                Some(Prefix::Need(i))
+                                Some(Prefix::Service(id))
                             }
                             _ => None,
                         }
                     }
+                    Named::Consumed(i) => {
+                        let comp = self.comp()?;
+                        let found = &mut self.c.comps[comp].consumed[i];
+                        match found.what {
+                            Needed::Service(id) => {
+                                found.used = true;
+                                self.c.index.refer(e.span, self.c.services[id].place.def);
+                                Some(Prefix::Service(id))
+                            }
+                            _ => None,
+                        }
+                    }
+                    Named::Group(group) => Some(Prefix::Group(group)),
+                    Named::Window => Some(Prefix::Window),
                     Named::Entry(entry) => self.entry_prefix(entry, name),
                     _ => None,
                 }
             }
-            ast::ExprKind::SelfValue if self.self_var.is_none() && self.instance.is_some() => {
+            ast::ExprKind::SelfValue if self.self_var.is_none() && self.inside.is_some() => {
                 Some(Prefix::Instance)
             }
             ast::ExprKind::Member {
@@ -291,10 +458,7 @@ impl<'a> Body<'_, 'a> {
                 self.not_a_value(entry.def, name.span);
                 Prefix::Error
             }
-            Def::Other(_) => {
-                self.later(name.span);
-                Prefix::Error
-            }
+            Def::Other(id) => Prefix::Other(id),
             Def::Const(_) | Def::Func(_) | Def::Context(_) => return None,
         };
         if let Some(def) = self.c.definition_of(entry.def) {
@@ -340,11 +504,10 @@ impl<'a> Body<'_, 'a> {
                     format!("add `{}` to `needs`", name.name),
                     vec![edit],
                 );
-        } else if self.instance.is_some() {
-            diagnostic = diagnostic.note(format!(
-                "`consume {}` in the component makes it known",
-                name.name
-            ));
+        } else if let Some(comp) = self.comp()
+            && self.c.comps[comp].sort != Sort::Made
+        {
+            diagnostic = self.c.with_consume(comp, diagnostic, &[name.name]);
         } else {
             diagnostic =
                 diagnostic.note("only functions with `needs`, components and services can use it");
@@ -462,8 +625,11 @@ impl<'a> Body<'_, 'a> {
             let ty = self.vars[var].ty;
             known.extend(self.c.member_names(ty, true, &self.env));
         }
-        if let Some(instance) = &self.instance {
-            known.extend(instance.members.keys());
+        if let Some(comp) = self.comp() {
+            let info = &self.c.comps[comp];
+            known.extend(info.members.keys());
+            known.extend(info.consumed.iter().map(|c| c.name.name));
+            known.extend(self.c.tokens.groups.keys());
         }
         self.c
             .unknown_name(name, self.env.module, Wanted::Value, &known);

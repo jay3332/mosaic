@@ -783,3 +783,48 @@ mounted at 10
 "#,
     );
 }
+
+#[test]
+fn each_service_ends_in_a_turn_of_its_own() {
+    check(
+        "the end",
+        r#"
+service store {
+  consume clock
+  state left: int = 0
+  watch left { print("left: $left") }
+  mount {
+    defer print("the store ends")
+    await clock.sleep(100s)
+  }
+  func leave() { left += 1 }
+}
+service session {
+  consume store
+  consume clock
+  state seconds: int = 0
+  mount {
+    defer store.leave()
+    await clock.sleep(100s)
+  }
+}
+component App {
+  consume store
+  consume session
+  Text("${store.left} ${session.seconds}", on disappear => print("the view ends"))
+}
+
+test "end" {
+  let view = render App()
+  print(view.text)
+}
+
+/* log
+0 0
+the view ends
+left: 1
+the store ends
+*/
+"#,
+    );
+}

@@ -28,6 +28,9 @@ const FEATURES: &[u8] = b"rvrnltraltrmrandtrakHarfHARFBuzzBUZZabvmblwmccmplocl\
 /// Flags of rules that look past letters or ligatures.
 const SKIPS: usize = 6;
 
+/// Most rules that are looked at, and most tables of them.
+const MANY: usize = 1 << 16;
+
 /// Characters that text has a lot of.
 const COMMON: u128 = {
     let all = b" 0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.,-:/'$%!?";
@@ -73,20 +76,12 @@ impl Letters {
             return None;
         }
         if let Some(gsub) = exists(tables.gsub()) {
-            self.layout(
-                Table(gsub.ok()?.offset_data().as_bytes()),
-                glyphs,
-                false,
-                &mut rules,
-            )?;
+            let table = Table(gsub.ok()?.offset_data().as_bytes());
+            self.layout(table, glyphs, false, &mut rules)?;
         }
         if let Some(gpos) = exists(tables.gpos()) {
-            self.layout(
-                Table(gpos.ok()?.offset_data().as_bytes()),
-                glyphs,
-                true,
-                &mut rules,
-            )?;
+            let table = Table(gpos.ok()?.offset_data().as_bytes());
+            self.layout(table, glyphs, true, &mut rules)?;
         }
         if let Some(gdef) = exists(tables.gdef()) {
             let gdef = Table(gdef.ok()?.offset_data().as_bytes());
@@ -96,9 +91,16 @@ impl Letters {
             }
         }
         // Short rules leave less choice, and what is left out for them often prevents longer ones too.
-        rules.sort_by_key(|(_, sets)| sets.len());
-        for (flags, sets) in rules {
-            self.prevent(flags, sets);
+        let mut len = 0;
+        while !rules.is_empty() {
+            rules.retain(|(flags, sets)| {
+                let longer = sets.len() > len && len < 64;
+                if !longer {
+                    self.prevent(*flags, sets);
+                }
+                longer
+            });
+            len += 1;
         }
         Some(())
     }
@@ -119,30 +121,40 @@ impl Letters {
         let (scripts, features, lookups) = (table.follow(4)?, table.follow(6)?, table.follow(8)?);
         for n in 0..scripts.get(0)? {
             let script = scripts.follow(6 + n * 6)?;
-            for at in (0..=script.get(2)?).map(|n| if n == 0 { 0 } else { 2 + n * 6 }) {
+            for n in 0..=script.get(2)? {
+                // The one for all languages comes first.
+                let at = if n == 0 { 0 } else { 2 + n * 6 };
                 // It has a feature that is on whatever its name is.
                 if script.get(at)? != 0 && script.follow(at)?.get(2)? != 0xFFFF {
                     return None;
                 }
             }
         }
-        let mut wanted = Vec::new();
-        for at in (0..features.get(0)?).map(|n| 2 + n * 6) {
+        let mut wanted = vec![false; lookups.get(0)?];
+        let mut steps = 0;
+        for n in 0..features.get(0)? {
+            let at = 2 + n * 6;
             let name = features.0.get(at..at + 4)?;
             if FEATURES.chunks_exact(4).any(|f| f == name) {
                 let feature = features.follow(at + 4)?;
-                for n in 0..feature.get(2)? {
-                    wanted.push(feature.get(4 + n * 2)?);
+                let count = feature.get(2)?;
+                steps += count;
+                for n in 0..count {
+                    *wanted.get_mut(feature.get(4 + n * 2)?)? = true;
                 }
             }
         }
-        wanted.sort_unstable();
-        wanted.dedup();
 
         let mut rules = Vec::new();
-        for index in wanted {
+        for (index, _) in wanted.iter().enumerate().filter(|w| *w.1) {
             let lookup = lookups.follow(2 + index * 2)?;
-            for n in 0..lookup.get(4)? {
+            let count = lookup.get(4)?;
+            steps += count;
+            // No font has this much, unless it means to waste time.
+            if steps > MANY {
+                return None;
+            }
+            for n in 0..count {
                 let (mut kind, mut rule) = (lookup.get(0)?, lookup.follow(6 + n * 2)?);
                 if kind == if places { 9 } else { 7 } {
                     kind = rule.get(2)?;
@@ -156,8 +168,10 @@ impl Letters {
             let mut before = 0;
             while before != glyphs.0.len() {
                 before = glyphs.0.len();
-                for (_, _, rule) in rules.iter().filter(|r| r.0 == 1) {
-                    glyphs.replace(*rule)?;
+                for (kind, _, rule) in &rules {
+                    if *kind == 1 {
+                        glyphs.replace(*rule)?;
+                    }
                 }
             }
         }
@@ -176,51 +190,72 @@ impl Letters {
                 (false, 1) => {}
                 (false, 4) => glyphs.ligatures(rule, flags, found)?,
                 (false, 6) | (true, 8) => glyphs.chain(rule, flags, found)?,
-                (true, 2) => {
-                    let set = glyphs.covered(rule.follow(2)?)?;
-                    // Neither moves the second glyph nor looks past others.
-                    if rule.get(6)? == 0 && flags & SKIPS == 0 {
+                _ => {
+                    // What it applies to is at the same place in all of them, but for the third kind of context.
+                    let context = kind == if places { 7 } else { 5 };
+                    let at = if context && format == 3 { 6 } else { 2 };
+                    let set = glyphs.covered(rule.follow(at)?)?;
+                    // Kerning that neither moves the second glyph nor looks past others.
+                    if places && kind == 2 && rule.get(6)? == 0 && flags & SKIPS == 0 {
                         self.paired |= set;
                     } else {
                         self.plain &= !set;
                     }
                 }
-                // What all others apply to is at the same place, but for the third kind of context.
-                (false, 5) | (true, 7) if format == 3 => {
-                    self.plain &= !glyphs.covered(rule.follow(6)?)?;
-                }
-                _ => self.plain &= !glyphs.covered(rule.follow(2)?)?,
             }
         }
         Some(())
     }
 
-    /// Leaves pairs out so that a rule never applies.
-    fn prevent(&mut self, flags: usize, mut sets: Vec<u128>) {
-        let value = |set: u128| (set & COMMON).count_ones() * 8 + set.count_ones();
-        let has = |set: u128, c: usize| set >> c & 1 != 0;
-        sets.iter_mut().for_each(|set| *set &= self.plain);
-        let pairs = sets.windows(2).map(|s| (s[0], s[1]));
-        let is_apart = |(first, second): (u128, u128)| {
-            (0..128).all(|c| !has(first, c) || self.apart[c] & second == second)
-        };
-        if sets.contains(&0) || flags & SKIPS == 0 && pairs.clone().any(is_apart) {
+    /// Leaves out one pair of sets, or one set, so that a rule never applies.
+    fn prevent(&mut self, flags: usize, sets: &[u128]) {
+        // Rules that look past other glyphs apply to characters that aren't next to each other.
+        let pairs = flags & SKIPS == 0 && sets.len() > 1;
+        let mut least = (u32::MAX, 0, 0);
+        for (n, set) in sets.iter().enumerate() {
+            let set = set & self.plain;
+            if set == 0 {
+                return;
+            }
+            let mut value = value(set);
+            let mut second = 0;
+            if pairs {
+                let Some(next) = sets.get(n + 1) else {
+                    break;
+                };
+                second = next & self.plain;
+                let is_apart =
+                    |(c, apart): (usize, &u128)| !has(set, c) || apart & second == second;
+                if self.apart.iter().enumerate().all(is_apart) {
+                    return;
+                }
+                value *= self::value(second);
+            }
+            if value < least.0 {
+                least = (value, set, second);
+            }
+        }
+        let (_, first, second) = least;
+        if !pairs {
+            self.plain &= !first;
             return;
         }
-        let least = pairs.min_by_key(|(a, b)| value(*a) * value(*b));
-        if let Some((first, second)) = least
-            && flags & SKIPS == 0
-        {
-            self.paired |= first;
-            for (c, apart) in self.apart.iter_mut().enumerate() {
-                if has(first, c) {
-                    *apart |= second;
-                }
+        self.paired |= first;
+        for (c, apart) in self.apart.iter_mut().enumerate() {
+            if has(first, c) {
+                *apart |= second;
             }
-        } else if let Some(set) = sets.iter().min_by_key(|set| value(**set)) {
-            self.plain &= !set;
         }
     }
+}
+
+/// How much is lost without these characters.
+fn value(set: u128) -> u32 {
+    (set & COMMON).count_ones() * 8 + set.count_ones()
+}
+
+fn has(set: u128, c: usize) -> bool {
+    set >> c & 1 != 0
 }
 
 /// A table, unless the font has none of this kind.
@@ -236,32 +271,108 @@ fn exists<T>(table: Result<T, ReadError>) -> Option<Result<T, ReadError>> {
 struct Glyphs(Vec<(usize, u128)>);
 
 impl Glyphs {
+    fn place(&self, glyph: usize) -> Result<usize, usize> {
+        self.0.binary_search_by_key(&glyph, |g| g.0)
+    }
+
     fn add(&mut self, glyph: usize, chars: u128) {
-        match self.0.binary_search_by_key(&glyph, |g| g.0) {
+        match self.place(glyph) {
             Ok(n) => self.0[n].1 |= chars,
             Err(n) => self.0.insert(n, (glyph, chars)),
         }
     }
 
     fn of(&self, glyph: usize) -> u128 {
-        let found = self.0.binary_search_by_key(&glyph, |g| g.0);
-        found.map_or(0, |n| self.0[n].1)
+        self.place(glyph).map_or(0, |n| self.0[n].1)
+    }
+
+    /// The glyphs that are in a table, as places in this list, and the number of each in the table. In a table of
+    /// classes that is its class.
+    fn find(&self, table: Table<'_>, classes: bool) -> Option<Vec<(usize, usize)>> {
+        let format = table.get(0)?;
+        let (start, count) = match format {
+            1 if classes => (table.get(2)?, table.get(4)?),
+            1 | 2 => (0, table.get(2)?),
+            _ => return None,
+        };
+        let mut out = Vec::new();
+        for n in 0..count {
+            let (first, last, value) = if format == 2 {
+                let at = 4 + n * 6;
+                (table.get(at)?, table.get(at + 2)?, table.get(at + 4)?)
+            } else if classes {
+                (start + n, start + n, table.get(6 + n * 2)?)
+            } else {
+                let glyph = table.get(4 + n * 2)?;
+                (glyph, glyph, n)
+            };
+            let from = self.place(first).unwrap_or_else(|n| n);
+            for (at, (glyph, _)) in self.0.iter().enumerate().skip(from) {
+                if *glyph > last {
+                    break;
+                }
+                out.push((
+                    at,
+                    if classes {
+                        value
+                    } else {
+                        value + glyph - first
+                    },
+                ));
+            }
+        }
+        Some(out)
+    }
+
+    /// The characters whose glyphs are in a table.
+    fn covered(&self, coverage: Table<'_>) -> Option<u128> {
+        let found = self.find(coverage, false)?;
+        Some(found.iter().fold(0, |all, (at, _)| all | self.0[*at].1))
+    }
+
+    /// The characters of each class.
+    fn classes(&self, classes: Table<'_>) -> Option<Vec<u128>> {
+        let mut out = vec![0];
+        let mut others = self.0.clone();
+        for (at, class) in self.find(classes, true)? {
+            if out.len() <= class {
+                out.resize(class + 1, 0);
+            }
+            out[class] |= self.0[at].1;
+            others[at].1 = 0;
+        }
+        // Those that no class has are in the first.
+        for (_, chars) in others {
+            out[0] |= chars;
+        }
+        Some(out)
+    }
+
+    /// Adds the glyphs that these are replaced with one by one.
+    fn replace(&mut self, rule: Table<'_>) -> Option<()> {
+        let old = self.0.clone();
+        for (at, index) in self.find(rule.follow(2)?, false)? {
+            let (glyph, chars) = old[at];
+            let new = match rule.get(0)? {
+                1 => (glyph + rule.get(4)?) & 0xFFFF,
+                2 => rule.get(6 + index * 2)?,
+                _ => return None,
+            };
+            self.add(new, chars);
+        }
+        Some(())
     }
 
     fn ligatures(&self, rule: Table<'_>, flags: usize, found: &mut Rules) -> Option<()> {
-        let coverage = rule.follow(2)?;
-        for (glyph, chars) in &self.0 {
-            let Some(index) = coverage.index(*glyph)? else {
-                continue;
-            };
+        for (at, index) in self.find(rule.follow(2)?, false)? {
             let set = rule.follow(6 + index * 2)?;
             for n in 0..set.get(0)? {
                 let ligature = set.follow(2 + n * 2)?;
-                let mut sets = vec![*chars];
+                let mut sets = vec![self.0[at].1];
                 for n in 1..ligature.get(2)? {
                     sets.push(self.of(ligature.get(2 + n * 2)?));
                 }
-                found.push((flags, sets));
+                keep(found, flags, sets)?;
             }
         }
         Some(())
@@ -271,12 +382,9 @@ impl Glyphs {
     fn chain(&self, rule: Table<'_>, flags: usize, found: &mut Rules) -> Option<()> {
         match rule.get(0)? {
             1 => {
-                let coverage = rule.follow(2)?;
-                for (glyph, chars) in &self.0 {
-                    if let Some(index) = coverage.index(*glyph)? {
-                        let at = 6 + index * 2;
-                        chains(rule, at, *chars, &|_, glyph| self.of(glyph), flags, found)?;
-                    }
+                for (at, index) in self.find(rule.follow(2)?, false)? {
+                    let (at, first) = (6 + index * 2, self.0[at].1);
+                    chains(rule, at, first, &|_, glyph| self.of(glyph), flags, found)?;
                 }
             }
             2 => {
@@ -298,64 +406,9 @@ impl Glyphs {
             }
             3 => {
                 let sets = rule.parts(2, 0, &|_, at| self.covered(rule.follow(at)?))?;
-                found.push((flags, sets));
+                keep(found, flags, sets)?;
             }
             _ => return None,
-        }
-        Some(())
-    }
-
-    /// The characters whose glyphs are in a table.
-    fn covered(&self, coverage: Table<'_>) -> Option<u128> {
-        let mut out = 0;
-        let count = coverage.get(2)?;
-        if count < self.0.len() {
-            for n in 0..count {
-                let (first, last) = match coverage.get(0)? {
-                    1 => (4 + n * 2, 4 + n * 2),
-                    2 => (4 + n * 6, 6 + n * 6),
-                    _ => return None,
-                };
-                let (first, last) = (coverage.get(first)?, coverage.get(last)?);
-                let from = self.0.partition_point(|g| g.0 < first);
-                let inside = self.0[from..].iter().take_while(|g| g.0 <= last);
-                out |= inside.fold(0, |all, g| all | g.1);
-            }
-            return Some(out);
-        }
-        for (glyph, chars) in &self.0 {
-            if coverage.index(*glyph)?.is_some() {
-                out |= chars;
-            }
-        }
-        Some(out)
-    }
-
-    /// The characters of each class.
-    fn classes(&self, classes: Table<'_>) -> Option<Vec<u128>> {
-        let mut out = Vec::new();
-        for (glyph, chars) in &self.0 {
-            let class = classes.class(*glyph)?;
-            if out.len() <= class {
-                out.resize(class + 1, 0);
-            }
-            out[class] |= chars;
-        }
-        Some(out)
-    }
-
-    /// Adds the glyphs that these are replaced with one by one.
-    fn replace(&mut self, rule: Table<'_>) -> Option<()> {
-        let coverage = rule.follow(2)?;
-        for (glyph, chars) in self.0.clone() {
-            if let Some(index) = coverage.index(glyph)? {
-                let new = match rule.get(0)? {
-                    1 => (glyph + rule.get(4)?) & 0xFFFF,
-                    2 => rule.get(6 + index * 2)?,
-                    _ => return None,
-                };
-                self.add(new, chars);
-            }
         }
         Some(())
     }
@@ -378,16 +431,24 @@ fn chains(
         let rule = set.follow(2 + n * 2)?;
         let mut sets = rule.parts(0, 1, &|part, at| Some(of(part, rule.get(at)?)))?;
         sets.insert(rule.get(0)?, first);
-        found.push((flags, sets));
+        keep(found, flags, sets)?;
     }
     Some(())
+}
+
+/// Adds a rule. Gives up if there are too many.
+fn keep(found: &mut Rules, flags: usize, sets: Vec<u128>) -> Option<()> {
+    found.push((flags, sets));
+    (found.len() < MANY).then_some(())
 }
 
 /// A table of a font, or a part of one. What is past its end is `None`.
 #[derive(Clone, Copy)]
 struct Table<'a>(&'a [u8]);
 
+// This only happens once for each font, so small code is better than fast code.
 impl Table<'_> {
+    #[inline(never)]
     fn get(self, at: usize) -> Option<usize> {
         let bytes = self.0.get(at..at + 2)?;
         Some(usize::from(bytes[0]) << 8 | usize::from(bytes[1]))
@@ -398,54 +459,9 @@ impl Table<'_> {
     }
 
     /// The part that the offset at a place leads to.
+    #[inline(never)]
     fn follow(self, at: usize) -> Option<Self> {
         self.0.get(self.get(at)?..).map(Self)
-    }
-
-    /// Finds the range that a glyph is in, and returns where the range starts and its value.
-    fn range(self, glyph: usize) -> Option<Option<(usize, usize)>> {
-        let (mut low, mut high) = (0, self.get(2)?);
-        while low < high {
-            let middle = (low + high) / 2;
-            let at = 4 + middle * 6;
-            let start = self.get(at)?;
-            if glyph < start {
-                high = middle;
-            } else if glyph > self.get(at + 2)? {
-                low = middle + 1;
-            } else {
-                return Some(Some((start, self.get(at + 4)?)));
-            }
-        }
-        Some(None)
-    }
-
-    /// Number of a glyph in a coverage table.
-    fn index(self, glyph: usize) -> Option<Option<usize>> {
-        match self.get(0)? {
-            1 => {
-                let all = self.0.get(4..4 + self.get(2)? * 2)?.as_chunks().0;
-                let glyph = (glyph as u16).to_be_bytes();
-                Some(all.binary_search(&glyph).ok())
-            }
-            2 => Some(
-                self.range(glyph)?
-                    .map(|(start, value)| value + glyph - start),
-            ),
-            _ => None,
-        }
-    }
-
-    /// Class of a glyph, 0 if the table has none for it.
-    fn class(self, glyph: usize) -> Option<usize> {
-        match self.get(0)? {
-            1 => match glyph.checked_sub(self.get(2)?) {
-                Some(n) if n < self.get(4)? => self.get(6 + n * 2),
-                _ => Some(0),
-            },
-            2 => Some(self.range(glyph)?.map_or(0, |r| r.1)),
-            _ => None,
-        }
     }
 
     /// Goes through the three parts of a rule: what is before, what it applies to, without the first `left_out`, and

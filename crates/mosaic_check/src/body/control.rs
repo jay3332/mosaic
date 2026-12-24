@@ -1,7 +1,9 @@
 //! `if`, `match` and blocks, as statements and where their value is used.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Arm, Conversion, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable};
+use mosaic_ir::{
+    Arm, BlockId, Code, Conversion, Expr, ExprKind, Pattern, Stmt, StmtKind, Ty, TyId, TypeTable,
+};
 use mosaic_syntax::ast;
 
 use super::expr::can_be_none;
@@ -12,34 +14,38 @@ use crate::patterns;
 use crate::refine::Facts;
 
 /// A block that runs only sometimes, with what is known when it does.
-struct Branch<'a> {
-    block: &'a ast::Block,
+pub(super) struct Branch<'a> {
+    pub block: &'a ast::Block,
     /// Names from the condition or pattern before it.
-    names: Vec<(Symbol, LocalName)>,
-    facts: Facts,
+    pub names: Vec<(Symbol, LocalName)>,
+    pub facts: Facts,
 }
 
 /// An arm whose body wasn't looked at yet.
-struct Head<'a> {
-    pattern: Pattern,
-    guard: Option<Expr>,
-    branch: Branch<'a>,
+pub(super) struct Head<'a> {
+    pub pattern: Pattern,
+    /// In views, the condition is code of its own.
+    pub guard: Option<Code>,
+    pub branch: Branch<'a>,
     span: Span,
 }
 
 /// The end of a branch: what is known there, unless it can't be reached.
-type End = Option<Facts>;
+pub(super) type End = Option<Facts>;
 
 impl<'a> Body<'_, 'a> {
     // Conditions
 
     /// The conditions of an `if` or `while` as one expression. The names that they bind stay in scope.
     pub(super) fn condition_list(&mut self, condition: &'a ast::Condition) -> Expr {
+        let binding = self.binding.take();
         let mut all: Option<Expr> = None;
         for part in &condition.parts {
             let part = match part {
                 ast::ConditionPart::Expr(e) => self.condition(e),
-                ast::ConditionPart::Let(pattern, value) => self.let_condition(pattern, value),
+                ast::ConditionPart::Let(pattern, value) => {
+                    self.let_condition(pattern, value, binding)
+                }
             };
             self.assume(&part, true);
             all = Some(match all {
@@ -56,11 +62,18 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// `let p = e` in a condition
-    fn let_condition(&mut self, pattern: &'a ast::Pattern, value: &'a ast::Expr) -> Expr {
+    fn let_condition(
+        &mut self,
+        pattern: &'a ast::Pattern,
+        value: &'a ast::Expr,
+        binding: Option<BlockId>,
+    ) -> Expr {
         let value = self.value(value, None);
         let ty = value.ty;
         let errors = self.c.diagnostics.len();
+        self.binding = binding;
         let Lowered { ir, pat } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
+        self.binding = None;
         let span = pattern.span.to(value.span);
         if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
             return Expr::new(ExprKind::Error, TypeTable::BOOL, span);
@@ -118,7 +131,7 @@ impl<'a> Body<'_, 'a> {
     // Branches
 
     /// Looks at a branch with its names and facts.
-    fn branch(
+    pub(super) fn branch(
         &mut self,
         branch: &Branch<'a>,
         f: impl FnOnce(&mut Self, &'a ast::Block) -> Expr,
@@ -135,7 +148,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// What is known after branches that started with the facts `before`.
-    fn meet(&mut self, before: Facts, ends: Vec<End>) {
+    pub(super) fn meet(&mut self, before: Facts, ends: Vec<End>) {
         let mut live: Vec<Facts> = ends.into_iter().flatten().collect();
         match live.len() {
             0 => {
@@ -355,7 +368,7 @@ impl<'a> Body<'_, 'a> {
     // If
 
     /// The conditions of an `if`, and what holds in its branches.
-    fn if_head(&mut self, i: &'a ast::If) -> (Expr, Branch<'a>, Facts, Facts) {
+    pub(super) fn if_head(&mut self, i: &'a ast::If) -> (Expr, Branch<'a>, Facts, Facts) {
         let before = self.flow.fork();
         let from = self.names.len();
         let outer = std::mem::replace(&mut self.block, from);
@@ -461,7 +474,7 @@ impl<'a> Body<'_, 'a> {
     ) -> Expr {
         let value = self.value(&m.value, None);
         let before = self.flow.fork();
-        let (heads, is_complete) = self.heads(m, &value, span);
+        let (heads, is_complete) = self.heads(m, &value, span, None);
         let (patterns, branches): (Vec<_>, Vec<_>) = heads
             .into_iter()
             .map(|h| ((h.pattern, h.guard, h.span), h.branch))
@@ -484,32 +497,44 @@ impl<'a> Body<'_, 'a> {
             .zip(values)
             .map(|((pattern, guard, _), body)| Arm {
                 pattern,
-                guard,
+                guard: guard.map(|g: Code| g.expr),
                 body,
             });
         let kind = ExprKind::Match(Box::new(value), arms.collect());
         Expr::new(kind, ty, span)
     }
 
-    /// Patterns and guards of all arms, and whether every value has an arm.
-    fn heads(&mut self, m: &'a ast::Match, value: &Expr, span: Span) -> (Vec<Head<'a>>, bool) {
+    /// Patterns and guards of all arms, and whether every value has an arm. In views, each arm has a block, and its names are
+    /// cells there.
+    pub(super) fn heads(
+        &mut self,
+        m: &'a ast::Match,
+        value: &Expr,
+        span: Span,
+        blocks: Option<&[BlockId]>,
+    ) -> (Vec<Head<'a>>, bool) {
         let ty = value.ty;
         let mut heads = Vec::with_capacity(m.arms.len());
         let mut arms = Vec::with_capacity(m.arms.len());
         let mut all_right = true;
-        for arm in &m.arms {
+        for (i, arm) in m.arms.iter().enumerate() {
             // What the arms before don't match.
             let rest = self.flow.fork();
             let from = self.names.len();
             let outer = std::mem::replace(&mut self.block, from);
             let reported = self.c.diagnostics.len();
+            self.binding = blocks.map(|b| b[i]);
             let Lowered { ir, pat } = self.pattern(&arm.pattern, ty, true, Role::Arm);
+            self.binding = None;
             all_right &= self.c.diagnostics.len() == reported;
             self.matched(value, &ir, true);
-            let guard = arm.guard.as_ref().map(|guard| {
-                let guard = self.condition(guard);
-                self.assume(&guard, true);
-                guard
+            let guard = arm.guard.as_ref().map(|guard| match blocks {
+                Some(blocks) => self.guard_of_view(guard, blocks[i]),
+                None => {
+                    let guard = self.condition(guard);
+                    self.assume(&guard, true);
+                    Code::constant(guard)
+                }
             });
             let names = self.names.split_off(from);
             self.block = outer;
@@ -543,7 +568,7 @@ impl<'a> Body<'_, 'a> {
         if coverage.missing.is_empty() && !coverage.more {
             return (heads, true);
         }
-        self.missing_arms(m, &coverage, ty, span);
+        self.missing_arms(m, &coverage, ty, span, blocks.is_some());
         (heads, false)
     }
 
@@ -574,6 +599,7 @@ impl<'a> Body<'_, 'a> {
         coverage: &patterns::Coverage,
         ty: TyId,
         span: Span,
+        in_views: bool,
     ) {
         if let Ty::Enum(id, _) = self.c.kind(self.c.below_optionals(ty)) {
             let cases = &self.c.program.enums[*id].cases;
@@ -609,7 +635,7 @@ impl<'a> Body<'_, 'a> {
         if coverage.more || patterns.len() > 8 {
             patterns = vec!["_"];
         }
-        let (at, text) = self.new_arms(m, &patterns, span);
+        let (at, text) = self.new_arms(m, &patterns, span, in_views);
         let title = if patterns.len() == 1 {
             "add the arm"
         } else {
@@ -619,7 +645,13 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// Arms to add, in the style of those that are there.
-    fn new_arms(&self, m: &ast::Match, patterns: &[&str], span: Span) -> (Span, String) {
+    fn new_arms(
+        &self,
+        m: &ast::Match,
+        patterns: &[&str],
+        span: Span,
+        in_views: bool,
+    ) -> (Span, String) {
         let text = &self.c.project.sources.file(span.file).text;
         let indent_of = |at: u32| {
             let line = text[..at as usize].rfind('\n').map_or(0, |i| i + 1);
@@ -627,7 +659,11 @@ impl<'a> Body<'_, 'a> {
             let width = rest.len() - rest.trim_start().len();
             rest[..width].to_string()
         };
-        let body = "=> panic(\"not written yet\")";
+        // An empty block is a view that shows nothing.
+        let body = match in_views {
+            true => "{ }",
+            false => "=> panic(\"not written yet\")",
+        };
         let Some(last) = m.arms.last() else {
             // `match e { }`
             let open = text[m.value.span.end as usize..span.end as usize].find('{');

@@ -24,7 +24,7 @@ impl Rng {
     }
 
     /// The next 64 bits.
-    pub fn next(&mut self) -> u64 {
+    pub fn bits(&mut self) -> u64 {
         let [a, b, c, d] = self.state;
         let result = b.wrapping_mul(5).rotate_left(7).wrapping_mul(9);
         let (c, d) = (c ^ a, d ^ b);
@@ -34,12 +34,12 @@ impl Rng {
 
     /// A number below `n`, which is not 0.
     pub fn below(&mut self, n: usize) -> usize {
-        ((u128::from(self.next()) * n as u128) >> 64) as usize
+        ((u128::from(self.bits()) * n as u128) >> 64) as usize
     }
 
     /// A number from `low` to `high`, both possible.
     pub fn range(&mut self, low: i64, high: i64) -> i64 {
-        low + ((u128::from(self.next()) * (high - low + 1) as u128) >> 64) as i64
+        low + ((u128::from(self.bits()) * (high - low + 1) as u128) >> 64) as i64
     }
 
     /// Whether something with this chance in 100 happens.
@@ -74,7 +74,7 @@ impl Rng {
 
     /// Another source, which doesn't depend on how much this one is used later.
     pub fn fork(&mut self) -> Self {
-        Self::new(self.next())
+        Self::new(self.bits())
     }
 }
 
@@ -85,7 +85,7 @@ mod tests {
     #[test]
     fn is_the_same_everywhere() {
         let mut rng = Rng::new(1);
-        let first: Vec<u64> = (0..3).map(|_| rng.next()).collect();
+        let first: Vec<u64> = (0..3).map(|_| rng.bits()).collect();
         assert_eq!(first, [12966619160104079557, 9600361134598540522, 10590380919521690900]);
         assert!((0..1000).all(|_| (3..=7).contains(&rng.range(3, 7))));
         assert_eq!((0..100).filter(|_| rng.weighted([0, 1, 0]) == 1).count(), 100);

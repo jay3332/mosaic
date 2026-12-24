@@ -3,8 +3,8 @@
 // A line that ends in `//?NAME` belongs to the program only when it uses that part; names.js lists the parts. With all lines these files are valid too.
 import { stop } from './stop.js';
 import { placeNodes } from './block.js';
-import { measureShared, playEnters, playMoves, playShared, freshNodes, leavers } from './motion.js';
-import { placeLayers } from './layer.js';
+import { measureShared, freshNodes, playSoon, playNow } from './motion.js';
+import { layers } from './layer.js';
 import { checkFocus } from './focus.js';
 import { cancel, ready, resume } from './task.js';
 import { runWatches, runAsyncs } from './watch.js';
@@ -214,6 +214,11 @@ export const turn = (cause, ...args) => {
   if (now._later.length) turn(...now._later.shift());
   return result;
 };
+/** A turn from inside of a `ResizeObserver`: what it shows is painted right after it. */
+export const turnInFrame = (cause, ...args) => {
+  turn(cause, ...args);
+  playNow();                                         //?SHOW
+};
 /**
  * What needs the new nodes to be in the page, by rank: 0 changes how they are laid out, 1 is `self.width` and `self.height`, 2 is `resize`. Then `mount`s and
  * `appear`.
@@ -234,11 +239,7 @@ export const afterLayout = () => {
     list.filter(nodeOf).sort((a, b) => inOrder(nodeOf(a), nodeOf(b))).forEach(act);   //?MOUNT
     settle();                                             //?MOUNT
   }
-  playEnters();                                           //?ENTER
-  playShared();                                           //?SHARED
-  playMoves();                                            //?PLACES
-  leavers.clear();                                        //?EXIT
-  placeLayers();                                          //?LAYER
+  if (layers.length) playSoon();                          //?LAYER
   if (now._focus) {                                       //?FOCUS
     const f = now._focus;                                 //?FOCUS
     now._focus = undefined;                               //?FOCUS

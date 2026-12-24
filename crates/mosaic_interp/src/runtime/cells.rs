@@ -80,7 +80,9 @@ impl Runtime {
         if ran == GIVEN || ran != 0 && slot.checked.get() == self.now.now() {
             return Ok(());
         }
-        let Some(lazy) = home.plan.lazy[cell].clone() else { return Ok(()) };
+        let Some(lazy) = home.plan.lazy[cell].clone() else {
+            return Ok(());
+        };
         if ran != 0 && !self.has_changed(home, &lazy.piece.deps, ran)? {
             slot.checked.set(self.now.now());
             return Ok(());
@@ -103,10 +105,17 @@ impl Runtime {
     }
 
     /// The value of a cell that a service shows to others.
-    pub(crate) fn read_service_cell(&mut self, instance: &Rc<Scope>, index: u32) -> Result<Value, Trap> {
+    pub(crate) fn read_service_cell(
+        &mut self,
+        instance: &Rc<Scope>,
+        index: u32,
+    ) -> Result<Value, Trap> {
         match self.service_cell(instance, index) {
             Some(cell) => self.read_cell(instance, cell),
-            None => Err(Trap::new(Code::Unsupported, "the implementation of a service lacks a value")),
+            None => Err(Trap::new(
+                Code::Unsupported,
+                "the implementation of a service lacks a value",
+            )),
         }
     }
 
@@ -140,7 +149,9 @@ impl Runtime {
     /// Takes back the value of an `async computed`, so that it starts again.
     pub(crate) fn reload(&mut self, scope: &Rc<Scope>, cell: CellId) {
         let instance = scope.instance();
-        let Some(at) = instance.plan.loads.iter().position(|load| load.id == cell) else { return };
+        let Some(at) = instance.plan.loads.iter().position(|load| load.id == cell) else {
+            return;
+        };
         if let Some(load) = instance.inst().loads.borrow_mut().get_mut(at) {
             load.asked = true;
         }
@@ -165,7 +176,11 @@ impl Runtime {
     }
 
     /// Runs pure code that isn't part of anything that is prepared.
-    pub(super) fn run_code(&mut self, scope: Option<&Rc<Scope>>, code: &mosaic_ir::Code) -> Result<Value, Trap> {
+    pub(super) fn run_code(
+        &mut self,
+        scope: Option<&Rc<Scope>>,
+        code: &mosaic_ir::Code,
+    ) -> Result<Value, Trap> {
         self.run_expr(scope, &code.locals, &code.expr)
     }
 
@@ -179,7 +194,10 @@ impl Runtime {
         if let Some(value) = crate::compile::constant::value(&program, expr) {
             return Ok(value);
         }
-        let source = crate::compile::Source { program: &program, facts: &self.facts };
+        let source = crate::compile::Source {
+            program: &program,
+            facts: &self.facts,
+        };
         let home = scope.map(|scope| (scope.plan.comp, scope.block));
         let chunk = Rc::new(crate::compile::expression(source, home, locals, expr));
         self.call_chunk(chunk, scope.cloned(), &[], &mut [], &mut Outside::Nothing)
@@ -188,17 +206,24 @@ impl Runtime {
     /// Evaluates the default of a field of a struct.
     pub(crate) fn field_default(&mut self, id: StructId, field: usize) -> Result<Value, Trap> {
         let program = self.program.clone();
-        let code = program.structs[id].fields[field].default.as_ref().expect("the field has a default");
+        let code = program.structs[id].fields[field]
+            .default
+            .as_ref()
+            .expect("the field has a default");
         self.run_code(None, code)
     }
 
     /// The value of a property of a service, by name.
     pub(crate) fn property(&self, scope: &Rc<Scope>, name: &str) -> Value {
         let comp = &self.program.comps[scope.plan.comp];
-        let cell = comp.member(Symbol::new(name)).expect("the service has this property");
+        let cell = comp
+            .member(Symbol::new(name))
+            .expect("the service has this property");
         let index = self.facts.places[scope.plan.comp][cell].index;
-        let value = scope.instance().cells[index as usize].value.borrow().clone();
-        value
+        scope.instance().cells[index as usize]
+            .value
+            .borrow()
+            .clone()
     }
 
     /// Runs prepared code.
@@ -206,18 +231,31 @@ impl Runtime {
         match code {
             Quick::Value(value) => Ok(value.clone()),
             Quick::Cell { hops, index } => Ok(scope.slot(*hops, *index).value.borrow().clone()),
-            Quick::Chunk(chunk) => self.call_chunk(chunk.clone(), Some(scope.clone()), &[], &mut [], &mut Outside::Nothing),
+            Quick::Chunk(chunk) => self.call_chunk(
+                chunk.clone(),
+                Some(scope.clone()),
+                &[],
+                &mut [],
+                &mut Outside::Nothing,
+            ),
             Quick::Given(_) => unreachable!("only calls that functions make have given values"),
         }
     }
 
     /// Runs a piece of code in a view, and notes when.
-    pub(crate) fn run_part(&mut self, part: &Part, scope: Option<&Rc<Scope>>, root: Option<&Rc<Root>>) -> Result<Value, Trap> {
+    pub(crate) fn run_part(
+        &mut self,
+        part: &Part,
+        scope: Option<&Rc<Scope>>,
+        root: Option<&Rc<Root>>,
+    ) -> Result<Value, Trap> {
         if let Quick::Given(index) = part.code {
             return Ok(root.map_or(Value::Void, |root| root.given(index)));
         }
         let Some(scope) = scope else {
-            let Quick::Value(value) = &part.code else { unreachable!("code of a view belongs to a component") };
+            let Quick::Value(value) = &part.code else {
+                unreachable!("code of a view belongs to a component")
+            };
             return Ok(value.clone());
         };
         let value = self.evaluate(&part.code, scope)?;

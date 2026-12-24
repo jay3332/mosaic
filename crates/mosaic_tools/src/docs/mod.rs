@@ -1,0 +1,318 @@
+//! Documentation of the standard library and of the package that is open, from the `///` lines in the source.
+
+mod examples;
+mod show;
+#[cfg(test)]
+mod tests;
+mod words;
+
+use mosaic_base::diagnostic::closest;
+use mosaic_base::{FileId, SourceMap};
+use mosaic_check::Project;
+
+use crate::answer::Failure;
+use crate::declarations::{Declaration, Kind, Part, PartKind, declarations, first_sentence};
+use crate::search::{Index, words};
+use crate::workspace::Workspace;
+
+pub use examples::Example;
+pub use show::Docs;
+
+/// Everything that is documented.
+#[derive(Debug)]
+pub struct Library<'a> {
+    project: &'a Project,
+    /// The names, those of the package that is open first.
+    pub pages: Vec<Page>,
+    /// What each number in the index is.
+    topics: Vec<Topic>,
+    index: Index,
+}
+
+/// Everything with one name: a type with all functions that are added to it, or a template for several components.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Page {
+    /// The name, as it is written where it is used.
+    pub name: String,
+    /// The package that it is from. `None` is the standard library.
+    pub package: Option<String>,
+    /// What has this name.
+    pub declarations: Vec<Declaration>,
+}
+
+/// Something that can be looked up.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Topic {
+    /// The number of a page.
+    Page(usize),
+    /// One function, token or constant.
+    Part {
+        /// The number of the page.
+        page: usize,
+        /// Which declaration on the page.
+        declaration: usize,
+        /// Which part of the declaration.
+        part: usize,
+    },
+}
+
+impl<'a> Library<'a> {
+    /// The standard library alone.
+    pub fn new(project: &'a Project) -> Self {
+        Self::collect(project, &|_| None)
+    }
+
+    /// The package that is open, what it uses, and the standard library.
+    pub fn of(workspace: &'a Workspace) -> Self {
+        Self::collect(workspace.project(), &|file| {
+            let packages = workspace.loaded().packages.iter();
+            let mut packages = packages.enumerate();
+            let place = workspace.place(file)?;
+            packages.find_map(|(i, package)| {
+                let is_own = workspace.is_in(package, place);
+                is_own.then(|| (i == 0, package.name.clone()))
+            })
+        })
+    }
+
+    /// `package_of` tells for files that aren't in the standard library whether they are in the package that is open, and the
+    /// name of their package.
+    fn collect(
+        project: &'a Project,
+        package_of: &dyn Fn(FileId) -> Option<(bool, String)>,
+    ) -> Self {
+        let mut library = Self {
+            project,
+            pages: Vec::new(),
+            topics: Vec::new(),
+            index: Index::default(),
+        };
+        let mut files: Vec<_> = project
+            .files()
+            .map(|file| (package_of(file), file))
+            .collect();
+        // Their own things come first, then what others made, then the library.
+        files.sort_by_key(|(package, file)| match package {
+            Some((is_open, _)) => (!is_open as u8, *file),
+            None => (2, *file),
+        });
+        for (package, file) in files {
+            let path = &project.sources().file(file).path;
+            // There are thousands of icons. `mosaic icons` finds them.
+            if package.is_none() && path.starts_with("std/icons/") {
+                continue;
+            }
+            let is_open = package.as_ref().is_some_and(|(is_open, _)| *is_open);
+            let module = &project.parsed(file).module;
+            for mut found in declarations(project.sources(), file, module) {
+                if !found.exported && !is_open || found.kind == Kind::App {
+                    continue;
+                }
+                if package.is_none() && path == "std/core/json.mos" && found.kind == Kind::Func {
+                    let name = format!("json.{}", found.name);
+                    found.head = found.head.replacen(&found.name, &name, 1);
+                    found.name = name;
+                }
+                library.add(found, package.as_ref().map(|(_, name)| name.as_str()));
+            }
+        }
+        library.describe();
+        library
+    }
+
+    fn add(&mut self, found: Declaration, package: Option<&str>) {
+        let same = self
+            .pages
+            .iter_mut()
+            .find(|page| page.name == found.name && page.package.as_deref() == package);
+        match same {
+            Some(page) => page.declarations.push(found),
+            None => self.pages.push(Page {
+                name: found.name.clone(),
+                package: package.map(str::to_owned),
+                declarations: vec![found],
+            }),
+        }
+    }
+
+    /// Fills the index.
+    fn describe(&mut self) {
+        for (p, page) in self.pages.iter().enumerate() {
+            let number = self.topics.len();
+            self.topics.push(Topic::Page(p));
+            // What people make is what others look for; types come with it.
+            let importance = match page.declarations[0].kind {
+                Kind::Component | Kind::Service | Kind::Func | Kind::Gesture | Kind::Theme => 1.0,
+                Kind::Template => 0.8,
+                _ => 0.7,
+            };
+            let index = &mut self.index;
+            index.add(number, &page.name, 10.0 * importance);
+            // `text field` is found by `textfield`, too.
+            index.add(number, &page.name.to_lowercase(), 10.0 * importance);
+            if page.package.is_none() {
+                index.add(number, words::for_name(&page.name), 6.0 * importance);
+            }
+            for (d, declaration) in page.declarations.iter().enumerate() {
+                index.add(number, &first_sentence(&declaration.docs), 4.0 * importance);
+                index.add(number, &declaration.docs, 2.0 * importance);
+                if let Some(of) = &declaration.of {
+                    index.add(number, of, 2.0 * importance);
+                }
+                for (i, part) in declaration.parts.iter().enumerate() {
+                    index.add(number, &part.name, 1.5 * importance);
+                    index.add(number, &part.docs, importance);
+                    if !stands_alone(part.kind) {
+                        continue;
+                    }
+                    let number = self.topics.len();
+                    self.topics.push(Topic::Part {
+                        page: p,
+                        declaration: d,
+                        part: i,
+                    });
+                    let full = part_name(page, part);
+                    index.add(number, &part.name, 8.0);
+                    index.add(number, &full.to_lowercase(), 4.0);
+                    index.add(number, &first_sentence(&part.docs), 4.0);
+                    index.add(number, &part.docs, 2.0);
+                    if page.package.is_none() {
+                        index.add(number, words::for_name(&full), 6.0);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The texts of all files.
+    pub fn sources(&self) -> &'a SourceMap {
+        self.project.sources()
+    }
+
+    /// Finds things by their name: `Button`, `text field`, `List.sorted`, `sorted`, `color.accent`.
+    pub fn named(&self, name: &str) -> Vec<Topic> {
+        let is_page = |page: &&Page| same(&page.name, name);
+        if self.pages.iter().any(|page| is_page(&page)) {
+            // `Menu` and `menu` can be two things.
+            let exact = self.pages.iter().any(|page| page.name == name);
+            let pages = self.pages.iter().enumerate();
+            let pages = pages.filter(|(_, page)| if exact { page.name == name } else { is_page(page) });
+            return pages.map(|(i, _)| Topic::Page(i)).collect();
+        }
+        let mut found = Vec::new();
+        for (p, page) in self.pages.iter().enumerate() {
+            for (d, declaration) in page.declarations.iter().enumerate() {
+                for (i, part) in declaration.parts.iter().enumerate() {
+                    let full = part_name(page, part);
+                    let is_whole = same(&full, name) || same(&format!("{}.{}", page.name, part.name), name);
+                    if is_whole || same(&part.name, name) && stands_alone(part.kind) {
+                        found.push((
+                            is_whole,
+                            Topic::Part {
+                                page: p,
+                                declaration: d,
+                                part: i,
+                            },
+                        ));
+                    }
+                }
+            }
+        }
+        if found.iter().any(|(is_whole, _)| *is_whole) {
+            found.retain(|(is_whole, _)| *is_whole);
+        }
+        found.into_iter().map(|(_, topic)| topic).collect()
+    }
+
+    /// Finds things by words that describe them, the best first.
+    pub fn search(&self, question: &str) -> Vec<Topic> {
+        let hits = self.index.search(question);
+        let best = hits.first().map_or(0.0, |hit| hit.score);
+        let is_complete = hits.iter().any(|hit| hit.complete);
+        let good = hits
+            .iter()
+            .filter(|hit| hit.score > best * 0.2 && (hit.complete || !is_complete));
+        good.map(|hit| self.topics[hit.thing]).collect()
+    }
+
+    /// The page of a topic.
+    pub fn page(&self, topic: Topic) -> &Page {
+        let (Topic::Page(page) | Topic::Part { page, .. }) = topic;
+        &self.pages[page]
+    }
+
+    /// The declaration and the part of a topic, unless it is a whole page.
+    pub fn part(&self, topic: Topic) -> Option<(&Declaration, &Part)> {
+        match topic {
+            Topic::Page(_) => None,
+            Topic::Part {
+                page,
+                declaration,
+                part,
+            } => {
+                let declaration = &self.pages[page].declarations[declaration];
+                Some((declaration, &declaration.parts[part]))
+            }
+        }
+    }
+
+    /// The full name of a topic: `Button`, `List.sorted`, `color.accent`.
+    pub fn name(&self, topic: Topic) -> String {
+        let page = self.page(topic);
+        match self.part(topic) {
+            Some((_, part)) => part_name(page, part),
+            None => page.name.clone(),
+        }
+    }
+
+    /// What `mosaic docs` answers: an overview without a question, all about something if the question is its name, and what
+    /// fits best otherwise.
+    pub fn answer(&self, question: &str) -> Result<Docs<'_>, Failure> {
+        let question = question.trim();
+        if question.is_empty() {
+            return Ok(Docs::overview(self));
+        }
+        let named = self.named(question);
+        if named.is_empty() && ["token", "tokens"].contains(&question.to_lowercase().as_str()) {
+            return Ok(Docs::tokens(self));
+        }
+        let found = self.search(question);
+        if named.is_empty() && found.is_empty() {
+            let failure = Failure::usage(format!("nothing is documented about `{question}`"));
+            let names = self.topics.iter().map(|topic| self.name(*topic));
+            let names: Vec<String> = names.collect();
+            return Err(match closest(question, names.iter().map(String::as_str)) {
+                Some(name) => failure.hint(format!("Is it `mosaic docs {name}`?")),
+                None => failure.hint(
+                    "Describe what it does in other words, or run `mosaic docs` for a list of everything.",
+                ),
+            });
+        }
+        Ok(Docs::found(self, question, named, found))
+    }
+}
+
+/// Whether somebody would look for a part without knowing what it belongs to.
+fn stands_alone(kind: PartKind) -> bool {
+    matches!(
+        kind,
+        PartKind::Func | PartKind::Computed | PartKind::Const | PartKind::State | PartKind::Token
+    )
+}
+
+/// `List.sorted`, but `color.accent`: tokens are used without the name of the theme.
+fn part_name(page: &Page, part: &Part) -> String {
+    if part.kind == PartKind::Token {
+        part.name.clone()
+    } else {
+        format!("{}.{}", page.name, part.name)
+    }
+}
+
+/// Whether two names are the same, except for capital letters and what is between words.
+fn same(a: &str, b: &str) -> bool {
+    a.eq_ignore_ascii_case(b) || {
+        let (a, b) = (words(a), words(b));
+        !a.is_empty() && a.concat() == b.concat()
+    }
+}

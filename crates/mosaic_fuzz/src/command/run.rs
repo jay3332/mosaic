@@ -21,6 +21,7 @@ impl Tally {
     }
 
     /// Whether nothing of this kind was found yet.
+    #[cfg(feature = "syntax")]
     pub fn is_new(&self, kind: &str) -> bool {
         !self.found.contains_key(kind)
     }
@@ -60,6 +61,15 @@ fn show_shrunk(case: &Case, o: &Options) {
             let start = Instant::now();
             let small = shrunk(case.clone(), &finding.kind, &o.parts);
             println!("---- {} ({:.1?})\n{}", finding.kind, start.elapsed(), small.source());
+            #[cfg(feature = "interp")]
+            if let (Some(folder), Some(right)) = (&o.save, crate::compare::expected(&small))
+                && let Some(text) = crate::compare::corpus::Entry::written(&small.source(), &right)
+            {
+                let name: String = finding.kind.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).take(60).collect();
+                if let Err(error) = std::fs::write(format!("{folder}/{}.mos", name.trim_matches('_')), text) {
+                    println!("// it can't be saved: {error}");
+                }
+            }
             for finding in look(&small) {
                 println!("// {}", format!("{}\n{}", finding.kind, finding.detail).replace('\n', "\n// "));
             }

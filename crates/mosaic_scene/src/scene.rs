@@ -311,7 +311,11 @@ impl Scene {
     /// inside it are about. For the root node of a component.
     pub fn watch_size(&mut self, node: NodeId) {
         if let Some(ix) = self.nodes.find(node) {
-            self.nodes[ix].set(Flags::WATCHED);
+            if !self.nodes[ix].has(Flags::WATCHED) {
+                // What the conditions were about so far.
+                self.nodes[ix].own().width = self.component_width(ix);
+                self.nodes[ix].set(Flags::WATCHED);
+            }
             self.component_resized(ix);
         }
     }
@@ -469,6 +473,10 @@ impl Scene {
             // Nothing that layout knew about it helps in the new place.
             node.cache = NodeCache::default();
             node.shown = Rect::default();
+            if node.has(Flags::WATCHED) {
+                // The conditions inside it are about that until it is laid out.
+                node.own().width = 0.0;
+            }
             node.dirty = dirty::ALL;
             node.set(Flags::STYLE_QUEUED);
             self.restyle.push(ix);

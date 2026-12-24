@@ -35,26 +35,31 @@ export function* send(request) {
   return answer.ok ? { _tag: 0, _0: { $status: answer.status, $headers: new Map(answer.headers), $body: body } } : { _tag: 1, _0: { _tag: 2, _0: answer.status, _1: body } };
 }
 
-// `storage`. A browser may forbid it, or be full: then values last as long as the page.
+// `storage`. What is written goes to the browser a moment later, once for many changes in a row, and at the latest when the page is left. A browser may forbid it,
+// or be full: then values last as long as the page.
 export const kept = new Map;
+export const keeping = { _timer: 0, _listens: false };
 export const getKept = key => {
+  if (kept.has(key)) return kept.get(key);
   try {
-    return kept.get(key) ?? localStorage.getItem(key) ?? undefined;
+    return localStorage.getItem(key) ?? undefined;
   } catch {}
 };
 export const setKept = (key, value) => {
-  try {
-    localStorage.setItem(key, value);
-    kept.delete(key);
-  } catch {
-    kept.set(key, value);
-  }
+  kept.set(key, value);
+  keeping._timer ||= setTimeout(keepNow);
+  if (!keeping._listens) keeping._listens = true, addEventListener('pagehide', keepNow);
 };
-export const removeKept = key => {
-  kept.delete(key);
-  try {
-    localStorage.removeItem(key);
-  } catch {}
+export const removeKept = key => setKept(key);
+export const keepNow = () => {
+  clearTimeout(keeping._timer);
+  keeping._timer = 0;
+  kept.forEach((value, key) => {
+    try {
+      value === undefined ? localStorage.removeItem(key) : localStorage.setItem(key, value);
+      kept.delete(key);
+    } catch {}
+  });
 };
 
 // `files`: the private file system of the site. Cases of the std's `FileError`: 0 not_found, 1 denied, 2 failed

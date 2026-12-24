@@ -46,14 +46,14 @@ struct Split<'a> {
     areas: Canvas<'a>,
 }
 
-impl Split<'_> {
-    fn both(&mut self, f: impl Fn(&mut Canvas<'_>)) {
+impl<'a> Split<'a> {
+    fn both(&mut self, f: impl Fn(&mut Canvas<'a>)) {
         f(&mut self.lines);
         f(&mut self.areas);
     }
 
     /// Where something belongs. The dots of a chart would get lost among areas.
-    fn of(&mut self, bounds: &Rect) -> &mut dyn Painter {
+    fn of(&mut self, bounds: &Rect) -> &mut Canvas<'a> {
         let bounds = self.lines.current_transform().bounds(bounds);
         if bounds.width().min(bounds.height()) < 2.5 {
             &mut self.lines
@@ -101,15 +101,8 @@ impl Painter for Split<'_> {
         self.of(&shape.rect).fill_rrect(shape, paint);
     }
 
-    fn border(&mut self, shape: &RRect, border: &Border, paint: &Paint<'_>) {
-        let mut border = Border { ..*border };
-        for width in &mut border.widths {
-            if *width > 0.0 {
-                *width = self.thick(*width);
-            }
-        }
-        self.lines.border(shape, &border, paint);
-    }
+    // Drawings have no boxes with borders and shadows.
+    fn border(&mut self, _: &RRect, _: &Border, _: &Paint<'_>) {}
 
     fn shadow(&mut self, _: &RRect, _: &Shadow) {}
 
@@ -280,7 +273,7 @@ fn mean(colors: &[u32; 8], which: u8) -> u32 {
         all.map(|(_, c)| c >> shift & 0xff).sum::<u32>()
     };
     [24, 16, 8].iter().fold(0xff, |out, &shift| {
-        out | (sum(shift) + count / 2) / count << shift
+        out | (((sum(shift) + count / 2) / count) << shift)
     })
 }
 

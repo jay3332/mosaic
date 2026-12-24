@@ -163,3 +163,18 @@ struct ‹Alpha¦alpha› { a: int }
 func ‹alpha¦Alpha›() -> int = 1
 === naming.case
 enum Alpha { case ‹a¦A› }
+=== name.unused stmt warning
+let ‹_¦alpha› = 1
+=== name.unused stmt warning
+‹let _¦var «alpha»› = 1
+=== name.unused stmt warning
+let (alpha, ‹_¦bravo›) = (1, 2)
+print("$alpha")
+=== name.unused stmt warning
+let alpha = [1, 2].map(‹_¦bravo› => 3)
+print("${alpha.count}")
+=== name.unused stmt warning
+match 5 {
+  case 1 => print("a")
+  case ‹_¦alpha› => print("b")
+}

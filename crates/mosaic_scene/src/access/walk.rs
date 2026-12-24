@@ -323,8 +323,12 @@ fn item(scene: &Scene, ix: u32, m: &Meaning, around: &Around, bounds: Rect) -> A
                 Some(m) => m.apply(mosaic_paint::Point::new(x, y)),
                 None => mosaic_paint::Point::new(x, y),
             };
-            let s = scene.window.scale;
-            text::text(scene, ix, runs, Point::new(at.x / s, at.y / s))
+            // What is scaled to the end of what numbers can hold is nowhere.
+            let px = |v: f32| match v.is_finite() {
+                true => v / scene.window.scale,
+                false => 0.0,
+            };
+            text::text(scene, ix, runs, Point::new(px(at.x), px(at.y)))
         }),
     }
 }

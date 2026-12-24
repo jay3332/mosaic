@@ -791,7 +791,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// What a `for` goes through, with the type of an item.
-    fn items(&mut self, e: &'a ast::Expr) -> (Option<Iter>, TyId) {
+    pub(super) fn items(&mut self, e: &'a ast::Expr) -> (Option<Iter>, TyId) {
         let mut inner = e;
         while let ast::ExprKind::Paren(e) = &inner.kind {
             inner = e;

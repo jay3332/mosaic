@@ -406,10 +406,20 @@ impl Small {
             }
             ast::ArgKind::On(handler) => {
                 let mut env = Env::in_block(comp, block);
+                let events = used.map(|c| &self.b.program.comps[c].events);
+                let known = events
+                    .and_then(|all| all.iter().find(|e| e.name == handler.event.name))
+                    .map(|e| e.params.clone());
+                for (i, param) in handler.params.iter().enumerate() {
+                    // Of the scene's events only those that give a string are used with a name.
+                    let ty = known.as_ref().map_or(T::STR, |params| params[i].1);
+                    env.local(param.name, ty, false);
+                }
                 let body = self.block(&handler.body, None, &mut env, true);
                 let func = self.b.func("on", &[], T::VOID, |_| body);
                 let f = &mut self.b.program.funcs[func];
                 f.locals = env.locals;
+                f.params = handler.params.len() as u32;
                 f.owner = Some((comp, block));
                 let events = used.map(|c| &self.b.program.comps[c].events);
                 let own =
@@ -515,6 +525,11 @@ impl Small {
             "border_width" => &[P::BorderTop, P::BorderEnd, P::BorderBottom, P::BorderStart],
             "border" => {
                 self.attribute("border_width", &one_px(value.span), comp, block, out);
+                &[P::BorderColor]
+            }
+            "border_top" | "border_bottom" => {
+                let side = format!("{name}_width");
+                self.attribute(&side, &one_px(value.span), comp, block, out);
                 &[P::BorderColor]
             }
             _ => {

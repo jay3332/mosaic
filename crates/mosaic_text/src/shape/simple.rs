@@ -257,7 +257,7 @@ impl Shaper {
             chars, font, style, ..
         } = *request;
         let first = out.len();
-        let Some(model) = &font.model else {
+        let Some(model) = font.model() else {
             out.extend(
                 request
                     .range

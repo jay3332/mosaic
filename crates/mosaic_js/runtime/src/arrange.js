@@ -1,6 +1,6 @@
 // `layout`: children are placed by the program. The element is a grid with `position: relative`, and its children have `position: absolute; grid-area: 1/1`,
 // which puts them relative to its content box.
-import { now, turn } from './tree.js';
+import { now, turn, turnInFrame } from './tree.js';
 
 /** The size that `px.unlimited` is. */
 export const UNLIMITED = 1000000000;
@@ -76,7 +76,7 @@ export const arranging = (el, fixed, arrange) => {
     height = el.offsetHeight;
   };
   const sizes = new ResizeObserver(entries => {
-    if (entries.some(({ target }) => target === el ? el.offsetWidth !== width || el.offsetHeight !== height : Math.abs(heights.get(target) - parseFloat(getComputedStyle(target).height)) > .1)) turn(run);
+    if (entries.some(({ target }) => target === el ? el.offsetWidth !== width || el.offsetHeight !== height : Math.abs(heights.get(target) - parseFloat(getComputedStyle(target).height)) > .1)) turnInFrame(run);
   });
   const observe = () => { for (const child of el.children) sizes.observe(child) };
   sizes.observe(el);

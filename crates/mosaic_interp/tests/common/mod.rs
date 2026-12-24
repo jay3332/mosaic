@@ -4,6 +4,7 @@
 //! validator of the IR finds.
 #![allow(dead_code)]
 
+mod calls;
 mod expr;
 mod lower;
 mod program;

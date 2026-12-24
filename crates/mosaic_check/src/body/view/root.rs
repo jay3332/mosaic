@@ -1,0 +1,508 @@
+//! The root view of a component, which takes the size, the look and the events that are given to the component.
+
+use std::rc::Rc;
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{
+    BlockId, CellKind, Code, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, View,
+};
+use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident, StmtKind};
+
+use super::super::Body;
+use super::super::LocalName;
+use super::sheet::{Sheet, moved};
+use super::style::Ranked;
+use crate::checker::Checker;
+use crate::comps::{CodeRole, Sort};
+use crate::decl::{ModuleId, Source};
+use crate::suggest::similar;
+
+/// The arguments of `semantics(…)`: those of the group "Meaning".
+const MEANING: [&str; 15] = [
+    "role",
+    "label",
+    "hint",
+    "value_text",
+    "value_now",
+    "value_min",
+    "value_max",
+    "level",
+    "checked",
+    "selected",
+    "expanded",
+    "disabled",
+    "live",
+    "hidden",
+    "href",
+];
+
+/// How deep functions of a component that give its root view can call each other.
+const DEEP: usize = 8;
+
+impl<'a> Checker<'a> {
+    /// Lowers the views of a component, and finds its root.
+    pub fn root_view(
+        &mut self,
+        comp: CompId,
+        module: ModuleId,
+        stmts: &[&'a ast::Stmt],
+        semantics: &[&'a [ast::Arg]],
+    ) {
+        let mut body = self.comp_body(comp, module);
+        body.role = Some(CodeRole::View);
+        let mut meaning = Sheet::default();
+        for args in semantics {
+            let sheet = body.semantics(args);
+            meaning.over(sheet, &body.c.program.types);
+        }
+        let reported = body.c.diagnostics.len();
+        body.fill(BlockId(0), |b, out| {
+            for stmt in stmts {
+                b.view_statement(stmt, out);
+            }
+        });
+        let is_right = !body.c.diagnostics[reported..].iter().any(Diagnostic::is_error);
+        if !body.count_roots(stmts) {
+            body.c.comps[comp].is_broken = true;
+        } else {
+            let mut calls = Vec::new();
+            let found = body.mark_block(BlockId(0), &Rc::new(meaning), &mut calls);
+            if !(found && is_right) {
+                body.c.comps[comp].is_broken = true;
+            }
+        }
+        body.end_names(0);
+    }
+
+    /// Whether a component that was made for a function has one root view. The first question finds it.
+    fn has_root(&mut self, comp: CompId) -> bool {
+        if let Some(known) = self.comps[comp].has_root {
+            return known;
+        }
+        // A function that shows itself has none.
+        self.comps[comp].has_root = Some(false);
+        let module = self.comps[comp].module;
+        let mut body = self.comp_body(comp, module);
+        let reported = body.c.diagnostics.len();
+        let count = body.c.program.comps[comp].blocks[BlockId(0)].views.len();
+        let found = count == 1 && body.mark_block(BlockId(0), &Rc::default(), &mut Vec::new());
+        // The place that needs one says so.
+        self.diagnostics.truncate(reported);
+        self.comps[comp].has_root = Some(found);
+        found
+    }
+
+    /// The component that a call of a function makes, if the function does nothing else.
+    pub(super) fn made_by(&mut self, value: &Code) -> Option<CompUse> {
+        let ExprKind::Call(func, type_args, values) = &value.expr.kind else {
+            return None;
+        };
+        let FuncBody::Expr(body) = &self.program.funcs[*func].body else {
+            return None;
+        };
+        let ExprKind::MakeView(usage) = &body.kind else {
+            return None;
+        };
+        let mut usage = (**usage).clone();
+        for (_, prop) in &mut usage.props {
+            let ExprKind::Local(param) = prop.expr.kind else {
+                return None;
+            };
+            let argument = values.get(param.0 as usize)?;
+            *prop = super::sheet::alone(&value.locals, argument.clone());
+        }
+        let args = usage.type_args.iter().map(|t| self.subst(*t, type_args, None));
+        usage.type_args = args.collect();
+        usage.span = value.expr.span;
+        Some(usage)
+    }
+}
+
+impl<'a> Body<'_, 'a> {
+    // Counting
+
+    /// Whether there is one view, where the size and look of the component go.
+    fn count_roots(&mut self, stmts: &[&'a ast::Stmt]) -> bool {
+        let views: Vec<&'a ast::Stmt> = stmts
+            .iter()
+            .copied()
+            .filter(|s| !matches!(s.kind, StmtKind::Let { .. }))
+            .collect();
+        match &views[..] {
+            [] => {
+                let (comp, _) = self.here();
+                let of = &self.c.program.comps[comp];
+                let (name, span) = (of.name, of.span);
+                self.report(
+                    Diagnostic::error(
+                        "component.root",
+                        span,
+                        format!("`{name}` shows nothing"),
+                    )
+                    .note("a component has one view among its members, such as a `Column { … }`"),
+                );
+                false
+            }
+            [one] => self.count_inside(one),
+            [first, .., last] => {
+                self.several(first.span, views[1].span, last.span);
+                false
+            }
+        }
+    }
+
+    /// The same for a block of the root view, which can also be empty.
+    fn count_block(&mut self, block: &'a ast::Block) -> bool {
+        let stmts: Vec<&'a ast::Stmt> = block.stmts.iter().collect();
+        let is_empty = stmts
+            .iter()
+            .all(|s| matches!(s.kind, StmtKind::Let { .. }));
+        is_empty || self.count_roots(&stmts)
+    }
+
+    fn count_inside(&mut self, stmt: &'a ast::Stmt) -> bool {
+        match &stmt.kind {
+            StmtKind::Expr(e) => self.count_expr(e),
+            StmtKind::Provide { body, .. } => self.count_block(body),
+            StmtKind::For { .. } => {
+                let word = Span::new(stmt.span.file, stmt.span.start, stmt.span.start + 3);
+                let diagnostic = Diagnostic::error(
+                    "component.root",
+                    word,
+                    "a loop can show many views or none, and a component has one root view",
+                );
+                let diagnostic = self.wrapped(diagnostic, stmt.span, "Column");
+                self.report(diagnostic);
+                false
+            }
+            // It was reported as something that doesn't belong here.
+            _ => true,
+        }
+    }
+
+    fn count_expr(&mut self, e: &'a ast::Expr) -> bool {
+        match &e.kind {
+            ast::ExprKind::Paren(inner) => self.count_expr(inner),
+            ast::ExprKind::Block(block) => self.count_block(block),
+            ast::ExprKind::If(i) => {
+                let then = self.count_block(&i.then);
+                let or_else = i.or_else.as_ref();
+                or_else.is_none_or(|b| self.count_block(b)) && then
+            }
+            ast::ExprKind::Match(m) => {
+                let mut is_right = true;
+                for arm in &m.arms {
+                    is_right &= self.count_block(&arm.body);
+                }
+                is_right
+            }
+            _ => true,
+        }
+    }
+
+    fn several(&mut self, first: Span, second: Span, last: Span) {
+        let diagnostic = Diagnostic::error(
+            "component.root",
+            second,
+            "a component has one root view, and this is another one",
+        )
+        .label(first, "the first one is here");
+        let diagnostic = self.wrapped(diagnostic, first.to(last), "Column");
+        self.report(diagnostic);
+    }
+
+    /// Offers to put views into a container.
+    fn wrapped(&self, diagnostic: Diagnostic, views: Span, container: &str) -> Diagnostic {
+        let text = self.c.text(views);
+        let source = &self.c.project.sources.file(views.file).text;
+        let line = source[..views.start as usize].rfind('\n').map_or(0, |i| i + 1);
+        let before = &source[line..views.start as usize];
+        let new = if before.trim().is_empty() {
+            // Texts over several lines would get other content, but those are rare among views.
+            let inner = text.replace('\n', "\n  ");
+            format!("{container} {{\n{before}  {inner}\n{before}}}")
+        } else {
+            format!("{container} {{ {text} }}")
+        };
+        diagnostic.fix(
+            FixStatus::Likely,
+            format!("put it all into a `{container}`"),
+            views,
+            new,
+        )
+    }
+
+    // Marking
+
+    /// Marks the root of a block, and gives it what the component says about its meaning. Whether there is one is only
+    /// known for functions now.
+    fn mark_block(&mut self, id: BlockId, meaning: &Rc<Sheet>, calls: &mut Vec<FuncId>) -> bool {
+        let (comp, _) = self.here();
+        let views = std::mem::take(&mut self.c.program.comps[comp].blocks[id].views);
+        let mut out = Vec::with_capacity(views.len());
+        let mut is_right = views.len() <= 1;
+        for view in views {
+            is_right &= self.mark(id, view, meaning, calls, &mut out);
+        }
+        self.c.program.comps[comp].blocks[id].views = out;
+        is_right
+    }
+
+    fn mark(
+        &mut self,
+        id: BlockId,
+        mut view: View,
+        meaning: &Rc<Sheet>,
+        calls: &mut Vec<FuncId>,
+        out: &mut Vec<View>,
+    ) -> bool {
+        let is_right = match &mut view {
+            View::Node(node) => {
+                node.is_root = true;
+                let mut sheet = Sheet {
+                    attrs: std::mem::take(&mut node.attrs),
+                    rules: std::mem::take(&mut node.rules),
+                };
+                sheet.over((**meaning).clone(), &self.c.program.types);
+                (node.attrs, node.rules) = (sheet.attrs, sheet.rules);
+                true
+            }
+            View::Comp(usage) => {
+                let mut sheet = Sheet {
+                    attrs: std::mem::take(&mut usage.outer),
+                    rules: std::mem::take(&mut usage.outer_rules),
+                };
+                sheet.over((**meaning).clone(), &self.c.program.types);
+                (usage.outer, usage.outer_rules) = (sheet.attrs, sheet.rules);
+                let is_made = self.c.comps[usage.comp].sort == Sort::Made;
+                let is_right = !is_made || self.c.has_root(usage.comp);
+                if !is_right {
+                    self.report(
+                        Diagnostic::error(
+                            "component.root",
+                            usage.span,
+                            "this function shows several views or none, and a component has one root view",
+                        )
+                        .note("put the views of the function into a `Column`, or this call"),
+                    );
+                }
+                is_right
+            }
+            View::If { then, or_else, .. } => {
+                let then = self.mark_block(*then, meaning, calls);
+                or_else.is_none_or(|b| self.mark_block(b, meaning, calls)) && then
+            }
+            View::Match { arms, .. } => {
+                let mut is_right = true;
+                for arm in arms {
+                    is_right &= self.mark_block(arm.body, meaning, calls);
+                }
+                is_right
+            }
+            View::ProvideContext { body, .. } | View::ProvideService { body, .. } => {
+                self.mark_block(*body, meaning, calls)
+            }
+            // Counting has reported it.
+            View::For { .. } => false,
+            View::Slot { value, span } => {
+                if let Some(usage) = self.c.made_by(value) {
+                    let view = View::Comp(Box::new(usage));
+                    return self.mark(id, view, meaning, calls, out);
+                }
+                let (comp, _) = self.here();
+                if let ExprKind::Call(func, _, values) = &value.expr.kind
+                    && self.c.funcs[*func].owner == crate::decl::Owner::Component(comp)
+                    && !calls.contains(func)
+                    && calls.len() < DEEP
+                {
+                    calls.push(*func);
+                    let is_right = self.inlined(id, *func, value, values, meaning, calls, out);
+                    calls.pop();
+                    return is_right;
+                }
+                let span = *span;
+                let diagnostic = Diagnostic::error(
+                    "component.root",
+                    span,
+                    "a `View` can hold several views or none, and a component has one root view",
+                );
+                let diagnostic = self.wrapped(diagnostic, span, "Column");
+                self.report(diagnostic);
+                false
+            }
+        };
+        out.push(view);
+        is_right
+    }
+
+    /// Shows what a function of the component itself gives, as if its code stood here. Its views can't be moved, because
+    /// other places may call it too, so they are lowered once more.
+    #[allow(clippy::too_many_arguments)]
+    fn inlined(
+        &mut self,
+        id: BlockId,
+        func: FuncId,
+        value: &Code,
+        values: &[Expr],
+        meaning: &Rc<Sheet>,
+        calls: &mut Vec<FuncId>,
+        out: &mut Vec<View>,
+    ) -> bool {
+        let Source::Func(ast) = self.c.funcs[func].source else {
+            return false;
+        };
+        let Some(code) = &ast.body else {
+            return false;
+        };
+        let (comp, around) = self.here();
+        let c = &*self.c;
+        // Everything in it has been reported and noted.
+        let before = (
+            c.diagnostics.len(),
+            c.index.references.len(),
+            c.index.types.len(),
+            c.index.definitions.len(),
+            c.pending_unused.len(),
+            c.passed.len(),
+            c.pending_proofs.len(),
+            c.comps[comp].codes.len(),
+            c.funcs.len(),
+        );
+        let names = std::mem::take(&mut self.names);
+        let needs = self.c.funcs[func].needs.clone().unwrap_or_default();
+        for (i, need) in needs.iter().enumerate() {
+            self.names.push((need.name.name, LocalName::Need(i)));
+        }
+        let needs = std::mem::replace(&mut self.needs, needs);
+        self.inside = Some((comp, id));
+        let params = self.c.program.funcs[func].params as usize;
+        for (i, value_of) in values.iter().enumerate().take(params) {
+            let mut locals = Default::default();
+            let expr = moved(&value.locals, value_of.clone(), &mut locals);
+            let code = Code {
+                locals,
+                expr,
+                deps: Default::default(),
+            };
+            let local = &self.c.program.funcs[func].locals[mosaic_ir::LocalId(i as u32)];
+            let name = Ident {
+                name: local.name,
+                span: local.span,
+            };
+            let ty = local.ty;
+            let cell = self.block_cell(id, name, ty, CellKind::Let(code));
+            self.declare_cell(name, ty, cell);
+        }
+        let mut views = Vec::new();
+        match code {
+            ast::FuncBody::Expr(e) => self.view(e, &mut views),
+            ast::FuncBody::Block(block) => self.views(block, &mut views),
+        }
+        self.names = names;
+        self.needs = needs;
+        let mut is_right = match code {
+            ast::FuncBody::Expr(e) => self.count_expr(e),
+            ast::FuncBody::Block(block) => self.count_block(block),
+        } && views.len() <= 1;
+        for view in views {
+            is_right &= self.mark(id, view, meaning, calls, out);
+        }
+        self.inside = Some((comp, around));
+        let c = &mut *self.c;
+        c.diagnostics.truncate(before.0);
+        c.index.references.truncate(before.1);
+        c.index.types.truncate(before.2);
+        c.index.definitions.truncate(before.3);
+        c.pending_unused.truncate(before.4);
+        c.passed.truncate(before.5);
+        c.pending_proofs.truncate(before.6);
+        c.comps[comp].codes.truncate(before.7);
+        for made in (before.8..c.funcs.len()).map(|i| FuncId(i as u32)) {
+            c.funcs[made].needs_wrong = true;
+        }
+        if !is_right {
+            self.report(
+                Diagnostic::error(
+                    "component.root",
+                    value.expr.span,
+                    "this function shows several views or none, and a component has one root view",
+                )
+                .note("put the views of the function into a `Column`"),
+            );
+        }
+        is_right
+    }
+
+    // Semantics
+
+    /// `semantics(role: .slider, label: label)`
+    fn semantics(&mut self, args: &'a [ast::Arg]) -> Sheet {
+        let every = self.c.every_view();
+        let mut ranked = Ranked::default();
+        let mut given: Vec<(Symbol, Span)> = Vec::new();
+        for arg in args {
+            let ArgKind::Value {
+                name: Some(name),
+                mode,
+                value,
+            } = &arg.kind
+            else {
+                self.report(Diagnostic::error(
+                    "component.semantics",
+                    arg.span,
+                    "`semantics` only takes arguments with a name, such as `role: .slider`",
+                ));
+                continue;
+            };
+            if *mode == ArgMode::Bind {
+                self.report(Diagnostic::error(
+                    "component.semantics",
+                    arg.span,
+                    "`semantics` describes the component, so there is nothing to bind",
+                ));
+            }
+            let prop = every.prop(name.name);
+            let Some(prop) = prop.filter(|_| MEANING.contains(&name.name.as_str())) else {
+                self.not_meaning(*name, prop.is_some());
+                self.code(|b| b.expr(value, Some(mosaic_ir::TypeTable::ERROR)));
+                continue;
+            };
+            self.c.index.refer(name.span, every.prop_defs[prop]);
+            if let Some((_, first)) = given.iter().find(|(n, _)| *n == name.name) {
+                self.report(
+                    Diagnostic::error(
+                        "component.duplicate_argument",
+                        name.span,
+                        format!("`{}` is given twice", name.name),
+                    )
+                    .label(*first, "the first time here"),
+                );
+                continue;
+            }
+            given.push((name.name, name.span));
+            let ty = every.sig.params[prop].ty;
+            let value = self.code(|b| b.check(value, ty));
+            self.attrs(name.name, value, &mut ranked);
+        }
+        ranked.sheet(&self.c.program.types)
+    }
+
+    fn not_meaning(&mut self, name: Ident, is_universal: bool) {
+        let diagnostic = Diagnostic::error(
+            "component.semantics",
+            name.span,
+            format!("`{}` says nothing about the meaning of a component", name.name),
+        );
+        let better = similar(name.name.as_str(), MEANING);
+        self.report(match better {
+            Some(better) if !is_universal => diagnostic.fix(
+                FixStatus::Likely,
+                format!("use `{better}`"),
+                name.span,
+                better,
+            ),
+            _ if is_universal => diagnostic.note("it is an argument for the root view"),
+            _ => diagnostic.note("there are `role`, `label`, `hint`, `checked` and others"),
+        });
+    }
+}

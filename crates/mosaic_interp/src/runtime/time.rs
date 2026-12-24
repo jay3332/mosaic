@@ -58,7 +58,8 @@ fn is_of(timer: &Timer, clock: Option<&Rc<Scope>>) -> bool {
 impl Timers {
     pub(super) fn insert(&mut self, timer: Timer) {
         self.due.insert(timer.number, timer.due);
-        self.list.insert((Order::of(timer.due), timer.number), timer);
+        self.list
+            .insert((Order::of(timer.due), timer.number), timer);
     }
 
     pub(super) fn remove(&mut self, number: u64) {
@@ -72,13 +73,19 @@ impl Timers {
 
     /// When the first timer of a clock is due, unless that is never.
     pub(super) fn first(&self, clock: Option<&Rc<Scope>>) -> Option<f64> {
-        self.list.values().find(|timer| is_of(timer, clock)).map(|timer| timer.due).filter(|due| *due < f64::INFINITY)
+        self.list
+            .values()
+            .find(|timer| is_of(timer, clock))
+            .map(|timer| timer.due)
+            .filter(|due| *due < f64::INFINITY)
     }
 
     /// The timers of a clock that are due by a time, in order.
     pub(super) fn due(&self, clock: Option<&Rc<Scope>>, by: f64) -> Vec<u64> {
         let due = self.list.values().take_while(|timer| timer.due <= by);
-        due.filter(|timer| is_of(timer, clock)).map(|timer| timer.number).collect()
+        due.filter(|timer| is_of(timer, clock))
+            .map(|timer| timer.number)
+            .collect()
     }
 
     pub(super) fn clear(&mut self) {
@@ -127,7 +134,13 @@ mod tests {
     fn timers_have_an_order() {
         let mut timers = Timers::default();
         for (number, due) in [(1, 5.0), (2, -1.0), (3, 5.0), (4, 0.0), (5, f64::INFINITY)] {
-            timers.insert(Timer { due, number, clock: None, task: Task::new(None), gives: Value::Void });
+            timers.insert(Timer {
+                due,
+                number,
+                clock: None,
+                task: Task::new(None),
+                gives: Value::Void,
+            });
         }
         assert_eq!(timers.first(None), Some(-1.0));
         assert_eq!(timers.due(None, 5.0), [2, 4, 1, 3]);

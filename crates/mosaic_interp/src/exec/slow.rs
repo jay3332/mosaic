@@ -34,7 +34,10 @@ impl Runtime {
         scope: Option<&Rc<Scope>>,
         (nb, vb): (usize, usize),
     ) -> Result<Next, Trap> {
-        let window = |n: u16, v: u16| Window { n: (nb + n as usize) as u32, v: (vb + v as usize) as u32 };
+        let window = |n: u16, v: u16| Window {
+            n: (nb + n as usize) as u32,
+            v: (vb + v as usize) as u32,
+        };
         let here = || scope.expect("code with cells has an instance");
         let set = |rt: &mut Self, d: u16, value: Value| {
             rt.stack.values[vb + d as usize] = value;
@@ -68,7 +71,12 @@ impl Runtime {
                 Ok(Next::Same)
             }
 
-            Op::CallAsync { func, awaited, n, v } => {
+            Op::CallAsync {
+                func,
+                awaited,
+                n,
+                v,
+            } => {
                 let callee = self.compiled(func)?;
                 let to = self.scope_for(func, scope);
                 self.call_async(callee, to, scope, window(n, v), awaited, &[])
@@ -85,82 +93,170 @@ impl Runtime {
                         self.call_at(callee, to, scope, window(n, v), awaited, &closure.captures)
                     }
                     Callee::Block(block) => {
-                        let home = closure.scope.as_ref().expect("view blocks are in components");
+                        let home = closure
+                            .scope
+                            .as_ref()
+                            .expect("view blocks are in components");
                         let params = &self.program.comps[home.plan.comp].blocks[block].params;
                         let cells = &self.program.comps[home.plan.comp].cells;
-                        let reprs: Vec<Repr> = params.iter().map(|cell| self.facts.repr(cells[*cell].ty)).collect();
+                        let reprs: Vec<Repr> = params
+                            .iter()
+                            .map(|cell| self.facts.repr(cells[*cell].ty))
+                            .collect();
                         let args = self.take_args(&reprs, window(n, v));
-                        let view = Block { block, scope: home.clone(), args: Fields::from(args) };
+                        let view = Block {
+                            block,
+                            scope: home.clone(),
+                            args: Fields::from(args),
+                        };
                         set(self, v, Value::View(Rc::new(View::Block(view))))
                     }
                 }
             }
-            Op::CallService { service, method, n, v, awaited } => {
+            Op::CallService {
+                service,
+                method,
+                n,
+                v,
+                awaited,
+            } => {
                 let instance = self.service_for(scope, ServiceId(service.into()))?;
                 let func = self.method(&instance, method.into())?;
                 let callee = self.compiled(func)?;
                 self.call_at(callee, Some(instance), scope, window(n, v), awaited, &[])
             }
-            Op::CallIn { f, func, n, v, awaited } => {
+            Op::CallIn {
+                f,
+                func,
+                n,
+                v,
+                awaited,
+            } => {
                 let instance = self.stack.values[vb + f as usize].as_service().clone();
                 let callee = self.compiled(func)?;
                 self.call_at(callee, Some(instance), scope, window(n, v), awaited, &[])
             }
-            Op::LibraryLater { k, v, n } => self.wait_for_library(chunk, scope, k, vb + v as usize, n),
+            Op::LibraryLater { k, v, n } => {
+                self.wait_for_library(chunk, scope, k, vb + v as usize, n)
+            }
             Op::Foreign { func, v, n } => {
                 let at = vb + v as usize;
-                let args: Vec<Value> = self.stack.values[at..at + n as usize].iter_mut().map(Value::take).collect();
+                let args: Vec<Value> = self.stack.values[at..at + n as usize]
+                    .iter_mut()
+                    .map(Value::take)
+                    .collect();
                 let span = self.span_here(chunk);
                 if self.program.funcs[func].is_async {
-                    let wait = foreign::start(&mut Cx { runtime: self, outside: Outside::Nothing, scope, func, span }, func, &args)?;
+                    let wait = foreign::start(
+                        &mut Cx {
+                            runtime: self,
+                            outside: Outside::Nothing,
+                            scope,
+                            func,
+                            span,
+                        },
+                        func,
+                        &args,
+                    )?;
                     return self.wait_for(wait, func, scope, at);
                 }
-                let value = foreign::call(&mut Cx { runtime: self, outside: Outside::Nothing, scope, func, span }, func, &args)?;
+                let value = foreign::call(
+                    &mut Cx {
+                        runtime: self,
+                        outside: Outside::Nothing,
+                        scope,
+                        func,
+                        span,
+                    },
+                    func,
+                    &args,
+                )?;
                 set(self, v, value)
             }
             Op::MapAsync { v } => self.map_async(vb + v as usize),
             Op::Emit { event, v, n } => {
                 let at = vb + v as usize;
-                let mut args: Vec<Value> = self.stack.values[at..at + n as usize].iter_mut().map(Value::take).collect();
+                let mut args: Vec<Value> = self.stack.values[at..at + n as usize]
+                    .iter_mut()
+                    .map(Value::take)
+                    .collect();
                 self.emit(here(), event, &mut args)?;
                 Ok(Next::Same)
             }
 
-            Op::Closure { d, func, at, n, hops } => {
+            Op::Closure {
+                d,
+                func,
+                at,
+                n,
+                hops,
+            } => {
                 let at = vb + at as usize;
                 let captures = Fields::take(&mut self.stack.values[at..at + n as usize]);
                 let scope = scope.map(|scope| scope.out(hops).clone());
-                set(self, d, Value::Func(Rc::new(Closure { callee: Callee::Func(func), captures, scope })))
+                set(
+                    self,
+                    d,
+                    Value::Func(Rc::new(Closure {
+                        callee: Callee::Func(func),
+                        captures,
+                        scope,
+                    })),
+                )
             }
             Op::Block { d, block, hops } => {
                 let home = here().out(hops).clone();
-                let value = if self.program.comps[home.plan.comp].blocks[block].params.is_empty() {
-                    Value::View(Rc::new(View::Block(Block { block, scope: home, args: Fields::default() })))
+                let value = if self.program.comps[home.plan.comp].blocks[block]
+                    .params
+                    .is_empty()
+                {
+                    Value::View(Rc::new(View::Block(Block {
+                        block,
+                        scope: home,
+                        args: Fields::default(),
+                    })))
                 } else {
                     let callee = Callee::Block(block);
-                    Value::Func(Rc::new(Closure { callee, captures: Fields::default(), scope: Some(home) }))
+                    Value::Func(Rc::new(Closure {
+                        callee,
+                        captures: Fields::default(),
+                        scope: Some(home),
+                    }))
                 };
                 set(self, d, value)
             }
             Op::MakeView { d, k, at } => {
                 let usage = chunk.uses[k as usize].clone();
                 let at = vb + at as usize;
-                let given = self.stack.values[at..at + usage.given as usize].iter_mut().map(Value::take).collect();
-                let made = Made { usage, scope: scope.cloned(), given };
+                let given = self.stack.values[at..at + usage.given as usize]
+                    .iter_mut()
+                    .map(Value::take)
+                    .collect();
+                let made = Made {
+                    usage,
+                    scope: scope.cloned(),
+                    given,
+                };
                 set(self, d, Value::View(Rc::new(View::Comp(Rc::new(made)))))
             }
             Op::MakeService { d, k, at } => {
                 let (comp, cells) = chunk.services[k as usize].clone();
                 let at = vb + at as usize;
-                let values: Vec<Value> = self.stack.values[at..at + cells.len()].iter_mut().map(Value::take).collect();
-                let instance = self.make_service_now(comp, cells.into_iter().zip(values).collect())?;
+                let values: Vec<Value> = self.stack.values[at..at + cells.len()]
+                    .iter_mut()
+                    .map(Value::take)
+                    .collect();
+                let instance =
+                    self.make_service_now(comp, cells.into_iter().zip(values).collect())?;
                 set(self, d, Value::Service(instance))
             }
             Op::Render { d, k, at } => {
                 let render = &chunk.renders[k as usize];
                 let at = vb + at as usize;
-                let values: Vec<Value> =
-                    self.stack.values[at..at + render.values() as usize].iter_mut().map(Value::take).collect();
+                let values: Vec<Value> = self.stack.values[at..at + render.values() as usize]
+                    .iter_mut()
+                    .map(Value::take)
+                    .collect();
                 let view = self.render(render, values, scope)?;
                 set(self, d, view)
             }
@@ -168,12 +264,21 @@ impl Runtime {
                 let (what, ty) = chunk.json[k as usize];
                 let value = self.stack.values[vb + s as usize].take();
                 let span = self.span_here(chunk);
-                let mut cx = Cx { runtime: self, outside: Outside::Nothing, scope, func: FuncId(0), span };
+                let mut cx = Cx {
+                    runtime: self,
+                    outside: Outside::Nothing,
+                    scope,
+                    func: FuncId(0),
+                    span,
+                };
                 let value = match what {
                     JsonOp::Encode => crate::json::encode(&cx, ty, &value, false)?,
                     JsonOp::Decode => {
                         let mosaic_ir::Ty::Enum(id, _) = cx.ty(ty) else {
-                            return Err(Trap::new(Code::Unsupported, "`decode` doesn't give a `Result`"));
+                            return Err(Trap::new(
+                                Code::Unsupported,
+                                "`decode` doesn't give a `Result`",
+                            ));
                         };
                         let ty = cx.program().enums[*id].cases[0].payload[0].1;
                         crate::json::decode(&mut cx, ty, value.as_str())?
@@ -211,25 +316,39 @@ impl Runtime {
                         let value = match register {
                             Register::None => Value::Void,
                             Register::N(n) => match self.facts.repr(ty) {
-                                Repr::Number(class) => class.value(self.stack.numbers[nb + n as usize]),
+                                Repr::Number(class) => {
+                                    class.value(self.stack.numbers[nb + n as usize])
+                                }
                                 _ => Value::Void,
                             },
                             Register::V(v) => self.stack.values[vb + v as usize].clone(),
                         };
                         crate::value::show(&self.program, ty, &value)
                     });
-                    message = format!("this isn't true: the left side is {a}, the right side is {b}");
+                    message =
+                        format!("this isn't true: the left side is {a}, the right side is {b}");
                 }
                 Err(Trap::new(Code::TestExpect, message))
             }
-            Op::Broken { k } => Err(Trap::new(Code::Unsupported, chunk.values[k as usize].as_str().as_str())),
+            Op::Broken { k } => Err(Trap::new(
+                Code::Unsupported,
+                chunk.values[k as usize].as_str().as_str(),
+            )),
             other => unreachable!("{other:?} belongs to the loop"),
         }
     }
 
     fn span_here(&self, chunk: &Chunk) -> mosaic_base::Span {
-        let pc = self.stack.frames.last().map_or(0, |frame| frame.pc as usize);
-        chunk.spans.get(pc.wrapping_sub(1)).copied().unwrap_or_default()
+        let pc = self
+            .stack
+            .frames
+            .last()
+            .map_or(0, |frame| frame.pc as usize);
+        chunk
+            .spans
+            .get(pc.wrapping_sub(1))
+            .copied()
+            .unwrap_or_default()
     }
 
     /// The function of a service instance that implements a method.
@@ -237,7 +356,12 @@ impl Runtime {
         let implements = self.program.comps[instance.plan.comp].implements.as_ref();
         implements
             .and_then(|i| i.methods.get(method).copied())
-            .ok_or_else(|| Trap::new(Code::Unsupported, "the implementation of a service lacks a function"))
+            .ok_or_else(|| {
+                Trap::new(
+                    Code::Unsupported,
+                    "the implementation of a service lacks a function",
+                )
+            })
     }
 
     /// A function called by name from somewhere in its component runs in the block that it belongs to.
@@ -287,7 +411,15 @@ impl Runtime {
         }
         self.stack.reserve(at.n, at.v, &callee);
         self.capture(&callee, captures, (at.n, at.v));
-        self.stack.frames.push(Frame { chunk: callee, pc: 0, n: at.n, v: at.v, scope: to, task: None, is_last: false });
+        self.stack.frames.push(Frame {
+            chunk: callee,
+            pc: 0,
+            n: at.n,
+            v: at.v,
+            scope: to,
+            task: None,
+            is_last: false,
+        });
         Ok(Next::Frame)
     }
 
@@ -305,7 +437,12 @@ impl Runtime {
             return Err(too_deep());
         }
         // One that is awaited belongs to the task that waits, any other to the instance.
-        let caller = self.stack.frames.last().and_then(|frame| frame.task.clone()).filter(|_| awaited);
+        let caller = self
+            .stack
+            .frames
+            .last()
+            .and_then(|frame| frame.task.clone())
+            .filter(|_| awaited);
         let owner = match &caller {
             Some(caller) => caller.owner.clone(),
             None => from.map(|scope| scope.instance().clone()),
@@ -324,7 +461,15 @@ impl Runtime {
         }
         self.stack.reserve(at.n, at.v, &callee);
         self.capture(&callee, captures, (at.n, at.v));
-        self.stack.frames.push(Frame { chunk: callee, pc: 0, n: at.n, v: at.v, scope: to, task: Some(task), is_last: false });
+        self.stack.frames.push(Frame {
+            chunk: callee,
+            pc: 0,
+            n: at.n,
+            v: at.v,
+            scope: to,
+            task: Some(task),
+            is_last: false,
+        });
         Ok(Next::Frame)
     }
 
@@ -344,14 +489,19 @@ impl Runtime {
         let frame = &self.stack.frames[depth];
         let (n, v) = (frame.n as usize, frame.v as usize);
         let value = match (op, frame.chunk.result) {
-            (Op::RetN { s }, Repr::Number(class)) => class.value(self.stack.numbers[n + s as usize]),
+            (Op::RetN { s }, Repr::Number(class)) => {
+                class.value(self.stack.numbers[n + s as usize])
+            }
             (Op::RetV { s }, _) => self.stack.values[v + s as usize].take(),
             _ => Value::Void,
         };
         let size = frame.chunk.size.values as usize;
         self.stack.values[v..v + size].fill_with(Value::default);
         let mut frame = self.stack.frames.pop().expect("a frame runs");
-        let task = frame.task.take().expect("an `async` function runs as a task");
+        let task = frame
+            .task
+            .take()
+            .expect("an `async` function runs as a task");
         self.finish(&task, value)?;
         self.hand_over(&frame, &task)
     }
@@ -359,7 +509,10 @@ impl Runtime {
     /// Lets the last frame wait. It goes on at `pc`.
     pub(super) fn pause(&mut self, pc: Pc, pending: Option<Pending>) -> Result<Next, Trap> {
         let (saved, mut frame) = self.stack.save(pc);
-        let task = frame.task.take().ok_or_else(|| Trap::new(Code::Unsupported, "only `async` functions can wait"))?;
+        let task = frame
+            .task
+            .take()
+            .ok_or_else(|| Trap::new(Code::Unsupported, "only `async` functions can wait"))?;
         task.body.replace(Body::Code(saved));
         task.pending.replace(pending);
         task.state.set(State::Waiting);
@@ -368,8 +521,13 @@ impl Runtime {
 
     /// Continues with the results of tasks, or waits for them.
     fn await_tasks(&mut self, chunk: &Chunk, at: usize, count: usize) -> Result<Next, Trap> {
-        let task = self.stack.frames.last().and_then(|frame| frame.task.clone());
-        let task = task.ok_or_else(|| Trap::new(Code::Unsupported, "only `async` functions can wait"))?;
+        let task = self
+            .stack
+            .frames
+            .last()
+            .and_then(|frame| frame.task.clone());
+        let task =
+            task.ok_or_else(|| Trap::new(Code::Unsupported, "only `async` functions can wait"))?;
         let mut left = 0;
         for value in &self.stack.values[at..at + count] {
             let other = value.as_task();
@@ -387,25 +545,57 @@ impl Runtime {
         for value in &mut self.stack.values[at..at + count] {
             let other = value.as_task().clone();
             *value = other.value.borrow().clone();
-            task.calls.borrow_mut().retain(|call| !Rc::ptr_eq(call, &other));
+            task.calls
+                .borrow_mut()
+                .retain(|call| !Rc::ptr_eq(call, &other));
         }
         Ok(Next::Same)
     }
 
-    fn wait_for_library(&mut self, chunk: &Chunk, scope: Option<&Rc<Scope>>, k: u32, at: usize, count: u16) -> Result<Next, Trap> {
+    fn wait_for_library(
+        &mut self,
+        chunk: &Chunk,
+        scope: Option<&Rc<Scope>>,
+        k: u32,
+        at: usize,
+        count: u16,
+    ) -> Result<Next, Trap> {
         let library = chunk.library[k as usize];
-        let Intrinsic::Later(run) = library.what else { unreachable!("it was compiled as one that waits") };
-        let mut args: Vec<Value> = self.stack.values[at..at + count as usize].iter_mut().map(Value::take).collect();
+        let Intrinsic::Later(run) = library.what else {
+            unreachable!("it was compiled as one that waits")
+        };
+        let mut args: Vec<Value> = self.stack.values[at..at + count as usize]
+            .iter_mut()
+            .map(Value::take)
+            .collect();
         let span = self.span_here(chunk);
-        let wait = run(&mut Cx { runtime: self, outside: Outside::Nothing, scope, func: library.func, span }, &mut args)?;
+        let wait = run(
+            &mut Cx {
+                runtime: self,
+                outside: Outside::Nothing,
+                scope,
+                func: library.func,
+                span,
+            },
+            &mut args,
+        )?;
         self.wait_for(wait, library.func, scope, at)
     }
 
     /// Waits for something outside of the program. The result goes to the value register `at`.
-    fn wait_for(&mut self, wait: Wait, func: FuncId, scope: Option<&Rc<Scope>>, at: usize) -> Result<Next, Trap> {
+    fn wait_for(
+        &mut self,
+        wait: Wait,
+        func: FuncId,
+        scope: Option<&Rc<Scope>>,
+        at: usize,
+    ) -> Result<Next, Trap> {
         let frame = self.stack.frames.last().expect("a frame runs");
         let (pc, base) = (frame.pc, frame.v as usize);
-        let task = frame.task.clone().ok_or_else(|| Trap::new(Code::Unsupported, "only `async` functions can wait"))?;
+        let task = frame
+            .task
+            .clone()
+            .ok_or_else(|| Trap::new(Code::Unsupported, "only `async` functions can wait"))?;
         task.result_at.set((at - base) as u16);
         let pending = self.begin_waiting(&task, wait, func, scope)?;
         self.pause(pc, Some(pending))
@@ -422,7 +612,9 @@ impl Runtime {
         outside: &mut Outside<'_>,
     ) -> Result<(), Trap> {
         let library = chunk.library[k as usize];
-        let Intrinsic::Now(run) = library.what else { unreachable!("it was compiled as one that doesn't wait") };
+        let Intrinsic::Now(run) = library.what else {
+            unreachable!("it was compiled as one that doesn't wait")
+        };
         // The function can call others, which move the stack, so its arguments are taken out of there.
         let mut few: [Value; 4] = Default::default();
         let mut many;
@@ -433,11 +625,20 @@ impl Runtime {
             }
             &mut few[..count]
         } else {
-            many = self.stack.values[at..at + count].iter_mut().map(Value::take).collect::<Vec<_>>();
+            many = self.stack.values[at..at + count]
+                .iter_mut()
+                .map(Value::take)
+                .collect::<Vec<_>>();
             &mut many[..]
         };
         let span = self.span_here(chunk);
-        let mut cx = Cx { runtime: self, outside: outside.again(), scope, func: library.func, span };
+        let mut cx = Cx {
+            runtime: self,
+            outside: outside.again(),
+            scope,
+            func: library.func,
+            span,
+        };
         let result = run(&mut cx, args)?;
         if library.mutating {
             self.stack.values[at] = args[0].take();
@@ -449,26 +650,55 @@ impl Runtime {
     }
 
     /// Calls a function value and gives its result, or its task if it is `async`.
-    pub(crate) fn call_closure(&mut self, closure: &Closure, args: &mut [Value], outside: &mut Outside<'_>) -> Result<Value, Trap> {
+    pub(crate) fn call_closure(
+        &mut self,
+        closure: &Closure,
+        args: &mut [Value],
+        outside: &mut Outside<'_>,
+    ) -> Result<Value, Trap> {
         match closure.callee {
             Callee::Func(func) => {
                 let chunk = self.compiled(func)?;
                 if chunk.is_async {
                     let owner = closure.scope.as_ref().map(|scope| scope.instance().clone());
-                    let task = self.start_task(chunk, closure.scope.clone(), &closure.captures, args, owner)?;
+                    let task = self.start_task(
+                        chunk,
+                        closure.scope.clone(),
+                        &closure.captures,
+                        args,
+                        owner,
+                    )?;
                     return Ok(Value::Task(task));
                 }
-                self.call_chunk(chunk, closure.scope.clone(), &closure.captures, args, outside)
+                self.call_chunk(
+                    chunk,
+                    closure.scope.clone(),
+                    &closure.captures,
+                    args,
+                    outside,
+                )
             }
             Callee::Block(block) => {
-                let scope = closure.scope.clone().expect("view blocks are in components");
-                Ok(Value::View(Rc::new(View::Block(Block { block, scope, args: Fields::take(args) }))))
+                let scope = closure
+                    .scope
+                    .clone()
+                    .expect("view blocks are in components");
+                Ok(Value::View(Rc::new(View::Block(Block {
+                    block,
+                    scope,
+                    args: Fields::take(args),
+                }))))
             }
         }
     }
 
     /// Runs a function that isn't awaited, such as a handler. If it is `async`, it becomes a task of the instance.
-    pub(crate) fn call_func(&mut self, func: FuncId, scope: Option<&Rc<Scope>>, args: &mut [Value]) -> Result<Option<Rc<Task>>, Trap> {
+    pub(crate) fn call_func(
+        &mut self,
+        func: FuncId,
+        scope: Option<&Rc<Scope>>,
+        args: &mut [Value],
+    ) -> Result<Option<Rc<Task>>, Trap> {
         let chunk = self.compiled(func)?;
         let to = self.scope_for(func, scope);
         if chunk.is_async {
@@ -486,10 +716,16 @@ impl Runtime {
             return Ok(chunk.clone());
         }
         let program = self.program.clone();
-        let source = crate::compile::Source { program: &program, facts: &self.facts };
+        let source = crate::compile::Source {
+            program: &program,
+            facts: &self.facts,
+        };
         if matches!(program.funcs[func].body, FuncBody::None) {
             let name = program.funcs[func].name;
-            return Err(Trap::new(Code::Unsupported, format!("`{name}` has no behavior")));
+            return Err(Trap::new(
+                Code::Unsupported,
+                format!("`{name}` has no behavior"),
+            ));
         }
         let chunk = Rc::new(crate::compile::function(source, func)?);
         self.code.set(func, chunk.clone());
@@ -499,7 +735,10 @@ impl Runtime {
     /// The plan of a component.
     pub(crate) fn plan(&mut self, comp: CompId) -> Result<Rc<crate::plan::CompPlan>, Trap> {
         let program = self.program.clone();
-        let source = crate::compile::Source { program: &program, facts: &self.facts };
+        let source = crate::compile::Source {
+            program: &program,
+            facts: &self.facts,
+        };
         self.plans.get(source, comp)
     }
 

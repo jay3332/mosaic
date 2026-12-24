@@ -58,7 +58,10 @@ impl Runtime {
             let chunk: Rc<Chunk> = frame.chunk.clone();
             let scope: Option<Rc<Scope>> = frame.scope.clone();
             let (nb, vb) = (frame.n as usize, frame.v as usize);
-            let (ne, ve) = (nb + chunk.size.numbers as usize, vb + chunk.size.values as usize);
+            let (ne, ve) = (
+                nb + chunk.size.numbers as usize,
+                vb + chunk.size.values as usize,
+            );
             let mut pc = frame.pc as usize;
             let ops = &chunk.ops[..];
             'window: loop {
@@ -149,7 +152,10 @@ impl Runtime {
                 }
                 macro_rules! slot {
                     ($hops:expr, $i:expr) => {
-                        scope.as_ref().expect("code with cells has an instance").slot($hops, $i)
+                        scope
+                            .as_ref()
+                            .expect("code with cells has an instance")
+                            .slot($hops, $i)
                     };
                 }
                 loop {
@@ -207,35 +213,65 @@ impl Runtime {
                         Op::And { d, a, b } => n[d as usize] = n[a as usize] & n[b as usize],
                         Op::Or { d, a, b } => n[d as usize] = n[a as usize] | n[b as usize],
                         Op::Xor { d, a, b } => n[d as usize] = n[a as usize] ^ n[b as usize],
-                        Op::IntOp { op, ty, d, a, b } => {
+                        Op::Integer { op, ty, d, a, b } => {
                             n[d as usize] = check!(int_op(op, ty, n[a as usize], n[b as usize]));
                         }
-                        Op::Neg { ty, d, s } => n[d as usize] = check!(arithmetic::negate(ty, n[s as usize])),
-                        Op::NotBits { ty, d, s } => n[d as usize] = arithmetic::not(ty, n[s as usize]),
-                        Op::WrapAdd { d, a, b } => set!(d, i64::from((int!(a) as i32).wrapping_add(int!(b) as i32))),
-                        Op::WrapSub { d, a, b } => set!(d, i64::from((int!(a) as i32).wrapping_sub(int!(b) as i32))),
-                        Op::WrapMul { d, a, b } => set!(d, i64::from((int!(a) as i32).wrapping_mul(int!(b) as i32))),
-                        Op::Bytes { op, d, a, b } => set!(d, check!(bytes_op(op, int!(a), int!(b)))),
+                        Op::Neg { ty, d, s } => {
+                            n[d as usize] = check!(arithmetic::negate(ty, n[s as usize]))
+                        }
+                        Op::NotBits { ty, d, s } => {
+                            n[d as usize] = arithmetic::not(ty, n[s as usize])
+                        }
+                        Op::WrapAdd { d, a, b } => {
+                            set!(d, i64::from((int!(a) as i32).wrapping_add(int!(b) as i32)))
+                        }
+                        Op::WrapSub { d, a, b } => {
+                            set!(d, i64::from((int!(a) as i32).wrapping_sub(int!(b) as i32)))
+                        }
+                        Op::WrapMul { d, a, b } => {
+                            set!(d, i64::from((int!(a) as i32).wrapping_mul(int!(b) as i32)))
+                        }
+                        Op::Bytes { op, d, a, b } => {
+                            set!(d, check!(bytes_op(op, int!(a), int!(b))))
+                        }
                         Op::BytesScale { op, d, a, b } => {
                             set!(d, check!(arithmetic::bytes_scale(op, int!(a), float!(b))));
                         }
-                        Op::BytesRatio { d, a, b } => set_float!(d, arithmetic::bytes_ratio(int!(a), int!(b))),
+                        Op::BytesRatio { d, a, b } => {
+                            set_float!(d, arithmetic::bytes_ratio(int!(a), int!(b)))
+                        }
 
                         // Floats
                         Op::AddF { d, a, b } => set_float!(d, float!(a) + float!(b)),
                         Op::SubF { d, a, b } => set_float!(d, float!(a) - float!(b)),
                         Op::MulF { d, a, b } => set_float!(d, float!(a) * float!(b)),
                         Op::DivF { d, a, b } => set_float!(d, float!(a) / float!(b)),
-                        Op::RemF { d, a, b } => set_float!(d, arithmetic::float(BinaryOp::Rem, float!(a), float!(b))),
+                        Op::RemF { d, a, b } => {
+                            set_float!(d, arithmetic::float(BinaryOp::Rem, float!(a), float!(b)))
+                        }
                         Op::NegF { d, s } => set_float!(d, -float!(s)),
                         Op::Narrow { d, s } => set_float!(d, f64::from(float!(s) as f32)),
                         Op::FromInt { d, s, narrow } => {
                             let s = int!(s);
-                            set_float!(d, if narrow { f64::from(s as f32) } else { s as f64 });
+                            set_float!(
+                                d,
+                                if narrow {
+                                    f64::from(s as f32)
+                                } else {
+                                    s as f64
+                                }
+                            );
                         }
                         Op::FromUInt64 { d, s, narrow } => {
                             let s = n[s as usize];
-                            set_float!(d, if narrow { f64::from(s as f32) } else { s as f64 });
+                            set_float!(
+                                d,
+                                if narrow {
+                                    f64::from(s as f32)
+                                } else {
+                                    s as f64
+                                }
+                            );
                         }
 
                         // Tests
@@ -281,7 +317,9 @@ impl Runtime {
                         Op::IfNone { s, to } => jump_if!(matches!(v[s as usize], Value::None), to),
                         Op::IfSome { s, to } => jump_if!(!matches!(v[s as usize], Value::None), to),
                         Op::IfCase { s, case, to } => jump_if!(v[s as usize].as_case() == case, to),
-                        Op::IfNotCase { s, case, to } => jump_if!(v[s as usize].as_case() != case, to),
+                        Op::IfNotCase { s, case, to } => {
+                            jump_if!(v[s as usize].as_case() != case, to)
+                        }
                         Op::LoopLt { i, end, to } => {
                             let next = int!(i).wrapping_add(1);
                             set!(i, next);
@@ -312,13 +350,20 @@ impl Runtime {
                             let parts = Fields::take(&mut v[at as usize..][..count as usize]);
                             v[d as usize] = Value::Struct(parts);
                         }
-                        Op::Enum { d, at, n: count, case } => {
+                        Op::Enum {
+                            d,
+                            at,
+                            n: count,
+                            case,
+                        } => {
                             let parts = Fields::take(&mut v[at as usize..][..count as usize]);
                             v[d as usize] = Value::Enum(case, parts);
                         }
                         Op::List { d, at, n: count } => {
-                            let items: Vec<Value> =
-                                v[at as usize..][..count as usize].iter_mut().map(Value::take).collect();
+                            let items: Vec<Value> = v[at as usize..][..count as usize]
+                                .iter_mut()
+                                .map(Value::take)
+                                .collect();
                             v[d as usize] = Value::List(List::from(items));
                         }
                         Op::Extend { list, at, n: count } => {
@@ -339,13 +384,22 @@ impl Runtime {
                             v[map as usize] = to;
                         }
                         Op::Concat { d, at, n: count } => {
-                            let text = check!(parts::concat(&mut v[at as usize..][..count as usize]));
+                            let text =
+                                check!(parts::concat(&mut v[at as usize..][..count as usize]));
                             v[d as usize] = text;
                         }
-                        Op::Field { d, s, i } => v[d as usize] = v[s as usize].as_struct()[i as usize].clone(),
-                        Op::FieldN { d, s, i } => n[d as usize] = bits(&v[s as usize].as_struct()[i as usize]),
-                        Op::Payload { d, s, i } => v[d as usize] = v[s as usize].as_payload()[i as usize].clone(),
-                        Op::PayloadN { d, s, i } => n[d as usize] = bits(&v[s as usize].as_payload()[i as usize]),
+                        Op::Field { d, s, i } => {
+                            v[d as usize] = v[s as usize].as_struct()[i as usize].clone()
+                        }
+                        Op::FieldN { d, s, i } => {
+                            n[d as usize] = bits(&v[s as usize].as_struct()[i as usize])
+                        }
+                        Op::Payload { d, s, i } => {
+                            v[d as usize] = v[s as usize].as_payload()[i as usize].clone()
+                        }
+                        Op::PayloadN { d, s, i } => {
+                            n[d as usize] = bits(&v[s as usize].as_payload()[i as usize])
+                        }
                         Op::Some { d, s } => {
                             let inner = v[s as usize].take();
                             v[d as usize] = Value::some(inner);
@@ -357,7 +411,9 @@ impl Runtime {
                             };
                             v[d as usize] = inner;
                         }
-                        Op::ToText { d, s, how } => v[d as usize] = parts::to_text(how, n[s as usize]),
+                        Op::ToText { d, s, how } => {
+                            v[d as usize] = parts::to_text(how, n[s as usize])
+                        }
                         Op::TextView { d, s } => {
                             let text = v[s as usize].as_str().clone();
                             v[d as usize] = Value::View(Rc::new(crate::value::View::Text(text)));
@@ -379,7 +435,8 @@ impl Runtime {
                             let list = v[list as usize].as_list();
                             match list.as_values().and_then(|items| items.get(index as usize)) {
                                 Some(item) => n[d as usize] = bits(item),
-                                None => match usize::try_from(index).ok().and_then(|i| list.get(i)) {
+                                None => match usize::try_from(index).ok().and_then(|i| list.get(i))
+                                {
                                     Some(item) => n[d as usize] = bits(&item),
                                     None => stop!(Trap::index(index, list.len())),
                                 },
@@ -424,7 +481,8 @@ impl Runtime {
                         }
                         Op::NextEntry { d, map, i, to } => {
                             let found = v[map as usize].as_map().entry_from(n[i as usize] as usize);
-                            match found.map(|(next, key, value)| (next, key.clone(), value.clone())) {
+                            match found.map(|(next, key, value)| (next, key.clone(), value.clone()))
+                            {
                                 Some((next, key, value)) => {
                                     v[d as usize] = key;
                                     v[d as usize + 1] = value;
@@ -483,17 +541,27 @@ impl Runtime {
                         }
 
                         // Cells
-                        Op::Cell { d, hops, i } => v[d as usize] = slot!(hops, i).value.borrow().clone(),
-                        Op::CellN { d, hops, i } => n[d as usize] = bits(&slot!(hops, i).value.borrow()),
+                        Op::Cell { d, hops, i } => {
+                            v[d as usize] = slot!(hops, i).value.borrow().clone()
+                        }
+                        Op::CellN { d, hops, i } => {
+                            n[d as usize] = bits(&slot!(hops, i).value.borrow())
+                        }
                         Op::TakeCell { d, hops, i } => v[d as usize] = slot!(hops, i).value.take(),
                         Op::SetCell { hops, i, s } => {
                             let value = v[s as usize].take();
-                            let block = scope.as_ref().expect("code with cells has an instance").out(hops);
+                            let block = scope
+                                .as_ref()
+                                .expect("code with cells has an instance")
+                                .out(hops);
                             self.now.write(block, i, value);
                         }
                         Op::SetCellN { hops, i, s, class } => {
                             let value = class.value(n[s as usize]);
-                            let block = scope.as_ref().expect("code with cells has an instance").out(hops);
+                            let block = scope
+                                .as_ref()
+                                .expect("code with cells has an instance")
+                                .out(hops);
                             self.now.write(block, i, value);
                         }
                         Op::Bind { hops, i, s } => {
@@ -502,7 +570,12 @@ impl Runtime {
                         }
 
                         // Calls
-                        Op::Call { func, hops, n: an, v: av } => {
+                        Op::Call {
+                            func,
+                            hops,
+                            n: an,
+                            v: av,
+                        } => {
                             self.ticks -= 1;
                             if self.ticks == 0 {
                                 check!(self.tick());
@@ -567,7 +640,14 @@ impl Runtime {
                         }
                         Op::Library { k, v: at, n: count } => {
                             self.stack.frames.last_mut().expect("a frame runs").pc = pc as Pc;
-                            check!(self.call_library(&chunk, scope.as_ref(), k, vb + at as usize, count, outside));
+                            check!(self.call_library(
+                                &chunk,
+                                scope.as_ref(),
+                                k,
+                                vb + at as usize,
+                                count,
+                                outside
+                            ));
                             continue 'window;
                         }
                         other => {
@@ -587,7 +667,10 @@ impl Runtime {
         self.ticks = TICKS;
         self.steps = self.steps.saturating_add(u64::from(TICKS));
         if self.step_limit.is_some_and(|most| self.steps > most) {
-            return Err(Trap::new(Code::Interrupted, "the program took too many steps"));
+            return Err(Trap::new(
+                Code::Interrupted,
+                "the program took too many steps",
+            ));
         }
         if self.cancel.load(std::sync::atomic::Ordering::Relaxed) {
             return Err(Trap::new(Code::Interrupted, "the program was interrupted"));
@@ -618,7 +701,14 @@ impl Runtime {
     }
 
     /// Pushes a frame whose arguments are values.
-    pub(crate) fn push(&mut self, chunk: Rc<Chunk>, scope: Option<Rc<Scope>>, captures: &[Value], args: &mut [Value], (n, v): (u32, u32)) {
+    pub(crate) fn push(
+        &mut self,
+        chunk: Rc<Chunk>,
+        scope: Option<Rc<Scope>>,
+        captures: &[Value],
+        args: &mut [Value],
+        (n, v): (u32, u32),
+    ) {
         self.stack.reserve(n, v, &chunk);
         let (mut next_n, mut next_v) = (n as usize, v as usize);
         for (repr, arg) in chunk.params.iter().zip(args) {
@@ -635,7 +725,15 @@ impl Runtime {
             }
         }
         self.capture(&chunk, captures, (n, v));
-        self.stack.frames.push(Frame { chunk, pc: 0, n, v, scope, task: None, is_last: true });
+        self.stack.frames.push(Frame {
+            chunk,
+            pc: 0,
+            n,
+            v,
+            scope,
+            task: None,
+            is_last: true,
+        });
     }
 
     /// Puts captured values into their registers.
@@ -656,7 +754,9 @@ impl Runtime {
         }
         match chunk.result {
             Repr::Void => Value::Void,
-            Repr::Number(class) => class.value(self.stack.numbers[n as usize + chunk.result_at as usize]),
+            Repr::Number(class) => {
+                class.value(self.stack.numbers[n as usize + chunk.result_at as usize])
+            }
             Repr::Value => self.stack.values[v as usize + chunk.result_at as usize].take(),
         }
     }
@@ -670,7 +770,15 @@ pub(crate) fn too_deep() -> Trap {
 /// Whether writing a value changes nothing, as far as this can be found out quickly.
 pub(crate) fn is_same(old: &Value, new: &Value) -> bool {
     match (old, new) {
-        (Value::Bool(_) | Value::Int(_) | Value::UInt64(_) | Value::Float(_) | Value::Char(_) | Value::Color(_), _)
+        (
+            Value::Bool(_)
+            | Value::Int(_)
+            | Value::UInt64(_)
+            | Value::Float(_)
+            | Value::Char(_)
+            | Value::Color(_),
+            _,
+        )
         | (Value::None | Value::Str(_), _) => identical(old, new),
         (Value::Enum(a, x), Value::Enum(b, y)) => a == b && x.is_empty() && y.is_empty(),
         _ => false,

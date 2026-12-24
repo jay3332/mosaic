@@ -30,8 +30,17 @@ pub(super) fn motion(value: &Value) -> Motion {
     let part = |i: usize| number(&parts[i]);
     match value.as_case() {
         0 => Motion::Instant,
-        1 => Motion::Curve { duration: part(0), points: [part(1), part(2), part(3), part(4)], delay: part(5) },
-        _ => Motion::Spring { stiffness: part(0), damping: part(1), mass: part(2), delay: part(3) },
+        1 => Motion::Curve {
+            duration: part(0),
+            points: [part(1), part(2), part(3), part(4)],
+            delay: part(5),
+        },
+        _ => Motion::Spring {
+            stiffness: part(0),
+            damping: part(1),
+            mass: part(2),
+            delay: part(3),
+        },
     }
 }
 
@@ -96,7 +105,12 @@ fn tracks(value: &Value) -> Tracks {
 }
 
 /// A value of a property. `none` is unset. `usual` is the motion for a transition that doesn't say its own.
-pub(super) fn to_scene(value: &Value, kind: ValueKind, usual: Option<Motion>, images: &mut Images) -> Out {
+pub(super) fn to_scene(
+    value: &Value,
+    kind: ValueKind,
+    usual: Option<Motion>,
+    images: &mut Images,
+) -> Out {
     if let Value::None = value {
         return Out::Unset;
     }
@@ -142,37 +156,50 @@ pub(super) fn to_scene(value: &Value, kind: ValueKind, usual: Option<Motion>, im
 
 /// How properties take values of a type. Nothing if none does.
 pub(super) fn kind_of(program: &Program, ty: TyId) -> Option<ValueKind> {
-    Some(match program.types.get(crate::cells::underlying(program, ty)) {
-        Ty::Bool => ValueKind::Bool,
-        Ty::Int(_) => ValueKind::I32,
-        Ty::Float | Ty::Float32 | Ty::Dim(_) => ValueKind::F32,
-        Ty::Color => ValueKind::Color,
-        Ty::Str => ValueKind::Str,
-        Ty::Opaque(id) if program.opaques[*id].name.as_str() == "image" => ValueKind::Image,
-        Ty::Optional(inner) => return kind_of(program, *inner),
-        Ty::Struct(id, _) => {
-            let (name, _) = program.lang.structs.iter().find(|(_, known)| known == id)?;
-            match name.as_str() {
-                "Font" => ValueKind::Font,
-                "Shadow" => ValueKind::Shadow,
-                "Transition" => ValueKind::Transition,
-                "IconData" => ValueKind::Icon,
-                _ => return None,
+    Some(
+        match program.types.get(crate::cells::underlying(program, ty)) {
+            Ty::Bool => ValueKind::Bool,
+            Ty::Int(_) => ValueKind::I32,
+            Ty::Float | Ty::Float32 | Ty::Dim(_) => ValueKind::F32,
+            Ty::Color => ValueKind::Color,
+            Ty::Str => ValueKind::Str,
+            Ty::Opaque(id) if program.opaques[*id].name.as_str() == "image" => ValueKind::Image,
+            Ty::Optional(inner) => return kind_of(program, *inner),
+            Ty::Struct(id, _) => {
+                let (name, _) = program.lang.structs.iter().find(|(_, known)| known == id)?;
+                match name.as_str() {
+                    "Font" => ValueKind::Font,
+                    "Shadow" => ValueKind::Shadow,
+                    "Transition" => ValueKind::Transition,
+                    "IconData" => ValueKind::Icon,
+                    _ => return None,
+                }
             }
-        }
-        Ty::Enum(id, _) => {
-            let name = program.lang.enums.iter().find(|(_, known)| known == id).map(|(name, _)| name.as_str());
-            match name {
-                Some("Paint") => ValueKind::Paint,
-                Some("Motion") => ValueKind::Motion,
-                Some("Extent") => ValueKind::Extent,
-                Some("Tracks") => ValueKind::Tracks,
-                _ if program.enums[*id].cases.iter().all(|case| case.payload.is_empty()) => ValueKind::Enum,
-                _ => return None,
+            Ty::Enum(id, _) => {
+                let name = program
+                    .lang
+                    .enums
+                    .iter()
+                    .find(|(_, known)| known == id)
+                    .map(|(name, _)| name.as_str());
+                match name {
+                    Some("Paint") => ValueKind::Paint,
+                    Some("Motion") => ValueKind::Motion,
+                    Some("Extent") => ValueKind::Extent,
+                    Some("Tracks") => ValueKind::Tracks,
+                    _ if program.enums[*id]
+                        .cases
+                        .iter()
+                        .all(|case| case.payload.is_empty()) =>
+                    {
+                        ValueKind::Enum
+                    }
+                    _ => return None,
+                }
             }
-        }
-        _ => return None,
-    })
+            _ => return None,
+        },
+    )
 }
 
 #[cfg(test)]
@@ -196,15 +223,28 @@ mod tests {
             ])
         };
         let mut images = Images::default();
-        let usual = Motion::Spring { stiffness: 1.0, damping: 2.0, mass: 3.0, delay: 4.0 };
-        let mut convert = |value: &Value| match to_scene(value, ValueKind::Transition, Some(usual), &mut images) {
+        let usual = Motion::Spring {
+            stiffness: 1.0,
+            damping: 2.0,
+            mass: 3.0,
+            delay: 4.0,
+        };
+        let mut convert = |value: &Value| match to_scene(
+            value,
+            ValueKind::Transition,
+            Some(usual),
+            &mut images,
+        ) {
             Out::Transition(transition) => (*transition).clone(),
             other => panic!("{other:?}"),
         };
         let theirs = with(Value::None);
         assert!(wants_motion(&theirs));
         let made = convert(&theirs);
-        assert_eq!((made.motion, made.repeats, made.collapse), (usual, Repeat::BackAndForth, true));
+        assert_eq!(
+            (made.motion, made.repeats, made.collapse),
+            (usual, Repeat::BackAndForth, true)
+        );
         assert_eq!((made.opacity, made.offset_y, made.delay), (0.5, 2.0, 30.0));
         let own = with(Value::case(0, []));
         assert!(!wants_motion(&own));
@@ -217,6 +257,12 @@ mod tests {
         let mut paint = |value: &Value| to_scene(value, ValueKind::Paint, None, &mut images);
         assert_eq!(paint(&Value::case(0, [Value::Color(7)])), Out::Color(7));
         assert_eq!(paint(&Value::None), Out::Unset);
-        assert!(matches!(paint(&Value::case(4, [Value::list(vec![Value::case(0, [Value::Color(7)])])])), Out::Paint(_)));
+        assert!(matches!(
+            paint(&Value::case(
+                4,
+                [Value::list(vec![Value::case(0, [Value::Color(7)])])]
+            )),
+            Out::Paint(_)
+        ));
     }
 }

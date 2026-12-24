@@ -1,14 +1,16 @@
 //! The interpreter.
 
 use std::cell::RefCell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::rc::Rc;
 
+use mosaic_base::FileId;
 use mosaic_interp::platform::{OperationId, Platform, Request};
 use mosaic_interp::{Code, Options, Runtime, Str, Trap};
 use mosaic_ir::{FuncId, Program};
-use mosaic_base::FileId;
 
 use super::check::Checker;
+use super::parts::panicked;
 use super::{Backend, Ending, Job, Outcome};
 
 /// A world with nothing but `print` and `storage`.
@@ -61,22 +63,22 @@ impl Interpreter {
         let main = job.main.as_ref().and_then(|main| {
             program.funcs.iter().position(|f| f.span.file == file && f.name.as_str() == main)
         });
-        let mut runtime = Runtime::new(Rc::clone(program), Box::new(world), options);
-        let result = match (test, main) {
-            (Some(test), _) => runtime.run_test(test),
-            (None, Some(main)) => runtime.call(FuncId(main as u32), &mut []).map(drop),
-            (None, None) => {
-                let end = Ending::Broken("the program has no test".to_string());
-                return Outcome { lines: Vec::new(), trees: Vec::new(), end };
+        let run = || {
+            let mut runtime = Runtime::new(Rc::clone(program), Box::new(world), options);
+            let result = match (test, main) {
+                (Some(test), _) => runtime.run_test(test),
+                (None, Some(main)) => runtime.call(FuncId(main as u32), &mut []).map(drop),
+                (None, None) => return Ending::Broken("the program has no test".to_string()),
+            };
+            match result {
+                Ok(()) => Ending::Fine,
+                Err(trap) if trap.code() == Code::Interrupted => Ending::TooLong,
+                Err(trap) if trap.code() == Code::Unsupported => Ending::Broken(trap.to_string()),
+                Err(trap) => Ending::Stop(trap.code().name().to_string()),
             }
         };
-        drop(runtime);
-        let end = match result {
-            Ok(()) => Ending::Fine,
-            Err(trap) if trap.code() == Code::Interrupted => Ending::TooLong,
-            Err(trap) if trap.code() == Code::Unsupported => Ending::Broken(trap.to_string()),
-            Err(trap) => Ending::Stop(trap.code().name().to_string()),
-        };
+        // Other programs that were checked together with this one shouldn't suffer from its panic.
+        let end = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|panic| Ending::Broken(panicked(&*panic).kind));
         let lines = std::mem::take(&mut *printed.borrow_mut());
         Outcome { lines, trees: Vec::new(), end }
     }

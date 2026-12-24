@@ -6,7 +6,7 @@
 
 use mosaic_base::diagnostic::Edit;
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::FuncId;
+use mosaic_ir::{FuncId, TokenId};
 
 use crate::checker::Checker;
 use crate::decl::{Needed, Owner, Source};
@@ -41,6 +41,8 @@ pub(crate) enum EffectKind {
     Print,
     /// Reads a state, property, service, context or token.
     Read(Symbol),
+    /// Reads a token, whose value depends on the theme.
+    Token(TokenId),
     /// Changes a variable of the function itself.
     Local,
 }
@@ -100,7 +102,7 @@ impl Does {
         Self {
             effects: kind.is_certain(),
             prints: kind == EffectKind::Print,
-            reads: matches!(kind, EffectKind::Read(_)),
+            reads: matches!(kind, EffectKind::Read(_) | EffectKind::Token(_)),
         }
     }
 }
@@ -114,7 +116,8 @@ impl<'a> Checker<'a> {
 
     /// Follows the calls of all functions, and reports effects where there must be none.
     pub fn effects(&mut self) {
-        let does = self.follow_calls();
+        let does = self.follow_calls(false);
+        self.component_effects(&does);
         self.hidden_effects(&does);
         for id in (0..self.funcs.len()).map(|i| FuncId(i as u32)) {
             self.function_effects(id, &does);
@@ -131,8 +134,9 @@ impl<'a> Checker<'a> {
         self.does = does;
     }
 
-    /// What each function does.
-    fn follow_calls(&self) -> Vec<Does> {
+    /// What each function does. First values of states may ask services and foreign functions, so there is a second answer, in
+    /// which that doesn't count.
+    pub fn follow_calls(&self, may_ask: bool) -> Vec<Does> {
         let count = self.funcs.len();
         let mut does = vec![Does::default(); count];
         let mut callers: Vec<Vec<u32>> = vec![Vec::new(); count];
@@ -140,6 +144,7 @@ impl<'a> Checker<'a> {
         for (id, info) in self.funcs.iter_enumerated() {
             let index = id.0 as usize;
             does[index] = self.declared(id);
+            does[index].effects &= !may_ask;
             // What a trait says about a function holds for every implementation.
             if !matches!(info.owner, Owner::Trait(_) | Owner::Service(_)) {
                 for effect in &info.effects {
@@ -152,6 +157,10 @@ impl<'a> Checker<'a> {
             if does[index] != Does::default() {
                 todo.push(id.0);
             }
+        }
+        // A function of a service does what the implementations do that have taken it over.
+        for (wanted, own) in self.service_copies() {
+            callers[own.0 as usize].push(wanted.0);
         }
         while let Some(id) = todo.pop() {
             let mut out = does[id as usize];
@@ -180,7 +189,7 @@ impl<'a> Checker<'a> {
         let needs = info.needs.is_some();
         match info.owner {
             Owner::Service(_) => Does {
-                effects: true,
+                effects: !has_code,
                 prints: false,
                 reads: true,
             },
@@ -286,7 +295,7 @@ impl<'a> Checker<'a> {
         Some(out)
     }
 
-    fn is_effect(&self, effect: &Effect, does: &[Does]) -> bool {
+    pub fn is_effect(&self, effect: &Effect, does: &[Does]) -> bool {
         let called = effect
             .kind
             .calls()
@@ -300,7 +309,11 @@ impl<'a> Checker<'a> {
         if info.needs_wrong
             || !matches!(
                 info.owner,
-                Owner::Module | Owner::Extend(_) | Owner::Trait(_) | Owner::Condition(_)
+                Owner::Module
+                    | Owner::Extend(_)
+                    | Owner::Trait(_)
+                    | Owner::Condition(_)
+                    | Owner::Component(_)
             )
         {
             return;
@@ -377,7 +390,7 @@ impl<'a> Checker<'a> {
     }
 
     /// All calls of a function, with those in its lambdas.
-    fn each_call(&self, id: FuncId, out: &mut Vec<(FuncId, Span)>) {
+    pub fn each_call(&self, id: FuncId, out: &mut Vec<(FuncId, Span)>) {
         for effect in &self.funcs[id].effects {
             if let EffectKind::Call(func) = effect.kind {
                 out.push((func, effect.span));
@@ -390,19 +403,11 @@ impl<'a> Checker<'a> {
     }
 
     /// Whether a function belongs to a component that has something for all of its code.
-    fn consumes(&self, id: FuncId, what: Needed) -> bool {
-        let instance = self.funcs[id].instance.as_ref();
-        let found = instance.and_then(|i| {
-            i.consumed
-                .iter()
-                .find(|(_, n)| *n == what)
-                .map(|(name, _)| (i, name))
-        });
-        let Some((instance, name)) = found else {
-            return false;
-        };
-        instance.used.borrow_mut().insert(*name);
-        true
+    fn consumes(&mut self, id: FuncId, what: Needed) -> bool {
+        match self.funcs[id].owner {
+            Owner::Component(comp) => self.comp_has(comp, what),
+            _ => false,
+        }
     }
 
     /// Reports calls of functions that need something which this one doesn't have.
@@ -442,12 +447,8 @@ impl<'a> Checker<'a> {
             ),
         );
         let _ = name;
-        if self.funcs[id].instance.is_some() {
-            let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-            diagnostic = diagnostic.note(format!(
-                "`consume {}` in the component makes it known",
-                names.join(", ")
-            ));
+        if let Owner::Component(comp) = self.funcs[id].owner {
+            diagnostic = self.with_consume(comp, diagnostic, &names);
         } else if is_code && let Some(edit) = self.needs_edit(id, &names) {
             diagnostic = diagnostic.fix_edits(
                 FixStatus::Certain,
@@ -551,6 +552,7 @@ pub(crate) fn does_what(kind: EffectKind) -> &'static str {
         EffectKind::Start => "starts a task",
         EffectKind::Print => "prints",
         EffectKind::Read(_) => "reads something that can change",
+        EffectKind::Token(_) => "uses a token",
         EffectKind::Call(_) | EffectKind::Closure(_) => "calls a function",
         EffectKind::Local => "changes a variable",
     }

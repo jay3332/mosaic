@@ -1,0 +1,161 @@
+//! Going through the views of a component.
+
+use mosaic_abi::PropId;
+use mosaic_ir::visit::each_expr;
+use mosaic_ir::{
+    Attr, BlockId, Code, CompUse, Component, Const, Expr, ExprKind, FuncBody, FuncId, Node,
+    Program, Rule, View,
+};
+
+use crate::hash::Set;
+
+/// Calls `f` for the blocks that a view shows, and with whether that is certain.
+pub(super) fn blocks_of(view: &View, f: &mut dyn FnMut(BlockId, bool)) {
+    match view {
+        View::If { then, or_else, .. } => {
+            f(*then, false);
+            if let Some(block) = or_else {
+                f(*block, false);
+            }
+        }
+        View::Match { arms, .. } => {
+            let is_only = arms.len() == 1;
+            arms.iter().for_each(|arm| f(arm.body, is_only));
+        }
+        View::For { body, .. } => f(*body, false),
+        View::ProvideContext { body, .. } | View::ProvideService { body, .. } => f(*body, true),
+        View::Node(_) | View::Comp(_) | View::Slot { .. } => {}
+    }
+}
+
+/// The blocks inside of a block, with itself.
+pub(super) fn inside(comp: &Component, block: BlockId) -> Vec<BlockId> {
+    let mut found = vec![block];
+    // A block comes after the one that it is in.
+    for (id, of) in comp.blocks.iter_enumerated() {
+        if of.parent.is_some_and(|p| found.contains(&p)) && !found.contains(&id) {
+            found.push(id);
+        }
+    }
+    found
+}
+
+/// The last value for a property, whether it always holds or not.
+pub(super) fn attr<'c>(attrs: &'c [Attr], rules: &'c [Rule], prop: PropId) -> Option<&'c Code> {
+    let of_rules = rules.iter().flat_map(|r| &r.attrs);
+    let mut all = attrs.iter().chain(of_rules);
+    all.find(|a| a.prop == prop).map(|a| &a.value)
+}
+
+/// Views that a value holds or a function gives.
+pub(super) struct Look<'c> {
+    program: &'c Program,
+    pub blocks: Vec<BlockId>,
+    pub comps: Vec<CompUse>,
+    /// It comes from somewhere else, such as a property.
+    pub passed: bool,
+    seen: Set<FuncId>,
+}
+
+impl<'c> Look<'c> {
+    /// Something that looks through expressions for the views in them.
+    pub fn new(program: &'c Program) -> Self {
+        Self {
+            program,
+            blocks: Vec::new(),
+            comps: Vec::new(),
+            passed: false,
+            seen: Set::default(),
+        }
+    }
+
+    /// Follows an expression of the type `View`.
+    pub fn view(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::ViewBlock(block) => self.blocks.push(*block),
+            ExprKind::MakeView(usage) => self.comps.push((**usage).clone()),
+            ExprKind::Call(func, _, args) => {
+                self.func(*func);
+                // What a function is given can be what it shows.
+                args.iter().for_each(|arg| self.views_in(arg));
+            }
+            ExprKind::CallValue(value, _) => self.view(value),
+            ExprKind::Closure(func, values) => {
+                self.func(*func);
+                values.iter().for_each(|value| self.views_in(value));
+            }
+            ExprKind::If(_, then, or_else) => {
+                self.view(then);
+                if let Some(e) = or_else {
+                    self.view(e);
+                }
+            }
+            ExprKind::Match(_, arms) => arms.iter().for_each(|arm| self.view(&arm.body)),
+            ExprKind::Block(_, Some(value)) => self.view(value),
+            ExprKind::Some(value) => self.view(value),
+            ExprKind::None | ExprKind::Error => {}
+            _ => self.passed = true,
+        }
+    }
+
+    /// Looks for views anywhere in a value.
+    pub fn views_in(&mut self, e: &Expr) {
+        each_expr(e, &mut |e| match &e.kind {
+            ExprKind::ViewBlock(block) => self.blocks.push(*block),
+            ExprKind::MakeView(usage) => self.comps.push((**usage).clone()),
+            ExprKind::Call(func, ..) | ExprKind::Closure(func, _) => self.func(*func),
+            _ => {}
+        });
+    }
+
+    fn func(&mut self, id: FuncId) {
+        let program = self.program;
+        if self.seen.insert(id)
+            && let FuncBody::Expr(body) = &program.funcs[id].body
+        {
+            self.views_in(body);
+        }
+    }
+}
+
+/// Everything that a component has among its views, whatever block it is in.
+#[derive(Default)]
+pub(super) struct Parts<'c> {
+    pub nodes: Vec<&'c Node>,
+    pub comps: Vec<&'c CompUse>,
+    pub slots: Vec<&'c Code>,
+}
+
+/// What is among the views of some blocks: directly, as children of nodes, and in calls.
+pub(super) fn parts<'c>(comp: &'c Component, blocks: &[BlockId]) -> Parts<'c> {
+    let mut found = Parts::default();
+    for block in blocks {
+        for view in &comp.blocks[*block].views {
+            found.view(view);
+        }
+    }
+    found
+}
+
+impl<'c> Parts<'c> {
+    pub fn view(&mut self, view: &'c View) {
+        match view {
+            View::Node(node) => {
+                self.nodes.push(node);
+                self.comps.extend(node.comp.as_deref());
+                node.children.iter().for_each(|view| self.view(view));
+            }
+            View::Comp(usage) => self.comps.push(usage),
+            View::Slot { value, .. } => self.slots.push(value),
+            _ => {}
+        }
+    }
+}
+
+/// The value of a text, if it is known.
+pub(super) fn constant_text(code: &Code) -> Option<&'static str> {
+    match &code.expr.kind {
+        ExprKind::Const(Const::Str(text)) => Some(text.as_str()),
+        _ => None,
+    }
+}

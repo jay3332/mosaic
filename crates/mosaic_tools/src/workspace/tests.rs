@@ -1,0 +1,142 @@
+use std::sync::Arc;
+
+use super::*;
+use crate::testing::TestFolder;
+
+fn codes(workspace: &Workspace) -> Vec<&'static str> {
+    workspace.diagnostics().map(|d| d.code).collect()
+}
+
+#[test]
+fn a_package_and_its_files() {
+    let folder = TestFolder::package("export func f(n: int) -> int = n\n");
+    folder.write("src/cards/track_row.mos", "import main.{f}\n");
+    let workspace = Workspace::open(folder.path()).unwrap();
+    assert_eq!(workspace.name(), "small");
+    let paths: Vec<_> = workspace
+        .files()
+        .map(|f| workspace.module_path(f).unwrap())
+        .collect();
+    assert_eq!(paths, ["cards.track_row", "main"]);
+    assert_eq!(codes(&workspace), ["import.unused"]);
+    assert_eq!(workspace.report(View::default()).subject, "small, 2 files");
+    let main = workspace.file_at(&folder.join("src/../src/main.mos")).unwrap();
+    assert!(workspace.can_edit(main));
+    assert_eq!(workspace.place(main), Some(folder.join("src/main.mos").as_path()));
+    let library = workspace.sources().find("std/core/math.mos").unwrap();
+    assert!(!workspace.can_edit(library));
+    assert_eq!(workspace.module_path(library), None);
+
+    // From a file inside of it, too.
+    let inside = Workspace::open(&folder.join("src/main.mos")).unwrap();
+    assert_eq!(inside.files().count(), 2);
+}
+
+#[test]
+fn texts_of_an_editor_count() {
+    let folder = TestFolder::package("const a = 1\n");
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    let main = folder.join("src/main.mos");
+    assert!(codes(&workspace).is_empty());
+
+    assert!(workspace.set_text(&main, "const a = b\n"));
+    assert_eq!(codes(&workspace), ["name.unknown"]);
+    // Reading the disk doesn't change what is in the editor.
+    assert!(!workspace.refresh().unwrap());
+    assert_eq!(codes(&workspace), ["name.unknown"]);
+    assert!(workspace.forget_text(&main).unwrap());
+    assert!(codes(&workspace).is_empty());
+    assert!(!workspace.forget_text(&main).unwrap());
+
+    // A file that isn't saved yet.
+    let new = folder.join("src/new.mos");
+    assert!(workspace.set_text(&new, "import main.{c}\n"));
+    assert_eq!(codes(&workspace), ["import.unknown_item"]);
+    let file = workspace.file_at(&new).unwrap();
+    assert_eq!(workspace.module_path(file).unwrap(), "new");
+    assert!(workspace.can_edit(file));
+    assert_eq!(workspace.files().count(), 2);
+    folder.write("src/new.mos", "import main.{c}\n");
+    workspace.refresh().unwrap();
+    assert_eq!(workspace.files().count(), 2);
+    assert_eq!(codes(&workspace), ["import.unknown_item"]);
+
+    // Files of others.
+    assert!(!workspace.set_text(&folder.join("else.mos"), "const a = b\n"));
+    assert!(!workspace.set_text(&folder.join("src/notes.txt"), "const a = b\n"));
+    assert_eq!(codes(&workspace), ["import.unknown_item"]);
+}
+
+#[test]
+fn a_file_that_cannot_be_read_is_mended_in_the_editor() {
+    let folder = TestFolder::package("const a = 1\n");
+    folder.write("src/bad.mos", b"const b = \"\xff\"\n");
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    assert_eq!(codes(&workspace), ["syntax.encoding"]);
+    assert!(workspace.set_text(&folder.join("src/bad.mos"), "const b = \"é\"\n"));
+    assert_eq!(codes(&workspace), Vec::<&str>::new());
+    assert_eq!(workspace.files().count(), 2);
+}
+
+#[test]
+fn changes_on_the_disk() {
+    let folder = TestFolder::package("const a = 1\n");
+    folder.write("src/other.mos", "const b = 2\n");
+    let mut workspace = Workspace::open(folder.path()).unwrap();
+    assert!(codes(&workspace).is_empty());
+    assert!(!workspace.refresh().unwrap());
+
+    let other = workspace.file_at(&folder.join("src/other.mos")).unwrap();
+    let tree = Arc::clone(workspace.project().parsed(other));
+    folder.write("src/main.mos", "const a = c\n");
+    assert!(workspace.refresh().unwrap());
+    assert_eq!(codes(&workspace), ["name.unknown"]);
+    // The other file wasn't parsed again.
+    assert!(Arc::ptr_eq(&tree, workspace.project().parsed(other)));
+
+    folder.write("src/third.mos", "const c = d\n");
+    assert!(workspace.refresh().unwrap());
+    assert_eq!(codes(&workspace), ["name.unknown", "name.unknown"]);
+
+    folder.write("mosaic.toml", "name = \"small\"\nversion = \"1.0.0\"\nx = 1\n");
+    assert!(workspace.refresh().unwrap());
+    assert!(codes(&workspace).contains(&"package.file"));
+
+    // Nothing to see while there is no package, and all is well afterwards.
+    std::fs::remove_file(folder.join("mosaic.toml")).unwrap();
+    std::fs::rename(folder.join("src"), folder.join("away")).unwrap();
+    assert!(workspace.refresh().is_err());
+    assert_eq!(workspace.files().count(), 3);
+    std::fs::rename(folder.join("away"), folder.join("src")).unwrap();
+    folder.write("mosaic.toml", "name = \"small\"\nversion = \"1.0.0\"\n");
+    folder.write("src/main.mos", "const a = 1\n");
+    folder.write("src/third.mos", "const c = 2\n");
+    assert!(workspace.refresh().unwrap());
+    assert!(codes(&workspace).is_empty());
+}
+
+#[test]
+fn a_single_file() {
+    let folder = TestFolder::new(&[("one.mos", "const a = b\n"), ("two.mos", "const b = 1\n")]);
+    let mut workspace = Workspace::open(&folder.join("one.mos")).unwrap();
+    assert_eq!(workspace.name(), "one");
+    assert_eq!(workspace.files().count(), 1);
+    assert_eq!(codes(&workspace), ["name.unknown"]);
+    assert_eq!(workspace.watched(), [folder.join("one.mos")]);
+    assert!(!workspace.set_text(&folder.join("two.mos"), "const b = c\n"));
+    folder.write("one.mos", "const a = 1\n");
+    assert!(workspace.refresh().unwrap());
+    assert!(codes(&workspace).is_empty());
+}
+
+#[test]
+fn nothing_to_open_says_what_to_do() {
+    let folder = TestFolder::new(&[("one.mos", "const a = 1\n")]);
+    let failure = Workspace::open(folder.path()).unwrap_err();
+    assert_eq!(failure.exit, crate::Exit::Usage);
+    assert!(failure.message.contains("mosaic.toml"), "{failure:?}");
+    assert!(failure.hints[0].contains("one.mos"), "{failure:?}");
+    assert!(failure.hints[1].contains("mosaic new"), "{failure:?}");
+    let failure = Workspace::open(&folder.join("nowhere")).unwrap_err();
+    assert!(failure.message.contains("no file or folder"), "{failure:?}");
+}

@@ -10,16 +10,31 @@ use crate::{Code, Trap, Value};
 impl Runtime {
     /// Starts it, or takes the results if all is done. The list, the function and the number are in the value registers from `at` on.
     pub(super) fn map_async(&mut self, at: usize) -> Result<Next, Trap> {
-        let task = self.stack.frames.last().and_then(|frame| frame.task.clone());
-        let task = task.ok_or_else(|| Trap::new(Code::Unsupported, "only `async` functions can wait"))?;
+        let task = self
+            .stack
+            .frames
+            .last()
+            .and_then(|frame| frame.task.clone());
+        let task =
+            task.ok_or_else(|| Trap::new(Code::Unsupported, "only `async` functions can wait"))?;
         let map = task.map.borrow().clone();
         let map = match map {
             Some(map) => map,
             None => self.start_map(&task, at)?,
         };
-        let left = map.workers.borrow().iter().filter(|worker| !worker.is_done()).count();
+        let left = map
+            .workers
+            .borrow()
+            .iter()
+            .filter(|worker| !worker.is_done())
+            .count();
         if left > 0 {
-            for worker in map.workers.borrow().iter().filter(|worker| !worker.is_done()) {
+            for worker in map
+                .workers
+                .borrow()
+                .iter()
+                .filter(|worker| !worker.is_done())
+            {
                 worker.awaiters.borrow_mut().push(task.clone());
             }
             task.left.set(left as u32);
@@ -38,7 +53,8 @@ impl Runtime {
         let Value::Func(change) = self.stack.values[at + 1].take() else {
             return Err(Trap::new(Code::Unsupported, "`map_async` needs a function"));
         };
-        let at_once = usize::try_from(self.stack.values[at + 2].as_int().max(1)).unwrap_or(usize::MAX);
+        let at_once =
+            usize::try_from(self.stack.values[at + 2].as_int().max(1)).unwrap_or(usize::MAX);
         let count = items.len();
         let map = Rc::new(MapAsync {
             workers: RefCell::default(),
@@ -70,8 +86,7 @@ impl Runtime {
                 Ok(value) => value,
                 Err(call) if call.is_done() => {
                     worker.calls.borrow_mut().clear();
-                    let value = call.value.borrow().clone();
-                    value
+                    call.value.borrow().clone()
                 }
                 Err(call) => {
                     call.awaiters.borrow_mut().push(worker.clone());
@@ -86,7 +101,13 @@ impl Runtime {
     }
 
     /// The call that a worker waited for has ended.
-    pub(crate) fn go_on_with_map(&mut self, worker: &Rc<Task>, map: &Rc<MapAsync>, at: usize, call: &Rc<Task>) -> Result<(), Trap> {
+    pub(crate) fn go_on_with_map(
+        &mut self,
+        worker: &Rc<Task>,
+        map: &Rc<MapAsync>,
+        at: usize,
+        call: &Rc<Task>,
+    ) -> Result<(), Trap> {
         worker.calls.borrow_mut().clear();
         map.results.borrow_mut()[at] = call.value.borrow().clone();
         self.work_on_map(worker, map)

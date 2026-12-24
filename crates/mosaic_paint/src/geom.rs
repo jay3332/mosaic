@@ -1,6 +1,7 @@
 //! Points, rectangles, rounded rectangles and transforms. y grows downward.
 
 use crate::math;
+use crate::wide::{Map, Pos};
 
 /// A position, or a distance in both directions.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -229,11 +230,14 @@ impl From<IRect> for Rect {
 ///
 /// Radii are in the order top left, top right, bottom right, bottom left. Each has a horizontal and a vertical part,
 /// which differ inside a border that is not equally wide on all sides.
+///
+/// The constructors make sure that the radii fit. Inside of a border they may not, if a corner reaches as far as the
+/// border on the opposite side. Every corner then takes away what is beyond its arc, and the shape is what is left.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct RRect {
     /// The rectangle without rounding.
     pub rect: Rect,
-    /// Radii of the corners. The constructors make sure that they fit.
+    /// Radii of the corners.
     pub radii: [Point; 4],
 }
 
@@ -265,8 +269,8 @@ impl RRect {
         Self::uniform(rect, radius)
     }
 
-    /// Reduces all radii by the same factor until adjoining ones fit on their side.
-    fn fitted(mut self) -> Self {
+    /// Replaces radii that make no sense.
+    fn cleaned(mut self) -> Self {
         for r in &mut self.radii {
             // A corner that is flat in one direction is not round at all. `max` also replaces NaN.
             *r = Point::new(r.x.max(0.0), r.y.max(0.0));
@@ -274,23 +278,45 @@ impl RRect {
                 *r = Point::ZERO;
             }
         }
+        self
+    }
+
+    /// The length of each side, and that of the two radii along it.
+    fn sides(&self) -> [(f32, f32); 4] {
         let [tl, tr, br, bl] = self.radii;
         let (width, height) = (self.rect.width(), self.rect.height());
-        let mut factor = 1.0_f32;
-        for (side, sum) in [
+        [
             (width, tl.x + tr.x),
             (width, bl.x + br.x),
             (height, tl.y + bl.y),
             (height, tr.y + br.y),
-        ] {
+        ]
+    }
+
+    /// Whether there is room for all corners, apart from rounding.
+    pub fn fits(&self) -> bool {
+        let r = self.rect;
+        let size = |a: f32, b: f32| a.abs().max(b.abs());
+        let (x, y) = (size(r.left, r.right), size(r.top, r.bottom));
+        let [upper, lower, left, right] = self.sides();
+        [(upper, x), (lower, x), (left, y), (right, y)]
+            .iter()
+            .all(|((side, sum), size)| sum - side <= 3e-7 * size)
+    }
+
+    /// Reduces all radii by the same factor until adjoining ones fit on their side.
+    fn fitted(self) -> Self {
+        let mut out = self.cleaned();
+        let mut factor = 1.0_f32;
+        for (side, sum) in out.sides() {
             if sum > side {
                 factor = factor.min((side / sum).max(0.0));
             }
         }
         if factor < 1.0 {
-            self.radii = self.radii.map(|r| r * factor);
+            out.radii = out.radii.map(|r| r * factor);
         }
-        self
+        out
     }
 
     /// Whether all corners are square.
@@ -299,6 +325,8 @@ impl RRect {
     }
 
     /// The shape inside a border of the given widths: edges move inward and radii shrink by the same amounts.
+    ///
+    /// As in CSS, they don't shrink further if they no longer fit then: the border would be too thin along such a corner.
     pub fn inset(&self, top: f32, right: f32, bottom: f32, left: f32) -> Self {
         let less = |r: Point, x: f32, y: f32| Point::new(r.x - x, r.y - y);
         let [tl, tr, br, bl] = self.radii;
@@ -311,7 +339,7 @@ impl RRect {
                 less(bl, left, bottom),
             ],
         }
-        .fitted()
+        .cleaned()
     }
 
     /// Grows (or shrinks) the shape the way CSS spreads shadows: square corners stay square, and small radii grow less.
@@ -334,7 +362,7 @@ impl RRect {
                 }
             }),
         }
-        .fitted()
+        .cleaned()
     }
 
     /// Moves the shape.
@@ -466,13 +494,58 @@ impl Affine {
 
     /// The largest scale of a length in any direction, or a little more.
     pub fn max_scale(&self) -> f32 {
-        let x = self.a * self.a + self.b * self.b;
-        let y = self.c * self.c + self.d * self.d;
-        if self.a * self.c + self.b * self.d == 0.0 {
-            x.max(y).sqrt()
-        } else {
-            (x + y).sqrt()
+        Map::new(self).scale() as f32
+    }
+
+    /// The smallest and largest coordinates of a rectangle after the transform, in 1/256 pixel.
+    ///
+    /// That is how exact painting is, so whatever is inside of the rectangle is not painted beyond these.
+    fn units(&self, r: &Rect) -> Option<[i64; 4]> {
+        let m = Map::new(self);
+        if r.is_empty() || !m.is_finite() {
+            return None;
         }
+        let corners = [
+            (r.left, r.top),
+            (r.right, r.top),
+            (r.right, r.bottom),
+            (r.left, r.bottom),
+        ]
+        .map(|(x, y)| {
+            let p = m.apply(Pos::new(x.into(), y.into()));
+            // Conversion to integers stops at their limits; less than that keeps later sums from overflowing.
+            [p.x, p.y].map(|v| {
+                let v = (v * 256.0 + 0.5).clamp(-1.0e15, 1.0e15);
+                let toward_zero = v as i64;
+                toward_zero - i64::from(toward_zero as f64 > v)
+            })
+        });
+        let [mut left, mut top] = corners[0];
+        let [mut right, mut bottom] = corners[0];
+        for [x, y] in &corners[1..] {
+            (left, right) = (left.min(*x), right.max(*x));
+            (top, bottom) = (top.min(*y), bottom.max(*y));
+        }
+        Some([left, top, right, bottom])
+    }
+
+    /// The pixels that a rectangle touches after the transform, for the precision of 1/256 pixel that painting has.
+    pub fn pixels(&self, r: &Rect) -> IRect {
+        let limit = |v: i64| v.clamp(-1_000_000_000, 1_000_000_000) as i32;
+        self.units(r)
+            .map(|[left, top, right, bottom]| IRect {
+                left: limit(left >> 8),
+                top: limit(top >> 8),
+                right: limit((right + 255) >> 8),
+                bottom: limit((bottom + 255) >> 8),
+            })
+            .unwrap_or_default()
+    }
+
+    /// Like `pixels`, but only if the transform keeps the rectangle upright and none of them is covered only in part.
+    pub fn whole_pixels(&self, r: &Rect) -> Option<IRect> {
+        let whole = self.is_upright() && self.units(r)?.iter().all(|v| v & 255 == 0);
+        whole.then(|| self.pixels(r))
     }
 
     /// The smallest upright rectangle around the transformed rectangle.
@@ -535,23 +608,34 @@ impl Affine {
         }
     }
 
-    /// Transforms a rounded rectangle, if it stays upright.
+    /// Transforms a rounded rectangle, if it stays upright and has no round corners millions of pixels away.
     pub fn upright(&self, shape: &RRect) -> Option<RRect> {
+        if !self.is_upright() {
+            return None;
+        }
         // Edges far outside of any picture are moved to where whole pixels can still be told apart.
         let limit = |v: f32| v.clamp(-1.0e6, 1.0e6);
-        self.is_upright().then(|| {
-            let r = self.bounds(&shape.rect);
-            RRect {
-                rect: Rect {
-                    left: limit(r.left),
-                    top: limit(r.top),
-                    right: limit(r.right),
-                    bottom: limit(r.bottom),
-                },
-                radii: shape.radii.map(|r| Point::new(r.x * self.a, r.y * self.d)),
-            }
-            .fitted()
-        })
+        let r = self.bounds(&shape.rect);
+        let near = Rect {
+            left: limit(r.left),
+            top: limit(r.top),
+            right: limit(r.right),
+            bottom: limit(r.bottom),
+        };
+        let out = RRect {
+            rect: near,
+            radii: shape.radii.map(|r| Point::new(r.x * self.a, r.y * self.d)),
+        };
+        if shape.is_rect() {
+            Some(out)
+        } else if near != r {
+            None
+        } else if shape.fits() {
+            // They still have to after rounding.
+            Some(out.fitted())
+        } else {
+            Some(out)
+        }
     }
 }
 

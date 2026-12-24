@@ -1,0 +1,408 @@
+//! The arguments of a call of a component, sorted by what they are for.
+
+use std::rc::Rc;
+
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::{TyId, TypeTable};
+use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
+
+use super::super::Body;
+use super::super::infer::Given;
+use crate::comps::{EventSig, ViewSig, ViewTarget};
+use crate::hash::Map;
+use crate::suggest::{Use as Place, foreign, similar};
+
+/// A call of a component.
+pub(super) struct Use<'a> {
+    pub sig: Rc<ViewSig>,
+    /// What every view takes.
+    pub every: Rc<ViewSig>,
+    pub given: Given<'a>,
+    /// The types of its properties, with its type arguments in them.
+    pub types: Vec<TyId>,
+    pub type_args: Vec<TyId>,
+    /// Arguments for its own properties.
+    pub own: Vec<Value<'a>>,
+    /// Arguments that every view takes.
+    pub universal: Vec<Value<'a>>,
+    pub handlers: Vec<Handled<'a>>,
+    pub templates: Vec<&'a ast::Use>,
+    pub rules: Vec<(&'a ast::Expr, &'a [ast::Style])>,
+    /// An argument was reported, which can be the one that is missing.
+    pub is_wrong: bool,
+}
+
+/// An argument with a value.
+#[derive(Clone, Copy)]
+pub(super) struct Value<'a> {
+    /// The place of the property.
+    pub prop: usize,
+    pub name: Symbol,
+    pub mode: ArgMode,
+    pub value: &'a ast::Expr,
+}
+
+/// A handler with its event.
+#[derive(Clone, Copy)]
+pub(super) struct Handled<'a> {
+    pub event: EventOf,
+    pub ast: &'a ast::Handler,
+}
+
+/// The number of an event.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum EventOf {
+    /// One that the component has itself.
+    Own(usize),
+    /// One that every view has.
+    Every(usize),
+}
+
+impl Use<'_> {
+    /// The declaration of an event.
+    pub fn event(&self, of: EventOf) -> &EventSig {
+        match of {
+            EventOf::Own(i) => &self.sig.events[i],
+            EventOf::Every(i) => &self.every.events[i],
+        }
+    }
+
+    /// The word before which another argument can be inserted, and what comes before it.
+    pub fn place_for_argument(&self) -> (Span, &'static str, &'static str) {
+        match self.given.parens {
+            Some(parens) => {
+                let at = Span::new(parens.file, parens.end - 1, parens.end - 1);
+                match self.given.args.last() {
+                    Some(last) => (last.span.at_end(), ", ", ""),
+                    None => (at, "", ""),
+                }
+            }
+            None => (self.given.name.at_end(), "(", ")"),
+        }
+    }
+}
+
+impl<'a> Body<'_, 'a> {
+    /// Finds out what each argument is for.
+    pub(super) fn sorted(&mut self, sig: Rc<ViewSig>, given: Given<'a>) -> Use<'a> {
+        let every = self.c.every_view();
+        let mut call = Use {
+            types: sig.sig.params.iter().map(|p| p.ty).collect(),
+            type_args: Vec::new(),
+            sig,
+            every,
+            given,
+            own: Vec::new(),
+            universal: Vec::new(),
+            handlers: Vec::new(),
+            templates: Vec::new(),
+            rules: Vec::new(),
+            is_wrong: false,
+        };
+        let mut names: Map<Symbol, Span> = Map::default();
+        let mut events: Map<Symbol, Span> = Map::default();
+        for (i, arg) in given.args.iter().enumerate() {
+            match &arg.kind {
+                ArgKind::Value { name, mode, value } => {
+                    let Some(name) = self.argument_name(&mut call, *name, value, i, arg.span)
+                    else {
+                        call.is_wrong = true;
+                        self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+                        continue;
+                    };
+                    let own = call.sig.prop(name.name);
+                    let is_universal = own.is_none();
+                    let Some(prop) = own.or_else(|| call.every.prop(name.name)) else {
+                        call.is_wrong = true;
+                        self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+                        if name.name != Symbol::EMPTY {
+                            self.unknown_property(&call.sig.clone(), name);
+                        }
+                        continue;
+                    };
+                    let of = if is_universal { &call.every } else { &call.sig };
+                    if arg.span.start == name.span.start && arg.span != value.span {
+                        self.c.index.refer(name.span, of.prop_defs[prop]);
+                    }
+                    if let Some(first) = names.insert(name.name, arg.span) {
+                        self.given_twice(name.name, arg.span, first);
+                        self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
+                        continue;
+                    }
+                    let value = Value {
+                        prop,
+                        name: name.name,
+                        mode: *mode,
+                        value,
+                    };
+                    if is_universal {
+                        call.universal.push(value);
+                    } else {
+                        call.own.push(value);
+                    }
+                }
+                ArgKind::On(handler) => {
+                    let name = handler.event;
+                    let own = call.sig.event(name.name).map(EventOf::Own);
+                    let event = own.or_else(|| call.every.event(name.name).map(EventOf::Every));
+                    let Some(event) = event else {
+                        call.is_wrong = true;
+                        self.unknown_event(&call, handler);
+                        continue;
+                    };
+                    self.c.index.refer(name.span, call.event(event).def);
+                    if let Some(first) = events.insert(name.name, name.span) {
+                        self.report(
+                            Diagnostic::error(
+                                "event.duplicate",
+                                name.span,
+                                format!("`{}` has a handler already", name.name),
+                            )
+                            .label(first, "the first one is here")
+                            .note("one handler can do both, one after the other"),
+                        );
+                        continue;
+                    }
+                    call.handlers.push(Handled {
+                        event,
+                        ast: handler,
+                    });
+                }
+                ArgKind::Use(template) => call.templates.push(template),
+                ArgKind::When(cond, styles) => call.rules.push((cond, styles)),
+            }
+        }
+        if let Some(children) = given.children
+            && let Some(first) = names.get(&Symbol::new("children"))
+        {
+            let brace = Span::new(
+                children.span.file,
+                children.span.start,
+                children.span.start + 1,
+            );
+            self.given_twice(Symbol::new("children"), brace, *first);
+        }
+        call
+    }
+
+    /// The name of an argument. The first one can do without, and then it is for the first property.
+    fn argument_name(
+        &mut self,
+        call: &mut Use<'a>,
+        name: Option<Ident>,
+        value: &'a ast::Expr,
+        place: usize,
+        span: Span,
+    ) -> Option<Ident> {
+        if name.is_some() {
+            return name;
+        }
+        let params = &call.sig.sig.params;
+        if place == 0
+            && let Some(first) = params.first()
+        {
+            return Some(Ident {
+                name: first.name,
+                span: value.span,
+            });
+        }
+        let of = call.sig.sig.name;
+        let has_named = call.given.args[..place]
+            .iter()
+            .any(|a| !matches!(a.kind, ArgKind::Value { name: None, .. }));
+        let mut diagnostic = if params.is_empty() {
+            Diagnostic::error(
+                "component.unknown_argument",
+                span,
+                format!("`{of}` has no properties of its own, so every argument needs a name"),
+            )
+        } else if has_named {
+            Diagnostic::error(
+                "call.order",
+                span,
+                "an argument without a name can only be the first one",
+            )
+        } else {
+            Diagnostic::error(
+                "component.unknown_argument",
+                span,
+                format!("only the first property of `{of}` can be given without its name"),
+            )
+        };
+        let given = |name: Symbol| {
+            call.given.args.iter().enumerate().any(|(i, a)| {
+                matches!(&a.kind, ArgKind::Value { name: n, .. }
+                    if n.map_or(i == 0 && params[0].name == name, |n| n.name == name))
+            })
+        };
+        let mut free = params.iter().filter(|p| !given(p.name));
+        let missing = free.clone().find(|p| !p.has_default);
+        if let Some(name) = missing.or_else(|| free.next()).map(|p| p.name)
+            && !matches!(value.kind, ast::ExprKind::Error)
+        {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                format!("name it `{name}`"),
+                span.at_start(),
+                format!("{name}: "),
+            );
+        }
+        self.report(diagnostic);
+        None
+    }
+
+    fn given_twice(&mut self, name: Symbol, at: Span, first: Span) {
+        let mut diagnostic = Diagnostic::error(
+            "component.duplicate_argument",
+            at,
+            format!("`{name}` is given twice"),
+        )
+        .label(first, "the first time here");
+        if name == "children" {
+            diagnostic = diagnostic.note("what stands in the braces is the argument `children`");
+        }
+        self.report(diagnostic);
+    }
+
+    /// Reports the name of an argument that nothing here takes.
+    pub(super) fn unknown_property(&mut self, sig: &ViewSig, name: Ident) {
+        let of = sig.sig.name;
+        let text = name.name.as_str();
+        let every = self.c.every_view();
+        let mut diagnostic = Diagnostic::error(
+            "component.unknown_argument",
+            name.span,
+            format!("`{of}` has no property `{text}`"),
+        );
+        let has = |name: &str| {
+            let name = Symbol::new(name);
+            sig.prop(name).is_some() || every.prop(name).is_some()
+        };
+        // An event with this name, or one that is written like a property elsewhere.
+        if sig.event(name.name).is_some() || every.event(name.name).is_some() {
+            self.report(diagnostic.note(format!(
+                "`{text}` is an event, which is handled with `on {text} => …`"
+            )));
+            return;
+        }
+        let own = sig.sig.params.iter().map(|p| p.name.as_str());
+        let known = every.sig.params.iter().map(|p| p.name.as_str());
+        // What is close to a property of the component itself is meant more likely than what the name says elsewhere.
+        let close = similar(text, own.clone());
+        if close.is_none()
+            && let Some(found) = foreign(text, Place::Argument)
+        {
+            if found.same && has(found.write) {
+                diagnostic = diagnostic.fix(
+                    FixStatus::Certain,
+                    format!("use `{}`", found.write),
+                    name.span,
+                    found.write,
+                );
+            } else if !found.write.is_empty() {
+                diagnostic = diagnostic.note(format!("here it is written as `{}`", found.write));
+            }
+            if !found.hint.is_empty() {
+                diagnostic = diagnostic.note(found.hint);
+            }
+            self.report(diagnostic);
+            return;
+        }
+        if let Some(better) = close.or_else(|| similar(text, own.clone().chain(known))) {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                format!("use `{better}`"),
+                name.span,
+                better,
+            );
+        } else {
+            let own: Vec<String> = own.map(|n| format!("`{n}`")).collect();
+            diagnostic = diagnostic.note(if own.is_empty() {
+                "it takes the arguments that every view has, such as `width`, `pad` and `label`"
+                    .to_string()
+            } else {
+                format!(
+                    "it has {}, and the arguments that every view takes, such as `width` and `pad`",
+                    own.join(", ")
+                )
+            });
+        }
+        self.report(diagnostic);
+    }
+
+    fn unknown_event(&mut self, call: &Use<'a>, handler: &'a ast::Handler) {
+        let name = handler.event;
+        if name.name == Symbol::EMPTY {
+            return;
+        }
+        let text = name.name.as_str();
+        let own = call.sig.events.iter().map(|e| e.sig.name.as_str());
+        let every = call.every.events.iter().map(|e| e.sig.name.as_str());
+        let mut diagnostic = Diagnostic::error(
+            "event.unknown",
+            name.span,
+            format!(
+                "neither `{}` nor views in general have an event `{text}`",
+                call.sig.sig.name
+            ),
+        );
+        let has = |name: &str| {
+            let name = Symbol::new(name);
+            call.sig.event(name).is_some() || call.every.event(name).is_some()
+        };
+        let close = similar(text, own.clone());
+        if close.is_none()
+            && let Some(found) = foreign(text, Place::Event)
+        {
+            if found.same && has(found.write) {
+                diagnostic = diagnostic.fix(
+                    FixStatus::Certain,
+                    format!("use `{}`", found.write),
+                    name.span,
+                    found.write,
+                );
+            } else if !found.write.is_empty() {
+                diagnostic = diagnostic.note(format!("here it is written as `{}`", found.write));
+            }
+            if !found.hint.is_empty() {
+                diagnostic = diagnostic.note(found.hint);
+            }
+        } else if let Some(better) = close.or_else(|| similar(text, own.clone().chain(every))) {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                format!("use `{better}`"),
+                name.span,
+                better,
+            );
+        } else if call.sig.events.is_empty() {
+            diagnostic = diagnostic.note(
+                "every view has `click`, `hover`, `key` and the other events of the pointer and the keyboard",
+            );
+        } else {
+            let own: Vec<String> = own.map(|n| format!("`{n}`")).collect();
+            diagnostic = diagnostic.note(format!(
+                "it has {}, and those of every view, such as `click` and `key`",
+                own.join(", ")
+            ));
+        }
+        self.report(diagnostic);
+    }
+
+    /// Reports a call of `View`, which only says what other views take.
+    pub(super) fn not_shown(&mut self, sig: &ViewSig, given: Given<'a>) {
+        debug_assert_eq!(sig.target, ViewTarget::Every);
+        self.report(
+            Diagnostic::error(
+                "name.not_a_value",
+                given.name,
+                "`View` is the type of all views, and can't be shown itself",
+            )
+            .fix(
+                FixStatus::Likely,
+                "put the views into a `Column`",
+                given.name,
+                "Column",
+            ),
+        );
+    }
+}

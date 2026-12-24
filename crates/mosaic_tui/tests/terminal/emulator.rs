@@ -218,6 +218,21 @@ impl Emulator {
                 other.cursor()
             ));
         }
+        self.same_cells(other)
+    }
+
+    /// Fills in the links that another one has.
+    #[cfg(unix)]
+    pub fn take_links(&mut self, other: &Self) {
+        for (cell, theirs) in self.page.cells.iter_mut().zip(&other.page.cells) {
+            if cell.pen.link.is_none() {
+                cell.pen.link.clone_from(&theirs.pen.link);
+            }
+        }
+    }
+
+    /// The same without looking at the cursors.
+    pub fn same_cells(&self, other: &Self) -> Option<String> {
         let pairs = self.page.cells.iter().zip(&other.page.cells);
         // The same picture can have another number.
         let is_same = |a: &Cell, b: &Cell| {
@@ -437,14 +452,15 @@ impl Emulator {
         &mut self.page.cells[y * self.width + x]
     }
 
-    /// Clears a cell, and the other half of a wide character that it was a part of.
+    /// Clears a cell. Terminals don't agree on what is left of a wide character whose other half it was, so that has to
+    /// be written again.
     fn clear_cell(&mut self, x: usize, y: usize, bg: Color) {
         if self.cell(x, y).text.is_empty() && x > 0 {
-            self.cell_mut(x - 1, y).text = " ".into();
+            self.cell_mut(x - 1, y).text = "?".into();
             self.cell_mut(x - 1, y).wide = false;
         }
         if self.cell(x, y).wide && x + 1 < self.width {
-            self.cell_mut(x + 1, y).text = " ".into();
+            self.cell_mut(x + 1, y).text = "?".into();
         }
         *self.cell_mut(x, y) = Cell::blank(bg);
     }
@@ -614,7 +630,11 @@ impl Emulator {
     }
 
     fn style(&mut self, body: &str) {
-        let numbers: Vec<u32> = body.split(';').map(|p| p.parse().unwrap_or(0)).collect();
+        // Our programs only send semicolons, but some terminals print both.
+        let numbers: Vec<u32> = body
+            .split([';', ':'])
+            .map(|p| p.parse().unwrap_or(0))
+            .collect();
         let mut rest = &numbers[..];
         while let [n, tail @ ..] = rest {
             rest = tail;

@@ -1,0 +1,5 @@
+// Chapter 7: `mutating` belongs to functions of a value type.
+
+mutating func alpha() -> int = 1
+
+// error function.modifier in line 3

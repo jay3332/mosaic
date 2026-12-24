@@ -455,8 +455,9 @@ impl Gen {
         let mut generics = Vec::new();
         if self.has.generics && self.chance(40) {
             for _ in 0..self.rng.below(2) + 1 {
-                let bound = match self.rng.below(5) {
+                let bound = match self.rng.below(6) {
                     0 => Some(Bound::Equatable),
+                    3 => Some(Bound::Hashable),
                     1 => Some(Bound::Comparable),
                     2 => Some(Bound::Describable),
                     _ => None,
@@ -470,6 +471,10 @@ impl Gen {
         }
         for _ in 0..self.rng.below(3) {
             let ty = match generics.first() {
+                Some((id, Some(Bound::Hashable))) if self.chance(50) => match self.rng.below(2) {
+                    0 => Type::Set(Rc::new(Type::Param(*id))),
+                    _ => Type::Map(Rc::new(Type::Param(*id)), Rc::new(INT)),
+                },
                 Some((id, _)) if self.chance(35) => Type::Param(*id).list(),
                 _ if self.has.lambdas && self.chance(15) => {
                     let (a, b) = (self.random_type(0), self.random_type(0));
@@ -651,7 +656,6 @@ impl Gen {
     }
 
     fn try_stmts(&self, app: usize, state: &State, stmts: &Block) -> Result<State, Exit> {
-        if std::env::var("TRACE").is_ok() { for s in stmts { eprintln!("TRACE {}", crate::print::statement(&self.p, s)); } }
         let mut eval = Eval::new(&self.p, 30_000);
         eval.start_app(app)?;
         for (part, id, value) in &state.services {

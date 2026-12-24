@@ -186,6 +186,12 @@ impl Scene {
         Some(chain.map(|ix| self.nodes.id(ix)).collect())
     }
 
+    /// Whether `hover` was raised for a view, or would have been if it had listened, and not its end. For tests.
+    #[cfg(test)]
+    pub(crate) fn has_pointer(&self, node: NodeId) -> bool {
+        self.input.hover.chain.contains(&node)
+    }
+
     /// The bits of `state` that input is responsible for, by what is known here. For tests.
     #[cfg(test)]
     pub(crate) fn expected_state(&self, ix: u32) -> u8 {

@@ -46,6 +46,7 @@ impl<'p> Printer<'p> {
     fn bound(&mut self, bound: Bound) {
         match bound {
             Bound::Equatable => self.put("Equatable"),
+            Bound::Hashable => self.put("Hashable"),
             Bound::Comparable => self.put("Comparable"),
             Bound::Describable => self.put("Describable"),
             Bound::Trait(of) => self.name(self.program.traits[of].name),

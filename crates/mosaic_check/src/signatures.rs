@@ -59,6 +59,8 @@ impl<'a> Checker<'a> {
         for id in ids!(self.services, ServiceId) {
             self.service(id);
         }
+        self.declare_tokens();
+        self.component_signatures();
         for id in ids!(self.globals, GlobalId) {
             let info = &self.globals[id];
             let (ast, module, owner) = (info.ast, info.module, info.owner);
@@ -651,6 +653,7 @@ impl<'a> Checker<'a> {
                     let full = format!("{}.{}", place.ast.name.name, ast.name.name);
                     let func = self.new_func(Symbol::new(&full), ast.name.span, info);
                     self.index.definitions[def].meaning = Meaning::Func(func);
+                    self.service_defs.insert(ast.name.span, def);
                     self.function(func, &scope, &[], None);
                     // What it does is up to each implementation.
                     self.program.funcs[func].body = FuncBody::None;
@@ -673,6 +676,7 @@ impl<'a> Checker<'a> {
                     };
                     self.index.definitions[def].meaning = Meaning::Type(ty);
                     self.service_cells.insert((id, decl.name.name), def);
+                    self.service_defs.insert(decl.name.span, def);
                     let cells = &mut self.program.services[id].cells;
                     cells.push((decl.name.name, ty));
                     (decl.name, ServiceMember::Cell(cells.len() as u32 - 1))

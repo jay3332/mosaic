@@ -29,7 +29,11 @@ pub(crate) struct Changes {
 
 impl Default for Changes {
     fn default() -> Self {
-        Self { stamp: Cell::new(1), epoch: Cell::new(0), epochs: Cell::new(0) }
+        Self {
+            stamp: Cell::new(1),
+            epoch: Cell::new(0),
+            epochs: Cell::new(0),
+        }
     }
 }
 
@@ -131,7 +135,9 @@ fn descend(block: &Rc<Scope>, readers: &Readers) {
 
 /// Flags what uses a service in which something changed.
 fn touch(instance: &Rc<Scope>) {
-    let (inst, Some(service)) = (instance.inst(), instance.plan.implements) else { return };
+    let (inst, Some(service)) = (instance.inst(), instance.plan.implements) else {
+        return;
+    };
     if inst.users.borrow().is_empty() {
         return;
     }
@@ -157,12 +163,15 @@ impl Runtime {
             Dep::Service(service) => {
                 let instance = scope.instance();
                 let services = instance.inst().services.borrow();
-                services.iter().any(|(s, at)| *s == service && self.service_since(at, seen))
+                services
+                    .iter()
+                    .any(|(s, at)| *s == service && self.service_since(at, seen))
             }
             Dep::Theme => self.theme_changed(scope) > seen,
             Dep::Size => {
                 let inst = scope.inst();
-                inst.size_changed.get() > seen || !inst.is_sized.get() && self.environment_changed(inst.window) > seen
+                inst.size_changed.get() > seen
+                    || !inst.is_sized.get() && self.environment_changed(inst.window) > seen
             }
         }
     }
@@ -171,8 +180,16 @@ impl Runtime {
     fn service_since(&self, instance: &Rc<Scope>, seen: u64) -> bool {
         let inst = instance.inst();
         instance.cells.iter().any(|slot| slot.changed.get() > seen)
-            || inst.services.borrow().iter().any(|(_, used)| self.service_since(used, seen))
-            || inst.contexts.borrow().iter().any(|(_, cell)| cell.changed.get() > seen)
+            || inst
+                .services
+                .borrow()
+                .iter()
+                .any(|(_, used)| self.service_since(used, seen))
+            || inst
+                .contexts
+                .borrow()
+                .iter()
+                .any(|(_, cell)| cell.changed.get() > seen)
             || self.environment_changed(inst.window) > seen
             || self.theme_changed(instance) > seen
     }
@@ -184,18 +201,25 @@ impl Runtime {
             CellKind::Service(service, index) => {
                 let instance = scope.instance();
                 let services = instance.inst().services.borrow();
-                let Some((_, at)) = services.iter().find(|(s, _)| s == service) else { return true };
-                let Some(implements) = &self.program.comps[at.plan.comp].implements else { return true };
+                let Some((_, at)) = services.iter().find(|(s, _)| s == service) else {
+                    return true;
+                };
+                let Some(implements) = &self.program.comps[at.plan.comp].implements else {
+                    return true;
+                };
                 self.cell_since(at, implements.cells[*index as usize], seen)
             }
             CellKind::Context(context) => {
                 let instance = scope.instance();
                 let contexts = instance.inst().contexts.borrow();
-                contexts.iter().any(|(c, cell)| c == context && cell.changed.get() > seen)
+                contexts
+                    .iter()
+                    .any(|(c, cell)| c == context && cell.changed.get() > seen)
             }
             CellKind::Environment(name) => {
                 self.environment_changed(scope.inst().window) > seen
-                    || Environment::named(*name) == Some(Environment::Dark) && self.theme_changed(scope) > seen
+                    || Environment::named(*name) == Some(Environment::Dark)
+                        && self.theme_changed(scope) > seen
             }
             CellKind::SelfWidth | CellKind::SelfHeight => self.since(scope, Dep::Size, seen),
             _ => {
@@ -204,7 +228,11 @@ impl Runtime {
                 let slot = &home.cells[place.index as usize];
                 let ran = slot.seen.get();
                 // Nobody can have read one whose code never ran.
-                if ran != 0 && ran != GIVEN && slot.checked.get() != self.now.now() && let Some(lazy) = &plan.lazy[cell] {
+                if ran != 0
+                    && ran != GIVEN
+                    && slot.checked.get() != self.now.now()
+                    && let Some(lazy) = &plan.lazy[cell]
+                {
                     if self.any_since(home, &lazy.piece.deps, ran) {
                         return true;
                     }
@@ -217,7 +245,12 @@ impl Runtime {
     }
 
     /// Whether anything of this has changed since a stamp. Runs the code of computed values to find out whether they are others now.
-    pub(crate) fn has_changed(&mut self, scope: &Rc<Scope>, deps: &[Dep], seen: u64) -> Result<bool, Trap> {
+    pub(crate) fn has_changed(
+        &mut self,
+        scope: &Rc<Scope>,
+        deps: &[Dep],
+        seen: u64,
+    ) -> Result<bool, Trap> {
         for dep in deps {
             if let Dep::Lazy(cell) = dep {
                 self.refresh(scope, *cell)?;
@@ -231,7 +264,9 @@ impl Runtime {
 
     /// Whether a piece of code in a block has to run now. If so, it is expected to run.
     pub(crate) fn is_due(&mut self, scope: &Rc<Scope>, at: u16) -> Result<bool, Trap> {
-        let Some(ran) = scope.ran.get(at as usize) else { return Ok(false) };
+        let Some(ran) = scope.ran.get(at as usize) else {
+            return Ok(false);
+        };
         match ran.due.replace(Due::No) {
             Due::No => Ok(false),
             Due::Yes => Ok(true),
