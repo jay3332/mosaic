@@ -5,7 +5,7 @@
 
 mod support;
 
-use std::path::Path;
+use std::path::PathBuf;
 use std::process::Command;
 use std::ptr::null_mut;
 use std::time::Duration;
@@ -169,11 +169,10 @@ impl Desktop {
                     !hidden && image.at(x, y) != color(x, y, image.width, image.height)
                 });
             let Some((x, y)) = wrong else { return };
-            assert!(
-                std::time::Instant::now() < end,
-                "{:?} at {x}, {y}",
-                image.at(x, y)
-            );
+            if std::time::Instant::now() >= end {
+                image.keep("wrong");
+                panic!("{:?} at {x}, {y}", image.at(x, y));
+            }
             std::thread::sleep(Duration::from_millis(50));
         }
     }
@@ -644,8 +643,10 @@ fn files_are_chosen_in_dialogs() {
     let _alone = alone();
     let mut d = Desktop::start(&[]);
     let folder = Folder::new("dialog");
-    let file = folder.join("übung.png");
-    std::fs::write(&file, "").unwrap();
+    let files = ["zwei.png", "übung.png"].map(|name| folder.join(name));
+    for file in &files {
+        std::fs::write(file, "").unwrap();
+    }
     let dialog = |d: &Desktop| {
         let find = || {
             windows(d.probe.child.id())
@@ -657,16 +658,30 @@ fn files_are_chosen_in_dialogs() {
         unsafe { SetForegroundWindow(find().unwrap()) };
         std::thread::sleep(Duration::from_millis(500));
     };
-    d.probe.forget();
-    with(VK_CONTROL, VK_O);
-    dialog(&d);
-    with(VK_CONTROL, VK_A);
-    type_text(file.to_str().unwrap());
-    press(VK_RETURN);
-    let line = d.probe.wait_for(&["notice Dialog"]);
-    let same = |line: &str| line.contains(&format!("[{:?}]", Path::new(&file)));
-    assert!(same(&line), "{line}");
-    d.front();
+    // The files that the probe says were chosen. Dialogs answer with long names, and the folder for temporary files often has a short one.
+    let chosen = |line: &str| -> Vec<PathBuf> {
+        let list = line.split_once(", [").unwrap().1;
+        let names = list.split('"').skip(1).step_by(2);
+        names
+            .map(|n| std::fs::canonicalize(n.replace("\\\\", "\\")).unwrap())
+            .collect()
+    };
+    let there = files.each_ref().map(|f| std::fs::canonicalize(f).unwrap());
+    // The second time it starts in the same folder.
+    let both = "\"zwei.png\" \"übung.png\"".to_owned();
+    for (typed, count) in [(files[0].display().to_string(), 1), (both, 2)] {
+        d.probe.forget();
+        with(VK_CONTROL, VK_O);
+        dialog(&d);
+        with(VK_CONTROL, VK_A);
+        type_text(&typed);
+        press(VK_RETURN);
+        let line = d.probe.wait_for(&["notice Dialog"]);
+        let mut chosen = chosen(&line);
+        chosen.sort_by_key(|file| there.iter().position(|t| t == file));
+        assert_eq!(chosen, there[..count], "{line}");
+        d.front();
+    }
     with(VK_CONTROL, VK_S);
     dialog(&d);
     press(VK_ESCAPE);

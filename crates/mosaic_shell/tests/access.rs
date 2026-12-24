@@ -81,7 +81,7 @@ fn screen_readers_see_and_act() {
         &format!("toolkit Mosaic pid {pid}"),
         "application 'Probe' None",
         "  frame 'Probe' (0, 0, 480, 320) active",
-        "    push button 'Press me' (10, 10, 100, 30) enabled focusable focused",
+        "    button 'Press me' (10, 10, 100, 30) enabled focusable focused",
         "    check box 'Check me' (10, 50, 100, 30) checkable enabled",
         "    entry 'Text' (10, 90, 300, 20) editable",
         "point Check me",
@@ -99,6 +99,8 @@ fn screen_readers_see_and_act() {
         "event object:text-caret-moved 17 0 Text",
         "event object:state-changed:focused 1 0 Text",
     ];
+    // The name of this role is libatspi's own, and since version 2.54 it is shorter.
+    let said = said.replace("push button", "button");
     let mut lines = said.lines();
     for wanted in wanted {
         let found = lines.any(|l| l.starts_with(wanted));

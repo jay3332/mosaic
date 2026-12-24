@@ -273,7 +273,11 @@ fn fractional_scales_are_sharp() {
 #[test]
 fn two_windows_and_animation() {
     let _alone = alone();
-    let Some(sway) = Desktop::sway("two", "") else {
+    // Beside each other: newer versions of sway don't ask for pictures of a window that another one covers.
+    let Some(sway) = Desktop::sway(
+        "two",
+        "for_window [title=\"Probe 2\"] move position 520 330",
+    ) else {
         return;
     };
     let mut probe = sway.probe(&[

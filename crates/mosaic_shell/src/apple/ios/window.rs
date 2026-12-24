@@ -287,7 +287,11 @@ impl Window {
     /// Reads size, scale and what is covered. True if something changed.
     fn update_metrics(&self) -> bool {
         let content = self.view.bounds().size;
-        let scale = self.view.contentScaleFactor();
+        // The view's own factor is 1 on every screen, because it doesn't draw itself. Programs that draw with a GPU ask for it.
+        let scale = self.ui.borrow().screen().scale();
+        if self.view.contentScaleFactor() != scale {
+            self.view.setContentScaleFactor(scale);
+        }
         let safe = self.view.safeAreaInsets();
         let new = Metrics {
             size: Size::new(content.width as f32, content.height as f32),

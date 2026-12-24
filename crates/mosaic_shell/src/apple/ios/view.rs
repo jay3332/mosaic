@@ -64,6 +64,8 @@ declare_class!(
             // SAFETY: the method that is replaced.
             let () = unsafe { msg_send![super(self), traitCollectionDidChange: old] };
             super::update_appearance();
+            // It may be on another screen now.
+            self.with(Window::on_resize);
         }
 
         // So that it gets the keys while no text field has the focus.

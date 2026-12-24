@@ -171,9 +171,13 @@ declare_class!(
                 (Some(window), Some(scene)) => window.move_to(&scene),
                 _ => state.start(),
             }
-            // SAFETY: a plain query.
-            let urls = unsafe { options.URLContexts() };
-            open_contexts(&urls);
+            // It is said to be always there, but without addresses it isn't.
+            // SAFETY: a plain query with this type.
+            let urls: Option<Retained<NSSet<UIOpenURLContext>>> =
+                unsafe { msg_send_id![options, URLContexts] };
+            if let Some(urls) = urls {
+                open_contexts(&urls);
+            }
         }
 
         #[method(sceneDidDisconnect:)]

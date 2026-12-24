@@ -13,6 +13,7 @@ pub mod x11;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -263,8 +264,15 @@ pub struct Place(pub usize, pub usize, pub usize, pub usize);
 #[track_caller]
 pub fn shows_probe(screenshot: impl Fn() -> Image, place: Place, pointer: Option<(usize, usize)>) {
     let end = Instant::now() + PATIENCE;
-    while let Some(difference) = screenshot().difference(place, pointer) {
-        assert!(Instant::now() < end, "{difference}");
+    loop {
+        let image = screenshot();
+        let Some(difference) = image.difference(place, pointer) else {
+            return;
+        };
+        if Instant::now() >= end {
+            image.keep("wrong");
+            panic!("{difference}");
+        }
         std::thread::sleep(Duration::from_millis(50));
     }
 }
@@ -277,6 +285,22 @@ pub struct Image {
 }
 
 impl Image {
+    /// Writes a PPM to the folder that `MOSAIC_SCREEN` names, for people to look at. Does nothing without it.
+    pub fn keep(&self, name: &str) {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let Some(folder) = std::env::var_os("MOSAIC_SCREEN") else {
+            return;
+        };
+        let test = std::thread::current();
+        let test = test.name().unwrap_or("test").replace("::", "-");
+        let count = COUNT.fetch_add(1, Ordering::Relaxed);
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = Path::new(&folder).join(format!("{test}-{count}-{name}.ppm"));
+        let mut data = format!("P6 {} {} 255\n", self.width, self.height).into_bytes();
+        data.extend(self.rgb.as_flattened());
+        std::fs::write(path, data).unwrap();
+    }
+
     /// Reads a binary PPM.
     pub fn read(path: &Path) -> Self {
         let bytes = std::fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
