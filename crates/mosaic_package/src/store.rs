@@ -607,6 +607,9 @@ fn stamp(folder: &Path) -> io::Result<u64> {
     fn collect(folder: &Path, prefix: u64, sum: &mut u64) -> io::Result<()> {
         for entry in fs::read_dir(folder)? {
             let entry = entry?;
+            if is_hidden(&entry) {
+                continue;
+            }
             let about = entry.metadata()?;
             let name = mix(prefix, entry.file_name().as_encoded_bytes());
             if about.is_dir() {
@@ -636,6 +639,11 @@ fn stamp(folder: &Path) -> io::Result<u64> {
     Ok(sum)
 }
 
+/// A version has no such files, and nobody reads them. Programs that show folders write some, such as `.DS_Store`.
+fn is_hidden(entry: &fs::DirEntry) -> bool {
+    entry.file_name().as_encoded_bytes().starts_with(b".")
+}
+
 /// Adds bytes to a hash that is fast and good enough to notice changes that nobody hides.
 fn mix(mut hash: u64, bytes: &[u8]) -> u64 {
     for chunk in bytes.chunks(8) {
@@ -653,6 +661,9 @@ pub(crate) fn hash_files(folder: &Path) -> io::Result<String> {
     fn collect(folder: &Path, prefix: &str, found: &mut Vec<(String, PathBuf)>) -> io::Result<()> {
         for entry in fs::read_dir(folder)? {
             let entry = entry?;
+            if is_hidden(&entry) {
+                continue;
+            }
             let path = format!("{prefix}{}", entry.file_name().to_string_lossy());
             if entry.file_type()?.is_dir() {
                 collect(&entry.path(), &format!("{path}/"), found)?;

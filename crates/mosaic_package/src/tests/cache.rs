@@ -182,3 +182,17 @@ fn a_change_with_the_old_time() {
     let found = folder.look_offline();
     assert_eq!(found, Err(Problem::Offline));
 }
+
+/// On a Mac, looking at a folder is enough for a `.DS_Store`. A version never has hidden files, and nobody reads them.
+#[test]
+fn hidden_files_of_other_programs() {
+    let (folder, files) = Folder::with_charts("hidden");
+    fs::write(files.folder.join(".DS_Store"), "x").unwrap();
+    fs::create_dir(files.folder.join("b/.thumbnails")).unwrap();
+    fs::write(files.folder.join("b/.thumbnails/x"), "x").unwrap();
+    assert_eq!(folder.look_offline(), Ok(files.clone()));
+    // Also when it isn't clear at once that nothing else is different.
+    let file = fs::File::open(files.folder.join("a.txt")).unwrap();
+    let _ = file.set_modified(SystemTime::now());
+    assert_eq!(folder.look_offline(), Ok(files));
+}
