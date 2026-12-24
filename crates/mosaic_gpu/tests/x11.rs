@@ -143,7 +143,7 @@ impl Desktop {
         };
         let stride = rows.len() / height as usize;
         let pixels = rows.chunks_exact(stride).flat_map(|row| {
-            let row = row.chunks_exact(4).take(width as usize);
+            let row = row.as_chunks::<4>().0.iter().take(width as usize);
             row.map(|p| u32::from_le_bytes([p[2], p[1], p[0], 255]))
         });
         Pixmap::from_pixels(width, height, pixels.collect()).unwrap()

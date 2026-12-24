@@ -212,8 +212,8 @@ fn decode(bytes: &[u8], name: &str) -> Option<Pixmap> {
     let pixels = mosaic_image::decode(bytes, mosaic_image::Options::default())
         .inspect_err(|why| crate::stop::warn("image.broken", &format!("{name}: {why}")))
         .ok()?;
-    let colors = pixels.data.chunks_exact(4);
-    let colors = colors.map(|c| u32::from_le_bytes([c[0], c[1], c[2], c[3]]));
+    let colors = pixels.data.as_chunks::<4>().0.iter();
+    let colors = colors.map(|c| u32::from_le_bytes(*c));
     Pixmap::from_pixels(pixels.width, pixels.height, colors.collect())
 }
 

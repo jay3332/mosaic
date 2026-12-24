@@ -70,6 +70,8 @@ impl EffectKind {
 pub(crate) struct PendingUnused {
     pub calls: Vec<FuncId>,
     pub diagnostic: Diagnostic,
+    /// What to say if one of them does something.
+    pub otherwise: Option<Diagnostic>,
 }
 
 /// A function used as a value of a type that promises that it has no effects.
@@ -130,6 +132,8 @@ impl<'a> Checker<'a> {
             });
             if !does_something {
                 self.report(pending.diagnostic);
+            } else if let Some(diagnostic) = pending.otherwise {
+                self.report(diagnostic);
             }
         }
         self.does = does;

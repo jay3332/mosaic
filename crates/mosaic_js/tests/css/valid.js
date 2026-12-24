@@ -42,7 +42,7 @@ function check(text) {
       counts.decls++;
       if (name.startsWith('--')) names.add(name);
       // A view can have a class of the layout style sheet of which it has something else for each value.
-      for (const [, used] of inside === 'layer' ? [] : value.matchAll(/var\((--[\w-]+)\)/g)) uses.add(used);
+      for (const [, used] of inside === 'layer' ? [] : value.matchAll(/var\((--(?!no\))[\w-]+)\)/g)) uses.add(used);
       if (name === 'animation' && value !== 'none') value.replace(/\([^)]*\)/g, '').split(',').forEach(one => uses.add('@keyframes ' + one.trim().split(' ').at(-1)));
       if (name === 'container') value.split('/')[0].trim().split(' ').forEach(one => names.add('@container ' + one));
       if (!name.startsWith('--') && !foreign.test(name) && !CSS.supports(name, value) || !value) wrong.push(`${head} { ${decl} }`);

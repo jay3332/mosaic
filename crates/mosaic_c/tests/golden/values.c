@@ -38,11 +38,6 @@ typedef struct List_contains_lambda_string_data {
   struct Fn_string_bool_data fn;
   mos_str item;
 } List_contains_lambda_string_data;
-static void List_contains_lambda_string_drop(void *fn) {
-  List_contains_lambda_string_data *c = (List_contains_lambda_string_data *)fn;
-  mos_str_drop(c->item);
-}
-MOS_LOCAL const mos_fn_kind List_contains_lambda_string_kind = {sizeof(List_contains_lambda_string_data), List_contains_lambda_string_drop, NULL};
 
 static bool List_contains_lambda_string(const struct Fn_string_bool_data *fn, mos_str x) {
   const List_contains_lambda_string_data *c = (const List_contains_lambda_string_data *)fn;

@@ -12,6 +12,10 @@ window.paint(width, height, &changed, &mut |p| scene.paint(p))?;  // Err(Lost): 
 
 Programs with `mosaic_shell` use its feature `gpu`: `mosaic_shell::gpu::Graphics` does this and goes back to pixels when it doesn't work.
 
+Loading a driver and compiling the shaders can take half a second. `Prepared::new` does both on any thread, and `Gpu::prepared` uses the result, so that
+`mosaic_shell` can open windows with pixels at once and change them when it is done. With Metal the result is the graphics processor itself; with OpenGL it is
+the compiled programs, if the driver gives them away.
+
 ## How it paints
 
 - A `Canvas` only writes down what to paint. Nearly everything is an instance of one rectangle, 48 bytes each, for one shader that computes rounded

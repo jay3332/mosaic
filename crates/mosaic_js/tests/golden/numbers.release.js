@@ -1,7 +1,7 @@
 const main_gcd = (a, b) => {
   let x = a, y = b;
   while (y !== 0) {
-    const rest = rem(x, y);
+    const rest = x % y | 0;
     x = y, y = rest;
   }
   return x;

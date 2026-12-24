@@ -3,11 +3,12 @@
 use read_fonts::{
     FontData, FontRead,
     tables::{
-        cmap::Cmap,
+        cmap::{Cmap, CmapSubtable},
         fvar::Fvar,
         head::{Head, MacStyle},
         name::Name,
         os2::{Os2, SelectionFlags},
+        post::Post,
     },
     types::Tag,
 };
@@ -32,6 +33,19 @@ pub(crate) struct FaceInfo {
     pub optical: (u16, u16),
     /// Has glyphs with their own colors.
     pub color: bool,
+    /// The name that says which one of its family it is. Empty if there is none.
+    pub postscript: Box<str>,
+}
+
+impl FaceInfo {
+    /// PingFang has fonts for small (false) and for large text (true) that share the name of the family.
+    pub fn display(&self) -> Option<bool> {
+        if self.postscript.contains("UIDisplay") {
+            Some(true)
+        } else {
+            self.postscript.contains("UIText").then_some(false)
+        }
+    }
 }
 
 /// Bytes that tables can be taken from: a buffer, or a file of which only the needed parts are read.
@@ -97,15 +111,32 @@ impl Directory {
         self.0.as_chunks::<16>().0.iter().any(|r| &r[..4] == tag)
     }
 
+    fn find(&self, tag: &[u8; 4]) -> Option<(u64, u32)> {
+        let record = self.0.as_chunks::<16>().0.iter().find(|r| &r[..4] == tag)?;
+        Some((u64::from(u32_at(record, 8)), u32_at(record, 12)))
+    }
+
     /// Reads a table, unless it is missing or larger than makes sense.
     fn table(&self, file: &mut impl Bytes, tag: &[u8; 4], limit: u32) -> Option<Vec<u8>> {
-        let record = self.0.as_chunks::<16>().0.iter().find(|r| &r[..4] == tag)?;
-        let (offset, len) = (u32_at(record, 8), u32_at(record, 12));
+        let (offset, len) = self.find(tag)?;
         if len > limit {
             return None;
         }
-        file.part(u64::from(offset), len as usize).ok()
+        file.part(offset, len as usize).ok()
     }
+
+    /// Reads the first bytes of a table.
+    fn start(&self, file: &mut impl Bytes, tag: &[u8; 4], len: u32) -> Option<Vec<u8>> {
+        let (offset, all) = self.find(tag)?;
+        file.part(offset, all.min(len) as usize).ok()
+    }
+}
+
+/// Where the table is that has the shapes of the glyphs of a font, if they are only in the format of Apple's.
+pub(crate) fn hvgl(mut file: &[u8], index: u32) -> Option<std::ops::Range<usize>> {
+    let offset = *offsets(&mut file).ok()?.get(index as usize)?;
+    let (start, len) = Directory::read(&mut file, offset).ok()?.find(b"hvgl")?;
+    Some(start as usize..start as usize + len as usize)
 }
 
 /// Reads the description of every font in a file.
@@ -135,6 +166,7 @@ fn face(file: &mut impl Bytes, directory: &Directory, index: u32) -> Option<Face
         color: [b"COLR", b"CBDT", b"sbix"]
             .into_iter()
             .any(|t| directory.has(t)),
+        postscript: postscript(&name),
     };
     if info.families.is_empty() {
         return None;
@@ -149,9 +181,12 @@ fn face(file: &mut impl Bytes, directory: &Directory, index: u32) -> Option<Face
             w => w.min(1000),
         };
         info.weight = (weight, weight);
-        info.italic = os2
-            .fs_selection()
-            .intersects(SelectionFlags::ITALIC | SelectionFlags::OBLIQUE);
+        let style = os2.fs_selection();
+        info.italic = style.intersects(SelectionFlags::ITALIC | SelectionFlags::OBLIQUE);
+        // The bold one of a pair doesn't always have another weight.
+        if style.contains(SelectionFlags::BOLD) && weight < 600 {
+            info.weight = (700, 700);
+        }
         info.width = match os2.us_width_class() {
             1 => 50,
             2 => 62,
@@ -171,6 +206,12 @@ fn face(file: &mut impl Bytes, directory: &Directory, index: u32) -> Option<Face
         }
         info.italic = head.mac_style().contains(MacStyle::ITALIC);
     }
+    // San Francisco Mono and others have an italic that calls itself regular. Only the angle or the name tells. The rest
+    // of the table can be long, and isn't needed.
+    info.italic |= directory.start(file, b"post", 32).is_some_and(|post| {
+        Post::read(FontData::new(&post)).is_ok_and(|p| p.italic_angle().to_f64() != 0.0)
+    });
+    info.italic |= info.postscript.ends_with("Italic");
     if let Some(fvar) = directory.table(file, b"fvar", 1 << 16)
         && let Ok(fvar) = Fvar::read(FontData::new(&fvar))
         && let Ok(axes) = fvar.axes()
@@ -234,67 +275,61 @@ fn families(table: &[u8]) -> Vec<Box<str>> {
     out
 }
 
-/// The characters a font has, as one bit per 256. Tells quickly that a font can't show a character.
-#[derive(Clone, Debug)]
-pub(crate) struct Pages(Box<[u64]>);
+fn postscript(table: &[u8]) -> Box<str> {
+    let read = || {
+        let name = Name::read(FontData::new(table)).ok()?;
+        let record = (name.name_record().iter()).find(|r| r.name_id().to_u16() == 6)?;
+        let text = record.string(name.string_data()).ok()?;
+        Some(text.chars().collect::<String>().into())
+    };
+    read().unwrap_or_default()
+}
 
-impl Pages {
-    fn new() -> Self {
-        Self(vec![0; 0x1100 / 64].into())
-    }
-    fn add(&mut self, first: u32, last: u32) {
-        for page in first >> 8..=(last >> 8).min(0x10FF) {
-            self.0[(page / 64) as usize] |= 1 << (page % 64);
-        }
-    }
-    /// False when no character near this one is in the font.
-    pub fn may_have(&self, c: char) -> bool {
-        let page = c as u32 >> 8;
-        self.0[(page / 64) as usize] & 1 << (page % 64) != 0
+/// The characters a font has, as ranges in ascending order.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Coverage(Box<[(u32, u32)]>);
+
+impl Coverage {
+    pub fn has(&self, c: char) -> bool {
+        let c = c as u32;
+        let next = self.0.partition_point(|(first, _)| *first <= c);
+        next > 0 && c <= self.0[next - 1].1
     }
 }
 
 /// Reads which characters the font at `index` has.
-pub(crate) fn pages(file: &mut impl Bytes, index: u32) -> Option<Pages> {
+pub(crate) fn coverage(file: &mut impl Bytes, index: u32) -> Option<Coverage> {
     let table = cmap(file, index)?;
     let cmap = Cmap::read(FontData::new(&table)).ok()?;
-    let mut pages = Pages::new();
-    for record in cmap.encoding_records() {
-        let Ok(subtable) = record.subtable(cmap.offset_data()) else {
-            continue;
-        };
-        use read_fonts::tables::cmap::CmapSubtable;
-        match subtable {
-            CmapSubtable::Format4(t) => {
-                for (start, end) in t.start_code().iter().zip(t.end_code()) {
-                    if start.get() <= end.get() && start.get() != 0xFFFF {
-                        pages.add(u32::from(start.get()), u32::from(end.get()));
-                    }
+    let mut ranges: Vec<(u32, u32)> = Vec::new();
+    let mut add = |first: u32, last: u32| match ranges.last_mut() {
+        Some(before) if before.1 + 1 == first => before.1 = last,
+        // Only damaged fonts have them in another order.
+        Some(before) if before.1 >= first => {}
+        _ => ranges.push((first, last)),
+    };
+    match cmap.best_subtable()?.2 {
+        CmapSubtable::Format12(t) => {
+            for group in t.groups() {
+                let (first, last) = (group.start_char_code(), group.end_char_code());
+                // The first glyph is the one for characters that are missing.
+                let first = first.saturating_add(u32::from(group.start_glyph_id() == 0));
+                if first <= last && last <= 0x10_FFFF {
+                    add(first, last);
                 }
             }
-            CmapSubtable::Format12(t) => {
-                for group in t.groups() {
-                    let (start, end) = (group.start_char_code(), group.end_char_code());
-                    if start <= end && start <= 0x10FFFF {
-                        pages.add(start, end);
-                    }
+        }
+        // It has the same glyph for many characters: a picture that says that the font for it is missing.
+        CmapSubtable::Format13(_) => {}
+        t => {
+            for (c, glyph) in t.iter() {
+                if glyph.to_u32() != 0 {
+                    add(c, c);
                 }
             }
-            _ => {}
         }
     }
-    Some(pages)
-}
-
-/// True when the font at `index` has a glyph for the character.
-pub(crate) fn covers(file: &mut impl Bytes, index: u32, c: char) -> bool {
-    let Some(table) = cmap(file, index) else {
-        return false;
-    };
-    Cmap::read(FontData::new(&table))
-        .ok()
-        .and_then(|cmap| cmap.map_codepoint(c))
-        .is_some_and(|g| g.to_u32() != 0)
+    Some(Coverage(ranges.into()))
 }
 
 fn cmap(file: &mut impl Bytes, index: u32) -> Option<Vec<u8>> {
@@ -325,11 +360,14 @@ mod tests {
 
     #[test]
     fn coverage() {
-        let pages = pages(&mut { assets::INTER }, 0).unwrap();
-        assert!(pages.may_have('a') && pages.may_have('Ж') && !pages.may_have('漢'));
-        assert!(covers(&mut { assets::INTER }, 0, 'Ω'));
-        assert!(!covers(&mut { assets::INTER }, 0, '漢'));
-        assert!(!covers(&mut { assets::INTER }, 1, 'a'));
+        assert_eq!(super::coverage(&mut { assets::INTER }, 1), None);
+        let font = read_fonts::model::Font::new(assets::INTER, 0).unwrap();
+        let coverage = super::coverage(&mut { assets::INTER }, 0).unwrap();
+        for c in '\0'..=char::MAX {
+            let glyph = font.charmap().map_unicode(c);
+            let has = glyph.is_some_and(|g| g.to_u32() != 0);
+            assert_eq!(coverage.has(c), has, "{c:?}");
+        }
     }
 
     #[test]
@@ -352,8 +390,7 @@ mod tests {
             data.truncate(random.below(data.len()));
             if let Ok(found) = faces(&mut &data[..]) {
                 for face in found {
-                    pages(&mut &data[..], face.index);
-                    covers(&mut &data[..], face.index, 'a');
+                    super::coverage(&mut &data[..], face.index);
                 }
             }
         }

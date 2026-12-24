@@ -148,7 +148,7 @@ func area(width: int, height: int) -> int = width * height
     error(
         "function.missing_return",
         "The function can end without a value",
-        "The function has a result, but its end can be reached without a `return`. A block gives a value only by `return`, unlike the branches of an `if` that is used as a value.",
+        "The function has a result, but its end can be reached without a `return`. A block gives a value only by `return`, unlike the branches of an `if` that is used as a value. The handler of a `key` needs one too, because it says whether it has used the key.",
         r#"
 func area(width: int, height: int) -> int {
   width * height
@@ -283,6 +283,61 @@ func f(n: int) -> int {
 func f(n: int) -> int {
   print("done")
   return n
+}
+"#,
+    ),
+    warning(
+        "statement.lost_change",
+        "The change is lost",
+        "A variable is changed here, and nothing reads it after that, so the program does the same without this line. Mostly the variable is a copy of something that should have changed: values are copied when they are assigned. Change the original, or store the new value there.",
+        r#"
+struct Todo { text: string, done: bool }
+
+component Todos {
+  state todos = [Todo("Pack", false)]
+  func finish() {
+    for i in 0..<todos.count {
+      var todo = todos[i]
+      todo.done = true
+    }
+  }
+  Button(on click => finish()) { "Finish ${todos.count}" }
+}
+"#,
+        r#"
+struct Todo { text: string, done: bool }
+
+component Todos {
+  state todos = [Todo("Pack", false)]
+  func finish() {
+    for i in 0..<todos.count { todos[i].done = true }
+  }
+  Button(on click => finish()) { "Finish ${todos.count}" }
+}
+"#,
+    ),
+    warning(
+        "statement.lost_error",
+        "An error is lost",
+        "What is called here can fail, and it says so in its result. Nothing looks at that, so the program goes on as if it had worked. Say what happens then: `if let .error(e) = … { … }` is enough. Pass the error on with `?`, or write `let _ = …` if it really doesn't matter.",
+        r#"
+component Save {
+  property text: string
+  consume files
+  Button(on click => await files.write("note.txt", text)) { "Save" }
+}
+"#,
+        r#"
+component Save {
+  property text: string
+  consume files
+  state problem = ""
+  Column {
+    Button(on click {
+      if await files.write("note.txt", text) is .error { problem = "This couldn't be saved." }
+    }) { "Save" }
+    Text(problem)
+  }
 }
 "#,
     ),

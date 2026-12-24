@@ -239,22 +239,21 @@ The same program has to show the same text everywhere. There were three ways: wh
 Not in rare corners: "4 December" on a Friday has a comma or not in British English, 1.234,5 is written `1234,5` in Italian since then, the time `5:05 PM` has another kind of space, and Arabic changed its digits. Systems have the ICU of the year in which they came out; Windows and Linux have one only sometimes.
 **Chromium answers in English for 43 languages**, among them Icelandic, Albanian, Armenian, Georgian, Basque, Galician, Welsh, Irish and Nepali. So a program in one of these can't use it at all.
 
-**Our own are small**, because a program has few languages, and the build knows which of them, and which functions it uses. Measured with everything of chapter 6 but sorting, from CLDR 49:
+**Our own are small**, because a program has few languages, and the build knows which of them, and which functions it uses. Measured with everything of chapter 6 but sorting and with two units, and with all regions of the language:
 
 | | Bytes | With brotli |
 | --- | ---: | ---: |
-| English | 3,100 | 900 |
-| German | 3,300 | 920 |
-| Russian | 8,400 | 1,340 |
-| Arabic, the largest | 10,900 | 1,180 |
-| Japanese, the smallest | 2,300 | 700 |
-| The one in the middle of 96 | 4,500 | |
-| All 96, as in the `mosaic` command | 434,000 | 59,000 |
+| English, 115 regions | 10,154 | 2,406 |
+| German | 2,258 | 875 |
+| Russian | 4,458 | 1,166 |
+| Arabic | 8,442 | 1,611 |
+| Japanese | 1,707 | 584 |
+| All 118, as in the `mosaic` command | 566,708 | 95,924 |
 
-Regions are kept as what differs from the language: 123 regions write English in 41 ways. So five languages with everything take about 25 kB in a native program and 1 kB each on the web. A program without any of it doesn't grow, because each part comes with the function that asks for it: only `money` brings prices.
+Regions are kept as what differs from the language: 115 regions write English in 79 ways, if all patterns are counted. Only plural, numbers, dates and times are 2,159 bytes in English and 614 in German. A program without any of it doesn't grow, because each part comes with the function that asks for it: only `money` brings prices. The functions for browsers are 10.3 kB with everything, 4.6 kB compressed, and 1.7 kB for numbers, dates and times.
 ICU's own data is 31 MB in Ubuntu, and 11 MB in Chromium after what was cut out.
 
-They are also faster to begin with: `new Intl.DateTimeFormat` takes 43 µs in Node, which is why everybody keeps them in a cache. Ours has nothing to make.
+They are also faster to begin with: `new Intl.DateTimeFormat` takes 43 µs in Node, which is why everybody keeps them in a cache, one for each language and style. Ours reads its table once, in 24 µs, or 6 µs in a native program.
 
 **And they stay the same.** A new CLDR comes with a new version of Mosaic, not with a new version of a browser. Tests and pictures don't change by themselves.
 
@@ -301,7 +300,7 @@ For sites, `languages = .paths` in `app` makes a page for each language, `/de/ab
 
 Each step is useful without the next.
 
-1. **`mosaic_locale`**: tables from CLDR, rules for plural, choosing a language, formatting. In Rust for the interpreter and native programs, and in JavaScript for the web, reading the same tables. Both are compared with each other and with ICU for all languages.
+1. **`mosaic_locale`**: tables from CLDR, rules for plural, choosing a language, formatting. In Rust for the interpreter and native programs, and in JavaScript for the web, reading the same tables. Both are compared with each other and with ICU for all languages. *Done.*
 2. **The library**: `Locale`, `text`, `money`, …, `ago`, `listed`, and the dates in `std/ui`. For this the checker passes `locale` to functions. With it, every program has right dates and numbers, translated or not.
 3. **Texts**: `Words` and `raw "…"` in the checker, the files, the messages of chapter 8, `mosaic languages`. A text with translations becomes a `match` over the language in the IR, with the holes evaluated before it. So all generators can do it from the first day, and `mono` and `opt` see ordinary code.
 4. **Files for each language on the web**, and tables of texts in native programs: a node `Message` in the IR instead of the `match`. Only then a program with twenty languages is small.

@@ -410,16 +410,29 @@ impl<'p> Explored<'p> {
 
     /// Looks for something in a turn that the model doesn't follow, while the solver knows when it happens.
     fn look_at_issues(&mut self, turn: usize) {
-        let issues = self.turns.all[turn].outside.clone();
-        for issue in issues {
-            if self.open.len() == MOST_REASONS {
-                return;
+        if self.open.len() == MOST_REASONS {
+            return;
+        }
+        let mut issues = Vec::new();
+        for issue in &self.turns.all[turn].outside {
+            let IssueKind::Outside(what) = &issue.kind else {
+                continue;
+            };
+            let why = Why::Outside(what.clone());
+            let is_known = |old: &Reason| old.span == issue.span && old.why == why;
+            if !is_false(&issue.when) && !self.open.iter().any(is_known) {
+                issues.push((issue.when.clone(), issue.span, why));
             }
-            let solver = &mut self.m().g.cx.solver;
-            if !solver.prove(&!&issue.when).is_unsat()
-                && let IssueKind::Outside(what) = issue.kind
-            {
-                self.leave_open(issue.span, Why::Outside(what));
+        }
+        // This is asked for every class, and the answer is nearly always that there are none.
+        let solver = &mut self.m().g.cx.solver;
+        let any = Formula::or(issues.iter().map(|(when, ..)| when.clone()));
+        if is_false(&any) || solver.prove(&!any).is_unsat() {
+            return;
+        }
+        for (when, span, why) in issues {
+            if !self.m().g.cx.solver.prove(&!when).is_unsat() {
+                self.leave_open(span, why);
             }
         }
     }

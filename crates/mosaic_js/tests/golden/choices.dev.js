@@ -18,10 +18,10 @@ const main_area = shape => {
 };
 
 const main_port = text => {
-  const r = string(last_string(split(text, ':')), 'empty');
+  const r = ok_or(last(split(text, ':')), 'empty');
   if (r._tag === 1) return r;
-  const last = r._0;
-  const r2 = string2(parseInt32(last), `\`${last}\` isn't a number`);
+  const last2 = r._0;
+  const r2 = ok_or2(parseInt32(last2), `\`${last2}\` isn't a number`);
   if (r2._tag === 1) return r2;
   const port = r2._0;
   if (port < 0 || port > 65535) return { _tag: 1, _0: port + ' is no port' };
@@ -34,12 +34,12 @@ const main_name = (first, last) => {
   return first;
 };
 
-const string = (self, error) => {
+const ok_or = (self, error) => {
   if (self !== undefined) return { _tag: 0, _0: self };
   else return { _tag: 1, _0: error };
 };
-const last_string = self => self[self.length - 1];
-const string2 = (self, error) => {
+const last = self => self[self.length - 1];
+const ok_or2 = (self, error) => {
   if (self !== undefined) return { _tag: 0, _0: self };
   else return { _tag: 1, _0: error };
 };

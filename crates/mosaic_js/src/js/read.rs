@@ -266,7 +266,8 @@ impl<'a> Parser<'a> {
         let then = self.assignment()?;
         self.expect(":")?;
         let or_else = self.assignment()?;
-        Ok(Expr::cond(test, then, or_else))
+        // Not `Expr::cond`: here a value can be `null`.
+        Ok(Expr::Cond(Box::new((test, then, or_else))))
     }
 
     fn binary(&mut self, least: u8) -> Result<Expr> {

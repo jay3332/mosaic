@@ -33,10 +33,12 @@ fn at(text: &str) -> Looked {
     looked.expect("nobody stops it")
 }
 
-/// The first of the choices that aren't from the library, as `name kind type`.
+/// The choices that aren't from the library, as `name kind type`. Without groups of tokens, which are from the library but
+/// come before the names of the module.
 fn own(looked: &Looked) -> Vec<String> {
     let all = looked.here.choices.iter();
-    let all = all.filter(|choice| choice.origin != Origin::Library);
+    let is_own = |c: &&Choice| c.origin != Origin::Library && c.kind != ChoiceKind::Group;
+    let all = all.filter(is_own);
     all.map(|choice| show(looked, choice)).collect()
 }
 
@@ -131,7 +133,7 @@ fn calls() {
     assert_eq!(names(&call.params[..call.own_params]), ["title"]);
     assert_eq!(names(&call.events[..call.own_events]), ["open"]);
     let every = names(&call.params[call.own_params..]);
-    assert!(every.contains(&"padding".to_owned()), "{every:?}");
+    assert!(every.contains(&"pad".to_owned()), "{every:?}");
 }
 
 #[test]
