@@ -8,10 +8,11 @@ use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::super::Body;
 use super::super::infer::Given;
+use super::block::is_path;
 use crate::comps::{EventSig, ViewSig, ViewTarget};
 use crate::decl::ParamSig;
 use crate::hash::Map;
-use crate::suggest::{Use as Place, foreign};
+use crate::suggest::{SHOWN, Use as Place, foreign};
 use crate::text::similar;
 
 /// A call of a component.
@@ -327,7 +328,9 @@ impl<'a> Body<'_, 'a> {
             } else if !found.write.is_empty() {
                 diagnostic = diagnostic.note(format!("here it is written as `{}`", found.write));
             }
-            if !found.hint.is_empty() {
+            if found.hint == SHOWN {
+                diagnostic = diagnostic.note(self.only_sometimes(sig, name, args));
+            } else if !found.hint.is_empty() {
                 diagnostic = diagnostic.note(found.hint);
             }
             self.report(diagnostic);
@@ -353,6 +356,31 @@ impl<'a> Body<'_, 'a> {
             });
         }
         self.report(diagnostic);
+    }
+
+    /// How to do what `Dialog(open: is_open)` means.
+    fn only_sometimes(&self, sig: &ViewSig, name: Ident, args: &[ast::Arg]) -> String {
+        let value = args.iter().find_map(|arg| match &arg.kind {
+            ArgKind::Value {
+                name: Some(n),
+                value,
+                ..
+            } if n.span == name.span => Some(value),
+            _ => None,
+        });
+        let state = value.filter(|value| is_path(value));
+        let state = state.map(|value| self.c.text(value.span));
+        let cond = value.map(|value| self.c.text(value.span));
+        let cond = cond.filter(|text| text.len() < 40 && !text.contains(['\n', '`']));
+        let of = sig.sig.name;
+        let closes = sig.event("close".into()).is_some();
+        let shown = state.or(cond).unwrap_or("is_open");
+        let rest = match closes {
+            true if state.is_some() => format!("{of}(…, on close => {shown} = false)"),
+            true => format!("{of}(…, on close => …)"),
+            false => format!("{of}(…)"),
+        };
+        format!("show a view only sometimes with `if`: `if {shown} {{ {rest} }}`")
     }
 
     fn unknown_event(&mut self, call: &Use<'a>, handler: &'a ast::Handler) {

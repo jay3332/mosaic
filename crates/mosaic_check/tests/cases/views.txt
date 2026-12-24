@@ -500,3 +500,24 @@ func f(xs: List<int>, best: int?) -> int {
 >>   fix (likely): compare it with 0: 17:6 `!xs.count` -> `xs.count == 0`
 >> type.mismatch 19:9 `rest`: a condition is a `bool`, and this is an `int?`
 >>   fix (likely): test whether there is a value: 19:13 `` -> ` != none`
+
+## views that are told whether they are open
+component A {
+  state is_open = false
+  property details: int?
+  Column {
+    Dialog(title: "a", open: is_open, on close => is_open = false) { "b" }
+    Dialog(title: "a", isOpen: bind is_open, on close => is_open = false) { "b" }
+    Sheet(open: details != none, on close => is_open = false) { "b" }
+    Card(visible: is_open)
+  }
+}
+component Card { "card" }
+>> component.unknown_argument 5:24 `open`: `Dialog` has no property `open`
+>>   note: show a view only sometimes with `if`: `if is_open { Dialog(…, on close => is_open = false) }`
+>> component.unknown_argument 6:24 `isOpen`: `Dialog` has no property `isOpen`
+>>   note: show a view only sometimes with `if`: `if is_open { Dialog(…, on close => is_open = false) }`
+>> component.unknown_argument 7:11 `open`: `Sheet` has no property `open`
+>>   note: show a view only sometimes with `if`: `if details != none { Sheet(…, on close => …) }`
+>> component.unknown_argument 8:10 `visible`: `Card` has no property `visible`
+>>   note: show a view only sometimes with `if`: `if is_open { Card(…) }`
