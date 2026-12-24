@@ -29,7 +29,7 @@ test "searches once after typing stops" {
 }
 ```
 
-- `render C(…)`, then `at (390px, 844px)` for a size and `with { service: Fake() }` for services.
+- `render C(…) with { service: Fake() } at (390px, 844px)`: first the services, then the size. Both can be left out.
 - `view.text`, `view.find(role, name)`, `view.has(role, name)`, `view.press(.enter)`, `view.shortcut("s")`, `view.events`, `view.spoken`. On a found view: `click() type() hover() drag() text value checked disabled focused bounds`.
 - Time stands still: `clock.advance(1s)` runs all that would happen in that second.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
