@@ -6,8 +6,8 @@ use mosaic_abi::{Axis, NodeKind, Overflow, PropId};
 use mosaic_base::{Idx, Span, Symbol};
 use mosaic_ir::visit::{VisitorMut, write};
 use mosaic_ir::{
-    Attr, BlockId, Code, CompId, CompUse, Const, Conversion, Expr, ExprKind, Node, Program, TokenId, TyId,
-    TypeTable, View,
+    Attr, BlockId, Code, CompId, CompUse, Const, Conversion, Expr, ExprKind, Node, Program,
+    TokenId, TyId, TypeTable, View,
 };
 
 /// The cases of a size.
@@ -159,7 +159,11 @@ impl VisitorMut for Changer<'_> {
 
 fn scroll(axis: Axis) -> Node {
     let axis = ExprKind::Variant(axis as u32, Vec::new());
-    node(NodeKind::Scroll, PropId::Axis, constant(axis, TypeTable::ERROR))
+    node(
+        NodeKind::Scroll,
+        PropId::Axis,
+        constant(axis, TypeTable::ERROR),
+    )
 }
 
 /// A view with one property.

@@ -106,7 +106,11 @@ impl Own {
             leaves: HashMap::new(),
             optional: HashSet::new(),
         };
-        let entries = style.rules.iter().flat_map(|rule| &rule.values).chain(&style.base);
+        let entries = style
+            .rules
+            .iter()
+            .flat_map(|rule| &rule.values)
+            .chain(&style.base);
         let uses: Vec<(u8, PropId)> = entries
             .filter_map(|(prop, value)| match value {
                 StyleValue::Slot(slot) => Some((*slot, *prop)),
@@ -154,13 +158,7 @@ impl Own {
 }
 
 /// `is_there` says that the value counts only if there is one.
-fn know(
-    program: &Program,
-    read: &Reader<'_>,
-    prop: PropId,
-    expr: &Expr,
-    is_there: bool,
-) -> Known {
+fn know(program: &Program, read: &Reader<'_>, prop: PropId, expr: &Expr, is_there: bool) -> Known {
     let mut ty = underlying(program, expr.ty);
     while let Ty::Optional(inner) = program.types.get(ty) {
         ty = underlying(program, *inner);
@@ -168,7 +166,9 @@ fn know(
     let plain = !matches!(program.types.get(ty), Ty::Enum(..));
     let values = |id| read.themes.values(id);
     let mut found: Vec<Test> = match matters(prop) {
-        Some(kinds) => tests(program, prop, kinds, expr, &values).into_iter().collect(),
+        Some(kinds) => tests(program, prop, kinds, expr, &values)
+            .into_iter()
+            .collect(),
         None if prop.kind() == ValueKind::Paint && !plain => {
             // A gradient that goes outward needs an element of its own.
             let mut outward = false;
@@ -180,7 +180,8 @@ fn know(
                     ExprKind::Variant(4, _) => {
                         let layers = case(e).map(|(_, layers)| layers).unwrap_or_default();
                         let layers = layers.first().map(parts).unwrap_or_default();
-                        layers.is_empty() || layers.iter().any(|e| case(e).is_none() || goes_outward(e))
+                        layers.is_empty()
+                            || layers.iter().any(|e| case(e).is_none() || goes_outward(e))
                     }
                     _ => true,
                 };
@@ -285,7 +286,9 @@ impl Blocks<'_, '_> {
         // What depends on more than the condition comes after it.
         let mut more: Vec<Block> = Vec::new();
         let mut push = |also: When, prop: PropId, val: Option<Val>| {
-            let when = when.clone().map_or_else(|| also.clone(), |when| when.and(&also));
+            let when = when
+                .clone()
+                .map_or_else(|| also.clone(), |when| when.and(&also));
             if when.is_never() {
                 return;
             }
@@ -315,7 +318,8 @@ impl Blocks<'_, '_> {
                     });
                     if is_same {
                         let is_unset = values.iter().all(super::state::is_none);
-                        main.values.push((*prop, (!is_unset).then_some(Val::Token(*id))));
+                        main.values
+                            .push((*prop, (!is_unset).then_some(Val::Token(*id))));
                         continue;
                     }
                     for mode in &themes.modes {
@@ -334,7 +338,9 @@ impl Blocks<'_, '_> {
                         test,
                         plain: known.is_some_and(|known| known.plain),
                     };
-                    let tests = known.map(|known| known.tests.as_slice()).unwrap_or_default();
+                    let tests = known
+                        .map(|known| known.tests.as_slice())
+                        .unwrap_or_default();
                     let value = |test| (test != Test::None).then(|| val(Some(test)));
                     let Some(usual) = usual(tests) else {
                         main.values.push((*prop, Some(val(None))));

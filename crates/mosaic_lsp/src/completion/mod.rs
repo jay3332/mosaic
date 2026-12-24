@@ -245,6 +245,8 @@ impl List<'_> {
             let rank = match (is_value, is_start) {
                 (true, _) => -8,
                 (_, true) => i as i32,
+                // After variables, but before all that the module and the library have.
+                _ if matches!(self.place, Place::Statement { .. }) => 11,
                 _ => 50 + i as i32,
             };
             // Where a type is expected that has other values, these can't be meant.
@@ -350,15 +352,20 @@ impl List<'_> {
     /// The list for the client, sorted and as long as is useful.
     fn json(mut self, number: u64) -> Json {
         let typed = self.probe.typed.as_str();
-        let mut found: Vec<((bool, i32, i32), Entry)> = Vec::new();
+        let mut found: Vec<((u8, i32, i32), Entry)> = Vec::new();
         for entry in std::mem::take(&mut self.entries) {
             let Some(score) = fuzzy::score(typed, entry.searched()) else {
                 continue;
             };
-            // What begins with the typed letters comes before what only has them.
-            let is_start = typed.is_empty() || score >= 500;
+            // What begins with the typed letters comes before what begins with their other case, and that before what only
+            // has them. Types and components have an upper-case letter, so this says a lot.
+            let far = match entry.searched() {
+                name if name.starts_with(typed) => 0,
+                _ if score >= 500 => 1,
+                _ => 2,
+            };
             let quality = if typed.is_empty() { 0 } else { -score };
-            found.push(((!is_start, entry.rank, quality), entry));
+            found.push(((far, entry.rank, quality), entry));
         }
         found.sort_by_key(|(key, _)| *key);
         // The first of several with one name is the one that the name means.

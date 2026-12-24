@@ -62,6 +62,8 @@ pub const WAYS: &[Way] = &[
     Way { name: "clang -Oz", command: "clang", optimize: Optimize::Size, sanitize: false, develop: false },
     Way { name: "gcc -Oz", command: "gcc", optimize: Optimize::Size, sanitize: false, develop: false },
     Way { name: "clang develop", command: "clang", optimize: Optimize::Balanced, sanitize: false, develop: true },
+    // What compilers get that have neither overflow builtins nor vectors, such as that of MSVC.
+    Way { name: "clang without builtins", command: "clang -DMOS_NO_BUILTINS", optimize: Optimize::Balanced, sanitize: true, develop: false },
 ];
 
 /// The ways that `MOSAIC_WAYS` names, such as `clang checked,gcc -O2`, or `count` of all.
@@ -95,6 +97,16 @@ pub fn generate(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &
 
 /// Runs functions without parameters. `Err` says why there is no program.
 pub fn run(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way) -> Result<Vec<Ran>, String> {
+    run_until(program, sources, funcs, way, &[f64::INFINITY]).map(|mut all| all.remove(0))
+}
+
+/// Runs them once for each of these times in ms, when they are cancelled if they are async and still wait.
+pub fn run_until(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way, times: &[f64]) -> Result<Vec<Vec<Ran>>, String> {
+    run_with(program, sources, funcs, way, times, &[], &[])
+}
+
+/// The same with other C files, and folders with headers.
+pub fn run_with(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way, times: &[f64], more: &[File], include: &[PathBuf]) -> Result<Vec<Vec<Ran>>, String> {
     let (options, output) = generate(program, sources, funcs, way);
     if let Some(problem) = output.problems.first() {
         return Err(format!("{} problems, the first: {} at {:?}", output.problems.len(), problem.text, problem.span));
@@ -102,14 +114,15 @@ pub fn run(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way) 
     let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/tests/fake_scene.c");
     let checked = if way.sanitize { "#define CHECKED\n" } else { "" };
     let text = format!("{checked}#define FAKE_SCENE {:?}\n{}", fake.display().to_string(), include_str!("runner.c"));
-    let extra = [File { name: "runner.c".into(), text }];
+    let mut extra = vec![File { name: "runner.c".into(), text }];
+    extra.extend_from_slice(more);
     let compiler = Compiler::at(way.command.split(' ').map(str::to_owned).collect(), options.target).ok_or("no such compiler")?;
     let name = format!("{}_{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], "");
     let path = folder().join("programs").join(name);
-    let build = Build { options: &options, output: &output, extra: &extra, link: &["-lm".to_owned()], cache: &folder().join("cache"), program: &path };
+    let build = Build { options: &options, output: &output, extra: &extra, link: &["-lm".to_owned()], include, folders: &[], cache: &folder().join("cache"), program: &path };
     build.run_with(&compiler).map_err(|error| keep(&output, &error.to_string()))?;
-    let ran = run_program(&path, funcs.len());
-    if std::env::var_os("MOSAIC_KEEP").is_some() || ran.iter().any(|r| matches!(r.end, End::Broken(_))) {
+    let ran: Vec<Vec<Ran>> = times.iter().map(|time| run_program(&path, funcs.len(), *time)).collect();
+    if std::env::var_os("MOSAIC_KEEP").is_some() || ran.iter().flatten().any(|r| matches!(r.end, End::Broken(_))) {
         keep(&output, "");
     }
     _ = std::fs::remove_file(&path);
@@ -149,11 +162,11 @@ pub fn difference(ran: &Ran, right: &Ran) -> String {
     }
 }
 
-fn run_program(path: &Path, count: usize) -> Vec<Ran> {
+fn run_program(path: &Path, count: usize, cancel_at: f64) -> Vec<Ran> {
     let mut all = Vec::new();
     while all.len() < count {
         let done = Command::new(path)
-            .args([all.len().to_string(), count.to_string()])
+            .args([all.len().to_string(), count.to_string(), cancel_at.to_string()])
             // Leaks are counted by the program itself: after a stop, nothing is freed.
             .env("ASAN_OPTIONS", "detect_leaks=0:allocator_may_return_null=1:max_allocation_size_mb=256")
             .env("UBSAN_OPTIONS", "print_stacktrace=1")

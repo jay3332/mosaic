@@ -121,9 +121,12 @@ impl Probe {
         let parsed = question.parsed();
         let is_inside = |span: Span| span.start < offset && offset < span.end;
         let is_comment = parsed.comments.iter().any(|comment| {
-            // A comment to the end of the line goes on when something is added to it.
-            let text = question.project.sources().slice(comment.span);
-            is_inside(comment.span) || (comment.span.end == offset && !text.ends_with("*/"))
+            // A comment to the end of the line goes on when something is added to it, also after spaces.
+            let sources = question.project.sources();
+            let after = question.text().get(comment.span.end as usize..offset as usize);
+            is_inside(comment.span)
+                || !sources.slice(comment.span).ends_with("*/")
+                    && after.is_some_and(|after| !after.contains('\n'))
         });
         if is_comment {
             return None;

@@ -100,6 +100,10 @@ fn declares(line: &str) -> Option<&str> {
 fn reads<'a>(line: &'a str, mut read: impl FnMut(&'a str)) {
     let bytes = line.as_bytes();
     let (mut i, mut depth) = (0, 0u32);
+    if line.trim_start().starts_with("static MOS_") {
+        // `static MOS_LIST_LITERAL(t, …` only gives the name.
+        (i, depth) = (line.find(',').unwrap_or(line.len()), 1);
+    }
     while i < bytes.len() {
         match bytes[i] {
             quote @ (b'"' | b'\'') => {

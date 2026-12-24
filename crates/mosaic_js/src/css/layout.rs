@@ -624,7 +624,11 @@ fn layer(state: &State<'_, '_>) -> Look {
 
 /// The text of a length inside of a function, where 0 needs a unit.
 fn inner_text(length: &Length) -> String {
-    if length.is_zero() { "0px".into() } else { length.text() }
+    if length.is_zero() {
+        "0px".into()
+    } else {
+        length.text()
+    }
 }
 
 fn part_of(all: &str, part: &Length) -> Length {
@@ -684,7 +688,11 @@ fn arranges(look: &mut Look, kind: NodeKind, state: &State<'_, '_>) {
         NodeKind::Box => {
             look.add(C::CELLS.with(C::BOX).with(C::AL.when(!stretches)));
             if let Some(align) = align {
-                let down = if baseline { "start" } else { y_word_in_cell(align) };
+                let down = if baseline {
+                    "start"
+                } else {
+                    y_word_in_cell(align)
+                };
                 look.set("align-items", down);
                 look.set("justify-items", x_word(align));
             }

@@ -74,16 +74,31 @@ impl Runtime {
             }
         }
         // 3. First values
+        let kept = self.kept_for(scope);
         for (index, code) in &plan.states {
-            let value = self.evaluate(code, scope)?;
+            let old = match &kept {
+                Some(kept) => self.kept_state(kept, scope, *index),
+                None => None,
+            };
+            let value = match old {
+                Some(value) => value,
+                None => self.evaluate(code, scope)?,
+            };
             scope.cells[*index as usize].value.replace(value);
+        }
+        if self.is_traced() {
+            self.trace_made(scope);
         }
         // 4. What loads
         inst.loads
             .borrow_mut()
             .extend(plan.loads.iter().map(|_| Load::default()));
         for (at, load) in plan.loads.iter().enumerate() {
-            if !load.waits {
+            let is_done = match &kept {
+                Some(kept) => self.keep_load(kept, scope, at)?,
+                None => false,
+            };
+            if !load.waits && !is_done {
                 self.start_load(scope, at)?;
             }
         }

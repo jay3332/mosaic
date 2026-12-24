@@ -6,8 +6,8 @@ use mosaic_abi::{Align, Blend, Cursor, Interaction, Justify, NodeKind, PropId, V
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::builder::{Builder, boolean, color, float, instance, int, make, px, string};
 use mosaic_ir::{
-    Attr, CellId, CellKind, Code, CompId, CompUse, Expr, ExprKind, Node, Program, Rule, StyleCond, Theme,
-    Token, TokenId, Ty, TyId, TypeTable, View,
+    Attr, CellId, CellKind, Code, CompId, CompUse, Expr, ExprKind, Node, Program, Rule, StyleCond,
+    Theme, Token, TokenId, Ty, TyId, TypeTable, View,
 };
 
 use super::trees::Rng;
@@ -68,8 +68,13 @@ struct Maker<'r> {
     left: usize,
 }
 
-const CONTAINERS: [NodeKind; 5] =
-    [NodeKind::Row, NodeKind::Column, NodeKind::Box, NodeKind::Grid, NodeKind::Flow];
+const CONTAINERS: [NodeKind; 5] = [
+    NodeKind::Row,
+    NodeKind::Column,
+    NodeKind::Box,
+    NodeKind::Grid,
+    NodeKind::Flow,
+];
 
 /// The threshold of widths, and widths of windows on both sides of them.
 pub const WIDTHS: [f32; 3] = [500.0, 800.0, 1100.0];
@@ -80,14 +85,24 @@ impl Types {
         let extent = b.enumeration(
             "Extent",
             &[],
-            &[("auto", &[]), ("hug", &[]), ("weight", &[float]), ("length", &[float]), ("part", &[float])],
+            &[
+                ("auto", &[]),
+                ("hug", &[]),
+                ("weight", &[float]),
+                ("length", &[float]),
+                ("part", &[float]),
+            ],
         );
         let extent = b.enum_ty(extent);
         let extents = b.list(extent);
         let tracks = b.enumeration(
             "Tracks",
             &[],
-            &[("count", &[TypeTable::INT]), ("fit", &[float]), ("list", &[extents])],
+            &[
+                ("count", &[TypeTable::INT]),
+                ("fit", &[float]),
+                ("list", &[extents]),
+            ],
         );
         let tracks = b.enum_ty(tracks);
         let stop = b.strukt("Stop", &[], &[("color", TypeTable::COLOR), ("at", float)]);
@@ -131,13 +146,18 @@ impl Types {
         let motion = b.enumeration(
             "Motion",
             &[],
-            &[("instant", &[]), ("curve", &[float; 6]), ("spring", &[float; 4])],
+            &[
+                ("instant", &[]),
+                ("curve", &[float; 6]),
+                ("spring", &[float; 4]),
+            ],
         );
         let motion = b.enum_ty(motion);
         let mut cases = HashMap::new();
         for count in 2..20 {
             let names: Vec<String> = (0..count).map(|i| format!("c{i}")).collect();
-            let list: Vec<(&str, &[TyId])> = names.iter().map(|name| (name.as_str(), &[][..])).collect();
+            let list: Vec<(&str, &[TyId])> =
+                names.iter().map(|name| (name.as_str(), &[][..])).collect();
             let id = b.enumeration(&format!("Of{count}"), &[], &list);
             cases.insert(count, b.enum_ty(id));
         }
@@ -160,12 +180,17 @@ impl Types {
     }
 
     fn colors(&self, rng: &mut Rng) -> Expr {
-        color(rng.pick(&[0x3366ccff, 0xffffffff, 0x00000000, 0x11223380, 0xff0000ff, 0x808080ff]))
+        color(rng.pick(&[
+            0x3366ccff, 0xffffffff, 0x00000000, 0x11223380, 0xff0000ff, 0x808080ff,
+        ]))
     }
 
     fn stops(&self, rng: &mut Rng) -> Expr {
         let stop = |rng: &mut Rng, at| {
-            make(ExprKind::Struct(vec![self.colors(rng), float(at)]), self.stop)
+            make(
+                ExprKind::Struct(vec![self.colors(rng), float(at)]),
+                self.stop,
+            )
         };
         let (first, last) = rng.pick(&[(0.0, 1.0), (0.25, 0.75)]);
         self.list(vec![stop(rng, first), stop(rng, last)])
@@ -227,7 +252,11 @@ impl Types {
             P::Clip | P::Underline | P::Strikethrough => boolean(rng.chance(50)),
             P::Background => match rng.below(6) {
                 0..3 => of(0, vec![self.colors(rng)], self.paint),
-                3 => of(1, vec![float(rng.pick(&[180.0, 90.0, 45.0])), self.stops(rng)], self.paint),
+                3 => of(
+                    1,
+                    vec![float(rng.pick(&[180.0, 90.0, 45.0])), self.stops(rng)],
+                    self.paint,
+                ),
                 4 => {
                     let mut parts: Vec<Expr> = [0.5, 0.25, 0.5].map(float).into();
                     parts.push(self.stops(rng));
@@ -299,7 +328,11 @@ impl Made {
             views: 0,
             left: 0,
         };
-        maker.token("look.dark", TypeTable::BOOL, [false, true, true].map(boolean));
+        maker.token(
+            "look.dark",
+            TypeTable::BOOL,
+            [false, true, true].map(boolean),
+        );
         let count = maker.rng.below(3);
         for i in 0..=count {
             let is_main = i == count;
@@ -400,7 +433,11 @@ impl Maker<'_> {
         };
         let mut attrs = self.attrs(comp, kind, 45);
         // These are what conditions ask for. The scripts of the test set them.
-        for (prop, percent) in [(PropId::Disabled, 12), (PropId::Selected, 12), (PropId::Checked, 12)] {
+        for (prop, percent) in [
+            (PropId::Disabled, 12),
+            (PropId::Selected, 12),
+            (PropId::Checked, 12),
+        ] {
             if self.rng.chance(percent) {
                 let value = self.flag();
                 attrs.push(attr(prop, value));
@@ -493,7 +530,9 @@ impl Maker<'_> {
         ];
         let own: &[PropId] = match kind {
             NodeKind::Row | NodeKind::Column | NodeKind::Box => &[P::Gap, P::Align, P::Justify],
-            NodeKind::Grid | NodeKind::Flow => &[P::Gap, P::LineGap, P::Align, P::Justify, P::Columns],
+            NodeKind::Grid | NodeKind::Flow => {
+                &[P::Gap, P::LineGap, P::Align, P::Justify, P::Columns]
+            }
             NodeKind::Text => &[P::Underline, P::Strikethrough, P::MaxLines, P::Overflow],
             NodeKind::Layer => &[P::Align],
             _ => &[],
@@ -510,7 +549,10 @@ impl Maker<'_> {
     fn attrs(&mut self, comp: CompId, kind: NodeKind, percent: usize) -> Vec<Attr> {
         let mut out: Vec<Attr> = Vec::new();
         if kind == NodeKind::Grid {
-            out.push(attr(PropId::Columns, self.types.value(PropId::Columns, self.rng)));
+            out.push(attr(
+                PropId::Columns,
+                self.types.value(PropId::Columns, self.rng),
+            ));
         }
         while self.rng.chance(percent) && out.len() < 6 {
             let prop = self.prop(kind);
@@ -580,7 +622,11 @@ impl Maker<'_> {
             11..14 => self.token_for(prop, &constant),
             14 | 15 => {
                 let (flag, other) = (self.flag(), self.types.value(prop, self.rng));
-                let other = if self.rng.chance(25) { self.token_for(prop, &other) } else { other };
+                let other = if self.rng.chance(25) {
+                    self.token_for(prop, &other)
+                } else {
+                    other
+                };
                 mosaic_ir::builder::if_else(flag, constant, other)
             }
             16 => {

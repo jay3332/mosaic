@@ -554,6 +554,9 @@ impl Runtime {
                                 .as_ref()
                                 .expect("code with cells has an instance")
                                 .out(hops);
+                            if self.now.log().is_on() {
+                                self.now.log().writer(&chunk, pc as Pc - 1);
+                            }
                             self.now.write(block, i, value);
                         }
                         Op::SetCellN { hops, i, s, class } => {
@@ -562,6 +565,9 @@ impl Runtime {
                                 .as_ref()
                                 .expect("code with cells has an instance")
                                 .out(hops);
+                            if self.now.log().is_on() {
+                                self.now.log().writer(&chunk, pc as Pc - 1);
+                            }
                             self.now.write(block, i, value);
                         }
                         Op::Bind { hops, i, s } => {

@@ -215,6 +215,8 @@ pub struct Screen<'p> {
     /// The top of the tree: services first, then the window.
     pub(crate) services: Vec<PlaceId>,
     pub(crate) window: Option<PlaceId>,
+    /// How many places, nodes and spots there were when the walk that updates the views began.
+    pub(crate) there: [usize; 3],
     /// Instances and nodes that wait for their first layout.
     pub(crate) fresh: Vec<Content>,
     /// The time of the clock of the test.

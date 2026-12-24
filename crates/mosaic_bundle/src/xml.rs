@@ -68,6 +68,10 @@ impl Dict {
         Dict::default()
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     pub fn set(&mut self, key: &str, value: impl Into<Plist>) {
         self.0.push((key.to_owned(), value.into()));
     }

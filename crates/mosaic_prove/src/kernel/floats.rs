@@ -8,6 +8,13 @@ use std::collections::HashSet;
 use mosaic_ir::visit::{Visitor, read};
 use mosaic_ir::{Dim, Expr, FuncBody, FuncId, GlobalId, Program, RefinedId, Ty, TyId};
 
+use crate::answer::Why;
+
+/// Why nothing is known about what a function computes.
+pub(super) fn unknown() -> Why {
+    Why::Loose("the result of arithmetic with floats".into())
+}
+
 struct Floats<'p> {
     program: &'p Program,
     types: HashSet<TyId>,

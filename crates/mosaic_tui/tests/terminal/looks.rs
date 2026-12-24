@@ -11,7 +11,7 @@ use mosaic_scene::{
 
 use mosaic_tui::{Capabilities, Depth};
 
-use super::emulator::Abilities;
+use super::emulator::{Abilities, Color};
 use super::kit::{DARK, LIGHT, Look, View, boxed, column, gradient, icon, px, row, string, text, view};
 use super::picture::{DARK as DARK_COLORS, LIGHT as LIGHT_COLORS};
 use super::world::World;
@@ -346,6 +346,28 @@ fn files(look: &Look) -> View {
         .with([column().with(rows)])
 }
 
+/// A program that is only light in a dark terminal gets a light background, and any other keeps the terminal's.
+#[test]
+fn surfaces() {
+    let mut world = World::show(30, 6, &column().with([text("Dark on light")]));
+    let behind = |world: &World| {
+        let cells = world.terminal.cells().iter().map(|c| c.pen.bg);
+        cells.collect::<std::collections::HashSet<_>>()
+    };
+    world.put_surface(Some(0x1010_12ff));
+    world.check();
+    assert_eq!(behind(&world), [Color::Own].into());
+    world.put_surface(Some(0xfcfc_fdff));
+    world.check();
+    assert_eq!(behind(&world), [Color::Rgb(0xfc_fcfd)].into());
+    world.add(&text("One more").fill(0xff00_00ff));
+    world.check();
+    assert_eq!(behind(&world).len(), 2);
+    world.put_surface(None);
+    world.check();
+    assert!(behind(&world).contains(&Color::Own));
+}
+
 /// A page with a side panel, a list, a line of keys, and a dialog over it.
 #[test]
 fn page() {
@@ -441,6 +463,39 @@ fn page() {
     ])]));
     world.check();
     world.save("menu");
+}
+
+/// Lines of a grid take one row of dots, wherever they are.
+#[test]
+fn lines_of_a_grid() {
+    let mut world = World::new(12, 9);
+    world.host.draw = Some(Box::new(|_, canvas, size: Size| {
+        let line = || Stroke {
+            width: 1.0,
+            color: 0xffff_ffff,
+            cap: Cap::Butt,
+            dash: Vec::new(),
+        };
+        // Every line of cells has one at another height, and the last columns have one upright.
+        for n in 0..8 {
+            let y = n as f32 * 17.0 + 2.0;
+            canvas.line(Point::new(0.0, y), Point::new(64.0, y), line());
+        }
+        let x = size.width - 4.0;
+        canvas.line(Point::new(x, 0.0), Point::new(x, size.height), line());
+    }));
+    world.add(&view(NodeKind::Canvas).size(96.0, 144.0));
+    world.check();
+    let dots = |x, y| {
+        let letter = world.terminal.cell(x, y).text.chars().next();
+        let letter = letter.map_or(0, u32::from);
+        assert!((0x2800..0x2900).contains(&letter), "{letter:x} at {x}, {y}");
+        (letter - 0x2800).count_ones()
+    };
+    for y in 0..8 {
+        assert_eq!(dots(3, y), 2, "line {y}");
+        assert_eq!(dots(11, y), 4, "the upright one in line {y}");
+    }
 }
 
 #[test]

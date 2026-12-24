@@ -1,12 +1,12 @@
 # Layout
 
-There are no margins, no `display`, no `position` and no breakpoints file. Containers place their children, `gap` separates them, `pad` is the space inside.
+There are no margins and no positions. Containers place their children, `gap` separates them, `pad` is the space inside.
 
-| Container | Children | Default `align` (across) |
+| Container | Children | `align`, across |
 |---|---|---|
 | `Row` | side by side | `.center` |
-| `Column` | from top to bottom | `.stretch`: as wide as the column |
-| `Box` | on top of each other; one child is the usual case | `.stretch` |
+| `Column` | from top to bottom | `.stretch` |
+| `Box` | on top of each other, or just one | `.stretch` |
 | `Grid(columns: 3)`, `Grid(columns: .fit(min: 240px))` | in cells | `.stretch` |
 | `Flow` | side by side, onto the next line when full | `.center` |
 | `Scroll` | may be larger than the view | |
@@ -15,13 +15,13 @@ There are no margins, no `display`, no `position` and no breakpoints file. Conta
 
 | `width:` / `height:` | Means |
 |---|---|
-| nothing | As large as its content; stretched when the parent stretches |
-| `.hug` | As large as its content, never stretched |
+| nothing | As large as the content; stretched when the parent stretches |
+| `.hug` | The same, never stretched |
 | `.fill`, `2fr` | A share of the free space |
 | `320px`, `50%` | Fixed; part of the parent |
 | `min_width: max_width:` | Limits. A minimum wins |
 
-`fill: true` in a `Row` or `Column` takes the remaining space along it. It is the most useful argument here:
+`fill: true` in a `Row` or `Column` takes the remaining space along it:
 
 ```mosaic
 component Header {
@@ -35,13 +35,13 @@ component Header {
 ```
 
 - Push things to the ends with `Spacer()` between them, or `justify: .between`.
-- Rows shrink text, never fixed sizes. Give text in a tight row `overflow: .ellipsis`.
+- Rows shrink text, never fixed sizes. Give a `Text`, `Heading` or `Link` in a tight row `overflow: .ellipsis`, and `max_lines: 2` if it may have two.
 - A window-sized screen: `Column(width: .fill, height: .fill)` with a fixed header and `Scroll(fill: true) { … }` below.
-- Long text reads best at `max_width: 640px` or so. `Page(title: …) { … }` does that and the outer padding.
+- Long text reads best at `max_width: 640px`. `Page(title: …) { … }` does that and the outer padding.
 
 ## Different sizes of screens
 
-First let layout do it: `Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. Then ask for the space the component itself has, so it also works in a side panel:
+`Grid(columns: .fit(min: 260px))` and `Flow` need no conditions. Otherwise ask for the space the component itself has, so it also works in a side panel:
 
 ```mosaic
 component ProductPage {
@@ -66,21 +66,42 @@ component ProductPage {
 For small differences use a rule instead of two trees: `Row(pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 `self.width` needs a root whose width doesn't depend on its content (`.fill` or fixed). `SidebarLayout` and `Page` already adapt.
 
+## A layout of your own
+
+When no container fits: `arrange` places the children and gives the size of the whole.
+
+```mosaic
+/// Puts each child into the column that is the shortest so far.
+layout Masonry(columns: int, gap: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let width = (limits.width - gap * (columns - 1)) / columns
+    var ends = List.filled(columns, 0px)
+    for child in children {
+      let i = ends.index_of_min()
+      child.place(x: (width + gap) * i, y: ends[i], width: width)
+      ends[i] += child.height + gap       // the height is known once it is placed
+    }
+    return Size(limits.width, ends.max() - gap)
+  }
+}
+```
+
+It is used like a component: `Masonry(columns: 3, gap: space.md) { … }`.
+
 ## On top of things
 
 - A badge on a picture: `Box { Image(…)  Badge("New", align_self: .top_end, offset_x: -8px, offset_y: 8px) }`.
-- Menus, tooltips, popovers: write them **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"  if open { Menu(on close => open = false) { … } } }`.
-- Dialogs, sheets and toasts: anywhere, behind an `if`. They cover the window. Never build one from `Box` and `z`.
+- Menus, tooltips, popovers: **inside** the view they belong to, behind an `if`: `Button(on click => open = true) { "More"  if open { Menu(on close => open = false) { … } } }`.
+- Dialogs and sheets: anywhere, behind an `if`. Never build one from `Box` and `z`.
 - `sticky: .top` keeps a heading visible inside its `Scroll`.
 
 ## When it looks wrong
 
-`mosaic tree Component --size 390x800` shows each box and lists what overflows. `mosaic why file.mos:12:5 width` explains how a width came about.
+`mosaic tree Component --size 390x800` lists what overflows. `mosaic why file.mos:12:5 width` explains how a width came about.
 
 | Symptom | Usual cause |
 |---|---|
 | Something isn't as wide as expected | The parent is a `Row` or hugs. Add `fill: true` or `width: .fill` |
-| Text pushes buttons out | Missing `fill: true` and `overflow: .ellipsis` on the text |
-| A `Scroll` doesn't scroll | Its height isn't limited. Use `fill: true` inside a column with a fixed or filling height |
-| Children don't line up at the top of a `Row` | `Row` centers; use `align: .start`, or `.baseline` for texts of different sizes |
-| A child is stretched | `Column` and `Box` stretch; use `align: .start` on the parent or `align_self: .start` |
+| A `Scroll` doesn't scroll | Its height isn't limited. `fill: true` in a column with a fixed or filling height |
+| Children of a `Row` don't line up at the top | It centers; use `align: .start`, or `.baseline` for texts of different sizes |
+| A child is stretched | `align: .start` on the `Column` or `Box`, or `align_self: .start` |

@@ -37,6 +37,7 @@ mod page;
 mod print;
 mod rules;
 mod selector;
+mod setting;
 mod sheet;
 mod slot;
 mod state;
@@ -173,7 +174,10 @@ impl<'p> Css<'p> {
         let children = self.children.entry(self.views[parent].node).or_default();
         match children.iter_mut().find(|c| c.view == child) {
             Some(old) => old.always = false,
-            None => children.push(Child { view: child, always }),
+            None => children.push(Child {
+                view: child,
+                always,
+            }),
         }
     }
 

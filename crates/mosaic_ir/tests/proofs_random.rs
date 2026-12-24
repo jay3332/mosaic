@@ -139,6 +139,8 @@ fn open(program: &mut Program, funcs: impl IntoIterator<Item = FuncId>) {
         program.tests.push(Test {
             name: String::new(),
             func,
+            services: Vec::new(),
+            contexts: Vec::new(),
             span: mosaic_base::Span::default(),
         });
     }

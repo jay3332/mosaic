@@ -62,6 +62,8 @@ fn owners_are_right() {
                 program.tests.push(Test {
                     name: String::new(),
                     func: *func,
+                    services: Vec::new(),
+                    contexts: Vec::new(),
                     span: mosaic_base::Span::default(),
                 });
             }

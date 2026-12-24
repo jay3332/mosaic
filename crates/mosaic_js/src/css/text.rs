@@ -57,7 +57,11 @@ fn unit(value: f64, unit: &str) -> String {
 /// Seconds, from milliseconds: `.12s`.
 pub fn seconds(ms: f64) -> String {
     let (short, long) = (number(ms / 1000.0) + "s", number(ms) + "ms");
-    if long.len() < short.len() { long } else { short }
+    if long.len() < short.len() {
+        long
+    } else {
+        short
+    }
 }
 
 /// Names of colors that are shorter than the digits.
@@ -158,7 +162,10 @@ mod tests {
         }
         assert_eq!((px(0.0), px(1.5)), ("0".into(), "1.5px".into()));
         assert_eq!(percent(0.6), "60%");
-        assert_eq!((seconds(120.0), seconds(5.0)), (".12s".into(), "5ms".into()));
+        assert_eq!(
+            (seconds(120.0), seconds(5.0)),
+            (".12s".into(), "5ms".into())
+        );
     }
 
     #[test]

@@ -42,6 +42,10 @@ pub struct Memory {
     pub language: String,
     /// The folders of modules, for the pictures of tests. Those of other modules are only kept here.
     pub folders: HashMap<FileId, PathBuf>,
+    /// Files with pictures that weren't there before a test, in order.
+    pub new_pictures: Vec<PathBuf>,
+    /// Files with pictures that are different from the approved ones, in order.
+    pub changed_pictures: Vec<PathBuf>,
     pictures: Vec<(FileId, String, Pixmap)>,
     http: Vec<Script>,
     choices: VecDeque<Vec<(Str, Str, Vec<u8>)>>,
@@ -73,6 +77,8 @@ impl Default for Memory {
             name: "web".to_owned(),
             language: "en-US".to_owned(),
             folders: HashMap::new(),
+            new_pictures: Vec::new(),
+            changed_pictures: Vec::new(),
             pictures: Vec::new(),
             http: Vec::new(),
             choices: VecDeque::new(),
@@ -241,12 +247,21 @@ impl Platform for Memory {
         picture: &Pixmap,
     ) -> Result<bool, Trap> {
         if let Some(folder) = self.folders.get(&file) {
-            return super::compare_picture(folder, name, picture).map_err(|error| {
+            let approved = folder.join(format!("{name}.png"));
+            let is_new = !approved.exists();
+            let is_same = super::compare_picture(folder, name, picture).map_err(|error| {
                 Trap::new(
                     Code::TestOutside,
                     format!("the picture {name:?} can't be compared: {error}"),
                 )
-            });
+            })?;
+            if !is_same {
+                let changed = folder.join(format!("{name}.new.png"));
+                self.changed_pictures.push(changed);
+            } else if is_new {
+                self.new_pictures.push(approved);
+            }
+            return Ok(is_same);
         }
         let known = self
             .pictures
