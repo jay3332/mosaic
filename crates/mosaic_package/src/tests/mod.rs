@@ -128,6 +128,21 @@ fn toml_mistakes() {
             "{",
             "this is never closed: `}` in the same line is missing",
         ),
+        (
+            "a = { b = 1\nc = 2",
+            "{",
+            "this is never closed: `}` in the same line is missing",
+        ),
+        (
+            "a = {\n  b = 1, # one\n  c = {\n    d = 2,\n  },\n}\ne = 3",
+            "{",
+            "a table in braces has to be in one line",
+        ),
+        (
+            "[a]\nb = 1\n[a.c\nd = 1\n[e]\nf = 1",
+            "",
+            "expected `]` at the end of the header",
+        ),
         ("a = [1 2]", "2", "expected `,` or `]`"),
         ("a = \"\\q\"", "\\q", "this escape doesn't exist"),
         ("a = 1\na = 2", "a", "`a` already has a value"),
@@ -153,6 +168,13 @@ fn toml_mistakes() {
     let (table, errors) = toml::read(FILE, "a = ?\nb = 1\nc = [\n");
     assert_eq!(plain_table(&table), "{b: 1}");
     assert_eq!(errors.len(), 2);
+    let (table, _) = toml::read(FILE, "a = {\n  b = 1,\n  c = 2\n}\nd = 3");
+    assert_eq!(plain_table(&table), "{a: {b: 1, c: 2}, d: 3}");
+    let (table, _) = toml::read(FILE, "a = { b = 1\nc = 2");
+    assert_eq!(plain_table(&table), "{c: 2}");
+    // Nobody knows which table these are in, and they aren't at the top.
+    let (table, _) = toml::read(FILE, "a = 1\n[b\nc = 1\n[d]\ne = 1");
+    assert_eq!(plain_table(&table), "{a: 1, d: {e: 1}}");
 }
 
 /// The language server reads in a thread with a small stack, and nothing catches the end of it.

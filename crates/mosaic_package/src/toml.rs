@@ -202,18 +202,22 @@ impl Reader<'_> {
             self.at = 3;
         }
         let mut root = Table::default();
-        // Where entries go: the table of the last header.
-        let mut header: Path = Vec::new();
+        // Where entries go: the table of the last header, and nowhere if it couldn't be read.
+        let mut header: Option<Path> = Some(Vec::new());
         loop {
             self.skip_blank_lines();
             let Some(next) = self.peek() else {
                 return root;
             };
             let read = if next == '[' {
-                self.header(&mut root).map(|path| header = path)
+                header = None;
+                self.header(&mut root).map(|path| header = Some(path))
             } else {
                 self.entry().and_then(|(path, value)| {
-                    let table = self.open(&mut root, &header, true)?;
+                    let Some(header) = &header else {
+                        return Ok(());
+                    };
+                    let table = self.open(&mut root, header, true)?;
                     self.insert(table, path, value)
                 })
             };
@@ -489,33 +493,49 @@ impl Reader<'_> {
         }
     }
 
+    /// A table over several lines is a mistake, but it is clear what it means, so it is read.
     fn inline_table(&mut self, depth: usize) -> Read<Kind> {
         let start = self.at;
+        let count = self.errors.len();
         self.at += 1;
         let mut table = Table::default();
-        self.skip_spaces();
-        if !self.eat('}') {
-            loop {
-                self.skip_spaces();
-                let path = self.path()?;
-                self.skip_spaces();
-                if !self.eat('=') {
-                    return self.expected("`=` after the key");
-                }
-                self.skip_spaces();
-                let value = self.value(depth + path.len())?;
-                self.insert(&mut table, path, value)?;
-                self.skip_spaces();
-                if self.eat('}') {
-                    break;
-                }
-                if !self.eat(',') {
-                    if matches!(self.peek(), None | Some('\n' | '\r' | '#')) {
-                        return self.unclosed(start, "`}` in the same line");
-                    }
-                    return self.expected("`,` or `}`");
-                }
+        let mut has_lines = false;
+        loop {
+            has_lines |= self.skip_lines();
+            // People who write lines also write a comma after the last one.
+            if (table.entries.is_empty() || has_lines) && self.eat('}') {
+                break;
             }
+            let path = self.path()?;
+            self.skip_spaces();
+            if !self.eat('=') {
+                return self.expected("`=` after the key");
+            }
+            self.skip_spaces();
+            let value = self.value(depth + path.len())?;
+            self.insert(&mut table, path, value)?;
+            let end = self.at;
+            has_lines |= self.skip_lines();
+            if self.eat('}') {
+                break;
+            }
+            if !self.eat(',') {
+                // Then the next line has nothing to do with this.
+                self.at = end;
+                self.skip_spaces();
+                if matches!(self.peek(), None | Some('\n' | '\r' | '#')) {
+                    return self.unclosed(start, "`}` in the same line");
+                }
+                return self.expected("`,` or `}`");
+            }
+        }
+        if has_lines && self.errors.len() == count {
+            let span = self.span(start, start + 1);
+            let message = "a table in braces has to be in one line";
+            let error = Diagnostic::error(CODE, span, message).note(
+                "With a header such as `[dependencies.charts]`, each key has a line of its own.",
+            );
+            self.errors.push(error);
         }
         close(&mut table);
         Ok(Kind::Table(table))
@@ -656,6 +676,13 @@ impl Reader<'_> {
                 _ => return,
             }
         }
+    }
+
+    /// The same, and whether there was a line break.
+    fn skip_lines(&mut self) -> bool {
+        let start = self.at;
+        self.skip_blank_lines();
+        self.text[start..self.at].contains('\n')
     }
 
     /// To the end of this line, which isn't passed.
