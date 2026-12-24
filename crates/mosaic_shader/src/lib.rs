@@ -24,7 +24,7 @@
 //!   WGSL let the compiler compute `a * b + c` with one rounding instead of two and divide by multiplying, and have no way to forbid it, so
 //!   the last digits can differ, and dividing by more than 8e37 can give 0. `%` is exact everywhere.
 //! - GLSL, WGSL and HLSL let the compiler assume that nothing is NaN, and GLSL has 0 without a sign. So a comparison with NaN can give
-//!   anything there. `x.is_nan()` and `x == x` look at the bits and are right.
+//!   anything there, and with it `min`, `max`, `clamp` and mixing colors. `x.is_nan()` and `x == x` look at the bits and are right.
 //! - Everywhere, numbers below about 1.2e-38 can be taken for 0.
 //! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.

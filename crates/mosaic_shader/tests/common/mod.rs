@@ -625,7 +625,11 @@ fn unpromised(case: &Case, input: &[u32], results: &[Type]) -> bool {
     // Except for what looks at the bits, a number can be equal to NaN.
     let compares =
         results.contains(&Type::Bool) && !matches!(case.name.as_str(), "is_nan" | "is_itself");
-    near || compares && has(&|x| x.is_nan())
+    // These choose by comparing. Mesa makes the machine's minimum of it, which gives NaN if one of both is that.
+    let chooses = matches!(case.name.as_str(), "smallest" | "greatest" | "clamp_float");
+    // So do colors, and there infinity becomes NaN on the way.
+    let mixes = results.contains(&Type::Color) && has(&|x| !x.is_finite());
+    near || mixes || (compares || chooses) && has(&|x| x.is_nan())
 }
 
 /// The types of the words of a value.
