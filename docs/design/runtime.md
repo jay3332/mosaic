@@ -98,7 +98,7 @@ pub enum Cond { Interaction(Interaction), Dark, ReducedMotion, SelfWidth(f32, f3
 ```
 
 - A node has one or more **layers**: first the style of the node itself, then, for the root node of a component, the attributes and rules from each call site outward. A later layer wins over all of an earlier one. Inside a layer, rules win over the base, and later rules over earlier ones.
-- A **slot** is a value computed by the program, set with `set(node, layer, slot, value)`. A condition that needs program code is a slot holding a `bool`.
+- A **slot** is a value computed by the program, set with `set(node, layer, slot, value)`. A condition that needs program code is a slot holding a `bool`. In a slot, `Unset` stands for the default of the attribute, while `none` in the program lets the rule below count; so an optional token above the lowest base goes through a slot.
 - **Tokens** are looked up in the current theme. Changing the theme restyles every node whose style uses one that changed.
 - `mosaic_ir::style` turns an IR `Node` into this form, so every backend splits attributes in the same way. On the web a style is a CSS class, a token is a custom property, and a slot is an inline value or custom property.
 
@@ -153,7 +153,7 @@ A host may change the scene in all of these that give it one, but must not call 
 Events reach the program from the node outward to the root of the window or `Layer`. `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel` and `drop` are given to the innermost node that listens. `pointer_*`, `focus`, `blur` and `key` go to every listening node from the inside out; `key` stops when
 used. `hover` goes to each node entered or left. Input that nothing uses does what the platform would: a wheel scrolls, Tab moves the focus, Space and Enter press the focused control, arrows move in a focus group.
 
-Chapters 12 (text) and 13 (input) of the specification (`spec/src/chapters/`) have the exact rules for hit testing, focus, gestures, dragging, layers and text fields, and chapter 10 for motion. They win over this summary.
+Chapters 12 (text) and 13 (input) of the specification (`spec/src/chapters/`) have the exact rules for hit testing, focus, gestures, dragging, layers and text fields, and chapter 9 for motion. They win over this summary.
 
 **Who owns a press.** `pointer_down` goes to everyone. A press can be claimed once: by a gesture with `claim()` at any time (`scene.claim(node)`, for all presses that began on the node), by the innermost view with `drag`, or a `Scroll` that can move that way with a finger, after 3px with a mouse and 10px with a finger or pen. Everyone else that
 got `pointer_down` then gets `pointer_cancel`, `drag` handlers get `.cancelled`, `pressed` ends, and there is no `click`. Moves go to the claiming node wherever the pointer is, and there only to the gesture that claimed: other gestures and the handlers of the node itself were cancelled too.

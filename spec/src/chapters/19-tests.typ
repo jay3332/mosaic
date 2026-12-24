@@ -74,6 +74,20 @@ A program that never becomes idle stops with #code-ref("turn.endless"): after 10
 #limit("Rounds of a test clock at one time", "10 000")[A test in which more rounds come due without time passing, as in `while true { await clock.sleep(0s) }`, is stopped.]
 #limit("Frames in a row in a test", "100")[A program that needs another frame after 100 without new input is stopped.]
 
+=== The test numbers <tests-random>
+
+`TestRandom(seed: s)` implements `random` with numbers that are the same every time, everywhere. They come from the generator SplitMix64. Its state is 64 bits, $s$ at first. All operations on it wrap around, and shifts fill with zeros.
+
+#algorithm("The next number", gives: [`float()`])[
+  + Add `0x9e3779b97f4a7c15` to the state, and let $x$ be the new state.
+  + Set $x$ to ($x$ xor ($x$ shifted right by 30)) times `0xbf58476d1ce4e5b9`.
+  + Set $x$ to ($x$ xor ($x$ shifted right by 27)) times `0x94d049bb133111eb`.
+  + Set $x$ to $x$ xor ($x$ shifted right by 31).
+  + The result is the number that the 53 highest bits of $x$ stand for, divided by $2^53$.
+]
+
+#example[With the seed 1, which is the default, the first six calls of `random.int(1, 6)` give 4, 5, 6, 3, 3 and 5.]
+
 If two rendered components are given the same clock, its time passes in both, and the order of timers is common to them.
 
 == Rendering <tests-render>
@@ -156,7 +170,7 @@ Each other node becomes an _item_ if it has a role by this table. If not, the it
 )
 
 - _Label:_ the argument `label`. Without it, for `.text`, `.heading`, `.link`, `.button`, `.checkbox`, `.switch`, `.radio`, `.option`, `.tab`, `.menu_item`, `.tree_item`, `.cell` and `.column_header`, the texts and the labels of pictures inside, in tree order, with a space in between. For others it is `""`.
-- _Value:_ for a text field its text, or as many `•` as a `secure` one shows. For others `value_text`, or else `value_now` as text.
+- _Value:_ for a text field its text, or as many `•` as a `secure` one shows. For others `value_text`, or else `value_now` as text, unless it is 0 and `value_min` equals `value_max`: then nothing was given.
 - _Inside_ an item whose label comes from its texts, only controls are items. So a clickable row with a button has the button inside, and not its texts.
 - `hint`, `level`, `checked`, `selected`, `expanded`, `disabled`, `focused`, `value_min`, `value_max` and `live` are given as they are. `disabled` holds for everything inside too.
 

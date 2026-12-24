@@ -120,7 +120,7 @@ Such a click has no `pointer_down` and no `pointer_up`, and doesn't make the vie
 With a finger, a long press without a handler for `long_press` in the chain runs `context_menu`. After a `long_press` or a `context_menu` by a finger there is no click.
 If a handler for `context_menu` has run, the system's own menu isn't shown.
 
-*Closing layers.* A press with the primary button or a finger that isn't claimed also closes layers. It is _outside_ a layer if neither its start nor its end hit something in the layer or, if the layer isn't modal, in the view that it is attached to. Before the click, go through the layers from the front to the back:
+*Closing layers.* A press with the primary button or a finger that isn't claimed also closes layers. It is _outside_ a layer if neither its start nor its end hit something in the layer. The view that the layer is attached to counts as a part of it here if the layer isn't modal and is placed next to this view: its `anchor` isn't `.pointer` and doesn't begin with `window`. Before the click, go through the layers from the front to the back:
 
 + If the press isn't outside the layer, or if the layer is modal and another one has been told to close in this way, stop.
 + If the layer has a handler for `dismiss`, run it.

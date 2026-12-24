@@ -3,8 +3,11 @@
 //! [`crate::FuncBody::Intrinsic`] names one as `type.function` with the type's name as in source, `list.push` and `List.push` being the
 //! same, or just `function` outside of a type.
 //!
-//! One of them isn't in the standard library: `router.view(path: string) -> View` is what the app's `route` for a path shows, or nothing.
-//! The component `Router` is a slot with `router.view(router.path)`.
+//! Two of them aren't in the standard library:
+//! - `router.view(path: string) -> View` is what the app's `route` for a path shows, or nothing. The component `Router` is a slot with
+//!   `router.view(router.path)`.
+//! - `kernel.over` is `fade.over(old, new, 128)`: a function for each signature, whose first parameter is the kernel as a function value.
+//!   The others are its arguments, a list or a single value each.
 
 /// What passes may assume about an intrinsic.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
