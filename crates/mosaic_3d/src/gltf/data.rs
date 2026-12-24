@@ -38,7 +38,7 @@ pub(super) fn flag(j: &Json, key: &str) -> bool {
     matches!(j.get(key), Some(Json::Bool(true)))
 }
 
-fn finite(j: &Json) -> Option<f32> {
+pub(super) fn finite(j: &Json) -> Option<f32> {
     let Json::Num(v) = j else { return None };
     Some(*v as f32).filter(|v| v.is_finite())
 }

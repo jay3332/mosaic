@@ -36,12 +36,12 @@ impl Picture {
     /// whatever color profile it has. Halved until it isn't too large.
     ///
     /// # Errors
-    /// If the file can't be decoded, or has more than 2^28 pixels.
+    /// If the file can't be decoded, or has more than 2^26 pixels: 8192 by 8192.
     #[cfg(feature = "gltf")]
     pub fn decode(file: &[u8]) -> Result<Self, Error> {
         let options = mosaic_image::Options {
             raw: true,
-            max_pixels: 1 << 28,
+            max_pixels: 1 << 26,
             ..mosaic_image::Options::default()
         };
         let raw = mosaic_image::decode(file, options).map_err(|e| match e {
@@ -345,6 +345,14 @@ impl Texture {
         (self.levels[0].width, self.levels[0].height)
     }
 
+    /// How it is looked at.
+    pub const fn look(&self) -> Look {
+        Look {
+            edges: self.edges,
+            sharp: self.sharp,
+        }
+    }
+
     /// The four numbers at a place, from 0 to 1, as a graphics device would give them. `level` counts how often it was
     /// halved.
     pub(crate) fn sample(&self, uv: [f32; 2], level: f32) -> [f32; 4] {
@@ -439,6 +447,11 @@ pub struct Laid {
 }
 
 impl Laid {
+    /// The texture that lies there.
+    pub const fn texture(&self) -> &Arc<Texture> {
+        &self.texture
+    }
+
     /// Where the vertices say.
     pub fn new(texture: Arc<Texture>) -> Self {
         Self {

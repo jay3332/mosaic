@@ -17,7 +17,9 @@ use crate::math::{Matrix, Place, Turn, Vec3, vec3};
 use crate::mesh::{Bones, Form, Mesh, Parts, Vertex};
 use crate::model::{Between, Change, Channel, Clip, Model, Node, Skin};
 use crate::view::Lens;
-use data::{Data, Result, extension, list, number, numbers, object, split, text, whole, whole_or};
+use data::{
+    Data, Result, extension, finite, list, number, numbers, object, split, text, whole, whole_or,
+};
 use surfaces::{Made, Surfaces};
 
 /// Extensions that files may need, because this knows them or does nearly the same without them.
@@ -259,20 +261,18 @@ impl Loader<'_> {
             let Some(from) = list(json, "meshes").get(mesh) else {
                 return Err(Error::Damaged("a mesh isn't there"));
             };
-            let forms = |j: &Json| -> Vec<f32> {
-                let forms = list(j, "weights").iter();
-                forms
-                    .map(|v| if let Json::Num(v) = v { *v as f32 } else { 0.0 })
-                    .collect()
-            };
-            node.forms = forms(j);
-            if node.forms.is_empty() {
-                node.forms = forms(from);
-            }
             let count = list(from, "primitives")
                 .first()
                 .map_or(0, |p| list(p, "targets").len());
-            node.forms.resize(count, 0.0);
+            self.data.spend(count, size_of::<f32>())?;
+            let shares = [j, from].map(|j| list(j, "weights"));
+            let shares = if shares[0].is_empty() {
+                shares[1]
+            } else {
+                shares[0]
+            };
+            let share = |i| shares.get(i).and_then(finite).unwrap_or(0.0);
+            node.forms = (0..count).map(share).collect();
             node.skin = whole(j, "skin")?.map(|s| s as u32);
             if visible {
                 node.parts = self.mesh(mesh)?;
@@ -296,8 +296,9 @@ impl Loader<'_> {
         let turn = self.optional::<4>(lists, "ROTATION")?;
         let scale = self.optional::<3>(lists, "SCALE")?;
         let count = at.len().max(turn.len()).max(scale.len());
-        self.data.spend(count, size_of::<Node>())?;
         let parts = std::mem::take(&mut nodes[place as usize].parts);
+        let each = size_of::<Node>() + size_of_val(&parts[..]);
+        self.data.spend(count, each)?;
         nodes.extend((0..count).map(|i| Node {
             parent: Some(place),
             parts: parts.clone(),
