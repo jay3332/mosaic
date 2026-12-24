@@ -12,9 +12,10 @@ final class Application: NSObject, NSApplicationDelegate {
         self.content = content
     }
 
-    static func run(_ title: String, _ content: NSViewController) {
+    /// The application must be there before the first view, so the content is made here.
+    static func run(_ title: String, _ content: @autoclosure () -> NSViewController) {
         let application = NSApplication.shared
-        let delegate = Application(title, content)
+        let delegate = Application(title, content())
         application.setActivationPolicy(.regular)
         application.delegate = delegate
         // The application doesn't keep its delegate.

@@ -15,11 +15,11 @@ struct Found {
     static let all = rows(10_000)
 
     let text: String
-    let rows: [Row]
+    let matches: [Row]
 
     init(_ text: String) {
         self.text = text
-        rows = Self.all.matching(text)
+        matches = Self.all.matching(text)
     }
 }
 
@@ -32,12 +32,12 @@ struct RowsView: View {
             VStack(alignment: .leading, spacing: 8) {
                 TextField("Filter", text: $filter)
                     .textFieldStyle(.roundedBorder)
-                Text(verbatim: "\(found.rows.count) of \(Found.all.count)")
+                Text(verbatim: "\(found.matches.count) of \(Found.all.count)")
             }
             .padding(16)
             .frame(height: 96, alignment: .top)
             ScrollViewReader { list in
-                List(found.rows) { row in
+                List(found.matches) { row in
                     RowView(row: row)
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
@@ -46,7 +46,7 @@ struct RowsView: View {
                 .environment(\.defaultMinListRowHeight, 32)
                 // Once the list has the new rows.
                 .onChange(of: found.text) {
-                    if let first = found.rows.first {
+                    if let first = found.matches.first {
                         list.scrollTo(first.id, anchor: .top)
                     }
                 }
