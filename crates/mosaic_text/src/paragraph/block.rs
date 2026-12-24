@@ -767,11 +767,18 @@ fn choose_font(
             .iter()
             .zip(props)
             .filter(|(_, p)| !p.is_ignorable())
-            .map(|(c, _)| c.get())
+            // Shown as a space.
+            .map(|(c, _)| if c.get() == '\u{A0}' { ' ' } else { c.get() })
     };
     let Some(missing) = shown().find(|c| !db.font(primary).has(*c)) else {
         return primary;
     };
+    if let Some(before) = before
+        && before != primary
+        && shown().all(|c| db.goes_on(before, c))
+    {
+        return before;
+    }
     match db.fallback(&look.text, missing, false) {
         // A letter whose accent is in another font stays together if possible.
         Some(font) if db.font(font).has(first) || !db.font(primary).has(first) => font,

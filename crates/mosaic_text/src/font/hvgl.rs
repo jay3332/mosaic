@@ -1,0 +1,304 @@
+//! Shapes of glyphs from the table `hvgl`. Since macOS 26 the font for Chinese has no other ones.
+//!
+//! A glyph is a tree of parts: strokes, and characters made of them. Every part has axes of its own, and a part that is
+//! made of others says where they are, how far they are turned and what their axes are set to, for all of the tree below
+//! it. The description is in Apple's TrueType Reference Manual.
+
+use super::FontData;
+use read_fonts::model::glyph::outline::PathSink;
+use std::ops::Range;
+
+/// The table in the data of a font file, and where the font is on its axes, each from -1 to 1.
+pub(super) struct Hvgl {
+    pub data: FontData,
+    pub table: Range<usize>,
+    pub coords: Box<[f32]>,
+}
+
+/// Parts that a glyph can have. Real ones have less than a hundred; damaged ones could refer to each other forever.
+const MOST: u32 = 4096;
+const DEEPEST: u32 = 32;
+
+/// Little-endian, unlike the rest of the file.
+#[derive(Clone, Copy)]
+struct Bytes<'a>(&'a [u8]);
+
+impl<'a> Bytes<'a> {
+    fn get<const N: usize>(self, at: usize) -> Option<[u8; N]> {
+        self.0.get(at..)?.first_chunk().copied()
+    }
+    fn from(self, at: usize) -> Option<Self> {
+        self.0.get(at..).map(Self)
+    }
+    fn u16(self, n: usize) -> Option<usize> {
+        self.get(n * 2).map(u16::from_le_bytes).map(usize::from)
+    }
+    fn u32(self, n: usize) -> Option<u32> {
+        self.get(n * 4).map(u32::from_le_bytes)
+    }
+    fn f32(self, n: usize) -> Option<f32> {
+        self.get(n * 4).map(f32::from_le_bytes)
+    }
+    fn f64(self, n: usize) -> Option<f64> {
+        self.get(n * 8).map(f64::from_le_bytes)
+    }
+}
+
+/// How a part is placed in the one around it: turned first, then moved.
+#[derive(Clone, Copy, Default)]
+struct Pose {
+    turn: f32,
+    x: f32,
+    y: f32,
+}
+
+/// Places a part in the glyph: `x' = c*x - s*y + dx`, `y' = s*x + c*y + dy`.
+#[derive(Clone, Copy)]
+struct Place {
+    c: f32,
+    s: f32,
+    dx: f32,
+    dy: f32,
+}
+
+impl Place {
+    fn at(self, x: f32, y: f32) -> (f32, f32) {
+        (
+            self.c * x - self.s * y + self.dx,
+            self.s * x + self.c * y + self.dy,
+        )
+    }
+    fn then(self, inner: Pose) -> Self {
+        let (s, c) = inner.turn.sin_cos();
+        let (dx, dy) = self.at(inner.x, inner.y);
+        Self {
+            c: self.c * c - self.s * s,
+            s: self.s * c + self.c * s,
+            dx,
+            dy,
+        }
+    }
+}
+
+impl Hvgl {
+    /// Draws a glyph in font units, with y going up. Stops at damage.
+    pub fn draw(&self, glyph: u32, sink: &mut impl PathSink) -> Option<()> {
+        let table = Bytes(self.data.0.as_ref().get(self.table.clone())?);
+        if table.u16(0)? != 3 || glyph >= table.u32(4)? {
+            return None;
+        }
+        let index = table.from(table.u32(3)? as usize)?;
+        let mut tree = Tree {
+            index,
+            count: table.u32(2)?,
+            left: MOST,
+            sink,
+        };
+        let part = tree.part(glyph)?;
+        let (axes, parts) = match part.u16(0)? & 1 {
+            0 => (part.u16(1)?, 0),
+            _ => (part.u16(4)?, part.u16(3)?),
+        };
+        let mut axes = vec![0.0; axes];
+        for (axis, coord) in axes.iter_mut().zip(&self.coords) {
+            *axis = *coord;
+        }
+        let place = Place {
+            c: 1.0,
+            s: 0.0,
+            dx: 0.0,
+            dy: 0.0,
+        };
+        tree.draw(part, &mut axes, &mut vec![Pose::default(); parts], place, 0)
+    }
+}
+
+struct Tree<'a, S> {
+    index: Bytes<'a>,
+    /// Number of parts in the table.
+    count: u32,
+    left: u32,
+    sink: &'a mut S,
+}
+
+/// The columns of a matrix that count, and how much: there are two for each axis, for values below and above 0.
+fn columns(axes: &[f32]) -> impl Iterator<Item = (usize, f32)> {
+    (axes.iter().enumerate())
+        .filter(|(_, value)| **value != 0.0)
+        .map(|(n, value)| (n * 2 + usize::from(*value > 0.0), value.abs().min(1.0)))
+}
+
+impl<'a, S: PathSink> Tree<'a, S> {
+    fn part(&mut self, n: u32) -> Option<Bytes<'a>> {
+        self.left = self.left.checked_sub(1)?;
+        if n >= self.count {
+            return None;
+        }
+        self.index.from(self.index.u32(n as usize)? as usize)
+    }
+
+    /// `axes` and `poses` are those of the part and of all below it, except that a part has no pose of its own here.
+    fn draw(
+        &mut self,
+        part: Bytes<'_>,
+        axes: &mut [f32],
+        poses: &mut [Pose],
+        place: Place,
+        depth: u32,
+    ) -> Option<()> {
+        let own = part.u16(1)?;
+        let (own, axes) = axes.split_at_mut_checked(own)?;
+        if part.u16(0)? & 1 == 0 {
+            return self.shape(part, own, place);
+        }
+        if depth > DEEPEST {
+            return None;
+        }
+        adjust(part, own, axes, poses)?;
+        let children = part.from(part.u16(12)? * 4)?;
+        for n in 0..part.u16(2)? {
+            let child = children.from(n * 8)?;
+            let (number, pose, first) = (child.u32(0)?, child.u16(2)?, child.u16(3)?);
+            let place = place.then(*poses.get(pose)?);
+            let (axes, poses) = (axes.get_mut(first..)?, poses.get_mut(pose + 1..)?);
+            let part = self.part(number)?;
+            self.draw(part, axes, poses, place, depth + 1)?;
+        }
+        Some(())
+    }
+
+    fn shape(&mut self, part: Bytes<'_>, axes: &[f32], place: Place) -> Option<()> {
+        let (paths, segments) = (part.u16(2)?, part.u16(3)?);
+        let sizes = part.from(8)?;
+        let kinds = sizes.from(paths * 2)?;
+        let numbers = part.from((8 + paths * 2 + segments).next_multiple_of(8))?;
+        let columns: Vec<(usize, f32)> = columns(axes).collect();
+        // The point on the curve and the one after it that is not, for each segment.
+        let mut points: Vec<[f32; 4]> = Vec::with_capacity(segments);
+        for n in 0..segments {
+            let mut point = [0.0; 4];
+            for (k, value) in point.iter_mut().enumerate() {
+                let row = n * 4 + k;
+                *value = numbers.f64(row)? as f32;
+                for (column, scale) in &columns {
+                    let delta = numbers.f64((1 + column) * segments * 4 + row)?;
+                    *value += delta as f32 * scale;
+                }
+            }
+            points.push(point);
+        }
+        let mut first = 0;
+        for n in 0..paths {
+            let size = sizes.u16(n)?;
+            let path = points.get_mut(first..first + size)?;
+            let kinds = kinds.0.get(first..first + size)?;
+            first += size;
+            if size >= 3 {
+                resolve(path, kinds);
+                self.path(path, place);
+            }
+        }
+        Some(())
+    }
+
+    fn path(&mut self, path: &[[f32; 4]], place: Place) {
+        let (x, y) = place.at(path[0][0], path[0][1]);
+        self.sink.move_to(x, y);
+        for (n, segment) in path.iter().enumerate() {
+            let next = path[(n + 1) % path.len()];
+            let (cx, cy) = place.at(segment[2], segment[3]);
+            let (x, y) = place.at(next[0], next[1]);
+            self.sink.quad_to(cx, cy, x, y);
+        }
+        self.sink.close();
+    }
+}
+
+/// Finds the points on the curve that follow from those around them.
+fn resolve(path: &mut [[f32; 4]], kinds: &[u8]) {
+    let count = path.len();
+    for (n, kind) in kinds.iter().enumerate() {
+        let before = path[(n + count - 1) % count];
+        let (from, to) = ((before[2], before[3]), (path[n][2], path[n][3]));
+        match kind {
+            // The first number says how far along the line between the control points it is.
+            0 => {
+                let t = path[n][0].clamp(0.0, 1.0);
+                path[n][0] = from.0 + (to.0 - from.0) * t;
+                path[n][1] = from.1 + (to.1 - from.1) * t;
+            }
+            2 => project(&mut path[n], from, to),
+            3 => {
+                let next = (n + 1) % count;
+                let to = (path[next][2], path[next][3]);
+                project(&mut path[n], from, to);
+                project(&mut path[next], from, to);
+            }
+            // A corner, or a point that the one before it has dealt with.
+            _ => {}
+        }
+    }
+}
+
+/// Moves a point to the nearest place on the line through two others.
+fn project(point: &mut [f32; 4], from: (f32, f32), to: (f32, f32)) {
+    let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+    let length = dx * dx + dy * dy;
+    if length > 0.0 {
+        let t = ((point[0] - from.0) * dx + (point[1] - from.1) * dy) / length;
+        (point[0], point[1]) = (from.0 + dx * t, from.1 + dy * t);
+    }
+}
+
+/// Adds what a part says about those below it.
+fn adjust(part: Bytes<'_>, own: &[f32], axes: &mut [f32], poses: &mut [Pose]) -> Option<()> {
+    let [masters, extremes] = [part.u16(6)?, part.u16(7)?];
+    let section = |n: usize| part.from(part.u16(n)? * 4);
+
+    let starts = section(13)?;
+    let rows = starts.from((own.len() * 2 + 1) * 2)?;
+    let (master, extreme) = (section(14)?, section(15)?);
+    for n in 0..masters {
+        *axes.get_mut(rows.u16(n)?)? += master.f32(n)?;
+    }
+    for (column, scale) in columns(own) {
+        for n in starts.u16(column)?..starts.u16(column + 1)?.min(extremes) {
+            *axes.get_mut(rows.u16(masters + n)?)? += extreme.f32(n)? * scale;
+        }
+    }
+
+    // Moves have two numbers each, turns one.
+    for (section, size, masters, extremes) in [
+        (section(16)?, 2, part.u16(8)?, part.u16(10)?),
+        (section(17)?, 1, part.u16(9)?, part.u16(11)?),
+    ] {
+        let mut add = |row: usize, n: usize, scale: f32| {
+            let pose = poses.get_mut(row)?;
+            if size == 2 {
+                pose.x += section.f32(n * 2)? * scale;
+                pose.y += section.f32(n * 2 + 1)? * scale;
+            } else {
+                pose.turn += section.f32(n)? * scale;
+            }
+            Some(())
+        };
+        let cells = section.from((masters + extremes) * size * 4)?;
+        let rows = cells.from(extremes * 4)?;
+        for n in 0..masters {
+            add(rows.u16(n)?, n, 1.0)?;
+        }
+        for n in 0..extremes {
+            let (row, column) = (cells.u16(n * 2)?, cells.u16(n * 2 + 1)?);
+            let value = own.get(column / 2).copied().unwrap_or(0.0);
+            let scale = if (value > 0.0) == (column % 2 == 1) {
+                value.abs().min(1.0)
+            } else {
+                0.0
+            };
+            if scale != 0.0 {
+                add(row, masters + n, scale)?;
+            }
+        }
+    }
+    Some(())
+}

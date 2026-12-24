@@ -422,6 +422,10 @@ impl Font {
     /// The picture for a glyph, from the strike closest to `size` device pixels, placed for text of that size.
     pub fn bitmap(&self, glyph: u32, size: f32) -> Option<GlyphBitmap<'_>> {
         let model = self.model().filter(|_| self.has_bitmaps)?;
+        let (size, right, down) = match self.picture(size) {
+            Some(p) => (p.size, p.right, p.down),
+            None => (size, 0.0, 0.0),
+        };
         let bitmap = model
             .bitmap_strikes_with(BITMAPS)
             .select_bitmap(GlyphId::new(glyph), Some(size))?;
@@ -450,8 +454,8 @@ impl Font {
             };
         Some(GlyphBitmap {
             pixels,
-            x: bitmap.x_bearing() as f32 * unit + bitmap.inner_x_bearing() as f32 * sx,
-            y: -top,
+            x: bitmap.x_bearing() as f32 * unit + bitmap.inner_x_bearing() as f32 * sx + right,
+            y: down - top,
             width,
             height,
         })

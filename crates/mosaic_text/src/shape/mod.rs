@@ -6,6 +6,8 @@ mod complex;
 #[cfg(feature = "shaping")]
 mod letters;
 #[cfg(feature = "shaping")]
+mod marks;
+#[cfg(feature = "shaping")]
 mod pairs;
 #[cfg(any(not(feature = "shaping"), test))]
 mod simple;

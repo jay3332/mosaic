@@ -123,15 +123,15 @@ pub struct Difference {
 /// Compares a text on one line. Lengths may differ by `tolerance` em.
 pub fn line(fonts: &mut Fonts, text: &str, look: &Look, tolerance: f32) -> Option<Difference> {
     let (runs, width) = reference::line(text, look);
+    let chars: Vec<char> = text.chars().collect();
     let mut theirs: Vec<(usize, reference::Glyph)> = Vec::new();
     for (n, run) in runs.iter().enumerate() {
-        // Characters that aren't shown have a glyph with this number.
-        theirs.extend(
-            run.glyphs
-                .iter()
-                .filter(|g| g.id != 0xFFFF)
-                .map(|g| (n, *g)),
-        );
+        // Characters that aren't shown have a glyph with this number, or an empty one.
+        let shown = |g: &&reference::Glyph| {
+            let empty = g.advance == 0.0 && matches!(chars[g.at], '\u{200B}'..='\u{200F}');
+            g.id != 0xFFFF && !empty
+        };
+        theirs.extend(run.glyphs.iter().filter(shown).map(|g| (n, *g)));
     }
     let mut p = paragraph(fonts, text, look);
     p.layout(&mut fonts.db, f32::INFINITY);
@@ -311,7 +311,8 @@ pub fn both(fonts: &mut Fonts, c: char, look: &Look) -> Result<(FontId, Theirs),
     let theirs = reference::font_for(&reference::font(look), c);
     let theirs = theirs.ok_or_else(|| format!("{} is nothing", fonts.name(id).shown))?;
     let name = fonts.name(id);
-    if same(&name, &theirs) {
+    if same(&name, &theirs) || reference::name(&theirs) == "LastResort" {
+        // It has a picture for each script, to say that there is no font.
         Ok((id, theirs))
     } else {
         Err(format!("{} is {}", name.shown, reference::name(&theirs)))

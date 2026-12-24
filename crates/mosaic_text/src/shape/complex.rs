@@ -12,12 +12,13 @@
 use super::{
     Glyph, Request,
     letters::Letters,
+    marks,
     pairs::Pairs,
     track,
     words::{CUT, Key, LONGEST, OPEN_LEFT, OPEN_RIGHT, Place, Words},
 };
 use crate::{
-    font::{Font, FontId},
+    font::{Font, FontId, Spacing},
     paragraph::Char,
 };
 use harfrust::{
@@ -286,7 +287,8 @@ impl Shaper {
         out.truncate(first);
         self.whole(&part, voice, out);
         debug_assert_eq!(out.len() - first, chars.len(), "a rule that wasn't seen");
-        let scale = Scale::new(request.font, request.style.size);
+        let scale = Scale::new(request.style.size);
+        let widths = Widths::new(&self.advances, request.font, request.style.size);
         for (n, glyph) in out[first..].iter().enumerate() {
             let code = chars[n].code();
             let letter = &mut self.voices[voice].letters[code as usize];
@@ -296,7 +298,7 @@ impl Shaper {
                 letter.alone = [u64::MAX; 2];
             } else if let Some(next) = chars.get(n + 1).map(|c| c.code()) {
                 let joined = out[first + n + 1].is_unsafe();
-                letter.advance = scale.advance(self.advances.get(request, glyph.id()));
+                letter.advance = scale.advance(widths.get(request, glyph.id()));
                 if letter.advance == glyph.advance && !joined {
                     letter.alone[(next >> 6) as usize] |= 1 << (next & 63);
                 } else {
@@ -367,7 +369,7 @@ impl Shaper {
             if let ([info], [position]) = (self.buffer.glyph_infos(), self.buffer.glyph_positions())
                 && !info.unsafe_to_concat()
             {
-                let scale = Scale::new(request.font, request.style.size);
+                let scale = Scale::new(request.style.size);
                 space = Some(scale.glyph(info, position));
             }
         }
@@ -429,13 +431,17 @@ impl Shaper {
         }
         self.add(chars, range, 0);
         self.run(request, voice);
-        let scale = Scale::new(request.font, request.style.size);
+        let scale = Scale::new(request.style.size);
         let glyphs = self.buffer.glyph_infos().iter();
+        let first = out.len();
         out.extend(
             glyphs
                 .zip(self.buffer.glyph_positions())
                 .map(|(info, position)| scale.glyph(info, position)),
         );
+        if request.font.places_marks() && !request.rtl {
+            marks::place(request.font, request.style.size, chars, &mut out[first..]);
+        }
     }
 
     /// Shapes what is in the buffer.
@@ -447,11 +453,13 @@ impl Shaper {
         let Plan { key, plan, .. } = &self.plans[self.voices[voice].plan];
         let (features, count) = features(*key as u8);
         self.advances.voice.set(voice as u32);
-        let shaper = self.advances.font(model, size);
+        let widths = Widths::new(&self.advances, request.font, size);
+        let shaper = widths.font(model);
+        let (tracked_as, _) = request.font.shaper_tracking(size);
         let options = ShapeOptions::new()
             .plan(Some(plan))
             .features(&features[..count])
-            .point_size(Some(size));
+            .point_size(Some(tracked_as));
         if shape(&shaper, &mut self.buffer, options).is_err() {
             // Only happens when a plan doesn't fit, which would be our mistake.
             debug_assert!(false, "shaping failed");
@@ -580,6 +588,7 @@ impl Shaper {
         (before, after): (bool, bool),
     ) -> Place {
         let len = range.len() as u32;
+        let chars = &request.chars[range.clone()];
         let shift = 2u32.wrapping_sub(range.start as u32);
         // What is around it doesn't matter, or there are spaces, which count as nothing.
         self.start(request);
@@ -594,7 +603,7 @@ impl Shaper {
         }
         self.run(request, voice);
 
-        let scale = Scale::new(request.font, request.style.size);
+        let scale = Scale::new(request.style.size);
         let infos = self.buffer.glyph_infos();
         let positions = self.buffer.glyph_positions();
         let count = infos.len();
@@ -663,6 +672,9 @@ impl Shaper {
             glyph.cluster = glyph.cluster.wrapping_sub(2);
             glyph
         }));
+        if request.font.places_marks() && !request.rtl {
+            marks::place(request.font, request.style.size, chars, &mut self.glyphs);
+        }
         self.words.add(key, flags, &self.glyphs)
     }
 }
@@ -687,7 +699,13 @@ fn direction(rtl: bool) -> Direction {
 }
 
 fn script(request: &Request<'_>) -> Option<harfrust::Script> {
-    harfrust::Script::from_iso15924_tag(Tag::new(&request.script.tag()))
+    let tag = match &request.script.tag() {
+        // The signs in Hebrew text can be from a font without Hebrew, where the shaper wouldn't kern them. It treats
+        // Phoenician as any other script from right to left.
+        b"Hebr" if !request.font.has('\u{5D0}') => *b"Phnx",
+        tag => *tag,
+    };
+    harfrust::Script::from_iso15924_tag(Tag::new(&tag))
 }
 
 /// The features of a set, and how many there are.
@@ -710,25 +728,17 @@ fn unit(size: f32) -> f32 {
 /// Turns what the shaper returns into glyphs with lengths in px.
 struct Scale {
     px: f32,
-    /// What bold letters made by the painter need more.
-    extra: f32,
 }
 
 impl Scale {
-    fn new(font: &Font, size: f32) -> Self {
+    fn new(size: f32) -> Self {
         Self {
             px: 1.0 / unit(size),
-            extra: font.extra_advance(size),
         }
     }
 
     fn advance(&self, units: i32) -> f32 {
-        let advance = units as f32 * self.px;
-        if advance == 0.0 {
-            advance
-        } else {
-            advance + self.extra
-        }
+        units as f32 * self.px
     }
 
     fn glyph(&self, info: &GlyphInfo, position: &GlyphPosition) -> Glyph {
@@ -768,32 +778,71 @@ impl Default for Advances {
     }
 }
 
-impl Advances {
+/// Answers what the shaper asks about a font at a size.
+struct Widths<'a> {
+    advances: &'a Advances,
+    font: &'a Font,
+    spacing: Spacing,
+    size: f32,
+    /// What the shaper itself adds, in px.
+    added: f32,
+}
+
+impl<'a> Widths<'a> {
+    fn new(advances: &'a Advances, font: &'a Font, size: f32) -> Self {
+        Self {
+            advances,
+            font,
+            spacing: Spacing::of(font, size),
+            size,
+            added: font.shaper_tracking(size).1,
+        }
+    }
+
     /// The advance of a glyph in the voice in use.
     fn get(&self, request: &Request<'_>, glyph: u32) -> i32 {
         request.font.model().map_or(0, |model| {
-            self.glyph_h_advance(&self.font(model, request.style.size), GlyphId::new(glyph))
+            self.glyph_h_advance(&self.font(model), GlyphId::new(glyph))
         })
     }
 
     /// The font as the shaper needs it.
-    fn font<'a>(&'a self, model: &'a read_fonts::model::Font, size: f32) -> ShaperFont<'a, 'a> {
+    fn font<'b>(&'b self, model: &'b read_fonts::model::Font) -> ShaperFont<'b, 'b> {
         ShaperFont::new(model)
-            .with_scale((size * unit(size)) as i32)
+            .with_scale((self.size * unit(self.size)) as i32)
             .with_font_funcs(Some(self))
+    }
+
+    /// Adds the space that the glyphs of the font want around them. That has to happen before the shaper puts marks
+    /// where letters are.
+    fn spaced(&self, advance: i32) -> i32 {
+        let unit = unit(self.size);
+        match self.spacing.extra() {
+            _ if advance == 0 => 0,
+            Some(extra) => advance + ((extra - self.added) * unit).round() as i32,
+            None => {
+                let em = advance as f32 / (self.size * unit);
+                (self.spacing.advance(em) * unit) as i32
+            }
+        }
     }
 }
 
-impl FontFuncs for Advances {
+impl FontFuncs for Widths<'_> {
     fn glyph_h_advance(&self, font: &ShaperFont<'_, '_>, glyph: GlyphId) -> i32 {
-        let (voice, id) = (self.voice.get(), glyph.to_u32());
-        let known = &self.known[(id ^ voice.wrapping_mul(0x9D)) as usize % self.known.len()];
+        let (voice, id) = (self.advances.voice.get(), glyph.to_u32());
+        let known = &self.advances.known;
+        let known = &known[(id ^ voice.wrapping_mul(0x9D)) as usize % known.len()];
         let key = voice << 16 | id;
         let (at, advance) = known.get();
         if at == key && id < 1 << 16 {
             return advance;
         }
-        let advance = font.default_glyph_h_advance(glyph);
+        let advance = if self.font.is_overlay(glyph) {
+            0
+        } else {
+            self.spaced(font.default_glyph_h_advance(glyph))
+        };
         if id < 1 << 16 {
             known.set((key, advance));
         }

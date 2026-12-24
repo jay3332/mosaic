@@ -5,7 +5,8 @@
 //! ```
 //!
 //! What to compare is `lines`, `breaks`, `characters`, `metrics` or `outlines`, and then come the language of the user
-//! and how many examples to print of each difference. `lines` also takes words that a text has to contain.
+//! and how many examples to print of each difference. `lines` also takes words that a text has to contain,
+//! and `characters` and `outlines` a generic family.
 
 #[cfg(target_os = "macos")]
 #[path = "../tests/core_text/compare.rs"]
@@ -69,7 +70,9 @@ fn main() {
             }
         }
         "characters" | "outlines" => {
+            let family = mosaic_text::Generic::from_name(only);
             let look = |size, weight| Look {
+                family: family.unwrap_or(mosaic_text::Generic::System),
                 size,
                 weight,
                 ..Look::default()
