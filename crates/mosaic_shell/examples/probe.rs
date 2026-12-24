@@ -21,7 +21,8 @@
 //! Android has no environment for programs. There they come from a property of the system: `adb shell setprop debug.mosaic.probe PROBE_TEXT=1;PROBE_FULL=1`.
 //!
 //! Keys while the shortcut key is held: C copies, V pastes, N opens a window, O and S open file dialogs, F and M switch full screen and maximized,
-//! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held. On macOS M minimizes, because the menu has that.
+//! W closes, Q ends, X copies and ends at once, U opens a web page, D moves the window with the pointer that is held. On macOS M minimizes, because
+//! the menu has that.
 
 #[cfg(feature = "gpu")]
 use mosaic_shell::gpu::{
@@ -268,6 +269,10 @@ impl Probe {
         };
         match key {
             "c" => cx.write_clipboard(&format!("copied {}", self.text)),
+            "x" => {
+                cx.write_clipboard(&format!("last {}", self.text));
+                self.quit(cx);
+            }
             "v" => log!("paste {:?}", cx.read_clipboard()),
             "n" => self.open(cx),
             "o" => log!(
