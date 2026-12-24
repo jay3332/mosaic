@@ -9,8 +9,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::comment::Comment;
 use super::cross::{
-    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, Facts, Holds, MIXED, NAME, Thing, UNMADE,
-    USELESS, Way, Why, access, body, field_name, is_js_word, put, quoted,
+    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, EVENT, Facts, Holds, KIND, MIXED, NAME,
+    Thing, UNMADE, USELESS, Way, Why, access, body, field_name, is_event, is_js_word,
+    number_called, put, quoted,
 };
 use super::tree::{DeclKind, Sig, Ty};
 use super::types::{Env, Form, Head, Object, Prop, Seen, T, Types, What};
@@ -34,6 +35,8 @@ const ROUNDS: usize = 16;
 /// How many functions of an object become parameters of their own.
 const LIFTED: usize = 8;
 
+/// How many classes of the same kind a program could make itself.
+const FEW: usize = 3;
 /// How many functions the first argument of a function can make of it, such as one for each event.
 const EVENTS: usize = 60;
 
@@ -57,16 +60,20 @@ pub(super) fn library(
     about: &About<'_>,
 ) -> (Library, Vec<Problem>) {
     let mut facts = Facts::default();
+    let mut instances = (0, 0);
     // What is asked for decides what is written, but not how, so everything is looked at first.
     for _ in 0..ROUNDS {
+        types.again();
         let mut decide = Decide::new(types, &facts, about, false);
         decide.package(scope);
         let next = decide.found_out();
-        if next == facts {
+        if next == facts && instances == types.instances() {
             break;
         }
+        instances = types.instances();
         facts = next;
     }
+    types.again();
     let mut decide = Decide::new(types, &facts, about, true);
     decide.package(scope);
     decide.library()
@@ -100,6 +107,7 @@ struct Made<'a> {
     has_me: bool,
     /// The class that declares it.
     owner: Option<Symbol<'a>>,
+    kind: Kind,
 }
 
 /// One way to call something.
@@ -200,6 +208,8 @@ struct Decide<'a, 'w, 'o> {
     /// The names that others know classes by.
     called: HashMap<Symbol<'a>, String>,
     lifted: HashSet<usize>,
+    /// How many values there are of each type that can be called with `new`.
+    makers: BTreeMap<Symbol<'a>, usize>,
     /// Every foreign name, to find mistakes in what was asked for.
     all: Vec<String>,
 }
@@ -218,8 +228,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         about: &'o About<'o>,
         is_last: bool,
     ) -> Self {
+        // Nobody reads what the first rounds say.
+        let docs = if is_last {
+            about.options.wanted.docs
+        } else {
+            Docs::None
+        };
         Self {
-            cross: Crossing::new(types, facts, about.options.wanted.docs),
+            cross: Crossing::new(types, facts, docs),
             types,
             facts,
             about,
@@ -234,12 +250,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             queued: HashSet::new(),
             called: HashMap::new(),
             lifted: HashSet::new(),
+            makers: BTreeMap::new(),
             all: Vec::new(),
         }
     }
 
     const fn docs_mode(&self) -> Docs {
-        self.about.options.wanted.docs
+        self.cross.docs
     }
 
     fn leave_out(&mut self, name: impl Into<String>, why: Why) {
@@ -304,6 +321,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 }
             }
         }
+        self.cross.public = self.public(&exports);
         // The same thing under its own name comes before the default export, and namespaces with everything come last.
         let rank = |it: &Export<'a>| match (&*it.name, it.entity) {
             ("=", _) => 0,
@@ -349,6 +367,42 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             self.types.refuel();
             self.members(symbol);
         }
+    }
+
+    /// What a package has a name for. Other classes can still be found through these, but nobody is meant to use them. If
+    /// there is only one class, everything belongs to it.
+    fn public(&self, exports: &[Export<'a>]) -> Option<HashSet<Symbol<'a>>> {
+        let mut out = HashSet::new();
+        let mut spaces = Vec::new();
+        let mut todo: Vec<Entity<'a>> = exports.iter().map(|it| it.entity).collect();
+        let mut classes = 0;
+        while let Some(entity) = todo.pop() {
+            let space = match entity {
+                Entity::Symbol(symbol) => {
+                    if out.insert(symbol) {
+                        let decls = self.types.world.decls(symbol);
+                        classes += usize::from(
+                            decls.iter().any(|it| super::types::object_of(it).is_some()),
+                        );
+                        out.extend(self.cross.ancestors(symbol));
+                    }
+                    self.types.world.space(symbol)
+                }
+                Entity::Module(scope) => Some(scope),
+                Entity::Elsewhere(_) => None,
+            };
+            if let Some(space) = space.filter(|space| !spaces.contains(space)) {
+                spaces.push(space);
+                todo.extend(
+                    self.types
+                        .world
+                        .exports(space)
+                        .into_iter()
+                        .map(|it| it.entity),
+                );
+            }
+        }
+        (classes > 2).then_some(out)
     }
 
     /// What the default export is in code. Older packages say `exports.default = …`, which some tools take off and others
@@ -539,6 +593,23 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             owner: None,
         };
         if let Some(object) = &object {
+            // `const ZodString: $constructor<ZodString>`, and a hundred others like it.
+            if let (Head::Named(symbol, args), false) = (&seen.head, object.news.is_empty())
+                && !args.is_empty()
+            {
+                *self.makers.entry(*symbol).or_default() += 1;
+                if self
+                    .facts
+                    .makers
+                    .get(symbol)
+                    .is_some_and(|count| *count > FEW)
+                {
+                    if self.wants(name, None) {
+                        self.leave_out(format!("new {name}"), KIND);
+                    }
+                    return;
+                }
+            }
             if !object.news.is_empty() {
                 let wish = names_of(&format!("new_{}", snake(&names_of(name))));
                 let forms = with_docs(&object.news, docs);
@@ -584,6 +655,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         if comment.is_deprecated() {
             return self.leave_out(name, DEPRECATED);
         }
+        self.cross.is_direct = true;
         match self.cross.cross(seen, At::top(Way::Out, name)) {
             Err(why) => self.leave_out(name, why),
             Ok(it) => {
@@ -739,7 +811,12 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
         let prefix = snake(&names_of(&name));
         let before = self.cross.this.replace(symbol);
-        if !it.is_abstract && !news.is_empty() {
+        let instance = self.types.object(&Head::Named(symbol, Vec::new()).into());
+        let is_event = instance.is_some_and(|object| self.is_event(&object));
+        if is_event && self.wants(&name, None) {
+            self.leave_out(format!("new {name}"), EVENT);
+        }
+        if !it.is_abstract && !news.is_empty() && !is_event {
             let target = Target {
                 wish: format!("new_{prefix}"),
                 foreign: name.clone(),
@@ -769,8 +846,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
 
     /// What the instances of a class or an interface can do.
     fn members(&mut self, symbol: Symbol<'a>) {
-        let seen: Seen<'a> = Head::Named(symbol, Vec::new()).into();
-        let Some(object) = self.types.object(&seen) else {
+        let Some(object) = self.types.object(&self.types.typical(symbol)) else {
             return;
         };
         let name = self.name_of(symbol);
@@ -903,6 +979,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         } else {
             hint
         };
+        self.cross.is_direct = false;
         let out = self.cross.cross(&seen, At::top(Way::Out, &hint));
         let mut why = None;
         match out {
@@ -927,10 +1004,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         let setter = format!("set{}", upper_camel(&prop.name));
         if me.is_some()
             && self.is_changeable(prop)
+            && !self.is_event(object)
             && object.prop(&setter).is_none()
             && !matches!(self.types.see(&T::from(seen.clone())).head, Head::Any)
         {
             match self.cross.cross(&seen, At::top(Way::In, &hint)) {
+                // `map.scrollZoom` is a part of the map, for which there is no other.
+                Ok(it) if self.is_part(&it.ty) => {}
                 Ok(it) if it.only.is_none() && !self.has_functions(&it.ty) => {
                     let mut target = target.clone();
                     target.kind = Kind::Set;
@@ -970,6 +1050,32 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
     }
 
+    /// Whether an object is what a listener gets.
+    fn is_event(&self, object: &Object<'a>) -> bool {
+        let mut owners = object.props.iter().filter_map(|prop| prop.owner);
+        owners.any(|owner| is_event(owner.name))
+            && object.prop("type").is_some()
+            && ["target", "currentTarget", "preventDefault", "originalEvent"]
+                .iter()
+                .any(|name| object.prop(name).is_some())
+    }
+
+    /// Whether a type is a handle for something that is only there as a part of something else.
+    fn is_part(&mut self, ty: &Type) -> bool {
+        let ty = match ty {
+            Type::Optional(ty) => ty,
+            ty => ty,
+        };
+        let Type::Named(name) = ty else { return false };
+        match Crossing::number(name).map(|n| &self.cross.things[n]) {
+            Some(Thing::Handle(holds)) => {
+                let holds = *holds;
+                self.facts.parts.contains(&self.cross.root_of(holds))
+            }
+            _ => false,
+        }
+    }
+
     /// Whether a program should be able to change a property. Interfaces mostly don't say `readonly` where they mean it.
     fn is_changeable(&self, prop: &Prop<'a>) -> bool {
         let is_class = |symbol: Symbol<'a>| {
@@ -979,11 +1085,28 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 .iter()
                 .any(|decl| matches!(decl.kind, DeclKind::Class(_)))
         };
-        !prop.is_readonly && prop.owner.is_some_and(is_class)
+        // `interface Material extends MaterialProperties` can be a part of what `class Material` is.
+        !prop.is_readonly
+            && prop
+                .owner
+                .is_some_and(|owner| is_class(owner) || self.cross.this.is_some_and(is_class))
     }
 
     fn is_any(&self, ty: &Type) -> bool {
         matches!(ty, Type::Named(name) if matches!(Crossing::number(name).map(|n| &self.cross.things[n]), Some(Thing::Handle(Holds::Own("any")))))
+    }
+
+    /// Whether something in a type can be any value.
+    fn has_any(&self, ty: &Type) -> bool {
+        match ty {
+            Type::List(of) | Type::Set(of) | Type::Optional(of) => self.has_any(of),
+            Type::Map(key, value) => self.has_any(key) || self.has_any(value),
+            Type::Tuple(all) => all.iter().any(|it| self.has_any(it)),
+            Type::Func(params, result) => {
+                params.iter().any(|it| self.has_any(it)) || self.has_any(result)
+            }
+            ty => self.is_any(ty),
+        }
     }
 
     /// `on("click", listener)`: a function for each event, because each gives something else. Also other functions whose
@@ -1017,7 +1140,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             name,
             "once" | "prependListener" | "prependOnceListener" | "emit" | "fire"
         );
-        let mut found: Vec<(Cow<'a, str>, Form<'a>)> = Vec::new();
+        let mut found: Vec<(Cow<'a, str>, Vec<Form<'a>>)> = Vec::new();
         let mut others = Vec::new();
         for form in forms {
             let Some(first) = form.sig.params.first().and_then(|param| param.ty.as_ref()) else {
@@ -1052,8 +1175,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     Some(generic) => form.with(generic, Head::IsText(text.clone()).into()),
                     None => form.clone(),
                 };
-                if !found.iter().any(|(known, _)| *known == text) {
-                    found.push((text, form));
+                match found.iter_mut().find(|(known, _)| *known == text) {
+                    Some((_, forms)) => forms.push(form),
+                    None => found.push((text, vec![form])),
                 }
             }
         }
@@ -1065,17 +1189,36 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             let ty = form.sig.params.get(1).and_then(|param| param.ty.as_ref());
             ty.is_some_and(|ty| self.types.is_function(&self.types.see(&form.ty(ty))))
         };
-        let is_other = !is_on && found.iter().any(|(_, form)| takes_function(form));
+        let is_other = !is_on
+            && found
+                .iter()
+                .any(|(_, forms)| forms.iter().any(takes_function));
         if found.len() < 2 || found.len() > EVENTS || is_once || is_other {
             return false;
         }
-        for (text, form) in found {
+        for (text, forms) in found {
             let target = Target {
                 wish: format!("{}_{}", target.wish, snake(&names_of(&text))),
                 first: Some(quoted(&text)),
                 ..target.clone()
             };
-            self.function(&target, &[form]);
+            // `on("click", listener)` is for the whole map, and `on("click", layerId, listener)` for a part of it.
+            let (all, some): (Vec<Form<'a>>, Vec<Form<'a>>) = forms
+                .into_iter()
+                .partition(|form| !is_on || takes_function(form));
+            let part = some.first().and_then(|form| form.sig.params.get(1));
+            let part = part.map(|part| snake(&names_of(part.name)));
+            if !all.is_empty() {
+                self.function(&target, &all);
+            }
+            if let Some(part) = part {
+                let wish = if all.is_empty() {
+                    target.wish.clone()
+                } else {
+                    format!("{}_for_{part}", target.wish)
+                };
+                self.function(&Target { wish, ..target }, &some);
+            }
         }
         if !others.is_empty() {
             self.function(target, &others);
@@ -1088,6 +1231,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         if !self.wants(&target.foreign, target.class.as_deref()) {
             return;
         }
+        self.types.refuel();
+        let forms = &self.types.told(forms);
+        self.cross.is_direct = target.class.is_none();
         let comments: Vec<Comment> = forms.iter().map(|form| Comment::new(form.docs)).collect();
         if comments.iter().any(Comment::is_hidden)
             && comments
@@ -1120,6 +1266,16 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             && usable.iter().any(|i| is_read(&forms[*i]))
             && usable.iter().any(|i| is_write(&forms[*i]));
         if is_pair {
+            // `unknown(): never`, for who has set none.
+            let gives = |i: &usize| {
+                let form = &forms[*i];
+                let ty = form
+                    .sig
+                    .result
+                    .as_ref()
+                    .map(|ty| self.types.see(&form.ty(ty)).head);
+                !matches!(ty, Some(Head::Never | Head::Void | Head::Undefined))
+            };
             let (read, write): (Vec<usize>, Vec<usize>) =
                 usable.iter().partition(|i| is_read(&forms[**i]));
             let set = Target {
@@ -1134,7 +1290,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 },
                 ..target.clone()
             };
-            self.best(target, forms, &comments, &read, &shown);
+            if read.iter().any(gives) {
+                self.best(target, forms, &comments, &read, &shown);
+            }
             self.best(&set, forms, &comments, &write, &format!("{shown}(…)"));
             return;
         }
@@ -1205,6 +1363,11 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 continue;
             }
             let seen = self.types.see(&param.ty);
+            // `buf?: undefined` is how the simple one of two forms says that the other has more.
+            if param.is_optional && matches!(seen.head, Head::Undefined | Head::Never) {
+                out.score += 4;
+                break;
+            }
             let seen = if param.is_rest && !matches!(seen.head, Head::List(_)) {
                 Head::List(Head::Any.into()).into()
             } else {
@@ -1234,12 +1397,21 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 Head::List(of) => matches!(self.types.see(of).head, Head::Any | Head::Unknown),
                 _ => false,
             };
+            // Something that only comes back to whoever gives it.
             let is_context = i > 0
                 && is_optional
-                && matches!(seen.head, Head::Any | Head::Unknown | Head::AnyObject)
+                && (param.name == "eventData"
+                    || matches!(seen.head, Head::Any | Head::Unknown | Head::AnyObject))
                 && matches!(
                     param.name,
-                    "context" | "ctx" | "thisArg" | "thisArgs" | "scope" | "self" | "that"
+                    "context"
+                        | "ctx"
+                        | "thisArg"
+                        | "thisArgs"
+                        | "scope"
+                        | "self"
+                        | "that"
+                        | "eventData"
                 );
             let crossed = if is_context {
                 Err(UNMADE)
@@ -1274,7 +1446,21 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 continue;
             }
             out.score += if is_optional { 1 } else { 2 };
-            out.score -= if self.is_any(&crossed.ty) { 6 } else { 0 };
+            out.score -= if self.is_any(&crossed.ty) {
+                6
+            } else if self.has_any(&crossed.ty) {
+                2
+            } else if let Type::List(of) = &crossed.ty {
+                match **of {
+                    // An `Int8Array`, and so on.
+                    Type::Int(_) => 4,
+                    // Numbers are less work for whoever gives them.
+                    Type::String => 1,
+                    _ => 0,
+                }
+            } else {
+                0
+            };
             let name = labels.name(&label);
             let code = if is_js_word(&name) {
                 labels.name(&format!("{name}_"))
@@ -1379,14 +1565,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             if param.is_rest
                 && let Head::Tuple(parts) = self.types.see(&ty).head
             {
-                out.extend(parts.into_iter().map(|part| super::types::TuplePart {
+                out.extend(parts.iter().map(|part| super::types::TuplePart {
                     // The rest of a tuple is written `...B[]` already.
                     name: if part.name.is_empty() {
                         param.name
                     } else {
                         part.name
                     },
-                    ..part
+                    ..part.clone()
                 }));
                 continue;
             }
@@ -1548,6 +1734,12 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     out.score -= 5;
                     seen = self.types.awaited(&seen.into());
                 }
+                if target.me.is_none() {
+                    self.types
+                        .parts(&seen)
+                        .iter()
+                        .for_each(|it| self.types.learn(it));
+                }
                 // Itself, or what becomes of functions that weren't waited for.
                 let is_itself = self
                     .types
@@ -1563,6 +1755,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                         Type::Void
                     }
                     Head::Void | Head::Undefined | Head::Never => Type::Void,
+                    // `date.month()`
+                    Head::Number => number_called(&target.foreign),
                     _ => match self.cross.cross(&seen, At::top(Way::Out, &hint)) {
                         Ok(it) => {
                             out.how = it.how;
@@ -1576,6 +1770,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                         // Something that nothing takes. What the function does may still be useful.
                         Err(USELESS)
                             if target.kind == Kind::Call
+                                && target.me.is_some()
                                 && target
                                     .wish
                                     .split('_')
@@ -1701,6 +1896,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             class: target.class.clone(),
             has_me: target.me.is_some(),
             owner: target.owner,
+            kind: target.kind,
         });
     }
 
@@ -1805,6 +2001,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         let mut out = self.facts.clone();
         out.opaque.extend(self.cross.opaque.iter().copied());
         out.json.extend(self.cross.json.iter().copied());
+        out.direct.extend(self.cross.direct.iter().copied());
+        out.makers.extend(&self.makers);
         out.failed
             .extend(self.cross.failed.iter().map(|(id, why)| (id.clone(), *why)));
         for it in &self.made {
@@ -1814,6 +2012,14 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 .owner
                 .map(|owner| [vec![owner], self.cross.ancestors(owner)].concat())
                 .unwrap_or_default();
+            // Who can `fire(event: Event)` doesn't make a click and an error the same thing.
+            let name = it.foreign.rsplit('.').next().unwrap_or("");
+            if matches!(
+                name,
+                "fire" | "emit" | "trigger" | "dispatchEvent" | "dispatch"
+            ) {
+                continue;
+            }
             for param in it.params.iter().skip(usize::from(it.has_me)) {
                 self.walk(&param.ty, Way::In, &mut |holds, way| {
                     if let Holds::Symbol(symbol) = holds
@@ -1896,6 +2102,17 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 break;
             }
         }
+        let mut made_itself: BTreeSet<Holds<'a>> = BTreeSet::new();
+        for (it, (_, has)) in self.made.iter().zip(&ways) {
+            let me = it
+                .owner
+                .filter(|_| it.has_me)
+                .map(|me| self.cross.root_of(Holds::Symbol(me)));
+            if matches!(it.kind, Kind::New | Kind::Call) {
+                made_itself.extend(has.iter().filter(|holds| Some(**holds) != me));
+            }
+        }
+        out.parts.extend(gives.difference(&made_itself));
         needs.extend(takes.iter().copied());
         out.unmade.extend(needs.difference(&made));
         let has_use = |it: &&Holds<'a>| {
@@ -1997,6 +2214,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             kinds[*i] = Some(same.map_or(*i, |same| kinds[*same].unwrap_or(*same)));
         }
         let mut called: HashMap<usize, String> = HashMap::new();
+        let mut structs: HashSet<String> = HashSet::new();
         let mut shared: BTreeMap<usize, Vec<String>> = BTreeMap::new();
         for i in &used {
             let Some(first) = kinds[*i] else { continue };
@@ -2013,7 +2231,18 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 Thing::Handle(Holds::Own("any")) => "JsValue".to_owned(),
                 Thing::Handle(Holds::Own(name)) => format!("Js{name}"),
                 Thing::Handle(Holds::Symbol(symbol)) => self.name_of(self.facts_root(*symbol)),
-                Thing::Struct(data) => data.name.clone(),
+                // `Uniform<Color>` next to `Uniform<number>`.
+                Thing::Struct(data)
+                    if data.origin.is_some()
+                        && structs.contains(&data.name)
+                        && names.is_free(&data.place) =>
+                {
+                    data.place.clone()
+                }
+                Thing::Struct(data) => {
+                    structs.insert(data.name.clone());
+                    data.name.clone()
+                }
                 Thing::Enum { name, .. } => name.clone(),
             };
             called.insert(*i, names.ty(&wish));

@@ -5,7 +5,7 @@
 //! tried is taken in the end, and names are given last.
 
 use std::borrow::Cow;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fmt::Write as _;
 
 use super::comment::Comment;
@@ -27,14 +27,18 @@ pub(super) const BROWSER: Why = "takes or gives an object of the browser or of N
 pub(super) const FUNCTION: Why = "takes or gives functions inside of something else";
 pub(super) const LATER: Why = "takes a function whose result comes later";
 pub(super) const ANY: Why = "works with values of any type";
-pub(super) const NAME: Why = "has a name that Mosaic has something else for";
+pub(super) const NAME: Why = "has a name that can't be written in Mosaic";
 pub(super) const UNMADE: Why = "needs something that nothing here gives";
 pub(super) const USELESS: Why = "gives something that nothing here takes";
+pub(super) const INTERNAL: Why = "has a type that the package keeps for itself";
+pub(super) const KIND: Why = "is a class that functions of the package make";
+pub(super) const EVENT: Why = "is an event, which only the package makes";
 pub(super) const DEPRECATED: Why = "is deprecated";
 pub(super) const DEEP: Why = "has a type with too many levels";
+pub(super) const LONG: Why = "needs so many changes to its values that nobody would read them";
 
 /// How long an adapter can be. What needs more is no declaration that somebody would write.
-const LONGEST: usize = 260;
+const LONGEST: usize = 600;
 
 /// How many levels a type can have.
 const DEEPEST: usize = 14;
@@ -74,6 +78,8 @@ pub(super) enum Thing<'a> {
 pub(super) struct Data<'a> {
     /// What it is called there, or a name for it.
     pub name: String,
+    /// A name by where it stands, for another one of the same name.
+    pub place: String,
     pub docs: &'a str,
     pub fields: Vec<Field>,
     pub left_out: Vec<LeftOut>,
@@ -84,7 +90,7 @@ pub(super) struct Data<'a> {
     /// The interface, if it is one.
     pub symbol: Option<Symbol<'a>>,
     /// The interface or the alias that has its name.
-    origin: Option<Symbol<'a>>,
+    pub origin: Option<Symbol<'a>>,
 }
 
 /// A function that is a field of an object.
@@ -184,15 +190,21 @@ impl<'n> At<'n> {
 pub(super) struct Facts<'a> {
     /// Classes that some function takes. What extends one of them is held as this one, so that it can be given.
     pub given: BTreeSet<Symbol<'a>>,
+    /// What functions of the package itself give, whether it has a name for others or not.
+    pub direct: BTreeSet<Symbol<'a>>,
     /// Interfaces that can't be structs.
     pub opaque: BTreeSet<Symbol<'a>>,
-    /// Interfaces that can't be structs, but that JSON can say.
+    /// Interfaces that can't be structs, but that JSON can say, and unions that are parts of themselves.
     pub json: BTreeSet<Symbol<'a>>,
     /// Structs that go both ways.
     pub both: BTreeSet<String>,
     /// Those that nothing gives, and those that nothing takes.
     pub unmade: BTreeSet<Holds<'a>>,
     pub useless: BTreeSet<Holds<'a>>,
+    /// How many values there are of each type that can be called with `new`.
+    pub makers: BTreeMap<Symbol<'a>, usize>,
+    /// Those that are only ever parts of something else, such as `map.scrollZoom`.
+    pub parts: BTreeSet<Holds<'a>>,
     /// Structs that turned out to be impossible while something already counted on them.
     pub failed: BTreeMap<(String, Way), Why>,
 }
@@ -207,6 +219,8 @@ pub(super) struct Crossing<'a, 'w, 'o> {
     known: HashMap<(String, Way), Result<usize, Why>>,
     /// The structs that are being made, from the outside to the inside.
     making: Vec<(String, usize)>,
+    /// The names of unions and lists that are being looked into.
+    aliases: Vec<Symbol<'a>>,
     /// How many types are looked into right now.
     depth: usize,
     /// What `this` is.
@@ -217,6 +231,11 @@ pub(super) struct Crossing<'a, 'w, 'o> {
     pub failed: BTreeMap<(String, Way), Why>,
     /// The classes that the package exports, by their names.
     pub exported: HashMap<&'a str, Symbol<'a>>,
+    /// All that the package has a name for, with what it extends. `None` if it only has names for one thing or two.
+    pub public: Option<HashSet<Symbol<'a>>>,
+    /// Whether what is looked at now belongs to a function of the package itself.
+    pub is_direct: bool,
+    pub direct: BTreeSet<Symbol<'a>>,
     roots: HashMap<Symbol<'a>, Symbol<'a>>,
 }
 
@@ -230,11 +249,15 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             handles: HashMap::new(),
             known: HashMap::new(),
             making: Vec::new(),
+            aliases: Vec::new(),
             depth: 0,
             this: None,
             opaque: BTreeSet::new(),
             json: BTreeSet::new(),
             exported: HashMap::new(),
+            public: None,
+            is_direct: false,
+            direct: BTreeSet::new(),
             failed: BTreeMap::new(),
             roots: HashMap::new(),
         }
@@ -273,6 +296,16 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             Holds::Symbol(symbol) => Holds::Symbol(self.known_class(symbol)),
             of @ Holds::Own(_) => of,
         };
+        if let (Holds::Symbol(symbol), Some(public)) = (of, &self.public)
+            && !public.contains(&symbol)
+            && !self.facts.direct.contains(&symbol)
+        {
+            // `Map.painter: Painter` is there, but nobody says anything about it.
+            if !self.is_direct || way == Way::In {
+                return Err(INTERNAL);
+            }
+            self.direct.insert(symbol);
+        }
         let root = self.root_of(of);
         match way {
             Way::In if self.facts.unmade.contains(&root) => return Err(UNMADE),
@@ -301,7 +334,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         }
         let mut found = symbol;
         for base in self.ancestors(symbol) {
-            if self.facts.given.contains(&base) && !self.is_emitter(base) {
+            // Who gets a click wants to know where it was, so it isn't just an `Event`.
+            if self.facts.given.contains(&base) && !is_event(base.name) && !self.is_emitter(base) {
                 found = base;
             }
         }
@@ -342,7 +376,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let mut out = vec![symbol];
         let mut at = 0;
         while at < out.len() && out.len() < 60 {
-            for base in self.types.bases(out[at]) {
+            for base in self.types.bases(out[at]).iter() {
                 if let Head::Named(base, _) = base.head {
                     let base = self.known_class(base);
                     if !out.contains(&base) {
@@ -394,13 +428,58 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
     /// Finds the type in Mosaic for one of TypeScript.
     pub fn cross(&mut self, seen: &Seen<'a>, at: At<'_>) -> Crosses {
         // `interface Folder { [name: string]: Folder }` has no end.
-        if self.depth == 3 * DEEPEST {
+        if self.depth == 3 * DEEPEST || !self.types.step() {
             return Err(DEEP);
         }
         self.depth += 1;
-        let out = self.cross_now(seen, at);
+        let out = match (seen.name, &seen.head) {
+            (Some(name), Head::Union(_) | Head::Tuple(_) | Head::List(_) | Head::Object(_)) => {
+                self.cross_alias(name, seen, at)
+            }
+            _ => self.cross_now(seen, at),
+        };
         self.depth -= 1;
         out
+    }
+
+    /// `type Json = null | number | Json[]` has no end, so it is JSON.
+    fn cross_alias(&mut self, name: Symbol<'a>, seen: &Seen<'a>, at: At<'_>) -> Crosses {
+        // `Maybe<{ a: Maybe<string> }>` isn't a part of itself.
+        let is_generic = self.types.is_generic(name);
+        let inside = self.aliases.iter().filter(|it| **it == name).count();
+        if inside > if is_generic { 3 } else { 0 } {
+            self.json.insert(name);
+            return Err(DEEP);
+        }
+        // `type Names = string | Names[]` can just be a text.
+        let has_text = || {
+            let parts = self.types.parts(seen);
+            at.way == Way::In && parts.iter().any(|it| matches!(it.head, Head::String))
+        };
+        let is_known = self.facts.json.contains(&name) || self.json.contains(&name);
+        if is_known && !has_text() {
+            return self.json(name.name, at);
+        }
+        self.aliases.push(name);
+        let out = self.cross_now(seen, at);
+        self.aliases.pop();
+        match out {
+            // `type UseStore = <T>(mode: Mode, callback: (store: IDBObjectStore) => T) => Promise<T>` isn't for a program to
+            // call, but it can give it back.
+            Err(why) if !is_generic && self.is_only_function(seen) => {
+                let handle = self.handle(Holds::Symbol(name), at.way);
+                handle.map(Crossed::from).map_err(|_| why)
+            }
+            out => out,
+        }
+    }
+
+    fn is_only_function(&self, seen: &Seen<'a>) -> bool {
+        matches!(seen.head, Head::Object(_))
+            && self
+                .types
+                .object(seen)
+                .is_some_and(|it| !it.calls.is_empty() && it.props.is_empty())
     }
 
     fn cross_now(&mut self, seen: &Seen<'a>, at: At<'_>) -> Crosses {
@@ -502,8 +581,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                         self.cross(&seen, at)?
                     }
                     // `{}` and the like are any value too.
-                    _ if at.is_top => self.handle(Holds::Own("any"), at.way)?.into(),
-                    _ => return Err(ANY),
+                    _ => self.handle(Holds::Own("any"), at.way)?.into(),
                 }
             }
             Head::This => match self.this {
@@ -523,6 +601,20 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
 
     fn list(&mut self, of: &Seen<'a>, at: At<'_>) -> Crosses {
         let name = singular(at.name);
+        let parts = self.types.parts(of);
+        // Who takes `(Numeric | null | undefined)[]` ignores those that are nothing. With `null` alone, it means something.
+        let some: Vec<Seen<'a>> = parts
+            .iter()
+            .filter(|it| !matches!(it.head, Head::Null | Head::Undefined))
+            .cloned()
+            .collect();
+        let of = &match &some[..] {
+            [one] if at.way == Way::In && parts.len() == 3 => one.clone(),
+            [_, ..] if at.way == Way::In && parts.len() == some.len() + 2 => {
+                Head::Union(some.into()).into()
+            }
+            _ => of.clone(),
+        };
         let inner = self.cross(
             of,
             At {
@@ -571,6 +663,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         }
         let mut out = match parts.as_slice() {
             [] => return Err(MIXED),
+            // `Side | undefined` has the name of `Side`, but isn't a part of itself.
+            [one] if one.name.is_some() && one.name == name => self.cross_now(one, at)?,
             [one] => self.cross(one, at)?,
             _ => self.several(&parts, name, at)?,
         };
@@ -624,8 +718,20 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             })
             .collect();
         // One of many objects, such as the layers of a map: that is written as JSON, as the documentation has it.
-        let objects = parts.iter().filter(|it| self.is_data(it)).count();
+        // So are filters: `["has", string] | ["all", ...Filter[]]`.
+        let is_tagged = |seen: &Seen<'a>| {
+            matches!(&seen.head, Head::Tuple(parts)
+                if parts.len() > 1 && matches!(self.see(&parts[0].ty).head, Head::IsText(_)))
+        };
+        let is_object = |it: &&&Seen<'a>| is_tagged(it) || self.is_data(it);
+        let objects = parts.iter().filter(is_object).count();
         let has_text = rest.iter().any(|it| matches!(it.head, Head::String));
+        if objects > 1
+            && objects == parts.len()
+            && let Some(one) = self.types.merged(parts)
+        {
+            return self.cross_now(&Seen { name, ..one }, at);
+        }
         if objects > 2 && !(has_text && at.way == Way::In)
             || objects > 1 && objects == parts.len() && at.way == Way::Out
         {
@@ -655,8 +761,22 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         }
         let mut why = None;
         for part in &rest {
+            // `null | Filter` in `Filter` goes around in a circle too.
+            let of = part.of.filter(|of| name != Some(*of));
+            if let Some(of) = of {
+                if self.aliases.contains(&of) && !self.types.is_generic(of) {
+                    self.json.insert(of);
+                    why.get_or_insert(DEEP);
+                    continue;
+                }
+                self.aliases.push(of);
+            }
+            let crossed = self.cross(part, at);
+            if of.is_some() {
+                self.aliases.pop();
+            }
             // `string | string[]`: only one of the two, and the simple one for simple things.
-            match self.cross(part, at) {
+            match crossed {
                 Ok(it) => found.push(it),
                 Err(it) => _ = why.get_or_insert(it),
             }
@@ -687,6 +807,9 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             matches!(&it.ty, Type::Named(name)
                 if matches!(Self::number(name).map(|n| &self.things[n]), Some(Thing::Handle(Holds::Symbol(_)))))
         });
+        let date = self.handles.get(&Holds::Own("Date"));
+        let date = date.map(|index| Type::Named(format!("#{index}")));
+        let is_comparable = has(&Type::Bool) && date.is_some_and(|date| has(&date));
         let points = |it: &Crossed| match &it.ty {
             Type::Named(name) => match Self::number(name).map(|n| &self.things[n]) {
                 Some(Thing::Struct(_)) if is_text => 39,
@@ -698,7 +821,11 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                 // What the package gives can be given back then: `LatLng | { lat, lng } | [number, number]`.
                 Some(Thing::Handle(Holds::Symbol(symbol))) if self.is_class(*symbol) => 64,
                 Some(Thing::Handle(Holds::Symbol(_))) => 50,
-                Some(Thing::Handle(Holds::Own("Date"))) if is_text && has_own => 38,
+                Some(Thing::Handle(Holds::Own("Date")))
+                    if is_text && (has_own || is_comparable) =>
+                {
+                    38
+                }
                 Some(Thing::Handle(Holds::Own("Date"))) => 45,
                 Some(Thing::Handle(Holds::Own("any"))) => 1,
                 _ => 30,
@@ -712,6 +839,8 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             Type::Map(..) | Type::Set(_) => 42,
             Type::String => 40,
             Type::Bytes => 38,
+            // `number | string | boolean | Date` is whatever can be compared.
+            Type::Float | Type::Int(_) if is_comparable => 41,
             Type::Float | Type::Int(_) => 35,
             Type::Func(..) => 25,
             Type::Bool => 10,
@@ -797,6 +926,9 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         if object.is_partial {
             return Err(ELSEWHERE);
         }
+        if let Some(ty) = worth(object).filter(|_| at.way == Way::In) {
+            return Ok(ty.into());
+        }
         // `Pick<Locale, "options">`: who has the whole one gives that.
         if let (Head::Object(_), Some(symbol)) = (&seen.head, seen.name)
             && at.way == Way::In
@@ -820,6 +952,9 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let key = key_of(seen, object);
         let about = Data {
             name: names::upper_camel(&name),
+            place: names::upper_camel(at.name)
+                .replace("AddEventListener", "")
+                .replace("Listener", ""),
             docs,
             symbol,
             origin: has_name,
@@ -912,6 +1047,9 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             return self.own(name, &args, at);
         }
         let object = self.types.object(seen).ok_or(COMPUTED)?;
+        if let Some(ty) = worth(&object).filter(|_| !is_class && at.way == Way::In) {
+            return Ok(ty.into());
+        }
         if !is_class && !self.facts.opaque.contains(&symbol) {
             let is_field = |prop: &Prop<'a>| !prop.is_optional && !prop.name.starts_with('_');
             let has_methods = object
@@ -937,7 +1075,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                         return self.json(symbol.name, at);
                     }
                     // What comes out as a struct and can't go back in is better held.
-                    Err(FUNCTION | MIXED | SEVERAL | BROWSER | NAME)
+                    Err(FUNCTION | MIXED | SEVERAL | BROWSER | NAME | INTERNAL)
                         if is_data && at.way == Way::In =>
                     {
                         self.opaque.insert(symbol);
@@ -956,13 +1094,20 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
     fn own_base(&self, symbol: Symbol<'a>) -> Option<(&'a str, Vec<T<'a>>)> {
         let mut at = symbol;
         for _ in 0..8 {
-            let base = self.types.bases(at).into_iter().next()?;
+            let base = self.types.bases(at).first()?.clone();
             match base.head {
                 Head::Named(base, _) => at = base,
                 Head::Own(name, args) => {
                     let is_known = matches!(
                         name,
-                        "Date" | "Error" | "TypeError" | "RangeError" | "RegExp" | "URL"
+                        "Date"
+                            | "Error"
+                            | "TypeError"
+                            | "RangeError"
+                            | "RegExp"
+                            | "URL"
+                            | "Map"
+                            | "Set"
                     );
                     return is_known.then_some((name, args));
                 }
@@ -1124,7 +1269,21 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         {
             return Err(FUNCTION);
         }
-        let how = (!fixes.is_empty()).then(|| format!("{{ ...$, {} }}", fixes.join(", ")));
+        let how = (!fixes.is_empty()).then(|| match at.way {
+            Way::In => format!("{{ ...$, {} }}", fixes.join(", ")),
+            // What comes from JavaScript can be of a class, whose getters `...` would lose.
+            Way::Out => {
+                let fields = data.fields.iter().map(|field| {
+                    let how = data.fixes.iter().find(|(name, _)| *name == field.name);
+                    let how = how.map_or_else(
+                        || format!("${}", access(&field.name)),
+                        |(_, how)| how.clone(),
+                    );
+                    format!("{}: {how}", field_name(&field.name))
+                });
+                format!("{{ {} }}", fields.collect::<Vec<_>>().join(", "))
+            }
+        });
         Ok(Crossed {
             how: how.map(adapter).transpose()?,
             ..Type::Named(format!("#{index}")).into()
@@ -1387,7 +1546,11 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                 format!("{name}{}", names::upper_camel(&label))
             };
             // The third one of `map` and its like is the array itself, which whoever calls it has already.
-            let is_whole = i == 2 && matches!(seen.head, Head::List(_));
+            let is_whole = i == 2
+                && matches!(
+                    seen.head,
+                    Head::List(_) | Head::Own("Iterable" | "ArrayLike", _)
+                );
             let crossed = if is_whole {
                 Err(USELESS)
             } else {
@@ -1469,6 +1632,19 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
             )
         };
         let is_later = |it: &Seen<'a>| matches!(it.head, Head::Own("Promise" | "PromiseLike", _));
+        if matches!(seen.head, Head::Any | Head::Unknown) {
+            // Whatever is something is `true` there.
+            let is_end = |ends: &[&str]| ends.iter().any(|end| name.to_lowercase().ends_with(end));
+            if is_end(&["test", "predicate", "filter"]) {
+                return Ok((Type::Bool, None));
+            }
+            if is_end(&[
+                "accessor", "mapper", "selector", "getter", "iteratee", "reducer", "replacer",
+                "reviver",
+            ]) {
+                return Ok((self.handle(Holds::Own("any"), Way::In)?, None));
+            }
+        }
         if parts.iter().any(|it| matches!(it.head, Head::Void)) || parts.iter().all(is_nothing) {
             return Ok((Type::Void, None));
         }
@@ -1485,7 +1661,7 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
         let seen = if now.len() == 1 {
             now[0].clone()
         } else {
-            Head::Union(now).into()
+            Head::Union(now.into()).into()
         };
         let name = format!("{name}Result");
         let crossed = self.cross(&seen, At::top(Way::In, &name).inside())?;
@@ -1609,10 +1785,24 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
                     }
                     ty => matches!(ty, Type::Bool | Type::Int(_) | Type::Float | Type::String),
                 };
+                let is_set = name.ends_with("Set");
+                // A set of objects is a list for whoever gets it.
+                if !is_key && !is_in && key.how.is_none() {
+                    let ty = if is_set {
+                        key.ty
+                    } else {
+                        let value = self.cross(&value, at.inside())?;
+                        if value.how.is_some() {
+                            return Err(MIXED);
+                        }
+                        Type::Tuple(vec![key.ty, value.ty])
+                    };
+                    return Ok(Crossed::how(ty.list(), "Array.from($)"));
+                }
                 if !is_key || key.how.is_some() {
                     return Err(MIXED);
                 }
-                if name.ends_with("Set") {
+                if is_set {
                     return Ok(Type::Set(Box::new(key.ty)).into());
                 }
                 let value = self.cross(&value, at.inside())?;
@@ -1654,13 +1844,22 @@ impl<'a, 'w, 'o> Crossing<'a, 'w, 'o> {
     }
 }
 
+/// `{ valueOf(): number }` is a number for everybody but JavaScript, and `{ toString(): string }` a text.
+fn worth(object: &Object<'_>) -> Option<Type> {
+    match &object.props[..] {
+        [prop] if prop.name == "valueOf" && object.calls.is_empty() => Some(Type::Float),
+        [prop] if prop.name == "toString" && object.calls.is_empty() => Some(Type::String),
+        _ => None,
+    }
+}
+
 /// Whether something is only too much for a struct, so that JSON still can say it.
 fn is_sayable(why: Why) -> bool {
     [COMPUTED, SEVERAL, MIXED, ANY, DEEP, NAME].contains(&why)
 }
 
 /// What makes an object the same as another one: where it is declared, and the types that it was given.
-fn key_of(seen: &Seen<'_>, object: &Object<'_>) -> String {
+pub(super) fn key_of(seen: &Seen<'_>, object: &Object<'_>) -> String {
     let mut out = String::new();
     match &seen.head {
         Head::Named(symbol, args) => {
@@ -1703,6 +1902,7 @@ fn add_key(ty: &T<'_>, out: &mut String, depth: u32) {
                     }
                 }
                 Head::IsText(text) | Head::IsNumber(text) => out.push_str(text),
+                Head::IsBool(is) => _ = write!(out, "{is}"),
                 Head::Union(all) if depth < 4 => {
                     all.iter()
                         .for_each(|it| add_key(&it.clone().into(), out, depth + 1));
@@ -1734,12 +1934,25 @@ fn holds(ty: &Type, index: usize, through_none: bool) -> bool {
 }
 
 /// A number whose name says that it is a whole one.
-fn number_called(name: &str) -> Type {
+pub(super) fn number_called(name: &str) -> Type {
     let name = name.rsplit('.').next().unwrap_or(name);
+    let name = name.strip_suffix("Result").unwrap_or(name);
     let ends = ["count", "Count", "index", "Index", "indices", "Indices"];
-    let is_count =
-        ends.iter().any(|end| name.ends_with(end)) || matches!(name, "length" | "year" | "month");
-    if is_count {
+    let is_date = matches!(
+        name,
+        "year"
+            | "quarter"
+            | "month"
+            | "weekNumber"
+            | "weekday"
+            | "daysInMonth"
+            | "daysInYear"
+            | "hour"
+            | "minute"
+            | "second"
+            | "millisecond"
+    );
+    if is_date || name == "length" || ends.iter().any(|end| name.ends_with(end)) {
         Type::Int(Int::Int32)
     } else {
         Type::Float
@@ -1805,10 +2018,16 @@ pub(super) fn body(text: &str) -> String {
 
 fn adapter(how: String) -> Result<String, Why> {
     if how.len() > LONGEST {
-        Err(DEEP)
+        Err(LONG)
     } else {
         Ok(how)
     }
+}
+
+/// Whether a class is what listeners get, by its name: `MapMouseEvent`, or `Event$1`.
+pub(super) fn is_event(name: &str) -> bool {
+    name.trim_end_matches(|c: char| c == '$' || c.is_ascii_digit())
+        .ends_with("Event")
 }
 
 /// A text in JavaScript.
