@@ -23,7 +23,7 @@ use crate::assist::{Activation, Status};
 use crate::event::{Button, Event, Key, PointerPhase, WindowState};
 use crate::geometry::{Insets, Metrics, Size};
 use crate::key::{Modifiers, NamedKey, Physical};
-use crate::options::{TextInput, WindowId, WindowOptions};
+use crate::options::{Presentation, TextInput, WindowId, WindowOptions};
 use crate::reactor::{self, Item};
 use crate::shell::RawWindow;
 
@@ -310,6 +310,12 @@ impl Window {
             // The system shows the new size with this turn of the run loop.
             self.draw(None);
         }
+    }
+
+    pub(super) fn set_presentation(&self, presentation: Presentation) {
+        self.frames.set_presentation(presentation);
+        self.frames.set_layer(&self.view.layer(), true);
+        self.request_frame();
     }
 
     pub(super) fn request_frame(&self) {

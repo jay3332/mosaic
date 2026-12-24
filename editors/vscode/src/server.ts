@@ -100,6 +100,8 @@ export class Server implements vscode.Disposable {
         documentSelector: [
           { scheme: 'file', language: 'mosaic' },
           { scheme: 'untitled', language: 'mosaic' },
+          // The standard library, whose texts the server gives.
+          { scheme: 'mosaic-std', language: 'mosaic' },
         ],
         outputChannel: this.#output,
         // The message for this is below.

@@ -31,7 +31,7 @@ function look(properties) {
   try { CSS.registerProperty({ name: '--ring', syntax: '<color>', inherits: true, initialValue: '#0000' }); } catch {}
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
-  const short = (name, text, css) => name.endsWith('-gap') ? text.replace('normal', '0px') : name === 'translate' && text === '0px' ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  const short = (name, text, css) => name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {

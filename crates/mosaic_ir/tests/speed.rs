@@ -4,7 +4,7 @@ mod common;
 
 use std::time::Duration;
 
-use common::{ROOT, column, text_node};
+use common::{ROOT, column, numbers::numbers, text_node};
 use mosaic_abi::PropId;
 use mosaic_ir::{
     builder::*,
@@ -12,6 +12,8 @@ use mosaic_ir::{
     mono::mono,
     opt::{OptLevel, OptOptions, opt},
     print,
+    proofs::Proofs,
+    uses::{Body as Of, Calls, Uses},
     validate::{Stage, validate},
     visit::{Visitor, read},
     *,
@@ -230,4 +232,41 @@ fn speed() {
             );
         }
     }
+        facts(&special);
+    }
+    // Loops, conditions and arithmetic, which is what proofs are about.
+    let programs: Vec<Program> = (0..400).map(|seed| numbers(seed).program).collect();
+    let size = programs.iter().map(nodes).sum();
+    println!("400 programs about numbers, {size} nodes");
+    timed("proofs", size, || programs.iter().map(|p| usize::from(Proofs::of(p).runs(&int(0)))).sum::<usize>());
+    timed("uses", size, || programs.iter().map(all_uses).sum::<usize>());
+}
+
+/// What a generator asks for about a whole program.
+fn facts(program: &Program) {
+    let size = nodes(program);
+    timed("proofs", size, || Proofs::of(program).runs(&int(0)));
+    timed("calls", size, || drop(Calls::of(program)));
+    timed("uses", size, || all_uses(program));
+}
+
+fn all_uses(program: &Program) -> usize {
+    let calls = Calls::of(program);
+    let mut count = 0;
+    for func in program.funcs.indices() {
+        let uses = Uses::of(&calls, Of::Func(func));
+        count += program.funcs[func].locals.indices().filter(|id| uses.local(*id).borrows).count();
+    }
+    let mut codes = Vec::new();
+    for (id, comp) in program.comps.iter_enumerated() {
+        codes.extend(comp.cells.iter().filter_map(|cell| match &cell.kind {
+            CellKind::Computed(code) | CellKind::Let(code) | CellKind::State(code) => Some((Some(id), code)),
+            _ => None,
+        }));
+    }
+    for (comp, code) in codes {
+        let uses = Uses::of(&calls, Of::Code(comp, code));
+        count += code.locals.indices().filter(|id| uses.local(*id).borrows).count();
+    }
+    count
 }

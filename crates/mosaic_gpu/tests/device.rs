@@ -20,7 +20,27 @@ const ALL: IRect = IRect {
 };
 
 /// x, y and z go from -1 to 1. Up is up, and small z is near.
-const SPACE: [&str; 2] = [
+const SPACE: Shader = Shader {
+    glsl: SPACE_GLSL,
+    metal: &[SPACE_METAL],
+};
+
+const SPACE_METAL: &str = "
+     struct In {
+         float3 at [[attribute(0)]];
+         float4 color [[attribute(1)]];
+         float2 offset [[attribute(2)]];
+     };
+     struct Out { float4 position [[position]]; float4 tint; };
+     vertex Out vertex_main(In in [[stage_in]]) {
+         float3 p = in.at + float3(in.offset, 0.0);
+         return { float4(p.xy, p.z * 0.5 + 0.5, 1.0), in.color };
+     }
+     fragment float4 fragment_main(Out in [[stage_in]], constant Numbers& n [[buffer(0)]]) {
+         return in.tint * n.u[0];
+     }";
+
+const SPACE_GLSL: [&str; 2] = [
     "layout(location = 0) in vec3 at;
      layout(location = 1) in vec4 color;
      layout(location = 2) in vec2 offset;
@@ -35,7 +55,27 @@ const SPACE: [&str; 2] = [
      void main() { result = tint * u[0]; }",
 ];
 
-const FULL: [&str; 2] = [
+const FULL: Shader = Shader {
+    glsl: FULL_GLSL,
+    metal: &[FULL_METAL],
+};
+
+const FULL_METAL: &str = "
+     struct Out { float4 position [[position]]; float2 uv; };
+     vertex Out vertex_main(uint i [[vertex_id]], constant Numbers& n [[buffer(0)]]) {
+         float2 uv = float2(i & 1, i >> 1);
+         return { n.place(uv * n.u[0].xy), uv };
+     }
+     fragment float4 fragment_main(
+         Out in [[stage_in]],
+         constant Numbers& n [[buffer(0)]],
+         texture2d<float> t [[texture(0)]],
+         sampler s [[sampler(0)]]
+     ) {
+         return t.sample(s, in.uv * n.u[0].z) * n.u[0].w;
+     }";
+
+const FULL_GLSL: [&str; 2] = [
     "out vec2 uv;
      void main() {
          uv = vec2(gl_VertexID & 1, gl_VertexID >> 1);
@@ -61,7 +101,7 @@ fn info(format: Format, samples: u32) -> TextureInfo {
 fn cover(d: &mut dyn Device, from: mosaic_gpu::device::Texture, to: Target, u: [f32; 4]) {
     let pipeline = d
         .pipeline(&PipelineInfo {
-            shader: Shader { glsl: FULL },
+            shader: FULL,
             layouts: &[],
             primitive: Primitive::Strip,
             mix: Mix::Replace,
@@ -142,7 +182,7 @@ fn shapes_in_space() {
             let result = d.texture(&info(Format::Rgba8, 1));
             let pipeline = d
                 .pipeline(&PipelineInfo {
-                    shader: Shader { glsl: SPACE },
+                    shader: SPACE,
                     layouts: &[
                         Layout {
                             stride: 28,
@@ -285,9 +325,10 @@ fn what_is_wrong_with_a_shader() {
         let error = r.device().pipeline(&PipelineInfo {
             shader: Shader {
                 glsl: [
-                    FULL[0],
+                    FULL_GLSL[0],
                     "out vec4 result;\nvoid main() { result = nonsense; }",
                 ],
+                metal: &["fragment float4 fragment_main() { return nonsense; }"],
             },
             layouts: &[],
             primitive: Primitive::Strip,
@@ -298,6 +339,247 @@ fn what_is_wrong_with_a_shader() {
             samples: 1,
         });
         assert!(error.is_err_and(|e| e.contains("nonsense")));
+    })
+    .unwrap();
+}
+
+fn pass(target: mosaic_gpu::device::Texture, load: Load, area: IRect) -> Pass {
+    Pass {
+        target: Target::Texture(target),
+        depth: None,
+        resolve: None,
+        load,
+        area,
+    }
+}
+
+const RED: [f32; 4] = [1.0, 0.0, 0.0, 1.0];
+const GREEN: [f32; 4] = [0.0, 1.0, 0.0, 1.0];
+const BLUE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
+const CORNER: IRect = IRect {
+    left: 4,
+    top: 4,
+    right: 12,
+    bottom: 12,
+};
+
+/// Whether pixels are one color within an area and another one around it.
+fn assert_colors(pixels: &[u32], area: &IRect, inside: u32, outside: u32) {
+    for (i, &pixel) in pixels.iter().enumerate() {
+        let (x, y) = (i as i32 % SIZE as i32, i as i32 / SIZE as i32);
+        let is_in = area.contains(&IRect::new(x, y, 1, 1));
+        let wanted = if is_in { inside } else { outside };
+        assert_eq!(pixel, wanted, "at {x}, {y}: {pixel:08x}");
+    }
+}
+
+/// What a pass changes doesn't depend on those before and after it.
+#[test]
+fn clearing_all_before_a_part() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let t = d.texture(&info(Format::Rgba8, 1));
+        for load in [Load::Clear(GREEN), Load::Keep] {
+            d.begin(&pass(t, Load::Clear(RED), ALL));
+            d.end();
+            d.submit();
+            d.begin(&pass(t, Load::Clear(BLUE), ALL));
+            d.end();
+            d.begin(&pass(t, load, CORNER));
+            d.end();
+            let inside = if load == Load::Keep {
+                0xffff_0000
+            } else {
+                0xff00_ff00
+            };
+            let pixels = d.read(Target::Texture(t), ALL);
+            assert_colors(&pixels, &CORNER, inside, 0xffff_0000);
+        }
+        d.free_texture(t);
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+/// The average of the samples goes only where the pass was.
+#[test]
+fn resolving_a_part() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let many = d.texture(&info(Format::Rgba8, 4));
+        let result = d.texture(&info(Format::Rgba8, 1));
+        d.begin(&pass(result, Load::Clear(RED), ALL));
+        d.end();
+        d.begin(&pass(many, Load::Clear(BLUE), ALL));
+        d.end();
+        d.begin(&Pass {
+            resolve: Some(result),
+            ..pass(many, Load::Clear(GREEN), CORNER)
+        });
+        d.end();
+        let pixels = d.read(Target::Texture(result), ALL);
+        assert_colors(&pixels, &CORNER, 0xff00_ff00, 0xff00_00ff);
+        // The samples are still there.
+        d.begin(&Pass {
+            resolve: Some(result),
+            ..pass(many, Load::Keep, ALL)
+        });
+        d.end();
+        let pixels = d.read(Target::Texture(result), ALL);
+        assert_colors(&pixels, &CORNER, 0xff00_ff00, 0xffff_0000);
+        d.free_texture(many);
+        d.free_texture(result);
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+/// Shadows and fog need the distances of an earlier pass.
+#[test]
+fn distances_can_be_looked_at() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let color = d.texture(&info(Format::Rgba8, 1));
+        let depth = d.texture(&TextureInfo {
+            filter: Filter::Nearest,
+            ..info(Format::Depth, 1)
+        });
+        let vertices: Vec<f32> = [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)]
+            .iter()
+            .flat_map(|&(x, y)| [x, y, 0.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0])
+            .collect();
+        let vertices = bytes(&vertices);
+        let buffer = d.buffer(BufferKind::Vertices, vertices.len() as u32);
+        d.write_buffer(buffer, 0, &vertices);
+        let pipeline = d
+            .pipeline(&PipelineInfo {
+                shader: SPACE,
+                layouts: &[Layout {
+                    stride: 36,
+                    instances: false,
+                    attributes: &[
+                        (Attribute::Float(3), 0),
+                        (Attribute::Float(4), 12),
+                        (Attribute::Float(2), 28),
+                    ],
+                }],
+                primitive: Primitive::Strip,
+                mix: Mix::Replace,
+                depth: Depth::Nearer,
+                cull: Cull::None,
+                format: Format::Rgba8,
+                samples: 1,
+            })
+            .unwrap();
+        d.begin(&Pass {
+            depth: Some(depth),
+            ..pass(color, Load::Clear(BLUE), ALL)
+        });
+        d.draw(&Draw {
+            pipeline,
+            uniforms: &[[1.0; 4]],
+            textures: &[],
+            buffers: &[(buffer, 0)],
+            indices: None,
+            clip: ALL,
+            count: 4,
+            instances: 1,
+        });
+        d.end();
+        let size = SIZE as f32;
+        cover(d, depth, Target::Texture(color), [size, size, 1.0, 1.0]);
+        for p in d.read(Target::Texture(color), ALL) {
+            assert!((p & 255).abs_diff(128) <= 1, "{p:08x}");
+        }
+        d.free_pipeline(pipeline);
+        d.free_buffer(buffer);
+        d.free_texture(color);
+        d.free_texture(depth);
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+#[test]
+fn masks_can_be_read() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let mask = d.texture(&info(Format::R8, 1));
+        d.begin(&pass(mask, Load::Clear([0.0; 4]), ALL));
+        d.end();
+        d.begin(&pass(mask, Load::Clear(RED), CORNER));
+        d.end();
+        let pixels = d.read(Target::Texture(mask), ALL);
+        assert_colors(&pixels, &CORNER, 0xff00_00ff, 0xff00_0000);
+        d.free_texture(mask);
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+#[test]
+fn an_empty_buffer_is_harmless() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let buffer = d.buffer(BufferKind::Vertices, 0);
+        d.write_buffer(buffer, 0, &[]);
+        d.free_buffer(buffer);
+        assert!(!d.is_lost());
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+/// Metal ends the program if it is asked for one of these.
+#[cfg(target_vendor = "apple")]
+#[test]
+fn impossible_textures_are_refused() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let most = d.info().max_texture;
+        let normal = info(Format::Rgba8, 1);
+        for info in [
+            TextureInfo { width: 0, ..normal },
+            TextureInfo {
+                height: most + 1,
+                ..normal
+            },
+            TextureInfo {
+                levels: 9,
+                ..normal
+            },
+            TextureInfo {
+                samples: 3,
+                ..normal
+            },
+        ] {
+            let texture = d.texture(&info);
+            d.write_texture(texture, 0, IRect::new(0, 0, 1, 1), &[0; 4]);
+            d.begin(&pass(texture, Load::Clear(RED), CORNER));
+            d.end();
+            d.submit();
+            d.free_texture(texture);
+            assert!(d.check().is_some_and(|p| p.contains("texture")), "{info:?}");
+            assert!(!d.is_lost());
+        }
     })
     .unwrap();
 }

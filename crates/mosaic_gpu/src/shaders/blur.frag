@@ -44,7 +44,7 @@ void main() {
   }
   vec2 axis = u[3].zw;
   // Reading between two pixels doesn't give the sum of both where the picture is mirrored between them.
-  bool apart = u[3].x > 0. && fract(u[2]) != vec4(0) &&
+  bool apart = u[3].x > 0. && any(notEqual(fract(u[2]), vec4(0))) &&
     any(lessThan(min(p - u[2].xy, u[2].zw - p), (2. * u[4].x + 1.) * axis));
   result = at(p) * u[4].y;
   for (int i = 0; i < int(u[4].x); i++) {

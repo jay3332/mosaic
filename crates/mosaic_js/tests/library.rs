@@ -110,7 +110,7 @@ fn compare(name: &str, original: &Program) {
         let program = Rc::new(program);
         let folder = common::folder(&format!("library_{name}_{mode}"));
         let limits = mosaic_interp::Options {
-            step_limit: Some(20_000_000),
+            step_limit: Some(2_000_000),
             ..Default::default()
         };
         let mut runtime = Runtime::new(Rc::clone(&program), Box::new(Memory::default()), limits);
@@ -160,8 +160,9 @@ fn compare(name: &str, original: &Program) {
                     && match (&found.end, wanted) {
                         (End::Stop(message, at), End::Stop(code, wanted)) => {
                             stops += 1;
-                            let wanted = wanted.filter(|at| *at != Span::default());
-                            *at == wanted && message.split(':').next() == Some(code)
+                            // Functions that the checker makes have no place, and how many calls fit is up to the machine.
+                            let has_place = *wanted != Some(Span::default()) && code != "program.too_deep";
+                            (!has_place || at == wanted) && message.split(':').next() == Some(code)
                         }
                         (a, b) => {
                             values += 1;
