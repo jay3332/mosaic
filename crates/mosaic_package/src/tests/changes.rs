@@ -1,6 +1,7 @@
 //! Adding, removing and updating, with real repositories.
 
 use std::path::Path;
+use std::time::{Duration, SystemTime};
 use std::{fs, thread};
 
 use mosaic_base::{FileId, SourceMap};
@@ -474,6 +475,78 @@ fn several_changes_at_once() {
         assert_eq!(folder.dependencies().lines().count(), 17);
         assert_eq!(folder.lock().matches("[[package]]").count(), 1);
     }
+}
+
+/// A new file takes the place of the old one, and only what is in it is another.
+#[test]
+#[cfg(unix)]
+fn who_may_read_and_write_the_file() {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+    let folder = Folder::new("rights");
+    folder.write(
+        "shared/mosaic.toml",
+        "name = \"shared\"\nversion = \"1.0.0\"\n",
+    );
+    let place = folder.at("app/mosaic.toml");
+    let shared = folder.at("shared");
+    let shared = shared.to_str().unwrap();
+    for mode in [0o600, 0o664] {
+        folder.app("");
+        fs::set_permissions(&place, fs::Permissions::from_mode(mode)).unwrap();
+        // Only possible for root, as after `sudo mosaic add`.
+        let is_root = chown(&place, Some(1234), Some(1234)).is_ok();
+        folder.add(shared, None).unwrap();
+        let about = fs::metadata(&place).unwrap();
+        assert_eq!(about.permissions().mode() & 0o777, mode);
+        assert!(!is_root || (about.uid(), about.gid()) == (1234, 1234));
+        fs::remove_file(&place).unwrap();
+    }
+    folder.app("");
+    fs::set_permissions(&place, fs::Permissions::from_mode(0o444)).unwrap();
+    let message = why(folder.add(shared, None));
+    assert!(
+        message.starts_with("`mosaic.toml` can't be written: "),
+        "{message}"
+    );
+    assert_eq!(folder.dependencies(), "");
+}
+
+/// Somebody was stopped between writing the new file and moving it to its place.
+#[test]
+fn unfinished_files() {
+    let folder = Folder::new("unfinished");
+    folder.release("charts", "1.0.0", "");
+    folder.app("");
+    let old = "mosaic.toml.787-0-18f3.new";
+    let others = [
+        // Of somebody who is at it now.
+        "mosaic.toml.788-0-18f4.new",
+        "mosaic.toml.new",
+        "notes.787-0-18f3.new",
+    ];
+    for name in [&[old][..], &others].concat() {
+        folder.write(&format!("app/{name}"), "");
+        if name != others[0] {
+            let long_ago = SystemTime::now() - Duration::from_secs(2 * 24 * 60 * 60);
+            let file = fs::File::options()
+                .write(true)
+                .open(folder.at("app").join(name));
+            file.unwrap().set_modified(long_ago).unwrap();
+        }
+    }
+    folder.add(&folder.url("charts"), None).unwrap();
+    let names = fs::read_dir(folder.at("app")).unwrap();
+    let names = names.map(|entry| entry.unwrap().file_name().into_string().unwrap());
+    let mut names: Vec<String> = names.collect();
+    names.sort();
+    let expected = [
+        "mosaic.lock",
+        "mosaic.toml",
+        others[0],
+        others[1],
+        others[2],
+    ];
+    assert_eq!(names, expected);
 }
 
 /// A link stays one, and what it leads to is changed.

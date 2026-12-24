@@ -16,23 +16,18 @@
 //! names it. If somebody has changed files, the right ones get another folder, and then the note names that one. Those who
 //! write into the folder of a repository wait for each other, so nothing is fetched twice.
 
-use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 use std::{env, fs, io};
 
 use super::Problem;
-use super::files::{patiently, replace};
+use super::files::{REST, is_older, is_own_name, own_name, patiently, replace, unfinished};
 use super::git::{Clone, HashList, Tags, is_object_name};
 use super::lock::LockedVersion;
 use super::sha256;
 use super::version::Version;
 
 type Get<T> = Result<T, Problem>;
-
-/// How long a folder stays after another one has taken its place. Somebody may still read from it.
-const REST: Duration = Duration::from_secs(24 * 60 * 60);
 
 /// The files of a version.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -330,7 +325,7 @@ fn keep(clone: &Clone, place: &Path, version: Version, commit: String, new: &Pat
     })
 }
 
-/// Removes folders that no note names, once nobody can be reading from them any more.
+/// Removes folders that no note names, once nobody can be reading from them any more, and notes that weren't finished.
 fn sweep(place: &Path) {
     let entries: Vec<fs::DirEntry> = fs::read_dir(place)
         .into_iter()
@@ -356,16 +351,10 @@ fn sweep(place: &Path) {
         if is_folder && !is_used && is_older(entry, REST) {
             let _ = fs::remove_dir_all(entry.path());
         }
+        if unfinished(&entry.file_name()).is_some() && is_older(entry, REST) {
+            let _ = fs::remove_file(entry.path());
+        }
     }
-}
-
-fn is_older(entry: &fs::DirEntry, than: Duration) -> bool {
-    let changed = entry.metadata().and_then(|about| about.modified());
-    changed.is_ok_and(|time| {
-        SystemTime::now()
-            .duration_since(time)
-            .is_ok_and(|age| age > than)
-    })
 }
 
 /// A folder for what isn't finished, which is removed at the end.
@@ -377,7 +366,6 @@ struct Work {
 
 impl Work {
     fn new(cache: &Path) -> Get<Self> {
-        static NEXT: AtomicU32 = AtomicU32::new(0);
         let all = cache.join("work");
         fs::create_dir_all(&all).map_err(|error| Problem::cache(&all, &error))?;
         let lock_place = all.join("lock");
@@ -385,33 +373,22 @@ impl Work {
         // If nobody works there, whatever is there was left by somebody who was stopped.
         if lock.try_lock().is_ok() {
             let entries = fs::read_dir(&all).into_iter().flatten().flatten();
-            for entry in entries.filter(|entry| is_unfinished(&entry.file_name())) {
-                let _ = fs::remove_dir_all(entry.path());
+            for entry in entries {
+                if entry.file_name().to_str().is_some_and(is_own_name) {
+                    let _ = fs::remove_dir_all(entry.path());
+                }
             }
             let _ = lock.unlock();
         }
         let is_held = lock.lock_shared().is_ok();
 
-        // Without a lock, as in some folders on a network, the number of a process can come from another computer.
-        let time = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-        let time = time.map_or(0, |time| time.as_nanos());
-        let next = NEXT.fetch_add(1, Ordering::Relaxed);
-        let folder = all.join(format!("{}-{next}-{time:x}", std::process::id()));
+        let folder = all.join(own_name());
         fs::create_dir(&folder).map_err(|error| Problem::cache(&folder, &error))?;
         Ok(Self {
             folder,
             _lock: is_held.then_some(lock),
         })
     }
-}
-
-/// Whether a folder has a name that [`Work`] gives. The cache can be any folder, even one in which somebody keeps other
-/// things in `work`, so nothing else is ever removed.
-fn is_unfinished(name: &OsStr) -> bool {
-    let parts: Vec<&str> = name.to_str().unwrap_or_default().split('-').collect();
-    let is_number = |text: &str, base| u128::from_str_radix(text, base).is_ok();
-    matches!(parts[..], [process, next, time]
-        if is_number(process, 10) && is_number(next, 10) && is_number(time, 16))
 }
 
 impl Drop for Work {
