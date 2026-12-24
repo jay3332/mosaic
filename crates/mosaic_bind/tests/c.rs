@@ -114,7 +114,7 @@ fn whole_headers() {
 /// Programs that do with real libraries what one in Mosaic would do. The first line has the options.
 #[test]
 fn runs() {
-    for name in ["sqlite3", "zlib"] {
+    for name in ["sqlite3", "zlib", "curl", "lua", "sdl"] {
         let program = std::fs::read_to_string(path(&format!("c/run/{name}.c"))).unwrap();
         let line = program
             .lines()
@@ -129,7 +129,7 @@ fn runs() {
             Err(problem) => panic!("{name}: {problem}"),
         };
         for compiler in cc::compilers() {
-            if let Some(printed) = cc::run(&bound.library, &program, compiler, name) {
+            if let Some(printed) = cc::run(&bound.library, &program, compiler, &path("c"), name) {
                 assert_eq!(printed, "", "{name}: {compiler}");
             }
         }
@@ -165,7 +165,7 @@ fn mistakes() {
 
 /// Names that nobody has are said, with the ones that are near.
 #[test]
-fn unknown_names() {
+fn warnings() {
     let bound = bind("./shapes.h --only shape_fre,shape_new").unwrap();
     let shown: Vec<String> = bound.warnings.iter().map(ToString::to_string).collect();
     assert_eq!(
@@ -174,5 +174,13 @@ fn unknown_names() {
     );
     // What closes the handle comes along.
     assert!(bound.text.contains("func shape_free("), "{}", bound.text);
+    let bound = bind("./shapes.h --define NDEBUG=1").unwrap();
+    let shown: Vec<String> = bound.warnings.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        shown,
+        [
+            "nothing defines `NDEBUG` when the program is compiled\n  Write a header of your own that defines it and then includes this one, and take that."
+        ]
+    );
     assert!(Path::new(&path("c/shapes.h")).is_file());
 }

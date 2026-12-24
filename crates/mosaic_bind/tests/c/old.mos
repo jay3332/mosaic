@@ -1,0 +1,105 @@
+//! Declarations for `./old.h`.
+
+// Check: Is this for Windows too? `long` has 32 bits there: `int64` and `uint64` have to be `int` and
+// `uint32` in `old_sum`.
+
+export extern c "./old.h" link "old" {
+  type Hthing = "HTHING" close: old_close_thing
+  type OldFile = "old_file*" close: old_file_close
+  type OldSelf = "old_self*"
+
+  struct old_date {
+    year: int16
+    month: uint8
+    day: uint8
+  }
+
+  struct old_span {
+    /// the first day
+    from: old_date
+    /// the last one
+    to: old_date
+    name: string?
+  }
+
+  const OLD_DEEP: int
+  const old_version: string?
+  const old_level: int
+
+  // `old_color`
+  const OLD_RED: uint32
+  const OLD_GREEN: uint32
+  const OLD_BLUE: uint32
+  const OLD_HUGE: uint32
+
+  const OLD_ONE: int
+  const OLD_NEGATIVE: int
+  const OLD_CHOICE: int
+
+  // constants
+  const OLD_OCTAL: int
+  const OLD_LETTER: int
+  const OLD_WIDE_LETTER: int
+  const OLD_JOINED: string
+  const OLD_NAME: string
+  const OLD_LONG: int64
+  const OLD_UNSIGNED: int64
+  const OLD_NEGATED: uint32
+  const OLD_CAST: int
+  const OLD_FLOAT: float
+  const OLD_HEX_FLOAT: float
+  const OLD_LOGIC: int
+  const OLD_SHIFT: uint64
+  const OLD_DIVIDED: int
+  const OLD_REST: int
+  const OLD_ENUM: uint32
+
+  // ways to write a function
+
+  // Check: Does it take nothing? The header has `()`, which says in C that nobody knows. An argument that is
+  // missing is any value.
+  func old_nothing() -> int
+
+  func old_no_names(arg1: int, text: string, arg3: uint32) -> int
+  func old_in_brackets(a: int) -> int
+  func old_two(a: int) -> int
+
+  func old_three(b: int) -> int
+  pure func old_attributes(a: int) -> int
+  func old_renamed(a: int) -> int
+  func old_stop(code: int)
+  func old_inline(a: int) -> int
+  func old_sum(a: int64, b: uint64, c: uint16, d: uint64, e: int8, f: int8) -> int64
+  func old_flag(on: bool) -> bool
+  func old_float(x: float32) -> float32
+  func old_mix(a: uint32, b: uint32) -> uint32
+
+  // what Microsoft writes
+  func old_open_thing(name: string, mode: string? = none) -> Hthing?
+  func old_close_thing(thing: Hthing) -> int
+  func old_width(thing: Hthing, out width: int) -> int
+
+  // arrays, and pointers with a name
+  func old_array(values: List<int>)
+  func old_const_data(data: Bytes)
+  func old_file_open(path: string) -> OldFile? needs { files }
+  func old_file_close(file: OldFile)
+
+  // structs
+  func old_today() -> old_date
+  func old_days(span: old_span) -> int
+  func old_self_next(self_: OldSelf? = none) -> OldSelf?
+}
+
+// Left out:
+// - takes a pointer to memory that the caller owns: `old_name`, `old_fixed`, `old_pairs`, `old_data`,
+//   `old_take_any`
+// - is a macro whose value can't be found out: `OLD_SIZE`, `OLD_NOTHING_DIVIDED`
+// - gives a struct that has more than numbers and texts: `old_get_bits`, `old_get_either`
+// - is a variable: `old_variable`
+// - gives a function of C: `old_gives_a_function`
+// - gives something that C has and Mosaic doesn't: `old_precise`
+// - takes a pointer to a value that it reads and changes: `old_measure`
+// - takes a function, which can't be given to C: `old_sort`
+// - takes a pointer to a struct: `old_set_open`
+// - takes a struct that has more than numbers and texts: `old_nested_value`

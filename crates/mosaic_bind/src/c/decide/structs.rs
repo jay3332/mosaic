@@ -38,6 +38,12 @@ impl<'h> Decide<'h> {
             return None;
         }
         let mut fields = Vec::new();
+        // With all on one line, a comment is about the struct.
+        let lines: Vec<u32> = all
+            .iter()
+            .map(|field| field.from.line)
+            .chain([record.at.line])
+            .collect();
         for field in all {
             if field.is_bits || field.name.is_empty() || !crate::names::is_usable(field.name) {
                 return None;
@@ -51,7 +57,16 @@ impl<'h> Decide<'h> {
                 None if is_text => Type::String.optional(),
                 None => self.structure(&field.ty)?,
             };
-            let said = crate::c::said::read(self.sources.of(tree, field.from, field.to));
+            let is_alone = lines
+                .iter()
+                .filter(|line| **line == field.from.line)
+                .count()
+                == 1;
+            let said = if is_alone {
+                crate::c::said::read(self.sources.of(tree, field.from, field.to))
+            } else {
+                crate::c::said::Said::default()
+            };
             fields.push(Field {
                 name: field.name.to_owned(),
                 ty,

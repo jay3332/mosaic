@@ -43,10 +43,10 @@ impl<'h> Decide<'h> {
                 }),
             }
         }
-        for name in std::mem::take(&mut self.callable) {
+        for (name, reason) in std::mem::take(&mut self.others) {
             left_out.push(LeftOut {
                 name: name.to_owned(),
-                reason: "is a macro that takes arguments".to_owned(),
+                reason: reason.to_owned(),
             });
         }
         out
@@ -209,7 +209,7 @@ impl<'h> Decide<'h> {
     }
 
     /// The title of a group, from its comment.
-    fn title(&self, comment: &str) -> String {
+    pub(super) fn title(&self, comment: &str) -> String {
         if self.options.wanted.docs == Docs::None || comment.contains("Copyright") {
             return String::new();
         }
@@ -220,7 +220,9 @@ impl<'h> Decide<'h> {
             said.title
         };
         // A mark for a tool: `beginning-of-error-codes`.
-        let is_title = title.contains(' ') || title.starts_with(char::is_uppercase);
+        let is_title = title.contains(' ')
+            || title.starts_with(char::is_uppercase)
+            || !title.contains(['-', '_']);
         if is_title && !is_mark(&title) {
             title
         } else {
@@ -370,6 +372,7 @@ fn is_mark(text: &str) -> bool {
 
 /// A comment that isn't a line of code which somebody has switched off, or a mark for a tool: `beginning-of-error-codes`.
 fn without_code(comment: &str) -> &str {
-    let is_text = !comment.starts_with('#') && comment.contains(char::is_whitespace);
+    let is_word = !comment.is_empty() && comment.chars().all(char::is_alphabetic);
+    let is_text = is_word || !comment.starts_with('#') && comment.contains(char::is_whitespace);
     if is_text { comment } else { "" }
 }

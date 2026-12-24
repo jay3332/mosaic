@@ -52,8 +52,8 @@ pub(super) struct Input<'h> {
     pub known: &'h [Known<'h>],
     /// What its macros stand for.
     pub values: Vec<(&'h str, At, Value<'h>)>,
-    /// Its macros that take arguments, as `SDL_LoadBMP(file)` does.
-    pub callable: Vec<&'h str>,
+    /// Its macros that are no constants, with the reason: `SDL_LoadBMP(file)` takes arguments.
+    pub others: Vec<(&'h str, &'static str)>,
     pub sources: Sources,
 }
 
@@ -76,9 +76,11 @@ pub(super) struct Decide<'h> {
     own: &'h BTreeSet<u32>,
     known: &'h [Known<'h>],
     values: Vec<(&'h str, At, Value<'h>)>,
-    callable: Vec<&'h str>,
+    others: Vec<(&'h str, &'static str)>,
     sources: Sources,
     names: Names,
+    /// What the names of most functions begin with: `lua`.
+    prefix: String,
     naming: Naming<'h>,
     /// Names in Mosaic, by those in C.
     funcs: HashMap<&'h str, String>,
@@ -103,9 +105,10 @@ impl<'h> Decide<'h> {
             own: input.own,
             known: input.known,
             values: input.values,
-            callable: input.callable,
+            others: input.others,
             sources: input.sources,
             names: Names::new(input.header),
+            prefix: prefix(input.known),
             naming: Naming::default(),
             funcs: HashMap::new(),
             made: HashSet::new(),
@@ -199,14 +202,30 @@ impl<'h> Decide<'h> {
                 .collect(),
         });
         library.groups.extend(constants);
-        library.groups.push(Group {
-            title: None,
-            items: funcs.into_iter().map(|it| it.item).collect(),
-        });
+        let mut last = None;
+        for it in funcs {
+            let title = self.section(&self.known[it.index]);
+            if last.as_ref() != Some(&title) {
+                library.groups.push(Group {
+                    title: (!title.is_empty()).then(|| title.clone()),
+                    items: Vec::new(),
+                });
+            }
+            if let Some(group) = library.groups.last_mut() {
+                group.items.push(it.item);
+            }
+            last = Some(title);
+        }
         library.helpers = helpers;
         left_out.retain(|it| self.wants(&it.name));
         library.left_out = left_out;
         (library, self.warnings())
+    }
+
+    /// The title of the functions around one, if there is any.
+    fn section(&self, known: &Known<'h>) -> String {
+        let title = known.section.as_ref().map(|text| self.title(text));
+        title.unwrap_or_default()
     }
 
     /// Whether a name is wanted. Those that begin with `_` belong to the library itself.
@@ -337,6 +356,11 @@ impl<'h> Decide<'h> {
             .chain(constants)
             .collect();
         let mut out = self.options.wanted.unknown(all.iter().copied());
+        if let Some(define) = self.options.defines.first() {
+            let name = define.split('=').next().unwrap_or(define);
+            let what = format!("nothing defines `{name}` when the program is compiled");
+            out.push(Problem::new(what).hint("Write a header of your own that defines it and then includes this one, and take that."));
+        }
         for (ty, close) in self
             .options
             .close
@@ -438,6 +462,20 @@ fn gives(item: &Item, out: &mut BTreeSet<String>) {
             .filter(|param| param.pass == Pass::Out)
             .for_each(|param| param.ty.names(out));
     }
+}
+
+/// The first part of the names of most functions.
+fn prefix(known: &[Known<'_>]) -> String {
+    let mut counts: HashMap<String, usize> = HashMap::new();
+    for known in known {
+        if let Some(first) = parts(known.func.name).into_iter().next() {
+            *counts.entry(first).or_default() += 1;
+        }
+    }
+    let most = counts
+        .into_iter()
+        .find(|(_, count)| *count * 2 > known.len());
+    most.map_or(String::new(), |(first, _)| first)
 }
 
 /// Parts of a name in lower case: `sdl`, `create`, `window` for `SDL_CreateWindow`.

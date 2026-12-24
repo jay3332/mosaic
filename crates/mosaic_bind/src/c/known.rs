@@ -3,9 +3,11 @@
 //!
 //! All of this is evidence, not proof. [`decide`](super::decide) weighs it.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use super::comments::Sources;
+use super::lexer::Tokens;
 use super::said::{self, Said, Way, sentences};
 use super::tree::{Access, Func, Header};
 
@@ -24,6 +26,11 @@ pub(super) struct Known<'h> {
     written: Vec<Written>,
     /// Sentences that are about this function and not about another one with the same comment.
     sentences: Vec<Vec<String>>,
+    /// Which parameters are `NULL` when a macro of the library calls it:
+    /// `#define lua_tonumber(L,i) lua_tonumberx(L,(i),NULL)`.
+    nulls: Vec<usize>,
+    /// The comment above, if it is the title of several functions and not about one: "basic stack manipulation".
+    pub section: Option<Rc<str>>,
 }
 
 /// A parameter in the text of the header.
@@ -51,6 +58,7 @@ pub(super) fn all<'h>(
     sources: &mut Sources,
 ) -> Vec<Known<'h>> {
     let mut out: Vec<Known<'h>> = Vec::with_capacity(funcs.len());
+    let mut nulls = nulls(tree, funcs);
     // Where the group of functions begins that share a comment, and what it says.
     let mut group = 0;
     for func in funcs {
@@ -104,6 +112,8 @@ pub(super) fn all<'h>(
             names,
             written: params(&written, func.name),
             sentences: Vec::new(),
+            nulls: nulls.remove(func.name).unwrap_or_default(),
+            section: None,
         });
     }
     let mut from = 0;
@@ -113,6 +123,9 @@ pub(super) fn all<'h>(
             to += 1;
         }
         let group: Vec<&str> = out[from..to].iter().map(|it| it.func.name).collect();
+        let section = sources.section(tree, out[from].func.from);
+        let section = section.filter(|text| group.len() >= SECTION && is_section(text, &group));
+        let section: Option<Rc<str>> = section.map(Into::into);
         let all: Vec<Vec<String>> = sentences(&out[from].said.text)
             .map(|sentence| {
                 sentence
@@ -132,10 +145,79 @@ pub(super) fn all<'h>(
                 first.is_none_or(|first| *first == name) || named.any(|other| *other == name)
             };
             it.sentences = all.iter().filter(is_for).cloned().collect();
+            it.section.clone_from(&section);
         }
         from = to;
     }
     out
+}
+
+/// How many functions a title is for at least. A comment above two can be about the first.
+const SECTION: usize = 3;
+
+/// Whether a comment is a title: one line that names none of the functions.
+fn is_section(text: &str, names: &[&str]) -> bool {
+    let is_word = |c: char| c.is_alphanumeric() || c == '_';
+    let text = text.trim_matches(|c: char| c.is_whitespace() || c == '*');
+    text.len() < 100
+        && !text.contains(". ")
+        && !text
+            .split(|c| !is_word(c))
+            .any(|word| names.contains(&word))
+}
+
+/// Which parameters macros give `NULL`, for each function that they call.
+fn nulls<'h>(tree: &'h Header<'h>, funcs: &[&'h Func<'h>]) -> HashMap<&'h str, Vec<usize>> {
+    let funcs: HashMap<&str, &Func<'_>> = funcs.iter().map(|func| (func.name, *func)).collect();
+    let mut out: HashMap<&str, Vec<usize>> = HashMap::new();
+    for it in tree
+        .macros
+        .iter()
+        .filter(|it| it.is_function && it.value.contains('0') | it.value.contains("NULL"))
+    {
+        let read = Tokens::read(it.value);
+        let words: Vec<&str> = read.tokens.iter().map(|token| token.text).collect();
+        for (at, word) in words.iter().enumerate() {
+            if let Some(func) = funcs.get(word)
+                && let Some(args) = arguments(&words[at + 1..])
+                && args.len() == func.sig.params.len()
+            {
+                let is_null = |(i, arg): &(usize, &[&str])| {
+                    let bare: Vec<&str> = arg
+                        .iter()
+                        .copied()
+                        .filter(|word| !matches!(*word, "(" | ")" | "void" | "*"))
+                        .collect();
+                    matches!(bare.as_slice(), ["NULL" | "0" | "nullptr"])
+                        && tree.inner(&func.sig.params[*i].ty).is_some()
+                };
+                let all = args.into_iter().enumerate().filter(is_null).map(|(i, _)| i);
+                out.entry(func.name).or_default().extend(all);
+            }
+        }
+    }
+    out
+}
+
+/// The arguments of a call, whose `(` is the first word.
+fn arguments<'a, 'b>(words: &'b [&'a str]) -> Option<Vec<&'b [&'a str]>> {
+    let mut out = Vec::new();
+    let (mut depth, mut from) = (0, 1);
+    for (i, word) in words.iter().enumerate() {
+        match *word {
+            "(" => depth += 1,
+            ")" => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 || depth == 1 && *word == "," {
+            out.push(&words[from.min(i)..i]);
+            from = i + 1;
+        }
+        if depth == 0 {
+            return (i > 0).then_some(out);
+        }
+    }
+    None
 }
 
 /// The names in the first call of a function that a text shows, if it has as many as the function takes.
@@ -440,6 +522,9 @@ impl Known<'_> {
             "on output",
             "on exit",
             "upon exit",
+            "you don't care",
+            "you're not interested",
+            "you are not interested",
         ];
         let mut out = None;
         for (words, _) in self.about(i) {
@@ -463,6 +548,9 @@ impl Known<'_> {
             && (nonnull.is_empty() || nonnull.contains(&(i as u32 + 1)))
         {
             return Some(false);
+        }
+        if self.nulls.contains(&i) {
+            return Some(true);
         }
         let words = self.written.get(i).map_or(&[][..], |it| &it.words);
         if let Some(word) = words.iter().find(|word| annotation(word).is_some()) {
@@ -613,7 +701,8 @@ impl Known<'_> {
         let name = self.func.name.to_lowercase();
         let is_like = |all: &[&str]| all.iter().any(|like| name.ends_with(like));
         if is_like(&["strdup", "strndup"]) {
-            Fate::Free(Vec::new())
+            let own = |copy: &str| self.func.name.replace(copy, "free");
+            Fate::Free(vec![own("strdup"), own("strndup")])
         } else if is_like(&[
             "strchr",
             "strrchr",
@@ -823,11 +912,15 @@ fn says_null(words: &[String], at: Option<usize>, others: &[String]) -> Option<b
         if is_refused || has(&["undefined", "misuse", "crash", "crashes"]) {
             return Some(false);
         }
-        // "the format of desired, if obtained is NULL"
-        let from = at
-            .filter(|at| *at < null)
-            .map_or(null.saturating_sub(5), |at| at + 1);
-        if words[from..null].iter().any(|word| others.contains(word)) {
+        // "the format of desired, if obtained is NULL", but not "where the book is, or NULL"
+        let is_between =
+            |word: &&String| matches!(word.as_str(), "is" | "are" | "was" | "be" | "can" | "may");
+        let subject = words[..null].iter().rev().find(|word| !is_between(word));
+        if subject.is_some_and(|word| others.contains(word))
+            && words
+                .get(null.wrapping_sub(1))
+                .is_some_and(|word| is_between(&word))
+        {
             continue;
         }
         let holds = match at {
@@ -901,6 +994,8 @@ mod tests {
                 .collect(),
             letters: letters(&said.text, func.name, func.sig.params.len()),
             written: params(code, func.name),
+            nulls: Vec::new(),
+            section: None,
             sentences: sentences(&said.text).map(words).collect(),
             said,
         };
@@ -1040,6 +1135,32 @@ mod tests {
             Some("index")
         );
         assert_eq!(noun("The first argument is set."), None);
+    }
+
+    #[test]
+    fn what_macros_give() {
+        let text = "int f(void *a, int b, int *c);
+#define g(a) f((a), 0, NULL)
+#define h(a) (f(((void *)0), (1, 2), (a)) + f(0
+#define i f(0, 0, 0)
+";
+        let read = Tokens::read(text);
+        let tree = parse::parse(&read);
+        let funcs: Vec<&Func<'_>> = tree.funcs.iter().collect();
+        assert_eq!(nulls(&tree, &funcs)["f"], [2, 0]);
+        for words in [
+            &[][..],
+            &["a"],
+            &["("],
+            &[")"],
+            &["(", ","],
+            &["(", "(", ")"],
+        ] {
+            assert_eq!(arguments(words), None, "{words:?}");
+        }
+        let words = ["(", ")", "(", "a", ")"];
+        assert_eq!(arguments(&words), Some(vec![&[][..]]));
+        assert_eq!(arguments(&words[2..]), Some(vec![&["a"][..]]));
     }
 
     #[test]

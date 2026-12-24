@@ -16,8 +16,8 @@ const COUNTS: &[&str] = &[
 
 /// Names of parameters for memory that isn't a text.
 const DATA: &[&str] = &[
-    "data", "buf", "buffer", "blob", "bytes", "mem", "memory", "src", "source", "input", "in",
-    "payload",
+    "data", "buf", "buff", "buffer", "blob", "bytes", "mem", "memory", "src", "source", "input",
+    "in", "payload",
 ];
 
 /// Names of parameters that say where a file is.
@@ -168,7 +168,7 @@ impl<'h> Decide<'h> {
             } else {
                 names.name(&name)
             };
-            let is_path = matches!(&ty, Type::String) && PATHS.contains(&name.as_str());
+            let is_path = is_text && PATHS.contains(&name.as_str());
             if is_path && !needs.iter().any(|service| service == "files") {
                 needs.push("files".to_owned());
             }
@@ -203,7 +203,7 @@ impl<'h> Decide<'h> {
             result,
             effect,
         });
-        let docs = if known.is_shared {
+        let docs = if known.is_shared || !self.section(known).is_empty() {
             String::new()
         } else {
             self.func_docs(known)
@@ -281,6 +281,37 @@ impl<'h> Decide<'h> {
         }
     }
 
+    /// Whether a place gets one value, although no comment says so: the length of the text that a function gives, a flag, or
+    /// one of several of which the others are described.
+    fn is_for_one(&self, known: &Known<'h>, i: usize) -> bool {
+        const FLAGS: &[&str] = &[
+            "isnum", "isnull", "isint", "isok", "isnew", "isset", "found", "success", "ok",
+        ];
+        let sig = &known.func.sig;
+        let name = known.names[i].to_lowercase();
+        let of = self.tree.inner(&sig.params[i].ty);
+        let is_size = of.is_some_and(|of| matches!(of.kind, Kind::Named("size_t")));
+        let result = self
+            .tree
+            .inner(&sig.result)
+            .map(|of| self.tree.bare(of).kind);
+        let is_text = matches!(result, Some(Kind::Char));
+        let is_place = |k: &usize| {
+            let of = self
+                .tree
+                .inner(&sig.params[*k].ty)
+                .filter(|of| !self.tree.bare(of).is_const);
+            *k != i && of.is_some_and(|of| self.number(of).is_some())
+        };
+        let others: Vec<Option<Way>> = (0..sig.params.len())
+            .filter(is_place)
+            .map(|k| known.way(k))
+            .collect();
+        is_text && (is_size || self.is_count(known, i))
+            || FLAGS.contains(&name.as_str())
+            || others.len() > 1 && others.iter().all(|way| *way == Some(Way::Out))
+    }
+
     /// Whether a function writes many values to the place of a parameter, which has its size next to it.
     fn fills(&self, known: &Known<'h>, i: usize) -> bool {
         let of = self
@@ -352,10 +383,9 @@ impl<'h> Decide<'h> {
             }
             (Kind::Char, true) if self.is_own_text(ty) => refused(MORE_THAN_TEXT),
             (Kind::Char, true) => {
-                if has_count
-                    && has_word(&words, DATA)
-                    && !has_word(&words, &["text", "string", "str"])
-                {
+                let is_data =
+                    has_word(&words, DATA) && !has_word(&words, &["text", "string", "str"]);
+                if has_count && (is_data || self.is_length(known, i + 1)) {
                     return Ok(Taken {
                         ty: Type::Bytes,
                         pass: Pass::In,
@@ -441,7 +471,7 @@ impl<'h> Decide<'h> {
                     Some(Way::In) => refused(HOW_MANY),
                     _ if !self.is_exactly(of) => refused(OTHER_TYPE),
                     way => {
-                        if way.is_none() {
+                        if way.is_none() && !self.is_for_one(known, i) {
                             unsure
                                 .outs
                                 .push(self.param_name(known, i, &number, Pass::Out));
@@ -719,6 +749,22 @@ impl<'h> Decide<'h> {
         i > 0
             && self.is_count(known, i - 1)
             && !(i > 1 && is_pointer(&known.func.sig.params[i - 2].ty))
+    }
+
+    /// Whether a parameter is the length of the only text before it, as in `lua_pushlstring(L, s, len)`: then a wrong one is
+    /// read beyond the end, and none means "up to the 0". In `strncmp(a, b, n)` it is only a limit.
+    fn is_length(&self, known: &Known<'h>, i: usize) -> bool {
+        let params = &known.func.sig.params;
+        let words = parts(&known.names[i]);
+        let is_signed = matches!(
+            self.number(&params[i].ty),
+            Some(Type::Int(Int::Int32 | Int::Int64 | Int::Int8 | Int::Int16))
+        );
+        let is_same = i > 1 && self.tree.is_same(&params[i - 2].ty, &params[i - 1].ty);
+        !is_signed
+            && !is_same
+            && has_word(&words, &["len", "length", "size", "sz"])
+            && !has_word(&words, &["max", "limit"])
     }
 
     /// Whether a parameter says how many items another one has.

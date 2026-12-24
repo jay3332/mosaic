@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashSet};
 
-use super::{Decide, Declared, has_word, parts, reader};
+use super::{Decide, Declared, has_word, parts, parts as parts_of, reader};
 use crate::c::known::{Fate, Known};
 use crate::c::spell::spell;
 use crate::c::tree::{Kind, Ty};
@@ -634,7 +634,12 @@ impl<'h> Decide<'h> {
         }
         // `lua_newthread(L)` gives a part of `L`.
         let is_part = self.takes(known, &key) && !copies(known);
-        if counts || has_word(&parts, MAKING) && !has_word(&parts, FINDING) && !is_part {
+        // `luaL_newstate` gives a `lua_State`.
+        let noun = parts_of(self.handles.get(&key).map_or("", |used| &used.name)).pop();
+        let news = parts.iter().filter_map(|part| part.strip_prefix("new"));
+        let is_new = news.into_iter().any(|rest| Some(rest) == noun.as_deref());
+        let makes = is_new || has_word(&parts, MAKING);
+        if counts || makes && !has_word(&parts, FINDING) && !is_part {
             return Ok(());
         }
         refused
@@ -722,11 +727,13 @@ impl<'h> Decide<'h> {
             .zip(&known.names)
             .filter(|(param, _)| self.number(&param.ty).is_some());
         let flag = numbers.map(|(_, name)| name).find(is_flag)?;
-        let used = params.iter().find_map(|param| {
+        let used = params.iter().zip(&known.names).filter_map(|(param, name)| {
             let used = self.handles.get(&self.key(&param.ty)?)?;
-            used.close.map(|close| (&used.name, close))
+            used.close.map(|close| (name, &used.name, close))
         });
-        let (name, close) = used?;
+        // `freedst` is about `dst`.
+        let (_, name, close) =
+            used.min_by_key(|(name, ..)| name.is_empty() || !flag.ends_with(name.as_str()))?;
         Some(Doubt::new(
             format!("Is `{}` always 0?", crate::names::snake(flag)),
             format!(

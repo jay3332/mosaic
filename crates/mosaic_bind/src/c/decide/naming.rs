@@ -56,11 +56,12 @@ impl<'h> Decide<'h> {
 
     /// The name of a type without that of the library: `Stmt` for `Sqlite3Stmt`.
     pub(super) fn short(&self, name: &str) -> String {
-        let module = crate::names::upper_camel(&crate::names::module(self.header));
-        let rest = name
-            .strip_prefix(&module)
-            .filter(|rest| rest.starts_with(char::is_uppercase));
-        rest.unwrap_or(name).to_owned()
+        let module = crate::names::module(self.header);
+        let mut rest = [&module, &self.prefix].into_iter().filter_map(|prefix| {
+            let rest = name.strip_prefix(&crate::names::upper_camel(prefix))?;
+            rest.starts_with(char::is_uppercase).then_some(rest)
+        });
+        rest.next().unwrap_or(name).to_owned()
     }
 
     /// The name of a parameter that has become `ty`, before it is changed to snake case. Empty if nothing says one.
@@ -74,8 +75,12 @@ impl<'h> Decide<'h> {
             Type::Named(name) if !name.is_empty() => Some(self.short(name)),
             _ => None,
         };
-        let is_kind = |param: &&crate::c::tree::Param<'h>| self.tree.is_same(given, &param.ty);
-        let is_alone = known.func.sig.params.iter().filter(is_kind).count() == 1;
+        // In `lua_closethread(L, from)`, `L` is the usual one.
+        let is_like = |(param, name): &(&crate::c::tree::Param<'h>, &String)| {
+            name.len() < 2 && self.tree.is_same(given, &param.ty)
+        };
+        let all = known.func.sig.params.iter().zip(&known.names);
+        let is_alone = all.filter(is_like).count() == 1;
         if name.len() == 1
             && is_alone
             && let Some(handle) = &handle

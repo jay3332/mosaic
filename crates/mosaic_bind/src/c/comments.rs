@@ -81,6 +81,11 @@ impl Sources {
             .is_some_and(|comment| comment.is_doc)
     }
 
+    /// The comment above a line, with or without empty lines between them, if it isn't documentation for one thing.
+    pub(super) fn section(&mut self, tree: &Header<'_>, at: At) -> Option<&str> {
+        self.file(tree, at.file).section(at.line)
+    }
+
     /// The comment that begins right after a line, with an empty line behind it.
     pub(super) fn after(&mut self, tree: &Header<'_>, at: At) -> &str {
         self.file(tree, at.file).after(at.line).unwrap_or_default()
@@ -178,6 +183,15 @@ impl File {
             above -= 1;
         }
         self.ends.get(&above).map(|i| &self.comments[*i])
+    }
+
+    fn section(&self, line: u32) -> Option<&str> {
+        let mut above = line.checked_sub(1)?;
+        while above > 0 && (self.is_empty(above) || self.is_condition(above)) {
+            above -= 1;
+        }
+        let found = &self.comments[*self.ends.get(&above)?];
+        (!found.is_doc).then_some(&found.text)
     }
 
     fn behind(&self, line: u32) -> Option<&str> {
@@ -358,6 +372,10 @@ ZEXTERN long ZEXPORT i(const char *path, char out[4], int (*done)(int, int), int
         ] {
             assert_eq!(file.of(from, to).unwrap_or_default(), wanted, "{from}");
         }
+        assert_eq!(file.section(9), None);
+        assert_eq!(file.section(19), Some("Closes\n   it."));
+        assert_eq!(file.section(7), None);
+        assert_eq!(file.section(3), Some("The file."));
         assert_eq!(file.declares.keys().collect::<Vec<_>>(), ["i"]);
         let inside = "const char *path, char out[4], int (*done)(int, int), int, unsigned int";
         assert_eq!(params(inside), ["path", "out", "", "", ""]);

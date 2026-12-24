@@ -46,7 +46,11 @@ pub(crate) fn inside(comment: &str) -> String {
             line.to_owned()
         }
     });
-    lines.collect::<Vec<_>>().join("\n").trim().to_owned()
+    let text = lines.collect::<Vec<_>>().join("\n");
+    // `/*** Title ***/`
+    let bare = text.trim_end().trim_end_matches('*');
+    let is_border = bare.ends_with(char::is_whitespace);
+    if is_border { bare } else { &text }.trim().to_owned()
 }
 
 /// Joins the lines of each paragraph, with one space between words. Lists and code between fences stay as they are.

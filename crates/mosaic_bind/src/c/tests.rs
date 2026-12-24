@@ -11,8 +11,9 @@ use super::lexer::Tokens;
 use super::spell::spell;
 use super::tree::{Header, Kind, Ty};
 use super::value::Value;
-use super::{compiler, constants, family, include, parse, placed, with_marks};
+use super::{compiler, constants, decide, family, include, parse, placed, with_marks};
 use crate::args::Args;
+use crate::options::COptions;
 
 /// Headers, with the options that they need.
 const HEADERS: &[&str] = &[
@@ -251,7 +252,8 @@ fn judge(line: &str, compiler: &str) -> Option<Result<String, String>> {
         .filter(is_plain)
         .map(|it| it.name)
         .collect();
-    let expanded = compiler.preprocess_macros(&with_marks(&head, names.iter().copied()), options);
+    let names_too = format!("{head}{}", with_marks(names.iter().copied()));
+    let expanded = compiler.preprocess_macros(&names_too, options);
     let expanded = Tokens::read(&expanded);
     let values = constants(&expanded, &tree, names.len());
     let mut computed = 0;
@@ -447,4 +449,164 @@ fn all(headers: &[&str], compilers: &[&str]) {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What the preprocessor would leave of a header, near enough: its macros stay, and comments and other lines for it go.
+fn preprocessed(path: &str, text: &str) -> String {
+    const KNOWN: &str =
+        "typedef unsigned long size_t; typedef unsigned char uint8_t; typedef short int16_t;
+        typedef long int64_t; typedef __builtin_va_list va_list;";
+    let mut out = String::new();
+    let mut rest = text;
+    while let Some((code, behind)) = rest.split_once("/*") {
+        out.push_str(code);
+        let (comment, behind) = behind.split_once("*/").unwrap_or((behind, ""));
+        out.extend(comment.chars().filter(|c| *c == '\n'));
+        rest = behind;
+    }
+    out.push_str(rest);
+    let is_gone = |line: &str| {
+        line.starts_with('#') && !line.starts_with("#define")
+            || line.starts_with("//")
+            || line.contains("extern \"C\"")
+    };
+    let lines = out
+        .lines()
+        .map(|line| if is_gone(line) { "" } else { line });
+    let code = lines.collect::<Vec<_>>().join("\n");
+    let code = code.replace("bool ", "_Bool ").replace("SHAPES_API ", "");
+    format!("# 1 \"<built-in>\"\n{KNOWN}\n# 1 \"<stdin>\"\n# 1 \"{path}\" 1\n{code}")
+}
+
+/// Small random numbers, the same ones each time.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self
+            .0
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % end.max(1)
+    }
+}
+
+/// Headers with mistakes at random places: the reader leaves out what it doesn't understand, never stops, and what it writes
+/// follows the rules.
+#[test]
+fn broken_headers() {
+    const WORDS: &[&str] = &[
+        "(",
+        ")",
+        "{",
+        "}",
+        "[",
+        "]",
+        ",",
+        ";",
+        "*",
+        "=",
+        "...",
+        ":",
+        "int",
+        "char",
+        "const",
+        "struct",
+        "enum",
+        "union",
+        "typedef",
+        "void",
+        "static",
+        "0",
+        "1",
+        "\"",
+        "'",
+        "\\",
+        "/*",
+        "*/",
+        "\n",
+        "#define X ",
+        "__attribute__((",
+        "é",
+        "unsigned",
+        "long",
+        "extern",
+        "inline",
+        "_Generic(",
+        "sizeof",
+        "-",
+        "<<",
+        "/",
+        "a",
+        "notes_book",
+        "notes_free",
+    ];
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/c");
+    let rounds = std::env::var("MOSAIC_BIND_ROUNDS").map_or(60, |rounds| rounds.parse().unwrap());
+    for name in ["notes.h", "old.h", "shapes.h"] {
+        let path = format!("{folder}/{name}");
+        let whole = preprocessed(&path, &std::fs::read_to_string(&path).unwrap());
+        // Where words begin and end.
+        let is_word = |c: char| c.is_alphanumeric() || c == '_';
+        let start = whole.find(&path).unwrap() + path.len() + 4;
+        let mut places: Vec<usize> = whole
+            .char_indices()
+            .filter(|(_, c)| !is_word(*c))
+            .map(|(at, _)| at)
+            .collect();
+        places.retain(|at| *at >= start);
+        let options = COptions {
+            folder: folder.into(),
+            ..COptions::default()
+        };
+        let mut counts = Vec::new();
+        for round in 0..rounds {
+            let mut random = Random(round);
+            let mut text = whole.clone();
+            for _ in 0..random.below(6).min(round as usize) {
+                let at = places[random.below(places.len())];
+                let to = places[random.below(places.len())];
+                if !text.is_char_boundary(at) || !text.is_char_boundary(to) || at >= text.len() {
+                    continue;
+                }
+                match random.below(8) {
+                    // A part is missing, or is there twice.
+                    0 => text.replace_range(at..(at + random.below(80)).min(text.len()), " "),
+                    1 => {
+                        let part: String = text[at..].chars().take(random.below(300)).collect();
+                        text.insert_str(to.min(text.len()), &part);
+                    }
+                    2 if random.below(8) == 0 => text.truncate(at),
+                    _ => text.insert_str(at, WORDS[random.below(WORDS.len())]),
+                }
+            }
+            let expand = |marks: &str| {
+                let read = Tokens::read(&text);
+                let lines = marks.lines().map(|line| {
+                    let (mark, name) = line.split_once(' ').unwrap();
+                    let value = read
+                        .macros
+                        .iter()
+                        .find(|it| it.name == name)
+                        .map_or("", |it| it.value);
+                    format!("{mark} {value}")
+                });
+                lines.collect::<Vec<_>>().join("\n")
+            };
+            let (library, warnings) = decide(&format!("./{name}"), &options, &text, expand);
+            let count = library.items().count();
+            if let Err(problem) = crate::Bound::new(library, warnings) {
+                panic!("{name}, round {round}: {problem}\n{text}");
+            }
+            counts.push(count);
+        }
+        // A mistake doesn't take everything behind it away.
+        let whole = counts[0];
+        counts.sort_unstable();
+        let half = counts[counts.len() / 2];
+        assert!(
+            whole > 30 && half * 4 > whole * 3,
+            "{name}: {half} of {whole}"
+        );
+    }
 }

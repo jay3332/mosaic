@@ -112,7 +112,7 @@ pub(super) fn read(comment: &str) -> Said {
     // In a list of FreeType, which way its parameters go.
     let mut list: Option<Way> = None;
     let mut is_first = true;
-    for raw in comment.lines() {
+    for raw in comment.lines().flat_map(commands) {
         let line = raw.trim();
         if line.is_empty() || is_border(line) {
             if list.is_none() {
@@ -176,6 +176,27 @@ pub(super) fn read(comment: &str) -> Said {
     };
     out.is_deprecated |=
         starts_with("deprecated") || starts_with("obsolete") || out.title.contains("Deprecated");
+    out
+}
+
+/// A line, divided where a parameter or the result begins in the middle: `The size. \param out gets it`.
+fn commands(line: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut from = 0;
+    for (at, _) in line.match_indices([' ', '\t']) {
+        let rest = line[at + 1..].strip_prefix(['\\', '@']);
+        let is_command = rest.is_some_and(|rest| {
+            ["param ", "param[", "return ", "returns "]
+                .iter()
+                .any(|word| rest.starts_with(word))
+        });
+        // What stands before it on the line are spaces, stars, or a sentence.
+        if is_command && !line[from..at].trim().is_empty() {
+            out.push(&line[from..at]);
+            from = at + 1;
+        }
+    }
+    out.push(&line[from..]);
     out
 }
 
