@@ -1,7 +1,7 @@
 # Messages of the checker
 
-Status: working
-Updated: 2026-12-24 22:10 UTC
+Status: ready
+Updated: 2026-12-24 22:35 UTC
 Paths: in `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes`, `src/kept.rs`, `src/lost.rs` and `src/primitives.rs` (new), `tests/cases`; `crates/mosaic_syntax/src/parser`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns, lambdas, `key`, `layout` and `draw` in `docs/design/language.md`, and the rules of the codes below in chapters 4, 5, 6, 8, 11 and 13 of the specification
 
 **This is the first part: 28, 2, 20, 29, 30, 31, 33, 32, 9, 5 and 7.** Still to come: 6, 21 to 24, 27, 34 to 41, and 9 in the words of section 8 of `additions.md`. The change for 4 is at the end of this file, for whoever works in `src/comps`.
@@ -30,10 +30,17 @@ None of the programs in `std/`, `examples/`, `skills/` and `spec/` has a new pro
 
 On a container with 4 cores and Linux, while two others were building there. The commands are those of `docs/work/README.md`.
 
-- **On the commit before the last merge** (`db362da`, which has `8eddd9f` of the shared branch): `cargo test` of `mosaic_check`, `mosaic_tools`, `mosaic_cli`, `mosaic_fuzz`, `mosaic_lsp` and `mosaic_prove`. 23 tests fail, and all of them fail without this task too: 22 of them in the shared branch at `81eb71f`, and `features_appear_often` of `mosaic_fuzz` at `8eddd9f`. The golden test of `mosaic_check` fails only for `style, tokens`.
-- Clippy with `-D warnings` for `mosaic_check`, `mosaic_fuzz` and `mosaic_tools`: clean there. `cargo fmt --check`: clean in the files of this task.
-- `python3 diagnostics.py --check` and `python3 build.py --check` in `spec/`: fine.
-- **On this commit**, with the shared branch up to `452ac95`: the same tests, and those of `mosaic_interp`, are running now. The status becomes `ready` when they agree.
+- **All tests** of `mosaic_check`, `mosaic_tools`, `mosaic_cli`, `mosaic_fuzz`, `mosaic_lsp`, `mosaic_prove` and `mosaic_interp`, with the shared branch up to `452ac95`: 12 fail. The same 12 fail in the shared branch at `452ac95` without this task, where I ran them too, and none that passes there:
+  - `mosaic_check`: `golden`, only for `style, tokens`; `calls`, `values` and `one_file_is_like_all_files` of `look`
+  - `mosaic_tools`: `every_template_is_right`
+  - `mosaic_cli`: `new_packages_have_no_problems`
+  - `mosaic_fuzz`: `both_forms_of_a_program_do_the_same`, `programs_do_what_is_known_about_them` and `the_parser_agrees_with_the_grammar`
+  - `mosaic_lsp`: `views_know_their_arguments`
+  - `mosaic_prove`: `certain_steps_can_be_made` and `problems_are_told_in_these_words`
+- **After that I took in the shared branch up to `f09562b`** and ran those of `mosaic_check`, `mosaic_tools`, `mosaic_cli` and `mosaic_fuzz` again: the same 9 of these four fail.
+- `mosaic_c`, `mosaic_js` and `mosaic_shader` also depend on the checker. I haven't run their tests.
+- Clippy with `-D warnings` for `mosaic_check`, `mosaic_fuzz` and `mosaic_tools`: clean. `cargo fmt --check`: clean in the files of this task, see *For others* for the rest.
+- In `spec/`: `python3 diagnostics.py --check` is fine, and `python3 build.py --check` was at `db362da`.
 
 ## For others
 
@@ -53,7 +60,7 @@ with a component that calls `queue.add(() => { n += 1; return n })` and has a `c
 
 **Skills.** Nothing there is wrong under the new rules. Two things would help: `.ok()` or `let _ =` for a result that nobody needs, and in `references/input.md` that a block of a handler for keys needs a `return`.
 
-**In the shared branch, not from this task:** the expected output of `style, tokens` in `tests/cases/style.txt` lacks the token `row` of `space`, which came with `75d809c`. `crates/mosaic_check/src/body/here.rs`, `crates/mosaic_check/tests/look.rs` and `crates/mosaic_fuzz/src/print/mod.rs` aren't formatted.
+**In the shared branch, not from this task:** the expected output of `style, tokens` in `tests/cases/style.txt` lacks the token `row` of `space`, which came with `75d809c`. I correct that with the next part. `crates/mosaic_check/src/body/here.rs`, `crates/mosaic_check/tests/look.rs`, and in `crates/mosaic_fuzz/src` `compare/theme.rs`, `eval/json.rs`, `make/parts.rs` and `print/mod.rs` aren't formatted.
 
 ## The change for number 4
 
