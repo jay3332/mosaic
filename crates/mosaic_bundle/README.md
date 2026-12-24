@@ -95,8 +95,8 @@ and signing an `.msi` afterwards leaves the program in it without a signature. A
 because its package changes it. Without a certificate for that, it is an error. A signature without an identity, as Apple's linker makes it, is
 replaced. The time in a signature makes every package another one.
 
-Signing goes online for the time of the signature, and notarizing sends the package to Apple. Both say so in one line before, and so does getting the
-beginning of an AppImage. Nothing else goes online.
+Signing goes online for the time of the signature, and for a certificate in a cloud. Notarizing sends the package to Apple. All of them say so in one
+line before, and so does getting the beginning of an AppImage. Nothing else goes online.
 
 Passwords are never read here. `codesign`, `notarytool` and `signtool` have them in the keychain or the store. `apksigner` and `jarsigner` get the
 name of the variable and look for themselves, so passwords are in no command, no file and no message. Android's test key is made once and kept in
