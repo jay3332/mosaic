@@ -465,7 +465,7 @@ pub struct Theme {
     pub name: Ident,
     /// The theme it extends.
     pub base: Option<Path>,
-    /// Token groups and `use T for C` lines.
+    /// Token groups, `use T for C` lines and private functions.
     pub entries: Vec<ThemeEntry>,
 }
 
@@ -475,9 +475,24 @@ pub enum ThemeEntry {
     /// `color { accent = … }`
     Group(Ident, Vec<ThemeEntry>),
     /// `accent = e`
-    Token(Ident, Expr),
+    Token(ThemeToken),
     /// `use StudioButton for Button`
     Use(Use, Type),
+    /// `func tone(l: float) -> Color = …`, directly in the theme. Private to it and to themes that extend it.
+    Func(Func),
+}
+
+/// `accent: Color = e`
+#[derive(Clone, Debug)]
+pub struct ThemeToken {
+    /// `///` lines before it, without the markers.
+    pub docs: Option<String>,
+    /// Its name.
+    pub name: Ident,
+    /// Its type, usually written only where the token is first declared.
+    pub ty: Option<Type>,
+    /// Its value, which may use other tokens and the theme's functions.
+    pub value: Expr,
 }
 
 /// `context c: T = e`

@@ -354,9 +354,9 @@ Every view accepts these, including your own components, where they apply to the
 | Look | `background: Paint`, `border: Border` (and `border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
-| Motion | `animate: Motion` (animates changes to this view's own look and size), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name) |
+| Motion | `animate: Motion` (animates changes to this view's own look and size), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology) |
-| Focus | `focusable`, `autofocus`, `tab_index`, `focus_group: Axis?` (arrow keys move inside) |
+| Focus | `focusable`, `autofocus`, `tab_index`, `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus, unless `.clear`) |
 | Tooling | `id: string` for tests and tools |
 
 Containers add `pad: Insets` with `pad_x pad_y pad_top pad_bottom pad_start pad_end`, `gap: px`, `align`, `justify`.
@@ -375,6 +375,7 @@ theme Studio {
 }
 
 theme StudioDark: Studio {
+  look { dark = true }
   color { surface = oklch(0.18, 0.01, 259)  text = oklch(0.95, 0.01, 259) }
 }
 
@@ -401,10 +402,13 @@ component SaveBar {
 
 - **Tokens.** A theme holds groups of typed tokens, used as `color.accent`. Themes extend another theme, or the standard `Base` theme, so every
   standard token always has a value. A token an app adds must have a value in every theme the app uses.
-- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted` are shown on `surface`, `surface_raised`, `surface_sunken`. Every such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` and tokens
+- **Tokens from tokens.** A token's value may use other tokens, in any order but not in circles, and the theme's own `func`s, which are private to it and to themes that extend it. Replacing a token changes everything made from
+  it, including inherited tokens: `theme Orchard { look { hue = 140.0 } }` recolors the whole of `Base`. The first theme to declare a token gives its type (`hue: float = 260.0`, or from the value).
+- **Dark.** `look.dark` is `true` in dark themes. When an app sets `theme` but not `dark_theme`, its dark theme is the same theme with `look.dark = true`.
+- **Pairs.** A color token `on_x` is text shown on `x`, and `text`, `text_muted`, … (every token named `text` or `text_*`) are shown on `surface` and every `surface_*`. Each such pair must reach WCAG AA (4.5:1; 3:1 for `line_strong` on surfaces and tokens
   the theme marks `large`). A theme that doesn't is an error, with the nearest passing color as the fix.
 - **Literals.** Colors, spacing (`pad`, `gap`), radii, fonts, shadows and motion come from tokens. A literal there needs `raw` in front, otherwise the compiler warns (`style.literal`); `0px` is always fine. Structural sizes (`width: 320px`) don't need it.
-- **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. `use` applies one; several can be used, later ones win.
+- **Templates** set properties of one component type (`for Button`), or universal arguments (`for View`). They take parameters. Templates for different components may share a name; `use Small` means the one for the component it is used on. `use` applies one; several can be used, later ones win.
 - **Conditions.** `when c { set p = e }` works in templates and in a view's arguments. `c` combines `hovered pressed focused focus_visible disabled selected checked`, the
   component's properties, `self.width`/`self.height` comparisons, `window.width`, `dark`, `reduced_motion` with `&& || !`. Later rules win over earlier ones.
 - **Precedence**, highest first: argument at the call site, then `when` rules and `set`s of templates (last `use` first), then the component's own root view, then the theme.
@@ -444,6 +448,9 @@ Row's default `align` is `.center`; Column's is `.stretch`. In a Column, only `S
 **Text** wraps at word boundaries by default. `overflow: .ellipsis` limits it to `max_lines` (default 1). `overflow: .wrap` is the default, `.clip` cuts. A word longer than the line breaks anywhere.
 
 **Scroll** gives its content unlimited space along `axis` and the available space across it.
+
+**Layer** takes no space in its parent. It is placed next to its parent (its anchor) or the window, moves to the other side when it would leave the window, and hugs its content up to the window's size.
+Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to.
 
 **Direction.** `start`/`end` follow the writing direction; rows mirror in right-to-left locales. `offset_x` is positive toward the end.
 

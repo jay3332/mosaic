@@ -1,0 +1,206 @@
+//! The standard theme.
+//!
+//! Every token follows from the few values in `look`, so a new visual direction is one line:
+//!
+//! ```mosaic
+//! theme Orchard { look { hue = 140.0  roundness = 1.6 } }
+//! ```
+//!
+//! Any hue gives readable text in light and dark. Single tokens can still be replaced, and whatever is made from them follows.
+
+export theme Base {
+  /// What everything else is made from.
+  look {
+    /// Direction of the whole palette, 0 to 360: 25 red, 80 amber, 150 green, 200 teal, 260 blue, 300 violet, 350 pink.
+    hue: float = 260.0
+    /// Direction of buttons, links and highlights.
+    accent_hue: float = look.hue
+    /// How colorful the accent is. 0 is gray and 1 is lively.
+    vividness: float = 1.0
+    /// How much of the hue is in backgrounds and grays. 0 is neutral.
+    tint: float = 1.0
+    /// Corner size. 0 is square, 1 is soft and 2 is very round.
+    roundness: float = 1.0
+    /// Room around things. 0.8 is compact and 1.2 is airy.
+    density: float = 1.0
+    /// Depth of shadows. 0 is flat.
+    depth: float = 1.0
+    /// Font of the interface.
+    font: string = "system"
+    /// Font of titles.
+    title_font: string = look.font
+    /// Font of code.
+    code_font: string = "system_mono"
+    /// Dark backgrounds with light text.
+    dark: bool = false
+  }
+
+  color {
+    /// The background of a window.
+    surface: Color = if look.dark { neutral(0.18, 0.010) } else { neutral(0.995, 0.002) }
+    /// In front of `surface`: cards, menus and dialogs.
+    surface_raised: Color = if look.dark { neutral(0.22, 0.012) } else { neutral(1.0, 0.0) }
+    /// Behind `surface`: wells, tracks and side panels.
+    surface_sunken: Color = if look.dark { neutral(0.15, 0.010) } else { neutral(0.968, 0.004) }
+    /// Main text.
+    text: Color = if look.dark { neutral(0.95, 0.006) } else { neutral(0.215, 0.015) }
+    /// Less important text.
+    text_muted: Color = if look.dark { neutral(0.735, 0.015) } else { neutral(0.485, 0.018) }
+    /// Links and highlighted text.
+    text_accent: Color = if look.dark { tone(0.77, 0.13) } else { tone(0.49, 0.19) }
+    /// Hairlines between things.
+    line: Color = if look.dark { neutral(0.29, 0.012) } else { neutral(0.915, 0.006) }
+    /// Outlines that show where a control is.
+    line_strong: Color = if look.dark { neutral(0.56, 0.015) } else { neutral(0.635, 0.015) }
+
+    /// The main action, and what is switched on.
+    accent: Color = if look.dark { tone(0.55, 0.18) } else { tone(0.545, 0.19) }
+    on_accent: Color = color.accent.readable()
+    /// `accent` under the pointer.
+    accent_strong: Color = if look.dark { color.accent.lighter(0.05) } else { color.accent.darker(0.05) }
+    on_accent_strong: Color = color.accent_strong.readable()
+    /// A quiet background in the accent's hue.
+    accent_soft: Color = soft(look.accent_hue)
+    on_accent_soft: Color = on_soft(look.accent_hue)
+
+    /// Destroying things, and failures.
+    danger: Color = oklch(0.55, 0.20, 27.0)
+    on_danger: Color = color.danger.readable()
+    danger_strong: Color = if look.dark { color.danger.lighter(0.05) } else { color.danger.darker(0.05) }
+    on_danger_strong: Color = color.danger_strong.readable()
+    danger_soft: Color = soft(27.0)
+    on_danger_soft: Color = on_soft(27.0)
+    /// Problems in text on a surface.
+    text_danger: Color = if look.dark { oklch(0.76, 0.13, 27.0) } else { oklch(0.50, 0.19, 27.0) }
+
+    /// Things that went well.
+    success: Color = oklch(0.52, 0.14, 152.0)
+    on_success: Color = color.success.readable()
+    success_soft: Color = soft(152.0)
+    on_success_soft: Color = on_soft(152.0)
+
+    /// Things to look at before they go wrong.
+    warning: Color = oklch(0.82, 0.16, 80.0)
+    on_warning: Color = color.warning.readable()
+    warning_soft: Color = soft(80.0)
+    on_warning_soft: Color = on_soft(80.0)
+
+    /// The ring around what has the keyboard focus.
+    focus: Color = if look.dark { tone(0.72, 0.15) } else { tone(0.58, 0.19) }
+    /// Behind selected text.
+    selection: Color = color.accent.faded(if look.dark { 45% } else { 25% })
+    /// Laid over anything under the pointer.
+    hover: Color = color.text.faded(if look.dark { 8% } else { 5% })
+    /// Laid over anything being pressed.
+    press: Color = color.text.faded(if look.dark { 13% } else { 10% })
+    /// Between a dialog and what is behind it.
+    scrim: Color = neutral(0.12, 0.02).faded(if look.dark { 65% } else { 40% })
+
+    /// Colors for kinds of data, distinguishable next to each other.
+    data_1: Color = data(0.0)
+    data_2: Color = data(1.0)
+    data_3: Color = data(2.0)
+    data_4: Color = data(3.0)
+    data_5: Color = data(4.0)
+    data_6: Color = data(5.0)
+  }
+
+  /// Between and around things. Related things are close, and unrelated things are far.
+  space {
+    xxs: px = 2px
+    xs: px = 4px
+    sm: px = 8px
+    md: px = room(12px)
+    lg: px = room(16px)
+    xl: px = room(24px)
+    xxl: px = room(32px)
+    /// Between groups on a page.
+    group: px = room(48px)
+    /// Between parts of a long page.
+    section: px = room(96px)
+  }
+
+  /// Sizes of controls.
+  control {
+    small: px = room(28px)
+    height: px = room(36px)
+    large: px = room(44px)
+    /// Icons inside controls.
+    icon: px = 16px
+  }
+
+  font {
+    /// Marks and small print.
+    caption: Font = Font(look.font, size: 12px, line: 16px)
+    /// Everything in tools and lists.
+    small: Font = Font(look.font, size: 14px, line: 20px)
+    /// Text to read.
+    body: Font = Font(look.font, size: 16px, line: 24px)
+    /// Buttons and names of fields.
+    label: Font = Font(look.font, size: 14px, line: 20px, weight: 500)
+    /// The first sentence of a page.
+    lead: Font = Font(look.font, size: 19px, line: 30px)
+    /// Names of parts.
+    heading: Font = Font(look.title_font, size: 18px, line: 26px, weight: 600, tracking: -0.1px)
+    /// The name of a page.
+    title: Font = Font(look.title_font, size: 28px, line: 34px, weight: 650, tracking: -0.5px)
+    /// The largest words, once per page.
+    display: Font = Font(look.title_font, size: 52px, line: 56px, weight: 680, tracking: -1.4px)
+    code: Font = Font(look.code_font, size: 13px, line: 20px)
+  }
+
+  radius {
+    xs: px = 4px * look.roundness
+    sm: px = 6px * look.roundness
+    md: px = 8px * look.roundness
+    lg: px = 12px * look.roundness
+    xl: px = 18px * look.roundness
+    /// Fully round ends.
+    full: px = 999px
+  }
+
+  shadow {
+    /// Something that can be pressed.
+    sm: Shadow = Shadow([shade(1px, 2px, 0px, 6%)])
+    /// Cards.
+    md: Shadow = Shadow([shade(1px, 2px, 0px, 5%), shade(4px, 12px, -2px, 8%)])
+    /// Menus and dialogs.
+    lg: Shadow = Shadow([shade(2px, 4px, 0px, 5%), shade(8px, 20px, -4px, 10%), shade(24px, 56px, -12px, 18%)])
+  }
+
+  motion {
+    /// Answers to the pointer.
+    quick: Motion = ease_out(120ms)
+    /// Things that change size or place.
+    settle: Motion = spring(stiffness: 420.0, damping: 38.0)
+    /// Things that appear.
+    enter: Motion = ease_out(220ms)
+    /// Things that go away, a little faster.
+    exit: Motion = ease_out(140ms)
+    /// Whole screens.
+    page: Motion = ease_in_out(320ms)
+  }
+
+  func neutral(lightness: float, chroma: float) -> Color = oklch(lightness, chroma * look.tint, look.hue)
+  func tone(lightness: float, chroma: float) -> Color = oklch(lightness, chroma * look.vividness, look.accent_hue)
+  func soft(hue: float) -> Color = if look.dark { oklch(0.30, 0.06, hue) } else { oklch(0.945, 0.04, hue) }
+  func on_soft(hue: float) -> Color = if look.dark { oklch(0.86, 0.09, hue) } else { oklch(0.40, 0.12, hue) }
+  func data(index: float) -> Color {
+    // Steps of 137.5 degrees keep neighbors apart, and alternating lightness helps people who can't tell hues.
+    let lightness = if index % 2.0 == 0.0 { 0.62 } else { 0.74 }
+    return oklch(if look.dark { lightness + 0.04 } else { lightness }, 0.15, (look.accent_hue + 137.5 * index) % 360.0)
+  }
+  func room(size: px) -> px = (size * look.density).rounded()
+  func shade(y: px, blur: px, spread: px, strength: Ratio) -> ShadowLayer =
+    ShadowLayer(0px, y, blur, spread, color: neutral(0.15, 0.03).faded(strength * look.depth * if look.dark { 3.0 } else { 1.0 }))
+}
+
+/// `Base` with light text on dark. An app without a `dark_theme` gets the dark form of its own theme in the same way.
+export theme BaseDark: Base { look { dark = true } }
+
+/// For terminals: flat, compact and without rounded corners that cells can't show.
+export theme TerminalTheme: BaseDark {
+  look { tint = 0.0  depth = 0.0 }
+  space { xs = 0px  sm = 8px  md = 8px  lg = 16px  xl = 16px  xxl = 32px  group = 32px  section = 48px }
+  control { small = 16px  height = 16px  large = 16px }
+}

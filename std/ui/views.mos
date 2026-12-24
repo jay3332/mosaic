@@ -88,6 +88,8 @@ export intrinsic component View {
   property tab_index: int = 0
   /// One tab stop, with arrow keys moving inside.
   property focus_group: Axis = .vertical
+  /// Color of the ring around whatever has keyboard focus, here and inside. `.clear` turns it off for views that show focus themselves.
+  property focus_ring: Color = #00000000
   /// Name for tests and tools.
   property id: string = ""
 

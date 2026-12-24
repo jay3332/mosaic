@@ -158,22 +158,38 @@ export func ease_in_out(duration: Duration, delay: Duration = 0ms) -> Motion = .
 /// Constant speed. For progress and loops.
 export func linear(duration: Duration, delay: Duration = 0ms) -> Motion = .curve(duration, 0.0, 0.0, 1.0, 1.0, delay)
 
+/// Whether an `enter` transition runs again. (abi)
+export enum Repeat {
+  case once
+  /// Starts over. For spinners.
+  case forever
+  /// Returns to where it began and starts over. For things that pulse.
+  case back_and_forth
+}
+
 /// How a view appears or goes away: where it starts from (or ends), relative to its normal look.
 export struct Transition {
   opacity: Ratio = 100%
   offset_x: px = 0px
   offset_y: px = 0px
   scale: float = 1.0
+  rotate: deg = 0deg
   /// Also grows from nothing, so neighbors make room gradually.
   collapse: bool = false
-  /// `none` uses the theme's `motion.enter`.
+  /// `none` uses the theme's `motion.enter` or `motion.exit`.
   motion: Motion? = none
+  /// Waits before it starts.
+  delay: Duration = 0ms
+  repeats: Repeat = .once
 
   const fade: Transition = Transition(opacity: 0%)
   const slide_up: Transition = Transition(opacity: 0%, offset_y: 12px)
   const slide_down: Transition = Transition(opacity: 0%, offset_y: -12px)
   const grow: Transition = Transition(opacity: 0%, scale: 0.96)
   const expand: Transition = Transition(opacity: 0%, collapse: true)
+
+  /// The same, starting after `delay`. Useful for lists: `enter: .slide_up.after(30ms * index)`.
+  func after(delay: Duration) -> Transition = self.with(delay: delay)
 }
 
 /// Columns of a `Grid`.
@@ -281,6 +297,8 @@ export extend Color {
   func faded(opacity: Ratio) -> Color = Color.from_channels(red, green, blue, (float(alpha) * opacity).round().clamp(0, 255))
   /// The color `amount` of the way to `other`, mixed perceptually.
   intrinsic func mix(other: Color, amount: Ratio = 50%) -> Color
+  /// White or nearly black, whichever is easier to read on this color. Always at least 4.5:1.
+  func readable() -> Color = if contrast(#ffffff) >= 4.5 { #ffffff } else if contrast(#0b0c0e) >= 4.5 { #0b0c0e } else { #000000 }
   /// WCAG contrast with `other`, 1 to 21.
   intrinsic func contrast(other: Color) -> float
   /// `#rrggbb`, or `#rrggbbaa` when not opaque.
