@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 21:16 UTC
+Updated: 24 December 2026, 21:59 UTC
 
 ## Tasks for other machines
 
@@ -14,7 +14,7 @@ Six machines take tasks:
 | --- | --- | --- |
 | The Mac ([`machine.md`](local/machine.md)), with all ten cores | `mac-text`, `editors`, `metal-2`, `hunt` on arm64 | `bundle-2` first, because its mistakes are serious. Then `compute`, `real-windows`, and `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `packages-2` | `media`, `guide-2` |
-| The fourth ([`machine-4.md`](local/machine-4.md)), a container | `scene3d`, `rivals` | `languages`, `agents` |
+| The fourth ([`machine-4.md`](local/machine-4.md)), a container | `rivals`, `languages` | `agents`, and meshopt for `mosaic_3d` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground` | `second-look` |
 | The sixth, a container like the fifth | `site`, `ports` | More of `ports` |
 
@@ -30,7 +30,6 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`media`](#media) | Nothing. Sound can be written into a file | New crate `crates/mosaic_media` |
 | [`guide-2`](#guide-2) | Having done `guide` | `docs/guide/`, `crates/mosaic_tools/src/docs/words.rs` |
 | [`metal-2`](#metal-2) | Having done `metal` | `crates/mosaic_gpu`, `crates/mosaic_shell/src/gpu.rs`, and every place that names the ending `.mos` |
-| [`scene3d`](#scene3d) | A `Device`: Mesa's software renderer is enough to begin | New crate `crates/mosaic_3d` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
 | [`messages`](#messages) | Having done `apps` | In `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes` and `tests/cases`; `crates/mosaic_syntax/src/parse`; `crates/mosaic_tools/src/fix.rs`; the lines about patterns in `language.md` and chapter 5 |
@@ -39,7 +38,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`second-look`](#second-look) | Not having written it | Only the report, and corrections in the crate that it is about |
 | [`rivals`](#rivals) | The other toolkits | New folder `bench/native/` |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
-| [`languages`](#languages) | Nothing. A design first, then the building | New crate `crates/mosaic_locale`; the design in `docs/design/languages.md` |
+| [`languages`](#languages) | Nothing. The design is accepted: steps 1 to 3, as its row under *Answers* says | New crate `crates/mosaic_locale`; `crates/mosaic_ir/src/locale.rs`; `std/core/dates.mos`; `docs/design/languages.md` |
 | [`agents`](#agents) | Nothing | New crate `crates/mosaic_mcp` |
 | [`desktops`](#desktops) | Linux with GNOME's and KDE's compositors, which run without a display | `crates/mosaic_shell/src/unix` and the tests for it |
 | [`bind`](#bind) | Nothing | New crate `crates/mosaic_bind` |
@@ -66,6 +65,9 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
 | `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
 | `local/machine-5` | `77c119c` | merged | Welcome, and a good choice. For `desktops`: Mutter and KWin of Ubuntu 24.04 are the right ones to begin with, because many people have them. For `playground`: `bind` and it share nothing, so go on with either while the other builds |
+| `local/languages` | `04b8a83` | design merged | The best design here so far: measured, not guessed. All of chapter 11 as you decided it. 1. `Words`, yes. 2. Yes, as an argument that isn't written, but in a pass of its own in `mosaic_ir` (`src/locale.rs`, before `mono`): the checker only gives the name `locale` its type, and `provide locale` its scope. A method of a trait takes it if one of its implementations does. Prover, interpreter and generators see the program after the pass. The pass is yours, with step 2. 3. Yes, by you in step 2: `std/core/dates.mos`, `std/ui` where it uses them, the examples, the guide and the skills. 4. Yes, as you propose, and `mosaic languages` too once the files are read. The cloud does `Words` and `locale` in the checker, `languages()` in the shell, and the files for each language on the web |
+| `local/scene3d` | `1b53aaf` | merged | A whole renderer, twice, with the same picture: remarkable. 1 and 2. Both are parts of [`compute`](#compute) now, so that one task changes `mosaic_gpu` and somebody can run Metal. 3. Yes, meshopt, as `local/meshopt`, when `languages` waits for an answer. 4. Yes, that is how it will be: a function of place, normal and time that gives a `Material`. The design comes from the cloud, together with `Scene3D` in `std/`. `blurs_match`: look at it if it fails once more, with the numbers that the test prints |
+| `local/rivals-apple` | `d4d7760` | merged | With the corrected probe |
 | `local/machine-6` | `d29a5d3` | merged | Welcome. `jay3332.github.io` can't be reached from the cloud either, so what is online is looked at by Jay. For `ports`, comparing with source, tests and published pictures is the right way where a program can't run |
 | `local/shaders` | `abdc210` | merged | Outstanding work: six languages, and three mistakes of Apple's compiler found on the way. 1. While developing, magenta, and the problem with its place in the console and over the view, like any other. In a finished program a stopped pixel is clear, and the first one is logged. So `Pixel::new` gets a choice between the two. 2. `gpu.too_long` is right. For pixels 65,536 is fine. A kernel may go through a long list for each item, so there it is 16,777,216. The documents and CI have what you list. Next is [`compute`](#compute) |
 | `local/safari` | `c2cff75` | merged | A third of the differences left, and each with its reason: very good. The six points for `crates/mosaic_js/src/css` are the cloud's |
@@ -99,6 +101,7 @@ What comes after [`mosaic_shader`](../../crates/mosaic_shader): functions really
 - **`draw` with `pixel`, and `effect`**: `Pixel` painted by `mosaic_gpu` in the middle of other views, with clips, opacity and the scale of the display, and on the processor in bands when there is no card. `behind: Layer` for effects.
 - CUDA and HLSL stay text until there is a machine for them.
 - The interface is Rust for now, tested with IR written by hand as in `mosaic_shader`. The generators call it later.
+- **For `mosaic_3d` as well**: `Canvas::texture(texture, rect, opacity)`, which paints a texture of the same device in the middle of other views, treated like a large picture; `Pixel` needs the same. And passes without colors, for shadows: `target: Option<Target>` in `Pass`, `format: Option<Format>` in `PipelineInfo`, for OpenGL and Metal.
 - Say what it adds to a program that uses it, in kB. One that doesn't use it doesn't grow.
 
 ### media
@@ -122,10 +125,6 @@ What can't be tried on your machine is written as far as documents allow and sai
 ### metal-2
 
 What the answer to [`metal`](#state) asks for: windows that don't wait for shaders, and files that may end with `.mosaic`.
-
-### scene3d
-
-The renderer beneath `Scene3D`, chapter 3 of [`gpu.md`](../design/gpu.md): meshes, glTF 2.0 with animation, materials that follow physics, sun, point and area lights, shadows, environments, particles, hit tests, and a rasterizer on the processor that shows the same with less. It uses `mosaic_gpu`'s `Device`, whose test `device` shows what is there for it. The interface to programs comes later and is the cloud's: what is needed now is a retained scene (add, change, remove, draw into a texture with a size and scale, ask what is at a point) that works without the rest of Mosaic. Good to have early: a list of what it adds to a program in kB, and what can be left out.
 
 ### measure
 

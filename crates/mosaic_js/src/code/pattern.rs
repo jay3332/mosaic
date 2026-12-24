@@ -286,10 +286,8 @@ impl<'p> Gen<'p> {
             let reads = self.body.reads[id.index()];
             if is_part && (reads > 1 || reads == 1 && !self.options.is_release()) {
                 let var = self.script.vars.add(self.body.decls[id.index()].name);
-                let value = std::mem::replace(
-                    &mut self.body.locals[id.index()].value,
-                    js::Expr::from(var),
-                );
+                let value =
+                    std::mem::replace(&mut self.body.locals[id.index()].value, js::Expr::from(var));
                 parts.push((Binding::Var(var), Some(value)));
             }
         });
@@ -314,7 +312,8 @@ impl<'p> Gen<'p> {
             if i + 1 == arms.len() && arm.guard.is_none() && !self.sets(&arm.pattern) {
                 test = None;
             }
-            let guard = (arm.guard.as_ref()).map(|guard| self.apart(|g| g.value(guard, Want::Read)));
+            let guard =
+                (arm.guard.as_ref()).map(|guard| self.apart(|g| g.value(guard, Want::Read)));
             let (body, value) = self.apart(|g| {
                 if let Some(guard) = &arm.guard {
                     g.settle(guard);
@@ -401,7 +400,11 @@ impl<'p> Gen<'p> {
         let mut branches = self.branches(value, arms, Goal::Value(want));
         self.body.is_simple = outer;
         let is_plain = |branch: &Branch| {
-            branch.body.is_empty() && branch.guard.as_ref().is_none_or(|(stmts, _)| stmts.is_empty())
+            branch.body.is_empty()
+                && branch
+                    .guard
+                    .as_ref()
+                    .is_none_or(|(stmts, _)| stmts.is_empty())
         };
         if !branches.iter().all(is_plain) {
             let var = self.changing_var("t");
@@ -492,7 +495,8 @@ impl<'p> Gen<'p> {
             kind: Js::Expr(stop),
             at,
         }];
-        self.out.push(Stmt::new(Js::If(test.not(), then, Vec::new())));
+        self.out
+            .push(Stmt::new(Js::If(test.not(), then, Vec::new())));
     }
 }
 

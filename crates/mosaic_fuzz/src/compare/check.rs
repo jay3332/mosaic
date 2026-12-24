@@ -132,6 +132,8 @@ impl Checker {
             )),
             None => Ok(()),
         };
+        let mut program = program;
+        super::theme::complete(&mut program);
         valid(&program, Stage::Checked, "check")?;
         // Without a test, nothing leads to the function that does everything.
         let options = MonoOptions {

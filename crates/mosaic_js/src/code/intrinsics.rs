@@ -10,8 +10,8 @@ use mosaic_ir::{CellId, Conversion, Expr, ExprKind, IntTy, JsonOp, Ty, TyId};
 use super::expr::Held;
 use super::ops::fround;
 use super::{Gen, Want};
-use crate::js::tree::{Binary, FuncKind, StmtKind as Js, Unary};
 use crate::Entry;
+use crate::js::tree::{Binary, FuncKind, StmtKind as Js, Unary};
 use crate::js::{self, Stmt};
 
 /// What is certain about a call.
@@ -48,12 +48,7 @@ impl<'p> Gen<'p> {
     }
 
     /// A call of a library function.
-    pub(super) fn call_intrinsic(
-        &mut self,
-        e: &'p Expr,
-        name: &str,
-        args: &'p [Expr],
-    ) -> js::Expr {
+    pub(super) fn call_intrinsic(&mut self, e: &'p Expr, name: &str, args: &'p [Expr]) -> js::Expr {
         let name = normalized(name);
         // `uint8.from(n)` of an `int` needs no BigInt.
         if let ("int8.from" | "int16.from" | "uint8.from" | "uint16.from" | "uint32.from", [arg]) =
@@ -72,7 +67,10 @@ impl<'p> Gen<'p> {
         let types: Vec<TyId> = args.iter().map(|arg| arg.ty).collect();
         let parts: Vec<_> = (args.iter().enumerate())
             .map(|(i, arg)| {
-                let keeps = matches!((name.as_str(), i), ("list.filled", 1) | ("list.map_async", 0));
+                let keeps = matches!(
+                    (name.as_str(), i),
+                    ("list.filled", 1) | ("list.map_async", 0)
+                );
                 (arg, if keeps { Want::Keep } else { Want::Read })
             })
             .collect();
@@ -92,9 +90,8 @@ impl<'p> Gen<'p> {
             return value;
         }
         let value = self.stable("n", value);
-        let compare = |op, limit: i128| {
-            js::Expr::binary(op, value.clone(), js::Expr::int(limit as i64))
-        };
+        let compare =
+            |op, limit: i128| js::Expr::binary(op, value.clone(), js::Expr::int(limit as i64));
         let test = js::Expr::binary(
             Binary::And,
             compare(Binary::Ge, least),
@@ -200,7 +197,11 @@ impl<'p> Gen<'p> {
                     let key = self.stable("key", key);
                     let is_there = method(map.clone(), "has", vec![key.clone()]);
                     let found = method(map, "get", vec![key]);
-                    let found = if is_simple { found } else { found.index(int(1)) };
+                    let found = if is_simple {
+                        found
+                    } else {
+                        found.index(int(1))
+                    };
                     let some = self.some(found, ret);
                     js::Expr::cond(is_there, some, js::Expr::Undefined)
                 } else if is_simple {
@@ -315,12 +316,8 @@ impl<'p> Gen<'p> {
             "float.floored" => method(global("Math"), "floor", vec![next()]),
             "float.sqrt" => method(global("Math"), "sqrt", vec![next()]),
             "float.to_float32" => fround(next()),
-            "wrapping_add" => {
-                binary(Binary::BitOr, binary(Binary::Add, next(), next()), int(0))
-            }
-            "wrapping_sub" => {
-                binary(Binary::BitOr, binary(Binary::Sub, next(), next()), int(0))
-            }
+            "wrapping_add" => binary(Binary::BitOr, binary(Binary::Add, next(), next()), int(0)),
+            "wrapping_sub" => binary(Binary::BitOr, binary(Binary::Sub, next(), next()), int(0)),
             "wrapping_mul" => method(global("Math"), "imul", vec![next(), next()]),
             "panic" => self.call("stop", vec![js::Expr::str("program.panic"), next()], at),
             // Colors
@@ -336,9 +333,7 @@ impl<'p> Gen<'p> {
                 let (value, pretty) = (next(), next());
                 self.json(JsonOp::Encode, value, types[0], ret, Some(pretty), at)
             }
-            "decode" | "json.decode" => {
-                self.json(JsonOp::Decode, next(), types[0], ret, None, at)
-            }
+            "decode" | "json.decode" => self.json(JsonOp::Decode, next(), types[0], ret, None, at),
             "clock.now" => {
                 let now = self.call("turnTime", Vec::new(), at);
                 self.struct_of(ret, vec![now])
@@ -438,7 +433,11 @@ impl<'p> Gen<'p> {
             })
             .collect();
         let one = js::Expr::call(kernel, values, at);
-        let body = vec![Stmt::expr(js::Expr::method(result.clone(), "push", vec![one]))];
+        let body = vec![Stmt::expr(js::Expr::method(
+            result.clone(),
+            "push",
+            vec![one],
+        ))];
         let count = first.member("length");
         self.out.push(Stmt::new(Js::For(Box::new(js::tree::For {
             first: Some(Stmt::variable(i, Some(js::Expr::int(0)))),

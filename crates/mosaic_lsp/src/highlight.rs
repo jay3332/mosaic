@@ -21,7 +21,10 @@ pub fn reply(question: &Question, analysis: &Arc<Analysis>) -> Reply {
     };
     let mut written: HashSet<Span> = HashSet::new();
     let definition = analysis.definition(id);
-    if !matches!(definition.kind, DefinitionKind::Module | DefinitionKind::Component) {
+    if !matches!(
+        definition.kind,
+        DefinitionKind::Module | DefinitionKind::Component
+    ) {
         written.insert(definition.span);
     }
     visit(&question.parsed().module, &mut |node| {

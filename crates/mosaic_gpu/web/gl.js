@@ -78,7 +78,7 @@ export function connect(canvas) {
 
   // Those that only have numbers.
   for (const name of [
-    'activeTexture', 'blendFunc', 'blitFramebuffer', 'clear', 'clearColor', 'cullFace', 'depthMask', 'disable',
+    'activeTexture', 'blendFuncSeparate', 'blitFramebuffer', 'clear', 'clearColor', 'cullFace', 'depthMask', 'disable',
     'drawArraysInstanced', 'drawElementsInstanced', 'enable', 'enableVertexAttribArray', 'flush', 'frontFace',
     'generateMipmap', 'getError', 'pixelStorei', 'renderbufferStorageMultisample', 'scissor', 'texParameteri',
     'vertexAttribDivisor', 'vertexAttribIPointer', 'vertexAttribPointer', 'viewport',

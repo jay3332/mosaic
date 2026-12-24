@@ -31,6 +31,9 @@ pub(crate) struct Look {
     pub depth: Depth,
 }
 
+/// The number of the layer that the window itself is.
+const WINDOW: u8 = 1;
+
 /// Paints into cells.
 pub(crate) struct Drawer<'a> {
     pub grid: &'a mut Grid,
@@ -42,7 +45,7 @@ pub(crate) struct Drawer<'a> {
     pub page: &'a mut u32,
     /// The cells of what has the focus, and those around it.
     pub focus: &'a mut IRect,
-    /// Tells lines of one layer from others. Never 0.
+    /// Tells lines of one layer from others: [`WINDOW`], or more. Never 0.
     layer: u8,
     groups: Vec<Group>,
     letters: String,
@@ -65,7 +68,7 @@ impl<'a> Drawer<'a> {
             look,
             page,
             focus,
-            layer: 1,
+            layer: WINDOW,
             groups: Vec::new(),
             letters: String::new(),
         }

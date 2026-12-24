@@ -63,12 +63,14 @@ impl Printer<'_> {
     pub(super) fn body(&mut self, stmts: &[Stmt], last: bool, before_else: bool) {
         let alone = match stmts {
             [] => {
-                self.sign(if self.pretty || before_else { "{}" } else { ";" });
+                self.sign(if self.pretty || before_else {
+                    "{}"
+                } else {
+                    ";"
+                });
                 return;
             }
-            [s] => {
-                !matches!(s.kind, StmtKind::Let(..)) && !(before_else && ends_in_open_if(s))
-            }
+            [s] => !matches!(s.kind, StmtKind::Let(..)) && !(before_else && ends_in_open_if(s)),
             _ => false,
         };
         if !alone || self.pretty && !is_short(&stmts[0]) {

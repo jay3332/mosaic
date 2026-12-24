@@ -130,7 +130,11 @@ impl Walker<'_> {
             return (None, Val::Any);
         };
         let is_missing = part == Val::Any;
-        let part = if is_missing { self.field(ty, *index) } else { part };
+        let part = if is_missing {
+            self.field(ty, *index)
+        } else {
+            part
+        };
         let part_ty = self.types.part_type(ty, *index).unwrap_or(ty);
         let (new, leaf) = self.load_part(part.clone(), part_ty, rest);
         let new = new.or_else(|| (is_missing && part != Val::Any).then_some(part));

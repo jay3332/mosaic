@@ -114,7 +114,10 @@ impl Person<'_> {
             Action::Resize(width, height) => self.resize(*width as f32, *height as f32),
             Action::Text => {
                 let text = text(self.scene());
-                let words: Vec<&str> = text.split_whitespace().collect();
+                let words: Vec<&str> = text
+                    .split([' ', '\n', '\t'])
+                    .filter(|w| !w.is_empty())
+                    .collect();
                 self.say(format!("text: {}", words.join(" ")));
                 Ok(())
             }

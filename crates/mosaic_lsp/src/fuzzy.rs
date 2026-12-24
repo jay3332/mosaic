@@ -85,7 +85,12 @@ mod tests {
         ] {
             assert!(score(question, name).is_some(), "{question} {name}");
         }
-        for (question, name) in [("ow", "Row"), ("xt", "Text"), ("rowx", "row"), ("lc", "count_letters")] {
+        for (question, name) in [
+            ("ow", "Row"),
+            ("xt", "Text"),
+            ("rowx", "row"),
+            ("lc", "count_letters"),
+        ] {
             assert!(score(question, name).is_none(), "{question} {name}");
         }
     }
@@ -98,9 +103,23 @@ mod tests {
             names
         };
         for (question, names) in [
-            ("te", &["te", "text", "text_area", "Text", "TextField", "color_text", "tile_edge"][..]),
+            (
+                "te",
+                &[
+                    "te",
+                    "text",
+                    "text_area",
+                    "Text",
+                    "TextField",
+                    "tile_edge",
+                    "color_text",
+                ][..],
+            ),
             ("tf", &["TextField", "the_first_of", "a_text_field"]),
-            ("color", &["color", "colors", "ColorField", "on_color", "text_color"]),
+            (
+                "color",
+                &["color", "colors", "ColorField", "on_color", "text_color"],
+            ),
         ] {
             assert_eq!(sorted(question, names), names);
         }

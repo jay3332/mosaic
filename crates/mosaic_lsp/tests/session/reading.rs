@@ -91,7 +91,10 @@ fn hovers_have_signature_and_documentation() {
 fn signatures_say_which_argument_is_next() {
     let mut session = Session::new(MAIN);
     let mut at = |text_with: &str| {
-        let whole = format!("{MAIN}\nfunc more(plant: Plant) {{\n  {}\n}}", text_with.replace('‸', ""));
+        let whole = format!(
+            "{MAIN}\nfunc more(plant: Plant) {{\n  {}\n}}",
+            text_with.replace('‸', "")
+        );
         session.replace(&whole);
         session.at("signatureHelp", text_with)
     };
@@ -115,15 +118,35 @@ fn signatures_say_which_argument_is_next() {
     let (label, param) = active(&at("grow(‸)"));
     assert_eq!(label, "grow(plant: Plant, by: int = 1) -> Plant");
     assert_eq!(param.as_deref(), Some("plant: Plant"));
-    assert_eq!(active(&at("grow(plant, ‸)")).1.as_deref(), Some("by: int = 1"));
-    assert_eq!(active(&at("grow(plant, by: ‸)")).1.as_deref(), Some("by: int = 1"));
+    assert_eq!(
+        active(&at("grow(plant, ‸)")).1.as_deref(),
+        Some("by: int = 1")
+    );
+    assert_eq!(
+        active(&at("grow(plant, by: ‸)")).1.as_deref(),
+        Some("by: int = 1")
+    );
     // The order of names doesn't matter.
-    assert_eq!(active(&at("grow(by: 2, pla‸)")).1.as_deref(), Some("plant: Plant"));
+    assert_eq!(
+        active(&at("grow(by: 2, pla‸)")).1.as_deref(),
+        Some("plant: Plant")
+    );
     // The inner call counts, and after it the outer one again.
     assert!(active(&at("grow(grow(‸))")).0.starts_with("grow("));
-    assert_eq!(active(&at("grow(min(1, 2), ‸)")).1.as_deref(), Some("by: int = 1"));
+    assert_eq!(
+        active(&at("grow(min(1, 2), ‸)")).1.as_deref(),
+        Some("by: int = 1")
+    );
+    assert_eq!(
+        active(&at("grow(min(1, 2)‸)")).1.as_deref(),
+        Some("plant: Plant")
+    );
+    assert_eq!(at("grow(plant)‸"), Json::Null);
     // Nothing is closed yet.
-    assert_eq!(active(&at("grow(plant, ‸")).1.as_deref(), Some("by: int = 1"));
+    assert_eq!(
+        active(&at("grow(plant, ‸")).1.as_deref(),
+        Some("by: int = 1")
+    );
     assert_eq!(at("let a‸ = 1"), Json::Null);
 }
 
@@ -131,7 +154,9 @@ fn signatures_say_which_argument_is_next() {
 fn hints_say_what_is_not_written() {
     let mut session = Session::new(MAIN);
     let range = session.range(MAIN);
-    let answer = session.ask("inlayHint", vec![("range", range)]).expect("hints");
+    let answer = session
+        .ask("inlayHint", vec![("range", range)])
+        .expect("hints");
     let mut edits: Vec<Json> = Vec::new();
     for hint in list(&answer, "") {
         let at = hint.get("position").expect("a position");
@@ -152,18 +177,27 @@ fn hints_say_what_is_not_written() {
         assert!(shown.contains(part), "no {part:?} in\n{shown}");
     }
     // What is obvious or written stays as it is.
-    assert!(shown.contains("const tallest = 200") && shown.contains("by: 3)"), "{shown}");
+    assert!(
+        shown.contains("const tallest = 200") && shown.contains("by: 3)"),
+        "{shown}"
+    );
     assert!(shown.contains("state chosen: int? = none"));
 }
 
 /// The kinds of words that semantic tokens give, in the form `word:type.modifier`.
 fn colored(session: &mut Session) -> Vec<String> {
     let answer = session.about("semanticTokens/full");
-    let legend = session.client.server_info.at("capabilities.semanticTokensProvider.legend");
+    let legend = session
+        .client
+        .server_info
+        .at("capabilities.semanticTokensProvider.legend");
     let legend = legend.expect("a legend").clone();
     let mut out = Vec::new();
     let (mut line, mut character) = (0, 0);
-    let numbers: Vec<i64> = list(&answer, "data").iter().filter_map(Json::as_i64).collect();
+    let numbers: Vec<i64> = list(&answer, "data")
+        .iter()
+        .filter_map(Json::as_i64)
+        .collect();
     for token in numbers.chunks(5) {
         let [down, right, length, kind, modifiers] = *token else {
             panic!("five numbers each");
@@ -176,7 +210,11 @@ fn colored(session: &mut Session) -> Vec<String> {
         let at = |character: i64| obj! { "line" => line, "character" => character };
         let range = obj! { "start" => at(character), "end" => at(character + length) };
         let mut entry = format!("{}:", slice(&session.text, &range));
-        entry.push_str(list(&legend, "tokenTypes")[kind as usize].as_str().expect("a name"));
+        entry.push_str(
+            list(&legend, "tokenTypes")[kind as usize]
+                .as_str()
+                .expect("a name"),
+        );
         for (i, modifier) in list(&legend, "tokenModifiers").iter().enumerate() {
             if modifiers >> i & 1 == 1 {
                 entry.push('.');
@@ -220,8 +258,14 @@ fn semantic_tokens_come_as_changes() {
     let first = session.about("semanticTokens/full");
     let id = text(&first, "resultId").to_owned();
     let mut data = list(&first, "data").to_vec();
-    session.replace(&MAIN.replace("let all = [first, first]", "let every = [first]\n  let all = every"));
-    let answer = session.ask("semanticTokens/full/delta", vec![("previousResultId", id.into())]);
+    session.replace(&MAIN.replace(
+        "let all = [first, first]",
+        "let every = [first]\n  let all = every",
+    ));
+    let answer = session.ask(
+        "semanticTokens/full/delta",
+        vec![("previousResultId", id.into())],
+    );
     let answer = answer.expect("changes");
     let edits = list(&answer, "edits");
     let mut size = 0;
@@ -242,13 +286,25 @@ fn outline() {
     let mut session = Session::new(MAIN);
     let answer = session.about("documentSymbol");
     let names: Vec<&str> = list(&answer, "").iter().map(|s| text(s, "name")).collect();
-    assert_eq!(names, ["tallest", "Plant", "grow", "accent_like", "Bed", "example"]);
+    assert_eq!(
+        names,
+        ["tallest", "Plant", "grow", "accent_like", "Bed", "example"]
+    );
     let bed = &list(&answer, "")[4];
-    let parts: Vec<&str> = list(bed, "children").iter().map(|s| text(s, "name")).collect();
+    let parts: Vec<&str> = list(bed, "children")
+        .iter()
+        .map(|s| text(s, "name"))
+        .collect();
     assert_eq!(parts, ["plants", "chosen"]);
     let whole = slice(MAIN, bed.get("range").expect("a range"));
-    assert!(whole.starts_with("component Bed {") && whole.ends_with('}'), "{whole}");
-    assert_eq!(slice(MAIN, bed.get("selectionRange").expect("a range")), "Bed");
+    assert!(
+        whole.starts_with("component Bed {") && whole.ends_with('}'),
+        "{whole}"
+    );
+    assert_eq!(
+        slice(MAIN, bed.get("selectionRange").expect("a range")),
+        "Bed"
+    );
 }
 
 #[test]
@@ -264,7 +320,12 @@ fn folding_and_selecting() {
             lines[line(range, "startLine") as usize].trim()
         })
         .collect();
-    for start in ["struct Plant {", "component Bed {", "Row(gap: space.md) {", "/// A plant."] {
+    for start in [
+        "struct Plant {",
+        "component Bed {",
+        "Row(gap: space.md) {",
+        "/// A plant.",
+    ] {
         assert!(starts.contains(&start), "no {start} in {starts:?}");
     }
     let at = session.place("plant.hei‸ght + by");
@@ -276,7 +337,12 @@ fn folding_and_selecting() {
         parts.push(slice(MAIN, range.get("range").expect("a range")));
         now = range.get("parent").filter(|parent| **parent != Json::Null);
     }
-    let start = ["height", "plant.height", "plant.height + by", "plant.height + by, tallest"];
+    let start = [
+        "height",
+        "plant.height",
+        "plant.height + by",
+        "plant.height + by, tallest",
+    ];
     assert_eq!(parts[..4], start, "{parts:?}");
     assert_eq!(parts.last(), Some(&MAIN));
     assert!(parts.windows(2).all(|pair| pair[1].len() > pair[0].len()));
@@ -294,7 +360,10 @@ fn colors_can_be_chosen() {
     let blue = one.at("color.blue").and_then(Json::as_f64);
     assert_eq!(blue, Some(1.0));
     let color = obj! { "red" => 1.0, "green" => 0.0, "blue" => 0.0, "alpha" => 1.0 };
-    let answer = session.ask("colorPresentation", vec![("color", color), ("range", range)]);
+    let answer = session.ask(
+        "colorPresentation",
+        vec![("color", color), ("range", range)],
+    );
     let answer = answer.expect("ways to write it");
     assert_eq!(text(&list(&answer, "")[0], "label"), "#ff0000");
 }
@@ -305,9 +374,14 @@ fn formatting() {
     let mut session = Session::new(ugly);
     let answer = session.ask("formatting", vec![("options", obj! { "tabSize" => 2 })]);
     let done = apply(ugly, list(&answer.expect("edits"), ""));
-    assert_eq!(Ok(done.clone()), mosaic_tools::format::format_text(ugly).map_err(drop));
+    assert_eq!(
+        Ok(done.clone()),
+        mosaic_tools::format::format_text(ugly).map_err(drop)
+    );
     let range = session.range("func   g()   {}");
-    let answer = session.ask("rangeFormatting", vec![("range", range)]).expect("edits");
+    let answer = session
+        .ask("rangeFormatting", vec![("range", range)])
+        .expect("edits");
     let part = apply(ugly, list(&answer, ""));
     assert_eq!(part, ugly.replace("func   g()   {}", "func g() {}"));
     // What is right has no edits, and what can't be parsed stays as it is.
@@ -315,7 +389,10 @@ fn formatting() {
     assert_eq!(session.about("formatting"), Json::Arr(Vec::new()));
     session.replace("func f( {");
     let answer = session.about("formatting");
-    assert!(answer == Json::Null || list(&answer, "").is_empty(), "{answer}");
+    assert!(
+        answer == Json::Null || list(&answer, "").is_empty(),
+        "{answer}"
+    );
 }
 
 #[test]
@@ -323,7 +400,10 @@ fn formatting_while_typing() {
     let text = "func f() {\n  if true {\n      let a=1\n    }\n}\n";
     let mut session = Session::new(text);
     let at = session.place("    }‸\n}");
-    let answer = session.ask("onTypeFormatting", vec![("position", at), ("ch", "}".into())]);
+    let answer = session.ask(
+        "onTypeFormatting",
+        vec![("position", at), ("ch", "}".into())],
+    );
     let done = apply(text, list(&answer.expect("edits"), ""));
     assert_eq!(done, "func f() {\n  if true { let a = 1 }\n}\n");
 }
