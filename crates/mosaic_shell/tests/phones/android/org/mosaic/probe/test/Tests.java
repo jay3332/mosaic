@@ -289,9 +289,9 @@ public final class Tests extends Instrumentation {
         throw new AssertionError(what + ": " + difference[0]);
     }
 
-    /** The graphics of the emulator with Android 7 are off by one here and there. */
+    /** The graphics of the emulator with Android 7 are off by two here and there. With Android 15 every pixel is right. */
     private static boolean far(int is, int wanted) {
-        int most = Build.VERSION.SDK_INT < 26 ? 1 : 0;
+        int most = Build.VERSION.SDK_INT < 26 ? 2 : 0;
         for (int shift = 0; shift < 32; shift += 8) {
             if (Math.abs((is >> shift & 0xff) - (wanted >> shift & 0xff)) > most) {
                 return true;
@@ -637,7 +637,9 @@ public final class Tests extends Instrumentation {
         // Some compose the word, others don't.
         until("the text is there", () -> last("text ").equalsIgnoreCase("text \"hello \""));
         tapOn("Delete");
-        until("a letter is gone", () -> last("text ").equalsIgnoreCase("text \"hello\""));
+        // The keyboard may go on with the word, and then it isn't in the text for now.
+        until("a letter is gone", () -> last("text ").equalsIgnoreCase("text \"hello\"")
+                || last("text ").equals("text \"\"") && last("event 1 Ime").toLowerCase().contains("preedit { text: \"hello\""));
         // Going back only hides the keyboard.
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK);
         until("the keyboard is gone", () -> number(metrics(), "keyboard") == 0);
@@ -754,9 +756,11 @@ public final class Tests extends Instrumentation {
         String pid = shell("pidof " + PROBE);
         ui.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME);
         waitFor("notice Suspended");
-        // The system does this when it needs the memory.
-        shell("run-as " + PROBE + " kill -9 " + pid.trim());
-        until("the process is gone", () -> !pid.equals(shell("pidof " + PROBE)));
+        // The system does this when it needs the memory. At first the program still counts as one that is being used.
+        until("the process is gone", () -> {
+            shell("am kill " + PROBE);
+            return !pid.equals(shell("pidof " + PROBE));
+        });
         front();
         waitFor("start Appearance");
         waitFor("frame 1 ");
@@ -785,7 +789,8 @@ public final class Tests extends Instrumentation {
         describe(ui.getRootInActiveWindow(), "", tree);
         say(tree.toString());
         check("android.widget.Button".contentEquals(button.getClassName()), "it is a " + button.getClassName());
-        check(place(button).equals(new Rect(10, 10, 110, 40)), "it is at " + place(button));
+        int top = Math.round(number(metrics(), "top") * number(metrics(), "scale"));
+        check(place(button).equals(new Rect(10, top + 10, 110, top + 40)), "it is at " + place(button));
         check(button.performAction(AccessibilityNodeInfo.ACTION_CLICK), "it can't be clicked");
         waitFor("Accessibility", "action: Click");
         AccessibilityNodeInfo box = wanted("Check me");
@@ -797,7 +802,7 @@ public final class Tests extends Instrumentation {
     /** Somebody who can't see the screen moves a finger over it. */
     private void exploring() throws Exception {
         probe("");
-        wanted("Press me");
+        Rect place = place(wanted("Check me"));
         AccessibilityServiceInfo info = ui.getServiceInfo();
         int before = info.flags;
         try {
@@ -809,9 +814,9 @@ public final class Tests extends Instrumentation {
                         // The system makes this of a finger. It doesn't do that with fingers of tests, so they start here.
                         int touch = InputDevice.SOURCE_TOUCHSCREEN;
                         int tool = MotionEvent.TOOL_TYPE_FINGER;
-                        motion(MotionEvent.ACTION_HOVER_ENTER, touch, tool, 0, 0, new float[] {30, 65});
-                        motion(MotionEvent.ACTION_HOVER_MOVE, touch, tool, 0, 0, new float[] {35, 65});
-                        motion(MotionEvent.ACTION_HOVER_EXIT, touch, tool, 0, 0, new float[] {35, 65});
+                        motion(MotionEvent.ACTION_HOVER_ENTER, touch, tool, 0, 0, new float[] {30, place.exactCenterY()});
+                        motion(MotionEvent.ACTION_HOVER_MOVE, touch, tool, 0, 0, new float[] {35, place.exactCenterY()});
+                        motion(MotionEvent.ACTION_HOVER_EXIT, touch, tool, 0, 0, new float[] {35, place.exactCenterY()});
                     },
                     event -> {
                         AccessibilityNodeInfo source = event.getSource();

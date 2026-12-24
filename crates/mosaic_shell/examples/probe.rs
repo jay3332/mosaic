@@ -19,7 +19,7 @@
 //! Android has no environment for programs. There they come from a property of the system: `adb shell setprop debug.mosaic.probe PROBE_TEXT=1;PROBE_FULL=1`.
 //!
 //! Keys while the shortcut key is held: C copies, V pastes, N opens a window, O and S open file dialogs, F and M switch full screen and maximized,
-//! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held.
+//! W closes, Q ends, U opens a web page, D moves the window with the pointer that is held. On macOS M minimizes, because the menu has that.
 
 #[cfg(feature = "gpu")]
 use mosaic_shell::gpu::{
@@ -218,8 +218,9 @@ impl Probe {
 
     fn field(&self, cx: &mut Shell, id: WindowId) {
         let end = self.text.len();
+        let top = cx.metrics(id).safe_area.top;
         let input = TextInput {
-            caret: Rect::new(20.0, 30.0, 1.0, 18.0),
+            caret: Rect::new(20.0, top + 30.0, 1.0, 18.0),
             text: self.text.clone(),
             selection: (end, end),
             ..TextInput::default()
@@ -438,6 +439,10 @@ impl App for Probe {
                     cx.set_cursor(id, cursor);
                 }
                 cx.request_frame(id);
+                if p.phase == PointerPhase::Down && self.input {
+                    // Saying it again brings back a keyboard that was put away.
+                    self.field(cx, id);
+                }
             }
             Event::Key(k) if k.pressed && k.shortcut => {
                 let key = k.character.clone();
@@ -594,6 +599,9 @@ fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
     use accesskit::{
         Action, Node, NodeId, Rect, Role, TextPosition, TextSelection, TreeId, TreeInfo, TreeUpdate,
     };
+    // Where nothing of the system is above it.
+    let top = f64::from(metrics.safe_area.top * metrics.scale).round();
+    let bounds = |x, y, right, bottom| Rect::new(x, top + y, right, top + bottom);
     let mut root = Node::new(Role::Window);
     root.set_label("Probe");
     root.set_children([NodeId(2), NodeId(3), NodeId(4)]);
@@ -605,19 +613,19 @@ fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
     ));
     let mut button = Node::new(Role::Button);
     button.set_label("Press me");
-    button.set_bounds(Rect::new(10.0, 10.0, 110.0, 40.0));
+    button.set_bounds(bounds(10.0, 10.0, 110.0, 40.0));
     button.add_action(Action::Click);
     button.add_action(Action::Focus);
     let mut check = Node::new(Role::CheckBox);
     check.set_label("Check me");
     check.set_toggled(checked.into());
-    check.set_bounds(Rect::new(10.0, 50.0, 110.0, 80.0));
+    check.set_bounds(bounds(10.0, 50.0, 110.0, 80.0));
     check.add_action(Action::Click);
     let mut field = Node::new(Role::TextInput);
     field.set_label("Text");
     field.set_value(text);
     field.set_children([NodeId(5)]);
-    field.set_bounds(Rect::new(10.0, 90.0, 310.0, 110.0));
+    field.set_bounds(bounds(10.0, 90.0, 310.0, 110.0));
     field.add_action(Action::Focus);
     field.add_action(Action::SetValue);
     field.add_action(Action::SetTextSelection);
@@ -643,7 +651,7 @@ fn tree(metrics: Metrics, checked: bool, text: &str) -> accesskit::TreeUpdate {
         start.then_some(i as u8)
     });
     run.set_word_starts(starts.collect::<Vec<_>>());
-    run.set_bounds(Rect::new(10.0, 90.0, 10.0 + 10.0 * count as f64, 110.0));
+    run.set_bounds(bounds(10.0, 90.0, 10.0 + 10.0 * count as f64, 110.0));
     run.set_text_direction(accesskit::TextDirection::LeftToRight);
     TreeUpdate {
         nodes: vec![
