@@ -696,7 +696,10 @@ mod stand_ins {
             let folder = &self.0.0;
             let log = folder.join("log");
             let _ = std::fs::remove_file(&log);
-            let output = Command::new(std::env::current_exe().unwrap())
+            // With new files that only the user can read, which some have set for themselves. Packages have to be the same.
+            let output = Command::new("/bin/sh")
+                .args(["-c", r#"umask 077; exec "$0" "$@""#])
+                .arg(std::env::current_exe().unwrap())
                 .args(["--ignored", "--exact", "stand_ins::make_one", "--nocapture"])
                 .env_clear()
                 .env("PATH", folder.join("bin"))
@@ -724,6 +727,39 @@ mod stand_ins {
 
         fn out(&self, name: &str) -> Vec<u8> {
             std::fs::read(self.0.0.join("out").join(name)).unwrap()
+        }
+    }
+
+    #[test]
+    fn others_can_open_what_is_made() {
+        use std::os::unix::fs::PermissionsExt;
+        fn modes(path: &Path) -> Vec<(PathBuf, u32)> {
+            let mode = path.metadata().unwrap().permissions().mode() & 0o777;
+            let mut all = vec![(path.to_owned(), mode)];
+            if path.is_dir() {
+                let inside = std::fs::read_dir(path).unwrap();
+                all.extend(inside.flat_map(|e| modes(&e.unwrap().path())));
+            }
+            all
+        }
+        for kind in [Kind::MacApp, Kind::Deb, Kind::IosProject] {
+            let tools = Tools::new("others", &[]);
+            let (said, _) = tools.make(kind, &[]);
+            assert!(said.contains("it is made"), "{said}");
+            let out = tools.0.0.join("out");
+            for entry in std::fs::read_dir(&out).unwrap() {
+                for (path, mode) in modes(&entry.unwrap().path()) {
+                    let is_program = path.ends_with("tools/helper") && kind == Kind::MacApp
+                        || path.parent().unwrap().ends_with("Contents/MacOS")
+                        || path.to_str().unwrap().contains("/Programs/");
+                    let wanted = if path.is_dir() || is_program {
+                        0o755
+                    } else {
+                        0o644
+                    };
+                    assert_eq!(mode, wanted, "{}", path.display());
+                }
+            }
         }
     }
 

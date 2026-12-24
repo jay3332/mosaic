@@ -135,6 +135,11 @@ impl Signer {
         );
         match Signer::read(path) {
             Err(Error::File(_, e)) if e.kind() == ErrorKind::NotFound => {}
+            Err(Error::Key(why)) => {
+                return Err(Error::Key(format!(
+                    "{why}. It is only for tests, so you can delete it. Devices then want apps that were signed with it to be removed first"
+                )));
+            }
             read => return read,
         }
         let (key, data) = Key::generate()?;
@@ -466,6 +471,11 @@ mod tests {
         ] {
             std::fs::write(&path, data).unwrap();
             let error = Signer::read(&path).unwrap_err().to_string();
+            let test = Signer::test(&path).unwrap_err().to_string();
+            assert!(
+                test.starts_with(&error) && test.contains("delete"),
+                "{test}"
+            );
             assert!(
                 error.contains("my key.pem") && error.contains(wanted),
                 "{error}"
