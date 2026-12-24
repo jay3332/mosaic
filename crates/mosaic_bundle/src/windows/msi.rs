@@ -425,6 +425,76 @@ fn formatted(text: &str) -> String {
     text.replace('[', "[\\[]")
 }
 
+/// What the installer writes below `Software` in the registry: keys, names and values. All of it is gone when the app is removed, so nothing may be
+/// here that others have written before.
+fn registry(app: &App) -> Vec<(String, String, String)> {
+    let mut all = Vec::new();
+    let mut set = |key: String, name: &str, value: String| all.push((key, name.to_owned(), value));
+    let opens = |set: &mut dyn FnMut(String, &str, String), key: &str| {
+        set(format!("{key}\\DefaultIcon"), "", "[#F0],0".to_owned());
+        set(
+            format!("{key}\\shell\\open\\command"),
+            "",
+            "\"[#F0]\" \"%1\"".to_owned(),
+        );
+    };
+    for kind in &app.file_types {
+        let id = format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase());
+        set(format!("Classes\\{id}"), "", registry_text(&kind.name));
+        opens(&mut set, &format!("Classes\\{id}"));
+        for extension in &kind.extensions {
+            let key = format!("Classes\\.{}", extension.to_ascii_lowercase());
+            set(format!("{key}\\OpenWithProgids"), &id, String::new());
+            if kind.is_own {
+                set(key.clone(), "", id.clone());
+                set(key, "Content Type", kind.mime.clone());
+            }
+        }
+    }
+    let address = |set: &mut dyn FnMut(String, &str, String), key: &str| {
+        let key = format!("Classes\\{key}");
+        set(key.clone(), "", format!("URL:{}", formatted(&app.name)));
+        set(key.clone(), "URL Protocol", String::new());
+        opens(set, &key);
+    };
+    let is_shared = |s: &&String| SHARED_SCHEMES.contains(&s.as_str()) || s.starts_with("ms-");
+    let (shared, own): (Vec<_>, Vec<_>) = app.url_schemes.iter().partition(is_shared);
+    for scheme in own {
+        address(&mut set, scheme);
+    }
+    if !shared.is_empty() {
+        // Windows then offers the app for these, and people choose. An ending has no dot, so no kind of file has this name.
+        let class = format!("{}.open.url", app.id);
+        address(&mut set, &class);
+        let key = format!("{}\\Capabilities", app.id);
+        let summary = match app.summary.trim() {
+            "" => &app.name,
+            summary => summary,
+        };
+        set(key.clone(), "ApplicationName", registry_text(&app.name));
+        set(
+            key.clone(),
+            "ApplicationDescription",
+            registry_text(summary),
+        );
+        for scheme in shared {
+            set(format!("{key}\\UrlAssociations"), scheme, class.clone());
+        }
+        set(
+            "RegisteredApplications".to_owned(),
+            &app.id,
+            format!("Software\\{key}"),
+        );
+    }
+    all
+}
+
+/// Schemes that belong to nobody, and that other programs may already open.
+const SHARED_SCHEMES: [&str; 22] = [
+    "http", "https", "ftp", "sftp", "ssh", "mailto", "tel", "sms", "mms", "callto", "sip", "sips",
+    "xmpp", "im", "irc", "ircs", "news", "nntp", "webcal", "geo", "magnet", "urn",
+];
+
 fn installer(
     app: &App,
     arch: Arch,
@@ -503,45 +573,19 @@ fn installer(
     }
     let last = i16::try_from(files.len()).ok()?;
 
-    let mut registry = Vec::new();
-    let mut set = |key: String, name: &str, value: String| {
-        let id = format!("R{}", registry.len());
+    let registry = registry(app).into_iter().enumerate();
+    let registry = registry.map(|(i, (key, name, value))| {
         // For all users.
-        registry.push(row![
-            id,
+        row![
+            format!("R{i}"),
             2,
-            format!("Software\\Classes\\{key}"),
+            format!("Software\\{key}"),
             name,
             value,
             "C0"
-        ]);
-    };
-    let opens = |set: &mut dyn FnMut(String, &str, String), key: &str| {
-        set(format!("{key}\\DefaultIcon"), "", "[#F0],0".to_owned());
-        set(
-            format!("{key}\\shell\\open\\command"),
-            "",
-            "\"[#F0]\" \"%1\"".to_owned(),
-        );
-    };
-    for kind in &app.file_types {
-        let id = format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase());
-        set(id.clone(), "", registry_text(&kind.name));
-        opens(&mut set, &id);
-        for extension in &kind.extensions {
-            let key = format!(".{}", extension.to_ascii_lowercase());
-            set(format!("{key}\\OpenWithProgids"), &id, String::new());
-            if kind.is_own {
-                set(key.clone(), "", id.clone());
-                set(key, "Content Type", kind.mime.clone());
-            }
-        }
-    }
-    for scheme in &app.url_schemes {
-        set(scheme.clone(), "", format!("URL:{}", formatted(&app.name)));
-        set(scheme.clone(), "URL Protocol", String::new());
-        opens(&mut set, scheme);
-    }
+        ]
+    });
+    let registry = registry.collect();
 
     let mut properties = vec![
         // Changes with the content, because Windows takes an installer with the same one for the same program.
@@ -742,6 +786,35 @@ mod tests {
         assert_eq!(registry_text("#1 list"), "##1 list");
         assert_eq!(registry_text("#%PATH% [x"), "##%PATH% [\\[]x");
         assert_eq!(registry_text("list #1"), "list #1");
+    }
+
+    #[test]
+    fn what_belongs_to_others_is_not_taken() {
+        let app = App {
+            url_schemes: vec!["todo".into(), "mailto".into(), "ms-word".into()],
+            ..App::new("#1 list", "org.example.a", "1")
+        };
+        let all = registry(&app);
+        let value = |key: &str, name: &str| {
+            let one = all.iter().find(|r| r.0 == key && r.1 == name);
+            one.map(|r| r.2.as_str())
+        };
+        assert_eq!(value("Classes\\todo", "URL Protocol"), Some(""));
+        assert!(value("Classes\\todo\\shell\\open\\command", "").is_some());
+        for scheme in ["mailto", "ms-word"] {
+            assert!(!all.iter().any(|r| r.0.contains(scheme)), "{scheme}");
+            let key = "org.example.a\\Capabilities\\UrlAssociations";
+            assert_eq!(value(key, scheme), Some("org.example.a.open.url"));
+        }
+        let command = "Classes\\org.example.a.open.url\\shell\\open\\command";
+        assert_eq!(value(command, ""), Some("\"[#F0]\" \"%1\""));
+        let key = "org.example.a\\Capabilities";
+        assert_eq!(value(key, "ApplicationDescription"), Some("##1 list"));
+        let place = "Software\\org.example.a\\Capabilities";
+        assert_eq!(
+            value("RegisteredApplications", "org.example.a"),
+            Some(place)
+        );
     }
 
     #[test]

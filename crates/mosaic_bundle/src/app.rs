@@ -43,7 +43,7 @@ pub struct App {
     pub languages: Vec<String>,
     /// Files that it opens.
     pub file_types: Vec<FileType>,
-    /// Beginnings of addresses that it opens: `todo` for `todo:…`.
+    /// Beginnings of addresses that it opens: `todo` for `todo:…`. For those that many programs open, such as `mailto`, people choose the app.
     pub url_schemes: Vec<String>,
     /// What it asks people for, each with the reason that they see. iOS and macOS show it, so it should be a sentence.
     pub permissions: Vec<(Permission, String)>,
@@ -80,7 +80,8 @@ pub struct FileType {
     pub extensions: Vec<String>,
     /// Its MIME type: `application/x-todo`.
     pub mime: String,
-    /// The app has invented it. Then the systems learn about it from the app, and its icon is that of the app.
+    /// The app has invented it. Then the systems learn about it from the app, its icon is that of the app, and Windows opens it with the app for
+    /// everybody. Said of a kind that others use too, such as `txt`, this takes it away from them, also when the app is removed.
     pub is_own: bool,
     /// Its Uniform Type Identifier, by which Apple's systems know it: `com.example.drawing`. Only iOS needs it, for what another app has
     /// invented. Common ones are known here. When it is empty, there is one that begins with that of this app.
@@ -361,6 +362,20 @@ impl App {
                 "has to have lower-case letters, digits, `+`, `-` and `.`, and begin with a letter";
             return Err(wrong("url_schemes", why));
         }
+        // Names below which Windows keeps other things. The app would replace them for everybody.
+        let is_class = |s: &String| s.ends_with("file") || CLASSES.contains(&s.as_str());
+        if let Some(bad) = self.url_schemes.iter().find(|s| is_class(s)) {
+            let why = format!("has `{bad}`, which means something else on Windows");
+            return Err(wrong("url_schemes", &why));
+        }
+        let own = self.file_types.iter().filter(|t| t.is_own);
+        let is_started = |e: &&String| STARTED.contains(&e.to_ascii_lowercase().as_str());
+        if let Some(bad) = own.flat_map(|t| &t.extensions).find(is_started) {
+            let why = format!(
+                "says that the app has invented `{bad}`, which is a kind of program on Windows"
+            );
+            return Err(wrong("file_types", &why));
+        }
         // What some systems take for the same: they don't tell apart upper and lower case, or two ways to write an accent.
         // Each letter for itself, because at the end of a word a sigma would become another one.
         let key = |path: &str| -> String {
@@ -438,6 +453,31 @@ impl App {
         Ok(())
     }
 }
+
+const CLASSES: [&str; 17] = [
+    "directory",
+    "folder",
+    "drive",
+    "device",
+    "applications",
+    "appid",
+    "clsid",
+    "interface",
+    "typelib",
+    "installer",
+    "mime",
+    "protocols",
+    "package",
+    "unknown",
+    "network",
+    "wow6432node",
+    "internetshortcut",
+];
+
+/// Endings of what Windows starts itself.
+const STARTED: [&str; 10] = [
+    "exe", "com", "bat", "cmd", "scr", "msi", "lnk", "reg", "pif", "dll",
+];
 
 /// Whether Windows takes this name of a file or folder for a device, with any ending. `mosaic_package` has the same rule.
 fn is_device(name: &str) -> bool {
@@ -540,7 +580,7 @@ mod tests {
     #[test]
     fn what_no_package_can_hold_is_refused() {
         type Change = fn(&mut App);
-        let cases: [(&str, Change); 20] = [
+        let cases: [(&str, Change); 23] = [
             ("name", |a| a.name = " . ".into()),
             ("id", |a| a.id = "todo".into()),
             ("id", |a| a.id = "com.1st.todo".into()),
@@ -557,6 +597,17 @@ mod tests {
             ("summary", |a| a.summary = "a\nDepends: b".into()),
             ("languages", |a| a.languages = vec!["English".into()]),
             ("url_schemes", |a| a.url_schemes = vec!["to do".into()]),
+            ("url_schemes", |a| a.url_schemes = vec!["exefile".into()]),
+            ("url_schemes", |a| a.url_schemes = vec!["clsid".into()]),
+            ("file_types", |a| {
+                a.file_types = vec![FileType {
+                    name: "Program".into(),
+                    extensions: vec!["EXE".into()],
+                    mime: "application/x-a".into(),
+                    is_own: true,
+                    ..FileType::default()
+                }]
+            }),
             ("file_types", |a| a.file_types = vec![FileType::default()]),
             ("file_types", |a| {
                 a.file_types = vec![FileType {

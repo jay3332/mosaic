@@ -1009,6 +1009,7 @@ fn windows_installs_updates_and_removes() {
                 name: "lib.dll".into(),
                 path: library.to_owned(),
             }],
+            url_schemes: vec!["mailto".into(), "mosaic-test".into()],
             ..App::new("Mosaic Test", id, version)
         };
         let to = folder.0.join(id);
@@ -1048,9 +1049,17 @@ fn windows_installs_updates_and_removes() {
     let read = |id: &str| std::fs::read(place(id).join("lib.dll")).unwrap_or_default();
     let (one, two) = ("org.example.one", "org.example.two");
     let mut states = Vec::new();
+    let opens = |scheme: &str| {
+        let key = format!("HKLM\\Software\\Classes\\{scheme}");
+        let output = Command::new("reg").args(["query", &key, "/s"]).output();
+        output.unwrap().stdout
+    };
+    let mail = opens("mailto");
 
     run("/i", &make(one, "1.0.0", &new));
     states.push(("installed", is_there(one, "mosaic-test.exe")));
+    states.push(("mail stays as it is", opens("mailto") == mail));
+    states.push(("own addresses", !opens("mosaic-test").is_empty()));
     run("/i", &make(one, "2.0.0", &new));
     states.push(("kept by an update", is_there(one, "lib.dll")));
     let last = make(one, "2.1.0", &old);
@@ -1066,6 +1075,8 @@ fn windows_installs_updates_and_removes() {
     run("/x", &other);
     let is_gone = !place(one).exists() && !place(two).exists();
     states.push(("removed without a rest", is_gone));
+    states.push(("mail is as before", opens("mailto") == mail));
+    states.push(("own addresses are gone", opens("mosaic-test").is_empty()));
 
     let wrong: Vec<_> = states.iter().filter(|s| !s.1).map(|s| s.0).collect();
     assert!(

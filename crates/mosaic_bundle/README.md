@@ -53,7 +53,8 @@ When something is missing, `Error::Missing` has its name and the command that in
   icons too. An icon with a name instead of a number would be shown before the app's, so that is an error.
 - **`.msi`** installs for all users into `Program Files\{id}`, replaces older versions, and refuses to replace a newer one. It has no pages with
   questions. The entry in the start menu has the name of the app: when two apps with the same name are installed, the second one's replaces the
-  first one's, and is gone when one of them is removed.
+  first one's, and is gone when one of them is removed. Addresses that many programs open, such as `mailto`, stay with the program that has them.
+  Windows then offers the app in its settings.
 - **AppImage** holds only the program and its files, no libraries of the system. It starts where glibc is at least as new as on the system on which
   the program was linked, so build releases on the oldest one that they are for. `Package::glibc` and `Package::libraries` say what it needs. It
   begins with a program of the AppImage project, 940 kB, which `curl` gets from a fixed address when it is missing. Only the four files whose SHA-256
