@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { content, REPOSITORY, resolver } from './lib/content.mjs';
 import { highlighter } from './lib/highlight.mjs';
+import { shots } from './lib/pictures.mjs';
 import { layout } from './lib/layout.mjs';
 import { html, markdown } from './lib/render.mjs';
 import { searchIndex } from './lib/search.mjs';
@@ -72,6 +73,7 @@ for (const page of site.pages.values()) {
     href,
     code: (text, language) => highlight(text, language, typeLink),
     inlineCode: text => highlight(text, 'mosaic'),
+    shots: name => shots(join(here, 'files'), name, page.title, href),
   };
   write(file(page.path, '.html'), render(page, html(page.blocks, context), context));
 

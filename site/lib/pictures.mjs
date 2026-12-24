@@ -11,12 +11,18 @@ function size(data, name) {
   return [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
 }
 
-/** `<img>` for `site/files/<name>.webp` and `<name>-dark.webp`, which have two pixels for each pixel of the page. */
-export function picture(folder, name, text, address, eager = false) {
+/** `<img>` for `site/files/<name>.webp` and `<name>-dark.webp`. They have `scale` pixels for each pixel of the page. */
+export function picture(folder, name, text, address, scale = 2) {
   return ['', '-dark'].map((theme, i) => {
     const file = `${name}${theme}.webp`;
     if (!existsSync(join(folder, file))) throw new Error(`site/files/${file} is missing`);
     const [width, height] = size(readFileSync(join(folder, file)), file);
-    return `<img class=${i ? 'night' : 'day'} src="${address(file)}" width=${width / 2} height=${height / 2}${eager ? '' : ' loading=lazy'} alt="${escape(text)}">`;
+    return `<img class=${i ? 'night' : 'day'} src="${address(file)}" width=${Math.round(width / scale)} height=${Math.round(height / scale)} loading=lazy alt="${escape(text)}">`;
   }).join('');
+}
+
+/** A program in a large window and in one as wide as a phone. */
+export function shots(folder, name, title, address) {
+  const one = (part, words) => `<div class=t>${picture(folder, `shots/${name}${part}`, `${title} in a window ${words}`, address, 1.25)}</div>`;
+  return `<figure class=shots>${one('', '1280 pixels wide')}${one('-phone', '390 pixels wide, like a phone')}<figcaption class=t>Painted by Mosaic’s own engine from the program below, in windows 1280 and 390 pixels wide.</figcaption></figure>`;
 }

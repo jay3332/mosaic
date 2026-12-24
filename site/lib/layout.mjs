@@ -93,11 +93,13 @@ ${foot(page, href)}
     return one(before, 'prev', 'Before') + one(after, 'next', 'Next');
   };
 
+  const gallery = group => group.pages.some(p => p.shot);
+
   /** Lists of pages with a few words about each, on the first page of a section. */
   const lists = (page, href) =>
     page.section.groups
       .filter(g => g.title)
-      .map(g => `<section class=group><h2 id="${attribute(anchor(g.title))}">${escape(g.title)}</h2><ul class=pages>\n${g.pages.map(p => `<li><a href="${href(p.path)}"><b>${name(p)}</b><span>${words(p.summary ?? p.description)}</span></a></li>`).join('\n')}\n</ul></section>`)
+      .map(g => `<section class=group><h2 id="${attribute(anchor(g.title))}">${escape(g.title)}</h2><ul class="pages${gallery(g) ? ' gallery' : ''}">\n${g.pages.map(p => `<li><a href="${href(p.path)}">${p.shot ? picture(join(root, 'site/files'), `shots/${p.shot}-card`, '', href, 2) : gallery(g) ? piece(numberOf(p)) : ''}<b>${name(p)}</b><span>${words(p.summary ?? p.description)}</span></a></li>`).join('\n')}\n</ul></section>`)
       .join('\n');
   const anchor = title => title.toLowerCase().replace(/[^a-z]+/g, '-');
 
@@ -106,17 +108,18 @@ ${foot(page, href)}
     const first = page.section?.groups[0].pages[0] === page;
     const word = page.kindName ?? (page.number && page.path.startsWith('guide/') ? `Chapter ${page.number}` : page.kind === 'program' ? count(page) : (page.kind ?? page.severity ?? (first ? '' : (page.section?.groups.find(g => g.pages.includes(page))?.title ?? ''))));
     const long = page.title.length > 22;
+    const pictures = first && page.section.groups.some(gallery);
     const main = `<div class="f book">
 ${side(page, href)}
 ${page.section ? `<button class="t menu" type=button popovertarget=the-pages>${escape(page.section.title)} <span>All pages</span></button>` : ''}
-<main class="page${page.kind === 'program' ? ' program' : page.section ? '' : ' wide'}" id=the-text>
+<main class="page${page.kind === 'program' ? ' program' : page.section && !pictures ? '' : ' wide'}" id=the-text>
 <div class="t title">${word ? `<p class=kicker>${escape(word[0].toUpperCase() + word.slice(1))}</p>` : ''}<h1${page.anchor ? ` id="${page.anchor}"` : ''}${long ? ' class=long' : ''}>${name(page)}</h1></div>
 ${piece(numberOf(page))}
 <article class=text>
 ${page.lead ? `<div class="t c"><p class=lead>${words(page.lead)}</p></div>` : ''}${content}
 ${first && page.path !== 'guide/' ? lists(page, href) : ''}
 </article>
-${page.kind === 'program' || !page.section ? '' : contents(page)}
+${page.kind === 'program' || !page.section || pictures ? '' : contents(page)}
 ${turn(page, href)}
 </main>
 </div>`;

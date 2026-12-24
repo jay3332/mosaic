@@ -9,7 +9,7 @@ import { plain } from './markdown.mjs';
  * Text, programs and tables become tiles of their own, with a joint between them. A new part begins a new tile.
  *
  * @param {object} context `link(href)` gives the address of a link, `code(text, language)` the HTML of a program, `inlineCode(text)` that of
- *   code in a line, and `image(block)` the HTML of a picture or nothing.
+ *   code in a line, `image(block)` the HTML of a picture or nothing, and `shots(name)` that of the pictures of a program.
  */
 export function html(blocks, context) {
   const line = inlines => inlines.map(item).join('');
@@ -45,6 +45,7 @@ export function html(blocks, context) {
       }
       case 'members':
         return `<dl class=members>\n${b.items.map(m => `<div${m.id ? ` id="${attribute(m.id)}"` : ''}><dt><code>${context.code(m.code, 'mosaic')}</code></dt>${m.docs?.length ? `<dd>${line(m.docs)}</dd>` : ''}</div>`).join('\n')}\n</dl>`;
+      case 'shots': return context.shots(b.name);
       case 'html': return b.html;
     }
     throw new Error(`no HTML for ${b.type}`);
@@ -53,7 +54,7 @@ export function html(blocks, context) {
     const name = b.info ? `<figcaption>${escape(b.info)}</figcaption>` : '';
     return `<figure class=code>${name}<pre><code>${context.code(b.text, b.language)}</code></pre></figure>`;
   };
-  return tiles(blocks.map(b => ({ html: block(b), whole: b.type === 'html', alone: OWN_TILE.has(b.type), first: b.type === 'heading' && b.level === 2 })));
+  return tiles(blocks.map(b => ({ html: block(b), whole: b.type === 'html' || b.type === 'shots', alone: OWN_TILE.has(b.type), first: b.type === 'heading' && b.level === 2 })));
 }
 
 /** Puts pieces of HTML into tiles: those that are `alone` get one each, and the text between them shares one, up to the next heading. */
@@ -119,6 +120,7 @@ export function markdown(blocks, context) {
           .join(b.tight ? '\n' : '\n\n');
       case 'table': return [row(b.head), `| ${b.align.map(a => ({ center: ':-:', end: '--:' })[a] ?? '---').join(' | ')} |`, ...b.rows.map(row)].join('\n');
       case 'members': return b.items.map(m => `- ${fence(m.code).join(m.code.replace(/\s*\n\s*/g, ' '))}${m.docs?.length ? `: ${line(m.docs)}` : ''}`).join('\n');
+      case 'shots': return '';
       case 'html': return b.markdown ?? '';
     }
     throw new Error(`no Markdown for ${b.type}`);

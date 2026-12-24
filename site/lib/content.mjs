@@ -274,6 +274,13 @@ export async function content({ root, command, cache }) {
     const readme = folder && existsSync(join(root, folder, 'README.md')) ? parse(read(`${folder}/README.md`)) : undefined;
     const blocks = readme ? raise(readme.blocks, 0) : parse(about[0]).blocks;
     const lines = sources.map(s => s.text.trimEnd().split('\n').length);
+    // What the program looks like comes before the first heading, and before the program.
+    const shot = path.replace(/^examples\//, '').replace(/\/$/, '').replaceAll('/', '-');
+    const shown = existsSync(join(root, `site/files/shots/${shot}.webp`)) ? shot : undefined;
+    if (shown) {
+      const end = blocks.findIndex(b => b.type !== 'paragraph');
+      blocks.splice(end < 0 ? blocks.length : end, 0, { type: 'shots', name: shown });
+    }
     for (const [i, { file, text }] of sources.entries()) {
       const inside = folder ? relative(folder, file) : basename(file);
       if (sources.length > 1) {
@@ -283,7 +290,7 @@ export async function content({ root, command, cache }) {
       }
       blocks.push({ ...program(text.replace(/^(\/\/!.*\n)+\n*/, '')), numbered: true, file, info: '' });
     }
-    return { path, source: folder ?? files[0], title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', files: sources.map((s, i) => ({ file: s.file, lines: lines[i] })), lines: lines.reduce((a, b) => a + b, 0), description: describe(blocks) };
+    return { path, source: folder ?? files[0], title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', shot: shown, files: sources.map((s, i) => ({ file: s.file, lines: lines[i] })), lines: lines.reduce((a, b) => a + b, 0), description: describe(blocks) };
   }
 
   // --- For programs that write programs

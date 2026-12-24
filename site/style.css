@@ -185,3 +185,11 @@ dialog.search::backdrop{background:#05060C99}
 @view-transition{navigation:auto}
 ::view-transition-group(*){animation-duration:.12s}
 @media print{.top,.side,.toc,.menu,.turn,.foot,.copy,.piece{display:none!important}.text{grid-column:span 10}}
+
+/* Pictures of programs, in a large window and in one like a phone. */
+.shots{margin:0;display:grid;gap:var(--g)}.shots img,.gallery img{width:100%;height:auto;vertical-align:top}.shots figcaption{border:0}
+.text .gallery{grid-template-columns:repeat(auto-fill,minmax(min(100%,270px),1fr))}
+.gallery{background:var(--t);overflow:clip}.gallery li{box-shadow:0 0 0 var(--g) var(--j)}
+.gallery a{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr;height:100%;padding:0 0 18px}.gallery a>:is(b,span){padding-inline:var(--pad)}.gallery a b{padding-top:12px}
+.gallery :is(img,svg){border-bottom:var(--g) solid var(--j)}.gallery .piece{width:100%;height:auto;aspect-ratio:8/5;box-sizing:content-box}
+@media(min-width:768px){.shots{grid-template-columns:1280fr 390fr}.shots figcaption{grid-column:span 2}}
