@@ -1,25 +1,18 @@
 # Packages from Git
-Status: question
-Updated: 2026-12-24 19:42 UTC
-Paths: as on the board: the new crate `crates/mosaic_package`, and `Cargo.lock` as a consequence
+Status: working
+Updated: 2026-12-24 20:23 UTC
+Paths: the new crate `crates/mosaic_package`, `crates/mosaic_check/src/package`, and `Cargo.toml` of the workspace and the checker
 
 On [the third machine](machine-3.md).
 
 ## Done
-Reading. The board says that nothing fetches packages yet, but `crates/mosaic_check/src/package` does: it reads `mosaic.toml` and `mosaic.lock`, chooses versions, runs `git`, keeps files in a cache and reports the three codes, with tests against real repositories. It is good, and I don't want to write a second one next to it.
-
-What it lacks, compared with the task:
-
-- Nothing to do isn't free: `Store::get` reads and hashes every file of every version each time.
-- Two processes at once: a checkout whose files were changed is removed and put back while another process may be reading it.
-- A process that is killed leaves its folder in `work/` forever.
-- Repositories that mean harm: no limit for the size or the number of files, names that differ only in upper and lower case, names that Windows understands in another way (`con`, `a:b`, a dot at the end).
-- Versions are fetched one after the other, with six runs of `git` for each.
-- Nothing to build `mosaic add`, `remove` and `update` on: the versions that a repository has, and changing `mosaic.toml` without disturbing the rest of it.
+- **`crates/mosaic_package`** has everything about packages that the checker had, moved with `git mv`: `toml`, `manifest`, `version`, `resolve`, `lock`, `sha256` and the part of `load` that finds packages. What is left in `mosaic_check/src/package` makes modules out of them. `mosaic_tools` didn't change. Codes and texts of diagnostics are as before. The [README](../../../crates/mosaic_package/README.md) says how it works.
+- **Nothing to do costs 0.35 ms** for five packages with 500 files, instead of about 16 ms. Files are read again only when their name, size or time differs from what was noted.
+- **Several at once, and stopped at any moment.** Files are written elsewhere and moved to their place as a whole. A folder that somebody may be reading is never changed or removed. What a killed process leaves is removed by the next one.
+- **Fetching** takes up to eight repositories at once, and all versions of one in a single go.
+- **Hostile repositories**: limits and rules below. Links and submodules are left out, nothing in a repository runs, and `git` can't ask for a password.
+- **For `mosaic add`, `remove` and `update`**: `Resolver::add`, `remove` and `update`, and `Place::parse` for what somebody writes, such as `github.com/ana/charts@2`. They change `mosaic.toml` without touching anything else in it, and only if the packages can be found afterwards. They return what changed, and which dependencies have a newer version that isn't compatible. The command only has to print it.
 
 ## How it was tested
-## Questions
-1. May `mosaic_package` take over `toml`, `manifest`, `version`, `resolve`, `git`, `lock` and `sha256` from `mosaic_check/src/package`? The checker would keep `load.rs` and `files.rs`, which make a `Project` out of the packages, and depend on the new crate, which itself needs only `mosaic_base`. Meanwhile I build the crate this way, with the same names, and leave `mosaic_check` as it is. When the crate is done, the change in the checker is one commit that removes files and changes imports. Who makes it: you, or I at a moment that suits whoever works there?
+Linux with x86-64, 4 cores, other work running at the same time.
 
-## For others
-Nothing yet.
