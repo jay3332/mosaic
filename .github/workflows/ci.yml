@@ -3,8 +3,8 @@ name: CI
 on:
   push:
     branches: [main, "claude/**", "local/**"]
-    # The shell has a workflow of its own, and nothing tests the documents.
-    paths-ignore: [crates/mosaic_shell/**, .github/workflows/shell.yml, docs/**]
+    # The shell has a workflow of its own. Tests read the other documents.
+    paths-ignore: [crates/mosaic_shell/**, .github/workflows/shell.yml, docs/work/**]
   pull_request:
 
 concurrency:
