@@ -348,7 +348,7 @@ fn finished(path: std::path::PathBuf, mut parts: Vec<Part>) -> Result<Vec<Packag
         .map_err(|e| Error::file(&path, e))?
         .len();
     parts.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
-    Ok(vec![Package { path, size, parts }])
+    Ok(vec![Package::new(path, size, parts)])
 }
 
 pub(crate) fn aab(

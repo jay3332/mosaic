@@ -46,13 +46,17 @@ When something is missing, `Error::Missing` has its name and the command that in
 - **The icon** is an SVG or PNG. All sizes are drawn from it. iOS and Android get one without transparent places.
 - **`.deb`** finds out by itself from which glibc on the program runs, and which packages its libraries are in. The package has the name of the
   identifier, because names such as `time` belong to others. Only a program for the terminal gets a command in `/usr/bin`.
+  A library that isn't known here needs an entry in `App::debian_depends`: `libpng16.so.16=libpng16-16t64 | libpng16-16`.
+- **Libraries among the files** are found on Linux when what needs them is linked with `-Wl,-rpath,'$ORIGIN/…'`. Without that, it is an error.
 - **`.exe`**, also the one in an `.msi`, gets the version of the app, a manifest, and `LICENSES`, instead of its own. From its own manifest, only
   what it asks for stays (`requestedExecutionLevel`). The app's icon becomes number 1. Everything else that the program has stays in it, other
   icons too. An icon with a name instead of a number would be shown before the app's, so that is an error.
 - **`.msi`** installs for all users into `Program Files\{id}`, replaces older versions, and refuses to replace a newer one. It has no pages with
   questions. The entry in the start menu has the name of the app: when two apps with the same name are installed, the second one's replaces the
   first one's, and is gone when one of them is removed.
-- **AppImage** holds only the program and its files, no libraries of the system. It begins with a program of the AppImage project, 940 kB, which
+- **AppImage** holds only the program and its files, no libraries of the system. It starts where glibc is at least as new as on the system on which
+  the program was linked, so build releases on the oldest one that they are for. `Package::glibc` and `Package::libraries` say what it needs.
+  It begins with a program of the AppImage project, 940 kB, which
   `curl` gets from a fixed address when it is missing. Only the four files whose SHA-256 is in `src/linux/runtime.rs` get into a package, no
   matter who has put them there. What they contain and where its source is stands in `src/linux/runtime-notices.txt`, which goes into every
   AppImage, because a part of it, libfuse, is under the LGPL.

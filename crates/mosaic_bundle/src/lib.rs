@@ -55,7 +55,7 @@ pub enum Kind {
     Msi,
     /// A package for Debian, Ubuntu and their relatives, one for each processor.
     Deb,
-    /// One file that runs on most distributions of Linux, one for each processor.
+    /// One file that runs on most distributions of Linux, one for each processor. [`Package::glibc`] says what the system has to have at least.
     AppImage,
     /// An app for Android, for all given processors at once.
     Apk,
@@ -111,8 +111,8 @@ pub struct Options {
     pub windows_metadata: Option<PathBuf>,
     /// The server that says when something was signed for Windows, so that the signature stays good when the certificate ends.
     pub windows_timestamp: Option<String>,
-    /// The folder with the programs `runtime-x86_64` and `runtime-aarch64` of the AppImage project, which start an AppImage. When one is
-    /// missing, the error has the command that gets it.
+    /// The folder for the programs `runtime-x86_64`, `runtime-aarch64` and others of the AppImage project, which start an AppImage. When the one
+    /// that is needed is missing, it is downloaded.
     pub appimage_runtimes: PathBuf,
     /// The Java part of the shell for Android as a finished `classes.dex`. Without it, it is compiled, which needs a JDK and Android's SDK.
     pub android_dex: Option<PathBuf>,
@@ -190,6 +190,23 @@ pub struct Package {
     pub size: u64,
     /// What is in it, with sizes before compression, the largest first.
     pub parts: Vec<Part>,
+    /// For an AppImage, the oldest version of glibc with which it starts. It is that of the system on which its programs were linked, if they
+    /// use something from it, so they are best built on the oldest system that they are for.
+    pub glibc: Option<(u32, u32)>,
+    /// For an AppImage, the libraries that the system has to have, because it is linked with them and they aren't in [`App::files`].
+    pub libraries: Vec<String>,
+}
+
+impl Package {
+    fn new(path: PathBuf, size: u64, parts: Vec<Part>) -> Package {
+        Package {
+            path,
+            size,
+            parts,
+            glibc: None,
+            libraries: Vec::new(),
+        }
+    }
 }
 
 /// A part of a package.
@@ -231,9 +248,5 @@ pub fn bundle(
 fn write(path: PathBuf, data: &[u8], mut parts: Vec<Part>) -> Result<Package, Error> {
     std::fs::write(&path, data).map_err(|e| Error::file(&path, e))?;
     parts.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
-    Ok(Package {
-        path,
-        size: data.len() as u64,
-        parts,
-    })
+    Ok(Package::new(path, data.len() as u64, parts))
 }

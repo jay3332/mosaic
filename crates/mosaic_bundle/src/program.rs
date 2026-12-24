@@ -179,13 +179,7 @@ fn elf(data: &[u8]) -> Option<(System, Arch)> {
     let arch = elf.arch?;
     let is_library = u16_at(data, 16)? == 3;
     let starter = elf.segments.iter().find(|s| s.kind == 3);
-    let is_android = elf.segments.iter().any(|s| {
-        s.kind == 4
-            && elf
-                .bytes(s)
-                .is_some_and(|b| b.windows(8).any(|w| w == b"Android\0"))
-    });
-    if is_android {
+    if elf.is_android() {
         // A program for its command line can't be an app.
         return (is_library && starter.is_none()).then_some((System::Android, arch));
     }
@@ -198,7 +192,7 @@ fn elf(data: &[u8]) -> Option<(System, Arch)> {
 pub(crate) struct Elf<'a> {
     data: &'a [u8],
     is_64: bool,
-    arch: Option<Arch>,
+    pub arch: Option<Arch>,
     entry: u64,
     segments: Vec<Segment>,
     /// The size up to the end of the table of sections, which is the last thing in the file.
@@ -220,6 +214,10 @@ pub(crate) struct Needs {
     pub libraries: Vec<String>,
     /// The versions that these have to have, each with the library.
     pub versions: Vec<(String, String)>,
+    /// Folders in which it looks for its libraries first.
+    pub search: Vec<String>,
+    /// The program that loads it. Libraries and static programs have none.
+    pub starter: Option<String>,
 }
 
 impl<'a> Elf<'a> {
@@ -276,6 +274,14 @@ impl<'a> Elf<'a> {
             .get(start..start.checked_add(usize::try_from(segment.size).ok()?)?)
     }
 
+    /// A note in it says so.
+    pub fn is_android(&self) -> bool {
+        self.segments.iter().any(|s| {
+            let bytes = || self.bytes(s).unwrap_or_default();
+            s.kind == 4 && bytes().windows(8).any(|w| w == b"Android\0")
+        })
+    }
+
     /// The largest size of a page of memory with which the file can be loaded.
     pub fn page(&self) -> u64 {
         let loaded = self.segments.iter().filter(|s| s.kind == 1);
@@ -285,6 +291,10 @@ impl<'a> Elf<'a> {
     /// What the dynamic section and the versions of symbols say. Nothing for a static program.
     pub fn needs(&self) -> Option<Needs> {
         let mut needs = Needs::default();
+        if let Some(starter) = self.segments.iter().find(|s| s.kind == 3) {
+            let starter = String::from_utf8_lossy(self.bytes(starter)?);
+            needs.starter = Some(starter.trim_end_matches('\0').to_owned());
+        }
         let Some(dynamic) = self.segments.iter().find(|s| s.kind == 2) else {
             return Some(needs);
         };
@@ -309,6 +319,10 @@ impl<'a> Elf<'a> {
         };
         for (_, offset) in entries.iter().filter(|(tag, _)| *tag == 1) {
             needs.libraries.push(name(*offset)?.to_owned());
+        }
+        // The newer way to say it hides the older one.
+        if let Some(list) = value(29).or_else(|| value(15)) {
+            needs.search = name(list)?.split(':').map(str::to_owned).collect();
         }
         // The table of versions that it needs from others.
         if let (Some(at), Some(count)) = (value(0x6fff_fffe), value(0x6fff_ffff)) {
@@ -347,6 +361,9 @@ pub(crate) mod sample {
         pub libraries: &'a [&'a str],
         /// Libraries, each with the name of a version.
         pub versions: &'a [(&'a str, &'a str)],
+        pub search: &'a str,
+        /// The program that loads it, for a program that isn't static.
+        pub starter: &'a str,
     }
 
     impl Sample<'_> {
@@ -360,6 +377,10 @@ pub(crate) mod sample {
             };
             let mut dynamic: Vec<(u64, u64)> =
                 self.libraries.iter().map(|l| (1, name(l))).collect();
+            if !self.search.is_empty() {
+                dynamic.push((29, name(self.search)));
+            }
+            let starter = name(self.starter) as usize;
             let mut versions = Vec::new();
             for (library, version) in self.versions {
                 let (library, version) = (name(library) as u32, name(version) as u32);
@@ -367,8 +388,8 @@ pub(crate) mod sample {
                     versions.extend(u32::to_le_bytes(v));
                 }
             }
-            // The header, two segments, then the versions, the names and the dynamic section.
-            let start = 64 + 2 * 56;
+            // The header, three segments, then the versions, the names and the dynamic section.
+            let start = 64 + 3 * 56;
             let table = start + versions.len();
             let end = table + names.len();
             dynamic.push((5, table as u64));
@@ -384,10 +405,13 @@ pub(crate) mod sample {
             for v in [start as u64, 64, 0] {
                 out.extend(v.to_le_bytes());
             }
-            for v in [0, 0, 64, 56, 2, 0, 0, 0] {
+            for v in [0, 0, 64, 56, 3, 0, 0, 0] {
                 out.extend(u16::to_le_bytes(v));
             }
-            for (kind, at, size) in [(1u32, 0, size), (2, end, size - end)] {
+            // The third one is nothing when nobody loads the program.
+            let kind = if self.starter.is_empty() { 0 } else { 3 };
+            let starter = (kind, table + starter, self.starter.len() + 1);
+            for (kind, at, size) in [(1u32, 0, size), (2, end, size - end), starter] {
                 out.extend(kind.to_le_bytes());
                 out.extend([0; 4]);
                 for v in [at, at, at, size, size, 1] {

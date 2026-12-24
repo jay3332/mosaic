@@ -561,11 +561,20 @@ fn the_system_accepts_its_own_packages() {
     } else {
         let path = make(Kind::Deb);
         let to = folder.0.join("unpacked");
-        if check(Command::new("dpkg-deb").arg("--extract").arg(path).arg(&to)) {
+        if check(
+            Command::new("dpkg-deb")
+                .arg("--extract")
+                .arg(&path)
+                .arg(&to),
+        ) {
             let files = to.join("usr/lib/org.example.hello");
             lists(&files.join(&app.command));
             #[cfg(unix)]
             can_run(&to.join("usr/lib"));
+            let field = ["--field", path.to_str().unwrap(), "Depends"];
+            let output = Command::new("dpkg-deb").args(field).output().unwrap();
+            let depends = String::from_utf8(output.stdout).unwrap();
+            assert!(depends.starts_with("libc6 (>= 2."), "{depends}");
         }
     }
 }

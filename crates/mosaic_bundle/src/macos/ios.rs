@@ -71,7 +71,7 @@ pub(crate) fn ios_project(
     tree.write(&path)?;
     let parts = tree.parts();
     let size = parts.iter().map(|p| p.size).sum();
-    Ok(vec![Package { path, size, parts }])
+    Ok(vec![Package::new(path, size, parts)])
 }
 
 /// By endings, as Apple's systems know them.

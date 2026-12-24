@@ -32,7 +32,7 @@ pub(crate) fn app(
     tree.write(&path)?;
     let parts = tree.parts();
     let size = parts.iter().map(|p| p.size).sum();
-    Ok(vec![Package { path, size, parts }])
+    Ok(vec![Package::new(path, size, parts)])
 }
 
 pub(crate) fn dmg(
