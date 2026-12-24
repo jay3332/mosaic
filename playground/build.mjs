@@ -5,7 +5,7 @@
 // --parts  Also says where the bytes are.
 // --out    Where the module goes: `mosaic.wasm` next to this file, if nothing is said.
 //
-// Nothing but Rust and Node is needed. `wasm-opt` isn't used: it takes 8 percent off the module, but nothing off what is left with brotli.
+// Nothing but Rust and Node is needed. `wasm-opt` isn't used: it takes 7 to 10 percent off the module, but nothing off what is left with brotli.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -34,6 +34,8 @@ const cargo = () => {
   const text = execFileSync('cargo', [
     'build', '--release', '--target', 'wasm32-unknown-unknown', '-p', 'mosaic_play', '--message-format', 'json-render-diagnostics',
     ...(options.web ? ['--features', 'web'] : []),
+    // What runs with every key is worth more bytes than the rest: `README.md` has the numbers.
+    ...(options.dev ? [] : ['mosaic_base', 'mosaic_check'].flatMap(crate => ['--config', `profile.release.package.${crate}.opt-level="s"`])),
   ], {
     cwd: root,
     maxBuffer: 1 << 30,
@@ -44,7 +46,7 @@ const cargo = () => {
       // Nobody reads the library here, and only programs that run need the drawings of the icons.
       MOSAIC_STD_TEXT: options.web ? 'code' : 'names',
       // One piece of code, so that nothing is in it twice. The names are taken out after they were counted.
-      CARGO_PROFILE_RELEASE_OPT_LEVEL: options.dev ? '1' : '2',
+      CARGO_PROFILE_RELEASE_OPT_LEVEL: options.dev ? '1' : 'z',
       CARGO_PROFILE_RELEASE_LTO: options.dev ? 'off' : 'fat',
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: options.dev ? '16' : '1',
       CARGO_PROFILE_RELEASE_STRIP: 'debuginfo',

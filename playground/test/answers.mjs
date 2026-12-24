@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { open } from '../compiler/module.js';
 
 const module = new WebAssembly.Module(readFileSync(process.argv[2] ?? new URL('../mosaic.wasm', import.meta.url)));
-let compiler = open(module), programs = 0, problems = 0, fixes = 0, longest = 0, wrong = 0;
+let compiler = open(module), programs = 0, problems = 0, fixes = 0, longest = [0, 0], wrong = 0;
 
 /** Pieces are put into a text from its end on, so places before them stay right. */
 const edited = (text, edits, from, to) => edits.toSorted((a, b) => b[from] - a[from] || b[to] - a[to]).reduce((text, edit) => text.slice(0, edit[from]) + edit.text + text.slice(edit[to]), text);
@@ -22,7 +22,8 @@ const compare = ({ files, problems: expected, likely, fixed }) => {
   };
   const wanted = at => texts[at.file] === undefined ? { file: at.file } : at;
   const begin = performance.now(), found = compiler.ask({ do: 'check', files, limit: 1e6 });
-  longest = Math.max(longest, performance.now() - begin);
+  const took = performance.now() - begin;
+  if (took > longest[0]) longest = [took, programs];
   assert.deepEqual(found.diagnostics.map(({ code, message, notes = [], related = [], fixes = [], ...at }) => ({ code, message, notes, at: bytes(at), labels: related.map(label => ({ at: bytes(label), message: label.message })), fixes: fixes.map(fix => fix.title) })),
     expected.map(({ code, message, notes, at, labels, fixes }) => ({ code, message, notes, at: wanted(at), labels: labels.map(label => ({ at: wanted(label.at), message: label.message })), fixes: fixes.map(fix => fix.title) })));
   found.diagnostics.forEach((problem, i) => problem.fixes?.forEach((fix, k) => {
@@ -69,5 +70,5 @@ for await (const line of lines(process.stdin)) {
     if (++wrong <= 5) console.log(`program ${programs}: ${error.message.slice(0, 2000)}\n${JSON.stringify(program.files).slice(0, 3000)}\n`);
   }
 }
-console.log(`${programs} programs, ${problems} problems, ${fixes} fixes, the longest check ${longest.toFixed(0)} ms, ${wrong} programs with other answers`);
+console.log(`${programs} programs, ${problems} problems, ${fixes} fixes, the longest check ${longest[0].toFixed(0)} ms for program ${longest[1]}, ${wrong} programs with other answers`);
 process.exitCode = wrong || !programs ? 1 : 0;
