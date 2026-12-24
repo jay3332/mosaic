@@ -19,6 +19,7 @@ long each step takes for a large random program.
 | `lib.rs` | `generate` and `generate_with`, which also takes a `Host` |
 | `context.rs` | `Cx`: the program and everything that is known about it. `Options` |
 | `analysis.rs` | Who calls whom, which functions can stop or call themselves, and which parameters take the owner over |
+| `known.rs` | Which checks can't fail. A build for development doesn't ask, because finding that out takes most of the time |
 | `names.rs`, `items.rs` | Names in C. `Item` is one piece of a C file: a type, a function, an operation of a type |
 | `file.rs` | Puts pieces into files. A piece is written right before the first one that needs it, so nothing is written that isn't used |
 | `types/` | `layout`: how each type looks in C. `define`: its declaration. `owners`: keep, drop, copy and set. `ops`: `==`, order, hash. `json`. `pack`: for Rust and JavaScript. `show`: for tests |

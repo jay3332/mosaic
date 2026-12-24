@@ -8,6 +8,7 @@ pub const ALL: &[(&str, &str)] = &[
     ("Search", SEARCH),
     ("Settings", SETTINGS),
     ("Both", BOTH),
+    ("Pair", PAIR),
     ("Form", FORM),
     ("Options", OPTIONS),
     ("Pointed", POINTED),
@@ -125,6 +126,27 @@ component Both {
     if let known = sum { Text("$known") }
     Button(disabled: is_busy, on click => load()) { "Load" }
     Button(on click => sum = none) { "Clear" }
+  }
+}
+"#;
+
+/// Two answers that are waited for together.
+const PAIR: &str = r#"
+service api { async func price(id: int) -> int async func is_there(id: int) -> bool }
+component Pair {
+  consume api
+  state id = 1
+  state cost: int? = none
+  state is_busy = false
+  Column {
+    if let known = cost { Text("$known") }
+    Button(disabled: is_busy, on click {
+      is_busy = true
+      let (price, is_there) = await (api.price(id), api.is_there(id))
+      cost = if is_there { price } else { none }
+      is_busy = false
+    }) { "Ask" }
+    Button(on click => id = 3 - id) { "Other" }
   }
 }
 "#;

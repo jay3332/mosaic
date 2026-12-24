@@ -88,7 +88,9 @@ fn whole(op: Op, kind: IntKind, x: i128, y: i128) -> Outcome {
     match op {
         Op::Add => int(kind, x + y),
         Op::Sub => int(kind, x - y),
-        Op::Mul => int(kind, x * y),
+        Op::Mul => x
+            .checked_mul(y)
+            .map_or_else(|| stop("int.overflow"), |exact| int(kind, exact)),
         Op::Div | Op::Rem if y == 0 => stop("int.divide_by_zero"),
         Op::Div => int(kind, x / y),
         Op::Rem => int(kind, x % y),

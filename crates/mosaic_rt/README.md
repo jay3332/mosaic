@@ -90,7 +90,7 @@ Environment variables, for tests and measurements:
 | `MOSAIC_FONTS=folder` | the fonts for these two: Inter and JetBrains Mono. Without it those of the system |
 | `MOSAIC_DATA=folder` | where files and storage are |
 | `MOSAIC_RUN=window`, `terminal` | only there |
-| `MOSAIC_RENDERER=cpu`, `gpu` | who paints |
+| `MOSAIC_RENDERER=cpu`, `gpu` | who paints, from the first picture on. Without it that is the processor until the graphics processor is ready |
 | `MOSAIC_ONCE=1` | ends after the first picture in a window |
 
 Without a display the clock stands still between commands, it is always the same day, and random numbers are always the same. So a script always gives the same result.

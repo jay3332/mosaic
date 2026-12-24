@@ -1,0 +1,173 @@
+import { Button, CheckBox, LineEdit, Palette, ScrollView } from "std-widgets.slint";
+
+export struct Item {
+    text: string,
+    done: bool,
+}
+
+export enum Filter { all, open, done }
+
+component ItemView {
+    in property <Item> item;
+    callback toggle;
+    callback save(string);
+    callback remove;
+    property <bool> editing;
+
+    height: 40px;
+
+    if !root.editing: HorizontalLayout {
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 8px;
+
+        Rectangle {
+            horizontal-stretch: 1;
+
+            box := CheckBox {
+                width: 100%;
+                text: root.item.text;
+                checked: root.item.done;
+                opacity: root.item.done ? 0.6 : 1;
+                toggled => { root.toggle(); }
+            }
+            // The check box of the library can't strike its text through, so this draws a line over it.
+            if root.item.done: Rectangle {
+                x: box.preferred-width - size.preferred-width;
+                width: size.preferred-width;
+                height: 1px;
+                background: Palette.foreground;
+            }
+            size := Text {
+                visible: false;
+                text: root.item.text;
+            }
+        }
+        Button {
+            text: @tr("Edit");
+            clicked => { root.editing = true; }
+        }
+        Button {
+            text: @tr("Delete");
+            clicked => { root.remove(); }
+        }
+    }
+    if root.editing: VerticalLayout {
+        padding-top: 4px;
+        padding-bottom: 4px;
+
+        LineEdit {
+            text: root.item.text;
+            init => { self.focus(); }
+            accepted(text) => {
+                root.editing = false;
+                root.save(text);
+            }
+            key-pressed(event) => {
+                if event.text == Key.Escape {
+                    root.editing = false;
+                    return accept;
+                }
+                reject
+            }
+            changed has-focus => {
+                if !self.has-focus { root.editing = false; }
+            }
+        }
+    }
+}
+
+export component Todo inherits Window {
+    in property <[Item]> items;
+    in property <int> open;
+    in property <int> done;
+    pure callback is-blank(string) -> bool;
+    callback add(string);
+    callback show(Filter);
+    callback toggle(int);
+    callback save(int, string);
+    callback remove(int);
+    callback clear-done;
+    property <Filter> filter: all;
+
+    function submit() {
+        if !root.is-blank(draft.text) {
+            root.add(draft.text);
+            draft.text = "";
+        }
+    }
+    function choose(filter: Filter) {
+        root.filter = filter;
+        root.show(filter);
+    }
+
+    title: @tr("To do");
+    preferred-width: 800px;
+    preferred-height: 600px;
+
+    ScrollView {
+        HorizontalLayout {
+            alignment: center;
+            padding: 16px;
+
+            VerticalLayout {
+                alignment: start;
+                width: min(520px, root.width - 32px);
+                spacing: 12px;
+
+                Text {
+                    text: @tr("To do");
+                    font-size: 32px;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    draft := LineEdit {
+                        placeholder-text: @tr("What needs doing?");
+                        accepted => { root.submit(); }
+                    }
+                    Button {
+                        text: @tr("Add");
+                        enabled: !root.is-blank(draft.text);
+                        clicked => { root.submit(); }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 8px;
+
+                    for entry in [
+                        { text: @tr("All"), filter: Filter.all },
+                        { text: @tr("Open"), filter: Filter.open },
+                        { text: @tr("Done"), filter: Filter.done },
+                    ]: Button {
+                        text: entry.text;
+                        primary: root.filter == entry.filter;
+                        clicked => { root.choose(entry.filter); }
+                    }
+                }
+                Text { text: @tr("{} left", root.open); }
+                VerticalLayout {
+                    for item[index] in root.items: ItemView {
+                        item: item;
+                        toggle => { root.toggle(index); }
+                        save(text) => { root.save(index, text); }
+                        remove => { root.remove(index); }
+                    }
+                }
+                if root.items.length == 0: Text {
+                    text: @tr("Nothing here");
+                    color: Palette.foreground.with-alpha(60%);
+                }
+                if root.done > 0: HorizontalLayout {
+                    alignment: start;
+
+                    Button {
+                        text: @tr("Clear done");
+                        clicked => { root.clear-done(); }
+                    }
+                }
+            }
+        }
+    }
+}

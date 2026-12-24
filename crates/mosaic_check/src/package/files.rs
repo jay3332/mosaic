@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use mosaic_base::source::{is_code, without_ending};
 use mosaic_base::{Diagnostic, FileId, Span};
 use mosaic_package::{is_module_name, snake_case};
 
@@ -15,7 +16,7 @@ pub(super) struct ModuleFile {
     pub place: PathBuf,
 }
 
-/// Every `.mos` file below a source root, sorted by path.
+/// Every file with code below a source root, sorted by path.
 ///
 /// Hidden files and folders are left out, and folders with a `mosaic.toml`, which are other packages.
 pub(super) fn find(root: &Path) -> io::Result<Vec<ModuleFile>> {
@@ -41,7 +42,7 @@ fn collect(folder: &Path, prefix: &str, files: &mut Vec<ModuleFile>) -> io::Resu
                 collect(&place, &format!("{prefix}{name}/"), files)?;
             }
         // Links to files count, but links to folders could lead in a circle.
-        } else if name.ends_with(".mos") && (kind.is_file() || place.is_file()) {
+        } else if is_code(&name) && (kind.is_file() || place.is_file()) {
             files.push(ModuleFile {
                 path: format!("{prefix}{name}"),
                 place,
@@ -64,7 +65,7 @@ pub(super) fn check_names(files: &[(String, FileId)]) -> Vec<Diagnostic> {
             let end = at + part.len();
             let is_file = end == path.len();
             let name = if is_file {
-                part.trim_end_matches(".mos")
+                without_ending(part).unwrap_or(part)
             } else {
                 part
             };
@@ -76,7 +77,11 @@ pub(super) fn check_names(files: &[(String, FileId)]) -> Vec<Diagnostic> {
             if !is_file {
                 folders.push(whole);
             }
-            errors.push(wrong_name(start, name, is_file));
+            errors.push(wrong_name(
+                start,
+                name,
+                is_file.then(|| &part[name.len()..]),
+            ));
             break;
         }
         match spellings.get(&path.to_lowercase()) {
@@ -95,12 +100,14 @@ pub(super) fn check_names(files: &[(String, FileId)]) -> Vec<Diagnostic> {
     errors
 }
 
-fn wrong_name(at: Span, name: &str, is_file: bool) -> Diagnostic {
-    let (what, ending) = if is_file {
-        ("module", ".mos")
+/// `ending` is that of a file. Folders have none.
+fn wrong_name(at: Span, name: &str, ending: Option<&str>) -> Diagnostic {
+    let what = if ending.is_some() {
+        "module"
     } else {
-        ("folder of modules", "")
+        "folder of modules"
     };
+    let ending = ending.unwrap_or_default();
     let is_word = name.starts_with(|c: char| c.is_ascii_lowercase())
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
     let message = if is_word {

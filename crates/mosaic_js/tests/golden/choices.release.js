@@ -1,13 +1,16 @@
 const main_next = light => light === 0 ? 2 : light === 2 ? 1 : 0;
+
 const main_area = shape => {
   if (shape._tag === 0) return 0;
-  else if (shape._tag === 1) {
+  if (shape._tag === 1) {
     const r = shape._0;
     return 3.14159 * r * r;
-  } else if (shape._tag === 2 && shape._0 === shape._1) {
+  }
+  if (shape._tag === 2 && shape._0 === shape._1) {
     const w = shape._0;
     return w * w;
-  } else return shape._0 * shape._1;
+  }
+  return shape._0 * shape._1;
 };
 
 const main_port = text => {

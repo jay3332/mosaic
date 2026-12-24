@@ -2,9 +2,9 @@
 
 use std::collections::{HashMap, HashSet};
 
+use crate::known::Known;
 use mosaic_base::{IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::effects::{self, Effects};
-use mosaic_ir::proofs::Proofs;
 use mosaic_ir::uses::Calls;
 use mosaic_ir::{Code, FuncBody, FuncId, GlobalId, Optimize, Program, StructId, Ty, TyId};
 
@@ -89,7 +89,7 @@ pub struct Cx<'p> {
     /// What calls do.
     pub calls: Calls<'p>,
     /// Checks that can be left out.
-    pub proofs: Proofs<'p>,
+    pub proofs: Known<'p>,
     /// What functions read and change.
     pub effects: Effects,
     /// Who calls whom, and who takes what over.
@@ -168,7 +168,7 @@ impl<'p> Cx<'p> {
             .map(|g| names.unique(func_name(g.name.as_str())))
             .collect();
         let calls = Calls::of(program);
-        let proofs = Proofs::of(program);
+        let proofs = Known::of(program, !options.develop);
         let effects = effects::analyze(program);
         let services = Services::of(program);
         let analysis = Analysis::of(

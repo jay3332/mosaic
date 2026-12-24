@@ -224,9 +224,7 @@ impl<'a> Body<'_, 'a> {
         let value = self.bound_value(value, ty);
         let found = value.ty;
         let stmt = |kind| Stmt { kind, span };
-        if let PatternKind::Name(name) = &pattern.kind
-            && self.case_named(found, *name).is_none()
-        {
+        if let PatternKind::Name(name) = &pattern.kind {
             let name = Ident {
                 name: *name,
                 span: pattern.span,
@@ -425,12 +423,19 @@ impl<'a> Body<'_, 'a> {
         if is_block {
             return value;
         }
-        if let Ty::Task(_) = self.c.kind(value.ty) {
+        if let Ty::Task(result) = *self.c.kind(value.ty) {
             if matches!(value.kind, ExprKind::Spawn(_)) {
                 return value;
             }
             if !matches!(value.kind, ExprKind::Local(_)) {
-                return self.start(value);
+                let started = self.start(value);
+                if started.ty != TypeTable::ERROR
+                    && self.could_wait()
+                    && let Some(lost) = self.lost_error(inner, result, true)
+                {
+                    self.report(lost);
+                }
+                return started;
             }
         }
         self.must_be_used(inner, &value, mark);
@@ -700,6 +705,7 @@ impl<'a> Body<'_, 'a> {
         span: Span,
         out: &mut Vec<Stmt>,
     ) {
+        let iter_ast = iter;
         let (iter, item) = self.items(iter);
         if self.flow.is_on() {
             let mut assigned = Assigned::default();
@@ -710,6 +716,7 @@ impl<'a> Body<'_, 'a> {
         let (pattern, body) = self.scoped(|b| {
             let Lowered { ir, pat } = b.pattern(pattern, item, false, Role::Bind(VarKind::Pattern));
             b.must_always_match(pattern, &pat, item, false);
+            b.name_item(pattern, iter_ast);
             if let Some(key) = key {
                 b.report(
                     Diagnostic::error(

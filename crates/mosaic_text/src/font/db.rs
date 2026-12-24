@@ -1,8 +1,9 @@
 //! The fonts an app can use: its own, and those of the machine.
 
 use super::{
-    Font, FontData, FontId, Generic, Setup,
-    info::{self, FaceInfo, Pages},
+    Font, FontData, FontId, Generic, GlyphFormat, Setup,
+    cascade::{self, Signs},
+    info::{self, Coverage, FaceInfo},
     system::{self, Candidate},
 };
 use crate::{
@@ -76,12 +77,14 @@ struct File {
 struct Face {
     info: FaceInfo,
     file: u32,
+    /// The file has others too.
+    in_collection: bool,
     /// The font at its default location, once it is used.
     base: Option<model::Font>,
     /// It couldn't be loaded.
     broken: bool,
-    /// Read when looking through all fonts.
-    pages: Option<Pages>,
+    /// Read when looking for a character.
+    coverage: Option<Coverage>,
 }
 
 struct FamilyEntry {
@@ -108,7 +111,22 @@ impl Look {
     }
 }
 
-const NONE: u32 = u32::MAX;
+/// A character that the font of the text doesn't have, in text of some look.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Missing {
+    c: char,
+    /// A colored picture is wanted.
+    emoji: bool,
+    /// What the text is written in. Fonts for others can go better with one of them.
+    design: u8,
+    look: Look,
+}
+
+const REGULAR: Look = Look {
+    weight: 400,
+    optical: 32,
+    italic: false,
+};
 
 /// Without the feature, no font file is ever read, and what does that isn't part of the program.
 const READS_FILES: bool = cfg!(any(feature = "fonts", test));
@@ -123,7 +141,8 @@ pub struct FontDb {
     listed: bool,
     scanned_all: bool,
     loader: Loader,
-    locale: Box<str>,
+    /// Of the user, separated by commas.
+    languages: Box<str>,
     generics: [Option<Box<str>>; 4],
     directories: Vec<PathBuf>,
     files: Vec<File>,
@@ -132,9 +151,9 @@ pub struct FontDb {
     fonts: Vec<Font>,
     instances: Map<(u32, Setup), FontId>,
     found: Map<(Family, Look), FontId>,
-    /// The face to use for a character that the chosen font doesn't have. The top bit says it is an emoji.
-    covering: Map<u32, u32>,
-    fallbacks: Map<(u32, Look), Option<FontId>>,
+    fallbacks: Map<Missing, Option<FontId>>,
+    /// The faces of the families that a platform has for others.
+    candidates: Map<&'static str, Box<[u32]>>,
     generation: u32,
     /// Set when this stands for the one font of a terminal.
     cells: Option<Cells>,
@@ -156,7 +175,7 @@ impl FontDb {
             listed: false,
             scanned_all: false,
             loader: read_file,
-            locale: "".into(),
+            languages: "".into(),
             generics: [const { None }; 4],
             directories: Vec::new(),
             files: Vec::new(),
@@ -171,8 +190,8 @@ impl FontDb {
             fonts: vec![Font::none()],
             instances: Map::default(),
             found: Map::default(),
-            covering: Map::default(),
             fallbacks: Map::default(),
+            candidates: Map::default(),
             generation: 0,
             cells: None,
             shaper: Shaper::default(),
@@ -266,9 +285,10 @@ impl FontDb {
             self.faces.push(Face {
                 info,
                 file,
+                in_collection: false,
                 base: Some(base),
                 broken: false,
-                pages: None,
+                coverage: None,
             });
         }
         self.changed();
@@ -290,18 +310,19 @@ impl FontDb {
         self.changed();
     }
 
-    /// Sets the language of the user, such as `zh-Hant-TW`. It decides which regional forms of Chinese characters
-    /// are used, and is passed to the font's own language rules.
-    pub fn set_locale(&mut self, locale: &str) {
-        if *self.locale != *locale {
-            self.locale = locale.into();
+    /// Sets the language of the user, such as `zh-Hant-TW`, or several separated by commas, best first. They decide
+    /// which regional forms of Chinese characters are used: with `en,ja` they are the Japanese ones. The first is
+    /// passed to the font's own language rules.
+    pub fn set_locale(&mut self, languages: &str) {
+        if *self.languages != *languages {
+            self.languages = languages.into();
             self.changed();
         }
     }
 
-    /// The language set by [`set_locale`](Self::set_locale).
+    /// The first language set by [`set_locale`](Self::set_locale).
     pub fn locale(&self) -> &str {
-        &self.locale
+        self.languages.split(',').next().unwrap_or("").trim()
     }
 
     /// Replaces how font files are read.
@@ -332,8 +353,8 @@ impl FontDb {
             family.faces = None;
         }
         self.found.clear();
-        self.covering.clear();
         self.fallbacks.clear();
+        self.candidates.clear();
     }
 
     /// A short name for a family. Names may be separated by commas; the first that exists is used, and `system` when
@@ -390,24 +411,38 @@ impl FontDb {
         self.fonts.get(id.index()).unwrap_or(&self.fonts[0])
     }
 
+    /// The file that a font is from, and its place there, which is 0 unless the file is a collection. None for fonts
+    /// that were registered.
+    pub fn source(&self, id: FontId) -> Option<(&Path, u32)> {
+        let ((f, _), _) = self.instances.iter().find(|(_, other)| **other == id)?;
+        let face = &self.faces[*f as usize];
+        let path = self.files[face.file as usize].path.as_ref()?;
+        Some((path, face.info.index))
+    }
+
     /// Another font for a character that the font of the style doesn't have. `emoji` asks for a colored picture.
     pub(crate) fn fallback(&mut self, style: &TextStyle, c: char, emoji: bool) -> Option<FontId> {
-        let code = c as u32 | u32::from(emoji) << 31;
-        let key = (code, Look::of(style));
-        if let Some(id) = self.fallbacks.get(&key) {
+        let design = Generic::ALL.get(usize::from(style.family.0));
+        let design = *design.unwrap_or(&Generic::System);
+        let mut look = Look::of(style);
+        if cfg!(target_vendor = "apple") {
+            look.weight = system::weight(look.weight, design);
+            // The signs that the font leaves to the one for Arabic have its default size, whatever that of the text is.
+            let signs = Signs::of(&self.languages, design == Generic::Rounded);
+            if signs == Signs::Arabic && signs.have(c) {
+                look.optical = 28 * 2;
+            }
+        }
+        let missing = Missing {
+            c,
+            emoji,
+            design: design as u8,
+            look,
+        };
+        if let Some(id) = self.fallbacks.get(&missing) {
             return *id;
         }
-        let face = match self.covering.get(&code) {
-            Some(face) => *face,
-            None => {
-                let face = self.search(c, emoji).unwrap_or(NONE);
-                self.covering.insert(code, face);
-                face
-            }
-        };
-        let id = if face == NONE {
-            None
-        } else {
+        let id = self.search(missing).and_then(|face| {
             // The same family may have a face closer to the style.
             let name = self.faces[face as usize].info.families[0].clone();
             let mut faces = self.known(&name);
@@ -417,11 +452,20 @@ impl FontDb {
                     && self.files[one.file as usize].path.is_some()
                         == self.files[other.file as usize].path.is_some()
             });
-            self.best(&faces, key.1, Some(c))
-                .or_else(|| self.best(&[face], key.1, None))
-        };
-        self.fallbacks.insert(key, id);
+            self.best(&faces, look, Some(c))
+                .or_else(|| self.instance(face, look, true))
+        });
+        self.fallbacks.insert(missing, id);
         id
+    }
+
+    /// True if a font that was chosen for a character can go on with a later one. Apple does that even if another font
+    /// comes first for it: a Chinese character in a Korean word is from the Korean font.
+    pub(crate) fn goes_on(&self, before: FontId, c: char) -> bool {
+        let font = self.font(before);
+        cfg!(target_vendor = "apple")
+            && font.has(c)
+            && (font.glyph(c)).is_some_and(|g| font.format(g) == GlyphFormat::Outline)
     }
 
     /// What shaping with a font needs.
@@ -429,7 +473,7 @@ impl FontDb {
         (
             &mut self.shaper,
             self.fonts.get(id.index()).unwrap_or(&self.fonts[0]),
-            &self.locale,
+            self.languages.split(',').next().unwrap_or("").trim(),
         )
     }
 
@@ -553,46 +597,76 @@ impl FontDb {
     /// Sets up the face that is closest to a look, as CSS does: width, then slant, then weight. With `must_have`,
     /// only faces with that character count.
     fn best(&mut self, faces: &[u32], look: Look, must_have: Option<char>) -> Option<FontId> {
+        let stands_in = must_have.is_some();
         let mut order: Vec<(u32, u32)> = faces
             .iter()
-            .map(|f| (mismatch(&self.faces[*f as usize].info, look), *f))
+            .map(|f| {
+                let face = &self.faces[*f as usize];
+                let path = self.files[face.file as usize].path.as_ref();
+                let apple = path.is_some_and(|p| system::is_apple(p));
+                (mismatch(&face.info, look, apple && stands_in), *f)
+            })
             .collect();
         order.sort_unstable();
         for (_, f) in order {
             if must_have.is_some_and(|c| !self.covers(f, c)) {
                 continue;
             }
-            if let Some(id) = self.instance(f, look) {
+            if let Some(id) = self.instance(f, look, stands_in) {
                 return Some(id);
             }
         }
         None
     }
 
-    fn instance(&mut self, f: u32, look: Look) -> Option<FontId> {
+    /// `stands_in` says that it is for characters that the font of the text doesn't have.
+    fn instance(&mut self, f: u32, look: Look, stands_in: bool) -> Option<FontId> {
         if !READS_FILES {
             return None;
         }
         self.load(f)?;
         let face = &self.faces[f as usize];
         let info = &face.info;
+        let path = self.files[face.file as usize].path.as_ref();
+        let apple = path.is_some_and(|p| system::is_apple(p));
+        // Pictures don't get slanted or bolder, and Apple leaves the other fonts of a text as they are too.
+        let change = !info.color && !(apple && stands_in);
         let slant = look.italic && !info.italic;
         let (low, high) = info.weight;
+        // In collections, which are the fonts for Indic scripts and Chinese signs, Core Text neither goes by the names for
+        // the heaviest weight, nor sets the optical size of the others.
+        let collection = apple && face.in_collection && low < high;
+        let heaviest = collection && look.weight >= 900;
+        // It leaves those of Noto as they are.
+        let fixed = apple && stands_in && info.postscript.starts_with("NotoSans");
+        let weight = if fixed { 400 } else { look.weight };
         let setup = Setup {
-            weight: if low < high {
-                look.weight.clamp(low, high)
+            weight: if heaviest {
+                810
+            } else if low < high {
+                weight.clamp(low, high)
             } else {
                 0
             },
-            optical: if info.optical.1 > 0 {
+            named: apple && low < high && !heaviest,
+            optical: if info.optical.1 > 0 && (heaviest || !collection) {
                 look.optical.clamp(info.optical.0, info.optical.1)
             } else {
                 0
             },
             slant_axis: slant && info.can_slant,
-            // Pictures don't get slanted or bolder.
-            slanted: slant && !info.can_slant && !info.color,
-            emboldened: look.weight >= 600 && high < 600 && !info.color,
+            slanted: slant && !info.can_slant && change,
+            emboldened: look.weight >= 600 && high < 600 && change,
+            signs: if apple
+                && [".SFNS", ".SFUI"]
+                    .iter()
+                    .any(|n| info.postscript.starts_with(n))
+                && !info.families[0].contains("Mono")
+            {
+                Signs::of(&self.languages, info.families[0].contains("Rounded"))
+            } else {
+                Signs::Plain
+            },
         };
         if let Some(id) = self.instances.get(&(f, setup)) {
             return Some(*id);
@@ -605,7 +679,12 @@ impl FontDb {
                 .find(|(key, _)| key.0 == f)
                 .map(|(_, id)| *id);
         }
-        let font = Font::new(face.base.as_ref()?, setup);
+        let mut font = Font::new(face.base.as_ref()?, setup);
+        if let Some(data) = &self.files[face.file as usize].data
+            && let Some(table) = info::hvgl(data.0.as_ref(), info.index)
+        {
+            font.set_hvgl(data.clone(), table);
+        }
         let id = FontId(self.fonts.len() as u16);
         self.fonts.push(font);
         self.instances.insert((f, setup), id);
@@ -637,32 +716,40 @@ impl FontDb {
 
     // Looking for a character.
 
-    fn covers(&self, f: u32, c: char) -> bool {
+    fn covers(&mut self, f: u32, c: char) -> bool {
         if !READS_FILES {
             return false;
         }
-        let face = &self.faces[f as usize];
-        if face.broken || face.pages.as_ref().is_some_and(|p| !p.may_have(c)) {
+        let face = &mut self.faces[f as usize];
+        if face.broken {
             return false;
         }
-        if let Some(base) = &face.base {
-            return base
-                .charmap()
-                .map_unicode(c)
-                .is_some_and(|g| g.to_u32() != 0);
+        if face.coverage.is_none() {
+            let file = &self.files[face.file as usize];
+            face.coverage = match (&file.data, &file.path) {
+                (Some(data), _) => info::coverage(&mut data.0.as_ref(), face.info.index),
+                (None, Some(path)) => std::fs::File::open(path)
+                    .ok()
+                    .and_then(|mut f| info::coverage(&mut f, face.info.index)),
+                (None, None) => None,
+            };
+            // Without a character map it is of no use.
+            face.broken = face.coverage.is_none();
         }
-        self.files[face.file as usize]
-            .path
-            .as_ref()
-            .and_then(|path| std::fs::File::open(path).ok())
-            .is_some_and(|mut file| info::covers(&mut file, face.info.index, c))
+        face.coverage.as_ref().is_some_and(|all| all.has(c))
     }
 
-    fn search(&mut self, c: char, emoji: bool) -> Option<u32> {
+    fn search(&mut self, missing: Missing) -> Option<u32> {
+        let Missing {
+            c,
+            emoji,
+            design,
+            look,
+        } = missing;
         if !READS_FILES {
             return None;
         }
-        let registered = |db: &Self, color: bool| {
+        let registered = |db: &mut Self, color: bool| {
             (0..db.faces.len() as u32).find(|f| {
                 db.is_registered(*f)
                     && db.faces[*f as usize].info.color == color
@@ -675,16 +762,32 @@ impl FontDb {
         }
         let script = Props::of(c).script();
         if self.use_system && !is_private(c) && script != Script::UNKNOWN {
-            let locale = self.locale.clone();
+            let design = Generic::ALL[usize::from(design)];
             let emoji: &[_] = if emoji { system::EMOJI } else { &[] };
-            let candidates = emoji
-                .iter()
-                .chain(system::for_script(script, &locale))
+            let signs = Signs::of(&self.languages, design == Generic::Rounded);
+            // New York leaves none to others.
+            let own: &[_] = if signs.have(c) && design != Generic::Serif {
+                signs.fonts(&self.languages)
+            } else {
+                &[]
+            };
+            // San Francisco has fewer signs in its italic than upright.
+            if look.italic && design == Generic::System && emoji.is_empty() && own.is_empty() {
+                let own = self.family_faces(Family::SYSTEM);
+                let upright = |f: &u32| !self.faces[*f as usize].info.italic;
+                let upright: Vec<u32> = own.into_iter().filter(upright).collect();
+                let found = upright.into_iter().find(|f| self.covers(*f, c));
+                if found.is_some() {
+                    return found;
+                }
+            }
+            let candidates = (own.iter().chain(emoji))
+                .chain(system::for_character(c, design, &self.languages))
                 .chain(system::generic(Generic::System));
             for candidate in candidates {
-                let faces = self.candidate(candidate);
-                if let Some(f) = faces.into_iter().find(|f| self.covers(*f, c)) {
-                    return Some(f);
+                let found = self.covering(candidate, look, c);
+                if found.is_some() {
+                    return found;
                 }
             }
             self.scan_all();
@@ -696,34 +799,41 @@ impl FontDb {
         registered(self, !emoji)
     }
 
+    /// The face of a family that has a character.
+    fn covering(&mut self, candidate: &'static Candidate, look: Look, c: char) -> Option<u32> {
+        if !self.candidates.contains_key(candidate.family) {
+            let faces = self.candidate(candidate);
+            self.candidates.insert(candidate.family, faces.into());
+        }
+        let count = self.candidates[candidate.family].len();
+        if !cfg!(target_vendor = "apple") {
+            return (0..count).find_map(|n| {
+                let f = self.candidates[candidate.family][n];
+                self.covers(f, c).then_some(f)
+            });
+        }
+        if !cascade::has_weight(candidate.family, look.weight) {
+            return None;
+        }
+        // Core Text only asks the one that is closest to the look, even if others of the family have the character.
+        let faces = self.candidates[candidate.family].iter();
+        let best = *faces.min_by_key(|f| mismatch(&self.faces[**f as usize].info, look, true))?;
+        self.covers(best, c).then_some(best)
+    }
+
     /// The most ordinary face that has a character, among all of them.
     fn search_all(&mut self, c: char) -> Option<u32> {
-        for face in &mut self.faces {
-            if face.pages.is_none() && !face.broken {
-                let file = &self.files[face.file as usize];
-                face.pages = match (&file.data, &file.path) {
-                    (Some(data), _) => info::pages(&mut data.0.as_ref(), face.info.index),
-                    (None, Some(path)) => std::fs::File::open(path)
-                        .ok()
-                        .and_then(|mut f| info::pages(&mut f, face.info.index)),
-                    (None, None) => None,
-                };
-                // Without a character map it is of no use.
-                face.broken = face.pages.is_none();
+        let mut found = Vec::new();
+        for f in 0..self.faces.len() as u32 {
+            if self.covers(f, c) {
+                let face = &self.faces[f as usize];
+                let path = self.files[face.file as usize].path.as_ref();
+                // What people have installed says little about what they want to see here.
+                let added = !path.is_some_and(|p| system::is_apple(p));
+                found.push((added, oddness(&face.info), f));
             }
         }
-        let mut order: Vec<(u32, u32)> = self
-            .faces
-            .iter()
-            .zip(0..)
-            .filter(|(face, _)| face.pages.as_ref().is_some_and(|p| p.may_have(c)))
-            .map(|(face, f)| (oddness(&face.info), f))
-            .collect();
-        order.sort_unstable();
-        order
-            .into_iter()
-            .map(|(_, f)| f)
-            .find(|f| self.covers(*f, c))
+        found.into_iter().min().map(|(.., f)| f)
     }
 
     // Reading the fonts of the machine.
@@ -737,9 +847,10 @@ impl FontDb {
         if self.use_system {
             directories.extend(system::directories());
         }
+        let mut known = Map::default();
         for path in system::font_files(&directories) {
             // Directories may contain each other.
-            if !self.files.iter().any(|f| f.path.as_ref() == Some(&path)) {
+            if known.insert(path.clone(), ()).is_none() {
                 self.files.push(File {
                     path: Some(path),
                     data: None,
@@ -762,13 +873,25 @@ impl FontDb {
             file.scanned = true;
             // A file that can't be read is as good as missing.
             let faces = std::fs::File::open(path).and_then(|mut f| info::faces(&mut f));
-            for info in faces.unwrap_or_default() {
+            let faces = faces.unwrap_or_default();
+            let named = system::is_apple(path);
+            let collection = faces.len() > 1;
+            for mut info in faces {
+                if named {
+                    if info.weight.0 < info.weight.1 {
+                        info.weight = (1, 1000);
+                    } else {
+                        let weight = system::weight_by_name(&info.postscript, info.weight.0);
+                        info.weight = (weight, weight);
+                    }
+                }
                 self.faces.push(Face {
                     info,
                     file: index as u32,
+                    in_collection: collection,
                     base: None,
                     broken: false,
-                    pages: None,
+                    coverage: None,
                 });
             }
         }
@@ -786,8 +909,9 @@ const fn is_private(c: char) -> bool {
     matches!(c as u32, 0xE000..=0xF8FF | 0xF_0000..)
 }
 
-/// How far a face is from a look. Lower is better.
-fn mismatch(info: &FaceInfo, look: Look) -> u32 {
+/// How far a face is from a look. Lower is better. `along` says that it is for text among that of another font of
+/// Apple's.
+fn mismatch(info: &FaceInfo, look: Look, along: bool) -> u32 {
     let width = u32::from(info.width.abs_diff(100));
     let slant = match (look.italic, info.italic, info.can_slant) {
         (true, false, false) | (false, true, _) => 2,
@@ -799,6 +923,13 @@ fn mismatch(info: &FaceInfo, look: Look) -> u32 {
         u32::from(info.weight.1),
         u32::from(look.weight),
     );
+    let size = u32::from((info.display()).is_some_and(|d| d != (look.optical >= system::DISPLAY)));
+    if along {
+        // Core Text takes the nearest one, by numbers of its own.
+        let near = look.weight.clamp(info.weight.0, info.weight.1);
+        let weight = system::stroke(look.weight).abs_diff(system::stroke(near));
+        return size << 15 | slant << 13 | (u32::from(weight) + width * 8).min(0x1FFF);
+    }
     let weight = if want < low {
         // Text of normal weight rather gets a little heavier; light text rather gets even lighter.
         match want {
@@ -816,7 +947,7 @@ fn mismatch(info: &FaceInfo, look: Look) -> u32 {
     } else {
         0
     };
-    width << 16 | slant << 13 | weight
+    width << 16 | size << 15 | slant << 13 | weight
 }
 
 /// How unusual a face is, to choose between all that have a character. Lower is better.
@@ -828,13 +959,5 @@ fn oddness(info: &FaceInfo) -> u32 {
         + has("bitmap") * 20_000
         + (has("mono") + has("serif") + has("condensed")) * 5_000
         + u32::from(!name.contains("sans")) * 2_000
-        + mismatch(
-            info,
-            Look {
-                weight: 400,
-                optical: 32,
-                italic: false,
-            },
-        )
-        .min(1 << 20)
+        + mismatch(info, REGULAR, false).min(1 << 20)
 }
