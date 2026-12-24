@@ -310,8 +310,15 @@ impl<'a> Body<'_, 'a> {
                 )
             }
             (Ty::Enum(id, _), _) if self.c.is_load(id) => {
-                let note = self.how_to_read(span);
-                diagnostic.note(note)
+                let diagnostic = diagnostic.note(self.how_to_read(span));
+                let loaded = self.loaded_type(base).filter(|ty| self.fits(*ty, to));
+                match loaded.and_then(|ty| self.loaded_or_empty(ty, span)) {
+                    Some(new) => {
+                        let title = "use what is loaded, and something empty before that";
+                        replace(diagnostic, FixStatus::Likely, title.into(), new)
+                    }
+                    None => diagnostic,
+                }
             }
             (Ty::Str, Ty::Int(_) | Ty::Float) => diagnostic.note(format!(
                 "`{name}.parse({text})` reads a number, and gives `none` for other texts"

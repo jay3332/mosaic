@@ -513,6 +513,12 @@ impl<'a> Body<'_, 'a> {
             span,
             format!("`{}` can't compare a `{x}` with a `{y}`", op.text()),
         );
+        for (value, e) in [(left, a), (right, b)] {
+            if self.loaded_type(value.ty).is_some() {
+                self.report(diagnostic.note(self.how_to_read(e.span)));
+                return;
+            }
+        }
         // One side converts to the other.
         for (value, ty, e, name) in [(left, right.ty, a, &y), (right, left.ty, b, &x)] {
             let is_number = matches!(

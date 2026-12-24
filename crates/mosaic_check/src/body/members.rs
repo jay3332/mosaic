@@ -322,6 +322,10 @@ impl<'a> Body<'_, 'a> {
                 self.change_in_entry(value.span, name.span);
                 return Target::Error;
             }
+            if let Some(loaded) = self.loaded_type(value.ty) {
+                self.member_of_loaded(loaded, value.ty, object.span, name);
+                return Target::Error;
+            }
             let needs_value =
                 self.needs_value.file == name.span.file && self.needs_value.end == name.span.end;
             self.c
@@ -329,6 +333,30 @@ impl<'a> Body<'_, 'a> {
             return Target::Error;
         }
         self.candidates(value, Object::Written(object), found, name)
+    }
+
+    /// `names.count`, where `names` is still loading or has failed.
+    fn member_of_loaded(&mut self, loaded: TyId, ty: TyId, object: Span, name: Ident) {
+        let (whole, part) = (self.show(ty), self.show(loaded));
+        let is_there = !self
+            .c
+            .value_members(loaded, name.name, &self.env)
+            .is_empty();
+        let message = if is_there {
+            format!(
+                "a `{whole}` has no `{}`, only the `{part}` in it has one",
+                name.name
+            )
+        } else {
+            format!("`{whole}` has no member `{}`", name.name)
+        };
+        let mut diagnostic = Diagnostic::error("type.unknown_member", name.span, message)
+            .note(self.how_to_read(object));
+        if is_there && let Some(new) = self.loaded_or_empty(loaded, object) {
+            let title = "use what is loaded, and something empty before that";
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, object, format!("({new})"));
+        }
+        self.report(diagnostic);
     }
 
     fn tuple_part(&mut self, value: Expr, name: Ident) -> Target<'a> {

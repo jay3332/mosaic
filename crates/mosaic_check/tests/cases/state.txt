@@ -344,7 +344,7 @@ component A {
   }
 }
 >> type.operator 4:20 `n * 2`: `*` doesn't work between a `Load<int, never>` and a number
->>   note: `n.value` is what was loaded last, or `none` before that; `match` tells what is going on
+>>   note: it is loading, loaded or failed: `match n { case loading => …; case ready(n) => …; case failed(e) => … }` handles each of them, and `n.value` is what was loaded last, or `none`
 >> type.unknown_member 6:17 `valu`: `n` has no member `valu`
 >>   fix (likely): use `value`: 6:17 `valu` -> `value`
 >> type.not_describable 6:30 `n.value`: an `int?` can be `none`, which has no text
@@ -518,13 +518,13 @@ component A {
 >> type.unknown_member 10:10 `valu`: `c` has no member `valu`
 >>   fix (likely): use `value`: 10:10 `valu` -> `value`
 >> type.operator 11:8 `c + 1`: `+` doesn't work between a `Load<int, never>` and a number
->>   note: `c.value` is what was loaded last, or `none` before that; `match` tells what is going on
+>>   note: it is loading, loaded or failed: `match c { case loading => …; case ready(c) => …; case failed(e) => … }` handles each of them, and `c.value` is what was loaded last, or `none`
 >> view.type 12:5 `c`: this is a `Load<int, never>`, and only views and texts can be shown
->>   note: `c.value` is what was loaded last, or `none` before that; `match` tells what is going on
+>>   note: it is loading, loaded or failed: `match c { case loading => …; case ready(c) => …; case failed(e) => … }` handles each of them, and `c.value` is what was loaded last, or `none`
 >> type.unknown_member 13:15 `valeu`: `c` has no member `valeu`
 >>   fix (likely): use `value`: 13:15 `valeu` -> `value`
 >> type.mismatch 14:16 `c`: this is a `Load<int, never>`, and an `Extent` is expected
->>   note: `c.value` is what was loaded last, or `none` before that; `match` tells what is going on
+>>   note: it is loading, loaded or failed: `match c { case loading => …; case ready(c) => …; case failed(e) => … }` handles each of them, and `c.value` is what was loaded last, or `none`
 >> warning match.unreachable 15:41 `failed(_)`: no value can match this, because a part of it has a type without values
 >>   fix (likely): remove the arm: 15:36 `case failed(_) => "f"` -> ``
 
@@ -634,3 +634,50 @@ component A {
   }
   watch timer.pace { while running { await clock.sleep(timer.pace); timer.left -= 1; timer = Timer(3, 5ms) } }
 }
+
+## using what is loaded without looking whether it is there
+component Names { property all: Load<List<string>, string>; Column { for name in all { Text(name) } } }
+component Page {
+  consume files
+  async computed names = files.list("/")
+  async computed text = files.read("a.txt")
+  Column {
+    for name in names { Text(name) }
+    "${names.count}"
+    if names.is_empty { "none" }
+    Text(text)
+    "$text ${names}"
+    "${text}"
+    if text == "a" { "b" }
+    "${names.length} ${names.map(n => n.count).count}"
+    for name in names.value ?? [] { Text(name) }
+  }
+}
+>> type.not_iterable 1:82 `all`: `for` can't go through a `Load<List<string>, string>`
+>>   note: it is loading, loaded or failed: `match all { case loading => …; case ready(all) => …; case failed(e) => … }` handles each of them
+>> type.not_iterable 7:17 `names`: `for` can't go through a `Load<List<string>, FileError>`
+>>   note: it is loading, loaded or failed: `match names { case loading => …; case ready(names) => …; case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
+>>   fix (likely): go through what is loaded, and through nothing before that: 7:17 `names` -> `names.value ?? []`
+>> type.unknown_member 8:14 `count`: a `Load<List<string>, FileError>` has no `count`, only the `List<string>` in it has one
+>>   note: it is loading, loaded or failed: `match names { case loading => …; case ready(names) => …; case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
+>>   fix (likely): use what is loaded, and something empty before that: 8:8 `names` -> `(names.value ?? [])`
+>> type.unknown_member 9:14 `is_empty`: a `Load<List<string>, FileError>` has no `is_empty`, only the `List<string>` in it has one
+>>   note: it is loading, loaded or failed: `match names { case loading => …; case ready(names) => …; case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
+>>   fix (likely): use what is loaded, and something empty before that: 9:8 `names` -> `(names.value ?? [])`
+>> type.mismatch 10:10 `text`: this is a `Load<string, FileError>`, and a `string` is expected
+>>   note: it is loading, loaded or failed: `match text { case loading => …; case ready(text) => …; case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
+>>   fix (likely): use what is loaded, and something empty before that: 10:10 `text` -> `text.value ?? ""`
+>> type.not_describable 11:7 `text`: a `Load<string, FileError>` has no text
+>>   note: it is loading, loaded or failed: `match text { case loading => …; case ready(text) => …; case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
+>>   fix (likely): show what is loaded, and nothing before that: 11:7 `text` -> `{text.value ?? ""}`
+>> type.not_describable 11:14 `names`: a `Load<List<string>, FileError>` has no text
+>>   note: it is loading, loaded or failed: `match names { case loading => …; case ready(names) => …; case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
+>> type.not_describable 12:8 `text`: a `Load<string, FileError>` has no text
+>>   note: it is loading, loaded or failed: `match text { case loading => …; case ready(text) => …; case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
+>>   fix (likely): show what is loaded, and nothing before that: 12:12 `` -> `.value ?? ""`
+>> type.operator 13:8 `text == "a"`: `==` can't compare a `Load<string, FileError>` with a `string`
+>>   note: it is loading, loaded or failed: `match text { case loading => …; case ready(text) => …; case failed(e) => … }` handles each of them, and `text.value` is what was loaded last, or `none`
+>> type.unknown_member 14:14 `length`: `Load<List<string>, FileError>` has no member `length`
+>>   note: it is loading, loaded or failed: `match names { case loading => …; case ready(names) => …; case failed(e) => … }` handles each of them, and `names.value` is what was loaded last, or `none`
+>> type.unknown_member 14:48 `count`: `Load<int, FileError>` has no member `count`
+>>   note: it is loading, loaded or failed: `match names.map(n => n.count) { case loading => …; case ready(value) => …; case failed(e) => … }` handles each of them

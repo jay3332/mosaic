@@ -136,6 +136,17 @@ impl<'a> Body<'_, 'a> {
             self.report(diagnostic);
             return;
         }
+        if let Some(loaded) = self.loaded_type(ty) {
+            diagnostic = diagnostic.note(self.how_to_read(at));
+            if self.c.underlying(loaded) == TypeTable::STR
+                && self.loaded_or_empty(loaded, at).is_some()
+            {
+                let title = "show what is loaded, and nothing before that";
+                diagnostic = self.wrap_in_string(diagnostic, at, title, ".value ?? \"\"");
+            }
+            self.report(diagnostic);
+            return;
+        }
         let has_name = matches!(self.c.kind(ty), Ty::Enum(id, _) if self.c.is_plain_enum(*id));
         if has_name {
             diagnostic = self.wrap_in_string(diagnostic, at, "use the name of the case", ".name");

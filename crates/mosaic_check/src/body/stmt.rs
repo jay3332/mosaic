@@ -815,6 +815,17 @@ impl<'a> Body<'_, 'a> {
                 "0..<",
             ),
             Ty::Optional(_) if has_items => diagnostic.note("`if let` takes care of `none` first"),
+            _ if let Some(loaded) = self.loaded_type(ty) => {
+                let diagnostic = diagnostic.note(self.how_to_read(e.span));
+                let has_items = self.item_type(loaded).is_some();
+                match self.loaded_or_empty(loaded, e.span) {
+                    Some(new) if has_items => {
+                        let title = "go through what is loaded, and through nothing before that";
+                        diagnostic.fix(FixStatus::Likely, title, e.span, new)
+                    }
+                    _ => diagnostic,
+                }
+            }
             _ => diagnostic.note("lists, sets, maps, texts and ranges of integers have items"),
         };
         self.report(diagnostic);
