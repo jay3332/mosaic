@@ -9,7 +9,7 @@ use std::ptr::null;
 use mosaic_paint::IRect;
 
 use crate::device::{
-    Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Filter, Format, Info, Load,
+    Attribute, Buffer, BufferKind, Cull, Depth, Device, Draw, Edge, Filter, Format, Info, Load,
     MAX_TEXTURES, MAX_UNIFORMS, Mix, Pass, Pipeline, PipelineInfo, Primitive, Target, Texture,
     TextureInfo,
 };
@@ -660,16 +660,16 @@ impl Device for Gl {
                 Filter::Linear => (c::LINEAR, c::LINEAR),
                 Filter::Mipmaps => (c::LINEAR_MIPMAP_LINEAR, c::LINEAR),
             };
-            let wrap = if info.repeat {
-                c::REPEAT
-            } else {
-                c::CLAMP_TO_EDGE
-            };
+            let [across, down] = info.edges.map(|e| match e {
+                Edge::Hold => c::CLAMP_TO_EDGE,
+                Edge::Repeat => c::REPEAT,
+                Edge::Mirror => c::MIRRORED_REPEAT,
+            });
             for (what, value) in [
                 (c::TEXTURE_MIN_FILTER, small),
                 (c::TEXTURE_MAG_FILTER, large),
-                (c::TEXTURE_WRAP_S, wrap),
-                (c::TEXTURE_WRAP_T, wrap),
+                (c::TEXTURE_WRAP_S, across),
+                (c::TEXTURE_WRAP_T, down),
                 (c::TEXTURE_MAX_LEVEL, info.levels.max(1) as Int - 1),
             ] {
                 gl!(self.glTexParameteri(c::TEXTURE_2D, what, value));

@@ -196,6 +196,7 @@ pub mod c {
     pub const TEXTURE_WRAP_S: Enum = 0x2802;
     pub const TEXTURE_WRAP_T: Enum = 0x2803;
     pub const REPEAT: Int = 0x2901;
+    pub const MIRRORED_REPEAT: Int = 0x8370;
     pub const RGBA8: Enum = 0x8058;
     pub const CLAMP_TO_EDGE: Int = 0x812f;
     pub const TEXTURE_MAX_LEVEL: Enum = 0x813d;

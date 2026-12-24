@@ -5,8 +5,8 @@
 mod common;
 
 use mosaic_gpu::device::{
-    Attribute, BufferKind, Cull, Depth, Draw, Filter, Format, Layout, Mix, Pass, PipelineInfo,
-    Primitive, Shader, TextureInfo,
+    Attribute, BufferKind, Cull, Depth, Draw, Edge, Filter, Format, Layout, Mix, Pass,
+    PipelineInfo, Primitive, Shader, TextureInfo,
 };
 use mosaic_gpu::{Device, Load, Target};
 use mosaic_paint::IRect;
@@ -260,7 +260,7 @@ fn textures() {
             width: 256,
             height: 256,
             filter: Filter::Mipmaps,
-            repeat: true,
+            edges: [Edge::Repeat; 2],
             levels: 9,
             ..info(Format::Rgba8, 1)
         });
@@ -311,6 +311,48 @@ fn textures() {
         for texture in [stripes, shown, corner] {
             d.free_texture(texture);
         }
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+#[test]
+fn edges_of_textures() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let shown = d.texture(&info(Format::Rgba8, 1));
+        let colors = [0xff00_00ff_u32, 0xff00_ff00, 0xffff_0000, 0xffff_ffff];
+        let data: Vec<u8> = colors.iter().flat_map(|c| c.to_le_bytes()).collect();
+        let all = [Edge::Hold, Edge::Repeat, Edge::Mirror];
+        for edges in all.iter().flat_map(|&a| all.map(|b| [a, b])) {
+            let texture = d.texture(&TextureInfo {
+                width: 2,
+                height: 2,
+                filter: Filter::Nearest,
+                edges,
+                ..info(Format::Rgba8, 1)
+            });
+            d.write_texture(texture, 0, IRect::new(0, 0, 2, 2), &data);
+            // Four times the texture in both directions, so that each of its pixels covers 8.
+            let size = SIZE as f32;
+            cover(d, texture, Target::Texture(shown), [size, size, 4.0, 1.0]);
+            let place = |edge: Edge, i: usize| match edge {
+                Edge::Hold => i.min(1),
+                Edge::Repeat => i % 2,
+                Edge::Mirror => [0, 1, 1, 0][i % 4],
+            };
+            let pixels = d.read(Target::Texture(shown), ALL);
+            for (i, p) in pixels.into_iter().enumerate() {
+                let (x, y) = (i % SIZE as usize / 8, i / SIZE as usize / 8);
+                let is = place(edges[1], y) * 2 + place(edges[0], x);
+                assert_eq!(p, colors[is], "{edges:?} at {x}, {y}");
+            }
+            d.free_texture(texture);
+        }
+        d.free_texture(shown);
         assert_eq!(d.check(), None);
     })
     .unwrap();
