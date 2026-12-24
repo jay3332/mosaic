@@ -257,15 +257,20 @@ impl<'a> Body<'_, 'a> {
                     None => diagnostic,
                 }
             }
+            // A whole number is rarely a share itself.
+            (Ty::Int(_), Ty::Dim(Dim::Ratio)) if !text.starts_with(|c: char| c.is_ascii_digit()) => {
+                diagnostic.note(format!(
+                    "if it counts percent, write `{object} * 1%`, and a share is `float(part) / float(all) * 1x`"
+                ))
+            }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Dim(dim)) => {
-                let is_whole = matches!(self.c.kind(base), Ty::Int(_));
-                self.number_to_dimension(diagnostic, dim, target, is_whole, &text, &object, span)
+                self.number_to_dimension(diagnostic, dim, target, &text, &object, span)
             }
             (Ty::Int(_) | Ty::Float | Ty::Float32, Ty::Enum(..) | Ty::Struct(..))
                 if self.fits(TypeTable::PX, target) =>
             {
                 let px = TypeTable::PX;
-                self.number_to_dimension(diagnostic, Dim::Px, px, false, &text, &object, span)
+                self.number_to_dimension(diagnostic, Dim::Px, px, &text, &object, span)
             }
             (Ty::Str, _) if let Some(bare) = self.without_quotes(&text, target) => replace(
                 diagnostic,
@@ -398,7 +403,6 @@ impl<'a> Body<'_, 'a> {
         diagnostic: Diagnostic,
         dim: Dim,
         target: TyId,
-        is_whole: bool,
         text: &str,
         object: &str,
         span: Span,
@@ -431,10 +435,6 @@ impl<'a> Body<'_, 'a> {
                     format!("{name}({text})"),
                 )
             }
-            // A whole number is rarely a share itself.
-            Dim::Ratio if is_whole => diagnostic.note(format!(
-                "if it counts percent, write `{object} * 1%`, and a share is `float(part) / float(all) * 1x`"
-            )),
             _ => diagnostic.note(format!(
                 "a unit says what the number means: `{object} * 1{unit}`"
             )),
