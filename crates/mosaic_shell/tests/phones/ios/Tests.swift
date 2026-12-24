@@ -17,9 +17,10 @@ final class Tests: XCTestCase {
     }
 
     override func tearDown() {
-        if let run = testRun, run.totalFailureCount > 0 {
+        if let run = testRun, run.totalFailureCount > 0 || Date().timeIntervalSince(run.startDate ?? Date()) > 120 {
             picture("failed")
-            print("the probe has said:\n" + lines().suffix(30).joined(separator: "\n"))
+            let known = lines().filter { !$0.hasPrefix("frame ") && !$0.hasPrefix("wake ") }
+            print("the probe has said:\n" + (known.suffix(30) + lines().suffix(3)).joined(separator: "\n"))
         }
         app.terminate()
     }
@@ -322,7 +323,10 @@ final class Tests: XCTestCase {
         XCTAssertNil(find(["frame 1 "], 0), "it draws although nobody sees it")
         app.activate()
         waitFor("notice Resumed")
+        // In any order.
+        let resumed = read
         waitFor("frame 1 ")
+        read = resumed
         waitFor("Focus(true)")
         picture("back")
     }
