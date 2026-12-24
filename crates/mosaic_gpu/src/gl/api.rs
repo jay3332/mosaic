@@ -81,7 +81,7 @@ functions! {
     glBindRenderbuffer(target: Enum, renderbuffer: Name);
     glBindTexture(target: Enum, texture: Name);
     glBindVertexArray(array: Name);
-    glBlendFunc(source: Enum, destination: Enum);
+    glBlendFuncSeparate(source: Enum, destination: Enum, source_alpha: Enum, destination_alpha: Enum);
     glBlitFramebuffer(sx0: Int, sy0: Int, sx1: Int, sy1: Int, dx0: Int, dy0: Int, dx1: Int, dy1: Int, mask: u32, filter: Enum);
     glBufferData(target: Enum, size: isize, data: *const c_void, usage: Enum);
     glBufferSubData(target: Enum, offset: isize, size: isize, data: *const c_void);
@@ -158,7 +158,9 @@ pub mod c {
     pub const TRIANGLE_STRIP: Enum = 0x0005;
     pub const DEPTH_BUFFER_BIT: Enum = 0x0100;
     pub const COLOR_BUFFER_BIT: Enum = 0x4000;
+    pub const ZERO: Enum = 0;
     pub const ONE: Enum = 1;
+    pub const SRC_COLOR: Enum = 0x0300;
     pub const ONE_MINUS_SRC_COLOR: Enum = 0x0301;
     pub const ONE_MINUS_SRC_ALPHA: Enum = 0x0303;
     pub const FRONT: Enum = 0x0404;

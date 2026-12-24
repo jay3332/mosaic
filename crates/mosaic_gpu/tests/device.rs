@@ -99,12 +99,22 @@ fn info(format: Format, samples: u32) -> TextureInfo {
 
 /// Paints a texture all over a target, with some factors.
 fn cover(d: &mut dyn Device, from: mosaic_gpu::device::Texture, to: Target, u: [f32; 4]) {
+    cover_with(d, from, to, u, Mix::Replace);
+}
+
+fn cover_with(
+    d: &mut dyn Device,
+    from: mosaic_gpu::device::Texture,
+    to: Target,
+    u: [f32; 4],
+    mix: Mix,
+) {
     let pipeline = d
         .pipeline(&PipelineInfo {
             shader: FULL,
             layouts: &[],
             primitive: Primitive::Strip,
-            mix: Mix::Replace,
+            mix,
             depth: Depth::Ignore,
             cull: Cull::None,
             format: Format::Rgba8,
@@ -115,7 +125,7 @@ fn cover(d: &mut dyn Device, from: mosaic_gpu::device::Texture, to: Target, u: [
         target: to,
         depth: None,
         resolve: None,
-        load: Load::Discard,
+        load: Load::Keep,
         area: ALL,
     });
     d.draw(&Draw {
@@ -311,6 +321,51 @@ fn textures() {
         for texture in [stripes, shown, corner] {
             d.free_texture(texture);
         }
+        assert_eq!(d.check(), None);
+    })
+    .unwrap();
+}
+
+#[test]
+fn ways_to_mix() {
+    let Some(gpu) = common::gpu() else {
+        return;
+    };
+    gpu.with_renderer(|r| {
+        let d = r.device();
+        let shown = d.texture(&info(Format::Rgba8, 1));
+        let texture = d.texture(&info(Format::Rgba8, 1));
+        // The new color, the old one, and what comes out: red, green, blue and opacity.
+        let (new, old) = ([51_u8, 102, 0, 102], [102_u8, 204, 153, 204]);
+        for (mix, right) in [
+            (Mix::Replace, new),
+            (Mix::Over, [112, 224, 92, 224]),
+            (Mix::Plus, [153, 255, 153, 255]),
+            (Mix::Screen, [133, 224, 153, 224]),
+            (Mix::Times, [20, 82, 0, 224]),
+        ] {
+            for (to, color) in [(shown, old), (texture, new)] {
+                let all: Vec<u8> = (0..SIZE * SIZE).flat_map(|_| color).collect();
+                d.write_texture(to, 0, ALL, &all);
+            }
+            cover_with(
+                d,
+                texture,
+                Target::Texture(shown),
+                [SIZE as f32, SIZE as f32, 1.0, 1.0],
+                mix,
+            );
+            for p in d.read(Target::Texture(shown), ALL) {
+                let near = p
+                    .to_le_bytes()
+                    .iter()
+                    .zip(right)
+                    .all(|(a, b)| a.abs_diff(b) <= 1);
+                assert!(near, "{mix:?}: {:?} instead of {right:?}", p.to_le_bytes());
+            }
+        }
+        d.free_texture(shown);
+        d.free_texture(texture);
         assert_eq!(d.check(), None);
     })
     .unwrap();

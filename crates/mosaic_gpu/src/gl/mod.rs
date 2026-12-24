@@ -456,19 +456,21 @@ uniform vec4 target;uniform vec4 u[16];uniform sampler2D t0,t1,t2,t3,t4;
         if before == Some(mix) {
             return;
         }
-        let to = match mix {
+        // What the new color, the old one and the old opacity are multiplied with.
+        let (new, old, old_alpha) = match mix {
             Mix::Replace => {
                 gl!(self.glDisable(c::BLEND));
                 return;
             }
-            Mix::Over => c::ONE_MINUS_SRC_ALPHA,
-            Mix::Plus => c::ONE,
-            Mix::Screen => c::ONE_MINUS_SRC_COLOR,
+            Mix::Over => (c::ONE, c::ONE_MINUS_SRC_ALPHA, c::ONE_MINUS_SRC_ALPHA),
+            Mix::Plus => (c::ONE, c::ONE, c::ONE),
+            Mix::Screen => (c::ONE, c::ONE_MINUS_SRC_COLOR, c::ONE_MINUS_SRC_COLOR),
+            Mix::Times => (c::ZERO, c::SRC_COLOR, c::ONE_MINUS_SRC_ALPHA),
         };
         if matches!(before, None | Some(Mix::Replace)) {
             gl!(self.glEnable(c::BLEND));
         }
-        gl!(self.glBlendFunc(c::ONE, to));
+        gl!(self.glBlendFuncSeparate(new, old, c::ONE, old_alpha));
     }
 
     fn set_depth(&mut self, depth: Depth) {

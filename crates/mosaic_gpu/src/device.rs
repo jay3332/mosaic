@@ -165,6 +165,8 @@ pub enum Mix {
     Plus,
     /// The inverse of the product of their inverses.
     Screen,
+    /// Both are multiplied, as if light went through the new ones. Only their opacity goes in front of the old one.
+    Times,
 }
 
 /// Which vertices belong together.
