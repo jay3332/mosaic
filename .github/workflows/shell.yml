@@ -14,8 +14,10 @@ permissions:
   contents: read
 
 env:
-  CARGO_TERM_COLOR: always
+  CARGO_TERM_COLOR: never
   CARGO_INCREMENTAL: 0
+  # Tests keep pictures here for people to look at.
+  MOSAIC_SCREEN: ${{ github.workspace }}/screen
 
 jobs:
   desktop:
@@ -25,7 +27,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 40
+    timeout-minutes: 25
     defaults:
       run:
         shell: bash
@@ -38,17 +40,18 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils \
             sway swaybg grim labwc weston wl-clipboard dbus libglib2.0-bin at-spi2-core python3-gi gir1.2-atspi-2.0 gir1.2-gtk-3.0 ibus ibus-m17n
-      - run: cargo test -p mosaic_shell --no-fail-fast
+      - run: mkdir -p screen
+      - if: matrix.os == 'macos-latest'
+        run: sw_vers; system_profiler SPHardwareDataType SPDisplaysDataType | grep -v UUID; pmset -g assertions || true
+      - run: cargo test -p mosaic_shell --no-fail-fast -- --show-output
       # The tests check pictures by machine. This is for people to look at.
       - if: always() && matrix.os == 'macos-latest'
         run: |
-          mkdir screen
           PROBE_SECONDS=3 PROBE_ANIMATE=1 PROBE_LOG_FRAMES=1 PROBE_SAVE=screen/drawn.png cargo run -p mosaic_shell --example probe > screen/probe.log &
           sleep 2; screencapture -x screen/screen.png || true; wait
       - if: always() && matrix.os == 'windows-latest'
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force screen | Out-Null
           $env:PROBE_SECONDS = 4; $env:PROBE_ANIMATE = 1; $env:PROBE_LOG_FRAMES = 1; $env:PROBE_SAVE = "screen/drawn.png"
           $probe = Start-Process cargo -ArgumentList "run -p mosaic_shell --example probe" -RedirectStandardOutput screen/probe.log -PassThru -NoNewWindow
           Start-Sleep 2
@@ -58,21 +61,32 @@ jobs:
           [System.Drawing.Graphics]::FromImage($picture).CopyFromScreen($area.Location, [System.Drawing.Point]::Empty, $area.Size)
           $picture.Save("$pwd/screen/screen.png")
           $probe.WaitForExit()
-      - if: always() && runner.os != 'Linux'
+      - &show
+        name: The pictures, small, for those who only see this log
+        if: always()
+        shell: bash
+        run: |
+          $(command -v python3 || command -v python) -m venv "$RUNNER_TEMP/python"
+          python=$(ls "$RUNNER_TEMP"/python/bin/python "$RUNNER_TEMP"/python/Scripts/python.exe 2> /dev/null | head -1)
+          "$python" -m pip -q install pillow
+          "$python" crates/mosaic_shell/tools/show.py screen
+      - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: screen-${{ matrix.os }}
           path: screen
           if-no-files-found: ignore
+          retention-days: 3
 
   ios:
     name: iOS simulator
     runs-on: macos-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
       - run: crates/mosaic_shell/tests/phones/ios.sh screen
+      - *show
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -80,6 +94,7 @@ jobs:
           path: |
             screen/*.png
             screen/*.log
+          retention-days: 3
 
   android:
     name: Android ${{ matrix.api }} emulator
@@ -88,7 +103,7 @@ jobs:
       matrix:
         api: [24, 35]
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - uses: Swatinem/rust-cache@v2
@@ -96,17 +111,9 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
-      - name: Start an emulator
-        run: |
-          export PATH=$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/platform-tools:$PATH
-          image="system-images;android-${{ matrix.api }};${{ matrix.api == 24 && 'default' || 'google_apis' }};x86_64"
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager emulator "$image" > /dev/null
-          echo no | avdmanager create avd --name phone --package "$image" --device pixel_5 --force
-          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -memory 2048 > emulator.log 2>&1 &
-          timeout 600 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
-          adb shell input keyevent 82
+      - run: crates/mosaic_shell/tests/phones/emulator.sh ${{ matrix.api }} emulator.log
       - run: crates/mosaic_shell/tests/phones/android.sh screen x86_64
+      - *show
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -115,3 +122,4 @@ jobs:
             screen/*.png
             screen/*.log
             emulator.log
+          retention-days: 3

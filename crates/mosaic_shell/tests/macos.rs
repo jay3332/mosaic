@@ -55,6 +55,69 @@ fn pictures_are_the_right_way_up_and_waiting_costs_nothing() {
     probe.finish();
 }
 
+/// What a waiting window costs, second by second, and what it does meanwhile.
+#[test]
+fn an_idle_window_in_detail() {
+    let _alone = alone();
+    for round in 0..2 {
+        let probe = probe(&[("PROBE_SECONDS", "30")]);
+        let id = probe.child.id();
+        let mut last = work(id);
+        for second in 0..12 {
+            std::thread::sleep(Duration::from_secs(1));
+            let now = work(id);
+            eprintln!(
+                "second {second}: {:.2} ms, {} wake-ups, {:.1} MB",
+                now.0 - last.0,
+                now.1 - last.1,
+                now.2
+            );
+            last = now;
+        }
+        if round == 0 {
+            let id = id.to_string();
+            eprintln!("{}", output(Command::new("sample").args([&id, "5", "1"])));
+            eprintln!("{}", output(Command::new("vmmap").args(["-summary", &id])));
+        }
+    }
+}
+
+/// Milliseconds of work so far, how often it woke the processor, and its memory in megabytes.
+fn work(process: u32) -> (f64, u64, f64) {
+    // `rusage_info_v0`
+    #[repr(C)]
+    #[derive(Default)]
+    struct Usage {
+        uuid: [u8; 16],
+        user: u64,
+        system: u64,
+        package_wakes: u64,
+        wakes: u64,
+        page_ins: u64,
+        wired: u64,
+        resident: u64,
+        footprint: u64,
+        start: u64,
+        exit: u64,
+    }
+    unsafe extern "C" {
+        fn proc_pid_rusage(process: i32, flavor: i32, usage: *mut Usage) -> i32;
+        fn mach_timebase_info(info: *mut [u32; 2]) -> i32;
+    }
+    let (mut usage, mut base) = (Usage::default(), [1, 1]);
+    // SAFETY: the structure is the one for this flavor, and there is room for both answers.
+    unsafe {
+        assert_eq!(proc_pid_rusage(process as i32, 0, &raw mut usage), 0);
+        mach_timebase_info(&raw mut base);
+    }
+    let ticks = (usage.user + usage.system) as f64;
+    (
+        ticks * f64::from(base[0]) / f64::from(base[1]) / 1e6,
+        usage.wakes + usage.package_wakes,
+        usage.footprint as f64 / 1e6,
+    )
+}
+
 #[test]
 fn animation_follows_the_display() {
     let _alone = alone();
