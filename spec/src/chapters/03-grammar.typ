@@ -1,0 +1,591 @@
+#import "../lib/spec.typ": *
+
+= Grammar <grammar>
+
+This chapter says which sequences of tokens are programs, and how they are read.
+It uses the tokens of #sec("lexical"), and it is exact: a file belongs to the language only if it matches the production #nt("Module") as #sec("grammar-notation") describes.
+Every error in this chapter is given before anything else about the program is checked.
+
+== Reading the productions <grammar-notation>
+
+A #term[production] has a name, `=`, and what the name stands for.
+#nt("name") and the other names in lower-case letters are tokens from #sec("lexical"). A word or sign in quotes is the token with this text.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Written][Matches],
+  [`A B`], [`A`, then `B` from where `A` ended],
+  [`A | B`], [`A` if it matches here, otherwise `B`. The first alternative that matches is taken, and later ones are not tried],
+  [`A?`], [`A` if it matches here, otherwise nothing],
+  [`A*`, `A+`], [`A` as many times as it matches; for `A+`, at least once],
+  [`&A`, `!A`], [nothing, but only where `A` matches, or doesn't],
+  [`( … )`], [a group],
+  [`<mark>`], [nothing, but only under a condition on the surroundings, from the table below],
+)
+
+These rules make the grammar a parsing expression grammar.
+At each place a production matches in one way or not at all, so no program has two readings.
+Repetition and `?` take as much as they can, and never give any of it back.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Mark][Condition],
+  [`<same-line>`], [There is no line break between the previous token and the next one.],
+  [`<joined>`], [As `<same-line>`; or the innermost open bracket is `(`, `[` or `${`.],
+  [`<line-end>`], [There is a line break before the next token, or the file ends.],
+  [`<touching>`], [Nothing at all stands between the previous token and the next one.],
+  [`<after-name>`], [The previous token is a word, and the next one touches it.],
+  [`<after-closing>`], [The previous token is `)`, `}` or the end of a string literal.],
+  [`<value-follows>`], [The next token starts a value; see #sec("grammar-prefix").],
+  [`<head>`], [Always true. Everything after it in the same group is a #t[head]. #Sec("grammar-braces") has more.],
+  [`<children>`], [This place is not in a #t[head].],
+)
+
+#choice[A parser may work in any way that accepts the same files and gives the same readings. It may accept more only to give a better message; the file is an error all the same.]
+
+== Line breaks <grammar-lines>
+
+A line break has no meaning of its own.
+It matters only where a production has one of the marks `<same-line>`, `<joined>` and `<line-end>`.
+Three rules follow from the marks.
+
+- A statement goes on over a line break if the next token can continue it. `.`, `?.`, `??`, `else` and every operator between two values do, except `-`.
+- `-` at the start of a line begins a new statement, unless an open `(`, `[` or `${` surrounds it. No statement can begin there.
+- `(` and `[` after a value, `{` after a component, the postfix `?`, an assignment sign, and the value of `return` must be on the same line as what comes before them.
+
+```grammar
+End         = ";" | <line-end> | &"}"
+            | <after-closing> &(hard-keyword | upper-name | string | string-start
+                | Provide | Expect | Go)
+```
+
+#nt("End") is what must follow a statement: `;`, a line break, or the end of the block.
+A statement that ends with `)`, `}` or a string may also be followed by another one on the same line, if that begins with a keyword, an upper-case name or a string.
+The keyword can be a hard one, or the word that starts a `provide`, `expect` or `go` statement.
+
+#example[Two statements, three views, and one statement.
+```mosaic
+func f() {
+  let a = b
+  -c
+}
+
+component Star {
+  Row { Icon(.star) Text("Starred") "again" }
+}
+
+func g(items: List<int>) -> int {
+  return items
+    .filter(i => i > 0)
+    .count
+    + 1
+}
+```
+In `f`, the second line is a statement of its own, which computes `-c` and has no effect.]
+
+#error-rule("syntax.same_line")[A statement is followed by something on the same line that #nt("End") doesn't allow.]
+
+```mosaic-error
+func f() { a = 1 b = 2 }
+```
+
+Declarations need nothing between them, because each begins with a word that can't continue the one before it.
+
+== Braces and heads <grammar-braces>
+
+`{` starts either a block that belongs to `if`, `for` and the like, or the children of a component.
+Two rules tell them apart without knowing what any name means.
+
++ Children follow only a component, that is, a path whose last name starts with an upper-case letter, with or without type arguments and arguments. The `{` is on the same line.
++ In a #term[head], `{` never starts children. A head is what stands between `if`, `while`, `match`, `watch`, `when`, the `in` of `for` and of a quantifier, or the `=` of `provide`, and the `{` that opens the body. The guard of a match arm is one too.
+
+Inside `( )`, `[ ]`, `{ }` or `${ }`, a place is no longer in the surrounding head.
+
+#example[Here `Panel` has children in the first line and not in the second.
+```mosaic
+component Example {
+  Column { Panel { "a" } }
+  if kind == Panel { "a" }
+  if (Panel { "a" }).visible { "b" }
+}
+```
+]
+
+#error-rule("syntax.children")[A `{` follows a call or a path whose last name starts with a lower-case letter, where a statement could end.]
+#error-rule("syntax.brace_line")[A line starts with `{` after a component without children.]
+
+```mosaic-error
+component Example { row { "a" } }
+```
+
+There are no blocks on their own: a statement can't start with `{`.
+
+#error-rule("syntax.bare_block")[A statement starts with `{`.]
+
+== Modules and items <grammar-modules>
+
+```grammar
+Module      = (";" | Item)*
+Item        = Import | Test | Explore | App | "export"? Exported
+Exported    = Const | Func | IntrinsicType | TypeAlias | Struct | Enum | Trait
+            | Extend | Component | Service | Context | Template | Theme | Layout
+            | Draw | Gesture | Platform | Extern | Kernel
+
+Import      = "import" <same-line> Path
+                ("." "{" ImportName ("," ImportName)* ","? "}")?
+ImportName  = name ("as" name)?
+Path        = name ("." <same-line> name)*
+
+Const       = "const" <same-line> name TypeNote? "=" Expr
+Context     = "context" <same-line> name TypeNote "=" Expr
+TypeNote    = ":" <joined> Type
+Default     = "=" Expr
+```
+
+A module is a list of items.
+Statements and views can't stand at the top level.
+
+#error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block.]
+#error-rule("syntax.missing_value")[A constant, state, context or token has no `=` with a value.]
+#error-rule("syntax.missing_type")[A property, a parameter of a function, a context, or a computed value of a type has no written type.]
+
+== Functions <grammar-functions>
+
+```grammar
+Func        = Modifier* "func" <same-line> word Generics? <same-line> Params
+                Result? Needs? Body?
+Modifier    = ("async" | "static" | "mutating" | "pure" | "intrinsic")
+                <same-line> &word
+Generics    = <same-line> "<" Generic ("," Generic)* ">"
+Generic     = name (":" <joined> Type ("+" Type)*)?
+Params      = "(" (Param ("," Param)* ","?)? ")"
+Param       = name TypeNote Default?
+Result      = "->" <joined> Type
+Needs       = "needs" "{" (name ("," name)* ","?)? "}"
+Body        = "=" Expr | Block
+```
+
+After `func` every word is a name, also a hard keyword.
+Such a function can only be called after a `.`, as in `key.is(.enter)`.
+
+#open("The design calls hard keywords \"never identifiers\", but its own library declares `func is(key: NamedKey)` and calls `k.is(.enter)`. Here any word is a name directly after `func`, `.` and `?.`, because nothing else can stand there.")
+
+Modifiers may have any order. #Sec("statements-functions") says which of them go together, and which functions must have a body.
+
+#error-rule("syntax.modifier")[A modifier is written twice.]
+#error-rule("syntax.missing_body")[A function has no body, although it isn't `intrinsic` and isn't declared in a trait, a service or an extern block.]
+#error-rule("syntax.local_function")[A `func` is declared in a block. A lambda bound with `let` does the same.]
+
+== Types that a program declares <grammar-types-declared>
+
+```grammar
+Struct      = "struct" <same-line> name Generics? "{"
+                (";" | Field ","? | TypeMember)* "}"
+Field       = name TypeNote Default?
+Enum        = "enum" <same-line> name Generics? "{" (";" | Case | TypeMember)* "}"
+Case        = "case" <same-line> name
+                (<same-line> "(" (Payload ("," Payload)* ","?)? ")")?
+Payload     = (name ":")? Type
+TypeMember  = Const | TypeComputed | Func
+TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote
+            | "computed" <same-line> name TypeNote "=" Expr
+Trait       = "trait" <same-line> name Generics? "{" (";" | Func)* "}"
+Extend      = "extend" Generics? <same-line> Type (":" <joined> Type)? "{"
+                (";" | TypeMember)* "}"
+TypeAlias   = "type" <same-line> name Generics? "=" Type ("where" Expr)?
+IntrinsicType = "intrinsic" <same-line> "type" <same-line> name Generics?
+```
+
+Fields, cases and members need nothing between them. A `,` can follow a field, but not a case or another member.
+
+#open("The design shows fields only on lines of their own. The example `invite_row.mos` has `struct Person { name: string, photo: image? = none }`, so a comma may follow a field.")
+
+#error-rule("syntax.separator")[A comma separates cases, members or match arms.]
+
+`intrinsic` marks what each target implements. Only the standard library may use it.
+
+#error-rule("syntax.reserved")[`intrinsic` is used outside the standard library, or a hard keyword is used where a name is needed.]
+
+== Written types <grammar-types>
+
+```grammar
+Type        = (FuncType | TupleType | NamedType) (<same-line> ("?" | "??"))*
+FuncType    = "async"? "(" (Type ("," Type)* ","?)? ")" "->" <joined> Type
+TupleType   = "(" Type (("," Type)+ ","?)? ")"
+NamedType   = Path TypeArgs?
+TypeArgs    = <same-line> "<" Type ("," Type)* ">"
+```
+
+`(T)` is the type `T`; parentheses only group. `()` is not a type.
+A function type takes everything to its right, so `(int) -> int?` returns an optional, and `((int) -> int)?` is an optional function.
+`T??` is an optional of an optional, though it is written with the token `??`.
+
+#error-rule("syntax.type")[A type is needed, and what is there isn't one: `[int]`, `int | none`, `()`, or a function type with named parameters.]
+
+== Components and services <grammar-components>
+
+```grammar
+Component   = ("intrinsic" <same-line>)? "component" <same-line> name
+                Generics? "{" Members "}"
+Members     = (";" | Member (End | &Member) | !Member Stmt End)*
+Member      = Property | Event | State | Computed | Consume | Watch | Mount
+            | Semantics | Spec | Func
+Property    = "property" <same-line> name TypeNote Default?
+Event       = "event" <same-line> name "?"? <same-line> Params
+State       = "state" <same-line> name TypeNote? "=" Expr
+Computed    = ("async" <same-line>)? "computed" <same-line> name TypeNote? "=" Expr
+Consume     = "consume" <same-line> name ("," name)*
+Watch       = "watch" <value-follows> <head> Expr Needs? Block
+Mount       = "mount" Needs? Block
+Semantics   = "semantics" <same-line> Args
+
+Service     = "service" <same-line> name ("for" Path)? "{"
+                (";" | ServiceMember)* "}"
+ServiceMember = Property | State | Computed | Consume | Watch | Func
+
+Spec        = "spec" "{" (";" | Given | Assert | Budget)* "}"
+Given       = "given" Expr
+Assert      = "assert" Expr
+Budget      = "budget" Expr ("on" Expr)?
+```
+
+Members and views can be mixed in any order.
+What isn't a #nt("Member") is a statement, which #sec("views-blocks") limits to those that make views.
+
+#open("The design lists `state`, `computed`, `consume` and functions for services. The example `todo.mos` also has a `watch`, and `StripePayments` has a natural need for properties such as a key. Both are allowed here. `mount`, `event` and `semantics` aren't, because a service has no place on the screen.")
+
+#error-rule("syntax.event")[An event is declared without parentheses.]
+
+== Style <grammar-style>
+
+```grammar
+Template    = "template" <same-line> name (<same-line> Params)?
+                "for" Type StyleBlock
+StyleBlock  = "{" (";" | Set | Use | When)* "}"
+Set         = "set" <same-line> name "=" (Raw | Expr)
+Use         = "use" <same-line> Path (<same-line> Args)?
+When        = "when" <head> Expr StyleBlock
+
+Theme       = "theme" <same-line> name (":" Path)? "{"
+                (";" | Func | ThemeUse | TokenGroup)* "}"
+TokenGroup  = name <same-line> "{" (";" | Token)* "}"
+Token       = name TypeNote? "=" Expr
+ThemeUse    = Use "for" Type
+```
+
+Tokens may share a line: `space { sm = 8px  md = 16px }`.
+
+#open("`use StudioButton for Button` in a theme is in the syntax tree, but the design doesn't mention it. It is part of the grammar here. Tokens outside a group, and groups in groups, are not: the design only speaks of groups of tokens.")
+
+== Layouts, drawings, gestures and platform views <grammar-custom>
+
+```grammar
+Layout      = "layout" <same-line> name (<same-line> Params)? "{"
+                (";" | Func | Spec)* "}"
+Draw        = "draw" <same-line> name (<same-line> Params)? "{"
+                (";" | Func | Spec)* "}"
+
+Gesture     = "gesture" <same-line> name (<same-line> Params)? "{"
+                (";" | Event | State | Computed | Func | Phase)* "}"
+Phase       = "when" <same-line> name "{" (";" | Handler)* "}"
+
+Platform    = "platform" <same-line> name "{"
+                (";" | Property | Event | PlatformImpl)* "}"
+PlatformImpl = "impl" <same-line> name string
+```
+
+== Foreign code and kernels <grammar-foreign>
+
+```grammar
+Extern      = "extern" <same-line> name string ExternOption* "{"
+                (";" | ExternType | ExternConst | ExternFunc | Struct)* "}"
+ExternOption = name (string | number | "true" | "false")
+ExternType  = "type" <same-line> name ("=" string)? (<same-line> "close" ":" name)?
+ExternConst = "const" <same-line> name TypeNote
+ExternFunc  = Modifier* "func" <same-line> word <same-line> ExternParams Result?
+                Needs? ("=" string)?
+ExternParams = "(" (ExternParam ("," ExternParam)* ","?)? ")"
+ExternParam = ("out" &name)? Param
+
+Kernel      = "kernel" <same-line> name <same-line> Params Result "{"
+                (";" | Reference | Impl | Verify | Keep)* "}"
+Reference   = "reference" Body
+Impl        = "impl" <same-line> name Body
+Verify      = "verify" Expr
+Keep        = "keep" "if" Expr
+```
+
+A kernel has exactly one `reference`, and at most one `verify`, one `keep` and one `impl` of each name.
+
+#open("The design writes `close:` for the function that frees a handle, and the syntax tree `close f`. Here it is `close: f`, as in `type Database = \"sqlite3*\" close: sqlite3_close`. An `impl` may have a body with `=`, as in the example `kernels.mos`, because every other body may.")
+
+#error-rule("syntax.duplicate")[A part that a declaration has at most once is given twice.]
+#error-rule("syntax.extern")[A foreign function has a body other than its foreign name in quotes, or a foreign constant has a value.]
+
+== Tests, exploration and apps <grammar-tests>
+
+```grammar
+Test        = "test" <same-line> string Block
+Explore     = "explore" <same-line> Path "{" (";" | Vary | Judge)* "}"
+Vary        = ("vary" | "across") Range "in" Expr
+Judge       = "judge" Expr
+
+App         = "app" <same-line> name "{"
+                (";" | Setting | Targets | Route | AppProvide | Window)* "}"
+Setting     = name "=" Expr
+Targets     = "targets" "{" (name ("," name)* ","?)? "}"
+Route       = "route" string "=>" Expr
+AppProvide  = "provide" <same-line> Path "=" Expr
+Window      = "window" <same-line> name (<same-line> Args)? Block
+```
+
+== Statements <grammar-statements>
+
+```grammar
+Block       = "{" (";" | Stmt End)* "}"
+Stmt        = If | Match | Provide | SimpleStmt
+SimpleStmt  = Let | Return | "break" | "continue" | While | For | Defer | Expect
+            | Go | Assignment | Expr
+Arrow       = "=>" (Block | SimpleStmt)
+
+Let         = ("let" | "var") <same-line> Pattern TypeNote? "=" Expr ("else" Block)?
+Return      = "return" (<same-line> Expr)?
+While       = "while" <head> Conditions Block
+For         = "for" Pattern "in" <head> Expr ("key" Expr)? Block
+Provide     = "provide" <same-line> Path "=" <head> Expr Block
+Defer       = "defer" (Block | SimpleStmt)
+Expect      = "expect" <same-line> (&"(" | <value-follows>) Expr
+Go          = "go" <same-line> name
+Assignment  = Postfix <same-line> AssignSign Expr
+AssignSign  = "=" | "+=" | "-=" | "*=" | "/=" | "%="
+```
+
+`if` and `match` at the start of a statement are the whole statement: an operator or a `.` after the last `}` doesn't continue them.
+After `=>`, `=` and anywhere else they are operands like any other.
+
+#example[In a function that returns a `Result`, `.ok` stands alone after the `if`, but `f(x)` and `.ok` on two lines are one expression.
+```mosaic
+func check(x: int) -> Result<void, string> {
+  if x < 0 { return .error("negative") }
+  .ok
+}
+```
+]
+
+#note[For the same reason, a statement that begins with `.` after anything but `if`, `match`, `for`, `while` or `provide` must be written differently, for example with `return`, or with the name of the type in front.]
+
+#open("The design says that a `.` on a new line always continues the line before it. After the `}` of a statement `if` or `match` that would turn the value `.ok` of a block into a member of the `if`. Here these statements end at their last `}`.")
+
+An #nt("Arrow") has a block or one statement. `=> { … }` and `{ … }` mean the same where both are possible, after a handler or a match arm; the formatter writes the second.
+A block after `=>` is never a children block or a map.
+
+#error-rule("syntax.assignment")[An assignment is used where a value is needed, as in `if a = b { … }` or `x = y = z`.]
+#error-rule("syntax.binding")[A `let` or `var` has no value.]
+
+== Expressions <grammar-expressions>
+
+```grammar
+Expr        = Lambda | Quantifier | Coalesce
+Lambda      = "async"? LambdaParams Arrow
+LambdaParams = name | "_" | "(" (LambdaParam ("," LambdaParam)* ","?)? ")"
+LambdaParam = (name | "_") TypeNote?
+Quantifier  = ("forall" | "exists") <same-line> name ("," name)* "in" <head> Expr
+                ("where" Expr)? "{" Expr "}"
+
+Coalesce    = Or ("??" Or)*
+Or          = And ("||" And)*
+And         = Comparison ("&&" Comparison)*
+Comparison  = Range (CompareSign Range | "in" Range | "is" Pattern)?
+CompareSign = "==" | "!=" | "<=" | "<" | ">" <touching> "=" | ">"
+Range       = Bits ((".." | "..<") Bits)?
+Bits        = Shift (("|" | "^" | "&") Shift)*
+Shift       = Sum (("<<" | ">" <touching> ">") Sum)*
+Sum         = Product (("+" | <joined> "-") Product)*
+Product     = Unary (("*" | "/" | "%") Unary)*
+Unary       = ("-" | "!") Unary | Await | Postfix
+Await       = ("await" | "spawn") (Await | Operand (!LastTries Suffix)*) LastTries?
+LastTries   = (<same-line> "?")+ !Suffix
+```
+
+From loosest to tightest:
+
+#table(
+  columns: (auto, auto, 1fr),
+  table.header[Production][Operators][Several in a row],
+  nt("Expr"), [`x => e`, `forall`, `exists`], [take everything to their right],
+  nt("Coalesce"), [`??`], [from the left],
+  nt("Or"), [`||`], [from the left],
+  nt("And"), [`&&`], [from the left],
+  nt("Comparison"), [`== != < > <= >= in is`], [an error],
+  nt("Range"), [`..` #h(0.5em) `..<`], [an error],
+  nt("Bits"), [`|` #h(0.5em) `^` #h(0.5em) `&`], [from the left, all three alike],
+  nt("Shift"), [`<<` #h(0.5em) `>>`], [from the left],
+  nt("Sum"), [`+` #h(0.5em) `-`], [from the left],
+  nt("Product"), [`*` #h(0.5em) `/` #h(0.5em) `%`], [from the left],
+  nt("Unary"), [`-` #h(0.5em) `!` #h(0.5em) `await` #h(0.5em) `spawn`], [from the right],
+  nt("Postfix"), [`.a` #h(0.5em) `?.a` #h(0.5em) `f(x)` #h(0.5em) `a[i]` #h(0.5em) `e?`], [from the left],
+)
+
+"From the left" means that `a - b - c` is `(a - b) - c`.
+
+#error-rule("syntax.chained")[Two comparisons or two ranges follow each other without parentheses, as in `a < b < c` or `a == b == c`.]
+
+Some readings that follow from the productions:
+
+#table(
+  columns: (1fr, 1fr, 1.2fr),
+  table.header[Written][Read as][Because],
+  [`-5.abs()`], [`-(5.abs())`], [postfix binds tighter than prefix],
+  [`!x is .done`], [`(!x) is .done`], [prefix binds tighter than `is`],
+  [`x is .a | .b && y`], [`(x is (.a | .b)) && y`], [`is` takes a whole pattern],
+  [`a ?? b || c`], [`a ?? (b || c)`], [`??` is the loosest operator],
+  [`a & b == c`], [`(a & b) == c`], [bits bind tighter than comparisons],
+  [`await f()?`], [`(await f())?`], [see below],
+)
+
+A postfix `?` at the very end of what `await` or `spawn` applies to belongs to the result, not to the call.
+A `?` that is followed by another suffix stays inside, so `await a()?[0]` waits for `(a()?)[0]`. In `await a()?.b()` there is no postfix `?`, but the token `?.`.
+
+#open("By the table of operators in the design, `await f()?` would be `await (f()?)`, which has no use, because `f()` is not a `Result` before it is awaited. The design's own examples need `(await f())?`. The production `Await` gives that reading.")
+
+=== Operands and suffixes <grammar-operands>
+
+```grammar
+Postfix     = Operand Suffix*
+Operand     = WithChildren | If | Match | Render | Literal | String | Collection
+            | Grouped | Implied | name
+Suffix      = ("." | "?.") <same-line> (word | index)
+            | CallTypes? <same-line> Args
+            | <same-line> "[" Expr "]"
+            | <same-line> "?"
+
+WithChildren = (lower-name ".")* upper-name CallTypes? (<same-line> Args)?
+                 <same-line> <children> Block
+CallTypes   = <after-name> "<" Type ("," Type)* ">"
+
+Implied     = "." <same-line> word
+Grouped     = "(" Expr (("," Expr)+ ","?)? ")"
+Collection  = "[" ":" "]" | "[" Entry ("," Entry)* ","? "]"
+            | "[" (Expr ("," Expr)* ","?)? "]"
+Entry       = Expr ":" Expr
+Literal     = number | char | color | "true" | "false" | "none"
+String      = string
+            | string-start (string-text | string-name | "${" Expr "}")* string-end
+Render      = "render" <same-line> &name Postfix With? At?
+With        = <same-line> "with" "{" (WithEntry ("," WithEntry)* ","?)? "}"
+WithEntry   = name (":" Expr)?
+At          = <same-line> "at" "(" Expr "," Expr ")"
+```
+
+`(e)` is `e`, and `(a, b)` is a tuple. There is no tuple with one part and none without parts.
+`self` is an ordinary #nt("name") in the grammar; #sec("declarations-lookup") gives it its meaning.
+
+*Generic calls.* `f<A, B>(x)` has type arguments only if `<` touches the name before it, everything up to `>` is a list of types, and `(` follows on the same line, or for a component also `{`.
+Otherwise `<` compares.
+
+#example[The first line passes two comparisons. The second is a call of `b` with type arguments, which is most likely a mistake.
+```mosaic
+f(b < c, d > (e))
+f(b<c, d>(e))
+```
+]
+
+*Constructors.* Structs, enum cases and components are made with the same syntax as a function call. Which one it is follows from what the name means.
+
+#error-rule("syntax.type_args")[Type arguments are followed by something other than `(` or `{`, as in `List<int>.empty`.]
+#error-rule("syntax.lambda")[A lambda follows an operator without parentheses, as in `a ?? x => b`, or its parameters aren't names.]
+#error-rule("syntax.map")[A collection in `[ ]` has both plain values and `key: value` pairs.]
+#error-rule("syntax.none")[A word that other languages use for `none` is used without being declared: `null`, `nil`, `undefined`.]
+
+=== If and match <grammar-if>
+
+```grammar
+If          = "if" <head> Conditions Block ("else" (If | Block))?
+Conditions  = Condition ("," Condition)*
+Condition   = "let" Pattern "=" Expr | Expr
+Match       = "match" <head> Expr "{" (";" | Arm)* "}"
+Arm         = "case" <same-line> Pattern (<same-line> "if" <head> Guard)?
+                (Arrow | Block)
+Guard       = Quantifier | Coalesce
+```
+
+`else` belongs to the nearest `if` before it that has none.
+Arms need nothing between them, because `case` can't continue one.
+
+A #nt("Guard") isn't a lambda. This decides `case n if done => "a"`: the guard is `done`, and `=>` begins the value of the arm.
+
+#error-rule("syntax.arm")[A match has something other than `case` arms, or an arm has neither `=>` nor a block.]
+
+=== Words that need a value after them <grammar-prefix>
+
+`raw`, `bind`, `expect`, `watch` and `when` are names wherever no value follows them.
+The mark `<value-follows>` holds when the next token is on the same line and is one of these:
+
+- a word that isn't a hard keyword, or one of `true` `false` `none` `if` `match` `async` `await` `spawn`;
+- a number, a character, a color, the start of a string, or `!`;
+- `.`, `(` or `[`, with white space between it and the word;
+- `-`, with white space before it and none after it.
+
+#example[Three names and three keywords.
+```mosaic
+Box(width: raw(2), height: raw - 1, pad: raw.size)
+Box(width: raw (2px), height: raw -1px, pad: raw .size)
+```
+]
+
+At the start of a statement, `expect(a)` is an #nt("Expect") too, with or without a space.
+
+== Arguments <grammar-arguments>
+
+```grammar
+Args        = "(" (Arg ("," Arg)* ","?)? ")"
+Arg         = (name ":")? (Bind | Raw) | name ":" Expr | Handler | Use | ArgWhen | Expr
+Bind        = "bind" <value-follows> Postfix
+Raw         = "raw" <value-follows> Expr
+Handler     = "on" <same-line> name
+                (<same-line> "(" (HandlerParam ("," HandlerParam)* ","?)? ")")?
+                (Arrow | Block)
+HandlerParam = name | "_"
+ArgWhen     = "when" <value-follows> <head> Expr StyleBlock
+```
+
+A name before `:` is always the label of an argument, also `on`, `use` and `when`.
+
+#error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`.]
+#error-rule("syntax.mode")[`raw` or `bind` stands inside a value, as in `if a { raw 1px } else { 2px }`. It goes directly after the name of the argument or the `=` of `set`: `pad: raw if a { 1px } else { 2px }`.]
+#error-rule("syntax.missing_comma")[Two arguments, parameters or elements have no comma between them.]
+
+== Patterns <grammar-patterns>
+
+```grammar
+Pattern     = Alternative ("|" Alternative)*
+Alternative = PatternValue ((".." | "..<") PatternValue)? | "_" | TuplePattern
+            | CasePattern
+PatternValue = "-"? number | string | char | color | "true" | "false" | "none"
+TuplePattern = "(" Pattern ("," Pattern)* ","? ")"
+CasePattern = ("." <same-line> word | name ("." <same-line> word)*)
+                (<same-line> "(" (Pattern ("," Pattern)* ","?)? ")")?
+```
+
+`(p)` is the pattern `p`. A single #nt("name") without parentheses is a #nt("CasePattern") too; #sec("expressions-patterns") says when it binds and when it is a case.
+A string in a pattern has no interpolation.
+The parts of a payload are matched by position and have no labels.
+
+#error-rule("syntax.pattern")[A pattern is needed, and what is there isn't one: a label in a payload, a string with interpolation, a call, or an operator.]
+
+== Other errors <grammar-errors>
+
+Where a file doesn't match the grammar and no other rule in this chapter applies, the error is one of these.
+
+#error-rule("syntax.expected")[Something specific is missing, such as a name, a `{` or a value.]
+#error-rule("syntax.unexpected")[A token has no place where it stands.]
+#error-rule("syntax.unclosed")[The file, or the bracket around it, ends before a `(`, `[` or `{` is closed.]
+
+#choice[A file with several mistakes gives at least one error. How many more are found, their messages, and which of the codes in this chapter is given where more than one fits, may differ. That the file is an error may not.]
+
+== Limits <grammar-limits>
+
+The #term[nesting depth] of a place is the number of these around it: brackets of every kind, unary operators, lambdas, quantifiers, `if`s in an `else`, and `?` in types.
+
+#limit("Nesting of expressions, blocks, types and patterns", "256")[An implementation accepts every file with a nesting depth of at most 256, and rejects any other.]
+#error-rule("syntax.too_deep")[Something is nested more than 256 levels deep.]

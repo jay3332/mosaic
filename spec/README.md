@@ -1,3 +1,29 @@
-# Mosaic Specification
+# Mosaic language specification
 
-See the [PDF](dist/index.pdf) for the full specification
+The normative definition of Mosaic: grammar, types, layout and execution. It must agree with the interpreter; where they differ, one of them has a bug.
+The design it restates is in [`docs/design`](../docs/design), and places where the design was silent are marked "Open" and listed at the end of the document.
+
+```sh
+make            # dist/index.pdf
+make check      # runs the grammar over the library, the examples and the text, and looks for broken references
+```
+
+This needs [Typst](https://typst.app) 0.14 or later, or Python with its package (`pip install typst`). `make check` always needs the package.
+
+| Path | Content |
+|---|---|
+| `src/index.typ` | The document: cover, contents, chapters, appendices, index |
+| `src/chapters/` | One file per chapter |
+| `src/lib/spec.typ` | Notation for chapters. The top of the file explains every helper with an example |
+| `src/lib/` | How it is done: page design, grammar, rules, collected lists |
+| `check_grammar.py` | Reads the productions out of the chapters and runs them as a parser |
+| `build.py` | Builds without the `typst` command, also single chapters (`--only 04`) and pictures of pages (`--png DIR`) |
+| `assets/` | Fonts (Source Sans 3 and JetBrains Mono, both under the SIL Open Font License), banner, syntax highlighting |
+
+## Writing
+
+- Start a chapter with `#import "../lib/spec.typ": *` and give every section a label such as `<types-conversions>`.
+- A rule about a wrong program is an `#error-rule`, with the code of its diagnostic. What stops a program is a `#stop-rule`. Appendices C and E are made from them.
+- Mark programs as `mosaic` if the grammar must accept them, as `mosaic-error` if it must reject them, and as `mosaic-part` if neither should be checked.
+- Where the design doesn't decide something, choose, write down the choice, and explain it with `#open`.
+- Run `make check` before committing.
