@@ -4,14 +4,14 @@
 
 use mosaic_text::{Generic, OutlineSink};
 use objc2_core_foundation::{
-    CFArray, CFAttributedString, CFDictionary, CFNumber, CFPreferencesSetAppValue, CFRange,
-    CFRetained, CFString, CFType, CGPoint, CGSize, kCFPreferencesCurrentApplication,
+    CFArray, CFAttributedString, CFDictionary, CFNumber, CFRange, CFRetained, CFString, CFType,
+    CGPoint, CGSize,
 };
 use objc2_core_graphics::{CGPath, CGPathElement, CGPathElementType};
 use objc2_core_text::{
-    CTFont, CTFontSymbolicTraits, CTFontTableOptions, CTLine, CTRun, CTTypesetter,
-    kCTFontAttributeName, kCTFontTraitsAttribute, kCTFontWeightTrait, kCTLanguageAttributeName,
-    kCTTrackingAttributeName,
+    CTFont, CTFontOrientation, CTFontSymbolicTraits, CTFontTableOptions, CTLine, CTRun,
+    CTTypesetter, kCTFontAttributeName, kCTFontTraitsAttribute, kCTFontWeightTrait,
+    kCTLanguageAttributeName, kCTTrackingAttributeName,
 };
 use std::{ffi::c_void, ptr::NonNull};
 
@@ -54,22 +54,24 @@ pub struct Glyph {
     pub at: usize,
 }
 
-/// Decides the language of the user, for this process only. Call it before anything else: Core Text keeps what it
-/// has read.
-pub fn set_language(language: &str) {
-    // There may be several, best first.
-    let languages: Vec<_> = language.split(',').map(CFString::from_str).collect();
-    let languages: Vec<&CFString> = languages.iter().map(|l| &**l).collect();
-    let languages = CFArray::from_objects(&languages);
-    // SAFETY: the value is a list of strings, as this preference has to be. It isn't written to the disk without
-    // synchronizing.
-    unsafe {
-        CFPreferencesSetAppValue(
-            &CFString::from_static_str("AppleLanguages"),
-            Some(languages.as_opaque()),
-            kCFPreferencesCurrentApplication,
-        );
+/// Starts this program again for each of some lists of languages, as if they were those of the user. In there it
+/// returns that list, and outside it ends the program. Settings that are changed while a program runs don't last.
+pub fn in_languages(all: &[&str]) -> String {
+    const SETTING: &str = "-AppleLanguages";
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(at) = args.iter().position(|a| a == SETTING) {
+        return args[at + 1].trim_matches(['(', ')']).into();
     }
+    let mut failed = false;
+    for languages in all {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(&args[1..])
+            .args([SETTING, &format!("({languages})")])
+            .status()
+            .unwrap();
+        failed |= !status.success();
+    }
+    std::process::exit(failed.into())
 }
 
 /// The number that the system has for each weight of CSS, `NSFontWeightUltraLight` to `NSFontWeightBlack`.
@@ -294,6 +296,23 @@ pub fn variation(font: &CTFont) -> Vec<(String, f32)> {
         .collect();
     out.sort_by(|a, b| a.0.cmp(&b.0));
     out
+}
+
+/// The box of a glyph: left, top, width and height.
+pub fn bounds(font: &CTFont, glyph: u32) -> [f32; 4] {
+    let mut glyph = glyph as u16;
+    // SAFETY: there is one glyph, and no place for a box of each.
+    let r = unsafe {
+        font.bounding_rects_for_glyphs(
+            CTFontOrientation::Horizontal,
+            NonNull::from(&mut glyph),
+            std::ptr::null_mut(),
+            1,
+        )
+    };
+    let (x, y) = (r.origin.x as f32, r.origin.y as f32);
+    let (width, height) = (r.size.width as f32, r.size.height as f32);
+    [x, -y - height, width, height]
 }
 
 /// Sends the shape of a glyph to `sink`. Returns false if it has none.

@@ -73,3 +73,27 @@ impl Tracking {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sizes() {
+        let table = |steps: &[(f32, i32)]| Tracking {
+            steps: steps.into(),
+            per_em: 1000.0,
+            shared: true,
+        };
+        let most = table(&[(6.0, 40), (12.0, 0), (20.0, -9), (40.0, 5)]);
+        for (size, units) in [(1.0, 40), (6.0, 40), (9.0, 20), (12.0, 0), (99.0, 5)] {
+            assert_eq!(most.at(size), units as f32 / 1000.0, "{size}");
+        }
+        // Between two steps, without the fraction: -4.5 and -6.75.
+        assert_eq!((most.at(16.0), most.at(18.0)), (-0.004, -0.006));
+        assert_eq!(most.least(), (12.0, 0.0));
+        // Nothing in between has none.
+        assert_eq!(table(&[(10.0, 10), (20.0, -30)]).least(), (12.5, 0.0));
+        assert_eq!(table(&[(10.0, 10), (20.0, 30)]).least(), (10.0, 0.01));
+    }
+}

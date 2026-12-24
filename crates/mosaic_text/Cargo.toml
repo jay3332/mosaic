@@ -54,7 +54,8 @@ objc2-core-text = { version = "0.3", default-features = false, features = [
 
 [[test]]
 name = "core_text"
-required-features = ["fonts"]
+harness = false
+required-features = ["shaping"]
 
 [[example]]
 name = "core_text"

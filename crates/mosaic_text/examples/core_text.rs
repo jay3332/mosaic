@@ -36,7 +36,7 @@ fn main() {
     let (mode, language) = (arg(0, "lines"), arg(1, "en"));
     let shown: usize = arg(2, "2").parse().expect("a number");
     let only = arg(3, "");
-    reference::set_language(language);
+    reference::in_languages(&[language]);
     let mut fonts = Fonts::new(language);
 
     let mut total = 0;

@@ -144,7 +144,8 @@ fn around(font: &Font, size: f32, base: &Glyph, marks: &mut [Glyph], chars: &[Ch
             Side::Below | Side::BelowBoth | Side::Tail => bottom = y + mark.bottom,
             Side::Horn | Side::Through => {}
         }
-        glyph.dx = x - pen;
+        // What is higher up is further to the right in slanted text.
+        glyph.dx = x - pen + y * font.slant();
         glyph.dy = 0.0 - y;
         glyph.advance = 0.0;
     }

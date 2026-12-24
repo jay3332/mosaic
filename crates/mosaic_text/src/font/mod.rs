@@ -528,7 +528,8 @@ impl Font {
             Picture {
                 size: drawn,
                 right: self.tracking(size) * drawn * 0.4,
-                down: size.min(16.0) * larger * 0.09375,
+                // All hang below the baseline, and small ones a little more.
+                down: drawn / 8.0 + size.min(16.0) * larger * 0.09375,
             }
         })
     }

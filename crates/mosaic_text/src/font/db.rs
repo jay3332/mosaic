@@ -765,7 +765,8 @@ impl FontDb {
             let design = Generic::ALL[usize::from(design)];
             let emoji: &[_] = if emoji { system::EMOJI } else { &[] };
             let signs = Signs::of(&self.languages, design == Generic::Rounded);
-            let own: &[_] = if signs.have(c) {
+            // New York leaves none to others.
+            let own: &[_] = if signs.have(c) && design != Generic::Serif {
                 signs.fonts(&self.languages)
             } else {
                 &[]

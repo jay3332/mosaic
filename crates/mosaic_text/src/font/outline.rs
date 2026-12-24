@@ -130,12 +130,17 @@ impl OutlineSink for Measure {
 }
 
 impl Font {
-    /// The box around a glyph. None for one without a shape.
+    /// The box around a glyph, before it is slanted. None for one without a shape.
     #[cfg(feature = "shaping")]
     pub(crate) fn extent(&self, glyph: u32, size: f32) -> Option<Extent> {
         let mut measure = Measure::default();
-        self.outline(glyph, size, &mut measure);
+        self.send(glyph, size, 0.0, &mut measure);
         measure.extent
+    }
+
+    /// How far a point moves to the right for each px that it is above the baseline.
+    pub(crate) const fn slant(&self) -> f32 {
+        if self.slanted { SLANT } else { 0.0 }
     }
 
     /// Sends the shape of a glyph at a size to `sink`. Returns false for a glyph without one, such as a space.
@@ -143,6 +148,10 @@ impl Font {
     /// Curves are not hinted, so a glyph may be placed at any fraction of a pixel; [`subpixel`](crate::subpixel)
     /// picks one of four.
     pub fn outline(&self, glyph: u32, size: f32, sink: &mut dyn OutlineSink) -> bool {
+        self.send(glyph, size, self.slant(), sink)
+    }
+
+    fn send(&self, glyph: u32, size: f32, slant: f32, sink: &mut dyn OutlineSink) -> bool {
         let Some(model) = self.model() else {
             missing(size, sink);
             return true;
@@ -152,11 +161,10 @@ impl Font {
             return false;
         }
         let scale = size / f32::from(model.units_per_em());
-        let slant = if self.slanted { SLANT * scale } else { 0.0 };
         let mut counted = Counted { sink, any: false };
         let mut placed = Placed {
             sink: &mut counted,
-            matrix: [scale, 0.0, slant, -scale, 0.0, 0.0],
+            matrix: [scale, 0.0, slant * scale, -scale, 0.0, 0.0],
         };
         // A damaged glyph draws the part before the damage, as other renderers do.
         if self.emboldened {

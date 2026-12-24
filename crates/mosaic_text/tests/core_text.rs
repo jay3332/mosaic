@@ -1,31 +1,13 @@
 //! On a Mac, text has to look as Core Text shows it. The fonts for that are only there, so elsewhere nothing is tested.
-//!
 //! The example `core_text` prints what differs.
-#![cfg(target_os = "macos")]
+//!
+//! This is a program of its own, because Core Text only takes the languages of the user from the start of a process.
 
-#[allow(dead_code)]
-#[path = "core_text/compare.rs"]
-mod compare;
-#[allow(dead_code)]
-#[path = "core_text/reference.rs"]
-mod reference;
+#[cfg(target_os = "macos")]
+#[path = "core_text/check.rs"]
+mod check;
 
-use compare::Fonts;
-
-#[test]
-fn first_fonts() {
-    reference::set_language("en");
-    let mut fonts = Fonts::new("en");
-    for look in compare::looks() {
-        let style = compare::style(&mut fonts.db, &look);
-        let id = fonts.db.find(&style);
-        let name = fonts.name(id);
-        let theirs = reference::font(&look);
-        assert!(
-            compare::same(&name, &theirs),
-            "{look:?}: {} is {}",
-            name.shown,
-            reference::name(&theirs)
-        );
-    }
+fn main() {
+    #[cfg(target_os = "macos")]
+    check::run();
 }

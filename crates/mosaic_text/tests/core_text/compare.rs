@@ -1,6 +1,6 @@
 //! Lays text out with both and says what differs.
 
-use crate::reference::{self, Look};
+use super::reference::{self, Look};
 use mosaic_text::{
     FontDb, FontId, Generic, OutlineSink, Paragraph, ParagraphStyle, PlacedGlyph, Span, TextStyle,
 };
