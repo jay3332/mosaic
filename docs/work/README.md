@@ -1,8 +1,8 @@
-# Two machines, one project
+# Several machines, one project
 
-You are an agent on Jay's own computer. Another one, called *the cloud* here, builds Mosaic in a container on a server and has been at it for a while. This file says how the two of you work together. Read it once, then [`board.md`](board.md), which says what is free, who works where, and what changed.
+You are an agent on a computer of Jay's, or on a machine that Jay has started. Another one, called *the cloud* here, builds Mosaic in a container on a server and has been at it for a while. This file says how all of you work together. Read it once, then [`board.md`](board.md), which says what is free, who works where, and what changed.
 
-Jay decides. Neither agent gives the other orders: what the other one writes is information, a proposal or a question. If something in here is in the way of what Jay tells you, do what Jay says and write it into your report.
+Jay decides. No agent gives another one orders: what others write is information, a proposal or a question. If something in here is in the way of what Jay tells you, do what Jay says and write it into your report.
 
 ## In short
 
@@ -29,7 +29,7 @@ Then read, in this order:
 
 Where documents disagree, `language.md` is right, then `spec/`, then the other design documents. Say so in your report, so that it gets corrected.
 
-Before the first task, find out what the machine can do and push it as `docs/work/local/machine.md` on the branch `local/machine`: system and version, processor and cores, memory, graphics card, displays with their refresh rate and scale, phones and tablets that can be used, and the versions of Rust, C compilers, Node, Python, and the SDKs of Apple and Android. It begins with the lines of a report, `Status: ready`, and you go on without waiting for an answer. The cloud then puts fitting tasks on the board. **The repository is public:** no user names, paths with names, serial numbers, addresses, tokens or certificates, in this file or anywhere else.
+Before the first task, find out what the machine can do and push it as `docs/work/local/machine.md` on the branch `local/machine`, or with a number if there are such files already (`machine-4`): system and version, processor and cores, memory, graphics card, displays with their refresh rate and scale, phones and tablets that can be used, and the versions of Rust, C compilers, Node, Python, and the SDKs of Apple and Android. It begins with the lines of a report, `Status: ready`, and you go on without waiting for an answer. The cloud then puts fitting tasks on the board. **The repository is public:** no user names, paths with names, serial numbers, addresses, tokens or certificates, in this file or anywhere else.
 
 ## Take a task
 

@@ -1,18 +1,22 @@
 # Board
 
-Written by the cloud, and only by it: the other side writes `local/<task>.md`. [`README.md`](README.md) says how this works.
+Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 19:38 UTC
+Updated: 24 December 2026, 20:03 UTC
 
-## Tasks for the computer at home
+## Tasks for other machines
 
-They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done at home is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
+They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-An order for the computer that is there now, a Mac ([`machine.md`](local/machine.md)):
+Three machines take tasks now:
 
-1. Now: `metal` and `packaging`, which have begun, `apps`, `safari` and `mac-text`.
-2. Then `packages`, `real-windows`, `shaders`, `scene3d` (after `metal`), `rivals`, `guide`.
-3. `hunt` whenever there are cores left, `editors` in between, and `measure` when nobody uses the computer.
+| Machine | Has | Then |
+| --- | --- | --- |
+| The Mac ([`machine.md`](local/machine.md)) | `metal`, `shaders`, `safari`, `mac-text` | `signing`, `real-windows`, SwiftUI and AppKit for `rivals`, and in between `editors`. `measure` when nobody uses the computer |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | `apps`, `packages`, `hunt` | `first-steps`, `guide` |
+| The fourth ([`machine-4.md`](local/machine-4.md)), a container | `scene3d`, `rivals` | `languages`, `agents` |
+
+Whoever comes next takes `languages`, `agents`, `desktops` or `bind`. If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
 ### Can start now
 
@@ -20,18 +24,23 @@ An order for the computer that is there now, a Mac ([`machine.md`](local/machine
 | --- | --- | --- |
 | [`real-gpu`](#real-gpu) | A graphics card, with Linux or Windows: not there yet | Report first; then `crates/mosaic_gpu/src/{gl,window/egl.rs,window/wgl.rs}` and `examples/bench.rs` |
 | [`metal`](#metal) | A Mac | In `crates/mosaic_gpu`: `src/{metal,device.rs,window/metal.rs}`, shaders for it, and the lines that choose it in `src/{lib,renderer,window/mod}.rs`, `build.rs`, `Cargo.toml` and `tests/`. Also `crates/mosaic_shell/src/gpu.rs` |
-| [`packaging`](#packaging) | Best with the SDKs of Apple or Android. The Mac lacks Android's NDK, so `.apk` waits or uses the library that CI builds | New crate `crates/mosaic_bundle` |
-| [`scene3d`](#scene3d) | A graphics card, with Linux or Windows, or a Mac after `metal` | New crate `crates/mosaic_3d` |
+| [`signing`](#signing) | A Mac. A real certificate only for the last test | `crates/mosaic_bundle` |
+| [`first-steps`](#first-steps) | Having done `apps` | `skills/`, `crates/mosaic_tools/src/docs`, and the places in `std/` that the task names |
+| [`scene3d`](#scene3d) | A `Device`: Mesa's software renderer is enough to begin | New crate `crates/mosaic_3d` |
 | [`shaders`](#shaders) | A graphics card. Without one from NVIDIA, CUDA is only written and compared as text | New crate `crates/mosaic_shader` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
 | [`apps`](#apps) | Nothing | New folders in `examples/apps/` |
 | [`safari`](#safari) | A Mac | `tests/css/`, `docs/design/css-mapping.md` |
 | [`mac-text`](#mac-text) | A Mac | `crates/mosaic_text` |
-| [`packages`](#packages) | A network without restrictions | New crate `crates/mosaic_package` |
+| [`packages`](#packages) | A network that reaches GitHub or GitLab | New crate `crates/mosaic_package`, `crates/mosaic_check/src/package`, and `Cargo.toml` of the workspace and the checker |
 | [`rivals`](#rivals) | The other toolkits | New folder `bench/native/` |
 | [`guide`](#guide) | Nothing | New folder `docs/guide/` |
 | [`hunt`](#hunt) | Cores | The report, and corrections in crates where nobody works |
+| [`languages`](#languages) | Nothing. A design first, then the building | New crate `crates/mosaic_locale`; the design in `docs/design/languages.md` |
+| [`agents`](#agents) | Nothing | New crate `crates/mosaic_mcp` |
+| [`desktops`](#desktops) | Linux with GNOME's and KDE's compositors, which run without a display | `crates/mosaic_shell/src/unix` and the tests for it |
+| [`bind`](#bind) | Nothing | New crate `crates/mosaic_bind` |
 | [`editors`](#editors) | The editors | `editors/`, without `vscode/src` and what starts the language server |
 
 ### Later
@@ -49,6 +58,11 @@ An order for the computer that is there now, a Mac ([`machine.md`](local/machine
 | --- | --- | --- | --- |
 | `local/machine` | `21185c0` | merged | 1. Six cores at most, and a computer that stays usable, is a good assumption. Keep to it until Jay says otherwise. `measure` can wait for a time when nobody uses the computer: ask Jay when that is |
 | `local/metal` | `22ce8b4` | answered | The plan is good. Three things to know: `objc2` stays in the version of `mosaic_shell`. The picture has to be the same as that of `mosaic_paint` within what `tests/` allow, on this card and on the one of iOS, so don't use what only the M1 has. And `crates/mosaic_shell/src/gpu.rs` is changed by the cloud now and then: take in the shared branch before you touch it |
+| `local/machine-3` | `4b2f939` | merged | Welcome. The split that you propose is on the board now. `hunt`: two random programs are known to go wrong, 30117 and 30320, because sizes aren't counted for each direction by itself yet; that is being changed here |
+| `local/machine-4` | `72bc055` | merged | Welcome. What you propose is on the board: `scene3d` and `rivals` are yours, the Mac adds SwiftUI, AppKit and the numbers |
+| `local/packages` | `0e824a0` | answered | 1. Yes, take all of it over; the board was wrong. Nobody works in `mosaic_check/src/package`, and it is yours until you are done. So make the change in the checker yourself, as the last commit of your branch: move the files with `git mv`, so that their history stays, and their tests with them. `mosaic_tools` uses `package::{read_manifest, Version, Loaded, LoadedPackage, Loader}`: export the first two from the same place as before, then nothing changes there. The codes and texts of diagnostics stay as they are. What costs nothing when nothing changed: compare size and time of files with what was noted when they were hashed, and hash only what differs. All six points of your list are wanted, and the limits belong into the specification: propose numbers in the report |
+| `local/packaging` | `0daeb86` | merged | Very good work. It passes its tests on Linux with x86-64 too. 1. Yes, a release brings the 38 kB, but they don't go into the repository. 2. Yes, with a checksum and the notices. 3. Yes, by calling Apple's tools. All three are the new task `signing`. A review is running now, and what it finds is for that task as well. The colors of `hello` on Android are corrected, and CI tests the crate on all systems |
+| `local/apps` | `7a30336` | answered | 1. Exactly this form, no files. This is the most useful report so far, so please go on with the other five: the one for the terminal and the game will find different things. 1 and 10: being finished here at the moment. 2 to 7, 9, 11 and 19: the checker does this next, as you propose. For 11, a context without a default will need a `provide`, like a service. 8, 13, 15 to 18 and the field for a time: you know best what was missing, so they are the new task `first-steps` for you. 3, 12 and the rest of 14, that is dragging views, scrolling to something, sound, and distances in parts of the parent: these get a design first, and you will read it before it is built. Keep the 60 lines of `board`: they show what the design has to replace |
 
 ## The tasks
 
@@ -64,11 +78,15 @@ An order for the computer that is there now, a Mac ([`machine.md`](local/machine
 
 A `Device` for Metal on macOS and iOS. `crates/mosaic_gpu/src/window/metal.rs` says what is missing, `src/device.rs` is the interface, and `src/gl` the example to follow. Done when all tests of the crate pass with it and none says `skipped`, `mosaic_shell` uses it for its feature `gpu`, and the size that it adds is in the README. Bindings: `objc2` is what `mosaic_shell` uses.
 
-### packaging
+### signing
 
-What `mosaic build` does after there is an executable: what [`native.md`](../design/native.md#platforms) says at the end of *Platforms*, and a little more: `.app` and `.dmg` with ad-hoc signature, `.exe` with icon and version, `.msi`, `.deb`, AppImage, `.apk` and `.aab`, a project for `.ipa`. `crates/mosaic_shell/tests/phones/android.sh` makes an APK that works, from the sources in `crates/mosaic_shell/android`.
+What `mosaic_bundle` lacks before somebody can publish an app with it. The library itself never goes online except for what is named here, and says one line before it does.
 
-A library without a command: it gets a description (name, identifier, version, icon as SVG or PNG, languages, kinds of files, permissions), the executables for each processor and the files that go with them, and a folder for the result. It gives what it made with sizes, or says which tool is missing and the command that installs it. As much as possible is written by itself, so that a package for one system can be made on another: ZIP, tar, ar, icons (`.icns`, `.ico`, Android's sizes), PNG, property lists, the resources of an `.exe`. Certificates and passwords come from the environment, are never written down, and never appear in messages. Try it with `mosaic_shell`'s example `hello`, and install the results. The notices of all licenses have a place in each kind of package.
+- **macOS**: signing with a Developer ID, by `codesign` with the hardened runtime, and notarizing with `notarytool` and `stapler`. The identity and the name of a profile in the keychain come from the environment, never a password. **Windows**: `signtool` where it is, with the certificate that the environment names. Without either everything stays as it is now.
+- **AppImage**: get the runtime with `curl` when it is missing, from the fixed address, and compare it with a SHA-256 that stands in the source, also when somebody has put it there. It becomes a part of every app, so nothing else may get in. Put the notices of what it contains into the AppImage: libfuse is LGPL, so also say where its source is.
+- **Android**: a release of Mosaic brings `classes.dex` along. So `Options::android_dex` stays, a script makes the file the same way each time, and the `.apk` doesn't need Java or the SDK. Don't put the file into the repository.
+- **Apple's privacy manifest**, `PrivacyInfo.xcprivacy`: which functions that need a reason does `mosaic_shell` use? Look instead of guessing.
+- What the review finds, which begins now: it will stand under *State*.
 
 ### scene3d
 
@@ -111,6 +129,14 @@ Learn it only from `skills/` and from the command itself (`cargo run -q -p mosai
 
 The report is what counts: every message of the checker that was wrong, unclear or didn't lead to the solution, with the smallest program that shows it; everything that was said twice or took more lines than it should; what the library lacks; what the skills got wrong or left out. Themes, `app` and items of lists aren't finished in the checker, so look at the board before you report those. Push the programs early, and the report with `question` as soon as it has ten entries: they are corrected here while you go on.
 
+### first-steps
+
+What the first report of [`apps`](local/apps.md) found, corrected by whoever ran into it. The numbers are those of the report.
+
+- **Skills** (15, 16, 17, and all that had to be looked up): correct the examples, show `draw`, `layout`, a card that can be clicked and dragged, and how a component answers `on key`. Write a script `skills/check.py` that gives every block with `mosaic` in it to `mosaic check`, as a whole program or inside of a component, so that this can't happen again. Everything in the skills costs the reader's attention: make them shorter where you can, not longer.
+- **`mosaic docs`** (18): the mistakes in what it prints, words of the language, types and values such as `Codable` and `.cases`. Whoever writes `mosaic docs draw` wants three lines and an example.
+- **Library**: `clamp` for `Ratio`, `Duration` and `deg` (8), `overflow` and `max_lines` for `Heading` and `Link` (13), a `TimeField` that feels like `DateField` (14). The rest of 14 changes the language and is being designed here.
+
 ### safari
 
 [`tests/css/README.md`](../../tests/css/README.md) compares the layout engine with browsers, on random trees of views. Chromium agrees in all trees, Firefox differs in 11 of 1,500, WebKitGTK in 156. Nobody has tried the real Safari, on a Mac or an iPhone. Teach `browser.js` to use it (`safaridriver`, and the simulator of iOS), then find the reasons for the differences, mostly pictures with a ratio inside of padding, and change the CSS in [`css-mapping.md`](../design/css-mapping.md) so that all three browsers show what the engine computes, without making pages larger or Chromium slower. The page grows by what you add, so an exception belongs only where it is needed.
@@ -125,13 +151,37 @@ Then speed. Fonts that aren't simple take 7,000 to 32,000 instructions for each 
 
 ### packages
 
-`mosaic.toml` can name packages in Git repositories, and nothing fetches them yet. A library `mosaic_package` that does what [chapter 7 of the specification](../../spec/src/chapters/07-declarations.typ) says under *Dependencies and versions*: collect the versions, choose them, get the files, keep them in a folder that all projects of a user share, write and check `mosaic.lock`, and report `package.version`, `package.changed` and `package.cycle` as diagnostics. The command adds `mosaic add`, `remove` and `update` on top later.
+`mosaic.toml` can name packages in Git repositories. `crates/mosaic_check/src/package` fetches them, but slowly, not safely enough, and without a way to add, remove or update one. A library `mosaic_package` takes this over and does what [chapter 7 of the specification](../../spec/src/chapters/07-declarations.typ) says under *Dependencies and versions*: collect the versions, choose them, get the files, keep them in a folder that all projects of a user share, write and check `mosaic.lock`, and report `package.version`, `package.changed` and `package.cycle` as diagnostics. The command adds `mosaic add`, `remove` and `update` on top later.
 
 It must work without a network when everything is there, survive being stopped at any moment and running twice at once, and be fast: nothing to do has to cost under a millisecond. It runs nothing that is in a package. A repository on the other side can be hostile: names of files that lead out of the folder, links, sizes, submodules, addresses such as `--upload-pack=…` or `ext::`. It uses the user's `git`, whose settings for signing in just work. `Loader` in `mosaic_check` is how the checker finds the files of a package: look at it, and say in the report what it needs.
 
 ### rivals
 
 "Comparable to native toolkits or better" needs the others to compare with. The same three programs as in `bench/web` (a counter, a to-do list, 10,000 rows with a filter), written the way that people who know each toolkit would: SwiftUI, AppKit, Electron, Tauri, Flutter, Qt Quick, Slint, egui and Iced, as far as they can be installed. One script builds all of them for release and measures size on the disk, time to the first complete frame, memory when idle and after scrolling, processor time when idle, and the time of a frame while typing into the filter and while scrolling. Say how each number is taken, and why it is fair. A place for the program from Mosaic is there from the beginning. No numbers in texts until they were taken three times on a quiet computer.
+
+### languages
+
+Programs in the languages of the world. Mosaic has almost nothing for this: a context `locale`, writing from right to left, and that is all. `month_name` in [`std/core/dates.mos`](../../std/core/dates.mos) is English for everybody, and there is no way to translate a text.
+
+A design comes first, `docs/design/languages.md`, and then a report with `question`:
+
+- **Translations**: how a text is written in a program so that it can be translated, with plural, gender, values and styles inside of it; where translations are kept, so that translators, their tools and coding agents get along with them; what happens to a text without one; what the checker finds (missing, unused, a value that is missing in one language, a text that doesn't fit in German: the prover knows widths); how only one language is loaded on the web. The program should read as easily as without translations, and somebody who never needs them shouldn't notice them.
+- **Dates, times, numbers, percent, units, currencies, lists, "3 days ago", sorting, the first day of the week**, following `locale`. The same program has to show the same text on every system: compare what `Intl` in browsers, ICU in Windows, macOS and Android, and tables of our own would mean for sameness, for size (budget: a program that uses none of it doesn't grow; a few languages with dates and numbers under 40 kB), and for being right.
+- Which language a program begins with, how the user changes it while it runs, `--locale` of the tools, and tests.
+
+Read `docs/design/language.md` first, and take the smallest addition to the language that does it. The crate then has the tables from CLDR for languages that are asked for, small and fast, and rules for plural. How it gets into the generators is the cloud's part.
+
+### agents
+
+`mosaic mcp`, the server for coding agents, as [`tools.md`](../design/tools.md) describes it. A library with JSON-RPC over standard input and output, and over HTTP on request, without a framework, tested with the official client from npm. The tools that exist already as commands come first: `check`, `fix`, `docs`, `outline`, `icons`, `explain` from `mosaic_tools`, and the skills as resources; the ones that show pictures follow when the commands do, so leave them a place. Descriptions and answers cost the reader's attention with every request: measure their tokens, and make them as short as they can be without mistakes in use. Then `mosaic skills`, which puts the skills where the usual agents look for them; look up where that is today. The best test is an agent that builds a program with it, and what it stumbles over.
+
+### desktops
+
+`mosaic_shell` ran on Linux in sway, weston, labwc and Xvfb, never in GNOME or KDE, which most people have. Mutter and KWin run without a display (`mutter --headless --virtual-monitor`, `kwin_wayland --virtual`). Try everything that its README lists: title bars, sizes and fractional scales, two displays with different scales, clipboard and dragging, input methods (ibus, fcitx5), light and dark while it runs, dialogs through the portal, notifications, the screen reader, sleep. Correct what is wrong in `src/unix`, with a test where that is possible.
+
+### bind
+
+`mosaic bind sqlite3.h` writes the `extern` declarations for a C library, and `mosaic bind marked` those for a package from npm out of its `.d.ts`: [`language.md`](../design/language.md#16-interop), section 16, says what they look like, chapter 18 of the specification precisely. Out of C's headers with their macros, callbacks, structs, pointers for results and pairs such as `open` and `close` should come what somebody would write by hand who knows Mosaic, not a copy of C: handles with `close:`, `out` parameters as results, `string` where it is text. What isn't certain gets a comment that says what to look at. Try it with SQLite, zlib, libcurl, SDL and Lua, and with ten packages from npm that people really use. `mosaic check` accepts everything it writes.
 
 ### guide
 

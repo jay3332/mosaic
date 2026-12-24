@@ -290,7 +290,13 @@ impl<'a> Printer<'a> {
 
     /// Writes an expression, in brackets if it binds less strongly than `least`.
     pub fn expr(&mut self, e: &Expr, least: u8) {
-        let needed = self.level(e) < least;
+        let mut needed = self.level(e) < least;
+        if let Expr::Assign(_, sides) = e
+            && matches!(sides.0, Expr::Object(_))
+        {
+            // `({ a, b } = c)`: brackets around the object alone would make it a value.
+            needed |= self.out.len() == self.start;
+        }
         let no_in = self.no_in;
         if needed {
             self.sign("(");
@@ -706,7 +712,7 @@ impl<'a> Printer<'a> {
         if literal::is_name(text) || literal::is_index(text) {
             self.raw(text);
         } else {
-            self.raw(&literal::string(text, self.pretty));
+            self.raw(&literal::key(text, self.pretty));
         }
     }
 

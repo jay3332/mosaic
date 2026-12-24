@@ -71,7 +71,7 @@ fn is_inside(range: Option<Range>, value: i128) -> bool {
     range.is_none_or(|r| r.least <= value && value <= r.greatest)
 }
 
-impl Watcher for Judge<'_> {
+impl Watcher<'_> for Judge<'_> {
     fn value(&self, e: &Expr, value: &V) {
         if !self.proofs.runs(e) {
             self.say(format!("`{}` ran", self.show(e)));

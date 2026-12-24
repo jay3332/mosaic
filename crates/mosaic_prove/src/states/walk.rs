@@ -10,7 +10,7 @@ use std::collections::{BinaryHeap, HashSet};
 use mosaic_ir::{CellKind, CompId, ContextId};
 use mosaic_solver::{Formula, Rational};
 
-use super::decide::Spot;
+use super::decide::{Next, Spot};
 use super::follow::Act;
 use super::graph::{Edge, Explored};
 use super::plan::{DEEPEST, Own, World, cells_of, seen};
@@ -49,6 +49,8 @@ pub(super) struct Found {
     pub inputs: Vec<Input>,
     /// What a person does and what services answer.
     pub steps: Vec<String>,
+    /// The one of them that brings about the turn, if the place is one.
+    pub cause: String,
     /// The cells in that state, or before that turn, in the order of [`Walk::cells`]. Those that aren't known are [`Fixed::Other`].
     pub before: Vec<Fixed>,
     /// The cells after the turn.
@@ -449,6 +451,12 @@ impl<'a, 'p> Walk<'a, 'p> {
                 chosen.extend(self.explored.happens(turn));
             }
         }
+        let has_next = spot.next.as_ref().and_then(|next| {
+            let cells = &plan.last()?.cells;
+            self.next_step(trip.world, cells, next)
+        });
+        let more = usize::from(has_next.is_some());
+        plan.extend(has_next);
         self.runs += 1;
         let done = match self.stage.run(&trip.world.given, &plan) {
             Ok(done) => done,
@@ -463,6 +471,8 @@ impl<'a, 'p> Walk<'a, 'p> {
             }
         };
         let mut states = done.states;
+        states.truncate(states.len() - more);
+        let cause = done.steps[states.len() - 1].first();
         let after = spot.turn.and_then(|_| states.pop());
         let after = after.map(|state| self.all_cells(&state));
         let before = self.all_cells(&states.pop().unwrap_or_default());
@@ -473,6 +483,14 @@ impl<'a, 'p> Walk<'a, 'p> {
         let options = &self.explored.classes[spot.class].options;
         let mut place = vec![self.explored.is_in(options)];
         place.extend(self.in_turn(spot));
+        if std::env::var_os("MOSAIC_TRACE").is_some() {
+            eprintln!("TRACE pins {}", self.explored.model_of(pins.clone()).is_some());
+            for f in &place {
+                if !self.explored.always(pins.clone(), f) {
+                    eprintln!("TRACE not implied: {f:?}");
+                }
+            }
+        }
         let is_there = self.explored.model_of(pins.clone()).is_some()
             && self.explored.always(pins.clone(), &Formula::and(place));
         let found = Found {
@@ -480,7 +498,8 @@ impl<'a, 'p> Walk<'a, 'p> {
             given: trip.world.given.clone(),
             size: trip.world.size.clone(),
             inputs: self.inputs(trip.world),
-            steps: done.steps,
+            cause: cause.cloned().unwrap_or_default(),
+            steps: done.steps.concat(),
             before,
             after,
             pins,
@@ -506,6 +525,26 @@ impl<'a, 'p> Walk<'a, 'p> {
                 None
             }
         }
+    }
+
+    /// Makes one of the turns that can come next, so that the run shows it.
+    fn next_step(&mut self, world: &World, cells: &[Fixed], next: &Next) -> Option<Planned> {
+        let mut facts = self.pins(cells);
+        facts.extend(world.pins.iter().chain(&world.calm).cloned());
+        next.turns.iter().find_map(|(turn, like)| {
+            let class = &self.explored.classes[next.class];
+            if !self.explored.may_happen(class, *turn) || !self.can_be_tried(*turn) {
+                return None;
+            }
+            self.queries += 1;
+            let after = self.after(*turn);
+            let mut known = facts.clone();
+            known.extend(self.explored.happens(*turn));
+            known.extend(self.only_planned(*turn));
+            known.push(like.clone());
+            let model = self.explored.model_of(known)?;
+            Some(self.planned(*turn, &after, &model))
+        })
     }
 
     /// The cells of a state of a run, in the order of [`Walk::cells`].

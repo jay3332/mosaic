@@ -3,7 +3,10 @@
 
 use mosaic_ir::{builder::*, *};
 
+use self::acting::{Acting, acting};
 use super::generate::Rng;
+
+mod acting;
 
 type T = TypeTable;
 
@@ -66,6 +69,8 @@ struct Gen<'r, 'b> {
     /// Functions made so far, all from `(int, int, List<int>)` to `int`.
     funcs: &'r [FuncId],
     cells: &'r [(CellId, TyId, bool)],
+    /// What functions with cells can use besides.
+    acting: Option<&'r Acting>,
     vars: Vec<Var>,
     loops: u32,
     /// What may still be made.
@@ -114,6 +119,7 @@ pub fn numbers(seed: u64) -> Numbers {
     let items = cells[2].0;
     let size = b.code(|f| f.call(lib.count, vec![cell(items, ints)]));
     cells.push((b.cell(comp, "size", T::INT, CellKind::Computed(size)), T::INT, false));
+    let acting = acting(&mut b, &lib, &t, comp, &cells);
 
     let mut funcs: Vec<FuncId> = Vec::new();
     let mut starts = Vec::new();
@@ -140,6 +146,7 @@ pub fn numbers(seed: u64) -> Numbers {
                 t: &t,
                 funcs: &known,
                 cells: if uses_cells { &cells } else { &[] },
+                acting: uses_cells.then_some(&acting),
                 loops: 0,
                 budget: 60,
                 ret,
@@ -539,7 +546,7 @@ impl Gen<'_, '_> {
             out.push(self.make_var(value, false).1);
             return;
         }
-        match self.rng.below(24) {
+        match self.rng.below(27) {
             0 | 1 => {
                 let value = self.int(2);
                 let is_mutable = self.rng.chance(60);
@@ -627,6 +634,7 @@ impl Gen<'_, '_> {
                 out.push(stmt(StmtKind::Defer(steps(inner))));
             }
             22 => self.refined(depth, out),
+            23..=25 => self.act(out),
             _ => self.moves(depth, out),
         }
     }

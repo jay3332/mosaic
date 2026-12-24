@@ -26,7 +26,7 @@ pub(super) struct Due {
     /// For each load: the values of what is certainly read, when it was started last.
     loads: Vec<Load>,
     /// How many cells had been set when loads were looked at last.
-    touched: usize,
+    pub touched: usize,
     /// How much could change what comes from outside when that was looked at last.
     others: usize,
     reloads: usize,

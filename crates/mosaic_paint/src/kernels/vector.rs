@@ -216,9 +216,7 @@ macro_rules! steps {
 
 // Below the macros, so that it can use them.
 mod float;
-pub(super) use float::{
-    add_scaled, bilinear, conic, linear, radial, ramp, to_bytes, turn,
-};
+pub(super) use float::{add_scaled, bilinear, conic, linear, radial, ramp, to_bytes, turn};
 
 #[inline(always)]
 pub(super) fn fill<S: Simd>(s: S, dst: &mut [u32], color: u32) {
@@ -598,7 +596,12 @@ pub(super) fn weigh_lines<S: Simd>(
             }
         }
         // SAFETY: `i < n`, checked against the length of `dst` above.
-        unsafe { s.store(p.add(i * stride), s.narrow(s.shr16::<7>(low), s.shr16::<7>(high))) };
+        unsafe {
+            s.store(
+                p.add(i * stride),
+                s.narrow(s.shr16::<7>(low), s.shr16::<7>(high)),
+            )
+        };
     }
 }
 

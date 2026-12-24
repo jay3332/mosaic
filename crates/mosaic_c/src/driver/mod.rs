@@ -55,6 +55,28 @@ struct Unit<'a> {
     text: Text<'a>,
     flags: &'a [String],
     library: Option<&'a Library>,
+    /// It may include files that can change.
+    includes: bool,
+}
+
+impl<'a> Unit<'a> {
+    fn made(file: &'a File, flags: &'a [String]) -> Self {
+        Self { name: &file.name, text: Text::Made(&file.text), flags, library: None, includes: false }
+    }
+}
+
+/// A compiled file.
+struct Object {
+    path: PathBuf,
+    /// What is in it, when its name doesn't say that alone.
+    content: Vec<u8>,
+}
+
+impl Object {
+    fn of(path: PathBuf, unit: &Unit) -> Result<Self, Error> {
+        let content = if unit.includes { std::fs::read(&path).map_err(|e| Error::file(&path, &e))? } else { Vec::new() };
+        Ok(Self { path, content })
+    }
 }
 
 enum Text<'a> {
@@ -78,16 +100,13 @@ impl Build<'_> {
         let mut core_flags = flags.clone();
         core_flags.extend(compiler.core_flags(self.options));
         let mut units: Vec<Unit> = Vec::new();
-        for file in self.output.files.iter().chain(self.extra) {
-            units.push(Unit { name: &file.name, text: Text::Made(&file.text), flags: &flags, library: None });
-        }
-        for library in &self.output.libraries {
-            units.push(Unit { name: &library.file.name, text: Text::Made(&library.file.text), flags: &flags, library: Some(library) });
-        }
+        units.extend(self.output.files.iter().map(|file| Unit::made(file, &flags)));
+        units.extend(self.extra.iter().map(|file| Unit { includes: true, ..Unit::made(file, &flags) }));
+        units.extend(self.output.libraries.iter().map(|library| Unit { includes: true, library: Some(library), ..Unit::made(&library.file, &flags) }));
         for name in core::sources() {
-            units.push(Unit { name, text: Text::There(core.join("src").join(name)), flags: &core_flags, library: None });
+            units.push(Unit { name, text: Text::There(core.join("src").join(name)), flags: &core_flags, library: None, includes: false });
         }
-        let base = Hash::new().and(compiler.identity()).and(core.as_os_str().as_encoded_bytes());
+        let base = Hash::new().and(compiler.identity().as_bytes()).and(core.as_os_str().as_encoded_bytes());
         let compiled = AtomicUsize::new(0);
         let objects = in_parallel(&units, |unit| self.compile(compiler, &cache, base, unit, &compiled))?;
         let linked = self.link(compiler, &cache, &objects)?;
@@ -96,7 +115,7 @@ impl Build<'_> {
     }
 
     /// Compiles one file, or finds it in the cache.
-    fn compile(&self, compiler: &Compiler, cache: &Cache, base: Hash, unit: &Unit, compiled: &AtomicUsize) -> Result<PathBuf, Error> {
+    fn compile(&self, compiler: &Compiler, cache: &Cache, base: Hash, unit: &Unit, compiled: &AtomicUsize) -> Result<Object, Error> {
         let text = match &unit.text {
             Text::Made(text) => text.as_bytes(),
             Text::There(path) => path.as_os_str().as_encoded_bytes(),
@@ -104,9 +123,9 @@ impl Build<'_> {
         let key = base.all(unit.flags.iter().map(String::as_bytes)).and(unit.name.as_bytes()).and(text);
         let object = cache.path(key, compiler.object_suffix());
         let needed = cache.path(key, "d");
-        if object.exists() && (unit.library.is_none() || cache::is_current(&object, &needed)) {
+        if object.exists() && (!unit.includes || cache::is_current(&object, &needed)) {
             cache::touch(&object);
-            return Ok(object);
+            return Object::of(object, unit);
         }
         compiled.fetch_add(1, Ordering::Relaxed);
         let made = cache.temporary(compiler.object_suffix());
@@ -127,7 +146,7 @@ impl Build<'_> {
                 command.arg(path);
             }
         }
-        if unit.library.is_some() {
+        if unit.includes {
             command.args(compiler.dependencies(&needed));
         }
         command.args(compiler.compile_to(&made));
@@ -144,18 +163,18 @@ impl Build<'_> {
             });
         }
         cache::take(&made, &object)?;
-        Ok(object)
+        Object::of(object, unit)
     }
 
     /// Links the program, unless it was linked before.
-    fn link(&self, compiler: &Compiler, cache: &Cache, objects: &[PathBuf]) -> Result<bool, Error> {
+    fn link(&self, compiler: &Compiler, cache: &Cache, objects: &[Object]) -> Result<bool, Error> {
         let mut args = compiler.link_flags(self.options);
         for library in &self.output.libraries {
             args.extend(library.options.iter().filter(|(name, _)| name == "link").map(|(_, name)| compiler.link_library(name)));
         }
         args.extend(self.link.iter().cloned());
-        let mut key = Hash::new().and(compiler.identity()).all(args.iter().map(String::as_bytes));
-        key = key.all(objects.iter().map(|o| o.as_os_str().as_encoded_bytes()));
+        let mut key = Hash::new().and(compiler.identity().as_bytes()).all(args.iter().map(String::as_bytes));
+        key = key.all(objects.iter().flat_map(|o| [o.path.as_os_str().as_encoded_bytes(), &o.content]));
         for file in self.link.iter().map(Path::new).filter(|p| p.is_file()) {
             key = key.and(cache::stamp(file).as_bytes());
         }
@@ -164,7 +183,7 @@ impl Build<'_> {
         if !is_there {
             let made = cache.temporary("program");
             let mut command = compiler.command();
-            command.args(objects).args(&args).args(compiler.link_to(&made));
+            command.args(objects.iter().map(|o| &o.path)).args(&args).args(compiler.link_to(&made));
             let done = output(&mut command)?;
             if !done.is_fine {
                 _ = std::fs::remove_file(&made);

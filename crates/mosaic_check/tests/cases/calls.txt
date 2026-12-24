@@ -282,3 +282,16 @@ func even(n: int) -> bool = if n == 0 { true } else { odd(n - 1) }
 func odd(n: int) -> bool = if n == 0 { false } else { even(n - 1) }
 const a = fact(5)
 const b = even(10)
+
+## a lambda where another parameter comes first
+struct Column { title: string; width: px = 1px; text: (int) -> string; order: ((int, int) -> bool)? = none }
+func show(xs: List<int>, limit: int = 3, name: (int) -> string) -> string = xs.map(x => name(x)).join(",")
+func a() -> Column = Column("a", x => "$x", (a, b) => a < b)
+func b() -> Column = Column("b", x => "$x", text: x => "$x")
+func c() -> string = show([1], x => "$x")
+func d() -> string = show([1], 2, x => "$x")
+>> call.arguments 3:34 `x => "$x"`: without a name, this is for `width`, which isn't a function
+>>   fix (likely): name it `text`: 3:34 `` -> `text: `, 3:45 `` -> `order: `
+>> type.mismatch 4:34 `x =>`: this is a function, and a `px` is expected
+>> call.arguments 5:32 `x => "$x"`: without a name, this is for `limit`, which isn't a function
+>>   fix (likely): name it `name`: 5:32 `` -> `name: `

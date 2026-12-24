@@ -5,16 +5,15 @@
 
 use std::rc::Rc;
 
-use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::flexible::is_flexible;
 use super::{Body, Direct, Part, Passing, Want};
 use crate::checker::Checker;
-use crate::decl::{DefaultOf, ParamSig, Sig};
+use crate::decl::{DefaultOf, Sig};
 use crate::effects::{EffectKind, Passed};
-use crate::text::{count_of, similar};
 
 /// Something that takes arguments.
 #[derive(Clone)]
@@ -63,8 +62,9 @@ pub(super) struct Called {
     pub before: Vec<Stmt>,
 }
 
+/// What is known of an argument without its parameter.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Class {
+pub(super) enum Class {
     Plain,
     Flexible,
     Lambda,
@@ -87,10 +87,11 @@ pub(super) struct Inferred {
 
 /// One written argument.
 pub(super) struct Arg<'a> {
-    name: Option<Ident>,
-    value: &'a ast::Expr,
-    span: Span,
-    param: Option<usize>,
+    pub name: Option<Ident>,
+    pub value: &'a ast::Expr,
+    pub span: Span,
+    /// The parameter that it is for.
+    pub param: Option<usize>,
     class: Class,
     found: Option<Expr>,
     /// Its type fits the parameter already.
@@ -345,180 +346,14 @@ impl<'a> Body<'_, 'a> {
         args
     }
 
-    fn class_of(&mut self, value: &ast::Expr) -> Class {
+    /// How much of the type of an argument is known without the parameter.
+    pub(super) fn class_of(&mut self, value: &ast::Expr) -> Class {
         match &value.kind {
             ast::ExprKind::Paren(inner) => self.class_of(inner),
             ast::ExprKind::Lambda(_) => Class::Lambda,
             _ if is_flexible(value) => Class::Flexible,
             _ => Class::Plain,
         }
-    }
-
-    /// Finds the parameter of each argument, and gives which parameters have one.
-    pub(super) fn match_arguments(
-        &mut self,
-        sig: &Sig,
-        args: &mut [Arg<'a>],
-        given: Given<'a>,
-        failed: &mut bool,
-    ) -> Vec<bool> {
-        let mut by: Vec<Option<Span>> = vec![None; sig.params.len()];
-        let mut next = 0;
-        let mut named = false;
-        let mut too_many = Vec::new();
-        for arg in args.iter_mut() {
-            let param = match arg.name {
-                Some(name) => {
-                    named = true;
-                    let found = sig.params.iter().position(|p| p.name == name.name);
-                    let Some(found) = found else {
-                        *failed = true;
-                        self.unknown_argument(sig, name, &by);
-                        continue;
-                    };
-                    found
-                }
-                None if named => {
-                    *failed = true;
-                    let mut diagnostic = Diagnostic::error(
-                        "call.order",
-                        arg.span,
-                        "an argument without a name can't follow one with a name",
-                    );
-                    if let Some(free) = by.iter().position(Option::is_none)
-                        && sig.params[free].name != Symbol::EMPTY
-                    {
-                        let name = sig.params[free].name;
-                        diagnostic = diagnostic.fix(
-                            FixStatus::Likely,
-                            format!("name it `{name}`"),
-                            arg.span.at_start(),
-                            format!("{name}: "),
-                        );
-                    }
-                    self.report(diagnostic);
-                    continue;
-                }
-                None => {
-                    next += 1;
-                    if next > sig.params.len() {
-                        too_many.push(arg.span);
-                        continue;
-                    }
-                    next - 1
-                }
-            };
-            if let Some(first) = by[param] {
-                *failed = true;
-                let name = sig.params[param].name;
-                self.report(
-                    Diagnostic::error(
-                        "call.arguments",
-                        arg.span,
-                        format!("`{name}` is given twice"),
-                    )
-                    .label(first, "the first time here"),
-                );
-                continue;
-            }
-            by[param] = Some(arg.span);
-            arg.param = Some(param);
-            let at = arg.name.map_or(arg.value.span, |name| name.span);
-            self.c
-                .index
-                .argument(at, arg.name.is_some(), &sig.params[param]);
-        }
-        if let (Some(first), Some(last)) = (too_many.first(), too_many.last()) {
-            *failed = true;
-            let takes = count_of(sig.params.len(), "argument");
-            let mut diagnostic = Diagnostic::error(
-                "call.arguments",
-                first.to(*last),
-                format!("`{}` takes {takes}, and is given {}", sig.name, args.len()),
-            );
-            if !sig.params.is_empty() {
-                diagnostic =
-                    diagnostic.note(format!("its parameters: {}", self.c.show_params(sig)));
-            }
-            self.report(diagnostic);
-        }
-        let missing: Vec<&ParamSig> = sig
-            .params
-            .iter()
-            .zip(&by)
-            .filter(|(p, by)| by.is_none() && !p.has_default)
-            .map(|(p, _)| p)
-            .collect();
-        // An argument with a wrong name is most likely one of those.
-        if !missing.is_empty() && !*failed {
-            *failed = true;
-            let shown: Vec<String> = missing
-                .iter()
-                .map(|p| {
-                    let ty = self.show(p.ty);
-                    if p.name == Symbol::EMPTY {
-                        format!("a `{ty}`")
-                    } else {
-                        format!("`{}: {ty}`", p.name)
-                    }
-                })
-                .collect();
-            let shown = match &shown[..] {
-                [one] => one.clone(),
-                [first @ .., last] => format!("{} and {last}", first.join(", ")),
-                [] => String::new(),
-            };
-            let at = match given.parens {
-                Some(parens) => Span::new(
-                    parens.file,
-                    parens.end.saturating_sub(1).max(parens.start),
-                    parens.end,
-                ),
-                None => given.name,
-            };
-            self.report(
-                Diagnostic::error(
-                    "call.arguments",
-                    at,
-                    format!("`{}` also needs {shown}", sig.name),
-                )
-                .label(missing[0].span, "declared here"),
-            );
-        }
-        by.iter().map(Option::is_some).collect()
-    }
-
-    fn unknown_argument(&mut self, sig: &Sig, name: Ident, given: &[Option<Span>]) {
-        let free = sig.params.iter().zip(given).filter(|(_, g)| g.is_none());
-        let free: Vec<&str> = free
-            .map(|(p, _)| p.name.as_str())
-            .filter(|n| !n.is_empty())
-            .collect();
-        let mut diagnostic = Diagnostic::error(
-            "call.unknown_name",
-            name.span,
-            format!("`{}` has no parameter `{}`", sig.name, name.name),
-        );
-        let better = similar(name.name.as_str(), free.iter().copied());
-        match (better, &free[..]) {
-            (Some(better), _) => {
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    format!("use `{better}`"),
-                    name.span,
-                    better,
-                );
-            }
-            (None, [one]) => {
-                diagnostic = diagnostic.note(format!("the one that isn't given yet is `{one}`"));
-            }
-            _ if sig.params.is_empty() => diagnostic = diagnostic.note("it has no parameters"),
-            _ => {
-                diagnostic =
-                    diagnostic.note(format!("its parameters: {}", self.c.show_params(sig)));
-            }
-        }
-        self.report(diagnostic);
     }
 
     /// Finds what the expected type says about the type arguments. Gives the expected type without what the result doesn't

@@ -7,7 +7,10 @@ use std::{
 
 use mosaic_base::{BitSet, Idx, IndexVec};
 
-use super::{Changes, keep::Keep};
+use super::{
+    Changes,
+    keep::{self, Keep},
+};
 use crate::{
     CellKind, CompId, CompUse, Expr, ExprKind, FuncBody, FuncId, Local, LocalId, Place, PlaceRoot, Program,
     ServiceId, Stmt, StmtKind, Ty, TyId,
@@ -86,7 +89,7 @@ impl<'p> Table<'p> {
             keeps: Vec::new(),
             holds: Vec::new(),
             plain: (program.types.iter())
-                .map(|ty| is_plain(program, ty))
+                .map(|(_, ty)| is_plain(program, ty))
                 .collect(),
         };
         let edges: Vec<Vec<usize>> = program.funcs.indices().map(|f| called(program, f)).collect();
@@ -106,6 +109,8 @@ impl<'p> Table<'p> {
                 }
             }
         }
+        table.holds = keep::holding(program);
+        keep::all(&mut table, &edges);
         table
     }
 
@@ -157,6 +162,7 @@ impl<'p> Table<'p> {
             cells: effect.cells.clone(),
             locals: BitSet::new(),
             services: effect.services.clone(),
+            steady: BitSet::new(),
         };
         let Some(comp) = comp else {
             return out;
@@ -167,6 +173,9 @@ impl<'p> Table<'p> {
         if out.everything {
             let is_changing = |i: &usize| out.waits || !cells.steady.contains(*i);
             out.cells = (0..cells.count).filter(is_changing).collect();
+            if !out.waits {
+                out.steady.clone_from(&cells.steady);
+            }
             return out;
         }
         if !out.services.is_empty() {

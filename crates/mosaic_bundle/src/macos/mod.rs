@@ -1,0 +1,191 @@
+//! Packages for macOS, and the project for iOS.
+
+mod dmg;
+mod hfs;
+mod ios;
+mod sign;
+
+pub(crate) use ios::ios_project;
+
+use crate::icon::Icon;
+use crate::tree::{Tree, clear};
+use crate::xml::{Dict, Plist};
+use crate::{App, Error, FileType, Options, Package, Permission, Program};
+use std::path::Path;
+
+pub(crate) fn app(
+    app: &App,
+    programs: &[&Program],
+    _: &Options,
+    out: &Path,
+) -> Result<Vec<Package>, Error> {
+    let tree = contents(app, programs)?;
+    let path = out.join(app.file_name() + ".app");
+    clear(&path, "Contents/Info.plist")?;
+    tree.write(&path)?;
+    let parts = tree.parts();
+    let size = parts.iter().map(|p| p.size).sum();
+    Ok(vec![Package { path, size, parts }])
+}
+
+pub(crate) fn dmg(
+    app: &App,
+    programs: &[&Program],
+    options: &Options,
+    out: &Path,
+) -> Result<Vec<Package>, Error> {
+    let bundle = contents(app, programs)?;
+    let parts = bundle.parts();
+    let name = app.file_name();
+    let mut tree = Tree::default();
+    for (path, node) in bundle.0 {
+        tree.0.insert(format!("{name}.app/{path}"), node);
+    }
+    tree.link("Applications", "/Applications");
+    let volume = hfs::volume(&name, &tree, options.time)?;
+    let image = dmg::image(&volume);
+    let path = out.join(format!("{name}-{}.dmg", app.version));
+    Ok(vec![crate::write(path, &image, parts)?])
+}
+
+/// Everything in the `.app`, signed.
+fn contents(app: &App, programs: &[&Program]) -> Result<Tree, Error> {
+    let icon = Icon::new(app)?;
+    let mut tree = Tree::default();
+    // The oldest system on which all of the programs run.
+    let oldest = programs.iter().filter_map(|p| p.oldest).max();
+    let mut info = common_info(app);
+    if icon.is_some() {
+        info.set("CFBundleIconFile", "AppIcon");
+    }
+    if let Some((major, minor)) = oldest {
+        info.set("LSMinimumSystemVersion", format!("{major}.{minor}"));
+    }
+    let category = app.category.names().0;
+    info.set(
+        "LSApplicationCategoryType",
+        format!("public.app-category.{category}"),
+    );
+    info.set("NSHighResolutionCapable", true);
+    info.set("NSPrincipalClass", "NSApplication");
+    info.set("NSSupportsAutomaticGraphicsSwitching", true);
+    if !app.copyright.is_empty() {
+        info.set("NSHumanReadableCopyright", app.copyright.as_str());
+    }
+    let info = Plist::from(info).file();
+
+    if let Some(icon) = &icon {
+        tree.file("Contents/Resources/AppIcon.icns", icon.icns()?);
+    }
+    for (name, data) in app.read_files()? {
+        tree.file(format!("Contents/Resources/{name}"), data);
+    }
+    let licenses = app.licenses();
+    if !licenses.is_empty() {
+        tree.file("Contents/Resources/Licenses.txt", licenses);
+    }
+    let resources = sign::resources(&tree);
+
+    let mut signed = Vec::new();
+    for program in programs {
+        let one = sign::program(&program.data, &app.id, &info, &resources).ok_or_else(|| {
+            let why = "has no room for a signature. Link it with `-headerpad 0x100`";
+            Error::program(&program.path, why)
+        })?;
+        signed.push((program.arch, one));
+    }
+    tree.program(
+        format!("Contents/MacOS/{}", app.command),
+        sign::universal(signed),
+    );
+    tree.file("Contents/Info.plist", info);
+    tree.file("Contents/PkgInfo", "APPL????");
+    tree.file("Contents/_CodeSignature/CodeResources", resources);
+    Ok(tree)
+}
+
+/// What the property lists of macOS and iOS have in common.
+fn common_info(app: &App) -> Dict {
+    let mut info = Dict::new()
+        .with("CFBundleDevelopmentRegion", app.languages[0].as_str())
+        .with("CFBundleDisplayName", app.name.as_str())
+        .with("CFBundleExecutable", app.command.as_str())
+        .with("CFBundleIdentifier", app.id.as_str())
+        .with("CFBundleInfoDictionaryVersion", "6.0")
+        .with("CFBundleLocalizations", app.languages.clone())
+        .with("CFBundleName", app.name.as_str())
+        .with("CFBundlePackageType", "APPL")
+        .with("CFBundleShortVersionString", app.version.as_str())
+        .with("CFBundleVersion", app.build.to_string());
+    if !app.file_types.is_empty() {
+        let own: Vec<Plist> = app
+            .file_types
+            .iter()
+            .filter(|t| t.is_own)
+            .map(|t| declaration(app, t).into())
+            .collect();
+        let documents = |t: &FileType| {
+            let mut dict = Dict::new()
+                .with("CFBundleTypeName", t.name.as_str())
+                .with("CFBundleTypeRole", "Editor")
+                .with(
+                    "LSHandlerRank",
+                    if t.is_own { "Owner" } else { "Alternate" },
+                );
+            if t.is_own {
+                dict.set("LSItemContentTypes", vec![type_id(app, t)]);
+            } else {
+                dict.set("CFBundleTypeExtensions", t.extensions.clone());
+                dict.set("CFBundleTypeMIMETypes", vec![t.mime.as_str()]);
+            }
+            Plist::from(dict)
+        };
+        let documents: Vec<Plist> = app.file_types.iter().map(documents).collect();
+        info.set("CFBundleDocumentTypes", documents);
+        if !own.is_empty() {
+            info.set("UTExportedTypeDeclarations", own);
+        }
+    }
+    if !app.url_schemes.is_empty() {
+        let schemes = Dict::new()
+            .with("CFBundleURLName", app.id.as_str())
+            .with("CFBundleURLSchemes", app.url_schemes.clone());
+        info.set("CFBundleURLTypes", vec![Plist::from(schemes)]);
+    }
+    for (permission, reason) in &app.permissions {
+        let keys: &[&str] = match permission {
+            Permission::Camera => &["NSCameraUsageDescription"],
+            Permission::Microphone => &["NSMicrophoneUsageDescription"],
+            Permission::Location => &[
+                "NSLocationWhenInUseUsageDescription",
+                "NSLocationUsageDescription",
+            ],
+            Permission::Photos => &["NSPhotoLibraryUsageDescription"],
+            Permission::Contacts => &["NSContactsUsageDescription"],
+            Permission::Calendars => &[
+                "NSCalendarsFullAccessUsageDescription",
+                "NSCalendarsUsageDescription",
+            ],
+            Permission::Bluetooth => &["NSBluetoothAlwaysUsageDescription"],
+            Permission::Internet | Permission::Notifications => &[],
+        };
+        keys.iter().for_each(|key| info.set(key, reason.as_str()));
+    }
+    info
+}
+
+fn type_id(app: &App, kind: &FileType) -> String {
+    format!("{}.{}", app.id, kind.extensions[0].to_ascii_lowercase())
+}
+
+/// Tells the system about a kind of file that the app has invented.
+fn declaration(app: &App, kind: &FileType) -> Dict {
+    let tags = Dict::new()
+        .with("public.filename-extension", kind.extensions.clone())
+        .with("public.mime-type", vec![kind.mime.as_str()]);
+    Dict::new()
+        .with("UTTypeIdentifier", type_id(app, kind))
+        .with("UTTypeDescription", kind.name.as_str())
+        .with("UTTypeConformsTo", vec!["public.data", "public.content"])
+        .with("UTTypeTagSpecification", tags)
+}

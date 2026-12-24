@@ -12,10 +12,13 @@ use crate::boxes::{Metric, NodeId};
 use crate::exec::{Leaf, Leaves, Machine, optional_name};
 use crate::replay::{Example, Replay};
 use crate::scene::Foreign;
-use crate::value::{List, UnknownList, Value};
+use crate::value::{Later, List, UnknownList, Value};
 
 /// The most values that are tried to be left out.
 const MOST_LEFT_OUT: usize = 64;
+
+/// The most values that are tried to be something else.
+const MOST_PLAIN: usize = 8;
 
 /// How many strings are tried in the place of one.
 const MOST_STRINGS: usize = 4;
@@ -217,7 +220,8 @@ impl<'p> Prover<'p> {
                 });
             }
         }
-        inputs.extend(replay.inputs());
+        let plain = self.decisive_plain(comp, givens, statement, &replay);
+        inputs.extend(replay.inputs(&plain));
         for (text, font, visible) in decisive {
             let id = (text, font, visible);
             let natural = &replay.example.widths[&id].0;
@@ -260,6 +264,26 @@ impl<'p> Prover<'p> {
             self.fails(comp, givens, statement, other).is_err()
         });
         widths
+    }
+
+    /// The inputs that are as small as possible, but with which the statement would hold if they weren't: an empty string, `false`, a list
+    /// without items.
+    fn decisive_plain(
+        &self,
+        comp: CompId,
+        givens: &[Code],
+        statement: &Code,
+        replay: &Replay<'p>,
+    ) -> Vec<String> {
+        let mut plain = replay.plain();
+        plain.truncate(MOST_PLAIN);
+        plain.retain(|(path, other)| {
+            let mut example = replay.example.clone();
+            example.leaves.insert(path.clone(), other.clone());
+            let changed = self.runs(comp, givens, example);
+            changed.is_ok_and(|mut run| run.holds(statement, &slack_to_refute(), false) == Ok(true))
+        });
+        plain.into_iter().map(|(path, _)| path).collect()
     }
 
     /// The same example with strings that a program could show, and as wide as they are in a real font. `None` if it isn't one then.
@@ -349,29 +373,62 @@ impl<'p> Prover<'p> {
     }
 }
 
+/// Whether a value isn't as small as possible.
+fn is_special(leaf: &Leaf) -> bool {
+    match leaf {
+        Leaf::Truth(value) => *value,
+        Leaf::Number(value) => !value.is_zero(),
+        Leaf::Text(text) => !text.is_empty(),
+        Leaf::Case(tag) => *tag != 0,
+        Leaf::Count(count) => *count != 0,
+    }
+}
+
 impl Replay<'_> {
-    /// The values that the program asked for and that aren't as small as possible.
-    fn inputs(&mut self) -> Vec<Input> {
+    /// The name that the leaf of an input has.
+    fn leaf_name(&self, later: &Later) -> String {
+        if matches!(self.machine.base(later.ty), Ty::Optional(_)) {
+            optional_name(&later.path)
+        } else {
+            later.path.to_string()
+        }
+    }
+
+    fn is_special(&self, path: &str) -> bool {
+        self.example.leaves.get(path).is_some_and(is_special)
+    }
+
+    /// The inputs that the program asked for and that are as small as possible, each with another value.
+    fn plain(&self) -> Vec<(String, Leaf)> {
+        let plain = self.machine.seen.iter().filter_map(|later| {
+            let path = self.leaf_name(later);
+            // What a view is in the middle of, such as `hovered`, is only worth a word if it is true.
+            if self.is_special(&path) || path.contains('#') {
+                return None;
+            }
+            let other = match later.value.get()? {
+                Value::Bool(_) => Leaf::Truth(true),
+                Value::Num(_) => Leaf::Number(Rational::ONE),
+                Value::Str(_) => Leaf::Text("a".into()),
+                Value::Cases(_) => Leaf::Case(1),
+                Value::List(_) => Leaf::Count(1),
+                _ => return None,
+            };
+            Some((path, other))
+        });
+        plain.collect()
+    }
+
+    /// The values that the program asked for and that aren't as small as possible, or are among these.
+    fn inputs(&mut self, others: &[String]) -> Vec<Input> {
         let mut inputs = Vec::new();
         for later in self.machine.seen.clone() {
             let Some(value) = later.value.get() else {
                 continue;
             };
             let is_optional = matches!(self.machine.base(later.ty), Ty::Optional(_));
-            let path = if is_optional {
-                optional_name(&later.path)
-            } else {
-                later.path.to_string()
-            };
-            let is_special = match self.example.leaves.get(&path) {
-                Some(Leaf::Truth(value)) => *value,
-                Some(Leaf::Number(value)) => !value.is_zero(),
-                Some(Leaf::Text(text)) => !text.is_empty(),
-                Some(Leaf::Case(tag)) => *tag != 0,
-                Some(Leaf::Count(count)) => *count != 0,
-                None => false,
-            };
-            if !is_special {
+            let path = self.leaf_name(&later);
+            if !self.is_special(&path) && !others.contains(&path) {
                 continue;
             }
             let value = match value {

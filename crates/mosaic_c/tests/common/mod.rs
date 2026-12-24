@@ -100,7 +100,8 @@ pub fn run(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way) 
         return Err(format!("{} problems, the first: {} at {:?}", output.problems.len(), problem.text, problem.span));
     }
     let fake = Path::new(env!("CARGO_MANIFEST_DIR")).join("runtime/tests/fake_scene.c");
-    let text = format!("#define FAKE_SCENE {:?}\n{}", fake.display().to_string(), include_str!("runner.c"));
+    let checked = if way.sanitize { "#define CHECKED\n" } else { "" };
+    let text = format!("{checked}#define FAKE_SCENE {:?}\n{}", fake.display().to_string(), include_str!("runner.c"));
     let extra = [File { name: "runner.c".into(), text }];
     let compiler = Compiler::at(way.command.split(' ').map(str::to_owned).collect(), options.target).ok_or("no such compiler")?;
     let name = format!("{}_{:?}", std::process::id(), std::thread::current().id()).replace(['(', ')'], "");
@@ -108,7 +109,7 @@ pub fn run(program: &Program, sources: &SourceMap, funcs: &[FuncId], way: &Way) 
     let build = Build { options: &options, output: &output, extra: &extra, link: &["-lm".to_owned()], cache: &folder().join("cache"), program: &path };
     build.run_with(&compiler).map_err(|error| keep(&output, &error.to_string()))?;
     let ran = run_program(&path, funcs.len());
-    if ran.iter().any(|r| matches!(r.end, End::Broken(_))) {
+    if std::env::var_os("MOSAIC_KEEP").is_some() || ran.iter().any(|r| matches!(r.end, End::Broken(_))) {
         keep(&output, "");
     }
     _ = std::fs::remove_file(&path);
@@ -126,13 +127,30 @@ fn keep(output: &mosaic_c::Output, message: &str) -> String {
     format!("{short}\nThe files are in {}", to.display())
 }
 
+/// Keeps the program of a failure too.
+pub fn keep_source(source: &str) -> String {
+    let to = folder().join("failed").join("program.mos");
+    _ = std::fs::create_dir_all(folder().join("failed"));
+    _ = std::fs::write(&to, source);
+    to.display().to_string()
+}
+
+/// Where two begin to be different.
+pub fn difference(ran: &Ran, right: &Ran) -> String {
+    let line = ran.printed.iter().zip(&right.printed).position(|(a, b)| a != b).unwrap_or(ran.printed.len().min(right.printed.len()));
+    match (ran.printed.get(line), right.printed.get(line)) {
+        (None, None) => format!("gives {:?}\nnot   {:?}", ran.end, right.end),
+        (a, b) => format!("line {line} is {a:?}\nnot       {b:?}\nends with {:?} and {:?}", ran.end, right.end),
+    }
+}
+
 fn run_program(path: &Path, count: usize) -> Vec<Ran> {
     let mut all = Vec::new();
     while all.len() < count {
         let done = Command::new(path)
             .args([all.len().to_string(), count.to_string()])
             // Leaks are counted by the program itself: after a stop, nothing is freed.
-            .env("ASAN_OPTIONS", "detect_leaks=0:allocator_may_return_null=1")
+            .env("ASAN_OPTIONS", "detect_leaks=0:allocator_may_return_null=1:max_allocation_size_mb=256")
             .env("UBSAN_OPTIONS", "print_stacktrace=1")
             .output()
             .expect("the program runs");

@@ -114,7 +114,11 @@ impl<'a> Pattern<'a> {
         let offset = offset - (offset / period).floor() * period;
         Self {
             period,
-            offset: if offset > 0.0 && offset < period { offset } else { 0.0 },
+            offset: if offset > 0.0 && offset < period {
+                offset
+            } else {
+                0.0
+            },
             changes,
         }
     }
@@ -295,7 +299,11 @@ impl<'a> Stroker<'a> {
             loop {
                 if !on {
                     // Dashes that can't be seen are left out.
-                    let until = if pattern.at(next) <= seen_to { seen_from } else { end };
+                    let until = if pattern.at(next) <= seen_to {
+                        seen_from
+                    } else {
+                        end
+                    };
                     next = pattern.skip(next, until - 1e-12 * end);
                 }
                 let at = pattern.at(next);
@@ -407,7 +415,10 @@ impl<'a> Stroker<'a> {
             points.pop();
         }
         let far = self.far;
-        if points.iter().all(|v| v.at.x.abs() < far && v.at.y.abs() < far) {
+        if points
+            .iter()
+            .all(|v| v.at.x.abs() < far && v.at.y.abs() < far)
+        {
             self.sides(&points, direction, closed);
         } else {
             self.cut(&points, closed);
@@ -421,15 +432,17 @@ impl<'a> Stroker<'a> {
         // A box around everything whose place can be computed after the transform, and around everything from where the
         // line's thickness reaches that.
         let by = 4.0e6;
-        let around = [(-by, -by), (by, -by), (by, by), (-by, by)]
-            .map(|(x, y)| self.m.undo(Pos::new(x, y)));
+        let around =
+            [(-by, -by), (by, -by), (by, by), (-by, by)].map(|(x, y)| self.m.undo(Pos::new(x, y)));
         let [Some(a), Some(b), Some(c), Some(d)] = around else {
             // The transform leaves no area.
             return;
         };
         let reach = f64::from(reach(self.stroke));
         let sides = |v: [f64; 4]| {
-            let (low, high) = v.iter().fold((v[0], v[0]), |(l, h), v| (l.min(*v), h.max(*v)));
+            let (low, high) = v
+                .iter()
+                .fold((v[0], v[0]), |(l, h), v| (l.min(*v), h.max(*v)));
             (low - reach, high + reach)
         };
         let (x, y) = (sides([a.x, b.x, c.x, d.x]), sides([a.y, b.y, c.y, d.y]));
@@ -522,7 +535,11 @@ impl<'a> Stroker<'a> {
                 self.join(&mut start, p, a, b, true);
             }
             let end = &points[0];
-            self.cap(&mut start, end.at, end.direction.unwrap_or(steps[0].0) * -1.0);
+            self.cap(
+                &mut start,
+                end.at,
+                end.direction.unwrap_or(steps[0].0) * -1.0,
+            );
         }
         self.out.end(true);
         self.buf.steps = steps;
@@ -704,12 +721,21 @@ impl Outline for Stroker<'_> {
     fn is_hidden(&self, a: Pos, b: Pos, off: f64) -> bool {
         // Dashes depend on the length of the whole line.
         self.stroke.dash.is_empty()
-            && is_beside(&self.area, self.m.apply(a), self.m.apply(b), self.reach + off)
+            && is_beside(
+                &self.area,
+                self.m.apply(a),
+                self.m.apply(b),
+                self.reach + off,
+            )
     }
 
     fn most_lines(&self) -> f64 {
         // As nothing is left out with dashes, there must not be too many.
-        if self.stroke.dash.is_empty() { MAX_LINES } else { 8192.0 }
+        if self.stroke.dash.is_empty() {
+            MAX_LINES
+        } else {
+            8192.0
+        }
     }
 
     fn half_width(&self) -> f64 {
@@ -896,7 +922,10 @@ mod tests {
                     continue;
                 }
                 let area = area(&long(k), &stroke);
-                assert!((area - expected).abs() < 0.1, "2^{power}: {area} {expected}");
+                assert!(
+                    (area - expected).abs() < 0.1,
+                    "2^{power}: {area} {expected}"
+                );
             }
         }
         // Too many dashes to say where they are, and too small ones to see.
@@ -953,7 +982,11 @@ mod tests {
                 let mut stroker = Stroker::new(&stroke, &m, &CLIP, &mut buf, &mut count);
                 path.flatten(&Map::new(&m), &mut stroker);
                 let most = MANY_POINTS as usize * 11 / 10;
-                assert!((4..most).contains(&count.0), "{length} {stroke:?}: {}", count.0);
+                assert!(
+                    (4..most).contains(&count.0),
+                    "{length} {stroke:?}: {}",
+                    count.0
+                );
             }
         }
     }

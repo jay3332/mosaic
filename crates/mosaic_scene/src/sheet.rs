@@ -219,7 +219,8 @@ impl Stack {
                     }
                 };
                 // After others of its group, so that they stay in order of strength.
-                let at = entries.partition_point(|e: &Entry| Group::of(e.prop) as u8 <= group as u8);
+                let at =
+                    entries.partition_point(|e: &Entry| Group::of(e.prop) as u8 <= group as u8);
                 entries.insert(at, Entry { prop, rule, source });
                 group_bit
             };
@@ -414,6 +415,13 @@ impl Default for Sheets {
 }
 
 impl Sheets {
+    /// Forgets shared values that contain numbers of fonts.
+    pub fn fonts_changed(&mut self) {
+        for stack in &mut self.stacks {
+            stack.inherited = None;
+        }
+    }
+
     pub fn define(&mut self, def: StyleDef) -> StyleId {
         for rule in &def.rules {
             rule.cond.each(&mut |cond| match cond {

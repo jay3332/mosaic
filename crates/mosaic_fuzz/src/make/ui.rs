@@ -157,7 +157,11 @@ impl Gen {
         if !self.has.looks {
             return Vec::new();
         }
-        let mut all: Vec<_> = LOOKS.iter().filter(|(name, _)| has_gap || *name != "gap").copied().collect();
+        let mut all: Vec<_> = LOOKS
+            .iter()
+            .filter(|(name, _)| has_gap || *name != "gap")
+            .copied()
+            .collect();
         self.rng.shuffle(&mut all);
         let count = self.rng.below(3);
         all.truncate(count);

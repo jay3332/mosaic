@@ -21,12 +21,15 @@ use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
 use crate::core::{borrow, give_new, keep};
 use crate::nodes::Number;
-use crate::ops::{Answer, Ticket, finish};
+use crate::ops::Ticket;
+#[cfg(any(feature = "terminal", feature = "test-host"))]
+use crate::ops::{Answer, finish};
 use crate::runtime::{Focus, with};
 
 /// Something that only the front can do.
 #[derive(Debug)]
-#[cfg_attr(not(any(feature = "desktop", feature = "terminal")), allow(dead_code))]
+// A terminal has no use for all of it.
+#[cfg_attr(not(feature = "desktop"), allow(dead_code))]
 pub(crate) enum Wish {
     /// The title of the first window.
     Title(String),
@@ -76,6 +79,7 @@ pub(crate) fn wishes() -> Vec<Wish> {
 }
 
 /// What sharing means where the system has nothing for it: the text goes into the clipboard.
+#[cfg(any(feature = "desktop", feature = "terminal", test))]
 pub(crate) fn shared_text(text: &str, url: &str) -> String {
     match (text.is_empty(), url.is_empty()) {
         (false, false) => format!("{text}\n{url}"),

@@ -356,8 +356,11 @@ impl Words<'_, '_> {
         match &input.value {
             Shown::Number(count, None) if path.ends_with(".count") => {
                 let list = path.trim_end_matches(".count");
-                let items = if *count == 1.0 { "item" } else { "items" };
-                short(format!("`{list}` has {count} {items}"))
+                short(match *count {
+                    0.0 => format!("`{list}` is empty"),
+                    1.0 => format!("`{list}` has 1 item"),
+                    count => format!("`{list}` has {count} items"),
+                })
             }
             Shown::Case(name, parts) if name == "some" && parts.is_empty() => {
                 short(format!("`{path}` isn't `none`"))
