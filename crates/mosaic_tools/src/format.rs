@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
 use mosaic_base::json::Json;
+use mosaic_base::source::is_code_at;
 use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, SourceMap, Span, obj};
 
 use crate::answer::{Answer, Exit, Failure};
@@ -51,7 +52,7 @@ pub fn decode(bytes: &[u8]) -> Result<&str, Failure> {
     })
 }
 
-/// The `.mos` files that paths lead to: files themselves, and everything in folders. Without a path, those of the package
+/// The files with code that paths lead to: files themselves, and everything in folders. Without a path, those of the package
 /// around the current folder.
 pub fn files_of(paths: &[PathBuf]) -> Result<Vec<PathBuf>, Failure> {
     if paths.is_empty() {
@@ -72,10 +73,10 @@ pub fn files_of(paths: &[PathBuf]) -> Result<Vec<PathBuf>, Failure> {
         } else if !path.exists() {
             let message = format!("there is no file or folder `{}`", path.display());
             return Err(Failure::usage(message));
-        } else if path.extension().is_some_and(|extension| extension == "mos") {
+        } else if is_code_at(path) {
             files.push(path.clone());
         } else {
-            let message = format!("`{}` isn't a `.mos` file", path.display());
+            let message = format!("`{}` isn't a `.mos` or `.mosaic` file", path.display());
             return Err(Failure::usage(message));
         }
     }
@@ -302,7 +303,7 @@ impl Answer for FormatReport {
         if self.problems.is_empty() {
             if self.changed.is_empty() && self.failures.is_empty() {
                 out.push_str(&match self.files {
-                    0 => "there are no `.mos` files here\n".to_owned(),
+                    0 => "there are no `.mos` or `.mosaic` files here\n".to_owned(),
                     1 => "1 file is formatted\n".to_owned(),
                     n => format!("{} are formatted\n", count(n, "file")),
                 });
@@ -370,7 +371,7 @@ mod tests {
         let folder = TestFolder::new(&[
             ("mosaic.toml", ""),
             ("src/a.mos", "const  a=1\n"),
-            ("src/b.mos", "const b = 1\n"),
+            ("src/b.mosaic", "const b = 1\n"),
             ("src/c.mos", "const c = = 1\n"),
         ]);
         let files = files_of(&[folder.path().to_owned(), folder.join("src/a.mos")]).unwrap();

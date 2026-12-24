@@ -697,7 +697,6 @@ fn initial(name: &str) -> &'static str {
         | "align-self"
         | "justify-self"
         | "aspect-ratio"
-        | "cursor"
         | "z-index"
         | "isolation"
         | "flex-basis"
@@ -739,7 +738,8 @@ fn initial(name: &str) -> &'static str {
         "border-color" | "stroke" => "currentColor",
         "stroke-linecap" | "stroke-linejoin" => "round",
         "stroke-width" => "2",
-        "color"
+        "cursor"
+        | "color"
         | "font"
         | "text-align"
         | "letter-spacing"

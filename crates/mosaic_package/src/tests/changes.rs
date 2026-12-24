@@ -87,7 +87,9 @@ fn show(changed: Result<Changed, NotChanged>) -> Vec<String> {
 #[track_caller]
 fn why(changed: Result<Changed, NotChanged>) -> String {
     match changed.unwrap_err() {
-        NotChanged::Because(message) => message,
+        NotChanged::Name(message) | NotChanged::Asked(message) | NotChanged::Because(message) => {
+            message
+        }
         NotChanged::Mistakes(mistakes) => {
             let messages: Vec<&str> = mistakes.iter().map(|one| &*one.message).collect();
             messages.join("; ")

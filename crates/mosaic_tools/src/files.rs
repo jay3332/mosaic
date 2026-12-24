@@ -7,7 +7,9 @@ use std::hash::{BuildHasher, Hasher};
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
-/// Every `.mos` file in a folder and the folders in it, sorted. Hidden ones are left out, and `node_modules`.
+use mosaic_base::source::is_code;
+
+/// Every file with code in a folder and the folders in it, sorted. Hidden ones are left out, and `node_modules`.
 ///
 /// Folders that can't be read are given with the reason.
 pub fn modules_below(folder: &Path) -> (Vec<PathBuf>, Vec<(PathBuf, io::Error)>) {
@@ -32,7 +34,7 @@ pub fn modules_below(folder: &Path) -> (Vec<PathBuf>, Vec<(PathBuf, io::Error)>)
             }
             if is_folder {
                 open.push(place);
-            } else if name.ends_with(".mos") && place.is_file() {
+            } else if is_code(&name) && place.is_file() {
                 files.push(place);
             }
         }
@@ -173,6 +175,7 @@ mod tests {
         let folder = TestFolder::new(&[
             ("b.mos", ""),
             ("a/z.mos", ""),
+            ("a/y.mosaic", ""),
             ("a/note.txt", ""),
             (".hidden/x.mos", ""),
             ("node_modules/x.mos", ""),
@@ -185,7 +188,7 @@ mod tests {
             .map(|f| f.strip_prefix(folder.path()).unwrap().to_str().unwrap())
             .map(|f| f.replace('\\', "/"))
             .collect();
-        assert_eq!(inside, ["a/z.mos", "b.mos", "c/src/m.mos"]);
+        assert_eq!(inside, ["a/y.mosaic", "a/z.mos", "b.mos", "c/src/m.mos"]);
         assert!(problems.is_empty());
         let (_, problems) = modules_below(&folder.join("nowhere"));
         assert_eq!(problems.len(), 1);

@@ -13,14 +13,14 @@ const main_added = (items, name) => {
   return out;
 };
 
-const main_total = items => int(share(items), 0, lambda);
+const main_total = items => fold(share(items), 0, lambda);
 
 const main_words = text => {
   let out = new Map();
   for (const word of split(text, ' ')) {
     const t = out.get(word);
     out = ownMap(out, 1);
-    out.set(word, add(t !== undefined ? t : 0, 1));
+    out.set(word, add(t ?? 0, 1));
   }
   return out;
 };
@@ -39,10 +39,10 @@ const main_grid = (width, height) => {
 
 const lambda = (n, x) => add(n, x.$count);
 
-const int = (self, start, combine) => {
+const fold = (self, start, combine) => {
   let out = start;
   for (const x of share(self)) out = combine(out, x);
   return out;
 };
 
-export { main_added, main_total, main_words, main_grid, lambda as main_total.lambda };
+export { main_added, main_total, main_words, main_grid };
