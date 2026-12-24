@@ -1,7 +1,7 @@
 //! The cells on the screen: choosing them with keys and pointer, and typing into them.
 
 import formula.{Place, column_name}
-import sheet.{Area, Cell, Value, columns, rows, sheet}
+import sheet.{Area, columns, rows, sheet}
 
 const line_height = 28px
 const number_width = 48px
@@ -28,10 +28,24 @@ export component CellGrid {
   consume focus
 
   state widths: Map<int, px> = [0: 168px]
+  /// Whether the mouse is held. Then the cells that it comes to are chosen too.
+  state choosing = false
 
   func width(column: int) -> px = widths[column] ?? 96px
 
   func widen(column: int, by: px) { widths[column] = (width(column) + by).clamp(48px, 480px) }
+
+  mount { focus.to(area.from.name) }
+  // After typing, the keys belong to the cells again.
+  watch (area.from, typing) {
+    if typing == none { focus.to(area.from.name) }
+  }
+
+  func press(place: Place, keep: bool) {
+    if let text = typing { finish(text, 0, 0) }
+    choosing = true
+    go(place, keep: keep)
+  }
 
   func go(to: Place, keep: bool) {
     let next = inside(to)
@@ -45,6 +59,8 @@ export component CellGrid {
     height: .fill,
     role: .table,
     label: "Cells",
+    on pointer_up => choosing = false,
+    on pointer_cancel => choosing = false,
     on key(k) {
       if typing != none { return false }
       if let (x, y) = way(k) {
@@ -69,7 +85,7 @@ export component CellGrid {
   ) {
     Column(lazy: true, align: .start) {
       Row(sticky: .top, z: 2, background: color.surface_sunken, border_bottom: color.line_strong) {
-        Box(width: number_width, height: line_height, sticky: .start, background: color.surface_sunken)
+        Box(width: number_width, height: line_height, sticky: .start, z: 1, background: color.surface_sunken)
         for column in 0..<columns key column {
           ColumnHead(
             name: column_name(column),
@@ -90,26 +106,60 @@ export component CellGrid {
             sticky: .start,
             z: 1,
             pad_end: space.sm,
-            pad_top: space.xs,
+            pad_top: raw 6px,
             text_align: .end,
             font: font.caption.numeric,
             background: color.surface_sunken,
             color: if row == area.to.row { color.text_accent } else { color.text_muted },
           )
           for column in 0..<columns key column {
-            CellView(
-              place: Place(column, row),
-              cell: sheet.cells[Place(column, row)],
-              value: sheet.values[Place(column, row)] ?? .empty,
-              shown: sheet.shown(Place(column, row)),
+            let place = Place(column, row)
+            let shown = sheet.shown(place)
+            Box(
+              id: place.name,
+              role: .cell,
+              label: "${place.name}, ${if shown == "" { "empty" } else { shown }}",
+              selected: area.contains(place),
+              focusable: true,
+              tab_index: if place == area.from { 0 } else { -1 },
               width: width(column),
-              cursor_here: area.from == Place(column, row),
-              chosen: area.contains(Place(column, row)),
-              typing: if area.from == Place(column, row) { typing } else { none },
-              on choose(keep) => go(Place(column, row), keep: keep),
-              on typing_change(text) => typing_change(text),
-              on finish(text, x, y) => finish(text, x, y),
-            )
+              height: line_height,
+              align: .center,
+              border_end: color.line,
+              border_bottom: color.line,
+              background: if area.contains(place) && place != area.from { color.accent_soft } else { .clear },
+              focus_ring: .clear,
+              on pointer_down(p) =>
+                if typing == none || place != area.from { press(place, p.modifiers.shift) },
+              on hover(inside) => if inside && choosing { go(place, keep: true) },
+              on double_click => typing_change(sheet.cells[place]?.text ?? ""),
+            ) {
+              if place == area.from, let text = typing {
+                CellInput(
+                  place: place,
+                  text: text,
+                  on change(text) => typing_change(text),
+                  on finish(text, x, y) => finish(text, x, y),
+                )
+              } else {
+                Text(
+                  shown,
+                  width: 100%,
+                  pad_x: space.xs,
+                  overflow: .ellipsis,
+                  text_align: if sheet.values[place] is .number { .end } else { .start },
+                  font: if sheet.cells[place]?.bold ?? false {
+                    font.small.numeric.semibold
+                  } else {
+                    font.small.numeric
+                  },
+                  color: if sheet.values[place] is .problem { color.text_danger } else { color.text },
+                )
+              }
+              if place == area.from {
+                Box(width: 100%, height: 100%, border: Border(color.accent, 2px), hidden: true)
+              }
+            }
           }
         }
       }
@@ -151,70 +201,33 @@ component ColumnHead {
   }
 }
 
-component CellView {
+/// What is typed into a cell.
+component CellInput {
   property place: Place
-  property cell: Cell?
-  property value: Value
-  property shown: string
-  property cursor_here: bool
-  property chosen: bool
-  property typing: string?
-  event choose(keep: bool)
-  event typing_change(text: string?)
+  property text: string
+  event change(text: string?)
   event finish(text: string, columns: int, rows: int)
 
-  Box(
-    id: place.name,
-    role: .cell,
-    label: "${place.name}, ${if shown == "" { "empty" } else { shown }}",
-    selected: chosen,
-    focusable: true,
-    tab_index: if cursor_here { 0 } else { -1 },
-    height: line_height,
-    align: .center,
-    border_end: color.line,
-    border_bottom: color.line,
-    background: if chosen && !cursor_here { color.accent_soft } else { .clear },
-    focus_ring: .clear,
-    on pointer_down(p) => choose(p.modifiers.shift),
-    on double_click => typing_change(cell?.text ?? ""),
-  ) {
-    if let text = typing {
-      TextInput(
-        label: "Contents of ${place.name}",
-        value: text,
-        width: 100%,
-        pad_x: space.xs,
-        font: font.small,
-        autofocus: true,
-        on change(v) => typing_change(v),
-        on submit => finish(text, 0, 1),
-        on key(k) {
-          if k.is(.escape) {
-            typing_change(none)
-          } else if k.is(.tab) {
-            finish(text, 1, 0)
-          } else {
-            return false
-          }
-          return true
-        },
-      )
-    } else {
-      Text(
-        shown,
-        width: 100%,
-        pad_x: space.xs,
-        overflow: .ellipsis,
-        text_align: if value is .number { .end } else { .start },
-        font: if cell?.bold ?? false { font.small.numeric.semibold } else { font.small.numeric },
-        color: if value is .problem { color.text_danger } else { color.text },
-      )
-    }
-    if cursor_here {
-      Box(width: 100%, height: 100%, border: Border(color.accent, 2px), hidden: true)
-    }
-  }
+  TextInput(
+    label: "Contents of ${place.name}",
+    value: text,
+    width: 100%,
+    pad_x: space.xs,
+    font: font.small,
+    autofocus: true,
+    on change(v) => change(v),
+    on submit => finish(text, 0, 1),
+    on key(k) {
+      if k.is(.escape) {
+        change(none)
+      } else if k.is(.tab) {
+        finish(text, 1, 0)
+      } else {
+        return false
+      }
+      return true
+    },
+  )
 }
 
 test "arrow keys become steps" {
