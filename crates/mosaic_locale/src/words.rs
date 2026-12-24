@@ -93,7 +93,7 @@ impl Locale<'_> {
     /// digit after the point, and below one there are milliseconds.
     pub fn duration(&self, milliseconds: i64, units: usize, width: Width) -> String {
         const SECONDS: [u64; 4] = [86_400, 3_600, 60, 1];
-        let part = [b'h', b'H', b'J'][width as usize];
+        let part = b"hHJ"[width as usize];
         let (negative, length) = (milliseconds < 0, milliseconds.unsigned_abs());
         let mut texts = Vec::new();
         let mut add = |unit: usize, number: &str| {
@@ -199,7 +199,7 @@ impl Locale<'_> {
     fn join_that_sounds(&self, between: &str, next: &str) -> Option<String> {
         let language = self.tag().split('-').next().unwrap_or("");
         let start = next.to_lowercase();
-        let changed = match (language, between.trim_end()) {
+        match (language, between.trim_end()) {
             ("es", text) if text.ends_with(" y") => {
                 let hi = start
                     .strip_prefix("hi")
@@ -213,15 +213,14 @@ impl Locale<'_> {
                 (start.starts_with(['o', '8']) || start.starts_with("ho") || eleven)
                     .then(|| between.replacen(" o ", " u ", 1))
             }
-            ("he", text) if text.ends_with('ו') => {
+            ("he", text) if text.ends_with(" ו") => {
                 let hebrew = start.starts_with(|c| {
                     ('\u{591}'..='\u{5f4}').contains(&c) || ('\u{fb1d}'..='\u{fb4f}').contains(&c)
                 });
                 (!hebrew && !start.is_empty()).then(|| [between, "-"].concat())
             }
             _ => None,
-        };
-        changed
+        }
     }
 }
 

@@ -33,16 +33,14 @@ impl<'a> Locale<'a> {
                 locale.parts[part] = fields.split('|').collect();
             }
         }
-        if let Some(region) = region(tag) {
-            let regions = &table[end..];
+        let regions = &table[end..];
+        let known = region(tag).is_none_or(|region| locale.change(regions, region, 0));
+        if !known {
             // Somebody in a region that isn't there wants what is usual in the world, not what is usual in the United States.
-            let known = locale.change(regions, region, 0);
-            if !known {
-                locale.change(regions, "001", 0);
-            }
-            if locale.hours.is_none() && (!known || extension(tag, "rg").is_some()) {
-                locale.hours = has_24_hours(tag);
-            }
+            locale.change(regions, "001", 0);
+        }
+        if locale.hours.is_none() && (!known || extension(tag, "rg").is_some()) {
+            locale.hours = has_24_hours(tag);
         }
         locale
     }
@@ -96,16 +94,15 @@ impl<'a> Locale<'a> {
 
     /// Whether lines begin on the right.
     pub fn is_right_to_left(&self) -> bool {
-        const LANGUAGES: [&str; 13] = [
-            "ar", "arc", "ckb", "dv", "fa", "he", "ks", "ku", "ps", "sd", "ug", "ur", "yi",
+        const LANGUAGES: [&str; 12] = [
+            "ar", "arc", "ckb", "dv", "fa", "he", "ks", "ps", "sd", "ug", "ur", "yi",
         ];
         const SCRIPTS: [&str; 6] = ["Arab", "Hebr", "Thaa", "Syrc", "Nkoo", "Adlm"];
         let mut subtags = self.tag.split('-');
         let language = subtags.next().unwrap_or("");
         match subtags.next() {
-            // Two of the languages are also written from the left.
             Some(script) if script.len() == 4 => SCRIPTS.contains(&script),
-            _ => LANGUAGES.contains(&language) && language != "ku",
+            _ => LANGUAGES.contains(&language),
         }
     }
 

@@ -87,8 +87,8 @@ impl DateStyle {
     ];
 }
 
-const JOIN: usize = 11;
-const JOIN_LONG: usize = 12;
+/// Where the patterns that join a date and a time begin, for the first four styles.
+const JOINS: usize = 11;
 
 /// What a pattern is filled with.
 #[derive(Clone, Copy, Default)]
@@ -125,8 +125,13 @@ impl Locale<'_> {
 
     /// A date with a time: `December 24, 2026 at 6:05 PM`.
     pub fn moment(&self, date: Date, time: Time, style: DateStyle) -> String {
-        let long = matches!(style, DateStyle::Long | DateStyle::Full);
-        let join = self.field(b'd', if long { JOIN_LONG } else { JOIN });
+        // Other styles are as short as the medium one.
+        let join = if style as usize <= DateStyle::Full as usize {
+            style
+        } else {
+            DateStyle::Medium
+        };
+        let join = self.field(b'd', JOINS + join as usize);
         put_two(join, &self.time(time, false), &self.date(date, style))
     }
 
@@ -144,11 +149,11 @@ impl Locale<'_> {
             return self.date(first, style);
         };
         // The first field stands between two dates. Then there are three for each style with days (other days, other months,
-        // other years), and two for those with months only.
+        // other years), two for those with months, and one for years.
         let field = match index {
             0..=7 => index * 3 + 3 - difference,
             8..=9 => 25 + (index - 8) * 2 + 1 - difference,
-            _ => usize::MAX,
+            _ => 29,
         };
         let pattern = self.field(b'r', field);
         let (first_day, last_day) = (
@@ -354,7 +359,7 @@ mod tests {
         month: 12,
         day: 24,
     };
-    const TABLE: &str = "d'day' d.MM.yy|cccc L y||||||||||@, #|@ 'at' #\nth|h:mm a|K:mm:ss a|HH:mm|HH:mm:ss|AM|PM|0night~6morning~18evening\n\
+    const TABLE: &str = "d'day' d.MM.yy|cccc L y||||||||||@, #|@, #|@ at #|@ at #\nth|h:mm a|K:mm:ss a|HH:mm|HH:mm:ss|AM|PM|0night~6morning~18evening\n\
         mJ|F|M|A|M|J|J|A|S|O|N|December\nwMonday|T|W|Thursday|F|S|S\nWmon|T|W|thu|F|S|S\nr# to @|d – d.M.y||d.M.y – d.M.y\nRh:mm a – h:mm a|h:mm – h:mm a|\n";
 
     #[test]

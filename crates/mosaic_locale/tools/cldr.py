@@ -122,6 +122,55 @@ def usual_script(language, region=None):
     return split_tag(likely or LIKELY.get(language, f"{language}-Latn"))[1]
 
 
+def pieces(pattern):
+    """What is in quotes, and the runs of letters and of other characters between."""
+    return [m[0] for m in re.finditer(r"'[^']*'|([A-Za-z])\1*|[^A-Za-z']+", pattern)]
+
+
+def widths(pattern):
+    """How many letters each field has: `{"d": 1, "M": 4}` for `d. MMMM`. Days of the week with one to three are the same."""
+    out = {}
+    for piece in pieces(pattern):
+        letter = {"L": "M", "c": "E"}.get(piece[0], piece[0])
+        if letter.isascii() and letter.isalpha():
+            out[letter] = max(len(piece), 3 if letter == "E" else 0, out.get(letter, 0))
+    return out
+
+
+def nearest(names, wanted):
+    """The name of the pattern whose fields are nearest, as ICU finds it. It has the same fields."""
+    best, least = None, 0x1000
+    for name in names:
+        has = widths(name.split("-")[0])
+        if has.keys() != wanted.keys():
+            continue
+        # A name of a month isn't near its number.
+        distance = sum(0x100 if k == "M" and (has[k] > 2) != (wanted[k] > 2) else abs(has[k] - wanted[k]) for k in has)
+        if distance < least:
+            best, least = name, distance
+    return best
+
+
+def wider(pattern, has, wanted):
+    """The pattern with fields as wide as wanted, if they are as wide as its name says."""
+    out = []
+    for piece in pieces(pattern):
+        letter = {"L": "M", "c": "E"}.get(piece[0], piece[0])
+        count = max(len(piece), 3) if letter == "E" else len(piece)
+        if letter in wanted and has[letter] == count < wanted[letter]:
+            piece = piece[0] * wanted[letter]
+        out.append(piece)
+    return "".join(out)
+
+
+def hours_go_to_12(tag):
+    """What people prefer in a region, or in the usual one of the language."""
+    language, _, region, _ = split_tag(tag)
+    region = region or usual_region(tag)
+    hours = supplemental("timeData")["timeData"]
+    return (hours.get(f"{language}-{region}") or hours.get(region) or hours["001"])["_preferred"][0] in "hK"
+
+
 def usual_region(tag):
     language, script, region, _ = split_tag(tag)
     return region or split_tag(LIKELY.get(tag) or LIKELY.get(language) or "und-Latn-001")[2]
@@ -196,7 +245,8 @@ class Table:
         pattern, letters = simple(money["standard"]), simple(money.get("standard-alphaNextToNumber", money["standard"]))
         self.parts["$"] = [pattern, "" if letters == pattern else letters, marks.get("currencyDecimal", ""), marks.get("currencyGroup", ""),
                            "" if grouping(money["standard"]) == self.parts["n"][5] else grouping(money["standard"]) or "3"]
-        self.parts["c"] = {code: c["symbol"] for code, c in currencies.items() if code in CURRENCIES and c.get("symbol", code) != code}
+        self.parts["c"] = {code: self.symbol(code, c) for code, c in currencies.items() if code in CURRENCIES}
+        self.parts["c"] = {code: symbol for code, symbol in self.parts["c"].items() if symbol != code}
         short, out, last = decimal["short"]["decimalFormat"], [], None
         for power in range(3, 15):
             texts = {f: short.get(f"1{'0' * power}-count-{f}") for f in self.forms}
@@ -213,6 +263,15 @@ class Table:
                 last = (digits, texts)
             out.append(item)
         self.parts["k"] = out
+
+    def symbol(self, code, currency):
+        """`$`, or a pattern if the currency has its own: `€#` in the English of Europe, and `#$#`, where 5$00 is written."""
+        symbol = currency.get("symbol", code)
+        pattern = currency.get("pattern")
+        if currency.get("decimal"):
+            assert symbol == "\u200b" and not pattern, (self.tag, currency)
+            return f"#{currency['decimal']}#"
+        return re.sub(r"[#0,]+(\.[0#]+)?", "#", pattern).replace("¤", symbol) if pattern else symbol
 
     def dates(self, dates):
         def names(kind, width, context, keys):
@@ -240,43 +299,28 @@ class Table:
         def plain(pattern):
             pattern = pattern["_value"] if isinstance(pattern, dict) else pattern
             # A mistake in the data for Scottish Gaelic: `Y` is the year that a week belongs to.
-            pattern = re.sub(r"\bEEE\b", "E", pattern.replace("Y", "y"))
-            # Months as Roman numerals, in the ranges of Mongolian only.
-            pattern = pattern.replace("MMMMM", "MM")
-            # Thai writes before the year which calendar it is, because there are two.
-            return pattern.replace("G", f"'{dates['eras']['eraAbbr']['1']}'")
+            return pattern.replace("Y", "y")
 
-        def best(*skeletons):
-            """The first one that the language has, with fields made as wide as the first skeleton wants them."""
-            for skeleton in skeletons:
-                if skeleton in known:
-                    return plain(known.get(f"{skeleton}-alt-ascii", known[skeleton]))
-            raise KeyError(f"{self.tag}: {skeletons}")
-
-        def widen(pattern, **widths):
-            return "".join(piece if piece.startswith("'") else re.sub("|".join(f"(?<!{k}){k}(?!{k})" if len(k) == 1 else k for k in widths),
-                           lambda m: widths[m[0]], piece) for piece in re.findall(r"'[^']*'|[^']+", pattern))
+        def best(wanted):
+            names = [name for name in known if f"{name}-alt-ascii" not in known]
+            name = nearest(names, widths(wanted))
+            assert name, (self.tag, wanted)
+            return wider(plain(known[name]), widths(name), widths(wanted))
 
         styles = dates["dateFormats"]
-        day = best("MMMMd", "MMMd")
-        weekday = widen(best("MMMMEd", "MMMEd"), E="EEEE", ccc="cccc")
-        if "MMMMEd" not in known:
-            weekday = widen(weekday, MMM="MMMM", LLL="LLLL") if "MMMM" not in weekday else weekday
         joined = dates.get("dateTimeFormats-atTime", both)
-        self.parts["d"] = [
-            plain(styles["short"]), plain(styles["medium"]), plain(styles["long"]), plain(styles["full"]),
-            day, best("MMMd"), weekday, best("MMMEd"), best("yMMMM"), best("yMMM"), best("y"),
-            self.with_holes(plain(both["medium"])), self.with_holes(plain(joined.get("standard", joined)["long"])),
-        ]
+        self.parts["d"] = [plain(styles[name]) for name in ("short", "medium", "long", "full")]
+        self.parts["d"] += [best(name) for name in ("MMMMd", "MMMd", "MMMMEEEEd", "MMMEd", "yMMMM", "yMMM", "y")]
+        self.parts["d"] += [self.with_holes(plain(joined.get("standard", joined)[name])) for name in ("short", "medium", "long", "full")]
         times = dates["timeFormats"]
         short = plain(times.get("short-alt-ascii", times["short"]))
         medium = plain(times.get("medium-alt-ascii", times["medium"]))
-        self.short_time = short
+        clock = lambda name: plain(known.get(f"{name}-alt-ascii", known[name]))
         twelve = "h" in short or "K" in short
         self.parts["t"] = [
-            "h" if twelve else "H",
-            short if twelve else best("hm"), medium if twelve else best("hms"),
-            best("Hm") if twelve else short, best("Hms") if twelve else medium, periods["am"], periods["pm"], "",
+            "h" if hours_go_to_12(self.tag) else "H",
+            short if twelve else clock("hm"), medium if twelve else clock("hms"),
+            clock("Hm") if twelve else short, clock("Hms") if twelve else medium, periods["am"], periods["pm"], "",
         ]
         if any("B" in pattern for pattern in self.parts["t"][1:3]):
             # Parts of the day, each with the hour when it begins.
@@ -284,59 +328,41 @@ class Table:
             starts = {int(rule["_from"][:2]): periods[name] for name, rule in rules.items() if "_from" in rule}
             self.parts["t"][7] = FORM.join(f"{hour}{name}" for hour, name in sorted(starts.items()))
         self.ranges(both["intervalFormats"], plain)
-        for pattern in self.parts["d"][:11] + self.parts["t"][1:5] + self.parts["r"][1:] + self.parts["R"]:
-            letters = set("".join(re.findall(r"[A-Za-z]+", re.sub(r"'[^']*'", "", pattern))))
-            assert letters <= set("dMLyEcGhHKmsaB"), (self.tag, pattern)
+        # Thai writes before the year which calendar it is, because there are two.
+        era = f"'{dates['eras']['eraAbbr']['1']}'"
+        for key, first, last in ("d", 0, 11), ("t", 1, 5), ("r", 1, None), ("R", 0, None):
+            for i in range(first, len(self.parts[key]) if last is None else last):
+                # Mongolian has months as Roman numerals, in ranges only.
+                pattern = self.parts[key][i].replace("G", era).replace("MMMMM", "MM")
+                pattern = re.sub(r"(?<!E)EEE(?!E)", "E", re.sub(r"(?<!c)ccc(?!c)", "c", pattern))
+                letters = "".join(piece for piece in pieces(pattern) if piece[0] != "'")
+                assert set(re.findall("[A-Za-z]", letters)) <= set("dMLyEchHKmsaB"), (self.tag, pattern)
+                self.parts[key][i] = pattern
 
     def ranges(self, known, plain):
-        """Patterns from one day to another, chosen as ICU does: the nearest of the few that the language has, with wider fields."""
-
-        def widths(pattern):
-            pattern = re.sub("'[^']*'", "", pattern).replace("L", "M").replace("c", "E")
-            return {letter: max(len(run) for run in re.findall(f"{letter}+", pattern)) for letter in "yMEd" if letter in pattern}
-
-        def nearest(wanted):
-            best, least = None, 0x1000
-            for skeleton in known:
-                if skeleton == "intervalFormatFallback" or set(skeleton) - set("yMEd"):
-                    continue
-                has = widths(skeleton)
-                if has.keys() != wanted.keys():
-                    continue
-                distance = sum(0x100 if (has[k] > 2) != (wanted[k] > 2) and k == "M" else abs(has[k] - wanted[k]) for k in has)
-                if distance < least:
-                    best, least = skeleton, distance
-            return best
-
-        def pattern(style, letter):
-            wanted = widths(style)
-            if letter == "y":
-                wanted.setdefault("y", 1)
-            skeleton = nearest(wanted)
-            found = known.get(skeleton, {}).get(letter) if skeleton else None
-            if not found:
-                return ""
-            found = plain(found)
-            has = widths(skeleton)
-
-            def wider(run):
-                name = {"L": "M", "c": "E"}.get(run[0][0], run[0][0])
-                count = len(run[0])
-                return run[0][0] * wanted[name] if name in wanted and has[name] == count < wanted[name] else run[0]
-
-            return "".join(piece if piece.startswith("'") else re.sub(r"([A-Za-z])\1*", wider, piece) for piece in re.findall(r"'[^']*'|[^']+", found))
-
+        """Patterns from one day to another."""
         between = self.with_holes(known["intervalFormatFallback"])
 
         def unless_plain(found, single):
             """Nothing if it is only the one pattern twice."""
             return "" if found == between.replace("#", single).replace("@", single) else found
 
-        styles = self.parts["d"][:10]
+        def pattern(style, letter):
+            wanted = widths(style)
+            # In another year, the year is there in any case.
+            if letter == "y":
+                wanted.setdefault("y", 1)
+            names = [name for name in known if name != "intervalFormatFallback" and letter in known[name]]
+            name = nearest(names, wanted)
+            if not name and "G" in wanted:
+                del wanted["G"]
+                name = nearest(names, wanted)
+            return wider(plain(known[name][letter]), widths(name), wanted) if name else ""
+
+        styles = self.parts["d"][:11]
         self.parts["r"] = [between]
         for i, style in enumerate(styles):
-            for letter in "dMy" if i < 8 else "My":
-                # In another year, the year is there in any case.
+            for letter in "dMy" if i < 8 else "My" if i < 10 else "y":
                 single = styles[{4: 2, 5: 1, 6: 3}.get(i, i)] if letter == "y" else style
                 self.parts["r"].append(unless_plain(pattern(style, letter), single))
         # With other parts of the day, with the same, and with 24 hours.
@@ -494,7 +520,9 @@ def matching(bases, regions):
 
 def main():
     folder = CLDR / "cldr-dates-full/main"
-    tags = sorted(p.name for p in folder.iterdir() if COVERAGE.get(p.name) in ("modern", "moderate") and p.name != "und")
+    tags = sorted(p.name for p in folder.iterdir() if COVERAGE.get(p.name) in ("modern", "moderate") and p.name != "und"
+                  # Its data comes from French wherever there is none, "il y a 1 minutes", and ICU doesn't have it either.
+                  and p.name.split("-")[0] != "ht")
     bases, regions = {}, {}
     for tag in tags:
         language, script, region, rest = split_tag(tag)
@@ -536,6 +564,8 @@ def main():
     print(len(bases), "languages,", len(text.encode()), "bytes")
     (OUT / "names.txt").write_text(own_names(bases, regions), encoding="utf-8")
     (OUT / "shared.txt").write_text(shared(), encoding="utf-8")
+    script = "// Made by tools/cldr.py: data/shared.txt for browsers.\nexport const shared = `" + shared() + "`;\n"
+    (OUT.parent / "web/shared.js").write_text(script, encoding="utf-8")
     (OUT / "matching.txt").write_text(matching(bases, regions), encoding="utf-8")
 
 

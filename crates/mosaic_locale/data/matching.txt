@@ -45,7 +45,6 @@ usual hi-Deva-IN
 usual hi-Latn-IN
 usual hr-Latn-HR
 usual hsb-Latn-DE
-usual ht-Latn-HT
 usual hu-Latn-HU
 usual hy-Armn-AM
 usual ia-Latn-001

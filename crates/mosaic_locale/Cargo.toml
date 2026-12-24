@@ -14,10 +14,6 @@ data = []
 [lints]
 workspace = true
 
-[[test]]
-name = "icu"
-required-features = ["data"]
-
-[[test]]
-name = "web"
-required-features = ["data"]
+# Tests and examples have all languages.
+[dev-dependencies]
+mosaic_locale = { path = ".", features = ["data"] }

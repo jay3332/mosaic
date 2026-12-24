@@ -80,8 +80,27 @@ fn split_sign(number: &str) -> (bool, &str) {
     }
 }
 
+/// Whether a character is the sign of a currency and not a letter.
+fn is_sign(c: char) -> bool {
+    matches!(
+        c,
+        '$' | '£' | '¥' | '֏' | '؋' | '৳' | '฿' | '៛' | '\u{20a0}'
+            ..='\u{20cf}' | '￥' | '￦' | '\u{a0}'
+    )
+}
+
+/// Whether it is a number with digits, and not `Infinity` or `NaN`.
+pub(crate) fn is_finite(number: &str) -> bool {
+    split_sign(number)
+        .1
+        .starts_with(|c: char| c.is_ascii_digit())
+}
+
 /// `1.23` times ten to the power: `123` for 2.
 fn shift(number: &str, power: i32) -> String {
+    if !is_finite(number) {
+        return number.into();
+    }
     let (sign, number) = split_sign(number);
     let (whole, fraction) = number.split_once('.').unwrap_or((number, ""));
     let mut digits = [whole, fraction].concat();
@@ -134,6 +153,15 @@ impl<'a> Locale<'a> {
     pub fn money(&self, number: &str, currency: &str) -> String {
         let symbol = self.named(b'c', currency).unwrap_or(currency);
         let (negative, digits) = split_sign(number);
+        // Some have a pattern of their own: `€#` in the English of Europe, `#$#` for 5$00.
+        if let Some((_, rest)) = symbol.split_once('#') {
+            let mut digits = self.digits(digits, true, false);
+            if let Some((mark, _)) = rest.split_once('#') {
+                digits = digits.replace(self.money_mark(2, 0), mark);
+                return self.fill(&symbol[..symbol.len() - rest.len()], negative, &digits);
+            }
+            return self.fill(symbol, negative, &digits);
+        }
         let mut pattern = self.field(b'$', 0);
         // Letters need a space where a sign doesn't: $5, but CHF 5.
         let before = pattern.find('¤') < pattern.find('#');
@@ -142,7 +170,7 @@ impl<'a> Locale<'a> {
         } else {
             symbol.chars().next()
         };
-        let letters = next.is_some_and(|c| !matches!(c, '$' | '¢'..='¥' | '฿' | '៛' | '৳' | '\u{20a0}'..='\u{20cf}' | '\u{200e}'..='\u{200f}'));
+        let letters = next.is_some_and(|c| !is_sign(c));
         if letters && !self.field(b'$', 1).is_empty() {
             pattern = self.field(b'$', 1);
         }
@@ -184,6 +212,13 @@ impl<'a> Locale<'a> {
     }
 
     pub(crate) fn compact_parts(&self, number: &str) -> Compact<'a> {
+        if !is_finite(number) {
+            return Compact {
+                number: number.into(),
+                power: 0,
+                pattern: "",
+            };
+        }
         let (_, digits) = split_sign(number);
         let whole = digits
             .split('.')
@@ -261,18 +296,18 @@ impl<'a> Locale<'a> {
 
     /// Digits with the marks and the digits of the language.
     fn digits(&self, number: &str, money: bool, compact: bool) -> String {
-        if !number.starts_with(|c: char| c.is_ascii_digit()) {
+        if !is_finite(number) {
             return if number == "Infinity" {
                 "∞".into()
             } else {
                 number.into()
             };
         }
-        let mark = |own: usize, field: usize| match self.field(b'$', own) {
-            mark if money && !mark.is_empty() => mark,
-            _ => self.field(b'n', field),
+        let (point, group) = if money {
+            (self.money_mark(2, 0), self.money_mark(3, 1))
+        } else {
+            (self.field(b'n', 0), self.field(b'n', 1))
         };
-        let (point, group) = (mark(2, 0), mark(3, 1));
         let second = match self.field(b'$', 4) {
             size if money && !size.is_empty() => size,
             _ => self.field(b'n', 5),
@@ -299,6 +334,14 @@ impl<'a> Locale<'a> {
             out.push_str(fraction);
         }
         self.own_digits(out)
+    }
+
+    /// The mark in prices, which is that of other numbers in most languages.
+    fn money_mark(&self, own: usize, usual: usize) -> &str {
+        match self.field(b'$', own) {
+            "" => self.field(b'n', usual),
+            mark => mark,
+        }
     }
 
     /// With the digits of the language in place of 0 to 9.

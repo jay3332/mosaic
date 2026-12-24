@@ -282,7 +282,6 @@ hi-Latn=Hindi (Latin)
 hr=Hrvatski
 hr-BA=Hrvatski (Bosna i Hercegovina)
 hsb=Hornjoserbšćina
-ht=Kreyòl Ayisyen
 hu=Magyar
 hy=Հայերեն
 ia=Interlingua
