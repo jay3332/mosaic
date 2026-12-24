@@ -6,6 +6,8 @@ import { attribute, escape } from './highlight.mjs';
 import { plain } from './markdown.mjs';
 
 /**
+ * Text, programs and tables become tiles of their own, with a joint between them. A new part begins a new tile.
+ *
  * @param {object} context `link(href)` gives the address of a link, `code(text, language)` the HTML of a program, `inlineCode(text)` that of
  *   code in a line, and `image(block)` the HTML of a picture or nothing.
  */
@@ -26,12 +28,12 @@ export function html(blocks, context) {
   const cell = (tag, align) => (content, n) => `<${tag}${align[n] ? ` class=${align[n]}` : ''}>${line(content)}</${tag}>`;
   const block = b => {
     switch (b.type) {
-      case 'heading': return `<h${b.level} id="${attribute(b.id)}">${line(b.inline)}<a class=anchor href="#${attribute(b.id)}" aria-label="${attribute(`Link to “${plain(b.inline)}”`)}"></a></h${b.level}>`;
-      case 'paragraph': return `<p>${line(b.inline)}</p>`;
+      case 'heading': return `<h${b.level} id="${attribute(b.id)}">${line(b.inline)} <a class=anchor href="#${attribute(b.id)}" aria-label="${attribute(`Link to “${plain(b.inline)}”`)}">#</a></h${b.level}>`;
+      case 'paragraph': return `<p${b.lead ? ' class=lead' : ''}>${line(b.inline)}</p>`;
       case 'code': return code(b);
       case 'rule': return '<hr>';
       case 'image': return context.image?.(b) ?? '';
-      case 'quote': return `<aside class=note>${b.blocks.map(block).join('\n')}</aside>`;
+      case 'quote': return `<div class=note role=note>${b.blocks.map(block).join('\n')}</div>`;
       case 'list': {
         const tag = b.ordered ? 'ol' : 'ul';
         const inside = blocks => (b.tight ? blocks.map(x => (x.type === 'paragraph' ? line(x.inline) : block(x))).join('\n') : blocks.map(block).join('\n'));
@@ -39,7 +41,7 @@ export function html(blocks, context) {
       }
       case 'table': {
         const head = b.head.some(c => c.length) ? `<thead><tr>${b.head.map(cell('th', b.align)).join('')}</tr></thead>\n` : '';
-        return `<div class=table tabindex=0 role=region aria-label="${attribute(plain(b.head.flat()) || 'Table')}"><table>\n${head}<tbody>\n${b.rows.map(r => `<tr>${r.map(cell('td', b.align)).join('')}</tr>`).join('\n')}\n</tbody></table></div>`;
+        return `<div class=table><table>\n${head}<tbody>\n${b.rows.map(r => `<tr>${r.map(cell('td', b.align)).join('')}</tr>`).join('\n')}\n</tbody></table></div>`;
       }
       case 'members':
         return `<dl class=members>\n${b.items.map(m => `<div${m.id ? ` id="${attribute(m.id)}"` : ''}><dt><code>${context.code(m.code, 'mosaic')}</code></dt>${m.docs?.length ? `<dd>${line(m.docs)}</dd>` : ''}</div>`).join('\n')}\n</dl>`;
@@ -49,10 +51,26 @@ export function html(blocks, context) {
   };
   const code = b => {
     const name = b.info ? `<figcaption>${escape(b.info)}</figcaption>` : '';
-    return `<figure class=code data-language="${attribute(b.language || 'text')}">${name}<pre tabindex=0><code>${context.code(b.text, b.language)}</code></pre></figure>`;
+    return `<figure class=code>${name}<pre><code>${context.code(b.text, b.language)}</code></pre></figure>`;
   };
-  return blocks.map(block).filter(Boolean).join('\n');
+  const tiles = [];
+  let open;
+  for (const b of blocks) {
+    const inside = block(b);
+    if (!inside) continue;
+    if (OWN_TILE.has(b.type)) {
+      open = undefined;
+      tiles.push([inside.replace(/^<(\w+) class=(\w+)/, '<$1 class="t $2"')]);
+      continue;
+    }
+    if (!open || (b.type === 'heading' && b.level === 2)) tiles.push((open = ['<div class="t c">']));
+    open.push(inside);
+  }
+  return tiles.map(tile => tile.join('\n') + (tile.length > 1 ? '\n</div>' : '')).join('\n');
 }
+
+/** What doesn't stand among the text. */
+const OWN_TILE = new Set(['code', 'table', 'members', 'quote', 'html']);
 
 /** The same blocks as Markdown, for programs that read. `link(href)` gives the address of a link. */
 export function markdown(blocks, context) {

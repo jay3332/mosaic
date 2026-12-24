@@ -11,7 +11,7 @@ import { html, markdown } from '../lib/render.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const context = { link: href => href, code: text => text, href: path => path };
-const page = source => html(parse(source).blocks, context);
+const page = source => html(parse(source).blocks, context).replace(/^<div class="t c">\n|\n<\/div>$/g, '');
 
 test('emphasis, code and links', () => {
   assert.equal(page('A **bold** and *soft* `a < b` [link](x.md#y).'), '<p>A <strong>bold</strong> and <em>soft</em> <code>a &lt; b</code> <a href="x.md#y">link</a>.</p>');
@@ -57,6 +57,6 @@ test('colors keep every character of a program', () => {
     const source = readFileSync(join(root, file), 'utf8');
     assert.equal(text(highlight(source, 'mosaic')), source, file);
   }
-  assert.equal(highlight('state n = 1 // "a"', 'mosaic'), '<i class=k>state</i> n = <i class=n>1</i> <i class=c>// "a"</i>');
+  assert.equal(highlight('state n = 1 // "a"', 'mosaic'), '<i class=k>state</i> n = <i class=n>1</i> <i class=r>// "a"</i>');
   assert.equal(highlight('url = "https://a.b"', 'toml'), '<i class=a>url</i> = <i class=s>"https://a.b"</i>');
 });

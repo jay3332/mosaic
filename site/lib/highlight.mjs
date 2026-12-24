@@ -91,8 +91,8 @@ Object.assign(languages, {
 
 /** The few classes that the style sheet knows. What isn't here has the color of the text. */
 const classes = {
-  comment: 'c', 'doc-comment': 'c', 'triple-quoted-string': 's', interpolation: '', keyword: 'k', self: 'k', boolean: 'k', constant: 'k', string: 's', char: 's', escape: 's', number: 'n', color: 'n',
-  'enum-case': 'e', argument: 'a', declaration: 'd', 'function-declaration': 'd', 'class-name': 't', function: 'f',
+  comment: 'r', 'doc-comment': 'r', 'triple-quoted-string': 's', interpolation: '', keyword: 'k', self: 'k', boolean: 'k', constant: 'k', string: 's', char: 's', escape: 's', number: 'n', color: 'n',
+  'enum-case': 'e', argument: 'a', declaration: 'd', 'function-declaration': 'd', 'class-name': 'h', function: 'f',
 };
 
 /**
@@ -108,7 +108,7 @@ export function highlighter(root) {
   const flat = (pieces, name, out) => {
     for (const piece of [pieces].flat()) {
       if (typeof piece !== 'string') flat(piece.content, piece.type in classes ? classes[piece.type] : name, out);
-      else if (out.length && (out.at(-1).name === name || !piece.trim()) && out.at(-1).name !== 't') out.at(-1).text += piece;
+      else if (out.length && (out.at(-1).name === name || !piece.trim()) && out.at(-1).name !== 'h') out.at(-1).text += piece;
       else out.push({ name: piece.trim() ? name : '', text: piece });
     }
     return out;
@@ -118,9 +118,9 @@ export function highlighter(root) {
     if (!grammar) return escape(text);
     return flat(tokenize(text, grammar), '', [])
       .map(({ name, text }) => {
-        const href = name === 't' ? link?.(text) : undefined;
+        const href = name === 'h' ? link?.(text) : undefined;
         const [, inner, space] = /^([^]*?)(\s*)$/.exec(text);
-        if (href) return `<a class=t href="${attribute(href)}">${escape(inner)}</a>${space}`;
+        if (href) return `<a class=h href="${attribute(href)}">${escape(inner)}</a>${space}`;
         return name ? `<i class=${name}>${escape(inner)}</i>${space}` : escape(text);
       })
       .join('');

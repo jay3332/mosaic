@@ -42,6 +42,8 @@ export async function content({ root, command, cache }) {
   const add = page => {
     if (site.pages.has(page.path)) throw new Error(`Two pages want to be at ${page.path}: ${site.pages.get(page.path).source} and ${page.source}`);
     page.description ??= describe(page.blocks);
+    // The first words of a chapter are larger.
+    if (/^(guide|tutorials|agents|examples|reference|spec)\//.test(page.path) && page.blocks[0]?.type === 'paragraph' && !page.kind && plain(page.blocks[0].inline).length < 360) page.blocks[0].lead = true;
     site.pages.set(page.path, page);
     return page;
   };
