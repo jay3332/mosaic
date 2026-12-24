@@ -1,0 +1,4 @@
+node_modules/
+dist/
+# What the Mosaic compiler puts there
+apps/mosaic/*/

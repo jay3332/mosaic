@@ -1,0 +1,109 @@
+// Writes what run.mjs measured as Markdown.
+import { operations } from './programs.mjs';
+
+const titles = {
+  vanilla: 'Hand-written', mosaic: 'Mosaic', solid: 'Solid 1', solid2: 'Solid 2', svelte: 'Svelte 5', 'vue-vapor': 'Vue Vapor', preact: 'Preact', react: 'React 19',
+};
+
+const table = (head, rows) => [head, head.map((_, i) => i ? '---:' : '---'), ...rows].map(cells => `| ${cells.join(' | ')} |`).join('\n') + '\n';
+const kB = bytes => (bytes / 1000).toFixed(bytes < 9950 ? 2 : 1);
+const ms = value => value.toFixed(value < 9.95 ? 2 : value < 99.5 ? 1 : 0);
+const times = value => Number.isFinite(value) ? ` (${value.toFixed(value < 9.95 ? 2 : value < 99.5 ? 1 : 0)}×)` : '';
+/** Median, half the distance between the quartiles, and the ratio to the hand-written variant. */
+const cell = (stats, base) => {
+  if (!stats) return '–';
+  const spread = stats.median ? Math.round(50 * (stats.q3 - stats.q1) / stats.median) : 0;
+  return `${ms(stats.median)} ±${spread}%${base ? times(stats.median / base.median) : ''}`;
+};
+const mean = ratios => Math.exp(ratios.reduce((sum, ratio) => sum + Math.log(ratio), 0) / ratios.length);
+
+export function report({ date, clock, samples, repeats, note, machine, programs, versions }) {
+  const text = [];
+  const add = (...lines) => text.push(...lines, '');
+  const variants = Object.keys(titles).filter(variant => Object.values(programs).some(of => of[variant]));
+  const names = Object.keys(programs), show = variant => titles[variant];
+  const measured = part => names.filter(name => Object.values(programs[name]).some(of => of[part]));
+  const { load } = machine;
+  const time = clock === 'cpu' ? 'CPU time of the page\'s main thread' : 'wall time';
+
+  add('# Results');
+  add(`Written by \`run.mjs\` on ${date}, with Chromium ${machine.chromium} (headless), Node ${machine.node}, on ${machine.cores} cores of ${machine.cpu}.`);
+  if (load.start > machine.cores / 4) {
+    add(`**Taken on a busy machine**: other programs were running, with a load average of ${load.start.toFixed(1)} at the start and between ${load.min.toFixed(1)} and ${load.max.toFixed(1)} (median ${load.median.toFixed(1)}, with the benchmark itself) later, on ${machine.cores} cores. ` +
+      `Compare the ratios, not the milliseconds, and take differences smaller than the spread for noise.`);
+  } else add(`The load average was ${load.start.toFixed(1)} at the start, and at most ${load.max.toFixed(1)} later, with the benchmark itself.`);
+  if (note) add(note);
+  add(`Times are milliseconds of ${time}, medians with half the distance between the quartiles (±). In parentheses: how many times as much as the hand-written variant. ` +
+    `Variants took turns in random order: ${samples} fresh pages each, and ${repeats} times each operation per page.`);
+  add(`Versions: ${Object.entries(versions).filter(([name]) => !name.startsWith('@babel')).map(([name, version]) => `${name} ${version.replace(/^npm:.*@/, '')}`).join(', ')}.`);
+
+  const sizes = measured('size');
+  if (sizes.length) {
+    const row = pick => variant => [show(variant), ...sizes.flatMap(name => {
+      const size = programs[name][variant]?.size, base = pick(programs[name].vanilla.size);
+      return size ? [kB(pick(size).gzip), kB(pick(size).brotli) + times(pick(size).brotli / base.brotli)] : ['–', '–'];
+    })];
+    const head = ['', ...sizes.flatMap(name => [`${name}, gzip`, `${name}, brotli`])];
+    add('## Size');
+    add('HTML, CSS and JavaScript together, each compressed on its own, in kB (1,000 bytes). The CSS is the same for all but Mosaic.');
+    add(table(head, variants.map(row(size => size))));
+    add('JavaScript alone:');
+    add(table(head, variants.map(row(size => size.js))));
+  }
+
+  const starts = measured('start');
+  if (starts.length) {
+    add('## Start');
+    add(`From opening the page until nothing more happens. “All” is everything the main thread did, with parsing HTML and preparing to paint. First paint is always wall time since the start.`);
+    for (const name of starts) {
+      const of = programs[name], base = of.vanilla.start;
+      add(table([name, 'script', 'style and layout', 'all', 'first paint'], variants.filter(variant => of[variant]?.start).map(variant => {
+        const { [clock]: spent, paint } = of[variant].start;
+        return [show(variant), cell(spent.script), cell(spent.layout), cell(spent.total, base[clock].total), cell(paint, base.paint)];
+      })));
+    }
+  }
+
+  for (const name of measured('speed')) {
+    const of = programs[name], shown = variants.filter(variant => of[variant]?.speed);
+    const list = operations[name].filter(operation => of.vanilla.speed[operation.name]);
+    const section = (title, part) => {
+      const ratios = shown.map(() => []);
+      const rows = list.map(operation => [operation.title, ...shown.map((variant, i) => {
+        const stats = of[variant].speed[operation.name][clock][part], base = of.vanilla.speed[operation.name][clock][part];
+        if (stats.median && base.median) ratios[i].push(stats.median / base.median);
+        return cell(stats, variant === 'vanilla' ? undefined : base);
+      })]);
+      if (list.length > 1) rows.push(['**geometric mean of the ratios**', ...ratios.map(each => each.length ? `**${mean(each).toFixed(2)}×**` : '–')]);
+      add(title, '', table(['', ...shown.map(show)], rows));
+    };
+    add(`## Operations of \`${name}\``);
+    section('Everything on the main thread: script, style, layout, and preparing to paint.', 'total');
+    section('Script alone:', 'script');
+    if (name === 'rows') section('Style and layout alone:', 'layout');
+  }
+
+  const memory = programs.rows && variants.filter(variant => programs.rows[variant]?.memory);
+  if (memory?.length) {
+    const MB = stats => (stats.bytes.median / 1e6).toFixed(2), base = programs.rows.vanilla.memory;
+    add('## Memory');
+    add('JavaScript heap of `rows` in MB after collecting garbage, and what stays per cycle of creating 1,000 rows and clearing them, from the 5th to the 15th.');
+    add(table(['', 'at the start', 'with 1,000 rows', 'after 5 cycles', 'kB kept per cycle', 'DOM nodes kept per cycle'], memory.map(variant => {
+      const { ready, rows1k, cycles5, cycles15 } = programs.rows[variant].memory;
+      return [show(variant), MB(ready) + times(ready.bytes.median / base.ready.bytes.median), MB(rows1k) + times(rows1k.bytes.median / base.rows1k.bytes.median), MB(cycles5) + times(cycles5.bytes.median / base.cycles5.bytes.median),
+        ((cycles15.bytes.median - cycles5.bytes.median) / 10000).toFixed(1), ((cycles15.nodes.median - cycles5.nodes.median) / 10).toFixed(1)];
+    })));
+  }
+
+  const checks = measured('check');
+  if (checks.length) {
+    add('## Correctness');
+    add('Whether the page is the same as the hand-written one at the start and after every step, with real mouse and keyboard input. “Content” means that it says the same with other elements.');
+    add(table(['', ...checks.map(name => `${name} (${programs[name].vanilla.check.steps} states)`)], variants.map(variant => [show(variant), ...checks.map(name => {
+      const check = programs[name][variant]?.check;
+      if (!check) return '–';
+      return (check.exact ? 'same' : check.content ? 'content' : `**wrong** after “${check.difference.step}”`) + (check.keyed === false ? ', **not keyed**' : '') + (check.errors.length ? ', **errors**' : '');
+    })])));
+  }
+  return text.join('\n').replace(/\n{3,}/g, '\n\n').trimEnd() + '\n';
+}
