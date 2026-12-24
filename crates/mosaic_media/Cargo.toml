@@ -1,0 +1,22 @@
+[package]
+name = "mosaic_media"
+description = "Sound: decoding, mixing and playing on every system"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+default = ["wav", "flac", "mp3", "vorbis"]
+# Samples as they are, also with A-law and µ-law.
+wav = []
+# FLAC in its own container.
+flac = []
+# Layer 3 of MPEG 1, 2 and 2.5.
+mp3 = []
+# Ogg Vorbis.
+vorbis = []
+
+[lints]
+workspace = true
