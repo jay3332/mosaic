@@ -110,6 +110,17 @@ fn work(process: u32) -> (f64, u64, f64) {
     )
 }
 
+/// How many frames of the first window were shown in a second.
+fn rate(lines: &[String]) -> f64 {
+    let times: Vec<f64> = lines
+        .iter()
+        .filter(|l| l.starts_with("frame 1 "))
+        .map(|l| l.split("time=").nth(1).unwrap().parse().unwrap())
+        .collect();
+    assert!(times.windows(2).all(|t| t[1] > t[0]), "{times:?}");
+    (times.len() - 1) as f64 / (times[times.len() - 1] - times[0]) * 1000.0
+}
+
 #[test]
 fn animation_follows_the_display() {
     let _alone = alone();
@@ -119,15 +130,9 @@ fn animation_follows_the_display() {
         ("PROBE_SECONDS", "3"),
     ]);
     let lines = probe.finish();
-    let times: Vec<f64> = lines
-        .iter()
-        .filter(|l| l.starts_with("frame 1 "))
-        .map(|l| l.split("time=").nth(1).unwrap().parse().unwrap())
-        .collect();
-    let rate = (times.len() - 1) as f64 / (times[times.len() - 1] - times[0]) * 1000.0;
     // Displays have 60 to 120 pictures a second. Virtual machines may be slower.
+    let rate = rate(&lines);
     assert!((20.0..125.0).contains(&rate), "{rate} frames per second");
-    assert!(times.windows(2).all(|t| t[1] > t[0]), "{times:?}");
     let last = lines.iter().rfind(|l| l.starts_with("frame 1 ")).unwrap();
     assert!(!last.contains("age=0"), "{last}");
 }
@@ -316,15 +321,15 @@ fn an_input_method_composes() {
         }
     };
     if probe
-        .wait(&["Preedit", "にほん"], Duration::from_secs(10))
+        .wait(&["Preedit", "にほ"], Duration::from_secs(10))
         .is_none()
     {
         look("nothing");
         panic!("no composition: {:#?}", probe.lines());
     }
-    // Twice, so that it shows what else there is.
-    mac::tap(code(' '));
+    // It converts words while they are typed. This shows what else there is.
     probe.wait_for(&["Preedit", "日本"]);
+    mac::tap(code(' '));
     mac::tap(code(' '));
     std::thread::sleep(Duration::from_secs(1));
     look("candidates");
@@ -568,7 +573,7 @@ fn the_appearance_changes() {
 #[test]
 fn displays_with_many_pixels() {
     let _alone = alone();
-    let Some(display) = mac::Display::new(1280, 800, 60.0) else {
+    let Some(display) = mac::Display::new(1280, 800, 120.0) else {
         eprintln!("skipped: no other display is possible");
         return;
     };
@@ -590,6 +595,27 @@ fn displays_with_many_pixels() {
         image.keep("second");
         shows(&image, Place(200, 180, 960, 640), 2).unwrap();
     }
+    if mac::allowed() {
+        // The user takes the window to the other display and back.
+        let window = &mac::Element::program(probe.child.id()).list("AXWindows")[0];
+        let (outer, _) = window.place();
+        let title = y - outer.y;
+        assert!(window.set_place(X, Y - title, 480.0, 320.0 + title));
+        probe.wait_for(&["Resized", "width: 480, height: 320, scale: 1.0"]);
+        until_shown(Place(LEFT, TOP, 480, 320), 1);
+        assert!(window.set_place(x, y - title, 480.0, 320.0 + title));
+        probe.wait_for(&["Resized", "width: 960, height: 640, scale: 2.0"]);
+    }
+    drop(probe);
+    let probe = self::probe(&[
+        ("PROBE_AT", &format!("{x},{y}")),
+        ("PROBE_ANIMATE", "1"),
+        ("PROBE_LOG_FRAMES", "1"),
+        ("PROBE_SECONDS", "3"),
+    ]);
+    let rate = rate(&probe.finish());
+    eprintln!("{rate:.1} frames per second on a display with 120");
+    assert!((20.0..125.0).contains(&rate), "{rate} frames per second");
 }
 
 #[test]

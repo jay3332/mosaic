@@ -437,6 +437,19 @@ public final class Tests extends Instrumentation {
         tap(place.exactCenterX(), place.exactCenterY());
     }
 
+    /** One tap on the first of these that is there, and time for what comes of it. Taps may get lost while things move. */
+    private void tapOnFirst(String... names) throws Exception {
+        for (String name : names) {
+            AccessibilityNodeInfo found = anywhere(name);
+            if (found != null) {
+                Rect place = place(found);
+                tap(place.exactCenterX(), place.exactCenterY());
+                break;
+            }
+        }
+        SystemClock.sleep(1500);
+    }
+
     private static void describe(AccessibilityNodeInfo node, String indent, StringBuilder text) {
         if (node == null) {
             return;
@@ -850,14 +863,9 @@ public final class Tests extends Instrumentation {
         key(KeyEvent.KEYCODE_O, CONTROL);
         waitFor("dialog RequestId");
         waitFor("Focus(false)");
-        tapOn("Show roots");
-        SystemClock.sleep(1000);
-        tapOn("Downloads");
+        // Some show the files that were used last, others nothing. Then the menu has their place. Only a list always has names.
         until("a file is chosen", () -> {
-            if (anywhere("mosaic.png") != null) {
-                tapOn("mosaic.png");
-            }
-            SystemClock.sleep(1500);
+            tapOnFirst("mosaic.png", "List view", "Downloads", "Show roots");
             return last("notice Dialog").contains("mosaic.png");
         });
         waitFor("Focus(true)");
@@ -869,18 +877,13 @@ public final class Tests extends Instrumentation {
         StringBuilder tree = new StringBuilder();
         describe(ui.getRootInActiveWindow(), "", tree);
         Log.i("Tests", tree.toString());
-        if (Build.VERSION.SDK_INT < 26) {
-            // It starts with what was used last, and nothing can be saved there.
-            tapOn("Show roots");
-            SystemClock.sleep(1000);
-            tapOn("Downloads");
-        }
-        // It doesn't take it while the list of places still goes away.
         until("it is saved", () -> {
-            if (anywhere("Save") != null) {
-                tapOn("Save");
+            if (anywhere("Recent") != null) {
+                // Nothing can be saved there.
+                tapOnFirst("Downloads", "Show roots");
+            } else {
+                tapOnFirst("Save");
             }
-            SystemClock.sleep(1500);
             return last("notice Dialog").contains("probe.png");
         });
         waitFor("Focus(true)");

@@ -41,8 +41,23 @@ one codegen unit, `panic = "abort"`, stripped.
 | iOS arm64 | | | 387,648 | 556,164 |
 | Android arm64 (`.so`) | | | 409,760 | 551,912 |
 
-winit has no accessibility. On Linux its usual companion is accesskit_unix, a program with only that has 1,950,608 bytes and 112 crates. The numbers
-for Apple and Android were linked without the SDKs, with every symbol of the system left open, so real ones may differ a little.
+winit has no accessibility. On Linux its usual companion is accesskit_unix, a program with only that has 1,950,608 bytes and 112 crates. These numbers
+were made on Linux, those for Apple and Android without the SDKs, with every symbol of the system left open. The same program built where it runs, by
+`tools/measure.py` on machines of GitHub with Rust 1.100:
+
+| | empty | without accessibility | with accessibility | start to first frame to end | bare window | memory, its own part |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Ubuntu 24.04, X11 (Xvfb) | 278,776 | 639,648 | 818,096 | 5.0 ms | | 6.6 MB, 3.0 |
+| Windows Server 2025 (msvc) | 103,936 | 178,176 | 360,960 | WIN ms | WINBARE ms | 29.8 MB, 6.6 |
+| macOS 26, arm64 | 285,904 | 389,168 | 527,904 | MAC ms | MACBARE ms | 81.7 MB, 17.3 |
+| iOS, arm64 | | 404,040 | 556,224 | | | |
+| Android, arm64 (`.so`) | | 437,816 | 578,120 | | | |
+
+The start is the median of 20, with accessibility, and "bare window" is `tools/window.m` or `tools/window.c`, which does the same with nothing but the
+system. These are small virtual machines without a GPU, so times are longer than on a computer of today, and differ by half from run to run. From
+`App::start` to the first frame it takes 70 to 150 ms in the iOS simulator. An Android app of only this has 332,289 bytes for one processor, 33,680 of
+them Java; in the emulator it takes 0.5 s (Android 7) and 1.0 s (Android 15) from the launcher's intent to the first frame, and 36 and 28 MB of memory
+(PSS). Ten seconds of waiting cost 0.00 ms of processor time on Linux, Windows and Android, and 0.4 to 0.7 ms with 1 to 3 wake-ups on macOS.
 
 | Linux, start to first frame to end (median of 40) | winit + softbuffer | mosaic_shell |
 | --- | ---: | ---: |
@@ -55,7 +70,7 @@ takes 0.5 to 1.1 ms without a window manager on X11, 8 ms with openbox, and 0.2 
 little about Windows.
 
 Why not winit: on Linux it is most of the size of a small program, and everywhere we would still have to add dialogs, file drops in Wayland, content
-age, frame times, text fields for phones, and accessibility. What this costs is ours to maintain: about 29,000 lines of Rust with tests, and 1,300 of Java.
+age, frame times, text fields for phones, and accessibility. What this costs is ours to maintain: about 36,000 lines of Rust with tests, and 1,300 of Java.
 
 - **Linux, FreeBSD**: one thread that waits in `poll`. libX11, libwayland-client, libxkbcommon and the others are loaded when the program runs, so it
   starts everywhere, and falls back from Wayland to X11. Pixels go through shared memory, on X11 with Present for the rhythm. D-Bus for preferences,
@@ -68,50 +83,56 @@ age, frame times, text fields for phones, and accessibility. What this costs is 
 
 ## What was tested where
 
+`.github/workflows/shell.yml` runs all of this for every change, on machines of GitHub.
+
 | | |
 | --- | --- |
-| X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below, run. Never with real screens, or in GNOME or KDE. |
-| Windows | Run in Wine 9 with 100 % and 150 % scale. **Never on real Windows.** |
-| macOS, iOS | **Only type-checked and linked against missing symbols. Never run.** |
-| Android | Rust type-checked and linked, Java compiled, and the methods of both compared by a test. **Never run.** |
+| X11 (Xvfb, openbox), Wayland (sway, weston, labwc) | Tests of everything below. Never with real screens, or in GNOME or KDE. |
+| Windows Server 2025, which has the desktop of Windows 11 | Everything below. Also in Wine 9 with 100 % and 150 % scale. Never on Windows 10. |
+| macOS 26 on arm64 | Everything below. Never on Intel or on older versions, so the timer for macOS 11 to 13 has not run. |
+| iOS 26 simulator, an iPhone | Pictures, fingers, the keyboard with its corrections, rotation, appearance, background, addresses, accessibility. Never on a real phone or an iPad. |
+| Android 7 and 15 emulators (API 24 and 35) | The same, and a pen, a mouse, keys, sizes and scales that change, the back gesture, a process that the system ends, dialogs, exploring by touch. Never on a real phone. |
 | Linux on arm64, riscv64, 32-bit x86, musl; FreeBSD | Type-checked. |
 
-The tests on X11 and Wayland compare screenshots with exact pictures while windows are resized, moved and covered, at scales 1, 1.5, 2 and 3; count
-wake-ups of a waiting window for 5 seconds (none); and play a user with mouse, trackpad, keys that repeat, dead keys, modifiers, an input method (ibus on
-X11, the Wayland protocol on sway), long and short clipboards in both directions, files dragged from a GTK window, two windows that animate, dialogs and
-preferences from a portal, and a screen reader. Those on Windows do the same as far as Wine does.
+The tests compare screenshots with exact pictures while windows are resized, moved and covered, at scales 1, 1.25, 1.5, 2 and 3; count the work of a
+waiting window (none); and play a user with mouse, trackpad, keys that repeat, dead keys, modifiers, an input method (ibus on X11, the Wayland protocol
+on sway, the Japanese ones of Windows and macOS), long and short clipboards in both directions, files dragged from a GTK window, two windows that
+animate, dialogs and preferences, light and dark, and a screen reader: AT-SPI, UI Automation, the accessibility API of macOS, and those of the phones.
+Windows also has fingers and pens that the system plays, macOS a second display with 2 pixels in a point and 120 Hz.
 
-Not tested anywhere: touch and pens, more than one display, fractional scales on X11 that change while a window moves between displays, kdialog.
+### What still needs a person
 
-### To be tried on real machines
+Machines can't tell whether these are right, so try them with `examples/probe.rs`. It shows a gradient with a pattern, and prints all events. Its first
+lines list the environment variables that make it run by itself, and its keys.
 
-`examples/probe.rs` shows a gradient with a pattern, and prints all events. Its first lines list the environment variables that make it run by itself, and
-its keys.
-
-- **Windows**: `cargo test -p mosaic_shell`. Then by hand: touch and pen, the on-screen keyboard of a tablet, an input method for Chinese or Japanese,
-  windows between displays with different scales, Narrator, resizing without flicker, sleep and wake.
-- **macOS**: `cargo test -p mosaic_shell` runs `tests/macos.rs`, which takes a screenshot, looks for work while waiting, measures frames and copies text.
-  Then by hand: is the picture upright and sharp, resizing without a lag between frame and content, Japanese input, accents by holding a key, two displays,
-  full screen, Cmd+Q and logging out with a window that asks about unsaved changes, dragging files in, VoiceOver, macOS 11 to 13 for the older
-  timer.
-- **iOS**: everything. First whether pictures appear and are upright, also in the simulator, where IOSurface may behave differently; then rotation, the
-  keyboard with its suggestions and languages, moving the caret, a hardware keyboard, a mouse on an iPad, dragging files, text and links in from another program, going to the background and back, VoiceOver.
-- **Android**: everything, in the same order; also the back gesture, split screen, a folding screen, killing the activity in the background, TalkBack.
-
-A machine without a person can do this, and look at the picture later:
-
-```sh
-PROBE_SECONDS=3 PROBE_ANIMATE=1 PROBE_LOG_FRAMES=1 PROBE_SAVE=drawn.png cargo run -p mosaic_shell --example probe > probe.log &
-sleep 2; screencapture -x screen.png; wait
-```
-
-`drawn.png` is what the probe drew, `screen.png` what macOS showed, and the exit status is 0 if all went well.
+- **Everywhere**: a real display with 120 Hz or more, a computer that sleeps and wakes, displays that are plugged in and out, dragging files in, and
+  listening to the screen reader: the tests only read what it would.
+- **Linux**: GNOME and KDE, touch and pens, more than one display, fractional scales on X11 that change while a window moves between displays, kdialog.
+- **Windows**: the on-screen keyboard of a tablet, pens and fingers of real devices, flicker while resizing, two displays with different scales.
+- **macOS**: accents by holding a key, a trackpad with its phases, logging out with a window that asks about unsaved changes, macOS 11 to 13.
+- **iOS**: a real phone with its speed and its keyboard languages, moving the caret with the space bar, a hardware keyboard, an iPad with split screen, a
+  mouse and files, text and links dragged in, dialogs.
+- **Android**: a real phone with its speed and its vendor's changes, dragging files in, split screen, a folding screen (the tests only change the size).
 
 ### Running the tests
 
-`cargo test -p mosaic_shell`, and with `--features gpu` also the GPU renderer in windows, for which Mesa's software is enough. Tests whose programs are
-missing say `skipped` and pass. They start their own display servers and message buses and leave the desktop alone, except on Windows and macOS, where they
-open windows and use the clipboard. On Debian or Ubuntu everything is there after
+`cargo test -p mosaic_shell`. Tests whose programs are missing say `skipped` and pass. They start their own display servers and message buses and leave the
+desktop alone, except on Windows and macOS, where they open windows, move the mouse, type, and use the clipboard. On macOS the terminal needs the
+permission to control the computer (System Settings, Privacy & Security, Accessibility) and to record the screen, or most tests are skipped. With
+`MOSAIC_SCREEN=folder` they leave pictures there.
+
+Phones need a simulator or emulator, and what builds apps for them. These build the probe as an app, play its user (`tests/phones/ios` with XCUITest,
+`tests/phones/android` with UiAutomation), and leave pictures and logs in the folder:
+
+```sh
+crates/mosaic_shell/tests/phones/ios.sh screen
+crates/mosaic_shell/tests/phones/emulator.sh 35 emulator.log && crates/mosaic_shell/tests/phones/android.sh screen
+```
+
+In the workflow, the Japanese input method of Windows takes a quarter of an hour to install, so its test only runs there when the workflow is started by hand, or when
+the message of the commit has the words "input method".
+
+On Debian or Ubuntu everything is there after
 
 ```sh
 apt-get install xvfb xdotool imagemagick openbox xclip x11-utils x11-xserver-utils x11-xkb-utils sway swaybg grim labwc weston wl-clipboard \
