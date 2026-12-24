@@ -347,6 +347,28 @@ fn mistakes_in_manifests() {
             Some("dependencies.charts = { git = \"https://a.b/c\", version = \"2.10\" }"),
         ),
         (
+            "[dependencies.charts]\ngit = \"https://a.b/c\" # ours\n\n[link.z]",
+            "charts",
+            "`charts` has no `version`",
+            Some(
+                "[dependencies.charts]\ngit = \"https://a.b/c\" # ours\nversion = \"1.0\"\n\n[link.z]",
+            ),
+        ),
+        (
+            "[dependencies]\n  charts.git = \"https://a.b/c\"\r\n",
+            "charts",
+            "`charts` has no `version`",
+            Some(
+                "[dependencies]\n  charts.git = \"https://a.b/c\"\r\n  charts.version = \"1.0\"\r\n",
+            ),
+        ),
+        (
+            "dependencies = { charts.git = \"https://a.b/c\" }",
+            "charts",
+            "`charts` has no `version`",
+            None,
+        ),
+        (
             "dependencies.charts = { git = \"https://a.b/c\", branch = \"main\", version = \"1\" }",
             "branch",
             "a dependency has no `branch`, only a `version`",

@@ -319,10 +319,14 @@ impl Reader<'_> {
         };
         let count = self.errors.len();
         let (mut path, mut git, mut version) = (None, None, None);
+        let mut key = entry.span;
         for part in &table.entries {
             match &*part.key {
                 "path" => path = self.string(&part.value).map(|text| (text, part.value.span)),
-                "git" => git = self.string(&part.value).map(|text| (text, part.value.span)),
+                "git" => {
+                    key = part.span;
+                    git = self.string(&part.value).map(|text| (text, part.value.span));
+                }
                 "version" => {
                     let read = self.version(&part.value, false);
                     version = read.map(|version| (version, part.value.span));
@@ -369,13 +373,11 @@ impl Reader<'_> {
                 }
             }
             (None, Some((_, span)), None) => {
-                let error =
-                    Diagnostic::error(CODE, entry.span, format!("`{name}` has no `version`")).fix(
-                        FixStatus::Likely,
-                        "add a version",
-                        span.at_end(),
-                        ", version = \"1.0\"",
-                    );
+                let mut error =
+                    Diagnostic::error(CODE, entry.span, format!("`{name}` has no `version`"));
+                if let Some((place, text)) = self.after(entry, key, span, "version = \"1.0\"") {
+                    error = error.fix(FixStatus::Likely, "add a version", place, text);
+                }
                 self.errors.push(error);
                 return None;
             }
@@ -404,6 +406,32 @@ impl Reader<'_> {
             span: entry.span,
             source,
         })
+    }
+
+    /// Where another key of a table can be added after one that is there, and the text for it. A table can be `{ … }`, have
+    /// a header, or have its name in front of each key: `charts.git = …`.
+    fn after(&self, table: &Entry, key: Span, value: Span, new: &str) -> Option<(Span, String)> {
+        let braces = table.value.span;
+        if braces.start <= key.start && value.end <= braces.end {
+            return Some((value.at_end(), format!(", {new}")));
+        }
+        let (before, after) = (
+            &self.text[..key.start as usize],
+            &self.text[value.end as usize..],
+        );
+        let front = &before[before.rfind('\n').map_or(0, |at| at + 1)..];
+        // `dependencies = { charts.git = … }`
+        if front.contains('{') {
+            return None;
+        }
+        let line = after.split('\n').next().unwrap_or_default();
+        let (line, line_break) = match line.strip_suffix('\r') {
+            Some(line) => (line, "\r\n"),
+            None => (line, "\n"),
+        };
+        let end = value.end + line.len() as u32;
+        let place = Span::new(value.file, end, end);
+        Some((place, format!("{line_break}{front}{new}")))
     }
 
     fn link(&mut self, entry: &Entry) -> Option<Link> {
