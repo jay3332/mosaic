@@ -1,14 +1,17 @@
 //! Scenes in space.
 #![forbid(unsafe_code)]
 
+mod environment;
 mod error;
 mod hit;
 mod material;
 pub mod math;
 mod mesh;
+mod shade;
 mod shapes;
 mod texture;
 
+pub use environment::{Environment, Panorama};
 pub use error::Error;
 pub use hit::Ray;
 pub use material::{Cover, Material};
