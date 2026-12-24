@@ -4,7 +4,7 @@ description = "Spans, symbols, sources and diagnostics shared by every Mosaic cr
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license-file.workspace = true
+license.workspace = true
 repository.workspace = true
 
 [lints]

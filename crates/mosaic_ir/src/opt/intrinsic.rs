@@ -101,6 +101,7 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>) -> Result 
         ("float.truncate", [Float(f)]) => whole(c::truncate(*f)),
         ("float.floored", [Float(f)]) => Ok(Float(f.floor())),
         ("float.sqrt", [Float(f)]) => Ok(Float(f.sqrt())),
+        ("float.to_float32", [Float(f)]) => Ok(Float(f64::from(*f as f32))),
         ("float.fixed", [Float(f), Int(digits)]) => {
             text(c::fixed(*f, i32_of(*digits)?).ok_or(Stop::Trap)?)
         }

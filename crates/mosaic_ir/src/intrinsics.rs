@@ -42,6 +42,7 @@ const TOTAL: &[&str] = &[
     "float.floored",
     "float.parse",
     "float.sqrt",
+    "float.to_float32",
     "image.bytes",
     "image.url",
     "int.from",

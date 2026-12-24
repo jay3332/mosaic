@@ -4,14 +4,16 @@ description = "Fonts, shaping, line breaking and paragraph layout"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license-file.workspace = true
+license.workspace = true
 repository.workspace = true
 
 [features]
 default = ["shaping"]
 # Complex scripts, ligatures and right-to-left text. Without it: character map, kerning and mark placement,
 # which is right for Latin, Greek, Cyrillic and CJK, and about 550 kB smaller.
-shaping = ["bidi", "dep:harfrust"]
+shaping = ["fonts", "bidi", "dep:harfrust"]
+# Reads font files. Without it there is only `FontDb::cells`, for terminals, and a program is about 400 kB smaller.
+fonts = []
 # Text that is read from the right, without anything else that `shaping` brings: enough for terminals, about 40 kB.
 bidi = ["dep:unicode-bidi"]
 

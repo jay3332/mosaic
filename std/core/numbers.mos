@@ -111,6 +111,8 @@ export extend float {
   intrinsic func truncate() -> int
   /// Largest whole number not above it, still a `float`.
   intrinsic func floored() -> float
+  /// The nearest `float32`. Numbers that are too large become an infinity.
+  intrinsic func to_float32() -> float32
   /// Square root.
   intrinsic func sqrt() -> float
   /// Exactly `digits` decimals: `2.5.fixed(2)` is `"2.50"`. Halves go away from zero.

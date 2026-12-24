@@ -80,4 +80,4 @@ cargo run --release -p mosaic_syntax --example parse -- examples/*.mos
 
 ## License
 
-[AGPL-3.0](LICENSE).
+[MIT](LICENSE), all of it. A few things come from others and keep their own licenses, which stand next to them: the fonts Inter, JetBrains Mono, Source Sans 3, Noto and Amiri (SIL Open Font License), the [Lucide icons](std/icons/LICENSE) (ISC and MIT), and tables of the [Unicode](crates/mosaic_text/src/unicode/LICENSE-UNICODE) character database.

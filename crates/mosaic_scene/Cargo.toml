@@ -4,7 +4,7 @@ description = "The retained tree behind every Mosaic interface that isn't a web 
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
-license-file.workspace = true
+license.workspace = true
 repository.workspace = true
 
 [features]
@@ -12,9 +12,10 @@ default = ["picture-emoji", "shaping"]
 # Fonts with all their rules: see mosaic_text. A program for terminals needs neither this nor pictures of emoji, only
 # `bidi`.
 shaping = ["mosaic_text/shaping"]
+fonts = ["mosaic_text/fonts"]
 bidi = ["mosaic_text/bidi"]
 # Emoji fonts whose glyphs are PNG files, as on many Linux systems and Android. Needs an inflater.
-picture-emoji = ["mosaic_paint/png"]
+picture-emoji = ["fonts", "mosaic_paint/png"]
 # Turns the accessibility tree into updates for AccessKit.
 accesskit = ["dep:accesskit"]
 

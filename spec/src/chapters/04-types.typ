@@ -139,6 +139,7 @@ An operation on `float32` gives the result of the same operation on binary64, ro
   [`x.round()`], [`int`], [the nearest whole number; a half goes away from zero],
   [`x.floor()` `x.ceil()` `x.truncate()`], [`int`], [the nearest whole number that isn't above $x$, isn't below $x$, or isn't farther from zero],
   [`x.floored()`], [`float`], [$floor(x)$ as a `float`; NaN, infinities and `-0.0` stay],
+  [`x.to_float32()`], [`float32`], [the nearest `float32`, of two the even one; NaN stays, and too large a number gives an infinity],
   [`x.sqrt()`], [`float`], [the square root, rounded like any operation; `-0.0` stays; NaN below zero],
   [`x.fixed(d)`], [`string`], [$x$ with exactly $d$ decimals, see below],
   [`int.from(x)` `int64.from(x)`], [`int?` `int64?`], [for a `float`: $x$ if it is a whole number in the range of the result; `-0.0` gives 0],
@@ -582,7 +583,7 @@ Without `pretty` there is no white space outside of strings. With `pretty`, each
 In strings, `"`, `\` and the characters below U+0020 are escaped: as `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00xx` for the others. Everything else is written as it is.
 
 `decode` accepts any text that is JSON by RFC 8259, with these rules:
-- An entry that the struct doesn't have is ignored. Of two entries with the same key the last one counts.
+- An entry that the struct doesn't have is ignored. Of several entries with the same key only the last one counts. The values of the others can be anything that is JSON. The keys of a map are the same if the values read from them are (#sec("types-collections")).
 - A missing entry gives the default of the field, or `none` for an optional without one. Otherwise it is an error.
 - A number for an integer type must be whole and in range, however it is written: `1e3` and `5.0` are read.
 - A string with an unpaired surrogate, a value of another kind, a case that doesn't exist, a value outside of a refinement type, and text after the end are errors.

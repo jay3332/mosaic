@@ -26,6 +26,10 @@ pub(super) const TABLE: &Table = &[
     ("float.round", Now(|_, a| whole(c::round, "round", &a[0]))),
     ("float.sqrt", Now(|_, a| Ok(a[0].as_float().sqrt().into()))),
     (
+        "float.to_float32",
+        Now(|_, a| Ok(f64::from(a[0].as_float() as f32).into())),
+    ),
+    (
         "float.truncate",
         Now(|_, a| whole(c::truncate, "truncate", &a[0])),
     ),

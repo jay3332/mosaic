@@ -151,7 +151,7 @@ How a scroll goes on after the finger is lifted, or bounces at its ends, is up t
 
 == Keyboard <input-keyboard>
 
-A key goes to the chain of the view that has the focus. If none has it, it goes to the layer in front, or if there is none, to the outermost view of the window.
+A key goes to the chain of the view that has the focus. If none has it, it goes to the layer in front that is modal or has a handler for `dismiss`, or if there is none, to the outermost view of the window. So keys never go to a tooltip.
 
 === Handlers for keys <input-keys>
 
