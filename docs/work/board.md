@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 23:11 UTC
+Updated: 24 December 2026, 23:26 UTC
 
 ## Tasks for other machines
 
@@ -12,13 +12,22 @@ Six machines take tasks:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `corrections`, `compute`, `runtime-apple` | `rest-mac`, `punctuation`, each on its own branch and as many at once as the cores carry. `measure` when nobody uses the computer |
-| The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2`, `core` |
+| The Mac ([`machine.md`](local/machine.md)), with **all ten cores, all the time** ([how](#ten-cores)) | `corrections`, `compute`, `rest-mac`, `punctuation`, `core`, all at once | `every-state` beside them from now on. `measure` when nobody uses the computer |
+| The third ([`machine-3.md`](local/machine-3.md)), a container | `hunt`, `messages`, `media` | `guide-2` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `languages` | `agents`, which nothing keeps from starting now, and meshopt for `mosaic_3d` |
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | `desktops`, `bind`, `playground`, `seeing` | `second-look`. `seeing` matters most, because every agent and every person will use it all day |
 | The sixth, a container like the fifth | `site`, `look`, `ports` | More of `ports`. `look` matters most from now on |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
+
+### Ten cores
+
+Jay said on 24 December that the Mac works with all ten cores. `machine.md` still says that at most 6 are used; that is over. So that none of them waits:
+
+1. **Five tasks at once**, each on its own branch, in its own `git worktree` with its own `CARGO_TARGET_DIR`, and with an agent of its own if your tools can start some. One agent alone thinks most of the time, and then nothing runs.
+2. **No limit for builds**: no `-j`, no `CARGO_BUILD_JOBS`, no `--test-threads`. Tests that measure time run alone.
+3. **[`every-state`](#every-state) always runs beside them**, with `nice -n 19`. It takes what is left and gives way to everything else, so the computer stays usable for Jay.
+4. When `top` shows less than 80% for some minutes, begin another task. The third and the fifth machine have some that nobody has begun, such as `guide-2` and `second-look`.
 
 ### Can start now
 
@@ -32,6 +41,7 @@ If one of you runs out of work, take what another hasn't begun: the branch decid
 | [`compute`](#compute) | A graphics card | New crate `crates/mosaic_compute`, `crates/mosaic_shader`, and `crates/mosaic_gpu` where it is needed |
 | [`media`](#media) | Nothing. Sound can be written into a file | New crate `crates/mosaic_media` |
 | [`core`](#core) | Nothing | `std/core`, with tests in `crates/mosaic_check/tests/library`; small commits |
+| [`every-state`](#every-state) | A Mac that has cores to spare | The report only, and corrections where nobody works |
 | [`guide-2`](#guide-2) | Having done `guide` | `docs/guide/`, `crates/mosaic_tools/src/docs/words.rs` |
 | [`measure`](#measure) | A quiet machine | `bench/machines/` |
 | [`real-windows`](#real-windows) | Real displays, a trackpad, phones | Only the report |
@@ -126,6 +136,16 @@ All tests of all crates pass on Linux or are known to be in work. On the Mac, mo
 ### punctuation
 
 Chinese and Japanese punctuation as `text-spacing-trim: normal` in CSS has it, which is what browsers start with: half as wide next to each other, and at the end of a line where it would not fit otherwise. It looks better, and texts in the browser already are like that where the browser can do it, so it makes both more alike. The rule in chapter 12 first, in words that need no knowledge of CSS; then `mosaic_text` with the features of the font (`chws`, `halt`) or without them; tests against Core Text and Chromium. Text without such characters must not get slower. What Safari and Firefox do goes into `css-mapping.md`.
+
+### every-state
+
+A loop for the background, for as long as the project goes on. In a worktree of its own, with `nice -n 19`:
+
+1. Fetch the shared branch. If it is newer than the last time: `cargo test --workspace --no-fail-fast`, with all threads, and the same with `--release` for `mosaic_paint`, `mosaic_layout`, `mosaic_text`, `mosaic_solver` and `mosaic_interp`.
+2. Compare with the last state. What failed before and still does is known. **What is new** goes into `docs/work/local/every-state.md` with the commit after which it began (`git bisect` finds it), the message, and the reason if it is easy to see. Push that at once, with the status `question`, so that whoever broke it hears of it within the hour.
+3. Until there is a newer state: the commands of [`hunt`](#hunt), on all cores, with numbers from 100,000,000 on, so that no other machine tries the same.
+
+The container in the cloud needs an hour and more for step 1, and can't do it for each state. So this is what finds mistakes on the day on which they are made.
 
 ### core
 
