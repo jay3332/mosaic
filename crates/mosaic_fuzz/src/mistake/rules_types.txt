@@ -33,6 +33,8 @@ func alpha(b: ‹int¦Alpha›) -> int = 1
 === type.not_a_type
 component Alpha { "alpha" }
 func alpha(b: ‹int¦Alpha›) -> int = 1
+=== number.whole_share warning
+func alpha(a: int, b: int) -> Ratio = «‹float(a) / float(b)¦a / b›» * 1x
 === number.range stmt
 let alpha: uint8 = ‹255¦256›
 === number.range stmt
@@ -256,6 +258,13 @@ func alpha(a: Alpha) -> int = match a { case .a => 1; case .‹b¦c› => 2‹¦
 === match.unknown_case
 enum Alpha { case a; case b }
 func alpha(a: Alpha) -> int = match a { case a => 1; case ‹b¦c› => 2‹¦; case _ => 3› }
+=== match.missing_dot
+enum Alpha { case a; case b(Bravo) }
+enum Bravo { case c; case d }
+func alpha(a: Alpha?) -> int { if let «‹.b(.c)¦b(.c)›» = a { return 1 }; return 2 }
+=== match.new_name warning
+enum Alpha { case a; case b }
+func alpha(a: Alpha?) -> int { if let «‹.a¦a›» = a { return 1 }; return 2 }
 === match.pattern_type
 func alpha(a: int) -> int = match a { case ‹1¦"1"› => 1; case _ => 2 }
 === match.pattern_type

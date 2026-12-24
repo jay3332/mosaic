@@ -63,7 +63,7 @@ async func quarter(n: int) -> int {
     error(
         "async.task_value",
         "The result isn't there yet",
-        "An async function gives its result later, so the call itself can't be used as a value. Write `await` in front of it.",
+        "An async function gives its result later, so the call itself can't be used as a value. Write `await` in front of it, and parentheses around both if something is done with the result right away: `(await load()).count`.",
         r#"
 async func roll() -> int needs { clock, random } {
   await clock.sleep(1s)

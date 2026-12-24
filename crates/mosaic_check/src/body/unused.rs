@@ -17,12 +17,18 @@ impl<'a> Body<'_, 'a> {
         {
             return;
         }
+        let lost = self.lost_error(e, value.ty, false);
         let mut calls = Vec::new();
         for effect in &self.frame().effects[mark..] {
             match effect.kind {
                 EffectKind::Call(func) | EffectKind::Closure(func) => calls.push(func),
                 EffectKind::Read(_) => {}
-                _ => return,
+                _ => {
+                    if let Some(lost) = lost {
+                        self.report(lost);
+                    }
+                    return;
+                }
             }
         }
         let is_func = matches!(self.c.kind(value.ty), Ty::Func { .. });
@@ -59,10 +65,51 @@ impl<'a> Body<'_, 'a> {
         if calls.is_empty() {
             self.report(diagnostic);
         } else {
-            self.c
-                .pending_unused
-                .push(PendingUnused { calls, diagnostic });
+            self.c.pending_unused.push(PendingUnused {
+                calls,
+                diagnostic,
+                otherwise: lost,
+            });
         }
+    }
+
+    /// What to say about a call that can fail, if nothing looks at its result.
+    ///
+    /// `starts` is for a call that only starts a task, with this result.
+    pub(super) fn lost_error(
+        &mut self,
+        e: &'a ast::Expr,
+        ty: TyId,
+        starts: bool,
+    ) -> Option<Diagnostic> {
+        let Ty::Enum(id, args) = self.c.kind(self.c.underlying(ty)) else {
+            return None;
+        };
+        if Some(*id) != self.c.lang.result || args.get(1) == Some(&TypeTable::NEVER) {
+            return None;
+        }
+        let shown = self.show(ty);
+        let diagnostic = Diagnostic::warning(
+            "statement.lost_error",
+            e.span,
+            format!("this gives a `{shown}`, and nothing looks at whether it has failed"),
+        );
+        let wait = if starts { "await " } else { "" };
+        let edits = vec![
+            Edit {
+                span: e.span.at_start(),
+                text: format!("if let .error(e) = {wait}"),
+            },
+            Edit {
+                span: e.span.at_end(),
+                text: " { … }".into(),
+            },
+        ];
+        Some(
+            diagnostic
+                .note(format!("`let _ = {wait}…` says that it doesn't matter"))
+                .fix_edits(FixStatus::Likely, "say what happens then", edits),
+        )
     }
 
     /// Adds a fix that calls a function, if its arguments are evident: what the event brings, in a handler.

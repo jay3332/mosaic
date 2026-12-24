@@ -205,6 +205,10 @@ A `ByteSize` counts whole bytes. `+`, `-`, `%` and unary `-` work and stop like 
 
 #stop-rule("int.overflow")[The result of `+`, `-`, `*`, `/` or unary `-` isn't in the range of an integer type, or that of a computation with a `ByteSize` isn't a number of bytes in the range of `int64`.]
 
+A share of two whole numbers needs a `float` first, `float(done) / float(count) * 1x`, because `int / int` is a whole number.
+
+#error-rule("number.whole_share", severity: "warning")[The quotient of two values of an integer type, also after a conversion to `float`, is multiplied by the literal `1x` or `100%`.]
+
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
 
 == Text and colors <types-text>
