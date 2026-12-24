@@ -8,6 +8,7 @@ use mosaic_base::{Diagnostic, FileId, FixStatus, Severity, Span};
 
 use super::Problem;
 use super::files::{self, MOST_LOCK, MOST_MANIFEST};
+use super::git::without_password;
 use super::lock::{Lock, LockedVersion};
 use super::manifest::{
     Dependency, Link, Manifest, Source, has_password, read_manifest, stays_inside,
@@ -215,6 +216,7 @@ impl Finding<'_> {
         let is_complete = !self.out.diagnostics.iter().any(Diagnostic::is_error);
         self.connect(&choice);
         self.find_cycles();
+        self.find_twins();
 
         // The lock has everything that was asked for, not only what was chosen: to choose again, one has to know what
         // the other versions ask for.
@@ -626,6 +628,55 @@ impl Finding<'_> {
         }
         let manifest = read_remote(&folder).ok()?;
         Some(self.add(&folder, manifest, origin))
+    }
+
+    /// A repository under two addresses gives two packages, and a type of one isn't the same type of the other. Only a commit
+    /// tells that it is one repository. This looks where the user can change an address.
+    fn find_twins(&mut self) {
+        let mut by_commit: HashMap<&str, Vec<&Wanted>> = HashMap::new();
+        for (wanted, asked) in &self.versions {
+            if let Some(files) = &asked.files {
+                by_commit.entry(&files.commit).or_default().push(wanted);
+            }
+        }
+        let mut seen = HashSet::new();
+        let mut warnings = Vec::new();
+        let own = self.out.list.iter().filter(|one| one.origin.is_none());
+        for dependency in own.flat_map(|package| &package.manifest.dependencies) {
+            let Source::Git { url, .. } = &dependency.source else {
+                continue;
+            };
+            let repository = same_repository(url);
+            if seen.contains(&repository) {
+                continue;
+            }
+            let is_here = |wanted: &&&Wanted| wanted.0 == repository;
+            let twin = by_commit
+                .values()
+                .filter(|all| all.iter().any(|wanted| is_here(&wanted)))
+                .flatten()
+                .filter(|wanted| !is_here(wanted))
+                .min();
+            seen.insert(repository.clone());
+            let Some(&twin) = twin else {
+                continue;
+            };
+            seen.insert(twin.0.clone());
+            let other = &self.versions[twin];
+            let message = format!(
+                "another address leads to the repository of `{}`, too, so its types are there twice",
+                dependency.name
+            );
+            let mut note = format!("It is `{}`", brief(&without_password(&other.url)));
+            if let Some(by) = &other.by {
+                note += &format!(", and {} asks for it", show(by));
+            }
+            let warning = Diagnostic::new(Severity::Warning, CODE, dependency.span, message)
+                .note(note + ".")
+                .note("With the same address in both places, it is one package.");
+            warnings.push(warning);
+        }
+        self.out.diagnostics.append(&mut warnings);
     }
 
     fn find_cycles(&mut self) {

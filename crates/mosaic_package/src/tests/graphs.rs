@@ -102,3 +102,35 @@ fn native_files_outside_of_a_repository() {
     folder.app("[link.z]\nsources = [\"../native/z.c\"]\ninclude = [\"/usr/include/z\"]\n");
     assert_eq!(messages(&folder.check()), [""; 0]);
 }
+
+/// Then a `Dot` isn't a `Dot`, and the message about that can't say why.
+#[test]
+fn one_repository_under_two_addresses() {
+    let folder = Folder::new("twins");
+    let version = |url: &str| format!("{{ git = \"{url}\", version = \"1\" }}\n");
+    folder.release("kinds", "1.0.0", "");
+    let (here, there) = (
+        folder.url("kinds"),
+        folder.url("kinds").replace("/kinds", "/./kinds"),
+    );
+    let paint = format!("[dependencies]\nkinds = {}", version(&there));
+    folder.release("paint", "1.0.0", &paint);
+    let paint = format!("paint = {}", version(&folder.url("paint")));
+
+    folder.app(&format!("kinds = {}{paint}", version(&here)));
+    let found = folder.check();
+    let expected =
+        "another address leads to the repository of `kinds`, too, so its types are there twice";
+    assert_eq!(messages(&found), [expected]);
+    let warning = &found.diagnostics[0];
+    assert!(!warning.is_error());
+    assert_eq!(
+        warning.notes[0],
+        format!("It is `{there}`, and `paint 1.0.0` asks for it.")
+    );
+    // Once is enough, and the user can change nothing if both are somewhere else.
+    folder.app(&format!("a = {}b = {}", version(&here), version(&there)));
+    assert_eq!(folder.check().diagnostics.len(), 1);
+    folder.app(&paint);
+    assert_eq!(messages(&folder.check()), [""; 0]);
+}
