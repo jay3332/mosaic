@@ -1,0 +1,104 @@
+// Opens pages written by the `css_pages` example of `mosaic_layout` in Chromium and compares the boxes.
+// See README.md in this directory.
+const { chromium } = require('playwright');
+const { spawnSync } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+// Text and borders are laid out in steps of 1/64 px, and Chromium rounds borders to whole pixels.
+const TOLERANCE = 0.6;
+
+const options = { trees: 400, seed: 0, show: 5, list: 0, jobs: 2, workspace: path.join(__dirname, '../..') };
+for (let i = 2; i < process.argv.length; i += 2) {
+  const name = process.argv[i].replace(/^--/, '');
+  if (!(name in options)) {
+    console.error(`unknown option ${process.argv[i]}; options are ${Object.keys(options).map(o => '--' + o).join(' ')}`);
+    process.exit(2);
+  }
+  options[name] = name === 'workspace' ? process.argv[i + 1] : Number(process.argv[i + 1]);
+}
+
+// Runs in the page: gives every window its size and returns the trees with boxes that differ.
+function check(tolerance) {
+  const expected = JSON.parse(document.getElementById('expected').textContent);
+  const windows = [...document.querySelectorAll('.window')];
+  const wrong = [];
+  let compared = 0;
+  const round = list => list.map(v => Math.round(v * 100) / 100).join(' ');
+  const outline = (view, w) => {
+    let depth = 0;
+    for (let at = view.parentElement.closest('.m'); at && w.contains(at); at = at.parentElement.closest('.m')) depth++;
+    const words = view.classList.contains('scroll') || view.querySelector('.m') ? [] : [...view.querySelectorAll('i')].map(i => i.offsetWidth);
+    const picture = view.localName === 'img' ? `${view.naturalWidth}x${view.naturalHeight}` : view.localName === 'svg' ? 'svg' : '';
+    const inner = view.classList.contains('scroll') || view.classList.contains('limit') ? ` [${view.firstElementChild.className} ${view.firstElementChild.style.cssText}]` : '';
+    const text = words.length ? ` words ${words.join(' ')} high ${view.querySelector('i').offsetHeight}` : '';
+    return `${'  '.repeat(depth)}<${view.getAttribute('class')}> ${picture} ${view.getAttribute('style')}${inner}${text}`;
+  };
+  for (let size = 0; size < 3; size++) {
+    windows.forEach((w, i) => {
+      w.style.width = `${expected[i].windows[size].width}px`;
+      w.style.height = `${expected[i].windows[size].height}px`;
+    });
+    windows.forEach((w, i) => {
+      const { width, height, boxes } = expected[i].windows[size];
+      const views = [...w.querySelectorAll('.m')];
+      const origin = (views[0].classList.contains('L') ? views[0] : w).getBoundingClientRect();
+      let bad = views.length * 4 === boxes.length ? 0 : 1;
+      const results = views.map((view, j) => {
+        compared++;
+        const r = view.getBoundingClientRect();
+        const got = [r.left - origin.left, r.top - origin.top, r.width, r.height];
+        const want = boxes.slice(j * 4, j * 4 + 4);
+        const same = got.every((v, k) => Math.abs(v - want[k]) <= tolerance);
+        if (!same) bad++;
+        return { got, want, same };
+      });
+      if (bad && !wrong.some(t => t.seed === expected[i].seed)) {
+        const lines = views.map((view, j) => {
+          const { got, want, same } = results[j];
+          return `${same ? ' ' : '!'} ${outline(view, w)}\n        ${same ? round(got) : `browser ${round(got)}   engine ${round(want)}`}`;
+        });
+        wrong.push({ seed: expected[i].seed, width, height, rtl: w.dir === 'rtl', views: views.length, bad, lines });
+      }
+    });
+  }
+  return { wrong, compared, trees: windows.length };
+}
+
+async function main() {
+  const directory = fs.mkdtempSync(path.join(process.env.MOSAIC_TMP || os.tmpdir(), 'mosaic-css-'));
+  const args = ['run', '--quiet', '--release', '-p', 'mosaic_layout', '--example', 'css_pages', '--', directory, String(options.seed), String(options.trees)];
+  const run = spawnSync('cargo', args, { cwd: options.workspace, encoding: 'utf8', maxBuffer: 1 << 26, stdio: ['ignore', 'pipe', 'inherit'] });
+  if (run.status !== 0) process.exit(2);
+  const pages = run.stdout.trim().split('\n');
+  const browser = await chromium.launch();
+  const wrong = [];
+  let compared = 0, trees = 0;
+  const work = async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+    for (let file = pages.pop(); file; file = pages.pop()) {
+      await page.goto('file://' + file);
+      await page.evaluate(() => Promise.all([...document.images].map(i => i.decode())));
+      const result = await page.evaluate(check, TOLERANCE);
+      wrong.push(...result.wrong);
+      compared += result.compared;
+      trees += result.trees;
+      fs.unlinkSync(file);
+    }
+  };
+  await Promise.all(Array.from({ length: options.jobs }, work));
+  await browser.close();
+  fs.rmSync(directory, { recursive: true });
+
+  wrong.sort((a, b) => a.views - b.views || a.seed - b.seed);
+  for (const tree of wrong.slice(0, options.show)) {
+    console.log(`\nseed ${tree.seed}, window ${tree.width}x${tree.height}${tree.rtl ? ' rtl' : ''}: ${tree.bad} of ${tree.views} views differ`);
+    console.log(tree.lines.join('\n'));
+  }
+  if (options.list && wrong.length) console.log('differing seeds ' + wrong.map(t => t.seed).join(' '));
+  console.log(`${trees} trees, ${compared} boxes, ${wrong.length} trees differ`);
+  process.exit(wrong.length ? 1 : 0);
+}
+
+main().catch(error => { console.error(error); process.exit(1); });

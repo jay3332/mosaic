@@ -1,0 +1,256 @@
+//! After any edit, an update gives the boxes that a layout from nothing gives, and reports every box that changed.
+
+mod common;
+
+use common::{Arena, Choices, Rng, random_node, random_style, random_tree, random_words};
+use mosaic_abi::{Extent, NodeKind};
+use mosaic_layout::{Layout, LayoutStyle, Rect, Size};
+
+const CHOICES: Choices = Choices {
+    depth: 6,
+    nodes: 60,
+    programs: true,
+    layers: true,
+};
+
+/// Changes something somewhere, and tells `layout` about it. Returns what it did.
+fn edit(
+    arena: &mut Arena,
+    layout: &mut Layout<u32>,
+    rng: &mut Rng,
+    detached: &mut Vec<u32>,
+) -> String {
+    let shown = all_inside(arena, 0);
+    let id = rng.pick(&shown);
+    let kind = arena.nodes[id as usize].kind.unwrap_or(NodeKind::Box);
+    let container = matches!(
+        kind,
+        NodeKind::Row
+            | NodeKind::Column
+            | NodeKind::Box
+            | NodeKind::Grid
+            | NodeKind::Flow
+            | NodeKind::Scroll
+            | NodeKind::Layer
+            | NodeKind::Custom
+    );
+    match rng.below(10) {
+        0..4 => {
+            // One property of a random style.
+            let other = random_style(rng, kind);
+            let style = arena.style_mut(id);
+            let which = rng.below(16);
+            match which {
+                0 => style.width = other.width,
+                1 => style.height = other.height,
+                2 => style.min_width = rng.from(0, 200),
+                3 => style.max_width = other.max_width,
+                4 => style.min_height = rng.from(0, 200),
+                5 => style.max_height = other.max_height,
+                6 => style.fill = if style.fill > 0.0 { 0.0 } else { 1.0 },
+                7 => style.aspect = other.aspect,
+                8 => style.pad = other.pad,
+                9 => style.border = other.border,
+                10 => (style.gap, style.line_gap) = (rng.from(0, 20), other.line_gap),
+                11 => style.align = other.align,
+                12 => style.align_self = other.align_self,
+                13 => style.justify = other.justify,
+                14 => (style.column_span, style.row_span) = (other.column_span, other.row_span),
+                _ => (style.columns, style.axis) = (other.columns, other.axis),
+            }
+            layout.changed_style(id);
+            format!("property {which} of {id}")
+        }
+        4 => {
+            *arena.style_mut(id) = random_style(rng, kind);
+            layout.changed_style(id);
+            format!("style of {id}")
+        }
+        5 | 6 if !container => {
+            let node = &mut arena.nodes[id as usize];
+            match kind {
+                NodeKind::Text => node.words = random_words(rng),
+                NodeKind::Image => {
+                    node.picture = Size::new(rng.from(0, 9) * 20.0, rng.from(0, 9) * 20.0);
+                }
+                _ => {}
+            }
+            layout.changed_content(id);
+            format!("content of {id}")
+        }
+        7 if container && arena.nodes[id as usize].children.len() > 1 => {
+            let children = &mut arena.nodes[id as usize].children;
+            let from = rng.below(children.len());
+            let child = children.remove(from);
+            let to = rng.below(children.len() + 1);
+            children.insert(to, child);
+            layout.changed_content(id);
+            format!("order in {id}")
+        }
+        8 if container && !arena.nodes[id as usize].children.is_empty() => {
+            let children = &mut arena.nodes[id as usize].children;
+            let from = rng.below(children.len());
+            let child = children.remove(from);
+            arena.nodes[child as usize].parent = None;
+            layout.changed_content(id);
+            if rng.chance(50) {
+                layout.forget(child);
+            }
+            detached.push(child);
+            format!("remove {child} from {id}")
+        }
+        _ if container => {
+            let child = if !detached.is_empty() && rng.chance(50) {
+                // It may have changed while it was away.
+                let child = detached.swap_remove(rng.below(detached.len()));
+                arena.nodes[child as usize].parent = Some(id);
+                arena.nodes[id as usize].children.push(child);
+                child
+            } else {
+                random_node(
+                    arena,
+                    rng,
+                    Some(id),
+                    4,
+                    Choices {
+                        nodes: usize::MAX,
+                        ..CHOICES
+                    },
+                )
+            };
+            let children = &mut arena.nodes[id as usize].children;
+            children.pop();
+            let to = rng.below(children.len() + 1);
+            children.insert(to, child);
+            layout.changed_content(id);
+            format!("add {child} to {id}")
+        }
+        _ => {
+            let style = arena.style_mut(id);
+            style.width = Extent::Px(rng.from(0, 300));
+            layout.changed_style(id);
+            format!("width of {id}")
+        }
+    }
+}
+
+fn all_inside(arena: &Arena, top: u32) -> Vec<u32> {
+    let mut found = vec![top];
+    let mut i = 0;
+    while i < found.len() {
+        found.extend(&arena.nodes[found[i] as usize].children);
+        i += 1;
+    }
+    found
+}
+
+fn boxes(arena: &Arena) -> Vec<Option<Rect>> {
+    let mut boxes = vec![None; arena.nodes.len()];
+    for id in arena.shown(0) {
+        boxes[id as usize] = Some(arena.rect(id));
+    }
+    boxes
+}
+
+#[test]
+fn edits_give_the_boxes_of_a_full_layout() {
+    let (mut reported, mut changed) = (0usize, 0usize);
+    for seed in 0..3000 {
+        let mut arena = random_tree(seed, CHOICES);
+        let mut rng = Rng(seed ^ 0xED17);
+        let mut layout = Layout::new();
+        let mut window = Size::new(400.0, 300.0);
+        let mut rtl = false;
+        let mut detached = Vec::new();
+        layout.update(&arena, &arena.roots(0), window, rtl);
+        for step in 0..12 {
+            let before = boxes(&arena);
+            let mut done = Vec::new();
+            for _ in 0..1 + rng.below(3) {
+                done.push(edit(&mut arena, &mut layout, &mut rng, &mut detached));
+            }
+            if rng.chance(15) {
+                window = Size::new(rng.from(0, 900), rng.from(0, 700));
+                done.push(format!("window {window:?}"));
+            }
+            if rng.chance(8) {
+                rtl = !rtl;
+                done.push(format!("rtl {rtl}"));
+            }
+            let mut moved = layout.update(&arena, &arena.roots(0), window, rtl).to_vec();
+            let full = arena.fresh();
+            full.layout(0, window, rtl);
+            for id in full.shown(0) {
+                let (is, should) = (arena.rect(id), full.rect(id));
+                assert!(
+                    is == should,
+                    "seed {seed}, step {step}, node {id}: {is:?} instead of {should:?} after {done:?}"
+                );
+            }
+            moved.sort_unstable();
+            let count = moved.len();
+            moved.dedup();
+            assert_eq!(
+                count,
+                moved.len(),
+                "seed {seed}, step {step}: reported twice"
+            );
+            reported += count;
+            for (id, now) in boxes(&arena).into_iter().enumerate() {
+                if now.is_some() && before.get(id).copied().flatten() != now {
+                    changed += 1;
+                    let was_away = before.get(id).copied().flatten().is_none();
+                    assert!(
+                        was_away || moved.binary_search(&(id as u32)).is_ok(),
+                        "seed {seed}, step {step}: node {id} changed without a report after {done:?}"
+                    );
+                }
+            }
+        }
+    }
+    // Some nodes are placed twice, or come back to where they were, but not many.
+    assert!(
+        reported < changed * 3 / 2,
+        "{reported} reported, {changed} changed"
+    );
+}
+
+#[test]
+fn nothing_changes_without_an_edit() {
+    for seed in 0..300 {
+        let arena = random_tree(seed, CHOICES);
+        let mut layout = Layout::new();
+        let window = Size::new(500.0, 400.0);
+        let roots = arena.roots(0);
+        assert!(!layout.update(&arena, &roots, window, false).is_empty());
+        assert!(layout.update(&arena, &roots, window, false).is_empty());
+        for id in 0..arena.nodes.len() as u32 {
+            layout.changed_style(id);
+            layout.changed_content(id);
+        }
+        let moved = layout.update(&arena, &roots, window, false);
+        assert!(moved.is_empty(), "seed {seed}: {moved:?} reported");
+    }
+}
+
+#[test]
+fn small_edits_touch_little() {
+    // A long list of rows. The text of one changes, but stays as high as it was.
+    let mut arena = Arena::default();
+    let root = arena.add(None, NodeKind::Column, LayoutStyle::default());
+    let mut texts = Vec::new();
+    for _ in 0..1000 {
+        let row = arena.add(Some(root), NodeKind::Row, LayoutStyle::default());
+        texts.push(arena.text(row, &[20.0]));
+        arena.text(row, &[30.0]);
+    }
+    let mut layout = Layout::new();
+    let window = Size::new(500.0, 400.0);
+    assert_eq!(layout.update(&arena, &[root], window, false).len(), 3001);
+    arena.nodes[texts[500] as usize].words.widths[0] = 25.0;
+    layout.changed_content(texts[500]);
+    assert_eq!(
+        layout.update(&arena, &[root], window, false),
+        [texts[500], texts[500] + 1]
+    );
+}

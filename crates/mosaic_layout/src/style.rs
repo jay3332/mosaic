@@ -1,0 +1,272 @@
+//! What a node asks for.
+
+use std::sync::Arc;
+
+use mosaic_abi::{Align, Axis, Extent, Justify, NodeKind, Sticky};
+
+/// Lengths along the four edges of a box. `start` and `end` follow the writing direction.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Edges {
+    /// Top edge.
+    pub top: f32,
+    /// End edge.
+    pub end: f32,
+    /// Bottom edge.
+    pub bottom: f32,
+    /// Start edge.
+    pub start: f32,
+}
+
+impl Edges {
+    /// Nothing on any edge.
+    pub const ZERO: Self = Self::all(0.0);
+
+    /// The same on every edge.
+    pub const fn all(v: f32) -> Self {
+        Self {
+            top: v,
+            end: v,
+            bottom: v,
+            start: v,
+        }
+    }
+
+    /// `x` at the start and end, `y` at the top and bottom.
+    pub const fn xy(x: f32, y: f32) -> Self {
+        Self {
+            top: y,
+            end: x,
+            bottom: y,
+            start: x,
+        }
+    }
+
+    fn map(self, x: impl Fn(f32) -> f32, y: impl Fn(f32) -> f32) -> Self {
+        Self {
+            top: y(self.top),
+            end: x(self.end),
+            bottom: y(self.bottom),
+            start: x(self.start),
+        }
+    }
+}
+
+/// Columns of a `Grid`.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Tracks {
+    /// This many equal columns.
+    Count(u16),
+    /// As many equal columns as fit, each at least this wide.
+    Fit(f32),
+    /// One entry per column: [`Extent::Px`], [`Extent::Fill`] for `fr`, and anything else for `.hug`.
+    List(Arc<[Extent]>),
+}
+
+impl Default for Tracks {
+    fn default() -> Self {
+        Self::Count(1)
+    }
+}
+
+/// Everything layout needs to know about a node besides its kind, children and content.
+///
+/// Lengths are in px. NaN means "not set" where a field says so. Negative lengths count as 0.
+#[derive(Clone, PartialEq, Debug)]
+pub struct LayoutStyle {
+    /// Width.
+    pub width: Extent,
+    /// Height.
+    pub height: Extent,
+    /// Least width; NaN is unset. When set, it also replaces the least content width as the limit for shrinking.
+    pub min_width: f32,
+    /// Greatest width; NaN is unset.
+    pub max_width: f32,
+    /// Least height; NaN is unset.
+    pub min_height: f32,
+    /// Greatest height; NaN is unset.
+    pub max_height: f32,
+    /// Weight for filling the parent's main axis; 0 or NaN is off.
+    pub fill: f32,
+    /// Width divided by height; 0 or NaN is unset.
+    pub aspect: f32,
+    /// Space inside the border.
+    pub pad: Edges,
+    /// Thickness of the border.
+    pub border: Edges,
+    /// Space between children. In a `Layer`, space between the layer and its anchor, which layout ignores.
+    pub gap: f32,
+    /// Space between the lines of a `Flow` or the rows of a `Grid`; NaN uses `gap`.
+    pub line_gap: f32,
+    /// Columns of a `Grid`.
+    pub columns: Tracks,
+    /// Grid columns covered.
+    pub column_span: u16,
+    /// Grid rows covered.
+    pub row_span: u16,
+    /// Placement of children across the main axis, or both ways in a `Box` or `Grid`. `None` is the kind's default.
+    pub align: Option<Align>,
+    /// Overrides the parent's `align`.
+    pub align_self: Option<Align>,
+    /// Placement of children along the main axis.
+    pub justify: Justify,
+    /// Direction of a `Scroll`.
+    pub axis: Axis,
+    /// Edge of the enclosing `Scroll` to stick to.
+    pub sticky: Sticky,
+}
+
+impl Default for LayoutStyle {
+    fn default() -> Self {
+        Self {
+            width: Extent::Auto,
+            height: Extent::Auto,
+            min_width: f32::NAN,
+            max_width: f32::NAN,
+            min_height: f32::NAN,
+            max_height: f32::NAN,
+            fill: 0.0,
+            aspect: 0.0,
+            pad: Edges::ZERO,
+            border: Edges::ZERO,
+            gap: 0.0,
+            line_gap: f32::NAN,
+            columns: Tracks::Count(1),
+            column_span: 1,
+            row_span: 1,
+            align: None,
+            align_self: None,
+            justify: Justify::Start,
+            axis: Axis::Vertical,
+            sticky: Sticky::Off,
+        }
+    }
+}
+
+/// Turns negative lengths and NaN into 0.
+#[inline]
+fn length(v: f32) -> f32 {
+    v.max(0.0)
+}
+
+impl LayoutStyle {
+    /// Padding and border at the start edge.
+    #[inline]
+    pub(crate) fn lead_x(&self) -> f32 {
+        length(self.pad.start) + length(self.border.start)
+    }
+
+    /// Padding and border at the top edge.
+    #[inline]
+    pub(crate) fn lead_y(&self) -> f32 {
+        length(self.pad.top) + length(self.border.top)
+    }
+
+    /// Padding and border at the start and end edges together.
+    #[inline]
+    pub(crate) fn inset_x(&self) -> f32 {
+        self.lead_x() + length(self.pad.end) + length(self.border.end)
+    }
+
+    /// Padding and border at the top and bottom edges together.
+    #[inline]
+    pub(crate) fn inset_y(&self) -> f32 {
+        self.lead_y() + length(self.pad.bottom) + length(self.border.bottom)
+    }
+
+    /// Space between children.
+    #[inline]
+    pub(crate) fn gap(&self) -> f32 {
+        length(self.gap)
+    }
+
+    /// Space between lines or rows.
+    #[inline]
+    pub(crate) fn line_gap(&self) -> f32 {
+        if self.line_gap.is_nan() {
+            self.gap()
+        } else {
+            length(self.line_gap)
+        }
+    }
+
+    /// The width of the border alone.
+    #[inline]
+    pub(crate) fn border_x(&self) -> f32 {
+        length(self.border.start) + length(self.border.end)
+    }
+
+    /// The height of the border alone.
+    #[inline]
+    pub(crate) fn border_y(&self) -> f32 {
+        length(self.border.top) + length(self.border.bottom)
+    }
+
+    /// The style with every length rounded to whole cells, for terminals. Apply it before giving the style to layout.
+    ///
+    /// Lengths round to the nearest cell, halves up. A border that is there at all takes at least one cell, because
+    /// a terminal draws it with characters. A size that isn't 0 doesn't become 0 either, so nothing disappears.
+    #[must_use]
+    pub fn quantized(&self, kind: NodeKind, cell: Cell) -> Self {
+        let space_x = |v: f32| (v / cell.width + 0.5).floor() * cell.width;
+        let space_y = |v: f32| (v / cell.height + 0.5).floor() * cell.height;
+        let whole = |v: f32, unit: f32| {
+            if v > 0.0 {
+                ((v / unit + 0.5).floor()).max(1.0) * unit
+            } else {
+                v
+            }
+        };
+        let size_x = |v: f32| whole(v, cell.width);
+        let size_y = |v: f32| whole(v, cell.height);
+        let gap_is_vertical = match kind {
+            NodeKind::Column => true,
+            NodeKind::Scroll => self.axis != Axis::Horizontal,
+            _ => false,
+        };
+        let extent = |e: Extent, size: &dyn Fn(f32) -> f32| match e {
+            Extent::Px(v) => Extent::Px(size(v)),
+            other => other,
+        };
+        Self {
+            width: extent(self.width, &size_x),
+            height: extent(self.height, &size_y),
+            min_width: size_x(self.min_width),
+            max_width: size_x(self.max_width),
+            min_height: size_y(self.min_height),
+            max_height: size_y(self.max_height),
+            pad: self.pad.map(space_x, space_y),
+            border: self.border.map(size_x, size_y),
+            gap: if gap_is_vertical {
+                space_y(self.gap)
+            } else {
+                space_x(self.gap)
+            },
+            line_gap: space_y(self.line_gap()),
+            columns: match &self.columns {
+                Tracks::Count(n) => Tracks::Count(*n),
+                Tracks::Fit(v) => Tracks::Fit(size_x(*v)),
+                Tracks::List(list) => {
+                    Tracks::List(list.iter().map(|e| extent(*e, &size_x)).collect())
+                }
+            },
+            ..self.clone()
+        }
+    }
+}
+
+/// Size of one terminal cell in px.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Cell {
+    /// Width of a cell.
+    pub width: f32,
+    /// Height of a cell.
+    pub height: f32,
+}
+
+impl Cell {
+    /// The cell every Mosaic terminal program uses.
+    pub const TERMINAL: Self = Self {
+        width: 8.0,
+        height: 16.0,
+    };
+}
