@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
-use crate::linux::dl::library;
+use crate::dl::library;
 use crate::output::{Device, Fill, Moment};
 use crate::play::Frame;
 

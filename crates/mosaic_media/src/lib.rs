@@ -1,9 +1,11 @@
 //! Sound: decoding, mixing and playing.
 
+#[cfg(target_vendor = "apple")]
+mod apple;
 mod control;
 mod decode;
-#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
-mod linux;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+mod dl;
 mod output;
 mod play;
 mod source;

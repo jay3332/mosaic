@@ -3,15 +3,14 @@
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use windows_sys::Win32::Foundation::{E_NOINTERFACE, HWND, S_OK};
+use windows_sys::Win32::Foundation::{HWND, S_OK};
 use windows_sys::Win32::UI::Shell::SHCreateMemStream;
 use windows_sys::core::{GUID, HRESULT, IInspectable_Vtbl, IUnknown_Vtbl};
 
 use super::{Ask, Changed, Panel, Shown, Wish};
-use crate::windows::com::{self, Com, Unused};
+use crate::windows::com::{self, Com, Object, Unused, cast};
 
 /// A text of the Windows Runtime. Null is the empty one.
 type RawText = *mut c_void;
@@ -33,9 +32,6 @@ const MUSIC2_ID: GUID = GUID::from_u128(0x00368462_97d3_44b9_b00f_008afcefaf18);
 const TIMELINE_ID: GUID = GUID::from_u128(0x5125316a_c3a2_475b_8507_93534dc88f15);
 const PICTURES_ID: GUID = GUID::from_u128(0x857309dc_3fbf_4e7d_986f_ef3b1a07a964);
 const STREAM_ID: GUID = GUID::from_u128(0x905a0fe1_bc53_11df_8c49_001e4fc686da);
-const UNKNOWN_ID: GUID = GUID::from_u128(0x00000000_0000_0000_c000_000000000046);
-/// Says that any thread may call it.
-const AGILE_ID: GUID = GUID::from_u128(0x94ea2b94_e9cc_49e0_c0ff_ee64ca8f5b90);
 /// Handlers of an event with a certain sender and certain arguments. The numbers follow from the names of both.
 const BUTTON_HANDLER_ID: GUID = GUID::from_u128(0x0557e996_7b23_5bae_aa81_ea0d671143a4);
 const PLACE_HANDLER_ID: GUID = GUID::from_u128(0x44e34f15_bdc0_50a7_ace4_39e91fb753f1);
@@ -201,20 +197,6 @@ impl Drop for Text {
     }
 }
 
-/// Gives another interface of an object.
-///
-/// # Safety
-/// `V` must begin with the methods of `IUnknown`, and `W` be the table of `id`.
-unsafe fn cast<V, W>(object: &Com<V>, id: &GUID) -> Option<Com<W>> {
-    let mut other = null_mut();
-    // SAFETY: the object lives, and its table begins like this. The caller promises the rest.
-    unsafe {
-        let base: &IUnknown_Vtbl = &**object.this().cast::<&IUnknown_Vtbl>();
-        let result = (base.QueryInterface)(object.this(), id, &mut other);
-        Com::from(result, other)
-    }
-}
-
 /// The object of a class that makes others.
 ///
 /// # Safety
@@ -229,13 +211,7 @@ unsafe fn factory<V>(class: &str, id: &GUID) -> Option<Com<V>> {
 }
 
 /// Something that is called for an event.
-#[repr(C)]
-struct Handler {
-    methods: &'static HandlerMethods,
-    references: AtomicU32,
-    id: GUID,
-    ask: Ask,
-}
+type Handler = Object<HandlerMethods, Ask>;
 
 #[repr(C)]
 #[allow(non_snake_case)]
@@ -244,77 +220,25 @@ struct HandlerMethods {
     Invoke: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> HRESULT,
 }
 
-static BUTTON_METHODS: HandlerMethods = methods(pressed);
-static PLACE_METHODS: HandlerMethods = methods(moved);
+static BUTTON_METHODS: HandlerMethods = HandlerMethods {
+    base: Handler::BASE,
+    Invoke: pressed,
+};
+static PLACE_METHODS: HandlerMethods = HandlerMethods {
+    base: Handler::BASE,
+    Invoke: moved,
+};
 
-const fn methods(
-    invoke: unsafe extern "system" fn(*mut c_void, *mut c_void, *mut c_void) -> HRESULT,
-) -> HandlerMethods {
-    HandlerMethods {
-        base: IUnknown_Vtbl {
-            QueryInterface: query,
-            AddRef: add,
-            Release: release,
-        },
-        Invoke: invoke,
-    }
+/// Hears of buttons.
+fn button_handler(ask: &Ask) -> Com<HandlerMethods> {
+    // SAFETY: the table is the one of this interface.
+    unsafe { Handler::object(&BUTTON_METHODS, &[BUTTON_HANDLER_ID], Arc::clone(ask)) }
 }
 
-impl Handler {
-    fn object(methods: &'static HandlerMethods, id: GUID, ask: &Ask) -> Com<HandlerMethods> {
-        let handler = Box::into_raw(Box::new(Self {
-            methods,
-            references: AtomicU32::new(1),
-            id,
-            ask: Arc::clone(ask),
-        }));
-        // SAFETY: it begins with its table, and its only reference is given away.
-        unsafe { Com::from(S_OK, handler.cast()) }.expect("it isn't null")
-    }
-}
-
-unsafe extern "system" fn query(
-    this: *mut c_void,
-    id: *const GUID,
-    object: *mut *mut c_void,
-) -> HRESULT {
-    let same = |a: &GUID, b: &GUID| {
-        (a.data1, a.data2, a.data3, a.data4) == (b.data1, b.data2, b.data3, b.data4)
-    };
-    // SAFETY: Windows gives an object that lives, and valid pointers.
-    unsafe {
-        let own = (*this.cast::<Handler>()).id;
-        if [UNKNOWN_ID, AGILE_ID, own]
-            .iter()
-            .any(|known| same(known, &*id))
-        {
-            add(this);
-            *object = this;
-            S_OK
-        } else {
-            *object = null_mut();
-            E_NOINTERFACE
-        }
-    }
-}
-
-unsafe extern "system" fn add(this: *mut c_void) -> u32 {
-    // SAFETY: the object lives.
-    unsafe { &(*this.cast::<Handler>()).references }.fetch_add(1, Ordering::Relaxed) + 1
-}
-
-unsafe extern "system" fn release(this: *mut c_void) -> u32 {
-    // SAFETY: the object lives until the last reference is given back, and it was made as a box.
-    unsafe {
-        let left = (*this.cast::<Handler>())
-            .references
-            .fetch_sub(1, Ordering::AcqRel)
-            - 1;
-        if left == 0 {
-            drop(Box::from_raw(this.cast::<Handler>()));
-        }
-        left
-    }
+/// Hears of places that somebody wants to go to.
+fn place_handler(ask: &Ask) -> Com<HandlerMethods> {
+    // SAFETY: the table is the one of this interface.
+    unsafe { Handler::object(&PLACE_METHODS, &[PLACE_HANDLER_ID], Arc::clone(ask)) }
 }
 
 /// The value of an event.
@@ -340,7 +264,7 @@ unsafe extern "system" fn pressed(
     arguments: *mut c_void,
 ) -> HRESULT {
     // SAFETY: Windows gives objects that live, and these arguments have the number of a button.
-    let (ask, button) = unsafe { (&(*this.cast::<Handler>()).ask, value::<i32>(arguments)) };
+    let (ask, button) = unsafe { (Handler::inner(this), value::<i32>(arguments)) };
     let wish = match button {
         Some(0) => Wish::Resume,
         Some(1) => Wish::Pause,
@@ -359,7 +283,7 @@ unsafe extern "system" fn moved(
     arguments: *mut c_void,
 ) -> HRESULT {
     // SAFETY: Windows gives objects that live, and these arguments have a time.
-    let (ask, to) = unsafe { (&(*this.cast::<Handler>()).ask, value::<i64>(arguments)) };
+    let (ask, to) = unsafe { (Handler::inner(this), value::<i64>(arguments)) };
     if let Some(to) = to {
         let to = u64::try_from(to).unwrap_or(0);
         ask(Wish::Seek(Duration::from_nanos(to.saturating_mul(100))));
@@ -392,10 +316,10 @@ impl Transport {
             let controls: Com<IControls> = Com::from(result, controls)?;
             let more: Option<Com<IControls2>> = cast(&controls, &CONTROLS2_ID);
             let (mut pressed, mut moved) = (0, 0);
-            let handler = Handler::object(&BUTTON_METHODS, BUTTON_HANDLER_ID, ask);
+            let handler = button_handler(ask);
             (controls.ButtonPressed)(controls.this(), handler.this(), &mut pressed);
             if let Some(more) = &more {
-                let handler = Handler::object(&PLACE_METHODS, PLACE_HANDLER_ID, ask);
+                let handler = place_handler(ask);
                 let add = more.PlaybackPositionChangeRequested;
                 add(more.this(), handler.this(), &mut moved);
             }
@@ -537,6 +461,7 @@ mod tests {
     };
 
     use super::*;
+    use crate::windows::com::{AGILE_ID, UNKNOWN_ID};
     use crate::windows::wide;
 
     /// The arguments of an event, as Windows would give them.
@@ -575,11 +500,11 @@ mod tests {
         let ask: Ask = Arc::new(move |wish| {
             let _ = sender.send(wish);
         });
-        let buttons = Handler::object(&BUTTON_METHODS, BUTTON_HANDLER_ID, &ask);
+        let buttons = button_handler(&ask);
         for button in 0..10 {
             call(&buttons, button);
         }
-        let places = Handler::object(&PLACE_METHODS, PLACE_HANDLER_ID, &ask);
+        let places = place_handler(&ask);
         call(&places, 25_000_000_i64);
         call(&places, -1_i64);
         let expected = [

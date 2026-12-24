@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::linux::dl::library;
+use crate::dl::library;
 use crate::output::{Device, Fill, Moment};
 use crate::play::Frame;
 

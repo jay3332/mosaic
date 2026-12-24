@@ -6,15 +6,10 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant};
 
 use super::{Device, Fill, Moment};
+use crate::apple::{BufferList, Status, StreamDescription, code};
 use crate::play::Frame;
 
 type Unit = *mut c_void;
-type Status = i32;
-
-/// Four letters, as CoreAudio names things.
-const fn code(letters: &[u8; 4]) -> u32 {
-    u32::from_be_bytes(*letters)
-}
 
 #[repr(C)]
 struct ComponentDescription {
@@ -24,33 +19,6 @@ struct ComponentDescription {
     maker: u32,
     flags: u32,
     mask: u32,
-}
-
-#[repr(C)]
-#[derive(Default)]
-struct StreamDescription {
-    rate: f64,
-    format: u32,
-    flags: u32,
-    bytes_per_packet: u32,
-    frames_per_packet: u32,
-    bytes_per_frame: u32,
-    channels: u32,
-    bits: u32,
-    reserved: u32,
-}
-
-#[repr(C)]
-struct Buffer {
-    channels: u32,
-    size: u32,
-    place: *mut c_void,
-}
-
-#[repr(C)]
-struct BufferList {
-    count: u32,
-    first: Buffer,
 }
 
 #[repr(C)]
@@ -92,7 +60,6 @@ struct Timebase {
 }
 
 const _: () = {
-    assert!(size_of::<StreamDescription>() == 40);
     assert!(size_of::<TimeStamp>() == 64);
 };
 
@@ -140,8 +107,6 @@ const DEVICE_LATENCY: u32 = code(b"ltnc");
 const GLOBAL: u32 = 0;
 const INPUT: u32 = 1;
 const OUTPUT: u32 = 2;
-/// Floats in the order of this machine, without gaps.
-const FLOAT: u32 = 1 | 8;
 
 /// What the thread that sounds needs.
 struct Asked {
@@ -241,18 +206,7 @@ impl Speaker {
             way: AtomicU32::new(way),
             tick: f64::from(timebase.numerator) / f64::from(timebase.denominator.max(1)) / 1e9,
         }));
-        let size = size_of::<Frame>() as u32;
-        let format = StreamDescription {
-            rate: f64::from(rate),
-            format: code(b"lpcm"),
-            flags: FLOAT,
-            bytes_per_packet: size,
-            frames_per_packet: 1,
-            bytes_per_frame: size,
-            channels: 2,
-            bits: 32,
-            reserved: 0,
-        };
+        let format = StreamDescription::floats(rate, 2);
         let callback = RenderCallback {
             function: render,
             data: this.asked.cast(),

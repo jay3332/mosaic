@@ -47,6 +47,7 @@ pub(crate) const fn name(text: &'static str) -> &'static CStr {
 macro_rules! library {
     ($name:ident $file:literal { $(fn $f:ident($($t:ty),* $(,)?) $(-> $r:ty)?;)* }) => {
         #[repr(C)]
+        #[allow(non_snake_case)]
         struct $name {
             $($f: unsafe extern "C" fn($($t),*) $(-> $r)?,)*
         }
@@ -55,9 +56,9 @@ macro_rules! library {
             fn get() -> Option<&'static Self> {
                 static LIBRARY: std::sync::OnceLock<Option<$name>> = std::sync::OnceLock::new();
                 LIBRARY.get_or_init(|| {
-                    let names = &[$($crate::linux::dl::name(concat!(stringify!($f), "\0")),)*];
+                    let names = &[$($crate::dl::name(concat!(stringify!($f), "\0")),)*];
                     // SAFETY: the table has one pointer for each name, in this order, and the declarations follow the C headers.
-                    unsafe { $crate::linux::dl::load($file, names) }
+                    unsafe { $crate::dl::load($file, names) }
                 }).as_ref()
             }
         }

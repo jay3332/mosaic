@@ -5,10 +5,8 @@ use std::io;
 use std::ptr::null_mut;
 use std::sync::{Mutex, PoisonError};
 
-use super::super::input::Reader;
-use super::super::{Decode, Error, Format, Info, Stream};
-use super::Input;
-use crate::linux::dl::library;
+use super::{Error, Input, Part, Parts, Stream, stream};
+use crate::dl::library;
 
 type Object = *mut c_void;
 
@@ -164,15 +162,6 @@ unsafe extern "C" fn seek(_: Object, at: u64, feed: *mut c_void) -> c_int {
     1
 }
 
-/// Some decoded frames.
-struct Part {
-    /// The first of them, counted from the beginning.
-    frame: u64,
-    samples: Vec<f32>,
-    rate: u32,
-    channels: u8,
-}
-
 struct Pipeline {
     core: &'static Core,
     app: &'static App,
@@ -181,10 +170,12 @@ struct Pipeline {
     sink: Object,
     bus: Object,
     feed: *mut Feed,
-    /// What was decoded to know what is in the file, or where a jump went.
+    /// What was decoded to know what is in the file.
     next: Option<Part>,
-    /// Where the first part after a jump ended.
-    end: Option<u64>,
+    /// Whether nothing has been given since the beginning or a jump.
+    is_new: bool,
+    /// Where the first part after that ended.
+    end: Option<i64>,
     rate: u32,
     channels: u8,
 }
@@ -203,17 +194,8 @@ pub(super) fn open(input: Box<dyn Input>) -> Result<Stream, Error> {
         .then_some(length)
         .and_then(|length| u64::try_from(length).ok())
         .map(|length| frame_at(length, pipeline.rate));
-    Ok(Stream {
-        info: Info {
-            format: Format::Other,
-            rate: pipeline.rate,
-            channels: pipeline.channels,
-            frames,
-        },
-        delay: 0,
-        is_exact: false,
-        decode: Box::new(pipeline),
-    })
+    let (rate, channels) = (pipeline.rate, pipeline.channels);
+    stream(pipeline, rate, channels, frames)
 }
 
 impl Pipeline {
@@ -267,6 +249,7 @@ impl Pipeline {
                 bus: (core.gst_element_get_bus)(object),
                 feed: Box::into_raw(Box::new(feed)),
                 next: None,
+                is_new: true,
                 end: None,
                 rate: 0,
                 channels: 0,
@@ -286,10 +269,10 @@ impl Pipeline {
             (app.gst_app_src_set_callbacks)(this.source, &callbacks, this.feed.cast(), null_mut());
             (core.gst_element_set_state)(this.object, PLAYING);
         }
-        let Some(first) = this.pull()? else {
+        let Some((first, rate, channels)) = this.decode()? else {
             return Err(Error::Damaged("there is no sound in it"));
         };
-        (this.rate, this.channels) = (first.rate, first.channels);
+        (this.rate, this.channels) = (rate, channels);
         this.next = Some(first);
         Ok(this)
     }
@@ -315,7 +298,7 @@ impl Pipeline {
     }
 
     /// The next frames, or nothing at the end.
-    fn pull(&mut self) -> Result<Option<Part>, Error> {
+    fn decode(&mut self) -> Result<Option<(Part, u32, u8)>, Error> {
         /// In nanoseconds, and how often.
         const PATIENCE: u64 = 50_000_000;
         const TIMES: u32 = 100;
@@ -332,7 +315,7 @@ impl Pipeline {
                     part
                 };
                 match part {
-                    Some(part) if part.samples.is_empty() => continue,
+                    Some((part, ..)) if part.samples.is_empty() => continue,
                     Some(part) => return Ok(Some(part)),
                     None => return Err(Error::Unsupported),
                 }
@@ -370,11 +353,11 @@ impl Pipeline {
         }
     }
 
-    /// Takes what is in a sample.
+    /// Takes what is in a sample, with its rate and its channels.
     ///
     /// # Safety
     /// It must be a sample of this pipeline.
-    unsafe fn part(&self, sample: Object) -> Option<Part> {
+    unsafe fn part(&self, sample: Object) -> Option<(Part, u32, u8)> {
         let core = self.core;
         // SAFETY: a sample of the sink has all of these, and they live as long as it does.
         unsafe {
@@ -421,12 +404,12 @@ impl Pipeline {
             samples.truncate(after.max(before) * usize::from(channels));
             samples.drain(..before * usize::from(channels));
             let start = time.max(segment.start) - segment.start;
-            Some(Part {
-                frame: frame_at(start.saturating_add(segment.time), rate),
+            let frame = frame_at(start.saturating_add(segment.time), rate);
+            let part = Part {
+                frame: i64::try_from(frame).ok()?,
                 samples,
-                rate,
-                channels,
-            })
+            };
+            Some((part, rate, channels))
         }
     }
 }
@@ -443,36 +426,35 @@ fn time_of(frame: u64, rate: u32) -> u64 {
     u64::try_from(time).unwrap_or(u64::MAX)
 }
 
-impl Decode for Pipeline {
-    fn next(&mut self, _: &mut Reader, out: &mut Vec<f32>) -> Result<bool, Error> {
-        let channels = usize::from(self.channels);
-        if let Some(first) = self.next.take() {
-            self.end = Some(first.frame + (first.samples.len() / channels) as u64);
-            out.extend(first.samples);
-            return Ok(true);
-        }
-        let Some(part) = self.pull()? else {
-            return Ok(false);
+impl Parts for Pipeline {
+    fn pull(&mut self) -> Result<Option<Part>, Error> {
+        let part = match self.next.take() {
+            Some(part) => Some(part),
+            None => self.decode()?.map(|(part, _, _)| part),
         };
-        // GStreamer rounds times when it cuts the first part, which can then have one frame too many.
-        let is_twice = self.end.take() == Some(part.frame + 1);
-        let from = if is_twice { channels } else { 0 };
-        out.extend_from_slice(&part.samples[from.min(part.samples.len())..]);
-        Ok(true)
+        let Some(mut part) = part else {
+            return Ok(None);
+        };
+        let channels = usize::from(self.channels);
+        if std::mem::take(&mut self.is_new) {
+            let count = i64::try_from(part.samples.len() / channels).unwrap_or(i64::MAX);
+            self.end = part.frame.checked_add(count);
+        } else if self.end.take() == part.frame.checked_add(1) {
+            // GStreamer rounds times when it cuts the first part, which can then have one frame too many.
+            part.samples.drain(..channels.min(part.samples.len()));
+            part.frame += 1;
+        }
+        Ok(Some(part))
     }
 
-    fn seek(&mut self, _: &mut Reader, frame: u64) -> Result<u64, Error> {
-        // What is decoded first after a jump misses what came before it, by up to 80 ms in Opus. So it begins earlier, and that
-        // part isn't heard.
-        let frame = frame.saturating_sub(u64::from(self.rate / 10));
-        self.next = None;
-        if frame == 0 {
+    fn jump(&mut self, frame: i64) -> Result<(), Error> {
+        if frame <= 0 {
             // Some decoders keep what they heard before a jump, and before the beginning there is nothing to drop.
-            let new = Self::new(self.take_input())?;
-            *self = new;
-            return Ok(self.next.as_ref().map_or(0, |part| part.frame));
+            *self = Self::new(self.take_input())?;
+            return Ok(());
         }
-        let time = i64::try_from(time_of(frame, self.rate)).unwrap_or(i64::MAX);
+        let time = time_of(frame.unsigned_abs(), self.rate);
+        let time = i64::try_from(time).unwrap_or(i64::MAX);
         // SAFETY: the pipeline lives.
         let is_there = unsafe {
             (self.core.gst_element_seek_simple)(self.object, TIME, FLUSH_AND_EXACT, time)
@@ -480,8 +462,9 @@ impl Decode for Pipeline {
         if !is_there {
             return Err(Error::Unsupported);
         }
-        self.next = self.pull()?;
-        Ok(self.next.as_ref().map_or(frame, |part| part.frame))
+        self.next = None;
+        self.is_new = true;
+        Ok(())
     }
 }
 
