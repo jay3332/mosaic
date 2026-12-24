@@ -66,6 +66,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .collect::<Result<_, _>>()?;
     let mut failed = false;
     for kind in Kind::ALL {
+        let mut app = app.clone();
+        if kind == Kind::Exe {
+            // Only an installer has files.
+            app.files.clear();
+        }
         match bundle(&app, &programs, kind, &options, Path::new(out)) {
             Ok(made) => {
                 for package in made {

@@ -29,7 +29,7 @@ To try it: `cargo run -p mosaic_bundle --example pack -- out branding/logo.svg p
 | --- | --- | --- | --- |
 | `.app` | all processors, as a universal program | `Contents/Resources/Licenses.txt` | |
 | `.dmg` | all processors | the `.app` | |
-| `.exe` | each processor | the resource `LICENSES` of the kind `RCDATA` | |
+| `.exe`, for an app without files of its own | each processor | the resource `LICENSES` of the kind `RCDATA` | |
 | `.msi` | each processor | `Licenses.txt` next to the program | |
 | `.deb` | each processor | `/usr/share/doc/…/copyright` | |
 | AppImage | each processor | `usr/share/doc/…/copyright`, for its beginning `copyright-appimage` | its beginning, which is downloaded once |

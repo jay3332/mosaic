@@ -137,6 +137,17 @@ fn app(folder: &Folder) -> App {
     }
 }
 
+/// An app that goes into this kind of package: an `.exe` is only the program.
+fn fitting(app: App, kind: Kind) -> App {
+    match kind {
+        Kind::Exe => App {
+            files: Vec::new(),
+            ..app
+        },
+        _ => app,
+    }
+}
+
 /// Signs with nothing that the environment names, and doesn't need Java.
 fn options(folder: &Folder) -> Options {
     Options {
@@ -196,6 +207,7 @@ fn every_kind_can_be_made_on_every_system() {
         if kind == Kind::AppImage {
             continue;
         }
+        let app = fitting(app.clone(), kind);
         let make = |to: &str| bundle(&app, &programs, kind, &options, &folder.0.join(to)).unwrap();
         let (one, two) = (make("one"), make("two"));
         assert_eq!(one.len(), 1, "{kind:?}");
@@ -251,6 +263,14 @@ fn packages_for_apple_say_the_oldest_system() {
     phone(&[(apple, 2, (10, 0))], "14.0");
     phone(&[(apple, 2, (15, 0)), (apple, 7, (16, 0))], "15.0");
     phone(&[(apple, 7, (16, 0))], "16.0");
+}
+
+#[test]
+fn an_exe_does_not_leave_out_files_silently() {
+    let folder = Folder::new("files");
+    let (app, options, programs) = (app(&folder), options(&folder), programs(&folder));
+    let made = bundle(&app, &programs, Kind::Exe, &options, &folder.0);
+    assert!(matches!(made, Err(Error::Invalid { field: "files", .. })));
 }
 
 #[test]
@@ -333,7 +353,7 @@ fn damaged_programs_are_errors() {
                     ..app.clone()
                 };
                 let _ = bundle(
-                    &without_icon,
+                    &fitting(without_icon, *kind),
                     std::slice::from_ref(&program),
                     *kind,
                     &options,
@@ -354,6 +374,7 @@ fn signatures_of_others_are_not_lost_silently() {
     let options = options(&folder);
     let make = |data: &[u8], kind| {
         let program = Program::read(&folder.file("program", data)).unwrap();
+        let app = fitting(app.clone(), kind);
         bundle(&app, &[program], kind, &options, &folder.0)
     };
     let made = make(&mach_o(0x0100_000c, 1), Kind::MacApp).unwrap();
@@ -408,6 +429,7 @@ fn the_system_accepts_its_own_packages() {
     let (app, options) = (app(&folder), options(&folder));
     let programs = [Program::read(&std::env::current_exe().unwrap()).unwrap()];
     let make = |kind| {
+        let app = fitting(app.clone(), kind);
         let made = bundle(&app, &programs, kind, &options, &folder.0).unwrap();
         made[0].path.clone()
     };
@@ -497,15 +519,16 @@ mod stand_ins {
         };
         let folder = Folder::new("inner");
         let kind = Kind::ALL.into_iter().find(|k| format!("{k:?}") == kind);
+        let kind = kind.unwrap();
         let options = Options {
             android_dex: options(&folder).android_dex,
             ..Options::default()
         };
         let out = std::env::var_os("TEST_OUT").unwrap();
         match bundle(
-            &app(&folder),
+            &fitting(app(&folder), kind),
             &programs(&folder),
-            kind.unwrap(),
+            kind,
             &options,
             out.as_ref(),
         ) {
@@ -786,8 +809,15 @@ fn windows_reads_the_signatures() {
         ..options(&folder)
     };
     let programs = [Program::read(&std::env::current_exe().unwrap()).unwrap()];
-    let made = [Kind::Exe, Kind::Msi]
-        .map(|kind| bundle(&app(&folder), &programs, kind, &options, &folder.0));
+    let made = [Kind::Exe, Kind::Msi].map(|kind| {
+        bundle(
+            &fitting(app(&folder), kind),
+            &programs,
+            kind,
+            &options,
+            &folder.0,
+        )
+    });
     shell(&format!("Remove-Item {store}\\{hash} -DeleteKey"));
     for made in made {
         let path = made.unwrap()[0].path.clone();

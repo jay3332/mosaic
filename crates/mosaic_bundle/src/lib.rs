@@ -49,7 +49,7 @@ pub enum Kind {
     MacApp,
     /// A disk image with the `.app` and a link to the folder of applications.
     Dmg,
-    /// The program itself with its icon, version and manifest, one for each processor.
+    /// The program itself with its icon, version and manifest, one for each processor. An app with [`App::files`] needs an installer.
     Exe,
     /// An installer for all users of a computer with Windows, one for each processor.
     Msi,
