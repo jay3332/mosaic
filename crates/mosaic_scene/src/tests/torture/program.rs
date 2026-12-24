@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
 use mosaic_abi::{EventId, Extent, NodeKind, PropId};
+use mosaic_text::{FontDb, TextStyle};
 
 use super::made::{self, Made, kind, picture, slot_of, takes, tokens};
 use super::values::{self, COLORS, FIRST, one_in, pick};
@@ -220,6 +221,7 @@ impl Program {
         let before = there.get(at).copied();
         note!(self, "put {node:?} into {parent:?} before {before:?}");
         let was_loose = self.loose.contains(&node);
+        let was_out = !self.is_in_window(scene, node);
         self.loose.retain(|&n| n != node);
         if !self.is_in_window(scene, parent) || was_loose {
             self.unhear(&inside);
@@ -229,6 +231,11 @@ impl Program {
         self.heard.dragged.clear();
         scene.insert(parent, node, before);
         assert_eq!(scene.parent(node), Some(parent));
+        if was_out && self.is_in_window(scene, node) {
+            // What was out for a moment only is still under the pointer.
+            let hovered = inside.iter().filter(|&&n| scene.has_pointer(n));
+            self.heard.hovered.extend(hovered);
+        }
         let now: Vec<NodeId> = scene.children(parent).collect();
         if before != Some(node) {
             let place = now.iter().position(|&n| n == node).expect("in its parent");
@@ -434,7 +441,13 @@ impl Program {
                 };
                 scene.set_image(ImageRef(image), new);
             }
-            111 => scene.fonts_changed(),
+            111 => {
+                note!(self, "fonts");
+                if scene.fonts().as_cells().is_none() {
+                    *scene.fonts() = other_fonts(&mut self.random);
+                }
+                scene.fonts_changed();
+            }
             112..=113 => {
                 if let Some(node) = self.any_view(scene) {
                     let event = pick(&mut self.random, EventId::ALL);
@@ -817,4 +830,20 @@ impl Program {
         }
         self.build(scene, made)
     }
+}
+
+/// Fonts that look the same as always, but have other numbers.
+fn other_fonts(random: &mut Random) -> FontDb {
+    let mut fonts = crate::tests::fonts();
+    for name in ["no such family", "JetBrains Mono", "mono"] {
+        if one_in(random, 2) {
+            let family = fonts.family(name);
+            fonts.find(&TextStyle {
+                family,
+                weight: 100 * (1 + random.below(9)) as u16,
+                ..TextStyle::default()
+            });
+        }
+    }
+    fonts
 }

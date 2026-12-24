@@ -141,11 +141,8 @@ fn utc_offset(at: f64) -> f64 {
         let mut local: SYSTEMTIME = std::mem::zeroed();
         let mut to: FILETIME = std::mem::zeroed();
         let done = FileTimeToSystemTime(&raw const from, &raw mut parts) != 0
-            && SystemTimeToTzSpecificLocalTime(
-                std::ptr::null(),
-                &raw const parts,
-                &raw mut local,
-            ) != 0
+            && SystemTimeToTzSpecificLocalTime(std::ptr::null(), &raw const parts, &raw mut local)
+                != 0
             && SystemTimeToFileTime(&raw const local, &raw mut to) != 0;
         if !done {
             return 0.0;

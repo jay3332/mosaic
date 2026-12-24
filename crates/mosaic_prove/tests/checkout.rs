@@ -81,7 +81,7 @@ fn without_another_try() {
     let steps = refuted(note, "Text(e.message)", 0);
     assert_eq!(
         steps,
-        ["click button \"Pay\"", "payments.charge answers .error(.declined)"]
+        ["click button \"Pay\"", "payments.charge answers .error(.offline)"]
     );
 }
 
@@ -90,7 +90,7 @@ fn a_dead_end_after_an_error() {
     let steps = refuted("step = .failed(e)", "step = .paying", 0);
     assert_eq!(
         steps,
-        ["click button \"Pay\"", "payments.charge answers .error(.declined)"]
+        ["click button \"Pay\"", "payments.charge answers .error(.offline)"]
     );
 }
 
@@ -101,7 +101,7 @@ fn charging_from_the_wrong_state() {
         steps,
         [
             "click button \"Pay\"",
-            "payments.charge answers .ok(Order(\"\"))",
+            "payments.charge answers .ok(Order(id: \"a\"))",
             "click button \"Done\"",
         ]
     );

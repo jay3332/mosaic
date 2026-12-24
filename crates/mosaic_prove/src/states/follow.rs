@@ -114,6 +114,8 @@ pub(super) struct Log {
     pub reloads: Vec<(Formula, Scope, CellId)>,
     /// When something ran that can change what comes from outside.
     pub others: Vec<Formula>,
+    /// How many cells had been set when the task arrived at the point where it waited. All that lies in the past.
+    pub set_before: usize,
     /// The code that runs now.
     root: Option<RootId>,
     phase: Option<Phase>,
@@ -526,6 +528,7 @@ impl Effects for Follow {
                 log.phase = Some(Phase::Now);
             }
             m.arrive(&now);
+            self.0.borrow_mut().set_before = m.touched_since(0).len();
             return match waits {
                 Waits::Tasks => m.any("what a task gives", ret),
                 _ => {

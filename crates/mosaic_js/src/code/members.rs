@@ -7,7 +7,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use mosaic_base::{BitSet, Idx, Span};
+use mosaic_base::{BitSet, Idx, Span, Symbol};
 use mosaic_ir::visit::{Visitor, read as walk};
 use mosaic_ir::{
     CellId, CellKind, Code, CompId, CompKind, Component, ContextId, Expr, ExprKind, FuncBody,
@@ -318,10 +318,30 @@ impl<'p> Gen<'p> {
         }
     }
 
+    /// What a context is called in the `_scope` of an owner, and in calls such as `provide(owner, "name", …)`.
+    pub fn context_name(&self, id: ContextId) -> Name {
+        self.scope_name(id.index())
+    }
+
+    /// What a service is called there.
+    pub fn service_name(&self, id: ServiceId) -> Name {
+        self.scope_name(self.program.contexts.len() + id.index())
+    }
+
+    /// Contexts and services share one table. Two modules can have some with the same name.
+    fn scope_name(&self, i: usize) -> Name {
+        let text = if self.options.is_release() {
+            Symbol::new(&js::names::short(i as u32))
+        } else {
+            self.facts.scope_names[i]
+        };
+        Name { text, ours: false }
+    }
+
     /// The holder of a context's value for an owner.
     fn context(&mut self, owner: js::Expr, id: ContextId) -> js::Expr {
         let context = &self.program.contexts[id];
-        let name = Name::field(context.name.as_str());
+        let name = self.context_name(id);
         let found = js::Expr::Member(Box::new(owner.member("_scope")), name, false);
         let default = self.outside(|g| g.code(None, &context.default, Want::Keep));
         let holder = js::Expr::Object(vec![js::tree::Prop::Named(Name::new("_v"), default)]);
@@ -590,7 +610,7 @@ impl<'p> Gen<'p> {
     pub(super) fn service_of(&mut self, id: ServiceId) -> js::Expr {
         let service = &self.program.services[id];
         let owner = self.owner();
-        let mut args = vec![owner, js::Expr::str(&format!("${}", service.name))];
+        let mut args = vec![owner, js::Expr::Str(self.service_name(id).text)];
         if let Some(default) = service.default {
             args.push(self.service_maker(default).into());
         }

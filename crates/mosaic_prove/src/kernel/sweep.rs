@@ -22,7 +22,7 @@ pub(crate) enum Swept {
     Open,
 }
 
-/// How much is tried, in contradictions.
+/// How much is tried. All but the last are in contradictions.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Effort {
     /// For two gates that look equal.
@@ -31,6 +31,8 @@ pub(crate) struct Effort {
     pub pairs: u64,
     /// For the condition.
     pub root: u64,
+    /// For everything, in clauses that are looked at.
+    pub work: u64,
 }
 
 impl Default for Effort {
@@ -39,6 +41,7 @@ impl Default for Effort {
             pair: 100,
             pairs: 100_000,
             root: 200_000,
+            work: 1_000_000_000,
         }
     }
 }
@@ -82,6 +85,7 @@ pub(crate) fn sweep(circuit: Circuit, root: Lit, effort: Effort) -> Swept {
         visited: Vec::new(),
         visits: 0,
     };
+    sweep.search.most_work = effort.work;
     for _ in 0..ROUNDS {
         let words: Vec<u64> = (0..sweep.circuit.inputs).map(|_| random.next()).collect();
         let mut values = Vec::with_capacity(gates);
@@ -99,7 +103,14 @@ pub(crate) fn sweep(circuit: Circuit, root: Lit, effort: Effort) -> Swept {
     if left == NO {
         return sweep.finish(root);
     }
-    match sweep.solve(&[left], effort.root) {
+    let solved = sweep.solve(&[left], effort.root);
+    if std::env::var("MOSAIC_SWEEP").is_ok() {
+        eprintln!(
+            "sweep: {gates} gates, {} conflicts, {} work, {solved:?}",
+            sweep.search.conflicts, sweep.search.work
+        );
+    }
+    match solved {
         Outcome::Impossible => sweep.finish(root),
         Outcome::Possible => Swept::Holds(sweep.model()),
         Outcome::Open => Swept::Open,

@@ -135,14 +135,9 @@ pub unsafe extern "C" fn mos_child_place(
     let at = child as usize;
     if at < now.sizes.len() {
         let mut host = now.host;
-        now.sizes[at] = now.children.place(
-            &mut host,
-            at,
-            x as f32,
-            y as f32,
-            width.get(),
-            height.get(),
-        );
+        now.sizes[at] =
+            now.children
+                .place(&mut host, at, x as f32, y as f32, width.get(), height.get());
     }
 }
 

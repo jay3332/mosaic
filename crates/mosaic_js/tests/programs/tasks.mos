@@ -1,40 +1,36 @@
 //! Tasks without a window: what runs when, what a cancelled one still does, and time that only moves by hand.
 
-async func slow(name: string, time: Duration) -> string {
-  needs { clock }
+async func slow(sleep: async (Duration) -> void, name: string, time: Duration) -> string needs { } {
   print("$name begins")
   defer { print("$name is over") }
-  await clock.sleep(time)
+  await sleep(time)
   print("$name ends")
   return name
 }
 
-async func quick(n: int) -> int {
+async func quick(n: int) -> int needs { } {
   print("quick $n")
   return n * 2
 }
 
-async func both() -> (string, string) {
-  needs { clock }
-  return await (slow("a", 20ms), slow("b", 10ms))
+async func both(sleep: async (Duration) -> void) -> (string, string) needs { } {
+  return await (slow(sleep, "a", 20ms), slow(sleep, "b", 10ms))
 }
 
-async func nested(n: int) -> int {
-  needs { clock }
+async func nested(sleep: async (Duration) -> void, n: int) -> int needs { } {
   if n == 0 { return 0 }
-  await clock.sleep(1ms)
-  let below = await nested(n - 1)
+  await sleep(1ms)
+  let below = await nested(sleep, n - 1)
   return below + n
 }
 
-async func failing(time: Duration) -> Result<int, string> {
-  needs { clock }
-  let text = await slow("maybe", time)
+async func failing(sleep: async (Duration) -> void, time: Duration) -> Result<int, string> needs { } {
+  let text = await slow(sleep, "maybe", time)
   let n = int.parse(text).ok_or("`$text` is no number")?
   return .ok(n)
 }
 
-func countdown(n: int) {
+func countdown(n: int) needs { } {
   defer { print("done with $n") }
   if n > 2 {
     defer { print("large") }
@@ -65,4 +61,46 @@ test "calls that don't wait" {
 test "map_async" {
   let all = await [1, 2, 3, 4, 5].map_async(n => quick(n), at_once: 2)
   expect all == [2, 4, 6, 8, 10]
+}
+
+test "several at once" {
+  let clock = TestClock()
+  let task = spawn both(async d => await clock.sleep(d))
+  print("spawned")
+  clock.advance(10ms)
+  print("after 10ms")
+  clock.advance(10ms)
+  let (a, b) = await task
+  expect a == "a" && b == "b"
+}
+
+test "one after another" {
+  let clock = TestClock()
+  let task = spawn nested(async d => await clock.sleep(d), 4)
+  clock.advance(3ms)
+  print("not yet")
+  clock.advance(1ms)
+  expect await task == 10
+}
+
+test "a failure is a value" {
+  let clock = TestClock()
+  let task = spawn failing(async d => await clock.sleep(d), 5ms)
+  clock.advance(1s)
+  expect await task == .error("`maybe` is no number")
+}
+
+test "cancelled on the way" {
+  let clock = TestClock()
+  let task = spawn both(async d => await clock.sleep(d))
+  clock.advance(15ms)
+  task.cancel()
+  print("cancelled")
+  clock.advance(1s)
+}
+
+test "stops in a task" {
+  let list = [1, 2]
+  let task = spawn quick(list[await quick(2)])
+  print("${await task}")
 }

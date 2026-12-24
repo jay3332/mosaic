@@ -422,8 +422,9 @@ pub(crate) fn update_bars(scene: &mut Scene) {
 /// does.
 pub(crate) fn over_scroll(scene: &Scene, ix: u32, out: &mut Vec<IRect>) {
     for painted in &scene.input.bars.painted {
-        let scroll = scene.nodes.find(painted.bar.scroll);
-        if scroll.is_some_and(|scroll| scroll == ix || scene.contains(scroll, ix)) {
+        // They may be on their way out, so `find` wouldn't know them.
+        let mut around = std::iter::successors(Some(ix), |&at| scene.nodes.parent(at));
+        if around.any(|at| scene.nodes.id(at) == painted.bar.scroll) {
             out.push(painted.area);
         }
     }

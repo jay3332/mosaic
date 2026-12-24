@@ -330,15 +330,11 @@ fn visit(source: &str, name: &str) -> Outcome {
     if outcome.is_open {
         return outcome;
     }
+    let nothing = mosaic_ir::builder::make(mosaic_ir::ExprKind::Error, mosaic_ir::TypeTable::VOID);
     let spot = |class: usize, edge: Option<&Edge>| Spot {
-        class,
         turn: edge.map(|edge| edge.turn),
-        holds: Formula::TRUE,
-        known: Vec::new(),
         outcome: edge.map(|edge| edge.outcome),
-        name: None,
-        span: Default::default(),
-        body: Default::default(),
+        ..Spot::of(class, &nothing)
     };
     for class in 0..outcome.classes {
         if Walk::new(&mut explored, None).to_any(&[spot(class, None)]).is_err() {

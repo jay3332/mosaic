@@ -143,6 +143,8 @@ pub struct Layouts {
     /// Names of enums, and of their cases as constants.
     enums: IndexVec<EnumId, (String, Vec<String>)>,
     members: IndexVec<StructId, Vec<String>>,
+    /// Types that look the same as an earlier one in C, such as `Color?` and `char?`: the earlier one, and a name of their own.
+    twins: HashMap<TyId, (TyId, String)>,
 }
 
 impl Layouts {
@@ -163,6 +165,7 @@ impl Layouts {
         for (id, _) in types.iter() {
             maker.layout(id);
         }
+        let twins = maker.twins();
         let (recursive, circles) = (maker.groups(Parts::Values), maker.groups(Parts::All));
         let boxed = maker.boxed_parts();
         let (mut of, mut boxes) = (maker.of, maker.boxes);
@@ -195,7 +198,7 @@ impl Layouts {
             })
             .collect();
         let members = program.structs.iter().map(|s| members(s.fields.iter().map(|f| f.name.as_str()))).collect();
-        Self { of, base, boxed, recursive, circles, boxes: named, enums, members }
+        Self { of, base, boxed, recursive, circles, boxes: named, enums, members, twins }
     }
 
     /// The layout of a type.
@@ -205,6 +208,15 @@ impl Layouts {
     /// How a type is written in C.
     pub fn name(&self, id: TyId) -> &str {
         &self.get(id).name
+    }
+    /// The first type that looks the same in C, for what is made once for all of them.
+    pub fn first(&self, id: TyId) -> TyId {
+        let base = self.base(id);
+        self.twins.get(&base).map_or(base, |twin| twin.0)
+    }
+    /// A name that no other type has, for functions that are different for types that look the same in C.
+    pub fn own_name(&self, id: TyId) -> &str {
+        self.twins.get(&self.base(id)).map_or_else(|| self.name(id), |twin| &twin.1)
     }
     /// The type itself, or what a refinement type refines.
     pub fn base(&self, id: TyId) -> TyId {
@@ -311,6 +323,26 @@ impl Maker<'_> {
         self.needs_box(whole, part) && !matches!(self.program.types.get(self.base[part]), Ty::Optional(of) if self.needs_box(part, *of))
     }
 
+    /// Optionals that share a type of the core.
+    fn twins(&mut self) -> HashMap<TyId, (TyId, String)> {
+        let mut first: HashMap<String, TyId> = HashMap::new();
+        let mut out = HashMap::new();
+        for (id, ty) in self.program.types.iter() {
+            let (Ty::Optional(of), name) = (ty, self.layout(id).name) else { continue };
+            if !name.starts_with("mos_") && !matches!(self.program.types.get(*of), Ty::Refined(_)) {
+                continue;
+            }
+            match first.get(&name) {
+                None => _ = first.insert(name, id),
+                Some(before) => {
+                    let own = self.named("Opt", &[*of]);
+                    out.insert(id, (*before, own));
+                }
+            }
+        }
+        out
+    }
+
     fn boxed_parts(&mut self) -> Vec<(EnumId, u32, u32)> {
         let mut out = Vec::new();
         for (whole, ty) in self.program.types.iter() {
@@ -354,7 +386,7 @@ impl Maker<'_> {
             Ty::Color => plain("uint32_t", Repr::Color, 4),
             Ty::Str => pointer("mos_str".into(), Repr::Str),
             Ty::List(of) => {
-                let name = match self.program.types.get(self.base[*of]) {
+                let name = match self.program.types.get(*of) {
                     Ty::Str => "mos_strs".into(),
                     Ty::Char => "mos_chars".into(),
                     Ty::Int(IntTy::U8) => "mos_bytes".into(),
@@ -363,7 +395,7 @@ impl Maker<'_> {
                 pointer(name, Repr::List(*of))
             }
             Ty::Map(k, v) => {
-                let is_text = |id: &TyId| *self.program.types.get(self.base[*id]) == Ty::Str;
+                let is_text = |id: &TyId| *self.program.types.get(*id) == Ty::Str;
                 let name = if is_text(k) && is_text(v) { "mos_dict".into() } else { self.named("Map", &[*k, *v]) };
                 pointer(name, Repr::Map(*k, *v))
             }

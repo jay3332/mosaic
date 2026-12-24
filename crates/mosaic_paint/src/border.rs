@@ -117,7 +117,11 @@ pub(crate) fn outline_dashes(
     // Where something else limits dashes, they are a little too large, so that only that determines what edges look like.
     let map = Map::new(m);
     let pixel = map.scale() / map.determinant().abs();
-    let extra = if is_free || !pixel.is_finite() { 0.0 } else { pixel };
+    let extra = if is_free || !pixel.is_finite() {
+        0.0
+    } else {
+        pixel
+    };
     if !has_straight_sides(shape, widths) {
         let mut path = Path::new();
         path.rrect(&middle);
@@ -174,7 +178,8 @@ pub(crate) fn outline_dashes(
         // Dots are drawn around points, half their size from the corners.
         let dots = length - f64::from(width);
         // If two would overlap, there is one in the middle.
-        let gap = even_gap(dots, 0.0, pattern(width, style).1, false).filter(|g| *g >= width.into());
+        let gap =
+            even_gap(dots, 0.0, pattern(width, style).1, false).filter(|g| *g >= width.into());
         let count = gap.map_or(1.0, |gap| (dots / gap).round() + 1.0);
         // How many are where a larger side has a dot at the corner.
         let [first, last] = others.map(|other| {
@@ -303,8 +308,16 @@ fn straight(
     };
     let [first, last] = corners.map(|c| c.size.min(length));
     let mut add = |start: f64, end: f64| {
-        let start = if corners[0].is_own { start } else { start.max(first) };
-        let end = if corners[1].is_own { end } else { end.min(length - last) };
+        let start = if corners[0].is_own {
+            start
+        } else {
+            start.max(first)
+        };
+        let end = if corners[1].is_own {
+            end
+        } else {
+            end.min(length - last)
+        };
         if start >= end {
             return;
         }
@@ -387,8 +400,13 @@ fn length(shape: &RRect, path: &Path, m: &Affine) -> f64 {
         path.flatten(&Map::new(m), &mut sum);
         return sum.length;
     }
-    let [left, top, right, bottom] =
-        [shape.rect.left, shape.rect.top, shape.rect.right, shape.rect.bottom].map(f64::from);
+    let [left, top, right, bottom] = [
+        shape.rect.left,
+        shape.rect.top,
+        shape.rect.right,
+        shape.rect.bottom,
+    ]
+    .map(f64::from);
     let mut sum = 2.0 * (right - left + bottom - top);
     for r in shape.radii {
         // Ramanujan's approximation for a quarter of an ellipse instead of the two sides of its corner.
@@ -451,7 +469,12 @@ mod tests {
         // The right side cuts off a third of the corner, and the lower side starts where it does.
         let part = RRect {
             rect: Rect::new(0.0, 0.0, 50.0, 100.0),
-            radii: [Point::new(100.0, 100.0), Point::ZERO, Point::ZERO, Point::ZERO],
+            radii: [
+                Point::new(100.0, 100.0),
+                Point::ZERO,
+                Point::ZERO,
+                Point::ZERO,
+            ],
         };
         let sides = 50.0 + 7500.0_f64.sqrt();
         let arc = std::f64::consts::TAU * 100.0 / 6.0;

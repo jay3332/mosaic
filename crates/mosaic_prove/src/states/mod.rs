@@ -16,6 +16,7 @@ mod tests;
 mod turns;
 mod values;
 mod verdict;
+mod waits;
 mod walk;
 mod words;
 mod world;

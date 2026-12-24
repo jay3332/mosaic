@@ -22,6 +22,7 @@ pub(crate) mod web;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 
+#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
 use mosaic_scene::Scene;
 
 use crate::abi::{App, INTERFACE};
@@ -81,6 +82,7 @@ pub(crate) fn print(line: &str) {
 }
 
 /// How the program was made: `mos_app.optimize`.
+#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
 const MEMORY: u8 = 3;
 
 /// A scene for a window that is painted with pixels.
@@ -130,6 +132,17 @@ fn notify(ticket: crate::ops::Ticket, title: String, text: String) {
         let answer = crate::ops::Answer::Done(done);
         crate::ops::arrive(crate::ops::Arrival::Answer(ticket, answer));
     });
+}
+
+/// The title of the first window, until the program changes it.
+#[cfg(any(feature = "desktop", feature = "terminal", target_family = "wasm"))]
+fn title_of(app: &'static App) -> &'static str {
+    match crate::turns::app_windows(app).first() {
+        // SAFETY: it is a constant of the program.
+        Some(window) if !window.title.is_null() => unsafe { crate::core::borrow(window.title) },
+        // SAFETY: the program has a C string there.
+        _ => unsafe { crate::abi::c_text(app.title) },
+    }
 }
 
 /// Starts the program, before its first window opens.

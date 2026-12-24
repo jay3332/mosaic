@@ -16,6 +16,7 @@ use crate::nodes::{Entry, Nodes, Number, Themed};
 use crate::ops::Ops;
 use crate::services::Wish;
 use crate::services::clock::{Fake, Random};
+#[cfg(not(target_family = "wasm"))]
 use crate::services::storage::Storage;
 use crate::styles::{Known, Sheet};
 
@@ -81,6 +82,7 @@ pub(crate) struct Runtime {
     pub rounds: u32,
     /// The last of them did, too.
     pub goes_on: bool,
+    #[cfg(not(target_family = "wasm"))]
     pub storage: Option<Storage>,
     pub random: Random,
     /// Time and random numbers of a test.
@@ -131,6 +133,7 @@ pub(crate) fn new(app: &'static App) -> Runtime {
         is_sizing: false,
         rounds: 0,
         goes_on: false,
+        #[cfg(not(target_family = "wasm"))]
         storage: None,
         random: Random::default(),
         fake: None,
@@ -238,7 +241,10 @@ impl Runtime {
         let place = usize::from(window);
         if self.has_parts {
             while let Some(id) = node {
-                let entry = self.nodes.number(window, id).and_then(|n| self.nodes.get(n));
+                let entry = self
+                    .nodes
+                    .number(window, id)
+                    .and_then(|n| self.nodes.get(n));
                 let own = |entry: &Entry| entry.more.as_ref()?.theme;
                 if let Some(theme) = entry.and_then(own) {
                     return theme;

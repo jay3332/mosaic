@@ -54,3 +54,11 @@ test "values in texts" {
   print("$whole $part ${1e21} ${1e-7} ${-0.0} ${1.0 / 0.0}")
   print("${12px} ${1.5s} ${90deg} ${true} ${'c'}")
 }
+
+type Short = string where self.count <= 5
+
+test "refinement types of texts" {
+  let (short, long) = ("abc" + "de", "abc" + "def")
+  expect Short.from(short) == "abcde"
+  expect Short.from(long) == none
+}

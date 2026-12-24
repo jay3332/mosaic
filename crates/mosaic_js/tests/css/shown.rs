@@ -499,7 +499,7 @@ pub fn script(views: &IndexVec<ViewId, ViewCss>) -> String {
                 })
                 .collect();
             let text = value.reading.script("v", &mut |_| {});
-            let unset = value.target.unset();
+            let unset = value.unset();
             assert!(value.can_be_none || !value.leaves.contains(&Leaf::Unset), "{value:?}");
             let _ = write!(
                 out,

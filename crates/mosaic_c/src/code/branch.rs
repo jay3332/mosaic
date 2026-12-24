@@ -73,13 +73,7 @@ impl<'c, 'p> Fun<'c, 'p> {
                 };
                 return self.settle(val, e.ty);
             }
-            ExprKind::If(cond, a, Some(b)) if is_light(e, 3) && !self.cx.is_unit(e.ty) && !self.cx.is_never(e.ty) => {
-                let mut tests = Vec::new();
-                tests_of(cond, &mut tests);
-                if tests.iter().all(|t| matches!(t, Test::Plain(_))) {
-                    return self.either(cond, a, b, e.ty);
-                }
-            }
+            ExprKind::If(cond, a, Some(b)) if self.is_choice(e, cond, 3) => return self.either(cond, a, b, e.ty),
             _ => {}
         }
         if self.cx.is_unit(e.ty) {
@@ -98,6 +92,13 @@ impl<'c, 'p> Fun<'c, 'p> {
         self.eval_to(e, &Dest::Init(place.clone()));
         let own = if self.cx.layouts.get(e.ty).counted { Own::Given } else { Own::Plain };
         Val::place(place, own, Fx::NONE)
+    }
+
+    /// Whether an `if` with two values could be written as `c ? a : b`.
+    fn is_choice(&self, e: &'p Expr, cond: &'p Expr, weight: u32) -> bool {
+        let mut tests = Vec::new();
+        tests_of(cond, &mut tests);
+        is_light(e, weight) && !self.cx.is_unit(e.ty) && !self.cx.is_never(e.ty) && tests.iter().all(|t| matches!(t, Test::Plain(_)))
     }
 
     /// `c ? a : b`, or an `if` with both values going to a variable.
@@ -218,7 +219,7 @@ impl<'c, 'p> Fun<'c, 'p> {
                 self.leave();
             }
             ExprKind::If(cond, a, b) => {
-                if is_light(e, 1) && !matches!(dest, Dest::None) && !self.cx.is_unit(e.ty) && !self.cx.is_never(e.ty) {
+                if b.is_some() && !matches!(dest, Dest::None) && self.is_choice(e, cond, 1) {
                     return self.simply_into(e, dest);
                 }
                 let mut tests = Vec::new();
@@ -672,7 +673,7 @@ impl<'c, 'p> Fun<'c, 'p> {
             return;
         }
         let val = self.owned(val, ret);
-        let val = if self.needs_end(0) && !(val.is_fixed() && !val.is_place) { self.spill(val, ret) } else { val };
+        let val = if self.needs_end(0) && !val.is_apart() { self.spill(val, ret) } else { val };
         self.end_until(0);
         self.stmt(&format!("return {}", val.text), val.fx);
         self.is_dead = true;

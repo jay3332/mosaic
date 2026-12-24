@@ -54,7 +54,7 @@ test('lists', () => {
   same([v.item(list, 0), v.item(list, 2)], [1, 3]), stops(() => v.item(list, 3), 'list.index: 3'), stops(() => v.item(list, -1));
   same(v.sliceList(list, -1, 2), [1, 2]), same(v.sliceList(list, 2, 1), []), same(v.sliceList(list, 1, 2147483647), [2, 3]);
   v.insert(list, 9, 3), v.insert(list, 0, 0), same(list, [0, 1, 2, 3, 9]), stops(() => v.insert(list, 1, 6)), same(v.removeAt(list, 1), 1), stops(() => v.removeAt(list, 4));
-  same(v.filled(2, 'a'), ['a', 'a']), stops(() => v.filled(-1, 0));
+  same(v.filled(2, 'a'), ['a', 'a']), same(v.filled(-1, 0), []);
 });
 test('equality', () => {
   same([v.sameNumber(NaN, NaN), v.sameNumber(0, -0), v.sameList([1, NaN], [1, NaN], v.sameNumber), v.sameList([1], [1, 2], Object.is)], [true, true, true, false]);
@@ -63,7 +63,7 @@ test('equality', () => {
 test('order and equality of collections', () => {
   same([v.equalMap(new Map([[1, 2], [3, 4]]), new Map([[3, 4], [1, 2]]), v.isSame), v.equalMap(new Map([[1, NaN]]), new Map([[1, NaN]]), v.isSame), v.equalMap(new Map([[1, 2]]), new Map([[2, 2]]), v.isSame)], [true, false, false]);
   same([v.equalSet(new Set([1, 2]), new Set([2, 1])), v.sameSet(new Set([1, 2]), new Set([2, 1])), v.sameSet(new Set(['ab']), new Set(['ac']))], [true, false, false]);
-  same([n.compare(Infinity, Infinity), n.compare(1n, 2n), n.compare(2, 1), n.compare(NaN, 1)], [0, -1, 1, NaN]), same([n.keyOfNumber(-0), n.keyOfNumber(0), n.keyOfNumber(NaN)], ['-0', '0', 'NaN']);
+  same([n.compare(Infinity, Infinity), n.compare(1n, 2n), n.compare(2, 1), n.compare(NaN, 1)], [0, -1, 1, NaN]);
   same(v.keyOfEntries(new Map([['b', 1], ['a', 2]]), (x, k) => k + x), v.keyOfEntries(new Map([['a', 2], ['b', 1]]), (x, k) => k + x));
   stops(() => v.sameCounts([1], [1], []), 'kernel.counts'), v.sameCounts([1], [2]);
 });

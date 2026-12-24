@@ -100,18 +100,8 @@ pub fn differs(
     if !is_wrong(&d) {
         return None;
     }
-    // Strong blurs of what is behind something are computed with few pixels, the software renderer's with different ones.
-    let strong = |than: f32| {
-        let is = |c: &Call| matches!(c, Call::Backdrop(_, sigma) if *sigma > than);
-        calls.iter().any(is)
-    };
-    let (little, most) = match () {
-        () if strong(12.0) => (48, 72),
-        () if strong(3.0) => (16, 40),
-        () => (8, 40),
-    };
-    let (worst, many) = beyond(renderer, calls, &right, &other, little);
-    (worst > most || many > 24).then(|| format!("{d:?}, beyond by {worst} in {many}"))
+    let (worst, many) = beyond(renderer, calls, &right, &other, 8);
+    (worst > 40 || many > 24).then(|| format!("{d:?}, beyond by {worst} in {many}"))
 }
 
 /// Size and calls of a random picture.

@@ -22,7 +22,12 @@ pub(super) fn resize(metrics: &shell::Metrics) -> Input {
         size: Size::new(metrics.size.width, metrics.size.height),
         scale: metrics.scale,
         // The keyboard covers the lower edge with everything that is there.
-        insets: [safe.top, safe.right, safe.bottom.max(metrics.keyboard), safe.left],
+        insets: [
+            safe.top,
+            safe.right,
+            safe.bottom.max(metrics.keyboard),
+            safe.left,
+        ],
     }
 }
 
@@ -206,7 +211,10 @@ pub(super) fn text_input(state: &TextInputState) -> shell::TextInput {
         },
         multiline: state.multiline,
         text: text.to_owned(),
-        selection: (bytes(text, state.selection.0), bytes(text, state.selection.1)),
+        selection: (
+            bytes(text, state.selection.0),
+            bytes(text, state.selection.1),
+        ),
     }
 }
 
@@ -270,10 +278,16 @@ mod tests {
     #[test]
     fn places_in_texts() {
         let text = "aä𝄞b";
-        assert_eq!([0, 1, 3, 7, 8, 99].map(|b| characters(text, b)), [0, 1, 2, 3, 4, 4]);
+        assert_eq!(
+            [0, 1, 3, 7, 8, 99].map(|b| characters(text, b)),
+            [0, 1, 2, 3, 4, 4]
+        );
         // Inside of a character is before it.
         assert_eq!(characters(text, 5), 2);
-        assert_eq!([0, 1, 2, 3, 4, 9].map(|c| bytes(text, c)), [0, 1, 3, 7, 8, 8]);
+        assert_eq!(
+            [0, 1, 2, 3, 4, 9].map(|c| bytes(text, c)),
+            [0, 1, 3, 7, 8, 8]
+        );
         let commit = shell::Ime::Commit {
             text: "x".into(),
             replace: Some(1..7),

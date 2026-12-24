@@ -86,7 +86,7 @@ fn only(stmts: &mut [Stmt]) -> Option<&mut Expr> {
 }
 
 /// `if` as an expression.
-fn branches(s: &mut Stmt) {
+pub fn branches(s: &mut Stmt) {
     let StmtKind::If(test, then, or_else) = &mut s.kind else {
         return;
     };

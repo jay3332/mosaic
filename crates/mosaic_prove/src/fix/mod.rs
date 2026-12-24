@@ -7,6 +7,8 @@
 mod change;
 mod text;
 
+use std::mem::discriminant;
+
 use mosaic_abi::{Axis, NodeKind, PropId};
 use mosaic_base::{Edit, Fix, FixStatus, SourceMap};
 use mosaic_ir::{Attr, Code, CompId, Const, ExprKind, Program, TokenId};
@@ -57,6 +59,19 @@ struct Candidate {
     edits: Vec<Edit>,
 }
 
+impl Candidate {
+    /// Whether it says nothing new after another one: that and more, or the same for a view beside it.
+    fn is_like(&self, other: &Self) -> bool {
+        other.changes.iter().all(|(view, change)| {
+            self.changes.iter().any(|(own_view, own)| {
+                // Which text is cut and which space gets smaller makes a difference to the reader.
+                let is_about_view = matches!(own, Change::Ellipsis | Change::Token(..));
+                discriminant(own) == discriminant(change) && (view == own_view || !is_about_view)
+            })
+        })
+    }
+}
+
 /// A view that can be changed.
 struct Target<'b> {
     /// Its name in the component.
@@ -77,21 +92,31 @@ pub(crate) fn fixes(
     r: &Refutation,
 ) -> Vec<Fix> {
     let mut found = Vec::new();
+    let mut offered: Vec<Candidate> = Vec::new();
     let search = Search {
         program: prover.program,
         sources,
         places,
         r,
     };
-    for candidate in search.candidates().into_iter().take(MOST_TRIED) {
+    let mut tried = 0;
+    for candidate in search.candidates() {
+        if offered.iter().any(|other| candidate.is_like(other)) {
+            continue;
+        }
+        if tried == MOST_TRIED {
+            break;
+        }
+        tried += 1;
         if !helps(prover, wanted, &candidate.changes) {
             continue;
         }
         found.push(Fix {
-            title: candidate.title,
-            edits: candidate.edits,
+            title: candidate.title.clone(),
+            edits: candidate.edits.clone(),
             status: FixStatus::Proved,
         });
+        offered.push(candidate);
         if found.len() == MOST_OFFERED {
             break;
         }
@@ -116,6 +141,11 @@ fn helps(prover: &Prover<'_>, wanted: &Wanted<'_>, changes: &[(String, Change)])
         changed.proves(wanted.comp, givens, statement)
     };
     if !is_right(&changed, wanted.givens, wanted.statement) {
+        return false;
+    }
+    // Of a view that can't be laid out everything would be true.
+    let mut case = changed.case(wanted.comp, wanted.givens, 1);
+    if case.machine.g.cx.solver.check().is_unsat() {
         return false;
     }
     let changed = changed.assuming(Assumed::default());
