@@ -93,20 +93,28 @@ export component Main {
   ) {
     Column(width: .fill, height: .fill) {
       Flow(role: .banner, pad: space.md, gap: space.sm, border_bottom: color.line) {
-        Heading(title, level: 1, font: font.title, live: .polite)
-        IconButton(
-          icon: .chevron_left,
-          label: if range == .week { "Week before" } else { "Month before" },
-          on click => go(-1),
-        )
-        IconButton(
-          icon: .chevron_right,
-          label: if range == .week { "Next week" } else { "Next month" },
-          on click => go(1),
-        )
+        // They come before the title, or they would move with its length.
         Button(on click => day = agenda.today) { "Today" }
-        Segments(label: "Show", options: Range.cases, name: r => r.title, value: bind range)
+        Row {
+          IconButton(
+            icon: .chevron_left,
+            label: if range == .week { "Week before" } else { "Month before" },
+            on click => go(-1),
+          )
+          IconButton(
+            icon: .chevron_right,
+            label: if range == .week { "Next week" } else { "Next month" },
+            on click => go(1),
+          )
+        }
+        Heading(
+          title,
+          level: 1,
+          font: if self.width < 600px { font.heading } else { font.title },
+          live: .polite,
+        )
         Spacer()
+        Segments(label: "Show", options: Range.cases, name: r => r.title, value: bind range)
         Button(use Primary, icon: .plus, on click => add()) {
           "New event"
           Tooltip("Add an event", keys: "N")
