@@ -22,7 +22,7 @@ pub(crate) fn exe(
     let icon = Icon::new(app)?;
     let mut all = Vec::new();
     for program in programs {
-        let data = finished(app, program, icon.as_ref())?;
+        let data = finished(app, program, icon.as_ref(), options)?;
         let name = match programs.len() {
             1 => format!("{}.exe", app.command),
             _ => format!("{}-{}.exe", app.command, arch(program.arch)),
@@ -56,7 +56,12 @@ fn arch(arch: Arch) -> &'static str {
 }
 
 /// The program with everything that Windows shows of it.
-fn finished(app: &App, program: &Program, icon: Option<&Icon>) -> Result<Vec<u8>, Error> {
+fn finished(
+    app: &App,
+    program: &Program,
+    icon: Option<&Icon>,
+    options: &Options,
+) -> Result<Vec<u8>, Error> {
     let mut resources = pe::Resources::default();
     if let Some(icon) = icon {
         let pictures = icon.windows()?;
@@ -76,6 +81,7 @@ fn finished(app: &App, program: &Program, icon: Option<&Icon>) -> Result<Vec<u8>
     if !licenses.is_empty() {
         resources.set_named(pe::DATA, "LICENSES", licenses.into_bytes());
     }
-    pe::with_resources(&program.data, resources, app.has_console)
+    let is_signed_later = options.windows_certificate.is_some();
+    pe::with_resources(&program.data, resources, app.has_console, is_signed_later)
         .map_err(|why| Error::program(&program.path, why))
 }

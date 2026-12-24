@@ -23,7 +23,7 @@ pub(crate) fn msi(
     let mut all = Vec::new();
     for program in programs {
         let name = format!("{}.exe", app.command);
-        let data = finished(app, program, icon.as_ref())?;
+        let data = finished(app, program, icon.as_ref(), options)?;
         let data = sign(data, &name, &app.name, options)?;
         let mut files = vec![(name, data)];
         for (name, data) in app.read_files()? {

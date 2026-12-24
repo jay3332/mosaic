@@ -270,6 +270,43 @@ fn damaged_programs_are_errors() {
     }
 }
 
+#[test]
+fn signatures_of_others_are_not_lost_silently() {
+    let folder = Folder::new("signed-before");
+    let app = App {
+        icon: None,
+        ..app(&folder)
+    };
+    let options = options(&folder);
+    let make = |data: &[u8], kind| {
+        let program = Program::read(&folder.file("program", data)).unwrap();
+        bundle(&app, &[program], kind, &options, &folder.0)
+    };
+    let made = make(&mach_o(0x0100_000c, 1), Kind::MacApp).unwrap();
+    let program = made[0].path.join("Contents/MacOS").join(&app.command);
+    let mut data = std::fs::read(program).unwrap();
+    make(&data, Kind::Dmg).unwrap();
+    // The flag that there is no identity.
+    let start = [0xfa, 0xde, 0x0c, 0x02];
+    let at = data.windows(4).position(|w| w == start).unwrap();
+    assert_eq!(data[at + 12..at + 16], [0, 0, 0, 2]);
+    data[at + 15] = 0;
+    let is_refused = |data: &[u8], kind, name: &str| match make(data, kind) {
+        Err(Error::Program { why, .. }) => assert!(why.contains(name), "{why}"),
+        other => panic!("{other:?}"),
+    };
+    for kind in [Kind::MacApp, Kind::Dmg] {
+        is_refused(&data, kind, "MOSAIC_MACOS_IDENTITY");
+    }
+
+    let mut data = pe();
+    words(&mut data, 0x58 + 112 + 32, &[0x400, 8]);
+    data.extend([8, 0, 0, 0, 0, 2, 2, 0]);
+    for kind in [Kind::Exe, Kind::Msi] {
+        is_refused(&data, kind, "MOSAIC_WINDOWS_CERTIFICATE");
+    }
+}
+
 /// Runs a tool that belongs to the system. `false` when it isn't there.
 #[allow(dead_code)]
 fn check(command: &mut Command) -> bool {
@@ -315,11 +352,8 @@ fn the_system_accepts_its_own_packages() {
             let path = &make(Kind::MacApp)[0].path;
             check(Command::new("codesign").args(verify).arg(path));
             lists(&path.join("Contents/MacOS").join(&app.command));
-            check(
-                Command::new("hdiutil")
-                    .arg("verify")
-                    .arg(&make(Kind::Dmg)[0].path),
-            );
+            let image = &make(Kind::Dmg)[0].path;
+            check(Command::new("hdiutil").arg("verify").arg(image));
         }
         let path = make(Kind::Dmg);
         let image = Command::new("codesign").arg("-v").arg(path).output();
@@ -539,6 +573,23 @@ mod stand_ins {
         assert!(said.contains("`codesign` is missing"), "{said}");
     }
 
+    /// The files of an installer one after another.
+    fn unpack(installer: &[u8]) -> Vec<u8> {
+        let start = installer.windows(8).position(|w| w == b"MSCF\0\0\0\0");
+        let cabinet = &installer[start.unwrap()..];
+        let half = |at: usize| usize::from(cabinet[at]) + usize::from(cabinet[at + 1]) * 256;
+        let mut at = half(36) + half(38) * 65536;
+        let mut all = Vec::new();
+        for _ in 0..half(40) {
+            let end = at + 8 + half(at + 4);
+            // After the letters `CK`.
+            let piece = &cabinet[at + 10..end];
+            all.extend(miniz_oxide::inflate::decompress_to_vec(piece).unwrap());
+            at = end;
+        }
+        all
+    }
+
     #[test]
     fn programs_for_windows_are_signed() {
         let tools = Tools::new("microsoft", &[("signtool", r#"echo sealed >> "$last""#)]);
@@ -556,7 +607,8 @@ mod stand_ins {
             calls,
             [call("hello-co.exe"), call("hello-co-1.2.3-x64.msi")]
         );
-        assert!(tools.out("hello-co-1.2.3-x64.msi").ends_with(b"sealed\n"));
+        let installer = tools.out("hello-co-1.2.3-x64.msi");
+        assert!(installer.ends_with(b"sealed\n"));
 
         let hash = "00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff 00 11 22 33";
         let server = ("MOSAIC_WINDOWS_TIMESTAMP", "http://time.example");
@@ -566,7 +618,9 @@ mod stand_ins {
             calls,
             [format!("{start} [/sha1] [{hash}] {time} [hello-co.exe]")]
         );
-        assert!(tools.out("hello-co.exe").ends_with(b"sealed\n"));
+        let program = tools.out("hello-co.exe");
+        assert!(program.ends_with(b"sealed\n"));
+        assert!(unpack(&installer).starts_with(&program));
     }
 
     #[test]

@@ -22,7 +22,7 @@ pub(crate) fn app(
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
     let identity = Identity::new(options)?;
-    let mut tree = contents(app, programs)?;
+    let mut tree = contents(app, programs, identity.is_some())?;
     if let Some(identity) = &identity {
         identity.app(app, &mut tree, true)?;
     }
@@ -41,7 +41,7 @@ pub(crate) fn dmg(
     out: &Path,
 ) -> Result<Vec<Package>, Error> {
     let identity = Identity::new(options)?;
-    let mut bundle = contents(app, programs)?;
+    let mut bundle = contents(app, programs, identity.is_some())?;
     if let Some(identity) = &identity {
         identity.app(app, &mut bundle, false)?;
     }
@@ -62,7 +62,7 @@ pub(crate) fn dmg(
 }
 
 /// Everything in the `.app`, with an ad-hoc signature.
-fn contents(app: &App, programs: &[&Program]) -> Result<Tree, Error> {
+fn contents(app: &App, programs: &[&Program], is_signed_later: bool) -> Result<Tree, Error> {
     let icon = Icon::new(app)?;
     let mut tree = Tree::default();
     // The oldest system on which all of the programs run.
@@ -101,10 +101,8 @@ fn contents(app: &App, programs: &[&Program]) -> Result<Tree, Error> {
 
     let mut signed = Vec::new();
     for program in programs {
-        let one = sign::program(&program.data, &app.id, &info, &resources).ok_or_else(|| {
-            let why = "has no room for a signature. Link it with `-headerpad 0x100`";
-            Error::program(&program.path, why)
-        })?;
+        let one = sign::program(&program.data, &app.id, &info, &resources, is_signed_later)
+            .map_err(|why| Error::program(&program.path, why))?;
         signed.push((program.arch, one));
     }
     tree.program(

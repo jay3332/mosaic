@@ -166,12 +166,13 @@ struct Section {
     size: u32,
 }
 
-/// The program with these resources instead of its own of the same kinds. Others stay. A signature is removed, because it is wrong
-/// afterwards.
+/// The program with these resources instead of its own of the same kinds. Others stay. A signature would be wrong afterwards, so it is an error
+/// when it isn't replaced by another one, and is removed.
 pub(crate) fn with_resources(
     program: &[u8],
     resources: Resources,
     has_console: bool,
+    is_signed_later: bool,
 ) -> Result<Vec<u8>, &'static str> {
     let damaged = "is damaged";
     let mut data = program.to_vec();
@@ -200,6 +201,12 @@ pub(crate) fn with_resources(
 
     let signature = get32(&data, signature_folder)? as usize;
     if signature != 0 {
+        if !is_signed_later {
+            return Err(
+                "is signed, and needs another signature after it has got its icon and version. Name the certificate in \
+                 MOSAIC_WINDOWS_CERTIFICATE, or give the program without its signature",
+            );
+        }
         if signature + get32(&data, signature_folder + 4)? as usize != data.len() {
             return Err("has a signature that isn't at its end");
         }
@@ -508,7 +515,7 @@ mod tests {
     fn sections_behind_the_resources_move() {
         let mut new = Resources::default();
         new.set(ICON, 1, vec![4; 0x1200]);
-        let data = with_resources(&program(), new, false).unwrap();
+        let data = with_resources(&program(), new, false, false).unwrap();
         let optional = 0x58;
         let word = |at| u32_at(&data, at).unwrap();
         assert_eq!(u16_at(&data, 0x46), Some(3));
@@ -536,7 +543,7 @@ mod tests {
     fn damaged_programs_are_no_reason_to_panic() {
         let whole = program();
         for end in 0..whole.len() {
-            let _ = with_resources(&whole[..end], Resources::default(), true);
+            let _ = with_resources(&whole[..end], Resources::default(), true, true);
         }
     }
 }

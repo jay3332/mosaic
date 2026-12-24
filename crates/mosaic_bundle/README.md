@@ -79,6 +79,11 @@ With the hardened runtime, macOS only lets an app ask for the camera, the microp
 says so. That follows from `App::permissions`. A `.dmg` is notarized as a whole, with the `.app` in it, and carries the answer. In an `.exe` or `.msi`,
 the program is signed before it is packed. When something fails there is no package.
 
+A signature has to be in the program before the package is made around it. So a `.dmg` that was made without a certificate can't be notarized later,
+and signing an `.msi` afterwards leaves the program in it without a signature. A program that comes with somebody's signature needs a new one,
+because its package changes it. Without a certificate for that, it is an error. A signature without an identity, as Apple's linker makes it, is
+replaced. The time in a signature makes every package another one.
+
 Signing goes online for the time of the signature, and notarizing sends the package to Apple. Both say so in one line before, and so does getting the
 beginning of an AppImage. Nothing else goes online.
 

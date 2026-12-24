@@ -65,10 +65,54 @@ fn put64(data: &mut [u8], at: usize, value: u64) {
     data[at..at + 8].copy_from_slice(&value.to_le_bytes());
 }
 
-/// The program with a signature that also covers its `Info.plist` and the list of files. A signature that is there is replaced.
-///
+/// Where the header has the line about the signature.
+fn signature(program: &[u8]) -> Option<usize> {
+    let mut at = 32;
+    for _ in 0..u32_at(program, 16)? {
+        if u32_at(program, at)? == SIGNATURE {
+            return Some(at);
+        }
+        at = at.checked_add(u32_at(program, at + 4)? as usize)?;
+    }
+    None
+}
+
+/// Whether the signature says who has made the program. Linkers write one without that into programs for Apple's processors.
+fn has_identity(signature: &[u8]) -> bool {
+    let word = |at: usize| u32_at(signature, at).map(u32::swap_bytes);
+    let flags = || {
+        let entries = 0..word(8)?.min(16) as usize;
+        let entry = entries
+            .map(|i| 12 + i * 8)
+            .find(|at| word(*at) == Some(0))?;
+        word(word(entry + 4)? as usize + 12)
+    };
+    flags().is_some_and(|flags| flags & 2 == 0)
+}
+
+/// The program with a signature that also covers its `Info.plist` and the list of files. One without an identity that is there is replaced,
+/// and one with an identity only when `is_signed_later`.
+pub(crate) fn program(
+    data: &[u8],
+    id: &str,
+    info: &[u8],
+    resources: &[u8],
+    is_signed_later: bool,
+) -> Result<Vec<u8>, &'static str> {
+    let start = signature(data).and_then(|at| u32_at(data, at + 8));
+    let old = start.and_then(|start| data.get(start as usize..));
+    if old.is_some_and(has_identity) && !is_signed_later {
+        return Err(
+            "is signed by somebody, and in a package it needs another signature. Name the certificate in MOSAIC_MACOS_IDENTITY, or `-` for \
+             none",
+        );
+    }
+    signed(data, id, info, resources)
+        .ok_or("has no room for a signature. Link it with `-headerpad 0x100`")
+}
+
 /// `None` when there is no room in the header for a line about the signature, or the program is damaged.
-pub(crate) fn program(data: &[u8], id: &str, info: &[u8], resources: &[u8]) -> Option<Vec<u8>> {
+fn signed(data: &[u8], id: &str, info: &[u8], resources: &[u8]) -> Option<Vec<u8>> {
     let mut data = data.to_vec();
     let commands = u32_at(&data, 16)?;
     let end = 32 + u32_at(&data, 20)? as usize;
