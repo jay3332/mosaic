@@ -205,8 +205,8 @@ impl Terminal {
                 &raw mut ours,
                 &raw mut theirs,
                 nothing,
-                std::ptr::null(),
-                &raw const size,
+                std::ptr::null_mut(),
+                (&raw const size).cast_mut(),
             )
         };
         assert_eq!(opened, 0, "there are terminals");
