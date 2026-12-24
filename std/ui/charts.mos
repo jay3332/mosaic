@@ -84,13 +84,22 @@ draw ChartLines(series: List<Series>, scale: ChartScale, colors: List<Color>, gr
       let x = size.width * i / max(count - 1, 1)
       canvas.line(Point(x, 0px), Point(x, size.height), Stroke(1px, grid.covered(colors[0].faded(40%))))
       for (index, one) in series.enumerated() {
-        if let v = one.values.get(i) { canvas.fill_circle(Point(x, size.height * (1.0 - scale.part(v))), 4px, series_color(index, colors)) }
+        if let v = one.values.get(i) {
+          canvas.fill_circle(Point(x, size.height * (1.0 - scale.part(v))), 4px, series_color(index, colors))
+        }
       }
     }
   }
 }
 
-draw ChartBars(series: List<Series>, scale: ChartScale, colors: List<Color>, grid: Color, marked: int?, highlight: Color) {
+draw ChartBars(
+  series: List<Series>,
+  scale: ChartScale,
+  colors: List<Color>,
+  grid: Color,
+  marked: int?,
+  highlight: Color,
+) {
   func paint(canvas: Canvas, size: Size) {
     for mark in scale.marks {
       let y = (size.height * (1.0 - scale.part(mark))).rounded()
@@ -102,13 +111,19 @@ draw ChartBars(series: List<Series>, scale: ChartScale, colors: List<Color>, gri
     let bar = min(slot * 0.72 / series.count, 40px)
     let zero = size.height * (1.0 - scale.part(0.0.clamp(scale.low, scale.high)))
     for i in 0..<count {
-      if marked == i { canvas.fill_rect(Rect(slot * i, 0px, slot, size.height), highlight) }
+      if marked == i {
+        canvas.fill_rect(Rect(slot * i, 0px, slot, size.height), highlight)
+      }
       let left = slot * i + (slot - bar * series.count) / 2
       for (index, one) in series.enumerated() {
         if let v = one.values.get(i) {
           let y = size.height * (1.0 - scale.part(v))
           let gap = if series.count > 1 { 1px } else { 0px }
-          canvas.fill_rect(Rect(left + bar * index + gap, min(y, zero), bar - gap * 2, (y - zero).abs()), series_color(index, colors), radius: min(4px, bar / 4))
+          canvas.fill_rect(
+            Rect(left + bar * index + gap, min(y, zero), bar - gap * 2, (y - zero).abs()),
+            series_color(index, colors),
+            radius: min(4px, bar / 4),
+          )
         }
       }
     }
@@ -132,7 +147,11 @@ export component Chart {
   property names: List<string>
   property kind: ChartKind = .lines
   /// The words for a value.
-  property format: (float) -> string = v => if v.abs() >= 1000.0 { "${(v / 1000.0).fixed(1).trim_suffix(".0")}k" } else { "$v" }
+  property format: (float) -> string = v => if v.abs() >= 1000.0 {
+    "${(v / 1000.0).fixed(1).trim_suffix(".0")}k"
+  } else {
+    "$v"
+  }
   property plot_height: px = 220px
   state marked: int? = none
 
@@ -161,23 +180,45 @@ export component Chart {
       }
     }
     Row(gap: space.sm, align: .stretch, hidden: true) {
-      Column(height: plot_height, justify: .between, font: font.caption.numeric, color: color.text_muted, text_align: .end, offset_y: -8px) {
+      Column(
+        height: plot_height,
+        justify: .between,
+        font: font.caption.numeric,
+        color: color.text_muted,
+        text_align: .end,
+        offset_y: -8px,
+      ) {
         for mark in scale.marks.reversed() { Text(format(mark), overflow: .clip) }
       }
       Column(fill: true, gap: space.sm) {
         Box(
           height: plot_height,
-          on pointer_move(p) => marked = index_at(1x * (p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0)),
+          on pointer_move(p) =>
+            marked = index_at(1x * (p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0)),
           on hover(inside) => if !inside { marked = none },
         ) {
           match kind {
-            case lines => ChartLines(series: series, scale: scale, colors: colors, grid: color.line, marked: marked)
-            case bars => ChartBars(series: series, scale: scale, colors: colors, grid: color.line, marked: marked, highlight: color.hover)
+            case lines =>
+              ChartLines(series: series, scale: scale, colors: colors, grid: color.line, marked: marked)
+            case bars => ChartBars(
+              series: series,
+              scale: scale,
+              colors: colors,
+              grid: color.line,
+              marked: marked,
+              highlight: color.hover,
+            )
           }
           if let i = marked {
             Column(
-              align_self: if i * 2 < names.count { .top_end } else { .top_start }, pad: space.sm, gap: space.xxs, background: color.surface_raised, border: color.line,
-              radius: radius.sm, shadow: shadow.md, font: font.caption,
+              align_self: if i * 2 < names.count { .top_end } else { .top_start },
+              pad: space.sm,
+              gap: space.xxs,
+              background: color.surface_raised,
+              border: color.line,
+              radius: radius.sm,
+              shadow: shadow.md,
+              font: font.caption,
             ) {
               Text(names[i], font: font.caption.semibold)
               for (index, one) in series.enumerated() {
@@ -192,17 +233,25 @@ export component Chart {
             }
           }
         }
-        Row(justify: if kind is .bars { .around } else { .between }, font: font.caption, color: color.text_muted) {
-          for (i, name) in names.enumerated() { if i % every == 0 { Text(name, overflow: .clip) } }
+        Row(
+          justify: if kind is .bars { .around } else { .between },
+          font: font.caption,
+          color: color.text_muted,
+        ) {
+          for (i, name) in names.enumerated() {
+            if i % every == 0 { Text(name, overflow: .clip) }
+          }
         }
       }
     }
   }
 
-  func describe() -> string = series.map(s => {
-    if s.values.is_empty { return "${s.name}: no values" }
-    return "${s.name}: from ${format(s.values.min())} to ${format(s.values.max())}, last ${format(s.values[s.values.count - 1])}"
-  }).join(". ")
+  func describe() -> string = series
+    .map(s => {
+      if s.values.is_empty { return "${s.name}: no values" }
+      return "${s.name}: from ${format(s.values.min())} to ${format(s.values.max())}, last ${format(s.values[s.values.count - 1])}"
+    })
+    .join(". ")
 }
 
 draw DonutRing(parts: List<float>, colors: List<Color>, thickness: px) {
@@ -215,7 +264,15 @@ draw DonutRing(parts: List<float>, colors: List<Color>, thickness: px) {
     var start = -90deg
     for (i, part) in parts.enumerated() {
       let sweep = 360deg * (part / total)
-      if sweep > gap { canvas.arc(size.center, radius, start: start + gap / 2, sweep: sweep - gap, stroke: Stroke(thickness, series_color(i, colors))) }
+      if sweep > gap {
+        canvas.arc(
+          size.center,
+          radius,
+          start: start + gap / 2,
+          sweep: sweep - gap,
+          stroke: Stroke(thickness, series_color(i, colors)),
+        )
+      }
       start += sweep
     }
   }
@@ -230,7 +287,12 @@ export component Donut {
   /// In the middle, such as the total.
   property children: View
   computed colors = [color.data_1, color.data_2, color.data_3, color.data_4, color.data_5, color.data_6]
-  Flow(gap: space.xl, role: .image, label: label, value_text: parts.map(p => "${p.0}: ${format(p.1)}").join(", ")) {
+  Flow(
+    gap: space.xl,
+    role: .image,
+    label: label,
+    value_text: parts.map(p => "${p.0}: ${format(p.1)}").join(", "),
+  ) {
     Box(size: 148px, align: .center) {
       DonutRing(parts: parts.map(p => p.1), colors: colors, thickness: 18px, size: 148px)
       children

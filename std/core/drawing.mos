@@ -18,7 +18,9 @@ export struct Path {
   mutating func move_to(p: Point) { commands.push(.move(p)) }
   mutating func line_to(p: Point) { commands.push(.line(p)) }
   mutating func quad_to(control: Point, p: Point) { commands.push(.quad(control, p)) }
-  mutating func cubic_to(control1: Point, control2: Point, p: Point) { commands.push(.cubic(control1, control2, p)) }
+  mutating func cubic_to(control1: Point, control2: Point, p: Point) {
+    commands.push(.cubic(control1, control2, p))
+  }
   mutating func close() { commands.push(.close) }
 }
 /// One step of a [Path].

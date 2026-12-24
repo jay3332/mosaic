@@ -1,6 +1,6 @@
 //! Declarations at the top level, and what those with braces have in common.
 
-use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_base::{Diagnostic, FixStatus, Severity, Span};
 
 use super::func::Modifiers;
 use super::naming::Case;
@@ -651,7 +651,9 @@ impl Parser<'_> {
             return;
         }
         // What went wrong inside says enough.
-        if again || self.diagnostics.len() > known || stmt.is_none() {
+        let new = self.diagnostics.get(known..).unwrap_or_default();
+        let wrong_inside = new.iter().any(|d| d.severity == Severity::Error);
+        if again || wrong_inside || stmt.is_none() {
             return;
         }
         let word = self.slice(first.span);

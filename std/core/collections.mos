@@ -48,19 +48,25 @@ export extend<T> List<T> {
   /// The items that `test` accepts.
   func filter(test: (T) -> bool) -> List<T> {
     var out: List<T> = []
-    for x in self { if test(x) { out.push(x) } }
+    for x in self {
+      if test(x) { out.push(x) }
+    }
     return out
   }
   /// `change(item)` for every item where it gives a value.
   func compact_map<U>(change: (T) -> U?) -> List<U> {
     var out: List<U> = []
-    for x in self { if let y = change(x) { out.push(y) } }
+    for x in self {
+      if let y = change(x) { out.push(y) }
+    }
     return out
   }
   /// The lists that `change` gives, one after the other.
   func flat_map<U>(change: (T) -> List<U>) -> List<U> {
     var out: List<U> = []
-    for x in self { for y in change(x) { out.push(y) } }
+    for x in self {
+      for y in change(x) { out.push(y) }
+    }
     return out
   }
   /// Combines every item into one value, starting from `start`.
@@ -83,12 +89,16 @@ export extend<T> List<T> {
   }
   /// The first item that `test` accepts.
   func find(test: (T) -> bool) -> T? {
-    for x in self { if test(x) { return x } }
+    for x in self {
+      if test(x) { return x }
+    }
     return none
   }
   /// Position of the first item that `test` accepts.
   func find_index(test: (T) -> bool) -> int? {
-    for i in 0..<count { if test(self[i]) { return i } }
+    for i in 0..<count {
+      if test(self[i]) { return i }
+    }
     return none
   }
   /// True when `test` accepts at least one item.
@@ -191,7 +201,9 @@ export extend<T: Equatable> List<T> {
   /// Without repeats, keeping the first of each.
   func unique() -> List<T> {
     var out: List<T> = []
-    for x in self { if !out.contains(x) { out.push(x) } }
+    for x in self {
+      if !out.contains(x) { out.push(x) }
+    }
     return out
   }
 }
@@ -204,7 +216,9 @@ export extend<T: Comparable> List<T> {
   /// Position of the smallest item, the first when several are equal. Stops when the list is empty.
   func index_of_min() -> int {
     var best = 0
-    for i in 1..<count { if self[i] < self[best] { best = i } }
+    for i in 1..<count {
+      if self[i] < self[best] { best = i }
+    }
     return best
   }
   /// Smallest first.
@@ -216,11 +230,26 @@ export trait Summable {
   static func zero() -> Self
   func adding(other: Self) -> Self
 }
-extend int: Summable { static func zero() -> int = 0  func adding(other: int) -> int = self + other }
-extend int64: Summable { static func zero() -> int64 = 0  func adding(other: int64) -> int64 = self + other }
-extend float: Summable { static func zero() -> float = 0.0  func adding(other: float) -> float = self + other }
-extend px: Summable { static func zero() -> px = 0px  func adding(other: px) -> px = self + other }
-extend Duration: Summable { static func zero() -> Duration = 0s  func adding(other: Duration) -> Duration = self + other }
+extend int: Summable {
+  static func zero() -> int = 0
+  func adding(other: int) -> int = self + other
+}
+extend int64: Summable {
+  static func zero() -> int64 = 0
+  func adding(other: int64) -> int64 = self + other
+}
+extend float: Summable {
+  static func zero() -> float = 0.0
+  func adding(other: float) -> float = self + other
+}
+extend px: Summable {
+  static func zero() -> px = 0px
+  func adding(other: px) -> px = self + other
+}
+extend Duration: Summable {
+  static func zero() -> Duration = 0s
+  func adding(other: Duration) -> Duration = self + other
+}
 
 export extend<T: Summable> List<T> {
   /// All items added up.
@@ -271,7 +300,9 @@ export extend<T> Set<T> {
   /// Takes out `item`; true when it was there.
   mutating intrinsic func remove(item: T) -> bool
   /// Adds `item` when it is missing and takes it out when it is there.
-  mutating func toggle(item: T) { if !remove(item) { insert(item) } }
+  mutating func toggle(item: T) {
+    if !remove(item) { insert(item) }
+  }
   /// Items in either.
   func union(other: Set<T>) -> Set<T> = Set.from(to_list().concat(other.to_list()))
   /// Items in both.

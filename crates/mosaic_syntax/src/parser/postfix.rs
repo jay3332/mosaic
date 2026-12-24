@@ -57,6 +57,10 @@ impl Parser<'_> {
                 },
                 T::Lt if self.touching() && self.prev.kind.is_word() => {
                     let Some(types) = self.call_type_args() else {
+                        // Reported and skipped, as in `List<int>.empty`.
+                        if self.at(T::Dot) {
+                            continue;
+                        }
                         break;
                     };
                     expr = if self.at(T::LParen) {
@@ -407,11 +411,13 @@ impl Parser<'_> {
             )
             // `a? - b`
             && !(first.kind == T::Minus && self.nth_token(2).span.start > first.span.end);
-        if !operand {
+        if !operand || first.newline_before {
             return false;
         }
         let mut depth = 0u32;
+        let mut prev = T::Question;
         for token in self.tokens[self.pos + 1..].iter().take(256) {
+            let after = std::mem::replace(&mut prev, token.kind);
             match token.kind {
                 T::LParen | T::LBracket | T::LBrace | T::StrStart => depth += 1,
                 T::RParen | T::RBracket | T::RBrace | T::StrEnd if depth > 0 => depth -= 1,
@@ -428,7 +434,13 @@ impl Parser<'_> {
                         return false;
                     }
                 }
-                kind if depth == 0 && kind.is_keyword() && token.newline_before => return false,
+                kind if depth == 0 && token.newline_before => {
+                    // The next statement or field, unless it is the operand of an operator.
+                    let ended = ends_operand(after) && kind.is_word();
+                    if ended || kind.is_keyword() {
+                        return false;
+                    }
+                }
                 _ => {}
             }
         }
@@ -657,4 +669,21 @@ fn called_name(callee: &Expr) -> Option<Span> {
         ExprKind::Call(call) if call.children.is_none() => called_name(&call.callee),
         _ => None,
     }
+}
+
+/// True for the last token of a complete operand.
+fn ends_operand(kind: T) -> bool {
+    kind.is_word()
+        || matches!(
+            kind,
+            T::Number
+                | T::Char
+                | T::Color
+                | T::Str
+                | T::StrEnd
+                | T::RParen
+                | T::RBracket
+                | T::RBrace
+                | T::Question
+        )
 }

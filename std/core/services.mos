@@ -27,7 +27,8 @@ export service random {
   /// A whole number from `low` to `high`, both possible.
   func int(low: int, high: int) -> int = low + (self.float() * (float(high) - float(low) + 1.0)).floor()
   /// An identifier that won't occur twice, such as `f3k9x2m7q1ab`.
-  func id() -> string = (1..12).map(_ => "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1)).join("")
+  func id() -> string =
+    (1..12).map(_ => "abcdefghijklmnopqrstuvwxyz0123456789".slice(self.int(0, 35)).slice(0, 1)).join("")
 }
 
 /// Why a request failed.
@@ -73,8 +74,11 @@ export service http {
   async intrinsic func send(request: Request) -> Result<Response, HttpError>
   async func get(url: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
     await send(Request(url, headers: headers))
-  async func post(url: string, body: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
-    await send(Request(url, method: .post, headers: headers, body: body))
+  async func post(
+    url: string,
+    body: string,
+    headers: Map<string, string> = [:],
+  ) -> Result<Response, HttpError> = await send(Request(url, method: .post, headers: headers, body: body))
 }
 
 /// Small values kept between runs.
@@ -134,9 +138,13 @@ export service router {
   /// Goes to a place.
   func push(path: string) { history.push(path) }
   /// Goes to a place without remembering the current one.
-  func replace(path: string) { history = history.slice(0, history.count - 1).concat([path]) }
+  func replace(path: string) {
+    history = history.slice(0, history.count - 1).concat([path])
+  }
   /// Goes back, when possible.
-  func back() { if can_go_back { history.pop() } }
+  func back() {
+    if can_go_back { history.pop() }
+  }
 }
 
 /// The app's window.

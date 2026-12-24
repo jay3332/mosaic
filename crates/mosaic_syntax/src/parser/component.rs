@@ -348,7 +348,7 @@ impl Parser<'_> {
                 let kind = MemberKind::Mount { needs, body };
                 out.push(self.finish_member(start, &mut docs, kind));
             }
-            T::Semantics if self.nth(1) == T::LParen => {
+            T::Semantics if self.at_member() => {
                 self.bump();
                 let args = self.args();
                 let kind = MemberKind::Semantics(args);
@@ -485,7 +485,7 @@ impl Parser<'_> {
             T::Property | T::Event | T::State | T::Computed | T::Consume => self.declares(),
             T::Watch => self.at_prefix(),
             T::Mount => matches!(self.nth(1), T::LBrace | T::Needs),
-            T::Semantics => self.nth(1) == T::LParen,
+            T::Semantics => self.nth(1) == T::LParen && !self.nth_token(1).newline_before,
             T::Spec => self.nth(1) == T::LBrace,
             T::Async if self.nth(1) == T::Computed => true,
             T::Func | T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic => self.at_func(),

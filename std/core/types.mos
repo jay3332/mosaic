@@ -126,7 +126,9 @@ export enum Direction {
   static func between(from: Point, to: Point) -> Direction {
     let dx = to.x - from.x
     let dy = to.y - from.y
-    if dx.abs() >= dy.abs() { return if dx < 0px { .left } else { .right } }
+    if dx.abs() >= dy.abs() {
+      return if dx < 0px { .left } else { .right }
+    }
     return if dy < 0px { .up } else { .down }
   }
 }

@@ -1,0 +1,325 @@
+=== long chains
+const a = xs.filter(x => x.is_available_in_this_country).map(x => x.name_in_the_language_of_the_user).sorted().joined(", ")
+const b = self.items.values.filter(x => x.is_available_in_this_country).map(x => x.name_in_the_language).sorted().count
+const c = Color.of(a_name_that_is_long_enough_to_break_the_line).lighter(0.1).faded(50%).covered(color.surface_raised).rgb
+const d = numbers.0.filter(x => x.is_available_in_this_country).map(x => x.name_in_the_language_of_the_user)?.0.joined(",")
+func f() {
+  let letters = await client.get("https://example.com/a/long/address/that/breaks/the/line")?.json<List<Letter>>()?.sorted(by: l => l.time)
+  let names = people.map(p => { let name = p.name; return name.trim() }).filter(n => n != "").joined(", ")
+  let one = some_object.some_function_with_a_long_name(some_argument, another_argument, the_third_argument, more)
+  items.filter(x => x.is_available_in_this_country && x.is_visible).each(x => { show(x); count += 1; total += x.price })
+}
+---
+const a = xs
+  .filter(x => x.is_available_in_this_country)
+  .map(x => x.name_in_the_language_of_the_user)
+  .sorted()
+  .joined(", ")
+const b = self.items.values
+  .filter(x => x.is_available_in_this_country)
+  .map(x => x.name_in_the_language)
+  .sorted()
+  .count
+const c = Color.of(a_name_that_is_long_enough_to_break_the_line)
+  .lighter(0.1)
+  .faded(50%)
+  .covered(color.surface_raised)
+  .rgb
+const d = numbers.0
+  .filter(x => x.is_available_in_this_country)
+  .map(x => x.name_in_the_language_of_the_user)?.0
+  .joined(",")
+func f() {
+  let letters = await client
+    .get("https://example.com/a/long/address/that/breaks/the/line")
+    ?.json<List<Letter>>()
+    ?.sorted(by: l => l.time)
+  let names = people
+    .map(p => {
+      let name = p.name
+      return name.trim()
+    })
+    .filter(n => n != "")
+    .joined(", ")
+  let one =
+    some_object.some_function_with_a_long_name(some_argument, another_argument, the_third_argument, more)
+  items.filter(x => x.is_available_in_this_country && x.is_visible).each(x => {
+    show(x)
+    count += 1
+    total += x.price
+  })
+}
+
+=== long calculations and conditions
+const a = first_name_of_an_operand && second_name_of_an_operand || third_name_of_an_operand && fourth_name_of_an_operand
+const b = first_name_of_an_operand - second_name_of_an_operand - third_name_of_an_operand - fourth_name_of_an_operand - e
+const c = first_name_of_an_operand - second_name_of_an_operand + third_name_of_an_operand - fourth_name_of_an_operand + e
+const d = first_name_of_an_operand * second_name_of_an_operand + third_name_of_an_operand * fourth_name_of_an_operand + e
+const e = (first_name_of_an_operand - second_name_of_an_operand - third_name_of_an_operand - fourth_name_of_an_operand + e)
+const f = z * (0.3333333333333293 + w * (0.14285714272503466 + w * (0.09090887133436507 + w * (0.06661073137387531 + w * 0.049768779946159324))))
+func f() {
+  return first_name_of_an_operand && second_name_of_an_operand || third_name_of_an_operand && fourth_name_of_an_operand
+  while first_name_of_an_operand && second_name_of_an_operand || third_name_of_an_operand && fourth_name_of { a() }
+  for x in first_name_of_an_operand.concat(second_name_of_an_operand).concat(third_name_of_an_operand).reversed() { a(x) }
+  expect first_name_of_an_operand + second_name_of_an_operand == third_name_of_an_operand + fourth_name_of_an_operand
+}
+---
+const a =
+  first_name_of_an_operand && second_name_of_an_operand
+  || third_name_of_an_operand && fourth_name_of_an_operand
+const b =
+  first_name_of_an_operand -
+  second_name_of_an_operand -
+  third_name_of_an_operand -
+  fourth_name_of_an_operand -
+  e
+const c =
+  first_name_of_an_operand - second_name_of_an_operand
+  + third_name_of_an_operand - fourth_name_of_an_operand
+  + e
+const d =
+  first_name_of_an_operand * second_name_of_an_operand
+  + third_name_of_an_operand * fourth_name_of_an_operand
+  + e
+const e = (first_name_of_an_operand
+  - second_name_of_an_operand
+  - third_name_of_an_operand
+  - fourth_name_of_an_operand
+  + e)
+const f =
+  z * (0.3333333333333293 + w * (0.14285714272503466 + w * (0.09090887133436507 + w * (0.06661073137387531
+    + w * 0.049768779946159324))))
+func f() {
+  return first_name_of_an_operand && second_name_of_an_operand
+    || third_name_of_an_operand && fourth_name_of_an_operand
+  while first_name_of_an_operand && second_name_of_an_operand || third_name_of_an_operand && fourth_name_of {
+    a()
+  }
+  for x in first_name_of_an_operand
+      .concat(second_name_of_an_operand)
+      .concat(third_name_of_an_operand)
+      .reversed() {
+    a(x)
+  }
+  expect first_name_of_an_operand + second_name_of_an_operand
+    == third_name_of_an_operand + fourth_name_of_an_operand
+}
+
+=== the last argument opens on the line of the call
+component C {
+  Box(on key(k) { if k.is(.enter) { go() }; return false })
+  Box(on key(k) { a(); b() }) { "x" }
+  Box(id: "x", on key(k) { a(); b() })
+  Box(use Large, on click { a(); b() }, id: "x")
+}
+func f() {
+  spawn(async () => { a(); b() })
+  run(Request(url: "https://example.com/a/long/address/that/breaks/the/line", method: .post, body: text, token: t))
+  run([Request(url: "https://example.com/a/long/address/that/breaks"), Request(url: "https://example.com/other")])
+  run(f(g([Request(url: "https://example.com/a/long/address/that/breaks"), Request(url: "https://example.com/other")])))
+  expect(a, match b { case c => d
+    case e => f })
+  log("""
+    One.
+      Two.
+    """)
+  run(if a_long_condition_that_takes_much_space(x) { some_value_with_a_long_name } else { some_other_value_with_a_name })
+  xs.each(x => if x.is_something_that_is_long() { do_something_with_it(x) } else { do_something_else_with_it(x, y) })
+}
+---
+component C {
+  Box(on key(k) {
+    if k.is(.enter) { go() }
+    return false
+  })
+  Box(
+    on key(k) {
+      a()
+      b()
+    },
+  ) { "x" }
+  Box(
+    id: "x",
+    on key(k) {
+      a()
+      b()
+    },
+  )
+  Box(
+    use Large,
+    on click {
+      a()
+      b()
+    },
+    id: "x",
+  )
+}
+func f() {
+  spawn (async () => {
+    a()
+    b()
+  })
+  run(Request(
+    url: "https://example.com/a/long/address/that/breaks/the/line",
+    method: .post,
+    body: text,
+    token: t,
+  ))
+  run([
+    Request(url: "https://example.com/a/long/address/that/breaks"),
+    Request(url: "https://example.com/other"),
+  ])
+  run(f(g([
+    Request(url: "https://example.com/a/long/address/that/breaks"),
+    Request(url: "https://example.com/other"),
+  ])))
+  expect (a, match b { case c => d  case e => f })
+  log("""
+    One.
+      Two.
+    """)
+  run(if a_long_condition_that_takes_much_space(x) {
+    some_value_with_a_long_name
+  } else {
+    some_other_value_with_a_name
+  })
+  xs.each(x => if x.is_something_that_is_long() {
+    do_something_with_it(x)
+  } else {
+    do_something_else_with_it(x, y)
+  })
+}
+
+=== a value on the next line only if it helps
+const a: Map<string, int> = ["one of the names": 1, "another one of the names": 2, "the third one of the names": 3, "x": 4]
+const the_name_of_this_constant: Result<List<string>, SomeErrorWithAName> = a_function_with_a_name(of: something, x: 1)
+func some_function_with_a_name(first: List<string>, second: Map<string, int>) -> int = match first { case a => 1  case b => 2 }
+func f() {
+  the_state.of_something.that_is_long[the_index_of_it] = another_state.of_something_else.that_is_long[the_index_of_that]
+  total_of_all_items += items_of_the_first_kind.count * price_of_the_first_kind + items_of_the_second_kind.count * price
+  let .some(value) = a_function_with_a_long_name(first_argument, second_argument, third_argument, fourth) else { return none }
+}
+---
+const a: Map<string, int> =
+  ["one of the names": 1, "another one of the names": 2, "the third one of the names": 3, "x": 4]
+const the_name_of_this_constant: Result<List<string>, SomeErrorWithAName> =
+  a_function_with_a_name(of: something, x: 1)
+func some_function_with_a_name(first: List<string>, second: Map<string, int>) -> int = match first {
+  case a => 1
+  case b => 2
+}
+func f() {
+  the_state.of_something.that_is_long[the_index_of_it] =
+    another_state.of_something_else.that_is_long[the_index_of_that]
+  total_of_all_items +=
+    items_of_the_first_kind.count * price_of_the_first_kind + items_of_the_second_kind.count * price
+  let .some(value) =
+    a_function_with_a_long_name(first_argument, second_argument, third_argument, fourth) else { return none }
+}
+
+=== long types, patterns and parameters
+type Callback = (string, List<(int, float)>, Map<string, List<int>>, (int) -> string, string) -> Result<List<string?>, HttpError>
+func f<First: Equatable, Second: Comparable, Third: Describable, Fourth: Summable, Fifth: Equatable>(a: First) -> int = 1
+component C {
+  event change(value: string, previous_value: string, reason: ReasonForTheChange, by_user: bool, at_time: Instant)
+  semantics(role: .slider, label: label, value_text: describe(value), value_now: value, value_min: 0.0, value_max: 1.0)
+}
+func g() {
+  match a { case .first_of_the_cases | .second_of_the_cases | .third_of_the_cases | .fourth_of_the_cases | .fifth_of_them => b() }
+}
+---
+type Callback = (
+  string,
+  List<(int, float)>,
+  Map<string, List<int>>,
+  (int) -> string,
+  string,
+) -> Result<List<string?>, HttpError>
+func f<First: Equatable, Second: Comparable, Third: Describable, Fourth: Summable, Fifth: Equatable>(
+  a: First,
+) -> int = 1
+component C {
+  event change(
+    value: string,
+    previous_value: string,
+    reason: ReasonForTheChange,
+    by_user: bool,
+    at_time: Instant,
+  )
+  semantics(
+    role: .slider,
+    label: label,
+    value_text: describe(value),
+    value_now: value,
+    value_min: 0.0,
+    value_max: 1.0,
+  )
+}
+func g() {
+  match a {
+    case .first_of_the_cases
+        | .second_of_the_cases
+        | .third_of_the_cases
+        | .fourth_of_the_cases
+        | .fifth_of_them => b()
+  }
+}
+
+=== lists of short values fill the lines
+const primes: List<int> = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103, 107, 109, 113, 127, 131, 137, 139, 149]
+const signs = [-1, 1,
+  -1, 1, 1]
+const few = [
+  1,
+  2
+]
+const colors = [
+  #ff0000, #00ff00,
+
+  #0000ff, #FFFFFF,
+]
+---
+const primes: List<int> = [
+  2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59, 61, 67, 71, 73, 79, 83, 89, 97, 101, 103,
+  107, 109, 113, 127, 131, 137, 139, 149,
+]
+const signs = [-1, 1, -1, 1, 1]
+const few = [1, 2]
+const colors = [
+  #ff0000, #00ff00,
+
+  #0000ff, #ffffff,
+]
+
+=== groups written over several lines stay that way
+enum Mode {
+  case light
+  case dark }
+struct Point {
+  x: float, y: float }
+func f() {
+  match a {
+    case b => c()  case d => e() }
+}
+theme T { color {
+    a = #ffffff } }
+---
+enum Mode {
+  case light
+  case dark
+}
+struct Point {
+  x: float
+  y: float
+}
+func f() {
+  match a {
+    case b => c()
+    case d => e()
+  }
+}
+theme T {
+  color {
+    a = #ffffff
+  }
+}

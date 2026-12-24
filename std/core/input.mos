@@ -68,10 +68,34 @@ export struct Wheel {
 export enum NamedKey {
   /// The key types `Key.text`.
   case character
-  case enter  case tab  case space  case escape  case backspace  case delete
-  case up  case down  case left  case right  case home  case end  case page_up  case page_down
-  case insert  case menu
-  case f1  case f2  case f3  case f4  case f5  case f6  case f7  case f8  case f9  case f10  case f11  case f12
+  case enter
+  case tab
+  case space
+  case escape
+  case backspace
+  case delete
+  case up
+  case down
+  case left
+  case right
+  case home
+  case end
+  case page_up
+  case page_down
+  case insert
+  case menu
+  case f1
+  case f2
+  case f3
+  case f4
+  case f5
+  case f6
+  case f7
+  case f8
+  case f9
+  case f10
+  case f11
+  case f12
   case other
 }
 
@@ -87,7 +111,8 @@ export struct Key {
   command: bool = false
 
   /// True for this key without the shortcut key, Control, Alt or Meta.
-  func is(key: NamedKey) -> bool = named == key && !command && !modifiers.control && !modifiers.alt && !modifiers.meta
+  func is(key: NamedKey) -> bool =
+    named == key && !command && !modifiers.control && !modifiers.alt && !modifiers.meta
   /// True for the shortcut key with this character: `k.shortcut("s")`.
   func shortcut(text: string) -> bool = command && self.text == text && !modifiers.alt
 }

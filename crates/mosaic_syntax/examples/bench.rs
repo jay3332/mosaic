@@ -1,4 +1,4 @@
-//! Measures the lexer and the parser on the standard library, repeated to about a million lines:
+//! Measures the lexer, the parser and the formatter on the standard library, repeated to about a million lines:
 //! `cargo run --release -p mosaic_syntax --example bench -- [lines]`.
 
 use std::path::Path;
@@ -100,4 +100,30 @@ fn main() {
         (sizes.0 * times, sizes.1 * times),
         many,
     );
+    let parsed = mosaic_syntax::parse(FileId(0), &one_file);
+    let format = best(|| {
+        std::hint::black_box(mosaic_syntax::format_parsed(&one_file, &parsed));
+    });
+    report("format, one parsed file", total, format);
+    // Everything that happens when a file is saved. The icons are long lines without much in them.
+    for (name, icons) in [
+        ("lex, parse and format, files", true),
+        ("the same without the icons", false),
+    ] {
+        let files = files
+            .iter()
+            .filter(|f| icons || !f.contains("extend IconData {"));
+        let (mut lines, mut bytes) = (0, 0);
+        let time = best(|| {
+            (lines, bytes) = (0, 0);
+            for _ in 0..repeats {
+                for file in files.clone() {
+                    std::hint::black_box(mosaic_syntax::format(file)).unwrap();
+                    lines += file.lines().count();
+                    bytes += file.len();
+                }
+            }
+        });
+        report(name, (lines as f64, bytes as f64), time);
+    }
 }

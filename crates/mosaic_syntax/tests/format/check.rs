@@ -1,0 +1,237 @@
+//! What must hold for the result of formatting any program.
+
+use mosaic_syntax::ast::{ItemKind, Module};
+use mosaic_syntax::token::{Token, TokenKind};
+use mosaic_syntax::tree::Tree;
+use mosaic_syntax::{Parsed, format};
+
+use crate::common::{parse_text, show_diagnostics};
+
+/// The longest line, unless something in it can't be broken.
+const WIDTH: usize = 110;
+
+/// Formats `text`, which must be correct, and checks the result.
+pub fn check(text: &str) -> Result<String, String> {
+    let before = parse_text(text);
+    let formatted = std::panic::catch_unwind(|| format(text))
+        .map_err(|_| "it panics")?
+        .map_err(|e| format!("the source is wrong:\n{}", show_diagnostics(text, &e)))?;
+    let after = parse_text(&formatted);
+    if !after.is_ok() {
+        return Err(format!(
+            "the result is wrong:\n{}",
+            show_diagnostics(&formatted, &after.diagnostics)
+        ));
+    }
+    same_meaning(&before.module, &after.module)?;
+    same_comments(text, &before, &formatted, &after)?;
+    let again = format(&formatted).map_err(|_| "the result is wrong the second time")?;
+    if again != formatted {
+        return Err(format!("formatting it again changes it to\n{again}"));
+    }
+    tidy(&formatted, &after)?;
+    Ok(formatted)
+}
+
+/// What the formatter makes of `text`, or nothing if it fails.
+pub fn attempt(text: &str) -> String {
+    let result = std::panic::catch_unwind(|| format(text));
+    result.ok().and_then(Result::ok).unwrap_or_default()
+}
+
+/// Like [`check`], and shows the program if something is wrong.
+pub fn must_hold(name: &str, text: &str) -> String {
+    match check(text) {
+        Ok(formatted) => formatted,
+        Err(error) => {
+            let formatted = attempt(text);
+            panic!("{name}\n{text}\n--- formatted\n{formatted}\n--- {error}")
+        }
+    }
+}
+
+/// The imports as pairs of a path and a name in it, sorted, and everything else.
+fn split(module: &Module) -> (Vec<String>, String) {
+    let mut imports = Vec::new();
+    let mut rest = module.clone();
+    rest.items.retain(|item| {
+        let ItemKind::Import(import) = &item.kind else {
+            return true;
+        };
+        let path: Vec<_> = import.path.iter().map(|p| p.name.as_str()).collect();
+        match &import.names {
+            None => imports.push(path.join(".")),
+            Some(names) => imports.extend(names.iter().map(|n| {
+                let alias = n.alias.map_or("", |a| a.name.as_str());
+                format!("{}:{} {alias}", path.join("."), n.name.name)
+            })),
+        }
+        false
+    });
+    imports.sort();
+    imports.dedup();
+    (imports, Tree::from(&rest).to_string())
+}
+
+fn same_meaning(before: &Module, after: &Module) -> Result<(), String> {
+    let (before, after) = (split(before), split(after));
+    if before.0 != after.0 {
+        return Err(format!("other imports: {:?} and {:?}", before.0, after.0));
+    }
+    let differs = before.1.lines().zip(after.1.lines()).find(|(a, b)| a != b);
+    match differs {
+        Some((a, b)) => Err(format!("another tree, with\n{b}\ninstead of\n{a}")),
+        None if before.1 != after.1 => Err("another tree".to_owned()),
+        None => Ok(()),
+    }
+}
+
+fn same_comments(
+    text: &str,
+    before: &Parsed,
+    formatted: &str,
+    after: &Parsed,
+) -> Result<(), String> {
+    let list = |text: &str, parsed: &Parsed| -> Vec<String> {
+        let one = |span: mosaic_base::Span| {
+            text[span.start as usize..span.end as usize].replace("\r\n", "\n")
+        };
+        parsed.comments.iter().map(|c| one(c.span)).collect()
+    };
+    let (mut old, mut new) = (list(text, before), list(formatted, after));
+    let has_imports = |parsed: &Parsed| {
+        let items = &parsed.module.items;
+        items.iter().any(|i| matches!(i.kind, ItemKind::Import(_)))
+    };
+    if has_imports(before) {
+        // Comments move with the imports.
+        old.sort();
+        new.sort();
+    }
+    if old != new {
+        return Err(format!("other comments: {new:?} instead of {old:?}"));
+    }
+    Ok(())
+}
+
+/// No spaces at the ends of lines, one empty line at most, none at the edges of blocks, nothing longer than
+/// necessary, and no `;` or `,` that isn't needed.
+fn tidy(text: &str, parsed: &Parsed) -> Result<(), String> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    if !text.ends_with('\n') || text.ends_with("\n\n") || text.starts_with('\n') {
+        return Err("it doesn't end in exactly one line break".to_owned());
+    }
+    // Only what is between tokens and comments counts. A string stays as it is if its values don't fit on a line.
+    let mut tokens = Vec::new();
+    let mut strings: Vec<(u32, u32)> = Vec::new();
+    let mut depth = 0;
+    for token in &parsed.tokens {
+        if token.kind == TokenKind::StrStart {
+            depth += 1;
+            if depth == 1 {
+                strings.push((token.span.start, 0));
+            }
+        }
+        if depth == 0 || depth == 1 && token.kind == TokenKind::StrStart {
+            tokens.push(*token);
+        }
+        if token.kind == TokenKind::StrEnd {
+            depth -= 1;
+            if depth == 0 {
+                strings.last_mut().unwrap().1 = token.span.end;
+                tokens.last_mut().unwrap().span.end = token.span.end;
+            }
+        }
+    }
+    let in_string = |at: u32| {
+        strings
+            .iter()
+            .any(|(start, end)| (*start..*end).contains(&at))
+    };
+    let comments = parsed.comments.iter().map(|c| c.span);
+    let mut pieces: Vec<(usize, usize, bool)> = tokens
+        .iter()
+        .map(|t| (t.span, false))
+        .chain(comments.filter(|c| !in_string(c.start)).map(|c| (c, true)))
+        .map(|(s, is_comment)| (s.start as usize, s.end as usize, is_comment))
+        .collect();
+    pieces.sort_unstable();
+    let mut at = 0;
+    let mut after_comment = false;
+    for (start, end, is_comment) in pieces {
+        let gap = &text[at..start];
+        if gap.contains(" \n") || gap.contains('\t') || gap.contains('\r') {
+            return Err(format!("odd white space before {:?}", &text[start..end]));
+        }
+        if gap.contains("\n\n\n") {
+            return Err(format!("two empty lines before {:?}", &text[start..end]));
+        }
+        if gap.contains("\n\n") && !after_comment && text[..at].ends_with(['{', '(', '[']) {
+            return Err(format!("an empty line after {:?}", &text[at - 1..at]));
+        }
+        if gap.contains("\n\n") && text[start..].starts_with(['}', ')', ']']) {
+            return Err(format!(
+                "an empty line before {:?}",
+                &text[start..start + 1]
+            ));
+        }
+        at = end;
+        after_comment = is_comment;
+    }
+    semicolons(text, &tokens)
+}
+
+fn semicolons(text: &str, tokens: &[Token]) -> Result<(), String> {
+    for pair in tokens.windows(2) {
+        if pair[0].kind == TokenKind::Semi && pair[1].kind != TokenKind::Dot {
+            return Err(format!(
+                "a `;` before {:?}",
+                &text[pair[1].span.start as usize..pair[1].span.end as usize]
+            ));
+        }
+        let closes = matches!(pair[1].kind, TokenKind::RParen | TokenKind::RBracket);
+        if pair[0].kind == TokenKind::Comma && closes && !pair[1].newline_before {
+            return Err("a `,` before a bracket on the same line".to_owned());
+        }
+    }
+    Ok(())
+}
+
+/// Lines that are too long although they could break: at a `,` or an operator that isn't in a string.
+pub fn long_lines(text: &str) -> Vec<String> {
+    let parsed = parse_text(text);
+    let mut found = Vec::new();
+    let mut start = 0;
+    let mut in_string = 0;
+    let mut tokens = parsed.tokens.iter().peekable();
+    for line in text.split_inclusive('\n') {
+        let end = start + line.len();
+        let (mut after_comma, mut breaks) = (false, false);
+        let mut code_ends = start;
+        while let Some(token) = tokens.next_if(|t| (t.span.start as usize) < end) {
+            breaks |= after_comma;
+            after_comma = false;
+            match token.kind {
+                TokenKind::StrStart => in_string += 1,
+                TokenKind::StrEnd => in_string -= 1,
+                TokenKind::Comma => after_comma = in_string == 0,
+                TokenKind::AmpAmp
+                | TokenKind::PipePipe
+                | TokenKind::Plus
+                | TokenKind::QuestionQuestion => breaks |= in_string == 0,
+                _ => {}
+            }
+            code_ends = token.span.end as usize;
+        }
+        let width = text
+            .get(start..code_ends)
+            .map_or(0, |code| code.chars().count());
+        if breaks && width > WIDTH {
+            found.push(line.trim_end().to_owned());
+        }
+        start = end;
+    }
+    found
+}

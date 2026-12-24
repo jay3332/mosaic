@@ -22,7 +22,10 @@ export component Heading {
   /// 1 for the page, 2 for its parts, 3 for parts of those.
   property level: int = 2
   Text(
-    text, role: .heading, level: level, color: color.text,
+    text,
+    role: .heading,
+    level: level,
+    color: color.text,
     font: match level { case 1 => font.title  case 2 => font.heading  case _ => font.label },
   )
 }
@@ -33,7 +36,12 @@ export component Link {
   property to: string
   event click?()
   Text(
-    text, role: .link, href: to, color: color.text_accent, cursor: .pointer, radius: radius.xs,
+    text,
+    role: .link,
+    href: to,
+    color: color.text_accent,
+    cursor: .pointer,
+    radius: radius.xs,
     when hovered { set underline = true },
     on click => click(),
   )
@@ -49,7 +57,14 @@ export component Code {
       Text(text, font: font.code, selectable: true, overflow: .clip, max_lines: 0)
     }
   } else {
-    Text(text, font: font.code, background: color.surface_sunken, radius: radius.xs, pad_x: raw 5px, pad_y: raw 1px)
+    Text(
+      text,
+      font: font.code,
+      background: color.surface_sunken,
+      radius: radius.xs,
+      pad_x: raw 5px,
+      pad_y: raw 1px,
+    )
   }
 }
 
@@ -57,8 +72,14 @@ export component Code {
 export component Keys {
   property text: string
   Text(
-    text, font: font.caption, color: color.text_muted, background: color.surface_sunken, border: color.line,
-    radius: radius.xs, pad_x: raw 5px, pad_y: raw 1px,
+    text,
+    font: font.caption,
+    color: color.text_muted,
+    background: color.surface_sunken,
+    border: color.line,
+    radius: radius.xs,
+    pad_x: raw 5px,
+    pad_y: raw 1px,
   )
 }
 
@@ -77,7 +98,11 @@ export component Badge {
   property tone: Tone = .neutral
   property icon: IconData? = none
   Row(
-    gap: space.xs, pad_x: space.sm, height: 22px, radius: radius.full, font: font.caption.medium,
+    gap: space.xs,
+    pad_x: space.sm,
+    height: 22px,
+    radius: radius.full,
+    font: font.caption.medium,
     background: match tone {
       case neutral => color.surface_sunken
       case accent => color.accent_soft
@@ -102,7 +127,9 @@ export component Badge {
 export component Dot {
   property tone: Tone = .neutral
   Box(
-    size: 8px, radius: radius.full, hidden: true,
+    size: 8px,
+    radius: radius.full,
+    hidden: true,
     background: match tone {
       case neutral => color.line_strong
       case accent => color.accent
@@ -123,11 +150,17 @@ export component Avatar {
     Image(picture, label: name, size: diameter, radius: radius.full, fit: .cover)
   } else {
     Box(
-      size: diameter, radius: radius.full, align: .center, role: .image, label: name,
+      size: diameter,
+      radius: radius.full,
+      align: .center,
+      role: .image,
+      label: name,
       background: raw if dark { oklch(0.36, 0.07, hue) } else { oklch(0.90, 0.05, hue) },
     ) {
       Text(
-        name.initials(), hidden: true, color: raw if dark { oklch(0.90, 0.06, hue) } else { oklch(0.36, 0.09, hue) },
+        name.initials(),
+        hidden: true,
+        color: raw if dark { oklch(0.90, 0.06, hue) } else { oklch(0.36, 0.09, hue) },
         font: font.label.with(size: diameter * 0.38, line: diameter * 0.5, weight: 600),
       )
     }
@@ -138,7 +171,12 @@ export component Avatar {
 export component Card {
   property children: View
   Column(
-    pad: space.lg, gap: space.md, background: color.surface_raised, border: color.line, radius: radius.lg, shadow: shadow.sm,
+    pad: space.lg,
+    gap: space.md,
+    background: color.surface_raised,
+    border: color.line,
+    radius: radius.lg,
+    shadow: shadow.sm,
   ) { children }
 }
 
@@ -147,8 +185,15 @@ export component CardButton {
   property children: View
   event click()
   Column(
-    pad: space.lg, gap: space.md, background: color.surface_raised, border: color.line, radius: radius.lg, shadow: shadow.sm,
-    cursor: .pointer, animate: motion.quick, role: .button,
+    pad: space.lg,
+    gap: space.md,
+    background: color.surface_raised,
+    border: color.line,
+    radius: radius.lg,
+    shadow: shadow.sm,
+    cursor: .pointer,
+    animate: motion.quick,
+    role: .button,
     when hovered { set shadow = shadow.md  set border = Border(color.line_strong.faded(60%)) },
     when pressed { set background = color.surface_raised.covered(color.press)  set shadow = .off },
     on click => click(),
@@ -159,7 +204,10 @@ export component CardButton {
 export component Spinner {
   property label: string = "Loading"
   Icon(
-    .loader_circle, label: label, role: .status, size: 18px,
+    .loader_circle,
+    label: label,
+    role: .status,
+    size: 18px,
     enter: Transition(rotate: -360deg, motion: linear(900ms), repeats: .forever),
   )
 }
@@ -170,10 +218,25 @@ export component Progress {
   /// From 0% to 100%.
   property value: Ratio
   Box(
-    height: 6px, radius: radius.full, background: color.surface_sunken, clip: true,
-    role: .progress, label: label, value_now: value * 100.0, value_min: 0.0, value_max: 100.0, value_text: "${(value * 100.0).round()}%",
+    height: 6px,
+    radius: radius.full,
+    background: color.surface_sunken,
+    clip: true,
+    role: .progress,
+    label: label,
+    value_now: value * 100.0,
+    value_min: 0.0,
+    value_max: 100.0,
+    value_text: "${(value * 100.0).round()}%",
   ) {
-    Box(align_self: .start, width: value, height: 6px, radius: radius.full, background: color.accent, animate: motion.settle)
+    Box(
+      align_self: .start,
+      width: value,
+      height: 6px,
+      radius: radius.full,
+      background: color.accent,
+      animate: motion.settle,
+    )
   }
 }
 
@@ -187,8 +250,15 @@ export component Skeleton {
       Box(
         // The last line is shorter, as in a paragraph.
         width: if rows > 1 && i == rows - 1 { 60% } else { 100% },
-        height: row_height, radius: radius.sm, background: color.text.faded(9%),
-        enter: Transition(opacity: 45%, motion: ease_in_out(900ms), repeats: .back_and_forth, delay: 80ms * i),
+        height: row_height,
+        radius: radius.sm,
+        background: color.text.faded(9%),
+        enter: Transition(
+          opacity: 45%,
+          motion: ease_in_out(900ms),
+          repeats: .back_and_forth,
+          delay: 80ms * i,
+        ),
       )
     }
   }
@@ -203,11 +273,19 @@ export component EmptyState {
   property children: View
   Column(align: .center, gap: space.sm, pad: space.xxl, text_align: .center) {
     if let mark = icon {
-      Box(size: 44px, radius: radius.lg, background: color.surface_sunken, color: color.text_muted, align: .center) { Icon(mark, size: 20px) }
+      Box(
+        size: 44px,
+        radius: radius.lg,
+        background: color.surface_sunken,
+        color: color.text_muted,
+        align: .center,
+      ) { Icon(mark, size: 20px) }
       Box(height: space.xs)
     }
     Heading(title, level: 3)
-    if text != "" { Text(text, font: font.small, color: color.text_muted, max_width: 360px) }
+    if text != "" {
+      Text(text, font: font.small, color: color.text_muted, max_width: 360px)
+    }
     Box(pad_top: space.sm) { children }
   }
 }
@@ -220,7 +298,11 @@ export component Callout {
   /// Buttons or links that help.
   property children: View
   Row(
-    align: .start, gap: space.md, pad: space.md, radius: radius.md, font: font.small,
+    align: .start,
+    gap: space.md,
+    pad: space.md,
+    radius: radius.md,
+    font: font.small,
     role: if tone is .danger { .alert } else { .status },
     background: match tone {
       case neutral => color.surface_sunken
@@ -243,7 +325,8 @@ export component Callout {
         case success => .circle_check
         case warning | danger => .circle_exclamation_point
       },
-      size: 18px, offset_y: 1px,
+      size: 18px,
+      offset_y: 1px,
     )
     Column(fill: true, gap: space.xs) {
       if title != "" { Text(title, font: font.label.semibold) }
@@ -260,7 +343,11 @@ export component ErrorNote {
   /// Leave it off when trying again can't help.
   property can_retry: bool = true
   Callout(text: message, tone: .danger) {
-    if can_retry { Row { Button(use Small, icon: .rotate_cw, on click => retry()) { "Try again" } } }
+    if can_retry {
+      Row {
+        Button(use Small, icon: .rotate_cw, on click => retry()) { "Try again" }
+      }
+    }
   }
 }
 

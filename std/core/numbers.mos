@@ -156,24 +156,61 @@ export intrinsic func saturating_add(a: int, b: int) -> int
 /// Subtracts, and stops at the least or greatest `int`.
 export intrinsic func saturating_sub(a: int, b: int) -> int
 
-extend int: Comparable { func compare(other: int) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend int64: Comparable { func compare(other: int64) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend uint8: Comparable { func compare(other: uint8) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend char: Comparable { func compare(other: char) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend string: Comparable { func compare(other: string) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend px: Comparable { func compare(other: px) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend fr: Comparable { func compare(other: fr) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend deg: Comparable { func compare(other: deg) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend Duration: Comparable { func compare(other: Duration) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend Ratio: Comparable { func compare(other: Ratio) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
-extend ByteSize: Comparable { func compare(other: ByteSize) -> Order = if self < other { .less } else if self > other { .greater } else { .equal } }
+extend int: Comparable {
+  func compare(other: int) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend int64: Comparable {
+  func compare(other: int64) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend uint8: Comparable {
+  func compare(other: uint8) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend char: Comparable {
+  func compare(other: char) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend string: Comparable {
+  func compare(other: string) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend px: Comparable {
+  func compare(other: px) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend fr: Comparable {
+  func compare(other: fr) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend deg: Comparable {
+  func compare(other: deg) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend Duration: Comparable {
+  func compare(other: Duration) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend Ratio: Comparable {
+  func compare(other: Ratio) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
+extend ByteSize: Comparable {
+  func compare(other: ByteSize) -> Order =
+    if self < other { .less } else if self > other { .greater } else { .equal }
+}
 /// NaN is ordered after every other value, so sorting always works.
 extend float: Comparable {
   func compare(other: float) -> Order {
     if self < other { return .less }
     if self > other { return .greater }
     if self == other { return .equal }
-    return if is_nan() { if other.is_nan() { .equal } else { .greater } } else { .less }
+    return if is_nan() {
+      if other.is_nan() { .equal } else { .greater }
+    } else {
+      .less
+    }
   }
 }
 extend bool: Comparable {

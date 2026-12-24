@@ -31,10 +31,13 @@ impl Parser<'_> {
         match self.nth(1) {
             T::Colon => self.tok.kind.is_name() && self.at_stray_value(),
             kind if kind.is_word() => match self.tok.kind {
-                T::On => matches!(
-                    self.nth(2),
-                    T::FatArrow | T::LBrace | T::LParen | T::Colon | T::Eof | T::RBrace
-                ),
+                T::On => {
+                    !self.nth_token(1).newline_before
+                        && matches!(
+                            self.nth(2),
+                            T::FatArrow | T::LBrace | T::LParen | T::Colon | T::Eof | T::RBrace
+                        )
+                }
                 T::Use => self.same_line_name(1),
                 T::Set => self.same_line_name(1) && self.nth(2) == T::Eq,
                 T::When => self.at_prefix(),

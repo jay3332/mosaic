@@ -88,8 +88,10 @@ export struct Stop {
 }
 
 /// Colors spread evenly along a line.
-export func gradient(colors: List<Color>, angle: deg = 180deg) -> Paint =
-  .linear(angle, colors.enumerated().map(c => Stop(c.1, at: 1x * (float(c.0) / max(float(colors.count - 1), 1.0)))))
+export func gradient(colors: List<Color>, angle: deg = 180deg) -> Paint = .linear(
+  angle,
+  colors.enumerated().map(c => Stop(c.1, at: 1x * (float(c.0) / max(float(colors.count - 1), 1.0)))),
+)
 
 /// Shadow layers, drawn behind a view.
 export struct Shadow {
@@ -97,7 +99,8 @@ export struct Shadow {
 
   const off: Shadow = Shadow([])
   /// One soft shadow.
-  static func soft(y: px, blur: px, color: Color, spread: px = 0px) -> Shadow = Shadow([ShadowLayer(0px, y, blur, spread, color)])
+  static func soft(y: px, blur: px, color: Color, spread: px = 0px) -> Shadow =
+    Shadow([ShadowLayer(0px, y, blur, spread, color)])
 }
 
 /// One layer of a [Shadow].
@@ -149,14 +152,21 @@ export enum Motion {
 }
 
 /// A spring. `stiffness` 100 to 600 goes from gentle to snappy; `damping` near `2 * sqrt(stiffness)` doesn't bounce.
-export func spring(stiffness: float = 320.0, damping: float = 30.0, mass: float = 1.0, delay: Duration = 0ms) -> Motion =
-  .spring(stiffness, damping, mass, delay)
+export func spring(
+  stiffness: float = 320.0,
+  damping: float = 30.0,
+  mass: float = 1.0,
+  delay: Duration = 0ms,
+) -> Motion = .spring(stiffness, damping, mass, delay)
 /// Starts fast and settles. The usual choice for things that react to people.
-export func ease_out(duration: Duration, delay: Duration = 0ms) -> Motion = .curve(duration, 0.16, 1.0, 0.3, 1.0, delay)
+export func ease_out(duration: Duration, delay: Duration = 0ms) -> Motion =
+  .curve(duration, 0.16, 1.0, 0.3, 1.0, delay)
 /// Starts and ends gently. For things that move across the screen.
-export func ease_in_out(duration: Duration, delay: Duration = 0ms) -> Motion = .curve(duration, 0.65, 0.0, 0.35, 1.0, delay)
+export func ease_in_out(duration: Duration, delay: Duration = 0ms) -> Motion =
+  .curve(duration, 0.65, 0.0, 0.35, 1.0, delay)
 /// Constant speed. For progress and loops.
-export func linear(duration: Duration, delay: Duration = 0ms) -> Motion = .curve(duration, 0.0, 0.0, 1.0, 1.0, delay)
+export func linear(duration: Duration, delay: Duration = 0ms) -> Motion =
+  .curve(duration, 0.0, 0.0, 1.0, 1.0, delay)
 
 /// Whether an `enter` transition runs again. (abi)
 export enum Repeat {
@@ -217,7 +227,19 @@ export struct IconData {
 }
 
 /// abi
-export enum Align { case start  case center  case end  case stretch  case baseline  case top_start  case top  case top_end  case bottom_start  case bottom  case bottom_end }
+export enum Align {
+  case start
+  case center
+  case end
+  case stretch
+  case baseline
+  case top_start
+  case top
+  case top_end
+  case bottom_start
+  case bottom
+  case bottom_end
+}
 /// abi
 export enum Justify { case start  case center  case end  case between  case around  case evenly }
 /// abi
@@ -232,26 +254,102 @@ export enum TextAlign { case start  case center  case end  case justify }
 export enum LineStyle { case solid  case dashed  case dotted }
 /// abi
 export enum Cursor {
-  case auto  case arrow  case pointer  case text  case grab  case grabbing  case crosshair  case move
-  case resize_horizontal  case resize_vertical  case not_allowed  case wait  case hidden
+  case auto
+  case arrow
+  case pointer
+  case text
+  case grab
+  case grabbing
+  case crosshair
+  case move
+  case resize_horizontal
+  case resize_vertical
+  case not_allowed
+  case wait
+  case hidden
 }
 /// abi
-export enum Blend { case normal  case multiply  case screen  case overlay  case darken  case lighten  case plus  case difference }
+export enum Blend {
+  case normal
+  case multiply
+  case screen
+  case overlay
+  case darken
+  case lighten
+  case plus
+  case difference
+}
 /// abi
 export enum Fit { case cover  case contain  case fill  case natural }
 /// abi
 export enum Anchor {
-  case window  case window_top  case window_bottom  case window_start  case window_end  case window_bottom_end  case window_top_end
-  case below  case below_end  case below_center  case above  case above_center  case after  case before  case pointer
+  case window
+  case window_top
+  case window_bottom
+  case window_start
+  case window_end
+  case window_bottom_end
+  case window_top_end
+  case below
+  case below_end
+  case below_center
+  case above
+  case above_center
+  case after
+  case before
+  case pointer
 }
 /// abi
 export enum Role {
-  case generic  case button  case link  case heading  case text  case image  case text_field  case search_field  case checkbox
-  case switch  case radio  case radio_group  case slider  case stepper  case progress  case combo_box  case list_box  case option
-  case list  case list_item  case tree  case tree_item  case table  case table_row  case cell  case column_header
-  case tab_list  case tab  case tab_panel  case menu  case menu_bar  case menu_item  case dialog  case alert_dialog
-  case alert  case status  case tooltip  case group  case toolbar  case form  case separator
-  case main  case navigation  case banner  case footer  case aside  case article  case region  case search
+  case generic
+  case button
+  case link
+  case heading
+  case text
+  case image
+  case text_field
+  case search_field
+  case checkbox
+  case switch
+  case radio
+  case radio_group
+  case slider
+  case stepper
+  case progress
+  case combo_box
+  case list_box
+  case option
+  case list
+  case list_item
+  case tree
+  case tree_item
+  case table
+  case table_row
+  case cell
+  case column_header
+  case tab_list
+  case tab
+  case tab_panel
+  case menu
+  case menu_bar
+  case menu_item
+  case dialog
+  case alert_dialog
+  case alert
+  case status
+  case tooltip
+  case group
+  case toolbar
+  case form
+  case separator
+  case main
+  case navigation
+  case banner
+  case footer
+  case aside
+  case article
+  case region
+  case search
 }
 /// abi
 export enum Tristate { case unset  case off  case on  case mixed }
@@ -259,16 +357,29 @@ export enum Tristate { case unset  case off  case on  case mixed }
 export enum Live { case off  case polite  case assertive }
 /// abi
 export enum InputKind {
-  case text  case email  case url  case phone  case number  case decimal  case search  case password  case new_password
-  case one_time_code  case name
+  case text
+  case email
+  case url
+  case phone
+  case number
+  case decimal
+  case search
+  case password
+  case new_password
+  case one_time_code
+  case name
 }
 
 /// A color from perceptual lightness (0 to 1), colorfulness (0 to about 0.37) and hue (0 to 360). Colors a screen can't show are moved to the
 /// nearest one with the same lightness and hue.
 export intrinsic func oklch(lightness: float, chroma: float, hue: float, alpha: Ratio = 100%) -> Color
 /// A color from red, green and blue, 0 to 255.
-export func rgb(red: int, green: int, blue: int, alpha: Ratio = 100%) -> Color =
-  Color.from_channels(red.clamp(0, 255), green.clamp(0, 255), blue.clamp(0, 255), (alpha * 255.0).round().clamp(0, 255))
+export func rgb(red: int, green: int, blue: int, alpha: Ratio = 100%) -> Color = Color.from_channels(
+  red.clamp(0, 255),
+  green.clamp(0, 255),
+  blue.clamp(0, 255),
+  (alpha * 255.0).round().clamp(0, 255),
+)
 
 export extend Color {
   const white: Color = #ffffff
@@ -292,17 +403,20 @@ export extend Color {
   /// Hue, 0 to 360.
   intrinsic computed hue: float
   /// Lighter by `amount` of perceptual lightness.
-  func lighter(amount: float) -> Color = oklch((lightness + amount).clamp(0.0, 1.0), chroma, hue).faded(1x * (float(alpha) / 255.0))
+  func lighter(amount: float) -> Color =
+    oklch((lightness + amount).clamp(0.0, 1.0), chroma, hue).faded(1x * (float(alpha) / 255.0))
   /// Darker by `amount` of perceptual lightness.
   func darker(amount: float) -> Color = lighter(-amount)
   /// This color at `opacity` of its own opacity.
-  func faded(opacity: Ratio) -> Color = Color.from_channels(red, green, blue, (float(alpha) * opacity).round().clamp(0, 255))
+  func faded(opacity: Ratio) -> Color =
+    Color.from_channels(red, green, blue, (float(alpha) * opacity).round().clamp(0, 255))
   /// This color with `top` painted over it.
   intrinsic func covered(top: Color) -> Color
   /// The color `amount` of the way to `other`, mixed perceptually.
   intrinsic func mix(other: Color, amount: Ratio = 50%) -> Color
   /// White or nearly black, whichever is easier to read on this color. Always at least 4.5:1.
-  func readable() -> Color = if contrast(#ffffff) >= 4.5 { #ffffff } else if contrast(#0b0c0e) >= 4.5 { #0b0c0e } else { #000000 }
+  func readable() -> Color =
+    if contrast(#ffffff) >= 4.5 { #ffffff } else if contrast(#0b0c0e) >= 4.5 { #0b0c0e } else { #000000 }
   /// WCAG contrast with `other`, 1 to 21.
   intrinsic func contrast(other: Color) -> float
   /// `#rrggbb`, or `#rrggbbaa` when not opaque.

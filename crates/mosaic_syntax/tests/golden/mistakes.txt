@@ -3021,3 +3021,21 @@ func f() {
   d = 4; e = 5
   please; add; the; total; here
 }
+
+=== a view at the top level, with a warning inside
+Row {
+  if (a) { b }
+}
+---
+1:1 error syntax.misplaced at `Row`: views belong in a component
+    note: For example `component App { Text("Hi") }`.
+2:6 warning syntax.parens at `(`: a condition needs no parentheses
+    fix (Certain): remove them
+
+=== numbers with an exponent that are too large
+const a: float = 1e999
+const b: float = 1E999
+const c: float = 1E9
+---
+1:18 error syntax.number at `1e999`: `1e999` is too large for any number type
+2:18 error syntax.number at `1E999`: `1E999` is too large for any number type

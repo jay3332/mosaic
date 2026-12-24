@@ -1232,3 +1232,48 @@ func f() {
 }
 ---
 (module (func f (block (let a (< b (+ (await c) d))))))
+
+=== names that are contextual keywords, at the end of a line
+component C {
+  semantics
+  (a)
+  Box { on
+    item }
+  state b: int = c?[1]
+  state d: int = c?
+  consume e
+}
+func f() {
+  expect
+  (a)
+  let b = on
+    && in_time(on
+    .day)
+}
+---
+(module
+  (component
+    C
+    (view semantics)
+    (view (paren a))
+    (view (call Box (block on item)))
+    (state b (: int) (index (try c) 1))
+    (state d (: int) (try c))
+    (consume e))
+  (func
+    f
+    (block expect (paren a) (let b (&& on (call in_time (() (arg (. on day)))))))))
+
+=== optional values before fields on the next line
+struct S {
+  a: int = b?
+  c: int = d?[1]
+  e: int
+}
+---
+(module
+  (struct
+    S
+    (field a int (= (try b)))
+    (field c int (= (index (try d) 1)))
+    (field e int)))

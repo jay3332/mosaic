@@ -221,7 +221,7 @@ impl Lexer<'_> {
         } else if suffix.ends_with('b') {
             self.check_bytes(start, digits_end);
         }
-        if digits.len() > 18 || digits.contains('_') || digits.contains('e') {
+        if digits.len() > 18 || digits.contains(['_', 'e', 'E']) {
             self.check_digits(start, digits_end);
         }
     }

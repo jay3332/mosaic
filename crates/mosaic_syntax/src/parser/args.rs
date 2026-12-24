@@ -250,7 +250,11 @@ impl Parser<'_> {
         match next.kind {
             T::Eof | T::RBrace | T::StrClose => true,
             T::Comma | T::RParen => false,
-            _ if next.newline_before => !starts_operand(next.kind) || next.kind.is_word(),
+            T::Is | T::In => false,
+            // An operator goes on with a value called `on`.
+            kind if next.newline_before => {
+                kind.is_word() || !starts_operand(kind) && !is_operator(kind)
+            }
             kind => kind.is_word(),
         }
     }
@@ -551,4 +555,31 @@ pub(super) fn foreign_event(name: &str) -> Option<String> {
             }
         })
         .map(|(_, event)| (*event).to_owned())
+}
+
+/// True for operators between two values that can't start one.
+fn is_operator(kind: T) -> bool {
+    matches!(
+        kind,
+        T::QuestionQuestion
+            | T::QuestionDot
+            | T::PipePipe
+            | T::AmpAmp
+            | T::EqEq
+            | T::NotEq
+            | T::Lt
+            | T::Le
+            | T::Gt
+            | T::Ge
+            | T::DotDot
+            | T::DotDotLt
+            | T::Pipe
+            | T::Caret
+            | T::Amp
+            | T::Shl
+            | T::Plus
+            | T::Star
+            | T::Slash
+            | T::Percent
+    )
 }

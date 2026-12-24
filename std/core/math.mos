@@ -65,11 +65,8 @@ export extend float {
     } else {
       (y / x).abs().atan()
     }
-    let result = if ahead || angle == 1.5707963267948966 {
-      angle
-    } else {
-      float.pi - (angle - 1.2246467991473532e-16)
-    }
+    let result =
+      if ahead || angle == 1.5707963267948966 { angle } else { float.pi - (angle - 1.2246467991473532e-16) }
     return if up { result } else { -result }
   }
 
@@ -77,7 +74,9 @@ export extend float {
   func exp() -> float = exp_sum(self, 0.0)
   /// Natural logarithm. Minus infinity for 0, and not a number below 0.
   func ln() -> float {
-    if !(self > 0.0) { return if self == 0.0 { -float.infinity } else { (self - self) / 0.0 } }
+    if !(self > 0.0) {
+      return if self == 0.0 { -float.infinity } else { (self - self) / 0.0 }
+    }
     if self == float.infinity { return self }
     let (m, k) = split_exponent(self)
     let n = float(k)
@@ -115,7 +114,9 @@ export extend float {
     }
     if self < 0.0 && !whole { return (self - self) / 0.0 }
     if x == 1.0 { return sign }
-    if y.abs() == float.infinity { return if (x > 1.0) == (y > 0.0) { float.infinity } else { 0.0 } }
+    if y.abs() == float.infinity {
+      return if (x > 1.0) == (y > 0.0) { float.infinity } else { 0.0 }
+    }
     let (high, low) = ln_pair(x)
     let rough = y * high
     if rough > 710.0 { return sign * float.infinity }
@@ -226,8 +227,12 @@ func power_of_two(k: int) -> float {
 }
 /// `x * 2^k`, rounded once, for results of any size.
 func scaled(x: float, k: int) -> float {
-  if k > 1023 { return x * power_of_two(1023) * power_of_two(min(k - 1023, 1023)) }
-  if k < -1022 { return x * power_of_two(max(k + 200, -1022)) * power_of_two(-200) }
+  if k > 1023 {
+    return x * power_of_two(1023) * power_of_two(min(k - 1023, 1023))
+  }
+  if k < -1022 {
+    return x * power_of_two(max(k + 200, -1022)) * power_of_two(-200)
+  }
   return x * power_of_two(k)
 }
 /// `(m, k)` with `x == m * 2^k` and `m` between √½ and √2. `x` must be above 0 and finite.
@@ -300,7 +305,10 @@ func sin_of_quadrant(quadrant: int, a: float, b: float) -> float {
 func small_sin(x: float, y: float) -> float {
   let z = x * x
   let w = z * z
-  let r = 0.00833333333332249 + z * (-0.0001984126982985795 + z * 2.7557313707070068e-6) + z * w * (-2.5050760253406863e-8 + z * 1.58969099521155e-10)
+  let r =
+    0.00833333333332249
+    + z * (-0.0001984126982985795 + z * 2.7557313707070068e-6)
+    + z * w * (-2.5050760253406863e-8 + z * 1.58969099521155e-10)
   let v = z * x
   return x - ((z * (0.5 * y - v * r) - y) - v * -0.16666666666666632)
 }
@@ -308,7 +316,9 @@ func small_sin(x: float, y: float) -> float {
 func small_cos(x: float, y: float) -> float {
   let z = x * x
   let w = z * z
-  let r = z * (0.0416666666666666 + z * (-0.001388888888887411 + z * 2.480158728947673e-5)) + w * w * (-2.7557314351390663e-7 + z * (2.087572321298175e-9 + z * -1.1359647557788195e-11))
+  let r =
+    z * (0.0416666666666666 + z * (-0.001388888888887411 + z * 2.480158728947673e-5))
+    + w * w * (-2.7557314351390663e-7 + z * (2.087572321298175e-9 + z * -1.1359647557788195e-11))
   let half = 0.5 * z
   let rest = 1.0 - half
   return rest + (((1.0 - rest) - half) + (z * r - x * y))
@@ -318,8 +328,12 @@ func small_cos(x: float, y: float) -> float {
 func atan_tail(x: float) -> float {
   let z = x * x
   let w = z * z
-  let odd = z * (0.3333333333333293 + w * (0.14285714272503466 + w * (0.09090887133436507 + w * (0.06661073137387531 + w * (0.049768779946159324 + w * 0.016285820115365782)))))
-  let even = w * (-0.19999999999876483 + w * (-0.11111110405462356 + w * (-0.0769187620504483 + w * (-0.058335701337905735 + w * -0.036531572744216916))))
+  let odd =
+    z * (0.3333333333333293 + w * (0.14285714272503466 + w * (0.09090887133436507 + w * (0.06661073137387531
+      + w * (0.049768779946159324 + w * 0.016285820115365782)))))
+  let even =
+    w * (-0.19999999999876483 + w * (-0.11111110405462356 + w * (-0.0769187620504483
+      + w * (-0.058335701337905735 + w * -0.036531572744216916))))
   return odd + even
 }
 /// `high + low + atan(x)`
@@ -330,7 +344,8 @@ func ln_tail(s: float) -> float {
   let z = s * s
   let w = z * z
   let even = w * (0.3999999999940942 + w * (0.22222198432149784 + w * 0.15313837699209373))
-  let odd = z * (0.6666666666666735 + w * (0.2857142874366239 + w * (0.1818357216161805 + w * 0.14798198605116586)))
+  let odd =
+    z * (0.6666666666666735 + w * (0.2857142874366239 + w * (0.1818357216161805 + w * 0.14798198605116586)))
   return odd + even
 }
 /// Natural logarithm of `x` as a pair, precise to about 100 bits after the point.
@@ -346,7 +361,11 @@ func ln_pair(x: float) -> (float, float) {
   let z = pairs_times(s, s)
   // 1/3 + z/5 + z²/7 + z³/9 + …, with the first terms as pairs.
   let c = z.0
-  let tail = 0.1111111111111111 + c * (0.09090909090909091 + c * (0.07692307692307693 + c * (0.06666666666666667 + c * (0.058823529411764705 + c * (0.05263157894736842 + c * (0.047619047619047616 + c * (0.043478260869565216 + c * (0.04 + c * (0.037037037037037035 + c * 0.034482758620689655)))))))))
+  let tail =
+    0.1111111111111111
+    + c * (0.09090909090909091 + c * (0.07692307692307693 + c * (0.06666666666666667
+      + c * (0.058823529411764705 + c * (0.05263157894736842 + c * (0.047619047619047616
+      + c * (0.043478260869565216 + c * (0.04 + c * (0.037037037037037035 + c * 0.034482758620689655)))))))))
   let r7 = pairs_plus((0.14285714285714285, 7.93016446160826e-18), times(c, tail))
   let r5 = pairs_plus((0.2, -1.1102230246251566e-17), pairs_times(z, r7))
   let r3 = pairs_plus((0.3333333333333333, 1.850371707708594e-17), pairs_times(z, r5))
@@ -365,6 +384,9 @@ func exp_sum(x: float, y: float) -> float {
   let low = k * 1.9082149292705877e-10 - y
   let r = high - low
   let t = r * r
-  let c = r - t * (0.16666666666666602 + t * (-0.0027777777777015593 + t * (6.613756321437934e-5 + t * (-1.6533902205465252e-6 + t * 4.1381367970572385e-8))))
+  let c =
+    r -
+    t * (0.16666666666666602 + t * (-0.0027777777777015593 + t * (6.613756321437934e-5
+      + t * (-1.6533902205465252e-6 + t * 4.1381367970572385e-8))))
   return scaled(1.0 - ((low - (r * c) / (2.0 - c)) - high), k.truncate())
 }

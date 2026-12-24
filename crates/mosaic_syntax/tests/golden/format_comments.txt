@@ -1,0 +1,300 @@
+=== after code on the same line
+const a = 1// one
+const b = [ // the list
+  1, // first
+  2  // second
+]
+func f(a: int, // first
+  b: int) -> int { // starts
+  let x = a // the value
+  return x // done
+} // ends
+---
+const a = 1 // one
+const b = [ // the list
+  1, // first
+  2, // second
+]
+func f(
+  a: int, // first
+  b: int,
+) -> int { // starts
+  let x = a // the value
+  return x // done
+} // ends
+
+=== on lines of their own
+// Before.
+const a = 1
+
+
+// Between, on its own.
+
+/// The docs.
+/// More.
+const b = 2
+// At the end.
+---
+// Before.
+const a = 1
+
+// Between, on its own.
+
+/// The docs.
+/// More.
+const b = 2
+// At the end.
+
+=== doc comments
+//! The module.
+//! More.
+/// A component.
+component C {
+    /// A property.
+    property a: int
+  /** old */ property b: int
+  event c() /// not docs
+}
+---
+//! The module.
+//! More.
+/// A component.
+component C {
+  /// A property.
+  property a: int
+  /** old */ property b: int
+  event c() /// not docs
+}
+
+=== in empty brackets
+func f() { /* nothing */ }
+func g() {
+      // Nothing yet.
+}
+func h() { // Nothing.
+}
+func i(/* none */) { g(/* none */); g(
+  // none
+) }
+const a = [ /* empty */ ]
+struct S { /* empty */ }
+const b: Map<string, int> = [:/* empty */]
+---
+func f() {
+  /* nothing */
+}
+func g() {
+  // Nothing yet.
+}
+func h() { // Nothing.
+}
+func i(/* none */) {
+  g(/* none */)
+  g(
+    // none
+  )
+}
+const a = [/* empty */]
+struct S { /* empty */ }
+const b: Map<string, int> = [:/* empty */]
+
+=== in arguments
+component C {
+  Button(
+    // The style.
+    use Primary,
+    icon: .x, // the icon
+    /* off for now */ disabled: true,
+
+    // What it does.
+    on click => save(), // saves
+    // Nothing else.
+  ) { "Save" }
+  Text(a /* why */, /* how */ b)
+  Text(a, // why
+    b)
+}
+---
+component C {
+  Button(
+    // The style.
+    use Primary,
+    icon: .x, // the icon
+    /* off for now */ disabled: true,
+
+    // What it does.
+    on click => save(), // saves
+    // Nothing else.
+  ) { "Save" }
+  Text(a /* why */, /* how */ b)
+  Text(
+    a, // why
+    b,
+  )
+}
+
+=== in blocks
+func f() {
+
+  // At the start.
+  a() // after a
+
+  // Before b.
+  b()
+  // Before the end.
+
+}
+---
+func f() {
+  // At the start.
+  a() // after a
+
+  // Before b.
+  b()
+  // Before the end.
+}
+
+=== around else and arms
+func f() {
+  if a { // when a
+    b()
+  } // after a
+  else { // when not
+    c()
+  }
+  match x {
+    // First.
+    case a => b() // b
+    // Second.
+    case c => d()
+    // Last.
+  }
+}
+---
+func f() {
+  if a { // when a
+    b()
+  } // after a
+  else { // when not
+    c()
+  }
+  match x {
+    // First.
+    case a => b() // b
+    // Second.
+    case c => d()
+    // Last.
+  }
+}
+
+=== between operators and after =
+const a = // why
+  1
+const b =
+  // On its own line.
+  2
+const c = first // one
+  + second // two
+  // three
+  + third
+const d = f(/* x: */ 1, 2 /* y */)
+---
+const a = // why
+  1
+const b =
+  // On its own line.
+  2
+const c =
+  first // one
+  + second // two
+  // three
+  + third
+const d = f(/* x: */ 1, 2 /* y */)
+
+=== in chains
+const a = xs // the list
+  .filter(x => x > 1) // only large ones
+  // Twice as large.
+  .map(x => x * 2)
+---
+const a = xs // the list
+  .filter(x => x > 1) // only large ones
+  // Twice as large.
+  .map(x => x * 2)
+
+=== of several lines
+/* A comment
+   of two lines */
+const a = 1
+func f() {
+      /*
+       * Kept as it is.
+       */
+      a()
+}
+---
+/* A comment
+   of two lines */
+const a = 1
+func f() {
+  /*
+       * Kept as it is.
+       */
+  a()
+}
+
+=== before a comma and a bracket
+const a = [1 /* one */, 2 // two
+  , 3
+  // three
+  ]
+---
+const a = [
+  1 /* one */,
+  2, // two
+  3,
+  // three
+]
+
+=== in types, patterns and generics
+func f<T /* t */>(a: List</* of */ int>) -> /* result */ int { match a { case /* any */ _ => b } }
+---
+func f<T /* t */ >(a: List</* of */ int>) -> /* result */ int {
+  match a { case /* any */ _ => b }
+}
+
+=== between imports
+import b // b
+// About a.
+import a
+
+// About the constant.
+const x = 1
+---
+// About a.
+import a
+import b // b
+
+// About the constant.
+const x = 1
+
+=== on lines that are too long
+const a = 1 // A comment that is so long that the line has more than the hundred and ten columns that code can have.
+func f() { a() } // A comment that is so long that the line has more than the hundred and ten columns that code can have.
+---
+const a = 1 // A comment that is so long that the line has more than the hundred and ten columns that code can have.
+func f() { a() } // A comment that is so long that the line has more than the hundred and ten columns that code can have.
+
+=== only comments
+// One.
+
+/* Two. */
+---
+// One.
+
+/* Two. */
+
+=== in strings
+const a = "// no comment ${ b /* one */ } /* none */"
+---
+const a = "// no comment ${ b /* one */ } /* none */"

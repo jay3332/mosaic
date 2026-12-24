@@ -1,0 +1,919 @@
+=== an empty file
+
+---
+
+
+=== nothing but space
+⏎⏎  ⏎
+---
+
+
+=== spaces between tokens
+const a:int=1+2 *3
+const b : List < int > = [ 1,2 , 3 ]
+const c = f( a ,b : 1 , c:bind d )[ 0 ] ? .e
+const d = - a + !b
+const e = 0 ..< 10
+const f = a is.some | none
+---
+const a: int = 1 + 2 * 3
+const b: List<int> = [1, 2, 3]
+const c = f(a, b: 1, c: bind d)[0]? .e
+const d = -a + !b
+const e = 0..<10
+const f = a is .some | none
+
+=== numbers and colors in lower case
+const a: int = 0xFF
+const b: float = 1E5 + 2.5E-3
+const c: Color = #FFAA00
+const d: px = 10px
+---
+const a: int = 0xff
+const b: float = 1e5 + 2.5e-3
+const c: Color = #ffaa00
+const d: px = 10px
+
+=== empty lines
+const a = 1
+
+
+
+const b = 2
+const c = 3
+
+
+func f() {
+
+  a()
+
+
+  b()
+
+}
+---
+const a = 1
+
+const b = 2
+const c = 3
+
+func f() {
+  a()
+
+  b()
+}
+
+=== several items on a line
+const a = 1; const b = 2
+struct S { a: int } struct T { b: int }
+---
+const a = 1
+const b = 2
+struct S { a: int }
+struct T { b: int }
+
+=== imports are merged and sorted
+//! What the file does.
+
+import std.ui.{Text,  Button}
+import std.core.math
+import app.models.{Track as T, Album}
+const a = 1
+import std.ui.{Button, Row}
+import app.models
+import std.core.math
+---
+//! What the file does.
+
+import app.models
+import app.models.{Album, Track as T}
+import std.core.math
+import std.ui.{Button, Row, Text}
+
+const a = 1
+
+=== comments move with their import
+// About the file.
+
+// For the lists.
+import b.{B}
+import a.{A} // the first
+/* c */ import c
+import b.{A} // more
+const x = 1 // one
+---
+// About the file.
+
+import a.{A} // the first
+// For the lists.
+import b.{A, B} // more
+/* c */
+import c
+
+const x = 1 // one
+
+=== a long import
+import std.ui.{Avatar, Badge, Button, Callout, Card, Checkbox, Column, Dialog, Divider, Field, Icon, Link, Menu, Row}
+---
+import std.ui.{
+  Avatar, Badge, Button, Callout, Card, Checkbox, Column, Dialog, Divider, Field, Icon, Link, Menu, Row,
+}
+
+=== constants and values that are too long
+const short: int = 1
+const months: List<string> = ["January", "February", "March", "April", "May", "June", "July", "August"]
+const everything: List<string> = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October"]
+const total = first_part_of_the_sum + second_part_of_the_sum + third_part_of_the_sum + fourth_part_of_the_sum
+const made: Track = Track(id: 0, title: "A rather long title for a track", seconds: 95, artist: "Somebody with a name")
+const next: Track = Track(id: 0, title: "A rather long title for a track", seconds: 95, artist: "Somebody")
+---
+const short: int = 1
+const months: List<string> = ["January", "February", "March", "April", "May", "June", "July", "August"]
+const everything: List<string> =
+  ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October"]
+const total = first_part_of_the_sum + second_part_of_the_sum + third_part_of_the_sum + fourth_part_of_the_sum
+const made: Track =
+  Track(id: 0, title: "A rather long title for a track", seconds: 95, artist: "Somebody with a name")
+const next: Track = Track(id: 0, title: "A rather long title for a track", seconds: 95, artist: "Somebody")
+
+=== rows of data
+const a: IconData = IconData("arrow", path: "M14 12l4 4 4-4M18 16V7M2 16l4.039-9.69a.5.5 0 0 1 .923 0L11 16M3.304 13h6.392M14 12l4 4 4-4M18")
+func f() { log("A message that is so long that it does not fit on a line of this file, wherever a line break is put into the call") }
+---
+const a: IconData = IconData("arrow", path: "M14 12l4 4 4-4M18 16V7M2 16l4.039-9.69a.5.5 0 0 1 .923 0L11 16M3.304 13h6.392M14 12l4 4 4-4M18")
+func f() {
+  log("A message that is so long that it does not fit on a line of this file, wherever a line break is put into the call")
+}
+
+=== a table of numbers keeps its rows
+const m: List<float> = [
+  1.0, 0.0, 0.0,
+  0.0, 1.0, 0.0,
+  0.0, 0.0, 1.0]
+---
+const m: List<float> = [
+  1.0, 0.0, 0.0,
+  0.0, 1.0, 0.0,
+  0.0, 0.0, 1.0,
+]
+
+=== functions
+func a(){}
+func b(x:int,y:int=2)->int=x+y
+async pure func c() { }
+export func d<T:Equatable,U>(x:T)->U needs{net,files}{ return x }
+func e(x: int) -> int { return x * 2 }
+func a_function_with_many_parameters(first: List<string>, second: Map<string, int>, third: (int) -> string) -> int { return 1 }
+func with_a_long_result(first: List<string>, second: Map<string, int>) -> Result<List<string>, SomeError> = first
+---
+func a() {}
+func b(x: int, y: int = 2) -> int = x + y
+async pure func c() {}
+export func d<T: Equatable, U>(x: T) -> U needs { net, files } { return x }
+func e(x: int) -> int { return x * 2 }
+func a_function_with_many_parameters(
+  first: List<string>,
+  second: Map<string, int>,
+  third: (int) -> string,
+) -> int { return 1 }
+func with_a_long_result(first: List<string>, second: Map<string, int>) -> Result<List<string>, SomeError> =
+  first
+
+=== the order of modifiers
+struct S {
+  async static func a() { }
+  mutating pure func b() { }
+  pure static async func c() { }
+}
+---
+struct S {
+  async static func a() {}
+  mutating pure func b() {}
+  async static pure func c() {}
+}
+
+=== structs
+struct Empty { }
+struct Point { x: float, y: float }
+struct Track {
+  id: int,
+  title: string = "",
+  seconds: int
+  computed long: bool = seconds > 600
+  static func empty() -> Track = Track(0, title: "", seconds: 0)
+}
+struct Wide { first_field: List<string>, second_field: Map<string, int>, third_field: (int) -> string, d: int }
+struct Pair<A,B:Equatable> { a:A;b:B }
+---
+struct Empty {}
+struct Point { x: float, y: float }
+struct Track {
+  id: int
+  title: string = ""
+  seconds: int
+  computed long: bool = seconds > 600
+  static func empty() -> Track = Track(0, title: "", seconds: 0)
+}
+struct Wide {
+  first_field: List<string>
+  second_field: Map<string, int>
+  third_field: (int) -> string
+  d: int
+}
+struct Pair<A, B: Equatable> { a: A, b: B }
+
+=== enums
+enum Mode { case light  case dark }
+enum Mode2 { case light; case dark }
+enum Phase {
+  case idle
+  case failed(reason:string,code:int)
+  func done() -> bool = self is .idle
+}
+enum Many { case first_of_them  case second_of_them  case third_of_them  case fourth_of_them  case fifth_of_them }
+---
+enum Mode { case light  case dark }
+enum Mode2 { case light  case dark }
+enum Phase {
+  case idle
+  case failed(reason: string, code: int)
+  func done() -> bool = self is .idle
+}
+enum Many {
+  case first_of_them
+  case second_of_them
+  case third_of_them
+  case fourth_of_them
+  case fifth_of_them
+}
+
+=== traits, extensions and aliases
+trait Shape<T> { func area() -> float   func name() -> string = "shape" }
+extend Track:Describable { func describe()->string=title }
+extend int { }
+type Id=int
+type Callback = (string, List<(int, float)>) -> Result<string?, HttpError>
+intrinsic type Buffer<T>
+---
+trait Shape<T> {
+  func area() -> float
+  func name() -> string = "shape"
+}
+extend Track: Describable {
+  func describe() -> string = title
+}
+extend int {}
+type Id = int
+type Callback = (string, List<(int, float)>) -> Result<string?, HttpError>
+intrinsic type Buffer<T>
+
+=== components
+export component Player<T:Equatable>{
+  /// The song.
+  property track:Track
+  property size:px=10px
+  event play(track:Track)
+  event stop?()
+  state open=false
+  state query:string=""
+  computed title=track.title
+  async computed lyrics = await net.get(track.id)
+  consume theme
+  watch track.id { reload() }
+  mount { a() }
+
+  mount needs {net} { b() }
+  func f()=1
+  semantics(role: .button)
+  Row{Text(title)}
+  spec { given track.id>0  assert !open  budget 2ms on phone }
+}
+---
+export component Player<T: Equatable> {
+  /// The song.
+  property track: Track
+  property size: px = 10px
+  event play(track: Track)
+  event stop?()
+  state open = false
+  state query: string = ""
+  computed title = track.title
+  async computed lyrics = await net.get(track.id)
+  consume theme
+  watch track.id { reload() }
+  mount { a() }
+
+  mount needs { net } { b() }
+  func f() = 1
+  semantics(role: .button)
+  Row { Text(title) }
+  spec {
+    given track.id > 0
+    assert !open
+    budget 2ms on phone
+  }
+}
+
+=== views
+component C {
+  Row(gap: 8px) { Text("a") }
+  Row { Text("a"); Text("b") }
+  Button(on click => save()) { "Save" }
+  Button( on click=>save() ){ "Save" }
+  Column { Row { Text("a") } }
+  Column { }
+  Column() { }
+  Button(use Primary, icon: .arrow_up, busy: answering, disabled: draft.trim() == "", on click => send()) { "Send" }
+  Text("Nothing here yet, so there is only this text", font: font.small, color: color.muted) { "x" }
+  Box(pad: 8px) { Text("Nothing here yet, so there is only this text", font: font.small) }
+}
+---
+component C {
+  Row(gap: 8px) { Text("a") }
+  Row {
+    Text("a")
+    Text("b")
+  }
+  Button(on click => save()) { "Save" }
+  Button(on click => save()) { "Save" }
+  Column {
+    Row { Text("a") }
+  }
+  Column {}
+  Column() {}
+  Button(use Primary, icon: .arrow_up, busy: answering, disabled: draft.trim() == "", on click => send()) {
+    "Send"
+  }
+  Text("Nothing here yet, so there is only this text", font: font.small, color: color.muted) { "x" }
+  Box(pad: 8px) {
+    Text("Nothing here yet, so there is only this text", font: font.small)
+  }
+}
+
+=== handlers
+component C {
+  A(on click=>a(), on key(k)=>{ return false }, on hover(inside){ hot=inside }, on drag => { })
+  A(on click => open = !open)
+  A(on click => if open { close() })
+  A(on click => match a { case b => c  case d => e })
+  A(on pointer_move(p) => { a(); b() })
+  A(on pointer_move(p) => marked = index_at(1x * (p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0), other))
+}
+---
+component C {
+  A(on click => a(), on key(k) { return false }, on hover(inside) { hot = inside }, on drag {})
+  A(on click => open = !open)
+  A(on click => if open { close() })
+  A(on click => match a { case b => c  case d => e })
+  A(on pointer_move(p) {
+    a()
+    b()
+  })
+  A(
+    on pointer_move(p) =>
+      marked = index_at(1x * (p.position.x / max(p.view_size.width, 1px)).clamp(0.0, 1.0), other),
+  )
+}
+
+=== styles in arguments
+component C {
+  Box(use Large, use Tinted(color.red), when hovered && !pressed { set opacity=50%; set color=raw #FF0000 }, when a { }, id: "x")
+}
+---
+component C {
+  Box(
+    use Large,
+    use Tinted(color.red),
+    when hovered && !pressed { set opacity = 50%  set color = raw #ff0000 },
+    when a {},
+    id: "x",
+  )
+}
+
+=== if
+func f() {
+  if a{b()}
+  if a { b() } else { c() }
+  if a { b(); c() }
+  if a { b() } else if c { d() } else { e() }
+  if let x=y,z>1{ b() }
+  if first_condition_of_the_statement && second_condition_of_the_statement || third_condition_of_it { b() }
+  if first_condition_of_the_statement && second_condition_of_the_statement && third_condition_of_it && fourth { b() }
+  if let first = something.that.may_not.exist(or: other), let second = first.something_else, second.count > 10 { b() }
+  if a { } else { }
+}
+---
+func f() {
+  if a { b() }
+  if a { b() } else { c() }
+  if a {
+    b()
+    c()
+  }
+  if a {
+    b()
+  } else if c {
+    d()
+  } else {
+    e()
+  }
+  if let x = y, z > 1 { b() }
+  if first_condition_of_the_statement && second_condition_of_the_statement || third_condition_of_it { b() }
+  if first_condition_of_the_statement
+      && second_condition_of_the_statement
+      && third_condition_of_it
+      && fourth {
+    b()
+  }
+  if let first = something.that.may_not.exist(or: other),
+      let second = first.something_else,
+      second.count > 10 {
+    b()
+  }
+  if a {} else {}
+}
+
+=== if as a value
+func f() {
+  let a = if b {c}else{d}
+  let a = if b { c } else if d { e } else { f }
+  let result = if a_condition_with_a_long_name { a_value_with_a_long_name() } else { another_value_with_a_long_name() }
+  let result = if a_condition_with_a_long_name { a_value_with_a_long_name() } else { another_value_with_a_very_long_name(x) }
+  return if a { b } else { c }
+}
+---
+func f() {
+  let a = if b { c } else { d }
+  let a = if b { c } else if d { e } else { f }
+  let result =
+    if a_condition_with_a_long_name { a_value_with_a_long_name() } else { another_value_with_a_long_name() }
+  let result = if a_condition_with_a_long_name {
+    a_value_with_a_long_name()
+  } else {
+    another_value_with_a_very_long_name(x)
+  }
+  return if a { b } else { c }
+}
+
+=== match
+func f() {
+  match a { case b=>c()  case d=>e() }
+  match a { case b => c()  case d => e()  case a_longer_name => something_that_is_longer(1)  case _ => nothing_at_all() }
+  match a {
+    case .some(x) if x>1 => c()
+    case .a|.b { d() }
+    case "a".."z" => { e() }
+    case (0,_) => { f(); g() }
+    case P(x, .z) => return 1
+    case -1..<2 { }
+    case _ => if a { b } else { c }
+  }
+  let x = match a { case b => c  case d => e }
+  let message = match self { case declined => "The bank declined the payment"  case offline => "No internet connection" }
+}
+---
+func f() {
+  match a { case b => c()  case d => e() }
+  match a {
+    case b => c()
+    case d => e()
+    case a_longer_name => something_that_is_longer(1)
+    case _ => nothing_at_all()
+  }
+  match a {
+    case .some(x) if x > 1 => c()
+    case .a | .b { d() }
+    case "a".."z" { e() }
+    case (0, _) {
+      f()
+      g()
+    }
+    case P(x, .z) => return 1
+    case -1..<2 {}
+    case _ => if a { b } else { c }
+  }
+  let x = match a { case b => c  case d => e }
+  let message = match self {
+    case declined => "The bank declined the payment"
+    case offline => "No internet connection"
+  }
+}
+
+=== loops
+func f() {
+  for x in xs{a(x)}
+  for (i,x) in xs.enumerated() key x.id { a(x); b(i) }
+  while a{b()}
+  while let x=next(){ b(x) }
+  for x in xs { if x { return } }
+  while true { if a { break } else { continue } }
+}
+---
+func f() {
+  for x in xs { a(x) }
+  for (i, x) in xs.enumerated() key x.id {
+    a(x)
+    b(i)
+  }
+  while a { b() }
+  while let x = next() { b(x) }
+  for x in xs {
+    if x { return }
+  }
+  while true {
+    if a { break } else { continue }
+  }
+}
+
+=== other statements
+func f() {
+  let(a,b)=c
+  var d:int=1
+  let .ok(x) = y else { return }
+  d+=1 ; d -= 2
+  defer { a() }
+  defer b()
+  return
+}
+test "words" { expect a==b
+  expect (a||b) && c }
+component C { provide theme.color = red { Text("a") } }
+gesture G { when idle { on pointer_up { let _ = f(); go tracking } } }
+---
+func f() {
+  let (a, b) = c
+  var d: int = 1
+  let .ok(x) = y else { return }
+  d += 1
+  d -= 2
+  defer { a() }
+  defer b()
+  return
+}
+test "words" {
+  expect a == b
+  expect (a || b) && c
+}
+component C {
+  provide theme.color = red { Text("a") }
+}
+gesture G {
+  when idle {
+    on pointer_up {
+      let _ = f()
+      go tracking
+    }
+  }
+}
+
+=== a semicolon that is needed
+func f() {
+  let a = 1; .b()
+  let c = 1; let d = 2;
+}
+---
+func f() {
+  let a = 1;
+  .b()
+  let c = 1
+  let d = 2
+}
+
+=== functions as values
+func f() {
+  let g = (x: int) => x + 1
+  let h = (x: int) => { a(); return x }
+}
+---
+func f() {
+  let g = (x: int) => x + 1
+  let h = (x: int) => {
+    a()
+    return x
+  }
+}
+
+=== lambdas
+const a = x=>x+1
+const b = (x)=>x+1
+const c = (x,y)=>x+y
+const d = (x:int)=>x
+const e = ()=>{ }
+const f = async()=>{ a(); b() }
+const g = xs.map(x => { let y = x; return y })
+const h = xs.fold(0, (a, b) => { let y = a; return y + b })
+const i = xs.map(x => x + 1, y => { let z = y; return z })
+const j = xs.sorted(by: a => a.name)
+const k = x => match x { case a => b  case c => d }
+---
+const a = x => x + 1
+const b = x => x + 1
+const c = (x, y) => x + y
+const d = (x: int) => x
+const e = () => {}
+const f = async () => {
+  a()
+  b()
+}
+const g = xs.map(x => {
+  let y = x
+  return y
+})
+const h = xs.fold(0, (a, b) => {
+  let y = a
+  return y + b
+})
+const i = xs.map(x => x + 1, y => {
+  let z = y
+  return z
+})
+const j = xs.sorted(by: a => a.name)
+const k = x => match x { case a => b  case c => d }
+
+=== chains
+const a = xs.filter(x => x > 1).map(x => x * 2)
+const b = xs.filter(x => x.is_available_in_this_country).map(x => x.name_in_the_language_of_the_user).joined(", ")
+const c = self.items.values.filter(x => x.is_available_in_this_country).map(x => x.name_in_the_language).count
+const d = Color.of(a_name_that_is_long_enough_to_break_the_line).lighter(0.1).faded(50%).covered(color.surface_raised)
+const e = await client.get("https://example.com/a/long/address/that/breaks/the/line")?.json()?.items.first ?? fallback
+const f = numbers.0.filter(x => x.is_available_in_this_country).map(x => x.name_in_the_language_of_user)?.0.joined()
+---
+const a = xs.filter(x => x > 1).map(x => x * 2)
+const b =
+  xs.filter(x => x.is_available_in_this_country).map(x => x.name_in_the_language_of_the_user).joined(", ")
+const c = self.items.values.filter(x => x.is_available_in_this_country).map(x => x.name_in_the_language).count
+const d =
+  Color.of(a_name_that_is_long_enough_to_break_the_line).lighter(0.1).faded(50%).covered(color.surface_raised)
+const e =
+  await client.get("https://example.com/a/long/address/that/breaks/the/line")?.json()?.items.first ?? fallback
+const f =
+  numbers.0.filter(x => x.is_available_in_this_country).map(x => x.name_in_the_language_of_user)?.0.joined()
+
+=== operators
+const a = first_name_of_an_operand && second_name_of_an_operand || third_name_of_an_operand && fourth_name_of_it
+const b = first_name_of_an_operand - second_name_of_an_operand - third_name_of_an_operand - fourth_name_of_an_operand
+const c = (first_name_of_an_operand - second_name_of_an_operand - third_name_of_an_operand - fourth_name_of_operand)
+const d = f(first_name_of_an_operand - second_name_of_an_operand, third_name_of_an_operand + fourth_name_of_an_operand)
+const e = first_name_of_an_operand * second_name_of_an_operand + third_name_of_an_operand * fourth_name_of_an_operand
+const f = z * (0.3333333333333293 + w * (0.14285714272503466 + w * (0.09090887133436507 + w * 0.06661073137387531)))
+const g = a>>2 >= b & c|d^e<<1
+const h = a ?? b ?? c
+---
+const a =
+  first_name_of_an_operand && second_name_of_an_operand || third_name_of_an_operand && fourth_name_of_it
+const b =
+  first_name_of_an_operand - second_name_of_an_operand - third_name_of_an_operand - fourth_name_of_an_operand
+const c =
+  (first_name_of_an_operand - second_name_of_an_operand - third_name_of_an_operand - fourth_name_of_operand)
+const d = f(
+  first_name_of_an_operand - second_name_of_an_operand,
+  third_name_of_an_operand + fourth_name_of_an_operand,
+)
+const e =
+  first_name_of_an_operand * second_name_of_an_operand + third_name_of_an_operand * fourth_name_of_an_operand
+const f =
+  z * (0.3333333333333293 + w * (0.14285714272503466 + w * (0.09090887133436507 + w * 0.06661073137387531)))
+const g = a >> 2 >= b & c | d ^ e << 1
+const h = a ?? b ?? c
+
+=== other expressions
+const a = [ "a":1 , "b" : 2 ]
+const b: Map<string, int> = [ : ]
+const c: List<int> = [ ]
+const d = ( 1 )
+const e = (1,2)
+const f = 'a'
+const g = a is .b|.c(_)
+const h = await spawn f()
+const i = json.decode<List<Map<string,int>>>(text)
+const j = .center
+const k = true && none == x
+const l = forall a,b in c where d>1 { a==b }
+const m = exists a in c{a}
+---
+const a = ["a": 1, "b": 2]
+const b: Map<string, int> = [:]
+const c: List<int> = []
+const d = (1)
+const e = (1, 2)
+const f = 'a'
+const g = a is .b | .c(_)
+const h = await spawn f()
+const i = json.decode<List<Map<string, int>>>(text)
+const j = .center
+const k = true && none == x
+const l = forall a, b in c where d > 1 { a == b }
+const m = exists a in c { a }
+
+=== render
+test "a" {
+  let v = render Counter(start:1) with{a:b(),c} at(320px,200px)
+  let v = render CommandPalette(commands: [Command("Open", run: () => ran.add("open")), Command("Save", run: () => ran.add("save"))])
+}
+---
+test "a" {
+  let v = render Counter(start: 1) with { a: b(), c } at (320px, 200px)
+  let v = render CommandPalette(commands: [
+    Command("Open", run: () => ran.add("open")),
+    Command("Save", run: () => ran.add("save")),
+  ])
+}
+
+=== strings
+const a = "plain \" \n \u{1b}"
+const b = "a ${ b+1 } c $d.e ${f( x,y )}"
+const c = "${if a{"b"}else{"c"}}"
+const d = "a ${ a_function_with_a_long_name(first_argument, second_argument, third_argument) } b ${ another_function(x) } ccccc"
+---
+const a = "plain \" \n \u{1b}"
+const b = "a ${b + 1} c $d.e ${f(x, y)}"
+const c = "${if a { "b" } else { "c" }}"
+const d = "a ${a_function_with_a_long_name(first_argument, second_argument, third_argument)} b ${another_function(x)} ccccc"
+
+=== strings of several lines
+func f() {
+      let a = """
+        one
+          two ${ b+1 }
+
+        three
+        """
+      g("""
+    a
+    """, 1)
+}
+---
+func f() {
+  let a = """
+    one
+      two ${b + 1}
+
+    three
+    """
+  g(
+    """
+    a
+    """,
+    1,
+  )
+}
+
+=== templates and themes
+template Primary for Button { set background=color.accent; set pad = raw 3px
+  when hovered{set opacity=50%}
+  when a { set b = 1  set c = 2 }
+  use Large }
+template Tinted(tint:Color) for Box { set color=tint }
+theme Dark : Base { color { accent = #FFFFFF; text = #000000 }
+  space { sm: px = 8px }
+  use Primary(1) for Button
+  func shade(x: Color) -> Color = x }
+theme Empty { }
+---
+template Primary for Button {
+  set background = color.accent
+  set pad = raw 3px
+  when hovered { set opacity = 50% }
+  when a { set b = 1  set c = 2 }
+  use Large
+}
+template Tinted(tint: Color) for Box {
+  set color = tint
+}
+theme Dark: Base {
+  color { accent = #ffffff  text = #000000 }
+  space { sm: px = 8px }
+  use Primary(1) for Button
+  func shade(x: Color) -> Color = x
+}
+theme Empty {}
+
+=== apps, contexts and services
+app Notes { id="com.example.notes"
+  title = "Notes"
+  targets { web,macos , terminal }
+  route "/"=>NoteList()
+  route "/notes/:id"  =>  NoteEditor(id:route.id)
+  window Main(title:"Notes",width:960px){ Router() }
+  provide net = Http()
+}
+context user:User?=none
+service Player for media.audio { state playing=false; func play() needs{net} { playing=true }  mount { a() } }
+---
+app Notes {
+  id = "com.example.notes"
+  title = "Notes"
+  targets { web, macos, terminal }
+  route "/" => NoteList()
+  route "/notes/:id" => NoteEditor(id: route.id)
+  window Main(title: "Notes", width: 960px) { Router() }
+  provide net = Http()
+}
+context user: User? = none
+service Player for media.audio {
+  state playing = false
+  func play() needs { net } { playing = true }
+  mount { a() }
+}
+
+=== layouts, drawings and views of the platform
+layout Stack(gap:px=0px){ func arrange(children:Children,limits:Limits)->Size{ return limits.max } }
+draw Line(tint:Color) { func paint(canvas:Canvas,size:Size) { canvas.line(a,b) } }
+platform MapView { property center:Coordinate; event move(center:Coordinate); impl ios "MapKit.MKMapView"
+  impl web "maplibre-gl.Map" }
+---
+layout Stack(gap: px = 0px) {
+  func arrange(children: Children, limits: Limits) -> Size { return limits.max }
+}
+draw Line(tint: Color) {
+  func paint(canvas: Canvas, size: Size) { canvas.line(a, b) }
+}
+platform MapView {
+  property center: Coordinate
+  event move(center: Coordinate)
+  impl ios "MapKit.MKMapView"
+  impl web "maplibre-gl.Map"
+}
+
+=== gestures
+gesture Swipe(threshold:px=48px) {
+  event end(direction:Direction)
+  state origin:Point=.zero
+  when idle { on pointer_down(p) { origin=p.position; go pressed } }
+  when pressed {
+    on pointer_move(p) => if (p.position.x-origin.x).abs()>10px { claim(); go swiping }
+    on pointer_up=>go idle }
+}
+---
+gesture Swipe(threshold: px = 48px) {
+  event end(direction: Direction)
+  state origin: Point = .zero
+  when idle {
+    on pointer_down(p) {
+      origin = p.position
+      go pressed
+    }
+  }
+  when pressed {
+    on pointer_move(p) => if (p.position.x - origin.x).abs() > 10px {
+      claim()
+      go swiping
+    }
+    on pointer_up => go idle
+  }
+}
+
+=== kernels
+kernel fade(a:uint8,b:uint8,t:Weight)->uint8 {
+  reference=uint8.clamped((int(a)*(256-t)+int(b)*t+128)>>8)
+  impl simd { let from=a.to_int(); return from }
+  verify exhaustive; keep if self.speedup>=1.2x
+}
+---
+kernel fade(a: uint8, b: uint8, t: Weight) -> uint8 {
+  reference = uint8.clamped((int(a) * (256 - t) + int(b) * t + 128) >> 8)
+  impl simd {
+    let from = a.to_int()
+    return from
+  }
+  verify exhaustive
+  keep if self.speedup >= 1.2x
+}
+
+=== code of other languages
+extern c "sqlite3.h" link "sqlite3" { type Db="sqlite3*" close:sqlite3_close  func open(name:string,out db:Db)->int needs{files}="sqlite3_open" }
+extern js "marked" version "18" { pure func parse(markdown:string)->string }
+---
+extern c "sqlite3.h" link "sqlite3" {
+  type Db = "sqlite3*" close: sqlite3_close
+  func open(name: string, out db: Db) -> int needs { files } = "sqlite3_open"
+}
+extern js "marked" version "18" {
+  pure func parse(markdown: string) -> string
+}
+
+=== explore
+explore Card { vary width in [320px,640px]  across theme in [Light, Dark]
+  judge title&&balance }
+---
+explore Card {
+  vary width in [320px, 640px]
+  across theme in [Light, Dark]
+  judge title && balance
+}
+
+=== tests
+test "adding" { expect 1+1==2 }
+test "with services" with { net: FakeNet(), clock } { expect a }
+---
+test "adding" { expect 1 + 1 == 2 }
+test "with services" with { net: FakeNet(), clock } { expect a }
+
+=== annotations of types
+const a: ( ( int )->int? ) ? = none
+const b: List< (string , int) > ? = none
+const c: ui.Color = d
+---
+const a: ((int) -> int?)? = none
+const b: List<(string, int)>? = none
+const c: ui.Color = d

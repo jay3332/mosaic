@@ -2,7 +2,13 @@
 
 /// A day of the week.
 export enum Weekday {
-  case monday  case tuesday  case wednesday  case thursday  case friday  case saturday  case sunday
+  case monday
+  case tuesday
+  case wednesday
+  case thursday
+  case friday
+  case saturday
+  case sunday
 
   /// 0 for Monday to 6 for Sunday.
   computed number: int = match self {
@@ -37,22 +43,35 @@ export struct Date {
 
   /// English names of the months, January first.
   const month_names: List<string> = [
-    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December",
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October",
+    "November", "December",
   ]
 
   /// This day, or `none` when there is no such day.
   static func of(year: int, month: int, day: int) -> Date? =
-    if year >= -9999 && year <= 9999 && month >= 1 && month <= 12 && day >= 1 && day <= Date.days_in(year, month) { Date(year, month, day) } else { none }
+    if year >= -9999
+        && year <= 9999
+        && month >= 1
+        && month <= 12
+        && day >= 1
+        && day <= Date.days_in(year, month) {
+      Date(year, month, day)
+    } else {
+      none
+    }
 
   /// Reads `2026-03-31`.
   static func parse(text: string) -> Date? {
     let parts = text.split("-")
-    if parts.map(p => p.count) != [4, 2, 2] || !parts.all(p => p.chars().all(c => c.is_digit())) { return none }
+    if parts.map(p => p.count) != [4, 2, 2] || !parts.all(p => p.chars().all(c => c.is_digit())) {
+      return none
+    }
     return Date.of(int.parse(parts[0])?, int.parse(parts[1])?, int.parse(parts[2])?)
   }
 
   /// The day at a moment, where clocks are `offset` from UTC.
-  static func at(moment: Instant, offset: Duration = 0s) -> Date = Date.from_day_number(((moment.ms + offset / 1ms) / 86400000.0).floor())
+  static func at(moment: Instant, offset: Duration = 0s) -> Date =
+    Date.from_day_number(((moment.ms + offset / 1ms) / 86400000.0).floor())
 
   static func is_leap(year: int) -> bool = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 
@@ -73,7 +92,11 @@ export struct Date {
     let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100)
     let shifted_month = (5 * day_of_year + 2) / 153
     let month = if shifted_month < 10 { shifted_month + 3 } else { shifted_month - 9 }
-    return Date(year_of_era + era * 400 + if month <= 2 { 1 } else { 0 }, month, day_of_year - (153 * shifted_month + 2) / 5 + 1)
+    return Date(
+      year_of_era + era * 400 + if month <= 2 { 1 } else { 0 },
+      month,
+      day_of_year - (153 * shifted_month + 2) / 5 + 1,
+    )
   }
 
   /// Days since 1970-01-01.
@@ -128,12 +151,19 @@ export struct Time {
   computed text_12: string = "${if hour % 12 == 0 { 12 } else { hour % 12 }}:${minute.padded(2)} ${if hour < 12 { "AM" } else { "PM" }}"
 }
 
-extend Date: Comparable { func compare(other: Date) -> Order = day_number.compare(other.day_number) }
-extend Date: Describable { func describe() -> string = iso }
-extend Time: Comparable {
-  func compare(other: Time) -> Order = hour.compare(other.hour).then(minute.compare(other.minute)).then(second.compare(other.second))
+extend Date: Comparable {
+  func compare(other: Date) -> Order = day_number.compare(other.day_number)
 }
-extend Time: Describable { func describe() -> string = text }
+extend Date: Describable {
+  func describe() -> string = iso
+}
+extend Time: Comparable {
+  func compare(other: Time) -> Order =
+    hour.compare(other.hour).then(minute.compare(other.minute)).then(second.compare(other.second))
+}
+extend Time: Describable {
+  func describe() -> string = text
+}
 
 /// How long ago something was, in a few words: `just now`, `5 min ago`, `yesterday`, `12 Mar`.
 export func ago(moment: Instant, now: Instant, offset: Duration = 0s) -> string {
