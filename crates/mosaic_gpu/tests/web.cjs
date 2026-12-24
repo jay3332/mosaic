@@ -60,6 +60,11 @@ async function test({ pictures, first }) {
     if (length === 0) break;
     say(length);
   }
+  for (let i = 0; ; i++) {
+    const length = exports.program(i);
+    if (length === 0) break;
+    say(length);
+  }
   for (let i = 0n; i < 5n; i++) say(exports.random_pictures(1n + 40n * i, 40n));
   for (let i = 0; i < pictures; i += 100) say(exports.random_calls(BigInt(first + i), BigInt(Math.min(100, pictures - i))));
   frames();

@@ -2,117 +2,61 @@
 //! Rust.
 
 mod common;
+#[path = "common/programs.rs"]
+mod programs;
 #[path = "../../mosaic_shader/tests/common/mod.rs"]
 mod shader;
 
 use common::{Difference, compare};
 use mosaic_gpu::Gpu;
 use mosaic_paint::{
-    Affine, Backdrop, Blend, Color, Computed, IRect, Layer, Painter, PixelShader, Pixmap, Point,
-    RRect, Rect, Renderer, png,
+    Affine, Color, Computed, IRect, Painter, PixelShader, Pixmap, Point, Rect, Renderer, png,
 };
 use mosaic_shader::{Number, OnStop, Pixel, Stop};
+use programs::{BLUE, FUNCTIONS, Function, HEIGHT, WIDTH, background};
 
-const WIDTH: u32 = 320;
-const HEIGHT: u32 = 240;
-
-/// A function in both forms.
-struct Function {
-    key: u64,
-    pixel: Pixel,
-    values: Vec<f32>,
-    reference: Reference,
-}
-
-type Reference = fn(Point, Rect, &Backdrop) -> Color;
-
-impl Function {
-    fn paint(&self, p: &mut dyn Painter, rect: Rect) {
-        let [vertex, fragment] = &self.pixel.glsl;
-        p.computed(&Computed {
-            rect,
-            shader: Some(PixelShader {
-                key: self.key,
-                glsl: [vertex, fragment],
-                metal: &self.pixel.metal,
-            }),
-            values: &self.values,
-            reference: &|at, behind| (self.reference)(at, rect, behind),
-            is_effect: self.pixel.is_effect,
-        });
-    }
-}
-
-const BLUE: u8 = 40;
-
-fn places(at: Point, rect: Rect, _: &Backdrop) -> Color {
-    let part = |v: f32, size: f32| (v / size * 255.0).round() as u8;
-    Color::rgba(
-        part(at.x, rect.width()),
-        part(at.y, rect.height()),
-        BLUE,
-        200,
-    )
-}
-
-fn stops(at: Point, rect: Rect, _: &Backdrop) -> Color {
-    if at.x < rect.width() / 2.0 {
-        Color::hex(0x2080_c0ff)
-    } else {
-        Color::hex(0xff00_ffff)
-    }
-}
-
-fn mirror(at: Point, rect: Rect, behind: &Backdrop) -> Color {
-    if at.x < 10.0 {
-        return Color::CLEAR;
-    }
-    let color = behind.at(Point::new(at.x, rect.height() - at.y));
-    Color::rgba(color.g, color.b, color.r, color.a)
-}
-
-fn larger(at: Point, _: Rect, behind: &Backdrop) -> Color {
-    behind.at(Point::new(at.x / 3.0, at.y / 3.0))
-}
-
-/// `places`, `stops`, `mirror` and `larger`.
-fn functions() -> [Function; 4] {
+/// The functions of `FUNCTIONS`, and their shaders.
+fn functions() -> (Vec<Function>, Vec<Pixel>) {
     let program = shader::effect::with_layer(include_str!("programs.mos"));
-    let function = |key, name, values: &[Number], reference: Reference| {
+    let mut pixels = Vec::new();
+    let all = FUNCTIONS.iter().enumerate().map(|(i, (name, reference))| {
         let func = shader::find(&program, name);
         let pixel = Pixel::new(&program, func, OnStop::Magenta).expect("it is one");
-        let values = pixel.values(values).expect("they fit");
-        Function {
-            key,
-            pixel,
+        let values = [Number::Int(BLUE.into()), Number::Int(200)];
+        let values = pixel
+            .values(&values[..pixel.inputs.len()])
+            .expect("they fit");
+        let function = Function {
+            key: i as u64 + 1,
+            glsl: pixel.glsl.clone(),
+            metal: pixel.metal.clone(),
+            is_effect: pixel.is_effect,
             values,
-            reference,
-        }
-    };
-    let values = [Number::Int(BLUE.into()), Number::Int(200)];
-    [
-        function(1, "Places.pixel", &values, places),
-        function(2, "stops", &[], stops),
-        function(3, "mirror", &[], mirror),
-        function(4, "larger", &[], larger),
-    ]
+            reference: *reference,
+        };
+        pixels.push(pixel);
+        function
+    });
+    (all.collect(), pixels)
 }
 
-fn background(p: &mut dyn Painter) {
-    p.fill_rect(
-        Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32),
-        Color::WHITE,
+/// With `MOSAIC_BLESS`, the file is written.
+#[test]
+fn browsers_have_the_same_shaders() {
+    let text = programs::text(&functions().0);
+    if std::env::var_os("MOSAIC_BLESS").is_some() {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/programs.glsl");
+        std::fs::write(path, &text).unwrap();
+        return;
+    }
+    assert!(
+        text == include_str!("programs.glsl"),
+        "run it with MOSAIC_BLESS=1"
     );
-    for i in 0..20 {
-        let i = i as f32;
-        let color = Color::rgb(
-            (i * 12.0) as u8,
-            200 - (i * 9.0) as u8,
-            (i * 71.0 % 255.0) as u8,
-        );
-        p.fill_rect(Rect::new(i * 16.0, i * 5.0, 9.0, 150.0), color);
-        let dot = RRect::circle(Point::new(i * 17.0, 235.0 - i * 9.0), 8.0);
-        p.fill_rrect(&dot, &Color { a: 180, ..color }.into());
+    let (read, made) = (programs::functions(), functions().0);
+    for (read, made) in read.iter().zip(&made) {
+        assert_eq!((&read.glsl, &read.values), (&made.glsl, &made.values));
+        assert_eq!(read.is_effect, made.is_effect);
     }
 }
 
@@ -139,103 +83,19 @@ fn both(gpu: &Gpu, name: &str, draw: &dyn Fn(&mut dyn Painter)) -> Difference {
     d
 }
 
-type Scene<'a> = (&'a str, &'a dyn Fn(&mut dyn Painter));
-
 #[test]
 fn pictures_match() {
     let Some(gpu) = common::gpu() else {
         return;
     };
     println!("{:?}", gpu.info());
-    let all = functions();
-    let [places, stops, mirror, larger] = &all;
-    let large = Rect::new(30.0, 20.0, 200.0, 150.0);
-    let turned = Affine::rotate(17.0).around(Point::new(160.0, 120.0));
-    let round = RRect::uniform(Rect::new(60.0, 40.0, 180.0, 130.0), 45.0);
-    let half = |blend, opacity| Layer {
-        opacity,
-        blend,
-        ..Layer::new(Rect::new(0.0, 0.0, WIDTH as f32, HEIGHT as f32))
-    };
-    let scenes: &[Scene] = &[
-        ("plain", &|p| places.paint(p, large)),
-        ("magenta", &|p| stops.paint(p, large)),
-        ("scaled", &|p| {
-            p.transform(&Affine::scale(1.5, 1.25));
-            places.paint(p, Rect::new(10.3, 20.7, 140.0, 90.0));
-        }),
-        ("turned", &|p| {
-            p.transform(&turned);
-            places.paint(p, large);
-        }),
-        ("skewed", &|p| {
-            p.transform(&Affine {
-                c: 0.9,
-                ..Affine::IDENTITY
-            });
-            places.paint(p, Rect::new(-20.0, 30.0, 150.0, 140.0));
-        }),
-        ("clipped", &|p| {
-            p.clip_rrect(&round);
-            places.paint(p, large);
-        }),
-        ("cut", &|p| {
-            places.paint(p, Rect::new(-50.0, -70.0, 900.0, 200.0))
-        }),
-        ("faded", &|p| {
-            p.push_layer(&half(Blend::Normal, 0.4));
-            places.paint(p, large);
-            stops.paint(p, Rect::new(100.0, 60.0, 200.0, 150.0));
-            p.pop_layer();
-        }),
-        ("multiplied", &|p| {
-            p.push_layer(&half(Blend::Multiply, 1.0));
-            places.paint(p, large);
-            p.pop_layer();
-        }),
-        ("mirror", &|p| mirror.paint(p, large)),
-        ("mirror_turned", &|p| {
-            p.transform(&turned);
-            mirror.paint(p, large);
-        }),
-        ("mirror_clipped", &|p| {
-            p.clip_rrect(&round);
-            mirror.paint(p, large);
-        }),
-        ("mirror_cut", &|p| {
-            p.transform(&Affine::scale(1.3, 1.3));
-            mirror.paint(p, Rect::new(-50.0, 40.0, 150.0, 400.0));
-        }),
-        ("larger", &|p| larger.paint(p, large)),
-        // Each sees the one before, also through a blur, and where nothing was painted.
-        ("chain", &|p| {
-            places.paint(p, Rect::new(40.0, 30.0, 100.0, 100.0));
-            mirror.paint(p, large);
-            larger.paint(p, Rect::new(100.0, 50.0, 150.0, 150.0));
-            p.backdrop_blur(
-                &RRect::uniform(Rect::new(20.0, 90.0, 250.0, 60.0), 9.0),
-                5.0,
-            );
-            mirror.paint(p, Rect::new(150.0, 5.0, 100.0, 200.0));
-        }),
-        ("in_a_layer", &|p| {
-            p.push_layer(&half(Blend::Normal, 0.7));
-            places.paint(p, Rect::new(60.0, 50.0, 100.0, 100.0));
-            mirror.paint(p, large);
-            p.pop_layer();
-        }),
-    ];
+    let functions = functions().0;
+    let scenes = programs::scenes(&functions);
     let mut problems = Vec::new();
     // Twice, because the second frame finds everything there.
     for round in 0..2 {
-        for (name, draw) in scenes {
-            let d = both(&gpu, name, &|p| {
-                background(p);
-                p.save();
-                draw(p);
-                p.restore();
-                p.fill_rect(Rect::new(110.0, 100.0, 40.0, 8.0), Color::BLACK);
-            });
+        for (name, draw) in &scenes {
+            let d = both(&gpu, name, draw);
             if d.mean > 0.4 || d.flat > 3 {
                 problems.push(format!("{name} ({round}): {d:?}"));
             }
@@ -249,7 +109,10 @@ fn it_is_known_where_functions_stop() {
     let Some(gpu) = common::gpu() else {
         return;
     };
-    let [places, stops, mirror, _] = &functions();
+    let (functions, pixels) = functions();
+    let [places, stops, mirror, _] = &functions[..] else {
+        panic!("others");
+    };
     let paint = |p: &mut dyn Painter| {
         background(p);
         // One stops in a few pixels only.
@@ -266,7 +129,7 @@ fn it_is_known_where_functions_stop() {
     let mut reasons = Vec::new();
     for (key, number) in &found {
         assert_eq!(*key, stops.key);
-        let stop = stops.pixel.stop(*number).expect("it is one");
+        let stop = pixels[1].stop(*number).expect("it is one");
         reasons.push((stop.reason, stop.message.map(|m| m.as_str().to_owned())));
     }
     reasons.sort_by_key(|(reason, _)| *reason as u32);
@@ -289,7 +152,7 @@ fn without_a_shader_the_picture_is_the_same() {
     let Some(gpu) = common::gpu() else {
         return;
     };
-    let functions = functions();
+    let functions = functions().0;
     let places = &functions[0];
     for shader in [
         None,
@@ -335,7 +198,8 @@ fn parts_equal_the_whole() {
     let Some(gpu) = common::gpu() else {
         return;
     };
-    let [places, _, mirror, _] = &functions();
+    let functions = functions().0;
+    let (places, mirror) = (&functions[0], &functions[2]);
     let draw = |p: &mut dyn Painter| {
         background(p);
         places.paint(p, Rect::new(20.0, 20.0, 120.0, 90.0));
