@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
 use super::comment::Comment;
 use super::cross::{
-    At, Crossing, DEPRECATED, Data, ELSEWHERE, Facts, Holds, MIXED, NAME, Thing, UNMADE, USELESS,
-    Way, Why, access, body, is_js_word, put, quoted,
+    At, Crossed, Crossing, DEPRECATED, Data, ELSEWHERE, Facts, Holds, MIXED, NAME, Thing, UNMADE,
+    USELESS, Way, Why, access, body, field_name, is_js_word, put, quoted,
 };
 use super::tree::{DeclKind, Sig, Ty};
 use super::types::{Env, Form, Head, Object, Prop, Seen, T, Types, What};
@@ -34,7 +34,7 @@ const ROUNDS: usize = 16;
 /// How many functions of an object become parameters of their own.
 const LIFTED: usize = 8;
 
-/// How many events of a class get a function each.
+/// How many functions the first argument of a function can make of it, such as one for each event.
 const EVENTS: usize = 60;
 
 /// From how many declarations on somebody should be told how to get less.
@@ -57,16 +57,19 @@ pub(super) fn library(
     about: &About<'_>,
 ) -> (Library, Vec<Problem>) {
     let mut facts = Facts::default();
-    for round in 1.. {
-        let mut decide = Decide::new(types, &facts, about);
+    // What is asked for decides what is written, but not how, so everything is looked at first.
+    for _ in 0..ROUNDS {
+        let mut decide = Decide::new(types, &facts, about, false);
         decide.package(scope);
         let next = decide.found_out();
-        if next == facts || round == ROUNDS {
-            return decide.library();
+        if next == facts {
+            break;
         }
         facts = next;
     }
-    unreachable!("the last round returns")
+    let mut decide = Decide::new(types, &facts, about, true);
+    decide.package(scope);
+    decide.library()
 }
 
 /// How something is written in JavaScript.
@@ -79,7 +82,7 @@ enum Kind {
 }
 
 /// A function that the block will have.
-struct Made {
+struct Made<'a> {
     /// The name that it gets if it is free.
     wish: String,
     /// The name of an export that it is, without any expression.
@@ -95,6 +98,8 @@ struct Made {
     class: Option<String>,
     /// The parameter that a method is called on.
     has_me: bool,
+    /// The class that declares it.
+    owner: Option<Symbol<'a>>,
 }
 
 /// One way to call something.
@@ -119,9 +124,20 @@ struct Candidate {
     docs: String,
 }
 
+/// An object whose functions are parameters of their own.
+#[derive(Default)]
+struct Lift {
+    needed: Vec<Param>,
+    optional: Vec<Param>,
+    /// The object, made of all of them.
+    code: String,
+    /// Whether there is nothing else in it.
+    is_all: bool,
+}
+
 /// Something to call.
 #[derive(Clone)]
-struct Target<'n> {
+struct Target<'a> {
     wish: String,
     foreign: String,
     kind: Kind,
@@ -130,9 +146,22 @@ struct Target<'n> {
     export: Option<String>,
     /// The object that it is called on: its name and its type.
     me: Option<(String, Type)>,
-    class: Option<&'n str>,
+    class: Option<String>,
     /// An argument that is always the same, such as the name of an event.
     first: Option<String>,
+    /// The class that declares it, which can be a base of the one it is for.
+    owner: Option<Symbol<'a>>,
+}
+
+/// A namespace, or all of a module: `export * as name`.
+struct Space {
+    /// Its name, or nothing if it is all that the package is.
+    name: String,
+    callee: String,
+    scope: Scope,
+    depth: usize,
+    /// Whether it belongs to a function. Then what it has is often an export too.
+    is_function: bool,
 }
 
 /// A value of the package, and how to get it.
@@ -155,11 +184,17 @@ struct Decide<'a, 'w, 'o> {
     types: &'o Types<'a, 'w>,
     facts: &'o Facts<'a>,
     about: &'o About<'o>,
-    made: Vec<Made>,
+    /// Whether only what is asked for is wanted.
+    is_last: bool,
+    made: Vec<Made<'a>>,
     consts: Vec<(String, Type, String)>,
     left_out: Vec<LeftOut>,
     /// What was there already under another name.
     done: HashSet<Entity<'a>>,
+    /// The names of the exports.
+    direct: HashSet<String>,
+    /// Namespaces, which come after everything that is an export itself.
+    spaces: VecDeque<Space>,
     queue: VecDeque<Symbol<'a>>,
     queued: HashSet<Symbol<'a>>,
     /// The names that others know classes by.
@@ -177,16 +212,24 @@ static EMPTY: Sig<'static> = Sig {
 };
 
 impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
-    fn new(types: &'o Types<'a, 'w>, facts: &'o Facts<'a>, about: &'o About<'o>) -> Self {
+    fn new(
+        types: &'o Types<'a, 'w>,
+        facts: &'o Facts<'a>,
+        about: &'o About<'o>,
+        is_last: bool,
+    ) -> Self {
         Self {
             cross: Crossing::new(types, facts, about.options.wanted.docs),
             types,
             facts,
             about,
+            is_last,
             made: Vec::new(),
             consts: Vec::new(),
             left_out: Vec::new(),
             done: HashSet::new(),
+            direct: HashSet::new(),
+            spaces: VecDeque::new(),
             queue: VecDeque::new(),
             queued: HashSet::new(),
             called: HashMap::new(),
@@ -211,6 +254,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
 
     /// Whether something is wanted, by its own name or by that of its class.
     fn wants(&mut self, name: &str, class: Option<&str>) -> bool {
+        if !self.is_last {
+            return true;
+        }
         self.all.push(name.to_owned());
         let wanted = &self.about.options.wanted;
         let is_in = |all: &[crate::options::Pattern], name: &str| {
@@ -239,7 +285,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             "module"
         };
         for it in &exports {
+            if !it.is_type {
+                self.direct.insert(it.name.clone().into_owned());
+            }
             if let Entity::Symbol(symbol) = it.entity {
+                if !it.is_type {
+                    self.cross.exported.insert(symbol.name, symbol);
+                }
                 let name = if matches!(&*it.name, "default" | "=") {
                     self.default_name(symbol)
                 } else {
@@ -289,6 +341,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     self.export(found, it.entity);
                 }
             }
+        }
+        while let Some(space) = self.spaces.pop_front() {
+            self.inner(&space);
         }
         while let Some(symbol) = self.queue.pop_front() {
             self.types.refuel();
@@ -340,7 +395,16 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
         let symbol = match entity {
             Entity::Symbol(symbol) => symbol,
-            Entity::Module(scope) => return self.inner(name, callee, scope, depth),
+            Entity::Module(scope) => {
+                self.spaces.push_back(Space {
+                    name: name.to_owned(),
+                    callee: callee.to_owned(),
+                    scope,
+                    depth,
+                    is_function: false,
+                });
+                return;
+            }
             Entity::Elsewhere(_) => return self.leave_out(name, ELSEWHERE),
         };
         if !self.types.is_value(symbol) {
@@ -370,25 +434,53 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             .any(|decl| matches!(decl.kind, DeclKind::Enum(..)))
         {
             // Its values are numbers or texts, which the program writes itself.
-        } else {
+        } else if decls
+            .iter()
+            .any(|decl| matches!(decl.kind, DeclKind::Func(_) | DeclKind::Value(_)))
+        {
             let seen = self.types.value(entity, &[], &Env::new(symbol.scope));
             self.value(it, &seen, docs);
         }
         if let Some(inner) = self.types.world.space(symbol) {
-            self.inner(if is_main { "" } else { name }, callee, inner, depth);
+            self.spaces.push_back(Space {
+                name: if is_main {
+                    String::new()
+                } else {
+                    name.to_owned()
+                },
+                callee: callee.to_owned(),
+                scope: inner,
+                depth,
+                is_function: decls
+                    .iter()
+                    .any(|decl| matches!(decl.kind, DeclKind::Func(_))),
+            });
         }
     }
 
     /// What is in a namespace, or in all of a module: `export * as name`.
-    fn inner(&mut self, name: &str, callee: &str, scope: Scope, depth: usize) {
-        for it in self.types.world.exports(scope) {
-            if it.is_type || matches!(&*it.name, "=" | "default") {
+    fn inner(&mut self, space: &Space) {
+        let Space {
+            name,
+            callee,
+            scope,
+            depth,
+            is_function,
+        } = space;
+        for it in self.types.world.exports(*scope) {
+            // `marked.parse` is `parse`, if there is one.
+            let is_known = *is_function && !name.is_empty() && self.direct.contains(&*it.name);
+            if it.is_type || matches!(&*it.name, "=" | "default") || is_known {
                 continue;
             }
             if let Entity::Symbol(symbol) = it.entity {
-                self.called
-                    .entry(symbol)
-                    .or_insert_with(|| it.name.clone().into_owned());
+                self.called.entry(symbol).or_insert_with(|| {
+                    // `Control.Zoom` is called `ControlZoom`, but `core.Point` only `Point`.
+                    let is_in_class =
+                        name.starts_with(|c: char| c.is_uppercase()) && !name.contains('.');
+                    let start = if is_in_class { name.as_str() } else { "" };
+                    format!("{start}{}", it.name)
+                });
             }
             let full = if name.is_empty() {
                 it.name.clone().into_owned()
@@ -402,6 +494,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 depth: depth + 1,
                 is_main: false,
             };
+            self.types.refuel();
             self.export(found, it.entity);
         }
     }
@@ -416,12 +509,26 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             is_main,
         } = it;
         let object = match seen.head {
-            Head::Object(_) | Head::Named(..) => self.types.object(seen),
+            Head::Object(_) | Head::Named(..) => {
+                let object = self.types.object(seen);
+                // `const parse = marked`, which has its own name already.
+                if let Some(symbol) = object.as_ref().and_then(|it| it.symbol)
+                    && depth > 0
+                    && !self.done.insert(Entity::Symbol(symbol))
+                {
+                    return;
+                }
+                object
+            }
             Head::Value(symbol) => return self.class(symbol, callee),
             _ => None,
         };
         let target = |kind: Kind| Target {
-            wish: names_of(name),
+            wish: if export.is_some() || is_main {
+                names_of(name)
+            } else {
+                inner_name(name)
+            },
             foreign: name.to_owned(),
             kind,
             callee: callee.to_owned(),
@@ -429,6 +536,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             me: None,
             class: None,
             first: None,
+            owner: None,
         };
         if let Some(object) = &object {
             if !object.news.is_empty() {
@@ -444,12 +552,26 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             } else if !object.calls.is_empty() {
                 self.function(&target(Kind::Call), &with_docs(&object.calls, docs));
             }
+            // What stands in a namespace with the name of the function comes from there.
+            if object
+                .symbol
+                .is_some_and(|symbol| self.types.world.space(symbol).is_some())
+            {
+                return;
+            }
             let is_called = !object.news.is_empty() || !object.calls.is_empty();
             let is_taken = match seen.head {
-                Head::Named(symbol, _) => self.facts.given.contains(&symbol),
+                // `const bounds: Bounds`, which has its functions already.
+                Head::Named(symbol, _) => {
+                    self.facts.given.contains(&symbol)
+                        || self.cross.exported.values().any(|it| *it == symbol)
+                }
                 _ => false,
             };
-            let has_methods = object.props.iter().any(|prop| self.cross.is_function(prop));
+            let has_methods = object
+                .props
+                .iter()
+                .any(|prop| !prop.is_optional && self.cross.is_function(prop));
             if is_called || has_methods && !is_taken {
                 self.called_on(if is_main { "" } else { name }, callee, object, depth);
                 return;
@@ -507,7 +629,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     | "arguments"
                     | "caller"
             );
-            if prop.name.starts_with('_') || comment.is_hidden() || is_everywhere {
+            // What the types of all classes of a kind have in common is for the package itself.
+            let is_common =
+                !object.news.is_empty() && prop.owner.is_some_and(|owner| !self.has_new(owner));
+            if prop.name.starts_with('_')
+                || comment.is_hidden()
+                || is_everywhere
+                || is_common
+                || self.is_listener(prop)
+            {
                 continue;
             }
             let full = if name.is_empty() {
@@ -517,7 +647,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             };
             let callee = format!("{callee}{}", access(&prop.name));
             let target = Target {
-                wish: names_of(&full),
+                wish: inner_name(&full),
                 foreign: full.clone(),
                 kind: Kind::Call,
                 callee: callee.clone(),
@@ -525,6 +655,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 me: None,
                 class: None,
                 first: None,
+                owner: None,
             };
             match &prop.what {
                 What::Method(forms) => self.function(&target, forms),
@@ -548,6 +679,27 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 }
             }
         }
+    }
+
+    /// Whether a type says how to make something.
+    fn has_new(&self, symbol: Symbol<'a>) -> bool {
+        let is_new = |member: &super::tree::Member<'a>| {
+            matches!(member.kind, super::tree::MemberKind::New(_))
+        };
+        let decls = self.types.world.decls(symbol);
+        let mut all = decls
+            .iter()
+            .filter_map(|decl| super::types::object_of(decl));
+        all.any(|it| it.members.iter().any(is_new))
+    }
+
+    /// `onClick: () => void`, which is there to be set, not to be called.
+    fn is_listener(&self, prop: &Prop<'a>) -> bool {
+        let is_on = prop
+            .name
+            .strip_prefix("on")
+            .is_some_and(|rest| rest.starts_with(|c: char| c.is_uppercase()));
+        is_on && matches!(prop.what, What::Value(_)) && self.cross.is_function(prop)
     }
 
     /// The name of a class for others.
@@ -595,8 +747,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 callee: callee.to_owned(),
                 export: None,
                 me: None,
-                class: Some(&name),
+                class: Some(name.clone()),
                 first: None,
+                owner: None,
             };
             _ = docs;
             self.function(&target, &news);
@@ -662,8 +815,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 callee: label.clone(),
                 export: None,
                 me: Some(me.clone()),
-                class: Some(&name),
+                class: Some(name.clone()),
                 first: None,
+                owner: None,
             };
             self.function(&target, &object.calls);
         }
@@ -701,12 +855,15 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             callee: format!("{owner}{}", access(&prop.name)),
             export: None,
             me: me.cloned(),
-            class: Some(class),
+            class: Some(class.to_owned()),
             first: None,
+            owner: prop.owner.map(|owner| self.cross.known_class(owner)),
         };
         let forms = match &prop.what {
             What::Method(forms) => Some(forms.clone()),
-            What::Value(ty) if self.cross.is_function(prop) && !prop.is_optional => {
+            What::Value(ty)
+                if self.cross.is_function(prop) && !prop.is_optional && !self.is_listener(prop) =>
+            {
                 let seen = self.types.see(ty);
                 self.types
                     .object(&seen)
@@ -715,12 +872,12 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             What::Value(_) => None,
         };
         if let Some(forms) = forms {
-            if !self.events(&target, &prop.name, &forms, prefix) {
+            if !self.events(&target, &prop.name, &forms, object) {
                 self.function(&target, &forms);
             }
             return;
         }
-        if !self.wants(&full, Some(class)) {
+        if prop.name.starts_with('$') || !self.wants(&full, Some(class)) {
             return;
         }
         if comment.is_deprecated() {
@@ -728,6 +885,13 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
         let docs = comment.text(self.docs_mode());
         let seen = self.types.prop_type(prop);
+        // `isMesh: true` says what the handle says already.
+        if matches!(
+            seen.head,
+            Head::IsText(_) | Head::IsBool(_) | Head::IsNumber(_) | Head::Never
+        ) {
+            return;
+        }
         let hint = format!("{}{}", upper_camel(class), upper_camel(&prop.name));
         let is_simple = self
             .types
@@ -761,7 +925,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             Err(it) => why = Some(it),
         }
         let setter = format!("set{}", upper_camel(&prop.name));
-        if !prop.is_readonly
+        if me.is_some()
+            && self.is_changeable(prop)
             && object.prop(&setter).is_none()
             && !matches!(self.types.see(&T::from(seen.clone())).head, Head::Any)
         {
@@ -805,41 +970,65 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
     }
 
+    /// Whether a program should be able to change a property. Interfaces mostly don't say `readonly` where they mean it.
+    fn is_changeable(&self, prop: &Prop<'a>) -> bool {
+        let is_class = |symbol: Symbol<'a>| {
+            self.types
+                .world
+                .decls(symbol)
+                .iter()
+                .any(|decl| matches!(decl.kind, DeclKind::Class(_)))
+        };
+        !prop.is_readonly && prop.owner.is_some_and(is_class)
+    }
+
     fn is_any(&self, ty: &Type) -> bool {
         matches!(ty, Type::Named(name) if matches!(Crossing::number(name).map(|n| &self.cross.things[n]), Some(Thing::Handle(Holds::Own("any")))))
     }
 
-    /// `on("click", listener)`: a function for each event, because each gives something else. `false` if it isn't that.
+    /// `on("click", listener)`: a function for each event, because each gives something else. Also other functions whose
+    /// first argument decides what they are. `false` if it isn't that.
     fn events(
         &mut self,
-        target: &Target<'_>,
+        target: &Target<'a>,
         name: &str,
         forms: &[Form<'a>],
-        prefix: &str,
+        object: &Object<'a>,
     ) -> bool {
-        let verb = match name {
-            "on" | "addListener" | "addEventListener" => "on",
-            "once" => "once",
-            "off" | "un" | "removeListener" | "removeEventListener" => {
-                if self.wants(&target.foreign, target.class) {
-                    self.leave_out(&target.foreign, LISTENER);
-                }
-                return true;
+        let is_on = matches!(name, "on" | "addListener" | "addEventListener");
+        let is_off = matches!(
+            name,
+            "off" | "un" | "removeListener" | "removeEventListener"
+        );
+        if is_off {
+            if self.wants(&target.foreign, target.class.as_deref()) {
+                self.leave_out(&target.foreign, LISTENER);
             }
-            _ => return false,
-        };
+            return true;
+        }
+        // The same thing under an older name.
+        let is_alias =
+            name != "on" && name.starts_with("add") && is_on && object.prop("on").is_some();
+        if is_alias {
+            return true;
+        }
+        // Typed events have `on`. `once` is for all of them together.
+        let is_once = matches!(
+            name,
+            "once" | "prependListener" | "prependOnceListener" | "emit" | "fire"
+        );
         let mut found: Vec<(Cow<'a, str>, Form<'a>)> = Vec::new();
+        let mut others = Vec::new();
         for form in forms {
-            let [event, listener, ..] = form.sig.params.as_slice() else {
+            let Some(first) = form.sig.params.first().and_then(|param| param.ty.as_ref()) else {
+                others.push(form.clone());
                 continue;
             };
-            let (Some(event), Some(listener)) = (&event.ty, &listener.ty) else {
-                continue;
-            };
-            let seen = self.types.see(&form.ty(event));
-            let names = match &seen.head {
-                Head::IsText(text) => vec![(text.clone(), None)],
-                Head::Generic(generic, env) => {
+            let seen = self.types.see(&form.ty(first));
+            let (texts, generic) = match &seen.head {
+                Head::IsText(text) => (vec![text.clone()], None),
+                Head::Union(_) if is_on => (self.types.texts(&seen).unwrap_or_default(), None),
+                Head::Generic(generic, env) if is_on => {
                     let limit = self
                         .types
                         .default_of(generic, env)
@@ -848,44 +1037,55 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                         .map(|limit| self.types.parts(&limit))
                         .unwrap_or_default();
                     let texts = texts.into_iter().filter_map(|part| match part.head {
-                        Head::IsText(text) => Some((text, Some(generic.name))),
+                        Head::IsText(text) => Some(text),
                         _ => None,
                     });
-                    texts.collect()
+                    (texts.collect(), Some(generic.name))
                 }
-                _ => Vec::new(),
+                _ => (Vec::new(), None),
             };
-            for (event, generic) in names {
+            if texts.is_empty() {
+                others.push(form.clone());
+            }
+            for text in texts {
                 let form = match generic {
-                    Some(generic) => form.with(generic, Head::IsText(event.clone()).into()),
+                    Some(generic) => form.with(generic, Head::IsText(text.clone()).into()),
                     None => form.clone(),
                 };
-                let seen = self.types.see(&form.ty(listener));
-                if self.types.is_function(&seen) && !found.iter().any(|(known, _)| *known == event)
-                {
-                    found.push((event, form));
+                if !found.iter().any(|(known, _)| *known == text) {
+                    found.push((text, form));
                 }
             }
         }
-        if found.len() < 2 || found.len() > EVENTS {
+        if is_once && !others.is_empty() {
+            self.function(target, &others);
+            return true;
+        }
+        let takes_function = |form: &Form<'a>| {
+            let ty = form.sig.params.get(1).and_then(|param| param.ty.as_ref());
+            ty.is_some_and(|ty| self.types.is_function(&self.types.see(&form.ty(ty))))
+        };
+        let is_other = !is_on && found.iter().any(|(_, form)| takes_function(form));
+        if found.len() < 2 || found.len() > EVENTS || is_once || is_other {
             return false;
         }
-        for (event, form) in found {
-            let event_name = names_of(&event);
+        for (text, form) in found {
             let target = Target {
-                wish: format!("{prefix}_{verb}_{}", snake(&event_name)),
-                foreign: target.foreign.clone(),
-                first: Some(quoted(&event)),
+                wish: format!("{}_{}", target.wish, snake(&names_of(&text))),
+                first: Some(quoted(&text)),
                 ..target.clone()
             };
             self.function(&target, &[form]);
+        }
+        if !others.is_empty() {
+            self.function(target, &others);
         }
         true
     }
 
     /// The forms of one function, of which mostly one is taken.
-    fn function(&mut self, target: &Target<'_>, forms: &[Form<'a>]) {
-        if !self.wants(&target.foreign, target.class) {
+    fn function(&mut self, target: &Target<'a>, forms: &[Form<'a>]) {
+        if !self.wants(&target.foreign, target.class.as_deref()) {
             return;
         }
         let comments: Vec<Comment> = forms.iter().map(|form| Comment::new(form.docs)).collect();
@@ -944,7 +1144,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
     /// Takes the form that a person would take.
     fn best(
         &mut self,
-        target: &Target<'_>,
+        target: &Target<'a>,
         forms: &[Form<'a>],
         comments: &[Comment],
         usable: &[usize],
@@ -981,7 +1181,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
 
     fn candidate(
         &mut self,
-        target: &Target<'_>,
+        target: &Target<'a>,
         form: &Form<'a>,
         comment: &Comment,
         shown: &str,
@@ -996,12 +1196,8 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             labels.name(me);
         }
         let hint = hint_of(target);
-        // Everything after the last one that has to be given can be left out.
-        let params: Vec<super::types::TuplePart<'a>> = self.params(form);
-        let needed = params.iter().rposition(|param| {
-            !param.is_optional && !param.is_rest && !self.can_be_none(&param.ty)
-        });
-        let mut lifts: Vec<(usize, Param, String, String)> = Vec::new();
+        let params = self.params(form);
+        let mut optional = Vec::new();
         for (i, param) in params.iter().enumerate() {
             if let (0, Some(first)) = (i, &target.first) {
                 out.args.push(first.clone());
@@ -1033,13 +1229,24 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             let is_optional = param.is_optional
                 || param.is_rest
                 || matches!(&crossed, Ok(it) if matches!(it.ty, Type::Optional(_)));
-            let crossed = match crossed {
-                Ok(it) if param.is_rest && self.is_any_list(&it.ty) => {
-                    // `...args: any[]` says nothing.
-                    drop(it);
-                    Err(crate::js::cross::ANY)
-                }
-                other => other,
+            // `...args: any[]` says nothing.
+            let is_nothing = match &seen.head {
+                Head::List(of) => matches!(self.types.see(of).head, Head::Any | Head::Unknown),
+                _ => false,
+            };
+            let is_context = i > 0
+                && is_optional
+                && matches!(seen.head, Head::Any | Head::Unknown | Head::AnyObject)
+                && matches!(
+                    param.name,
+                    "context" | "ctx" | "thisArg" | "thisArgs" | "scope" | "self" | "that"
+                );
+            let crossed = if is_context {
+                Err(UNMADE)
+            } else if param.is_rest && is_nothing {
+                Err(crate::js::cross::ANY)
+            } else {
+                crossed
             };
             let crossed = match crossed {
                 Ok(it) => it,
@@ -1077,138 +1284,77 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             if let Some(says) = &crossed.says {
                 out.says.push(says.replace('$', &code));
             }
-            let mut arg = crossed
-                .how
-                .as_ref()
-                .map_or_else(|| code.clone(), |how| put(how, &code));
-            let mut ty = crossed.ty.clone();
-            // The functions of an object become parameters.
-            if let Some(index) = self.struct_of(&ty) {
-                let Thing::Struct(data) = &self.cross.things[index] else {
-                    continue;
-                };
-                let count = data.functions.len();
-                let functions = data.functions.clone();
-                let is_empty = data.fields.is_empty();
-                if count > 0 && (count <= LIFTED || functions.iter().any(|it| !it.is_optional)) {
-                    out.lifted.push(index);
-                    let mut parts = String::new();
-                    for lifted in functions
-                        .iter()
-                        .filter(|it| count <= LIFTED || !it.is_optional)
-                    {
-                        let name = labels.name(&lifted.name);
-                        let name = if is_js_word(&name) {
-                            labels.name(&format!("{name}_"))
-                        } else {
-                            name
-                        };
-                        let value = lifted
-                            .crossed
-                            .how
-                            .as_ref()
-                            .map_or_else(|| name.clone(), |how| put(how, &name));
-                        let field = super::cross::field_name(&lifted.name);
-                        parts += ", ";
-                        parts += &if lifted.is_optional {
-                            format!("...({name} && {{ {field}: {value} }})")
-                        } else if field == value {
-                            field
-                        } else {
-                            format!("{field}: {value}")
-                        };
-                        let param = Param {
-                            ty: if lifted.is_optional {
-                                lifted.crossed.ty.clone().optional()
-                            } else {
-                                lifted.crossed.ty.clone()
-                            },
-                            pass: if lifted.is_optional {
-                                Pass::Optional
-                            } else {
-                                Pass::In
-                            },
-                            name,
-                        };
-                        lifts.push((
-                            if lifted.is_optional {
-                                usize::MAX
-                            } else {
-                                out.params.len() + 1
-                            },
-                            param,
-                            String::new(),
-                            String::new(),
-                        ));
-                    }
-                    let before = if is_empty {
-                        String::new()
-                    } else {
-                        format!("...{code}")
-                    };
-                    let inside = match arg.strip_prefix("{ ").and_then(|it| it.strip_suffix(" }")) {
-                        Some(inside) => inside.to_owned(),
-                        None => before,
-                    };
-                    arg = format!(
-                        "{{ {} }}",
-                        format!("{inside}{parts}").trim_start_matches(", ")
-                    );
-                    out.is_plain = false;
-                    if is_empty {
-                        out.args.push(arg);
-                        continue;
-                    }
-                }
-            }
-            let can_skip = needed.is_none_or(|needed| i > needed);
-            let pass = if is_optional && can_skip {
-                Pass::Optional
+            let is_there = matches!(crossed.ty, Type::Optional(_)) || !is_optional;
+            let crossed = if param.is_rest {
+                crossed
+            } else if self.is_all_optional(&crossed) {
+                crossed.always()
+            } else if is_there {
+                crossed
             } else {
-                Pass::In
+                crossed.optional()
             };
-            if param.is_rest {
-                arg = format!("...{arg}");
-                out.is_plain = false;
-            } else if is_optional {
-                ty = ty.optional();
-            }
-            if arg != code {
-                out.is_plain = false;
-                if param.is_optional && arg.contains("$ ") {
-                    arg = code.clone();
+            let (ty, arg) = match self.struct_of(&crossed.ty).filter(|_| !param.is_rest) {
+                // The functions of an object become parameters.
+                Some(index) => {
+                    let how = crossed.how.as_deref().unwrap_or("$");
+                    match self.lift(index, how, &code, &mut labels) {
+                        Some(lift) => {
+                            out.lifted.push(index);
+                            optional.extend(lift.optional);
+                            let at = out.params.len();
+                            out.params.extend(lift.needed);
+                            if lift.is_all {
+                                out.args.push(lift.code);
+                                out.is_plain = false;
+                                continue;
+                            }
+                            // The object itself comes first.
+                            out.params.insert(
+                                at,
+                                Param {
+                                    name: code,
+                                    ty: crossed.ty,
+                                    pass: Pass::In,
+                                },
+                            );
+                            out.args.push(lift.code);
+                            out.is_plain = false;
+                            continue;
+                        }
+                        None => (crossed.ty, put(how, &code)),
+                    }
                 }
-            }
-            if param.is_optional
-                && let Some(how) = &crossed.how
-                && !matches!(crossed.ty, Type::Optional(_))
-                && !arg.starts_with('{')
-            {
-                arg = put(&format!("$ && {how}"), &code);
-            }
-            out.args.push(arg);
+                None => {
+                    let arg = crossed
+                        .how
+                        .as_ref()
+                        .map_or_else(|| code.clone(), |how| put(how, &code));
+                    (crossed.ty, arg)
+                }
+            };
+            out.is_plain &= arg == code && !param.is_rest;
+            out.args.push(if param.is_rest {
+                format!("...{arg}")
+            } else {
+                arg
+            });
             out.params.push(Param {
                 name: code,
                 ty,
-                pass: if param.is_rest { Pass::In } else { pass },
+                pass: Pass::In,
             });
         }
         while out.args.last().is_some_and(|arg| arg == "undefined") {
             out.args.pop();
         }
-        // What has to be given stands before what can be left out.
-        for (at, param, ..) in lifts {
-            let end = out
-                .params
-                .iter()
-                .position(|it| it.pass == Pass::Optional)
-                .unwrap_or(out.params.len());
-            let at = if param.pass == Pass::Optional {
-                out.params.len()
-            } else {
-                at.min(end)
-            };
-            out.params.insert(at, param);
+        out.params.extend(optional);
+        // What can be `none` can be left out if everything behind it can.
+        for param in out.params.iter_mut().rev() {
+            if !matches!(param.ty, Type::Optional(_)) {
+                break;
+            }
+            param.pass = Pass::Optional;
         }
         self.result(target, form, comment, &mut out)?;
         if out.is_plain && out.args.len() != out.params.len() {
@@ -1273,6 +1419,85 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
         }
     }
 
+    /// Whether an object has only fields that can be left out, and something that is always the same. Then nobody has to
+    /// write an empty one.
+    fn is_all_optional(&self, crossed: &Crossed) -> bool {
+        let has_fixes = crossed
+            .how
+            .as_ref()
+            .is_some_and(|how| how.starts_with("{ ...$, "));
+        has_fixes
+            && self
+                .struct_of(&crossed.ty)
+                .is_some_and(|index| match &self.cross.things[index] {
+                    Thing::Struct(data) => {
+                        data.fields.iter().all(|it| it.can_leave_out)
+                            && data.functions.iter().all(|it| it.is_optional)
+                    }
+                    _ => false,
+                })
+    }
+
+    /// Makes parameters of the functions that an object has, which `how` makes of the parameter `code`. `None` if it has
+    /// no functions, or too many of them.
+    fn lift(&self, index: usize, how: &str, code: &str, labels: &mut Params) -> Option<Lift> {
+        let Thing::Struct(data) = &self.cross.things[index] else {
+            return None;
+        };
+        let is_few = data.functions.len() <= LIFTED;
+        let mut out = Lift {
+            is_all: data.fields.is_empty(),
+            ..Lift::default()
+        };
+        let mut parts = Vec::new();
+        if !out.is_all {
+            let inside = how.strip_prefix("$ && ").unwrap_or(how);
+            let inside = inside
+                .strip_prefix("{ ")
+                .and_then(|it| it.strip_suffix(" }"));
+            // The object may not be there, and then there is still one for the functions.
+            parts.push(put(&inside.unwrap_or("...$").replace("$.", "$?."), code));
+        }
+        for it in data.functions.iter().filter(|it| is_few || !it.is_optional) {
+            let mut name = labels.name(&it.name);
+            if is_js_word(&name) {
+                name = labels.name(&format!("{name}_"));
+            }
+            let value = it
+                .crossed
+                .how
+                .as_ref()
+                .map_or_else(|| name.clone(), |how| put(how, &name));
+            let field = field_name(&it.name);
+            let pair = if field == value {
+                field
+            } else {
+                format!("{field}: {value}")
+            };
+            let ty = it.crossed.ty.clone();
+            if it.is_optional {
+                parts.push(format!("...({name} && {{ {pair} }})"));
+                out.optional.push(Param {
+                    name,
+                    ty: ty.optional(),
+                    pass: Pass::In,
+                });
+            } else {
+                parts.push(pair);
+                out.needed.push(Param {
+                    name,
+                    ty,
+                    pass: Pass::In,
+                });
+            }
+        }
+        if out.optional.is_empty() && out.needed.is_empty() {
+            return None;
+        }
+        out.code = format!("{{ {} }}", parts.join(", "));
+        Some(out)
+    }
+
     /// Whether a struct can't stand alone, because some of what it has are functions.
     fn has_functions(&self, ty: &Type) -> bool {
         self.struct_of(ty)
@@ -1282,10 +1507,6 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                 }
                 _ => false,
             })
-    }
-
-    fn is_any_list(&self, ty: &Type) -> bool {
-        matches!(ty, Type::List(of) if self.is_any(of))
     }
 
     /// The struct that a type is, also if it can be `none`.
@@ -1302,7 +1523,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
 
     fn result(
         &mut self,
-        target: &Target<'_>,
+        target: &Target<'a>,
         form: &Form<'a>,
         comment: &Comment,
         out: &mut Candidate,
@@ -1327,7 +1548,20 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
                     out.score -= 5;
                     seen = self.types.awaited(&seen.into());
                 }
+                // Itself, or what becomes of functions that weren't waited for.
+                let is_itself = self
+                    .types
+                    .object(&seen)
+                    .is_some_and(|object| object.symbol.is_some());
+                let is_list_of_later = match &seen.head {
+                    Head::List(of) => self.types.parts(&self.types.see(of)).iter().any(is_later),
+                    _ => false,
+                };
                 match seen.head {
+                    _ if is_itself || is_list_of_later => {
+                        out.drops = true;
+                        Type::Void
+                    }
                     Head::Void | Head::Undefined | Head::Never => Type::Void,
                     _ => match self.cross.cross(&seen, At::top(Way::Out, &hint)) {
                         Ok(it) => {
@@ -1381,7 +1615,7 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
     }
 
     /// Takes a function in.
-    fn push(&mut self, target: &Target<'_>, it: Candidate) {
+    fn push(&mut self, target: &Target<'a>, it: Candidate) {
         let result = it.result.unwrap_or(Type::Void);
         let args = it.args.join(", ");
         let callee = &target.callee;
@@ -1464,8 +1698,9 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             is_async: it.is_async,
             docs,
             foreign: target.foreign.clone(),
-            class: target.class.map(str::to_owned),
+            class: target.class.clone(),
             has_me: target.me.is_some(),
+            owner: target.owner,
         });
     }
 
@@ -1569,20 +1804,28 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
     fn found_out(&mut self) -> Facts<'a> {
         let mut out = self.facts.clone();
         out.opaque.extend(self.cross.opaque.iter().copied());
-        out.failed.extend(self.cross.failed.iter().cloned());
-        let mut taken: Vec<Holds<'a>> = Vec::new();
+        out.json.extend(self.cross.json.iter().copied());
+        out.failed
+            .extend(self.cross.failed.iter().map(|(id, why)| (id.clone(), *why)));
         for it in &self.made {
+            // A class that only its own methods take, or those of its family, such as `setParent(parent: Evented)`, isn't
+            // what others share.
+            let family = it
+                .owner
+                .map(|owner| [vec![owner], self.cross.ancestors(owner)].concat())
+                .unwrap_or_default();
             for param in it.params.iter().skip(usize::from(it.has_me)) {
                 self.walk(&param.ty, Way::In, &mut |holds, way| {
-                    if way == Way::In {
-                        taken.push(holds);
+                    if let Holds::Symbol(symbol) = holds
+                        && way == Way::In
+                        && !family.contains(&symbol)
+                        && !it
+                            .owner
+                            .is_some_and(|owner| self.cross.ancestors(symbol).contains(&owner))
+                    {
+                        out.given.insert(symbol);
                     }
                 });
-            }
-        }
-        for holds in &taken {
-            if let Holds::Symbol(symbol) = holds {
-                out.given.insert(*symbol);
             }
         }
         // The same object, but not the same struct.
@@ -1592,12 +1835,12 @@ impl<'a, 'w, 'o> Decide<'a, 'w, 'o> {
             .copied()
             .filter(|i| matches!(self.cross.things[*i], Thing::Struct(_)))
             .collect();
-        for (key, index) in self.cross.pairs(&structs) {
+        for (keys, index) in self.cross.pairs(&structs) {
             if !self.equal(index.0, index.1, &mut Vec::new()) {
-                out.both.insert(key);
+                out.both.extend(keys);
             }
         }
-        if out != *self.facts || !self.about.options.wanted.only.is_empty() {
+        if out != *self.facts {
             return out;
         }
         // Only now, since nothing else changes any more.
@@ -2161,6 +2404,14 @@ fn renamed(ty: &Type, name: &dyn Fn(usize) -> String) -> Type {
         ),
         _ => ty.clone(),
     }
+}
+
+/// The name for something that isn't an export itself: `util_format_date` for `util.formatDate`.
+fn inner_name(name: &str) -> String {
+    name.split('.')
+        .map(|part| snake(&names_of(part)))
+        .collect::<Vec<_>>()
+        .join("_")
 }
 
 /// A foreign name with only letters, digits and `_`: `util_format` for `util.format`.

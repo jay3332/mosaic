@@ -119,6 +119,8 @@ pub(super) struct Object<'a> {
     pub index: Option<(T<'a>, T<'a>)>,
     /// Whether something that it extends couldn't be read.
     pub is_partial: bool,
+    /// The function that it is, if it is one that is declared.
+    pub symbol: Option<Symbol<'a>>,
 }
 
 #[derive(Clone, Debug)]
@@ -472,24 +474,45 @@ impl<'a, 'w> Types<'a, 'w> {
             let ty = match (args.get(i), &generic.default, &generic.limit) {
                 (Some(ty), ..) => ty.clone(),
                 (None, Some(ty), _) | (None, None, Some(ty)) => T::Written(ty, env.clone()),
-                (None, None, None) => Head::Any.into(),
+                (None, None, None) => Head::Unknown.into(),
             };
             env = env.with(Known::Is(generic.name, ty));
         }
         env
     }
 
-    /// What a generic of a function is if nobody says it: its default, or else what it extends.
+    /// What a generic of a function can be: what it extends, or its default if that says more.
     pub fn default_of(&self, generic: &'a Generic<'a>, env: &Env<'a>) -> Option<T<'a>> {
         // Inside of its own limit, as in `T extends Node<T>`, it is anything.
         let env = env.with(Known::Is(generic.name, Head::Any.into()));
         let ty = |ty: &'a Ty<'a>| T::Written(ty, env.clone());
-        let default = generic
-            .default
-            .as_ref()
-            .map(ty)
-            .filter(|ty| !matches!(self.see(ty).head, Head::Never));
-        default.or_else(|| generic.limit.as_ref().map(ty))
+        let says = |ty: &T<'a>| {
+            !matches!(
+                self.see(ty).head,
+                Head::Any | Head::Unknown | Head::AnyObject | Head::Never
+            )
+        };
+        let (limit, default) = (
+            generic.limit.as_ref().map(ty),
+            generic.default.as_ref().map(ty),
+        );
+        limit
+            .clone()
+            .filter(says)
+            .or_else(|| default.filter(says))
+            .or(limit)
+    }
+
+    /// The members of a type, where a generic is what it can be. `None` if that could be anything.
+    fn known_parts(&self, seen: &Seen<'a>) -> Option<Vec<Seen<'a>>> {
+        match &seen.head {
+            Head::Generic(generic, env) => {
+                let ty = self.default_of(generic, env)?;
+                self.deeper(|| self.known_parts(&self.see(&ty))).flatten()
+            }
+            Head::Computed | Head::Elsewhere => None,
+            _ => Some(self.parts(seen)),
+        }
     }
 
     /// A name that the package doesn't declare.
@@ -644,8 +667,13 @@ impl<'a, 'w> Types<'a, 'w> {
 
     fn union(&self, all: Vec<T<'a>>) -> Seen<'a> {
         let mut parts = Vec::new();
+        // `Side | undefined` is still called `Side`.
+        let mut names = Vec::new();
         for ty in &all {
             let seen = self.see(ty);
+            if !matches!(seen.head, Head::Undefined | Head::Null | Head::Void) {
+                names.push(seen.name);
+            }
             match &seen.head {
                 Head::Any | Head::Unknown => return seen.head.into(),
                 Head::Union(inner) => parts.extend(inner.iter().cloned()),
@@ -656,7 +684,14 @@ impl<'a, 'w> Types<'a, 'w> {
                 return Head::Computed.into();
             }
         }
-        self.join(parts)
+        let seen = self.join(parts);
+        match names.as_slice() {
+            [Some(name)] => Seen {
+                name: Some(*name),
+                ..seen
+            },
+            _ => seen,
+        }
     }
 
     /// A union of types that are none themselves.
@@ -675,6 +710,7 @@ impl<'a, 'w> Types<'a, 'w> {
                 | (Head::Undefined | Head::Void, Head::Undefined | Head::Void)
                 | (Head::Bool, Head::Bool | Head::IsBool(_)) => true,
                 (Head::Named(a, x), Head::Named(b, y)) => a == b && x.is_empty() && y.is_empty(),
+                (Head::Own(a, x), Head::Own(b, y)) => a == b && x.is_empty() && y.is_empty(),
                 _ => false,
             });
             if let Head::IsBool(is) = part.head {
@@ -731,6 +767,18 @@ impl<'a, 'w> Types<'a, 'w> {
             });
             return self.join(each.collect());
         }
+        // `Token[] & { links: Links }`
+        let is_list =
+            |it: &&Seen<'a>| matches!(it.head, Head::List(_) | Head::Tuple(_) | Head::Own(..));
+        if let Some(list) = all.iter().find(is_list) {
+            return list.clone();
+        }
+        // `Options & { async: false }` is still called `Options`.
+        let mut names = all.iter().filter_map(|it| match it.head {
+            Head::Named(symbol, _) => Some(symbol),
+            _ => it.name,
+        });
+        let known = names.next().filter(|_| names.next().is_none());
         let mut out = Object::default();
         let mut name = None;
         for it in &all {
@@ -788,7 +836,10 @@ impl<'a, 'w> Types<'a, 'w> {
         match name {
             // Only one of them says something: it is still itself.
             Some(only) if !matches!(only.head, Head::Computed) => only,
-            _ => Head::Object(Fields::Made(Rc::new(out))).into(),
+            _ => Seen {
+                head: Head::Object(Fields::Made(Rc::new(out))),
+                name: known,
+            },
         }
     }
 
@@ -886,6 +937,7 @@ impl<'a, 'w> Types<'a, 'w> {
             .map(|space| self.module_object(space))
             .unwrap_or_default();
         object.calls = calls;
+        object.symbol = Some(symbol);
         Head::Object(Fields::Made(Rc::new(object))).into()
     }
 
@@ -991,7 +1043,11 @@ impl<'a, 'w> Types<'a, 'w> {
             What::Value(ty) => {
                 let seen = self.see(ty);
                 if prop.is_optional {
-                    self.join([self.parts(&seen), vec![Head::Undefined.into()]].concat())
+                    let all = [self.parts(&seen), vec![Head::Undefined.into()]].concat();
+                    Seen {
+                        name: seen.name,
+                        ..self.join(all)
+                    }
                 } else {
                     seen
                 }
@@ -1012,6 +1068,7 @@ impl<'a, 'w> Types<'a, 'w> {
                 Some(Rc::new(self.fields(members, env, None, false)))
             }
             Head::Named(symbol, args) => self.deeper(|| self.instance(*symbol, args)).flatten(),
+            Head::Value(symbol) => Some(Rc::new(self.class_object(*symbol))),
             Head::Generic(generic, env) => {
                 let ty = self.default_of(generic, env)?;
                 self.deeper(|| self.object(&self.see(&ty))).flatten()
@@ -1051,7 +1108,10 @@ impl<'a, 'w> Types<'a, 'w> {
                 }
             }
             out.calls.extend(own.calls);
-            out.news.extend(own.news);
+            // The constructor of a class belongs to the class, not to what it makes.
+            if matches!(decl.kind, DeclKind::Interface(_)) {
+                out.news.extend(own.news);
+            }
             out.index = out.index.or(own.index);
             bases.extend(it.extends.iter().map(|ty| T::Written(ty, env.clone())));
         }
@@ -1107,7 +1167,11 @@ impl<'a, 'w> Types<'a, 'w> {
                         .extends
                         .first()
                         .filter(|_| !has_new && out.news.is_empty());
-                    out.inherit(&own);
+                    if seen.len() == 1 {
+                        out.inherit(&own);
+                    } else if out.news.is_empty() {
+                        out.news = own.news;
+                    }
                     at = base.and_then(|ty| match self.see(&T::Written(ty, env)).head {
                         Head::Named(base, _) if !seen.contains(&base) => Some(base),
                         _ => None,
@@ -1116,6 +1180,25 @@ impl<'a, 'w> Types<'a, 'w> {
             }
         }
         out
+    }
+
+    /// A class or an enum as a value.
+    fn class_object(&self, symbol: Symbol<'a>) -> Object<'a> {
+        let Some(cases) = self.cases(symbol) else {
+            return self.statics(symbol);
+        };
+        let props = cases.into_iter().map(|(name, value)| Prop {
+            name,
+            what: What::Value(value.unwrap_or(Head::Named(symbol, Vec::new())).into()),
+            is_optional: false,
+            is_readonly: true,
+            docs: "",
+            owner: None,
+        });
+        Object {
+            props: props.collect(),
+            ..Object::default()
+        }
     }
 
     /// The members between `{` and `}`.
@@ -1402,20 +1485,17 @@ impl<'a, 'w> Types<'a, 'w> {
             }
             _ => None,
         };
+        let Some(parts) = self.known_parts(&seen) else {
+            return Head::Computed.into();
+        };
         // For a union, each member is asked.
-        let parts = if bare.is_some() {
-            self.parts(&seen)
+        let parts = if bare.is_some() || parts.len() == 1 {
+            parts
         } else {
-            vec![seen]
+            vec![Head::Union(parts).into()]
         };
         let mut out = Vec::new();
         for part in parts {
-            if matches!(
-                part.head,
-                Head::Generic(..) | Head::Computed | Head::Elsewhere
-            ) {
-                return Head::Computed.into();
-            }
             let env = match bare {
                 Some(name) => env.with(Known::Is(name, part.clone().into())),
                 None => env.clone(),
@@ -1452,6 +1532,80 @@ impl<'a, 'w> Types<'a, 'w> {
         self.deeper(|| self.is_a_now(a, b, found)).flatten()
     }
 
+    /// Whether `a` is a `Name<infer T>` of the package. `None` if that is something else.
+    #[expect(
+        clippy::option_option,
+        reason = "the inner one is the answer, the outer one says whether this is the place"
+    )]
+    fn is_a_with(
+        &self,
+        a: &Seen<'a>,
+        b: &T<'a>,
+        found: &mut Vec<(&'a str, T<'a>)>,
+    ) -> Option<Option<bool>> {
+        let T::Written(Ty::Name(path, args), env) = b else {
+            return None;
+        };
+        let Some(Entity::Symbol(symbol)) = self.world.path(env.scope, path) else {
+            return None;
+        };
+        for decl in self.world.decls(symbol) {
+            if let DeclKind::Alias(generics, ty) = &decl.kind {
+                let args: Vec<T<'a>> = args.iter().map(|ty| T::Written(ty, env.clone())).collect();
+                let env = self.bind(symbol.scope, generics, &args);
+                return Some(self.is_a(a, &T::Written(ty, env), found));
+            }
+            let (Some(it), Head::Named(own, given)) = (object_of(decl), &a.head) else {
+                continue;
+            };
+            if *own != symbol {
+                continue;
+            }
+            // What it wasn't given is the default.
+            let known = self.bind(symbol.scope, &it.generics, given);
+            for (generic, arg) in it.generics.iter().zip(args) {
+                let is = known
+                    .known(generic.name)
+                    .map_or(Head::Any.into(), |ty| self.see(&ty));
+                match self.is_a(&is, &T::Written(arg, env.clone()), found) {
+                    Some(true) => {}
+                    other => return Some(other),
+                }
+            }
+            return Some(Some(true));
+        }
+        None
+    }
+
+    /// `A | B | infer T`: what is neither `A` nor `B` is `T`.
+    fn is_a_rest(
+        &self,
+        a: &Seen<'a>,
+        all: &'a [Ty<'a>],
+        env: &Env<'a>,
+        found: &mut Vec<(&'a str, T<'a>)>,
+    ) -> Option<bool> {
+        let (open, closed): (Vec<_>, Vec<_>) = all
+            .iter()
+            .map(|ty| T::Written(ty, env.clone()))
+            .partition(|ty| env_infers(ty).is_some());
+        let mut rest = Vec::new();
+        for part in self.parts(a) {
+            let mut is_known = false;
+            for ty in &closed {
+                is_known |= self.is_a(&part, ty, found)?;
+            }
+            if !is_known {
+                rest.push(part);
+            }
+        }
+        let rest = self.join(rest);
+        match open.first().and_then(env_infers) {
+            Some(ty) => self.is_a(&rest, &ty, found),
+            None => Some(matches!(rest.head, Head::Never)),
+        }
+    }
+
     fn is_a_now(&self, a: &Seen<'a>, b: &T<'a>, found: &mut Vec<(&'a str, T<'a>)>) -> Option<bool> {
         if let T::Written(Ty::Infer(name, limit), env) = b {
             if let Some(limit) = limit
@@ -1461,6 +1615,15 @@ impl<'a, 'w> Types<'a, 'w> {
             }
             found.push((name, a.clone().into()));
             return Some(true);
+        }
+        if let T::Written(Ty::Name(_, args), _) = b
+            && args.iter().any(has_infer)
+            && let Some(result) = self.is_a_with(a, b, found)
+        {
+            return result;
+        }
+        if let (T::Written(Ty::Union(all), env), true) = (b, has_infer_name(b)) {
+            return self.is_a_rest(a, all, env, found);
         }
         if let (T::Written(Ty::Array(of), env), Head::List(item)) = (b, &a.head) {
             return self.is_a(&self.see(item), &T::Written(of, env.clone()), found);
@@ -1479,6 +1642,10 @@ impl<'a, 'w> Types<'a, 'w> {
         }
         if let (T::Written(Ty::Func(sig), env), true) = (b, self.is_function(a)) {
             return self.is_function_a(a, sig, env, found);
+        }
+        if let Head::Generic(generic, env) = &a.head {
+            let ty = self.default_of(generic, env)?;
+            return self.is_a(&self.see(&ty), b, found);
         }
         let limit = self.see(b);
         Some(match (&a.head, &limit.head) {
@@ -1591,6 +1758,14 @@ impl<'a, 'w> Types<'a, 'w> {
                 }
                 true
             }
+            (Head::Object(_) | Head::Named(..), Head::List(_) | Head::Tuple(_)) => {
+                // `class Points extends Array<Point>`
+                let object = self.object(a)?;
+                if object.is_partial {
+                    return None;
+                }
+                false
+            }
             (x, y) if is_primitive(x) || is_primitive(y) => false,
             (Head::List(_) | Head::Tuple(_), Head::Own(name, _)) => {
                 matches!(*name, "Iterable" | "ArrayLike") || return None
@@ -1660,7 +1835,55 @@ impl<'a, 'w> Types<'a, 'w> {
     }
 }
 
+/// Whether there is an `infer` in a type that is written.
+fn has_infer(ty: &Ty<'_>) -> bool {
+    match ty {
+        Ty::Infer(..) => true,
+        Ty::Name(_, all) | Ty::Union(all) | Ty::Intersection(all) => all.iter().any(has_infer),
+        Ty::Array(of) | Ty::Readonly(of) => has_infer(of),
+        _ => false,
+    }
+}
+
+/// The `infer T` that a name stands for.
+fn env_infers<'a>(ty: &T<'a>) -> Option<T<'a>> {
+    match ty {
+        T::Written(Ty::Infer(..), _) => Some(ty.clone()),
+        T::Written(Ty::Name(path, args), env) if path.rest.is_empty() && args.is_empty() => env
+            .known(path.first)
+            .filter(|ty| matches!(ty, T::Written(Ty::Infer(..), _))),
+        _ => None,
+    }
+}
+
+/// Whether one of the members of a union is an `infer`, or stands for one.
+fn has_infer_name(ty: &T<'_>) -> bool {
+    let T::Written(Ty::Union(all), env) = ty else {
+        return false;
+    };
+    all.iter().any(|ty| match ty {
+        Ty::Infer(..) => true,
+        Ty::Name(path, args) if path.rest.is_empty() && args.is_empty() => env
+            .known(path.first)
+            .is_some_and(|ty| matches!(ty, T::Written(Ty::Infer(..), _))),
+        _ => false,
+    })
+}
+
 impl<'a> Env<'a> {
+    /// What a generic is, if it has a type here.
+    fn known(&self, name: &str) -> Option<T<'a>> {
+        let mut frame = self.frame.as_ref();
+        while let Some(it) = frame {
+            match &it.known {
+                Known::Is(known, ty) if *known == name => return Some(ty.clone()),
+                Known::Open(all) if all.iter().any(|it| it.name == name) => return None,
+                _ => frame = it.outer.as_ref(),
+            }
+        }
+        None
+    }
+
     /// Whether a name is a generic that has a type here.
     fn is_generic(&self, name: &str) -> bool {
         let mut frame = self.frame.as_ref();
