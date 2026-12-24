@@ -77,7 +77,12 @@ const REFUSED: &[(&str, &str, &str)] = &[
         "a call of `it` inside of itself",
         "it(a - 1)",
     ),
-    ("export func it(a: int) -> int = random.int(0..a)", "", ""),
+    // Reads a service, which only components can.
+    (
+        "component C {\n  consume clock\n  func it(a: int) -> bool = clock.now() == clock.now()\n  Text(\"{it(1)}\")\n}",
+        "",
+        "",
+    ),
     (
         "export func it(a: int) -> int {\n  print(\"{a}\")\n  return a\n}",
         "",
@@ -89,7 +94,12 @@ const REFUSED: &[(&str, &str, &str)] = &[
 fn everything_else_is_refused() {
     for (source, what, place) in REFUSED {
         let program = compile(source);
-        let problems = check(&program, find(&program, "it"));
+        let name = if source.starts_with("component") {
+            "C.it"
+        } else {
+            "it"
+        };
+        let problems = check(&program, find(&program, name));
         assert!(!problems.is_empty(), "nothing is said about\n{source}");
         for problem in &problems {
             println!("{}\n  {}", problem.message, problem.notes.join(" "));
@@ -110,7 +120,7 @@ fn everything_else_is_refused() {
         let at = &source[first.span.start as usize..first.span.end as usize];
         assert!(place.is_empty() || at == *place, "at `{at}` for\n{source}");
         for language in Language::ALL {
-            let refused = translate(&program, &[find(&program, "it")], language);
+            let refused = translate(&program, &[find(&program, name)], language);
             assert_eq!(refused.expect_err("it was refused").len(), problems.len());
         }
     }
