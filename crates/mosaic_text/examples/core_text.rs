@@ -8,30 +8,34 @@
 //! and how many examples to print of each difference. `lines` also takes words that a text has to contain,
 //! and `characters` and `outlines` a generic family.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[path = "../tests/core_text/compare.rs"]
 #[allow(dead_code)]
 mod compare;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[path = "../tests/core_text/reference.rs"]
 #[allow(dead_code)]
 mod reference;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[path = "../tests/core_text/texts.rs"]
 mod texts;
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
 fn main() {
     println!("There is no Core Text here.");
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 fn main() {
     use compare::{Difference, Fonts, Kind, Shape};
     use reference::Look;
     use std::collections::BTreeMap;
 
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    // Without the setting that comes last when the program runs again, see `in_languages`.
+    let args: Vec<String> = std::env::args()
+        .skip(1)
+        .take_while(|a| a != "-AppleLanguages")
+        .collect();
     let arg = |n: usize, or: &'static str| args.get(n).map_or(or, |a| a.as_str());
     let (mode, language) = (arg(0, "lines"), arg(1, "en"));
     let shown: usize = arg(2, "2").parse().expect("a number");

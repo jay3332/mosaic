@@ -418,6 +418,16 @@ pub(crate) fn language_is(language: &str, code: &str) -> bool {
     first.is_some_and(|p| p.eq_ignore_ascii_case(code))
 }
 
+/// Where the files of the system are. Programs in the simulator of an iPhone find those of the Mac under `/`.
+fn root() -> PathBuf {
+    let simulated = if cfg!(target_abi = "sim") {
+        std::env::var_os("IPHONE_SIMULATOR_ROOT")
+    } else {
+        None
+    };
+    simulated.map_or_else(|| "/".into(), PathBuf::from)
+}
+
 /// Directories that hold fonts, in the order they are searched.
 pub(crate) fn directories() -> Vec<PathBuf> {
     let mut out: Vec<PathBuf> = Vec::new();
@@ -441,8 +451,8 @@ pub(crate) fn directories() -> Vec<PathBuf> {
         add("/System/Library/PrivateFrameworks/FontServices.framework/Resources/Reserved".into());
         add("/Network/Library/Fonts".into());
     } else if cfg!(target_vendor = "apple") {
-        add("/System/Library/Fonts".into());
-        add("/System/Library/PrivateFrameworks/FontServices.framework".into());
+        add(root().join("System/Library/Fonts"));
+        add(root().join("System/Library/PrivateFrameworks/FontServices.framework"));
     } else if cfg!(windows) {
         if let Some(local) = var("LOCALAPPDATA") {
             add(local.join("Microsoft/Windows/Fonts"));
@@ -545,6 +555,8 @@ pub(crate) fn weight_by_name(postscript: &str, weight: u16) -> u16 {
         let number: Option<usize> = number.parse().ok();
         return match number {
             Some(3) if family.starts_with("HiraMin") || family.contains("SansGB") => 400,
+            // On an iPhone it is the closest one for both 600 and 700.
+            Some(6) if family.starts_with(".HiraKaku") && !cfg!(target_os = "macos") => 650,
             Some(n) if family.starts_with(".HiraKaku") => *USED_FOR.get(n).unwrap_or(&weight),
             _ => weight,
         };
@@ -563,7 +575,7 @@ pub(crate) fn weight_by_name(postscript: &str, weight: u16) -> u16 {
 /// True for a font that comes with a system of Apple, which means other things with weights than CSS does, see
 /// [`Setup::named`](super::Setup::named).
 pub(crate) fn is_apple(path: &Path) -> bool {
-    cfg!(target_vendor = "apple") && path.starts_with("/System")
+    cfg!(target_vendor = "apple") && path.starts_with(root().join("System"))
 }
 
 /// From this size on, in half px, fonts are used that are drawn for large text.

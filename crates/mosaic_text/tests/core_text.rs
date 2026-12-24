@@ -3,11 +3,11 @@
 //!
 //! This is a program of its own, because Core Text only takes the languages of the user from the start of a process.
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "ios"))]
 #[path = "core_text/check.rs"]
 mod check;
 
 fn main() {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
     check::run();
 }

@@ -39,13 +39,13 @@ const EAST: &[&[u8; 4]] = &[b"Hani", b"Hira", b"Kana", b"Bopo"];
 const SANS_GB: &str = ".Hiragino Sans GB Interface";
 const PINGFANG: &str = ".PingFang SC";
 
-/// In Japan two families share the Chinese characters that Japanese doesn't have. The first only has two weights, and
-/// the other is used for those that are far from both.
+/// On a Mac in Japan, two families share the Chinese characters that Japanese doesn't have. The first only has two
+/// weights, and the other is used for those that are far from both. An iPhone has neither for this.
 pub(crate) fn has_weight(family: &str, weight: u16) -> bool {
     let far = matches!(weight, ..400 | 500);
     match family {
         SANS_GB => !far,
-        PINGFANG => far,
+        PINGFANG => far && cfg!(target_os = "macos"),
         _ => true,
     }
 }
@@ -275,20 +275,82 @@ const LAST: List = &[
     files(".Apple Color Emoji UI", &["applecoloremoji"]),
 ];
 
+/// An iPhone has fewer fonts, and nearly the same order for each design.
+mod phone {
+    use super::*;
+
+    pub const FIRST: List = &[
+        main(&[b"Geor"], ".SF Georgian", &["sfgeorgian"]),
+        files("Helvetica Neue", &["helveticaneue"]),
+    ];
+    pub const FIRST_ROUNDED: List = &[
+        main(&[b"Geor"], ".SF Georgian Rounded", &["sfgeorgianrounded"]),
+        files("Helvetica Neue", &["helveticaneue"]),
+    ];
+    pub const FIRST_MONO: List = &[
+        family("Menlo"),
+        main(&[b"Arab", b"Hebr"], "Courier New", &["couriernew"]),
+        family("Helvetica"),
+    ];
+    pub const FIRST_SERIF: List = &[
+        main(&[b"Hebr"], "Times New Roman", &["timesnewroman"]),
+        main(&[b"Geor"], ".SF Georgian", &["sfgeorgian"]),
+        family("Helvetica"),
+    ];
+    pub const ARABIC: List = &[
+        main(&[b"Arab"], ".SF Arabic", &["sfarabic"]),
+        family("Damascus"),
+    ];
+    pub const ARABIC_ROUNDED: List = &[
+        main(&[b"Arab"], ".SF Arabic Rounded", &["sfarabicrounded"]),
+        family("Damascus"),
+    ];
+    pub const ARMENIAN: List = &[main(&[b"Armn"], ".SF Armenian", &["sfarmenian"])];
+    pub const ARMENIAN_ROUNDED: List = &[main(
+        &[b"Armn"],
+        ".SF Armenian Rounded",
+        &["sfarmenianrounded"],
+    )];
+    pub const LAST: List = &[
+        family("Tamil Sangam MN"),
+        family("Kohinoor Telugu"),
+        family("Noto Sans Armenian"),
+        main(&[b"Cans"], "Euphemia UCAS", &["euphemia"]),
+        family("Menlo"),
+        family("Apple Symbols"),
+        family("Arial"),
+        family("STIX Two Math"),
+        files(".Hiragino Kaku Gothic Interface", &["hiraginokakugothic"]),
+        files("Helvetica Neue", &["helveticaneue"]),
+        main(&[b"Ethi"], "Kefa III", &["kefa"]),
+        main(&[b"Cher"], "Galvji", &[]),
+        // For old and rare letters of Greek and Cyrillic.
+        family("Charter"),
+        files("DIN Condensed", &["dincondensed"]),
+        files(".Apple Color Emoji UI", &["applecoloremoji"]),
+    ];
+}
+
 /// The families for a character in text of one of the generic ones, best first. `languages` are those of the user.
 pub(crate) fn cascade(c: char, design: Generic, languages: &str) -> Vec<&'static Candidate> {
-    let arabic = if design == Generic::Rounded {
-        ARABIC_ROUNDED
-    } else {
-        ARABIC
+    let mac = cfg!(target_os = "macos");
+    let arabic = match design {
+        Generic::Rounded if mac => ARABIC_ROUNDED,
+        Generic::Rounded => phone::ARABIC_ROUNDED,
+        _ if mac => ARABIC,
+        _ => phone::ARABIC,
     };
     let urdu = languages.split(',').any(|l| language_is(l, "ur"));
     let mut parts = vec![
         match design {
-            Generic::System => FIRST,
-            Generic::Mono => FIRST_MONO,
-            Generic::Serif => FIRST_SERIF,
-            Generic::Rounded => FIRST_ROUNDED,
+            Generic::System if mac => FIRST,
+            Generic::Mono if mac => FIRST_MONO,
+            Generic::Serif if mac => FIRST_SERIF,
+            Generic::Rounded if mac => FIRST_ROUNDED,
+            Generic::System => phone::FIRST,
+            Generic::Mono => phone::FIRST_MONO,
+            Generic::Serif => phone::FIRST_SERIF,
+            Generic::Rounded => phone::FIRST_ROUNDED,
         },
         match c as u32 {
             // Telephones and an envelope are better elsewhere.
@@ -303,10 +365,22 @@ pub(crate) fn cascade(c: char, design: Generic, languages: &str) -> Vec<&'static
     let mut regions: Vec<Region> = languages.split(',').filter_map(Region::of).collect();
     // Looking at one twice does no harm.
     regions.extend(Region::ALL);
-    if design == Generic::Serif {
+    if design == Generic::Serif && mac {
         parts.extend(regions.iter().map(|r| regional_serif(*r)));
     }
-    parts.extend(regions.iter().map(|r| regional(*r)));
+    parts.extend(regions.iter().map(|r| match r {
+        // The only one that an iPhone has with serifs.
+        Region::Japan if design == Generic::Serif && !mac => regional_serif(*r),
+        _ => regional(*r),
+    }));
+    if !mac {
+        parts.extend(match design {
+            Generic::Rounded => [MYANMAR_ROUNDED, THAI, phone::ARMENIAN_ROUNDED],
+            _ => [MYANMAR, THAI, phone::ARMENIAN],
+        });
+        parts.extend([INDIC, SOUTHERN, phone::LAST]);
+        return parts.into_iter().flatten().collect();
+    }
     parts.extend(match design {
         Generic::System => [MYANMAR, THAI, INDIC, SOUTHERN, ARMENIAN],
         Generic::Mono => [MYANMAR, THAI_MONO, INDIC, SOUTHERN, ARMENIAN_MONO],

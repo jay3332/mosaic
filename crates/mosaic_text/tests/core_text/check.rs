@@ -30,6 +30,9 @@ pub fn run() {
 /// Which fonts there are, and which one is used for what, changes with the system. The numbers here are from macOS 26,
 /// the first one with this file.
 fn is_known_system() -> bool {
+    if cfg!(target_os = "ios") {
+        return true;
+    }
     let folder = "/System/Library/PrivateFrameworks/FontServices.framework/Resources/Reserved";
     Path::new(folder).join("PingFangUI.ttc").exists()
 }
@@ -56,6 +59,9 @@ fn reason(text: &str, look: &Look, language: &str) -> Option<&'static str> {
         has('\u{600}', '\u{8FF}') || has('\u{E00}', '\u{E7F}') || has('\u{1000}', '\u{109F}');
     let system = look.family == Generic::System;
     match () {
+        () if cfg!(target_os = "ios") && text.contains(['☀', '✓', '♥', '❤', '☎']) => {
+            Some("an iPhone shows emoji for signs that are text by default in Unicode")
+        }
         () if look.tracking != 0.0 && (joined || has('\u{1800}', '\u{18AF}')) => Some(
             "Core Text pulls letters apart that are connected, and stacks. CSS and Mosaic don't",
         ),
