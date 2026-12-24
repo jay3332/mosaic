@@ -178,7 +178,7 @@ fn several_versions_together() {
     let again = folder.store().get(&folder.url("charts"), &needed);
     assert_eq!(again, files[..2]);
     // What isn't finished is gone.
-    assert_eq!(paths(&folder.at("cache/work")), ["lock"]);
+    assert_eq!(paths(&folder.at("cache/packages/work")), ["lock"]);
 }
 
 #[test]
@@ -299,7 +299,7 @@ fn names_that_mean_something_else_elsewhere() {
             Err(Problem::Refused(why)) => assert!(why.ends_with(expected), "{path:?}: {why}"),
             other => panic!("{path:?}: {other:?}"),
         }
-        assert_eq!(paths(&folder.at("cache/work")), ["lock"]);
+        assert_eq!(paths(&folder.at("cache/packages/work")), ["lock"]);
     }
     // These only look like it.
     let fine = [
@@ -566,20 +566,20 @@ fn only_its_own_things_are_removed() {
     folder.write("a/a.mos", "");
     folder.commit("a", &["1.0.0"]);
     let others = [
-        "cache/work/letter",
-        "cache/work/2026-12-notes/a",
-        "cache/work/1-x-2/a",
+        "cache/packages/work/letter",
+        "cache/packages/work/2026-12-notes/a",
+        "cache/packages/work/1-x-2/a",
         "cache/packages/mine/a",
     ];
     for other in others {
         folder.write(other, "");
     }
-    folder.write("cache/work/12-0-1f/git/config", "");
+    folder.write("cache/packages/work/12-0-1f/git/config", "");
     folder.get("a", "1.0").unwrap();
     for other in others {
         assert!(folder.at(other).exists(), "{other}");
     }
-    assert!(!folder.at("cache/work/12-0-1f").exists());
+    assert!(!folder.at("cache/packages/work/12-0-1f").exists());
 }
 
 #[test]

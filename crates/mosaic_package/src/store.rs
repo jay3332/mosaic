@@ -6,8 +6,8 @@
 //! packages/charts-1f0c…/2.1.0-9b1d6c3a5e7f.old     beside a folder that goes a day after this file was written
 //! packages/charts-1f0c…/2.1.0                      the commit that the tag named
 //! packages/charts-1f0c…/lock                       held by who writes there
+//! packages/work/                                   what isn't finished
 //! lock                                             held by who writes a `mosaic.toml` or `mosaic.lock`
-//! work/                                            what isn't finished
 //! ```
 //!
 //! **Stopped at any moment.** Files are written in `work`, and their folder is moved to its place as a whole. Only then the
@@ -491,7 +491,9 @@ struct Work {
 
 impl Work {
     fn new(cache: &Path) -> Get<Self> {
-        let all = cache.join("work");
+        // Beside the versions, because folders can only be moved on the same disk, and `packages` can lead to another one.
+        // No repository gets this name: theirs all have a hash.
+        let all = cache.join("packages/work");
         fs::create_dir_all(&all).map_err(|error| Problem::cache(&all, &error))?;
         let lock_place = all.join("lock");
         let lock = open_lock(&lock_place).map_err(|error| Problem::cache(&lock_place, &error))?;

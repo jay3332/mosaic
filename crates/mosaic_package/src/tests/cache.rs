@@ -147,3 +147,24 @@ fn names_that_others_take() {
             .all(|name| folder.at("place").join(name).join("a").exists())
     );
 }
+
+/// Whoever has little room moves the large part of the cache.
+#[test]
+#[cfg(target_os = "linux")]
+fn packages_on_another_disk() {
+    use std::os::unix::fs::{MetadataExt, symlink};
+    let folder = Folder::new("disk");
+    let other = PathBuf::from(format!("/dev/shm/mosaic-store-{}", std::process::id()));
+    if fs::create_dir(&other).is_err() {
+        return;
+    }
+    let disk = |place: &Path| fs::metadata(place).unwrap().dev();
+    fs::create_dir(folder.at("cache")).unwrap();
+    symlink(&other, folder.at("cache/packages")).unwrap();
+    let is_other = disk(&other) != disk(&folder.at("cache"));
+    folder.write("charts/a.txt", "1");
+    folder.commit("charts", &["1.0.0"]);
+    let found = folder.get("charts", "1");
+    fs::remove_dir_all(&other).unwrap();
+    assert!(found.is_ok() && is_other, "{found:?}");
+}
