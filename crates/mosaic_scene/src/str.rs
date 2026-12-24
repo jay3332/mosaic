@@ -1,0 +1,269 @@
+//! The text type shared by programs and the scene.
+
+use std::alloc::{Layout, alloc, dealloc, handle_alloc_error};
+use std::cell::Cell;
+use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::marker::PhantomData;
+use std::mem::size_of;
+use std::ops::Deref;
+use std::ptr::NonNull;
+
+/// What precedes the bytes of a [`Str`]. Compiled programs read it directly, so its layout is part of the C interface.
+#[repr(C)]
+pub struct StrHeader {
+    /// How many owners there are. [`STATIC`] is never counted or freed.
+    count: Cell<u32>,
+    /// Length in bytes.
+    bytes: u32,
+    /// Length in characters (Unicode scalar values).
+    chars: u32,
+}
+
+/// The count of text that lives as long as the program.
+pub const STATIC: u32 = u32::MAX;
+
+/// Immutable UTF-8 text with shared ownership in one word.
+///
+/// Owned by one thread, as programs are. A Mosaic `string` is the same thing in compiled programs, so giving text to the scene copies nothing.
+pub struct Str {
+    header: NonNull<StrHeader>,
+    not_send: PhantomData<*const ()>,
+}
+
+/// `StrHeader`s with no bytes after them are all alike.
+struct Empty(StrHeader);
+// SAFETY: a static header is never written: `count` stays `STATIC`, see `Clone` and `Drop`.
+unsafe impl Sync for Empty {}
+static EMPTY: Empty = Empty(StrHeader {
+    count: Cell::new(STATIC),
+    bytes: 0,
+    chars: 0,
+});
+
+impl Str {
+    /// Copies `text`.
+    ///
+    /// # Panics
+    /// When `text` is 4 GB or longer.
+    pub fn new(text: &str) -> Self {
+        if text.is_empty() {
+            return Self::default();
+        }
+        let bytes = u32::try_from(text.len()).expect("text is shorter than 4 GB");
+        let chars = text.chars().count() as u32;
+        let layout = Self::layout(bytes);
+        // SAFETY: the layout has a size above zero. Header and bytes are written before anything reads them, and the
+        // bytes start right after the header, inside the allocation.
+        let header = unsafe {
+            let Some(header) = NonNull::new(alloc(layout).cast::<StrHeader>()) else {
+                handle_alloc_error(layout)
+            };
+            header.write(StrHeader {
+                count: Cell::new(1),
+                bytes,
+                chars,
+            });
+            std::ptr::copy_nonoverlapping(
+                text.as_ptr(),
+                header.add(1).cast::<u8>().as_ptr(),
+                text.len(),
+            );
+            header
+        };
+        Self {
+            header,
+            not_send: PhantomData,
+        }
+    }
+
+    fn layout(bytes: u32) -> Layout {
+        Layout::from_size_align(
+            size_of::<StrHeader>() + bytes as usize,
+            align_of::<StrHeader>(),
+        )
+        .expect("fits in memory")
+    }
+
+    fn header(&self) -> &StrHeader {
+        // SAFETY: `header` points to a valid header for as long as an owner exists, and `self` is one.
+        unsafe { self.header.as_ref() }
+    }
+
+    /// The text.
+    pub fn as_str(&self) -> &str {
+        // SAFETY: `bytes` bytes of valid UTF-8 follow the header. They were copied from a `str`, or promised by `from_raw`.
+        unsafe {
+            let start = self.header.add(1).cast::<u8>().as_ptr();
+            std::str::from_utf8_unchecked(std::slice::from_raw_parts(
+                start,
+                self.header().bytes as usize,
+            ))
+        }
+    }
+
+    /// Number of characters.
+    pub fn char_count(&self) -> usize {
+        self.header().chars as usize
+    }
+
+    /// True when every character is one byte, so that character and byte positions are the same.
+    pub fn is_ascii(&self) -> bool {
+        self.header().chars == self.header().bytes
+    }
+
+    /// True when both are the same allocation.
+    pub fn same(&self, other: &Self) -> bool {
+        self.header == other.header
+    }
+
+    /// Gives up ownership; undo with [`Str::from_raw`].
+    pub fn into_raw(self) -> *const StrHeader {
+        let raw = self.header.as_ptr();
+        std::mem::forget(self);
+        raw
+    }
+
+    /// Takes ownership.
+    ///
+    /// # Safety
+    /// `raw` comes from [`Str::into_raw`] on this thread, or points to a [`StrHeader`] whose count is [`STATIC`] and
+    /// that is followed by as many bytes of valid UTF-8 as it says, all of it unchanged until the program ends.
+    pub unsafe fn from_raw(raw: *const StrHeader) -> Self {
+        // SAFETY: the caller promises a pointer to a header, which isn't null.
+        Self {
+            header: unsafe { NonNull::new_unchecked(raw.cast_mut()) },
+            not_send: PhantomData,
+        }
+    }
+}
+
+impl Clone for Str {
+    fn clone(&self) -> Self {
+        let count = &self.header().count;
+        match count.get() {
+            STATIC => {}
+            // A leaked count can't wrap around: it stays at the top, as if static.
+            n => count.set(n + 1),
+        }
+        Self {
+            header: self.header,
+            not_send: PhantomData,
+        }
+    }
+}
+
+impl Drop for Str {
+    fn drop(&mut self) {
+        let count = self.header().count.get();
+        match count {
+            STATIC => {}
+            // SAFETY: this was the last owner, and `new` allocated with the same layout.
+            1 => unsafe {
+                dealloc(
+                    self.header.as_ptr().cast(),
+                    Self::layout(self.header().bytes),
+                )
+            },
+            n => self.header().count.set(n - 1),
+        }
+    }
+}
+
+impl Default for Str {
+    fn default() -> Self {
+        Self {
+            header: NonNull::from(&EMPTY.0),
+            not_send: PhantomData,
+        }
+    }
+}
+
+impl Deref for Str {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl PartialEq for Str {
+    fn eq(&self, other: &Self) -> bool {
+        self.same(other) || self.as_str() == other.as_str()
+    }
+}
+impl Eq for Str {}
+
+impl Hash for Str {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state);
+    }
+}
+
+impl fmt::Debug for Str {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.as_str().fmt(f)
+    }
+}
+
+impl fmt::Display for Str {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.as_str().fmt(f)
+    }
+}
+
+impl From<&str> for Str {
+    fn from(text: &str) -> Self {
+        Self::new(text)
+    }
+}
+impl From<String> for Str {
+    fn from(text: String) -> Self {
+        Self::new(&text)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn holds_text() {
+        for text in ["", "a", "héllo", "日本語", "👩‍👩‍👧"] {
+            let s = Str::new(text);
+            assert_eq!(s.as_str(), text);
+            assert_eq!(s.char_count(), text.chars().count());
+            assert_eq!(s.is_ascii(), text.is_ascii());
+            assert_eq!(s, Str::from(text.to_owned()));
+        }
+        assert_eq!(size_of::<Option<Str>>(), size_of::<usize>());
+    }
+
+    #[test]
+    fn counts_owners() {
+        let a = Str::new("shared");
+        let b = a.clone();
+        assert!(a.same(&b));
+        assert_eq!(a.header().count.get(), 2);
+        drop(a);
+        assert_eq!(b.header().count.get(), 1);
+        assert_eq!(&*b, "shared");
+    }
+
+    #[test]
+    fn empty_is_never_counted() {
+        let all: Vec<Str> = (0..10).map(|_| Str::default()).collect();
+        assert!(all.iter().all(|s| s.same(&Str::new(""))));
+        drop(all);
+        assert_eq!(Str::default().header().count.get(), STATIC);
+    }
+
+    #[test]
+    fn raw_round_trip() {
+        let a = Str::new("raw");
+        let b = a.clone();
+        // SAFETY: the pointer comes from `into_raw` right here.
+        let c = unsafe { Str::from_raw(a.into_raw()) };
+        assert!(b.same(&c));
+        assert_eq!(b.header().count.get(), 2);
+    }
+}

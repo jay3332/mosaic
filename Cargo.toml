@@ -20,6 +20,7 @@ mosaic_text = { path = "crates/mosaic_text" }
 mosaic_layout = { path = "crates/mosaic_layout" }
 mosaic_solver = { path = "crates/mosaic_solver" }
 mosaic_check = { path = "crates/mosaic_check" }
+mosaic_scene = { path = "crates/mosaic_scene" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

@@ -1,0 +1,358 @@
+//! What goes in and out: raw input from a window, and events for the program.
+
+use crate::Str;
+
+/// A point or a movement in px.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Point {
+    /// Toward the right.
+    pub x: f32,
+    /// Down.
+    pub y: f32,
+}
+
+/// Width and height in px.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Size {
+    /// Width.
+    pub width: f32,
+    /// Height.
+    pub height: f32,
+}
+
+/// Modifier keys held down.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Modifiers {
+    /// Shift.
+    pub shift: bool,
+    /// Control.
+    pub control: bool,
+    /// Alt or Option.
+    pub alt: bool,
+    /// Command on Apple systems, the Windows key elsewhere.
+    pub meta: bool,
+}
+
+/// What is pointing. Numbered as in the standard library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum PointerKind {
+    /// Mouse or trackpad.
+    #[default]
+    Mouse,
+    /// A finger.
+    Touch,
+    /// A pen.
+    Pen,
+}
+
+/// A button. Numbered as in the standard library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+#[repr(u8)]
+pub enum Button {
+    /// Usually the left one, a finger, or the tip of a pen.
+    #[default]
+    Primary,
+    /// Usually the right one.
+    Secondary,
+    /// The wheel.
+    Middle,
+}
+
+/// Input from a window. Positions are relative to its top left corner, in px, times in ms.
+#[derive(Clone, Debug)]
+pub enum Input {
+    /// A pointer did something.
+    Pointer {
+        /// When.
+        time: f64,
+        /// What it did.
+        action: PointerAction,
+        /// Where.
+        position: Point,
+        /// What it is.
+        kind: PointerKind,
+        /// Tells fingers apart.
+        id: i32,
+        /// The button that went down or up.
+        button: Button,
+        /// 0 to 1.
+        pressure: f32,
+        /// Keys held.
+        modifiers: Modifiers,
+    },
+    /// A wheel or trackpad moved.
+    Wheel {
+        /// When.
+        time: f64,
+        /// Where the pointer is.
+        position: Point,
+        /// How far the content should move, in px.
+        delta: Point,
+        /// A device that reports small steps with its own momentum, so nothing is smoothed.
+        precise: bool,
+        /// Keys held.
+        modifiers: Modifiers,
+    },
+    /// A key went down.
+    Key {
+        /// When.
+        time: f64,
+        /// Which.
+        key: Key,
+    },
+    /// Text from the keyboard or an input method, after `Key` was not used.
+    Text(Str),
+    /// Text that an input method is still composing, with the selected part in characters. Empty ends composing.
+    Compose {
+        /// The text.
+        text: Str,
+        /// Start and end of the selection or caret.
+        selection: Option<(u32, u32)>,
+    },
+    /// The window gained or lost the keyboard.
+    WindowFocus(bool),
+    /// The size of the window or how many device pixels a px has changed.
+    Resize {
+        /// The new size in px.
+        size: Size,
+        /// Device pixels per px.
+        scale: f32,
+        /// Parts covered by the system: top, right, bottom, left.
+        insets: [f32; 4],
+    },
+    /// Things were dropped.
+    Drop {
+        /// Where.
+        position: Point,
+        /// What.
+        items: Vec<DropItem>,
+    },
+    /// Something from the clipboard, after [`Ask::Paste`].
+    Paste(Str),
+    /// Assistive technology wants something done to a node.
+    Assist {
+        /// The node, as numbered in the accessibility tree.
+        node: u64,
+        /// What.
+        action: AssistAction,
+    },
+}
+
+/// What a pointer did.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PointerAction {
+    /// A button or finger went down.
+    Down,
+    /// Moved.
+    Move,
+    /// A button or finger went up.
+    Up,
+    /// Taken away by the system.
+    Cancel,
+    /// Left the window.
+    Leave,
+}
+
+/// A key press.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Key {
+    /// Which, for keys that don't type.
+    pub named: NamedKey,
+    /// What it types, in lower case when a shortcut key is held.
+    pub text: Str,
+    /// Keys held.
+    pub modifiers: Modifiers,
+    /// Sent again because it is held.
+    pub repeated: bool,
+    /// The system's shortcut key is held.
+    pub command: bool,
+}
+
+/// Keys that don't type a character. Numbered as in the standard library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[repr(u8)]
+#[allow(missing_docs)]
+pub enum NamedKey {
+    #[default]
+    Character,
+    Enter,
+    Tab,
+    Space,
+    Escape,
+    Backspace,
+    Delete,
+    Up,
+    Down,
+    Left,
+    Right,
+    Home,
+    End,
+    PageUp,
+    PageDown,
+    Insert,
+    Menu,
+    F1,
+    F2,
+    F3,
+    F4,
+    F5,
+    F6,
+    F7,
+    F8,
+    F9,
+    F10,
+    F11,
+    F12,
+    Other,
+}
+
+/// Something dropped onto a view.
+#[derive(Clone, Debug, PartialEq)]
+pub enum DropItem {
+    /// Text.
+    Text(Str),
+    /// A file.
+    File {
+        /// Its name.
+        name: Str,
+        /// Its content.
+        data: std::rc::Rc<[u8]>,
+    },
+}
+
+/// What assistive technology can do to a node.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AssistAction {
+    /// Press it.
+    Press,
+    /// Give it the focus.
+    Focus,
+    /// Next value.
+    Increment,
+    /// Previous value.
+    Decrement,
+    /// Replace the text.
+    SetText(Str),
+    /// Bring it into view.
+    ScrollIntoView,
+}
+
+/// What comes with an event for the program.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EventData {
+    /// Nothing.
+    None,
+    /// `click`, `double_click`, `long_press`, `context_menu`, `pointer_*`
+    Pointer(Pointer),
+    /// `hover`
+    Hover(bool),
+    /// `drag`
+    Drag(Drag),
+    /// `wheel`
+    Wheel {
+        /// How far.
+        delta: Point,
+        /// Keys held.
+        modifiers: Modifiers,
+    },
+    /// `key`
+    Key(Key),
+    /// `resize`
+    Size(Size),
+    /// `scroll`
+    Scroll {
+        /// How far it is scrolled.
+        offset: Point,
+        /// Size of the visible part.
+        viewport: Size,
+        /// Size of everything inside.
+        content: Size,
+    },
+    /// `drop`
+    Drop(Vec<DropItem>),
+    /// `change`
+    Text(Str),
+}
+
+/// A pointer at a moment.
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub struct Pointer {
+    /// Relative to the view's top start corner.
+    pub position: Point,
+    /// Relative to the window.
+    pub window_position: Point,
+    /// The view's size.
+    pub view_size: Size,
+    /// What it is.
+    pub kind: PointerKind,
+    /// The button.
+    pub button: Button,
+    /// 0 to 1.
+    pub pressure: f32,
+    /// Keys held.
+    pub modifiers: Modifiers,
+    /// Tells fingers apart.
+    pub id: i32,
+    /// 1 for a click, 2 for the second of a double click, …
+    pub clicks: i32,
+}
+
+/// How far a drag is. Numbered as in the standard library.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum DragPhase {
+    /// The first movement.
+    Started,
+    /// Another movement.
+    Moved,
+    /// Released.
+    Ended,
+    /// Taken away.
+    Cancelled,
+}
+
+/// A press that moves.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drag {
+    /// How far it is.
+    pub phase: DragPhase,
+    /// Where it began, relative to the view.
+    pub start: Point,
+    /// Where it is, relative to the view.
+    pub position: Point,
+    /// Movement since it began.
+    pub offset: Point,
+    /// Movement since the last report.
+    pub delta: Point,
+    /// px per second.
+    pub velocity: Point,
+    /// The view's size.
+    pub size: Size,
+}
+
+/// What the scene wants from the window it is in.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// Put this text on the clipboard.
+    Copy(Str),
+    /// Send [`Input::Paste`] with what is on the clipboard.
+    Paste,
+    /// Show this pointer.
+    Cursor(mosaic_abi::Cursor),
+    /// Turn text input on, with the place of the caret, or off. Phones show their keyboard.
+    TextInput(Option<TextInputState>),
+    /// Follow a link that the program doesn't handle.
+    Open(Str),
+}
+
+/// Where and what is being typed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TextInputState {
+    /// Place of the caret in the window.
+    pub caret: (Point, Size),
+    /// What kind of text.
+    pub kind: mosaic_abi::InputKind,
+    /// Lines are allowed.
+    pub multiline: bool,
+}
