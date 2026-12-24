@@ -1,6 +1,6 @@
 //! One of the two lists. The other half of the program decides what the keys do with it.
 
-import disk.{Entry, disk, size_text}
+import disk.{Entry, size_text}
 
 /// How a panel is sorted. Folders always come first.
 export enum Sorting {
@@ -85,6 +85,7 @@ export component Panel {
     Row(
       height: cell,
       pad_x: space.sm,
+      gap: space.sm,
       background: if active { color.accent } else { color.surface_sunken },
       color: if active { color.on_accent } else { color.text },
     ) {
@@ -103,9 +104,13 @@ export component Panel {
         )
       }
     }
-    Row(height: cell, pad_x: space.sm, color: color.text_muted) {
+    Row(height: cell, pad_x: space.sm, gap: space.sm, color: color.text_muted) {
       if place.marked.is_empty {
-        Text("${files.count.of("file", "files")}, ${folders.count.of("folder", "folders")}", fill: true)
+        Text(
+          "${files.count.of("file", "files")}, ${folders.count.of("folder", "folders")}",
+          overflow: .ellipsis,
+          fill: true,
+        )
       } else {
         Text("${place.marked.count} marked", color: color.text_accent, fill: true)
       }
@@ -132,7 +137,7 @@ component Line {
     color: if marked { color.text_accent } else { color.text },
     on click => click(),
   ) {
-    Text(if marked { "*" } else { " " })
+    Text(if marked { "*" } else { "" }, width: 8px)
     Text(
       if entry.is_folder { "${entry.name}/" } else { entry.name },
       font: if entry.is_folder { font.code.bold } else { font.code },
