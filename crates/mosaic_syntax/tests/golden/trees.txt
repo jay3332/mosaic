@@ -1296,8 +1296,12 @@ struct B { /// h
 struct C { /* k */ /// l
   x: int
 }
+struct D /* m */ { /// n
+  x: int
+}
 ---
 (module
   (struct A (field x (docs "e") int) (field y int) (field z (docs "g") int))
   (struct B (field x (docs "h") int))
-  (struct C (field x int)))
+  (struct C (field x int))
+  (struct D (field x (docs "n") int)))

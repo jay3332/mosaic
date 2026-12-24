@@ -409,7 +409,9 @@ impl<'a> Parser<'a> {
             {
                 add_doc_line(&mut docs, self.slice(comment.span));
             }
-            before = Some(comment.span.end);
+            if comment.span.start >= self.prev.span.end {
+                before = Some(comment.span.end);
+            }
             self.comment += 1;
         }
         docs
