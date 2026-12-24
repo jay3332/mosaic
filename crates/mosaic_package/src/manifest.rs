@@ -543,15 +543,20 @@ fn is_absolute(path: &str) -> bool {
 }
 
 /// Whether `git` can get something from there without running a program that the address names.
-fn is_address(url: &str) -> bool {
+pub(crate) fn is_address(url: &str) -> bool {
     let schemes = ["https://", "http://", "ssh://", "git://", "file://"];
-    let known = schemes
-        .iter()
-        .any(|scheme| url.len() > scheme.len() && url.starts_with(scheme));
+    // A name such as `-oProxyCommand=…` would be an option for `ssh`.
+    let is_plain = |host: &str| !host.starts_with('-') && !host.contains("@-");
+    let known = schemes.iter().any(|scheme| {
+        let rest = url.strip_prefix(scheme);
+        rest.is_some_and(|rest| {
+            !rest.is_empty() && is_plain(rest.split('/').next().unwrap_or_default())
+        })
+    });
     // `user@host:path`
     let short = url.split_once(':').is_some_and(|(host, path)| {
         host.contains('@')
-            && !host.starts_with('-')
+            && is_plain(host)
             && !host.contains('/')
             && !path.starts_with(':')
             && !path.is_empty()

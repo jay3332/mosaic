@@ -42,7 +42,7 @@ fn assert_fine(output: &Output) {
     assert!(output.status.success(), "{}{}", texts[0], texts[1]);
 }
 
-struct Texts(SourceMap);
+pub(super) struct Texts(pub SourceMap);
 
 impl Sources for Texts {
     fn add(&mut self, _: &Path, shown: &str, text: &str) -> FileId {

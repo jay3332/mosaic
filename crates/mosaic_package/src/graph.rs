@@ -15,7 +15,7 @@ use super::toml::{CODE, quote};
 use super::version::Version;
 
 /// How many repositories are fetched at once.
-const MOST_AT_ONCE: usize = 8;
+pub(crate) const MOST_AT_ONCE: usize = 8;
 
 /// Finds the packages of a program.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -74,6 +74,20 @@ pub struct Origin {
 impl Resolver {
     /// Finds all packages that the one in a folder needs. The folder has a `mosaic.toml`.
     pub fn packages(&self, folder: &Path, sources: &mut dyn Sources) -> Packages {
+        let mut found = self.find(folder, None, sources);
+        if self.save_lock {
+            found.save_lock();
+        }
+        found.out
+    }
+
+    /// The same without writing anything, and with a text instead of what is in `mosaic.toml` now.
+    pub(crate) fn find<'a>(
+        &'a self,
+        folder: &Path,
+        text: Option<&'a str>,
+        sources: &'a mut dyn Sources,
+    ) -> Finding<'a> {
         let mut finding = Finding {
             store: &self.store,
             sources,
@@ -82,9 +96,13 @@ impl Resolver {
             by_folder: HashMap::new(),
             versions: HashMap::new(),
             failed: false,
+            instead: text,
+            lock_place: folder.join("mosaic.lock"),
+            old_lock: None,
+            has_new_lock: false,
         };
-        finding.all(folder, self.save_lock);
-        finding.out
+        finding.all(folder);
+        finding
     }
 }
 
@@ -150,7 +168,8 @@ struct Asked {
     files: Option<Files>,
 }
 
-struct Finding<'a> {
+/// The search for the packages of a program.
+pub(crate) struct Finding<'a> {
     store: &'a Store,
     sources: &'a mut dyn Sources,
     here: Here,
@@ -159,13 +178,27 @@ struct Finding<'a> {
     versions: HashMap<Wanted, Asked>,
     /// A version isn't there, so the lock isn't complete.
     failed: bool,
+    /// The text of the first `mosaic.toml`, if it isn't the one in the file.
+    instead: Option<&'a str>,
+    lock_place: PathBuf,
+    /// What is in `mosaic.lock` now.
+    old_lock: Option<String>,
+    /// The versions are others than there.
+    has_new_lock: bool,
 }
 
 impl Finding<'_> {
-    fn all(&mut self, folder: &Path, save_lock: bool) {
+    pub fn packages(&self) -> &Packages {
+        &self.out
+    }
+
+    pub fn into_packages(self) -> Packages {
+        self.out
+    }
+
+    fn all(&mut self, folder: &Path) {
         self.local(folder);
-        let lock_place = folder.join("mosaic.lock");
-        let old_lock = self.read_lock(&lock_place);
+        self.read_lock();
         let choice = self.choose_versions();
         self.connect(&choice);
         self.find_cycles();
@@ -186,20 +219,26 @@ impl Finding<'_> {
             })
             .collect();
         versions.sort();
-        let has_changed = versions != self.out.lock.versions;
-        if self.failed || !has_changed {
+        if !self.failed && versions != self.out.lock.versions {
+            self.out.lock.versions = versions;
+            self.has_new_lock = true;
+        }
+    }
+
+    /// Writes `mosaic.lock` if it has changed.
+    pub fn save_lock(&mut self) {
+        if !self.has_new_lock {
             return;
         }
-        self.out.lock.versions = versions;
         let text = self.out.lock.write();
-        if !save_lock || old_lock.as_ref() == Some(&text) {
+        if self.old_lock.as_ref() == Some(&text) {
             return;
         }
         // If it is a link, what it leads to is written.
-        let place = canonical(&lock_place).unwrap_or_else(|_| lock_place.clone());
+        let place = canonical(&self.lock_place).unwrap_or_else(|_| self.lock_place.clone());
         if let Err(error) = replace(&place, text.as_bytes()) {
-            let shown = self.here.show(&lock_place);
-            let start = Span::new(self.sources.add(&lock_place, &shown, ""), 0, 0);
+            let shown = self.here.show(&self.lock_place);
+            let start = Span::new(self.sources.add(&self.lock_place, &shown, ""), 0, 0);
             let message = format!("`mosaic.lock` can't be written: {error}");
             self.out
                 .diagnostics
@@ -207,8 +246,11 @@ impl Finding<'_> {
         }
     }
 
-    fn read_lock(&mut self, place: &Path) -> Option<String> {
-        let text = fs::read_to_string(place).ok()?;
+    fn read_lock(&mut self) {
+        let place = &self.lock_place;
+        let Ok(text) = fs::read_to_string(place) else {
+            return;
+        };
         let (lock, errors) = Lock::read(FileId(0), &text);
         self.out.lock = lock;
         if !errors.is_empty() {
@@ -217,7 +259,7 @@ impl Finding<'_> {
             self.out.diagnostics.extend(Lock::read(file, &text).1);
             self.failed = true;
         }
-        Some(text)
+        self.old_lock = Some(text);
     }
 
     // Packages of the user.
@@ -228,7 +270,10 @@ impl Finding<'_> {
             return *known;
         }
         let place = folder.join("mosaic.toml");
-        let bytes = fs::read(&place).unwrap_or_default();
+        let bytes = match self.instead.take() {
+            Some(text) => text.as_bytes().to_vec(),
+            None => fs::read(&place).unwrap_or_default(),
+        };
         let text = String::from_utf8_lossy(&bytes);
         let file = self.sources.add(&place, &self.here.show(&place), &text);
         let (manifest, mut errors) = read_manifest(file, &text);
@@ -558,7 +603,7 @@ impl Finding<'_> {
 }
 
 /// The folder of a package, or what is wrong with the path to it.
-fn find_package(place: &Path, written: &str) -> Result<PathBuf, String> {
+pub(crate) fn find_package(place: &Path, written: &str) -> Result<PathBuf, String> {
     let folder = canonical(place).map_err(|_| format!("there is no folder `{written}`"))?;
     if folder.join("mosaic.toml").is_file() {
         Ok(folder)
@@ -570,7 +615,7 @@ fn find_package(place: &Path, written: &str) -> Result<PathBuf, String> {
 }
 
 /// Reads the `mosaic.toml` of a package that the user can't change, or gives the first thing that is wrong with it.
-fn read_remote(folder: &Path) -> Result<Manifest, String> {
+pub(crate) fn read_remote(folder: &Path) -> Result<Manifest, String> {
     let text = fs::read_to_string(folder.join("mosaic.toml"))
         .map_err(|_| "it has no `mosaic.toml` that can be read".to_owned())?;
     let (manifest, errors) = read_manifest(FileId(0), &text);

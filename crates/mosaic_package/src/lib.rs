@@ -8,6 +8,8 @@
 //! - `version`: versions and their tags,
 //! - `resolve`: minimal version selection with major versions side by side,
 //! - `graph`: the packages together,
+//! - `change`: adding, removing and updating dependencies,
+//! - `edit`: what that does with the text of `mosaic.toml`,
 //! - `store`: the folder where versions are kept, for all projects of a user,
 //! - `git`: getting them from repositories,
 //! - `tree`: which files a version has, and which repositories can't be used,
@@ -16,6 +18,8 @@
 //! Nothing is fetched while everything that is needed is in the store and `mosaic.lock` agrees.
 #![forbid(unsafe_code)]
 
+mod change;
+mod edit;
 mod git;
 mod graph;
 mod lock;
@@ -31,6 +35,7 @@ pub mod toml;
 mod tree;
 mod version;
 
+pub use change::{Change, Changed, NotChanged, Place};
 pub use graph::{Here, Origin, Package, Packages, Resolver, Sources, canonical};
 pub use lock::{Lock, LockedVersion};
 pub use manifest::{Dependency, Link, LinkSettings, Manifest, Source, read_manifest};
