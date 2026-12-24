@@ -215,7 +215,8 @@ impl Element {
             one = one.text(2, a.name);
             let number = |v: &u32| (v.to_string(), Proto::default().int(6, *v));
             let (text, primitive) = match &a.value {
-                Value::Text(text) => (text.clone(), None),
+                // The store reads it like the text of a source, where a backslash begins something special.
+                Value::Text(text) => (text.replace('\\', "\\\\"), None),
                 Value::Int(v) => {
                     let (text, v) = number(v);
                     (text, Some(v))
@@ -353,5 +354,26 @@ impl Proto {
 
     pub fn message(self, field: u32, value: Proto) -> Proto {
         self.bytes(field, &value.0)
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    /// Whether the binary form has this text, which is there with its length and a zero at the end.
+    pub fn has_text(binary: &[u8], text: &str) -> bool {
+        let units = [text.encode_utf16().count() as u16].into_iter();
+        let units = units.chain(text.encode_utf16()).chain([0]);
+        let bytes: Vec<u8> = units.flat_map(u16::to_le_bytes).collect();
+        binary.windows(bytes.len()).any(|w| w == bytes)
+    }
+
+    #[test]
+    fn backslashes_stay_what_they_are() {
+        let one = Element::new("application").with("label", r"a\b");
+        assert!(has_text(&one.binary(), r"a\b"));
+        let wanted = Proto::default().text(3, r"a\\b").0;
+        assert!(one.proto().windows(wanted.len()).any(|w| w == wanted));
     }
 }
