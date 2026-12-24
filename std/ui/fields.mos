@@ -253,7 +253,7 @@ export component Select<T: Equatable> {
                   role: .option, label: name(option), selected: chosen, autofocus: chosen || (value == none && i == 0), focusable: true, height: 32px, pad_x: space.sm, gap: space.sm, radius: radius.sm,
                   font: font.small, cursor: .pointer,
                   when hovered || focused { set background = color.hover },
-                  on click { change(option)  open = false },
+                  on click { change(option); open = false },
                 ) {
                   Text(name(option), fill: true, overflow: .ellipsis)
                   if chosen { Icon(.check, size: control.icon, color: color.text_accent) }

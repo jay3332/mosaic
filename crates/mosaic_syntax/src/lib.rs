@@ -1,4 +1,14 @@
 //! Lexer, parser, syntax tree and formatter for Mosaic.
+//!
+//! [`parse`] turns a file into an [`ast::Module`], its tokens and comments, and diagnostics. It never fails and
+//! never panics: broken input gives a partial tree and says what is wrong.
 #![forbid(unsafe_code)]
 
 pub mod ast;
+pub mod lexer;
+mod parser;
+pub mod token;
+pub mod tree;
+
+pub use lexer::lex;
+pub use parser::{MAX_DEPTH, Parsed, parse, parse_expr, parse_type};

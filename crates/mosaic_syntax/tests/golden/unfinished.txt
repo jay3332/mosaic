@@ -1,0 +1,804 @@
+=== only a word
+comp
+---
+module
+1:1 error syntax.misplaced at `comp`: statements belong in a function, test or event handler
+
+=== component without a name
+component
+---
+module
+1:10 error syntax.expected at ``: expected a name after `component`, but the file ends
+
+=== component without braces
+component A
+---
+(module (component A))
+1:12 error syntax.expected at ``: expected `{`, but the file ends
+
+=== open component
+component A {
+---
+(module (component A))
+1:13 error syntax.unclosed at `{`: this `{` is never closed
+    fix (Likely): add the missing `}`
+
+=== open call
+component A {
+  Row(
+}
+---
+(module (component A (view (call Row ()))))
+2:6 error syntax.unclosed at `(`: this `(` is never closed
+    2:7 expected `)` here
+    fix (Likely): add `)`
+
+=== open call at the end
+component A {
+  Row(
+---
+(module (component A (view (call Row ()))))
+2:6 error syntax.unclosed at `(`: this `(` is never closed
+    fix (Likely): add `)`
+
+=== call with an argument
+component A {
+  Row(gap: 8px
+}
+---
+(module (component A (view (call Row (() (: gap 8px))))))
+2:6 error syntax.unclosed at `(`: this `(` is never closed
+    2:15 expected `)` here
+    fix (Likely): add `)`
+
+=== call with half an argument
+component A {
+  Row(gap:
+}
+---
+(module (component A (view (call Row (() (: gap <error>))))))
+2:11 error syntax.expected at ``: expected a value, but the line ends
+
+=== call with a name
+component A {
+  Row(ga
+  Text("a")
+}
+---
+(module (component A (view (call Row (() (arg ga)))) (view (call Text (() (arg "a"))))))
+2:6 error syntax.unclosed at `(`: this `(` is never closed
+    2:9 expected `)` here
+    fix (Likely): add `)`
+
+=== call after a comma
+component A {
+  Row(gap: 8px,
+}
+---
+(module (component A (view (call Row (() (: gap 8px))))))
+2:6 error syntax.unclosed at `(`: this `(` is never closed
+    2:16 expected `)` here
+    fix (Likely): add `)`
+
+=== half a handler
+component A {
+  Button(on
+}
+---
+(module (component A (view (call Button (() (on <missing> block))))))
+2:12 error syntax.expected at ``: expected the name of an event after `on`, but the line ends
+
+=== handler with a name
+component A {
+  Button(on click
+}
+---
+(module (component A (view (call Button (() (on click block))))))
+2:18 error syntax.expected at ``: expected `=>` or `{` and what to do, but the line ends
+
+=== handler with a space
+component A {
+  Button(on click )
+}
+---
+(module (component A (view (call Button (() (on click block))))))
+2:19 error syntax.expected at `)`: expected `=>` or `{` and what to do, but found `)`
+
+=== handler with an arrow
+component A {
+  Button(on click =>
+}
+---
+(module (component A (view (call Button (() (on=> click block))))))
+2:21 error syntax.expected at ``: expected a value or statement after `=>`, but the line ends
+
+=== handler with an open block
+component A {
+  Button(on click => {
+    save(
+  })
+  Text("a")
+}
+---
+(module
+  (component
+    A
+    (view (call Button (() (on click (block (call save ()))))))
+    (view (call Text (() (arg "a"))))))
+3:9 error syntax.unclosed at `(`: this `(` is never closed
+    3:10 expected `)` here
+    fix (Likely): add `)`
+
+=== dot at the end of a line
+component A {
+  Text(track.
+}
+---
+(module (component A (view (call Text (() (arg (. track <missing>)))))))
+2:14 error syntax.expected at ``: expected a name after `.`, but the line ends
+
+=== dot in a function
+func f() {
+  x.
+  y = 2
+}
+---
+(module (func f (block (. x <missing>) (= y 2))))
+2:5 error syntax.expected at ``: expected a name after `.`, but the line ends
+
+=== dot at the end
+func f() { x.
+---
+(module (func f (block (. x <missing>))))
+1:14 error syntax.expected at ``: expected a name after `.`, but the file ends
+
+=== optional dot
+func f() { let a = x?.
+}
+---
+(module (func f (block (let a (?. x <missing>)))))
+1:23 error syntax.expected at ``: expected a name after `.`, but the line ends
+
+=== two dots
+func f() { x.y. }
+---
+(module (func f (block (. (. x y) <missing>))))
+1:17 error syntax.expected at `}`: expected a name after `.`, but found `}`
+
+=== dot in a string
+component A { Text("a ${x.} b") }
+---
+(module (component A (view (call Text (() (arg (str "a " (. x <missing>) " b")))))))
+1:27 error syntax.expected at `}`: expected a name after `.`, but found the end of `${…}`
+
+=== implied dot
+component A { Row(align: .) }
+---
+(module (component A (view (call Row (() (: align .<missing>))))))
+1:27 error syntax.expected at `)`: expected a name after `.`, but found `)`
+
+=== implied dot before a line
+component A {
+  Row(align: .
+  ) { "a" }
+}
+---
+(module (component A (view (call Row (() (: align .<missing>)) (block "a")))))
+2:15 error syntax.expected at ``: expected a name after `.`, but the line ends
+
+=== if
+func f() {
+  if
+}
+---
+(module (func f (block (if <error> block))))
+2:5 error syntax.expected at ``: expected an expression after `if`, but the line ends
+
+=== if with half a condition
+func f() {
+  if a ==
+  b()
+}
+---
+(module (func f (block (if (== a (call b ())) block))))
+3:6 error syntax.expected at ``: expected `{`, but the line ends
+
+=== if without a block
+func f() {
+  if a.b
+  c()
+}
+---
+(module (func f (block (if (. a b) block) (call c ()))))
+2:9 error syntax.expected at ``: expected `{`, but the line ends
+
+=== if with an open block
+func f() {
+  if a {
+    b()
+}
+
+func g() {}
+---
+(module (func f (block (if a (block (call b ()))))) (func g block))
+2:8 error syntax.unclosed at `{`: this `{` is never closed
+    3:8 the indentation says that it ends here
+    fix (Likely): add the missing `}`
+
+=== for
+func f() { for }
+---
+(module (func f (block (for <error> <error> block))))
+1:16 error syntax.expected at `}`: expected a name after `for`, but found `}`
+
+=== for x
+func f() { for x }
+---
+(module (func f (block (for x <error> block))))
+1:18 error syntax.expected at `}`: expected `in`, but found `}`
+
+=== for x in
+func f() { for x in }
+---
+(module (func f (block (for x <error> block))))
+1:21 error syntax.expected at `}`: expected an expression after `in`, but found `}`
+
+=== for x in xs
+func f() { for x in xs }
+---
+(module (func f (block (for x xs block))))
+1:24 error syntax.expected at `}`: expected `{`, but found `}`
+
+=== while
+func f() { while }
+---
+(module (func f (block (while <error> block))))
+1:18 error syntax.expected at `}`: expected an expression after `while`, but found `}`
+
+=== match
+func f() { match }
+---
+(module (func f (block (match <error>))))
+1:18 error syntax.expected at `}`: expected an expression after `match`, but found `}`
+
+=== match x
+func f() { match x }
+---
+(module (func f (block (match x))))
+1:20 error syntax.expected at `}`: expected `{` and the cases, but found `}`
+
+=== match with an open block
+func f() {
+  match x {
+    case
+  }
+}
+---
+(module (func f (block (match x (case <error> block)))))
+3:9 error syntax.expected at ``: expected a pattern after `case`, but the line ends
+
+=== match with half a case
+func f() {
+  match x {
+    case .a
+    case .b =>
+    case .c => 1
+  }
+}
+---
+(module
+  (func
+    f
+    (block
+      (match
+        x
+        (case (case-of a) block)
+        (case=> (case-of b) block)
+        (case=> (case-of c) (block 1))))))
+3:12 error syntax.expected at ``: expected `=>` or `{` after the pattern, but the line ends
+4:15 error syntax.expected at ``: expected a value or statement after `=>`, but the line ends
+
+=== let
+func f() { let }
+---
+(module (func f (block (let <error> <error>))))
+1:16 error syntax.expected at `}`: expected a name after `let`, but found `}`
+
+=== let x
+func f() { let x }
+---
+(module (func f (block (let x <error>))))
+1:18 error syntax.missing_value at `}`: `let` needs a value: `x = …`
+
+=== let x equals
+func f() {
+  let x =
+  g()
+}
+---
+(module (func f (block (let x (call g ())))))
+
+=== let with a type
+func f() {
+  let x:
+  let y: List<
+  let z: Map<string,
+}
+---
+(module
+  (func
+    f
+    (block
+      (let x (: <error>) <error>)
+      (let y (: List) <error>)
+      (let z (: (<> Map string)) <error>))))
+2:9 error syntax.expected at ``: expected a type after `:`, but the line ends
+3:15 error syntax.expected at ``: expected a type, but the line ends
+4:21 error syntax.expected at ``: expected a type, but the line ends
+
+=== if let
+func f() { if let }
+---
+(module (func f (block (if (let <error> <error>) block))))
+1:19 error syntax.expected at `}`: expected a name or pattern after `let`, but found `}`
+
+=== if let x equals
+func f() { if let x = }
+---
+(module (func f (block (if (let x <error>) block))))
+1:23 error syntax.expected at `}`: expected an expression after `=`, but found `}`
+
+=== let else
+func f() { let x = y else }
+---
+(module (func f (block (let x y (else block)))))
+1:27 error syntax.expected at `}`: expected `{`, but found `}`
+
+=== return
+func f() { return }
+---
+(module (func f (block return)))
+
+=== plus
+func f() { a + }
+---
+(module (func f (block (+ a <error>))))
+1:16 error syntax.expected at `}`: expected an expression after `+`, but found `}`
+
+=== not
+func f() { ! }
+---
+(module (func f (block (! <error>))))
+1:14 error syntax.expected at `}`: expected an expression after `!`, but found `}`
+
+=== lambda
+func f() { g(x => ) }
+---
+(module (func f (block (call g (() (arg (=> (params x) <error>)))))))
+1:19 error syntax.expected at `)`: expected a value or statement after `=>`, but found `)`
+
+=== lambda parameters
+func f() { g((x, y) }
+---
+(module (func f (block (call g (() (arg (tuple x y)))))))
+1:13 error syntax.unclosed at `(`: this `(` is never closed
+    1:21 expected `)` here
+    fix (Likely): add `)`
+
+=== index
+func f() { a[ }
+---
+(module (func f (block (index a <error>))))
+1:13 error syntax.unclosed at `[`: this `[` is never closed
+    1:15 expected `]` here
+    fix (Likely): add `]`
+
+=== list
+func f() { let a = [1, 2 }
+---
+(module (func f (block (let a (list [] 1 2)))))
+1:20 error syntax.unclosed at `[`: this `[` is never closed
+    1:26 expected `]` here
+    fix (Likely): add `]`
+
+=== map
+func f() { let a = ["a": ] }
+---
+(module (func f (block (let a (map [:] (: "a" <error>))))))
+1:26 error syntax.expected at `]`: expected an expression after `:`, but found `]`
+
+=== property
+component A {
+  property
+  Text("a")
+}
+---
+(module (component A (view (call Text (() (arg "a"))))))
+2:11 error syntax.expected at ``: expected a name after `property`, but the line ends
+
+=== property with a name
+component A {
+  property title
+  Text("a")
+}
+---
+(module (component A (property title) (view (call Text (() (arg "a"))))))
+2:12 error syntax.missing_type at `title`: a property needs its type: `title: T`
+
+=== property with a colon
+component A {
+  property title:
+  Text("a")
+}
+---
+(module (component A (property title (: <error>)) (view (call Text (() (arg "a"))))))
+2:18 error syntax.expected at ``: expected a type after `:`, but the line ends
+
+=== state
+component A {
+  state
+}
+---
+(module (component A))
+2:8 error syntax.expected at ``: expected a name after `state`, but the line ends
+
+=== state with a name
+component A {
+  state count
+}
+---
+(module (component A (state count <error>)))
+2:14 error syntax.missing_value at ``: `state` needs a value: `count = …`
+
+=== state with equals
+component A {
+  state count =
+  Text("a")
+}
+---
+(module (component A (state count (call Text (() (arg "a"))))))
+
+=== event
+component A { event }
+---
+(module (component A))
+1:21 error syntax.expected at `}`: expected a name after `event`, but found `}`
+
+=== computed
+component A { computed total }
+---
+(module (component A (computed total <error>)))
+1:30 error syntax.missing_value at `}`: `computed` needs a value: `total = …`
+
+=== consume
+component A { consume }
+---
+(module (component A))
+1:23 error syntax.expected at `}`: expected a name after `consume`, but found `}`
+
+=== watch
+component A { watch }
+---
+(module (component A (view watch)))
+
+=== func
+func
+---
+(module (func <missing>))
+1:5 error syntax.expected at ``: expected a name after `func`, but the file ends
+
+=== func with a name
+func f
+---
+(module (func f))
+1:7 error syntax.expected at ``: expected `(` and the parameters, but the file ends
+
+=== func with an open list
+func f(
+---
+(module (func f))
+1:7 error syntax.unclosed at `(`: this `(` is never closed
+    fix (Likely): add `)`
+
+=== func with a parameter
+func f(a
+func g() {}
+---
+(module (func f (params a)) (func g block))
+1:7 error syntax.unclosed at `(`: this `(` is never closed
+    1:9 expected `)` here
+    fix (Likely): add `)`
+1:8 error syntax.missing_type at `a`: the parameter `a` needs its type: `a: T`
+
+=== func with a colon
+func f(a:
+---
+(module (func f (params (param a (: <error>)))))
+1:10 error syntax.expected at ``: expected a type after `:`, but the file ends
+
+=== func with an arrow
+func f() ->
+---
+(module (func f (-> <error>)))
+1:12 error syntax.expected at ``: expected a type after `->`, but the file ends
+
+=== struct
+struct
+---
+(module (struct <missing>))
+1:7 error syntax.expected at ``: expected a name after `struct`, but the file ends
+
+=== struct with a field
+struct A { x }
+---
+(module (struct A))
+1:12 error syntax.expected at `x`: expected a field, a function or `}`, but found `x`
+
+=== struct with a colon
+struct A {
+  x:
+  y: int
+}
+---
+(module (struct A (field x <error>) (field y int)))
+2:5 error syntax.expected at ``: expected a type after `:`, but the line ends
+
+=== enum
+enum E { case }
+---
+(module (enum E (case <missing>)))
+1:15 error syntax.expected at `}`: expected a name after `case`, but found `}`
+
+=== extend
+extend A: { }
+---
+(module (extend A (: <error>)))
+1:11 error syntax.expected at `{`: expected a type after `:`, but found `{`
+
+=== import
+import
+---
+(module import)
+1:7 error syntax.expected at ``: expected the name of a module after `import`, but the file ends
+
+=== import with a dot
+import a.
+---
+(module (import (path a <missing>)))
+1:10 error syntax.expected at ``: expected a name after `.`, but the file ends
+
+=== import with a brace
+import a.{B,
+---
+(module (import (path a) (names B)))
+1:10 error syntax.unclosed at `{`: this `{` is never closed
+    fix (Likely): add the missing `}`
+
+=== theme
+theme A { color { accent } }
+---
+(module (theme A (group color (token accent <error>))))
+1:26 error syntax.missing_value at `}`: `accent` needs a value: `accent = …`
+
+=== theme with equals
+theme A { color { accent = } }
+---
+(module (theme A (group color (token accent <error>))))
+1:28 error syntax.expected at `}`: expected an expression after `=`, but found `}`
+
+=== template
+template A for
+---
+(module (template A (for <error>)))
+1:15 error syntax.expected at ``: expected a type after `for`, but the file ends
+
+=== template with set
+template A for B { set }
+---
+(module (template A (for B)))
+1:24 error syntax.expected at `}`: expected a property after `set`, but found `}`
+
+=== template with a name
+template A for B { set color }
+---
+(module (template A (for B) (set color <error>)))
+1:30 error syntax.expected at `}`: expected `=`, but found `}`
+
+=== template with when
+template A for B { when }
+---
+(module (template A (for B) (when <error>)))
+1:25 error syntax.expected at `}`: expected an expression after `when`, but found `}`
+
+=== string
+component A { Text(" }
+---
+(module (component A (view (call Text (() (arg " "))))))
+1:20 error syntax.unclosed_string at `"`: this string is not closed on its line
+    note: Text over several lines goes between `"""`.
+    fix (Likely): add `"`
+
+=== interpolation
+component A { Text("a ${ ") }
+---
+(module (component A (view (call Text (() (arg (str "a " "")))))))
+1:20 error syntax.unclosed_string at `"`: this string is not closed on its line
+    note: Text over several lines goes between `"""`.
+    fix (Likely): add `"`
+1:26 error syntax.unclosed_string at `"`: this string is not closed on its line
+    note: Text over several lines goes between `"""`.
+    fix (Likely): add `"`
+
+=== interpolation with a name
+component A {
+  Text("a ${name")
+  Text("b")
+}
+---
+(module
+  (component
+    A
+    (view (call Text (() (arg (str "a " "")))))
+    (view (call Text (() (arg "b"))))))
+2:11 error syntax.unclosed_string at `${`: this `${` is not closed before the string's line ends
+    fix (Likely): add `}"`
+2:13 error syntax.quotes at `name`: strings have no prefix such as `name`
+    note: Every string is written the same way; `\` starts an escape.
+    fix (Certain): remove `name`
+2:17 error syntax.unclosed_string at `"`: this string is not closed on its line
+    note: Text over several lines goes between `"""`.
+    fix (Likely): add `"`
+
+=== multi-line string
+component A {
+  Text("""
+    abc
+---
+(module (component A (view (call Text (() (arg "abc"))))))
+2:8 error syntax.unclosed_string at `"""`: this string is never closed
+    fix (Likely): add `"""`
+
+=== missing closing brace of a component
+component A {
+  Row {
+    "a"
+
+component B {
+  "b"
+}
+---
+(module (component A (view (call Row (block "a")))) (component B (view "b")))
+2:7 error syntax.unclosed at `{`: this `{` is never closed
+    5:1 found this instead
+    fix (Likely): add the missing `}`
+
+=== missing closing brace in the middle
+component A {
+  Row {
+    Column {
+      "a"
+  }
+}
+
+component B { "b" }
+---
+(module
+  (component A (view (call Row (block (call Column (block "a"))))))
+  (component B (view "b")))
+3:12 error syntax.unclosed at `{`: this `{` is never closed
+    4:10 the indentation says that it ends here
+    fix (Likely): add the missing `}`
+
+=== missing closing brace of a function
+func f() {
+  if a {
+    b()
+
+func g() {}
+---
+(module (func f (block (if a (block (call b ()))))) (func g block))
+2:8 error syntax.unclosed at `{`: this `{` is never closed
+    5:1 found this instead
+    fix (Likely): add the missing `}`
+
+=== missing closing parenthesis before children
+component A {
+  Row(gap: 8px {
+    "a"
+  }
+}
+---
+(module (component A (view (call Row (() (: gap 8px)) (block "a")))))
+2:6 error syntax.unclosed at `(`: this `(` is never closed
+    2:16 expected `)` here
+    fix (Likely): add `)`
+
+=== missing closing parenthesis before a statement
+func f() {
+  g(a, b
+  let x = 1
+}
+---
+(module (func f (block (call g (() (arg a) (arg b))) (let x 1))))
+2:4 error syntax.unclosed at `(`: this `(` is never closed
+    2:9 expected `)` here
+    fix (Likely): add `)`
+
+=== closing brackets in the wrong order
+func f() { g([1, 2)] }
+---
+(module (func f (block (call g (() (arg (list [] 1 2)))))))
+1:14 error syntax.unclosed at `[`: this `[` is never closed
+    1:19 expected `]` here
+    fix (Likely): add `]`
+1:20 error syntax.unexpected at `]`: `]` doesn't belong here
+    fix (Likely): remove it
+
+=== test
+test
+---
+module
+1:5 error syntax.expected at ``: expected a name after `test`, but the file ends
+
+=== test with a name
+test "a"
+---
+(module (test "a" block))
+1:9 error syntax.expected at ``: expected `{`, but the file ends
+
+=== use
+component A { Box(use) }
+---
+(module (component A (view (call Box (() (arg use))))))
+
+=== when
+component A { Box(when) }
+---
+(module (component A (view (call Box (() (arg when))))))
+
+=== bind
+component A { Input(value: bind) }
+---
+(module (component A (view (call Input (() (: value bind))))))
+
+=== app
+app A { route "/" }
+---
+(module (app A (route "/" <error>)))
+1:19 error syntax.expected at `}`: expected `=>`, but found `}`
+
+=== kernel
+kernel k(
+---
+(module (kernel k (-> <error>)))
+1:9 error syntax.unclosed at `(`: this `(` is never closed
+    fix (Likely): add `)`
+
+=== service
+service
+---
+module
+1:8 error syntax.expected at ``: expected a name after `service`, but the file ends
+
+=== type
+type A =
+---
+(module (type A <error>))
+1:9 error syntax.expected at ``: expected a type after `=`, but the file ends
+
+=== generic call
+func f() { g<int }
+---
+(module (func f (block (< g int))))
+
+=== docs without a declaration
+/// About nothing
+---
+module
+
+=== docs before a brace
+struct A {
+  /// About nothing
+}
+---
+(module (struct A))

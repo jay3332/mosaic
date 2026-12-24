@@ -1,0 +1,437 @@
+//! What stands in a block but belongs elsewhere: arguments, handlers, members and declarations; and blocks without
+//! braces.
+
+use mosaic_base::{Diagnostic, FixStatus, Span};
+
+use super::super::component::Owner;
+use super::super::recover::is_closer;
+use super::super::{Ctx, Parser};
+use crate::ast::{Arg, ArgKind, Block, Stmt, StmtKind};
+use crate::token::TokenKind as T;
+
+/// An argument written between the braces of a view instead of its parentheses.
+pub(in super::super) struct Stray {
+    /// Token of the `{` around it.
+    block: usize,
+    /// What it sets or handles.
+    name: Span,
+    /// All of it, with a comma after it.
+    span: Span,
+    /// How it is written as an argument.
+    text: String,
+    arg: Arg,
+}
+
+impl Parser<'_> {
+    // Arguments.
+
+    /// At the start of a statement: true for `name: value`, `on click => …`, `use T` and `set a = b`.
+    #[inline]
+    pub(in super::super) fn at_stray_arg(&self) -> bool {
+        match self.nth(1) {
+            T::Colon => self.tok.kind.is_name() && self.at_stray_value(),
+            kind if kind.is_word() => match self.tok.kind {
+                T::On => matches!(
+                    self.nth(2),
+                    T::FatArrow | T::LBrace | T::LParen | T::Colon | T::Eof | T::RBrace
+                ),
+                T::Use => self.same_line_name(1),
+                T::Set => self.same_line_name(1) && self.nth(2) == T::Eq,
+                T::When => self.at_prefix(),
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    /// At a name with `:` after it: false for `x := 1` and `x: int = 1`.
+    fn at_stray_value(&self) -> bool {
+        let value = self.nth_token(2);
+        !self.nth_token(1).newline_before
+            && !matches!(value.kind, T::Eq | T::Colon)
+            && !self
+                .scan_type(self.pos + 2, 0)
+                .is_some_and(|end| self.tokens[end].kind == T::Eq)
+    }
+
+    /// Reads an argument in a statement's place. Whoever parses the view around it reports it.
+    #[cold]
+    pub(in super::super) fn stray_arg(&mut self) -> Option<Stmt> {
+        if self.at(T::When) && !self.when_has_styles() {
+            // `when`, a conditional in other languages.
+            let start = self.tok.span.start;
+            self.read_as(T::If);
+            let expr = self.if_expr();
+            return Some(Stmt {
+                span: self.span_from(start),
+                kind: StmtKind::Expr(expr),
+            });
+        }
+        let start = self.tok.span.start;
+        let mut name = self.tok.span;
+        let block = self.recovery.block;
+        let (arg, text) = if self.at(T::Set) {
+            self.bump();
+            name = self.tok.span;
+            let ident = self.ident();
+            self.bump();
+            let from = self.tok.span.start;
+            let mode = self.arg_mode();
+            let value = self.beside(|p| p.expr_after("`=`"));
+            let span = self.span_from(start);
+            let end = span.end.max(from);
+            let text = format!("{}: {}", ident.name, &self.text[from as usize..end as usize]);
+            let kind = ArgKind::Value {
+                name: Some(ident),
+                mode,
+                value,
+            };
+            (Arg { span, kind }, text)
+        } else {
+            if matches!(self.tok.kind, T::On | T::Use) {
+                name.end = self.nth_token(1).span.end;
+            }
+            let ctx = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
+            let arg = self.beside(|p| p.arg(block));
+            self.ctx = ctx;
+            let arg = arg?;
+            let text = self.slice(arg.span).to_owned();
+            (arg, text)
+        };
+        if self.at(T::Comma) {
+            self.bump();
+        }
+        let span = self.span_from(start);
+        self.recovery.strays.push(Stray {
+            block,
+            name,
+            span,
+            text,
+            arg,
+        });
+        None
+    }
+
+    /// At `when`: true when its braces hold styles or nothing yet.
+    fn when_has_styles(&self) -> bool {
+        self.tokens[self.pos..]
+            .iter()
+            .take(256)
+            .skip_while(|t| t.kind != T::LBrace)
+            .nth(1)
+            .is_none_or(|t| matches!(t.kind, T::Set | T::Use | T::When | T::RBrace | T::Eof))
+    }
+
+    /// True right after [`Self::stray_arg`].
+    pub(in super::super) fn after_stray_arg(&self) -> bool {
+        self.recovery
+            .strays
+            .last()
+            .is_some_and(|s| s.span.end == self.prev.span.end)
+    }
+
+    /// Reports the arguments found between the braces that `block` spans, the first of which is token `open`, and
+    /// gives them back. `args` is where the parentheses of the call are, if it has any.
+    #[inline]
+    pub(in super::super) fn take_strays(
+        &mut self,
+        open: usize,
+        view: Span,
+        args: Option<Span>,
+        block: &Block,
+    ) -> Vec<Arg> {
+        if self.recovery.strays.is_empty() {
+            return Vec::new();
+        }
+        self.claim_strays(open, view, args, block)
+    }
+
+    #[cold]
+    fn claim_strays(
+        &mut self,
+        open: usize,
+        view: Span,
+        args: Option<Span>,
+        block: &Block,
+    ) -> Vec<Arg> {
+        // Those in blocks further inside belong to no view.
+        let first = self
+            .recovery
+            .strays
+            .iter()
+            .rposition(|s| s.block < open)
+            .map_or(0, |i| i + 1);
+        let inside = self.recovery.strays.split_off(first);
+        let (mine, lost): (Vec<_>, Vec<_>) = inside.into_iter().partition(|s| s.block == open);
+        self.recovery.lost_strays.extend(lost);
+        let Some(one) = mine.first() else {
+            return Vec::new();
+        };
+        let list: Vec<&str> = mine.iter().map(|s| s.text.as_str()).collect();
+        let mut text = list.join(", ");
+        let mut insert = self.tokens[open - 1].span.at_end();
+        if let Some(args) = args {
+            insert = Span::new(self.file, args.end - 1, args.end - 1);
+            let before = self.text[args.start as usize + 1..args.end as usize - 1].trim_end();
+            if !(before.is_empty() || before.ends_with(',')) {
+                text.insert_str(0, ", ");
+            }
+        } else {
+            text = format!("({text})");
+        }
+        let mut edits = vec![self.edit(insert.start, insert.end, text)];
+        let rest: String = self.without(block.span, mine.iter().map(|s| s.span));
+        if rest.chars().all(|c| c.is_whitespace() || "{};".contains(c)) {
+            // Nothing else is between the braces.
+            edits.push(self.edit(self.tokens[open - 1].span.end, block.span.end, ""));
+        } else {
+            for stray in &mine {
+                let after = &self.text[stray.span.end as usize..];
+                let space = after.len() - after.trim_start().len();
+                let next = stray.span.end + space as u32;
+                let end = if after[space..].starts_with('}') { stray.span.end } else { next };
+                edits.push(self.edit(stray.span.start, end, ""));
+            }
+        }
+        let name = self.slice(one.name);
+        let sign = if matches!(one.arg.kind, ArgKind::On(_)) {
+            format!("{name} => …")
+        } else if matches!(one.arg.kind, ArgKind::Value { .. }) {
+            format!("{name}: …")
+        } else {
+            format!("{name} …")
+        };
+        let diagnostic = Diagnostic::error(
+            "syntax.argument",
+            one.name,
+            format!("`{name}` goes in the parentheses: `{}({sign})`", self.slice(view)),
+        )
+        .fix_edits(FixStatus::Certain, "move it into the parentheses", edits);
+        self.report(diagnostic);
+        mine.into_iter().map(|s| s.arg).collect()
+    }
+
+    /// The text of `span` without `parts`, which are in order.
+    fn without(&self, span: Span, parts: impl Iterator<Item = Span>) -> String {
+        let mut out = String::new();
+        let mut from = span.start;
+        for part in parts {
+            out.push_str(&self.text[from as usize..part.start as usize]);
+            from = part.end;
+        }
+        out.push_str(&self.text[from as usize..span.end as usize]);
+        out
+    }
+
+    /// Reports arguments in blocks that belong to no view.
+    pub(in super::super) fn report_strays(&mut self) {
+        let mut lost = std::mem::take(&mut self.recovery.lost_strays);
+        lost.append(&mut self.recovery.strays);
+        lost.sort_by_key(|s| s.span.start);
+        let mut last = None;
+        for stray in lost {
+            // One message for each block.
+            if last.replace(stray.block) == Some(stray.block) {
+                continue;
+            }
+            let name = self.slice(stray.name);
+            let message = match stray.arg.kind {
+                ArgKind::On(_) => {
+                    format!("`{name}` belongs in the parentheses of a view: `Button({name} => …)`")
+                }
+                ArgKind::Value { .. } => format!(
+                    "`{name}: …` is an argument, which belongs in the parentheses of a view or call"
+                ),
+                _ => format!("`{name}` belongs in the parentheses of a view"),
+            };
+            self.report(Diagnostic::error("syntax.argument", stray.name, message));
+        }
+    }
+
+    // Members and declarations.
+
+    /// `state x = 1` in a block.
+    #[cold]
+    pub(in super::super) fn member_in_block(&mut self) {
+        self.loose_member();
+        if let Some(diagnostic) = self.diagnostics.last_mut() {
+            diagnostic.notes.push("In a block, values are named with `let`, and with `var` when they change.".to_owned());
+        }
+    }
+
+    /// At the top level: true for `state x = 1`, `spec { … }` and other members of components.
+    pub(in super::super) fn at_loose_member(&self) -> bool {
+        match self.tok.kind {
+            T::Property | T::Event | T::State | T::Computed | T::Consume => self.declares(),
+            T::Spec | T::Mount => self.nth(1) == T::LBrace,
+            T::Watch => self.at_prefix(),
+            _ => false,
+        }
+    }
+
+    #[cold]
+    pub(in super::super) fn loose_member(&mut self) {
+        let span = self.tok.span;
+        let word = self.word();
+        let place = if matches!(self.tok.kind, T::State | T::Computed | T::Consume) {
+            "a component or service"
+        } else {
+            "a component"
+        };
+        let known = self.diagnostics.len();
+        let mut members = Vec::new();
+        self.deeper(|p| p.member(Owner::Component, &mut members));
+        self.diagnostics.truncate(known);
+        self.report(Diagnostic::error(
+            "syntax.misplaced",
+            span,
+            format!("`{word}` belongs directly in {place}"),
+        ));
+    }
+
+    /// Something that only stands at the top level, inside a block.
+    #[cold]
+    pub(in super::super) fn misplaced_item(&mut self) {
+        self.structural(|p| {
+            Diagnostic::error(
+                "syntax.misplaced",
+                p.tok.span,
+                format!(
+                    "{} is declared at the top level of a file, not inside something else",
+                    p.found_text()
+                ),
+            )
+        });
+        let before = self.pos;
+        self.deeper(|p| p.item());
+        if self.pos == before {
+            self.skip_line();
+        }
+    }
+
+    // Blocks without braces.
+
+    /// At `:` after a function: true when statements follow rather than a type.
+    pub(in super::super) fn at_python_body(&self) -> bool {
+        let next = self.nth_token(1);
+        self.same_line()
+            && (next.newline_before
+                || matches!(
+                    next.kind,
+                    T::Return | T::If | T::For | T::While | T::Let | T::Var | T::Match
+                ))
+    }
+
+    /// `:` and indented lines, from Python, where `{ … }` belongs.
+    #[cold]
+    pub(in super::super) fn colon_block(&mut self) -> Block {
+        let start = self.tok.span.start;
+        let stmts = self.deeper(Self::colon_block_stmts);
+        Block {
+            span: self.span_from(start),
+            stmts: stmts.unwrap_or_default(),
+        }
+    }
+
+    fn colon_block_stmts(&mut self) -> Vec<Stmt> {
+        let base = self.colon_opens();
+        let outer = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
+        let mut stmts = Vec::new();
+        let one_line = self.same_line();
+        while self.in_colon_block(base, one_line && stmts.is_empty()) {
+            if self.eat(T::Semi) {
+                continue;
+            }
+            let next = self.nth_token(1);
+            if self.at(T::Ident)
+                && self.word() == "pass"
+                && (next.newline_before || is_closer(next.kind))
+            {
+                let span = self.tok.span;
+                let edit = self.edit(span.start, span.end, "");
+                self.colon_edit(edit);
+                self.bump();
+                continue;
+            }
+            stmts.extend(self.stmt_line());
+        }
+        self.ctx = outer;
+        self.colon_closes(base, one_line);
+        stmts
+    }
+
+    /// Reports the `:` at the current token and passes it. Gives the indentation of its line.
+    pub(in super::super) fn colon_opens(&mut self) -> usize {
+        let colon = self.tok.span;
+        let edit = self.edit(self.prev.span.end, colon.end, " {");
+        self.colon_edit(edit);
+        self.bump();
+        self.indent(colon.start)
+    }
+
+    /// True while what follows is indented further than `base`, or on the line of the `:`.
+    pub(in super::super) fn in_colon_block(&self, base: usize, first_on_line: bool) -> bool {
+        if is_closer(self.tok.kind) {
+            return false;
+        }
+        if self.tok.newline_before {
+            return !first_on_line && self.indent(self.tok.span.start) > base;
+        }
+        first_on_line || self.at(T::Semi) || self.prev.kind == T::Semi
+    }
+
+    pub(in super::super) fn colon_closes(&mut self, base: usize, one_line: bool) {
+        let end = self.prev.span.end;
+        let text = if one_line {
+            " }".to_owned()
+        } else {
+            format!("\n{}}}", " ".repeat(base))
+        };
+        let edit = self.edit(end, end, text);
+        self.colon_edit(edit);
+    }
+
+    /// Everything about the braces of one item is a single mistake.
+    fn colon_edit(&mut self, edit: mosaic_base::Edit) {
+        let span = self.tok.span;
+        self.grouped(
+            self.recovery.item,
+            Diagnostic::error(
+                "syntax.colon_block",
+                span,
+                "a body goes between `{` and `}`; indentation has no meaning",
+            )
+            .fix_edits(FixStatus::Certain, "add braces", vec![edit]),
+        );
+    }
+
+    /// `namespace A { … }` and `package a.b`: every file is a module already.
+    #[cold]
+    pub(in super::super) fn namespace(&mut self) {
+        let start = self.tok.span;
+        let word = self.word();
+        self.bump();
+        self.path();
+        let mut edits = Vec::new();
+        if self.at(T::LBrace) {
+            edits.push(self.edit(start.start, self.tok.span.end, ""));
+            if let Some(close) = self.pair(self.pos) {
+                let span = self.tokens[close].span;
+                edits.push(self.edit(span.start, span.end, ""));
+                self.recovery.namespace_end = Some(close);
+            }
+            self.bump();
+        } else {
+            self.eat(T::Semi);
+            edits.push(self.edit(start.start, self.prev.span.end, ""));
+        }
+        self.report(
+            Diagnostic::error(
+                "syntax.keyword",
+                start,
+                format!("there is no `{word}`; every file is a module"),
+            )
+            .fix_edits(FixStatus::Certain, format!("remove `{word}`"), edits),
+        );
+    }
+}

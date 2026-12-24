@@ -1,0 +1,530 @@
+//! Arguments, handlers and `use`.
+
+use mosaic_base::{Diagnostic, FixStatus, Span};
+
+use super::Parser;
+use super::expr::starts_operand;
+use super::naming::to_snake;
+use super::recover::is_closer;
+use crate::ast::{
+    Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Handler, Ident, Stmt, StmtKind, Use,
+};
+use crate::token::TokenKind as T;
+
+/// Event names in other frameworks, without `on`, and what they are called here.
+const EVENTS: &[(&str, &str)] = &[
+    ("click", "click"),
+    ("clicked", "click"),
+    ("press", "click"),
+    ("pressed", "click"),
+    ("tap", "click"),
+    ("tapped", "click"),
+    ("tap_gesture", "click"),
+    ("double_click", "double_click"),
+    ("double_tap", "double_click"),
+    ("long_press", "long_press"),
+    ("context_menu", "context_menu"),
+    ("change", "change"),
+    ("changed", "change"),
+    ("value_change", "change"),
+    ("change_text", "change"),
+    ("input", "change"),
+    ("submit", "submit"),
+    ("submitted", "submit"),
+    ("hover", "hover"),
+    ("mouse_enter", "hover"),
+    ("mouse_leave", "hover"),
+    ("mouse_down", "pointer_down"),
+    ("mouse_move", "pointer_move"),
+    ("mouse_up", "pointer_up"),
+    ("touch_start", "pointer_down"),
+    ("touch_move", "pointer_move"),
+    ("touch_end", "pointer_up"),
+    ("pointer_down", "pointer_down"),
+    ("pointer_move", "pointer_move"),
+    ("pointer_up", "pointer_up"),
+    ("pointer_cancel", "pointer_cancel"),
+    ("key", "key"),
+    ("key_down", "key"),
+    ("key_press", "key"),
+    ("key_pressed", "key"),
+    ("focus", "focus"),
+    ("blur", "blur"),
+    ("appear", "appear"),
+    ("disappear", "disappear"),
+    ("scroll", "scroll"),
+    ("wheel", "wheel"),
+    ("drag", "drag"),
+    ("drop", "drop"),
+    ("resize", "resize"),
+    ("dismiss", "dismiss"),
+];
+
+impl Parser<'_> {
+    /// `(a, name: b, on e => c)`, at `(`.
+    pub(super) fn args(&mut self) -> Vec<Arg> {
+        let open = self.pos;
+        self.list("an argument", |p| p.arg(open))
+    }
+
+    pub(super) fn arg(&mut self, open: usize) -> Option<Arg> {
+        let start = self.tok.span.start;
+        let next = self.nth(1);
+        let labeled = self.tok.kind.is_word() && matches!(next, T::Colon | T::Eq);
+        let kind = match self.tok.kind {
+            _ if labeled && !(next == T::Colon && self.nth(2) == T::Colon) => {
+                return self.labeled_arg(open);
+            }
+            T::On if self.at_handler() => {
+                self.bump();
+                ArgKind::On(self.handler(start))
+            }
+            T::Use if next.is_name() && !self.nth_token(1).newline_before => {
+                self.bump();
+                ArgKind::Use(self.use_rest())
+            }
+            T::When if self.at_prefix() => {
+                self.bump();
+                let cond = self.head(|p| p.expr_after("`when`"));
+                let rules = self.style_block();
+                ArgKind::When(cond, rules)
+            }
+            T::AtSign | T::Dollar if next.is_name() => return self.sigil_arg(open),
+            _ => {
+                let mode = self.arg_mode();
+                if !self.starts_operand() {
+                    if mode == ArgMode::Plain {
+                        return None;
+                    }
+                    self.expected("a value");
+                    let value = self.missing_expr();
+                    return Some(self.finish_arg(start, None, mode, value));
+                }
+                let value = self.expr();
+                return Some(self.finish_arg(start, None, mode, value));
+            }
+        };
+        Some(Arg {
+            span: self.span_from(start),
+            kind,
+        })
+    }
+
+    fn finish_arg(&self, start: u32, name: Option<Ident>, mode: ArgMode, value: Expr) -> Arg {
+        Arg {
+            span: self.span_from(start),
+            kind: ArgKind::Value { name, mode, value },
+        }
+    }
+
+    /// `name: value` or, as a mistake, `name = value`.
+    fn labeled_arg(&mut self, open: usize) -> Option<Arg> {
+        let start = self.tok.span.start;
+        if self.tok.kind == T::Ident
+            && self.word().starts_with("on")
+            && let Some(event) = foreign_event(self.word())
+        {
+            return Some(self.foreign_handler(event));
+        }
+        let name = self.ident();
+        if self.at(T::Eq) {
+            let span = self.tok.span;
+            let end = self.nth_token(1).span.start.max(span.end);
+            let touching_value = end == span.end && self.nth(1) != T::Eof;
+            let edit = if touching_value || end - span.end == 1 {
+                self.edit(name.span.end, end, ": ")
+            } else {
+                self.edit(name.span.end, span.end, ":")
+            };
+            self.grouped(
+                open,
+                Diagnostic::error(
+                    "syntax.argument",
+                    span,
+                    "arguments are written `name: value`, not `name = value`",
+                )
+                .fix_edits(FixStatus::Certain, "write `:`", vec![edit]),
+            );
+        }
+        self.bump();
+        let mode = self.arg_mode();
+        let value = if self.starts_operand() {
+            self.expr()
+        } else {
+            self.expected("a value");
+            self.missing_expr()
+        };
+        Some(self.finish_arg(start, Some(name), mode, value))
+    }
+
+    /// Consumes `bind` or `raw` in front of a value.
+    pub(super) fn arg_mode(&mut self) -> ArgMode {
+        let mode = match self.tok.kind {
+            T::Bind => ArgMode::Bind,
+            T::Raw => ArgMode::Raw,
+            T::Dollar if self.nth(1).is_name() => return self.dollar_binding(),
+            _ => return ArgMode::Plain,
+        };
+        if !self.at_prefix() {
+            return ArgMode::Plain;
+        }
+        self.bump();
+        mode
+    }
+
+    /// True when the current contextual keyword is followed by a value of its own rather than being a name itself:
+    /// `raw 4px`, `raw .a`, `raw (a + b)`, `raw -1`, but not `raw.a`, `raw(a)` or `raw - 1`.
+    pub(super) fn at_prefix(&self) -> bool {
+        let next = self.nth_token(1);
+        let spaced = next.span.start > self.tok.span.end;
+        !next.newline_before
+            && match next.kind {
+                T::Dot | T::LParen | T::LBracket => spaced,
+                T::Minus => spaced && self.nth_token(2).span.start == next.span.end,
+                T::Plus | T::Star | T::Amp | T::Pipe | T::PipePipe | T::Lt | T::LBrace => false,
+                kind => starts_operand(kind),
+            }
+    }
+
+    /// `$query`, a binding in SwiftUI.
+    #[cold]
+    fn dollar_binding(&mut self) -> ArgMode {
+        let span = self.tok.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.binding",
+                span,
+                "a two-way binding is written `bind name`",
+            )
+            .fix(FixStatus::Certain, "write `bind`", span, "bind "),
+        );
+        self.bump();
+        ArgMode::Bind
+    }
+
+    /// `@click=…` from Vue, or `$x`.
+    #[cold]
+    fn sigil_arg(&mut self, open: usize) -> Option<Arg> {
+        let start = self.tok.span.start;
+        if self.at(T::Dollar) {
+            let mode = self.arg_mode();
+            let value = self.expr();
+            return Some(self.finish_arg(start, None, mode, value));
+        }
+        if matches!(self.nth(2), T::Eq | T::Colon) {
+            let name = to_snake(self.nth_word(1));
+            let event = known_event(&name).map_or(name.clone(), str::to_owned);
+            self.bump();
+            return Some(self.foreign_handler_from(start, event));
+        }
+        let span = self.tok.span;
+        self.report(
+            Diagnostic::error("syntax.character", span, "`@` has no meaning here").fix(
+                FixStatus::Likely,
+                "remove it",
+                span,
+                "",
+            ),
+        );
+        self.bump();
+        self.arg(open)
+    }
+
+    // Handlers.
+
+    /// At `on`: true when it starts a handler rather than being a name.
+    fn at_handler(&self) -> bool {
+        let next = self.nth_token(1);
+        match next.kind {
+            T::Eof | T::RBrace | T::StrClose => true,
+            T::Comma | T::RParen => false,
+            _ if next.newline_before => !starts_operand(next.kind) || next.kind.is_word(),
+            kind => kind.is_word(),
+        }
+    }
+
+    /// The rest of a handler, after `on`.
+    pub(super) fn handler(&mut self, start: u32) -> Handler {
+        let event = if self.tok.kind.is_word() && self.same_line() {
+            self.ident()
+        } else {
+            self.expected("the name of an event after `on`");
+            self.missing_ident()
+        };
+        let params = if self.at(T::LParen) && self.same_line() {
+            self.list("a parameter name", |p| {
+                let name = p.binding_name()?;
+                if p.at(T::Colon) {
+                    p.typed_handler_param();
+                }
+                Some(name)
+            })
+        } else {
+            Vec::new()
+        };
+        let (body, arrow) = match self.tok.kind {
+            T::FatArrow => {
+                self.bump();
+                self.handler_body(event)
+            }
+            T::LBrace => (self.beside(Self::block), false),
+            T::Colon | T::Eq | T::Arrow if self.same_line() => {
+                self.odd_handler_separator(event);
+                self.handler_body(event)
+            }
+            _ => {
+                if !event.name.is_empty() {
+                    self.expected("`=>` or `{` and what to do");
+                }
+                (self.missing_block(), false)
+            }
+        };
+        Handler {
+            span: self.span_from(start),
+            event,
+            params,
+            body,
+            arrow,
+        }
+    }
+
+    /// `(p: Pointer)`: the event declares the types.
+    #[cold]
+    fn typed_handler_param(&mut self) {
+        let colon = self.tok.span;
+        let end = self.scan_type(self.pos + 1, 0).unwrap_or(self.pos + 1);
+        while self.pos < end && !is_closer(self.tok.kind) {
+            self.bump();
+        }
+        let span = colon.to(self.prev.span);
+        self.report(
+            Diagnostic::error(
+                "syntax.handler",
+                span,
+                "handler parameters have no types; the event declares them",
+            )
+            .fix(FixStatus::Certain, "remove the type", span, ""),
+        );
+    }
+
+    /// `on click: …`, `on click = …`
+    #[cold]
+    fn odd_handler_separator(&mut self, event: Ident) {
+        let span = self.tok.span;
+        let edit = self.edit(self.prev.span.end, span.end, " =>");
+        self.bump();
+        self.report(
+            Diagnostic::error(
+                "syntax.handler",
+                span,
+                format!("a handler is written `on {} => …`", event.name),
+            )
+            .fix_edits(FixStatus::Certain, "write `=>`", vec![edit]),
+        );
+    }
+
+    fn handler_body(&mut self, event: Ident) -> (Block, bool) {
+        let start = self.tok.span.start;
+        let (block, arrow) = self.arrow_body();
+        if arrow
+            && let [stmt] = block.stmts.as_slice()
+            && let StmtKind::Expr(expr) = &stmt.kind
+            && let ExprKind::Lambda(lambda) = &expr.kind
+        {
+            // `on click => () => save()`
+            let edit = self.edit(start, lambda.body.span.start, "");
+            let mut diagnostic = Diagnostic::error(
+                "syntax.handler",
+                Span::new(self.file, start, lambda.body.span.start.max(start)),
+                "what follows `=>` runs when the event happens; it is not a function",
+            );
+            if lambda.params.is_empty() {
+                diagnostic = diagnostic.fix_edits(FixStatus::Certain, "remove `() =>`", vec![edit]);
+            } else {
+                let names: Vec<Ident> = lambda.params.iter().map(|p| p.name).collect();
+                let text = format!("{} => ", name_list(&names));
+                let edit = self.edit(event.span.end, lambda.body.span.start, text);
+                diagnostic = diagnostic.fix_edits(
+                    FixStatus::Certain,
+                    "name the parameters after the event",
+                    vec![edit],
+                );
+            }
+            self.report(diagnostic);
+        }
+        if arrow && self.at(T::Semi) && self.ctx.free {
+            self.sequence_after_arrow(start);
+        }
+        (block, arrow)
+    }
+
+    /// `on click => a(); b()`
+    #[cold]
+    fn sequence_after_arrow(&mut self, start: u32) {
+        let semi = self.tok.span;
+        while !(self.at(T::Comma) || is_closer(self.tok.kind)) {
+            self.skip_one();
+        }
+        let edits = vec![
+            self.edit(start, start, "{ "),
+            self.edit(self.prev.span.end, self.prev.span.end, " }"),
+        ];
+        self.report(
+            Diagnostic::error(
+                "syntax.handler",
+                semi,
+                "`=>` takes one statement; several go between braces",
+            )
+            .fix_edits(FixStatus::Certain, "add braces", edits),
+        );
+    }
+
+    /// `onClick: …`, `on_click = …` and the like, at the name.
+    #[cold]
+    fn foreign_handler(&mut self, event: String) -> Arg {
+        let start = self.tok.span.start;
+        self.foreign_handler_from(start, event)
+    }
+
+    #[cold]
+    fn foreign_handler_from(&mut self, start: u32, event: String) -> Arg {
+        let word = Span::new(self.file, start, self.tok.span.end);
+        self.bump();
+        self.bump();
+        let value_start = self.tok.span.start.max(self.prev.span.end);
+        let mut edits = Vec::new();
+        let mut status = FixStatus::Certain;
+        let mut params = Vec::new();
+        let (body, arrow) = if self.at(T::LBrace) {
+            edits.push(self.edit(start, value_start, format!("on {event} ")));
+            (self.beside(Self::block), false)
+        } else if self.starts_operand() {
+            let value = self.expr();
+            let end = value.span.end;
+            match value.kind {
+                ExprKind::Lambda(lambda) => {
+                    params = lambda.params.iter().map(|p| p.name).collect();
+                    let body_start = lambda.body.span.start;
+                    let arrow = !self.text[body_start as usize..].starts_with('{');
+                    let list = name_list(&params);
+                    let sign = if arrow { " => " } else { " " };
+                    edits.push(self.edit(start, body_start, format!("on {event}{list}{sign}")));
+                    match lambda.body.kind {
+                        ExprKind::Block(block) => (block, arrow),
+                        _ => (one_expr(lambda.body), true),
+                    }
+                }
+                ExprKind::Name(_) | ExprKind::Member { .. } => {
+                    // A function is passed: the handler calls it.
+                    status = FixStatus::Likely;
+                    let argument = if event == "change" { "(value)" } else { "" };
+                    edits.push(self.edit(start, value_start, format!("on {event}{argument} => ")));
+                    edits.push(self.edit(
+                        end,
+                        end,
+                        if argument.is_empty() { "()" } else { argument },
+                    ));
+                    let call = ExprKind::Call(Box::new(Call {
+                        callee: value,
+                        type_args: Vec::new(),
+                        args: Some(Vec::new()),
+                        args_span: None,
+                        children: None,
+                    }));
+                    let span = self.span_from(value_start);
+                    (one_expr(Expr { span, kind: call }), true)
+                }
+                _ => {
+                    edits.push(self.edit(start, value_start, format!("on {event} => ")));
+                    (one_expr(value), true)
+                }
+            }
+        } else {
+            self.expected("what to do");
+            edits.push(self.edit(start, value_start, format!("on {event} => ")));
+            (self.missing_block(), true)
+        };
+        self.report(
+            Diagnostic::error(
+                "syntax.handler",
+                word,
+                format!("a handler is written `on {event} => …`"),
+            )
+            .fix_edits(status, format!("write `on {event}`"), edits),
+        );
+        let event = Ident {
+            name: event.as_str().into(),
+            span: word,
+        };
+        let span = self.span_from(start);
+        let handler = Handler {
+            span,
+            event,
+            params,
+            body,
+            arrow,
+        };
+        Arg {
+            span,
+            kind: ArgKind::On(handler),
+        }
+    }
+
+    // `use`.
+
+    /// What follows `use`.
+    pub(super) fn use_rest(&mut self) -> Use {
+        let name = self.path();
+        let args = (self.at(T::LParen) && self.same_line()).then(|| self.args());
+        Use { name, args }
+    }
+}
+
+/// `(a, b)`, or nothing for no names.
+fn name_list(names: &[Ident]) -> String {
+    if names.is_empty() {
+        return String::new();
+    }
+    let names: Vec<&str> = names.iter().map(|n| n.name.as_str()).collect();
+    format!("({})", names.join(", "))
+}
+
+/// A block holding only `expr`.
+fn one_expr(expr: Expr) -> Block {
+    Block {
+        span: expr.span,
+        stmts: vec![Stmt {
+            span: expr.span,
+            kind: StmtKind::Expr(expr),
+        }],
+    }
+}
+
+fn known_event(name: &str) -> Option<&'static str> {
+    EVENTS.iter().find(|(n, _)| *n == name).map(|(_, e)| *e)
+}
+
+/// The event meant by `onClick`, `on_click`, `onValueChange`, … Names in snake_case only count when they are
+/// well-known events, because a property may be called `on_air`.
+pub(super) fn foreign_event(name: &str) -> Option<String> {
+    let rest = name.strip_prefix("on")?;
+    if rest.starts_with(|c: char| c.is_ascii_uppercase()) {
+        let event = to_snake(rest);
+        return Some(known_event(&event).map_or(event, str::to_owned));
+    }
+    let rest = rest.strip_prefix('_').unwrap_or(rest);
+    if rest.is_empty() {
+        return None;
+    }
+    let joined = name.strip_prefix("on_").is_none();
+    EVENTS
+        .iter()
+        .find(|(n, _)| {
+            if joined {
+                n.replace('_', "") == rest
+            } else {
+                *n == rest
+            }
+        })
+        .map(|(_, event)| (*event).to_owned())
+}

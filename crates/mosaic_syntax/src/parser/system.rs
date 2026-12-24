@@ -1,0 +1,398 @@
+//! Foreign code, kernels, exploration and apps.
+
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::Parser;
+use super::items::Modifiers;
+use super::naming::Case;
+use crate::ast::{
+    App, BinaryOp, Explore, Expr, ExprKind, Extern, ExternItem, Func, FuncBody, Kernel, StrLit,
+    StrPart, Window,
+};
+use crate::token::TokenKind as T;
+
+impl Parser<'_> {
+    /// `extern c "lib.h" link "lib" { … }`
+    pub(super) fn external(&mut self) -> Extern {
+        self.bump();
+        let lang = if self.tok.kind.is_name() && self.same_line() {
+            self.ident()
+        } else {
+            self.expected("a language such as `c`, `rust` or `js` after `extern`");
+            self.missing_ident()
+        };
+        let source = self.str_lit("the header or package in quotes");
+        let mut options = Vec::new();
+        while self.tok.kind.is_name() && self.nth(1) != T::LBrace {
+            let name = self.ident();
+            if self.at(T::Colon) || self.at(T::Eq) {
+                let span = self.tok.span;
+                self.report(
+                    Diagnostic::error(
+                        "syntax.extern",
+                        span,
+                        format!("options are written `{} \"…\"`", name.name),
+                    )
+                    .fix(FixStatus::Certain, "remove it", span, ""),
+                );
+                self.bump();
+            }
+            let value = if self.starts_operand() && !self.at(T::LBrace) {
+                self.beside(|p| p.head(Self::postfix))
+            } else {
+                self.expected(&format!("a value after `{}`", name.name));
+                self.missing_expr()
+            };
+            options.push((name, value));
+        }
+        let mut items = Vec::new();
+        self.naming.off = true;
+        self.members("`type`, `struct`, `const`, `func` or `}`", |p, _| {
+            items.extend(p.extern_item());
+        });
+        self.naming.off = false;
+        Extern {
+            lang,
+            source,
+            options,
+            items,
+        }
+    }
+
+    fn extern_item(&mut self) -> Option<ExternItem> {
+        let docs = self.docs();
+        self.member_words();
+        let modifiers = self.modifiers(Modifiers::default());
+        self.foreign_func_word();
+        if self.at(T::Func) || modifiers.start.is_some() {
+            let mut func = self.func(docs, modifiers);
+            let foreign = self.foreign_spelling(&mut func);
+            return Some(ExternItem::Func(func, foreign));
+        }
+        match self.tok.kind {
+            T::Struct => Some(ExternItem::Struct(docs, self.structure())),
+            T::Const => {
+                self.bump();
+                let name = self.name("`const`", Case::Snake, "constant");
+                let ty = if self.expect(T::Colon) {
+                    self.ty_after("`:`")
+                } else {
+                    self.missing_type()
+                };
+                if self.at(T::Eq) {
+                    let from = self.prev.span.end;
+                    let sign = self.tok.span;
+                    self.bump();
+                    self.expr_after("`=`");
+                    let edit = self.edit(from, self.prev.span.end, "");
+                    self.report(
+                        Diagnostic::error(
+                            "syntax.extern",
+                            sign,
+                            "the value of a foreign constant comes from the foreign code",
+                        )
+                        .fix_edits(
+                            FixStatus::Certain,
+                            "remove the value",
+                            vec![edit],
+                        ),
+                    );
+                }
+                Some(ExternItem::Const(docs, name, ty))
+            }
+            T::Type if self.nth(1).is_word() => {
+                self.bump();
+                let name = self.name("`type`", Case::Upper, "type");
+                let foreign = self
+                    .eat(T::Eq)
+                    .then(|| self.str_lit("the foreign type in quotes"));
+                let close = if self.at(T::Close) && self.same_line() {
+                    self.bump();
+                    self.eat(T::Colon);
+                    if self.tok.kind.is_name() {
+                        Some(self.ident())
+                    } else {
+                        self.expected("the function that frees it");
+                        None
+                    }
+                } else {
+                    None
+                };
+                Some(ExternItem::Type {
+                    docs,
+                    name,
+                    foreign,
+                    close,
+                })
+            }
+            _ => None,
+        }
+    }
+
+    /// Takes the string after `=` out of a foreign function.
+    fn foreign_spelling(&mut self, func: &mut Func) -> Option<StrLit> {
+        match func.body.take()? {
+            FuncBody::Expr(Expr {
+                span,
+                kind: ExprKind::Str(mut parts),
+            }) if parts.len() <= 1 && !matches!(parts.first(), Some(StrPart::Expr(_))) => {
+                let value = match parts.pop() {
+                    Some(StrPart::Text(text)) => text,
+                    _ => String::new(),
+                };
+                Some(StrLit { value, span })
+            }
+            FuncBody::Expr(Expr {
+                kind: ExprKind::Error,
+                ..
+            }) => None,
+            body => {
+                let span = match body {
+                    FuncBody::Expr(e) => e.span,
+                    FuncBody::Block(b) => b.span,
+                };
+                let end = self.text[..span.start as usize].trim_end_matches(['=', ' ', '\t']).len();
+                let edit = self.edit(end as u32, span.end, "");
+                self.report(
+                    Diagnostic::error(
+                        "syntax.extern",
+                        span,
+                        "a foreign function has no body here, only its foreign spelling in quotes",
+                    )
+                    .fix_edits(FixStatus::Likely, "remove the body", vec![edit]),
+                );
+                None
+            }
+        }
+    }
+
+    /// `kernel k(…) -> T { … }`
+    pub(super) fn kernel(&mut self) -> Kernel {
+        self.bump();
+        let name = self.name("`kernel`", Case::Snake, "kernel");
+        let params = self.optional_params();
+        let ret = if self.expect(T::Arrow) {
+            self.ty_after("`->`")
+        } else {
+            self.missing_type()
+        };
+        let mut reference = None;
+        let mut impls = Vec::new();
+        let mut verify = None;
+        let mut keep = None;
+        self.members("`reference`, `impl`, `verify`, `keep if` or `}`", |p, _| {
+            let span = p.tok.span;
+            match p.tok.kind {
+                T::Reference => {
+                    p.bump();
+                    let body = p.kernel_body();
+                    if reference.replace(body).is_some() {
+                        p.twice(span);
+                    }
+                }
+                T::Impl => {
+                    p.bump();
+                    let name = p.name("`impl`", Case::Snake, "instruction set");
+                    impls.push((name, p.kernel_body()));
+                }
+                T::Verify => {
+                    p.bump();
+                    if verify.replace(p.expr_after("`verify`")).is_some() {
+                        p.twice(span);
+                    }
+                }
+                T::Keep => {
+                    p.bump();
+                    p.expect(T::If);
+                    if keep.replace(p.expr_after("`keep if`")).is_some() {
+                        p.twice(span);
+                    }
+                }
+                _ => {}
+            }
+        });
+        Kernel {
+            name,
+            params,
+            ret,
+            reference,
+            impls,
+            verify,
+            keep,
+        }
+    }
+
+    /// `= e` or `{ … }`
+    fn kernel_body(&mut self) -> FuncBody {
+        if self.at(T::Eq) {
+            self.bump();
+            FuncBody::Expr(self.expr_after("`=`"))
+        } else {
+            FuncBody::Block(self.block())
+        }
+    }
+
+    /// Reports the word at `span` as given before in the same block.
+    #[cold]
+    fn twice(&mut self, span: mosaic_base::Span) {
+        let word = self.slice(span);
+        self.report(Diagnostic::error(
+            "syntax.duplicate",
+            span,
+            format!("`{word}` is given twice"),
+        ));
+    }
+
+    /// `explore C { vary … across … judge … }`
+    pub(super) fn explore(&mut self) -> Explore {
+        self.bump();
+        let target = self.path();
+        let mut vary = Vec::new();
+        let mut across = Vec::new();
+        let mut judge = None;
+        self.members("`vary`, `across`, `judge` or `}`", |p, _| {
+            let span = p.tok.span;
+            match p.tok.kind {
+                T::Vary => {
+                    p.bump();
+                    vary.push(p.dimension("`vary`"));
+                }
+                T::Across => {
+                    p.bump();
+                    across.push(p.dimension("`across`"));
+                }
+                T::Judge => {
+                    p.bump();
+                    if judge.replace(p.expr_after("`judge`")).is_some() {
+                        p.twice(span);
+                    }
+                }
+                _ => {}
+            }
+        });
+        Explore {
+            target,
+            vary,
+            across,
+            judge,
+        }
+    }
+
+    /// `x in list`
+    fn dimension(&mut self, after: &str) -> (Expr, Expr) {
+        let expr = self.expr_after(after);
+        match expr.kind {
+            ExprKind::Binary(BinaryOp::In, value, list) => (*value, *list),
+            _ => {
+                if !self.quiet() {
+                    self.expected("`in` and the values to try");
+                }
+                let list = self.missing_expr();
+                (expr, list)
+            }
+        }
+    }
+
+    /// `app A { … }`
+    pub(super) fn app(&mut self) -> App {
+        self.bump();
+        let mut app = App {
+            name: self.type_name("`app`", "app"),
+            settings: Vec::new(),
+            targets: Vec::new(),
+            routes: Vec::new(),
+            provides: Vec::new(),
+            windows: Vec::new(),
+        };
+        self.members(
+            "a setting such as `title = \"…\"`, `route`, `window` or `}`",
+            |p, open| {
+                p.app_member(open, &mut app);
+            },
+        );
+        app
+    }
+
+    fn app_member(&mut self, open: usize, app: &mut App) {
+        let next = self.nth(1);
+        if self.tok.kind.is_name() && matches!(next, T::Eq | T::Colon) {
+            let name = self.ident();
+            if self.at(T::Colon) {
+                self.colon_equals(open, "settings are written `name = value`");
+            } else {
+                self.bump();
+            }
+            let value = self.expr_after("`=`");
+            app.settings.push((name, value));
+            return;
+        }
+        match self.tok.kind {
+            T::Targets => {
+                self.bump();
+                if self.at(T::LBrace) {
+                    let targets = self.list("a target such as `web`", |p| {
+                        p.tok.kind.is_name().then(|| p.ident())
+                    });
+                    app.targets.extend(targets);
+                } else {
+                    self.expected("`{` and the targets");
+                }
+            }
+            T::Route => {
+                self.bump();
+                let path = self.str_lit("a path in quotes");
+                if (self.at(T::Arrow) || self.at(T::Colon) || self.at(T::Eq)) && self.same_line() {
+                    self.read_as_arrow();
+                }
+                let view = if self.expect(T::FatArrow) {
+                    self.expr_after("`=>`")
+                } else {
+                    self.missing_expr()
+                };
+                app.routes.push((path, view));
+            }
+            T::Provide => {
+                self.bump();
+                let name = self.name("`provide`", Case::Snake, "service");
+                let value = if self.expect(T::Eq) {
+                    self.expr_after("`=`")
+                } else {
+                    self.missing_expr()
+                };
+                app.provides.push((name, value));
+            }
+            T::Window => {
+                self.bump();
+                let name = self.type_name("`window`", "window");
+                let args = if self.at(T::LParen) && self.same_line() {
+                    self.args()
+                } else {
+                    Vec::new()
+                };
+                let body = self.block();
+                app.windows.push(Window { name, args, body });
+            }
+            kind if kind.is_name() && !matches!(next, T::LParen | T::LBrace | T::Dot) => {
+                let name = self.ident();
+                let binding = self.binding(name, "a setting");
+                app.settings.push((name, binding.value));
+            }
+            _ => {}
+        }
+    }
+
+    /// Another sign where `=>` belongs.
+    #[cold]
+    fn read_as_arrow(&mut self) {
+        let span = self.tok.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                span,
+                "a route is written `route \"/\" => View()`",
+            )
+            .fix(FixStatus::Certain, "write `=>`", span, "=>"),
+        );
+        self.tok.kind = T::FatArrow;
+    }
+}

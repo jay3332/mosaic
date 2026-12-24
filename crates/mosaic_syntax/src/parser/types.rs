@@ -1,0 +1,477 @@
+//! Types, type parameters and type arguments.
+
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::Parser;
+use super::naming::Case;
+use super::recover::is_closer;
+use crate::ast::{Generic, Path, Type, TypeKind};
+use crate::token::TokenKind as T;
+
+impl Parser<'_> {
+    pub(super) fn ty(&mut self) -> Type {
+        match self.deeper(Self::ty_here) {
+            Some(ty) => ty,
+            None => self.missing_type(),
+        }
+    }
+
+    /// The type after `:`, `->` and the like. Outside parentheses it must be on the same line, so that a half-typed
+    /// line doesn't take the next one.
+    pub(super) fn ty_after(&mut self, after: &str) -> Type {
+        if !self.starts_type() || (self.tok.newline_before && !self.ctx.free) {
+            self.expected(&format!("a type after {after}"));
+            return self.missing_type();
+        }
+        self.ty()
+    }
+
+    pub(super) fn starts_type(&self) -> bool {
+        self.tok.kind.is_name()
+            || matches!(
+                self.tok.kind,
+                T::LParen | T::Async | T::LBracket | T::Amp | T::Star | T::None
+            )
+    }
+
+    fn ty_here(&mut self) -> Type {
+        let start = self.tok.span.start;
+        let mut ty = self.primary_type();
+        loop {
+            match self.tok.kind {
+                T::Question if self.same_line() => {
+                    self.bump();
+                    ty = self.optional(ty);
+                }
+                T::QuestionQuestion if self.same_line() => {
+                    self.bump();
+                    let inner = self.optional(ty);
+                    ty = self.optional(inner);
+                }
+                T::LBracket if self.touching() && self.nth(1) == T::RBracket => {
+                    ty = self.array_suffix(ty, start);
+                }
+                T::Pipe if matches!(self.nth(1), T::None | T::Ident) => {
+                    ty = self.union(ty);
+                }
+                _ => return ty,
+            }
+        }
+    }
+
+    fn optional(&mut self, ty: Type) -> Type {
+        if !self.wrap() {
+            return ty;
+        }
+        Type {
+            span: self.span_from(ty.span.start),
+            kind: TypeKind::Optional(Box::new(ty)),
+        }
+    }
+
+    fn primary_type(&mut self) -> Type {
+        let start = self.tok.span.start;
+        match self.tok.kind {
+            T::Async if matches!(self.nth(1), T::LParen) => {
+                self.bump();
+                self.paren_type(start, true)
+            }
+            T::LParen => self.paren_type(start, false),
+            T::LBracket => self.bracket_type(),
+            T::Amp | T::Star => self.reference_type(),
+            T::None => {
+                self.expected("a type; the type of nothing is `void`");
+                self.bump();
+                Type {
+                    span: self.span_from(start),
+                    kind: TypeKind::Error,
+                }
+            }
+            kind if kind.is_name() => self.named_type(),
+            _ => {
+                self.expected("a type");
+                self.missing_type()
+            }
+        }
+    }
+
+    pub(super) fn path(&mut self) -> Path {
+        let mut parts = Vec::with_capacity(1);
+        if !self.tok.kind.is_name() {
+            self.expected("a name");
+            parts.push(self.missing_ident());
+            return Path { parts };
+        }
+        parts.push(self.ident());
+        while self.at(T::Dot) {
+            self.bump();
+            parts.push(self.member_name());
+        }
+        Path { parts }
+    }
+
+    fn named_type(&mut self) -> Type {
+        let start = self.tok.span.start;
+        let path = self.path();
+        let args = if self.at(T::Lt) && self.same_line() {
+            self.type_args()
+        } else {
+            Vec::new()
+        };
+        Type {
+            span: self.span_from(start),
+            kind: TypeKind::Named(path, args),
+        }
+    }
+
+    /// `<A, B>`, starting at `<`.
+    pub(super) fn type_args(&mut self) -> Vec<Type> {
+        self.angle_list(
+            "a type",
+            |p| {
+                if p.starts_type() { Some(p.ty()) } else { None }
+            },
+        )
+    }
+
+    /// `<T: A + B, U>` if there is one.
+    pub(super) fn generics(&mut self) -> Vec<Generic> {
+        if !(self.at(T::Lt) && self.same_line()) {
+            return Vec::new();
+        }
+        self.angle_list("a type parameter", |p| {
+            if !p.tok.kind.is_name() {
+                return None;
+            }
+            let name = p.ident();
+            p.declare(name, Case::Upper, "type parameter");
+            let mut bounds = Vec::new();
+            if p.eat(T::Colon) {
+                bounds.push(p.ty_after("`:`"));
+                while p.eat(T::Plus) {
+                    bounds.push(p.ty_after("`+`"));
+                }
+            }
+            Some(Generic { name, bounds })
+        })
+    }
+
+    /// Like [`Self::list`] for `<…>`, which are not brackets elsewhere.
+    fn angle_list<R>(
+        &mut self,
+        what: &str,
+        mut item: impl FnMut(&mut Self) -> Option<R>,
+    ) -> Vec<R> {
+        let open = self.pos;
+        self.bump();
+        let mut out = Vec::new();
+        loop {
+            match self.tok.kind {
+                T::Gt => {
+                    self.bump();
+                    break;
+                }
+                T::Ge => {
+                    self.split_ge();
+                    break;
+                }
+                _ => {}
+            }
+            let before = self.pos;
+            out.extend(self.beside(&mut item));
+            if self.pos == before {
+                self.expected(what);
+                break;
+            }
+            if !self.eat(T::Comma) && !matches!(self.tok.kind, T::Gt | T::Ge) {
+                self.unclosed(open);
+                break;
+            }
+        }
+        out
+    }
+
+    /// `(A, B)`, `(A)`, `(A, B) -> R`
+    fn paren_type(&mut self, start: u32, is_async: bool) -> Type {
+        let mut parts = self.list("a type", |p| {
+            if p.nth(1) == T::Colon && p.tok.kind.is_word() {
+                p.labeled_type();
+            }
+            if p.starts_type() { Some(p.ty()) } else { None }
+        });
+        if self.at(T::FatArrow) && self.same_line() {
+            let span = self.tok.span;
+            self.report(
+                Diagnostic::error(
+                    "syntax.operator",
+                    span,
+                    "function types are written with `->`",
+                )
+                .fix(FixStatus::Certain, "write `->`", span, "->"),
+            );
+            self.tok.kind = T::Arrow;
+        }
+        let kind = if self.at(T::Arrow) {
+            self.bump();
+            let ret = Box::new(self.beside(|p| p.ty_after("`->`")));
+            TypeKind::Func {
+                is_async,
+                params: parts,
+                ret,
+            }
+        } else if is_async {
+            self.expected("`->` and a result type");
+            TypeKind::Error
+        } else {
+            match parts.len() {
+                0 => {
+                    let span = self.span_from(start);
+                    if !self.quiet() {
+                        self.report(
+                            Diagnostic::error(
+                                "syntax.type",
+                                span,
+                                "the type of nothing is `void`, not `()`",
+                            )
+                            .fix(
+                                FixStatus::Certain,
+                                "write `void`",
+                                span,
+                                "void",
+                            ),
+                        );
+                    }
+                    TypeKind::Error
+                }
+                1 => return parts.remove(0),
+                _ => TypeKind::Tuple(parts),
+            }
+        };
+        Type {
+            span: self.span_from(start),
+            kind,
+        }
+    }
+
+    /// `name:` before a parameter type or tuple part.
+    #[cold]
+    fn labeled_type(&mut self) {
+        let label = self.tok.span;
+        let text = self.word();
+        self.bump();
+        self.bump();
+        let end = self.tok.span.start.max(self.prev.span.end);
+        let span = label.to(self.prev.span);
+        let edit = self.edit(label.start, end, "");
+        self.report(
+            Diagnostic::error(
+                "syntax.type",
+                span,
+                format!(
+                    "parts of a tuple or function type have no names, so `{text}:` can't be here"
+                ),
+            )
+            .fix_edits(FixStatus::Certain, "remove the name", vec![edit]),
+        );
+    }
+
+    /// `[T]` and `[K: V]`, from Swift.
+    #[cold]
+    fn bracket_type(&mut self) -> Type {
+        let start = self.tok.span.start;
+        let open = self.pos;
+        self.bump();
+        if self.starts_type() {
+            let first = self.ty();
+            let second = if self.eat(T::Colon) && self.starts_type() {
+                Some(self.ty())
+            } else {
+                None
+            };
+            if self.eat(T::RBracket) {
+                let span = self.span_from(start);
+                let (text, name) = match &second {
+                    Some(value) => (
+                        format!(
+                            "Map<{}, {}>",
+                            self.slice(first.span),
+                            self.slice(value.span)
+                        ),
+                        "Map",
+                    ),
+                    None => (format!("List<{}>", self.slice(first.span)), "List"),
+                };
+                self.report(
+                    Diagnostic::error(
+                        "syntax.type",
+                        span,
+                        format!("this type is written `{text}`"),
+                    )
+                    .fix(
+                        FixStatus::Certain,
+                        format!("write `{text}`"),
+                        span,
+                        text.clone(),
+                    ),
+                );
+                let mut args = vec![first];
+                args.extend(second);
+                return self.generic_type(name, args, start);
+            }
+        }
+        self.expected("a type; lists are `List<T>`");
+        if let Some(close) = self.pair(open) {
+            while self.pos <= close && !is_closer(self.tok.kind) {
+                self.skip_one();
+            }
+            self.eat(T::RBracket);
+        }
+        Type {
+            span: self.span_from(start),
+            kind: TypeKind::Error,
+        }
+    }
+
+    fn generic_type(&mut self, name: &'static str, args: Vec<Type>, start: u32) -> Type {
+        let span = self.span_from(start);
+        let part = crate::ast::Ident {
+            name: name.into(),
+            span: span.at_start(),
+        };
+        Type {
+            span,
+            kind: TypeKind::Named(Path { parts: vec![part] }, args),
+        }
+    }
+
+    /// `T[]`, from TypeScript and Java.
+    #[cold]
+    fn array_suffix(&mut self, ty: Type, start: u32) -> Type {
+        self.bump();
+        self.bump();
+        let span = self.span_from(start);
+        let text = format!("List<{}>", self.slice(ty.span));
+        self.report(
+            Diagnostic::error(
+                "syntax.type",
+                span,
+                format!("this type is written `{text}`"),
+            )
+            .fix(
+                FixStatus::Certain,
+                format!("write `{text}`"),
+                span,
+                text.clone(),
+            ),
+        );
+        if !self.wrap() {
+            return ty;
+        }
+        self.generic_type("List", vec![ty], start)
+    }
+
+    /// `T | null`, from TypeScript.
+    #[cold]
+    fn union(&mut self, ty: Type) -> Type {
+        let bar = self.tok.span;
+        self.bump();
+        let empty = matches!(self.word(), "none" | "null" | "undefined" | "nil" | "None");
+        if !empty {
+            self.expected("a single type; alternatives are declared as an `enum`");
+            self.ty();
+            return ty;
+        }
+        self.bump();
+        let span = bar.to(self.prev.span);
+        let edit = self.edit(ty.span.end, span.end, "?");
+        self.report(
+            Diagnostic::error("syntax.type", span, "an optional type is written `T?`").fix_edits(
+                FixStatus::Certain,
+                "write `?`",
+                vec![edit],
+            ),
+        );
+        self.optional(ty)
+    }
+
+    /// `&T`, `&mut T`, `*T`
+    #[cold]
+    fn reference_type(&mut self) -> Type {
+        let start = self.tok.span.start;
+        while matches!(self.tok.kind, T::Amp | T::AmpAmp | T::Star)
+            || (self.at(T::Ident) && self.word() == "mut")
+        {
+            self.bump();
+        }
+        let span = self.span_from(start);
+        let end = self.tok.span.start.max(self.prev.span.end);
+        let edit = self.edit(start, end, "");
+        self.report(
+            Diagnostic::error(
+                "syntax.reference",
+                span,
+                "there are no references or pointers",
+            )
+            .note("Every value is passed by value; copies are cheap.")
+            .fix_edits(FixStatus::Certain, "remove it", vec![edit]),
+        );
+        self.ty()
+    }
+
+    // Looking ahead.
+
+    /// If a complete type starts at token `at`, the index after it. Consumes and reports nothing.
+    pub(super) fn scan_type(&self, at: usize, depth: u32) -> Option<usize> {
+        if depth > 32 {
+            return None;
+        }
+        let kind = |i: usize| self.tokens.get(i).map_or(T::Eof, |t| t.kind);
+        let mut i = at;
+        let is_async = kind(i) == T::Async;
+        i += usize::from(is_async);
+        if kind(i) == T::LParen {
+            i += 1;
+            while kind(i) != T::RParen {
+                i = self.scan_type(i, depth + 1)?;
+                match kind(i) {
+                    T::Comma => i += 1,
+                    T::RParen => {}
+                    _ => return None,
+                }
+            }
+            i += 1;
+            if kind(i) == T::Arrow {
+                i = self.scan_type(i + 1, depth + 1)?;
+            } else if is_async {
+                return None;
+            }
+        } else if kind(i).is_name() && !is_async {
+            i += 1;
+            while kind(i) == T::Dot && kind(i + 1).is_name() {
+                i += 2;
+            }
+            if kind(i) == T::Lt {
+                i = self.scan_type_args(i, depth + 1)?;
+            }
+        } else {
+            return None;
+        }
+        while matches!(kind(i), T::Question | T::QuestionQuestion) {
+            i += 1;
+        }
+        Some(i)
+    }
+
+    /// If `<A, B>` starts at token `at`, the index after it.
+    pub(super) fn scan_type_args(&self, at: usize, depth: u32) -> Option<usize> {
+        let mut i = at + 1;
+        loop {
+            i = self.scan_type(i, depth)?;
+            match self.tokens.get(i)?.kind {
+                T::Comma => i += 1,
+                T::Gt => return Some(i + 1),
+                _ => return None,
+            }
+        }
+    }
+}

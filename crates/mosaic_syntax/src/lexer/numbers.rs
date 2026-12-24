@@ -1,0 +1,401 @@
+//! Numbers with units, and the values of number and color tokens.
+
+use mosaic_base::diagnostic::closest;
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::Lexer;
+use crate::ast::{Number, NumberValue, Unit};
+use crate::token::TokenKind as T;
+
+/// Splits a number token into digits and suffix.
+fn split(text: &str) -> (&str, &str) {
+    let bytes = text.as_bytes();
+    let radix = match bytes {
+        [b'0', b'x', d, ..] if d.is_ascii_hexdigit() => 16,
+        [b'0', b'b', b'0' | b'1', ..] => 2,
+        _ => 10,
+    };
+    let mut i = 0;
+    if radix != 10 {
+        i = 2;
+        while i < bytes.len() && ((bytes[i] as char).is_digit(radix) || bytes[i] == b'_') {
+            i += 1;
+        }
+        return text.split_at(i);
+    }
+    let digits = |i: &mut usize| {
+        while *i < bytes.len() && (bytes[*i].is_ascii_digit() || bytes[*i] == b'_') {
+            *i += 1;
+        }
+    };
+    digits(&mut i);
+    if bytes.get(i) == Some(&b'.') && bytes.get(i + 1).is_some_and(u8::is_ascii_digit) {
+        i += 1;
+        digits(&mut i);
+    }
+    if matches!(bytes.get(i), Some(b'e' | b'E')) {
+        let sign = usize::from(matches!(bytes.get(i + 1), Some(b'+' | b'-')));
+        if bytes.get(i + 1 + sign).is_some_and(u8::is_ascii_digit) {
+            i += 1 + sign;
+            digits(&mut i);
+        }
+    }
+    text.split_at(i)
+}
+
+fn unit(suffix: &str) -> Option<Unit> {
+    Some(match suffix {
+        "px" => Unit::Px,
+        "fr" => Unit::Fr,
+        "deg" => Unit::Deg,
+        "ms" => Unit::Ms,
+        "s" => Unit::S,
+        "min" => Unit::Min,
+        "h" => Unit::H,
+        "%" => Unit::Percent,
+        "x" => Unit::Times,
+        "kb" => Unit::Kb,
+        "mb" => Unit::Mb,
+        _ => return None,
+    })
+}
+
+/// The value of a number token. Unknown suffixes are left out and values that are too large become 0; the lexer
+/// has reported both.
+pub fn number_value(text: &str) -> Number {
+    // Most numbers are a few plain digits.
+    let bytes = text.as_bytes();
+    if bytes.len() < 10 {
+        let mut value = 0;
+        let mut i = 0;
+        while i < bytes.len() && bytes[i].is_ascii_digit() {
+            value = value * 10 + u64::from(bytes[i] - b'0');
+            i += 1;
+        }
+        if i == bytes.len()
+            || (value > 0
+                && (bytes[i] == b'%' || bytes[i].is_ascii_lowercase())
+                && bytes[i] != b'e')
+        {
+            return Number {
+                value: NumberValue::Int(value),
+                unit: unit(&text[i..]),
+            };
+        }
+    }
+    let (digits, suffix) = split(text);
+    Number {
+        value: digits_value(digits).unwrap_or(NumberValue::Int(0)),
+        unit: unit(suffix),
+    }
+}
+
+/// `None` when out of range.
+fn digits_value(digits: &str) -> Option<NumberValue> {
+    let clean: std::borrow::Cow<'_, str> = if digits.contains('_') {
+        digits.replace('_', "").into()
+    } else {
+        digits.into()
+    };
+    if let Some(hex) = clean.strip_prefix("0x") {
+        return u64::from_str_radix(hex, 16).ok().map(NumberValue::Int);
+    }
+    if let Some(binary) = clean.strip_prefix("0b") {
+        return u64::from_str_radix(binary, 2).ok().map(NumberValue::Int);
+    }
+    if clean.bytes().all(|b| b.is_ascii_digit()) {
+        return clean.parse().ok().map(NumberValue::Int);
+    }
+    clean
+        .parse()
+        .ok()
+        .filter(|v: &f64| v.is_finite())
+        .map(NumberValue::Float)
+}
+
+/// The value of a color token as `0xRRGGBBAA`; black when malformed, which the lexer has reported.
+pub fn color_value(text: &str) -> u32 {
+    let hex = text.trim_start_matches('#');
+    let digits = if hex.is_ascii() { hex } else { "" };
+    match (digits.len(), u32::from_str_radix(digits, 16)) {
+        (8, Ok(v)) => v,
+        (6, Ok(v)) => v << 8 | 0xff,
+        (3, Ok(v)) => {
+            let (r, g, b) = (v >> 8, v >> 4 & 15, v & 15);
+            (r * 17) << 24 | (g * 17) << 16 | (b * 17) << 8 | 0xff
+        }
+        (4, Ok(v)) => {
+            let (r, g, b, a) = (v >> 12, v >> 8 & 15, v >> 4 & 15, v & 15);
+            (r * 17) << 24 | (g * 17) << 16 | (b * 17) << 8 | (a * 17)
+        }
+        _ => 0xff,
+    }
+}
+
+impl Lexer<'_> {
+    pub(super) fn number(&mut self) {
+        let start = self.pos;
+        if let Some(dot) =
+            self.out.tokens.last().filter(|t| {
+                matches!(t.kind, T::Dot | T::QuestionDot) && t.span.end as usize == start
+            })
+        {
+            if dot.kind == T::Dot && !self.after_operand(dot.span.start as usize) {
+                return self.leading_dot();
+            }
+            // `pair.0.1`: each index is its own token.
+            while self.at(0).is_ascii_digit() {
+                self.pos += 1;
+            }
+            return self.push(T::Number, start, self.pos);
+        }
+        let len = split(&self.text[start..]).0.len();
+        self.pos += len;
+        self.suffix(start);
+        self.push(T::Number, start, self.pos);
+    }
+
+    /// True when the token before the last one ends at `at` and can have a member.
+    fn after_operand(&self, at: usize) -> bool {
+        let tokens = &self.out.tokens;
+        tokens.len() >= 2
+            && tokens[tokens.len() - 2].span.end as usize == at
+            && (tokens[tokens.len() - 2].kind.is_word()
+                || matches!(
+                    tokens[tokens.len() - 2].kind,
+                    T::Number
+                        | T::RParen
+                        | T::RBracket
+                        | T::RBrace
+                        | T::Str
+                        | T::StrEnd
+                        | T::Question
+                        | T::Not
+                ))
+    }
+
+    /// `.5`
+    #[cold]
+    fn leading_dot(&mut self) {
+        let start = self.pos - 1;
+        let newline = self.out.tokens.pop().is_some_and(|t| t.newline_before);
+        while self.at(0).is_ascii_digit() {
+            self.pos += 1;
+        }
+        self.suffix(start);
+        let span = self.span(start, self.pos);
+        let text = &self.text[start..self.pos];
+        let message = format!("a number needs a digit before the point: `0{text}`");
+        self.report(Diagnostic::error("syntax.number", span, message).fix(
+            FixStatus::Certain,
+            "add `0`",
+            span.at_start(),
+            "0",
+        ));
+        self.newline = newline;
+        self.push(T::Number, start, self.pos);
+    }
+
+    /// Reads what touches the digits and checks the whole number.
+    fn suffix(&mut self, start: usize) {
+        let digits_end = self.pos;
+        if self.at(0) == b'%' {
+            self.pos += 1;
+        } else {
+            self.skip_word();
+        }
+        let digits = &self.text[start..digits_end];
+        let suffix = &self.text[digits_end..self.pos];
+        if !suffix.is_empty() && unit(suffix).is_none() {
+            return self.bad_suffix(start, digits_end);
+        }
+        if digits.len() > 18 || digits.contains('_') || digits.contains('e') {
+            self.check_digits(start, digits_end);
+        }
+    }
+
+    #[cold]
+    fn check_digits(&mut self, start: usize, end: usize) {
+        let digits = &self.text[start..end];
+        let span = self.span(start, end);
+        let bytes = digits.as_bytes();
+        let loose = bytes.iter().enumerate().any(|(i, b)| {
+            *b == b'_'
+                && !(i > 0
+                    && bytes[i - 1].is_ascii_hexdigit()
+                    && bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit))
+        });
+        if loose {
+            let clean = digits.replace('_', "");
+            self.report(
+                Diagnostic::error(
+                    "syntax.number",
+                    span,
+                    "`_` in a number must be between two digits",
+                )
+                .fix(
+                    FixStatus::Certain,
+                    format!("write `{clean}`"),
+                    span,
+                    clean.clone(),
+                ),
+            );
+        } else if digits_value(digits).is_none() {
+            self.report(Diagnostic::error(
+                "syntax.number",
+                span,
+                format!("`{digits}` is too large for any number type"),
+            ));
+        }
+    }
+
+    #[cold]
+    fn bad_suffix(&mut self, start: usize, digits_end: usize) {
+        let digits = &self.text[start..digits_end];
+        let suffix = &self.text[digits_end..self.pos];
+        let span = self.span(digits_end, self.pos);
+        if digits.starts_with("0x") || digits.starts_with("0b") {
+            let kind = if digits.starts_with("0x") {
+                "hexadecimal"
+            } else {
+                "binary"
+            };
+            self.report(Diagnostic::error(
+                "syntax.number",
+                self.span(start, self.pos),
+                format!("`{digits}{suffix}` is not a {kind} number"),
+            ));
+            return;
+        }
+        let typed = matches!(
+            suffix,
+            "n" | "f"
+                | "F"
+                | "d"
+                | "D"
+                | "l"
+                | "L"
+                | "u"
+                | "U"
+                | "ul"
+                | "UL"
+                | "ll"
+                | "f32"
+                | "f64"
+        ) || (suffix.starts_with(['u', 'i']) && suffix[1..].parse::<u8>().is_ok());
+        if typed {
+            self.report(
+                Diagnostic::error(
+                    "syntax.unit",
+                    span,
+                    format!("numbers have no type suffix such as `{suffix}`"),
+                )
+                .note("The type of a number comes from where it is used.")
+                .fix(FixStatus::Certain, format!("remove `{suffix}`"), span, ""),
+            );
+            return;
+        }
+        let lower = suffix.to_lowercase();
+        let better = match lower.as_str() {
+            "sec" | "secs" | "second" | "seconds" => Some("s"),
+            "m" | "mins" | "minute" | "minutes" => Some("min"),
+            "hr" | "hrs" | "hour" | "hours" => Some("h"),
+            "msec" | "millis" | "milliseconds" => Some("ms"),
+            "degree" | "degrees" => Some("deg"),
+            "pt" | "dp" | "sp" | "dip" | "pixels" | "pixel" => Some("px"),
+            "k" | "kib" => Some("kb"),
+            "mib" => Some("mb"),
+            "pct" | "percent" | "vw" | "vh" => Some("%"),
+            _ if unit(&lower).is_some() => Some(lower.as_str()),
+            _ if lower.len() < 2 => None,
+            _ => closest(&lower, ["px", "fr", "deg", "ms", "min", "kb", "mb"]),
+        };
+        let mut diagnostic =
+            Diagnostic::error("syntax.unit", span, format!("`{suffix}` is not a unit"))
+                .note("Units are `px fr deg ms s min h % x kb mb`.");
+        if matches!(lower.as_str(), "em" | "rem") {
+            if let Ok(value) = digits.replace('_', "").parse::<f64>() {
+                let text = format!("{}px", value * 16.0);
+                diagnostic = diagnostic
+                    .fix(
+                        FixStatus::Likely,
+                        format!("write `{text}`"),
+                        self.span(start, self.pos),
+                        text.clone(),
+                    )
+                    .note("Lengths are in `px`; text sizes come from `font` tokens.");
+            }
+        } else if let Some(better) = better {
+            diagnostic = diagnostic.fix(
+                FixStatus::Likely,
+                format!("write `{digits}{better}`"),
+                span,
+                better,
+            );
+        }
+        self.report(diagnostic);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values() {
+        let int = |v, unit| Number {
+            value: NumberValue::Int(v),
+            unit,
+        };
+        let float = |v, unit| Number {
+            value: NumberValue::Float(v),
+            unit,
+        };
+        assert_eq!(number_value("42"), int(42, None));
+        assert_eq!(number_value("0"), int(0, None));
+        assert_eq!(number_value("0px"), int(0, Some(Unit::Px)));
+        assert_eq!(number_value("007"), int(7, None));
+        assert_eq!(number_value("1_000"), int(1000, None));
+        assert_eq!(number_value("1_000px"), int(1000, Some(Unit::Px)));
+        assert_eq!(number_value("0xff"), int(255, None));
+        assert_eq!(number_value("0xFF_FF"), int(0xffff, None));
+        assert_eq!(number_value("0x"), int(0, Some(Unit::Times)));
+        assert_eq!(number_value("2x"), int(2, Some(Unit::Times)));
+        assert_eq!(number_value("0b1010"), int(10, None));
+        assert_eq!(number_value("1.5"), float(1.5, None));
+        assert_eq!(number_value("2e-3"), float(0.002, None));
+        assert_eq!(number_value("2E3"), float(2000.0, None));
+        assert_eq!(number_value("1.2x"), float(1.2, Some(Unit::Times)));
+        assert_eq!(number_value("50%"), int(50, Some(Unit::Percent)));
+        assert_eq!(number_value("5min"), int(5, Some(Unit::Min)));
+        assert_eq!(number_value("1h"), int(1, Some(Unit::H)));
+        assert_eq!(number_value("9223372036854775808"), int(1 << 63, None));
+        assert_eq!(number_value("18446744073709551615"), int(u64::MAX, None));
+        assert_eq!(number_value("18446744073709551616"), int(0, None));
+        assert_eq!(
+            number_value("3.141592653589793"),
+            float(std::f64::consts::PI, None)
+        );
+        for (text, unit) in [
+            ("7px", Unit::Px),
+            ("7fr", Unit::Fr),
+            ("7deg", Unit::Deg),
+            ("7ms", Unit::Ms),
+            ("7s", Unit::S),
+            ("7kb", Unit::Kb),
+            ("7mb", Unit::Mb),
+        ] {
+            assert_eq!(number_value(text), int(7, Some(unit)));
+            assert_eq!(unit.text(), &text[1..]);
+        }
+    }
+
+    #[test]
+    fn colors() {
+        assert_eq!(color_value("#2bc0de"), 0x2bc0_deff);
+        assert_eq!(color_value("#2BC0DEc0"), 0x2bc0_dec0);
+        assert_eq!(color_value("#fff"), 0xffff_ffff);
+        assert_eq!(color_value("#1234"), 0x1122_3344);
+        assert_eq!(color_value("#zz"), 0xff);
+    }
+}

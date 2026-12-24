@@ -9,6 +9,8 @@ repository.workspace = true
 
 [dependencies]
 mosaic_base.workspace = true
+# Exact XID_Start and XID_Continue tables for identifiers outside ASCII.
+unicode-ident = "1"
 
 [lints]
 workspace = true

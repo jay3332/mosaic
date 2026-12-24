@@ -1,0 +1,283 @@
+//! Themes, templates and style rules.
+
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::Parser;
+use super::items::Modifiers;
+use super::naming::Case;
+use crate::ast::{ArgMode, Style, StyleKind, Template, Theme, ThemeEntry, ThemeToken};
+use crate::token::TokenKind as T;
+
+impl Parser<'_> {
+    /// `template T(p: X) for C { … }`
+    pub(super) fn template(&mut self) -> Template {
+        self.bump();
+        let name = self.type_name("`template`", "template");
+        let params = self.optional_params();
+        let target = if self.at(T::For) {
+            self.bump();
+            self.ty_after("`for`")
+        } else if self.at(T::Colon) && self.same_line() {
+            self.colon_for("a template names its component with `for`");
+            self.ty_after("`for`")
+        } else {
+            self.expected("`for` and the component the template is for");
+            self.missing_type()
+        };
+        Template {
+            name,
+            params,
+            target,
+            rules: self.style_block(),
+        }
+    }
+
+    /// `{ set … use … when … { … } }`
+    pub(super) fn style_block(&mut self) -> Vec<Style> {
+        let mut rules = Vec::new();
+        self.members("`set`, `use`, `when` or `}`", |p, open| {
+            let start = p.tok.span.start;
+            if let Some(kind) = p.style_rule(open) {
+                rules.push(Style {
+                    span: p.span_from(start),
+                    kind,
+                });
+            }
+        });
+        rules
+    }
+
+    fn style_rule(&mut self, open: usize) -> Option<StyleKind> {
+        let next = self.nth_token(1);
+        let named = !next.newline_before && next.kind.is_name();
+        Some(match self.tok.kind {
+            T::Use if named => {
+                self.bump();
+                StyleKind::Use(self.use_rest())
+            }
+            T::Set if named || next.kind.is_word() => {
+                self.bump();
+                return Some(self.set_rest(open));
+            }
+            T::Set if next.newline_before || next.kind == T::RBrace || next.kind == T::Eof => {
+                self.bump();
+                self.expected("a property after `set`");
+                return None;
+            }
+            T::When if !matches!(next.kind, T::Colon | T::Eq) => {
+                self.bump();
+                self.when_rest()
+            }
+            T::If => {
+                self.read_as(T::When);
+                self.bump();
+                self.when_rest()
+            }
+            T::On if named => {
+                let start = self.tok.span.start;
+                self.structural(|p| {
+                    Diagnostic::error(
+                        "syntax.handler",
+                        p.tok.span,
+                        "styles can't handle events; put `on` in the arguments of the view",
+                    )
+                });
+                self.bump();
+                self.handler(start);
+                return None;
+            }
+            kind if kind.is_name() && matches!(next.kind, T::Colon | T::Eq) => {
+                let at = self.tok.span.at_start();
+                self.grouped(
+                    open,
+                    Diagnostic::error(
+                        "syntax.set",
+                        self.tok.span,
+                        format!("a style sets a property with `set {} = …`", self.word()),
+                    )
+                    .fix(FixStatus::Certain, "add `set`", at, "set "),
+                );
+                return Some(self.set_rest(open));
+            }
+            _ => return None,
+        })
+    }
+
+    fn when_rest(&mut self) -> StyleKind {
+        let cond = self.head(|p| p.expr_after("`when`"));
+        StyleKind::When {
+            cond,
+            rules: self.style_block(),
+        }
+    }
+
+    /// `p = raw e`
+    fn set_rest(&mut self, open: usize) -> StyleKind {
+        let name = if self.tok.kind.is_name() {
+            self.ident()
+        } else {
+            self.reserved_name()
+        };
+        if self.at(T::Colon) && self.same_line() {
+            self.colon_equals(open, "styles are written `set name = value`");
+        } else {
+            self.expect(T::Eq);
+        }
+        let mode = self.arg_mode();
+        if mode == ArgMode::Bind {
+            self.structural(|p| {
+                Diagnostic::error(
+                    "syntax.binding",
+                    p.prev.span,
+                    "a style can't bind; it only gives values",
+                )
+            });
+        }
+        let value = self.expr_after("`=`");
+        StyleKind::Set {
+            name,
+            raw: mode == ArgMode::Raw,
+            value,
+        }
+    }
+
+    /// `:` where `=` belongs, repeated in the braces at `open`.
+    #[cold]
+    pub(super) fn colon_equals(&mut self, open: usize, message: &str) {
+        let span = self.tok.span;
+        let glued = self.nth_token(1).span.start == span.end;
+        let text = if glued { " = " } else { " =" };
+        let edit = self.edit(self.prev.span.end, span.end, text);
+        self.grouped(
+            open,
+            Diagnostic::error("syntax.colon_equals", span, message).fix_edits(
+                FixStatus::Certain,
+                "write `=`",
+                vec![edit],
+            ),
+        );
+        self.bump();
+    }
+
+    /// `theme T: Base { … }`
+    pub(super) fn theme(&mut self) -> Theme {
+        self.bump();
+        let name = self.type_name("`theme`", "theme");
+        let base = self.eat(T::Colon).then(|| self.path());
+        let mut entries = Vec::new();
+        self.members(
+            "a group of tokens such as `color { … }`, `use`, `func` or `}`",
+            |p, open| {
+                p.theme_entry(open, true, &mut entries);
+            },
+        );
+        Theme {
+            name,
+            base,
+            entries,
+        }
+    }
+
+    fn theme_entry(&mut self, open: usize, outer: bool, out: &mut Vec<ThemeEntry>) {
+        let docs = self.docs();
+        let next = self.nth_token(1);
+        let same_line = !next.newline_before;
+        if self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon) {
+            out.push(ThemeEntry::Token(self.theme_token(docs, open)));
+            return;
+        }
+        if self.tok.kind.is_name() && next.kind == T::LBrace && same_line {
+            let name = self.ident();
+            self.declare(name, Case::Snake, "token group");
+            let mut entries = Vec::new();
+            self.members("a token such as `accent = …` or `}`", |p, open| {
+                p.theme_entry(open, false, &mut entries);
+            });
+            out.push(ThemeEntry::Group(name, entries));
+            return;
+        }
+        if self.at(T::Use) && same_line && next.kind.is_name() {
+            self.bump();
+            let template = self.use_rest();
+            let target = if self.expect(T::For) {
+                self.ty_after("`for`")
+            } else {
+                self.missing_type()
+            };
+            out.push(ThemeEntry::Use(template, target));
+            return;
+        }
+        self.member_words();
+        let modifiers = self.modifiers(Modifiers::default());
+        self.foreign_func_word();
+        if self.at(T::Func) {
+            if !outer {
+                self.structural(|p| {
+                    Diagnostic::error(
+                        "syntax.misplaced",
+                        p.tok.span,
+                        "the functions of a theme stand directly in it, not in a group",
+                    )
+                });
+            }
+            let func = self.func(docs, modifiers);
+            self.need_body(&func);
+            out.push(ThemeEntry::Func(func));
+        } else if self.tok.kind.is_name() && (next.newline_before || next.kind == T::RBrace) {
+            // `accent`, while typing.
+            let name = self.ident();
+            let binding = self.binding(name, &format!("`{}`", name.name));
+            out.push(ThemeEntry::Token(ThemeToken {
+                docs,
+                name,
+                ty: None,
+                value: binding.value,
+            }));
+        }
+    }
+
+    /// `accent: Color = e`
+    fn theme_token(&mut self, docs: Option<String>, open: usize) -> ThemeToken {
+        let name = if self.tok.kind.is_name() {
+            let name = self.ident();
+            self.declare(name, Case::Snake, "token");
+            name
+        } else {
+            self.reserved_name()
+        };
+        if self.at(T::Colon) && !self.typed_token() {
+            self.colon_equals(open, "tokens are written `name = value`");
+            let value = self.expr_after("`=`");
+            return ThemeToken {
+                docs,
+                name,
+                ty: None,
+                value,
+            };
+        }
+        let binding = self.binding(name, "a token");
+        ThemeToken {
+            docs,
+            name,
+            ty: binding.ty,
+            value: binding.value,
+        }
+    }
+
+    /// At `:` after the name of a token: true when a type follows, and not its value.
+    fn typed_token(&self) -> bool {
+        let first = self.nth_token(1);
+        if first.newline_before || !super::expr::starts_operand(first.kind) {
+            return true;
+        }
+        match self.scan_type(self.pos + 1, 0) {
+            Some(end) => {
+                let after = self.tokens[end];
+                after.kind == T::Eq
+                    || (self.slice(first.span).starts_with(char::is_uppercase)
+                        && (after.newline_before || after.kind == T::RBrace))
+            }
+            None => self.nth(1) == T::Eq,
+        }
+    }
+}

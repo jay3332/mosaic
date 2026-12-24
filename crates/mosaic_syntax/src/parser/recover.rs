@@ -1,0 +1,641 @@
+//! Reporting mistakes and continuing after them.
+//!
+//! The aim is one diagnostic per mistake. A structural error is not reported at a token where one was reported
+//! before or where skipping stopped ([`State::error_at`]), nor right after a literal the lexer has reported.
+//! Skipping never leaves the innermost bracket. Whether a bracket is matched at all comes from a table that is
+//! built at the first error.
+
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
+
+use super::Parser;
+use crate::token::{Token, TokenKind as T};
+
+/// No matching bracket.
+const NO_PAIR: u32 = u32::MAX;
+
+/// What error recovery remembers.
+#[derive(Default)]
+pub(super) struct State {
+    /// Token at which the last structural error was reported or skipping stopped.
+    pub(super) error_at: Option<usize>,
+    /// For each bracket token, the index of its partner.
+    pairs: Option<Vec<u32>>,
+    /// Diagnostics that collect repeated mistakes: token identifying the group, code, index of the diagnostic.
+    groups: Vec<(usize, &'static str, usize)>,
+    /// The start of the item in which too deep nesting was reported.
+    deep_in: Option<usize>,
+    /// The first token of the current item.
+    pub(super) item: usize,
+    /// Token of the innermost `{` whose statements are being read.
+    pub(super) block: usize,
+    /// Arguments found between braces that are still open.
+    pub(super) strays: Vec<super::foreign::Stray>,
+    /// Arguments found in blocks that belong to no view.
+    pub(super) lost_strays: Vec<super::foreign::Stray>,
+    /// Token of the `}` that closes a `namespace`.
+    pub(super) namespace_end: Option<usize>,
+    /// Token of the `)` after a view that was returned in parentheses.
+    pub(super) view_end: Option<usize>,
+    /// How many tags could not be converted to views.
+    pub(super) broken_tags: u32,
+    /// Whether the file has a function called `range` or `enumerate`, once somebody asked.
+    pub(super) python_names: Option<[bool; 2]>,
+    /// `>=` tokens whose `>` closed type arguments, with the original token.
+    splits: Vec<(usize, Token)>,
+}
+
+/// The bracket that closes `kind`.
+fn closing(kind: T) -> Option<T> {
+    Some(match kind {
+        T::LParen => T::RParen,
+        T::LBracket => T::RBracket,
+        T::LBrace => T::RBrace,
+        T::StrOpen => T::StrClose,
+        T::StrStart => T::StrEnd,
+        _ => return None,
+    })
+}
+
+/// True for tokens that end whatever is around them.
+pub(super) fn is_closer(kind: T) -> bool {
+    matches!(
+        kind,
+        T::RParen | T::RBracket | T::RBrace | T::StrClose | T::StrEnd | T::Eof
+    )
+}
+
+impl Parser<'_> {
+    /// True when an error here would only repeat an earlier one.
+    pub(super) fn quiet(&self) -> bool {
+        self.recovery.error_at == Some(self.pos) || self.prev.broken
+    }
+
+    /// Reports a structural error at the current token, unless it follows from an earlier one.
+    pub(super) fn structural(&mut self, make: impl FnOnce(&Self) -> Diagnostic) {
+        if !self.quiet() {
+            let diagnostic = make(self);
+            self.diagnostics.push(diagnostic);
+        }
+        self.recovery.error_at = Some(self.pos);
+    }
+
+    /// Reports a mistake that was understood, so that parsing continues as if it were not there.
+    pub(super) fn report(&mut self, diagnostic: Diagnostic) {
+        self.diagnostics.push(diagnostic);
+    }
+
+    /// Marks the current token so that errors at it are not reported.
+    pub(super) fn hush(&mut self) {
+        self.recovery.error_at = Some(self.pos);
+    }
+
+    /// "expected …, but found …"
+    pub(super) fn expected(&mut self, what: &str) {
+        self.structural(|p| {
+            Diagnostic::error(
+                "syntax.expected",
+                p.here(),
+                format!("expected {what}, but {}", p.found()),
+            )
+        });
+    }
+
+    /// Where to point for something missing before the current token.
+    pub(super) fn here(&self) -> Span {
+        if self.tok.newline_before || self.at(T::Eof) {
+            self.missing()
+        } else {
+            self.tok.span
+        }
+    }
+
+    /// "found `x`", "the line ends", "the file ends"
+    pub(super) fn found(&self) -> String {
+        match self.tok.kind {
+            T::Eof => "the file ends".to_owned(),
+            _ if self.tok.newline_before && self.prev.kind != T::Eof => "the line ends".to_owned(),
+            T::StrStart => "found a string".to_owned(),
+            T::StrClose | T::StrEnd => format!("found {}", self.tok.kind.describe()),
+            _ => {
+                let text = self.word();
+                if text.len() <= 40 && !text.contains('`') {
+                    format!("found `{text}`")
+                } else {
+                    format!("found {}", self.tok.kind.describe())
+                }
+            }
+        }
+    }
+
+    /// Consumes `kind` or reports that it is missing.
+    pub(super) fn expect(&mut self, kind: T) -> bool {
+        if self.eat(kind) {
+            return true;
+        }
+        self.expected(kind.describe());
+        false
+    }
+
+    /// For the entry points that parse less than a file.
+    pub(super) fn expect_end(&mut self) {
+        if !self.at(T::Eof) {
+            self.expected("the end");
+        }
+    }
+
+    // Brackets.
+
+    /// The partner of the bracket at `index`.
+    pub(super) fn pair(&mut self, index: usize) -> Option<usize> {
+        if self.recovery.pairs.is_none() {
+            self.recovery.pairs = Some(match_brackets(&self.tokens));
+        }
+        let pairs = self.recovery.pairs.as_deref().unwrap_or_default();
+        pairs
+            .get(index)
+            .filter(|i| **i != NO_PAIR)
+            .map(|i| *i as usize)
+    }
+
+    /// Moves to a later token without reading what is between.
+    fn jump(&mut self, to: usize) {
+        self.pos = to;
+        self.prev = self.tokens[to - 1];
+        self.tok = self.tokens[to];
+    }
+
+    /// Skips the current token, and when it opens a bracket everything up to the closing one.
+    pub(super) fn skip_one(&mut self) {
+        if closing(self.tok.kind).is_some()
+            && let Some(close) = self.pair(self.pos)
+            && close > self.pos
+        {
+            self.jump(close);
+        }
+        self.bump();
+    }
+
+    /// Skips to the start of the next line, `;` or the end of the block. Always makes progress unless there.
+    pub(super) fn skip_line(&mut self) {
+        let start = self.pos;
+        while !(matches!(
+            self.tok.kind,
+            T::RBrace | T::StrClose | T::StrEnd | T::Eof | T::Semi
+        ) || (self.pos > start && self.tok.newline_before))
+        {
+            self.skip_one();
+        }
+        self.hush();
+    }
+
+    /// Skips to the next `,` or the end of the list.
+    fn skip_to_separator(&mut self) {
+        while !(self.at(T::Comma)
+            || is_closer(self.tok.kind)
+            || (self.tok.newline_before && self.nth(1) == T::Colon && self.tok.kind.is_word()))
+        {
+            self.skip_one();
+        }
+        self.hush();
+    }
+
+    /// Columns of white space before the first token of the line holding `offset`.
+    pub(super) fn indent(&self, offset: u32) -> usize {
+        let start = self.text[..offset as usize]
+            .rfind('\n')
+            .map_or(0, |i| i + 1);
+        self.text[start..]
+            .bytes()
+            .take_while(|b| matches!(b, b' ' | b'\t'))
+            .count()
+    }
+
+    /// At the start of a line, a declaration that can't be inside the bracket at `open`: that bracket was not closed.
+    /// A declaration that is indented further than the bracket's line is misplaced instead.
+    pub(super) fn at_outer_item(&mut self, open: usize) -> bool {
+        self.tok.newline_before
+            && self.starts_item()
+            && self.indent(self.tok.span.start) <= self.indent(self.tokens[open].span.start)
+            && self.pair(open).is_none()
+    }
+
+    /// Reports that the bracket at `open` is not closed, which was noticed at the current token.
+    pub(super) fn unclosed(&mut self, open: usize) {
+        if self.quiet() {
+            return self.hush();
+        }
+        // Looking for the best explanation reads the whole item, so files with very many errors do without.
+        let (culprit, count) = if self.diagnostics.len() < 64 {
+            self.blame(open)
+        } else {
+            (open, 1)
+        };
+        let bracket = self.tokens[culprit];
+        let text = match bracket.kind {
+            T::StrOpen => "${",
+            T::Lt => "<",
+            kind => kind.text().unwrap_or(""),
+        };
+        let close = match bracket.kind {
+            T::LParen => ")",
+            T::LBracket => "]",
+            T::Lt => ">",
+            _ => "}",
+        };
+        let mut diagnostic = Diagnostic::error(
+            "syntax.unclosed",
+            bracket.span,
+            format!("this `{text}` is never closed"),
+        );
+        let at = self.missing();
+        if bracket.kind == T::LBrace {
+            let same_line = !self.text[bracket.span.end as usize..at.end as usize].contains('\n');
+            let mut insert = String::new();
+            let mut opens = vec![culprit];
+            if count > 1 {
+                opens = self.open_braces(culprit);
+            }
+            for open in opens.iter().rev() {
+                if same_line {
+                    insert.push_str(" }");
+                } else {
+                    insert.push('\n');
+                    let indent = self.indent(self.tokens[*open].span.start);
+                    insert.extend(std::iter::repeat_n(' ', indent));
+                    insert.push('}');
+                }
+            }
+            let (place, title) = if culprit == open || count > 1 {
+                (at, "add the missing `}`".to_owned())
+            } else {
+                // The closing brace that was taken by the culprit belongs to a bracket further out.
+                let place = self
+                    .pair(culprit)
+                    .map_or(at, |close| self.tokens[close - 1].span.at_end());
+                (place, "add the missing `}`".to_owned())
+            };
+            if place != at {
+                diagnostic =
+                    diagnostic.label(place, "the indentation says that it ends here".to_owned());
+            } else if !self.at(T::Eof) {
+                diagnostic = diagnostic.label(self.tok.span, "found this instead");
+            }
+            diagnostic = diagnostic.fix(FixStatus::Likely, title, place, insert);
+        } else {
+            if !self.at(T::Eof) {
+                diagnostic = diagnostic.label(self.here(), format!("expected `{close}` here"));
+            }
+            diagnostic = diagnostic.fix(FixStatus::Likely, format!("add `{close}`"), at, close);
+        }
+        self.diagnostics.push(diagnostic);
+        self.hush();
+    }
+
+    /// Finds the brace that is really missing its partner. When a `}` starts a line and is indented less than the
+    /// line of the `{` it closes, that `{` was left open. Otherwise it is `open` itself, and the second
+    /// result counts how many are open around it.
+    fn blame(&mut self, open: usize) -> (usize, usize) {
+        if self.tokens[open].kind != T::LBrace {
+            return (open, 1);
+        }
+        let first = self.recovery.item.min(open);
+        for close in first..self.pos {
+            let token = self.tokens[close];
+            if token.kind == T::RBrace
+                && token.newline_before
+                && let Some(start) = self.pair(close)
+                && start >= first
+                && self.indent(token.span.start) < self.indent(self.tokens[start].span.start)
+            {
+                return (start, 1);
+            }
+        }
+        (open, self.open_braces(open).len())
+    }
+
+    /// The braces that are open at the current token, from the outermost in this item to `innermost`.
+    fn open_braces(&mut self, innermost: usize) -> Vec<usize> {
+        let mut open = Vec::new();
+        for i in self.recovery.item..=innermost {
+            if self.tokens[i].kind == T::LBrace && self.pair(i).is_none_or(|c| c >= self.pos) {
+                open.push(i);
+            }
+        }
+        open
+    }
+
+    // Lists.
+
+    /// Parses `( item, item, … )` or the same with other brackets, starting at the opening one.
+    pub(super) fn list<R>(
+        &mut self,
+        what: &str,
+        mut item: impl FnMut(&mut Self) -> Option<R>,
+    ) -> Vec<R> {
+        let open = self.pos;
+        let Some(close) = closing(self.tok.kind) else {
+            return Vec::new();
+        };
+        self.bump();
+        let outer = std::mem::replace(&mut self.ctx, super::Ctx::PAREN);
+        let mut out = Vec::new();
+        loop {
+            if self.tok.kind == close {
+                self.bump();
+                break;
+            }
+            if self.at(T::Comma) {
+                self.expected(&format!("{what} before the comma"));
+                self.bump();
+                continue;
+            }
+            if is_closer(self.tok.kind) || self.leaves_list(open) {
+                self.unclosed(open);
+                break;
+            }
+            let before = self.pos;
+            out.extend(self.beside(&mut item));
+            if self.at(T::Comma) {
+                self.bump();
+            } else if self.tok.kind != close && !self.separator(open, before, what) {
+                break;
+            }
+        }
+        self.ctx = outer;
+        out
+    }
+
+    /// True at a line that starts with something no list can hold.
+    fn leaves_list(&mut self, open: usize) -> bool {
+        self.tok.newline_before
+            && (matches!(
+                self.tok.kind,
+                T::Let
+                    | T::Var
+                    | T::Return
+                    | T::While
+                    | T::For
+                    | T::Break
+                    | T::Continue
+                    | T::Defer
+                    | T::Import
+                    | T::Export
+                    | T::Struct
+                    | T::Enum
+                    | T::Trait
+                    | T::Extend
+                    | T::Func
+            ) || self.at_outer_item(open))
+    }
+
+    /// After an item that is not followed by `,` or the closing bracket. False when the list ends here.
+    fn separator(&mut self, open: usize, before: usize, what: &str) -> bool {
+        if self.pos == before {
+            self.expected(what);
+            self.skip_one();
+            self.skip_to_separator();
+            self.eat(T::Comma);
+            return true;
+        }
+        if is_closer(self.tok.kind) {
+            self.unclosed(open);
+            return false;
+        }
+        if self.tok.newline_before && (self.prev.broken || self.pair(open).is_none()) {
+            self.unclosed(open);
+            return false;
+        }
+        if self.pair(open).is_none() && self.at(T::LBrace) {
+            self.unclosed(open);
+            return false;
+        }
+        if !self.quiet() && (self.starts_operand() || self.tok.kind.is_word()) {
+            let at = self.missing();
+            self.grouped(
+                open,
+                Diagnostic::error(
+                    "syntax.missing_comma",
+                    self.tok.span,
+                    format!("a comma is missing before {}", self.found_text()),
+                )
+                .fix(FixStatus::Certain, "add the comma", at, ","),
+            );
+            return true;
+        }
+        if self.at(T::Semi) && !is_closer(self.nth(1)) {
+            let span = self.tok.span;
+            self.grouped(
+                open,
+                Diagnostic::error(
+                    "syntax.separator",
+                    span,
+                    "what is between brackets is separated by commas",
+                )
+                .fix(FixStatus::Certain, "write `,`", span, ","),
+            );
+            self.bump();
+            return true;
+        }
+        self.structural(|p| {
+            Diagnostic::error(
+                "syntax.unexpected",
+                p.tok.span,
+                format!("{} doesn't belong here", p.found_text()),
+            )
+        });
+        self.skip_to_separator();
+        self.eat(T::Comma);
+        true
+    }
+
+    /// The current token in backticks, or a description when it is long.
+    pub(super) fn found_text(&self) -> String {
+        let text = self.word();
+        if self.tok.kind == T::StrStart
+            || text.len() > 40
+            || text.contains(['`', '\n'])
+            || text.is_empty()
+        {
+            self.tok.kind.describe().to_owned()
+        } else {
+            format!("`{text}`")
+        }
+    }
+
+    /// Reports a mistake that tends to be repeated: later ones in the same group only add their edits to the fix of
+    /// the first.
+    pub(super) fn grouped(&mut self, group: usize, diagnostic: Diagnostic) {
+        let known = self
+            .recovery
+            .groups
+            .iter()
+            .rev()
+            .take(16)
+            .find(|(g, code, _)| *g == group && *code == diagnostic.code)
+            .map(|(_, _, index)| *index);
+        match known {
+            Some(index) => {
+                let edits = diagnostic.fixes.into_iter().flat_map(|f| f.edits);
+                if let Some(fix) = self.diagnostics[index].fixes.first_mut() {
+                    fix.edits.extend(edits);
+                }
+            }
+            None => {
+                self.recovery
+                    .groups
+                    .push((group, diagnostic.code, self.diagnostics.len()));
+                self.diagnostics.push(diagnostic);
+            }
+        }
+    }
+
+    /// Forgets what was reported between `start` and `end`, which turned out to be in another notation.
+    #[cold]
+    pub(super) fn drop_diagnostics(&mut self, start: u32, end: u32) {
+        let inside = |d: &Diagnostic| d.span.start >= start && d.span.end <= end;
+        for (_, _, index) in &mut self.recovery.groups {
+            let before = self.diagnostics[..*index].iter().filter(|d| inside(d));
+            *index -= before.count();
+        }
+        self.diagnostics.retain(|d| !inside(d));
+    }
+
+    // Depth.
+
+    /// Reports too deep nesting and skips what is nested.
+    #[cold]
+    pub(super) fn too_deep(&mut self) {
+        self.report_too_deep();
+        if !is_closer(self.tok.kind) {
+            self.skip_one();
+        }
+        self.hush();
+    }
+
+    /// Once per item.
+    #[cold]
+    pub(super) fn report_too_deep(&mut self) {
+        if self.recovery.deep_in == Some(self.recovery.item) {
+            return;
+        }
+        self.recovery.deep_in = Some(self.recovery.item);
+        self.diagnostics.push(
+            Diagnostic::error(
+                "syntax.too_deep",
+                self.tok.span,
+                format!("this is nested more than {} levels deep", super::MAX_DEPTH),
+            )
+            .note("Give parts of it names with `let`, or move them into functions or components."),
+        );
+    }
+
+    // Tokens that mean two things.
+
+    /// At `>=` after type arguments: consumes the `>` and leaves `=`.
+    pub(super) fn split_ge(&mut self) {
+        let whole = self.tok;
+        self.recovery.splits.push((self.pos, whole));
+        let (start, end) = (whole.span.start, whole.span.end);
+        self.prev = Token {
+            kind: T::Gt,
+            span: Span::new(self.file, start, start + 1),
+            ..whole
+        };
+        self.tok = Token {
+            kind: T::Eq,
+            newline_before: false,
+            broken: false,
+            span: Span::new(self.file, start + 1, end),
+        };
+        self.tokens[self.pos] = self.tok;
+    }
+
+    /// Puts the `>` of every split `>=` back into the token list.
+    pub(super) fn restore_split_tokens(&mut self) {
+        if self.recovery.splits.is_empty() {
+            return;
+        }
+        let mut splits = self.recovery.splits.iter().peekable();
+        let mut out = Vec::with_capacity(self.tokens.len() + self.recovery.splits.len());
+        for (i, token) in self.tokens.iter().enumerate() {
+            if let Some((_, whole)) = splits.next_if(|(at, _)| *at == i) {
+                out.push(Token {
+                    kind: T::Gt,
+                    span: Span::new(self.file, whole.span.start, whole.span.start + 1),
+                    ..*whole
+                });
+            }
+            out.push(*token);
+        }
+        self.tokens = out;
+    }
+
+    /// Makes an edit.
+    pub(super) fn edit(&self, start: u32, end: u32, text: impl Into<String>) -> Edit {
+        Edit {
+            span: Span::new(self.file, start, end),
+            text: text.into(),
+        }
+    }
+}
+
+/// Matches brackets, tolerating errors: `}` closes the nearest `{` and abandons what is open inside it, other
+/// closers match only what is directly open.
+fn match_brackets(tokens: &[Token]) -> Vec<u32> {
+    let mut pairs = vec![NO_PAIR; tokens.len()];
+    let mut stack: Vec<usize> = Vec::new();
+    // Positions in `stack` of braces, interpolations and strings.
+    let mut strong: Vec<usize> = Vec::new();
+    for (i, token) in tokens.iter().enumerate() {
+        match token.kind {
+            T::LParen | T::LBracket => stack.push(i),
+            T::LBrace | T::StrOpen | T::StrStart => {
+                strong.push(stack.len());
+                stack.push(i);
+            }
+            T::RParen | T::RBracket => {
+                let matches = |at: Option<usize>| {
+                    at.is_some_and(|at| closing(tokens[stack[at]].kind) == Some(token.kind))
+                };
+                let floor = strong.last().map_or(0, |s| s + 1);
+                let top = stack.len().checked_sub(1).filter(|t| *t >= floor);
+                let below = stack.len().checked_sub(2).filter(|t| *t >= floor);
+                let found = if matches(top) {
+                    top
+                } else if matches(below) {
+                    below
+                } else {
+                    None
+                };
+                if let Some(at) = found {
+                    pairs[i] = stack[at] as u32;
+                    pairs[stack[at]] = i as u32;
+                    stack.truncate(at);
+                }
+            }
+            T::RBrace => {
+                if let Some(at) = strong.last().copied()
+                    && tokens[stack[at]].kind == T::LBrace
+                {
+                    strong.pop();
+                    pairs[i] = stack[at] as u32;
+                    pairs[stack[at]] = i as u32;
+                    stack.truncate(at);
+                }
+            }
+            T::StrClose | T::StrEnd => {
+                while let Some(at) = strong.pop() {
+                    let open = stack[at];
+                    stack.truncate(at);
+                    if closing(tokens[open].kind) == Some(token.kind) {
+                        pairs[i] = open as u32;
+                        pairs[open] = i as u32;
+                        break;
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    pairs
+}

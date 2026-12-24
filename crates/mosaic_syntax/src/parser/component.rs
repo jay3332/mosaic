@@ -1,0 +1,637 @@
+//! Components, services, gestures, platform views, layouts and drawings: everything with members.
+
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::Parser;
+use super::items::Modifiers;
+use super::naming::Case;
+use super::recover::is_closer;
+use crate::ast::{
+    Component, Gesture, Ident, Member, MemberKind, Param, Phase, Platform, Primitive, Service,
+    Spec, SpecClause, SpecClauseKind,
+};
+use crate::token::TokenKind as T;
+
+/// Whose members are being read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Owner {
+    Component,
+    Service,
+    Gesture,
+    Platform,
+}
+
+impl Parser<'_> {
+    /// `component C<T> { … }`
+    pub(super) fn component(&mut self, is_intrinsic: bool) -> Component {
+        self.bump();
+        let name = self.type_name("`component`", "component");
+        let generics = self.generics();
+        let mut members = Vec::new();
+        if self.at(T::LParen) && self.same_line() {
+            self.properties_in_parens(&mut members);
+        }
+        self.conformance(name);
+        self.members("a view, a member such as `state`, or `}`", |p, _| {
+            p.member(Owner::Component, &mut members);
+        });
+        Component {
+            is_intrinsic,
+            name,
+            generics,
+            members,
+        }
+    }
+
+    /// `service s { … }` or `service S for s { … }`
+    pub(super) fn service(&mut self) -> Service {
+        self.bump();
+        let known = self.tok.kind.is_name() && self.same_line();
+        let implementation = known && matches!(self.nth(1), T::For | T::Colon);
+        let name = if implementation {
+            self.type_name("`service`", "service implementation")
+        } else if known && self.word().starts_with(char::is_uppercase) {
+            // A service that is made where it is needed, such as `TestLog()`, rather than declared by name.
+            self.type_name("`service`", "service")
+        } else {
+            self.name("`service`", Case::Snake, "service")
+        };
+        let implements = if implementation {
+            if self.at(T::Colon) {
+                self.colon_for("a service that implements another is written `service A for b`");
+            } else {
+                self.bump();
+            }
+            Some(self.path())
+        } else {
+            None
+        };
+        let mut members = Vec::new();
+        self.members("`state`, `computed`, `func`, `consume` or `}`", |p, _| {
+            p.member(Owner::Service, &mut members);
+        });
+        Service {
+            name,
+            implements,
+            members,
+        }
+    }
+
+    /// `layout L(…) { … }` or `draw D(…) { … }`
+    pub(super) fn primitive(&mut self, word: &'static str) -> Primitive {
+        self.bump();
+        let name = self.type_name(&format!("`{word}`"), word);
+        let params = self.optional_params();
+        let mut funcs = Vec::new();
+        let mut specs = Vec::new();
+        self.members("`func`, `spec` or `}`", |p, _| {
+            let docs = p.docs();
+            p.member_words();
+            if p.at(T::Spec) && p.nth(1) == T::LBrace {
+                specs.push(p.spec());
+                return;
+            }
+            let modifiers = p.modifiers(Modifiers::default());
+            p.foreign_func_word();
+            if p.at(T::Func) || modifiers.start.is_some() {
+                let func = p.func(docs, modifiers);
+                p.need_body(&func);
+                funcs.push(func);
+            }
+        });
+        Primitive {
+            name,
+            params,
+            funcs,
+            specs,
+        }
+    }
+
+    pub(super) fn optional_params(&mut self) -> Vec<Param> {
+        if self.at(T::LParen) && self.same_line() {
+            self.params()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// `gesture G(…) { … }`
+    pub(super) fn gesture(&mut self) -> Gesture {
+        self.bump();
+        let name = self.type_name("`gesture`", "gesture");
+        let params = self.optional_params();
+        let mut members = Vec::new();
+        let mut phases = Vec::new();
+        self.members("`event`, `state`, `func`, `when` or `}`", |p, _| {
+            if p.at(T::When) && p.same_line_name(1) {
+                p.bump();
+                phases.push(p.phase());
+            } else {
+                p.member(Owner::Gesture, &mut members);
+            }
+        });
+        Gesture {
+            name,
+            params,
+            members,
+            phases,
+        }
+    }
+
+    /// `name { on … }`
+    fn phase(&mut self) -> Phase {
+        let name = self.ident();
+        self.declare(name, Case::Snake, "gesture state");
+        let mut handlers = Vec::new();
+        self.members("`on` or `}`", |p, _| {
+            if p.at(T::On) {
+                let start = p.tok.span.start;
+                p.bump();
+                handlers.push(p.handler(start));
+            }
+        });
+        Phase { name, handlers }
+    }
+
+    /// `platform P { … }`
+    pub(super) fn platform(&mut self) -> Platform {
+        self.bump();
+        let name = self.type_name("`platform`", "platform view");
+        let mut members = Vec::new();
+        let mut impls = Vec::new();
+        self.members("`property`, `event`, `impl` or `}`", |p, _| {
+            if p.at(T::Impl) && p.same_line_name(1) {
+                p.bump();
+                let target = p.ident();
+                let class = p.str_lit("the name of the native view in quotes");
+                impls.push((target, class));
+            } else {
+                p.member(Owner::Platform, &mut members);
+            }
+        });
+        Platform {
+            name,
+            members,
+            impls,
+        }
+    }
+
+    // Members.
+
+    /// Reads a member, or several where one line declares more than one by mistake.
+    pub(super) fn member(&mut self, owner: Owner, out: &mut Vec<Member>) {
+        let mut docs = self.docs();
+        self.member_words();
+        if matches!(
+            self.tok.kind,
+            T::Ident | T::Var | T::Let | T::Const | T::Render
+        ) {
+            if owner == Owner::Component && self.body_block(out) {
+                return;
+            }
+            if self.foreign_member(out) {
+                return self.end_member();
+            }
+        }
+        let start = self.tok.span.start;
+        let before = self.pos;
+        match self.tok.kind {
+            T::Property if self.declares() => {
+                let word = self.tok.kind;
+                self.bump();
+                let mut from = start;
+                loop {
+                    let name = self.name("`property`", Case::Snake, "property");
+                    let param = self.param_rest(false, name);
+                    if param.ty.is_none() && !name.name.is_empty() && !self.quiet() {
+                        self.untyped("a property", name, param.default.as_ref());
+                    }
+                    let kind = MemberKind::Property(param);
+                    out.push(self.finish_member(from, &mut docs, kind));
+                    if !self.another(word) {
+                        break;
+                    }
+                    from = self.tok.span.start;
+                }
+            }
+            T::Event if self.declares() => {
+                self.bump();
+                let name = self.name("`event`", Case::Snake, "event");
+                let optional = self.eat(T::Question);
+                let params = if self.at(T::LParen) && self.same_line() {
+                    self.params()
+                } else {
+                    self.event_without_parens(name);
+                    Vec::new()
+                };
+                let kind = MemberKind::Event {
+                    name,
+                    optional,
+                    params,
+                };
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::State if self.declares() => {
+                let word = self.tok.kind;
+                self.bump();
+                let mut from = start;
+                loop {
+                    let name = self.name("`state`", Case::Snake, "state");
+                    let decl = self.binding(name, "`state`");
+                    let kind = MemberKind::State(decl);
+                    out.push(self.finish_member(from, &mut docs, kind));
+                    if !self.another(word) {
+                        break;
+                    }
+                    from = self.tok.span.start;
+                }
+            }
+            T::Computed if self.declares() => {
+                let kind = self.computed_member(false);
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::Async if self.nth(1) == T::Computed => {
+                self.bump();
+                let kind = self.computed_member(true);
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::Consume if self.declares() => {
+                self.bump();
+                let mut names = Vec::new();
+                loop {
+                    if !self.tok.kind.is_name() {
+                        self.expected("the name of a service or context");
+                        break;
+                    }
+                    names.push(self.ident());
+                    if !self.eat(T::Comma) {
+                        break;
+                    }
+                }
+                let kind = MemberKind::Consume(names);
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::Watch if self.at_prefix() => {
+                self.bump();
+                let from = self.tok.span.start;
+                let mut value = self.beside(|p| p.head(|p| p.expr_after("`watch`")));
+                if self.at(T::Comma) && self.same_line() {
+                    value = self.watch_several(value, from);
+                }
+                let needs = self.optional_needs();
+                let body = self.beside(Self::block);
+                let kind = MemberKind::Watch { value, needs, body };
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::Mount if matches!(self.nth(1), T::LBrace | T::Needs) => {
+                self.bump();
+                let needs = self.optional_needs();
+                let body = self.beside(Self::block);
+                let kind = MemberKind::Mount { needs, body };
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::Semantics if self.nth(1) == T::LParen => {
+                self.bump();
+                let args = self.args();
+                let kind = MemberKind::Semantics(args);
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::Spec if self.nth(1) == T::LBrace => {
+                let spec = self.spec();
+                let kind = MemberKind::Spec(spec);
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::Func | T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic
+                if self.at_func() =>
+            {
+                let modifiers = self.modifiers(Modifiers::default());
+                self.foreign_func_word();
+                let func = self.func(docs.clone(), modifiers);
+                if owner != Owner::Service {
+                    self.need_body(&func);
+                }
+                let kind = MemberKind::Func(func);
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            T::Property | T::Event | T::State | T::Computed | T::Consume if self.word_alone() => {
+                let word = self.tok.kind.describe();
+                self.bump();
+                self.expected(&format!("a name after {word}"));
+                return;
+            }
+            kind if kind.is_name() && self.nth(1) == T::Colon && self.at_untyped_member() => {
+                self.member_without_word(owner);
+                let name = self.ident();
+                self.declare(name, Case::Snake, "property");
+                let kind = if matches!(owner, Owner::Component | Owner::Platform) {
+                    MemberKind::Property(self.param_rest(false, name))
+                } else {
+                    MemberKind::State(self.binding(name, "`state`"))
+                };
+                out.push(self.finish_member(start, &mut docs, kind));
+            }
+            _ if owner == Owner::Component => {
+                if self.at(T::Return) && !self.nth_token(1).newline_before {
+                    self.returned_view();
+                }
+                if let Some(stmt) = self.stmt_line() {
+                    out.push(Member {
+                        docs,
+                        span: stmt.span,
+                        kind: MemberKind::View(stmt),
+                    });
+                }
+                self.after_view_in_parens();
+                return;
+            }
+            _ => return,
+        }
+        if self.pos > before {
+            self.end_member();
+        }
+    }
+
+    fn finish_member(&self, start: u32, docs: &mut Option<String>, kind: MemberKind) -> Member {
+        Member {
+            docs: docs.take(),
+            span: self.span_from(start),
+            kind,
+        }
+    }
+
+    fn computed_member(&mut self, is_async: bool) -> MemberKind {
+        self.bump();
+        let name = self.name("`computed`", Case::Snake, "computed value");
+        let decl = self.binding(name, "`computed`");
+        MemberKind::Computed { is_async, decl }
+    }
+
+    /// At a contextual keyword: true when a declaration follows rather than an expression.
+    pub(super) fn declares(&self) -> bool {
+        let next = self.nth_token(1);
+        !next.newline_before
+            && (next.kind.is_name()
+                || (next.kind.is_keyword() && matches!(self.nth(2), T::Colon | T::Eq | T::LParen)))
+    }
+
+    /// At `property` and the like with nothing after it, as while typing.
+    fn word_alone(&self) -> bool {
+        let next = self.nth_token(1);
+        next.newline_before || is_closer(next.kind)
+    }
+
+    /// At `func` or modifiers in front of it.
+    fn at_func(&self) -> bool {
+        let mut n = 0;
+        while matches!(
+            self.nth(n),
+            T::Async | T::Static | T::Mutating | T::Pure | T::Intrinsic
+        ) && self.nth(n + 1).is_word()
+            && !self.nth_token(n + 1).newline_before
+        {
+            n += 1;
+        }
+        self.nth(n) == T::Func || (n > 0 && self.func_word_at(n))
+    }
+
+    fn optional_needs(&mut self) -> Vec<Ident> {
+        if self.at(T::Needs) {
+            self.needs()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Checks that a member is followed by a new line or something that may share the line.
+    fn end_member(&mut self) {
+        let kind = self.tok.kind;
+        if kind == T::Comma || kind.is_keyword() || kind.is_contextual() {
+            return;
+        }
+        self.end_stmt();
+    }
+
+    // Specs.
+
+    /// `spec { given … assert … budget … }`
+    pub(super) fn spec(&mut self) -> Spec {
+        let start = self.tok.span.start;
+        self.bump();
+        let mut clauses = Vec::new();
+        self.members("`given`, `assert`, `budget` or `}`", |p, _| {
+            let start = p.tok.span.start;
+            let word = p.tok.kind.describe();
+            let kind = match p.tok.kind {
+                T::Given => {
+                    p.bump();
+                    SpecClauseKind::Given(p.expr_after(word))
+                }
+                T::Assert => {
+                    p.bump();
+                    SpecClauseKind::Assert(p.expr_after(word))
+                }
+                T::Expect => {
+                    p.keyword_mistake(p.tok.span, "assert");
+                    p.bump();
+                    SpecClauseKind::Assert(p.expr_after("`assert`"))
+                }
+                T::Budget => {
+                    p.bump();
+                    let limit = p.expr_after(word);
+                    let on = p.at(T::On).then(|| {
+                        p.bump();
+                        p.expr_after("`on`")
+                    });
+                    SpecClauseKind::Budget(limit, on)
+                }
+                _ => return,
+            };
+            clauses.push(SpecClause {
+                span: p.span_from(start),
+                kind,
+            });
+        });
+        Spec {
+            span: self.span_from(start),
+            clauses,
+        }
+    }
+
+    // Mistakes.
+
+    /// `component C(title: string) { … }`
+    #[cold]
+    pub(super) fn properties_in_parens(&mut self, members: &mut Vec<Member>) {
+        let from = self.prev.span.end;
+        let open = self.tok.span;
+        let mut lines = String::new();
+        let mut complete = true;
+        let mut destructured = false;
+        self.list("a property", |p| {
+            let start = p.tok.span.start;
+            if p.at(T::LBrace) || (p.word() == "props" && !matches!(p.nth(1), T::Colon)) {
+                // `({ title, size }: Props)` or `(props)`, from React.
+                destructured = true;
+                p.skip_one();
+                if p.eat(T::Colon) {
+                    if p.at(T::LBrace) {
+                        p.skip_one();
+                    } else if p.starts_type() {
+                        p.ty();
+                    }
+                }
+                return Some(());
+            }
+            let param = p.param()?;
+            complete &= param.ty.is_some();
+            let span = p.span_from(start);
+            let kind = if let Some((event, text)) = p.callback_property(&param) {
+                lines.push_str(&text);
+                event
+            } else {
+                lines.push_str("\n  property ");
+                lines.push_str(p.slice(span));
+                MemberKind::Property(param)
+            };
+            members.push(Member {
+                docs: None,
+                span,
+                kind,
+            });
+            Some(())
+        });
+        if self.quiet() {
+            return;
+        }
+        let end = self.prev.span.end;
+        if self.same_line() && matches!(self.tok.kind, T::Arrow | T::Colon) {
+            self.component_result();
+        }
+        if members.is_empty() && !destructured {
+            let edit = self.edit(from, end, "");
+            return self.component_edit(open, "a component has no parentheses after its name", edit);
+        }
+        let mut diagnostic = Diagnostic::error(
+            "syntax.component",
+            open,
+            "a component declares its properties inside its braces: `property title: string`",
+        );
+        if destructured {
+            let edit = self.edit(from, end, "");
+            diagnostic = diagnostic
+                .note("Afterwards the name of the property is used directly: `Text(title)`.")
+                .fix_edits(FixStatus::Likely, "remove the parentheses", vec![edit]);
+        } else if self.at(T::LBrace) && complete {
+            if !self.nth_token(1).newline_before && self.nth(1) != T::RBrace {
+                lines.push_str("\n ");
+            }
+            let brace = self.tok.span.end;
+            let edits = vec![
+                self.edit(from, end, ""),
+                self.edit(brace, brace, lines),
+            ];
+            diagnostic =
+                diagnostic.fix_edits(FixStatus::Certain, "move them into the braces", edits);
+        }
+        self.report(diagnostic);
+    }
+
+    /// `event save`
+    #[cold]
+    fn event_without_parens(&mut self, name: Ident) {
+        if name.name.is_empty() || self.quiet() {
+            return;
+        }
+        if self.at(T::Colon) && self.same_line() {
+            // `event change: string` or `event change: (string) -> void`
+            self.structural(|p| {
+                Diagnostic::error(
+                    "syntax.event",
+                    p.tok.span,
+                    format!(
+                        "an event lists its parameters: `event {}(value: T)`",
+                        name.name
+                    ),
+                )
+            });
+            self.skip_line();
+            return;
+        }
+        let at = self.missing();
+        self.report(
+            Diagnostic::error(
+                "syntax.event",
+                name.span,
+                format!("an event has parentheses: `event {}()`", name.name),
+            )
+            .fix(FixStatus::Certain, "add `()`", at, "()"),
+        );
+    }
+
+    /// `property a: int, b: int`, at `,`: consumes it when another declaration follows.
+    fn another(&mut self, word: T) -> bool {
+        if !(self.at(T::Comma)
+            && self.same_line()
+            && self.nth(1).is_name()
+            && matches!(self.nth(2), T::Colon | T::Eq))
+        {
+            return false;
+        }
+        let word = word.text().unwrap_or_default();
+        let span = self.tok.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.declaration",
+                span,
+                format!("each `{word}` declares one name"),
+            )
+            .fix(
+                FixStatus::Certain,
+                format!("start another `{word}`"),
+                span,
+                format!("; {word}"),
+            ),
+        );
+        self.bump();
+        true
+    }
+
+    /// `watch a, b { … }`, at `,`.
+    #[cold]
+    fn watch_several(&mut self, first: crate::ast::Expr, start: u32) -> crate::ast::Expr {
+        let mut parts = vec![first];
+        while self.eat(T::Comma) {
+            parts.push(self.beside(|p| p.head(|p| p.expr_after("`,`"))));
+        }
+        let end = self.prev.span.end;
+        let edits = vec![self.edit(start, start, "("), self.edit(end, end, ")")];
+        let span = self.span_from(start);
+        self.report(
+            Diagnostic::error(
+                "syntax.watch",
+                span,
+                "several values are watched together as `watch (a, b)`",
+            )
+            .fix_edits(FixStatus::Certain, "add parentheses", edits),
+        );
+        crate::ast::Expr {
+            span,
+            kind: crate::ast::ExprKind::Tuple(parts),
+        }
+    }
+
+    /// `name: other` where `name for other` is meant, at `:`.
+    #[cold]
+    pub(super) fn colon_for(&mut self, message: &str) {
+        let span = self.tok.span;
+        let edit = self.edit(self.prev.span.end, span.end, " for");
+        self.report(
+            Diagnostic::error("syntax.for_colon", span, message).fix_edits(
+                FixStatus::Certain,
+                "write `for`",
+                vec![edit],
+            ),
+        );
+        self.bump();
+    }
+}

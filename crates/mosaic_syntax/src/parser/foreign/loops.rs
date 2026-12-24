@@ -1,0 +1,310 @@
+//! Loops from other languages.
+
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::super::{Ctx, Parser};
+use crate::ast::{Expr, ExprKind, Ident, Pattern, PatternKind, Stmt, StmtKind};
+use crate::token::TokenKind as T;
+
+impl Parser<'_> {
+    /// `for (…) {`, at `(`. `None` when the parentheses are a tuple pattern.
+    #[cold]
+    pub(in super::super) fn paren_for(&mut self, start: u32) -> Option<Stmt> {
+        let open = self.pos;
+        let close = self.pair(open)?;
+        if self.tokens[close + 1].kind != T::LBrace {
+            return None;
+        }
+        let inside = &self.tokens[open + 1..close];
+        if inside.iter().any(|t| t.kind == T::Semi) {
+            return Some(self.c_for(start, open, close));
+        }
+        if !inside
+            .iter()
+            .any(|t| t.kind == T::In || (t.kind == T::Ident && self.slice(t.span) == "of"))
+        {
+            return None;
+        }
+        let (first, last) = (self.tokens[open].span, self.tokens[close].span);
+        let glued = self.prev.span.end == first.start;
+        self.bump();
+        let mut from = first.end;
+        if matches!(self.tok.kind, T::Let | T::Var | T::Const) {
+            from = self.nth_token(1).span.start;
+            self.bump();
+        }
+        let mut edits = vec![self.edit(first.start, from, if glued { " " } else { "" })];
+        let pattern = self.beside(Self::pattern);
+        if self.at(T::Ident) && self.word() == "of" {
+            edits.push(self.edit(self.tok.span.start, self.tok.span.end, "in"));
+            self.bump();
+        } else {
+            self.expect(T::In);
+        }
+        let iter = self.beside(|p| p.within(Ctx::PAREN, |p| p.expr_after("`in`")));
+        edits.push(self.edit(last.start, last.end, ""));
+        self.expect(T::RParen);
+        self.report(
+            Diagnostic::error(
+                "syntax.for",
+                first,
+                "a loop is written `for x in xs { … }`, without parentheses",
+            )
+            .fix_edits(FixStatus::Certain, "write `for … in`", edits),
+        );
+        let body = self.beside(Self::block);
+        Some(Stmt {
+            span: self.span_from(start),
+            kind: StmtKind::For {
+                pattern,
+                iter,
+                key: None,
+                body,
+            },
+        })
+    }
+
+    /// `for (let i = a; i < b; i++) {`
+    #[cold]
+    fn c_for(&mut self, start: u32, open: usize, close: usize) -> Stmt {
+        let paren = self.tokens[open].span;
+        let mut diagnostic = Diagnostic::error(
+            "syntax.for",
+            paren,
+            "a counting loop is written `for i in a..<b { … }`",
+        );
+        self.bump();
+        if matches!(self.tok.kind, T::Let | T::Var | T::Const)
+            || (self.tok.kind.is_name() && self.nth(1).is_name())
+        {
+            self.bump();
+        }
+        let mut found = None;
+        if self.tok.kind.is_name() && self.nth(1) == T::Eq {
+            let name = self.ident();
+            self.bump();
+            let low = self.beside(|p| p.within(Ctx::PAREN, |p| p.binary(6)));
+            if self.eat(T::Semi) && self.tok.kind.is_name() && self.word() == name.name.as_str() {
+                self.bump();
+                let exclusive = self.at(T::Lt);
+                if exclusive || self.at(T::Le) {
+                    self.bump();
+                    let high = self.beside(|p| p.within(Ctx::PAREN, |p| p.binary(6)));
+                    let step: String = self.tokens[self.pos..close]
+                        .iter()
+                        .map(|t| self.slice(t.span))
+                        .collect();
+                    let counts = step == format!(";{0}++", name.name)
+                        || step == format!(";++{0}", name.name)
+                        || step == format!(";{0}+=1", name.name);
+                    if counts {
+                        found = Some((name, low, exclusive, high));
+                    }
+                }
+            }
+        }
+        // Whatever was read, go on after the closing parenthesis.
+        while self.pos <= close {
+            self.bump();
+        }
+        let missing = self.missing();
+        let (pattern, iter) = match found {
+            Some((name, low, exclusive, high)) => {
+                let dots = if exclusive { "..<" } else { ".." };
+                let text = format!(
+                    "for {} in {}{dots}{}",
+                    name.name,
+                    self.slice(low.span),
+                    self.slice(high.span)
+                );
+                let edit = self.edit(start, self.tokens[close].span.end, text.clone());
+                diagnostic =
+                    diagnostic.fix_edits(FixStatus::Certain, format!("write `{text}`"), vec![edit]);
+                (
+                    Pattern {
+                        span: name.span,
+                        kind: PatternKind::Name(name.name),
+                    },
+                    Expr {
+                        span: low.span.to(high.span),
+                        kind: ExprKind::Range {
+                            exclusive,
+                            start: Box::new(low),
+                            end: Box::new(high),
+                        },
+                    },
+                )
+            }
+            None => {
+                let steps = &self.tokens[open..close];
+                if steps.iter().any(|t| matches!(t.kind, T::Minus | T::MinusEq)) {
+                    diagnostic = diagnostic.note(
+                        "To count down, count up and use the distance from the end: `n - 1 - i`.",
+                    );
+                } else {
+                    diagnostic = diagnostic.note("Other steps are written with `while`.");
+                }
+                (Pattern {
+                    span: missing,
+                    kind: PatternKind::Error,
+                },
+                Expr {
+                    span: missing,
+                    kind: ExprKind::Error,
+                })
+            }
+        };
+        self.report(diagnostic);
+        let body = self.beside(Self::block);
+        Stmt {
+            span: self.span_from(start),
+            kind: StmtKind::For {
+                pattern,
+                iter,
+                key: None,
+                body,
+            },
+        }
+    }
+
+    /// `for a, b in`, at `,`.
+    #[cold]
+    pub(in super::super) fn unparenthesized_pair(&mut self, first: Pattern, start: u32) -> Pattern {
+        let mut parts = vec![first];
+        while self.eat(T::Comma) {
+            if !self.starts_pattern() {
+                break;
+            }
+            parts.push(self.beside(Self::pattern));
+        }
+        let end = self.prev.span.end;
+        let edits = vec![self.edit(start, start, "("), self.edit(end, end, ")")];
+        let span = mosaic_base::Span::new(self.file, start, end);
+        self.report(
+            Diagnostic::error(
+                "syntax.for",
+                span,
+                "a loop over pairs is written `for (a, b) in …`",
+            )
+            .fix_edits(FixStatus::Certain, "add parentheses", edits),
+        );
+        Pattern {
+            span,
+            kind: PatternKind::Tuple(parts),
+        }
+    }
+
+    /// `for x of xs`, at `of`.
+    #[cold]
+    pub(in super::super) fn foreign_of(&mut self) {
+        self.keyword_mistake(self.tok.span, "in");
+        self.bump();
+    }
+
+    /// Whether the file declares or imports functions called `range` and `enumerate`.
+    fn python_names(&mut self) -> [bool; 2] {
+        if let Some(known) = self.recovery.python_names {
+            return known;
+        }
+        let known = ["range", "enumerate"].map(|name| {
+            self.tokens.windows(2).any(|w| {
+                matches!(w[0].kind, T::Func | T::LBrace | T::Comma) && self.slice(w[1].span) == name
+            })
+        });
+        self.recovery.python_names = Some(known);
+        known
+    }
+
+    /// `range(n)` and `enumerate(xs)` after `in`, from Python.
+    pub(in super::super) fn foreign_range(&mut self, iter: Expr) -> Expr {
+        let ExprKind::Call(call) = &iter.kind else {
+            return iter;
+        };
+        let ExprKind::Name(name) = call.callee.kind else {
+            return iter;
+        };
+        let (Some(args), None) = (&call.args, &call.children) else {
+            return iter;
+        };
+        let values: Vec<&Expr> = args
+            .iter()
+            .filter_map(|a| match &a.kind {
+                crate::ast::ArgKind::Value {
+                    name: None,
+                    mode: crate::ast::ArgMode::Plain,
+                    value,
+                } => Some(value),
+                _ => None,
+            })
+            .collect();
+        if values.len() != args.len() {
+            return iter;
+        }
+        if !matches!(name.as_str(), "range" | "enumerate") {
+            return iter;
+        }
+        let [range_known, enumerate_known] = self.python_names();
+        let (text, message, kind) = match (name.as_str(), values.as_slice()) {
+            ("range", [_] | [_, _]) if !range_known => {
+                let zero = Expr {
+                    span: call.callee.span.at_start(),
+                    kind: ExprKind::Number(crate::ast::Number {
+                        value: crate::ast::NumberValue::Int(0),
+                        unit: None,
+                    }),
+                };
+                let (low, high) = match values.as_slice() {
+                    [low, high] => ((*low).clone(), (*high).clone()),
+                    _ => (zero, values[0].clone()),
+                };
+                let low_text = if values.len() == 2 {
+                    self.slice(low.span)
+                } else {
+                    "0"
+                };
+                (
+                    format!("{low_text}..<{}", self.slice(high.span)),
+                    "a range is written `a..<b`, or `a..b` when it includes `b`",
+                    ExprKind::Range {
+                        exclusive: true,
+                        start: Box::new(low),
+                        end: Box::new(high),
+                    },
+                )
+            }
+            ("enumerate", [list]) if !enumerate_known => {
+                let list = (*list).clone();
+                (
+                    format!("{}.enumerated()", self.slice(list.span)),
+                    "items with their positions are `xs.enumerated()`",
+                    ExprKind::Call(Box::new(crate::ast::Call {
+                        callee: Expr {
+                            span: list.span,
+                            kind: ExprKind::Member {
+                                name: Ident {
+                                    name: "enumerated".into(),
+                                    span: list.span.at_end(),
+                                },
+                                object: Box::new(list),
+                                optional: false,
+                            },
+                        },
+                        type_args: Vec::new(),
+                        args: Some(Vec::new()),
+                        args_span: None,
+                        children: None,
+                    })),
+                )
+            }
+            _ => return iter,
+        };
+        let span = iter.span;
+        self.report(Diagnostic::error("syntax.range", span, message).fix(
+            FixStatus::Certain,
+            format!("write `{text}`"),
+            span,
+            text.clone(),
+        ));
+        Expr { span, kind }
+    }
+}

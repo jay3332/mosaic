@@ -1,0 +1,554 @@
+//! Statements and match arms from other languages.
+
+use mosaic_base::{Diagnostic, FixStatus};
+
+use super::super::expr::starts_operand;
+use super::super::recover::is_closer;
+use super::super::Parser;
+use crate::ast::{
+    BinaryOp, Block, Condition, ConditionPart, Expr, ExprKind, FuncBody, If, Lambda,
+    Pattern, PatternKind, Stmt, StmtKind, UnaryOp,
+};
+use crate::token::TokenKind as T;
+
+/// Type names that start a declaration in C, Java and Dart.
+const C_TYPES: &[&str] = &[
+    "int", "float", "double", "string", "String", "bool", "boolean", "char", "px", "auto", "val",
+];
+
+impl Parser<'_> {
+    /// At an identifier that starts a statement. `Some(None)` when it was reported and stands for nothing.
+    pub(in super::super) fn foreign_stmt(&mut self) -> Option<Option<Stmt>> {
+        let next = self.nth_token(1);
+        if next.newline_before {
+            return None;
+        }
+        let start = self.tok.span.start;
+        let word = self.word();
+        let word_follows = next.kind.is_word() || next.kind == T::Underscore;
+        match word {
+            "mut" | "val" | "auto" if word_follows => {
+                self.read_as(if word == "mut" { T::Var } else { T::Let });
+                Some(Some(self.let_stmt()))
+            }
+            "elif" | "elseif" | "elsif" => {
+                self.stray_else();
+                Some(None)
+            }
+            "loop" if next.kind == T::LBrace => {
+                self.keyword_mistake(self.tok.span, "while true");
+                let span = self.tok.span;
+                self.bump();
+                let body = self.beside(Self::block);
+                let cond = Condition {
+                    parts: vec![ConditionPart::Expr(Expr {
+                        span,
+                        kind: ExprKind::Bool(true),
+                    })],
+                };
+                Some(Some(Stmt {
+                    span: self.span_from(start),
+                    kind: StmtKind::While(cond, body),
+                }))
+            }
+            "try" | "do" if next.kind == T::LBrace => {
+                self.report(
+                    Diagnostic::error(
+                        "syntax.try",
+                        self.tok.span,
+                        format!(
+                            "there is no `{word}`; a function that can fail returns a `Result`"
+                        ),
+                    )
+                    .note("Use `match` on the result, or pass the error on with postfix `?`."),
+                );
+                self.bump();
+                self.beside(Self::block);
+                while matches!(self.word(), "catch" | "except" | "finally") {
+                    while !(self.at(T::LBrace) || is_closer(self.tok.kind)) {
+                        self.skip_one();
+                    }
+                    if self.at(T::LBrace) {
+                        self.beside(Self::block);
+                    }
+                }
+                Some(None)
+            }
+            "throw" | "raise" if starts_operand(next.kind) => {
+                let span = self.tok.span;
+                self.bump();
+                let value = self.beside(Self::expr);
+                let edits = vec![
+                    self.edit(start, value.span.start, "return .error("),
+                    self.edit(value.span.end, value.span.end, ")"),
+                ];
+                self.report(
+                    Diagnostic::error(
+                        "syntax.try",
+                        span,
+                        format!("errors are returned, not thrown with `{word}`"),
+                    )
+                    .fix_edits(FixStatus::Likely, "return the error", edits),
+                );
+                Some(Some(Stmt {
+                    span: self.span_from(start),
+                    kind: StmtKind::Expr(value),
+                }))
+            }
+            "guard" if word_follows || starts_operand(next.kind) => Some(Some(self.guard())),
+            "foreach" if word_follows || next.kind == T::LParen => {
+                self.read_as(T::For);
+                Some(self.stmt())
+            }
+            "fn" | "def" | "function" | "fun" if word_follows && next.kind.is_name() => {
+                self.read_as(T::Func);
+                Some(self.local_function())
+            }
+            _ if next.kind.is_name() && self.nth(2) == T::Eq && C_TYPES.contains(&word) => {
+                Some(Some(self.c_declaration()))
+            }
+            _ if self.starts_item() => {
+                self.misplaced_item();
+                Some(None)
+            }
+            _ => None,
+        }
+    }
+
+    /// `int x = 5`
+    #[cold]
+    fn c_declaration(&mut self) -> Stmt {
+        let ty = self.tok.span;
+        let name = self.nth_token(1).span;
+        let better = match self.word() {
+            "double" => "float",
+            "String" => "string",
+            "boolean" => "bool",
+            word => word,
+        };
+        let text = format!("let {}: {better}", self.slice(name));
+        self.report(
+            Diagnostic::error(
+                "syntax.declaration",
+                ty,
+                "a variable is declared with `let` or `var`, and its type follows the name",
+            )
+            .fix(
+                FixStatus::Certain,
+                format!("write `{text}`"),
+                ty.to(name),
+                text.clone(),
+            ),
+        );
+        let written = self.ty();
+        let ident = self.ident();
+        self.bump();
+        let value = self.beside(|p| p.expr_after("`=`"));
+        Stmt {
+            span: self.span_from(ty.start),
+            kind: StmtKind::Let {
+                mutable: false,
+                pattern: Pattern {
+                    span: ident.span,
+                    kind: PatternKind::Name(ident.name),
+                },
+                ty: Some(written),
+                value,
+                or_else: None,
+            },
+        }
+    }
+
+    /// `guard let x = y else { … }` and `guard c else { … }`, from Swift.
+    #[cold]
+    fn guard(&mut self) -> Stmt {
+        let word = self.tok.span;
+        self.bump();
+        if self.at(T::Let) || self.at(T::Var) {
+            let edit = self.edit(word.start, self.tok.span.start, "");
+            self.report(
+                Diagnostic::error("syntax.keyword", word, "`let … else` needs no `guard`")
+                    .fix_edits(FixStatus::Certain, "remove `guard`", vec![edit]),
+            );
+            return self.let_stmt();
+        }
+        let from = self.tok.span.start;
+        let value = self.beside(|p| p.head(|p| p.expr_after("`guard`")));
+        let to = value.span.end;
+        let mut or_else = self.missing_block();
+        if self.eat(T::Else) {
+            let edits = vec![
+                self.edit(word.start, from, "if !("),
+                self.edit(to, self.tok.span.start, ") "),
+            ];
+            self.report(
+                Diagnostic::error(
+                    "syntax.keyword",
+                    word,
+                    "`guard c else { … }` is written `if !c { … }`",
+                )
+                .fix_edits(FixStatus::Certain, "write `if`", edits),
+            );
+            or_else = self.beside(Self::block);
+        } else {
+            self.expected("`else`");
+        }
+        let span = value.span;
+        let not = Expr {
+            span,
+            kind: ExprKind::Unary(UnaryOp::Not, Box::new(value)),
+        };
+        let expr = Expr {
+            span: self.span_from(word.start),
+            kind: ExprKind::If(Box::new(If {
+                cond: Condition {
+                    parts: vec![ConditionPart::Expr(not)],
+                },
+                then: or_else,
+                or_else: None,
+            })),
+        };
+        Stmt {
+            span: expr.span,
+            kind: StmtKind::Expr(expr),
+        }
+    }
+
+    // `else`.
+
+    /// `elif`, `elseif` or `elsif` after the block of an `if`.
+    pub(in super::super) fn at_elif(&self) -> bool {
+        self.at(T::Ident) && matches!(self.word(), "elif" | "elseif" | "elsif")
+    }
+
+    #[cold]
+    pub(in super::super) fn elif(&mut self) -> Block {
+        self.keyword_mistake(self.tok.span, "else if");
+        // `if_expr` consumes one token where `if` would be.
+        self.else_if()
+    }
+
+    /// `else` that belongs to nothing.
+    #[cold]
+    pub(in super::super) fn stray_else(&mut self) {
+        self.structural(|p| {
+            Diagnostic::error(
+                "syntax.unexpected",
+                p.tok.span,
+                "this `else` has no `if` before it",
+            )
+        });
+        self.bump();
+        self.hush();
+        if self.at(T::If) {
+            self.bump();
+            self.condition("`if`");
+        }
+        if self.at(T::LBrace) {
+            self.beside(Self::block);
+        }
+    }
+
+    // Declarations in blocks.
+
+    /// `let mut x`, at `mut`.
+    #[cold]
+    pub(in super::super) fn let_mut(&mut self, start: u32) {
+        let word = self.tok.span;
+        let edit = self.edit(start, word.end, "var");
+        self.report(
+            Diagnostic::error("syntax.keyword", word, "`let mut` is written `var`").fix_edits(
+                FixStatus::Certain,
+                "write `var`",
+                vec![edit],
+            ),
+        );
+        self.bump();
+    }
+
+    /// `let x := e`, at `:`.
+    #[cold]
+    pub(in super::super) fn walrus(&mut self) {
+        let span = self.tok.span.to(self.nth_token(1).span);
+        self.report(
+            Diagnostic::error("syntax.operator", span, "`:=` is written `=` here").fix(
+                FixStatus::Certain,
+                "write `=`",
+                span,
+                "=",
+            ),
+        );
+        self.bump();
+    }
+
+    /// `let a = 1, b = 2`, at `,`.
+    #[cold]
+    pub(in super::super) fn second_let(&mut self, word: &str) {
+        let span = self.tok.span;
+        let word = word.trim_matches('`');
+        let mut diagnostic = Diagnostic::error(
+            "syntax.declaration",
+            span,
+            format!("each `{word}` declares one name"),
+        );
+        if self.nth(1).is_name() && matches!(self.nth(2), T::Eq | T::Colon) {
+            diagnostic = diagnostic.fix(
+                FixStatus::Certain,
+                format!("start another `{word}`"),
+                span,
+                format!("; {word}"),
+            );
+        }
+        self.structural(|_| diagnostic);
+        self.skip_line();
+    }
+
+    /// `const x = 1` where statements are.
+    #[cold]
+    pub(in super::super) fn const_in_block(&mut self) -> Stmt {
+        let span = self.tok.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.keyword",
+                span,
+                "`const` declares constants of a module or type; here it is `let`",
+            )
+            .fix(FixStatus::Certain, "write `let`", span, "let"),
+        );
+        self.tok.kind = T::Let;
+        self.let_stmt()
+    }
+
+    /// `func f(…) { … }` where statements are. It becomes `let f = (…) => …`.
+    #[cold]
+    pub(in super::super) fn local_function(&mut self) -> Option<Stmt> {
+        let start = self.tok.span;
+        let func = self.func(None, Default::default());
+        let end = self.prev.span.end;
+        let mut diagnostic = Diagnostic::error(
+            "syntax.local_function",
+            start,
+            "a function inside a function is a value: `let f = (x) => …`",
+        );
+        let body = func.body?;
+        let (body_start, body_span) = match &body {
+            FuncBody::Expr(e) => (e.span.start, e.span),
+            FuncBody::Block(b) => (b.span.start, b.span),
+        };
+        if func.generics.is_empty() && func.needs.is_empty() {
+            let params: Vec<String> = func
+                .params
+                .iter()
+                .map(|p| {
+                    let ty = p.ty.as_ref().map_or("", |t| self.slice(t.span));
+                    format!("{}: {ty}", p.name.name)
+                })
+                .collect();
+            let word = if func.is_async { "async " } else { "" };
+            let text = format!("let {} = {word}({}) => ", func.name.name, params.join(", "));
+            let edit = self.edit(start.start, body_start, text);
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "make it a value", vec![edit]);
+        }
+        self.report(diagnostic);
+        let body = match body {
+            FuncBody::Expr(e) => e,
+            FuncBody::Block(b) => Expr {
+                span: body_span,
+                kind: ExprKind::Block(b),
+            },
+        };
+        let span = self.span_from(start.start);
+        debug_assert_eq!(span.end, end);
+        let value = Expr {
+            span,
+            kind: ExprKind::Lambda(Box::new(Lambda {
+                is_async: func.is_async,
+                params: func.params,
+                body,
+            })),
+        };
+        Some(Stmt {
+            span,
+            kind: StmtKind::Let {
+                mutable: false,
+                pattern: Pattern {
+                    span: func.name.span,
+                    kind: PatternKind::Name(func.name.name),
+                },
+                ty: None,
+                value,
+                or_else: None,
+            },
+        })
+    }
+
+    /// `_ = f()`
+    #[cold]
+    pub(in super::super) fn discard(&mut self) -> Stmt {
+        let span = self.tok.span;
+        self.report(
+            Diagnostic::error(
+                "syntax.declaration",
+                span,
+                "a result is ignored with `let _ = …`",
+            )
+            .fix(FixStatus::Certain, "add `let`", span.at_start(), "let "),
+        );
+        self.bump();
+        self.bump();
+        let value = self.beside(|p| p.expr_after("`=`"));
+        Stmt {
+            span: self.span_from(span.start),
+            kind: StmtKind::Let {
+                mutable: false,
+                pattern: Pattern {
+                    span,
+                    kind: PatternKind::Any,
+                },
+                ty: None,
+                value,
+                or_else: None,
+            },
+        }
+    }
+
+    /// After an expression that starts a statement: `x := e`, `x: T = e`, `x ??= e`, `x++`.
+    #[cold]
+    pub(in super::super) fn odd_assignment(&mut self, left: Expr) -> Stmt {
+        let start = left.span.start;
+        let sign = self.tok.span;
+        let next = self.nth_token(1);
+        let done = |left: Expr| Stmt {
+            span: left.span,
+            kind: StmtKind::Expr(left),
+        };
+        if self.at(T::Colon) {
+            let ExprKind::Name(name) = left.kind else {
+                return done(left);
+            };
+            let typed = if next.kind == T::Eq && next.span.start == sign.end {
+                None
+            } else {
+                match self.scan_type(self.pos + 1, 0) {
+                    Some(end) if self.tokens[end].kind == T::Eq => Some(()),
+                    _ => return done(left),
+                }
+            };
+            let mut edits = vec![self.edit(start, start, "let ")];
+            self.bump();
+            let ty = typed.map(|()| self.ty());
+            if ty.is_none() {
+                edits.push(self.edit(sign.start, next.span.end, "="));
+            }
+            self.bump();
+            self.report(
+                Diagnostic::error(
+                    "syntax.declaration",
+                    left.span,
+                    format!("`{name}` is declared with `let` or `var`"),
+                )
+                .fix_edits(FixStatus::Certain, "add `let`", edits),
+            );
+            let value = self.beside(|p| p.expr_after("`=`"));
+            return Stmt {
+                span: self.span_from(start),
+                kind: StmtKind::Let {
+                    mutable: false,
+                    pattern: Pattern {
+                        span: left.span,
+                        kind: PatternKind::Name(name),
+                    },
+                    ty,
+                    value,
+                    or_else: None,
+                },
+            };
+        }
+        if next.span.start != sign.end {
+            return done(left);
+        }
+        if matches!(self.tok.kind, T::Plus | T::Minus) {
+            // `x++`
+            let (op, text) = if self.at(T::Plus) {
+                (BinaryOp::Add, " += 1")
+            } else {
+                (BinaryOp::Sub, " -= 1")
+            };
+            let both = sign.to(next.span);
+            self.report(
+                Diagnostic::error(
+                    "syntax.operator",
+                    both,
+                    format!("`{}` is written `{}`", self.slice(both), text.trim()),
+                )
+                .fix(
+                    FixStatus::Certain,
+                    format!("write `{}`", text.trim()),
+                    both,
+                    text,
+                ),
+            );
+            self.bump();
+            self.bump();
+            let value = Expr {
+                span: both,
+                kind: ExprKind::Number(crate::ast::Number {
+                    value: crate::ast::NumberValue::Int(1),
+                    unit: None,
+                }),
+            };
+            return Stmt {
+                span: self.span_from(start),
+                kind: StmtKind::Assign {
+                    target: left,
+                    op: Some(op),
+                    value,
+                },
+            };
+        }
+        if next.kind != T::Eq {
+            return done(left);
+        }
+        let op = match self.tok.kind {
+            T::QuestionQuestion => BinaryOp::Coalesce,
+            T::PipePipe => BinaryOp::Or,
+            T::AmpAmp => BinaryOp::And,
+            T::Pipe => BinaryOp::BitOr,
+            T::Amp => BinaryOp::BitAnd,
+            T::Caret => BinaryOp::BitXor,
+            _ => BinaryOp::Shl,
+        };
+        let both = sign.to(next.span);
+        let text = format!("= {} {}", self.slice(left.span), op.text());
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                both,
+                format!("there is no `{}`; name the target twice", self.slice(both)),
+            )
+            .fix(
+                FixStatus::Certain,
+                format!("write `{text}`"),
+                both,
+                text.clone(),
+            ),
+        );
+        self.bump();
+        self.bump();
+        let right = self.beside(|p| p.expr_after("`=`"));
+        let value = Expr {
+            span: left.span.to(right.span),
+            kind: ExprKind::Binary(op, Box::new(left.clone()), Box::new(right)),
+        };
+        Stmt {
+            span: self.span_from(start),
+            kind: StmtKind::Assign {
+                target: left,
+                op: None,
+                value,
+            },
+        }
+    }
+
+
+}

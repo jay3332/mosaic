@@ -1,0 +1,633 @@
+//! Operands and calls from other languages.
+
+use mosaic_base::{Diagnostic, FixStatus, Span};
+
+use super::super::expr::starts_operand;
+use super::super::recover::is_closer;
+use super::super::{Ctx, Parser};
+use crate::ast::{Arg, ArgKind, ArgMode, Block, Call, Expr, ExprKind, Ident, Lambda, Param};
+use crate::token::TokenKind as T;
+
+/// How a trailing closure names its parameters.
+pub(in super::super) enum ClosureNames {
+    /// `{ a, b in … }` or `{ a, b -> … }`; the number of tokens up to and including `in`.
+    Named(usize),
+    /// `{ $0 … }`
+    Numbered,
+}
+
+impl Parser<'_> {
+    /// At an identifier in an operand's place: reads words that mean something in other languages.
+    pub(in super::super) fn foreign_operand(&mut self) -> Option<Expr> {
+        let word = self.word();
+        // Every word below is at least two bytes and starts with one of these.
+        if word.len() < 2
+            || !matches!(
+                word.as_bytes()[0],
+                b'n' | b'u' | b'N' | b'S' | b'T' | b'F' | b's' | b't' | b'f' | b'l' | b'm' | b'd'
+            )
+        {
+            return None;
+        }
+        let next = self.nth_token(1);
+        let same_line = !next.newline_before;
+        let alone = !same_line
+            || match next.kind {
+                T::Dot | T::LParen | T::Lt => false,
+                T::LBrace => self.ctx.head,
+                _ => true,
+            };
+        let word_follows = same_line && next.span.start > self.tok.span.end;
+        let span = self.tok.span;
+        let kind = match word {
+            "null" | "nil" | "undefined" | "nullptr" | "None" if alone => {
+                self.foreign_none();
+                ExprKind::None
+            }
+            "True" | "False" if alone => {
+                let value = word == "True";
+                self.keyword_mistake(span, if value { "true" } else { "false" });
+                self.bump();
+                ExprKind::Bool(value)
+            }
+            "Some" if next.kind == T::LParen => return Some(self.some_expr()),
+            "new" if word_follows && next.kind.is_name() => {
+                self.drop_word(
+                    "syntax.keyword",
+                    "values are made without `new`".to_owned(),
+                    None,
+                );
+                return Some(self.primary_again());
+            }
+            "switch" if word_follows && (starts_operand(next.kind) && next.kind != T::LBrace) => {
+                self.read_as(T::Match);
+                return Some(self.match_expr());
+            }
+            "try" if word_follows && next.kind.is_word() => {
+                self.drop_word(
+                    "syntax.try",
+                    "there is no `try`; a function that can fail returns a `Result`".to_owned(),
+                    Some("Postfix `?` passes an error on: `let text = read(path)?`."),
+                );
+                return Some(self.unary_again());
+            }
+            "fn" | "function" | "fun" | "lambda" | "def" if next.kind == T::LParen && same_line => {
+                return self.at_function_literal().then(|| self.function_literal());
+            }
+            "lambda" if word_follows && next.kind.is_name() => return self.python_lambda(),
+            "move" if matches!(next.kind, T::Pipe | T::PipePipe) => {
+                self.drop_word(
+                    "syntax.lambda",
+                    "functions copy what they use, so there is no `move`".to_owned(),
+                    None,
+                );
+                return Some(self.primary_again());
+            }
+            _ => return None,
+        };
+        Some(Expr { span, kind })
+    }
+
+    /// The operand after a word that was dropped.
+    fn primary_again(&mut self) -> Expr {
+        match self.deeper(Self::primary) {
+            Some(expr) => expr,
+            None => self.missing_expr(),
+        }
+    }
+
+    fn unary_again(&mut self) -> Expr {
+        match self.deeper(|p| p.binary(9)) {
+            Some(expr) => expr,
+            None => self.missing_expr(),
+        }
+    }
+
+    /// `null`, `nil`, `undefined`, `None`
+    #[cold]
+    pub(in super::super) fn foreign_none(&mut self) {
+        let span = self.tok.span;
+        let word = self.word();
+        self.report(
+            Diagnostic::error("syntax.none", span, format!("`{word}` is written `none`")).fix(
+                FixStatus::Certain,
+                "write `none`",
+                span,
+                "none",
+            ),
+        );
+        self.bump();
+    }
+
+    /// `Some(x)`
+    #[cold]
+    fn some_expr(&mut self) -> Expr {
+        let name = self.tok.span;
+        let before = self.prev.kind;
+        self.bump();
+        let open = self.tok.span;
+        let mut inner = self
+            .list("a value", |p| p.starts_operand().then(|| p.expr()))
+            .into_iter();
+        let value = inner.next().unwrap_or_else(|| self.missing_expr());
+        let close = self.prev.span;
+        let atom = matches!(
+            value.kind,
+            ExprKind::Name(_)
+                | ExprKind::Number(_)
+                | ExprKind::Str(_)
+                | ExprKind::Call(_)
+                | ExprKind::Member { .. }
+                | ExprKind::List(_)
+                | ExprKind::Implied(_)
+        );
+        // What stands alone needs no parentheses.
+        let alone = matches!(
+            before,
+            T::Eq
+                | T::Return
+                | T::Comma
+                | T::LParen
+                | T::LBracket
+                | T::FatArrow
+                | T::Colon
+                | T::LBrace
+        ) && (self.tok.newline_before
+            || is_closer(self.tok.kind)
+            || matches!(self.tok.kind, T::Comma | T::Semi));
+        let edits = if atom || alone {
+            vec![
+                self.edit(name.start, open.end, ""),
+                self.edit(close.start, close.end, ""),
+            ]
+        } else {
+            vec![self.edit(name.start, name.end, "")]
+        };
+        self.report(
+            Diagnostic::error(
+                "syntax.none",
+                name,
+                "an optional holds its value directly, without `Some`",
+            )
+            .fix_edits(FixStatus::Certain, "remove `Some`", edits),
+        );
+        value
+    }
+
+    /// `f"…"`, `r"…"` and other prefixes, already consumed.
+    #[cold]
+    pub(in super::super) fn string_prefix(&mut self, prefix: Ident) {
+        let mut edits = vec![self.edit(prefix.span.start, prefix.span.end, "")];
+        if matches!(prefix.name.as_str(), "f" | "F") {
+            self.python_braces(&mut edits);
+        }
+        let note = if prefix.name == "f" || prefix.name == "s" {
+            "Every string interpolates `$name` and `${expression}`."
+        } else {
+            "Every string is written the same way; `\\` starts an escape."
+        };
+        let edits_braces = edits.len() > 1;
+        self.report(
+            Diagnostic::error(
+                "syntax.quotes",
+                prefix.span,
+                format!("strings have no prefix such as `{}`", prefix.name),
+            )
+            .note(note)
+            .fix_edits(
+                FixStatus::Certain,
+                if edits_braces {
+                    "write a Mosaic string".to_owned()
+                } else {
+                    format!("remove `{}`", prefix.name)
+                },
+                edits,
+            ),
+        );
+    }
+
+    /// Adds the `$` to `{…}` in the string at the current token, an f-string.
+    fn python_braces(&mut self, edits: &mut Vec<mosaic_base::Edit>) {
+        let start = self.tok.span.start;
+        let last = if self.at(T::Str) {
+            self.pos
+        } else {
+            self.pair(self.pos).unwrap_or(self.pos)
+        };
+        let end = self.tokens[last].span.end;
+        let text = &self.text[start as usize..end as usize];
+        let mut bytes = text.bytes().zip(start..).peekable();
+        let mut depth = 0u32;
+        while let Some((b, at)) = bytes.next() {
+            let doubled = bytes.next_if(|(next, _)| *next == b && matches!(b, b'{' | b'}') && depth == 0);
+            match b {
+                // `{{` is a plain brace.
+                _ if doubled.is_some() => edits.push(self.edit(at, at + 1, "")),
+                b'{' => {
+                    if depth == 0 {
+                        edits.push(self.edit(at, at, "$"));
+                    }
+                    depth += 1;
+                }
+                b'}' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+        }
+        self.braces_in_strings
+            .retain(|b| b.span.start < start || b.span.end > end);
+    }
+
+    // Functions as values.
+
+    /// At `func`, `fn` or `function` with `(`: true when a body follows the parameters.
+    fn at_function_literal(&self) -> bool {
+        let mut depth = 0u32;
+        for (i, token) in self.tokens.iter().enumerate().skip(self.pos + 1) {
+            match token.kind {
+                T::LParen => depth += 1,
+                T::RParen => {
+                    depth -= 1;
+                    if depth == 0 {
+                        let next = self.tokens[i + 1].kind;
+                        return matches!(next, T::LBrace | T::Arrow | T::FatArrow);
+                    }
+                }
+                T::LBrace | T::RBrace | T::Eof => return false,
+                _ => {}
+            }
+        }
+        false
+    }
+
+    /// `func(x) { … }`: a function without a name.
+    #[cold]
+    pub(in super::super) fn function_literal(&mut self) -> Expr {
+        let start = self.tok.span;
+        self.bump();
+        let mut edits = vec![self.edit(start.start, self.tok.span.start, "")];
+        let params = self.list("a parameter", Self::param);
+        if self.at(T::Arrow) {
+            let from = self.prev.span.end;
+            self.bump();
+            self.ty_after("`->`");
+            edits.push(self.edit(from, self.prev.span.end, ""));
+        }
+        if self.at(T::LBrace) {
+            edits.push(self.edit(self.tok.span.start, self.tok.span.start, "=> "));
+        } else {
+            self.expect(T::FatArrow);
+        }
+        self.report(
+            Diagnostic::error(
+                "syntax.lambda",
+                start,
+                "a function without a name is written `(x) => …`",
+            )
+            .fix_edits(FixStatus::Certain, "write `=>`", edits),
+        );
+        let body = self.beside(Self::lambda_body);
+        self.make_lambda(start.start, params, body)
+    }
+
+    fn make_lambda(&self, start: u32, params: Vec<Param>, body: Expr) -> Expr {
+        Expr {
+            span: self.span_from(start),
+            kind: ExprKind::Lambda(Box::new(Lambda {
+                is_async: false,
+                params,
+                body,
+            })),
+        }
+    }
+
+    /// `lambda x, y: e`, from Python.
+    #[cold]
+    fn python_lambda(&mut self) -> Option<Expr> {
+        let mut names = 1;
+        while self.nth(names).is_name() && self.nth(names + 1) == T::Comma {
+            names += 2;
+        }
+        if !(self.nth(names).is_name() && self.nth(names + 1) == T::Colon) {
+            return None;
+        }
+        let start = self.tok.span;
+        self.bump();
+        let mut params = Vec::new();
+        while !self.at(T::Colon) {
+            if let Some(name) = self.binding_name() {
+                params.push(plain_param(name));
+            }
+            self.eat(T::Comma);
+        }
+        let colon = self.tok.span;
+        self.bump();
+        let text = lambda_head(&params);
+        let edits = vec![self.edit(
+            start.start,
+            self.tok.span.start.max(colon.end),
+            format!("{text} => "),
+        )];
+        self.report(
+            Diagnostic::error(
+                "syntax.lambda",
+                start,
+                "a function without a name is written `x => …`",
+            )
+            .fix_edits(FixStatus::Certain, "write `=>`", edits),
+        );
+        let body = self.beside(Self::lambda_body);
+        Some(self.make_lambda(start.start, params, body))
+    }
+
+    /// `|x| e` and `|| e`, from Rust.
+    #[cold]
+    pub(in super::super) fn bar_closure(&mut self) -> Expr {
+        let start = self.tok.span;
+        let mut end = self.pos + 1;
+        if self.at(T::Pipe) {
+            while self.tokens[end].kind != T::Pipe {
+                let kind = self.tokens[end].kind;
+                if !(kind.is_word()
+                    || matches!(kind, T::Comma | T::Colon | T::Amp | T::Question | T::Dot))
+                {
+                    self.expected("an expression");
+                    return self.missing_expr();
+                }
+                end += 1;
+            }
+            end += 1;
+        }
+        if !starts_operand(self.tokens[end].kind) {
+            self.expected("an expression");
+            return self.missing_expr();
+        }
+        let mut params = Vec::new();
+        while self.pos < end {
+            let named = self.tok.kind.is_name() || self.at(T::Underscore);
+            if named && matches!(self.prev.kind, T::Pipe | T::Comma | T::Amp) {
+                params.push(plain_param(self.ident()));
+                if self.eat(T::Colon)
+                    && let Some(after) = self.scan_type(self.pos, 0)
+                {
+                    let ty = self.ty();
+                    if let Some(param) = params.last_mut() {
+                        param.ty = Some(ty);
+                    }
+                    debug_assert!(self.pos <= after);
+                }
+            } else {
+                self.bump();
+            }
+        }
+        let typed = params.iter().any(|p| p.ty.is_some());
+        let text = if typed {
+            let list: Vec<String> = params
+                .iter()
+                .map(|p| match &p.ty {
+                    Some(ty) => format!("{}: {}", p.name.name, self.slice(ty.span)),
+                    None => p.name.name.to_string(),
+                })
+                .collect();
+            format!("({})", list.join(", "))
+        } else {
+            lambda_head(&params)
+        };
+        let edits = vec![self.edit(start.start, self.tok.span.start, format!("{text} => "))];
+        self.report(
+            Diagnostic::error(
+                "syntax.lambda",
+                start,
+                "a function without a name is written `x => …`",
+            )
+            .fix_edits(FixStatus::Certain, "write `=>`", edits),
+        );
+        let body = self.beside(Self::lambda_body);
+        self.make_lambda(start.start, params, body)
+    }
+
+    /// At `{` after a name in lower case: how a closure there names its parameters, if it is one.
+    pub(in super::super) fn at_trailing_closure(&self) -> Option<ClosureNames> {
+        let mut i = 1;
+        while self.nth(i).is_name() || self.nth(i) == T::Underscore {
+            match self.nth(i + 1) {
+                T::Comma => i += 2,
+                T::In | T::Arrow | T::FatArrow => return Some(ClosureNames::Named(i + 1)),
+                _ => break,
+            }
+        }
+        let numbered = self.tokens[self.pos + 1..]
+            .windows(2)
+            .take(64)
+            .take_while(|w| w[0].kind != T::RBrace)
+            .any(|w| {
+                w[0].kind == T::Dollar && w[1].kind == T::Number && w[0].span.end == w[1].span.start
+            });
+        numbered.then_some(ClosureNames::Numbered)
+    }
+
+    /// `items.map { x in … }`, from Swift and Kotlin.
+    #[cold]
+    pub(in super::super) fn trailing_closure(&mut self, callee: Expr, names: ClosureNames) -> Expr {
+        let brace = self.tok.span;
+        let open = self.pos;
+        let mut diagnostic = Diagnostic::error(
+            "syntax.lambda",
+            brace,
+            "a function is passed between parentheses: `xs.map(x => …)`",
+        );
+        let ClosureNames::Named(count) = names else {
+            self.report(diagnostic.note("Name its parameter: `$0` is not available."));
+            self.skip_one();
+            return callee;
+        };
+        self.bump();
+        let mut params = Vec::new();
+        while self.pos < open + count {
+            if let Some(name) = self.binding_name() {
+                params.push(plain_param(name));
+            }
+            self.eat(T::Comma);
+        }
+        let sign = self.tok.span;
+        self.bump();
+        let first = self.pos;
+        let outer = std::mem::replace(&mut self.ctx, Ctx::BLOCK);
+        let body_start = self.tok.span.start;
+        let mut stmts = self.beside(|p| p.stmts(open));
+        self.ctx = outer;
+        let close = self.prev.span;
+        let one_line = stmts.len() == 1
+            && !self.tokens[first..self.pos]
+                .iter()
+                .any(|t| t.newline_before);
+        if self.prev.kind == T::RBrace {
+            let args = match &callee.kind {
+                ExprKind::Call(call) if call.children.is_none() => call
+                    .args_span
+                    .map(|s| (s.end, call.args.as_ref().is_some_and(Vec::is_empty))),
+                _ => None,
+            };
+            let head = lambda_head(&params);
+            let (start, before) = match args {
+                Some((end, true)) => (end - 1, ""),
+                Some((end, false)) => (end - 1, ", "),
+                None => (callee.span.end, "("),
+            };
+            let (open_text, close_text) = if one_line { ("", ")") } else { (" {", "})") };
+            let from = if one_line { body_start } else { sign.end };
+            let gap = if one_line { " " } else { "" };
+            let close_from = if one_line {
+                self.tokens[self.pos - 2].span.end
+            } else {
+                close.start
+            };
+            diagnostic = diagnostic.fix_edits(
+                FixStatus::Certain,
+                "put it in the parentheses",
+                vec![
+                    self.edit(start, from, format!("{before}{head} =>{open_text}{gap}")),
+                    self.edit(close_from, close.end, close_text),
+                ],
+            );
+        }
+        self.report(diagnostic);
+        let span = Span::new(
+            self.file,
+            body_start.min(close.start),
+            close.start.max(body_start),
+        );
+        let body = if one_line
+            && let Some(crate::ast::Stmt {
+                kind: crate::ast::StmtKind::Expr(_),
+                ..
+            }) = stmts.first()
+            && let Some(crate::ast::Stmt {
+                kind: crate::ast::StmtKind::Expr(expr),
+                ..
+            }) = stmts.pop()
+        {
+            expr
+        } else {
+            Expr {
+                span,
+                kind: ExprKind::Block(Block { span, stmts }),
+            }
+        };
+        let lambda = self.make_lambda(brace.start, params, body);
+        let arg = Arg {
+            span: lambda.span,
+            kind: ArgKind::Value {
+                name: None,
+                mode: ArgMode::Plain,
+                value: lambda,
+            },
+        };
+        if !self.wrap() {
+            return callee;
+        }
+        let start = callee.span.start;
+        let call = match callee.kind {
+            ExprKind::Call(mut call) if call.children.is_none() => {
+                call.args.get_or_insert_default().push(arg);
+                call.args_span = call.args_span.map(|s| s.to(self.prev.span));
+                call
+            }
+            _ => Box::new(Call {
+                callee,
+                type_args: Vec::new(),
+                args: Some(vec![arg]),
+                args_span: Some(brace.to(self.prev.span)),
+                children: None,
+            }),
+        };
+        Expr {
+            span: self.span_from(start),
+            kind: ExprKind::Call(call),
+        }
+    }
+
+    // Signs.
+
+    /// `&x`, `&mut x`, `*x`, `+x`
+    #[cold]
+    pub(in super::super) fn prefix_junk(&mut self) -> Expr {
+        let span = self.tok.span;
+        let next = self.nth_token(1);
+        if next.span.start != span.end || !starts_operand(next.kind) {
+            self.expected("an expression");
+            return self.missing_expr();
+        }
+        let sign = self.tok.kind;
+        let mut end = span.end;
+        self.bump();
+        if sign == T::Amp && self.at(T::Ident) && self.word() == "mut" {
+            end = self.nth_token(1).span.start;
+            self.bump();
+        }
+        let edit = self.edit(span.start, end, "");
+        let diagnostic = if sign == T::Plus {
+            Diagnostic::error("syntax.operator", span, "a sign `+` is not needed")
+        } else {
+            Diagnostic::error(
+                "syntax.reference",
+                span,
+                "there are no references or pointers",
+            )
+            .note("Every value is passed by value; copies are cheap.")
+        };
+        self.report(diagnostic.fix_edits(FixStatus::Certain, "remove it", vec![edit]));
+        match self.deeper(Self::primary) {
+            Some(expr) => expr,
+            None => self.missing_expr(),
+        }
+    }
+
+    /// `$name` outside a string, or `@`.
+    #[cold]
+    pub(in super::super) fn sigil(&mut self) -> Expr {
+        let span = self.tok.span;
+        let dollar = self.at(T::Dollar);
+        let mut diagnostic = Diagnostic::error(
+            "syntax.character",
+            span,
+            if dollar {
+                "`$` is only used in strings"
+            } else {
+                "`@` has no meaning here"
+            },
+        );
+        if self.nth(1).is_word() && self.nth_token(1).span.start == span.end {
+            diagnostic = diagnostic.fix(FixStatus::Likely, "remove it", span, "");
+        }
+        self.report(diagnostic);
+        self.bump();
+        if is_closer(self.tok.kind)
+            || !self.touching()
+            || matches!(self.tok.kind, T::Dollar | T::AtSign)
+        {
+            self.hush();
+            return self.missing_expr();
+        }
+        self.primary_again()
+    }
+}
+
+fn plain_param(name: Ident) -> Param {
+    Param {
+        is_out: false,
+        name,
+        ty: None,
+        default: None,
+    }
+}
+
+/// `x` or `(x, y)`
+fn lambda_head(params: &[Param]) -> String {
+    match params {
+        [one] => one.name.name.to_string(),
+        _ => {
+            let names: Vec<&str> = params.iter().map(|p| p.name.name.as_str()).collect();
+            format!("({})", names.join(", "))
+        }
+    }
+}

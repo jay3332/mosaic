@@ -1,0 +1,64 @@
+//! Trees, diagnostics and fixes for small sources, compared with reviewed files in `tests/golden`.
+
+mod common;
+
+use common::{apply_fixes, check_invariants, golden, parse_text, show_diagnostics};
+use mosaic_syntax::tree::Tree;
+
+/// Correct sources give these trees and no diagnostics.
+#[test]
+fn trees() {
+    golden("trees.txt", |source| {
+        let parsed = parse_text(source);
+        check_invariants(source, &parsed).unwrap();
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "{source}\n{}",
+            show_diagnostics(source, &parsed.diagnostics)
+        );
+        Tree::from(&parsed.module).to_string()
+    });
+}
+
+/// Unfinished code, as while typing, gives a useful tree and one diagnostic for each thing that is missing.
+#[test]
+fn unfinished() {
+    golden("unfinished.txt", |source| {
+        let parsed = parse_text(source);
+        check_invariants(source, &parsed).unwrap();
+        format!(
+            "{}\n{}",
+            Tree::from(&parsed.module),
+            show_diagnostics(source, &parsed.diagnostics)
+        )
+    });
+}
+
+/// Habits from other languages and other mistakes. When every diagnostic of a case has a fix, applying them gives a
+/// file without any.
+#[test]
+fn mistakes() {
+    golden("mistakes.txt", |source| {
+        let parsed = parse_text(source);
+        if let Err(error) = check_invariants(source, &parsed) {
+            return format!("BROKEN {error}");
+        }
+        let mut out = show_diagnostics(source, &parsed.diagnostics);
+        if out.is_empty() {
+            return "fine".to_owned();
+        }
+        if parsed.diagnostics.iter().all(|d| !d.fixes.is_empty()) {
+            let fixed = apply_fixes(source, &parsed.diagnostics);
+            let again = parse_text(&fixed);
+            out.push_str(&format!("---\n{fixed}\n"));
+            if !again.diagnostics.is_empty() {
+                out.push_str("--- LEFT\n");
+                out.push_str(&show_diagnostics(&fixed, &again.diagnostics));
+            }
+        }
+        out
+    });
+    let text = include_str!("golden/mistakes.txt");
+    assert!(!text.contains("--- LEFT"), "some fixes don't fix");
+    assert!(!text.contains("\nBROKEN"), "some trees are broken");
+}

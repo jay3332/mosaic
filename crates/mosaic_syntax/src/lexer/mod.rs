@@ -1,0 +1,556 @@
+//! Text → tokens.
+//!
+//! The lexer never fails. Unreadable text becomes [`TokenKind::Error`] tokens, unclosed literals are closed where
+//! they most likely should have been, and a diagnostic explains each.
+
+mod numbers;
+mod strings;
+
+use mosaic_base::{Diagnostic, FileId, FixStatus, Span, Symbol};
+
+use crate::token::{Comment, CommentKind, Token, TokenKind as T};
+
+pub use numbers::{color_value, number_value};
+pub(crate) use strings::{dedent, unescape};
+
+/// What [`lex`] gives.
+#[derive(Clone, Debug, Default)]
+pub struct Lexed {
+    /// Every token, ending with [`T::Eof`].
+    pub tokens: Vec<Token>,
+    /// Every comment.
+    pub comments: Vec<Comment>,
+    /// Problems, in order of position.
+    pub diagnostics: Vec<Diagnostic>,
+    /// `{name}` in strings, which may be meant as interpolation. The parser decides, knowing which names exist.
+    pub braces_in_strings: Vec<BraceInString>,
+}
+
+/// `{name}` or `{name.other}` in a string.
+#[derive(Clone, Copy, Debug)]
+pub struct BraceInString {
+    /// The braces and what is in them.
+    pub span: Span,
+    /// The first name.
+    pub name: Symbol,
+}
+
+/// Splits a file into tokens and comments.
+pub fn lex(file: FileId, text: &str) -> Lexed {
+    if u32::try_from(text.len()).is_err() {
+        let here = Span::new(file, 0, 0);
+        return Lexed {
+            tokens: vec![Token {
+                kind: T::Eof,
+                newline_before: true,
+                broken: false,
+                span: here,
+            }],
+            diagnostics: vec![Diagnostic::error(
+                "syntax.file_size",
+                here,
+                "files larger than 4 GB are not supported",
+            )],
+            ..Lexed::default()
+        };
+    }
+    let lexer = Lexer {
+        file,
+        text,
+        bytes: text.as_bytes(),
+        pos: 0,
+        newline: true,
+        out: Lexed {
+            tokens: Vec::with_capacity(text.len() / 4 + 8),
+            ..Lexed::default()
+        },
+        strings: Vec::new(),
+        unclosed_at: None,
+    };
+    lexer.run()
+}
+
+struct Lexer<'a> {
+    file: FileId,
+    text: &'a str,
+    bytes: &'a [u8],
+    pos: usize,
+    /// A line break was seen since the last token or comment.
+    newline: bool,
+    out: Lexed,
+    /// Strings with an open interpolation, outermost first.
+    strings: Vec<strings::OpenString>,
+    /// Where the last string without a closing quote ends.
+    unclosed_at: Option<usize>,
+}
+
+/// ASCII bytes that continue a word.
+static WORD: [bool; 256] = {
+    let mut table = [false; 256];
+    let mut i = 0;
+    while i < 128 {
+        let b = i as u8;
+        table[i] = b.is_ascii_alphanumeric() || b == b'_';
+        i += 1;
+    }
+    table
+};
+
+impl Lexer<'_> {
+    fn run(mut self) -> Lexed {
+        if self.text.starts_with('\u{feff}') {
+            self.pos = 3;
+        }
+        while let Some(&b) = self.bytes.get(self.pos) {
+            match b {
+                b' ' | b'\t' => self.pos += 1,
+                b'\n' | b'\r' => {
+                    if !self.strings.is_empty() {
+                        self.break_strings();
+                    }
+                    self.newline = true;
+                    self.pos += 1;
+                }
+                b'a'..=b'z' | b'A'..=b'Z' | b'_' => self.word(),
+                b'0'..=b'9' => self.number(),
+                b'"' | b'`' => self.string(),
+                b'\'' => self.quoted_char(),
+                b'#' => self.hash(),
+                b'/' if self.at(1) == b'/' => self.line_comment(),
+                b'/' if self.at(1) == b'*' => self.block_comment(),
+                b'}' if self.strings.last().is_some_and(|s| s.braces == 0) => {
+                    self.emit(T::StrClose, 1);
+                    self.string_body();
+                }
+                0x80.. => self.unicode(),
+                _ => self.symbol(b),
+            }
+        }
+        if !self.strings.is_empty() {
+            self.break_all_strings();
+        }
+        self.newline |= self.out.tokens.is_empty();
+        let end = self.bytes.len();
+        self.push(T::Eof, end, end);
+        self.out
+    }
+
+    /// The byte `n` after the current one, or 0.
+    fn at(&self, n: usize) -> u8 {
+        self.bytes.get(self.pos + n).copied().unwrap_or(0)
+    }
+
+    fn span(&self, start: usize, end: usize) -> Span {
+        Span::new(self.file, start as u32, end as u32)
+    }
+
+    fn push(&mut self, kind: T, start: usize, end: usize) {
+        self.out.tokens.push(Token {
+            kind,
+            newline_before: self.newline,
+            broken: false,
+            span: self.span(start, end),
+        });
+        self.newline = false;
+    }
+
+    /// Adds a token of `len` bytes at the current position and moves past it.
+    fn emit(&mut self, kind: T, len: usize) {
+        let start = self.pos;
+        self.pos += len;
+        self.push(kind, start, self.pos);
+    }
+
+    fn report(&mut self, diagnostic: Diagnostic) {
+        self.out.diagnostics.push(diagnostic);
+    }
+
+    fn word(&mut self) {
+        let start = self.pos;
+        self.skip_word();
+        let kind = if self.pos - start == 1 && self.bytes[start] == b'_' {
+            T::Underscore
+        } else {
+            T::of_word(&self.text[start..self.pos])
+        };
+        self.push(kind, start, self.pos);
+    }
+
+    /// Moves past letters, digits and underscores.
+    fn skip_word(&mut self) {
+        while let Some(&b) = self.bytes.get(self.pos) {
+            if WORD[b as usize] {
+                self.pos += 1;
+            } else if b < 0x80 {
+                break;
+            } else {
+                match self.text[self.pos..].chars().next() {
+                    Some(c) if unicode_ident::is_xid_continue(c) => self.pos += c.len_utf8(),
+                    _ => break,
+                }
+            }
+        }
+    }
+
+    fn symbol(&mut self, b: u8) {
+        let next = self.at(1);
+        let (kind, len) = match (b, next) {
+            (b'(', _) => (T::LParen, 1),
+            (b')', _) => (T::RParen, 1),
+            (b'{', _) => {
+                if let Some(string) = self.strings.last_mut() {
+                    string.braces += 1;
+                }
+                (T::LBrace, 1)
+            }
+            (b'}', _) => {
+                if let Some(string) = self.strings.last_mut() {
+                    string.braces -= 1;
+                }
+                (T::RBrace, 1)
+            }
+            (b'[', _) => (T::LBracket, 1),
+            (b']', _) => (T::RBracket, 1),
+            (b',', _) => (T::Comma, 1),
+            (b';', _) => (T::Semi, 1),
+            (b':', _) => (T::Colon, 1),
+            (b'.', b'.') => match self.at(2) {
+                b'<' => (T::DotDotLt, 3),
+                c @ (b'=' | b'.') => return self.odd_range(c),
+                _ => (T::DotDot, 2),
+            },
+            (b'.', _) => (T::Dot, 1),
+            (b'?', b'.') => (T::QuestionDot, 2),
+            (b'?', b'?') => (T::QuestionQuestion, 2),
+            (b'?', _) => (T::Question, 1),
+            (b'=', b'>') => (T::FatArrow, 2),
+            (b'=', b'=') if self.at(2) == b'=' => return self.triple_equals(T::EqEq, "=="),
+            (b'=', b'=') => (T::EqEq, 2),
+            (b'=', _) => (T::Eq, 1),
+            (b'!', b'=') if self.at(2) == b'=' => return self.triple_equals(T::NotEq, "!="),
+            (b'!', b'=') => (T::NotEq, 2),
+            (b'!', _) => (T::Not, 1),
+            (b'<', b'=') => (T::Le, 2),
+            (b'<', b'<') => (T::Shl, 2),
+            (b'<', _) => (T::Lt, 1),
+            // `>>` is two tokens because it also closes type arguments; the parser joins them.
+            (b'>', b'=') => (T::Ge, 2),
+            (b'>', _) => (T::Gt, 1),
+            (b'+', b'=') => (T::PlusEq, 2),
+            (b'+', _) => (T::Plus, 1),
+            (b'-', b'=') => (T::MinusEq, 2),
+            (b'-', b'>') => (T::Arrow, 2),
+            (b'-', _) => (T::Minus, 1),
+            (b'*', b'=') => (T::StarEq, 2),
+            (b'*', _) => (T::Star, 1),
+            (b'/', b'=') => (T::SlashEq, 2),
+            (b'/', _) => (T::Slash, 1),
+            (b'%', b'=') => (T::PercentEq, 2),
+            (b'%', _) => (T::Percent, 1),
+            (b'&', b'&') => (T::AmpAmp, 2),
+            (b'&', _) => (T::Amp, 1),
+            (b'|', b'|') => (T::PipePipe, 2),
+            (b'|', _) => (T::Pipe, 1),
+            (b'^', _) => (T::Caret, 1),
+            (b'@', _) => (T::AtSign, 1),
+            (b'$', _) => (T::Dollar, 1),
+            _ => return self.unknown(b as char),
+        };
+        self.emit(kind, len);
+    }
+
+    #[cold]
+    fn odd_range(&mut self, third: u8) {
+        let span = self.span(self.pos, self.pos + 3);
+        let after_open = self
+            .out
+            .tokens
+            .last()
+            .is_some_and(|t| matches!(t.kind, T::LParen | T::LBracket | T::LBrace | T::Comma));
+        if third == b'.' && after_open {
+            self.report(
+                Diagnostic::error("syntax.spread", span, "there is no spread operator")
+                    .note("Join lists with `a.concat(b)`; change parts of a struct with `a.with(name: value)`."),
+            );
+            return self.emit(T::Error, 3);
+        }
+        let found = if third == b'=' { "..=" } else { "..." };
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                span,
+                format!("ranges that include their end are written `..`, not `{found}`"),
+            )
+            .fix(FixStatus::Certain, "write `..`", span, ".."),
+        );
+        self.emit(T::DotDot, 3);
+    }
+
+    #[cold]
+    fn triple_equals(&mut self, kind: T, right: &str) {
+        let span = self.span(self.pos, self.pos + 3);
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                span,
+                format!("`{right}=` is not an operator; `{right}` compares values"),
+            )
+            .fix(FixStatus::Certain, format!("write `{right}`"), span, right),
+        );
+        self.emit(kind, 3);
+    }
+
+    fn line_comment(&mut self) {
+        let start = self.pos;
+        self.pos = memchr_newline(self.bytes, start);
+        let text = &self.bytes[start..self.pos];
+        let kind = match text {
+            [_, _, b'/', b'/', ..] => CommentKind::Line,
+            [_, _, b'/', ..] => CommentKind::Doc,
+            [_, _, b'!', ..] => CommentKind::ModuleDoc,
+            _ => CommentKind::Line,
+        };
+        self.comment(kind, start);
+    }
+
+    fn comment(&mut self, kind: CommentKind, start: usize) {
+        let mut end = self.pos;
+        while end > start && matches!(self.bytes[end - 1], b' ' | b'\t' | b'\r') {
+            end -= 1;
+        }
+        self.out.comments.push(Comment {
+            kind,
+            newline_before: self.newline,
+            span: self.span(start, end),
+        });
+    }
+
+    fn block_comment(&mut self) {
+        let start = self.pos;
+        self.pos += 2;
+        let mut depth = 1u32;
+        while depth > 0 {
+            match (self.at(0), self.at(1)) {
+                (b'*', b'/') => {
+                    depth -= 1;
+                    self.pos += 2;
+                }
+                (b'/', b'*') => {
+                    depth += 1;
+                    self.pos += 2;
+                }
+                _ if self.pos >= self.bytes.len() => {
+                    self.pos = self.bytes.len();
+                    self.report(
+                        Diagnostic::error(
+                            "syntax.unclosed_comment",
+                            self.span(start, start + 2),
+                            "this comment is never closed",
+                        )
+                        .note("`/*` inside a comment needs its own `*/`.")
+                        .fix(
+                            FixStatus::Likely,
+                            "add `*/` at the end",
+                            self.span(self.pos, self.pos),
+                            " */",
+                        ),
+                    );
+                    self.comment(CommentKind::Block, start);
+                    return;
+                }
+                _ => self.pos += 1,
+            }
+        }
+        self.comment(CommentKind::Block, start);
+        if self.bytes[start..self.pos].contains(&b'\n') {
+            self.newline = true;
+        }
+    }
+
+    fn hash(&mut self) {
+        let start = self.pos;
+        self.pos += 1;
+        self.skip_word();
+        let digits = &self.text[start + 1..self.pos];
+        if digits.is_empty() {
+            return self.python_comment(start);
+        }
+        let hex = digits.bytes().all(|b| b.is_ascii_hexdigit());
+        if !hex || !matches!(digits.len(), 6 | 8) {
+            let span = self.span(start, self.pos);
+            let mut diagnostic = Diagnostic::error(
+                "syntax.color",
+                span,
+                format!("`#{digits}` is not a color; colors are `#rrggbb` or `#rrggbbaa`"),
+            );
+            if hex && matches!(digits.len(), 3 | 4) {
+                let long: String = digits.chars().flat_map(|c| [c, c]).collect();
+                diagnostic = diagnostic.fix(
+                    FixStatus::Certain,
+                    format!("write `#{long}`"),
+                    span,
+                    format!("#{long}"),
+                );
+            }
+            self.report(diagnostic);
+        }
+        self.push(T::Color, start, self.pos);
+    }
+
+    /// `# text`, a comment in other languages. Anything else after `#` is unreadable.
+    #[cold]
+    fn python_comment(&mut self, start: usize) {
+        if self.at(0) == b'[' || (self.at(0) == b'!' && self.at(1) == b'[') {
+            return self.rust_attribute(start);
+        }
+        let first_on_line = self.newline;
+        if first_on_line || matches!(self.at(0), b' ' | b'\t' | b'#') {
+            let span = self.span(start, start + 1);
+            self.pos = memchr_newline(self.bytes, start);
+            self.report(
+                Diagnostic::error("syntax.comment", span, "comments start with `//`, not `#`").fix(
+                    FixStatus::Certain,
+                    "write `//`",
+                    span,
+                    "//",
+                ),
+            );
+            self.comment(CommentKind::Line, start);
+        } else {
+            let span = self.span(start, start + 1);
+            self.report(Diagnostic::error(
+                "syntax.character",
+                span,
+                "`#` starts a color such as `#2bc0de`, but no digits follow",
+            ));
+            self.push(T::Error, start, start + 1);
+        }
+    }
+
+    /// `#[derive(Debug)]`
+    #[cold]
+    fn rust_attribute(&mut self, start: usize) {
+        let line_end = memchr_newline(self.bytes, start);
+        let mut depth = 0u32;
+        let mut end = line_end;
+        for (i, b) in self.bytes[start..line_end].iter().enumerate() {
+            match b {
+                b'[' => depth += 1,
+                b']' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = start + i + 1;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let span = self.span(start, end);
+        self.report(
+            Diagnostic::error(
+                "syntax.attribute",
+                span,
+                format!(
+                    "there are no attributes such as `{}`",
+                    &self.text[start..end]
+                ),
+            )
+            .fix(FixStatus::Likely, "remove it", span, ""),
+        );
+        self.pos = end;
+        self.push(T::Error, start, end);
+    }
+
+    fn unicode(&mut self) {
+        let Some(c) = self.text[self.pos..].chars().next() else {
+            return;
+        };
+        if unicode_ident::is_xid_start(c) {
+            let start = self.pos;
+            self.skip_word();
+            self.push(T::Ident, start, self.pos);
+        } else {
+            self.unknown(c);
+        }
+    }
+
+    /// Characters outside the grammar. A run of the same one is one mistake.
+    #[cold]
+    fn unknown(&mut self, c: char) {
+        let start = self.pos;
+        if matches!(c, '“' | '”' | '„') && self.curly_quotes(c) {
+            return;
+        }
+        while self.text[self.pos..].starts_with(c) {
+            self.pos += c.len_utf8();
+        }
+        let span = self.span(start, self.pos);
+        let invisible = matches!(c, '\u{a0}' | '\u{2000}'..='\u{200f}' | '\u{2028}'..='\u{202f}' | '\u{2060}' | '\u{3000}' | '\u{feff}')
+            || c.is_control();
+        let after = self.at(0);
+        let elision = c == '…'
+            && !(after.is_ascii_alphanumeric() || matches!(after, b'(' | b'_' | b'<' | b'.'));
+        let message = if elision {
+            "`…` stands for code that is left out, and that code is needed here".to_owned()
+        } else if invisible {
+            format!(
+                "invisible character U+{:04X} is not allowed here",
+                u32::from(c)
+            )
+        } else {
+            format!("`{c}` has no meaning here")
+        };
+        let mut diagnostic = Diagnostic::error("syntax.character", span, message);
+        let better = match c {
+            '‘' | '’' => Some("'"),
+            '→' => Some("->"),
+            '⇒' => Some("=>"),
+            '≠' => Some("!="),
+            '≤' => Some("<="),
+            '≥' => Some(">="),
+            '–' | '—' | '−' => Some("-"),
+            '×' | '·' => Some("*"),
+            '÷' => Some("/"),
+            '…' if !elision => Some(".."),
+            '，' => Some(","),
+            '；' => Some(";"),
+            '：' => Some(":"),
+            '（' => Some("("),
+            '）' => Some(")"),
+            _ if invisible => Some(" "),
+            _ => None,
+        };
+        if let Some(better) = better {
+            let title = if better == " " {
+                "replace it with a space".to_owned()
+            } else {
+                format!("write `{better}`")
+            };
+            diagnostic = diagnostic.fix(FixStatus::Certain, title, span, better);
+        } else if elision {
+            // Only the author knows what was left out.
+        } else if c == '~' {
+            diagnostic = diagnostic.note("Flip every bit of `x` with `x ^ -1`.");
+        } else if c == '\\' {
+            diagnostic = diagnostic.note(
+                "A statement continues on the next line when that line starts with an operator.",
+            );
+        } else {
+            diagnostic = diagnostic.fix(FixStatus::Likely, "remove it", span, "");
+        }
+        self.report(diagnostic);
+        if invisible {
+            self.newline |= matches!(c, '\u{2028}' | '\u{2029}');
+        }
+        self.push(T::Error, start, self.pos);
+    }
+}
+
+/// Position of the next line break at or after `from`, or the end.
+fn memchr_newline(bytes: &[u8], from: usize) -> usize {
+    bytes[from..]
+        .iter()
+        .position(|b| *b == b'\n')
+        .map_or(bytes.len(), |i| from + i)
+}

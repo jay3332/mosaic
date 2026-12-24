@@ -61,8 +61,9 @@ pub enum ItemKind {
     Trait(Trait),
     /// `extend T: Trait { … }`
     Extend(Extend),
-    /// `intrinsic type Canvas`: implemented by each target, in the standard library only.
-    IntrinsicType(Ident),
+    /// `intrinsic type Canvas`, `intrinsic type TestView<E>`: implemented by each target, in the standard library
+    /// only.
+    IntrinsicType(Ident, Vec<Generic>),
     /// `component C { … }`
     Component(Component),
     /// `template T for C { … }`
@@ -633,8 +634,8 @@ pub struct Kernel {
     pub ret: Type,
     /// The definition.
     pub reference: Option<FuncBody>,
-    /// `impl avx2 { … }`
-    pub impls: Vec<(Ident, Block)>,
+    /// `impl avx2 { … }`, `impl portable = e`
+    pub impls: Vec<(Ident, FuncBody)>,
     /// `verify exhaustive`, `verify sampled(1000)`
     pub verify: Option<Expr>,
     /// `keep if e`
