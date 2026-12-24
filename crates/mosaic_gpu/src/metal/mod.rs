@@ -51,6 +51,9 @@ const MOST_WAITING: usize = 1 << 25;
 /// What shaders see first: how large the target is, and the numbers of a draw.
 type Numbers = [[f32; 4]; MAX_UNIFORMS + 1];
 
+/// How a texture is read between its pixels, and beyond its edges.
+type Sampling = (Filter, [Edge; 2]);
+
 /// A device of Metal.
 pub(crate) struct Metal {
     device: Object<dyn MTLDevice>,
@@ -74,7 +77,7 @@ pub(crate) struct Metal {
     buffers: Slots<Memory>,
     textures: Slots<Picture>,
     pipelines: Pipelines,
-    samplers: Vec<((Filter, [Edge; 2]), Object<dyn MTLSamplerState>)>,
+    samplers: Vec<(Sampling, Object<dyn MTLSamplerState>)>,
     stages: Vec<Memory>,
     /// How much of the last one of them is used.
     staged: usize,
