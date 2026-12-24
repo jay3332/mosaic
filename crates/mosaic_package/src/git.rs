@@ -118,12 +118,13 @@ impl<'a> Clone<'a> {
         self.fetch(&what, true)?;
         let commits = (0..tags.len()).map(|at| {
             let name = format!("refs/wanted/{at}^{{commit}}");
-            let commit = run(
-                self.git().args(["rev-parse", "--verify", "--quiet", &name]),
-                &SHORT,
-            );
-            let commit = commit.map_err(|_| {
-                Problem::Refused(format!("its tag {} doesn't name a commit", show(tags[at])))
+            let commit = run(self.git().args(["rev-parse", "--verify", &name]), &SHORT);
+            let commit = commit.map_err(|problem| match problem {
+                Problem::Git(message) if message.contains("expected commit type") => {
+                    let tag = show(tags[at]);
+                    Problem::Refused(format!("its tag {tag} doesn't name a commit"))
+                }
+                other => other,
             })?;
             Ok(String::from_utf8_lossy(&commit).trim().to_owned())
         });
@@ -133,10 +134,13 @@ impl<'a> Clone<'a> {
     /// Fetches commits, whether tags still name them or not. Those that are gone are missing afterwards.
     pub fn fetch_commits(&self, commits: &[&str]) -> Get<()> {
         let what: Vec<String> = commits.iter().map(|&commit| commit.to_owned()).collect();
-        if self.fetch(&what, true).is_ok() {
-            return Ok(());
+        match self.fetch(&what, true) {
+            // One of them is gone, or the server doesn't give out any commit. All of them give out branches and tags.
+            Err(Problem::Git(message))
+                if message.starts_with("remote error")
+                    || commits.iter().any(|commit| message.contains(commit)) => {}
+            other => return other,
         }
-        // One of them is gone, or the server doesn't give out any commit. All of them give out branches and tags.
         let all = ["+refs/tags/*:refs/tags/*", "+refs/heads/*:refs/heads/*"];
         self.fetch(&all.map(str::to_owned), false)
     }

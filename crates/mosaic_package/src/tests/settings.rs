@@ -12,7 +12,7 @@ use mosaic_base::{FileId, SourceMap};
 use super::stores::Folder;
 use crate::git::{first_error, run, without_password};
 use crate::process::Limits;
-use crate::{Packages, Problem, Resolver, Sources, Store, Version};
+use crate::{LockedVersion, Packages, Problem, Resolver, Sources, Store, Version};
 
 /// Runs a test of this module as a process of its own.
 fn again(test: &str, variables: &[(&str, &Path)]) -> Output {
@@ -371,6 +371,62 @@ fn no_window_asks() {
         assert_eq!(questions, "", "{name}");
         assert_fine(&output);
         server.join().unwrap();
+    }
+}
+
+/// A moment without a network isn't a reason to fetch the whole history, and nothing that is wrong with a tag.
+#[test]
+#[cfg(unix)]
+fn a_moment_without_a_network() {
+    use std::os::unix::fs::PermissionsExt;
+    if is_child() {
+        let store = Store {
+            cache: PathBuf::from(variable("AT")).join("cache"),
+            offline: false,
+        };
+        let locked = LockedVersion {
+            git: variable("URL"),
+            version: Version::new(1, 0, 0),
+            commit: "1".repeat(40),
+            hash: String::new(),
+        };
+        let locked = (variable("FAILS") == "fetch").then_some(&locked);
+        let files = store.get(&variable("URL"), &[(Version::new(1, 0, 0), locked)]);
+        let expected = Problem::Git("Could not resolve host: x".to_owned());
+        assert_eq!(files, [Err(expected)]);
+        return;
+    }
+    let folder = Folder::new("moment");
+    folder.write("charts/a.txt", "");
+    folder.commit("charts", &["1.0.0"]);
+    let path = env::var_os("PATH").unwrap();
+    let script = "#!/bin/sh\ncase \"$*\" in *\" $FAILS \"*)\n\
+                  echo \"$FAILS\" >> \"$AT/calls\"\n\
+                  echo 'fatal: Could not resolve host: x' >&2; exit 128;; esac\n\
+                  PATH=$OLD exec git \"$@\"\n";
+    folder.write("bin/git", script);
+    let permissions = fs::Permissions::from_mode(0o755);
+    fs::set_permissions(folder.at("bin/git"), permissions).unwrap();
+    let mut new_path = folder.at("bin").into_os_string();
+    new_path.push(":");
+    new_path.push(&path);
+    folder.write("settings", "");
+    for fails in ["fetch", "rev-parse"] {
+        let output = again(
+            "a_moment_without_a_network",
+            &[
+                ("AT", &folder.at("")),
+                ("URL", Path::new(&folder.url("charts"))),
+                ("GIT_CONFIG_GLOBAL", &folder.at("settings")),
+                ("PATH", Path::new(&new_path)),
+                ("OLD", Path::new(&path)),
+                ("FAILS", Path::new(fails)),
+            ],
+        );
+        assert_fine(&output);
+        let calls = fs::read_to_string(folder.at("calls")).unwrap();
+        assert_eq!(calls, format!("{fails}\n"));
+        fs::remove_file(folder.at("calls")).unwrap();
     }
 }
 
