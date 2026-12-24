@@ -45,6 +45,19 @@ is what `cargo test -p mosaic_js --test locale -- --ignored --nocapture` prints 
 | `price.money("EUR")` | 3,112 | 3,179 | 4,784 |
 | Numbers, dates and times | 3,234 | 3,435 | 7,495 |
 
+A native program gets them the same way. This is how much larger `examples/hello.c` of the core becomes, stripped, on Linux for x86-64 with the library of
+`crates/mosaic_rt/tools/build.py --optimize size --features desktop,x11,wayland,accessibility` and the command in the README of `mosaic_rt` (clang 18). The
+program has 1,372 kB:
+
+| | English | and German | 20 languages |
+| --- | ---: | ---: | ---: |
+| `n.text()` | 21 kB | 21 kB | 22 kB |
+| `date.text()` | 22 kB | 23 kB | 33 kB |
+| Both | 25 kB | 26 kB | 36 kB |
+| Numbers, dates, times, "3 days ago", prices, units and lists | 42 kB | 43 kB | 79 kB |
+
+About 9 kB of it are for finding the language and the region of somebody.
+
 **Numbers come in as decimal text**, because the caller has it already, and so there is no doubt about rounding. `fixed` makes it from a `float`.
 
 ## Sizes and speed
