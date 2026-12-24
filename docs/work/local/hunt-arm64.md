@@ -1,6 +1,6 @@
 # Hunting with random tests on arm64
-Status: working
-Updated: 2026-12-24 21:58 UTC
+Status: ready
+Updated: 2026-12-24 23:00 UTC
 Paths: this report, `crates/mosaic_layout`, `crates/mosaic_syntax`
 
 On [the Mac](machine.md), with numbers from 5,000,000 on. [The other report](hunt.md) has the ones from 1,000,000 on.
@@ -114,5 +114,7 @@ Not run or not tried:
 - Which baseline does a `Scroll` have that scrolls sideways? Chapter 11 takes the first child that is placed by its baseline only for `Row`, `Flow` and `Grid`, so here it is that of the first child. The engine and `spec/model/layout.py` do that. But the chapter also calls such a scroll "a row in which nothing shrinks", and browsers treat it like one: trees 5019964 and 5027692 differ. I propose to name the horizontal `Scroll` in that rule too. *Tried* in the engine (`first_of_baseline` in `heights.rs`): both trees are right, 60,000 others and all tests of the crate too. The model needs the same.
 
 ## For others
-- The tests `states` of `mosaic_prove` fail on the shared branch at `36a6325` with their usual numbers: "The graph doesn't have step …".
-- The tests of `mosaic_js` and `speed.rs` of `mosaic_ir` don't compile there.
+On the shared branch at `2f2b684`:
+- Two tests `states::tests` of `mosaic_prove` fail with their usual numbers: `everything_that_programs_do_is_in_the_graph` ("The graph doesn't have step 12 of …") and `certain_steps_can_be_made`.
+- The tests of `mosaic_js` don't compile: `css/motion.rs`, lines 405 and 412, call functions with an argument too few.
+- `cargo fmt --check` fails in `mosaic_prove`, `mosaic_check`, `mosaic_fuzz`, `mosaic_js` and `mosaic_lsp`.
