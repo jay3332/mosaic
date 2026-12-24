@@ -113,7 +113,7 @@ fn mentions(program: &Program, current: &BitSet) -> Mentions {
         fn func(&mut self, _: &Func) {}
     }
 
-    let mut fixed: BitSet = program.tests.iter().map(|t| t.func.index()).collect();
+    let mut fixed = BitSet::new();
     for f in (program.refined.iter().map(|r| r.condition))
         .chain(program.opaques.iter().filter_map(|o| o.close))
     {
@@ -153,8 +153,14 @@ fn mentions(program: &Program, current: &BitSet) -> Mentions {
     while let Some(what) = todo.pop() {
         todo.extend(walk.by[what].iter().filter(|by| found.insert(**by)));
     }
+    // What nobody here calls is called by the runtime, which only knows the arguments that were written.
+    let mut funcs = BitSet::new();
+    for id in found.iter().filter(|i| *i < count) {
+        let is_used = walk.called.contains(id) || walk.values.contains(id);
+        if is_used { &mut funcs } else { &mut fixed }.insert(id);
+    }
     Mentions {
-        funcs: found.iter().filter(|i| *i < count).collect(),
+        funcs,
         constants: found.iter().filter_map(|i| i.checked_sub(count)).collect(),
         called: walk.called,
         values: walk.values,
