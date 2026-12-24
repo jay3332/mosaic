@@ -1,122 +1,82 @@
 <h1 align="center">
-    <img src="/branding/banner.png" alt="mosaic banner" />
-    Mosaic
+    <img src="/branding/banner.png" alt="Mosaic" />
 </h1>
 <p align="center">
-    <sup>
-        Modern cross-platform scripting language for creating native GUIs, written in Rust.
-    </sup>
+    A language for user interfaces. One program for the web, desktop, phones and terminals.
 </p>
 
-----
-
-## Why Mosaic?
-
-I started this project as a way for me to become more familiar with compilers and low-level GUI rendering.
-The goal was to create a UI language with:
-
-- Semantics, a type system, and developer tooling inspired by Rust
-- Effortless memory safety inspired by Swift (i.e. reference counted)
-- Declarative UI markup inspired by SwiftUI, Jetpack Compose, and Flutter
-- Components, state, context, and event system inspired by React
-- Declarative rule-based styling inspired by CSS
-- First-class async/await and lazy UI rendering
-- Easy integration with LLMs
-
-### Features
-
-- Strongly and statically typed, with a Rust-inspired subtyping system using structs, enums, traits, and impls
-- UI-first design with first-class components, reactive states, context, events, and component modifiers
-- Explicit optionals and results, similar to Rust (essentially no concept of "null")
-- Everything is immutable by default
-- Rich packaging and module system
-- Hot reloading and devtools (inspect element, console)
-- Either AoT and JIT compiled through a common IR/debuginfo
-- Choose your own allocator and event loop implementations (or use the default one)
-    - Support for multithreading and GPU execution for native targets
-- Can compile to HTML/CSS/JS for the web as well as native targets (desktop, mobile)
-- Versatile everywhere else, so outside of UI you should be able to do anything
-    - Rich standard library, supporting HTTP, WebSockets, native IO and system functions, etc. out of the box
-
-## Examples
-
-### Simple Counter w/ Styling
-
 ```mosaic
-template GlobalStyle {
-  set background = .black
-  set align = .center
+component InviteRow {
+  property person: Person
+  event invite()
 
-  Button {
-    set pad = 4px
-    set rounded = .large
+  Row(pad: space.lg, gap: space.md, radius: radius.md, when hovered { set background = color.hover }) {
+    Avatar(name: person.name, diameter: 40px)
+    Text(person.name, fill: true, min_width: 48px, overflow: .ellipsis)
+    Button(use Primary, on click => invite()) { "Invite" }
   }
-    
-  set ^dec.background = .red
-  set ^inc.background = .green
-}
 
-component App {
-  use GlobalStyle
-  state count: uint = 0
-
-  Column {
-    Text { "Welcome to Mosaic" }
-
-    Row(pad: 4px, gap: 2px) {
-      ^dec = Button { "-" }
-        on click => count -= 1
-
-      Text { "Count: $count" }
-
-      ^inc = Button { "+" }
-        on click => count += 1
-    }
+  spec {
+    given self.width in 320px..7680px
+    assert forall v in self.children { v.left >= self.left + 16px && v.right <= self.right - 16px }
+    assert forall t in self.texts { t.width >= t.natural_width || t.overflow is .ellipsis }
   }
 }
 ```
 
-### HTTP Requests & Lazy Loading
+Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to native programs. It is made for people, and for coding agents that work with them: whatever a program promises is code that the compiler can check, and everything on the screen can be asked for as text.
 
-```mosaic
-import std.http: get_json
+> [!IMPORTANT]
+> This is a new language with the name of an old one. The first Mosaic is on the branch [`legacy`](https://github.com/jay3332/mosaic/tree/legacy). The new one is being built in the open and can't run programs yet: see [Where things stand](#where-things-stand).
 
-const BASE_URL = "https://myapi.com/api/v1"
+## Why another one
 
-@derive(Deserialize)
-struct Item(parent_id: uint, name: string, description: string)
+**It checks what others leave to screenshots.** Claims about an interface are part of the language, like the `spec` above: nothing sticks out, and no text is cut without a sign, at any width and for any name. The compiler proves them, or answers with an example where they fail and a change that repairs it.
 
-async func fetch_items(id: uint) -> List<Item> {
-  return await get_json<List<Item>>(BASE_URL + "/items/$id")
-}
+**The same everywhere, as much as you want.** How a program behaves is defined once, by an interpreter that every compiled version is tested against. How it looks is a choice: `.native` follows each platform, `.balanced` looks the same up to fonts and rounding, `.exact` is the same down to the pixel, on the web too.
 
-component ItemEntry {
-  property item: Item
-  state checked = false
+**Nothing at run time that isn't needed.** There is no virtual DOM. The compiler knows which text or color depends on which value and updates only that. You choose what counts most: `--optimize speed`, `size` or `memory`.
 
-  Row(pad: 4px, gap: 4px) {
-    Checkbox()
-      bind checked
+**Looks right from the start.** Controls, color themes and spacing come with the standard library, with light and dark, keyboard use, screen readers and contrast done. They are written in Mosaic, so any of them can be changed or replaced.
 
-    Column {
-      Text(font: .(size: 1.2em)) { item.name }
-      Text(font: .(size: 0.7em)) { item.description }
-    }
-  }
-}
+**No hidden inputs.** Time, chance, files, the network and shared state are declared where they are used. That makes programs easy to test and to replay.
 
-@entry
-component ItemsList {
-  async computed items: List<Item> = {
-    await fetch_items()
-  }
+**Mistakes come with the fix.** Diagnostics have edits that can be applied by an editor, an agent or `mosaic fix`. Habits from other languages, such as `class`, `=>` after `case` or `useState`, are recognized and translated.
 
-  Column(gap: 2px) {
-    if let items = items {
-      for item in items { ItemEntry(item: item) }
-    } else {
-      Text { "Loading..." }
-    }
-  }
-}
+## Where things stand
+
+| | |
+| --- | --- |
+| Language | [Designed](docs/design/language.md) and [formally specified](spec): grammar, types, execution, layout, proofs |
+| Parser | Done. A million lines a second, with recovery and fixes |
+| Type checker, interpreter, prover | Being written |
+| Layout | Done. The same results as Chromium for 60,000 random trees, and as the specification's model |
+| Text, painting, pictures | Done, on the processor. The graphics card is next |
+| Windows and input | Linux works. macOS, Windows, iOS and Android are being tested on real systems |
+| Web | The runtime is done, the generator isn't. A page with a counter is 1.6 kB |
+| Native programs | The C runtime is done, the generator isn't |
+| Terminal | Designed |
+| Editors | Syntax for VS Code, Neovim, Helix, Zed and Sublime Text. The language server isn't there yet |
+| Coding agents | [Skills](skills) that teach the language, design and porting. The tools for them are designed |
+
+## Finding your way
+
+| | |
+| --- | --- |
+| [`docs/design/`](docs/design) | How the language works and why. Start with [`language.md`](docs/design/language.md) |
+| [`spec/`](spec) | The formal specification, with models that check it |
+| [`std/`](std) | The standard library, in Mosaic |
+| [`examples/`](examples) | Programs, from a counter to a mail client |
+| [`skills/`](skills) | What a coding agent should read first |
+| [`editors/`](editors) | Highlighting and editor support |
+| [`crates/`](crates) | The compiler and the runtimes. [`architecture.md`](docs/design/architecture.md) says what is where |
+| [`bench/`](bench) | Measurements against other tools, with their method |
+
+```sh
+cargo test --workspace                                          # needs Rust 1.90 or newer
+cargo run --release -p mosaic_syntax --example parse -- examples/*.mos
 ```
+
+## License
+
+[AGPL-3.0](LICENSE).
