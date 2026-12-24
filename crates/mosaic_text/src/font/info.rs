@@ -94,12 +94,12 @@ impl Directory {
     }
 
     fn has(&self, tag: &[u8; 4]) -> bool {
-        self.0.chunks_exact(16).any(|r| &r[..4] == tag)
+        self.0.as_chunks::<16>().0.iter().any(|r| &r[..4] == tag)
     }
 
     /// Reads a table, unless it is missing or larger than makes sense.
     fn table(&self, file: &mut impl Bytes, tag: &[u8; 4], limit: u32) -> Option<Vec<u8>> {
-        let record = self.0.chunks_exact(16).find(|r| &r[..4] == tag)?;
+        let record = self.0.as_chunks::<16>().0.iter().find(|r| &r[..4] == tag)?;
         let (offset, len) = (u32_at(record, 8), u32_at(record, 12));
         if len > limit {
             return None;

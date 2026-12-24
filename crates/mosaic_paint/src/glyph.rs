@@ -1,5 +1,6 @@
 //! Letters and other small shapes as masks.
 
+use crate::fingerprint::unique;
 use crate::geom::{Affine, IRect};
 use crate::path::{FillRule, Path, TOLERANCE};
 use crate::raster::{Cover, Raster, Run, Sink};
@@ -10,8 +11,9 @@ const MAX_SIDE: usize = 4096;
 /// How much of each pixel a small shape covers.
 ///
 /// Letters are painted many times in the same few sizes, so it pays to compute this once.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Eq, Debug, Default)]
 pub struct GlyphMask {
+    id: u64,
     /// Position of the first pixel relative to the origin of the shape, for example a letter's place on the baseline.
     left: i32,
     top: i32,
@@ -51,6 +53,7 @@ impl GlyphMask {
         let (width, height) = (area.width(), area.height());
         let stride = width.next_multiple_of(8);
         (width <= MAX_SIDE && height <= MAX_SIDE).then(|| Self {
+            id: unique(),
             left: area.left,
             top: area.top,
             width: width as u32,
@@ -58,6 +61,12 @@ impl GlyphMask {
             stride,
             data: vec![0; stride * height],
         })
+    }
+
+    /// A number that only copies of this mask have, or 0 for one that never had any pixels. Renderers use it to
+    /// recognize masks they have a copy of.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// The mask's place relative to the origin.
@@ -89,6 +98,13 @@ impl GlyphMask {
     }
 }
 
+/// Masks are equal if their pixels are.
+impl PartialEq for GlyphMask {
+    fn eq(&self, o: &Self) -> bool {
+        self.bounds() == o.bounds() && self.data == o.data
+    }
+}
+
 /// A mask at a place in the picture.
 #[derive(Clone, Copy, Debug)]
 pub struct PlacedGlyph<'a> {
@@ -101,7 +117,8 @@ pub struct PlacedGlyph<'a> {
 }
 
 impl PlacedGlyph<'_> {
-    pub(crate) fn bounds(&self) -> IRect {
+    /// The pixels of the picture that the mask is for.
+    pub fn bounds(&self) -> IRect {
         let b = self.mask.bounds();
         IRect {
             left: b.left.saturating_add(self.x),

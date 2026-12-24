@@ -38,8 +38,11 @@ fn edit(
         0..4 => {
             // One property of a random style.
             let other = random_style(rng, kind);
+            let which = rng.below(17);
+            if which == 16 {
+                arena.nodes[id as usize].room = rng.pick(&[None, Some(0.0), Some(0.25), Some(0.7)]);
+            }
             let style = arena.style_mut(id);
-            let which = rng.below(16);
             match which {
                 0 => style.width = other.width,
                 1 => style.height = other.height,
@@ -56,6 +59,7 @@ fn edit(
                 12 => style.align_self = other.align_self,
                 13 => style.justify = other.justify,
                 14 => (style.column_span, style.row_span) = (other.column_span, other.row_span),
+                16 => {}
                 _ => (style.columns, style.axis) = (other.columns, other.axis),
             }
             layout.changed_style(id);

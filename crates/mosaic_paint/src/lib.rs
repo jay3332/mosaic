@@ -26,6 +26,8 @@ mod border;
 mod canvas;
 mod color;
 mod compose;
+mod coverage;
+mod fingerprint;
 mod geom;
 mod glyph;
 mod image;
@@ -48,6 +50,8 @@ mod test_util;
 
 pub use canvas::{Canvas, Renderer};
 pub use color::Color;
+pub use coverage::{BlurredBox, Coverage, Part, Span};
+pub use fingerprint::Fingerprint;
 pub use geom::{Affine, IRect, Point, RRect, Rect};
 pub use glyph::{GlyphMask, GlyphRasterizer, PlacedGlyph};
 pub use image::Image;

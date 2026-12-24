@@ -430,16 +430,13 @@ impl<'a> Decoder<'a> {
 
         // The macroblock to the left is still in the areas.
         if column > 0 {
-            for line in self.y.chunks_exact_mut(STRIDE) {
+            for line in self.y.as_chunks_mut::<STRIDE>().0 {
                 line[0] = line[16];
             }
-            for line in self
-                .u
-                .chunks_exact_mut(STRIDE)
-                .chain(self.v.chunks_exact_mut(STRIDE))
-                .filter(|l| l.len() > 8)
-            {
-                line[0] = line[8];
+            for lines in [&mut self.u, &mut self.v] {
+                for line in lines.as_chunks_mut::<STRIDE>().0 {
+                    line[0] = line[8];
+                }
             }
         }
         if row > 0 {
@@ -500,7 +497,10 @@ fn copy_square<const SIZE: usize>(
     column: usize,
 ) {
     let rows = plane[SIZE * stride + column * SIZE..].chunks_mut(stride);
-    for (row, from) in rows.zip(area.chunks_exact(STRIDE).skip(1)).take(SIZE) {
+    for (row, from) in rows
+        .zip(area.as_chunks::<STRIDE>().0.iter().skip(1))
+        .take(SIZE)
+    {
         row[..SIZE].copy_from_slice(&from[1..=SIZE]);
     }
 }

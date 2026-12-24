@@ -148,6 +148,7 @@ fn check(seed: u64, options: &OptOptions) -> Result<(), String> {
     for hovered in [false, true] {
         let mut before = Machine::new(&program, Some(comp));
         let mut after = Machine::new(&small, Some(comp_after));
+        let mut both = starts.iter().zip(&small.comps[comp_after].mounts);
         for i in 0..=starts.len() {
             match (before.render(hovered), after.render(hovered)) {
                 (Outcome::TooLong, _) | (Outcome::Trap(_), Outcome::Trap(_)) => {}
@@ -158,9 +159,9 @@ fn check(seed: u64, options: &OptOptions) -> Result<(), String> {
                     ));
                 }
             }
-            if let Some(start) = starts.get(i) {
+            if let Some((start, start_after)) = both.next() {
                 before.run(*start, vec![]);
-                after.run(small.comps[comp_after].mounts[i], vec![]);
+                after.run(*start_after, vec![]);
             }
         }
     }

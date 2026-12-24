@@ -38,7 +38,7 @@ pub(super) fn predict_square(
         }
     };
     let average = if mode == DC { average() as u8 } else { 0 };
-    for row in rows.chunks_exact_mut(STRIDE) {
+    for row in rows.as_chunks_mut::<STRIDE>().0 {
         let left = row[0];
         let row = &mut row[1..=size];
         match mode {

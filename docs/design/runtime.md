@@ -108,24 +108,29 @@ pub enum Cond { Interaction(Interaction), Dark, ReducedMotion, SelfWidth(f32, f3
 
 ```rust
 impl Scene {
+    pub fn root(&self) -> NodeId;                                        // always there: a column as large as the window
     pub fn define_style(&mut self, def: StyleDef) -> StyleId;
     pub fn set_theme(&mut self, tokens: Vec<Value>, dark: bool);
+    pub fn define_theme(&mut self, tokens: Vec<Value>, dark: bool) -> ThemeId;
+    pub fn use_theme(&mut self, node: NodeId, theme: Option<ThemeId>);   // the argument `theme`, for a view and what is in it
     pub fn create(&mut self, kind: NodeKind, style: StyleId) -> NodeId;
     pub fn add_layer(&mut self, node: NodeId, style: StyleId) -> u8;
     pub fn set(&mut self, node: NodeId, layer: u8, slot: u8, value: Value);
     pub fn listen(&mut self, node: NodeId, event: EventId);
     pub fn insert(&mut self, parent: NodeId, child: NodeId, before: Option<NodeId>);
     pub fn remove(&mut self, node: NodeId);
+    pub fn set_items(&mut self, node: NodeId, count: u32);               // lazy containers; `splice_items` says where items came and went
     pub fn input(&mut self, input: Input, host: &mut dyn Host);          // sends events to the program
-    pub fn frame(&mut self, now: f64, host: &mut dyn Host) -> Frame;     // section 3; says what to repaint and when to call again
-    pub fn paint(&mut self, painter: &mut dyn Painter, area: Rect);
+    pub fn frame(&mut self, now: f64, host: &mut dyn Host) -> Frame;     // section 3; pixels to move, then areas to repaint, and when to call again
+    pub fn paint(&mut self, painter: &mut dyn Painter, area: IRect);     // in pixels of the screen, one call for each area
+    pub fn take_asks(&mut self) -> Vec<Ask>;                             // what only the platform can do: pointer shapes, links, the keyboard
 }
 
 pub trait Host {
     /// One turn. True when a `key` handler used the key.
     fn event(&mut self, scene: &mut Scene, node: NodeId, event: EventId, data: &EventData) -> bool;
     /// `arrange` of a `layout`.
-    fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Limits) -> Size;
+    fn arrange(&mut self, cx: &mut ArrangeCx<'_>, node: NodeId, limits: Size) -> Size;
     /// `paint` of a `draw`.
     fn draw(&mut self, node: NodeId, canvas: &mut Canvas<'_>, size: Size);
     /// The size of a component root changed. `watch_size` on a node asks for this.
@@ -138,8 +143,12 @@ pub trait Host {
     fn mounted(&mut self, scene: &mut Scene, now: f64);
     /// When the next timer is due.
     fn wake_at(&self) -> Option<f64>;
+    /// A picture is needed soon. Answer with `Scene::set_image`, now or later.
+    fn image_wanted(&mut self, scene: &mut Scene, image: ImageRef);
 }
 ```
+
+A host may change the scene in all of these that give it one, but must not call `frame` or `input` there. [The README of the scene](../../crates/mosaic_scene/README.md) says how a frame goes, and what the code relies on.
 
 Events reach the program from the node outward to the root of the window or `Layer`. `click`, `double_click`, `long_press`, `context_menu`, `drag`, `wheel` and `drop` are given to the innermost node that listens. `pointer_*`, `focus`, `blur` and `key` go to every listening node from the inside out; `key` stops when
 used. `hover` goes to each node entered or left. Input that nothing uses does what the platform would: a wheel scrolls, Tab moves the focus, Space and Enter press the focused control, arrows move in a focus group.

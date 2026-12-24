@@ -101,6 +101,8 @@ pub struct Node {
     pub words: Words,
     pub picture: Size,
     pub program: Program,
+    /// See [`Tree::room`]. All of it if there is none.
+    pub room: Option<f32>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -205,6 +207,9 @@ impl Tree for Arena {
     }
     fn picture_size(&self, id: u32) -> Size {
         self.nodes[id as usize].picture
+    }
+    fn room(&self, id: u32) -> f32 {
+        self.nodes[id as usize].room.unwrap_or(1.0)
     }
     fn arrange(&self, id: u32, children: &mut Children<'_, Self>, limits: Size) -> Size {
         match self.nodes[id as usize].program {

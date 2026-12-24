@@ -237,9 +237,7 @@ fn numbers_that_make_no_sense() {
                         node.picture = Size::new(v, rng.pick(&odd));
                         style.column_span = rng.pick(&[0, 1, u16::MAX]);
                         style.row_span = rng.pick(&[0, 1, 50]);
-                        for w in &mut node.words.widths {
-                            *w = v;
-                        }
+                        node.words.widths.fill(v);
                     }
                 }
             }

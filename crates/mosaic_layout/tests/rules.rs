@@ -839,3 +839,88 @@ fn a_custom_layout_places_its_children() {
     assert_eq!(hidden(&arena), [false; 5]);
     assert_eq!(arena.rect(2).width, 100.0);
 }
+
+/// Views that come or go push their neighbors gradually, and what is in them doesn't notice.
+#[test]
+fn a_part_of_the_room() {
+    let gap = |gap| LayoutStyle { gap, ..plain() };
+    let set = |scene: &mut Scene, id: u32, room| scene.arena.nodes[id as usize].room = Some(room);
+    let mut column = Scene::hugging(Column, 100.0, gap(10.0));
+    let all = [20.0, 40.0, 60.0].map(|height| column.add(Row, sized(AUTO, px(height))));
+    let half = sized(px(30.0), part(0.5));
+    column.arena.add(Some(all[1]), Canvas, half);
+    let mut check = |rooms: [f32; 3], expected: [[f32; 2]; 3], height| {
+        for (id, room) in all.into_iter().zip(rooms) {
+            set(&mut column, id, room);
+        }
+        let boxes = column.run();
+        assert_eq!(along_y(&boxes)[..3], expected, "{rooms:?}");
+        assert_eq!(boxes[0][3], height, "{rooms:?}");
+        // In the middle of the height it has when all of it is there.
+        assert_eq!(boxes[4], [0.0, 10.0, 30.0, 20.0]);
+    };
+    check(
+        [1.0, 1.0, 1.0],
+        [[0.0, 20.0], [30.0, 40.0], [80.0, 60.0]],
+        140.0,
+    );
+    // One gap goes away with it.
+    check(
+        [1.0, 0.25, 1.0],
+        [[0.0, 20.0], [22.5, 10.0], [42.5, 60.0]],
+        102.5,
+    );
+    check(
+        [1.0, 0.0, 1.0],
+        [[0.0, 20.0], [20.0, 0.0], [30.0, 60.0]],
+        90.0,
+    );
+    check(
+        [0.5, 1.0, 1.0],
+        [[0.0, 10.0], [15.0, 40.0], [65.0, 60.0]],
+        125.0,
+    );
+    check(
+        [1.0, 1.0, 0.5],
+        [[0.0, 20.0], [30.0, 40.0], [75.0, 30.0]],
+        105.0,
+    );
+    // Several at once.
+    check(
+        [0.5, 0.5, 1.0],
+        [[0.0, 10.0], [15.0, 20.0], [40.0, 60.0]],
+        100.0,
+    );
+    check([0.0, 0.0, 0.0], [[0.0, 0.0], [0.0, 0.0], [0.0, 0.0]], 0.0);
+
+    // Sideways, text keeps its lines, and views that fill have the rest.
+    let mut row = Scene::new(Row, 100.0, 50.0, gap(8.0));
+    let text = row.text(&[20.0, 20.0]);
+    row.add(Canvas, sized(FILL, px(50.0)));
+    set(&mut row, text, 0.5);
+    assert_eq!(
+        row.run()[1..],
+        [[0.0, 17.0, 22.0, 16.0], [26.0, 0.0, 74.0, 50.0]]
+    );
+    assert_eq!(
+        row.run_in(true)[1..],
+        [[78.0, 17.0, 22.0, 16.0], [0.0, 0.0, 74.0, 50.0]]
+    );
+
+    // Lines of a flow break where they don't fit.
+    let mut flow = Scene::hugging(Flow, 100.0, gap(10.0));
+    let blocks = [0; 3].map(|_| flow.block(40.0, 10.0));
+    assert_eq!(flow.run()[3], [0.0, 20.0, 40.0, 10.0]);
+    set(&mut flow, blocks[0], 0.2);
+    assert_eq!(
+        along_x(&flow.run()),
+        [[0.0, 8.0], [10.0, 40.0], [60.0, 40.0]]
+    );
+
+    // Without an axis, it is the height.
+    let mut cell = Scene::hugging(Box, 100.0, plain());
+    let block = cell.block(40.0, 40.0);
+    set(&mut cell, block, 0.5);
+    let boxes = cell.run();
+    assert_eq!((boxes[1][2], boxes[1][3], boxes[0][3]), (40.0, 20.0, 20.0));
+}

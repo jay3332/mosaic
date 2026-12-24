@@ -536,7 +536,7 @@ impl Affine {
     }
 
     /// Transforms a rounded rectangle, if it stays upright.
-    pub(crate) fn upright(&self, shape: &RRect) -> Option<RRect> {
+    pub fn upright(&self, shape: &RRect) -> Option<RRect> {
         // Edges far outside of any picture are moved to where whole pixels can still be told apart.
         let limit = |v: f32| v.clamp(-1.0e6, 1.0e6);
         self.is_upright().then(|| {

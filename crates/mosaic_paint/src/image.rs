@@ -2,6 +2,7 @@
 
 use std::sync::OnceLock;
 
+use crate::fingerprint::unique;
 use crate::kernels::Kernels;
 use crate::pixmap::Pixmap;
 
@@ -10,6 +11,7 @@ use crate::pixmap::Pixmap;
 /// Smaller versions are made when first needed and kept.
 #[derive(Debug)]
 pub struct Image {
+    id: u64,
     pixmap: Pixmap,
     opaque: bool,
     half: OnceLock<Box<Image>>,
@@ -20,10 +22,17 @@ impl Image {
     pub fn new(pixmap: Pixmap) -> Self {
         let opaque = pixmap.pixels().iter().all(|p| p >> 24 == 255);
         Self {
+            id: unique(),
             pixmap,
             opaque,
             half: OnceLock::new(),
         }
+    }
+
+    /// A number that no other picture in this program ever has. Renderers use it to recognize pictures they have a copy
+    /// of.
+    pub fn id(&self) -> u64 {
+        self.id
     }
 
     /// Pixels per row.
@@ -48,12 +57,13 @@ impl Image {
 
     /// The version to use when a pixel of this one is `scale` pixels large in the result: the smallest that still has
     /// at least as many pixels as the result.
-    pub(crate) fn for_scale(&self, mut scale: f64) -> &Self {
+    pub fn for_scale(&self, mut scale: f64) -> &Self {
         let mut image = self;
         // A little tolerance so that exactly half the size uses the exact averages.
         while scale <= 0.500_01 && (image.width() > 1 || image.height() > 1) {
             image = image.half.get_or_init(|| {
                 Box::new(Self {
+                    id: unique(),
                     pixmap: halve(&image.pixmap),
                     opaque: image.opaque,
                     half: OnceLock::new(),

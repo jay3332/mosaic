@@ -1,5 +1,6 @@
 //! Shapes made of lines and curves, and turning them into lines.
 
+use crate::fingerprint::Fingerprint;
 use crate::geom::{Affine, Point, RRect, Rect};
 use crate::math;
 
@@ -260,6 +261,18 @@ impl Path {
         for p in &mut self.points {
             *p = m.apply(*p);
         }
+    }
+
+    /// The same for equal paths, and practically never for others.
+    pub fn fingerprint(&self) -> u64 {
+        let mut all = Fingerprint::new(self.verbs.len() as u64);
+        for verbs in self.verbs.chunks(16) {
+            all.add(verbs.iter().fold(0, |bits, v| bits << 4 | *v as u64));
+        }
+        for p in &self.points {
+            all.add(u64::from(p.x.to_bits()) | u64::from(p.y.to_bits()) << 32);
+        }
+        all.value()
     }
 
     /// The smallest upright rectangle around all points, including control points.

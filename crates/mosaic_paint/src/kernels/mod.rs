@@ -66,12 +66,12 @@ impl Blend {
 #[derive(Clone, Debug, Default)]
 pub struct Ramp {
     /// Never empty when used. The first one also covers everything before it, and the last one everything after it.
-    pub(crate) segments: Vec<Segment>,
+    pub segments: Vec<Segment>,
 }
 
 /// Part of a [`Ramp`] on which the color changes at a constant rate.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Segment {
+pub struct Segment {
     /// First position it covers.
     pub start: f32,
     /// Position at which the color is `base`.

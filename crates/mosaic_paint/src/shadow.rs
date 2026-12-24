@@ -6,6 +6,7 @@
 //! changes along an edge, so it is enough to compute the four corners, and to repeat what is between them.
 
 use crate::blur::MAX_SIGMA;
+use crate::fingerprint::Fingerprint;
 use crate::geom::{IRect, RRect};
 use crate::kernels::Kernels;
 use crate::mask::{Row, RowBuf};
@@ -128,21 +129,8 @@ impl Shadows {
         each: &mut dyn FnMut(i32, i32, Row),
     ) {
         let sigma = sigma.min(MAX_SIGMA);
-        let reach = reach(sigma);
-        let [tl, tr, br, bl] = shape.radii;
-        let r = shape.rect;
-        let (x, left, right) = Zones::new(r.left, r.right, (tl.x.max(bl.x), tr.x.max(br.x)), reach);
-        let (y, top, bottom) = Zones::new(r.top, r.bottom, (tl.y.max(tr.y), bl.y.max(br.y)), reach);
-        let mut radii = [0; 8];
-        for (to, r) in radii.as_chunks_mut::<2>().0.iter_mut().zip(&shape.radii) {
-            *to = [r.x.to_bits(), r.y.to_bits()];
-        }
-        let key: Key = (
-            radii,
-            [x.from, x.to, y.from, y.to].map(f64::to_bits),
-            sigma.to_bits(),
-            [x.repeats(), y.repeats()],
-        );
+        let ((x, left, right), (y, top, bottom)) = zones(shape, sigma);
+        let key = key(shape, sigma, &x, &y);
 
         self.clock += 1;
         let found = self.entries.iter().position(|e| e.key == key);
@@ -213,6 +201,142 @@ impl Shadows {
             }
             row = end;
         }
+    }
+}
+
+/// The zones along both axes, each with the pixels that the edges are in.
+fn zones(shape: &RRect, sigma: f32) -> ((Zones, i32, i32), (Zones, i32, i32)) {
+    let reach = reach(sigma);
+    let [tl, tr, br, bl] = shape.radii;
+    let r = shape.rect;
+    (
+        Zones::new(r.left, r.right, (tl.x.max(bl.x), tr.x.max(br.x)), reach),
+        Zones::new(r.top, r.bottom, (tl.y.max(tr.y), bl.y.max(br.y)), reach),
+    )
+}
+
+fn key(shape: &RRect, sigma: f32, x: &Zones, y: &Zones) -> Key {
+    let mut radii = [0; 8];
+    for (to, r) in radii.as_chunks_mut::<2>().0.iter_mut().zip(&shape.radii) {
+        *to = [r.x.to_bits(), r.y.to_bits()];
+    }
+    (
+        radii,
+        [x.from, x.to, y.from, y.to].map(f64::to_bits),
+        sigma.to_bits(),
+        [x.repeats(), y.repeats()],
+    )
+}
+
+/// The coverage of a blurred rounded rectangle for renderers that keep it as a texture: only the pixels around the
+/// corners, and one row and one column of those between them.
+pub struct BlurredBox {
+    shape: RRect,
+    sigma: f32,
+    key: Key,
+    x: (Zones, i32, i32),
+    y: (Zones, i32, i32),
+}
+
+/// Where some columns or rows of a [`BlurredBox`] go.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Part {
+    /// First pixel of the picture.
+    pub from: i32,
+    /// First pixel after it.
+    pub to: i32,
+    /// First column or row of the box.
+    pub at: u32,
+    /// Whether that one goes everywhere, instead of being followed by the next.
+    pub repeats: bool,
+}
+
+impl BlurredBox {
+    /// Prepares an upright shape. `sigma` is the standard deviation.
+    pub fn new(shape: &RRect, sigma: f32) -> Self {
+        let sigma = sigma.min(MAX_SIGMA);
+        let (x, y) = zones(shape, sigma);
+        Self {
+            shape: *shape,
+            sigma,
+            key: key(shape, sigma, &x.0, &y.0),
+            x,
+            y,
+        }
+    }
+
+    /// The same for boxes with the same pixels, wherever they are and however far their corners are apart.
+    pub fn fingerprint(&self) -> u64 {
+        let (radii, edges, sigma, repeats) = &self.key;
+        let mut all = Fingerprint::new(1);
+        radii.iter().for_each(|&r| all.add(r.into()));
+        edges.iter().for_each(|&e| all.add(e));
+        let repeats = u64::from(repeats[0]) << 1 | u64::from(repeats[1]);
+        all.add(u64::from(*sigma) << 2 | repeats);
+        all.value()
+    }
+
+    /// Number of columns and rows.
+    pub fn size(&self) -> (u32, u32) {
+        let len = |z: &Zones| (z.len() + usize::from(z.repeats())) as u32;
+        (len(&self.x.0), len(&self.y.0))
+    }
+
+    /// Where the columns go. Beyond them there is no coverage. Some parts may be empty.
+    pub fn columns(&self) -> [Part; 3] {
+        Self::parts(&self.x)
+    }
+
+    /// Where the rows go.
+    pub fn rows(&self) -> [Part; 3] {
+        Self::parts(&self.y)
+    }
+
+    fn parts((zones, first, last): &(Zones, i32, i32)) -> [Part; 3] {
+        let start = Part {
+            from: first + zones.start.0,
+            to: first + zones.start.1,
+            at: 0,
+            repeats: false,
+        };
+        let at = zones.start_len() as u32;
+        let (from, to) = if zones.repeats() {
+            (last + zones.end.0, last + zones.end.1)
+        } else {
+            (start.to, start.to)
+        };
+        let middle = Part {
+            from: start.to,
+            to: from,
+            at,
+            repeats: true,
+        };
+        let end = Part {
+            from,
+            to,
+            at: at + 1,
+            repeats: false,
+        };
+        [start, middle, end]
+    }
+
+    /// Computes the coverage, row by row.
+    pub fn paint(&self) -> Vec<u8> {
+        let k = Kernels::best();
+        let (x, y) = (self.x.0, self.y.0);
+        let mut entry = Entry::new(self.key, &self.shape, self.sigma, x, y);
+        let (width, height) = self.size();
+        let mut out = Vec::with_capacity(width as usize * height as usize);
+        for row in 0..height as usize {
+            let middle = entry.row(k, row);
+            let (start, end) = entry.stored(row).split_at(x.start_len());
+            out.extend_from_slice(start);
+            if x.repeats() {
+                out.push(middle);
+                out.extend_from_slice(end);
+            }
+        }
+        out
     }
 }
 
@@ -572,6 +696,38 @@ mod tests {
             for (a, b) in shadow.iter().zip(&blur.pixels) {
                 assert!(a.abs_diff((b >> 24) as u8) < 8, "{sigma}: {a} {}", b >> 24);
             }
+        }
+    }
+
+    #[test]
+    fn boxes_have_all_pixels() {
+        let mut random = Random::new(4);
+        let mut shadows = Shadows::default();
+        for i in 0..200 {
+            let mut number = |max: u32| random.below(max * 16) as f32 / 16.0;
+            let rect = Rect::new(20.0 + number(9), 20.0 + number(9), number(90), number(60));
+            let shape = RRect::new(rect, std::array::from_fn(|_| number(20)));
+            let sigma = 0.1 + number(9);
+            let area = IRect::new(0, 0, 160, 140);
+            let expected = fast(&mut shadows, &shape, sigma, area);
+            let blurred = BlurredBox::new(&shape, sigma);
+            let (bytes, (width, height)) = (blurred.paint(), blurred.size());
+            assert_eq!(bytes.len(), (width * height) as usize);
+            let mut out = vec![0; expected.len()];
+            for y in blurred.rows() {
+                for x in blurred.columns() {
+                    for to_y in y.from.max(0)..y.to.min(area.bottom) {
+                        for to_x in x.from.max(0)..x.to.min(area.right) {
+                            let at = |p: Part, to: i32| {
+                                p.at + if p.repeats { 0 } else { (to - p.from) as u32 }
+                            };
+                            out[(to_y * area.right + to_x) as usize] =
+                                bytes[(at(y, to_y) * width + at(x, to_x)) as usize];
+                        }
+                    }
+                }
+            }
+            assert!(out == expected, "{i} {shape:?} {sigma}");
         }
     }
 }

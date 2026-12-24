@@ -128,7 +128,7 @@ impl Gradient {
     }
 
     /// Prepares the colors. Returns whether all are opaque.
-    pub(crate) fn ramp(&self, out: &mut Ramp) -> bool {
+    pub fn ramp(&self, out: &mut Ramp) -> bool {
         let segments = &mut out.segments;
         segments.clear();
         let mut opaque = true;

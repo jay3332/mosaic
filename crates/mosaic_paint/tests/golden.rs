@@ -124,7 +124,7 @@ fn nothing_outside_the_part_changes() {
         assert!(part.contains(&canvas.touched()));
         assert!(part.contains(&canvas.clip_bounds()));
         drop(canvas);
-        for (y, row) in (0..).zip(pixmap.pixels().chunks_exact(WIDTH as usize)) {
+        for (y, row) in (0..).zip(pixmap.pixels().as_chunks::<{ WIDTH as usize }>().0) {
             for (x, &p) in (0..).zip(row) {
                 if !part.contains(&IRect::new(x, y, 1, 1)) {
                     assert_eq!(p, 0x8012_3456, "{} {x} {y}", scene.name);

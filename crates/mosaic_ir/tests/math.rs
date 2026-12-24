@@ -40,6 +40,10 @@ fn ulps(got: f64, want: f64) -> f64 {
 
 const ROUNDS: u32 = 200_000;
 
+/// How far off the platform's library is itself. Ours gives the same results everywhere, so it is enough to compare
+/// closely on Linux, where the library is nearly exact.
+const THEIR_ERROR: f64 = if cfg!(target_os = "linux") { 0.0 } else { 2.0 };
+
 fn check1(
     name: &str,
     ours: fn(f64) -> f64,
@@ -56,7 +60,7 @@ fn check1(
         }
     }
     assert!(
-        worst.0 <= limit,
+        worst.0 <= limit + THEIR_ERROR,
         "{name}({:?}) = {:?}, should be {:?}: {} ulps",
         worst.1,
         ours(worst.1),
@@ -68,16 +72,10 @@ fn check1(
 #[test]
 fn trigonometry() {
     let mut r = Rng(1);
-    // Apple's tangents are up to 2 units off themselves.
-    let tan = if cfg!(target_vendor = "apple") {
-        4.0
-    } else {
-        2.0
-    };
     for (low, high) in [(-30.0, 1.0), (0.0, 10.0), (10.0, 30.0), (30.0, 50.0)] {
         check1("sin", math::sin, f64::sin, 1.0, || r.wide(low, high));
         check1("cos", math::cos, f64::cos, 1.0, || r.wide(low, high));
-        check1("tan", math::tan, f64::tan, tan, || r.wide(low, high));
+        check1("tan", math::tan, f64::tan, 2.0, || r.wide(low, high));
     }
     // Near multiples of π/2, where most digits cancel.
     for i in 1..20_000u32 {
@@ -87,8 +85,14 @@ fn trigonometry() {
             f64::from_bits(x.to_bits() + 1),
             f64::from_bits(x.to_bits() - 1),
         ] {
-            assert!(ulps(math::sin(x), x.sin()) <= 1.0, "sin({x:?})");
-            assert!(ulps(math::cos(x), x.cos()) <= 1.0, "cos({x:?})");
+            assert!(
+                ulps(math::sin(x), x.sin()) <= 1.0 + THEIR_ERROR,
+                "sin({x:?})"
+            );
+            assert!(
+                ulps(math::cos(x), x.cos()) <= 1.0 + THEIR_ERROR,
+                "cos({x:?})"
+            );
         }
     }
     check1("atan", math::atan, f64::atan, 1.0, || r.wide(-30.0, 60.0));
@@ -98,7 +102,7 @@ fn trigonometry() {
         let (y, x) = (r.wide(-20.0, 20.0), r.wide(-20.0, 20.0));
         let (got, want) = (math::atan2(y, x), y.atan2(x));
         assert!(
-            ulps(got, want) <= 2.0,
+            ulps(got, want) <= 2.0 + THEIR_ERROR,
             "atan2({y:?}, {x:?}) = {got:?}, should be {want:?}"
         );
     }
