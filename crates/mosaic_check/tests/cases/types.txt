@@ -198,6 +198,29 @@ func d() -> int = none
 func a(n: int) -> int?? = n
 func b(n: int?) -> int?? = n
 
+## a value after `?.` in a function that can give `none`
+struct Track { parts: List<int?>, next: List<Track> }
+func channel(parts: List<int?>) -> int? {
+  let found: int = parts[0]?.clamp(0, 15)
+  return found
+}
+func later(tracks: List<Track>) -> int? {
+  let found: int = tracks.first?.next.first?.parts.count
+  return found
+}
+func none_here(parts: List<int?>) -> int {
+  let found: int = parts[0]?.clamp(0, 15)
+  return found
+}
+>> type.optional 3:20 `parts[0]?.clamp(0, 15)`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>>   note: `(parts[0]?).clamp(0, 15)` leaves the function with `none` in that case
+>> type.optional 7:20 `tracks.first?.next.first?.parts.count`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>>   note: `((tracks.first?).next.first?).parts.count` leaves the function with `none` in that case
+>> type.optional 11:20 `parts[0]?.clamp(0, 15)`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
 ## `none` in place of `none`
 func own(files: Map<string, string?>) -> string? = files["a"] ?? none
 func same(files: Map<string, string?>, short: bool) -> string? = files["a"] ?? if short { none } else { "b" }

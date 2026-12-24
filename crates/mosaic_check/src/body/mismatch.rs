@@ -21,7 +21,16 @@ impl<'a> Body<'_, 'a> {
         if let Ty::Optional(inner) = *self.c.kind(value.ty)
             && self.fits(inner, to)
         {
-            self.report(self.optional_mismatch(span, &from, &wanted));
+            let mut diagnostic = self.optional_mismatch(span, &from, &wanted);
+            if let Some(leaving) = self.leaving_instead(span) {
+                let of = match self.frames.len() {
+                    1 => "function",
+                    _ => "lambda",
+                };
+                let note = format!("`{leaving}` leaves the {of} with `none` in that case");
+                diagnostic = diagnostic.note(note);
+            }
+            self.report(diagnostic);
             return;
         }
         if value.ty == TypeTable::VOID {

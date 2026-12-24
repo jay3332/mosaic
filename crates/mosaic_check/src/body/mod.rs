@@ -280,6 +280,8 @@ pub(crate) struct Body<'c, 'a> {
     implied: Want,
     /// Nobody needs to hear that a type isn't known, because something around it was reported.
     quiet_implied: bool,
+    /// The chain with a `?.` that was checked last, and where each value before a `?.` in it ends.
+    skipping: (Span, Vec<u32>),
     /// The member that was last found to stand where no `none` can.
     needs_value: Span,
     /// The variable whose new value is being checked.
@@ -330,6 +332,7 @@ impl<'c, 'a> Body<'c, 'a> {
             passing: None,
             implied: None,
             quiet_implied: false,
+            skipping: (Span::default(), Vec::new()),
             needs_value: Span::default(),
             growing: None,
             assigning: None,
