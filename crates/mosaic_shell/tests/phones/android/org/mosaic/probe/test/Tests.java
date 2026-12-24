@@ -28,7 +28,6 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -45,10 +44,11 @@ public final class Tests extends Instrumentation {
     };
     private static final String PROBE = "org.mosaic.probe";
     private static final String ACTIVITY = PROBE + "/dev.mosaic.MosaicActivity";
-    private static final String LOG = "/data/data/" + PROBE + "/log";
     private static final long PATIENCE = 20_000;
 
     private UiAutomation ui;
+    /** Only lines after this one belong to the test. */
+    private String mark = "";
     /** So many lines have been seen. */
     private int read;
     /** Pictures so far. */
@@ -159,9 +159,11 @@ public final class Tests extends Instrumentation {
     private void probe(String variables) throws Exception {
         shell("am force-stop " + PROBE);
         ui.setRotation(UiAutomation.ROTATION_FREEZE_0);
-        shell("setprop debug.mosaic.probe " + variables + ";PROBE_LOG=" + LOG);
-        shell("run-as " + PROBE + " rm -f " + LOG);
+        shell("setprop debug.mosaic.probe " + (variables.isEmpty() ? "none" : variables));
+        mark = "=== " + test + " " + SystemClock.uptimeMillis();
+        Log.i("Probe", mark);
         read = 0;
+        until("the mark", () -> !lines().isEmpty() || shell("logcat -d -v raw -s Probe:I").contains(mark));
         front();
         waitFor("frame 1 ");
         if (find(3_000, "Focus(true)") == null) {
@@ -176,10 +178,18 @@ public final class Tests extends Instrumentation {
         shell("am start -W -n " + ACTIVITY);
     }
 
-    /** What it has said since it was started. Its file has it, because the log of the system may lose lines. */
+    /** What it has said since it was started. */
     private List<String> lines() {
-        String text = shell("run-as " + PROBE + " cat " + LOG);
-        return text.isEmpty() ? new ArrayList<>() : Arrays.asList(text.split("\n"));
+        List<String> lines = new ArrayList<>();
+        boolean mine = false;
+        for (String line : shell("logcat -d -v raw -s Probe:I").split("\n")) {
+            if (line.equals(mark)) {
+                mine = true;
+            } else if (mine && !line.startsWith("---------")) {
+                lines.add(line);
+            }
+        }
+        return lines;
     }
 
     private String tail() {
@@ -845,13 +855,15 @@ public final class Tests extends Instrumentation {
     /** Somebody who can't see the screen moves a finger over it. */
     private void exploring() throws Exception {
         probe("");
-        Rect place = place(wanted("Check me"));
         AccessibilityServiceInfo info = ui.getServiceInfo();
         int before = info.flags;
         try {
             info.flags |= AccessibilityServiceInfo.FLAG_REQUEST_TOUCH_EXPLORATION_MODE;
             ui.setServiceInfo(info);
             SystemClock.sleep(1000);
+            // Not before, because the window may still have been opening then.
+            Rect place = place(wanted("Check me"));
+            say("it is at " + place);
             ui.executeAndWaitForEvent(
                     () -> {
                         // The system makes this of a finger. It doesn't do that with fingers of tests, so they start here.

@@ -45,6 +45,8 @@ public class MosaicActivity extends Activity
     private Files files;
     private boolean framePosted;
     private boolean fullscreen;
+    /** The keyboard is to be shown as soon as the window has the focus. */
+    private boolean wantsKeyboard;
     private float rate = 60;
     private int frames;
 
@@ -235,6 +237,15 @@ public class MosaicActivity extends Activity
         if (on) {
             // The system may have brought them back.
             updateBars();
+            // The input method hears of the focus only after this.
+            view.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (wantsKeyboard) {
+                        showKeyboard();
+                    }
+                }
+            });
         }
         focused(on);
     }
@@ -447,11 +458,16 @@ public class MosaicActivity extends Activity
     }
 
     void stopField() {
+        wantsKeyboard = false;
         view.stopField();
     }
 
+    /** The system ignores this while the window doesn't have the focus, as when a program starts with a field, so it is done later then. */
     void showKeyboard() {
-        keyboard().showSoftInput(view, 0);
+        wantsKeyboard = !view.hasWindowFocus();
+        if (!wantsKeyboard) {
+            keyboard().showSoftInput(view, 0);
+        }
     }
 
     /** The program moved the caret. With {@code restart} the text isn't what the input method knows. */
