@@ -306,3 +306,13 @@ func f() {
 const a = "// no comment ${ b /* one */ } /* none */"
 ---
 const a = "// no comment ${ b /* one */ } /* none */"
+
+=== two between a word and its member
+const x = expect /* a */ /* b */
+.a().map()
+const y = raw /* a */ /* b */ .a()
+---
+const x = expect /* a */ /* b */
+  .a()
+  .map()
+const y = raw /* a */ /* b */ .a()
