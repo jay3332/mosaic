@@ -366,4 +366,37 @@ mod tests {
         let types = mime_types(&app).unwrap();
         assert!(types.contains("List &amp; more") && types.contains("*.todo"));
     }
+
+    #[test]
+    fn an_appimage_begins_with_a_program_and_has_its_notices() {
+        let app = App::new("To-do", "com.example.todo", "1");
+        let program = Program {
+            path: "todo".into(),
+            system: crate::System::Linux,
+            arch: Arch::Arm64,
+            oldest: None,
+            data: b"program".to_vec(),
+        };
+        let folder = crate::tool::Folder::new().unwrap();
+        let make = || {
+            let options = Options::default();
+            let start = b"start".to_vec();
+            let made = image(
+                &app,
+                &program,
+                None,
+                start,
+                "aarch64",
+                &options,
+                folder.path(),
+            );
+            let made = made.unwrap();
+            (std::fs::read(&made.path).unwrap(), made)
+        };
+        let (data, made) = make();
+        assert!(data.starts_with(b"starthsqs"));
+        assert_eq!((data, made.clone()), make());
+        let notices = |p: &crate::Part| p.name == "usr/share/doc/to-do/copyright-appimage";
+        assert!(made.parts.iter().any(notices));
+    }
 }

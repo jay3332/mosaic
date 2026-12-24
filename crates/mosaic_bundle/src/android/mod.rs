@@ -7,6 +7,7 @@ mod rsa;
 mod sign;
 mod xml;
 
+pub use dex::classes_dex;
 pub(crate) use dex::java;
 pub use sign::Signing;
 
@@ -59,7 +60,7 @@ impl Contents {
         }
         let dex = match &options.android_dex {
             Some(path) => std::fs::read(path).map_err(|e| Error::file(path, e))?,
-            None => dex::compile()?,
+            None => dex::classes_dex()?,
         };
         let resources = Resources::new(app)?;
         let library = app.command.replace('-', "_");

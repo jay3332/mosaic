@@ -129,19 +129,33 @@ fn app(folder: &Folder) -> App {
     }
 }
 
-/// Everything that isn't there on a new computer, as files that only look like it.
+/// Signs with nothing that the environment names, and doesn't need Java.
 fn options(folder: &Folder) -> Options {
-    for name in ["runtime-x86_64", "runtime-aarch64"] {
-        let mut start = elf(false);
-        put(&mut start, 8, b"AI\x02");
-        folder.file(name, &start);
-    }
     Options {
         signing: Signing::Test(folder.0.join("key.pem")),
+        mac_identity: None,
+        notary_profile: None,
+        windows_certificate: None,
+        windows_timestamp: None,
         appimage_runtimes: folder.0.clone(),
         android_dex: Some(folder.file("classes.dex", b"dex\n035\0")),
         ..Options::default()
     }
+}
+
+/// A program for every system.
+fn programs(folder: &Folder) -> Vec<Program> {
+    let all = [
+        ("mac-arm", mach_o(0x0100_000c, 1)),
+        ("mac-intel", mach_o(0x0100_0007, 1)),
+        ("phone", mach_o(0x0100_000c, 2)),
+        ("simulator", mach_o(0x0100_000c, 7)),
+        ("windows.exe", pe()),
+        ("linux", elf(false)),
+        ("libandroid.so", elf(true)),
+    ];
+    let read = |(name, data): (&str, Vec<u8>)| Program::read(&folder.file(name, &data)).unwrap();
+    all.into_iter().map(read).collect()
 }
 
 /// All files below a path, with their content.
@@ -167,20 +181,13 @@ fn contains(data: &[u8], text: &[u8]) -> bool {
 #[test]
 fn every_kind_can_be_made_on_every_system() {
     let folder = Folder::new("all");
-    let programs: Vec<Program> = [
-        ("mac-arm", mach_o(0x0100_000c, 1)),
-        ("mac-intel", mach_o(0x0100_0007, 1)),
-        ("phone", mach_o(0x0100_000c, 2)),
-        ("simulator", mach_o(0x0100_000c, 7)),
-        ("windows.exe", pe()),
-        ("linux", elf(false)),
-        ("libandroid.so", elf(true)),
-    ]
-    .iter()
-    .map(|(name, data)| Program::read(&folder.file(name, data)).unwrap())
-    .collect();
+    let programs = programs(&folder);
     let (app, options) = (app(&folder), options(&folder));
     for kind in Kind::ALL {
+        // It begins with a program that has to be downloaded.
+        if kind == Kind::AppImage {
+            continue;
+        }
         let make = |to: &str| bundle(&app, &programs, kind, &options, &folder.0.join(to)).unwrap();
         let (one, two) = (make("one"), make("two"));
         assert_eq!(one.len(), 1, "{kind:?}");
@@ -201,24 +208,34 @@ fn every_kind_can_be_made_on_every_system() {
 }
 
 #[test]
-fn what_is_missing_has_a_name_and_a_way_to_get_it() {
+fn nothing_unknown_begins_an_appimage() {
+    let folder = Folder::new("unknown");
+    let (app, options, programs) = (app(&folder), options(&folder), programs(&folder));
+    let there = folder.file("runtime-aarch64", &elf(false));
+    let made = bundle(&app, &programs, Kind::AppImage, &options, &folder.0);
+    assert!(matches!(made, Err(Error::Program { path, .. }) if path == there));
+}
+
+#[test]
+#[ignore = "goes online"]
+fn an_appimage_gets_its_start() {
+    let folder = Folder::new("online");
+    let (app, options, programs) = (app(&folder), options(&folder), programs(&folder));
+    let make = || bundle(&app, &programs, Kind::AppImage, &options, &folder.0).unwrap();
+    let (one, start) = (make(), folder.0.join("runtime-aarch64"));
+    let data = std::fs::read(&one[0].path).unwrap();
+    assert!(data.starts_with(&std::fs::read(&start).unwrap()));
+    let time = || std::fs::metadata(&start).unwrap().modified().unwrap();
+    let before = time();
+    assert_eq!(make(), one);
+    assert_eq!(time(), before);
+}
+
+#[test]
+fn a_missing_program_is_an_error() {
     let folder = Folder::new("missing");
-    let app = app(&folder);
-    let program = Program::read(&folder.file("linux", &elf(false))).unwrap();
-    let options = Options {
-        appimage_runtimes: folder.0.join("nothing"),
-        ..options(&folder)
-    };
-    let programs = [program];
-    let make = |kind| bundle(&app, &programs, kind, &options, &folder.0);
-    let Err(Error::Missing { tool, install }) = make(Kind::AppImage) else {
-        panic!("the start of an AppImage can't be there");
-    };
-    assert!(tool.contains("runtime-aarch64") && install.contains("curl"));
-    assert!(matches!(
-        make(Kind::Dmg),
-        Err(Error::NoProgram(System::MacOs))
-    ));
+    let made = bundle(&app(&folder), &[], Kind::Dmg, &options(&folder), &folder.0);
+    assert!(matches!(made, Err(Error::NoProgram(System::MacOs))));
 }
 
 #[test]
@@ -288,14 +305,25 @@ fn the_system_accepts_its_own_packages() {
         ));
     };
     if cfg!(target_os = "macos") {
-        let path = make(Kind::MacApp);
-        check(
-            Command::new("codesign")
-                .args(["--verify", "--deep", "--strict"])
-                .arg(&path),
-        );
-        lists(&path.join("Contents/MacOS").join(&app.command));
-        check(Command::new("hdiutil").arg("verify").arg(make(Kind::Dmg)));
+        let hardened = Options {
+            mac_identity: Some("-".into()),
+            ..options.clone()
+        };
+        let verify = ["--verify", "--deep", "--strict"];
+        for options in [&options, &hardened] {
+            let make = |kind| bundle(&app, &programs, kind, options, &folder.0).unwrap();
+            let path = &make(Kind::MacApp)[0].path;
+            check(Command::new("codesign").args(verify).arg(path));
+            lists(&path.join("Contents/MacOS").join(&app.command));
+            check(
+                Command::new("hdiutil")
+                    .arg("verify")
+                    .arg(&make(Kind::Dmg)[0].path),
+            );
+        }
+        let path = make(Kind::Dmg);
+        let image = Command::new("codesign").arg("-v").arg(path).output();
+        assert!(!image.unwrap().status.success());
     } else if cfg!(windows) {
         lists(&make(Kind::Exe));
         // Unpacks the files without installing them, so it needs no rights.
@@ -322,5 +350,300 @@ fn the_system_accepts_its_own_packages() {
         if check(Command::new("dpkg-deb").arg("--extract").arg(path).arg(&to)) {
             lists(&to.join("usr/bin").join(&app.command));
         }
+    }
+}
+
+/// Other programs that stand for those of the systems, and write down how they are called.
+#[cfg(unix)]
+mod stand_ins {
+    use super::*;
+
+    /// Makes a package in a process of its own, because the environment decides here. The tests below start it.
+    #[test]
+    #[ignore = "is started by other tests"]
+    fn make_one() {
+        let Ok(kind) = std::env::var("TEST_KIND") else {
+            return;
+        };
+        let folder = Folder::new("inner");
+        let kind = Kind::ALL.into_iter().find(|k| format!("{k:?}") == kind);
+        let options = Options {
+            android_dex: options(&folder).android_dex,
+            ..Options::default()
+        };
+        let out = std::env::var_os("TEST_OUT").unwrap();
+        match bundle(
+            &app(&folder),
+            &programs(&folder),
+            kind.unwrap(),
+            &options,
+            out.as_ref(),
+        ) {
+            Ok(_) => println!("it is made"),
+            Err(error) => println!("{error}"),
+        }
+    }
+
+    struct Tools(Folder);
+
+    impl Tools {
+        fn new(name: &str, tools: &[(&str, &str)]) -> Tools {
+            use std::os::unix::fs::PermissionsExt;
+            let folder = Folder::new(name);
+            std::fs::create_dir(folder.0.join("bin")).unwrap();
+            for (tool, script) in tools {
+                let script = format!(
+                    "#!/bin/sh\nPATH=/usr/bin:/bin\n\
+                     printf '%s' '{tool}' >> \"$TEST_LOG\"; printf ' [%s]' \"$@\" >> \"$TEST_LOG\"; echo >> \"$TEST_LOG\"\n\
+                     for last; do :; done\n{script}\n"
+                );
+                let path = folder.file(&format!("bin/{tool}"), script.as_bytes());
+                std::fs::set_permissions(path, PermissionsExt::from_mode(0o755)).unwrap();
+            }
+            Tools(folder)
+        }
+
+        /// What the process says, and how the tools were called, without the names of temporary folders.
+        fn make(&self, kind: Kind, environment: &[(&str, &str)]) -> (String, Vec<String>) {
+            let folder = &self.0.0;
+            let log = folder.join("log");
+            let _ = std::fs::remove_file(&log);
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--exact", "stand_ins::make_one", "--nocapture"])
+                .env_clear()
+                .env("PATH", folder.join("bin"))
+                .env("HOME", folder)
+                .env("TMPDIR", folder)
+                .env("TEST_LOG", &log)
+                .env("TEST_OUT", folder.join("out"))
+                .env("TEST_KIND", format!("{kind:?}"))
+                .envs(environment.iter().copied())
+                .output()
+                .unwrap();
+            let said = String::from_utf8([output.stdout, output.stderr].concat()).unwrap();
+            let calls = std::fs::read_to_string(&log).unwrap_or_default();
+            let shorter = |call: &str| {
+                let words =
+                    call.split(" [")
+                        .map(|word| match word.rsplit_once("/mosaic-bundle-") {
+                            Some((_, rest)) => rest.split_once('/').unwrap().1,
+                            None => word,
+                        });
+                words.collect::<Vec<_>>().join(" [")
+            };
+            (said, calls.lines().map(shorter).collect())
+        }
+
+        fn out(&self, name: &str) -> Vec<u8> {
+            std::fs::read(self.0.0.join("out").join(name)).unwrap()
+        }
+    }
+
+    const APPLE: [(&str, &str); 3] = [
+        (
+            "codesign",
+            r#"if [ -d "$last" ]; then echo sealed > "$last/Contents/_CodeSignature/CodeResources"; else echo sealed >> "$last"; fi"#,
+        ),
+        (
+            "ditto",
+            r#"[ -d "$5" ] || [ -d "$4" ] && echo zip > "$last""#,
+        ),
+        (
+            "xcrun",
+            r#"case "$1 $2" in
+            "notarytool submit") echo "{\"id\":\"the-id\",\"message\":\"Processing complete\",\"status\":\"$TEST_STATUS\"}";;
+            "notarytool log") echo "{\"issues\": [{\"message\": \"It has no time.\"}]}";;
+            "stapler staple") if [ -d "$last" ]; then echo ticket > "$last/Contents/CodeResources"; else echo ticket >> "$last"; fi;;
+            esac"#,
+        ),
+    ];
+    const IDENTITY: (&str, &str) = (
+        "MOSAIC_MACOS_IDENTITY",
+        "Developer ID Application: Example (0)",
+    );
+    const PROFILE: (&str, &str) = ("MOSAIC_MACOS_NOTARY_PROFILE", "example");
+    const SIGN: &str =
+        "codesign [--force] [--sign] [Developer ID Application: Example (0)] [--timestamp]";
+    const SUBMIT: &str = "xcrun [notarytool] [submit] [--wait] [--output-format] [json] [--keychain-profile] [example]";
+
+    #[test]
+    fn apps_for_macos_are_signed_and_notarized() {
+        let tools = Tools::new("apple", &APPLE);
+        let name = "Hellö & -Co-.app";
+        let app = format!("{SIGN} [--options] [runtime] [--entitlements] [rights.plist] [{name}]");
+        let accepted = ("TEST_STATUS", "Accepted");
+
+        let (said, calls) = tools.make(Kind::MacApp, &[IDENTITY]);
+        assert!(
+            said.contains("it is made") && said.contains("timestamp.apple.com"),
+            "{said}"
+        );
+        assert_eq!(calls, std::slice::from_ref(&app));
+
+        let (said, calls) = tools.make(Kind::MacApp, &[IDENTITY, PROFILE, accepted]);
+        assert!(
+            said.contains("it is made") && said.contains("to Apple"),
+            "{said}"
+        );
+        let ditto = format!("ditto [-c] [-k] [--keepParent] [{name}] [app.zip]");
+        let staple = |name: &str| format!("xcrun [stapler] [staple] [{name}]");
+        assert_eq!(
+            calls,
+            [
+                app.clone(),
+                ditto,
+                format!("{SUBMIT} [app.zip]"),
+                staple(name)
+            ]
+        );
+        assert_eq!(
+            tools.out(&format!("{name}/Contents/CodeResources")),
+            b"ticket\n"
+        );
+        let seal = tools.out(&format!("{name}/Contents/_CodeSignature/CodeResources"));
+        assert_eq!(seal, b"sealed\n");
+
+        // The image is sent as a whole.
+        let (said, calls) = tools.make(Kind::Dmg, &[IDENTITY, PROFILE, accepted]);
+        assert!(said.contains("it is made"), "{said}");
+        let name = "Hellö & -Co--1.2.3.dmg";
+        let image = format!("{SIGN} [{name}]");
+        assert_eq!(
+            calls,
+            [app, image, format!("{SUBMIT} [{name}]"), staple(name)]
+        );
+        assert!(tools.out(name).ends_with(b"sealed\nticket\n"));
+    }
+
+    #[test]
+    fn what_apple_refuses_is_not_a_package() {
+        let tools = Tools::new("refused", &APPLE);
+        let invalid = [IDENTITY, PROFILE, ("TEST_STATUS", "Invalid")];
+        let (said, calls) = tools.make(Kind::Dmg, &invalid);
+        assert!(said.contains("is `Invalid`\nIt has no time."), "{said}");
+        let log = "xcrun [notarytool] [log] [the-id] [--keychain-profile] [example]";
+        assert_eq!(calls.last().unwrap(), log);
+        let made = std::fs::read_dir(tools.0.0.join("out")).unwrap();
+        assert_eq!(made.count(), 0);
+
+        let (said, calls) = tools.make(Kind::MacApp, &[PROFILE]);
+        assert!(
+            said.contains("MOSAIC_MACOS_IDENTITY") && calls.is_empty(),
+            "{said}"
+        );
+        let nothing = Tools::new("no-apple", &[]);
+        let (said, _) = nothing.make(Kind::MacApp, &[IDENTITY]);
+        assert!(said.contains("`codesign` is missing"), "{said}");
+    }
+
+    #[test]
+    fn programs_for_windows_are_signed() {
+        let tools = Tools::new("microsoft", &[("signtool", r#"echo sealed >> "$last""#)]);
+        let name = ("MOSAIC_WINDOWS_CERTIFICATE", "Example");
+        let start = "signtool [sign] [/fd] [SHA256] [/d] [Hellö & <Co>]";
+        let time = |server| format!("[/tr] [{server}] [/td] [SHA256]");
+        let usual = time("http://timestamp.digicert.com");
+        let (said, calls) = tools.make(Kind::Msi, &[name]);
+        assert!(
+            said.contains("it is made") && said.contains("timestamp.digicert.com"),
+            "{said}"
+        );
+        let call = |file| format!("{start} [/n] [Example] {usual} [{file}]");
+        assert_eq!(
+            calls,
+            [call("hello-co.exe"), call("hello-co-1.2.3-x64.msi")]
+        );
+        assert!(tools.out("hello-co-1.2.3-x64.msi").ends_with(b"sealed\n"));
+
+        let hash = "00 11 22 33 44 55 66 77 88 99 aa bb cc dd ee ff 00 11 22 33";
+        let server = ("MOSAIC_WINDOWS_TIMESTAMP", "http://time.example");
+        let (_, calls) = tools.make(Kind::Exe, &[("MOSAIC_WINDOWS_CERTIFICATE", hash), server]);
+        let (hash, time) = (hash.replace(' ', ""), time(server.1));
+        assert_eq!(
+            calls,
+            [format!("{start} [/sha1] [{hash}] {time} [hello-co.exe]")]
+        );
+        assert!(tools.out("hello-co.exe").ends_with(b"sealed\n"));
+    }
+
+    #[test]
+    fn only_the_known_start_of_an_appimage_is_kept() {
+        let tools = Tools::new("curl", &[("curl", r#"echo nonsense > "$7""#)]);
+        let cache = if cfg!(target_os = "macos") {
+            "Library/Caches"
+        } else {
+            ".cache"
+        };
+        let cache = tools.0.0.join(cache).join("mosaic");
+        let (said, calls) = tools.make(Kind::AppImage, &[]);
+        let from =
+            "https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-aarch64";
+        assert!(
+            said.contains(&format!("Gets the start of an AppImage from {from}")),
+            "{said}"
+        );
+        assert!(said.contains("isn't the file that Mosaic knows"), "{said}");
+        assert!(
+            calls.len() == 1 && calls[0].ends_with(&format!("[{from}]")),
+            "{calls:?}"
+        );
+        assert_eq!(std::fs::read_dir(&cache).unwrap().count(), 0);
+
+        let nothing = Tools::new("no-curl", &[]);
+        let (said, _) = nothing.make(Kind::AppImage, &[]);
+        assert!(
+            said.contains("`curl` is missing") && said.contains(from),
+            "{said}"
+        );
+    }
+
+    #[test]
+    fn android_needs_no_tools_when_the_java_part_is_there() {
+        let tools = Tools::new("android", &[]);
+        for kind in [Kind::Apk, Kind::Aab] {
+            let (said, _) = tools.make(kind, &[]);
+            assert!(said.contains("it is made"), "{said}");
+        }
+    }
+}
+
+/// With a certificate that is made for this and removed again, and only where nobody else uses the computer.
+#[cfg(windows)]
+#[test]
+fn windows_reads_the_signatures() {
+    if std::env::var_os("CI").is_none() {
+        return;
+    }
+    let shell = |script: &str| {
+        let mut shell = Command::new("powershell");
+        let output = shell.args(["-NoProfile", "-Command", script]).output();
+        let output = output.unwrap();
+        let text = String::from_utf8_lossy(&[output.stdout, output.stderr].concat()).into_owned();
+        assert!(output.status.success(), "{text}");
+        text.trim().to_owned()
+    };
+    let store = "Cert:\\CurrentUser\\My";
+    let hash = shell(&format!(
+        "(New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Mosaic Test' -CertStoreLocation {store} \
+         -NotAfter (Get-Date).AddDays(1)).Thumbprint"
+    ));
+    let folder = Folder::new("signed");
+    let options = Options {
+        windows_certificate: Some(hash.clone()),
+        ..options(&folder)
+    };
+    let programs = [Program::read(&std::env::current_exe().unwrap()).unwrap()];
+    let made = [Kind::Exe, Kind::Msi]
+        .map(|kind| bundle(&app(&folder), &programs, kind, &options, &folder.0));
+    shell(&format!("Remove-Item {store}\\{hash} -DeleteKey"));
+    for made in made {
+        let path = made.unwrap()[0].path.clone();
+        let answer = shell(&format!(
+            "$s = Get-AuthenticodeSignature '{}'; \"$($s.Status) $($s.SignerCertificate.Thumbprint)\"",
+            path.display()
+        ));
+        println!("{}: {answer}", path.display());
+        // Nobody trusts this certificate, but it is the right one, and the content fits.
+        assert_eq!(answer, format!("UnknownError {hash}"));
     }
 }

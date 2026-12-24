@@ -86,8 +86,9 @@ pub(crate) fn java() -> String {
     format!("This installs it: {command}")
 }
 
-/// `classes.dex` from the sources.
-pub(super) fn compile() -> Result<Vec<u8>, Error> {
+/// The Java part of the shell for Android, compiled with the newest tools that are here. A release of Mosaic has it as a file, for
+/// [`Options::android_dex`](crate::Options::android_dex).
+pub fn classes_dex() -> Result<Vec<u8>, Error> {
     let platform = newest("platforms", "android.jar", "platforms;android-36")?;
     let d8 = build_tool("d8")?;
     let folder = Folder::new()?;
