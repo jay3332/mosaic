@@ -2,21 +2,22 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 24 December 2026, 20:17 UTC
+Updated: 24 December 2026, 20:23 UTC
 
 ## Tasks for other machines
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
-Three machines take tasks now:
+Four machines take tasks, and Jay is adding a fifth:
 
 | Machine | Has | Then |
 | --- | --- | --- |
-| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `metal`, `shaders`, `safari`, `mac-text`, `editors` | Now as well: `signing`, `real-windows`, SwiftUI and AppKit for `rivals`, and `hunt` on arm64 with numbers from 5,000,000 on. Then `desktops` or `bind`, if nobody has them. `measure` when nobody uses the computer |
+| The Mac ([`machine.md`](local/machine.md)), with all ten cores | `metal`, `shaders`, `safari`, `mac-text`, `editors` | Now as well: `signing`, `real-windows`, SwiftUI and AppKit for `rivals`, and `hunt` on arm64 with numbers from 5,000,000 on. Then `guide`, if nobody has it. `measure` when nobody uses the computer |
 | The third ([`machine-3.md`](local/machine-3.md)), a container | `packages`, `hunt`, `apps` (done) | `messages`, `first-steps`, `guide` |
 | The fourth ([`machine-4.md`](local/machine-4.md)), a container | `scene3d`, `rivals` | `languages`, `agents` |
+| The fifth, which Jay is adding | `real-gpu` first, if it has a graphics card with Linux or Windows | `desktops`, `bind`, `playground`, then `guide`. With Windows also `real-windows` there |
 
-Whoever comes next takes `languages`, `agents`, `desktops` or `bind`. If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
+If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
 ### Can start now
 
@@ -41,6 +42,7 @@ Whoever comes next takes `languages`, `agents`, `desktops` or `bind`. If one of 
 | [`agents`](#agents) | Nothing | New crate `crates/mosaic_mcp` |
 | [`desktops`](#desktops) | Linux with GNOME's and KDE's compositors, which run without a display | `crates/mosaic_shell/src/unix` and the tests for it |
 | [`bind`](#bind) | Nothing | New crate `crates/mosaic_bind` |
+| [`playground`](#playground) | Nothing | New crate `crates/mosaic_play` and new folder `playground/` |
 | [`editors`](#editors) | The editors | `editors/`, without `vscode/src` and what starts the language server |
 
 ### Later
@@ -190,6 +192,16 @@ Read `docs/design/language.md` first, and take the smallest addition to the lang
 ### bind
 
 `mosaic bind sqlite3.h` writes the `extern` declarations for a C library, and `mosaic bind marked` those for a package from npm out of its `.d.ts`: [`language.md`](../design/language.md#16-interop), section 16, says what they look like, chapter 18 of the specification precisely. Out of C's headers with their macros, callbacks, structs, pointers for results and pairs such as `open` and `close` should come what somebody would write by hand who knows Mosaic, not a copy of C: handles with `close:`, `out` parameters as results, `string` where it is text. What isn't certain gets a comment that says what to look at. Try it with SQLite, zlib, libcurl, SDL and Lua, and with ten packages from npm that people really use. `mosaic check` accepts everything it writes.
+
+### playground
+
+A page where anybody tries Mosaic without installing it: a program on the left, what it does on the right, problems with their fixes under it, everything computed in the browser.
+
+- `crates/mosaic_play` puts parser, checker, formatter and the generator for the web into WebAssembly, with a small interface: texts in, problems, formatted text, HTML, CSS and JavaScript out. No `wasm-bindgen`, unless you show what it saves. The standard library is in it already, as text. Nothing in there may need files, threads or a clock. Look first whether all of these crates compile for `wasm32-unknown-unknown`, and say what stands in the way.
+- `playground/` is the page: plain HTML, CSS and JavaScript. The program runs in an `iframe` with `sandbox` and no access to the page. Checking happens in a worker, so that typing never waits. Colors come from the grammar in `editors/`. A program can be kept in the address, compressed, and is never sent anywhere.
+- The generator for the web isn't finished. Until it is, the right side shows problems, the outline and the formatted text, and the interface already has a place for the rest.
+- Budgets: the WebAssembly at most 1.5 MB with brotli, a check of 200 lines under 50 ms after the first. Measure both, and say where the bytes are.
+- It has to look good: light and dark, on a phone too, and with the keyboard alone. Test it with Playwright.
 
 ### guide
 
