@@ -17,6 +17,7 @@
 //! write into the folder of a repository wait for each other, so nothing is fetched twice.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 use std::{env, fs, io};
 
@@ -38,6 +39,48 @@ pub struct Files {
     pub commit: String,
     /// `sha256:` and the hash of a list with the hash and path of each file.
     pub hash: String,
+    /// How many bytes they need on the disk, or a few more.
+    pub size: u64,
+}
+
+/// What all versions of a program may take together. Otherwise a few small repositories could ask for each other's versions
+/// without an end, and fill the disk.
+pub(crate) struct Room {
+    versions: AtomicU64,
+    bytes: AtomicU64,
+}
+
+impl Room {
+    pub fn new(versions: u64, bytes: u64) -> Self {
+        Self {
+            versions: versions.into(),
+            bytes: bytes.into(),
+        }
+    }
+
+    /// Takes the room for a version.
+    fn take(&self, size: u64) -> Get<()> {
+        let take = |from: &AtomicU64, count| {
+            from.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |left| {
+                left.checked_sub(count)
+            })
+        };
+        let why = if take(&self.versions, 1).is_err() {
+            "the program has too many packages"
+        } else if take(&self.bytes, size).is_err() {
+            "the packages of the program are too large together"
+        } else {
+            return Ok(());
+        };
+        Err(Problem::Refused(why.to_owned()))
+    }
+}
+
+/// Far more than programs have.
+impl Default for Room {
+    fn default() -> Self {
+        Self::new(5_000, 4 << 30)
+    }
 }
 
 /// A folder with versions.
@@ -65,6 +108,8 @@ struct Note {
     hash: String,
     /// The name of the folder with the files.
     folder: String,
+    /// See [`Files::size`].
+    size: u64,
     /// What [`stamp`] gave for the folder when the hash was made.
     stamp: u64,
 }
@@ -81,6 +126,7 @@ impl Note {
             commit: next("commit")?,
             hash: next("hash")?,
             folder: next("folder")?,
+            size: next("size")?.parse().ok()?,
             stamp: u64::from_str_radix(&next("stamp")?, 16).ok()?,
         };
         // It is the name of a folder, not a way out.
@@ -92,9 +138,12 @@ impl Note {
             commit,
             hash,
             folder,
+            size,
             stamp,
         } = self;
-        let text = format!("commit {commit}\nhash {hash}\nfolder {folder}\nstamp {stamp:016x}\n");
+        let text = format!(
+            "commit {commit}\nhash {hash}\nfolder {folder}\nsize {size}\nstamp {stamp:016x}\n"
+        );
         replace(place, text.as_bytes())
     }
 }
@@ -102,9 +151,24 @@ impl Note {
 impl Store {
     /// The files of versions of one repository. What isn't in the folder is fetched.
     pub fn get(&self, url: &str, needed: &[Needed]) -> Vec<Get<Files>> {
-        let mut results = self.known(url, needed);
+        self.get_within(url, needed, &Room::default())
+    }
+
+    /// The same for a program with other packages.
+    pub(crate) fn get_within(&self, url: &str, needed: &[Needed], room: &Room) -> Vec<Get<Files>> {
+        self.fetch_missing(url, needed, room, self.known(url, needed, room))
+    }
+
+    /// Fetches what isn't [known](Self::known).
+    pub(crate) fn fetch_missing(
+        &self,
+        url: &str,
+        needed: &[Needed],
+        room: &Room,
+        mut results: Vec<Option<Get<Files>>>,
+    ) -> Vec<Get<Files>> {
         if results.iter().any(Option::is_none)
-            && let Err(problem) = self.fetch(url, &self.place(url), needed, &mut results)
+            && let Err(problem) = self.fetch(url, needed, room, &mut results)
         {
             for result in results.iter_mut().filter(|result| result.is_none()) {
                 *result = Some(Err(problem.clone()));
@@ -117,11 +181,16 @@ impl Store {
     }
 
     /// The same without fetching: nothing for those that would have to be fetched.
-    pub fn known(&self, url: &str, needed: &[Needed]) -> Vec<Option<Get<Files>>> {
+    pub(crate) fn known(
+        &self,
+        url: &str,
+        needed: &[Needed],
+        room: &Room,
+    ) -> Vec<Option<Get<Files>>> {
         let place = self.place(url);
         let needed = needed.iter();
         needed
-            .map(|(version, locked)| self.look(&place, *version, *locked).transpose())
+            .map(|(version, locked)| self.look(&place, *version, *locked, room).transpose())
             .collect()
     }
 
@@ -150,6 +219,7 @@ impl Store {
         place: &Path,
         version: Version,
         locked: Option<&LockedVersion>,
+        room: &Room,
     ) -> Get<Option<Files>> {
         let commit = match locked {
             Some(locked) => Some(locked.commit.clone()),
@@ -165,7 +235,10 @@ impl Store {
             (Known::Here(files), Some(locked)) if files.hash != locked.hash => {
                 Err(Problem::Changed(files.hash))
             }
-            (Known::Here(files), _) => Ok(Some(files)),
+            (Known::Here(files), _) => {
+                room.take(files.size)?;
+                Ok(Some(files))
+            }
             (Known::Missing(Some(found)), Some(_)) if self.offline => Err(Problem::Changed(found)),
             (Known::Missing(_), _) if self.offline => Err(Problem::Offline),
             (Known::Missing(_), _) => Ok(None),
@@ -176,16 +249,17 @@ impl Store {
     fn fetch(
         &self,
         url: &str,
-        place: &Path,
         needed: &[Needed],
+        room: &Room,
         results: &mut [Option<Get<Files>>],
     ) -> Get<()> {
+        let place = &self.place(url);
         fs::create_dir_all(place).map_err(|error| Problem::cache(place, &error))?;
         let _alone = hold(&place.join("lock"))?;
         // Somebody else may have fetched them while this waited.
         for (result, (version, locked)) in results.iter_mut().zip(needed) {
             if result.is_none() {
-                *result = self.look(place, *version, *locked).transpose();
+                *result = self.look(place, *version, *locked, room).transpose();
             }
         }
         let mut open: Vec<usize> = (0..needed.len())
@@ -250,7 +324,7 @@ impl Store {
         for (at, commit) in commits {
             let (version, locked) = needed[at];
             let new = work.folder.join(at.to_string());
-            let files = keep(&clone, place, version, commit, &new);
+            let files = keep(&clone, place, version, commit, &new, room);
             if locked.is_none()
                 && let Ok(files) = &files
             {
@@ -292,12 +366,23 @@ fn find(place: &Path, version: Version, commit: &str) -> Get<Known> {
         folder,
         commit: note.commit,
         hash: note.hash,
+        size: note.size,
     }))
 }
 
 /// Writes the files of a commit to `new`, moves them to their place, and makes a note.
-fn keep(clone: &Clone, place: &Path, version: Version, commit: String, new: &Path) -> Get<Files> {
-    let hash = clone.write(clone.list(&commit)?, new)?;
+fn keep(
+    clone: &Clone,
+    place: &Path,
+    version: Version,
+    commit: String,
+    new: &Path,
+    room: &Room,
+) -> Get<Files> {
+    let tree = clone.list(&commit)?;
+    let size = tree.size();
+    room.take(size)?;
+    let hash = clone.write(tree.files, new)?;
     let stamp = stamp(new).map_err(|error| Problem::cache(new, &error))?;
     // There can be folders from before, without a note or with files that somebody has changed.
     let base = checkout_name(version, &commit);
@@ -313,6 +398,7 @@ fn keep(clone: &Clone, place: &Path, version: Version, commit: String, new: &Pat
         commit,
         hash,
         folder: name,
+        size,
         stamp,
     };
     let note_place = place.join(note_name(version, &note.commit));
@@ -322,6 +408,7 @@ fn keep(clone: &Clone, place: &Path, version: Version, commit: String, new: &Pat
         folder,
         commit: note.commit,
         hash: note.hash,
+        size,
     })
 }
 

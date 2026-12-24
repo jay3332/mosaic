@@ -37,6 +37,11 @@ pub(crate) struct Tree {
 }
 
 impl Tree {
+    /// What the files need on a disk, or a little more: each file and folder takes some room of its own.
+    pub fn size(&self) -> u64 {
+        self.bytes + self.entries as u64 * 4096
+    }
+
     /// Adds a line of `git ls-tree -r -t -l -z`, or says why the version can't be used.
     pub fn add(&mut self, line: &[u8]) -> Result<(), String> {
         // Listing takes time even for what nobody gets, and a small repository can have it a billion times.

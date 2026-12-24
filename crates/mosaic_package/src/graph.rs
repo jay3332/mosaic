@@ -12,7 +12,7 @@ use super::lock::{Lock, LockedVersion};
 use super::manifest::{Dependency, Manifest, Source, read_manifest};
 use super::process::at_once;
 use super::resolve::{Choice, Wanted, choose};
-use super::store::{Files, Needed, Store, same_repository};
+use super::store::{Files, Needed, Room, Store, same_repository};
 use super::toml::{CODE, quote};
 use super::tree::{brief, show};
 use super::version::Version;
@@ -94,6 +94,7 @@ impl Resolver {
     ) -> Finding<'a> {
         let mut finding = Finding {
             store: &self.store,
+            room: Room::default(),
             sources,
             here: Here::now(),
             out: Packages::default(),
@@ -174,6 +175,7 @@ struct Asked {
 /// The search for the packages of a program.
 pub(crate) struct Finding<'a> {
     store: &'a Store,
+    room: Room,
     sources: &'a mut dyn Sources,
     here: Here,
     out: Packages,
@@ -456,16 +458,22 @@ impl Finding<'_> {
 
         let mut results: Vec<Option<Result<Files, Problem>>> = vec![None; wanted.len()];
         // Most of the time all of them are there, and then no thread is needed.
-        groups.retain(|group| {
-            let known = self.store.known(group.url, &group.needed);
-            let is_complete = known.iter().all(Option::is_some);
+        let mut missing = Vec::new();
+        for group in &groups {
+            let known = self.store.known(group.url, &group.needed, &self.room);
+            if known.iter().any(Option::is_none) {
+                missing.push((group, known));
+                continue;
+            }
             for (at, known) in group.positions.iter().zip(known) {
                 results[*at] = known;
             }
-            !is_complete
+        }
+        let (store, room) = (self.store, &self.room);
+        let fetched = at_once(&missing, |(group, known)| {
+            store.fetch_missing(group.url, &group.needed, room, known.clone())
         });
-        let fetched = at_once(&groups, |group| self.store.get(group.url, &group.needed));
-        for (group, fetched) in groups.iter().zip(fetched) {
+        for ((group, _), fetched) in missing.iter().zip(fetched) {
             for (at, files) in group.positions.iter().zip(fetched) {
                 results[*at] = Some(files);
             }

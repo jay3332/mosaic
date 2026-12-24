@@ -167,7 +167,7 @@ impl<'a> Clone<'a> {
     }
 
     /// Lists the files of a commit. `-t` names the folders, too, so that they can be counted.
-    pub fn list(&self, commit: &str) -> Get<Vec<Entry>> {
+    pub fn list(&self, commit: &str) -> Get<Tree> {
         let mut child = self
             .git()
             .args(["ls-tree", "-r", "-t", "-l", "-z", "--full-tree", commit])
@@ -201,7 +201,7 @@ impl<'a> Clone<'a> {
         if !ended {
             return Err(Problem::Git("the files of a commit can't be listed".into()));
         }
-        Ok(tree.files)
+        Ok(tree)
     }
 
     /// Writes files into a new folder, and gives the hash of all of them.

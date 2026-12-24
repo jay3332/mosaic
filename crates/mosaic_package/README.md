@@ -46,6 +46,7 @@ The project that is built can be a stranger's, too: its `.git/config` could name
 | Files in a version | 20,000 |
 | Files and folders in a commit, with those that are left out | 80,000 |
 | All files together | 256 MiB |
+| All versions of a program together, also those that are there already | 5,000 versions and 4 GiB |
 | Length of a path | 160 bytes |
 | What is downloaded | 512 MiB |
 | Memory of `git` and what it starts, on Linux and macOS | 512 MiB for a list of tags, 2 GiB for fetching |

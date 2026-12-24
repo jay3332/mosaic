@@ -7,8 +7,8 @@ use std::time::{Duration, Instant, SystemTime};
 use std::{env, fs, thread};
 
 use crate::lock::LockedVersion;
-use crate::store::hash_files;
-use crate::{Files, Problem, Store, Version, canonical};
+use crate::store::{Room, hash_files};
+use crate::{Files, Needed, Problem, Store, Version, canonical};
 
 /// A folder that is removed at the end.
 pub(super) struct Folder(PathBuf);
@@ -387,6 +387,37 @@ fn a_repository_that_never_ends() {
         let expected = format!("it has more than {expected}");
         assert_eq!(folder.get("bomb", "1"), Err(Problem::Refused(expected)));
         assert!(start.elapsed() < Duration::from_secs(20));
+    }
+}
+
+/// All limits hold for each version, and a repository can have any number of them.
+#[test]
+fn many_versions_of_the_same() {
+    let folder = Folder::new("same");
+    folder.write("zeros/a", &"0".repeat(1 << 20));
+    let versions: Vec<String> = (0..6).map(|n| format!("1.{n}.0")).collect();
+    let names: Vec<&str> = versions.iter().map(|name| &**name).collect();
+    folder.commit("zeros", &names);
+    let needed: Vec<Needed> = (0..6).map(|n| (Version::new(1, n, 0), None)).collect();
+    let url = folder.url("zeros");
+    let refused = |why: &str| Err(Problem::Refused(why.to_owned()));
+    // The second time they are in the cache. They count all the same, or it would grow with every check.
+    for _ in 0..2 {
+        let found = folder
+            .store()
+            .get_within(&url, &needed, &Room::new(100, 3 << 20));
+        assert_eq!(found.iter().filter(|files| files.is_ok()).count(), 2);
+        let expected = "the packages of the program are too large together";
+        assert_eq!(found[2], refused(expected));
+    }
+    let _ = fs::remove_dir_all(folder.at("cache"));
+    for _ in 0..2 {
+        let found = folder
+            .store()
+            .get_within(&url, &needed, &Room::new(3, 1 << 40));
+        assert_eq!(found.iter().filter(|files| files.is_ok()).count(), 3);
+        let expected = "the program has too many packages";
+        assert_eq!(found[3], refused(expected));
     }
 }
 
