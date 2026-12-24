@@ -1,0 +1,209 @@
+# 10 Shared state
+
+So far each state belonged to a component. When it goes away, the state is lost. Some things belong to the whole program: the books, who is signed in, what is in the cart. They live in a **service**.
+
+## A service of your own
+
+```mosaic
+struct Book {
+  id: int
+  title: string
+  is_read: bool = false
+}
+
+service library {
+  state books: List<Book> = [Book(id: 1, title: "Emma"), Book(id: 2, title: "Dune")]
+  computed left = books.count_where(book => !book.is_read)
+
+  func add(title: string) { books.push(Book(id: books.count + 1, title: title)) }
+  func toggle(id: int) {
+    for (i, book) in books.enumerated() {
+      if book.id == id { books[i].is_read = !book.is_read }
+    }
+  }
+}
+
+component Header {
+  consume library
+  Row(gap: space.sm) {
+    Heading("Books", fill: true)
+    Badge("${library.left} to read", tone: if library.left == 0 { .success } else { .accent })
+  }
+}
+
+component BookList {
+  consume library
+  Column(gap: space.sm) {
+    for book in library.books key book.id {
+      Checkbox(label: book.title, value: book.is_read, on change(_) => library.toggle(book.id))
+    }
+    Row {
+      Button(on click => library.add("Another book")) { "Add" }
+    }
+  }
+}
+
+export component App {
+  Column(pad: space.xl, gap: space.lg, max_width: 480px) {
+    Header()
+    BookList()
+  }
+}
+```
+
+![A title with a small blue label "2 to read", below it two books to check and a button](library-service.png)
+
+`Header` and `BookList` know nothing of each other. Both write `consume library` and get the same service. When a book is read in the list, the number in the header changes.
+
+A service has `state`, `computed` and functions, like a component, but shows nothing. **Only its own functions can change its state.** Others can read it and call the functions. If a book is wrong, you know where to look: in thirty lines, and not in the whole program.
+
+`consume` has a second use. It is a list, at the beginning of each component, of everything that reaches in from outside. There is no other way in.
+
+> **When to use one?** For what really belongs to the whole program. If two components side by side need a value, give it to the one around both, and pass it on as a property. That is easier to follow.
+
+## Keep it for the next time
+
+`storage` is a service that comes with Mosaic. It keeps texts under a name, on this device, for the next start:
+
+```mosaic
+struct Book {
+  id: string
+  title: string
+  is_read: bool = false
+}
+
+service library {
+  consume storage, random
+  state books: List<Book> = json.decode<List<Book>>(storage.get("books") ?? "[]").or([])
+
+  func add(title: string) { books.push(Book(id: random.id(), title: title)) }
+  func set_read(id: string, is_read: bool) {
+    for (i, book) in books.enumerated() {
+      if book.id == id { books[i].is_read = is_read }
+    }
+  }
+  func remove(id: string) { books.remove_where(book => book.id == id) }
+
+  watch books { storage.set("books", json.encode(books)) }
+}
+
+export component App {
+  consume library
+  state draft = ""
+
+  func add() {
+    if draft.trim() == "" { return }
+    library.add(draft.trim())
+    draft = ""
+  }
+
+  Column(pad: space.xl, gap: space.lg, max_width: 480px) {
+    Row(gap: space.sm) {
+      TextField(
+        label: "New book",
+        hide_label: true,
+        placeholder: "A title",
+        value: bind draft,
+        fill: true,
+        on submit => add(),
+      )
+      Button(use Primary, on click => add()) { "Add" }
+    }
+    for book in library.books key book.id {
+      Row(gap: space.sm) {
+        Checkbox(
+          label: book.title,
+          value: book.is_read,
+          fill: true,
+          on change(v) => library.set_read(book.id, v),
+        )
+        IconButton(icon: .trash, label: "Remove ${book.title}", on click => library.remove(book.id))
+      }
+    }
+  }
+}
+```
+
+![A field and a button, and below it the books that were there the last time](library-kept.png)
+
+- `json.encode` makes a text of any value, and `json.decode<List<Book>>` a value of a text again. That can fail, for instance when the text is damaged, and `.or([])` says what to take then.
+- `watch books { … }` runs each time after `books` has changed. No matter which function changed it: it is kept.
+- `random.id()` gives a name that no other book has. Counting would give the same number twice after something was removed.
+
+`watch` is for things *outside* of the program's own values: keeping, sending, playing a sound. If you want to use it to set another state, a `computed` is almost always better.
+
+## Services that come with Mosaic
+
+| Service | For |
+|---|---|
+| `clock` | What time it is, and waiting |
+| `random` | Chance, and names for new things |
+| `http` | Talking to servers |
+| `storage`, `files` | Keeping things |
+| `clipboard`, `share`, `notifications` | What their names say |
+| `router`, `window`, `focus` | Where in the program you are |
+| `system`, `log` | On what it runs; notes for you |
+
+Everything that makes a program behave differently today than yesterday is a service: time, chance, the network, files. That is on purpose. Whoever uses one says so with `consume`, and a [test](14-tests.md) can put something else in its place.
+
+A function outside of a component says it with `needs`:
+
+```mosaic
+func greeting() -> string needs { clock } {
+  let now = clock.now()
+  let hour = Time.at(now, clock.utc_offset(now)).hour
+  return match hour {
+    case 5..11 => "Good morning"
+    case 12..17 => "Good afternoon"
+    case _ => "Good evening"
+  }
+}
+
+export component App {
+  consume clock
+  state words = greeting()
+  Box(width: .fill, height: .fill, align: .center) { Text(words, font: font.title) }
+}
+```
+
+![A greeting in the middle of the window](greeting.png)
+
+## A value for a part of the screen
+
+Sometimes all views in one place should know something, but not the whole program: that they are in a narrow list, or which language is spoken here. You could hand it through every component on the way. A **context** saves you that:
+
+```mosaic
+context compact: bool = false
+
+component BookLine {
+  property title: string
+  consume compact
+  Row(pad: if compact { space.xs } else { space.md }, gap: space.sm, border_bottom: color.line) {
+    Icon(.book_open, size: if compact { 14px } else { 20px })
+    Text(title, font: if compact { font.small } else { font.body })
+  }
+}
+
+export component App {
+  Row(pad: space.xl, gap: space.xl, align: .start) {
+    Column(width: 200px) {
+      BookLine(title: "Emma")
+      BookLine(title: "Dune")
+    }
+    provide compact = true {
+      Column(width: 200px) {
+        BookLine(title: "Emma")
+        BookLine(title: "Dune")
+      }
+    }
+  }
+}
+```
+
+![The same two titles twice, on the left with much room, on the right small and close](compact.png)
+
+`context` declares it with a value that holds when nobody says otherwise. `provide` gives another one to everything inside of its braces. `consume` reads it.
+
+---
+
+[Input](09-input.md) · [Contents](README.md) · Next: [Time and network](11-async.md)

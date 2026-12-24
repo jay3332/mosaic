@@ -21,8 +21,13 @@ export component Heading {
   property text: string
   /// 1 for the page, 2 for its parts, 3 for parts of those.
   property level: int = 2
+  property overflow: Overflow = .wrap
+  /// 0 is unlimited, except that `.ellipsis` alone means 1.
+  property max_lines: int = 0
   Text(
     text,
+    overflow: overflow,
+    max_lines: max_lines,
     role: .heading,
     level: level,
     color: color.text,
@@ -34,9 +39,14 @@ export component Heading {
 export component Link {
   property text: string
   property to: string
+  property overflow: Overflow = .wrap
+  /// 0 is unlimited, except that `.ellipsis` alone means 1.
+  property max_lines: int = 0
   event click?()
   Text(
     text,
+    overflow: overflow,
+    max_lines: max_lines,
     role: .link,
     href: to,
     color: color.text_accent,

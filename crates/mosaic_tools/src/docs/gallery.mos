@@ -12,6 +12,7 @@ component Gallery {
   state name = ""
   state guests = 2
   state day: Date? = none
+  state time: Time? = none
   state city: string? = none
   state tab = "Days"
   state stars = 4
@@ -67,6 +68,9 @@ component Gallery {
 
     // DateField
     DateField(label: "Arrival", value: day, on change(value) => day = value)
+
+    // TimeField
+    TimeField(label: "Dinner", value: time, earliest: Time(18), step: 15min, on change(value) => time = value)
 
     // Combobox
     Combobox(
