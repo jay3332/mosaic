@@ -115,6 +115,7 @@ impl Reader {
     }
 
     /// How long the file is, if that is known.
+    #[cfg(any(feature = "wav", feature = "flac", feature = "mp3", feature = "vorbis"))]
     pub fn length(&mut self) -> Option<u64> {
         self.input.length()
     }

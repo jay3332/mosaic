@@ -273,6 +273,10 @@ fn skip_tags(reader: &mut Reader) -> Result<(), Error> {
     Ok(())
 }
 
+#[cfg_attr(
+    not(any(feature = "wav", feature = "flac", feature = "mp3", feature = "vorbis")),
+    allow(unused_variables)
+)]
 fn open(start: Vec<u8>, reader: &mut Reader) -> Result<Stream, Error> {
     #[cfg(feature = "wav")]
     if wav::is(&start) {

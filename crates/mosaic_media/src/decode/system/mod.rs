@@ -16,15 +16,3 @@ pub(super) fn open(input: Box<dyn Input>) -> Result<Stream, Error> {
         Err(Error::Unknown)
     }
 }
-
-/// The frame at a time in nanoseconds.
-fn frame_at(nanoseconds: u64, rate: u32) -> u64 {
-    let frame = (u128::from(nanoseconds) * u128::from(rate) + 500_000_000) / 1_000_000_000;
-    u64::try_from(frame).unwrap_or(u64::MAX)
-}
-
-/// When a frame begins, in nanoseconds.
-fn time_of(frame: u64, rate: u32) -> u64 {
-    let time = (u128::from(frame) * 1_000_000_000).div_ceil(u128::from(rate));
-    u64::try_from(time).unwrap_or(u64::MAX)
-}

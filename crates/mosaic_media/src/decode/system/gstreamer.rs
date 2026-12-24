@@ -7,7 +7,7 @@ use std::sync::{Mutex, PoisonError};
 
 use super::super::input::Reader;
 use super::super::{Decode, Error, Format, Info, Stream};
-use super::{Input, frame_at, time_of};
+use super::Input;
 use crate::linux::dl::library;
 
 type Object = *mut c_void;
@@ -295,7 +295,7 @@ impl Pipeline {
     }
 
     /// Ends it, and gives the file back.
-    fn into_input(&mut self) -> Box<dyn Input> {
+    fn take_input(&mut self) -> Box<dyn Input> {
         // SAFETY: the pipeline and the feed live, and nobody uses the feed once nothing runs any more.
         unsafe {
             (self.core.gst_element_set_state)(self.object, NOTHING);
@@ -431,6 +431,18 @@ impl Pipeline {
     }
 }
 
+/// The frame at a time in nanoseconds.
+fn frame_at(nanoseconds: u64, rate: u32) -> u64 {
+    let frame = (u128::from(nanoseconds) * u128::from(rate) + 500_000_000) / 1_000_000_000;
+    u64::try_from(frame).unwrap_or(u64::MAX)
+}
+
+/// When a frame begins, in nanoseconds.
+fn time_of(frame: u64, rate: u32) -> u64 {
+    let time = (u128::from(frame) * 1_000_000_000).div_ceil(u128::from(rate));
+    u64::try_from(time).unwrap_or(u64::MAX)
+}
+
 impl Decode for Pipeline {
     fn next(&mut self, _: &mut Reader, out: &mut Vec<f32>) -> Result<bool, Error> {
         let channels = usize::from(self.channels);
@@ -456,7 +468,7 @@ impl Decode for Pipeline {
         self.next = None;
         if frame == 0 {
             // Some decoders keep what they heard before a jump, and before the beginning there is nothing to drop.
-            let new = Self::new(self.into_input())?;
+            let new = Self::new(self.take_input())?;
             *self = new;
             return Ok(self.next.as_ref().map_or(0, |part| part.frame));
         }
