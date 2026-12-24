@@ -1,0 +1,187 @@
+//! Where each toast of a stack stands, how it leaves, and how much room the stack takes. Only numbers: `list.mos`
+//! measures the toasts, and `card.mos` moves them.
+//!
+//! A closed stack shows the newest toast. The ones behind it are as high as that one, each a little smaller, and stand
+//! out by one gap. An open stack shows them one above the other, each with its own height.
+
+import toast.{Side}
+
+/// In a window that is no wider, toasts are as wide as it allows.
+export const narrow_window = 600px
+
+export struct Stack {
+  /// How high the toasts are by themselves, the newest first. `0px` while that isn't known.
+  heights: List<px>
+  width: px
+  /// At the top of the window. New toasts then come from above, and the others stand below them.
+  top: bool = false
+  /// Whether it is open.
+  open: bool = false
+  gap: px = 14px
+  /// How many can be seen at most.
+  visible: int = 3
+
+  /// The place of the toast with this index.
+  func place(index: int) -> Place {
+    // What can't be seen waits behind the last toast that can, and not further back. There it would catch presses
+    // that are meant for the app.
+    let at = min(index, max(visible - 1, 0))
+    let opacity = if index < visible { 100% } else { 0% }
+    if open {
+      let before = heights.take(at).sum()
+      return Place(y: toward_middle(before + gap * at), height: known(heights.get(at)), opacity: opacity)
+    }
+    return Place(
+      y: toward_middle(gap * at),
+      scale: 1.0 - 0.05 * float(at),
+      height: if index == 0 { none } else { known(heights.first) },
+      opacity: opacity,
+      contents: if index == 0 { 100% } else { 0% },
+    )
+  }
+
+  /// How the toast with this index leaves. `side` is where it was swiped to.
+  func way_out(index: int, side: Side?) -> WayOut {
+    let place = place(index)
+    let height = place.height ?? heights.get(index) ?? 0px
+    return match side {
+      case top => WayOut(.throw, y: -height)
+      case bottom => WayOut(.throw, y: height)
+      case start => WayOut(.throw, x: -width)
+      case end => WayOut(.throw, x: width)
+      case none => if open || index == 0 {
+        WayOut(.slide, y: toward_middle(-height))
+      } else {
+        WayOut(.sink, y: height * 0.4 - place.y, scale: 1.0 / place.scale)
+      }
+    }
+  }
+
+  /// Where the toast with this index stands before it comes: as far outside of the stack as it is high.
+  func outside(index: int) -> px = toward_middle(-(heights.get(index) ?? 0px))
+
+  /// How high all that can be seen is.
+  computed height: px = run(() => {
+    let count = max(min(heights.count, visible), 0)
+    let toasts = if open { heights.take(count).sum() } else { heights.first ?? 0px }
+    return if count == 0 { 0px } else { toasts + gap * (count - 1) }
+  })
+
+  func toward_middle(distance: px) -> px = if top { distance } else { -distance }
+}
+
+/// Where a toast is, measured from its edge of the window.
+export struct Place {
+  /// Downwards.
+  y: px
+  scale: float = 1.0
+  /// `none` is as high as its contents.
+  height: px?
+  opacity: Ratio = 100%
+  /// The contents are hidden while another toast is in front of them.
+  contents: Ratio = 100%
+}
+
+/// Where a toast goes, measured from its place.
+export struct WayOut {
+  manner: Manner
+  x: px = 0px
+  y: px = 0px
+  scale: float = 1.0
+}
+
+export enum Manner {
+  /// Out of the window.
+  case slide
+  /// Down behind the toast that covers it.
+  case sink
+  /// After a swipe, to where the finger went.
+  case throw
+}
+
+func known(height: px?) -> px? = if let given = height, given > 0px { given } else { none }
+
+const three = Stack([50px, 80px, 60px], width: 356px)
+
+test "the toasts of a closed stack stand out by a gap each and get smaller" {
+  expect three.place(0) == Place(y: 0px, height: none)
+  let second = three.place(1)
+  expect second.y == -14px && second.scale == 0.95 && second.contents == 0%
+  expect second.height == 50px
+  expect three.place(2).y == -28px && three.place(2).scale == 0.9
+}
+
+test "an open stack shows every toast with its own height" {
+  let stack = three.with(open: true)
+  expect stack.place(0) == Place(y: 0px, height: 50px)
+  expect stack.place(1) == Place(y: -64px, height: 80px)
+  expect stack.place(2) == Place(y: -158px, height: 60px)
+}
+
+test "at the top of the window everything goes the other way" {
+  let stack = three.with(top: true, open: true)
+  expect stack.place(1).y == 64px
+  expect stack.way_out(1, none) == WayOut(.slide, y: -80px)
+}
+
+test "a toast that is one too many waits behind the last one that can be seen" {
+  let closed = Stack([50px, 80px, 60px, 90px, 30px], width: 356px)
+  let open = closed.with(open: true)
+  for index in 3..4 {
+    expect closed.place(index) == closed.place(2).with(opacity: 0%)
+    expect open.place(index) == open.place(2).with(opacity: 0%)
+  }
+}
+
+test "a stack that shows nothing hides all toasts" {
+  for visible in -2..0 {
+    let stack = three.with(visible: visible)
+    expect stack.place(0) == Place(y: 0px, height: none, opacity: 0%)
+    expect stack.height == 0px && stack.with(open: true).height == 0px
+  }
+}
+
+test "a thousand toasts take no more room than three" {
+  let stack = Stack([50px].concat((1..<1000).map(_ => 80px)), width: 356px)
+  expect stack.height == 78px && stack.with(open: true).height == 238px
+  expect stack.place(999) == stack.place(2).with(opacity: 0%)
+}
+
+test "with a limit above the number of toasts, all of them can be seen" {
+  expect three.with(visible: 9).height == 78px
+  expect three.with(visible: 9).place(2).opacity == 100%
+}
+
+test "a toast that hasn't been measured has its natural height" {
+  let stack = Stack([0px, 40px], width: 356px)
+  expect stack.place(1).height == none
+  expect stack.with(open: true).place(0).height == none
+}
+
+test "the room of a stack" {
+  expect Stack([], width: 356px).height == 0px
+  expect three.height == 78px
+  expect three.with(open: true).height == 218px
+  expect three.with(visible: 2).height == 64px
+  expect three.with(open: true, visible: 2).height == 144px
+}
+
+test "the toast in front leaves the window, and the ones behind it sink" {
+  expect three.way_out(0, none) == WayOut(.slide, y: 50px)
+  let behind = three.way_out(1, none)
+  expect behind.manner == .sink
+  // 40% of 50 px down from the edge, wherever it was.
+  expect three.place(1).y + behind.y == 20px
+  expect (three.place(1).scale * behind.scale - 1.0).abs() < 1e-9
+}
+
+test "in an open stack every toast leaves by its own height" {
+  expect three.with(open: true).way_out(1, none) == WayOut(.slide, y: 80px)
+}
+
+test "a toast that was swiped goes on by its own size" {
+  expect three.way_out(0, .bottom) == WayOut(.throw, y: 50px)
+  expect three.way_out(0, .top) == WayOut(.throw, y: -50px)
+  expect three.way_out(0, .start) == WayOut(.throw, x: -356px)
+  expect three.with(open: true).way_out(1, .end) == WayOut(.throw, x: 356px)
+}

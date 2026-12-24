@@ -236,6 +236,13 @@ pub fn decode(bytes: &[u8], options: Options) -> Result<Pixels, Error> {
     decode_still(bytes, &options)
 }
 
+/// The names of what would be seen in an SVG and isn't drawn: `text`, `image`, `foreignObject`, and `use` of something that isn't in the file.
+/// Each is there once. Filters, patterns and markers are left out too, but not named.
+#[cfg(feature = "svg")]
+pub fn left_out(svg: &[u8]) -> Result<Vec<&'static str>, Error> {
+    svg::left_out(svg)
+}
+
 /// Decodes a file that has one picture.
 fn decode_still(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
     match Format::detect(bytes).ok_or(Error::UnknownFormat)? {

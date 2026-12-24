@@ -1,0 +1,173 @@
+//! How toasts look: colors, letters, motions, the icons and the spinner.
+
+import toast.{Kind}
+
+/// The look of the toasts. The theme of an app that shows them extends it, and can change it.
+export theme ToastLook {
+  color {
+    toast: Color = if look.dark { #000000 } else { #ffffff }
+    on_toast: Color = if look.dark { #fcfcfc } else { #171717 }
+    toast_line: Color = if look.dark { #333333 } else { #ededed }
+    /// The description.
+    toast_note: Color = if look.dark { #e8e8e8 } else { #3f3f3f }
+    /// The button for `action`.
+    toast_action: Color = color.on_toast
+    on_toast_action: Color = color.toast
+    /// The button for `cancel`.
+    toast_cancel: Color = if look.dark { #ffffff4d } else { #00000014 }
+    on_toast_cancel: Color = color.on_toast
+    /// The close button under the pointer.
+    toast_close: Color = if look.dark { #1f1f1f } else { #f8f8f8 }
+    toast_close_line: Color = if look.dark { #404040 } else { #e8e8e8 }
+    /// The bars of the spinner.
+    toast_spinner: Color = #6f6f6f
+
+    // The texts of the light theme are a little darker than in the original, where they have a contrast of 3.1 to
+    // 4.4 to what is behind them. These are the nearest ones with 4.5.
+    toast_success: Color = if look.dark { #001f0f } else { #ecfdf3 }
+    on_toast_success: Color = if look.dark { #59f3a6 } else { #00852c }
+    toast_success_line: Color = if look.dark { #003d1c } else { #bffcd9 }
+    toast_info: Color = if look.dark { #000d1f } else { #f0f8ff }
+    on_toast_info: Color = if look.dark { #5896f3 } else { #0970d8 }
+    toast_info_line: Color = if look.dark { #19233e } else { #dde7fd }
+    toast_warning: Color = if look.dark { #1d1f00 } else { #fffcf0 }
+    on_toast_warning: Color = if look.dark { #f3cf58 } else { #b25f07 }
+    toast_warning_line: Color = if look.dark { #2e2e00 } else { #fbeeb1 }
+    toast_error: Color = if look.dark { #2d0607 } else { #fff0f0 }
+    on_toast_error: Color = if look.dark { #ff9ea1 } else { #e10000 }
+    toast_error_line: Color = if look.dark { #4d0408 } else { #ffe0e1 }
+  }
+  space {
+    toast: px = 16px
+    /// Between the icon, the text and the buttons.
+    toast_gap: px = 6px
+  }
+  radius {
+    toast: px = 8px
+    toast_button: px = 4px
+  }
+  font {
+    toast_title: Font = Font(look.font, size: 13px, line: 19.5px, weight: 500)
+    toast_note: Font = Font(look.font, size: 13px, line: 18.2px)
+    toast_button: Font = Font(look.font, size: 12px, line: 16px, weight: 500)
+  }
+  shadow { toast: Shadow = .soft(y: 4px, blur: 12px, color: #0000001a) }
+  motion {
+    /// A toast that comes, goes, or gets another place in the stack.
+    toast: Motion = ease(400ms)
+    /// One that leaves from behind the others: it sinks, and is out of sight long before it has arrived.
+    toast_sink: Motion = ease(500ms)
+    toast_fade: Motion = ease(200ms)
+    /// One that is thrown away.
+    toast_throw: Motion = .curve(200ms, 0.0, 0.0, 0.58, 1.0, 0ms)
+    /// The icon that takes the place of the spinner.
+    toast_icon: Motion = ease(300ms)
+    toast_turn: Motion = linear(1200ms)
+  }
+
+  /// The curve that CSS calls `ease`, and uses when none is given.
+  func ease(time: Duration) -> Motion = .curve(time, 0.25, 0.1, 0.25, 1.0, 0ms)
+}
+
+/// `ToastLook` in the dark.
+export theme ToastLookDark: ToastLook {
+  look { dark = true }
+}
+
+/// The colors of one toast.
+export struct Paints {
+  back: Color
+  line: Color
+  text: Color
+  note: Color
+}
+
+/// Rich colors tell the kind of a toast. Without them, all are alike.
+export func paints_of(kind: Kind, rich: bool) -> Paints {
+  let plain = Paints(color.toast, color.toast_line, text: color.on_toast, note: color.toast_note)
+  if !rich { return plain }
+  return match kind {
+    case success => of_one(color.toast_success, color.toast_success_line, text: color.on_toast_success)
+    case info => of_one(color.toast_info, color.toast_info_line, text: color.on_toast_info)
+    case warning => of_one(color.toast_warning, color.toast_warning_line, text: color.on_toast_warning)
+    case error => of_one(color.toast_error, color.toast_error_line, text: color.on_toast_error)
+    case normal | loading => plain.with(note: plain.text)
+  }
+}
+func of_one(back: Color, line: Color, text: Color) -> Paints = Paints(back, line, text: text, note: text)
+
+/// The icon of a kind. A loading toast has a spinner in its place.
+export func icon_of(kind: Kind) -> IconData? = match kind {
+  case success => success_icon
+  case info => info_icon
+  case warning => warning_icon
+  case error => error_icon
+  case normal | loading => none
+}
+
+// These are the shapes of the original. There, a hole is a hole whichever way it is drawn (`fill-rule: evenodd`).
+// Here it is one only if it is drawn the other way round than its surroundings, so some parts had to be turned.
+const success_icon = IconData(
+  "toast-success",
+  size: 20.0,
+  stroke: 0.0,
+  path: "M10 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM13.857 8.191a.75.75 0 0 0-1.214-.882l-3.483 4.79-1.88-1.88a.75.75 0 1 0-1.06 1.061l2.5 2.5a.75.75 0 0 0 1.137-.089l4-5.5z",
+)
+const info_icon = IconData(
+  "toast-info",
+  size: 20.0,
+  stroke: 0.0,
+  path: "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM11 6a1 1 0 1 0-2 0 1 1 0 0 0 2 0zM9 9a.75.75 0 0 0 0 1.5h.253a.25.25 0 0 1 .244.304l-.459 2.066A1.75 1.75 0 0 0 10.747 15H11a.75.75 0 0 0 0-1.5h-.253a.25.25 0 0 1-.244-.304l.459-2.066A1.75 1.75 0 0 0 9.253 9H9z",
+)
+const warning_icon = IconData(
+  "toast-warning",
+  size: 24.0,
+  stroke: 0.0,
+  path: "M9.401 3.003c1.155-2 4.043-2 5.197 0l7.355 12.748c1.154 2-.29 4.5-2.599 4.5H4.645c-2.309 0-3.752-2.5-2.598-4.5L9.4 3.003zM12 8.25a.75.75 0 0 0-.75.75v3.75a.75.75 0 0 0 1.5 0V9a.75.75 0 0 0-.75-.75zM12 16.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5z",
+)
+const error_icon = IconData(
+  "toast-error",
+  size: 20.0,
+  stroke: 0.0,
+  path: "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0zM10 5a.75.75 0 0 0-.75.75v4.5a.75.75 0 0 0 1.5 0v-4.5A.75.75 0 0 0 10 5zM10 15a1 1 0 1 0 0-2 1 1 0 0 0 0 2z",
+)
+
+/// The cross of the close button.
+export const usual_close_icon = IconData("toast-close", stroke: 1.5, path: "M18 6L6 18M6 6l12 12")
+
+/// Turns while a toast is loading. Twelve bars, each a little lighter than the one after it.
+export component Loader {
+  Bars(size: 16px, enter: Transition(rotate: -360deg, motion: motion.toast_turn, repeats: .forever))
+}
+
+const bars = 12
+
+draw Bars() {
+  func paint(canvas: Canvas, size: Size) {
+    let unit = size.width / 16
+    canvas.translate(size.center)
+    for i in 0..<bars {
+      canvas.line(
+        Point(unit * 4.3, 0px),
+        Point(unit * 6.9, 0px),
+        Stroke(unit * 1.28, color.toast_spinner.faded(strength(i)), cap: .round),
+      )
+      canvas.rotate(360deg / bars)
+    }
+  }
+}
+
+/// How strong a bar is. The last one was lit just now.
+func strength(bar: int) -> Ratio = 1x * (0.15 + 0.85 * float(bar) / float(bars))
+
+test "the bars of the spinner go from faint to strong" {
+  expect strength(0) == 15%
+  expect (1..<bars).all(i => strength(i) > strength(i - 1))
+  expect strength(bars - 1) < 1x
+}
+
+test "every kind that says something has an icon" {
+  for kind in Kind.cases {
+    expect (icon_of(kind) == none) == (kind is .normal | .loading)
+  }
+}

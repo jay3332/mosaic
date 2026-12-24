@@ -1,0 +1,15 @@
+//! The page on which every kind of toast can be tried.
+
+import demo.{Demo}
+import look.{ToastLook}
+
+theme Paper: ToastLook {
+  look { tint = 0.0 }
+}
+
+app Toasts {
+  id = "com.example.toasts"
+  title = "Toasts"
+  theme = Paper
+  window Main(width: 1100px, height: 820px, min_width: 320px) { Demo() }
+}

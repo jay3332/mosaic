@@ -1,0 +1,129 @@
+//! The grid: a letter in every cell, and what the operators need to read and change it. What each letter
+//! does stands in `library.mos`.
+
+import library.{entry_of}
+
+const digits: List<char> = "0123456789abcdefghijklmnopqrstuvwxyz".chars()
+
+/// `*` bangs, `#` comments, and the others talk to what is outside of the grid.
+const specials: List<char> = "*#$:!?%=;".chars()
+
+/// What a cell can hold. Everything else becomes `.`, which is an empty cell.
+export func is_allowed(glyph: char) -> bool = glyph == '.' || specials.contains(glyph) || is_key(glyph)
+
+func is_key(glyph: char) -> bool = glyph.is_digit() || is_small(glyph) || is_capital(glyph)
+
+func is_small(glyph: char) -> bool = glyph >= 'a' && glyph <= 'z'
+
+export func is_capital(glyph: char) -> bool = glyph >= 'A' && glyph <= 'Z'
+
+/// Letters are numbers: `0` to `9`, then `a` for 10 up to `z` for 35. A free cell, a bang and a place outside
+/// of the grid count as 0, and the other signs as -1.
+export func value_of(glyph: char?) -> int = match glyph {
+  case none | '.' | '*' => 0
+  case g if g.is_digit() => g.code - '0'.code
+  case g if is_key(g) => g.lower().code - 'a'.code + 10
+  case _ => -1
+}
+
+/// The letter for a number. After `z` it begins again with `0`.
+export func key_of(value: int) -> char = digits[value % digits.count]
+
+/// What a cell is for the operator beside it, which is also how it is painted.
+export enum Use {
+  case operator
+  /// To the left or above.
+  case haste
+  case input
+  case output
+}
+
+/// A cell that an operator uses in this frame.
+export struct Port {
+  x: int
+  y: int
+  use: Use
+  /// Shown when the cursor stands on it: `C-rate`.
+  label: string
+}
+
+/// A letter that does something, as it was found when the frame began.
+export struct Operator {
+  x: int
+  y: int
+  /// As it stands in the grid. `letter` is the same in lower case, and says what it does.
+  glyph: char
+  letter: char
+  /// Works in each frame. The others wait for a bang beside them.
+  passive: bool
+  /// Whether its own cell is marked. Those that send something go dark while they do.
+  marked: bool
+  ports: List<Port> = []
+
+  static func new(glyph: char, x: int, y: int) -> Operator {
+    let letter = glyph.lower()
+    let passive = is_capital(glyph) || specials.contains(glyph)
+    let moves = "ensw*#".contains("$letter")
+    return Operator(x, y, glyph, letter, passive: passive, marked: passive && !moves)
+  }
+
+  /// The cells to paint for it. A letter that waits for bangs doesn't show its ports, even when it works.
+  computed shown: List<Port> = run(() => {
+    let own = Port(x, y, .operator, label: entry_of(letter)?.name.capitalized() ?? "")
+    return (if marked { [own] } else { [] }).concat(if passive { ports } else { [] })
+  })
+}
+
+export struct Orca {
+  width: int = 1
+  height: int = 1
+  frame: int = 0
+  /// Row by row.
+  cells: List<char> = ['.']
+  /// Cells that an operator has claimed in this frame. What stands there doesn't work by itself.
+  locks: List<bool> = [false]
+  /// What `V` keeps, for one frame. A place outside of the grid is a name too.
+  variables: Map<char?, char> = [:]
+  runtime: List<Operator> = []
+  /// The operator that works now.
+  op: Operator = Operator.new('.', 0, 0)
+  /// Where `R` is in its row of random numbers.
+  seed: int64 = 1
+
+  computed text: string = block(0, 0, width, height).trim()
+
+  func contains(x: int, y: int) -> bool = x >= 0 && x < width && y >= 0 && y < height
+
+  func glyph_at(x: int, y: int) -> char? = if contains(x, y) { cells[x + width * y] } else { none }
+
+  func is_locked(x: int, y: int) -> bool = contains(x, y) && locks[x + width * y]
+
+  mutating func lock(x: int, y: int) {
+    if contains(x, y) { locks[x + width * y] = true }
+  }
+
+  /// Puts a letter into a cell, and says whether that changed something.
+  mutating func write(x: int, y: int, glyph: char) -> bool {
+    if !contains(x, y) || cells[x + width * y] == glyph { return false }
+    cells[x + width * y] = if is_allowed(glyph) { glyph } else { '.' }
+    return true
+  }
+
+  /// The letters of a rectangle, each row with a line break at its end. What is outside is left out.
+  func block(x: int, y: int, width: int, height: int) -> string {
+    var out = ""
+    for row in y..<y + height {
+      out += "${string.from_chars((x..<x + width).compact_map(column => glyph_at(column, row)))}\n"
+    }
+    return out
+  }
+
+  /// Writes lines of text from a cell on. With `overlap`, `.` leaves what is there.
+  mutating func write_block(x: int, y: int, text: string, overlap: bool = false) {
+    for (row, line) in text.lines().enumerated() {
+      for (column, glyph) in line.chars().enumerated() {
+        if !(overlap && glyph == '.') { write(x + column, y + row, glyph) }
+      }
+    }
+  }
+}

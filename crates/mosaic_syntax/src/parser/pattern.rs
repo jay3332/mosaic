@@ -196,14 +196,19 @@ impl Parser<'_> {
         let name = self.tok.span;
         self.bump();
         let open = self.tok.span;
+        let closed = self.pair(self.pos).is_some();
         let mut inner = self
             .list("a pattern", |p| p.starts_pattern().then(|| p.pattern()))
             .into_iter();
         let close = self.prev.span;
-        let edits = vec![
-            self.edit(name.start, open.end, ""),
-            self.edit(close.start, close.end, ""),
-        ];
+        let edits = if closed {
+            vec![
+                self.edit(name.start, open.end, ""),
+                self.edit(close.start, close.end, ""),
+            ]
+        } else {
+            vec![self.edit(name.start, name.end, "")]
+        };
         self.report(
             Diagnostic::error(
                 "syntax.none",

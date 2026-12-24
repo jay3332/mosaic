@@ -145,10 +145,13 @@ impl Parser<'_> {
             let token = self.tok;
             let raw = self.slice(token.span);
             self.bump();
-            let quote = if raw.starts_with("\"\"\"") { 3 } else { 1 };
+            let triple = raw.starts_with("\"\"\"");
+            // Curly quotes are longer than one byte.
+            let first = raw.chars().next().map_or(1, char::len_utf8);
+            let quote = if triple { 3 } else { first };
             let end = raw.len() - if token.broken { 0 } else { quote };
             let raw = &raw[quote.min(end)..end];
-            let text = if quote == 3 {
+            let text = if triple {
                 unescaped(&dedent(&[raw])[0])
             } else {
                 unescaped(raw)

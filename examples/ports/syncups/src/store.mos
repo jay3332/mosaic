@@ -1,0 +1,98 @@
+//! All sync-ups, kept in a file. What the original shares between its screens with `@Shared(.syncUps)`.
+
+import models.{Id, Meeting, SyncUp, sample_sync_ups}
+
+export enum Status {
+  case loading
+  case failed(message: string)
+  case ready
+}
+
+const file_name: string = "sync-ups.json"
+
+/// Until then people have seen that a screen has closed. What changes behind it waits for that, so that they notice it.
+export const closing_time: Duration = 400ms
+
+export service sync_ups {
+  consume files
+  consume clock
+  consume random
+  consume toasts
+
+  state items: List<SyncUp> = []
+  state status: Status = .loading
+  /// Counts what has to be saved.
+  state changes = 0
+
+  mount { await load() }
+
+  watch changes {
+    if let .error(e) = await files.write(file_name, json.encode(items)) {
+      toasts.show("Saving failed. ${reason(e)}", tone: .danger)
+    }
+  }
+
+  async func load() {
+    match await files.read(file_name) {
+      case error(.not_found) {
+        items = sample_sync_ups(clock.now())
+        status = .ready
+      }
+      case error(e) => status = .failed(message: reason(e))
+      case ok(text) => match json.decode<List<SyncUp>>(text) {
+        case ok(found) {
+          items = found
+          status = .ready
+        }
+        case error(e) => status = .failed(message: "The file can't be understood: ${e.message}")
+      }
+    }
+  }
+
+  func changed() {
+    status = .ready
+    changes += 1
+  }
+
+  func find(id: Id<SyncUp>) -> SyncUp? = items.find(s => s.id == id)
+
+  func add(sync_up: SyncUp) {
+    items.push(sync_up)
+    changed()
+  }
+
+  func update(sync_up: SyncUp) {
+    items = items.map(s => if s.id == sync_up.id { sync_up } else { s })
+    changed()
+  }
+
+  func load_samples() {
+    items = sample_sync_ups(clock.now())
+    changed()
+  }
+
+  /// Removes a sync-up when its screen has closed. The service waits, because a task of the screen would end with it.
+  func remove(id: Id<SyncUp>) { remove_later(id) }
+
+  async func remove_later(id: Id<SyncUp>) {
+    await clock.sleep(closing_time)
+    items.remove_where(s => s.id == id)
+    changed()
+  }
+
+  /// Keeps what was said, as the newest meeting, when the screen has closed.
+  func add_meeting(to: Id<SyncUp>, transcript: string) { add_meeting_later(to, transcript) }
+
+  async func add_meeting_later(to: Id<SyncUp>, transcript: string) {
+    await clock.sleep(closing_time)
+    let i = items.find_index(s => s.id == to) else { return }
+    items[i].meetings.insert(Meeting(id: Id(random.id()), date: clock.now(), transcript: transcript), at: 0)
+    changed()
+  }
+}
+
+func reason(error: FileError) -> string = match error {
+  case not_found => "The folder isn't there."
+  case denied => "No access to the folder."
+  case failed(message) => "$message."
+}

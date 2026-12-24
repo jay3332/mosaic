@@ -1,0 +1,90 @@
+//! Looking for a text while one types it.
+
+import buffer.{Place, Row}
+import screen.{is_printable}
+
+const longest_query = 256
+
+/// The first place of `query` in the rows after `row`, or before it if `step` is -1. After the last row comes the first one,
+/// and at the very end `row` itself.
+func find(query: string, rows: List<Row>, row: int, step: int) -> Place? {
+  var at = row
+  for _ in 0..<rows.count {
+    at = (at + step + rows.count) % rows.count
+    if let column = rows[at].text.index_of(query) { return Place(at, column) }
+  }
+  return none
+}
+
+export struct Search {
+  query: string = ""
+  /// Where the query stands, at most one place for each row. `none` if it is nowhere.
+  found: Place? = none
+  /// Where the cursor and the window were before. Escape goes back there.
+  cursor: Place
+  top: int
+  left: int
+
+  /// Every change of the query starts again in the first row.
+  func changed(query: string, rows: List<Row>) -> Search =
+    self.with(query: query, found: find(query, rows, row: -1, step: 1))
+
+  func longer(text: string, rows: List<Row>) -> Search {
+    let more = string.from_chars(text.chars().filter(c => is_printable(c)))
+    let next = "$query$more".slice(0, longest_query)
+    return if next == query { self } else { changed(next, rows) }
+  }
+
+  func shorter(rows: List<Row>) -> Search = changed(query.slice(0, query.count - 1), rows)
+
+  /// The next row with the query if `step` is 1, and the one before if it is -1.
+  func next(rows: List<Row>, step: int) -> Search {
+    let from = found else { return changed(query, rows) }
+    return self.with(found: find(query, rows, from.row, step))
+  }
+}
+
+func rows(text: string) -> List<Row> = text.split("\n").map(line => Row(line))
+
+test "finds the next row, and goes round" {
+  let rows = rows("ab\ncab\nx\nab ab")
+  expect find("ab", rows, row: -1, step: 1) == Place(0, 0)
+  expect find("ab", rows, row: 0, step: 1) == Place(1, 1)
+  // One place for each row, the first one.
+  expect find("ab", rows, row: 1, step: 1) == Place(3, 0)
+  expect find("ab", rows, row: 3, step: 1) == Place(0, 0)
+  expect find("ab", rows, row: 0, step: -1) == Place(3, 0)
+  expect find("x", rows, row: 2, step: 1) == Place(2, 0)
+  expect find("y", rows, row: 2, step: 1) == none
+  expect find("a", [], row: -1, step: 1) == none
+}
+
+test "a search while one types" {
+  let rows = rows("one\ntwo\nthree\ntwo")
+  var search = Search(cursor: Place(1, 2), top: 1, left: 0)
+  search = search.longer("t", rows)
+  expect search.found == Place(1, 0)
+  search = search.next(rows, step: 1)
+  expect search.found == Place(2, 0)
+  // Another letter starts at the top again.
+  search = search.longer("wo", rows)
+  expect search.query == "two" && search.found == Place(1, 0)
+  expect search.next(rows, step: -1).found == Place(3, 0)
+  expect search.longer("x", rows).found == none
+  expect search.longer("x", rows).shorter(rows) == search
+  // An empty query is in every row.
+  let empty = search.shorter(rows).shorter(rows).shorter(rows).shorter(rows)
+  expect empty.query == "" && empty.found == Place(0, 0)
+  expect empty.cursor == Place(1, 2)
+}
+
+test "a query has one line and an end" {
+  let search = Search(cursor: Place(0, 0), top: 0, left: 0)
+  expect search.longer("a\n\tb\u{1B}", []).query == "ab"
+  expect search.longer("x".repeated(300), []).query.count == longest_query
+  // What adds nothing to the query doesn't go back to the first row.
+  let rows = rows("${"x".repeated(300)}\n${"x".repeated(300)}")
+  let second = search.longer("x".repeated(longest_query), rows).next(rows, step: 1)
+  expect second.found == Place(1, 0)
+  expect second.longer("x", rows) == second && second.longer("\n", rows) == second
+}

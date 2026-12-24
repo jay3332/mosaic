@@ -1593,6 +1593,20 @@ func f() { g(“hi”) }
 ---
 func f() { g("hi") }
 
+=== curly quotes at the end of a line
+func f() {
+  let a = “hi”
+  b = a
+}
+---
+2:11 error syntax.quotes at `“hi”`: strings are written with straight quotes
+    fix (Certain): use `"`
+---
+func f() {
+  let a = "hi"
+  b = a
+}
+
 === unicode operators
 func f() { if a ≠ b { g(1 × 2) } }
 ---

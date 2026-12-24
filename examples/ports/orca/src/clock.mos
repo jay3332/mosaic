@@ -1,0 +1,93 @@
+//! How fast the frames follow each other.
+
+const slowest = 60
+const fastest = 300
+
+export struct Clock {
+  paused: bool = true
+  /// Beats in a minute. A beat has four frames.
+  value: int = 120
+  /// Where the speed is going, by one in each frame.
+  target: int = 120
+  /// Tells other devices about the beat.
+  pulses: bool = false
+  /// Another device says when a frame begins, with six pulses for each.
+  follows: bool = false
+  /// All pulses that came. Every sixth one begins a frame.
+  heard: int = 0
+  /// Frames that passed over there while this clock was paused.
+  missed: int = 0
+
+  /// From the start of a frame to the next.
+  computed pace: Duration = 15s / value
+  computed is_steady: bool = value == target
+
+  mutating func advance() {
+    if value != target {
+      value += if value < target { 1 } else { -1 }
+    }
+  }
+
+  mutating func set(speed: int) {
+    value = speed.clamp(slowest, fastest)
+    target = value
+  }
+
+  /// Goes to a speed instead of jumping to it.
+  mutating func glide(speed: int) { target = speed.clamp(slowest, fastest) }
+
+  /// Counts a pulse, and says whether a frame begins with it.
+  mutating func hear() -> bool {
+    follows = true
+    heard += 1
+    if heard % 6 != 0 { return false }
+    if paused { missed += 1 }
+    return !paused
+  }
+
+  /// The next pulse is the first one of a frame.
+  mutating func align() {
+    missed = 0
+    heard = 5
+  }
+
+  /// `120*` on a beat, and `120+40` on the way to another speed.
+  func text(frame: int) -> string {
+    let beat = if is_steady && frame % 4 == 0 { "*" } else { "" }
+    if follows { return "midi$beat" }
+    let left = target - value
+    let away = if left > 5 { "+$left" } else if left < -5 { "$left" } else { "" }
+    return "$value$away$beat"
+  }
+}
+
+test "the speed stays between two limits" {
+  var clock = Clock()
+  expect clock.pace == 125ms
+  clock.set(10)
+  expect clock.value == 60 && clock.target == 60 && clock.pace == 250ms
+  clock.set(1000)
+  expect clock.value == 300 && clock.pace == 50ms
+}
+
+test "gliding changes the speed by one in a frame" {
+  var clock = Clock()
+  clock.glide(123)
+  expect clock.value == 120 && !clock.is_steady
+  for _ in 0..<5 { clock.advance() }
+  expect clock.value == 123 && clock.is_steady
+  clock.glide(10)
+  clock.advance()
+  expect clock.value == 122 && clock.target == 60
+}
+
+test "the text shows the beat, and a speed that is far away" {
+  var clock = Clock()
+  expect (0..4).map(f => clock.text(f)) == ["120*", "120", "120", "120", "120*"]
+  clock.glide(125)
+  expect clock.text(0) == "120"
+  clock.glide(160)
+  expect clock.text(0) == "120+40"
+  clock.glide(100)
+  expect clock.text(0) == "120-20"
+}

@@ -591,6 +591,8 @@ impl Parser<'_> {
                         p.second_given();
                         start = p.tok.span.start;
                         value = p.expr_after("`,`");
+                        // A missing value stands right after the comma.
+                        start = start.min(value.span.start);
                     }
                     SpecClauseKind::Given(value)
                 }

@@ -8,6 +8,8 @@ pub(crate) const SHA256: &[u8] = &[6, 9, 0x60, 0x86, 0x48, 1, 0x65, 3, 4, 2, 1];
 pub(crate) const DATA: &[u8] = &[6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 1];
 pub(crate) const SIGNED_DATA: &[u8] = &[6, 9, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 7, 2];
 pub(crate) const COMMON_NAME: &[u8] = &[6, 3, 0x55, 4, 3];
+pub(crate) const COUNTRY: &[u8] = &[6, 3, 0x55, 4, 6];
+pub(crate) const ORGANIZATION: &[u8] = &[6, 3, 0x55, 4, 10];
 
 pub(crate) fn tagged(tag: u8, content: &[u8]) -> Vec<u8> {
     let mut out = vec![tag];

@@ -14,7 +14,6 @@ use objc2_app_kit::{
     NSWindowTabbingMode,
 };
 use objc2_foundation::{MainThreadMarker, NSObject, NSPoint, NSRect, NSSize, NSString};
-use objc2_quartz_core::CADisplayLink;
 use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle};
 
 #[cfg(feature = "accessibility")]
@@ -22,6 +21,7 @@ use super::super::Actions;
 use super::super::frames::Frames;
 use super::super::run_loop::Wake;
 use super::cursor;
+use super::link::Link;
 use super::view::View;
 #[cfg(feature = "accessibility")]
 use crate::assist::{Activation, Status};
@@ -189,17 +189,13 @@ impl Window {
         self.request_frame();
     }
 
-    fn prepare(
-        &self,
-        mtm: MainThreadMarker,
-        #[cfg_attr(not(feature = "accessibility"), allow(unused))] wake: Arc<Wake>,
-    ) {
+    fn prepare(&self, mtm: MainThreadMarker, wake: Arc<Wake>) {
         let options = &self.options;
         if options.presentation == Presentation::Pixels {
             self.create_layer();
         }
         #[cfg(feature = "accessibility")]
-        self.create_adapter(wake);
+        self.create_adapter(wake.clone());
         self.set_limits(options.min_size, options.max_size);
         self.ns.setContentView(Some(&self.view));
         self.ns.makeFirstResponder(Some(&self.view));
@@ -220,26 +216,26 @@ impl Window {
         {
             self.ns.setFrame_display(screen.visibleFrame(), false);
         }
-        self.create_link();
+        self.create_link(wake);
         self.update_metrics();
         self.known.set(true);
     }
 
     /// Asks to be called with every picture of the display that the window is on.
-    fn create_link(&self) {
+    fn create_link(&self, wake: Arc<Wake>) {
         if !self
             .view
             .respondsToSelector(sel!(displayLinkWithTarget:selector:))
         {
             return;
         }
-        // SAFETY: the method exists and has these types, and so has the one that will be called. The link holds the view until it is ended in `close`.
-        unsafe {
-            let link: Option<Retained<CADisplayLink>> = msg_send_id![&*self.view, displayLinkWithTarget: &*self.view, selector: sel!(mosaicFrame:)];
-            if let Some(link) = link {
-                self.frames.set_link(link);
-                self.frames.set_rate(self.rate());
-            }
+        let link = Link::new(wake, |target, selector| {
+            // SAFETY: the method exists and has these types, and so has the one that will be called.
+            unsafe { msg_send_id![&*self.view, displayLinkWithTarget: target, selector: selector] }
+        });
+        if let Some(link) = link {
+            self.frames.set_link(link);
+            self.frames.set_rate(self.rate());
         }
     }
 
@@ -544,6 +540,11 @@ impl Window {
         if self.frames.tick() {
             self.draw(Some(time));
         }
+    }
+
+    /// When the picture will be seen that the display has asked for since the last call.
+    pub(super) fn asked(&self) -> Option<f64> {
+        self.frames.asked()
     }
 
     /// When a frame is due that no display link announces.
