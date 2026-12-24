@@ -292,10 +292,23 @@ final class Tests: XCTestCase {
     private func reach(_ element: XCUIElement) -> Bool {
         for _ in 0..<20 {
             if element.waitForExistence(timeout: 3) { return true }
-            let folder = NSPredicate(format: "label IN {'On My iPhone', 'On My iPad', 'Browse'}")
-            app.descendants(matching: .any).matching(folder).allElementsBoundByIndex.last { $0.isHittable }?.tap()
+            if let place = place(of: ["On My iPhone", "On My iPad"]) ?? place(of: ["Browse"]) { at(place.x, place.y).tap() }
         }
         return false
+    }
+
+    /// Where the last thing with one of these names is. All of the tree is read at once, because a dialog that is loading replaces its parts, and
+    /// it is a failure to ask one that is gone.
+    private func place(of names: [String]) -> CGPoint? {
+        guard let tree = try? app.snapshot() else { return nil }
+        var found: CGPoint?
+        func look(_ part: XCUIElementSnapshot) {
+            let middle = CGPoint(x: part.frame.midX, y: part.frame.midY)
+            if names.contains(part.label) && !part.frame.isEmpty && tree.frame.contains(middle) { found = middle }
+            part.children.forEach(look)
+        }
+        look(tree)
+        return found
     }
 
     /// A button of a dialog, after a picture of it.
