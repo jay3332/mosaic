@@ -170,6 +170,8 @@ test "says when there is no connection" {
 
 `FakeHttp` has the same functions as `http`, and answers with whatever the test has given it. `get` uses `send`, so one function is enough.
 
+You need this for what is outside of the program. Storage, files and the clipboard are empty at the beginning of each test, and nothing of them stays, so a test never touches those of your computer.
+
 Test what is hard to see when you try the program yourself: no connection, an empty list, a very long title, a second click while the first is still at work.
 
 ## Other sizes
