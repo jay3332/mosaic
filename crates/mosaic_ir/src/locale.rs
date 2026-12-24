@@ -15,6 +15,8 @@
 //! - **Everything else**, such as the defaults of other contexts and tests, has the program's own language. A test `with { locale: … }` has
 //!   that one.
 
+mod words;
+
 use std::collections::HashMap;
 
 use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
@@ -25,6 +27,8 @@ use crate::{
     StmtKind, Ty, TyId, TypeTable, View,
     visit::{Visitor, VisitorMut, read, write},
 };
+
+pub use words::words;
 
 /// The intrinsic that a mention of `locale` calls, a function that gives a `Locale` of the standard library. There is none after
 /// [`crate::mono`].

@@ -307,3 +307,35 @@ fn tests_run_in_the_languages_of_the_program() {
         ],
     );
 }
+
+/// Texts for cases that a program never makes are none of its words, unless they can come from elsewhere.
+#[test]
+fn words_are_those_that_can_be_reached() {
+    let made = |decodes: bool| {
+        let mut b = Builder::new();
+        let id = b.enumeration("Measure", &[], &[("km", &[]), ("mi", &[]), ("kg", &[])]);
+        let ty = b.enum_ty(id);
+        let case = |i| Pattern::Variant(i, vec![]);
+        let key = b.func("key", &[("m", ty)], T::STR, |f| {
+            let arms = vec![
+                (case(0), string("km")),
+                (Pattern::Or(vec![case(1), case(2)]), string("mi or kg")),
+                (Pattern::Any, string("other")),
+            ];
+            match_on(f.param(0), arms)
+        });
+        b.func("main", &[], T::STR, |f| {
+            f.call(key, vec![make(ExprKind::Variant(0, vec![]), ty)])
+        });
+        if decodes {
+            let list = b.list(ty);
+            b.func("read", &[("text", T::STR)], list, |f| {
+                make(ExprKind::Json(JsonOp::Decode, Box::new(f.param(0))), list)
+            });
+        }
+        locale::words(&b.program)
+    };
+    assert_eq!(made(false).len(), 2);
+    assert!(made(false).contains("km") && made(false).contains("other"));
+    assert!(made(true).contains("mi or kg"));
+}
