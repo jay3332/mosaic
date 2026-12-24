@@ -54,6 +54,65 @@ component Page {
 >>   buttons.mos `click`: declared here
 >>   fix (likely): handle it: 8:23 `` -> `, on click { }`
 
+## a value that nobody stores
+struct Step { text: string, done: bool }
+component Amount { property value: int; event change(value: int); property name: string; event name_change(name: string)
+  Column {
+    Text("$value", on click => change(value + 1))
+    TextField(label: "Name", value: name)
+  }
+}
+component Page {
+  property size: float
+  state text = ""
+  state count = 0
+  state small: uint8 = 0
+  state step = Step("Pack", false)
+  state steps = [Step("Pack", false)]
+  computed long = text + "!"
+  Column {
+    TextField(label: "Text", value: text)
+    Checkbox(label: step.text, value: step.done, disabled: count > 1)
+    Slider(label: "Size", value: size)
+    Amount(value: count, name: long)
+    Amount(value: small, name: "Fixed", on name_change(_) { })
+    for (i, step) in steps.enumerated() key i { Checkbox(label: step.text, value: step.done) }
+    Button(on click { small += 1; step.done = true; steps = [] }) { "Reset" }
+  }
+}
+>> event.unhandled 5:5 `TextField`: nothing here handles the event `change` of `TextField`
+>>   fields.mos `change`: declared here
+>>   note: `change` brings the new value, and nothing stores it
+>>   fix (likely): let it change `name`: 5:37 `` -> `bind `
+>> event.unhandled 17:5 `TextField`: nothing here handles the event `change` of `TextField`
+>>   fields.mos `change`: declared here
+>>   note: `change` brings the new value, and nothing stores it
+>>   fix (likely): let it change `text`: 17:37 `` -> `bind `
+>> event.unhandled 18:5 `Checkbox`: nothing here handles the event `change` of `Checkbox`
+>>   fields.mos `change`: declared here
+>>   note: `change` brings the new value, and nothing stores it
+>>   fix (likely): let it change `step.done`: 18:39 `` -> `bind `
+>> event.unhandled 19:5 `Slider`: nothing here handles the event `change` of `Slider`
+>>   fields.mos `change`: declared here
+>>   note: `change` brings the new value, and `value` stays the same until something stores it
+>>   fix (likely): store the new value: 19:38 `` -> `, on change(value) => …`
+>> event.unhandled 20:5 `Amount`: nothing here handles the event `change` of `Amount`
+>>   2:47 `change`: declared here
+>>   note: `change` brings the new value, and nothing stores it
+>>   fix (likely): let it change `count`: 20:19 `` -> `bind `
+>> event.unhandled 20:5 `Amount`: nothing here handles the event `name_change` of `Amount`
+>>   2:96 `name_change`: declared here
+>>   note: `name_change` brings the new value, and `name` stays the same until something stores it
+>>   fix (likely): store the new value: 20:36 `` -> `, on name_change(name) => …`
+>> event.unhandled 21:5 `Amount`: nothing here handles the event `change` of `Amount`
+>>   2:47 `change`: declared here
+>>   note: `change` brings the new value, and `value` stays the same until something stores it
+>>   fix (likely): store the new value: 21:62 `` -> `, on change(value) => …`
+>> event.unhandled 22:49 `Checkbox`: nothing here handles the event `change` of `Checkbox`
+>>   fields.mos `change`: declared here
+>>   note: `change` brings the new value, and `value` stays the same until something stores it
+>>   fix (likely): store the new value: 22:92 `` -> `, on change(value) => …`
+
 ## unknown events
 component Page {
   func save() { }
@@ -197,7 +256,7 @@ component Page {
   }
 }
 >> assign.target 5:53 `v`: `v` is a parameter, so it can't be assigned to
->>   note: a `var` can start with its value: `var new = v`
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = v`
 
 ## bind to a state and parts of it
 struct Person { name: string, tags: List<string>, age: int = 3 }
@@ -291,7 +350,7 @@ component Page {
 >> bind.property 26:24 `bind`: `Text` never says that `opacity` has changed, so there is nothing to bind
 >>   fix (likely): only pass the value: 26:24 `bind ` -> ``
 >> type.mismatch 26:29 `count`: this is an `int`, and a `Ratio` is expected
->>   note: a unit says what the number means: `count * 1x`
+>>   note: if it counts percent, write `count * 1%`, and a share is `float(part) / float(all) * 1x`
 >> view.key 27:5 `for n in [name]`: this shows `TextField`, which holds a `TextInput`, which has a cursor, and nothing says which item it belongs to
 >>   fix (likely): use `n` to tell the items apart: 27:20 `` -> ` key n`
 >> bind.target 27:57 `n`: `n` is a copy of the item, so changes would be lost
@@ -364,7 +423,53 @@ component Page {
   property names: List<string>
   Column { for name in names { Button(on click => name = "x") { name } } }
 }
->> assign.target 3:51 `name`: this is a copy of the item, so nothing can be assigned to it
+>> assign.target 3:51 `name`: `name` is a copy of the item, so changing it would be lost
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = name`
+
+## items of a loop are copies
+struct Todo { text: string, done: bool, tags: List<string> }
+component Page {
+  state todos = [Todo("Pack", false, [])]
+  property others: List<Todo>
+  func finish_all() {
+    for todo in todos { todo.done = true }
+    for (i, todo) in todos.enumerated() { todo.done = true; todo.tags.push("x") }
+    for todo in others { todo.done = true }
+    for todo in todos.reversed() { todo.done = true }
+  }
+  Column {
+    for (i, todo) in todos.enumerated() key i { Checkbox(label: todo.text, value: todo.done, on change(v) => todo.done = v) }
+    for todo in todos key todo.text { Checkbox(label: todo.text, value: todo.done, on change(v) => todo.done = v) }
+    Button(on click => finish_all()) { "Finish" }
+  }
+}
+func shout(words: List<string>, todo: Todo) -> List<string> {
+  var rest = words
+  for word in rest { word = word.upper() }
+  for word in rest { word += "!" }
+  todo.done = true
+  return rest
+}
+>> assign.target 6:25 `todo.done`: `todo` is a copy of the item, so changing it would leave `todos` as it is
+>>   note: go through the positions instead: `for i in 0..<todos.count { todos[i].done = … }`
+>> assign.target 7:43 `todo.done`: `todo` is a copy of the item, so changing it would leave `todos` as it is
+>>   fix (likely): change `todos[i]`: 7:43 `todo` -> `todos[i]`
+>> assign.mutating 7:61 `todo.tags`: `todo` is a copy of the item, so changing it would leave `todos` as it is
+>>   fix (likely): change `todos[i]`: 7:61 `todo` -> `todos[i]`
+>> assign.target 8:26 `todo.done`: `todo` is a copy of the item, so changing it would be lost
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = todo`
+>> assign.target 9:36 `todo.done`: `todo` is bound by a pattern, so it can't be assigned to
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = todo`
+>> assign.target 12:110 `todo.done`: `todo` is a copy of the item, so changing it would leave `todos` as it is
+>>   fix (likely): change `todos[i]`: 12:110 `todo` -> `todos[i]`
+>> assign.target 13:100 `todo.done`: `todo` is a copy of the item, so changing it would leave `todos` as it is
+>>   note: name the position as well, `for (i, todo) in todos.enumerated()`, and write `todos[i].done = …`
+>> assign.target 19:22 `word`: `word` is a copy of the item, so changing it would leave `rest` as it is
+>>   note: go through the positions instead: `for i in 0..<rest.count { rest[i] = … }`
+>> assign.target 20:22 `word`: `word` is a copy of the item, so changing it would leave `rest` as it is
+>>   note: go through the positions instead: `for i in 0..<rest.count { rest[i] = … }`
+>> assign.target 21:3 `todo.done`: `todo` is a parameter, so it can't be assigned to
+>>   note: a `var` can start with its value, and keeps changes to itself until it is returned or stored: `var new = todo`
 
 ## a handler that only names a function
 component Page {
