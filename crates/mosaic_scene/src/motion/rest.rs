@@ -149,17 +149,18 @@ impl Scene {
                 before.looks.push((ix, was));
             }
         }
-        self.close_layers(before);
+        self.close_what_goes(before);
         changed
     }
 
     /// Closes the layers that are on their way out. They aren't painted with what they are in, so those in something that
     /// leaves are looked for, too.
-    fn close_layers(&mut self, before: &mut Before) {
+    fn close_what_goes(&mut self, before: &mut Before) {
         for at in 0..self.layers.len() {
             let ix = self.layers[at];
-            let closes = moving(self, ix).is_some_and(|moving| moving.exit.is_some());
-            if !closes && !self.nodes[ix].has(Flags::LEAVING) {
+            let is_there = self.nodes[ix].has(Flags::ATTACHED);
+            let closes = || moving(self, ix).is_some_and(|moving| moving.exit.is_some());
+            if !is_there || !(self.nodes[ix].has(Flags::LEAVING) || closes()) {
                 continue;
             }
             if let Some(layer) = self.nodes[ix].layer_mut().filter(|layer| layer.open) {
