@@ -1,7 +1,7 @@
 //! What this crate promises about the programs that it writes, without any other part of Mosaic.
 
 use mosaic_fuzz::change::WAYS;
-use mosaic_fuzz::command::on_large_stack;
+use mosaic_fuzz::command::{be_quiet, on_large_stack};
 use mosaic_fuzz::machine::End;
 use mosaic_fuzz::make::{Case, Features, Settings, any, interface, prediction, pure};
 use mosaic_fuzz::mistake::changes::BREAKS;
@@ -275,7 +275,7 @@ fn mistakes_are_one_change() {
 #[test]
 fn shrinking_leaves_what_matters() {
     on_large_stack(|| {
-        std::panic::set_hook(Box::new(|_| {}));
+        be_quiet();
         let mut tried = 0;
         for seed in 0..200 {
             let case = pure(seed, Settings::default());
@@ -301,7 +301,6 @@ fn shrinking_leaves_what_matters() {
                 small.source()
             );
         }
-        let _ = std::panic::take_hook();
         assert_eq!(tried, 5);
     });
 }
