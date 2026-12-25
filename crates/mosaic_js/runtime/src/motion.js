@@ -11,7 +11,6 @@ import { unit } from './color.js';
 import { isMirrored } from './event.js';
 import { lastOf, parentOf, adopting } from './block.js';
 import { layers, placeLayers } from './layer.js';
-import { stopped } from './stop.js';
 
 export const elementsOf = b => {
   const list = [];
@@ -86,13 +85,6 @@ export const addStage = parent => {
   stages.set(parent, 0);
   if (getComputedStyle(parent).position === 'static') parent.style.position = 'relative';
 };
-/** Works out `_exit` once more. If the code stops, because what was around the view no longer holds, the one from before stays. */
-const goesAgain = el => {
-  try { el._goes?.() } catch (error) {
-    if (error !== stopped._by) throw error;
-    stopped._by = undefined;
-  }
-};
 /** For an `exit` with conditions around it. `work` gives `null` if none of them holds, and then what the component itself says counts. */
 export const goesBy = (el, work) => {
   const { _goes: inner, _exit: own } = el;
@@ -104,8 +96,8 @@ export const goesBy = (el, work) => {
 };
 /** `_goes` works out `_exit` where it isn't always the same. Whoever leaves does so once more, with the states as they are then. */
 export const lastExit = b => elementsOf(b).forEach(el => {
-  goesAgain(el);
-  el.querySelectorAll('[data-leave]').forEach(goesAgain);   //?DEEP
+  el._goes?.();
+  el.querySelectorAll('[data-leave]').forEach(n => n._goes?.());   //?DEEP
 });
 /** What was seen there: for each of these views its place, whether that is near what is visible, and for `exit` its box. */
 export const seen = new Map;

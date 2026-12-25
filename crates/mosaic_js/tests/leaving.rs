@@ -7,7 +7,7 @@ use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_js::{Entry, Options, generate};
 
-/// The handler that takes something away also says where to. What `for` gives keeps the value that it had last, and so does code that stops then.
+/// The handler that takes something away also says where to. What `for` gives keeps the value that it had last.
 const APP: &str = r#"
 struct Mail { name: string  paint: Color }
 component Main {
@@ -18,9 +18,6 @@ component Main {
     mails = [mails[1]]
   }
   Column(pad_x: 150px) {
-    if mails.count > 1 {
-      Row(size: 10px, background: #ff00ff, exit: Transition(opacity: 100%, offset_x: 1px * (100 / (mails.count - 1)), motion: curve(1s, 0.0, 0.0, 1.0, 1.0)))
-    }
     for mail in mails key mail.name {
       Row(
         id: mail.name,
