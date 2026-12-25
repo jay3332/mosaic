@@ -26,6 +26,10 @@ let context;
 /** What a person did since the last picture. @type {any[]} */
 let events = [];
 let picture = 0, clock = 0, isShown = false;
+/** The files that the module has, by their paths. Whoever asks says all of them, and the module only gets those that are different. @type {Map<string, string> | undefined} */
+let had;
+/** Older modules want all of them. */
+let canKeep = false;
 
 /** Safari 16 has no pictures of the display here. @type {(tell: () => void) => number} */
 const nextPicture = self.requestAnimationFrame?.bind(self) ?? (tell => setTimeout(tell, 16));
@@ -46,6 +50,7 @@ const shorten = said => {
   // Half of an address is another address.
   if (open?.length > MOST_TEXT) delete said.open;
   if (copy?.length > MOST_COPIED) delete said.copy;
+  if (said.unanswered) said.unanswered = said.unanswered.slice(-MOST_LINES).map(short);
   if (field?.text.length > MOST_FIELD) said.field = { ...field, text: '', selection: [0, 0] };
   return said;
 };
@@ -74,6 +79,14 @@ const paint = () => {
   }
 };
 
+/** The question with only those files that are different from before. @param {any} question */
+const shortened = question => {
+  const before = had;
+  had = new Map(question.files.map((/** @type {any} */ { path, text }) => [path, text]));
+  if (!before || !canKeep) return question;
+  return { ...question, files: question.files.filter((/** @type {any} */ { path, text }) => before.get(path) !== text), gone: [...before.keys()].filter(path => !had?.has(path)) };
+};
+
 /** @param {any} event */
 const add = event => {
   const last = events.at(-1);
@@ -99,11 +112,16 @@ self.onmessage = async ({ data }) => {
       self.postMessage({ failure: error.message });
     }
   } else {
-    const { id, question } = data;
+    let { id, question } = data;
     try {
+      if (!player) had = undefined;
       player ??= open(module);
+      if (question.files) question = shortened(question);
       if (question.do === 'show') Object.assign(question, { now: performance.now(), epoch: Date.now(), offset: -new Date().getTimezoneOffset() * 60_000, seed: Math.random() });
       const answer = player.ask(question);
+      if (question.do === 'version') canKeep = answer.requests.includes('at');
+      // Nobody knows what it has kept of a question that made no sense.
+      if (answer.error !== undefined) had = undefined;
       if (question.do === 'show' && answer.ok) isShown = true, plan();
       self.postMessage({ id, answer });
     } catch (error) {

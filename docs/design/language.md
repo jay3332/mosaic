@@ -27,14 +27,19 @@ Contents: [1 Rules](#1-rules) · [2 Lexical](#2-lexical-structure) · [3 Types](
 
 ## 2 Lexical structure
 
-Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or CRLF; a byte order mark is skipped. Text isn't normalized.
+Files are UTF-8 with extension `.mos`, or `.mosaic`, which means the same. A file is a module. Line ends are LF or
+CRLF; a byte order mark is skipped. Text isn't normalized: names stay as they are written, with a warning for one that
+isn't in the composed form (NFC) or that mixes Latin letters with Cyrillic or Greek ones that all look like Latin
+ones. A comment or string that turns the direction of what is shown (U+202A to U+202E, U+2066 to U+2069) must turn it
+back before it ends, and a `//` comment can't hold a carriage return, U+0085, U+2028 or U+2029.
 
 **Comments.** `// line`, `/* block, nests */`, `/// doc comment` for the next declaration,
 `//! doc comment` for the enclosing module (top of file).
 
 **Identifiers.** `[A-Za-z_][A-Za-z0-9_]*`, plus Unicode XID. Types, traits, enums, components, themes,
 templates and layouts are `UpperCamelCase`; everything else is `snake_case`. Case matters to the parser in
-exactly one place: a name starting with an upper-case letter may be followed by a children block.
+exactly one place: a name starting with an upper-case letter may be followed by a children block, except
+behind `self.`, because `self.Card` is a view that somebody gave and not a component.
 
 **Hard keywords** (never identifiers): `let var func return if else match case for in while break continue
 import export struct enum trait extend const true false none async await defer is spawn`. Directly after `func`, `.` and `?.` any word is a name, as in `key.is(.enter)`.
@@ -407,7 +412,7 @@ Every view accepts these, including your own components, where they apply to the
 | Look | `background: Paint`, `border: Border` (and `border_x border_y border_top border_bottom border_start border_end`), `radius: Corners`, `shadow: Shadow`, `opacity: Ratio`, `blur backdrop_blur: px`, `clip: bool`, `cursor`, `blend` |
 | Transform | `scale: float`, `rotate: deg`, `transform_origin` |
 | Text defaults | `color: Color`, `font: Font`, `text_align` — inherited by everything inside. Nothing else is inherited |
-| Motion | `animate: Motion` (animates changes to this view's own look, size and place among its siblings), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
+| Motion | `animate: Motion` (animates changes to this view's own look and size, and its place when siblings come, go or change their order), `enter: Transition`, `exit: Transition`, `shared: string` (moves between places with the same name). An `enter` with `repeats: .forever` or `.back_and_forth` keeps going without running any code, for spinners and the like |
 | Meaning | `role`, `label: Label`, `hint`, `value_text`, `level: int`, `checked`, `selected`, `expanded`, `disabled`, `live`, `hidden: bool` (from assistive technology), `inert: bool` (nobody can use it or what is inside, and it looks the same) |
 | Focus | `focusable`, `autofocus` (on a component, the first view inside that can have the focus gets it), `tab_index` (-1 can have the focus but is skipped by Tab), `focus_group: Axis?` (arrow keys move inside), `focus_ring: Color` (inherited; drawn 2px thick and 2px outside whatever has keyboard focus. `.clear` draws none, and counts for the view itself only) |
 | Direction | `direction: TextDirection?`: the view and everything inside run this way, and code there reads it as `direction`. `none` changes nothing |
@@ -419,7 +424,7 @@ Every view also takes space inside: `pad: Insets` with `pad_x pad_y pad_top pad_
 **Transitions.** `enter` runs when a view is added to something that was already there, and `exit` when it is taken out of something that stays. What arrives or leaves together with its surroundings doesn't move on its own, so a new screen isn't a flurry of small motions;
 `Transition(…, with_parent: true)` asks for it anyway, as for the first screen of a site. A view that is leaving no longer reacts to anything, and one that is added again under the same key turns around from where it is. With reduced motion, only opacity changes gradually and nothing repeats.
 `exit` is worked out once more when the view leaves, with the states as they are then: a handler can set `goes = 300px` and take the item out of the list, and the view goes to the right. The item of a `for` keeps its last value, and so do the properties of a component that leaves.
-A component that declares a property or event with one of these names gets it instead of its root view.
+A component that declares a property or event with one of these names gets it instead of its root view. Only what a template for `View` sets still goes to the root view.
 
 ## 9 Style
 
@@ -534,14 +539,15 @@ With `stick_to_end: true` it follows new content while it is scrolled to the end
 
 **Layer** takes no space in its parent. It is placed next to its parent (its anchor) or the window, moves to the other side when it would leave the window, and hugs its content up to the window's size. Next to its parent or the pointer it does so even if something in it fills; `width: .fill` makes it as wide as the window.
 Percentages in its `width` and `height` are of the anchor, so `width: 100%` makes a list as wide as the field it belongs to. Its `gap` is the distance to its anchor. In the window it stays free at the edges that the anchor names, and at all of them for `.window`. Inside, a layer is a `Column` without a gap.
-The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
+The `z` of a layer compares it with all other layers of the window, and of equal ones the last is in front. A layer inside of another counts with the highest `z` of its own and of those around it, so it is never behind them. What lies in front of a modal layer can be used: `Toasts` has `z: 1`, so a message can be read while a dialog is open.
 
 **Direction.** `start`/`end` follow the writing direction, which is that of the language that the program is shown in; rows mirror in right-to-left ones. `direction: .right_to_left` on a view gives it another one, with all that is in it: a quotation, or a page in another language. `offset_x` is positive toward the end. `direction` is `.left_to_right` or `.right_to_left`, and can be read wherever `dark` can: inside of such a view, it is the one there. In a `draw`, which measures from the left, it says where the start is; for a key, `k.leads_on(direction)` is true for the arrow toward the end.
 
 **Rounding.** Layout uses exact fractions of a pixel. Edges are rounded to device pixels only when painted, so neighbors always meet. In a terminal, one cell is 8px wide and 16px tall, and lengths are rounded to whole cells before layout. Shares of free space may still be parts of a cell; those are rounded when painted.
 
 **Container size.** In a component, `self.width` and `self.height` are the size its root was last given. They can be read only when that size doesn't depend on its content, wherever the component stands: the root view says `.fill`, a length or a percentage on that axis (otherwise `layout.cyclic`). Being stretched isn't enough, because that is up to the parent. A `draw`, a `layout` and a `gesture` have no `self.width`: `paint` and `pixel` get `size`, `arrange` gets `limits`, and a pointer has `view_size`.
-Where the root fills and shares a line of a `Row` or `Flow`, it is at least as wide as its content, so `self.width` can't decide how wide that is unless the root has a `min_width`.
+What a component shows never decides a size that it uses. One that uses `self.width` counts for the natural and the least width of what is around it as if it showed nothing: only its padding, its border and its limits count. The same goes for `self.height` and heights.
+So it is as wide as there is room, and not as its content. In a parent that hugs, nothing gives it a width unless something beside it does, and `layout.cyclic` says so.
 Views under an `if`, `match` or `for` that depends on them are made after the first layout, when the size is known, so that the wrong ones are never made. When the size changes later, affected views update and layout runs again before anything is drawn.
 
 **Custom layouts** are described under [`layout`](#custom-layout-drawing-and-embedding).
@@ -639,7 +645,7 @@ component Page {
 }
 ```
 
-The first `when` is the starting phase, and `go` ends the handler. A gesture can also have `computed`, `func` and `consume`, which finds services where the view is. Gestures see everything that is pressed on their view, at the same time as others: a click, a drag, a scroll around it. `claim()` ends that: from then on the press belongs to this gesture alone, wherever the pointer goes.
+The first `when` is the starting phase, and `go` ends the handler. A handler for `key` has used the key then. A gesture can also have `computed`, `func` and `consume`, which finds services where the view is. Gestures see everything that is pressed on their view, at the same time as others: a click, a drag, a scroll around it. `claim()` ends that: from then on the press belongs to this gesture alone, wherever the pointer goes.
 Everyone else gets `pointer_cancel`, nothing scrolls, and no click follows. A gesture whose press is claimed by someone else goes back to its first phase, after `on pointer_cancel` if it has one. A drawing surface claims at once, a swipe when it sees that it is one.
 A `drag` claims after 3px with a mouse and 10px with a finger, and so does a `Scroll` that can move that way with a finger; the innermost wins.
 
@@ -813,8 +819,8 @@ app Notes {
 }
 ```
 
-A file with no `app` runs its only exported component, or the one called `App`.
-`terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the first is for both.
+A file with no `app` runs the component called `App`, or else its only exported one.
+`terminal_theme` is for terminals, and `terminal_dark_theme` for those with a dark background. Without the second, the dark form of the first is used.
 
 **The last moment.** `on stop(problem) { … }` in an `app` runs once after the program has stopped, before the window closes, with all states as the stopped code left them:
 
@@ -829,7 +835,7 @@ app Journal {
 
 It reads the services of the app by their names, can write with `storage` and `files`, and nothing else of the program runs any more. It isn't `async`: a write that it has started is finished. If it stops too, that is the end. It doesn't run in tests.
 
-Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history.
+Whoever runs a program can give it a place that begins with `/`, on every target. It goes to `router.push`, as when a person follows an `href`. A push of the place that is already shown adds nothing to the history. A text that doesn't begin with `/` is relative to the current place, as the address of a link is in a browser: `router.replace("?sort=name")` keeps the path.
 `router.push`, `replace` and `back` are wishes: they come true after the code that called them, in the order of the calls and in the same turn. So `router.path` and what `Router` shows always change together, and a handler that reads `router.path` right after `push` gets the old place.
 
 **Routes.** The first pattern that matches wins. `:id` stands for one part, decoded, and a last part `*rest` for whatever follows: `route "/*rest" => NotFound()`. It also matches nothing, so `/files/*path` matches `/files`. Going from `/notes/1` to `/notes/2` keeps the instance and sets its properties. On desktop systems all windows open at the start, and closing the first one ends the program; elsewhere only the first exists.

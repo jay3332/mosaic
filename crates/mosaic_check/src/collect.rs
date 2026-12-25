@@ -126,7 +126,7 @@ impl<'a> Checker<'a> {
 
     fn module(&mut self, file: mosaic_base::FileId, tree: &mut ModuleTree) {
         let entry = &self.project.files[crate::project::FileIx(file.0)];
-        let ast = &self.project.parsed(file).module;
+        let ast = &self.parsed(file).module;
         let path = without_ending(&entry.path).unwrap_or(&entry.path);
         let name = path.replace('/', ".");
         let is_std = entry.package == STD_PACKAGE;

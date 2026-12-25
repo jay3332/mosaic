@@ -143,7 +143,7 @@ impl<'a> Checker<'a> {
     /// Takes what the parser found.
     pub fn take_syntax(&mut self) {
         for file in self.project.files() {
-            let parsed = self.project.parsed(file);
+            let parsed = self.parsed(file);
             let text = &self.project.sources().file(file).text;
             self.broken.note(file, text, &parsed.diagnostics);
             for item in &parsed.module.items {
@@ -273,7 +273,7 @@ impl<'a> Checker<'a> {
             }
         }
         for file in self.project.files() {
-            let parsed = self.project.parsed(file);
+            let parsed = self.parsed(file);
             self.diagnostics.extend(parsed.diagnostics.iter().cloned());
         }
         self.diagnostics

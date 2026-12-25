@@ -296,6 +296,36 @@ fn only_layout_properties_lay_out() {
 }
 
 #[test]
+fn says_what_a_view_could_have() {
+    let spec = block(20.0, 20.0, RED)
+        .when(Cond::Slot(0), &[(PropId::Background, color(GREEN))])
+        .when(Cond::Slot(1), &[(PropId::Background, color(BLUE))]);
+    let (mut world, node) = world(spec);
+    world.set(node, 0, Value::Bool(true));
+    world.check();
+    // The strongest is first, whether it applies or not.
+    let said = world.scene.said(node, PropId::Background);
+    assert_eq!(
+        said,
+        [
+            (false, color(BLUE)),
+            (true, color(GREEN)),
+            (true, color(RED))
+        ]
+    );
+    assert_eq!(world.scene.said(node, PropId::Opacity), []);
+}
+
+#[test]
+fn knows_the_size_before_the_layout_gives_another() {
+    let spec = column().f(PropId::PadTop, 3.0).p(PropId::Width, px(100.0));
+    let (world, node) = world(spec.with([block(20.0, 20.0, RED)]));
+    assert_eq!(world.at(node)[2..], [100.0, 23.0]);
+    let (natural, least) = world.scene.natural_size(node).unwrap();
+    assert_eq!((natural.height, least <= natural.width), (23.0, true));
+}
+
+#[test]
 fn nothing_happens_for_the_same_value() {
     let (mut world, node) = world(block(20.0, 20.0, RED).slot(PropId::Background, 0));
     world.set(node, 0, color(BLUE));

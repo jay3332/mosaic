@@ -6,7 +6,7 @@ mod arena;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use arena::{Arena, Choices, Words, random_tree};
+use arena::{Arena, Choices, Words, random_tree_by_size};
 use mosaic_abi::{Extent, NodeKind};
 use mosaic_layout::{LayoutStyle, Size, Tree};
 use mosaic_prove::boxes::{
@@ -175,6 +175,8 @@ fn model(tree: &Arena, window: Size, symbolic: bool) -> Model {
             ..style(&node.style)
         };
         let new = geometry.add(parent, kind, style, content, Formula::TRUE);
+        let made = &mut geometry.nodes[new.0 as usize];
+        (made.uses_width, made.uses_height) = (node.uses_width, node.uses_height);
         nodes.insert(id, new);
         if !matches!(content_of(kind), Leaf::Yes) {
             stack.extend(node.children.iter().rev().map(|c| (*c, Some(new))));
@@ -332,7 +334,7 @@ fn run(seeds: std::ops::Range<u64>, choices: Choices, symbolic: bool) {
     let mut failures = Vec::new();
     let count = seeds.end - seeds.start;
     for seed in seeds {
-        let mut tree = random_tree(seed, choices);
+        let mut tree = random_tree_by_size(seed, choices);
         for (at, node) in tree.nodes.iter_mut().enumerate() {
             node.style.beside =
                 node.kind == Some(NodeKind::Layer) && (seed + at as u64).is_multiple_of(2);

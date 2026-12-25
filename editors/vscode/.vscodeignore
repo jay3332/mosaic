@@ -8,4 +8,7 @@
 !agents/**
 !dist/extension.js
 !dist/licenses.txt
+!dist/panel.js
+!dist/panel.css
+!dist/show.wasm
 !syntaxes/*.json

@@ -35,6 +35,12 @@ The program is the package that is built, its dependencies, their dependencies, 
 
 *Order.* Declarations in a module may have any order, and use each other freely. Nothing runs when a module is imported.
 
+*Pictures.* `asset("photos/cat.png")` is a picture in the package of the module where this is written. It comes with the program, on every target.
+The path starts at the folder of the package, has `/` between its parts, and is written like the file, also in upper and lower case. Its ending says what the file is: `.png`, `.jpg`, `.jpeg`, `.webp`, `.gif` or `.svg`, in upper or lower case.
+
+#error-rule("asset.missing")[The package has no file with the path in `asset(path)`. Or the path is empty, is an address, has a `\`, starts with `/` or `./`, or leads out of the package.]
+#error-rule("asset.kind")[The file in `asset(path)` doesn't have one of the endings of pictures.]
+
 === Dependencies and versions <declarations-dependencies>
 
 A dependency is a table with one of these two forms:

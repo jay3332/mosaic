@@ -205,7 +205,14 @@ impl Shots {
             let mut stage = Stage::of(play)?;
             let moments = seen::each_window(&mut stage, None, None);
             let moments = moments.expect("a stage always answers");
-            shots.add(Box::new(stage), moments, Some(around));
+            // The end of a test can have others than were asked for.
+            let around = stage.play().around.clone();
+            let has_failed_test = stage.has_failed_test();
+            shots.add(Box::new(stage), moments, Some(&around));
+            if has_failed_test {
+                // With something else around it, it would only fail again.
+                break;
+            }
         }
         shots.name();
         Ok(shots)

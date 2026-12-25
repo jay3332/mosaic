@@ -1,0 +1,14 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2023", "esnext.disposable", "dom", "dom.iterable"],
+    "types": [],
+    "rootDir": "../../..",
+    // The page shares the stage with the playground, whose types are in comments.
+    "allowJs": true,
+    "checkJs": true,
+    "noImplicitOverride": false,
+    "noUncheckedIndexedAccess": false
+  },
+  "include": ["."]
+}

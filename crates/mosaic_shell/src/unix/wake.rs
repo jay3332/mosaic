@@ -30,6 +30,11 @@ impl Wake {
         self.read
     }
 
+    /// Where a byte makes the loop turn, for handlers of signals.
+    pub(super) fn sender(&self) -> i32 {
+        self.write
+    }
+
     /// Called from any thread.
     pub(crate) fn wake(&self) {
         // One byte is enough until the loop has seen it.

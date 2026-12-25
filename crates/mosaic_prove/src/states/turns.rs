@@ -427,7 +427,7 @@ impl<'p> Turns<'p> {
     /// When a person surely gets to a node, with the pointer, the keyboard or assistive technology.
     fn usable(&mut self, node: NodeId) -> Formula {
         let m = &mut self.case.machine;
-        let mut usable = !front_of(m, node).possibly;
+        let mut usable = !front_of(m, node).possibly & !m.scene.nodes[node.0 as usize].is_off();
         let mut at = Some(node);
         while let Some(node) = at {
             let settings = m.scene.nodes[node.0 as usize].settings.clone();

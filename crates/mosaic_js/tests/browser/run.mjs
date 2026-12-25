@@ -1,19 +1,19 @@
-// Runs generated programs in Chromium.
+// Runs generated programs in Chromium, or in the browser that `MOSAIC_ENGINE` names: `firefox`, `webkit` or `safari`. See `driver.mjs`.
 // `node run.mjs tests <folder> [part of a name]`: every test of a program that was built with `Entry::Tests`, each in a page of its own.
 // `node run.mjs logs <folder>...`: the same for many programs, and gives everything as JSON: `[folder, [[name, error or null, printed lines], ...]]`, a line for each.
 // `node run.mjs open <folder>...`: opens programs, and says what their consoles do. With `PICTURES=<folder>` it takes a picture of each.
 import { createServer } from 'node:http';
-import { createRequire } from 'node:module';
-import { createReadStream, existsSync, mkdirSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, mkdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
+import { WATCH, launch } from './driver.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright');
 const KINDS = {
   '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.wasm': 'application/wasm',
 };
 
-/** A server for one folder. A place without a file gets the first page. */
-export const serve = async folder => {
+/** A server for one folder. A place without a file gets the first page. `early` is a script that runs before anything else in a page. */
+export const serve = async (folder, early = '') => {
+  early = WATCH + (early && `<script>${early}</script>`);
   const root = resolve(folder), server = createServer((request, answer) => {
     const path = decodeURIComponent(request.url.split('?')[0]);
     if (path === '/tests') return answer.writeHead(200, { 'content-type': 'text/html' }).end('<!doctype html><body style="margin:0">');
@@ -25,7 +25,8 @@ export const serve = async folder => {
     else if (path.endsWith('/') || !existsSync(file) && !extname(path)) file = join(root, 'index.html');
     if (!existsSync(file)) return answer.writeHead(404).end();
     answer.writeHead(200, { 'content-type': KINDS[extname(file)] || 'application/octet-stream' });
-    createReadStream(file).pipe(answer);
+    if (early && file.endsWith('.html')) answer.end(readFileSync(file, 'utf8').replace(/<head[^>]*>|(?=<script)/, found => found + early));
+    else createReadStream(file).pipe(answer);
   });
   await new Promise(done => server.listen(0, '127.0.0.1', done));
   return { address: `http://127.0.0.1:${server.address().port}`, close: () => server.close() };
@@ -65,7 +66,9 @@ export const runTests = async (browser, address, part = '') => {
       const { program: { tests, runTest }, console } = frame.contentWindow, [, test, given] = tests[i], printed = [];
       console.log = text => { printed.push(text) };
       const late = new Promise(done => setTimeout(done, 20000, 'it takes longer than 20 seconds'));
-      const ended = runTest(test, given).then(() => null, error => String(error?.stack || error).replaceAll(location.origin, '').split('\n').slice(0, 8).join('\n    '));
+      // Only Chromium has the message in the stack.
+      const say = error => error?.stack && !error.stack.includes(error.message) ? `${error}\n${error.stack}` : String(error?.stack || error);
+      const ended = runTest(test, given).then(() => null, error => say(error).replaceAll(location.origin, '').split('\n').slice(0, 8).join('\n    '));
       return [await Promise.race([ended, late]), printed];
     }, i).catch(error => [String(error), []]);
     results.push([name, error || problems.join('\n') || null, printed]);
@@ -76,7 +79,7 @@ export const runTests = async (browser, address, part = '') => {
 };
 
 const main = async ([what, ...args]) => {
-  const browser = await chromium.launch();
+  const browser = await launch();
   let failures = 0;
   if (what === 'tests') {
     const [folder, part] = args, { address, close } = await serve(folder), results = await runTests(browser, address, part);

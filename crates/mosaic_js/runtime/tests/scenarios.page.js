@@ -305,6 +305,53 @@ scenarios.sizes_that_depend_on_sizes = () => [up => column(up, (o, n) => {
   put(inner, Part(o, 'a', o => Part(o, 'b', o => Part(o, 'c', o => Part(o, 'd')))), null);
   (o._u = () => { inner.style.width = size + 'px' })();
 }), async () => { click('shrink'), await frames(5) }];
+scenarios.a_rule_in_a_view_that_is_given = () => [up => column(up, (o, n) => {
+  let size = 600;
+  const Inside = (up, name) => {
+    const o = child(up), n = o._n = box();
+    let known, width = innerWidth;
+    n.style.width = '100%';
+    watchSize(o, n, w => { known = 1, width = w, mark(o, 1), remember(w0) }, 1);
+    mount(o, () => print(`${name} gives ${Math.round(width)}`));
+    const w0 = watch(o, () => known ? width : unknown, () => print(`${name} gives ${Math.round(width)} now`));
+    return o;
+  };
+  const Shown = (up, name) => {
+    const o = child(up), n = o._n = box();
+    n.style.width = '100%', put(n, Inside(o, name), null);
+    return o;
+  };
+  const Half = (up, children) => {
+    const o = child(up), n = o._n = box();
+    let width = innerWidth;
+    n.style.cssText = 'width: 300px; container-type: inline-size';
+    watchSize(o, n, w => { width = w, mark(o, 1) }, 1);
+    children(o, n), mount(o, () => print(`half is ${Math.round(width)} wide`));
+    return o;
+  };
+  const Page = up => {
+    const o = child(up), n = o._n = box();
+    let width = innerWidth;
+    // The rules name the view whose width they mean, because `Half` has one of its own around them.
+    n.style.cssText = 'width: 100%; container: page / inline-size';
+    n.append(document.createElement('style')), n.firstChild.textContent = '#stage .a { width: 100%; padding: 10px } @container page (width < 500px) { #stage .a { padding: 20px } }';
+    watchSize(o, n, w => { width = w, mark(o, 1) }, 1);
+    let code;
+    put(n, Half(o, (o, n) => {
+      const rule = n.appendChild(box());
+      put(rule, Shown(o, 'a rule'), null);
+      const call = Shown(o, 'a call');
+      rule.className = call._n.className = 'a', put(n, call, null);
+      code = n.appendChild(box()), put(code, Shown(o, 'code'), null);
+    }), null);
+    (o._u = () => { code.style.cssText = `width: 100%; padding: ${width < 500 ? 20 : 10}px` })();
+    return o;
+  };
+  n.append(push('shrink', () => { size = 400, mark(o, 1) }));
+  const inner = n.appendChild(box());
+  put(inner, Page(o), null);
+  (o._u = () => { inner.style.width = size + 'px' })();
+}), async () => { click('shrink'), await frames(5) }];
 scenarios.things_that_wait_for_a_size = () => [up => column(up, (o, n) => {
   let size = 200;
   const Cell = (up, number) => {

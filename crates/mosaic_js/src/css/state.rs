@@ -181,7 +181,15 @@ pub(crate) struct State<'a, 'p> {
     pub children_fill_y: bool,
     /// Whether a child can be cut short if this view stretches it.
     pub children_cut_stretched: bool,
+    /// Whether this is the root of a component that uses its own width.
+    pub by_width: bool,
+    /// The same for the height.
+    pub by_height: bool,
+    /// Whether this is a `Box` with nothing in it.
+    pub is_empty: bool,
     pub place: Place,
+    /// Whether the view is directly in a `Scroll`.
+    pub in_scroll: bool,
 }
 
 impl<'a, 'p> State<'a, 'p> {
@@ -192,7 +200,11 @@ impl<'a, 'p> State<'a, 'p> {
             inside: Inside::default(),
             children_fill_y: false,
             children_cut_stretched: false,
+            by_width: false,
+            by_height: false,
+            is_empty: false,
             place: Place::default(),
+            in_scroll: false,
         }
     }
 
