@@ -146,3 +146,21 @@ await test('two parts of a program that want the card', async () => {
   page.mc_close();
   assert.equal(await page.find(), WEBGL);
 });
+
+for (const says of ['at once', 'later']) {
+  await test(`a card that is lost while numbers come, and the browser says it ${says}`, async () => {
+    for (const work of ['read', 'run']) {
+      const gl = webgl();
+      const page = open({ gl });
+      await page.find();
+      const list = page.list(11, 22, 33);
+      const ticket = work === 'read' ? page.mc_read(list) : page.run(list, page.mc_buffer(1, 3), 3);
+      let isLost = false;
+      gl.getBufferSubData = () => (isLost = true);
+      gl.isContextLost = () => says === 'at once' && isLost;
+      assert.equal(await page.answer(ticket), LOST);
+      assert.equal(page.why(), 'the graphics card was reset');
+      assert.equal(page.mc_is_lost(), 1);
+    }
+  });
+}

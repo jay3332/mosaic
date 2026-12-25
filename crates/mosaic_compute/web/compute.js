@@ -13,6 +13,8 @@ const [NONE, LOOKING, WEBGPU, WEBGL] = [0, 1, 2, 3];
 // Items in a row of a texture, and in a group. The shaders say the same.
 const ROW = 2048;
 const GROUP = 64;
+// Stands after the numbers that come from a card with WebGL. If the context is lost, browsers give zeros, and only say later that it is.
+const MARK = 0x6d6f7361;
 
 // Things with numbers, which are used again. 0 is none.
 class Slots {
@@ -237,6 +239,8 @@ class WebGl {
   step = ROW;
   latency = Infinity;
   why = 'the graphics card was reset';
+  // Whether the numbers of some work never came.
+  isGone = false;
   // How often the times of the clock were wrong.
   stumbles = 0;
 
@@ -278,7 +282,7 @@ void main() {
   }
 
   get isLost() {
-    return this.gl.isContextLost();
+    return this.isGone || this.gl.isContextLost();
   }
 
   link(text) {
@@ -405,8 +409,10 @@ void main() {
   pack(x, y, width, height, format, size) {
     const { gl } = this;
     const pixels = gl.createBuffer();
+    const length = 4 * size * width * height;
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
-    gl.bufferData(gl.PIXEL_PACK_BUFFER, 4 * size * width * height, gl.STREAM_READ);
+    gl.bufferData(gl.PIXEL_PACK_BUFFER, length + 4, gl.STREAM_READ);
+    gl.bufferSubData(gl.PIXEL_PACK_BUFFER, length, new Uint32Array([MARK]));
     gl.readPixels(x, y, width, height, format, gl.UNSIGNED_INT, 0);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     return pixels;
@@ -414,12 +420,13 @@ void main() {
 
   unpack(pixels, words) {
     const { gl } = this;
-    const all = new Uint32Array(words);
+    const all = new Uint32Array(words + 1);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, pixels);
     gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, all);
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
     gl.deleteBuffer(pixels);
-    return all;
+    if (all[words] !== MARK) this.isGone = true;
+    return all.subarray(0, words);
   }
 
   fence() {
@@ -515,7 +522,7 @@ void main() {
     work.sync = null;
     work.end?.(work);
     work.end = null;
-    return DONE;
+    return this.isLost ? LOST : DONE;
   }
 
   forget(work) {
