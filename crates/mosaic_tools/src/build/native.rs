@@ -192,7 +192,6 @@ fn why(card: Card, workspace: &Workspace) -> String {
         Card::Asked => {
             format!("{what}, because `mosaic.toml` has `renderer = \"gpu\"`.")
         }
-        Card::Speed => format!("{what}, because it is built for speed. {without}"),
         Card::Shows(shown, span) => {
             let place = workspace.sources().locate(span);
             format!(

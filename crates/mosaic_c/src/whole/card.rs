@@ -15,8 +15,6 @@ use crate::target::System;
 pub enum Card {
     /// `renderer = "gpu"` in `mosaic.toml`.
     Asked,
-    /// It is built for speed.
-    Speed,
     /// It shows this, here.
     Shows(CardUse, Span),
 }
@@ -30,7 +28,6 @@ impl Card {
         match options.renderer {
             Renderer::Software => None,
             Renderer::Gpu => Some(Self::Asked),
-            Renderer::Auto if options.optimize == Optimize::Speed => Some(Self::Speed),
             Renderer::Auto => CardUse::find(program).map(|(what, span)| Self::Shows(what, span)),
         }
     }
@@ -116,21 +113,22 @@ mod tests {
     }
 
     #[test]
-    fn what_is_built_for_speed_or_asked_for() {
-        let of = |options: &Options| of("\"Hello\"", "", options).map(|(card, _)| card);
-        let mac = on("aarch64-apple-darwin", Optimize::Speed);
-        assert_eq!(of(&mac), Some(Card::Speed));
-        for level in [Optimize::Balanced, Optimize::Size, Optimize::Memory] {
+    fn what_is_asked_for() {
+        let of = |content: &str, options: &Options| of(content, "", options).map(|(card, _)| card);
+        let levels = [
+            Optimize::Speed,
+            Optimize::Balanced,
+            Optimize::Size,
+            Optimize::Memory,
+        ];
+        for level in levels {
             let mut how = on("aarch64-apple-darwin", level);
-            assert_eq!(of(&how), None);
+            assert_eq!(of("\"Hello\"", &how), None);
             how.renderer = Renderer::Gpu;
-            assert_eq!(of(&how), Some(Card::Asked));
+            assert_eq!(of("\"Hello\"", &how), Some(Card::Asked));
+            how.renderer = Renderer::Software;
+            assert_eq!(of("Box(backdrop_blur: 12px)", &how), None);
         }
-        let software = Options {
-            renderer: Renderer::Software,
-            ..mac
-        };
-        assert_eq!(of(&software), None);
     }
 
     /// A finished library may have it, although the program has no use for it.
@@ -172,7 +170,8 @@ mod tests {
                     renderer,
                     ..on(target, Optimize::Speed)
                 };
-                assert_eq!(of("\"Hello\"", "", &how).is_some(), has_it, "{target}");
+                let shown = of("Box(backdrop_blur: 12px)", "", &how);
+                assert_eq!(shown.is_some(), has_it, "{target}");
             }
         }
     }
