@@ -133,6 +133,10 @@ impl Writer {
                 self.facts[focus] = Known::Perhaps(Doubt::default());
             }
         }
+        let around = self.outermost(self.expression);
+        for ask in &mut self.asks {
+            ask.is_early |= ask.around == around && is_changed(&ask.vars);
+        }
     }
 
     /// Something may have changed a value.
@@ -173,6 +177,14 @@ impl Writer {
             inner = self.parents[inner as usize];
         }
         inner == outer
+    }
+
+    /// The whole expression of which this one is a part.
+    pub fn outermost(&self, mut expression: u32) -> u32 {
+        while self.parents[expression as usize] != 0 {
+            expression = self.parents[expression as usize];
+        }
+        expression
     }
 
     /// Writes a part of the expression around it whose facts are its own, such as a branch.

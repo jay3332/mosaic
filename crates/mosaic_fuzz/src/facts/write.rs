@@ -37,6 +37,16 @@ pub(super) struct Here {
     pub leave: String,
 }
 
+/// A value for which its type is asked.
+#[derive(Clone, Debug)]
+pub(super) struct Asked {
+    doubt: Option<Ways>,
+    /// The variables that it depends on, and the whole expression around it.
+    pub vars: Vec<usize>,
+    pub around: u32,
+    pub is_early: bool,
+}
+
 /// Writes one program.
 pub(super) struct Writer {
     pub rng: Rng,
@@ -78,7 +88,7 @@ pub(super) struct Writer {
     needed: BTreeSet<usize>,
     declared: String,
     members: String,
-    asks: Vec<Option<Ways>>,
+    pub asks: Vec<Asked>,
     names: u32,
     pub indent: usize,
     pub top: usize,
@@ -375,9 +385,14 @@ impl Writer {
     }
 
     /// The text with marks for where its value is.
-    pub fn marked(&mut self, text: &str, doubt: Option<Ways>) -> String {
+    pub fn marked(&mut self, text: &str, vars: Vec<usize>, doubt: Option<Ways>) -> String {
         let mark = char::from_u32(FIRST + self.asks.len() as u32).unwrap_or(BEHIND);
-        self.asks.push(doubt);
+        self.asks.push(Asked {
+            doubt,
+            vars,
+            around: self.outermost(self.expression),
+            is_early: false,
+        });
         format!("{mark}{text}{BEHIND}")
     }
 
@@ -644,18 +659,23 @@ impl Writer {
 
     /// Takes the marks out of the text.
     fn unmarked(&self, marked: &str) -> Written {
-        let (mut text, mut asks, mut open) = (String::new(), Vec::new(), Vec::new());
+        let (mut text, mut asks) = (String::new(), Vec::new());
+        let mut open: Vec<(usize, &Asked)> = Vec::new();
         for c in marked.chars() {
             let number = u32::from(c).wrapping_sub(FIRST) as usize;
             if c == BEHIND {
-                if let Some((start, doubt)) = open.pop() {
+                if let Some((start, asked)) = open.pop() {
+                    let Asked {
+                        doubt, is_early, ..
+                    } = *asked;
                     asks.push(Ask {
                         at: start..text.len(),
                         doubt,
+                        is_early,
                     });
                 }
-            } else if let Some(doubt) = self.asks.get(number) {
-                open.push((text.len(), *doubt));
+            } else if let Some(asked) = self.asks.get(number) {
+                open.push((text.len(), asked));
             } else {
                 text.push(c);
             }

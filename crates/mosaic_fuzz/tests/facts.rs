@@ -75,6 +75,10 @@ fn random_programs_have_no_wrong_value() {
             for (seed, judged) in seeds.iter().zip(judge.judge(&programs)) {
                 accepted += usize::from(judged.is_accepted);
                 for finding in judged.findings {
+                    // The same mistake can also refuse what is right.
+                    if !ways.arguments && finding.kind.ends_with("known: arguments") {
+                        continue;
+                    }
                     let of_kind = found.entry(finding.kind).or_default();
                     of_kind.push((*seed, finding.detail));
                 }

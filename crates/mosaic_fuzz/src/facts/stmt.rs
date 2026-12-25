@@ -188,7 +188,8 @@ impl Writer {
         } else {
             format!("{name}.clamp({value})")
         };
-        self.ask_for(ty, &text, doubt)
+        let vars = self.read_in(&text);
+        self.ask_for(ty, &text, vars, doubt)
     }
 
     /// What a function of a trait gives, which has the refinement type because its base does.
@@ -200,7 +201,7 @@ impl Writer {
             traits: true,
             ..Ways::NONE
         };
-        self.ask_for(ty, &format!("kept{ty}.{name}()"), Some(ways))
+        self.ask_for(ty, &format!("kept{ty}.{name}()"), Vec::new(), Some(ways))
     }
 
     /// Goes on after two ways, of which some leave.

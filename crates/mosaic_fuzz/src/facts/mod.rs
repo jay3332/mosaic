@@ -36,6 +36,8 @@ pub struct Ask {
     pub at: Range<usize>,
     /// In which ways it may have changed since its condition was known, or nothing if the specification says that it is still known.
     pub doubt: Option<Ways>,
+    /// Whether a later part of the same expression changes it. It is still known, but only for who looks at the parts in their order.
+    pub is_early: bool,
 }
 
 macro_rules! ways {

@@ -415,12 +415,15 @@ impl Writer {
     /// For the checker, a call that gets a lambda may change every state, also if the lambda has no effects.
     fn may_call(&mut self) {
         self.calls += 1;
-        for focus in 0..self.foci.len() {
-            let vars = &self.foci[focus].place.vars;
-            let is_state = |var: &usize| self.vars[*var].home == Home::State;
-            let is_known = matches!(self.facts[focus], Known::Yes { .. });
-            if is_known && vars.iter().any(is_state) {
-                self.facts[focus] = Known::Perhaps(Doubt::default());
+        let facts = self.facts.clone();
+        self.forget_states();
+        // But no wrong value comes from that.
+        for (now, before) in self.facts.iter_mut().zip(facts) {
+            if *now != before {
+                *now = match before {
+                    Known::Yes { .. } => Known::Perhaps(Doubt::default()),
+                    before => before,
+                };
             }
         }
     }
@@ -449,33 +452,44 @@ impl Writer {
 
     /// The value where its type is asked for.
     pub fn ask(&mut self, focus: usize) -> String {
+        let Focus { place, ty, .. } = self.foci[focus].clone();
+        let mut vars = place.vars;
         let doubt = match &self.facts[focus] {
             Known::No => Some(Ways::NONE),
-            Known::Yes { .. } => None,
+            Known::Yes { vars: tested, .. } => {
+                vars.extend(tested);
+                None
+            }
             Known::Perhaps(doubt) => Some(self.ways_of(doubt)),
         };
-        let Focus { place, ty, .. } = self.foci[focus].clone();
         match place.twin {
             Some(twin) if doubt.is_none() && self.doubts > 0 && self.rng.chance(50) => {
                 let ways = Ways {
                     same_names: true,
                     ..Ways::NONE
                 };
-                self.ask_for(ty, &twin, Some(ways))
+                self.ask_for(ty, &twin, vars, Some(ways))
             }
-            _ => self.ask_for(ty, &place.text, doubt),
+            _ => self.ask_for(ty, &place.text, vars, doubt),
         }
     }
 
-    /// A value where a type is asked for. If it is doubtful in a way that isn't wanted, one that fits stands there.
-    pub fn ask_for(&mut self, ty: usize, text: &str, doubt: Option<Ways>) -> String {
+    /// A value where a type is asked for, which depends on these variables. If it is doubtful in a way that isn't wanted, one that fits
+    /// stands there.
+    pub fn ask_for(
+        &mut self,
+        ty: usize,
+        text: &str,
+        vars: Vec<usize>,
+        doubt: Option<Ways>,
+    ) -> String {
         if let Some(ways) = doubt {
             self.doubts = self.doubts.saturating_sub(1);
             if !self.ways.has(ways) {
                 return self.types[ty].certain();
             }
         }
-        self.marked(text, doubt)
+        self.marked(text, vars, doubt)
     }
 
     /// A call that asks for its type.

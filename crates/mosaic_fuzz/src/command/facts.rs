@@ -1,5 +1,6 @@
 //! Programs about what is known.
 
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use super::run::{Tally, quietly};
@@ -12,16 +13,18 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
     let start = Instant::now();
     let mut judge = Judge::default();
     let mut tally = Tally::default();
-    let (mut accepted, mut asks, mut doubtful) = (0, 0, 0);
+    let (mut accepted, mut known) = (0, 0);
+    // How many values are asked for after something may have changed them, for each of the ways.
+    let mut doubtful: BTreeMap<String, u64> = BTreeMap::new();
     let seeds: Vec<u64> = (o.from..o.from + o.count).collect();
     quietly(|| {
         for seeds in seeds.chunks(TOGETHER) {
             let programs: Vec<Written> = seeds.iter().map(|s| program(*s, o.ways)).collect();
-            for written in &programs {
-                asks += written.asks.len();
-                doubtful += (written.asks.iter())
-                    .filter(|ask| ask.doubt.is_some())
-                    .count();
+            for ask in programs.iter().flat_map(|written| &written.asks) {
+                match ask.doubt {
+                    None => known += 1,
+                    Some(ways) => *doubtful.entry(ways.to_string()).or_default() += 1,
+                }
             }
             for (seed, judged) in seeds.iter().zip(judge.judge(&programs)) {
                 accepted += u64::from(judged.is_accepted);
@@ -30,10 +33,14 @@ pub(super) fn run(o: &Options) -> Result<bool, String> {
         }
     });
     println!(
-        "{} programs in {:.1?}: {accepted} accepted; {asks} values are asked for, {doubtful} of them after something may have changed",
+        "{} programs in {:.1?}: {accepted} accepted; {known} values are asked for that are known, and these after a change:",
         o.count,
         start.elapsed()
     );
+    for (ways, count) in doubtful {
+        println!("{count:8} {ways}");
+    }
+    println!();
     tally.show(o, |_, seed| {
         if o.shrink {
             println!("{}", small(seed, o));

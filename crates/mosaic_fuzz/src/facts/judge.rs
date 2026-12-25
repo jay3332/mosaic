@@ -118,10 +118,13 @@ impl Judge {
                 if let Some(ask) = written.at(*span)
                     && ask.doubt.is_none()
                 {
-                    let detail = written.shown(*span);
+                    let mut kind = "refused though it is known".to_string();
+                    if ask.is_early {
+                        kind += ": arguments";
+                    }
                     judged
                         .findings
-                        .push(Finding::new("refused though it is known", detail));
+                        .push(Finding::new(kind, written.shown(*span)));
                 }
             }
             judged
@@ -227,7 +230,11 @@ mod tests {
 
     #[test]
     fn a_value_is_found_by_its_place() {
-        let ask = |at, doubt| Ask { at, doubt };
+        let ask = |at, doubt| Ask {
+            at,
+            doubt,
+            is_early: false,
+        };
         let written = Written {
             text: "need(max(a, b))".to_string(),
             asks: vec![ask(5..14, None), ask(9..10, Some(Ways::NONE))],
