@@ -1,5 +1,8 @@
 //! Makes packages of every kind on whatever system the tests run, and lets the tools of that system look at its own.
 
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
+
 use mosaic_bundle::*;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -1007,7 +1010,7 @@ mod stand_ins {
 #[test]
 fn windows_reads_the_signatures() {
     if std::env::var_os("CI").is_none() {
-        return;
+        return left_out::left_out("others may use this computer: `CI` isn't set");
     }
     let shell = |script: &str| {
         let mut shell = Command::new("powershell");
@@ -1055,7 +1058,7 @@ fn windows_reads_the_signatures() {
 #[test]
 fn windows_installs_updates_and_removes() {
     if std::env::var_os("CI").is_none() {
-        return;
+        return left_out::left_out("others may use this computer: `CI` isn't set");
     }
     let folder = Folder::new("installed");
     let options = options(&folder);
@@ -1156,7 +1159,7 @@ fn windows_installs_updates_and_removes() {
 #[test]
 fn linux_installs_starts_and_removes() {
     if std::env::var_os("CI").is_none() {
-        return;
+        return left_out::left_out("others may use this computer: `CI` isn't set");
     }
     let folder = Folder::new("installed");
     let options = options(&folder);

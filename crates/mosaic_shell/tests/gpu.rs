@@ -15,7 +15,7 @@ fn works(probe: &mut Probe) -> bool {
     probe.read = 0;
     let line = probe.wait_for(&["gpu "]);
     if line.contains("refused") {
-        skipped(format_args!("{line}"));
+        left_out(line);
         return false;
     }
     true
