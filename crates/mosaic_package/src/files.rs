@@ -33,10 +33,20 @@ pub(crate) fn read(place: &Path, most: u64) -> Result<Option<Vec<u8>>, String> {
         Ok(bytes)
     };
     let mut found = patiently(read);
-    // The same moment can look like this, too, and a lock that is taken for none lets every tag name something else.
-    if cfg!(windows) && matches!(&found, Err(error) if error.kind() == io::ErrorKind::NotFound) {
-        thread::sleep(Duration::from_millis(5));
-        found = patiently(read);
+    // The same moment can look like this, too, and a lock that is taken for none lets every tag name something else. Where many
+    // replace the file one after the other, it is there again only for a moment.
+    if cfg!(windows) {
+        for _ in 0..40 {
+            if !matches!(&found, Err(error) if error.kind() == io::ErrorKind::NotFound) {
+                break;
+            }
+            let is_replaced = unfinished_beside(place).next().is_some();
+            thread::sleep(Duration::from_millis(5));
+            found = patiently(read);
+            if !is_replaced {
+                break;
+            }
+        }
     }
     match found {
         Ok(bytes) => Ok(Some(bytes)),
@@ -147,15 +157,20 @@ pub(crate) fn is_own_name(name: &str) -> bool {
 
 /// Removes what somebody has left beside a file who was stopped while writing it.
 fn remove_unfinished(place: &Path) {
-    let (Some(folder), Some(name)) = (place.parent(), place.file_name()) else {
-        return;
-    };
-    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
-        let is_of_this = |other: &str| unfinished(other).is_some_and(|of| name == of);
-        if entry.file_name().to_str().is_some_and(is_of_this) && is_older(&entry.path(), REST) {
-            let _ = fs::remove_file(entry.path());
-        }
+    for left in unfinished_beside(place).filter(|left| is_older(left, REST)) {
+        let _ = fs::remove_file(left);
     }
+}
+
+/// The unfinished files that are to take the place of this one.
+fn unfinished_beside(place: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    let entries = place.parent().and_then(|folder| fs::read_dir(folder).ok());
+    let entries = entries.into_iter().flatten().flatten();
+    let is_of_this =
+        |other: &str| unfinished(other).is_some_and(|of| place.file_name() == Some(of.as_ref()));
+    entries
+        .filter(move |entry| entry.file_name().to_str().is_some_and(is_of_this))
+        .map(|entry| entry.path())
 }
 
 /// The name of the file whose place an unfinished one should have taken.

@@ -93,6 +93,7 @@ type.unknown_member: call it: `…`
 type.unknown_member: call the function `…`
 type.unknown_member: leave out `…`
 type.unknown_member: use `…`
+type.unknown_member: use `…` alone
 type.unknown_member: write `…`
 view.type: call it
 view.type: put it into a text

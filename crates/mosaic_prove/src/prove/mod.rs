@@ -13,7 +13,7 @@ use mosaic_solver::{Formula, Outcome, Rational, Term};
 
 use crate::answer::{Answer, Reason, Stats, Verdict, Why};
 use crate::boxes::Geometry;
-use crate::exec::{Issue, IssueKind, Limits, Machine, all_languages};
+use crate::exec::{Issue, IssueKind, Limits, Machine, WorkedOut, all_languages};
 use crate::math::Cx;
 use crate::scene::Names;
 use crate::scope::Scope;
@@ -75,6 +75,7 @@ pub struct Prover<'p> {
     /// How hard to try.
     pub options: Options,
     pub(crate) names: Rc<Names>,
+    worked_out: Rc<WorkedOut>,
     /// What an answer may take for granted.
     pub(crate) assumed: Assumed,
     /// The languages that answers are about, by their places in the program.
@@ -207,6 +208,7 @@ impl<'p> Prover<'p> {
             program,
             options: Options::default(),
             names: Rc::new(Names::new(program)),
+            worked_out: Rc::default(),
             assumed: Assumed::default(),
             languages: all_languages(program),
         }
@@ -218,6 +220,7 @@ impl<'p> Prover<'p> {
             program: self.program,
             options: self.options.clone(),
             names: self.names.clone(),
+            worked_out: self.worked_out.clone(),
             assumed,
             languages: self.languages.clone(),
         }
@@ -231,6 +234,13 @@ impl<'p> Prover<'p> {
             ..self.assuming(self.assumed)
         })
         .collect()
+    }
+
+    /// A machine that knows nothing yet but what themes are made of.
+    fn machine(&self) -> Machine<'p> {
+        let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
+        machine.worked_out = self.worked_out.clone();
+        machine
     }
 
     /// What the views of the program are called.
@@ -382,7 +392,7 @@ impl<'p> Prover<'p> {
         limits: Limits,
         over_time: Option<bool>,
     ) -> Case<'p> {
-        let mut machine = Machine::new(self.program, Geometry::new(Cx::new()));
+        let mut machine = self.machine();
         machine.spoken = self.languages.clone();
         machine.scene.may_stop = over_time == Some(true);
         machine.names_answers = over_time.is_none();

@@ -85,7 +85,8 @@ fn what_is_shown() {
     );
     let text = refused(&small, "Box1", &[]);
     assert!(
-        text.contains("Box1") && text.contains("There are `"),
+        text.contains("`Box1` has type parameters")
+            && text.contains("Make a component that uses it"),
         "{text}"
     );
     let text = refused(&small, "other.mos", &[]);
@@ -331,7 +332,7 @@ app Small {
 component Shown {
   Column(width: .fill, height: .fill) {
     Around()
-    Button(on click => {}, height: 8px, min_height: 8px, padding: 0px) { \"Go\" }
+    Button(on click => {}, height: 8px, min_height: 8px, pad: 0px) { \"Go\" }
   }
 }
 component Around {
