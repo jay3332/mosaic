@@ -91,6 +91,31 @@ fn time_grows_with_the_file() {
     assert!((material.coat - 0.502).abs() < 1e-3, "{}", material.coat);
 }
 
+/// In a file of version 1 there are other lists, so it seemed to be empty.
+#[test]
+fn other_versions() {
+    let read = |asset: &str| {
+        let model = read(&format!(r#"{{"asset":{asset},"nodes":[{{}}]}}"#), &[]);
+        model.map(|m| m.nodes().len()).map_err(|e| e.to_string())
+    };
+    for asset in [
+        "{}",
+        r#"{"version":"2.0"}"#,
+        r#"{"version":"2.1"}"#,
+        r#"{"version":"3.0","minVersion":"2.0"}"#,
+    ] {
+        assert_eq!(read(asset), Ok(1), "{asset}");
+    }
+    let error = Err("not supported: versions of glTF other than 2".to_owned());
+    for asset in [
+        r#"{"version":"1.0"}"#,
+        r#"{"version":"20.0"}"#,
+        r#"{"version":"4.0","minVersion":"3.0"}"#,
+    ] {
+        assert_eq!(read(asset), error, "{asset}");
+    }
+}
+
 #[test]
 fn small_files_that_ask_for_much() {
     let error = |json: &str| {
