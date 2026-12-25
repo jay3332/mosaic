@@ -1,12 +1,19 @@
-//! `asset("logo.png")`, `asset.text("notes.md")` and `asset.names("chapters")`
+//! `asset("logo.png")`, `asset.text("notes.md")`, `asset.bytes("form.pdf")`, `asset.names("chapters")` and `asset.value<Menu>("menu.toml")`, and the
+//! folder of `markdown.files<Post>("posts")`
 
-use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::{Const, Expr, ExprKind, FuncId, TypeTable};
-use mosaic_syntax::ast::{self, ArgKind};
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
+use mosaic_ir::json::{JsonForm, JsonForms};
+use mosaic_ir::{Const, Expr, ExprKind, FuncId, Ty, TyId, TypeTable};
+use mosaic_syntax::ast;
 
-use super::Body;
 use super::infer::{Called, Given};
-use crate::assets::{Asset, Wanted, Written};
+use super::{Body, Ret};
+use crate::assets::data::{self, Format};
+use crate::assets::{Wanted, Written, path_in, shipped};
+use crate::checker::{Checker, Mention};
+use crate::decl::{ModuleId, Structural, TypeParams};
+use crate::members::Env;
+use crate::paths::Computed;
 
 impl<'a> Body<'_, 'a> {
     /// What the path of a function is for, if it is one of those that take the path of an asset.
@@ -16,11 +23,16 @@ impl<'a> Body<'_, 'a> {
             of if of == lang.asset => Some(Wanted::Picture),
             of if of == lang.asset_text => Some(Wanted::Text),
             of if of == lang.asset_names => Some(Wanted::Names),
+            of if of == lang.asset_bytes => Some(Wanted::Bytes),
+            of if of == lang.asset_value => Some(Wanted::Value),
+            of if of == lang.markdown_files => Some(Wanted::Texts),
             _ => None,
         }
     }
 
-    /// Something of the package. Its path is known while compiling, so that it comes with the program.
+    /// Something of the package. A path that is written out is known at once, and another one in [`Checker::open_files`].
+    ///
+    /// [`Checker::open_files`]: crate::checker::Checker::open_files
     pub(super) fn asset(
         &mut self,
         func: FuncId,
@@ -36,10 +48,9 @@ impl<'a> Body<'_, 'a> {
         if value.ty != TypeTable::STR || super::has_errors(value) {
             return wrong;
         }
-        let ArgKind::Value { value: written, .. } = &given.args[0].kind else {
+        let Some(mut written) = super::texts::path_argument(given.args) else {
             return wrong;
         };
-        let mut written = written;
         while let ast::ExprKind::Paren(inner) | ast::ExprKind::Raw(inner) = &written.kind {
             written = inner;
         }
@@ -52,8 +63,10 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         };
         let Some(path) = path else {
-            self.report(not_written(wanted, written.span));
-            return wrong;
+            if wanted.has_type() && !self.can_be_in_a_file(called.type_args[0], given.head()) {
+                return wrong;
+            }
+            return self.computed_asset(func, wanted, called, given.span, written.span);
         };
         let package = self.c.modules[self.env.module].package;
         let place = Written {
@@ -62,30 +75,14 @@ impl<'a> Body<'_, 'a> {
             path,
             literal: written.span,
             wanted,
+            seen_from: None,
         };
-        if let Some(seen) = place.see()
-            && !self.c.seen.contains(&seen)
-        {
-            self.c.seen.push(seen);
+        self.depends_on(place);
+        if wanted.has_type() {
+            let value = self.typed_asset(place, called.ret, given.head());
+            return value.unwrap_or(wrong);
         }
-        let made = match wanted {
-            Wanted::Text => place
-                .read_text()
-                .map(|text| ExprKind::Const(Const::Str(text))),
-            Wanted::Names => place.read_names().map(|names| {
-                let names = names.into_iter().map(|name| constant(name, written.span));
-                ExprKind::List(names.collect())
-            }),
-            Wanted::Picture | Wanted::Icon => match place.problem() {
-                Some(problem) => Err(Box::new(problem)),
-                None => {
-                    let name = self.shipped(package, path);
-                    let name = constant(name, written.span);
-                    Ok(ExprKind::Call(func, Vec::new(), vec![name]))
-                }
-            },
-        };
-        match made {
+        match crate::paths::read(func, place, &mut self.c.assets) {
             Ok(made) => Expr::new(made, called.ret, span),
             Err(problem) => {
                 self.report(*problem);
@@ -94,40 +91,235 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Lets a file come with the program, and gives its name there.
-    fn shipped(&mut self, package: crate::project::PackageId, path: &str) -> Symbol {
-        let asset = Asset {
-            name: self.c.project.asset_name(package, path),
-            package,
-            path: path.to_owned(),
-        };
-        let name = Symbol::new(&asset.name);
-        if !self.c.assets.contains(&asset) {
-            self.c.assets.push(asset);
+    /// What a file or folder gives as the type `ty`, which says how it is read. Nothing if something is wrong, which is reported.
+    ///
+    /// `call` is what asks for it in the program.
+    pub(super) fn typed_asset(&mut self, place: Written<'_>, ty: TyId, call: Span) -> Option<Expr> {
+        match place.wanted {
+            Wanted::Texts => self.texts_in(place, ty, call),
+            _ => self.value_of_file(place, ty, call),
         }
-        name
+    }
+
+    /// Whether a file can have values of a type that is known here. Otherwise it is reported.
+    pub(super) fn can_be_in_a_file(&mut self, ty: TyId, call: Span) -> bool {
+        if self.c.has_error(ty) {
+            return false;
+        }
+        if self.c.has_params(ty) {
+            let message = format!(
+                "what a file is read as has to be known here, and `{}` depends on who calls this",
+                self.show(ty)
+            );
+            self.report(Diagnostic::error("asset.type", call, message));
+            return false;
+        }
+        if let Some(part) = self.unreadable_part(ty, &mut Vec::new()) {
+            let part = (part != ty).then_some(part);
+            self.not_codable(ty, part, call, "read from a file");
+            return false;
+        }
+        true
+    }
+
+    /// The value of a file with data, as a constant.
+    fn value_of_file(&mut self, file: Written<'_>, ty: TyId, call: Span) -> Option<Expr> {
+        if !self.can_be_in_a_file(ty, call) {
+            return None;
+        }
+        let id = match file.read_data() {
+            Ok(id) => id,
+            Err(problem) => {
+                self.report(*problem);
+                return None;
+            }
+        };
+        let format = Format::of(file.path)?;
+        if format == Format::Toml && !self.can_be_a_table(ty) {
+            let shown = self.show(ty);
+            let message = format!("a TOML file is a table with names, and never a `{shown}`");
+            let error = Diagnostic::error("asset.type", file.literal, message);
+            self.report(match self.c.kind(ty) {
+                Ty::List(_) => error.note(format!("write `[[items]]` before each item in the file, and read it as a struct with a field `items: {shown}`; or take a JSON file, which can be a list")),
+                _ => error.note("read it as a struct, with a field for each name in the file"),
+            });
+            return None;
+        }
+        let project = self.c.project;
+        let text = &project.sources().file(id).text;
+        match data::read(format, id, text) {
+            Ok(data) => self.read_content(file, format, &data, ty, call),
+            Err(problems) => {
+                self.report_content(problems, 0, ty, call);
+                None
+            }
+        }
+    }
+
+    /// The innermost part of a type that a file can't have. It can have what JSON can have, and pictures.
+    fn unreadable_part(&mut self, ty: TyId, open: &mut Vec<TyId>) -> Option<TyId> {
+        // A case without anything holds `void`.
+        if ty == TypeTable::VOID || open.contains(&ty) || self.c.is_picture(ty) {
+            return None;
+        }
+        open.push(ty);
+        if self.c.has(ty, Structural::Codable, &self.env) {
+            return None;
+        }
+        let has_parts = match *self.c.kind(ty) {
+            Ty::Struct(id, _) => self.c.says_codable(id),
+            Ty::Map(key, _) => self.c.has(key, Structural::Codable, &self.env),
+            Ty::Enum(..) | Ty::Optional(_) | Ty::List(_) | Ty::Tuple(_) | Ty::Refined(_) => true,
+            _ => false,
+        };
+        let parts = self.c.parts_of(ty);
+        if !has_parts || parts.is_empty() {
+            return Some(ty);
+        }
+        let mut is_picture = false;
+        for part in parts {
+            let wrong = self.unreadable_part(part, open);
+            if wrong.is_some() {
+                return wrong;
+            }
+            is_picture |=
+                part != TypeTable::VOID && !self.c.has(part, Structural::Codable, &self.env);
+        }
+        // Something else than its parts is the reason, such as the keys of a map.
+        (!is_picture).then_some(ty)
+    }
+
+    /// Whether an object in JSON can be a value of this type.
+    pub(super) fn can_be_a_table(&self, ty: TyId) -> bool {
+        match self.c.kind(ty) {
+            Ty::Struct(..) => {
+                JsonForms::of(&self.c.program).form(self.c.kind(ty)) == JsonForm::Parts
+            }
+            Ty::Enum(..) | Ty::Map(..) => true,
+            Ty::Optional(inner) => self.can_be_a_table(*inner),
+            Ty::Refined(id) => self.can_be_a_table(self.c.program.refined[*id].base),
+            _ => false,
+        }
+    }
+
+    /// The picture that a file with data names. A whole address, and one that begins with `/`, is one of the web. Everything else is the path
+    /// of a picture of the package, seen from the file. `ty` is `image`.
+    pub(super) fn picture_of_file(
+        &mut self,
+        file: Written<'_>,
+        address: &str,
+        place: Span,
+        ty: TyId,
+        call: Span,
+    ) -> Result<Expr, Box<Diagnostic>> {
+        let is_whole = address.contains("://") || address.starts_with("data:");
+        let (func, name) = if is_whole || address.starts_with('/') {
+            (self.c.image_url(), Symbol::new(address))
+        } else {
+            (self.c.lang.asset, self.packed(file, address, place)?)
+        };
+        let Some(func) = func else {
+            return Ok(Expr::new(ExprKind::Error, ty, call));
+        };
+        let kind = ExprKind::Call(func, Vec::new(), vec![constant(name, call)]);
+        Ok(Expr::new(kind, ty, call))
+    }
+
+    /// Lets a picture come with the program that a file calls `path`, and gives its name there.
+    pub(super) fn packed(
+        &mut self,
+        file: Written<'_>,
+        path: &str,
+        place: Span,
+    ) -> Result<Symbol, Box<Diagnostic>> {
+        let folder = file.path.rsplit_once('/').map_or("", |(folder, _)| folder);
+        // A folder outside of the package is one by itself.
+        let least = usize::from(file.project.elsewhere(file.package, folder).is_some());
+        let path = match path {
+            "" => String::new(),
+            _ => path_in(folder, least, path),
+        };
+        let picture = Written {
+            path: &path,
+            literal: place,
+            wanted: Wanted::Picture,
+            seen_from: Some(folder),
+            ..file
+        };
+        self.depends_on(picture);
+        if let Some(problem) = picture.problem() {
+            return Err(Box::new(problem));
+        }
+        let project = self.c.project;
+        Ok(shipped(project, file.package, &path, &mut self.c.assets))
+    }
+
+    /// Notes that the program is another one when this file changes, or is there one day.
+    pub(super) fn depends_on(&mut self, file: Written<'_>) {
+        if let Some(seen) = file.see()
+            && !self.c.seen.contains(&seen)
+        {
+            self.c.seen.push(seen);
+        }
+    }
+
+    /// The path is found out when all code is there.
+    fn computed_asset(
+        &mut self,
+        func: FuncId,
+        wanted: Wanted,
+        called: Called,
+        call: Span,
+        path: Span,
+    ) -> Expr {
+        let ty = called.ret;
+        let is_choice = |path: &Expr| matches!(path.kind, ExprKind::If(..) | ExprKind::Match(..));
+        let computed = Computed {
+            func,
+            wanted,
+            ty,
+            path,
+            is_choice: called.values.first().is_some_and(is_choice),
+        };
+        self.c.opener.add(call, computed);
+        if let Some(lookup) = self.c.lang.asset_opened {
+            self.c.uses(Mention::Func(lookup));
+        }
+        let expr = Expr::new(ExprKind::Call(func, Vec::new(), called.values), ty, call);
+        super::call::after(called.before, expr)
     }
 }
 
-fn constant(text: Symbol, span: Span) -> Expr {
+impl Checker<'_> {
+    /// What a file or folder gives as the type `ty`, for a call whose path was computed. `module` is where the call is.
+    pub(crate) fn read_typed(
+        &mut self,
+        module: ModuleId,
+        file: Written<'_>,
+        ty: TyId,
+        call: Span,
+    ) -> Option<Expr> {
+        let mut body = Body::new(self, Env::module(module), TypeParams::from([]), None);
+        body.enter(Ret::Nothing, false);
+        let found = body.typed_asset(file, ty, call);
+        body.leave();
+        found
+    }
+}
+
+pub(super) fn constant(text: Symbol, span: Span) -> Expr {
     Expr::new(ExprKind::Const(Const::Str(text)), TypeTable::STR, span)
 }
 
-/// For a path that isn't a string without computed parts, and for one of the functions without a path.
-pub(super) fn not_written(wanted: Wanted, span: Span) -> Diagnostic {
-    let error = |message| Diagnostic::error("asset.constant", span, message);
-    match wanted {
-        Wanted::Picture | Wanted::Icon => {
-            error("the path of an asset is written out, as in `asset(\"logo.png\")`")
-                .note("the file comes with the program, so it must be known while compiling; to choose between several, write each: `if dark { asset(\"night.png\") } else { asset(\"day.png\") }`")
-        }
-        Wanted::Text => {
-            error("the path of a text is written out, as in `asset.text(\"notes.md\")`")
-                .note("the text is read while compiling, so its path must be known then; to choose between several, write each: `if is_long { asset.text(\"long.md\") } else { asset.text(\"short.md\") }`")
-        }
-        Wanted::Names => {
-            error("the path of a folder is written out, as in `asset.names(\"chapters\")`")
-                .note("the folder is read while compiling, so its path must be known then")
-        }
+/// For one of the functions without a path. Where something else says that a function is expected, one with a path helps.
+pub(super) fn not_called(wanted: Wanted, is_expected: bool, span: Span) -> Diagnostic {
+    let name = crate::paths::called(wanted);
+    let message = format!("`{name}` is called with a path, and can't be a value itself");
+    let problem = Diagnostic::error("asset.constant", span, message);
+    if wanted.has_type() || !is_expected {
+        return problem;
     }
+    let lambda = format!("name => {name}(name)");
+    let title = format!("write `{lambda}`");
+    problem.fix(FixStatus::Likely, title, span, lambda)
 }

@@ -318,6 +318,7 @@ startLoads(o);                                                      // right aft
 ```
 
 - `watch(o, read, run, same)`: several values are an array, with a `same` for it. `run` gives the task if the block is async, which is cancelled when the value changes again, after the new value is remembered. `read` calls `share` for collections.
+- `titled(o, read)`, for `page(title: …)`: `read` gives the title, or `unknown` as long as it needs a size. At the end of a turn in which a cell has changed, the page gets the title of the last instance in the order of the tree, or `titles._own` if none says one. The start of the program sets `titles._own`: a page that was written before has the title of its place.
 - `load(o, bit, fallible, inputs, call, same)`: `list._v` is the `Load`, `list._last` the last ready value, `list._bit` its cell. `fallible` if the function gives a `Result`. `reload(o, list)` is `list.reload()`.
 - If something needs `self.width` or `self.height`, see section 8.
 
@@ -491,7 +492,7 @@ n0._motion = settle;                               // animate
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
 | notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
-| `window` | `setTitle openUrl closeWindow` |
+| `window` | `openUrl closeWindow` |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
 | `image.bytes` | `imageFrom(bytes)`, an address that begins with `data:` |

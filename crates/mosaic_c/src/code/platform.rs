@@ -154,14 +154,10 @@ impl<'p> Fun<'_, 'p> {
     /// A function of the platform that gives its result at once.
     pub(crate) fn platform(&mut self, name: &str, args: &'p [Expr], e: &'p Expr) -> Val {
         // Without a component around it, these are about the first window.
-        let start = match name {
-            "focus.to" => "mos_focus_to(0, 0, ",
-            "window.set_title" => "mos_window_set_title(0, ",
-            _ => "",
-        };
-        if !start.is_empty() {
-            let text = self.wanted(&args[0], Want::Lent);
-            return self.called(format!("{start}{})", text.text), e.ty, text.fx.and(ACTS));
+        if name == "focus.to" {
+            let id = self.wanted(&args[0], Want::Lent);
+            let call = format!("mos_focus_to(0, 0, {})", id.text);
+            return self.called(call, e.ty, id.fx.and(ACTS));
         }
         if name == "window.close" {
             return self.called("mos_window_close(0)".into(), e.ty, ACTS);

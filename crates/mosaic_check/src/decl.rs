@@ -364,6 +364,16 @@ impl<'a> Source<'a> {
         }
     }
 
+    /// The place of something in it that says where it is.
+    pub fn place(self) -> Option<Span> {
+        match self {
+            Self::Func(ast) => Some(ast.name.span),
+            Self::Value(ast) | Self::Keep(ast) => Some(ast.span),
+            Self::Kernel(ast) => Some(ast.name.span),
+            Self::None | Self::Intrinsic | Self::Version(..) => None,
+        }
+    }
+
     /// The written parameters.
     pub fn params(self) -> &'a [ast::Param] {
         match self {

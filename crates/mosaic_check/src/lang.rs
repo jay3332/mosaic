@@ -10,7 +10,7 @@ use crate::decl::{
     Def, FuncInfo, Module, ModuleId, OpaqueDeclId, OtherId, Owner, Structural, TypeDef,
 };
 use crate::hash::Map;
-use crate::library::ASSET_MEMBERS;
+use crate::library::{ASSET_MEMBERS, MARKDOWN};
 use crate::syms::sym;
 
 /// Declarations of the standard library that the language refers to.
@@ -24,10 +24,22 @@ pub(crate) struct Lang {
     /// `Lanes<T>`, what most versions of kernels work on.
     pub lanes: Option<OpaqueDeclId>,
     pub asset: Option<FuncId>,
-    /// The module of `asset.text` and `asset.names`, which are found through the function `asset`.
+    /// The module of `asset.text`, `asset.names` and others, which are found through the function `asset`.
     pub asset_members: Option<ModuleId>,
     pub asset_text: Option<FuncId>,
     pub asset_names: Option<FuncId>,
+    pub asset_bytes: Option<FuncId>,
+    pub asset_value: Option<FuncId>,
+    /// `image.url`, when something has asked for it.
+    image_url: Option<FuncId>,
+    /// Looks up a path that is computed.
+    pub asset_opened: Option<FuncId>,
+    /// Where a file that comes with the program is, as an address in a text.
+    pub asset_address: Option<FuncId>,
+    pub markdown_files: Option<FuncId>,
+    /// What the checker makes for `markdown.files`, and the function that goes on with it.
+    pub markdown_found: Option<FuncId>,
+    pub markdown_made: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -112,6 +124,16 @@ impl Checker<'_> {
             lang.asset_members = Some(id);
             lang.asset_text = module.func(Symbol::new("text"));
             lang.asset_names = module.func(Symbol::new("names"));
+            lang.asset_bytes = module.func(Symbol::new("bytes"));
+            lang.asset_value = module.func(Symbol::new("value"));
+            lang.asset_opened = module.func(Symbol::new("opened"));
+            lang.asset_address = module.func(Symbol::new("asset_address"));
+        }
+        let mut modules = self.modules.iter();
+        if let Some(module) = modules.find(|module| module.is_std && module.path == MARKDOWN) {
+            lang.markdown_files = module.func(Symbol::new("files"));
+            lang.markdown_found = module.func(Symbol::new("found"));
+            lang.markdown_made = module.func(Symbol::new("made"));
         }
         drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();
@@ -123,6 +145,23 @@ impl Checker<'_> {
         structs.sort_by_key(|(_, id)| *id);
         self.program.lang = mosaic_ir::Lang { structs, enums };
         self.indexing();
+    }
+
+    /// Whether a type is `image`.
+    pub fn is_picture(&self, ty: TyId) -> bool {
+        matches!(self.kind(ty), Ty::Opaque(id) if Some(self.opaques[*id].0) == self.lang.image)
+    }
+
+    /// `image.url`, which is a member of a type and so isn't found by its name.
+    pub fn image_url(&mut self) -> Option<FuncId> {
+        if self.lang.image_url.is_none() {
+            let mut funcs = self.program.funcs.iter_enumerated();
+            let found = funcs.find(|(_, func)| {
+                matches!(&func.body, FuncBody::Intrinsic(name) if name.as_str() == "image.url")
+            });
+            self.lang.image_url = found.map(|(id, _)| id);
+        }
+        self.lang.image_url
     }
 
     /// Declares what `list[i]` and `map[key]` call. The library can't, because no function there has an index in `[ ]`.

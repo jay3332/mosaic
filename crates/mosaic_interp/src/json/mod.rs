@@ -7,18 +7,15 @@
 //! - Lists and objects can be nested 1000 deep, both ways.
 
 mod read;
-mod tape;
 mod write;
 
 use mosaic_ir::const_intrinsics::JsonNames;
+use mosaic_ir::json::tape::DEEPEST;
 use mosaic_ir::{Program, Ty, TyId};
 
 use crate::intrinsics::Intrinsic::Now;
 use crate::intrinsics::Table;
 use crate::{Code, Cx, Trap, Value};
-
-/// How deep lists and objects can be nested.
-const DEEPEST: usize = 1000;
 
 pub(crate) const TABLE: &Table = &[
     ("decode", Now(decode_call)),

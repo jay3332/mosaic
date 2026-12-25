@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME WAYS DIRECTION TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME RESTART WINDOWS KIND PROBLEM LOOKED DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME LOOKED RESTART WINDOWS KIND PROBLEM TITLE DEV
 }
 
 /// Parts that follow from others.
@@ -82,9 +82,9 @@ const NEEDS: &[(&str, Part)] = {
         ("service", SCOPE),
         ("serve", SCOPE),
         ("newHome", HOME),
+        ("renderTest", LOOKED),
         ("restart", RESTART),
         ("renderTest", WINDOWS),
-        ("renderTest", LOOKED),
         ("localeHere", SCOPE),
         ("fontsHere", SCOPE),
         ("storageHere", PROBLEM),

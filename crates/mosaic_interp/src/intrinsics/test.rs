@@ -116,6 +116,7 @@ pub(super) const TABLE: &Table = &[
         "testview.text",
         Now(|cx, a| Ok(testing::text(cx.scene(window(&a[0]))?, None).into())),
     ),
+    ("testview.title", Now(|cx, a| cx.title(window(&a[0])))),
     (
         "testview.type",
         Now(|cx, a| keys(cx, a, |hands, a| hands.type_text(a[1].as_str()))),

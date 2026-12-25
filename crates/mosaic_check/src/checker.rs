@@ -48,13 +48,13 @@ pub struct Checked {
     pub index: SemanticIndex,
     /// The files that `asset` names, each once.
     pub assets: Vec<Asset>,
-    /// The other files and folders that matter to the program, as they were. Checking it again after one of them
-    /// [has changed](Seen::has_changed) can give something else.
-    pub seen: Vec<Seen>,
     /// The texts that people read. Empty for a program that has neither translations nor a `language`, and for one with mistakes.
     pub texts: Texts,
     /// The translations of the package that was checked, without those of its dependencies.
     pub translations: Vec<File>,
+    /// The other files and folders that matter to the program, as they were. Checking it again after one of them
+    /// [has changed](Seen::has_changed) can give something else.
+    pub seen: Vec<Seen>,
 }
 
 impl Checked {
@@ -117,6 +117,8 @@ pub(crate) struct Checker<'a> {
     pub project: &'a Project,
     /// What an editor asks.
     pub look: Look<'a>,
+    /// The declarations that [`Look::code`] is about.
+    pub only: Option<Span>,
     /// The answer.
     pub here: Here,
     pub program: Program,
@@ -194,6 +196,8 @@ pub(crate) struct Checker<'a> {
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
     pub seen: Vec<Seen>,
+    /// Opens files whose path is computed.
+    pub opener: crate::paths::Opener<'a>,
     pub struct_sigs: Map<StructId, Arc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Arc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
@@ -290,9 +294,11 @@ pub fn check(project: &Project) -> Checked {
 
 impl<'a> Checker<'a> {
     pub fn new(project: &'a Project, look: Look<'a>) -> Self {
+        project.listed.clear();
         Self {
             project,
             look,
+            only: None,
             here: Here::default(),
             program: Program::default(),
             diagnostics: Vec::new(),
@@ -343,6 +349,7 @@ impl<'a> Checker<'a> {
             apps: Apps::default(),
             assets: Vec::new(),
             seen: Vec::new(),
+            opener: crate::paths::Opener::new(project),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
@@ -389,6 +396,7 @@ impl<'a> Checker<'a> {
     /// Does everything. `None` if it was stopped.
     pub fn run(mut self) -> Option<Looked> {
         self.take_syntax();
+        self.find_only();
         // Names, then types, then code: each step only needs what the ones before it have found.
         self.collect();
         self.signatures();
@@ -460,9 +468,9 @@ impl<'a> Checker<'a> {
             diagnostics: self.diagnostics,
             index: self.index,
             assets: self.assets,
-            seen: self.seen,
             texts: self.texts,
             translations: self.translations,
+            seen: self.seen,
         };
         let here = self.here;
         Some(Looked { checked, here })

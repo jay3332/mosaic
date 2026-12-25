@@ -393,7 +393,7 @@ impl<'p> Gen<'p> {
             }
             // Pictures are their addresses.
             "image.url" => next(),
-            "asset" => match next() {
+            "asset" | "asset_address" => match next() {
                 js::Expr::Str(path) => js::Expr::str(&crate::output::asset_address(path.as_str())),
                 _ => unreachable!("the checker lets only constants through"),
             },
@@ -516,7 +516,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.changed" | "storage.changed" => "testNever",
         "clipboard.read_text" => "testPaste",
         "clipboard.write_text" => "testCopy",
-        "window.set_title" | "window.close" | "window.open_url" => "idle",
+        "window.close" | "window.open_url" => "idle",
         "system.language" => "testLanguage",
         _ => return None,
     })
@@ -589,7 +589,6 @@ fn direct(name: &str) -> Option<&'static str> {
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",
         "clipboard.write_text" => "writeClipboard",
-        "window.set_title" => "setTitle",
         "window.close" => "closeWindow",
         "window.open_url" => "openUrl",
         "focus.clear" => "clearFocus",

@@ -60,6 +60,9 @@ impl Machine<'_> {
         // Only for this expression, not for its parts.
         let is_awaited = std::mem::take(&mut self.is_awaited);
         match &e.kind {
+            ExprKind::Const(Const::Bytes(bytes)) if bytes.len() > MOST_BYTES => {
+                self.any("a long file", e.ty)
+            }
             ExprKind::Const(c) => constant(c).unwrap_or_else(|| {
                 self.outside_if(Formula::TRUE, "a number that isn't finite");
                 Value::Num(Term::zero())
@@ -699,6 +702,9 @@ impl Machine<'_> {
     }
 }
 
+/// The longest file in the program whose bytes are followed one by one.
+const MOST_BYTES: usize = 1000;
+
 /// The value of a constant. `None` for a number that isn't finite.
 pub(crate) fn constant(c: &Const) -> Option<Value> {
     use mosaic_solver::Rational;
@@ -710,6 +716,9 @@ pub(crate) fn constant(c: &Const) -> Option<Value> {
         Const::Str(v) => Value::string(v.as_str()),
         Const::Color(v) => Value::Num(i64::from(*v).into()),
         Const::Void => Value::Void,
+        Const::Bytes(v) => {
+            Value::list(v.iter().map(|b| Value::Num(i64::from(*b).into())).collect())
+        }
     })
 }
 

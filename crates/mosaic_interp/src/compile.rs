@@ -124,6 +124,53 @@ pub(crate) fn awaited(
     c.finish()
 }
 
+/// Compiles what is evaluated before the call of an `async computed`: its arguments. Nothing if they are only names and constants, which can't
+/// stop the program.
+pub(crate) fn arguments(
+    source: Source<'_>,
+    home: Home,
+    locals: &IndexVec<LocalId, Local>,
+    call: &Expr,
+) -> Option<Chunk> {
+    if given(call).iter().all(is_name) && !matches!(call.kind, ExprKind::Block(..)) {
+        return None;
+    }
+    let mut c = Compiler::new(source, home, locals);
+    for local in locals.indices() {
+        c.local(local);
+    }
+    c.above_locals = c.top;
+    c.span = call.span;
+    let d = c.new_value();
+    let mut call = call;
+    // Arguments in another order than the parameters stand in front of the call.
+    while let ExprKind::Block(stmts, Some(value)) = &call.kind {
+        stmts.iter().for_each(|s| c.stmt(s));
+        call = value;
+    }
+    given(call).iter().for_each(|e| c.value_into(e, d));
+    c.emit(Op::RetV { s: d });
+    Some(c.finish())
+}
+
+/// What a call gives to the function.
+fn given(call: &Expr) -> &[Expr] {
+    match &call.kind {
+        ExprKind::Call(_, _, args)
+        | ExprKind::CallService(_, _, args)
+        | ExprKind::CallValue(_, args)
+        | ExprKind::Background(_, args) => args,
+        _ => &[],
+    }
+}
+
+fn is_name(e: &Expr) -> bool {
+    matches!(
+        e.kind,
+        ExprKind::Const(_) | ExprKind::None | ExprKind::Local(_) | ExprKind::Cell(_)
+    )
+}
+
 /// Compiles a test whether the one parameter, a value of type `ty`, matches a pattern. Gives a `bool`.
 pub(crate) fn matching(
     source: Source<'_>,

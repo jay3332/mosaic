@@ -392,9 +392,31 @@ test('the theme of a part, for code', async () => {
   const inner = child(part), innermost = m.provideTheme(inner, undefined), reader = Reader(inner);
   choose(night), same(reader._n.textContent, 'true night-accent'), turn(() => innermost(light)), same(reader._n.textContent, 'false light-accent');
 });
+test('the title of the page', () => {
+  const { titled, titles, unknown } = m, own = document.title;
+  titles._own = 'Own';
+  let step = 0, wide = unknown, made;
+  const say = (up, read) => { const o = child(up); titled(o, read); return o };
+  const stage = program(up => {
+    const o = made = child(up);
+    o._n = document.createElement('p'), titled(o, () => `Outer ${step}`);
+    return o;
+  });
+  same(document.title, 'Outer 0');
+  let a, b;
+  turn(() => { a = say(made, () => 'A'), b = say(made, () => wide), say(a, () => step > 1 ? `In A ${step}` : unknown) });
+  same([document.title, m.titleIn(a), m.titleIn(b)], ['A', 'A', undefined]);
+  turn(() => { step = 2, mark(made, 1) }), same(document.title, 'In A 2');
+  turn(() => { wide = 'B', mark(b, 1) }), same(document.title, 'B');
+  // One that comes later isn't the last because of that.
+  turn(() => { const first = say(made, () => 'First'); made._in.unshift(made._in.pop()); same(made._in[0] === first, true) }), same(document.title, 'B');
+  turn(() => { m.kill(b), mark(made, 1) }), same(document.title, 'In A 2');
+  turn(() => { m.kill(made), m.top._in = [], mark(m.top, 1) }), same([document.title, titles._all.length], ['Own', 0]);
+  stage.remove(), document.title = own;
+});
 test('small things of the system', () => {
   same([m.platform(), typeof m.language(), m.utcOffset(0) % 900000 + 0, m.utcOffset(NaN), m.utcOffset(1e18), m.randomFloat() < 1], ['web', 'string', 0, 0, 0, true]);
-  m.setTitle('A title'), same(document.title, 'A title'), same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
+  same([m.imageFrom([137, 80]), m.imageFrom([60, 255])], ['data:image/png;base64,iVA=', 'data:image/svg+xml;base64,PP8=']);
 });
 test('pictures from numbers', async () => {
   const colors = [255, 0, 0, 255, 0, 0, 255, 128, 9, 9, 9, 0, 0, 255, 0, 255], make = (width = 2, bytes = colors) => m.pixelsOf(bytes, width), p = make();

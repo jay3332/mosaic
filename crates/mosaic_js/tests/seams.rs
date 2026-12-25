@@ -214,7 +214,7 @@ component Main {
       min_height: 40px,
       background: .radial(50%, 50%, 50%, [Stop(#ff0000, 0%), Stop(#0000ff, 100%)]),
     ) {
-      for i in 0..rows { Box(height: 20px, label: "tile $i") }
+      for i in 0..<rows { Box(height: 20px, label: "tile $i") }
     }
     Button(on click => bold = !bold) { "Bold" }
     Button(on click => rows = 1 - rows) { "Rows" }

@@ -710,6 +710,46 @@ func main() { print("a") }
 >> syntax.reserved 11:1 `intrinsic`: an `intrinsic` type is part of the compiler, so only the standard library has them
 >>   note: `struct`, `enum` and `type` declare types
 
+## every icon in one list
+import std.icons.all.{icons}
+component Picker {
+  state wanted = ""
+  Column { for icon in icons.filter(it => it.name.contains(wanted)).take(50) { Icon(icon, label: icon.name) } }
+}
+
+## the module with every icon under its own name
+import std.icons.all
+const count = all.icons.count
+
+## what else is imported from the standard library
+import std.icons.all.{icon}
+import std.icons.lucide
+import std.core.asset.{text}
+import std.ui.{Button}
+import std
+const count = icons.count
+>> import.unknown_item 1:23 `icon`: the module `std.icons.all` has no item `icon`
+>>   fix (likely): import `icons`: 1:23 `icon` -> `icons`
+>> import.unknown_module 2:8 `std.icons.lucide`: there is no module `std.icons.lucide`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> import.unknown_module 3:8 `std.core.asset`: there is no module `std.core.asset`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> import.unknown_module 4:8 `std.ui`: there is no module `std.ui`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> import.unknown_module 5:8 `std`: there is no module `std`
+>>   note: of the standard library only `code`, `markdown` and `std.icons.all` are imported; everything else is known without an import
+>> name.unknown 6:15 `icons`: there is no name `icons` here
+
+## a module of the program with the name `std`
+// file: main.mos
+import std.icons.all.{icons}
+import std.other
+const count = icons + other.more
+// file: std/icons/all.mos
+export const icons = 3
+// file: std/other.mos
+export const more = 4
+
 ## intrinsic is for the standard library
 intrinsic type Handle
 extend int { intrinsic computed doubled: int }

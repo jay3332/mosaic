@@ -255,13 +255,13 @@ fn fixes_help() {
     );
 }
 
-/// Writes an example into a folder and loads it.
-fn loaded(name: &str, example: &str) -> crate::package::Loaded {
-    // Two tests that load the same example at the same time each have a folder of their own.
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let next = NEXT.fetch_add(1, Ordering::Relaxed);
+/// Writes an example into a folder, loads it, and looks at it while its files are there.
+fn loaded<T>(name: &str, example: &str, look: impl FnOnce(crate::package::Loaded) -> T) -> T {
+    // Tests that run at the same time each have their own.
+    static COUNT: AtomicUsize = AtomicUsize::new(0);
+    let count = COUNT.fetch_add(1, Ordering::Relaxed);
     let process = std::process::id();
-    let folder = std::env::temp_dir().join(format!("mosaic-codes-{process}-{next}-{name}"));
+    let folder = std::env::temp_dir().join(format!("mosaic-codes-{process}-{count}-{name}"));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
     let files = files(example);
@@ -284,11 +284,11 @@ fn loaded(name: &str, example: &str) -> crate::package::Loaded {
         save_lock: false,
         cache: folder.join("cache"),
     };
-    let result = loader.load(&if single {
+    let result = look(loader.load(&if single {
         folder.join(files[0].0)
     } else {
         folder.clone()
-    });
+    }));
     fs::remove_dir_all(folder).unwrap();
     result
 }
@@ -297,14 +297,13 @@ fn loaded(name: &str, example: &str) -> crate::package::Loaded {
 fn examples_are_packages() {
     let mut wrong = Vec::new();
     for entry in all() {
-        let by_loader = matches!(entry.code, "module.name" | "import.unknown_module")
-            || entry.code.starts_with("package.");
+        let by_loader = matches!(
+            entry.code,
+            "asset.outside" | "module.name" | "import.unknown_module"
+        ) || entry.code.starts_with("package.");
         for (which, example) in [("wrong", entry.wrong), ("right", entry.right)] {
-            let found: Vec<&str> = loaded(entry.code, example)
-                .diagnostics
-                .iter()
-                .map(|one| one.code)
-                .collect();
+            let diagnostics = loaded(entry.code, example, |loaded| loaded.diagnostics);
+            let found: Vec<&str> = diagnostics.iter().map(|one| one.code).collect();
             let expected = match entry.code {
                 code if which == "wrong" && by_loader && code != "import.unknown_module" => {
                     vec![code]

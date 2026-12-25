@@ -58,10 +58,11 @@ export const parts = {
   ROUTER: 'links to places in the app',
   ADOPT: 'a first screen that is in the HTML',
   HOME: '`render … with` services, and with that a place of their own',
+  LOOKED: 'tests, which look at a window before the browser has painted it',
   RESTART: '`view.restart()` in tests',
   WINDOWS: '`render` in tests',
   KIND: 'what pressed, in the `Pointer` of a click',
   PROBLEM: '`storage.problem`',
-  LOOKED: 'tests, which look at a window before the browser has painted it',
+  TITLE: '`page` with a `title` (`titled`)',
   DEV: 'development builds',
 };

@@ -515,6 +515,10 @@ language = "de"
 charts = { git = "https://github.com/ana/charts", version = "2.1" }
 shared = { path = "../shared" }
 
+[assets]
+guide = "../docs/guide"
+"the pictures" = "../pictures"
+
 [link.sqlite3]
 include = ["native"]
 static = true
@@ -537,6 +541,10 @@ static = false
         &manifest.dependencies[0].source,
         Source::Git { url, version, .. } if url == "https://github.com/ana/charts" && *version == Version::new(2, 1, 0)
     ));
+    let folders = manifest.assets.iter().map(|one| (&*one.name, &*one.path));
+    let folders: Vec<(&str, &str)> = folders.collect();
+    let expected = [("guide", "../docs/guide"), ("the pictures", "../pictures")];
+    assert_eq!(folders, expected);
     let link = &manifest.links[0];
     assert_eq!(link.library, "sqlite3");
     let (linux, web) = (link.for_target("linux"), link.for_target("web"));
@@ -549,6 +557,38 @@ static = false
         (Some(true), &["native".to_owned()][..])
     );
     assert!(web.folders.is_empty());
+}
+
+/// In a file with data, dates and times are texts.
+#[test]
+fn moments_in_data() {
+    let value = |text: &str| {
+        let (table, errors) = toml::read_data(FILE, &format!("a = {text}\n"), "asset.content");
+        match (table.get("a"), &errors[..]) {
+            (Some(value), []) => plain(value),
+            (_, [error, ..]) => format!("{}: {}", error.code, error.message),
+            _ => String::new(),
+        }
+    };
+    for (text, found) in [
+        ("2026-12-25", "\"2026-12-25\""),
+        ("09:30:00", "\"09:30:00\""),
+        ("09:30", "\"09:30\""),
+        ("2026-12-25T09:30:00Z", "\"2026-12-25T09:30:00Z\""),
+        (
+            "2026-12-25 09:30:00.5+01:00",
+            "\"2026-12-25T09:30:00.5+01:00\"",
+        ),
+        ("[2026-12-25, 09:30:00]", "[\"2026-12-25\", \"09:30:00\"]"),
+        ("2026-12-25 # Christmas", "\"2026-12-25\""),
+        ("2026", "2026"),
+        ("2026-12", "asset.content: `2026-12` isn't a value"),
+        ("rice", "asset.content: `rice` isn't a value"),
+    ] {
+        assert_eq!(value(text), found, "{text}");
+    }
+    let (_, errors) = toml::read(FILE, "a = 2026-12-25\n");
+    assert_eq!(errors[0].message, "dates and times can't be used here");
 }
 
 #[test]
@@ -614,6 +654,24 @@ fn mistakes_in_manifests() {
             "source = \"../src\"",
             "\"../src\"",
             "the folder with the modules is inside of the package",
+            None,
+        ),
+        (
+            "assets.guide = \"/home/guide\"",
+            "\"/home/guide\"",
+            "the path of a folder is relative to the package",
+            None,
+        ),
+        (
+            "assets.\"docs/guide\" = \"../docs/guide\"",
+            "\"docs/guide\"",
+            "`docs/guide` can't be the name of a folder",
+            None,
+        ),
+        (
+            "assets = [\"../docs/guide\"]",
+            "[\"../docs/guide\"]",
+            "this should be a table such as `{ guide = \"../docs/guide\" }`, but it is a list",
             None,
         ),
         (

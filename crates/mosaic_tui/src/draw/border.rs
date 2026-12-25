@@ -98,6 +98,14 @@ impl Drawer<'_> {
             lines: Some(*lines),
             ..*area
         }) {
+            let is_wide = e.right - e.left > 1 && lines.widths.iter().all(|w| *w >= 2.0);
+            if is_wide
+                && self.filled != e
+                && !(e.left..e.right).all(|x| self.is_free(x, e.top, e.bottom))
+            {
+                // It surrounds something, such as the thumb of a slider with the focus, and isn't a thing of its own.
+                return self.tint_box(area, strongest(lines));
+            }
             return self.draw_mark(area, lines);
         }
         if is_flat(area, lines) {

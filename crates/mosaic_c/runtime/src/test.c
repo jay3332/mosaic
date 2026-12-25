@@ -213,6 +213,12 @@ const void *mos_test_events(mos_test_view of) {
   return events ? (const void *)((const char *)views[of].main + events) : (const void *)&none;
 }
 
+mos_str mos_test_title(mos_test_view of, mos_at at) {
+  MOS_UNUSED(at);
+  mos_test_follow();
+  return mos_title_in(views[of].main);
+}
+
 // The start and the end -----------------------------------------------------------------------------------------------
 
 void mos_test_around(mos_inst *in, const mos_test_level *of, mos_test_look look) {

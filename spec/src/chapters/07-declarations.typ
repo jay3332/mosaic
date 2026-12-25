@@ -134,7 +134,8 @@ The #term[prelude] is what every module knows without an import: the exported it
 - `markdown` is `ui/markdown.mos`. All of its items have to be imported, with `import markdown` or `import markdown.{Markdown}`. The modules beside it whose names begin with `markdown_` are parts of it: nothing outside of the standard library can import them.
 - `std.icons.all` is `icons/all.mos`. It has to be imported, and its constant `icons: List<IconData>` has every icon of the library, in the order of their names. Whether a program has their drawings depends on whether it uses the list.
 
-The functions `text` and `names` of `core/asset.mos` are found through the function `asset`, as `asset.text(path)`, and nothing imports them. The icons are constants of `IconData`, so `.star` works where one is expected.
+The functions of `core/asset.mos` are found through the function `asset`, as `asset.text(path)`, and nothing imports them.
+The icons are constants of `IconData`, so `.star` works where one is expected.
 
 == Exports <declarations-exports>
 

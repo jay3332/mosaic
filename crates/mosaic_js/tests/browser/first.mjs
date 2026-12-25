@@ -1,5 +1,6 @@
 // `node first.mjs <folder> <place>...`: looks at pages that have their first screen as HTML. A line of JSON for each place and each kind of visitor: whether
-// the page shows the same before the script runs as after it, how many of its elements the script kept and how many it has at the end, and what the console says.
+// the page shows the same before the script runs as after it, how many of its elements the script kept and how many it has at the end, what the console says,
+// and the title before the script, with the one after it if that is another one.
 import { createRequire } from 'node:module';
 import { open, serve } from './run.mjs';
 
@@ -25,7 +26,7 @@ for (const place of places) for (const [visitor, options] of Object.entries(visi
   await page.route('**/app.js', async route => { await held; await route.continue() });
   await page.goto(address + place, { waitUntil: 'commit' });
   await page.waitForFunction(() => document.body && document.styleSheets.length && document.readyState !== 'loading');
-  const before = await look(page), hasScript = await page.evaluate(() => !!document.querySelector('script[src]'));
+  const before = await look(page), title = await page.title(), hasScript = await page.evaluate(() => !!document.querySelector('script[src]'));
   await page.evaluate(() => { window.first = new Set(document.querySelectorAll('body *')) });
   go();
   if (hasScript) await page.waitForLoadState('load');
@@ -33,7 +34,8 @@ for (const place of places) for (const [visitor, options] of Object.entries(visi
     const all = [...document.querySelectorAll('body *')];
     return [all.filter(el => window.first.has(el)).length, all.length];
   });
-  console.log(JSON.stringify([place, visitor, before === '[]' ? 'empty' : before === await look(page) ? 'same' : 'different', ...kept, problems.map(text => text.split('\n')[0])]));
+  const last = await page.title();
+  console.log(JSON.stringify([place, visitor, before === '[]' ? 'empty' : before === await look(page) ? 'same' : 'different', ...kept, problems.map(text => text.split('\n')[0]), title, ...last === title ? [] : [last]]));
   await context.close();
 }
 await browser.close();

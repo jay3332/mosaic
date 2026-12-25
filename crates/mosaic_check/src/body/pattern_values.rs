@@ -237,7 +237,7 @@ impl<'a> Body<'_, 'a> {
                 };
                 PatKind::Literal(Symbol::new(&text))
             }
-            Const::Void => return nothing,
+            Const::Void | Const::Bytes(_) => return nothing,
         };
         (Pattern::Const(value), kind)
     }

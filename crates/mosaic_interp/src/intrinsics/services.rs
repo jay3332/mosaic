@@ -104,13 +104,6 @@ pub(super) const TABLE: &Table = &[
         }),
     ),
     ("window.open_url", Now(open_url)),
-    (
-        "window.set_title",
-        act!(|cx, a| {
-            let window = cx.window();
-            cx.platform().set_title(window, a[0].as_str());
-        }),
-    ),
 ];
 
 fn wait(request: Request, finish: Finish) -> Result<Wait> {

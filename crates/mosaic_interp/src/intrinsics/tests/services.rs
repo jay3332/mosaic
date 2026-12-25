@@ -340,7 +340,6 @@ fn storage_clipboard_and_window() {
     ] {
         at_once(&mut world, "window.open_url", &[url.into()]);
     }
-    at_once(&mut world, "window.set_title", &["Title".into()]);
     at_once(&mut world, "print", &["line".into()]);
     assert_eq!(at_once(&mut world, "system.platform", &[]), "web".into());
     assert_eq!(at_once(&mut world, "system.language", &[]), "en-US".into());
@@ -357,7 +356,6 @@ fn storage_clipboard_and_window() {
             "tel:1"
         ]
     );
-    assert_eq!(memory.titles, [(0, "Title".to_owned())]);
     assert_eq!(memory.printed, ["line"]);
     assert_eq!(memory.files.read("nothing"), Err(FileFailure::NotFound));
 }

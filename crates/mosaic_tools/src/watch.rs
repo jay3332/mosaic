@@ -71,12 +71,7 @@ impl Watcher {
 
     /// Looks at what the program is made of now. This checks it, if nobody has yet.
     pub fn follow(&mut self, workspace: &Workspace) {
-        self.follow_seen(workspace, workspace.seen());
-    }
-
-    /// The same where somebody has checked the program already, and knows which files besides its modules matter.
-    pub fn follow_seen(&mut self, workspace: &Workspace, seen: &[Seen]) {
-        let seen = seen.iter().cloned();
+        let seen = workspace.seen().into_iter();
         let (listed, files): (Vec<_>, Vec<_>) = seen.partition(Seen::is_folder);
         let files = files.iter().map(|seen| seen.place().to_owned());
         self.look_at(
@@ -104,6 +99,8 @@ impl Watcher {
             return;
         }
         let now = look(&places, &listed, self.filter, &self.known);
+        // What is still there, but isn't looked at any more, would seem to be gone.
+        (self.known).retain(|place, _| now.contains_key(place) || !place.exists());
         for (place, state) in now {
             self.known.entry(place).or_insert(state);
         }
@@ -398,5 +395,8 @@ mod tests {
         assert_eq!(names(&folder, &watcher.changes()), ["a/x.mos"]);
         folder.write("b/y.mos", "two");
         assert_eq!(names(&folder, &watcher.changes()), ["b/y.mos"]);
+        // To stop looking at a file is no change.
+        watcher.look_at(vec![folder.join("a")], Vec::new());
+        assert_eq!(watcher.changes(), Vec::<PathBuf>::new());
     }
 }

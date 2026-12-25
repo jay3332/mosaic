@@ -489,11 +489,12 @@ impl Platform for System {
             Image::Bytes(bytes) => decode_picture(&bytes.to_bytes()),
             Image::Pixels(width, colors) => picture_from(*width, &colors.to_bytes()),
             Image::Values(width, values) => picture_of_values(*width, values),
-            Image::Url(url) => {
+            // A text in Markdown has the names of its pictures in it.
+            Image::Url(url) if !self.desk.0.borrow().assets.contains_key(&**url) => {
                 self.fetch(image, url);
                 None
             }
-            Image::Asset(name) => {
+            Image::Url(name) | Image::Asset(name) => {
                 let place = self.desk.0.borrow().assets.get(&**name)?.clone();
                 let file = std::fs::read(&place);
                 match file.map_err(|why| why.to_string()).and_then(|bytes| {

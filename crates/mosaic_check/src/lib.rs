@@ -48,6 +48,7 @@ mod names;
 mod needed;
 pub mod package;
 mod painters;
+mod paths;
 pub mod patterns;
 mod primitives;
 mod private;

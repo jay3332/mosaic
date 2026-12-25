@@ -180,15 +180,23 @@ component Part {
   property name: string
   consume shared, window
   state own = 0
+  state is_named = false
   state text = \"\"
   Column(gap: space.sm) {
     Text(\"$name $own of ${shared.count}\")
     Button(on click => own += 1) { \"Own\" }
     Button(on click => shared.add()) { \"Shared\" }
-    Button(on click => window.set_title(name)) { \"Name it\" }
+    Button(on click => is_named = true) { \"Name it\" }
     Button(on click => window.close()) { \"Close\" }
     TextField(label: \"Name\", value: bind text)
+    if is_named { Named(name) }
   }
+}
+
+component Named {
+  property name: string
+  page(title: name)
+  Box(width: 1px, height: 1px)
 }
 ";
 

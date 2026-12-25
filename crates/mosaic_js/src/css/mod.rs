@@ -227,7 +227,7 @@ impl<'p> Css<'p> {
     }
 
     /// Says that the page has elements with this name, for which the browser's own look has to be taken away. Classes of the runtime count too: `away` for text
-    /// that is only there for assistive technology, `drag` for what can be dragged, and `mirrored` for icons that follow the line.
+    /// that is only there for assistive technology, `drag` for what can be dragged, `mirrored` for icons that follow the line, and `e` for text that can be empty.
     pub fn element(&mut self, name: &str) {
         if !self.elements.contains(name) {
             self.elements.insert(name.into());

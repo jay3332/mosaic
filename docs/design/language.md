@@ -264,13 +264,45 @@ kernel test explore app`. `export` makes an item visible to other modules, and i
 **Imports.** `import cards.track_row.{TrackRow, Track}` names a file `cards/track_row.mos` under the package's source root.
 `import icons` binds the module name, used as `icons.play`. The first segment is looked up as a local module, then a dependency
 from `mosaic.toml`, then a standard module such as `json`. `import x.{A as B}` renames. The prelude (every core component, type and service) needs no import.
-Three parts of the library have to be imported. The names in `code` with its `parts` and `markdown` with its `parse` are too common to be known everywhere, and the parts of such a module, as `ui.markdown_blocks`, can't be imported at all. `import std.icons.all.{icons}` is a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses.
+Three parts of the library have to be imported. The names of two are too common to be known everywhere: `code` with its `parts`, and `markdown` with its `parse`. The third is `import std.icons.all.{icons}`: a list of every icon with its `name`, for a program that lets people choose one. A program that doesn't name it gets only the icons that it uses. What such a module is made of, such as `ui.markdown_blocks`, can't be imported.
 Names are looked up among built-in types, locals, token groups, members, the module with its imports, and the prelude, in this order. Where a module has the name of a token group, as `code` has, what stands behind the point decides: `code.parts` is the function, and `code.word` the color. Modules may import each other in cycles; constants may not depend on each other in cycles.
 
 **Constants** `const max_items: int = 50` are evaluated at compile time and must be pure. One that would stop is an error.
 A call of a `const func` with constant arguments is evaluated then too, wherever it stands, and only once: `Regex.of("a(b")` in a function is an error there, and `Regex.of(typed)` runs as always.
 
-**Files of the package.** `asset("logo.png")` is a picture that comes with the program, `asset.text("notes.md")` the text of a file, and `asset.names("chapters")` a `List<string>` with the files in a folder and in those below it, as `more/end.md`, sorted by code points. Only what systems put there by themselves is left out: `.DS_Store`, `Thumbs.db`, `desktop.ini` and names that start with `._`. All three are constants, and their path is a string without computed parts. It starts at the folder of `mosaic.toml`, or that of a single file, has `/` between its parts and the capital letters of the file, and can't lead out of the package, also not through a link, which counts for everything in a folder of `asset.names` too. Texts and names are read while compiling and are part of the program, so nothing is read while it runs. A text is UTF-8 and has at most 1 MB; a byte order mark at its start isn't part of it. In a package that another one uses, paths mean its own files.
+**Files of the package.** `asset("logo.png")` is a picture that comes with the program, `asset.text("notes.md")` the text of a file, `asset.bytes("form.pdf")` its `Bytes`, `asset.value<Menu>("menu.toml")` the value in it, and `asset.names("chapters")` a `List<string>` with the files in a folder and in those below it, as `more/end.md`, sorted by code points. Only what systems put there by themselves is left out: `.DS_Store`, `Thumbs.db`, `desktop.ini` and names that start with `._`. All of them are constants. The path is known while the program is built: it is made of constants, and of what a `for` around it gives that goes through a constant. So `asset.names("photos").map(name => asset("photos/$name"))` is a `List<image>`, and `for name in names { Image(asset("photos/$name"), label: name) }` shows them. Conditions don't count: a path in an `if` in the `for` is read for every item. A function that opens a path from its parameter can only be called with something that is known, and a component gets the picture and not its name, since a property isn't known. Everything else is `asset.constant`. A path starts at the folder of `mosaic.toml`, or that of a single file, has `/` between its parts and the capital letters of the file, and can't lead out of the package, also not through a link, which counts for everything in a folder of `asset.names` too. The folder of the package itself has no path: `asset.names("")` is a mistake. All but pictures are read while compiling and are part of the program, so nothing is read while it runs. A file that is read has at most 1 MB. A text is UTF-8; a byte order mark at its start isn't part of it. In a package that another one uses, paths mean its own files.
+
+**Values in files.** `asset.value<T>` reads a file that ends with `.json` or `.toml`, and gives what `json.decode<T>` gives for the same data. `T` is written or expected, and can't depend on a type parameter of a function: otherwise it is `asset.type`. As a `const` the value is made once, and in a function at each call, like a list that is written there. A mistake is `asset.content` at its place in the file, with the call as the second place. Up to 20 of them are reported at once, and up to 20 values that a refinement type refuses. A name that `T` doesn't have, a name that is there twice, and items that nobody reads are warnings with the same code, because these files are written by hand. If a name is unknown and one that is most like it is missing, that is one error, with a fix. The rest holds for the form of the file:
+
+- Lists and objects are at most 100 levels deep. JSON has no comments and no comma after the last item, and no text in it may have half of a character, such as `"\ud83c"`.
+- A TOML file is a table, so it can't be read as a list, which is `asset.type`: write `[[dishes]]` before each item, and read a struct with `dishes: List<Dish>`. A date or time without quotes is the same as with them, for `Date`, `Time`, `Instant` and `string`.
+- Where `T` has an `image`, the file has a text. An address that has `://` in it, or begins with `data:` or with `/`, is the picture at this address, as `image.url` gives it. Every other text is the path of a picture of the package, seen from this file, so that `"photo": "mug.jpg"` in `menu/dishes.json` is `asset("menu/mug.jpg")`. It is checked like that one, and comes with the program. While the program runs, JSON has no pictures: `json.decode` and `json.encode` don't take a type with an `image` in it.
+
+**Folders of texts.** `markdown.files<T>("posts", at: name => "/blog/$name")` reads all files that end with `.md` or `.MD` in a folder and in those below it, and gives a `List<markdown.File<T>>` in the order of `asset.names`. The folder is a path like that of `asset.names`, and `T` is known like that of `asset.value`. A folder without such a file is an empty list and a warning, `asset.missing`. `File<T>` has:
+
+| Field | What it is |
+|---|---|
+| `file` | The path in the package: `posts/2026/rice.md` |
+| `name` | The path in the folder without the ending: `2026/rice` |
+| `address` | What `at` makes of the name, or empty without `at` |
+| `title` | `title` in the head. Without it the heading of level 1, if the text begins with one, without its Markdown. Otherwise the name |
+| `head` | A `T`, which is what stands between two lines `---` at the top of the file |
+| `text` | The rest without the empty lines at its start, and without a heading of level 1 at its start that says the same as `title` |
+
+- **The head** is a part of YAML: `name: value` in each line; a list as `[a, b]`, or with `- a` in the lines below, which needn't be indented; and one level of names below a name, each indented by two spaces. A text can have quotes: in `"…"`, `\"`, `\\`, `\/`, `\n` and `\t` mean what they mean in JSON, and in `'…'` two `'` are one. It needs them if YAML would do something else with it: if it begins with one of ``& * ! | > { } % @ ` # , [ ] ?`` or `- `, ends with `:`, has `: ` or ` #` in it, or is `~` or `-`. All else that YAML can do is `asset.content`, comments and texts over several lines among it.
+- **The type says what a value is.** One without quotes is a number for an `int`, a text for a `string`, and `true` or `false` for a `bool`. So `title: 2026` can be a text, and `country: no` is never `false`. For a `Json` it is a text. One with quotes is always a text. All else is as for `asset.value`: dates, cases, pictures seen from the file, defaults, warnings for names that `T` doesn't have. A name with nothing behind it is as good as no name. `title` can always be there, whether `T` has it or not.
+- A file without a head is read with an empty one. If fields are missing that have no default and no `?`, that is one mistake at the first line of the file, which names all of them.
+- **Links**: with `at`, the path of another file of the folder becomes its address, together with what stands behind `#` or `?`: `[beans](beans.md#cooking)` leads to `/blog/beans#cooking`. The path is seen from the file with the link. Every other link stays as it is, also one to a file that isn't there.
+- **Pictures**: the address of a picture whose path is seen from the file, as in `![A pot](rice.jpg)`, becomes the one that `image.url` shows on the target, and the picture comes with the program. One that isn't there is a warning, `asset.missing`, at its place in the file. An address with a name, as in `[pot]: rice.jpg`, is one of a picture if it has the ending of one. An address of the web stays, and so does one that begins with `/`.
+
+**Folders outside of the package** have a name in `mosaic.toml`:
+
+```toml
+[assets]
+guide = "../docs/guide"
+```
+
+All paths that begin with `guide/` lead into this folder then, for all five functions, and can't lead out of it. The name can't be that of a file or folder beside `mosaic.toml`. Only the package that is built can have `[assets]`. In a package that another one uses, it is `asset.outside`, since that one comes without what is around it, and a stranger's package has nothing to look for there.
 
 **Package file.** `mosaic.toml` holds name, version, dependencies and native link settings. It is optional: a single file is a package. Sources are in `src` unless `source` says otherwise.
 
@@ -709,12 +741,12 @@ and forgetting both is an error (`async.forgotten`); a handler, `watch` or `moun
 
 ## 13 Turns: execution model
 
-The program runs in **turns** on one logical thread. A turn is caused by one event, timer, finished operation, or resumed task.
+The program runs in **turns** on one logical thread. A turn is caused by one event, timer or finished operation. A task that waited for another task goes on in the same turn, before any `watch`.
 
 1. The handler or task runs until it finishes or awaits. State writes are visible immediately to code that runs next.
 2. `computed` values that depend on changed state are recomputed when read, at most once per change.
 3. When no code is left to run, `watch`es whose value changed start, in tree order. If they change state, repeat from 2 (at most 100 rounds, then the program stops with `turn.endless`).
-4. Views that read changed cells update, depth first, each at most once.
+4. Views whose code names changed cells update, depth first, each at most once. A `computed` that has to stop now, as `people[1]` with one item left, stops the program only where it is read, so nothing happens if its view goes away in this step.
 5. Layout runs for what changed, then `self.width`/`self.height` updates, then `mount` and `appear` for new instances, until nothing changes any more.
 6. The frame is drawn.
 

@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, OnceLock};
 use std::thread;
@@ -245,7 +245,7 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
     let id = play.program.app.as_ref().map(|app| app.id.clone());
     let id = id
         .filter(|id| !id.is_empty())
-        .unwrap_or_else(|| own_id(workspace));
+        .unwrap_or_else(|| workspace.name());
     Loaded {
         missing,
         program: own(play.program),
@@ -254,7 +254,7 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
         sources: own(play.sources),
         assets,
         address,
-        data: folder_for(&id),
+        data: folder_for(&of_this_folder(&id, &workspace.package().folder)),
     }
 }
 
@@ -280,9 +280,9 @@ fn provided(service: &str, all: &[String]) -> String {
     }
 }
 
-/// A name for a program that has none, because it isn't an app. Two files with the same name in two folders are two programs.
-fn own_id(workspace: &Workspace) -> String {
-    let folder = workspace.package().folder.as_path();
+/// A name for what a program keeps, with a part that its folder decides. The same program may be in two folders, such as two states of its repository, and
+/// two files with the same name are two programs. None of them should find what another one has stored.
+fn of_this_folder(name: &str, folder: &Path) -> String {
     let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
     // FNV: it is the same with each version of the command.
     let hash = folder
@@ -291,7 +291,7 @@ fn own_id(workspace: &Workspace) -> String {
         .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
             (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
         });
-    format!("{}-{:08x}", workspace.name(), hash as u32)
+    format!("{name}-{:08x}", hash as u32)
 }
 
 /// Where the files are that the program names with `asset`.
@@ -435,6 +435,18 @@ mod tests {
     use mosaic_tools::{Style, View};
 
     use super::*;
+
+    #[test]
+    fn a_program_in_another_folder_keeps_its_own_things() {
+        let here = of_this_folder("org.example.notes", Path::new("/work/notes"));
+        let there = of_this_folder("org.example.notes", Path::new("/work/notes-2"));
+        assert_ne!(here, there);
+        assert_eq!(
+            here,
+            of_this_folder("org.example.notes", Path::new("/work/notes"))
+        );
+        assert!(here.starts_with("org.example.notes-"), "{here}");
+    }
 
     /// If it had one, `run` would go on without it, and nobody would see what is wrong with a program.
     #[test]

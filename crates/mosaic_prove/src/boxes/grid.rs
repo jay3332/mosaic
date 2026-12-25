@@ -697,7 +697,7 @@ impl Geometry {
             let unit = self.cx.div(&free, &divisor);
             for (size, weight) in sizes.iter_mut().zip(&weights) {
                 let share = self.cx.mul(&unit, weight);
-                free = free - &share;
+                free -= &share;
                 *size += share;
             }
         }

@@ -34,15 +34,17 @@ fn names() {
     assert!(find("List.at").is_some() && find("nothing").is_none());
 }
 
-/// What the compiler has its own instructions for. The last two are `asset.text` and `asset.names`, which are gone after checking.
+/// What the compiler has its own instructions for, and the functions of `asset.mos`, which it puts a constant in place of.
 const BUILT_IN: &[&str] = &[
     "in_background",
     "list.map_async",
     mosaic_ir::locale::CURRENT,
     mosaic_ir::locale::FONTS,
     mosaic_ir::locale::STORAGE_PROBLEM,
-    "text",
+    "bytes",
     "names",
+    "text",
+    "value",
 ];
 
 /// Every `intrinsic func` and `intrinsic computed` of the standard library has an implementation, and there are no others.
@@ -537,6 +539,7 @@ fn value_of(program: &Program, e: &Expr) -> Option<Value> {
             Const::Color(c) => Value::Color(*c),
             Const::Str(s) => s.as_str().into(),
             Const::Void => Value::Void,
+            Const::Bytes(bytes) => Value::bytes(bytes.to_vec()),
         },
         ExprKind::None => Value::None,
         ExprKind::Some(inner) => Value::some(value_of(program, inner)?),

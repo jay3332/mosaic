@@ -202,15 +202,16 @@ impl Platform for Offstage {
 
     fn picture(&mut self, image: ImageRef, source: &Image) -> Option<Picture> {
         match source {
-            Image::Url(url) => {
+            Image::Url(url) if !self.assets.contains_key(url.as_str()) => {
                 self.leave(format!("the picture {:?}", url.as_str()));
                 None
             }
-            Image::Asset(name) if self.folders.is_some() => {
+            // A text in Markdown has the names of its pictures in it.
+            Image::Url(name) | Image::Asset(name) if self.folders.is_some() => {
                 self.wanted.push((image, name.as_str().to_owned()));
                 None
             }
-            Image::Asset(name) => self.asset(name.as_str()),
+            Image::Url(name) | Image::Asset(name) => self.asset(name.as_str()),
             _ => self.memory.picture(image, source),
         }
     }

@@ -244,6 +244,7 @@ const PARTS: &[&str] = &[
     "start",
     "started",
     "tell",
+    "title",
     "told",
     "update",
     "use",
@@ -344,6 +345,10 @@ fn number(cx: &Cx, plan: &mut Plan) {
     for watch in &plan.comp.watches {
         plan.seen
             .extend(plan.sources(&reads::of(program, id, &watch.value.expr)));
+    }
+    if let Some(title) = plan.title() {
+        plan.seen
+            .extend(plan.sources(&reads::of(program, id, &title.expr)));
     }
     for load in plan.loads.clone() {
         for cell in load.inputs {

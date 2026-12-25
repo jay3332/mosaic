@@ -416,6 +416,7 @@ fn options(play: &stage::Play) -> Options {
         cancel: Arc::default(),
         most_calls: 10_000,
         stack_limit: STACK,
+        is_live: true,
         look: play.setup.look,
         // `pixel` of a drawing runs in the interpreter.
         shaders: None,

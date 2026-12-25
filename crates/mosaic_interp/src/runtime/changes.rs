@@ -13,7 +13,7 @@ use mosaic_ir::{BlockId, CellId, CellKind};
 use super::Runtime;
 use super::trace::Log;
 use crate::exec::is_same;
-use crate::instance::{Due, Flags, GIVEN, Scope};
+use crate::instance::{Due, Flags, GIVEN, NO_VALUE, Scope};
 use crate::plan::{CompPlan, Dep, Environment, Readers};
 use crate::value::identical_in;
 use crate::{Trap, Value};
@@ -239,21 +239,23 @@ impl Runtime {
                 // Nobody can have read one whose code never ran.
                 if ran != 0
                     && ran != GIVEN
-                    && slot.checked.get() != self.now.now()
+                    && slot.checked.get() & !NO_VALUE != self.now.now()
                     && let Some(lazy) = &plan.lazy[cell]
                 {
                     if self.any_since(home, &lazy.piece.deps, ran) {
                         return true;
                     }
-                    // Its value is still the right one.
-                    slot.checked.set(self.now.now());
+                    // Its value is still the right one, or there is still none.
+                    let no_value = slot.checked.get() & NO_VALUE;
+                    slot.checked.set(self.now.now() | no_value);
                 }
                 slot.changed.get() > seen
             }
         }
     }
 
-    /// Whether anything of this has changed since a stamp. Runs the code of computed values to find out whether they are others now.
+    /// Whether anything of this has changed since a stamp. Runs the code of computed values to find out whether they are others now. That they
+    /// have no value any more, because their code stops, is a change like others.
     pub(crate) fn has_changed(
         &mut self,
         scope: &Rc<Scope>,

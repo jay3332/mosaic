@@ -109,6 +109,12 @@ pub struct WindowInfo {
     pub args: Vec<(Symbol, Value)>,
 }
 
+impl Window {
+    fn size(&self) -> Size {
+        Size::new(self.around.width as f32, self.around.height as f32)
+    }
+}
+
 /// Why values can't be stored: what the program knows, and what is so since it tried it last.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Storage {
@@ -119,12 +125,6 @@ pub(super) struct Storage {
 impl Storage {
     fn is_known(&self) -> bool {
         self.known == self.now
-    }
-}
-
-impl Window {
-    fn size(&self) -> Size {
-        Size::new(self.around.width as f32, self.around.height as f32)
     }
 }
 
@@ -424,6 +424,11 @@ impl Runtime {
         });
     }
 
+    /// Whether a window has dark colors.
+    pub(crate) fn is_dark_in(&self, window: u32) -> bool {
+        self.windows[window as usize].around.dark
+    }
+
     /// Lets the program follow if a window has other fonts than before, as a terminal has when it turns out how it shows text.
     pub(super) fn notice_fonts(&mut self, window: u32) {
         let place = &mut self.windows[window as usize];
@@ -487,11 +492,6 @@ impl Runtime {
             None => (self.ruler).get_or_insert_with(|| Scene::new((self.fonts)()).ruler()),
         };
         ruler.measure(text, font, room)
-    }
-
-    /// Whether a window has dark colors.
-    pub(crate) fn is_dark_in(&self, window: u32) -> bool {
-        self.windows[window as usize].around.dark
     }
 
     /// Notes everything that depends on facts about a window.

@@ -179,6 +179,8 @@ fn compare(name: &str, original: &Program, known: &HashMap<(String, u32), usize>
             // Those that aren't pure belong to services.
             let is_there = match &f.body {
                 FuncBody::Expr(_) | FuncBody::Kernel(_) => true,
+                // A page finds a file at another address than a program on a device, on purpose.
+                FuncBody::Intrinsic(name) if name.as_str() == "asset_address" => false,
                 FuncBody::Intrinsic(name) => mosaic_ir::intrinsics::info(name.as_str()).pure,
                 FuncBody::Extern(..) | FuncBody::None => false,
             };
@@ -351,6 +353,19 @@ func empty() -> string = asset.text(\"texts/empty.txt\")
 func names() -> List<string> = asset.names(\"texts\")
 const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.txt\"))
 func joined() -> string = both.join(\", \")
+const every = asset.bytes(\"files/every.dat\")
+func many() -> Bytes = every
+func some() -> List<int> = every.filter(byte => byte % 50 == 7).map(byte => int.from(byte) ?? 0)
+func few() -> Bytes = asset.bytes(\"files/few.dat\")
+func none() -> Bytes = asset.bytes(\"texts/empty.txt\")
+func changed() -> Bytes {
+  var bytes = every
+  bytes[0] = 9
+  bytes.push(every[1])
+  return bytes
+}
+func longer() -> Bytes = asset.bytes(\"files/every.dat\").concat(asset.bytes(\"files/few.dat\"))
+func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
 func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
 ";
     let mut project = Project::single("files.mos", source);
@@ -358,9 +373,54 @@ func line(at: int) -> string? = asset.text(\"long.txt\").lines().get(at)
     project.add_asset(package, "texts/odd.txt", ODD);
     project.add_asset(package, "texts/empty.txt", "");
     project.add_asset(package, "texts/more/last.txt", "");
+    let every: Vec<u8> = (0..=255).chain([0, 1]).collect();
+    project.add_asset(package, "files/every.dat", every);
+    project.add_asset(package, "files/few.dat", [0, 255, 7]);
     // The longest that there can be.
     project.add_asset(package, "long.txt", "12 é 👋\n".repeat(90_909));
     check("files_of_the_package", &project);
+}
+
+/// Values out of JSON and TOML that the checker has read, beside those that the program reads itself.
+#[test]
+fn values_in_files() {
+    let mut project = Project::single("contents.mos", include_str!(library!("contents/main.mos")));
+    let package = project.root().expect("the program");
+    let articles = include_str!(library!("contents/articles.json"));
+    project.add_asset(package, "articles.json", articles);
+    let settings = include_str!(library!("contents/settings.toml"));
+    project.add_asset(package, "settings.toml", settings);
+    let shelf = include_str!(library!("contents/shelf.toml"));
+    project.add_asset(package, "shelf.toml", shelf);
+    check("contents", &project);
+}
+
+/// The same where the path is computed.
+#[test]
+fn computed_paths() {
+    let source = functions_of_tests(include_str!(library!("files/main.mos")));
+    let mut project = Project::single("computed.mos", source);
+    let package = project.root().expect("the program");
+    for path in include_str!(library!("files/files.txt")).lines() {
+        project.add_asset(package, path, path);
+    }
+    check("computed", &project);
+}
+
+/// Folders of texts. The addresses of their pictures are others in a browser, and the program knows both.
+#[test]
+fn texts_in_folders() {
+    let source = functions_of_tests(include_str!(library!("texts/main.mos")));
+    let mut project = Project::single("texts.mos", source);
+    let package = project.root().expect("the program");
+    for file in include_str!(library!("texts/files.txt"))
+        .split("// file: ")
+        .skip(1)
+    {
+        let (path, text) = file.split_once('\n').expect("a path");
+        project.add_asset(package, path, text);
+    }
+    check("texts", &project);
 }
 
 #[test]

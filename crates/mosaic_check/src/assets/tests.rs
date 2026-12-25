@@ -1,5 +1,8 @@
 //! Files in real folders. What is said about paths in general is among the cases in `tests/cases/apps.txt`.
 
+mod computed;
+mod folders;
+
 use std::path::{Path, PathBuf};
 use std::{env, fs};
 
@@ -108,6 +111,35 @@ fn what_is_no_text() {
     assert_eq!(
         problems(&package.check()),
         ["asset.unreadable: `text.dat` has 1.1 MB, and a text in a program has at most 1 MB"]
+    );
+}
+
+#[test]
+fn a_file_is_part_of_the_program_as_it_is() {
+    let package = Package::new("bytes", "export const form = asset.bytes(\"form.pdf\")\n");
+    let bytes = |checked: &Checked| {
+        assert_eq!(problems(checked), Vec::<String>::new());
+        let mut globals = checked.program.globals.iter();
+        let form = globals.find(|global| global.name.as_str().ends_with("form"));
+        match &form.expect("it is there").value.expr.kind {
+            ExprKind::Const(Const::Bytes(bytes)) => bytes.to_vec(),
+            other => panic!("{other:?}"),
+        }
+    };
+    // Also what a text would leave out.
+    for content in [&b"\xef\xbb\xbf%PDF\0\xff\r\n"[..], b""] {
+        package.write("form.pdf", content);
+        let checked = package.check();
+        assert_eq!(bytes(&checked), content);
+        assert_eq!(checked.assets, [], "nothing comes with the program");
+        assert_eq!(checked.seen.len(), 1);
+    }
+    package.write("form.pdf", vec![255; 1_000_000]);
+    assert_eq!(bytes(&package.check()).len(), 1_000_000);
+    package.write("form.pdf", vec![255; 1_000_001]);
+    assert_eq!(
+        problems(&package.check()),
+        ["asset.unreadable: `form.pdf` has 1.1 MB, and a file in a program has at most 1 MB"]
     );
 }
 

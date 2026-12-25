@@ -1,12 +1,11 @@
 //! Constants in an app or exploration: settings, sizes of windows, arguments of routes, and lists of values to try.
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::opt::evaluate::{Evaluator, Outcome};
+use mosaic_ir::opt::evaluate::Outcome;
 use mosaic_ir::{Code, Const, Expr, ExprKind, Fidelity, Optimize};
 
 use crate::assets::{Wanted, Written};
 use crate::checker::Checker;
-use crate::consts::STEPS;
 use crate::effects::Effect;
 
 /// Something that must be constant.
@@ -46,10 +45,8 @@ impl Checker<'_> {
         if todo.is_empty() {
             return;
         }
-        // A mistake elsewhere can be the reason why something has no value.
-        let is_wrong = self.diagnostics.iter().any(Diagnostic::is_error);
         let mut found = Vec::with_capacity(todo.len());
-        let mut evaluator = Evaluator::new(&self.program, STEPS);
+        let mut evaluator = self.evaluator();
         for (goal, code) in todo {
             let (Goal::Setting(_, value) | Goal::Window(_, _, value)) = &goal else {
                 continue;
@@ -57,6 +54,10 @@ impl Checker<'_> {
             let (outcome, result) = evaluator.code(value);
             found.push((goal, code, outcome, result));
         }
+        drop(evaluator);
+        self.close_files();
+        // A mistake elsewhere can be the reason why something has no value.
+        let is_wrong = self.diagnostics.iter().any(Diagnostic::is_error);
         for (goal, code, outcome, result) in found {
             let (Goal::Setting(name, value) | Goal::Window(_, name, value)) = &goal else {
                 continue;
@@ -106,6 +107,7 @@ impl Checker<'_> {
                     path: &text,
                     literal: span,
                     wanted: Wanted::Icon,
+                    seen_from: None,
                 };
                 self.seen.extend(place.see());
                 if let Some(mut wrong) = place.problem() {

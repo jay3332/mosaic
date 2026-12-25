@@ -44,7 +44,7 @@ A stop of the program (#sec("execution-stopping")) fails the test too, with its 
   [`clock`], [`TestClock()`: stands still at `Instant(0.0)`, in UTC],
   [`random`], [`TestRandom()`],
   [`storage`, `files`, `clipboard`], [work in memory, and are empty at the start of the test. `choose` gives an empty list and `save_as` gives `false`],
-  [`notifications`, `share`], [nothing happens. The functions of `notifications` give `false`, also `ask`, and `share.send` gives `.cancelled`],
+  [`notifications`, `share`], [nothing happens. The functions of `notifications` give `false`, and `share.send` gives `.cancelled`],
   [`http`], [none: a call is the failure #code-ref("test.outside"). The message suggests a fake],
   [`window`], [nothing happens],
   [`system`], [`platform()` is `"web"`, `language()` is `"en-US"`],
@@ -174,6 +174,7 @@ The value `v` that `render` gives has these members:
   [`v.restart()`], [Closes the program and opens it again, as below],
   [`v.settle()`], [Time passes until nothing moves, as in #sec("tests-moments")],
   [`v.spoken`], [What a screen reader says, as below],
+  [`v.title`], [What components say with `page(title: …)`, by the rule in #sec("components-page"), or `""` if none says a title],
   [`v.matches_picture(s)`], [Compares pixels, as in #sec("tests-expect")],
 )
 

@@ -161,6 +161,51 @@ fn printed_by(runtime: &mut Runtime) -> Vec<String> {
     std::mem::take(&mut memory.printed)
 }
 
+/// Files whose path is computed, which the compiler reads.
+#[test]
+fn computed_paths() {
+    let source = include_str!("library/files/main.mos");
+    let mut project = Project::single("files.mos", source);
+    let package = project.root().expect("the program");
+    for path in include_str!("library/files/files.txt").lines() {
+        project.add_asset(package, path, path);
+    }
+    check_in(&project, "files.mos", source, "");
+}
+
+/// A megabyte of Markdown, which is more work than the compiler does for a constant. It isn't done again for the second call.
+#[test]
+fn a_constant_without_a_limit() {
+    const WHOLE: &str = include_str!("../../../docs/design/additions.md");
+    let source = "import markdown
+const name = \"large\"
+const blocks = markdown.parse(asset.text(\"$name.md\"))
+func test_0() {
+  if blocks.count < 1000 { panic(\"${blocks.count} blocks\") }
+}
+";
+    let mut project = Project::single("large.mos", source);
+    let package = project.root().expect("the program");
+    let mut text = WHOLE.repeat(1_000_000 / WHOLE.len() + 1);
+    text.truncate(text.floor_char_boundary(1_000_000));
+    project.add_asset(package, "large.md", text);
+    let program = compile(
+        &project,
+        &MonoOptions {
+            keep_all: true,
+            ..Default::default()
+        },
+    );
+    let test = find(&program, project.find("large.mos").expect("it"), "test_0");
+    for (level, mut runtime) in runtimes(&program) {
+        for _ in 0..2 {
+            if let Err(trap) = runtime.call(test, &mut []) {
+                panic!("{level:?}: {}", show(&project, &trap));
+            }
+        }
+    }
+}
+
 const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
 
 #[test]
@@ -236,6 +281,54 @@ fn a_key_that_stops() {
             assert!(shown.contains(line), "{level:?}: {shown}");
         }
     }
+}
+
+/// Values whose code would stop the program, while nobody reads them.
+#[test]
+fn values_that_stop() {
+    check(
+        "stops.mos",
+        include_str!("library/stops.mos"),
+        "first 1\nnone",
+    );
+}
+
+/// Each rung needs both values of the one below. Were the ones that stop worked out again for everybody who asks, the work would double with
+/// each rung, and the limit for the steps would end the program.
+#[test]
+fn values_that_stop_are_worked_out_a_few_times() {
+    const RUNGS: usize = 60;
+    let mut source = "component App {
+  state n = 2
+  computed left_0 = 100 / n
+  computed right_0 = 100 / (n + n)
+"
+    .to_owned();
+    for i in 1..=RUNGS {
+        let below = i - 1;
+        source += &format!(
+            "  computed left_{i} = max(left_{below}, right_{below})
+  computed right_{i} = min(right_{below}, left_{below})
+"
+        );
+    }
+    source += &format!(
+        "  Column {{
+    if n > 0 {{ Text(\"$left_{RUNGS} $right_{RUNGS}\") }}
+    Button(on click => n -= 1) {{ \"less\" }}
+    Button(on click => n = 5) {{ \"five\" }}
+  }}
+}}
+test \"a ladder\" {{
+  let view = render App()
+  for name in [\"less\", \"less\", \"less\", \"five\"] {{
+    view.find(.button, name).click()
+    print(view.text.lines().first ?? \"\")
+  }}
+}}
+"
+    );
+    check("ladder.mos", &source, "100 50\nless\nless\n20 10");
 }
 
 #[test]
@@ -457,6 +550,114 @@ fn json() {
     check_functions("json.mos", include_str!("library/json.mos"), JSON);
 }
 
+/// Values out of files, beside what the program reads from their texts.
+#[test]
+fn contents() {
+    let source = include_str!("library/contents/main.mos");
+    let mut project = Project::single("main.mos", source);
+    let package = project.root().expect("the program");
+    let articles = include_str!("library/contents/articles.json");
+    project.add_asset(package, "articles.json", articles);
+    let settings = include_str!("library/contents/settings.toml");
+    project.add_asset(package, "settings.toml", settings);
+    let shelf = include_str!("library/contents/shelf.toml");
+    project.add_asset(package, "shelf.toml", shelf);
+    check_in(&project, "main.mos", source, "");
+}
+
+/// Folders of texts.
+#[test]
+fn texts() {
+    let source = include_str!("library/texts/main.mos");
+    check_texts(source, include_str!("library/texts/files.txt"));
+}
+
+/// The programs of the design that are made of them.
+#[test]
+fn pages() {
+    let source = include_str!("library/pages/main.mos");
+    check_texts(source, include_str!("library/pages/files.txt"));
+}
+
+/// `markdown.files` reads only the parts of a text that can have a link or a picture. The whole text at once has to give the same.
+#[test]
+fn parts_of_texts() {
+    let source = "import markdown\n\
+        struct Head { order: int = 0 }\n\
+        const files = markdown.files<Head>(\"all\", at: name => \"/$name\")\n\
+        const texts = asset.names(\"all\").filter(name => name.ends_with(\".md\")).map(name => asset.text(\"all/$name\"))\n\
+        func moved(to: string) -> string = if to == \"x.md\" || to.starts_with(\"x.md#\") { \"/x\" + to.slice(4) } else if to == \"p.png\" { \"all/p.png\" } else { to }\n\
+        test \"parts and the whole\" {\n\
+          expect files.count == texts.count && files.count > 400\n\
+          for (i, file) in files.enumerated() {\n\
+            expect file.text == markdown.with_links(texts[i].trim_prefix(\"---\\ntitle: T\\n---\\n\"), link: moved)\n\
+          }\n\
+        }\n";
+    // The checker itself looks for pictures, and doesn't see each one below a program that has no end. So one stands at the start.
+    let picture = "![c](p.png)";
+    let starts = [
+        " a\n",
+        "\n# a\n",
+        "\n===\n",
+        "\n- a\n",
+        "\n```\n",
+        "\n:::note\n",
+    ];
+    let parts = [
+        "a",
+        "[b](x.md)",
+        picture,
+        "[d][e]",
+        "[e]: x.md",
+        "\n",
+        "\n\n",
+        "\n\n",
+        "\n\n",
+        "    ",
+        "  ",
+        "- ",
+        "2. ",
+        "> ",
+        "```\n",
+        "~~~\n",
+        "\t",
+        "# ",
+        "===",
+        "---",
+        "|",
+        ":::",
+        "`",
+        "](",
+        "\r\n",
+    ];
+    let mut files = "// file: all/p.png\n// file: all/x.md\n---\ntitle: T\n---\na".to_owned();
+    let mut seed = 5u32;
+    for i in 0..600 {
+        let mut text = format!("{picture}{}", starts[i / 2 % 6]);
+        for _ in 0..16 {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+            text += parts[(seed >> 16) as usize % parts.len()];
+        }
+        if i % 2 == 1 {
+            text = text.replace(picture, "a");
+        }
+        files += &format!("// file: all/{i}.md\n---\ntitle: T\n---\n{text}");
+    }
+    check_texts(source, &files);
+}
+
+/// Tests a program with files beside it. Each of them stands behind a line with its path.
+#[track_caller]
+fn check_texts(source: &str, files: &str) {
+    let mut project = Project::single("main.mos", source);
+    let package = project.root().expect("the program");
+    for file in files.split("// file: ").skip(1) {
+        let (path, text) = file.split_once('\n').expect("a path");
+        project.add_asset(package, path, text);
+    }
+    check_in(&project, "main.mos", source, "");
+}
+
 #[test]
 fn markdown() {
     check_functions("markdown.mos", include_str!("library/markdown.mos"), "");
@@ -584,6 +785,11 @@ two ends with 0 lines
 #[test]
 fn stand_ins_and_restarts() {
     check("tests.mos", include_str!("library/tests.mos"), TESTS);
+}
+
+#[test]
+fn titles_of_pages() {
+    check("titles.mos", include_str!("library/titles.mos"), "");
 }
 
 /// The result of the only test of a program.

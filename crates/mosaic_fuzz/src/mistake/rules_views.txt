@@ -195,6 +195,8 @@ component Bravo { Alpha(width: 20px, height: 20px) }
 === layout.no_component
 layout Alpha { func arrange(children: Children, limits: Limits) -> Size = Size(«‹limits¦self›.width», 10px) }
 component Bravo { Alpha { "a" } }
+=== style.none warning view
+Text("a", «max_lines»: ‹2¦none›)
 === style.limit view
 Row(min_width: ‹50%¦«.fill»›) { "a" }
 === layout.overflow warning prove
@@ -210,3 +212,5 @@ Column { ‹Text("a")¦Span("a")› }
 === gpu.unsupported
 draw Alpha() { func pixel(at: Point, size: Size, behind: Layer) -> Color { let charlie = ‹1.0¦«behind»›; return behind.at(at) } }
 component Bravo { Alpha(width: 20px, height: 20px) }
+=== asset.constant
+component Alpha { property alpha: string; property bravo: image; Image(‹bravo¦asset(«alpha»)›, label: alpha) }

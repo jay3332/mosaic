@@ -12,7 +12,7 @@ use mosaic_interp::platform::{HttpResponse, Memory, Nowhere, Platform};
 use mosaic_interp::tools::{
     Action, Given, Recording, Session, Setup, Target, difference, show_items,
 };
-use mosaic_interp::{Code, Look};
+use mosaic_interp::{Code, Look, Options, Trap};
 use mosaic_ir::{CompId, Program};
 use mosaic_scene::{Input, Size, Str};
 
@@ -243,6 +243,24 @@ fn goes_back_to_a_state() {
     assert_eq!(session.snapshot().instances, state.instances);
     act(&mut session, r#"click "Add to c""#);
     assert_eq!(session.snapshot().cell("App", "total").unwrap().shown, "3");
+}
+
+#[test]
+fn a_value_that_would_stop_the_program_is_no_part_of_the_state() {
+    let source = r#"
+component App {
+  state shares = 3
+  computed part = 12 / shares
+  Column {
+    if shares > 0 { Text("$part each") }
+    Button(on click => shares = 0) { "None" }
+  }
+}
+"#;
+    let mut session = start(source, setup("App"));
+    assert_eq!(session.snapshot().cell("App", "part").unwrap().shown, "4");
+    act(&mut session, r#"click "None""#);
+    assert_eq!(session.snapshot().cell("App", "part"), None);
 }
 
 #[test]
@@ -849,4 +867,59 @@ fn turns_are_only_noted_while_somebody_wants_them() {
     assert_eq!(turns(&mut session), 0);
     session.trace();
     assert_eq!(turns(&mut session), count);
+}
+
+const PIECES: &str = r#"
+component App {
+  consume clock
+  property is_endless: bool = false
+  state done = 0
+  mount {
+    while is_endless || done < 11000 {
+      done += 1
+      await clock.sleep(0s)
+    }
+    print("counted to $done")
+  }
+  Text("$done")
+}
+"#;
+
+/// A program that somebody uses, or one of a tool.
+fn begin(source: &str, setup: Setup, is_live: bool) -> Session {
+    let options = Options {
+        is_live,
+        ..common::options()
+    };
+    let platform = Box::new(Memory::default());
+    Session::start(program(source), platform, setup, options).expect("the setup is right")
+}
+
+#[test]
+fn work_in_pieces_goes_on_while_somebody_uses_the_program() {
+    // For a tool this has no end, because nothing says how much time passes.
+    let session = begin(PIECES, setup("App"), false);
+    let code = session.stopped().map(Trap::code);
+    assert_eq!(code, Some(Code::TurnEndless));
+
+    let mut session = begin(PIECES, setup("App"), true);
+    for i in 0..11_000 {
+        // As a window does it before each picture.
+        session.runtime().wake(f64::from(i) / 100.0);
+    }
+    session.resize(Size::new(200.0, 200.0));
+    assert_eq!(session.stopped(), None);
+    assert!(session.tree().contains("11000"), "{}", session.tree());
+}
+
+#[test]
+fn time_passes_beside_work_that_never_ends() {
+    let endless = Setup {
+        props: vec![("is_endless".to_owned(), Given::Data(Data::Bool(true)))],
+        ..setup("App")
+    };
+    let mut session = begin(PIECES, endless, true);
+    session.advance(50.0).unwrap();
+    assert_eq!(session.now(), 50.0);
+    assert_eq!(session.stopped(), None);
 }

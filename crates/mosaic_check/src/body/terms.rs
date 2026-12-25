@@ -132,6 +132,7 @@ impl Reader<'_, '_> {
             Const::Str(text) => terms.unknown(format!("{text:?}").as_str(), &[], Kind::Other, None),
             Const::Color(c) => terms.unknown(format!("#{c:08x}").as_str(), &[], Kind::Other, None),
             Const::Void => terms.unknown("()", &[], Kind::Other, None),
+            Const::Bytes(_) => terms.fresh(Kind::Other, None),
         }
     }
 

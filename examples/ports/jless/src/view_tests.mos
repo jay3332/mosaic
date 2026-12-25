@@ -28,9 +28,7 @@ service FakeFiles for files {
 }
 
 service FakeWindow for window {
-  state title = ""
   state is_open = true
-  func set_title(title: string) { self.title = title }
   func close() { is_open = false }
 }
 
@@ -40,7 +38,7 @@ test "asks for a file and shows it" {
   expect view.find(.text_field, "File").focused
   view.type("data.json")
   view.find(.button, "Open").click()
-  expect window.title == "data.json - jless"
+  expect view.title == "data.json - jless"
   expect view.find_all(.tree_item).map(line => line.label)
     == [
       "(2) {a: […], text: \"x\\ty\"}",

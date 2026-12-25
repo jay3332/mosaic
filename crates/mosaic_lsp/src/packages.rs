@@ -4,11 +4,10 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
-use std::time::Instant;
 
 use mosaic_base::source::without_ending;
-use mosaic_base::{Diagnostic, FileId};
-use mosaic_check::{Project, Seen, package::Loader};
+use mosaic_base::{Diagnostic, FileId, Span};
+use mosaic_check::{Checked, Project, Seen, package::Loader};
 use mosaic_tools::Workspace;
 
 use crate::analysis::Analysis;
@@ -33,14 +32,10 @@ pub struct Package {
     full: Option<(u64, Arc<Analysis>)>,
     /// The last checks of one file with what it needs, the same way.
     near: Vec<(FileId, Arc<Analysis>)>,
+    /// The last checks of single declarations, by their places.
+    around: Vec<(Span, Arc<Analysis>)>,
     /// Those from before the last changes. They are freed when nobody waits for an answer.
-    old: Vec<(FileId, Arc<Analysis>)>,
-    /// When it should be checked.
-    pub due: Option<Instant>,
-    /// The check that is running, and what ends it.
-    pub running: Option<(u64, Arc<AtomicBool>)>,
-    /// When the last check was finished, or the first one was asked for.
-    pub fresh: Instant,
+    old: Vec<Arc<Analysis>>,
     /// The folders of the editor that are in it. With one, it stays open without documents.
     folders: Vec<PathBuf>,
     /// Files have changed on the disk since the last check, which editors don't know.
@@ -52,6 +47,8 @@ enum Content {
     Disk(Box<Workspace>),
     /// A document that isn't on the disk.
     Memory { project: Project, uri: String },
+    /// A program in memory, whose files somebody else has.
+    Given(Arc<Project>),
 }
 
 impl Package {
@@ -63,10 +60,8 @@ impl Package {
             project: None,
             full: None,
             near: Vec::new(),
+            around: Vec::new(),
             old: Vec::new(),
-            due: None,
-            running: None,
-            fresh: Instant::now(),
             folders: Vec::new(),
             is_other: false,
         }
@@ -77,6 +72,7 @@ impl Package {
         match &self.content {
             Content::Disk(workspace) => workspace.project(),
             Content::Memory { project, .. } => project,
+            Content::Given(project) => project,
         }
     }
 
@@ -84,7 +80,7 @@ impl Package {
     pub fn workspace(&self) -> Option<&Workspace> {
         match &self.content {
             Content::Disk(workspace) => Some(workspace),
-            Content::Memory { .. } => None,
+            Content::Memory { .. } | Content::Given(_) => None,
         }
     }
 
@@ -94,8 +90,9 @@ impl Package {
         if self.old.len() > MOST_OLD {
             self.old.clear();
         }
-        self.old.append(&mut self.near);
-        self.due = Some(Instant::now());
+        let near = self.near.drain(..).map(|(_, near)| near);
+        let around = self.around.drain(..).map(|(_, around)| around);
+        self.old.extend(near.chain(around));
     }
 
     /// Frees what isn't needed any more.
@@ -110,7 +107,10 @@ impl Package {
         }
         // What is parsed here is there for all copies.
         self.project().parse_all();
-        let project = Arc::new(self.project().clone());
+        let project = match &self.content {
+            Content::Given(project) => project.clone(),
+            _ => Arc::new(self.project().clone()),
+        };
         self.project = Some(project.clone());
         project
     }
@@ -129,7 +129,6 @@ impl Package {
     /// Keeps the result of a check. Gives the one before.
     pub fn set_full(&mut self, changes: u64, analysis: Arc<Analysis>) -> Option<Arc<Analysis>> {
         let old = self.full.replace((changes, analysis));
-        self.fresh = Instant::now();
         old.map(|(_, old)| old)
     }
 
@@ -147,11 +146,32 @@ impl Package {
         Ok(analysis)
     }
 
+    /// What is known about the declaration at a place, or about more than that. This checks if it has to, but no other code.
+    pub fn around(&mut self, at: Span, stop: &AtomicBool) -> Result<Arc<Analysis>, Problem> {
+        let is_known = self.full().is_some() || self.near.iter().any(|(of, _)| *of == at.file);
+        if is_known {
+            return self.near(at.file, stop);
+        }
+        let project = self.snapshot();
+        let items = project.parsed(at.file).module.items.iter();
+        let touched = items
+            .map(|item| item.span)
+            .filter(|item| item.touches(at.start));
+        let whole = touched.reduce(Span::to).unwrap_or(at);
+        if let Some((_, known)) = self.around.iter().find(|(of, _)| *of == whole) {
+            return Ok(known.clone());
+        }
+        let analysis = Analysis::around(project, at, stop).ok_or(Problem::Canceled)?;
+        let analysis = Arc::new(analysis);
+        self.around.push((whole, analysis.clone()));
+        Ok(analysis)
+    }
+
     /// Whether the user can change a file.
     pub fn can_edit(&self, file: FileId) -> bool {
         match &self.content {
             Content::Disk(workspace) => workspace.can_edit(file),
-            Content::Memory { project, .. } => !project.is_std(file),
+            Content::Memory { .. } | Content::Given(_) => !self.project().is_std(file),
         }
     }
 
@@ -159,7 +179,7 @@ impl Package {
     pub fn problems(&self) -> &[Diagnostic] {
         match &self.content {
             Content::Disk(workspace) => &workspace.loaded().diagnostics,
-            Content::Memory { .. } => &[],
+            Content::Memory { .. } | Content::Given(_) => &[],
         }
     }
 
@@ -226,17 +246,17 @@ pub struct Target {
 }
 
 impl Packages {
-    /// Nothing is open.
-    pub fn new(library_files: Library) -> Self {
+    /// Nothing is open. Packages from repositories are looked for in the folder `cache`.
+    pub fn new(library_files: Library, cache: PathBuf) -> Self {
         let project = Project::new();
         let uri = String::new();
         Self {
             list: Vec::new(),
             next: 1,
             loader: Loader {
+                cache,
                 offline: true,
                 save_lock: false,
-                ..Loader::default()
             },
             names: HashMap::new(),
             library: Package::new(0, Content::Memory { project, uri }),
@@ -316,9 +336,7 @@ impl Packages {
     fn push(&mut self, content: Content) -> &mut Package {
         let number = self.next;
         self.next += 1;
-        let mut package = Package::new(number, content);
-        package.due = Some(Instant::now());
-        self.list.push(package);
+        self.list.push(Package::new(number, content));
         self.list.last_mut().expect("it was added")
     }
 
@@ -515,7 +533,58 @@ impl Packages {
                 Some(name.map_or_else(|| uri::of_path(place), |(_, uri)| uri.clone()))
             }
             Content::Memory { uri, .. } => Some(uri.clone()),
+            Content::Given(project) => Some(uri::of_play(&project.sources().file(file).path)),
         }
+    }
+
+    /// Takes the files of a program in memory in place of those that were there.
+    pub fn give(&mut self, project: Arc<Project>) {
+        let given = |package: &&mut Package| matches!(package.content, Content::Given(_));
+        match self.list.iter_mut().find(given) {
+            Some(package) => {
+                package.content = Content::Given(project);
+                package.changed();
+            }
+            None => {
+                self.push(Content::Given(project));
+            }
+        }
+    }
+
+    /// Takes what checking the program of [`Self::give`] has found out.
+    pub fn give_checked(&mut self, checked: &Arc<Checked>) {
+        let given = |package: &&mut Package| matches!(package.content, Content::Given(_));
+        if let Some(package) = self.list.iter_mut().find(given)
+            && package.full().is_none()
+        {
+            let analysis = Analysis {
+                project: package.snapshot(),
+                checked: checked.clone(),
+            };
+            package.set_full(package.changes, Arc::new(analysis));
+        }
+    }
+
+    /// The file with an address in the program of [`Self::give`], or in the library beside it.
+    pub fn given(&self, uri: &str) -> Option<Target> {
+        let mut list = self.list.iter().enumerate();
+        let (package, project) = list.find_map(|(i, package)| match &package.content {
+            Content::Given(project) => Some((i, project)),
+            _ => None,
+        })?;
+        let file = match uri::to_std(uri) {
+            Some(shown) => project.find(&shown).filter(|file| project.is_std(*file))?,
+            None => {
+                let path = uri::to_play(uri)?;
+                let sources = project.sources();
+                let mut files = project.files().filter(|file| !project.is_std(*file));
+                files.find(|file| sources.file(*file).path == path)?
+            }
+        };
+        Some(Target {
+            package: Some(package),
+            file,
+        })
     }
 }
 

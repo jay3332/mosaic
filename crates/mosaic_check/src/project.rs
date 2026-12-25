@@ -7,6 +7,7 @@ use mosaic_base::source::without_ending;
 use mosaic_base::{FileId, IndexVec, SourceMap, Span, define_index};
 use mosaic_syntax::Parsed;
 
+use crate::assets::Elsewhere;
 use crate::library::{Reach, reach};
 
 include!(concat!(env!("OUT_DIR"), "/std.rs"));
@@ -17,7 +18,7 @@ define_index! {
 }
 
 /// A package: a folder with modules.
-#[derive(Clone, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub(crate) struct Package {
     /// The name in its `mosaic.toml`.
     pub name: String,
@@ -25,8 +26,12 @@ pub(crate) struct Package {
     pub version: String,
     /// The folder with its `mosaic.toml`, on this machine.
     pub place: Option<PathBuf>,
+    /// The same as shown in messages, with a `/` at the end or empty.
+    pub shown: String,
     /// Files that aren't modules with what is in them, for packages without a place.
     pub assets: Vec<(String, Arc<[u8]>)>,
+    /// `[assets]` in its `mosaic.toml`.
+    pub elsewhere: Vec<Elsewhere>,
     /// The source root as shown in messages, such as `src/`.
     pub folder: String,
     /// Names that imports find other packages under.
@@ -68,6 +73,8 @@ pub struct Project {
     pub(crate) sources: SourceMap,
     pub(crate) packages: IndexVec<PackageId, Package>,
     pub(crate) files: IndexVec<FileIx, File>,
+    /// What is in the folders with assets.
+    pub(crate) listed: crate::assets::Listed,
 }
 
 define_index! {
@@ -99,12 +106,15 @@ impl Project {
             sources: SourceMap::new(),
             packages: IndexVec::new(),
             files: IndexVec::new(),
+            listed: Default::default(),
         };
         project.packages.push(Package {
             name: "std".into(),
             version: env!("CARGO_PKG_VERSION").into(),
             place: None,
+            shown: String::new(),
             assets: Vec::new(),
+            elsewhere: Vec::new(),
             folder: "std/".into(),
             dependencies: Vec::new(),
             language: None,
@@ -139,7 +149,9 @@ impl Project {
             name: name.into(),
             version: UNKNOWN_VERSION.into(),
             place: None,
+            shown: String::new(),
             assets: Vec::new(),
+            elsewhere: Vec::new(),
             folder: folder.into(),
             dependencies: Vec::new(),
             language: None,
@@ -254,6 +266,24 @@ impl Project {
         }
     }
 
+    /// Whether another project is the same, but for the text of one file.
+    pub fn is_same_but_for(&self, file: FileId, other: &Self) -> bool {
+        let is_same_text = |id: FileId| {
+            let (a, b) = (self.sources.file(id), other.sources.file(id));
+            Arc::ptr_eq(&a.text, &b.text) || a.text == b.text
+        };
+        let mut files = self.files.iter_enumerated();
+        self.files.len() == other.files.len()
+            && self.packages == other.packages
+            && files.all(|(ix, a)| {
+                let (id, b) = (FileId(ix.0), &other.files[ix]);
+                a.removed == b.removed
+                    && a.package == b.package
+                    && a.path == b.path
+                    && (id == file || is_same_text(id))
+            })
+    }
+
     /// Takes a file out. Its id isn't used again, except by [`Self::set_file`], which puts it back.
     pub fn remove_file(&mut self, file: FileId) {
         self.files[FileIx(file.0)].removed = true;
@@ -262,6 +292,12 @@ impl Project {
     /// The texts of all files.
     pub fn sources(&self) -> &SourceMap {
         &self.sources
+    }
+
+    /// Goes on with the files that [`check`](crate::check) has found for a project before this one, such as `menu.toml`, so that its messages can
+    /// still be shown.
+    pub fn go_on_after(&mut self, before: &Self) {
+        self.sources.go_on_with(before.sources.found());
     }
 
     /// The file with this path as messages show it.
@@ -318,8 +354,12 @@ impl Project {
     }
 
     /// How a file is written in the imports of another one: `cards.track_row`, or `charts.axis` in a package that is found
-    /// under the name `charts`. `None` if it can't be imported there, and for what needs no import, as nearly all of the standard library.
+    /// under the name `charts`. `None` if it can't be imported there, for what needs no import, as nearly all of the standard library,
+    /// and for files with data.
     pub fn import_path(&self, file: FileId, from: FileId) -> Option<String> {
+        if SourceMap::is_found(file) || SourceMap::is_found(from) {
+            return None;
+        }
         let (to, from) = (&self.files[FileIx(file.0)], &self.files[FileIx(from.0)]);
         let path = without_ending(&to.path).unwrap_or(&to.path);
         let path = path.replace('/', ".");
@@ -343,7 +383,7 @@ impl Project {
 
     /// Whether a file belongs to the standard library.
     pub fn is_std(&self, file: FileId) -> bool {
-        self.files[FileIx(file.0)].package == STD_PACKAGE
+        !SourceMap::is_found(file) && self.files[FileIx(file.0)].package == STD_PACKAGE
     }
 
     /// Whether a file has the icons of the library. They are half of its text.

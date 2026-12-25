@@ -53,7 +53,8 @@ impl<'a> Checker<'a> {
             // Which one is the first doesn't depend on what somebody looks at.
             let earlier = first;
             first = first.or(Some(ast.name.span));
-            if !self.is_looked_at(module) {
+            let place = self.others[id].item.span;
+            if !self.is_code_looked_at(module, Some(place)) {
                 self.partial.insert(module);
                 continue;
             }

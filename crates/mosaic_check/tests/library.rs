@@ -210,8 +210,12 @@ fn generic_functions_with_several_types() {
         .indices()
         .filter(|id| {
             let f = &program.funcs[*id];
-            // Closures are only made by the code around them, and functions of traits by `extend`.
-            let has_code = !matches!(f.body, FuncBody::None) && !f.name.as_str().contains("lambda");
+            // Closures are only made by the code around them, and functions of traits by `extend`. The checker puts
+            // what is in the files in the place of those that read some.
+            let reads_files = matches!(&f.body, FuncBody::Intrinsic(name) if matches!(name.as_str(), "files" | "found"));
+            let has_code = !matches!(f.body, FuncBody::None)
+                && !reads_files
+                && !f.name.as_str().contains("lambda");
             !f.generics.is_empty() && f.captures == 0 && has_code
         })
         .collect();
