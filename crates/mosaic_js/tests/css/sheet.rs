@@ -482,12 +482,13 @@ fn a_ring_can_be_clear_in_one_theme_only() {
         rules: Vec::new(),
     };
     let text = sheet(&two, Options::default(), &[(NodeKind::Column, style)]);
-    let (light, dark) = own(&text).split_once(".a{").expect("a rule of the view");
-    assert!(!light.contains("--ring"), "{light}");
-    assert!(dark.starts_with("--ring:red}"), "{dark}");
-    assert!(dark.contains("prefers-color-scheme:dark"), "{dark}");
+    // The color is only there where the ring can be seen, so what is inside has the one from around the view in the dark.
+    let (light, dark) = own(&text)
+        .split_once("@media(prefers-color-scheme:dark){.a{")
+        .expect("a rule for the dark");
     assert!(
-        dark.contains(".a{outline-color:#0000;--ring:inherit}"),
-        "{dark}"
+        light.ends_with("@media(prefers-color-scheme:light){.a{--ring:red}}"),
+        "{light}"
     );
+    assert_eq!(dark, "outline-color:#0000}}");
 }

@@ -26,7 +26,7 @@ impl<'p> Gen<'p> {
     /// Whether whoever calls a component has to tell it what to do with its root, because that can be another one each time.
     pub(super) fn is_dressed(&mut self, comp: CompId) -> bool {
         if self.views.dressed.is_none() {
-            let plan = self.plan();
+            let (plan, facts) = (self.plan(), self.view_facts());
             let mut found = std::collections::HashSet::new();
             let mut goes_on = true;
             while goes_on {
@@ -36,9 +36,12 @@ impl<'p> Gen<'p> {
                     if plan.is_fixed(comp) || found.contains(&comp) {
                         continue;
                     }
-                    // What is done to the root of a component is done to that of the component which is its root.
-                    let is_root = found.contains(&of.comp) && plan.is_root(of.comp, What::Use(id));
-                    if of.outer.is_some() || is_root {
+                    // What is done to the root of a component is done to that of the component which is its root, and so is what it asks about its size.
+                    let is_asked = found.contains(&of.comp) || plan.sized.contains_key(&of.comp);
+                    let is_root = is_asked && plan.is_root(of.comp, What::Use(id));
+                    let is_claimed =
+                        facts.asks_focus.has(of.comp) && super::special::root_has_id(&plan, id);
+                    if of.outer.is_some() || is_root || is_claimed {
                         found.insert(comp);
                         goes_on = true;
                     }

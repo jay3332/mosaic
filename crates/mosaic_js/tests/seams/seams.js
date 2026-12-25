@@ -47,6 +47,11 @@ const checks = {
     await press('Higher'), await found('w140 h75'), same(printed.splice(0), ['high 75']);
     await press('Other'), await found('w140 h70'), same(printed.splice(0), ['high 70']);
   },
+  async ids(page) {
+    const press = name => page.getByRole('button', { name }).click(), focused = text => page.waitForFunction(text => document.activeElement.textContent === text, text);
+    await press('Go'), await focused('narrow');
+    await press('Other'), await press('Go'), await focused('wide');
+  },
   async keys(page) {
     const top = () => page.evaluate(() => Math.round(document.querySelector('.Sy,[style*=overflow]')?.scrollTop ?? -1)), focus = () => page.evaluate(() => document.activeElement.id);
     // No button of the app is the first one: the root of `Field` can't have the focus, and what is in it can.

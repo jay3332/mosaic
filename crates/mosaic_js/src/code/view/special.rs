@@ -11,7 +11,7 @@ use super::component::Bound;
 use super::element::{self, boolean, case, constant, has};
 use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
-use super::plan::UseIx;
+use super::plan::{Plan, UseIx};
 use crate::code::{Gen, Want};
 use crate::css::{Played, ViewCss, may_go_with_parent};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
@@ -651,20 +651,22 @@ impl<'p> Gen<'p> {
         if !self.uses_ids() {
             return None;
         }
-        let plan = self.plan();
-        let has_id = |use_id: &UseIx| {
-            let outer = plan.uses[*use_id].outer.as_ref();
-            outer.is_some_and(|(_, style)| has(style, PropId::Id))
-        };
-        let mut roots = plan.roots(plan.uses[id].usage.comp).into_iter();
-        if !roots.any(|(node, calls)| {
-            has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id)
-        }) {
+        if !root_has_id(&self.plan(), id) {
             return None;
         }
         let args = vec![node, self.owner()];
         Some(Stmt::expr(self.call("rootOf", args, Span::default())))
     }
+}
+
+/// Whether the root of a component that is used can have an `id`.
+pub(super) fn root_has_id(plan: &Plan<'_>, id: UseIx) -> bool {
+    let has_id = |use_id: &UseIx| {
+        let outer = plan.uses[*use_id].outer.as_ref();
+        outer.is_some_and(|(_, style)| has(style, PropId::Id))
+    };
+    let mut roots = plan.roots(plan.uses[id].usage.comp).into_iter();
+    roots.any(|(node, calls)| has(&plan.nodes[node].style, PropId::Id) || calls.iter().any(has_id))
 }
 
 /// The number of a theme that is always the same.

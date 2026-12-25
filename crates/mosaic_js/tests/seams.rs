@@ -113,6 +113,27 @@ component Main {
 }
 "#;
 
+/// A view that is found by its `id` can be the root of another component, which has a choice of roots.
+const IDS: &str = r#"
+component Main {
+  consume focus
+  state wide = false
+  Column(gap: 8px) {
+    Either(wide: wide)
+    Button(on click => wide = !wide) { "Other" }
+    Button(on click => focus.to("either")) { "Go" }
+  }
+}
+component Either {
+  property wide: bool
+  if wide {
+    Row(id: "either", focusable: true) { Text("wide") }
+  } else {
+    Box(id: "either", focusable: true) { Text("narrow") }
+  }
+}
+"#;
+
 /// Only addresses that `Address` reads are links, whether they are known when the program is built or not.
 const LINKS: &str = r#"
 component Main {
@@ -134,8 +155,9 @@ fn rules_between_the_parts() {
     for (name, source) in [
         ("themes", THEMES),
         ("sizes", SIZES),
-        ("keys", KEYS),
+        ("ids", IDS),
         ("links", LINKS),
+        ("keys", KEYS),
     ] {
         let source = format!(
             "{source}\napp Seams {{\n  title = \"Seams\"\n  window Main(width: 400px, height: 600px) {{ Main() }}\n}}\n"
