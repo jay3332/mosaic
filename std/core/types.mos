@@ -42,9 +42,9 @@ export enum Result<T, E> {
 /// }
 /// ```
 ///
-/// In the component with the `async computed`, its name has two members more. `text.reload()` loads it again. `text.value` is
-/// what was loaded last, or `none` before that. It stays while it is loaded again and after a failure, so that a view with
-/// `text.value ?? ""` doesn't get empty in between. A `Load` that is given to another component has only its cases.
+/// Where the `async computed` is written, its name has two members more. `text.reload()` loads it again. `text.value` is what
+/// was loaded last, or `none` before that. It stays while it is loaded again and after a failure, so that a view with
+/// `text.value ?? ""` doesn't get empty in between. A `Load` that is given to another component has only its cases and `map`.
 export enum Load<T, E> {
   /// On its way, for the first time or again.
   case loading

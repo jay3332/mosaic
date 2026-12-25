@@ -284,7 +284,7 @@ export enum FillRule {
 export enum Align {
   /// The top in a `Row`, the left in a `Column`. In a `Box`, the middle of the left edge: the corner is `.top_start`.
   case start
-  /// In the middle. In a `Box` or `Grid`, both ways.
+  /// In the middle. In a `Box` or `Grid`, both ways. The default of `Row` and `Flow`.
   case center
   /// The bottom in a `Row`, the right in a `Column`. In a `Box`, the middle of the right edge: the corner is `.bottom_end`.
   case end

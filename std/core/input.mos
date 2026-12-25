@@ -150,7 +150,7 @@ export enum NamedKey {
 
 /// A key press.
 export struct Key {
-  /// Which key it is. `.character` for all that type something, which is in `text`.
+  /// Which key it is. `.character` for letters, digits and signs, which are in `text`.
   named: NamedKey
   /// What it types, in lower case when a shortcut key is held.
   text: string = ""

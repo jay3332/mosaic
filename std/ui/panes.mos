@@ -3,9 +3,9 @@
 /// Two parts with a line between them that can be dragged. What is too large for a part is cut off at its edge, so put a `Scroll` into it.
 /// A phone has no room for two parts side by side: show one of them there, or use `.vertical`.
 export component SplitPane {
-  /// On the left or at the top. It keeps its size when the window gets another one.
+  /// At the start of the row, or at the top. It keeps its size when the window gets another one.
   property first: View
-  /// On the right or at the bottom. It gets the rest.
+  /// At the end of the row, or at the bottom. It gets the rest.
   property second: View
   /// `.horizontal` puts them side by side.
   property axis: Axis = .horizontal
@@ -15,7 +15,7 @@ export component SplitPane {
   property least: px = 120px
   /// The first part is never larger.
   property greatest: px = 720px
-  /// The person let go of the line.
+  /// The line was moved, and let go. A key and a double click move it, too.
   event change?(size: px)
   state now = size
   state before = size
@@ -482,7 +482,7 @@ export component Rating {
   property high: int = 5
   /// Shows it only: nobody can change it.
   property read_only: bool = false
-  /// A star was pressed. This is how many there are up to it.
+  /// This many stars were chosen, with a press or an arrow key.
   event change?(value: int)
   consume focus
 
