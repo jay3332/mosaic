@@ -2,7 +2,7 @@
 
 Learn Mosaic from the first line to a finished app. The chapters build on each other, and each takes ten to twenty minutes. All programs are complete: copy one into `src/main.mos`, and `mosaic run` shows it.
 
-> **What exists today.** Mosaic is being built in the open, and this guide describes how it will be when it is done. Today, `mosaic new`, `check`, `fix`, `fmt`, `outline`, `docs`, `icons`, `explain` and `doctor` work. `run`, `render`, `test`, `prove`, `build`, `diff`, `why`, `bench` and the commands for packages are being written. `mosaic help` lists those that your version has.
+> **What exists today.** Mosaic is being built in the open, and this guide describes how it will be when it is done. Today, `mosaic new`, `check`, `fix`, `fmt`, `add`, `remove`, `update`, `outline`, `docs`, `icons`, `explain` and `doctor` work. `run`, `render`, `test`, `prove`, `build`, `diff`, `why` and `bench` are being written. `mosaic help` lists those that your version has.
 >
 > Every program here is checked with `mosaic check` and `mosaic fmt`. The pictures come as soon as `mosaic render` exists; until then, you read what they show.
 
