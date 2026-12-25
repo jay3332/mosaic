@@ -663,12 +663,14 @@ impl Parser<'_> {
         );
         if named {
             // `struct S(a: T) { … }`: the fields go into the braces that are there.
+            let next = self.nth_token(1);
+            let between = &self.text[self.tok.span.end as usize..next.span.start as usize];
             let (end, close) = if !self.at(T::LBrace) {
                 (self.prev.span.end, "\n}")
-            } else if self.nth_token(1).newline_before {
+            } else if next.newline_before {
                 (self.tok.span.end, "")
-            } else if self.nth(1) == T::RBrace {
-                (self.tok.span.end, "\n")
+            } else if next.kind == T::RBrace && between.trim().is_empty() {
+                (next.span.start, "\n")
             } else {
                 (self.tok.span.end, "\n ")
             };
