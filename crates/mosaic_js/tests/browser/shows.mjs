@@ -23,6 +23,11 @@ const STATES = ['checked', 'selected', 'expanded', 'disabled', 'level', 'pressed
 const read = actions => (actions.match(/(?:"(?:\\.|[^"\\])*"|[^";\n])+/g) || []).map(line =>
   (line.match(/"(?:\\.|[^"\\])*"|[^\s"]+/g) || []).map(word => word[0] === '"' ? { text: JSON.parse(word) } : word)).filter(words => words.length);
 
+/** The number of the `Text` that a node is in, or 0. */
+const TEXT_OF = `function () {
+  const text = (this.nodeType === 3 ? this.parentNode : this).closest('.tx');
+  return text ? text.textId ||= window.texts = (window.texts || 0) + 1 : 0;
+}`;
 /** The tree of Chromium, which it gives as a whole. */
 const treeOf = async page => {
   const cdp = await page.context().newCDPSession(page);
@@ -42,6 +47,7 @@ const treeOf = async page => {
   }`);
   /** Chromium tells these to assistive technology, but not here. */
   const attributes = async id => await ask(id, 'function () { return { current: this.ariaCurrent, text: this.ariaValueText } }') || {};
+  const textOf = id => ask(id, TEXT_OF);
   /** All items, in the order of the tree: `{ id, role, name, value, states }`. What is described only by its value has that as its description. */
   const items = async () => {
     const { nodes } = await cdp.send('Accessibility.getFullAXTree'), byId = new Map(nodes.map(n => [n.nodeId, n])), out = [];
@@ -59,7 +65,7 @@ const treeOf = async page => {
     return out;
   };
   return {
-    items, boxOf, attributes,
+    items, boxOf, attributes, textOf,
     reach: id => cdp.send('DOM.scrollIntoViewIfNeeded', { backendNodeId: id }).catch(() => {}), focus: id => cdp.send('DOM.focus', { backendNodeId: id }),
   };
 };
@@ -99,6 +105,7 @@ const treeByElements = page => {
   };
   return {
     items, boxOf: id => page.evaluate(id => { const { x, y, width, height } = seen[id].getBoundingClientRect(); return [x, y, width, height] }, id), attributes: () => ({}),
+    textOf: id => page.evaluate(`(${TEXT_OF}).call(seen[${id}])`),
     reach: id => page.evaluate(id => seen[id].scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' }), id), focus: id => page.evaluate(id => seen[id].focus(), id),
   };
 };
@@ -106,7 +113,7 @@ const treeByElements = page => {
 const session = async (browser, address, [width, height]) => {
   const { page, problems } = await open(browser, address, { viewport: { width, height } });
   await page.goto(address + '/');
-  const { items, boxOf, attributes, reach, focus } = engine === 'chromium' ? await treeOf(page) : treeByElements(page);
+  const { items, boxOf, attributes, textOf, reach, focus } = engine === 'chromium' ? await treeOf(page) : treeByElements(page);
   /** Until nothing moves and no frame is needed. */
   const rest = async () => {
     await page.waitForTimeout(60);
@@ -161,10 +168,16 @@ const session = async (browser, address, [width, height]) => {
   const look = async () => {
     await rest();
     const all = [];
+    let last = 0;
     for (const { id, box, role, name, value, states } of await items()) {
-      const about = await attributes(id);
+      const about = await attributes(id), at = box || await boxOf(id), text = role === 'text' ? await textOf(id) : 0;
       if (about.current && about.current !== 'false') states.selected = 'true';
-      all.push([role, name, about.text || value, states, box || await boxOf(id)]);
+      // Each part of a `Text` that looks different is a text for a browser.
+      if (text && text === last) {
+        const [, before, , , [x, y, w, h]] = all.at(-1), left = Math.min(x, at[0]), top = Math.min(y, at[1]);
+        all.at(-1)[1] = before + name, all.at(-1)[4] = [left, top, Math.max(x + w, at[0] + at[2]) - left, Math.max(y + h, at[1] + at[3]) - top];
+      } else all.push([role, name, about.text || value, states, at]);
+      last = text;
     }
     return all;
   };
