@@ -1,6 +1,6 @@
 # Hover, definitions and completion for the playground
 Status: working
-Updated: 2026-12-25 17:21 UTC
+Updated: 2026-12-25 17:33 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
 Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`).
@@ -29,7 +29,7 @@ More about the answers:
 - **Code that isn't finished**: names are offered in texts without an end (`"${it`, `"$c` before more text). They are also known in handlers and children of components that don't exist yet, in handlers of events that nothing has, and in assignments among views, where the checker didn't look before. Its messages are the same as before. `state a = ` doesn't offer `a`.
 - **The library in `mosaic.wasm` has the documentation of what a program can use**, so hover and completion show it: `MOSAIC_STD_TEXT=docs` in place of `names`. Without it for private things, and without the words by which icons are found, which would be 22 kB.
 
-**Size** of `mosaic.wasm` with brotli: **1,677 kB, and 1,554 kB** when the same sources are built without `ask` and without documentation. That is 123 kB more: 59 of code, 64 of texts. The limit is 2 MB.
+**Size** of `mosaic.wasm` with brotli: **1,677 kB, and 1,554 kB** when the same sources are built without `ask` and without documentation. That is 123 kB more: 59 of code, 64 of texts. With the shared branch of 17:13 it is 1,700 kB, and the limit is 2 MB.
 
 ## How the server was tested
 
@@ -39,18 +39,17 @@ On a machine with 4 cores, with a load of 20 to 40 from other builds.
 - `playground/test/questions.test.mjs` asks the module in Node, also while a program is typed from its first letter to its last. The table went through the module once, too: 141 cases, none wrong.
 - *Being tested again with the newest shared branch, results follow.*
 
-**Time in the module in Node**, right after a letter, with a text that it hasn't seen (`node playground/asking.mjs 20`, Node 22, load 29). It is the time of the processor in ms, median and 95 %. The clock said about three times as much, because so many programs waited for the same cores.
+**Time in the module in Node**, right after a letter, with a text that it hasn't seen (`node playground/asking.mjs 20`, Node 22, load 22). It is the time of the processor in ms, median and 95 %. The clock said two to three times as much, because so many programs waited for the same cores.
 
 | | 70 lines | 568 lines | 5,104 lines |
 | --- | --- | --- | --- |
-| Completion, first letter of a word | 17.9, 20.9 | 19.1, 20.9 | 35.5, 37.3 |
-| One more letter | 1.7, 4.0 | 2.8, 4.3 | 12.0, 14.7 |
-| Hover | 13.2, 17.0 | 13.5, 16.0 | 24.0, 28.5 |
-| Signature | 15.6, 18.6 | 16.0, 19.7 | 28.9, 31.6 |
-| Hover, after a check of the same text | 0.0, 4.2 | 4.0, 4.6 | 11.9, 14.6 |
-| For comparison: `check` | 21.5, 27.3 | 38.8, 44.3 | 83.5, 86.8 |
+| Completion, first letter of a word | 15.8, 17.4 | 16.7, 19.6 | 35.6, 38.0 |
+| One more letter | 1.7, 3.3 | 3.5, 4.5 | 12.0, 14.1 |
+| Hover | 11.3, 12.7 | 11.8, 14.4 | 24.0, 27.0 |
+| Signature | 13.6, 15.8 | 15.8, 18.9 | 28.0, 31.2 |
 
-- **The goal of 16 ms with 500 lines holds for hover, for signatures just so, and for the first letter of a completion it doesn't on this machine under this load**: 19.1. The best of 22 in an earlier run was 12.5. Nobody has measured on an idle machine.
+- **The goal of 16 ms with 500 lines holds for hover and, as the median, for signatures. It doesn't hold for the first letter of a completion**: 16.7 here, and 19.1 at a load of 29. With 5,000 lines nothing but one more letter stays below it. Nobody has measured on an idle machine.
+- In the run at a load of 29, a hover after a check of the same text took 0.0, 4.0 and 11.9, and a `check` itself 21.5, 38.8 and 83.5.
 - Two thirds of an answer (66 to 70 % in a profile with 568 lines) are the names and types of the library and the program, which every check makes again. `local/race-editor-2` makes those of the library once: see *For others*.
 - All of this happens in the thread of the compiler, so the page's own thread doesn't wait for it.
 
@@ -87,10 +86,14 @@ On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chr
 - **Whoever joins `local/race-editor-2`**: it changes the same places of `mosaic_lsp` (`analysis`, `packages`, `server`) and `Look`. What has to stay from here: no `Instant`, thread or folder below `Answers`, and `Look::code`. When the library is made once for the process, `ask` should have it, too. That could save up to two thirds of an answer. This is an estimate from a profile, and nobody has tried it.
 - **Whoever joins `local/seeing-2`**: its tests of the smaller icons name `MOSAIC_STD_TEXT=names`, which is `docs` here, and it changes the same function in `build.rs`.
 - **The jobs of GitHub** run the tests of `mosaic_play` without features. The test of `ask` needs `cargo test -p mosaic_play --features ask`.
+- **`mosaic_tools` didn't compile for wasm on the shared branch** (`doctor` uses `build`, which isn't there), so neither the playground nor the job for Pages could build `mosaic.wasm`. `1225da5c0` leaves `doctor` out there, as `build` and `run` are. Every branch with the shared branch of 17:13 needs it.
+- **`cargo clippy -p mosaic_check` fails on the shared branch**: `body/css.rs:219` returns a large `Err` (`result_large_err`). Not corrected here.
+- **`mosaic_syntax`**: `Button(on click => ` right above a `property` makes arguments of the whole rest of the component, and `func f(` above its view takes a part of that. Hovers there are gone until the line is finished. In `counter` that is 54 of 92 names at that one line, and 5 and 8 % over all lines.
+- **The page**: "a name with very many equal letters takes no time" in `words.test.mjs` fails on a busy machine. It allows 200 ms by the clock, and the function takes 25 ms of the processor.
 - **For later**: every snippet has one place, `$0`. The page can do more, such as `if ${1:condition} {` and then the lines in it, but other editors would get it as well.
 
 ## To go on
 
-**The server**: measure `node playground/asking.mjs` once on an idle machine. The newest `mosaic.wasm` (16:44, everything above is in it) is in the scratchpad of this machine, in `editor-preview-2/`.
+**The server**: measure `node playground/asking.mjs` once on an idle machine. The newest `mosaic.wasm` (17:28, everything above is in it) is in the scratchpad of this machine, in `editor-preview-2/`.
 
 **The page**: measure `node typing.mjs 5000` once while nothing else compiles.
