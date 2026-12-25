@@ -1,5 +1,6 @@
-// Whether an effect that changes nothing shows what is behind it: `node behind.mjs <folder> <width>x<height> [scale] [names of buttons]`. After the start and after each
-// press, a line of JSON: `[pixels that are off by more than 24, greatest difference, all pixels]`, between the last canvas of the page and the page without it. With
+// Whether an effect that changes nothing shows what is behind it: `node behind.mjs <folder> <width>x<height> [scale] [names of buttons]`. `wheel` scrolls under
+// the last canvas, and `moves Name` presses a button and tells in how many of 8 looks the canvas has changed. After the start and after each other step, a line of JSON:
+// `[pixels that are off by more than 24, greatest difference, all pixels]`, between the last canvas of the page and the page without it. With
 // `PICTURES=<folder>` both are written there.
 import { createRequire } from 'node:module';
 import { writeFileSync } from 'node:fs';
@@ -16,8 +17,12 @@ const compare = async () => {
   // Until nothing changes any more.
   let shown, last;
   do last = shown, await page.waitForTimeout(200), shown = await read(); while (shown !== last);
-  await page.evaluate(() => { [...document.querySelectorAll('canvas')].at(-1).style.visibility = 'hidden' });
-  const without = 'data:image/png;base64,' + (await page.screenshot()).toString('base64');
+  const clip = await page.evaluate(() => {
+    const el = [...document.querySelectorAll('canvas')].at(-1), { x, y, width, height } = el.getBoundingClientRect();
+    el.style.visibility = 'hidden';
+    return { x, y, width, height };
+  });
+  const without = 'data:image/png;base64,' + (await page.screenshot({ clip })).toString('base64');
   if (process.env.PICTURES) [[shown, 'effect'], [without, 'page']].forEach(([url, name]) => writeFileSync(join(process.env.PICTURES, `${name}${count}.png`), Buffer.from(url.split(',')[1], 'base64')));
   count++;
   console.log(JSON.stringify(await page.evaluate(async urls => {
@@ -43,8 +48,21 @@ const compare = async () => {
 await page.goto(address + '/');
 await compare();
 for (const name of buttons) {
-  await page.getByRole('button', { name }).click();
-  await compare();
+  if (name === 'wheel') {
+    const { x, y } = await page.evaluate(() => { const { x, y } = [...document.querySelectorAll('canvas')].at(-1).getBoundingClientRect(); return { x, y } });
+    await page.mouse.move(x + 20, y + 20), await page.mouse.wheel(0, 130);
+  } else await page.getByRole('button', { name: name.replace('moves ', '') }).click();
+  if (!name.startsWith('moves ')) {
+    await compare();
+    continue;
+  }
+  let changes = 0, last = await read();
+  for (let i = 0; i < 8; i++) {
+    await page.waitForTimeout(60);
+    const now = await read();
+    changes += now !== last, last = now;
+  }
+  console.log(changes);
 }
 console.log(JSON.stringify(problems));
 await browser.close();

@@ -221,3 +221,33 @@ fn glass_looks_the_same() {
         }
     }
 }
+
+/// Effects follow what scrolls and what moves by itself, and those in a dialog see the dialog.
+#[test]
+fn effects_follow() {
+    if !common::has_browser() {
+        return;
+    }
+    let app = build(
+        "crates/mosaic_js/tests/pixels/layers.mos",
+        &Entry::App,
+        true,
+    );
+    let folder = app.folder.to_str().expect("a path that is text");
+    let steps: [(&[&str], usize); 2] = [(&["wheel", "Open"], 3), (&["moves Move"], 2)];
+    for (steps, lines) in steps {
+        let mut args = vec![folder, "480x420", "1"];
+        args.extend(steps);
+        let mut found = browser("behind.mjs", &args);
+        println!("{found:?}");
+        found.pop();
+        assert_eq!(found.len(), lines);
+        for result in found {
+            match result.as_arr() {
+                Some([off, ..]) => assert_eq!(off.as_f64(), Some(0.0), "{result}"),
+                // How often something had changed.
+                _ => assert!(result.as_f64() > Some(2.0), "{result}"),
+            }
+        }
+    }
+}
