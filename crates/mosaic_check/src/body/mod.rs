@@ -125,6 +125,8 @@ struct Variable {
     instead: Option<(Span, String)>,
     /// A pattern that needn't match binds it, and its type is an enum with a case of this name.
     like_case: bool,
+    /// It is the whole pattern of an arm, for the value in an optional: `_` would match `none`, too.
+    opened: bool,
     /// The list that it is a copy of an item of, in a loop.
     item_of: Option<ItemOf>,
     /// The whole number that it starts with, which alone says that it is an `int`.

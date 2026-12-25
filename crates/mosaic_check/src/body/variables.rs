@@ -59,6 +59,7 @@ impl<'a> Body<'_, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            opened: false,
             item_of: None,
             start: None,
             copy_of: None,
@@ -123,6 +124,7 @@ impl<'a> Body<'_, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            opened: false,
             item_of: None,
             start: None,
             copy_of: None,
@@ -268,6 +270,9 @@ impl<'a> Body<'_, 'a> {
                         *span,
                         test.clone(),
                     ),
+                    None if var.opened && !self.c.behind_none.contains(&var.span) => diagnostic.note(
+                        "`_` would match `none`, too, so it can stand here only behind an arm for `none`",
+                    ),
                     None => {
                         let mut all = vec![var.span];
                         if var.kind == VarKind::Pattern {
@@ -284,7 +289,9 @@ impl<'a> Body<'_, 'a> {
                         // Somebody gave a name to a whole value in order to use it.
                         let text = &self.c.project.sources.file(var.span.file).text;
                         let before = text[..var.span.start as usize].trim_end();
-                        let status = if before.ends_with("let") || before.ends_with("var") {
+                        let is_whole = before.ends_with("let") || before.ends_with("var");
+                        // If the arms are put in another order, `_` matches `none` again.
+                        let status = if is_whole || var.opened {
                             FixStatus::Likely
                         } else {
                             FixStatus::Certain
