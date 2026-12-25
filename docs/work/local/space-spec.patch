@@ -1,5 +1,5 @@
 diff --git a/docs/design/language.md b/docs/design/language.md
-index 57510ac..7bd77dd 100644
+index 0524661..142dc7d 100644
 --- a/docs/design/language.md
 +++ b/docs/design/language.md
 @@ -92,6 +92,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
@@ -32,7 +32,7 @@ index 3ca9068..8e40675 100644
  === Progress <views-motion-progress>
  
 diff --git a/spec/src/chapters/10-style.typ b/spec/src/chapters/10-style.typ
-index 716a82d..49144eb 100644
+index e2bfb90..eba3602 100644
 --- a/spec/src/chapters/10-style.typ
 +++ b/spec/src/chapters/10-style.typ
 @@ -254,7 +254,7 @@ Colors, distances, corners, fonts, shadows and motions belong into tokens, so th
@@ -45,10 +45,10 @@ index 716a82d..49144eb 100644
  - An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
  - For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
 diff --git a/spec/src/chapters/11-layout.typ b/spec/src/chapters/11-layout.typ
-index 2fc5bb4..3f11a3b 100644
+index 8f47236..517f362 100644
 --- a/spec/src/chapters/11-layout.typ
 +++ b/spec/src/chapters/11-layout.typ
-@@ -393,7 +393,7 @@ In words: it stops at the edge of what is visible, but never leaves its parent.
+@@ -394,7 +394,7 @@ In words: it stops at the edge of what is visible, but never leaves its parent.
  
  A `Layer` takes no part in the layout of its parent. It doesn't count as a child there, also not for gaps. Its own children are laid out like those of a `Column` without a gap and `justify`, with its `align`.
  
@@ -57,7 +57,7 @@ index 2fc5bb4..3f11a3b 100644
  A layer _belongs to a view_ if its anchor doesn't refer to the window, so also with `.pointer`. What fills in such a layer doesn't make the layer fill (#sec("layout-extents")): it is as wide as its content asks, at most the room, unless its own `width` is a weight.
  
  *Room.* The room for a layer is the size of the window. For `.window`, twice the `gap` is taken off its width and height. For the anchors that name an edge of the window, one `gap` is taken off along the axis of each edge that is named.
-@@ -540,7 +540,7 @@ A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives
+@@ -543,7 +543,7 @@ A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives
  
  `pixel` runs on the graphics card if there is one, for many pixels at the same time. So neither it nor anything that it calls can do everything:
  
@@ -67,7 +67,7 @@ index 2fc5bb4..3f11a3b 100644
  A function in a module, in an `extend` or in the `draw` can have a parameter of the type `Layer`, and so help an effect. It can't be `async` or give the parameter a default. Nothing else can have the type `Layer`.
  
 diff --git a/spec/src/chapters/13-input.typ b/spec/src/chapters/13-input.typ
-index 0db6472..5182241 100644
+index 879870e..84b443a 100644
 --- a/spec/src/chapters/13-input.typ
 +++ b/spec/src/chapters/13-input.typ
 @@ -40,6 +40,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
@@ -106,9 +106,9 @@ index 0db6472..5182241 100644
  `delta` is in `px`. A wheel that counts lines or pages is converted with 20px and the height of the window.
  
  A `Scroll` that has moved calls `scroll` with its new position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus`.
-@@ -257,7 +259,7 @@ If the view with the focus is removed or can't have it any longer, nothing has t
- *Layers.* When a layer is shown that is modal, or in which something has `autofocus`, it takes the focus: the first view with `autofocus`, or else the first stop, or else the layer itself.
- When it goes away, and the focus is in it or nowhere, the focus returns to the view that had it before, if that can still have it.
+@@ -272,7 +274,7 @@ When it goes away, and the focus is in it or nowhere, the focus returns to the v
+ 
+ *Before the next key.* What a turn does to the focus, by `focus.to`, `autofocus`, or a layer that comes or goes, is done before the next key, typed text or paste reaches a view, also if the window wasn't painted in between. So if a key opens a field, what is typed after it goes into the field, however fast it comes.
  
 -*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
 +*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, or from that of its picture for a thing in space, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.

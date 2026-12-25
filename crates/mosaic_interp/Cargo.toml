@@ -49,6 +49,10 @@ name = "space"
 required-features = ["check"]
 
 [[test]]
+name = "themes"
+required-features = ["check"]
+
+[[test]]
 name = "words"
 required-features = ["check"]
 

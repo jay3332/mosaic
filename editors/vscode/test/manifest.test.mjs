@@ -1,7 +1,7 @@
 // What the extension declares: files exist, and patterns do what they should.
 
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { before, test } from 'node:test';
 import { loadLanguage } from '../../tree-sitter-mosaic/test/language.mjs';
 
@@ -21,8 +21,18 @@ test('files it names exist', () => {
     ...contributes.languages.flatMap(l => [l.configuration, l.icon.light, l.icon.dark]),
     ...contributes.grammars.map(g => g.path),
     ...contributes.snippets.map(s => s.path),
+    ...contributes.chatSkills.map(s => s.path),
   ];
   for (const path of paths) assert.ok(existsSync(file(path)), path);
+});
+
+test('it brings every guide, under its own name', () => {
+  const names = readdirSync(file('../../skills/')).filter(name => existsSync(file(`../../skills/${name}/SKILL.md`)));
+  assert.deepEqual(contributes.chatSkills.map(({ path }) => path.split('/').at(-2)).sort(), names.sort());
+  // The editor leaves out a guide whose folder has another name, and says nothing.
+  for (const { path } of contributes.chatSkills) {
+    assert.equal(/^name: (.+)$/m.exec(readFileSync(file(path), 'utf8'))?.[1], path.split('/').at(-2));
+  }
 });
 
 test('the scopes that semantic colors fall back to are in the grammar', () => {

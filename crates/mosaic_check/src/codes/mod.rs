@@ -16,6 +16,7 @@ mod languages;
 mod packages;
 mod space;
 mod statements;
+mod stops;
 mod style;
 mod syntax;
 mod types;
@@ -66,7 +67,13 @@ pub fn all() -> impl Iterator<Item = &'static Entry> {
     AREAS.iter().flat_map(|area| area.iter())
 }
 
-/// The entry for `code`.
+/// What a running program can stop with. The checker gives none of these. The wrong examples are right for it, and those that have a
+/// test stop when it runs.
+pub fn stops() -> impl Iterator<Item = &'static Entry> {
+    stops::ENTRIES.iter()
+}
+
+/// The entry for `code`, of the compiler.
 pub fn explain(code: &str) -> Option<&'static Entry> {
     all().find(|entry| entry.code == code)
 }

@@ -68,7 +68,7 @@ component PlayButton {
     on click => playback.play_or_pause(),
   ) {
     Icon(if playback.is_playing { .pause } else { .play }, size: 18px)
-    Tooltip("Play/Pause", keys: "Space")
+    Tooltip("Play/Pause", keys: Shortcut.key(.space))
   }
 }
 

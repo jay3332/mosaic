@@ -38,6 +38,7 @@ pub mod outside;
 pub mod print;
 pub mod proofs;
 mod scenes;
+pub mod stacks;
 pub mod style;
 pub mod text;
 pub mod types;

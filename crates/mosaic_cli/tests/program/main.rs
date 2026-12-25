@@ -10,6 +10,7 @@ mod edit;
 mod find;
 mod languages;
 mod lsp;
+mod prove;
 mod render;
 mod seeing;
 mod shells;
