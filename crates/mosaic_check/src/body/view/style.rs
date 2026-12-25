@@ -3,8 +3,8 @@
 use mosaic_abi::{Interaction, PropId};
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
-    Arm, Attr, BinaryOp, CellId, CellKind, Code, Const, Expr, ExprKind, Local, LocalId, Pattern,
-    PatternVar, StyleCond, TyId, TypeTable, UnaryOp, ViewKind,
+    Arm, Attr, BinaryOp, CellId, CellKind, Code, Const, Conversion, Expr, ExprKind, Local, LocalId,
+    Pattern, PatternVar, StyleCond, TyId, TypeTable, UnaryOp, ViewKind,
 };
 use mosaic_syntax::ast::{self, Ident, StyleKind};
 
@@ -73,6 +73,18 @@ impl<'a> Body<'_, 'a> {
             "size" => {
                 set(0, P::Width, whole.clone());
                 set(0, P::Height, whole.clone());
+            }
+            // Open, closed or neither. The scene has one type for this and for check marks.
+            "expanded" => {
+                let Some(state) = self.c.style_enum("Tristate") else {
+                    return;
+                };
+                let known = match &whole.kind {
+                    ExprKind::Convert(Conversion::Wrap, known) => known,
+                    _ => whole,
+                };
+                let state = self.convert(known.clone(), state, whole.span);
+                set(1, P::Expanded, state);
             }
             "width" => set(1, P::Width, whole.clone()),
             "height" => set(1, P::Height, whole.clone()),

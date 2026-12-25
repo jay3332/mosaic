@@ -282,3 +282,64 @@ fn what_can_come_next() {
     assert_eq!(complete(&["--size", "390,8"]), ["390,820x1180"]);
     assert!(complete(&["--theme", ""]).contains(&"Base".to_owned()));
 }
+
+const ROW_TESTS: &str = "\
+import main.{PersonRow}
+
+component People {
+  property names: List<string>
+  Column {
+    \"All people\"
+    for name in names key name { PersonRow(name: name, on invite { }) }
+  }
+}
+test \"shows two people\" {
+  let view = render People(names: [\"Ana\", \"Bo\"]) at (300px, 200px)
+}
+test \"shows three people\" {
+  let view = render People(names: [\"Ana\", \"Bo\", \"Cy\"]) at (300px, 200px)
+  expect view.find_all(.button).count == 2
+}
+test \"shows nobody\" { expect 1 == 1 }
+";
+
+/// A test is a sample: its end can be seen as a tree and as a picture, and so can the place where it fails.
+#[test]
+fn what_a_test_shows() {
+    let folder = Folder::package(ROW);
+    folder.write("src/row_test.mos", ROW_TESTS);
+    let text = folder.run(&["tree", "--test", "two people"]).ended(0);
+    for part in ["\"shows two people\"", "300x200", "All people", "Ana", "Bo"] {
+        assert!(text.contains(part), "{part:?} isn't in\n{text}");
+    }
+    let text = folder.run(&["tree", "PersonRow", "--test", "two people"]);
+    let text = text.ended(0);
+    assert!(
+        text.contains("Ana") && !text.contains("Bo") && !text.contains("All people"),
+        "{text}"
+    );
+    let options = ["--test", "three", "-o", "three.png"];
+    let ran = folder.run(&[&["render"], &options[..]].concat());
+    let text = ran.ended(1);
+    assert!(
+        text.contains("the test fails here: this isn't true"),
+        "{text}"
+    );
+    assert!(text.contains("left: 3, right: 2"), "{text}");
+    assert!(folder.path().join("three.png").exists());
+    // The words around the name of a test don't belong into the name of a file.
+    let json = folder
+        .run(&["render", "PersonRow", "--test", "two", "--json"])
+        .json(0);
+    let picture = &json.at("pictures").and_then(Json::as_arr).unwrap()[0];
+    let path = picture.at("path").and_then(Json::as_str);
+    assert_eq!(path, Some(".mosaic/PersonRow-shows-two-people.png"));
+    let text = folder.run(&["tree", "--test", "shows"]).ended(2);
+    assert!(text.contains("several tests of"), "{text}");
+    let text = folder.run(&["tree", "--test", "shows too people"]).ended(2);
+    assert!(text.contains("Is it `shows two people`?"), "{text}");
+    let text = folder.run(&["tree", "--test", "nobody"]).ended(2);
+    assert!(text.contains("has nothing on the screen"), "{text}");
+    let text = folder.run(&["tree", "--live", "--test", "nobody"]).ended(2);
+    assert!(text.contains("a test runs by itself"), "{text}");
+}

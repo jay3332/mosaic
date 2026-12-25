@@ -218,6 +218,22 @@ fn prints_at_the_end() {
 }
 
 /// What a program stores is there when it runs again, and the clipboard is that of the terminal.
+/// As in the built program, there is only the first window, and nothing of the others runs.
+#[test]
+fn an_app_with_several_windows() {
+    let more = "  window More { Other() }\n}\n\ncomponent Other {\n  mount { print(\"nobody sees this\") }\n  Text(\"other\")\n}\n\ncomponent App";
+    let text = PROGRAM.replacen("}\n\ncomponent App", more, 1);
+    let folder = Folder::new(&[("small.mos", &text)]);
+    let mut play = Play::new(&folder.path().join("small.mos"), KINDS[0], SIZE);
+    play.wait_for("You have 0 trips");
+    play.click("More", 0);
+    play.wait_for("You have 1 trips");
+    let told = play.quit();
+    let note = told.split_whitespace().collect::<Vec<_>>().join(" ");
+    assert!(note.contains("an app has only its first window"), "{told}");
+    assert!(!note.contains("nobody"), "{told}");
+}
+
 #[test]
 fn storage_and_clipboard() {
     const KEEPS: &str = r#"

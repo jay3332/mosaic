@@ -3,7 +3,7 @@
 use mosaic_compute::{Compute, Shader};
 use mosaic_ir::Program;
 
-use super::shader::{Case, End, Judge, compile, find, limited};
+use super::shader::{Case, End, Judge, compile, find, limit};
 use super::{Order, Outcome, STOP, lists};
 
 /// What the runtime needs of a kernel.
@@ -83,17 +83,9 @@ impl<'a> Tasks<'a> {
             let made = mosaic_shader::Kernel::new(program, case.func, &each).ok()?;
             Some((made, same))
         });
-        let (made, same) = made.unwrap_or_else(|| panic!("{} is no kernel", case.name));
-        let mut shader = shader_of(&made);
-        for text in [
-            &mut shader.metal,
-            &mut shader.compute,
-            &mut shader.wgsl,
-            &mut shader.pixels,
-        ] {
-            *text = limited(text, case.most).into();
-        }
-        let mut shaders = vec![shader];
+        let (mut made, same) = made.unwrap_or_else(|| panic!("{} is no kernel", case.name));
+        limit(&mut made, case.most);
+        let mut shaders = vec![shader_of(&made)];
         if shaders[0].compute.contains("mo_more") {
             // What only some versions of Mesa get has to be right with every driver.
             let mut shader = shaders[0].clone();

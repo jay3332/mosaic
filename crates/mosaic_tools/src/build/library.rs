@@ -14,7 +14,7 @@ use mosaic_ir::mono::MonoOptions;
 
 use super::folder::Folder;
 use super::fonts::native_files;
-use super::native::{NOTICES, links, notices, runtime, take_along, unwritable, wrong};
+use super::native::{NOTICES, Ready, links, notices, runtime, take_along, unwritable, wrong};
 use super::{Content, Options, Said, level, scene_in};
 use crate::answer::Failure;
 use crate::workspace::Workspace;
@@ -62,8 +62,8 @@ pub fn build(
     let cache = Loader::default().cache.join("build");
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let ready = env::var_os("MOSAIC_EMBED_LIBRARY").filter(|name| !name.is_empty());
-    let ready = ready.map(std::path::PathBuf::from);
-    let library = runtime(ready.as_deref(), &source)?;
+    let ready = ready.map(|named| Ready::named(named.into()));
+    let library = runtime(ready.as_ref(), &source)?;
     let optimize = options.optimize.as_deref().map(level);
     let optimize = optimize.or(checked.program.app.as_ref().map(|app| app.optimize));
     let how = if options.develop {
@@ -109,7 +109,7 @@ pub fn build(
         content.notes.push(note.to_owned());
     }
     take_along(&files, &mut folder)?;
-    folder.write(NOTICES, notices(host, false).as_bytes())?;
+    folder.write(NOTICES, notices(host, false, false).as_bytes())?;
     content.files = folder.finish()?;
     Ok(Ok(content))
 }

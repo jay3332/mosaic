@@ -131,7 +131,7 @@ impl Tree {
     }
 
     /// The line of a view, if it has one.
-    pub(super) fn line_of(&self, view: u64) -> Option<&TreeLine> {
+    pub(crate) fn line_of(&self, view: u64) -> Option<&TreeLine> {
         let mut lines = self.lines.iter();
         lines.find(|line| line.number == view)
     }

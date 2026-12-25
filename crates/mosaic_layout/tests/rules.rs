@@ -769,7 +769,7 @@ fn a_layer_is_a_column_without_a_gap() {
 
 #[test]
 fn right_to_left_mirrors_everything_inside() {
-    let mut arena = common::random_tree(
+    let mut arena = common::random_tree_by_size(
         77,
         common::Choices {
             depth: 6,
@@ -779,7 +779,7 @@ fn right_to_left_mirrors_everything_inside() {
         },
     );
     for seed in 0..300 {
-        arena = common::random_tree(
+        arena = common::random_tree_by_size(
             seed,
             common::Choices {
                 depth: 6,

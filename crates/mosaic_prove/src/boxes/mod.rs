@@ -105,6 +105,10 @@ pub struct Node {
     pub children: Vec<Child>,
     /// When it is there, if its parent is.
     pub when: Formula,
+    /// What it shows goes by its width, and so has no say in that. See `Tree::uses_width` in `mosaic_layout`.
+    pub uses_width: bool,
+    /// The same for its height.
+    pub uses_height: bool,
 }
 
 /// A group of nodes of which only sums and extremes are known.
@@ -249,6 +253,8 @@ impl Geometry {
             parent,
             children: Vec::new(),
             when,
+            uses_width: false,
+            uses_height: false,
         });
         if let Some(parent) = parent {
             self.node_mut(parent).children.push(Child::One(id));

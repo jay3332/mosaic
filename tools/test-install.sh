@@ -38,6 +38,13 @@ wants "" env PATH="$work/no-rust:$PATH" mosaic build hello --target terminal --o
 [ -x in-terminal/hello ]
 wants "" env PATH="$work/no-rust:$PATH" mosaic build hello --out in-window
 [ "$ended" = 0 ]
+# One with the renderer for graphics cards, which is a library of its own, and what it says where that isn't.
+cp -R hello with-card
+{ echo 'renderer = "gpu"' && cat hello/mosaic.toml; } > with-card/mosaic.toml
+wants "" env PATH="$work/no-rust:$PATH" mosaic build with-card --out with-renderer
+[ "$ended" = 0 ]
+find "$HOME/.local/lib/mosaic" -name libmosaic_rt_gpu.a -exec rm {} +
+fails "needs the renderer for graphics cards" env PATH="$work/no-rust:$PATH" mosaic build with-card --out without-renderer
 
 mkdir other damaged unlisted
 printf '#!/bin/sh\necho other 1\n' > other/mosaic

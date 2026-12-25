@@ -183,7 +183,9 @@ export component App {
 
 For a small difference a rule is enough: `Column(width: .fill, pad: space.xl, when self.width < 480px { set pad = space.lg })`.
 
-`self.height` is its height. A component that shows as many rows as fit into it has to put them into a `Scroll` itself. Otherwise the rows hold it as high as it was, and their number stays when the window gets lower.
+`self.height` is its height. With it a component can show as many rows as fit.
+
+What a component shows has no say in a size that it asks for. Otherwise the rows would hold it as high as it was, and their number would stay when the window gets lower. So it takes the room that there is. In a view with `width: .hug`, which is as wide as what is in it, a component that asks for `self.width` gets nothing, and `mosaic check` says so.
 
 ## One component decides
 
@@ -248,7 +250,7 @@ export component App {
 When something isn't where you expected it, don't guess:
 
 - `mosaic tree` prints every view with its place and size, and lists what sticks out, overlaps, or can't be read.
-- `mosaic why src/main.mos:12:5 width` will explain how one width came about, step by step. It is being written.
+- `mosaic why src/main.mos:12:5 width` explains how one width came about, step by step: how large the view is by itself, how much room is free, what its share of that is, and which limit counts.
 
 | What you see | Usual reason |
 |---|---|

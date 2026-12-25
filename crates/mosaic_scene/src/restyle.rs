@@ -106,7 +106,7 @@ impl Scene {
     }
 
     /// The rules that hold for a node, by its bits.
-    fn holding(&self, node: &Node, ix: u32, stack: &Stack) -> Holding {
+    pub(crate) fn holding(&self, node: &Node, ix: u32, stack: &Stack) -> Holding {
         stack.all_holding(node.rules, |rule| self.facts(node, ix, stack).hold(rule))
     }
 

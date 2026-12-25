@@ -41,6 +41,7 @@ unsafe extern "C" {
     fn AXUIElementCopyAttributeValue(element: Ref, name: Ref, value: *mut Ref) -> i32;
     fn AXUIElementSetAttributeValue(element: Ref, name: Ref, value: Ref) -> i32;
     fn AXUIElementPerformAction(element: Ref, name: Ref) -> i32;
+    fn AXUIElementCopyActionNames(element: Ref, names: *mut Ref) -> i32;
     fn AXValueGetValue(value: Ref, kind: u32, out: *mut c_void) -> u8;
     fn AXValueCreate(kind: u32, value: *const c_void) -> Ref;
     fn CFRelease(object: Ref);
@@ -263,6 +264,32 @@ impl Element {
         set("AXPosition", 1, x, y) && set("AXSize", 2, width, height)
     }
 
+    /// What can be done with it. Programs name their own actions with several lines, the first is `Name:` and what people read.
+    pub fn actions(&self) -> Vec<String> {
+        let mut names = std::ptr::null();
+        // SAFETY: a valid element, and room for the answer, a list of texts that we own.
+        unsafe {
+            if AXUIElementCopyActionNames(self.0, &raw mut names) != 0 || names.is_null() {
+                return Vec::new();
+            }
+            let names = Self(names);
+            let list = &*names.0.cast::<NSArray<NSString>>();
+            list.iter().map(|n| n.to_string()).collect()
+        }
+    }
+
+    /// Does this with the first element inside whose title, description or value contains the text, and which can do it.
+    pub fn act_on(&self, text: &str, action: &str) -> bool {
+        self.list("AXChildren").iter().any(|child| {
+            let texts = ["AXTitle", "AXDescription", "AXValue"].map(|a| child.text(a));
+            let mut actions = child.actions().into_iter();
+            let action_there = actions
+                .find(|a| a == action || a.lines().next() == Some(&format!("Name:{action}")));
+            let here = texts.iter().any(|t| t.contains(text));
+            here && action_there.is_some_and(|a| child.act(&a)) || child.act_on(text, action)
+        })
+    }
+
     pub fn act(&self, action: &str) -> bool {
         // SAFETY: a valid element and name.
         unsafe { AXUIElementPerformAction(self.0, pointer(&*name(action))) == 0 }
@@ -303,8 +330,17 @@ impl Element {
         let (place, size) = self.place();
         let texts = ["AXRole", "AXTitle", "AXDescription", "AXValue"].map(|a| self.text(a));
         let mut all = format!(
-            "{:indent$}{} '{}' '{}' '{}' at {}, {}, {} x {}\n",
-            "", texts[0], texts[1], texts[2], texts[3], place.x, place.y, size.x, size.y
+            "{:indent$}{} '{}' '{}' '{}' at {}, {}, {} x {}, {:?}\n",
+            "",
+            texts[0],
+            texts[1],
+            texts[2],
+            texts[3],
+            place.x,
+            place.y,
+            size.x,
+            size.y,
+            self.actions()
         );
         for child in self.list("AXChildren") {
             all += &child.describe(indent + 2);

@@ -26,6 +26,8 @@ std::process::exit(report.exit().code().into());
 | `watch` | Waiting for changes |
 | `stage` | `Stage`: a component or a whole app that runs without a window, and what `tree`, `render`, `try` and `state` say about one or about a program that is running |
 | `live` | What a program that the interpreter runs answers to tools, and finding the program that somebody means |
+| `why` | What decides how a view looks, how the layout comes to a size, and what makes views update |
+| `diff` | What behaves differently than in a commit of Git, by running both versions |
 | `test` | Running the `test` blocks of a package, and saying what a failed one has seen |
 | `prove` | What `spec` blocks and kernels say, and whether that is so |
 | `fix` | Making the fixes that are certain, until none is left |
@@ -72,6 +74,17 @@ the words as they are sent too, which shows that nothing gets lost.
 
 **Trees** say of the library's components only what people can read or use: a text field is one line, not the five views that it is made of. The
 same views in a row are one line too. What the program makes itself is always there.
+
+**Reasons** come from three places, which have to agree. The scene knows which of the values that a view was given count now, but not where they
+are from. The program knows the calls and layers behind them, but no longer what something stronger always hides. The source has all of it, with
+places. So `why/said.rs` reads the call in the source, `why/chain.rs` lays that beside the program and the scene, and a test compares both for
+every view of all examples. `why/sizes.rs` names a rule of the layout only if that gives the size that the view really has.
+
+**Differences** are found by running both versions next to each other: `diff/commit.rs` takes the older one out of Git, `diff/things.rs` pairs what
+is declared, `diff/walk.rs` brings both to the same states, and `diff/look.rs` compares what they show there. `diff/align.rs` finds out which view
+is which, because nothing in a program says that. Everything is bounded by numbers and not by time, so the answer is the same on every machine.
+
+**States** come from `mosaic_prove`, which finds them in the code. `states.rs` puts ways with the same cause together, and says what isn't known.
 
 **Texts** contain names from files and folders. `style::printable` keeps characters that would change a terminal out of them.
 

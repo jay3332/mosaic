@@ -184,6 +184,20 @@ pub trait Tree {
         let _ = id;
         None
     }
+    /// Whether what the node shows goes by its width. Then it takes the width that there is and asks for none: it fills, unless its style says
+    /// something else, and counts for the widths of what is around it as if it were empty. Otherwise what it shows would decide the width that
+    /// decides what it shows. `contain: inline-size` does the same in CSS.
+    ///
+    /// Call [`crate::Layout::changed_style`] when it changes.
+    fn uses_width(&self, id: Self::Id) -> bool {
+        let _ = id;
+        false
+    }
+    /// The same for its height. Where a scroll can be less high than its content, it can too.
+    fn uses_height(&self, id: Self::Id) -> bool {
+        let _ = id;
+        false
+    }
     /// Runs the program's `arrange(children, limits)` for a `Custom` node. A side without a limit is [`UNLIMITED`].
     fn arrange(&self, id: Self::Id, children: &mut Children<'_, Self>, limits: Size) -> Size
     where
@@ -371,7 +385,7 @@ impl Flags {
     pub const RTL: Self = Self(1 << 21);
     /// Passed to the running update as a root.
     pub const ROOT: Self = Self(1 << 22);
-    /// Has no limits, `align_self` or ratio, and is not a picture.
+    /// Has no limits, `align_self` or ratio, is not a picture, and nothing in it goes by its height.
     pub const FREE: Self = Self(1 << 23);
     /// Has no border and no padding.
     pub const BARE: Self = Self(1 << 27);

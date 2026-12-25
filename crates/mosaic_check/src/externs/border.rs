@@ -55,7 +55,7 @@ impl Checker<'_> {
             }
             Ty::Void if at == At::Result => Ok(()),
             Ty::Char | Ty::Color if lang != Lang::Wasm => Ok(()),
-            Ty::Char | Ty::Color => refused(
+            Ty::Char | Ty::Color | Ty::Opaque(_) if lang == Lang::Wasm => refused(
                 "functions in WebAssembly only know numbers, `bool`, `string` and `Bytes`".into(),
             ),
             Ty::List(item) => {

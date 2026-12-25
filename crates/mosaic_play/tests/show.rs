@@ -277,3 +277,319 @@ app Harbour {{
     frame(&mut play, 20);
     assert_eq!(middle(&play), [0x7a, 0x5f, 0x0a, 0xff]);
 }
+
+/// Asks for something as the panel of an editor does it, and gives the answer.
+fn stage(play: &mut Play, files: &[(&str, &str)], more: &str) -> Json {
+    let file = |(path, text): &(&str, &str)| {
+        let text = Json::from(*text);
+        format!(r#"{{"path": "{path}", "uri": "file:///{path}", "text": {text}}}"#)
+    };
+    let files: Vec<_> = files.iter().map(file).collect();
+    let files = files.join(", ");
+    ask(
+        play,
+        &format!(r#"{{"do": "show", "stage": true, "files": [{files}] {more}}}"#),
+    )
+}
+
+fn is_ok(answer: &Json) -> bool {
+    answer.get("ok").and_then(Json::as_bool) == Some(true)
+}
+
+const PACKAGES: &str = r#", "packages": [
+    {"name": "shop", "uri": "file:///shop", "folder": "", "version": "2.0.0", "language": null, "uses": {"widgets": "widgets:/"}, "assets": ["logo.png"]},
+    {"name": "widgets", "uri": "file:///widgets", "folder": "widgets:/", "version": "1.0.0", "language": null, "uses": {}, "assets": []}
+]"#;
+
+#[test]
+fn only_files_that_changed() {
+    let mut play = Play::new();
+    let main = "import widgets.badge.{Label}\nimport prices.{price}\nexport component Main {\n  state n = 0\n  Column {\n    Label(\"$price\")\n    Button(on click { n += 1; print(\"$n of $price\") }) { \"More\" }\n    Image(asset(\"logo.png\"), label: \"Logo\")\n  }\n}\n";
+    let prices = ("prices.mos", "export const price = 5\n");
+    let badge = (
+        "widgets:/badge.mos",
+        "export component Label { property text: string; Text(text) }\n",
+    );
+    let shown = stage(&mut play, &[("main.mos", main), prices, badge], PACKAGES);
+    assert!(is_ok(&shown), "{shown}");
+    assert_eq!(strings(&shown, "components"), ["main.Main"]);
+    frame(&mut play, 0);
+    let click = |play: &mut Play, time: u32| {
+        // Everything is as high as it has to be, so the button is somewhere on the way down.
+        let mut printed = Vec::new();
+        for y in 0..12 {
+            press(play, 20, 5 + y * 8, time + y);
+            printed.extend(strings(&frame(play, time + y), "printed"));
+            if !printed.is_empty() {
+                break;
+            }
+        }
+        printed
+    };
+    assert_eq!(click(&mut play, 100), ["1 of 5"]);
+
+    // The others stay, and so does the state.
+    let shown = stage(
+        &mut play,
+        &[("prices.mos", "export const price = 7\n")],
+        r#", "gone": []"#,
+    );
+    assert!(is_ok(&shown), "{shown}");
+    assert_eq!(click(&mut play, 1000), ["2 of 7"]);
+
+    // One that is gone, and comes back.
+    let shown = stage(&mut play, &[], r#", "gone": ["prices.mos"]"#);
+    let problems = shown.get("diagnostics").and_then(Json::as_arr).unwrap();
+    assert_eq!(
+        problems[0].get("code").and_then(Json::as_str),
+        Some("import.unknown_module")
+    );
+    let shown = stage(&mut play, &[prices], r#", "gone": []"#);
+    assert!(is_ok(&shown), "{shown}");
+    assert_eq!(click(&mut play, 2000), ["3 of 5"]);
+
+    // Another package has other state, whatever its components are called.
+    let other = PACKAGES.replace("file:///shop", "file:///other");
+    let shown = stage(&mut play, &[("main.mos", main), prices, badge], &other);
+    assert!(is_ok(&shown), "{shown}");
+    frame(&mut play, 3000);
+    assert_eq!(click(&mut play, 3000), ["1 of 5"]);
+}
+
+const CARD: &str = r##"
+/// How it feels.
+export enum Mood { case calm; case loud }
+theme Sea { color { accent = #0a5f7a } }
+theme Wood { color { accent = #7a5f0a } }
+export component Card {
+  property title: string
+  property count: int = 1
+  property mood: Mood = .calm
+  property picked: (string) -> void = name => print(name)
+  state is_open = false
+  Column {
+    Box(width: 60px, height: 40px, background: color.accent)
+    Text("$title $count")
+    for i in 0..<count { Box(width: 10px, height: 100px) }
+  }
+}
+"##;
+
+/// The first pixel of the box in the theme's color.
+fn corner(play: &Play) -> [u8; 3] {
+    let picture = play.picture();
+    [picture[0], picture[1], picture[2]]
+}
+
+#[test]
+fn what_can_be_chosen() {
+    let mut play = Play::new();
+    let files = [
+        ("card.mos", CARD),
+        (
+            "languages/de.toml",
+            "\"$title $count\" = \"$count $title\"\n",
+        ),
+    ];
+    let shown = stage(&mut play, &files, PACKAGES);
+    assert!(is_ok(&shown), "{shown}");
+    let choices = shown.get("choices").unwrap();
+    assert_eq!(strings(choices, "themes")[..2], ["Sea", "Wood"]);
+    assert!(strings(choices, "themes").contains(&"BaseDark".to_owned()));
+    assert_eq!(strings(choices, "languages"), ["en", "de"]);
+    let props = choices.get("props").and_then(Json::as_arr).unwrap();
+    let props: Vec<_> = props.iter().map(ToString::to_string).collect();
+    assert_eq!(
+        props[0],
+        r#"{"name":"title","type":"string","kind":"text","is_given":false,"is_made_up":true,"value":"Quarterly report"}"#
+    );
+    assert_eq!(
+        props[1],
+        r#"{"name":"count","type":"int","kind":"number","is_given":false,"is_made_up":false,"value":1}"#
+    );
+    assert!(props[2].contains(r#""kind":"case""#), "{}", props[2]);
+    assert!(
+        props[2].contains(r#""options":["calm","loud"],"value":"calm""#),
+        "{}",
+        props[2]
+    );
+    // JSON can't say a function.
+    assert!(props[3].ends_with(r#""is_made_up":false}"#), "{}", props[3]);
+
+    // As wide as a phone, and as high as what is in it.
+    let height = |answer: &Json| answer.get("height").and_then(Json::as_i64).unwrap();
+    let first = frame(&mut play, 0);
+    assert_eq!(first.get("width").and_then(Json::as_i64), Some(390));
+    let more = r#", "gone": [], "props": {"count": 3, "gone": true}, "theme": "Sea", "locale": "de", "size": "200""#;
+    let shown = stage(&mut play, &[], more);
+    assert!(is_ok(&shown), "{shown}");
+    assert_eq!(shown.get("wrong").unwrap().to_string(), "[]");
+    let second = frame(&mut play, 10);
+    assert_eq!(second.get("width").and_then(Json::as_i64), Some(200));
+    assert_eq!(height(&second), height(&first) + 200);
+    assert_eq!(corner(&play), [0x0a, 0x5f, 0x7a]);
+    stage(
+        &mut play,
+        &[],
+        r#", "gone": [], "theme": "Wood", "dark": true, "size": "100x50", "scale": 2"#,
+    );
+    let third = frame(&mut play, 20);
+    assert_eq!(
+        (third.get("width").and_then(Json::as_i64), height(&third)),
+        (Some(200), 100)
+    );
+    assert_eq!(corner(&play), [0x7a, 0x5f, 0x0a]);
+
+    // Larger text makes it higher.
+    stage(&mut play, &[], r#", "gone": [], "text_scale": 3"#);
+    assert!(height(&frame(&mut play, 30)) > height(&first));
+
+    // What doesn't fit is said, and what isn't there is no program.
+    let shown = stage(
+        &mut play,
+        &[],
+        r#", "gone": [], "props": {"count": "many", "title": "A"}"#,
+    );
+    assert!(is_ok(&shown), "{shown}");
+    let wrong = shown.get("wrong").and_then(Json::as_arr).unwrap();
+    assert_eq!(wrong.len(), 1, "{shown}");
+    assert_eq!(wrong[0].get("name").and_then(Json::as_str), Some("count"));
+    let shown = stage(&mut play, &[], r#", "gone": [], "theme": "Glass""#);
+    assert_eq!(
+        shown.get("error").and_then(Json::as_str),
+        Some("there is no theme `Glass`")
+    );
+}
+
+#[test]
+fn nothing_begins_again_without_a_change() {
+    let mut play = Play::new();
+    let text = "export component A { mount { print(\"it begins\") }\n  Text(\"a\") }\n";
+    stage(&mut play, &[("a.mos", text)], "");
+    assert_eq!(strings(&frame(&mut play, 0), "printed"), ["it begins"]);
+    for more in [
+        "",
+        r#", "dark": true"#,
+        r#", "size": "300x200", "scale": 2"#,
+    ] {
+        let shown = stage(&mut play, &[("a.mos", text)], more);
+        assert!(is_ok(&shown), "{shown}");
+        assert_eq!(strings(&frame(&mut play, 10), "printed"), [""; 0], "{more}");
+    }
+    stage(&mut play, &[], r#", "gone": [], "locale": "de""#);
+    assert_eq!(strings(&frame(&mut play, 20), "printed"), ["it begins"]);
+}
+
+#[test]
+fn services_have_stand_ins_on_the_stage() {
+    let mut play = Play::new();
+    let text = r#"
+service weather { func now() -> string }
+service FakeWeather for weather { func now() -> string = "sunny" }
+service RainyWeather for weather { func now() -> string = "rainy" }
+export component Sky {
+  consume weather
+  consume http
+  async computed page = http.get("https://example.com/sky")
+  mount { print(weather.now()) }
+  Text(if page.value == none { "Loading" } else { "There" })
+}
+"#;
+    let shown = stage(&mut play, &[("sky.mos", text)], "");
+    assert!(is_ok(&shown), "{shown}");
+    assert_eq!(
+        shown.get("stand_ins").unwrap().to_string(),
+        r#"[{"service":"weather","by":"FakeWeather"},{"service":"http","by":null}]"#
+    );
+    let services = shown
+        .get("choices")
+        .and_then(|c| c.get("services"))
+        .unwrap();
+    assert!(
+        services
+            .to_string()
+            .contains(r#"{"name":"weather","by":["FakeWeather","RainyWeather"]}"#),
+        "{services}"
+    );
+    let first = frame(&mut play, 0);
+    assert_eq!(strings(&first, "printed"), ["sunny"]);
+    assert_eq!(
+        strings(&first, "unanswered"),
+        ["GET https://example.com/sky"],
+        "{first}"
+    );
+    assert!(frame(&mut play, 10).get("unanswered").is_none());
+    stage(
+        &mut play,
+        &[("sky.mos", text)],
+        r#", "with": {"weather": "RainyWeather"}"#,
+    );
+    assert_eq!(strings(&frame(&mut play, 20), "printed"), ["rainy"]);
+
+    // Without the stage nothing is there, and what needs it hears so.
+    let mut play = Play::new();
+    let shown = show(&mut play, text, "");
+    assert!(shown.get("stand_ins").is_none(), "{shown}");
+}
+
+#[test]
+fn errors_elsewhere_do_not_matter() {
+    let mut play = Play::new();
+    let files = [
+        ("a.mos", "export component A { Text(\"a\") }\n"),
+        (
+            "b.mos",
+            "export func b(it: Strange) {}\nconst c: int = \"c\"\n",
+        ),
+    ];
+    let shown = stage(&mut play, &files, r#", "component": "a.A""#);
+    assert!(is_ok(&shown), "{shown}");
+    assert_eq!(strings(&shown, "left_out"), ["b.mos"]);
+    assert_eq!(shown.get("has_app").and_then(Json::as_bool), Some(false));
+    let shown = stage(
+        &mut play,
+        &[("a.mos", "export component A { Text(a) }\n")],
+        r#", "gone": [], "component": "a.A""#,
+    );
+    assert_eq!(shown.get("ok").and_then(Json::as_bool), Some(false));
+    // What was there before is there still.
+    assert!(is_ok(&frame(&mut play, 10)));
+}
+
+#[test]
+fn where_a_view_is_in_the_source() {
+    let mut play = Play::new();
+    let text = "export component A {\n  Column {\n    Box(width: 50px, height: 50px)\n    Button(on click { print(\"go\") }) { \"Go\" }\n  }\n}\n";
+    let shown = stage(&mut play, &[("a.mos", text)], "");
+    assert!(is_ok(&shown), "{shown}");
+    frame(&mut play, 0);
+    let at = |play: &mut Play, x: u32, y: u32| {
+        ask(play, &format!(r#"{{"do": "at", "x": {x}, "y": {y}}}"#))
+    };
+    let found = |answer: &Json| {
+        let number = |name| answer.get(name).and_then(Json::as_i64).unwrap() as usize;
+        assert_eq!(answer.get("file").and_then(Json::as_str), Some("a.mos"));
+        text[number("from")..number("to")].to_owned()
+    };
+    let spacer = at(&mut play, 10, 10);
+    assert_eq!(found(&spacer), "Box(width: 50px, height: 50px)", "{spacer}");
+    assert_eq!(spacer.get("area").unwrap().to_string(), "[0,0,50,50]");
+    // The label is made in the library, which nobody has clicked on purpose.
+    let button = at(&mut play, 20, 70);
+    assert!(found(&button).contains("Go"), "{button}");
+    assert_eq!(at(&mut play, 5000, 5).to_string(), r#"{"ok":true}"#);
+
+    // For people who use the keyboard, it is the view with the focus.
+    let focused = |play: &mut Play| ask(play, r#"{"do": "at"}"#);
+    assert_eq!(focused(&mut play).to_string(), r#"{"ok":true}"#);
+    let tab = r#"{"event": "key", "key": "Tab", "time": 0}"#;
+    ask(
+        &mut play,
+        &format!(r#"{{"do": "input", "events": [{{"event": "focus", "has": true}}, {tab}]}}"#),
+    );
+    frame(&mut play, 10);
+    assert_eq!(
+        found(&focused(&mut play)),
+        "Button(on click { print(\"go\") }) { \"Go\" }"
+    );
+}

@@ -93,6 +93,10 @@ struct Item {
     shown: Shown,
     /// The height of a line, if it is a field with several of them.
     one_line: Option<f32>,
+    /// What it shows goes by its width.
+    uses_width: bool,
+    /// The same for its height.
+    uses_height: bool,
 }
 
 /// A view in an example, with everything that layout needs.
@@ -287,6 +291,8 @@ impl Arena {
             cache: NodeCache::default(),
             shown,
             one_line,
+            uses_width: node.uses_width,
+            uses_height: node.uses_height,
         });
         if let Some(parent) = parent {
             self.items[parent as usize].children.push(at);
@@ -470,6 +476,12 @@ impl Tree for Arena {
     }
     fn one_line(&self, id: u32) -> Option<f32> {
         self.items[id as usize].one_line
+    }
+    fn uses_width(&self, id: u32) -> bool {
+        self.items[id as usize].uses_width
+    }
+    fn uses_height(&self, id: u32) -> bool {
+        self.items[id as usize].uses_height
     }
     fn arrange(&self, _: u32, _: &mut Children<'_, Self>, limits: Size) -> Size {
         // Not reached: a view with a `layout` isn't laid out here.

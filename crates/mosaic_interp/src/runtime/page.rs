@@ -90,6 +90,16 @@ impl Runtime {
         Ok(())
     }
 
+    /// Before the program was changed, a component gave the window its title. If none does any more, the window has its own again.
+    pub(super) fn give_title_back(&mut self, window: u32) {
+        if self.stopped.is_none()
+            && self.windows[window as usize].title.is_none()
+            && let Ok(own) = self.own_title(window)
+        {
+            self.platform.set_title(window, &own);
+        }
+    }
+
     /// The title of a window for which no component gives one: its own, or that of the app.
     fn own_title(&mut self, window: u32) -> Result<String, Trap> {
         let info = self.window_info(window)?;

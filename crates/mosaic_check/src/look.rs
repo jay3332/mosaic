@@ -208,11 +208,10 @@ pub fn look_on_this_thread(project: &Project, look: &Look) -> Option<Looked> {
 }
 
 impl Checker<'_> {
-    /// Whether nobody waits for the result any more.
+    /// Whether nobody waits for the result any more, or needs another one.
     pub fn is_stopped(&self) -> bool {
-        self.look
-            .stop
-            .is_some_and(|stop| stop.load(Ordering::Relaxed))
+        let stop = self.look.stop;
+        self.used.lacks_icons || stop.is_some_and(|stop| stop.load(Ordering::Relaxed))
     }
 
     /// Whether the code of a module is checked.

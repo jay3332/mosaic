@@ -6,7 +6,7 @@ use std::rc::Rc;
 use mosaic_abi::{Interaction, NodeKind, PropId, ValueKind};
 use mosaic_base::define_index;
 use mosaic_ir::style::{Cond, Constant, Slot, Source, Style, StyleValue, Widths};
-use mosaic_ir::{CompId, Expr, ExprKind, Program, Ty};
+use mosaic_ir::{CompId, Const, Conversion, Expr, ExprKind, Program, Ty};
 
 use super::slot::{Test, each_result, tests, underlying};
 use super::state::{Reader, Val, matters};
@@ -87,6 +87,8 @@ pub(crate) struct Own {
     pub leaves: HashMap<u8, Vec<Option<Expr>>>,
     /// Slots that can have `none`.
     pub optional: HashSet<u8>,
+    /// It has a text, and that is never without letters.
+    pub has_letters: bool,
     /// For a slot with the same expression as an earlier one, that one: `border` is written once and sets four colors.
     pub same: HashMap<u8, u8>,
 }
@@ -107,6 +109,7 @@ impl Own {
             comp,
             leaves: HashMap::new(),
             optional: HashSet::new(),
+            has_letters: false,
             same: HashMap::new(),
         };
         let entries = style
@@ -114,6 +117,22 @@ impl Own {
             .iter()
             .flat_map(|rule| &rule.values)
             .chain(&style.base);
+        let expr_in = |index: u8| {
+            let slot = slots.iter().find(|slot| slot.index == index)?;
+            match slot.source {
+                Source::Code { expr, .. } => Some(expr),
+                Source::SelfWidth(_) => None,
+            }
+        };
+        let texts = entries
+            .clone()
+            .filter(|(prop, _)| *prop == PropId::Text)
+            .map(|(_, value)| match value {
+                StyleValue::Const(constant) => has_letters(program, constant.expr()),
+                StyleValue::Slot(slot) => expr_in(*slot).is_some_and(|e| has_letters(program, e)),
+                StyleValue::Token(_) => false,
+            });
+        own.has_letters = texts.reduce(|a, b| a && b).unwrap_or(false);
         let uses: Vec<(u8, PropId)> = entries
             .filter_map(|(prop, value)| match value {
                 StyleValue::Slot(slot) => Some((*slot, *prop)),
@@ -171,6 +190,23 @@ impl Own {
         let leaves = self.leaves.get(&slot).into_iter().flatten();
         leaves.map(|leaf| test.holds(leaf.as_ref()?)).collect()
     }
+}
+
+/// Whether a text is never empty, as far as one can see. Numbers and the like always have a letter.
+fn has_letters(program: &Program, text: &Expr) -> bool {
+    let mut all = true;
+    each_result(text, &mut |e| {
+        all &= match &e.kind {
+            ExprKind::Const(Const::Str(text)) => !text.as_str().is_empty(),
+            ExprKind::Concat(parts) => parts.iter().any(|part| has_letters(program, part)),
+            ExprKind::Convert(Conversion::ToString, inner) => {
+                let ty = underlying(program, inner.ty);
+                !matches!(program.types.get(ty), Ty::Str) || has_letters(program, inner)
+            }
+            _ => false,
+        };
+    });
+    all
 }
 
 /// `is_there` says that the value counts only if there is one.

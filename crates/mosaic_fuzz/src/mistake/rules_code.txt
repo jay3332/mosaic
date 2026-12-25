@@ -212,3 +212,8 @@ match 5 {
   case 1 => print("a")
   case ‹_¦alpha› => print("b")
 }
+=== json.same_name package
+--- main.mos
+import json
+struct Alpha { line2: string, ‹line3¦line_2›: string }
+func alpha(a: Alpha) -> string = json.encode(a, names: «.camel»)

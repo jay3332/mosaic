@@ -153,7 +153,12 @@ impl Screen {
 
     /// Paints only what a frame has changed, and compares it with a picture of everything.
     fn frame(&mut self) {
+        let number = self.shown.pane().number;
         let frame = self.shown.frame(self.now);
+        if self.shown.pane().number != number {
+            // A tool has closed it.
+            return;
+        }
         for part in &frame.moves {
             part.apply(&mut self.pixels);
         }
@@ -238,7 +243,7 @@ impl Screen {
     }
 
     fn is_covered(&self) -> bool {
-        self.shown.over.is_some()
+        self.shown.pane().over.is_some()
     }
 }
 
@@ -612,3 +617,5 @@ fn a_picture_that_was_missing_corrects_the_program() {
     screen.read();
     assert!(screen.has("There is a mistake"));
 }
+
+mod windows;

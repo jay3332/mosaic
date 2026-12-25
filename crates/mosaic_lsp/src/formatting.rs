@@ -1,13 +1,14 @@
 //! Formatting, as few and small changes, so that cursors stay where they are.
 
 use mosaic_base::json::Json;
-use mosaic_base::{FileId, Span};
+use mosaic_base::{Diagnostic, Edit, Span};
 use mosaic_syntax::format::{format, format_range};
 use mosaic_syntax::token::TokenKind;
+use mosaic_tools::files::{line_break, with_breaks};
 
+use crate::closed::closed;
 use crate::protocol::{Reply, text_edit};
 use crate::question::Question;
-use crate::walk::{Node, around};
 
 /// Texts that differ in more lines than this are replaced as a whole, which takes less time than looking for the
 /// shortest way.
@@ -17,7 +18,10 @@ const MOST_DIFFERENT: usize = 2000;
 /// every time that somebody saves would only disturb.
 pub fn whole(question: &Question) -> Reply {
     match format(question.text()) {
-        Ok(new) => Ok(edits(question, &new)),
+        Ok(new) => {
+            let new = with_breaks(&new, line_break(question.text()));
+            Ok(edits(question, &new))
+        }
         Err(_) => Ok(Json::Null),
     }
 }
@@ -25,72 +29,55 @@ pub fn whole(question: &Question) -> Reply {
 /// Answers `textDocument/rangeFormatting`.
 pub fn range(question: &Question) -> Reply {
     let span = question.span()?;
-    match format_range(question.text(), span.start..span.end) {
-        Ok(edit) => Ok(one(question, edit)),
+    match part(question.text(), span) {
+        Ok(Some(edit)) => Ok(edits(question, &applied(question.text(), &edit))),
+        Ok(None) => Ok(Json::Arr(Vec::new())),
         Err(_) => Ok(Json::Null),
     }
+}
+
+/// The change that makes the items tidy that a place touches, with the line breaks of the file.
+pub fn part(text: &str, place: Span) -> Result<Option<Edit>, Vec<Diagnostic>> {
+    let edit = format_range(text, place.start..place.end)?;
+    let edit = edit.map(|edit| Edit {
+        text: with_breaks(&edit.text, line_break(text)),
+        ..edit
+    });
+    // The formatter changes the breaks of Windows, which may have been all.
+    Ok(edit.filter(|edit| applied(text, edit) != text))
+}
+
+/// The text after a change.
+pub fn applied(text: &str, edit: &Edit) -> String {
+    let (start, end) = (edit.span.start as usize, edit.span.end as usize);
+    format!("{}{}{}", &text[..start], edit.text, &text[end..])
 }
 
 /// Answers `textDocument/onTypeFormatting`: a block that was just closed.
 pub fn on_type(question: &Question) -> Reply {
     let offset = question.offset()?;
-    let tokens = &question.parsed().tokens;
-    let closing = tokens
-        .iter()
-        .position(|token| token.span.end == offset && token.kind == TokenKind::RBrace);
-    let Some(closing) = closing else {
+    let mut tokens = question.parsed().tokens.iter();
+    let closing = tokens.find(|t| t.span.end == offset && t.kind == TokenKind::RBrace);
+    let Some(closing) = closing.map(|token| token.span) else {
         return Ok(Json::Null);
     };
-    // Only when it closes something in a whole item: what is around can be half finished.
-    let closing = tokens[closing].span;
-    match format_range(question.text(), closing.start..closing.end) {
-        Ok(Some(edit)) => {
-            let line = question.source().line_index(closing.start);
-            let last =
-                question.source().line_start(line) + question.source().line_text(line).len() as u32;
-            let begin = beginning(question, closing);
-            let first = question
-                .source()
-                .line_start(question.source().line_index(begin));
-            let all = one(question, Some(edit));
-            let keep = |json: &Json| {
-                let span = json
-                    .get("range")
-                    .map(|range| crate::protocol::read_range(range, question.source(), FileId(0)));
-                span.is_some_and(|span| span.is_ok_and(|s| first <= s.start && s.end <= last))
-            };
-            Ok(match all {
-                Json::Arr(edits) => Json::Arr(edits.into_iter().filter(keep).collect()),
-                other => other,
-            })
-        }
-        _ => Ok(Json::Null),
-    }
-}
-
-/// Where something begins that ends with a brace: a view, a loop, or an `if` with all that is before its last `else`.
-fn beginning(question: &Question, closing: Span) -> u32 {
-    let path = around(&question.parsed().module, closing);
-    let ending = path.iter().filter_map(Node::span);
-    let ending = ending.filter(|span| span.end == closing.end);
-    ending.map(|span| span.start).min().unwrap_or(closing.start)
-}
-
-fn one(question: &Question, edit: Option<mosaic_base::Edit>) -> Json {
-    let Some(edit) = edit else {
-        return Json::Arr(Vec::new());
+    let Some(new) = closed(question.text(), question.parsed(), closing) else {
+        return Ok(Json::Null);
     };
-    let old = question.text();
-    let mut new = String::with_capacity(old.len() + edit.text.len());
-    new.push_str(&old[..edit.span.start as usize]);
-    new.push_str(&edit.text);
-    new.push_str(&old[edit.span.end as usize..]);
-    edits(question, &new)
+    // Without the `}` and what is behind it, which stay. A change of the lines around it would move the cursor.
+    let (before, rest) = question.text().split_at(closing.start as usize);
+    let new = &new[..new.len() - rest.len()];
+    Ok(edits_of(question, before, new))
 }
 
 /// The changes that turn the document into a text.
 pub fn edits(question: &Question, new: &str) -> Json {
-    let changes = changes(question.text(), new).into_iter();
+    edits_of(question, question.text(), new)
+}
+
+/// The changes that turn the beginning of the document into a text.
+fn edits_of(question: &Question, old: &str, new: &str) -> Json {
+    let changes = changes(old, new).into_iter();
     let changes = changes.map(|(start, end, text)| {
         let span = Span::new(question.file(), start as u32, end as u32);
         text_edit(question.source(), span, &text)

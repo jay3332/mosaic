@@ -245,6 +245,9 @@ let bravo = () => «alpha» + 1
 if let ‹alpha¦_› = [1, 2].first { print("alpha") }
 === match.always stmt
 if let ‹1¦alpha› = [1, 2].count { print("alpha") }
+=== type.too_large
+func alpha<A>(a: A) -> (A, A, A, A) = (a, a, a, a)
+func bravo() -> int { let b = «‹¦alpha(›alpha(alpha(alpha(alpha(alpha(1)))))‹¦)›»; return 1 }
 === type.missing_else
 func alpha(a: bool) -> int = «if a { 1 }‹ else { 2 }¦›»
 === match.missing

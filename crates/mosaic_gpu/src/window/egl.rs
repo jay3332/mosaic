@@ -6,6 +6,8 @@ use std::ptr::{null, null_mut};
 use mosaic_paint::IRect;
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle};
 
+#[cfg(not(windows))]
+use super::Server;
 use super::library::{Library, table};
 
 type Pointer = *mut c_void;
@@ -56,9 +58,13 @@ const CONTEXT_MINOR_VERSION: Int = 0x30fb;
 const CONTEXT_OPENGL_PROFILE_MASK: Int = 0x30fd;
 const OPENGL_ES_API: u32 = 0x30a0;
 const OPENGL_API: u32 = 0x30a2;
+const CONTEXT_FLAGS: Int = 0x30fc;
+const ROBUST_ACCESS_BIT: Int = 4;
+const RESET_NOTIFICATION_STRATEGY: Int = 0x31bd;
 const ROBUST_ACCESS_EXT: Int = 0x30bf;
 const RESET_NOTIFICATION_STRATEGY_EXT: Int = 0x3138;
-const LOSE_CONTEXT_ON_RESET_EXT: Int = 0x31bf;
+const LOSE_CONTEXT_ON_RESET: Int = 0x31bf;
+const RESET_ON_VIDEO_MEMORY_PURGE_NV: Int = 0x334c;
 const BUFFER_AGE_EXT: Int = 0x313d;
 const PLATFORM_X11: u32 = 0x31d5;
 const PLATFORM_WAYLAND: u32 = 0x31d8;
@@ -146,6 +152,40 @@ impl Context {
         platform: RawDisplayHandle,
         window: Option<RawWindowHandle>,
     ) -> Result<Self, String> {
+        let (kind, native) = match platform {
+            RawDisplayHandle::Xlib(h) => {
+                let display = h.display.ok_or("there is no connection to the X server")?;
+                (Some(PLATFORM_X11), display.as_ptr())
+            }
+            RawDisplayHandle::Wayland(h) => (Some(PLATFORM_WAYLAND), h.display.as_ptr()),
+            _ if window.is_none() && cfg!(not(windows)) => (Some(PLATFORM_SURFACELESS), null_mut()),
+            _ => (None, null_mut()),
+        };
+        // SAFETY: the caller promises the same.
+        unsafe { Self::connect(kind, native, platform, window) }
+    }
+
+    /// Makes a context without any window, with the driver that paints in windows of this server. The driver has a connection
+    /// of its own then, so this can be done on another thread than what windows do.
+    #[cfg(not(windows))]
+    pub fn like(server: Server) -> Result<Self, String> {
+        let kind = match server {
+            Server::X11 => PLATFORM_X11,
+            Server::Wayland => PLATFORM_WAYLAND,
+        };
+        let nothing = RawDisplayHandle::Windows(raw_window_handle::WindowsDisplayHandle::new());
+        // SAFETY: null stands for the server that the environment names.
+        unsafe { Self::connect(Some(kind), null_mut(), nothing, None) }
+    }
+
+    /// # Safety
+    /// `native` must be null or a display of that kind, and the handles must be valid.
+    unsafe fn connect(
+        kind: Option<u32>,
+        native: Pointer,
+        platform: RawDisplayHandle,
+        window: Option<RawWindowHandle>,
+    ) -> Result<Self, String> {
         let names: &[&CStr] = if cfg!(windows) {
             &[c"libEGL.dll"]
         } else {
@@ -176,16 +216,6 @@ impl Context {
             &[c"libGLESv2.so.2", c"libGLESv3.so", c"libGLESv2.so"]
         };
         let gl = Library::open(names);
-
-        let (kind, native) = match platform {
-            RawDisplayHandle::Xlib(h) => {
-                let display = h.display.ok_or("there is no connection to the X server")?;
-                (Some(PLATFORM_X11), display.as_ptr())
-            }
-            RawDisplayHandle::Wayland(h) => (Some(PLATFORM_WAYLAND), h.display.as_ptr()),
-            _ if window.is_none() && cfg!(not(windows)) => (Some(PLATFORM_SURFACELESS), null_mut()),
-            _ => (None, null_mut()),
-        };
         // SAFETY: the display belongs to that platform. Texts that EGL returns stay valid.
         let display = unsafe {
             let known = text((egl.eglQueryString)(null_mut(), EXTENSIONS));
@@ -270,24 +300,39 @@ impl Context {
                 1,
             ]
         };
-        // With a note when the driver has been reset, if possible.
+        // With a note when the driver has been reset, if possible. Each kind has its own way to ask for that.
+        let (known, access, how) = if self.kind == OPENGL_ES3_BIT {
+            (
+                self.has("EGL_EXT_create_context_robustness"),
+                [ROBUST_ACCESS_EXT, TRUE],
+                RESET_NOTIFICATION_STRATEGY_EXT,
+            )
+        } else {
+            (
+                self.has("EGL_KHR_create_context"),
+                [CONTEXT_FLAGS, ROBUST_ACCESS_BIT],
+                RESET_NOTIFICATION_STRATEGY,
+            )
+        };
         let robust = [
-            ROBUST_ACCESS_EXT,
+            access[0],
+            access[1],
+            how,
+            LOSE_CONTEXT_ON_RESET,
+            // NVIDIA's may forget what is in textures while the computer sleeps, and only says so if it is asked.
+            RESET_ON_VIDEO_MEMORY_PURGE_NV,
             TRUE,
-            RESET_NOTIFICATION_STRATEGY_EXT,
-            LOSE_CONTEXT_ON_RESET_EXT,
-            NONE,
         ];
-        let known = self.has("EGL_EXT_create_context_robustness");
-        for robust in known
-            .then_some(&robust[..])
-            .into_iter()
-            .chain([&[NONE][..]])
-        {
+        let most = match self.has("EGL_NV_robustness_video_memory_purge") {
+            _ if !known => 0,
+            true => robust.len(),
+            false => robust.len() - 2,
+        };
+        for more in [6, 4, 0].into_iter().filter(|n| *n <= most) {
             let mut attributes = [NONE; 16];
             let used = version.iter().take_while(|v| **v != NONE).count();
             attributes[..used].copy_from_slice(&version[..used]);
-            attributes[used..used + robust.len()].copy_from_slice(robust);
+            attributes[used..used + more].copy_from_slice(&robust[..more]);
             // SAFETY: the display is initialized, the configuration one of its own or null, and the list ends with NONE.
             self.name = unsafe {
                 (self.egl.eglCreateContext)(self.display, config, null_mut(), attributes.as_ptr())

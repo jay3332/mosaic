@@ -1,8 +1,8 @@
 diff --git a/docs/design/language.md b/docs/design/language.md
-index 80d170a..1690890 100644
+index 8525ba4..01a5a78 100644
 --- a/docs/design/language.md
 +++ b/docs/design/language.md
-@@ -92,6 +92,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
+@@ -97,6 +97,7 @@ string, and the second starts with a hard keyword, `provide`, `expect`, `go`, an
  | `(A, B) -> R`, `async (A) -> R` | functions |
  | `View` | a piece of interface. `View` may be empty |
  | `image` | a picture: `asset("logo.png")`, `image.url("https://…")`, `image.bytes(data)` for the bytes of a file, `image.pixels(data, width: 2)` for four bytes of each pixel, `image.values(numbers, width: 2)` for one `float32` of each |
@@ -11,7 +11,7 @@ index 80d170a..1690890 100644
  
  **Values.** Every value is immutable; `var` and `state` are slots that hold values. `list[2].name = "x"` on a
 diff --git a/spec/src/chapters/09-views.typ b/spec/src/chapters/09-views.typ
-index d3ce28a..91376ac 100644
+index 24d499e..78ea742 100644
 --- a/spec/src/chapters/09-views.typ
 +++ b/spec/src/chapters/09-views.typ
 @@ -156,7 +156,7 @@ These are implemented by each target. Everything else in the standard library is
@@ -20,10 +20,10 @@ index d3ce28a..91376ac 100644
    [`Layer`], [Children in front of everything else in the window], [#sec("layout-layer")],
 -  [`Scene3D`], [Things in space, as a camera sees them], [#sec("space")],
 +  [`Scene3D`], [Things in space, and with `Pin` flat views at places in space], [#sec("space")],
+   [`Router`], [The view of the current route], [#sec("apps-routes")],
  )
  
- Children are painted in order, so a later one covers an earlier one. A child with a higher `z` comes after all with a lower one. `z` compares children of the same view only. Layers are in front of all views that aren't in a layer. The `z` of a `Layer` is compared with that of all layers of the window, also of those inside of other layers. Of layers with the same `z`, one that was made later is in front.
-@@ -219,6 +219,7 @@ A click prints `tag`, then `example`.]
+@@ -220,6 +220,7 @@ A click prints `tag`, then `example`.]
  
  Motion changes only how frames look between two states of the program. For the program, a change has happened at once: cells have their new values, and a view that is leaving is gone.
  Only what reports the boxes of a frame follows a motion: `self.width` and `self.height`, and the events `resize` and `scroll`.
@@ -32,23 +32,23 @@ index d3ce28a..91376ac 100644
  === Progress <views-motion-progress>
  
 diff --git a/spec/src/chapters/10-style.typ b/spec/src/chapters/10-style.typ
-index a6e3cf3..2389716 100644
+index 1758067..e9b8360 100644
 --- a/spec/src/chapters/10-style.typ
 +++ b/spec/src/chapters/10-style.typ
-@@ -270,7 +270,7 @@ Colors, distances, corners, fonts, shadows and motions belong into tokens, so th
+@@ -303,7 +303,7 @@ Colors, distances, corners, fonts, shadows and motions belong into tokens, so th
  
  #error-rule("style.literal", severity: "warning")[A literal value is given to a property with a token, and has no `raw` in front.]
  
 -The rule is about arguments and `set`s for `background`, `color`, `border` and its edges, `focus_ring`, `scrim`, `caret_color`, `selection_color`, `placeholder_color`, `pad` and its edges, `gap`, `line_gap`, `radius`, `font`, `shadow` and `animate`.
 +The rule is about arguments and `set`s for `background`, `color`, `border` and its edges, `focus_ring`, `scrim`, `caret_color`, `selection_color`, `placeholder_color`, `pad` and its edges, `gap`, `line_gap`, `radius`, `font`, `shadow` and `animate`. It isn't about the `color` of a `Light`, because no theme says which color light has.
  
- - An expression is #term("literal value")[a literal value] if it contains no name other than those of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
+ - An expression is #term("literal value")[a literal value] if it contains no token and no name other than those of types and functions of the standard library, and is or contains a color literal, a length other than `0px`, a duration, or a call that makes a `Color`, `Font`, `Shadow` or `Motion`.
  - For `if` and `match` in an argument, this is asked of each branch, and for a `Border`, of its color only.
 diff --git a/spec/src/chapters/11-layout.typ b/spec/src/chapters/11-layout.typ
-index 0bd7e7a..abb558b 100644
+index ded89bd..d91a9fd 100644
 --- a/spec/src/chapters/11-layout.typ
 +++ b/spec/src/chapters/11-layout.typ
-@@ -405,7 +405,7 @@ In words: it stops at the edge of what is visible, but never leaves its parent.
+@@ -411,7 +411,7 @@ In words: it stops at the edge of what is visible, but never leaves its parent.
  
  A `Layer` takes no part in the layout of its parent. It doesn't count as a child there, also not for gaps. Its own children are laid out like those of a `Column` without a gap and `justify`, with its `align`.
  
@@ -56,8 +56,8 @@ index 0bd7e7a..abb558b 100644
 +*Anchor.* The anchors `.window`, `.window_top` and so on refer to the window. All others except `.pointer` refer to the parent: the view that the layer is directly in, with its box as painted, after scrolling and offsets. For a thing in space, this is the box of its picture (#sec("space-picture")).
  A layer _belongs to a view_ if its anchor doesn't refer to the window, so also with `.pointer`. What fills in such a layer doesn't make the layer fill (#sec("layout-extents")): it is as wide as its content asks, at most the room, unless its own `width` is a weight.
  
- *Room.* The room for a layer is the size of the window. For `.window`, twice the `gap` is taken off its width and height. For the anchors that name an edge of the window, one `gap` is taken off along the axis of each edge that is named.
-@@ -559,7 +559,7 @@ A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives
+ *Room.* The room for a layer is the window without the parts that the system covers: the clock, rounded corners, the keyboard on the screen. Where a layer is placed, "the window" means this too. For `.window`, twice the `gap` is taken off its width and height. For the anchors that name an edge of the window, one `gap` is taken off along the axis of each edge that is named.
+@@ -607,7 +607,7 @@ A `draw` can have `func pixel(at: Point, size: Size) -> Color` instead. It gives
  
  `pixel` runs on the graphics card if there is one, for many pixels at the same time. So neither it nor anything that it calls can do everything:
  
@@ -67,7 +67,7 @@ index 0bd7e7a..abb558b 100644
  A function in a module, in an `extend` or in the `draw` can have a parameter of the type `Layer`, and so help an effect. It can't be `async` or give the parameter a default. Nothing else can have the type `Layer`.
  
 diff --git a/spec/src/chapters/13-input.typ b/spec/src/chapters/13-input.typ
-index f44c822..0d8d132 100644
+index 235e61c..e29b4c0 100644
 --- a/spec/src/chapters/13-input.typ
 +++ b/spec/src/chapters/13-input.typ
 @@ -40,6 +40,7 @@ If a view in the chain, or one around the layer, is `disabled` or became `inert`
@@ -80,14 +80,14 @@ index f44c822..0d8d132 100644
  #choice[An implementation may join movements of a pointer or a wheel that arrive before the next frame into one, with the last position and the sum of the deltas.]
 @@ -57,7 +58,8 @@ The view that is _hit_ is the topmost one at a point. It doesn't matter whether
    + Undo the view's `rotate`, `scale`, `offset_x` and `offset_y`, and its movement by motion or `sticky`, on the point.
-   + If the view is a `Scroll` or has `clip`, and the point isn't in the part that it shows, the result is nothing.
+   + If the view is a `Scroll` or has `clip`, and the point isn't inside of its border, leave out the next step.
    + Go through the children that aren't layers in the reverse order of painting (#sec("views-builtin")). If something in a child is hit, that is the result.
 -  + If the point is in the view's box, the result is the view. Otherwise it is nothing.
 +  + If the point isn't in the view's box, the result is nothing.
 +  + If the view is a `Scene3D`, the result is what is hit in the scene (#sec("space-hit")). Otherwise it is the view.
  ]
  
- A box includes its top and start edges and excludes the bottom and end ones. So a box without width or height is never hit, and two boxes that meet are never both hit. The corners that `radius` cuts off don't belong to the box.
+ A box includes its top and left edges and excludes the bottom and right ones. So a box without width or height is never hit, and two boxes that meet are never both hit. The corners that `radius` cuts off don't belong to the box.
 @@ -121,7 +123,7 @@ An `href` that is followed is either a path, which begins with `/` and not with
  So a press can be taken back by moving away before letting go. A button inside a link or a clickable row is clicked alone, and the link isn't followed.
  If the platform opens links in another window or tab with a modifier key, it does that instead of both steps.
@@ -97,29 +97,29 @@ index f44c822..0d8d132 100644
  Such a click has no `pointer_down` and no `pointer_up`, and doesn't make the view `pressed`.
  
  With a finger, a long press without a handler for `long_press` in the chain runs `context_menu`. After a `long_press` or a `context_menu` by a finger there is no click.
-@@ -150,7 +152,7 @@ component Mail {
+@@ -152,7 +154,7 @@ component Mail {
  
  == Wheel and scrolling <input-wheel>
  
 -A wheel or trackpad goes to the chain of the view that is hit. From the inside out, the first view decides that has a handler for `wheel`, or that is a `Scroll` which can still move in this direction. The view gets the event, or the `Scroll` moves.
 +A wheel or trackpad goes to the chain of the view that is hit. From the inside out, the first view decides that has a handler for `wheel`, that is a `Scroll` which can still move in this direction, or that is a `Scene3D` with a handler for `camera_change`, if `wheel_zooms` is set or Control or Command is held. The view gets the event, the `Scroll` moves, or the camera comes closer.
- `delta` is in `px`. A wheel that counts lines or pages is converted with 20px and the height of the window.
- 
- A `Scroll` that has moved calls `scroll` with its new position, once a frame at most, before the frame is painted. This is also so if it moved because its content became smaller, or through `focus`.
-@@ -276,7 +278,7 @@ When it goes away, and the focus is in it or nowhere, the focus returns to the v
+ "This direction" is the axis of the longer part of the movement. A `Scroll` that moves gets all of it, as far as it has these axes. While Shift is held, a wheel that only turns up and down moves a `Scroll` sideways. A handler still gets the movement as it was.
+ If a view in the chain is `disabled`, handlers for `wheel` don't count, and a `Scroll` still moves.
+ `delta` is in `px`. A wheel that counts lines moves by 100px for three of them, and one that counts pages by the height of the window.
+@@ -288,7 +290,7 @@ When any layer goes away, and the focus is in it or nowhere, the focus returns t
  
  *When it is shown.* A view with the focus is `focus_visible` if the last thing that somebody did when it got the focus was not a press with a pointer. So a window that begins with a focused view shows its ring, and a button that somebody clicks doesn't.
  
--*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
-+*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, or from that of its picture for a thing in space, with corners that are 2px rounder on the inside, over its siblings and cut only by a `Scroll` or `clip` around it. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
+-*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, over its siblings without a higher `z`, and cut only by a `Scroll` or `clip` around it. Its corners grow as those of a shadow do in CSS: a sharp one stays sharp, and a small one grows by less. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
++*Focus ring.* While a view is `focus_visible`, a ring is painted around it in the color `focus_ring`, which is inherited: 2px thick, 2px away from its box, or from that of its picture for a thing in space, over its siblings without a higher `z`, and cut only by a `Scroll` or `clip` around it. Its corners grow as those of a shadow do in CSS: a sharp one stays sharp, and a small one grows by less. It takes no space. `.clear`, or any other color that can't be seen, paints none. It counts for the view itself only: what is inside inherits the ring that the view would have without it. So a list that takes the focus and shows it in its rows doesn't take the ring from the links in them.
  The view should then show in another way that it has the focus.
  
  When a view gets the focus by a key or from code, every `Scroll` around it moves as little as needed to show all of it, or its top start corner if it is too large.
 diff --git a/spec/src/chapters/19-tests.typ b/spec/src/chapters/19-tests.typ
-index 24cb2e9..0f09a95 100644
+index 2c9aa86..e4ea414 100644
 --- a/spec/src/chapters/19-tests.typ
 +++ b/spec/src/chapters/19-tests.typ
-@@ -193,11 +193,13 @@ Each other node becomes an _item_ if it has a role by this table. If not, the it
+@@ -199,11 +199,13 @@ Each other node becomes an _item_ if it has a role by this table. If not, the it
    [has a handler for `click`], [`.button`],
    [`Text` with a `level`], [`.heading`],
    [other `Text` that isn't empty], [`.text`],
@@ -132,17 +132,17 @@ index 24cb2e9..0f09a95 100644
  
 +#Sec("space-picture") has the roles of a `Scene3D` and of things in space.
 +
- - _Label:_ the argument `label`. Without it, for `.text`, `.heading`, `.link`, `.button`, `.checkbox`, `.switch`, `.radio`, `.option`, `.tab`, `.menu_item`, `.tree_item`, `.cell` and `.column_header`, the texts and the labels of pictures inside, in tree order, with a space in between. For others it is `""`.
+ - _Label:_ the argument `label`. Without it, for `.text`, `.heading`, `.link`, `.button`, `.checkbox`, `.switch`, `.radio`, `.option`, `.tab`, `.menu_item`, `.tree_item`, `.cell` and `.column_header`, the texts and the labels of pictures inside, in tree order, with a space in between, but not what is in a `Layer`. For others it is `""`.
  - _Value:_ for a text field its text, or as many `•` as a `secure` one shows. For others `value_text`, or else `value_now` as text, unless it is 0 and `value_min` equals `value_max`: then nothing was given.
- - _Inside_ an item whose label comes from its texts, only controls are items. So a clickable row with a button has the button inside, and not its texts.
-@@ -234,6 +236,7 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
+ - _Inside_ an item whose label comes from its texts, only controls are items. So a clickable row with a button has the button inside, and not its texts. A `Layer` inside has all of its items.
+@@ -240,6 +242,7 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
  
- Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
+ Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If the view is somewhere else when the mouse has come, because something that the mouse has left is smaller now, the mouse goes there too. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
  Clicking a disabled control is possible, and nothing happens, as in reality.
 +For things in space, #sec("space-painting") says where the mouse goes.
  
- *Text.* `text` has the texts of all `Text` nodes in tree order, and for each text field what it shows: its text, one `•` for each character of a `secure` one, or its placeholder. Nodes that are left out of the accessibility tree are left out here too.
- Between two texts there is a space if they are next to each other, that is, if the heights at which their boxes are have more than half of the lower box in common. Otherwise there is a line break. Texts are given in full, also where they are cut.
+ *Text.* `text` has the texts of all `Text` nodes in tree order, and for each text field what it shows: its text, one `•` for each grapheme cluster of a `secure` one, or its placeholder. Nodes that are left out of the accessibility tree are left out here too. But a view that a test has found is looked at even if a modal layer is in front of it.
+ Between two texts there is a space if they are next to each other, that is, if the heights at which their boxes are have more than half of the height of the less high box in common. Otherwise there is a line break. Texts are given in full, also where they are cut.
 diff --git a/spec/src/chapters/21-space.typ b/spec/src/chapters/21-space.typ
 index a1594ca..934c494 100644
 --- a/spec/src/chapters/21-space.typ
@@ -361,7 +361,7 @@ index a1594ca..934c494 100644
 +- `f.drag` moves the mouse by `px` in the window. The clock and `f.shown` work as for flat views.
 +- Each frame of a test has its picture at once.
 diff --git a/spec/src/chapters/b-properties.typ b/spec/src/chapters/b-properties.typ
-index 16dc110..676386f 100644
+index fd85582..9d2c16a 100644
 --- a/spec/src/chapters/b-properties.typ
 +++ b/spec/src/chapters/b-properties.typ
 @@ -18,9 +18,9 @@ A default in slanted type isn't a value that a program could write. _unset_ mean

@@ -187,6 +187,7 @@ class Style {
     changedPlaces();
   }
   getPropertyValue(name) { return (this.values.get(name) || '').replace(/ *! *important$/, '') }
+  getPropertyPriority(name) { return /! *important$/.test(this.values.get(name)) ? 'important' : '' }
   removeProperty(name) { this.setProperty(name, '') }
   get cssText() { return [...this.values].map(([name, value]) => `${name}: ${value};`).join(' ') }
   set cssText(text) {

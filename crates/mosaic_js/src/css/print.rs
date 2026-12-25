@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use super::rules::Decl;
+use super::rules::{Decl, split_list};
 use super::{Target, Value};
 
 /// How declarations can be put together.
@@ -210,6 +210,7 @@ pub(crate) fn combined(values: &[Decl], style: Style) -> Vec<Decl> {
             all.insert("grid-area".into(), value);
         }
     }
+    motion(&mut all);
     let shorter = [
         ("text-decoration-line", "text-decoration"),
         ("inset-block-start", "top"),
@@ -290,6 +291,24 @@ fn combine_sides(all: &mut BTreeMap<String, String>, sides: &Sides, style: Style
         .iter()
         .for_each(|name| drop(all.remove(*name)));
     all.extend(best);
+}
+
+/// `width 1s ease,height 1s ease` with the motion only once. Both parts stay in one rule, as `transition` resets the names.
+fn motion(all: &mut BTreeMap<String, String>) {
+    let Some(value) = all.get("transition") else {
+        return;
+    };
+    let each: Option<Vec<(&str, &str)>> =
+        split_list(value).map(|one| one.split_once(' ')).collect();
+    let Some([(_, first), others @ ..]) = each.as_deref() else {
+        return;
+    };
+    if !others.is_empty() && others.iter().all(|(_, motion)| motion == first) {
+        let names: Vec<&str> = each.iter().flatten().map(|(name, _)| *name).collect();
+        let (names, motion) = (names.join(","), (*first).to_owned());
+        all.insert("transition".into(), motion);
+        all.insert("transition-property".into(), names);
+    }
 }
 
 /// Width, style and color of a border at once.
