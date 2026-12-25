@@ -193,7 +193,7 @@ impl<'a, T: Tree> Child<'a, T> {
             && self.has(Flags::PICTURE)
             && self.tree.uses_height(self.id)
         {
-            y = Extent::Fill(1.0);
+            (y, tall) = (Extent::Fill(1.0), Tall::Fill(1.0));
         }
         if self.has(Flags::RATIO) {
             // A picture without `aspect` keeps its own ratio only while its height isn't decided by something else.

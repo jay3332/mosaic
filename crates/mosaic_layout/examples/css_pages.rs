@@ -67,7 +67,9 @@ fn child_facts(node: &Node, inside: Facts, main: char) -> Facts {
     Facts {
         fills_x: filled_x
             || matches!(style.width, Extent::Fill(_))
-            || (style.width == Extent::Auto && inside.fills_x && !(has_ratio(node) && height_px)),
+            || (style.width == Extent::Auto
+                && inside.fills_x
+                && (node.uses_width || !(has_ratio(node) && height_px))),
         fills_y: filled_y
             || matches!(style.height, Extent::Fill(_))
             || (style.height == Extent::Auto && inside.fills_y && !by_ratio),
@@ -166,6 +168,8 @@ fn facts(arena: &Arena, id: u32) -> Facts {
         _ => found,
     };
     found.cut_short |= cuts;
+    // What it shows has no say in its width.
+    found.fills_x |= node.uses_width;
     found
 }
 
@@ -341,8 +345,11 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     // Width
     let in_cell = matches!(parent, Some(NodeKind::Box | NodeKind::Grid));
     let covers = image && matches!(style.height, Extent::Fill(_) | Extent::Ratio(_));
+    if node.uses_width {
+        look.add("cw");
+    }
     match (style.width, style.height) {
-        (Extent::Auto | Extent::Hug, Extent::Px(h)) if ratio => {
+        (Extent::Auto | Extent::Hug, Extent::Px(h)) if ratio && !node.uses_width => {
             look.add("w wr");
             if !image || style.aspect > 0.0 {
                 let mut frame = style.border.top + style.border.bottom;
@@ -542,8 +549,11 @@ fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
             look.set(name, format_args!("{gap}px"));
         }
     }
+    if node.uses_width {
+        look.add("cw");
+    }
     match (style.width, style.height) {
-        (width, Extent::Px(h)) if own(width) && style.aspect > 0.0 => {
+        (width, Extent::Px(h)) if own(width) && style.aspect > 0.0 && !node.uses_width => {
             look.add("w");
             let frame = style.border.top + style.border.bottom + style.pad.top + style.pad.bottom;
             let h = h.min(style.max_height).max(style.min_height).max(frame);
@@ -1278,6 +1288,13 @@ fn tree(seed: u64) -> Arena {
             root.kind = Some(NodeKind::Layer);
             root.style.align_self = None;
             root.style.beside = seed % 16 == 7;
+        }
+    }
+    for node in &mut arena.nodes {
+        // CSS has nothing like it for the height alone. A picture as the root view of a component stands in an element of its own.
+        node.uses_height = false;
+        if matches!(node.kind, Some(NodeKind::Image | NodeKind::Icon)) {
+            node.uses_width = false;
         }
     }
     for id in 0..arena.nodes.len() as u32 {
