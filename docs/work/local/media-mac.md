@@ -1,7 +1,7 @@
 # Sound on a Mac
 
 Status: ready
-Updated: 2026-12-25 05:14 UTC
+Updated: 2026-12-25 05:20 UTC
 Paths: `crates/mosaic_media`
 
 On a Mac with an M1 Max and macOS 26.3. The code for Apple's systems ran for the first time, and played at once. What was wrong was mostly around it, and three of the mistakes were on every system.
@@ -16,14 +16,14 @@ Each is a commit of its own, with a test unless it says otherwise.
 4. **A player woke up 43 times a second**, on every system. Once its ring had been full, it topped it up by one piece each time. Now it fills half of it at once and sleeps for 0.7 s.
 5. **The example `play` had no media keys and was missing in Control Center.** MediaPlayer does everything through the loop of the first thread, and the example waited there for a channel. It turns the loop now, and the documentation of `Controls` and the README say that it is needed. A program with a window does so anyway. Tried by hand, no test.
 6. **A damaged part in the middle of a file ended the sound there, on Apple's systems only**, without a problem in `state`. A song of 20 s with a hole of 20 kB was over after 8.6 s. AudioToolbox reports an error there, or says that the file is over. Now that part is silent, and what comes after it is where it belongs. If nothing can be read any more, it still ends at once. `tests/files/tone-6s.m4a` is new, 17 kB, a tone made with `afconvert`.
-7. As the board answered to question 1: **a short sound may wait up to 500 ms for a device that opens slowly**, and the 200 ms count only the rest. That is also so for a sound that is asked for while the device is opening. If the device takes longer, the sound is left out.
+7. As the board answered to question 1: **a short sound may wait up to 500 ms for a device that opens slowly**, and the 200 ms count only the rest. That is also so for a sound that is asked for while the device is opening. If the device takes longer, the sound is left out. So is one that is loaded only after the device was closed again.
 8. Tests for the Mac: the callback of the real device with silence, all seven commands, and what Control Center is given, with its picture. They call the commands inside the process, so they take nobody's place in Control Center. Where there is no output, the one for the device does nothing.
 
 ## How it was tested
 
 The Mac was very loaded all the time, with a load of 170 to 280 on 10 cores. No dropout was seen: the place never fell behind. About 40 seconds were audible, everything else was silence or had the volume 0.
 
-- `cargo test -p mosaic_media`: 66 tests, three times with the final code, after taking in the shared branch. All passed. Clippy for macOS, iOS, Windows and Linux.
+- `cargo test -p mosaic_media`: 67 tests, twice with the final code, after taking in the shared branch. All passed. Clippy for macOS, iOS, Windows and Linux.
 - **Start:** 130 ms for the first sound of a program, 50 ms when the device was closed, 20 ms while it is open. A jump arrives after 21 ms, resuming after 11 to 25.
 - **Place:** over 30 s it is at most 10 ms, one buffer, behind the clock of the computer, and doesn't drift. A track of 2 s ended after 2.10 s, start included.
 - **Rates** of 22,050, 44,100 and 96,000 on a device with 48,000, one after the other, with pause, jump, volume, speed and a short sound over them.
