@@ -81,6 +81,8 @@ const SOLID: Pack = (|a, b, look| texture::color(a, b, true, look), 3);
 pub(super) struct Surfaces {
     /// The files of all pictures, as they are, until one is needed.
     files: Vec<Vec<u8>>,
+    /// How often each picture is used by materials that aren't made yet.
+    uses: Vec<u32>,
     pictures: HashMap<usize, Arc<Picture>>,
     /// The averages of pictures. Every material could ask for them.
     means: HashMap<usize, [f32; 4]>,
@@ -94,6 +96,7 @@ impl Surfaces {
     pub fn new(json: &Json) -> Self {
         Self {
             files: Vec::new(),
+            uses: Vec::new(),
             pictures: HashMap::new(),
             means: HashMap::new(),
             textures: HashMap::new(),
@@ -109,17 +112,17 @@ impl Surfaces {
         file: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
     ) -> Result<()> {
         let json = data.json;
-        let mut needed = vec![false; list(json, "images").len()];
+        self.uses = vec![0; list(json, "images").len()];
         for m in list(json, "materials") {
             for info in infos(m) {
-                if let Some(needed) = picture_of(json, info)?.and_then(|i| needed.get_mut(i)) {
-                    *needed = true;
+                if let Some(uses) = picture_of(json, info)?.and_then(|i| self.uses.get_mut(i)) {
+                    *uses += 1;
                 }
             }
         }
-        for (j, needed) in list(json, "images").iter().zip(needed) {
+        for (j, &uses) in list(json, "images").iter().zip(&self.uses) {
             let bytes = match whole(j, "bufferView")? {
-                _ if !needed => Vec::new(),
+                _ if uses == 0 => Vec::new(),
                 Some(view) => {
                     data.spend(data.view(view)?.0.len(), 1)?;
                     data.view(view)?.0.to_vec()
@@ -259,11 +262,21 @@ impl Surfaces {
             Some(None) => {}
             None => return Err(Error::Damaged("a material isn't there")),
         }
-        let made = self.make(all.get(index).unwrap_or(&Json::Null), data)?;
-        // Its textures and the averages stay, so the pixels of a picture are hardly ever needed again. Together they would take
-        // nearly as much as all textures.
-        for (_, picture) in self.pictures.drain() {
-            data.left += picture.pixels.len() * 4;
+        let j = all.get(index).unwrap_or(&Json::Null);
+        let made = self.make(j, data)?;
+        // Its textures stay. The pixels of all pictures together would take nearly as much.
+        for info in infos(j) {
+            let Some(i) = picture_of(json, info)? else {
+                continue;
+            };
+            if let Some(uses) = self.uses.get_mut(i) {
+                *uses -= 1;
+                if *uses == 0
+                    && let Some(picture) = self.pictures.remove(&i)
+                {
+                    data.left += picture.pixels.len() * 4;
+                }
+            }
         }
         self.made[index] = Some(made.clone());
         Ok(made)
@@ -530,6 +543,8 @@ mod tests {
             let color = made.material.textures.color.as_ref().unwrap();
             let [r, g, b, _] = color.texture.levels[1].pixels[0];
             assert_eq!([r, g, b], right);
+            // Its pixels stay as long as another material needs them.
+            assert_eq!(surfaces.pictures.len(), 1 - i);
         }
     }
 
