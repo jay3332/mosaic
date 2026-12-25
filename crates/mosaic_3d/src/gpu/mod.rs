@@ -242,6 +242,23 @@ fn same_textures(a: &Material, b: &Material) -> bool {
     })
 }
 
+/// A number for the textures of a material: the same for the same ones, and hardly ever for others.
+fn textures_key(m: &Material) -> u64 {
+    let mut key = 0_u64;
+    let mut add = |v: u64| key = (key.rotate_left(5) ^ v).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    for laid in textures(m) {
+        add(laid.map_or(0, |l| l.texture.id()));
+        if let Some(laid) = laid {
+            for v in laid.rows.as_flattened() {
+                // There are two zeros, which are equal.
+                add(u64::from((v + 0.0).to_bits()));
+            }
+            add(u64::from(laid.second));
+        }
+    }
+    key
+}
+
 impl Draw<'_> {
     /// Its numbers for the shader, which explains them.
     fn copy(&self, out: &mut Vec<u8>) {
@@ -362,27 +379,31 @@ fn grouped<'d, 'a: 'd>(
     copy: impl Fn(&Draw<'a>, &mut Vec<u8>),
 ) -> Vec<Group<'a>> {
     let mut groups: Vec<Group> = Vec::new();
-    // Where groups with a mesh are. Those that are bent are different ones: there can be as many as things.
-    let mut places: HashMap<(u64, u64), Vec<usize>> = HashMap::new();
+    // Where groups with a mesh and textures are. Those that are bent are different meshes. There can be as many as things.
+    let mut places: HashMap<(u64, u64, u64), Vec<usize>> = HashMap::new();
     for draw in draws {
-        let key = (draw.mesh.id(), draw.pose.map_or(0, |p| p.id));
         let how = how(draw);
         let with_textures = !matches!(how.0, Kind::Caster { holes: false });
-        let found = if ordered {
-            groups.len().checked_sub(1)
-        } else {
-            let places = places.get(&key).into_iter().flatten();
-            let mut places = places.copied();
-            places.find(|&i| groups[i].takes(draw, how, with_textures))
-        };
-        let index = match found {
-            Some(i) if groups[i].takes(draw, how, with_textures) => i,
-            _ => {
-                groups.push(Group::new(*draw, how));
-                places.entry(key).or_default().push(groups.len() - 1);
-                groups.len() - 1
+        let takes = |i: &usize| groups[*i].takes(draw, how, with_textures);
+        // Often the same comes several times in a row.
+        let mut found = groups.len().checked_sub(1).filter(takes);
+        if found.is_none() && !ordered {
+            let textures = if with_textures {
+                textures_key(draw.material)
+            } else {
+                0
+            };
+            let key = (draw.mesh.id(), draw.pose.map_or(0, |p| p.id), textures);
+            let places = places.entry(key).or_default();
+            found = places.iter().copied().find(takes);
+            if found.is_none() {
+                places.push(groups.len());
             }
-        };
+        }
+        let index = found.unwrap_or(groups.len());
+        if index == groups.len() {
+            groups.push(Group::new(*draw, how));
+        }
         copy(draw, &mut groups[index].bytes);
         groups[index].count += 1;
     }

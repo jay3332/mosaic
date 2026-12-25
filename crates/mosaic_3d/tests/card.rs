@@ -7,8 +7,8 @@ use std::num::NonZeroU32;
 use std::sync::Arc;
 
 use mosaic_3d::{
-    Camera, Cover, Error, GpuPainter, Light, Material, Mesh, Parts, Place, Quality, Scene, Stats,
-    Vec3, View, vec3,
+    Camera, Cover, Error, GpuPainter, Light, Look, Material, Mesh, Parts, Picture, Pictures, Place,
+    Quality, Scene, Stats, Textures, Vec3, View, vec3,
 };
 use mosaic_gpu::device::{
     Buffer, BufferKind, Device, Draw, Info, MAX_TEXTURES, Pass, Pipeline, PipelineInfo, Target,
@@ -259,6 +259,39 @@ fn shadows_after_an_error() {
     assert_eq!(shadows(&mut device, &mut scene, 2048), refused);
     scene.remove(id);
     assert_eq!(shadows(&mut device, &mut scene, 1024), Ok(all));
+}
+
+/// The same mesh with the same textures is one call, whatever is between, and with every other place in them it is one more.
+#[test]
+fn what_is_painted_at_once() {
+    let dots = Picture {
+        width: 2,
+        height: 1,
+        pixels: vec![[255; 4], [0, 0, 0, 255]],
+    };
+    let pictures = Pictures {
+        color: Some(&dots),
+        ..Pictures::default()
+    };
+    let textures = Textures::pack(&pictures, true, Look::default()).unwrap();
+    let mesh = Arc::new(Mesh::panel(0.1, 0.1));
+    let mut scene = Scene::new();
+    for i in 0..60_u32 {
+        let mut material = Material::new(i * 1000);
+        if !i.is_multiple_of(4) {
+            material.textures = textures.clone();
+            let laid = material.textures.color.as_mut().unwrap();
+            laid.rows[0][2] = (i % 4 - 1) as f32 * 0.5;
+            // This is the same zero.
+            laid.rows[1][2] = if i % 8 < 4 { 0.0 } else { -0.0 };
+        }
+        let at = vec3((i % 10) as f32 * 0.2 - 1.0, 0.0, (i / 10) as f32 * 0.2);
+        scene.add((mesh.clone(), Arc::new(material)), at);
+    }
+    let (mut device, target) = Notes::new();
+    let mut painter = GpuPainter::new();
+    paint(&mut painter, (&mut device, target), &mut scene, &view(4, 0)).unwrap();
+    assert_eq!(painter.stats().calls, 4);
 }
 
 #[test]
