@@ -249,6 +249,10 @@ component NoteRow {
     border_bottom: color.line,
     background: if chosen { color.surface_raised } else { .clear },
     cursor: .pointer,
+    // Inside, because the list cuts off what is outside of it.
+    focus_ring: color.focus_edge,
+    when hovered && !chosen { set background = color.hover },
+    when focus_visible { set shadow = shadow.focus },
     on click => click(),
   ) {
     Row(gap: space.xs) {
