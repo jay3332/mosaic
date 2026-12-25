@@ -8,6 +8,7 @@ mod edit;
 mod find;
 mod languages;
 mod lsp;
+mod prove;
 mod seeing;
 mod shells;
 mod tests;

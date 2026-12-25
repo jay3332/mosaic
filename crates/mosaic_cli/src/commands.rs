@@ -8,6 +8,7 @@ mod dependencies;
 mod languages;
 mod lsp;
 mod package;
+mod prove;
 mod run;
 mod seeing;
 mod test;
@@ -140,6 +141,28 @@ pub const COMMANDS: &[Command] = &[
         }],
         example: "mosaic test examples/todo.mos",
         run: test::test,
+    },
+    Command {
+        name: "prove",
+        about: "Decides whether what a program says about itself always holds",
+        details: "Looks at each `assert` in a `spec`, and at each version of a kernel. The answer is `proved` for every size, text and \
+                  state, `refuted` with an example that was run, or `unknown` with the place that makes it hard. A program with errors \
+                  isn't looked at.",
+        arguments: &[Argument {
+            name: "path",
+            about: "A package, or a file or folder in one, for only what is in there. Without it, the package around the current folder",
+            value: Value::Path,
+            needed: false,
+            many: false,
+        }],
+        options: &[Opt {
+            name: "watch",
+            letter: Some('w'),
+            about: "Does it again whenever a file changes. With `--json`, each answer is one line",
+            value: None,
+        }],
+        example: "mosaic prove examples/invite_row.mos",
+        run: prove::prove,
     },
     Command {
         name: "fix",
