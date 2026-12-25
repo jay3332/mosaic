@@ -1,0 +1,464 @@
+//! A card of NVIDIA through the library of its driver, and compilers for it: the library NVRTC and the program `nvcc`.
+//!
+//! All of them are looked for when a test runs, so tests can be built and run without them, and then say what is missing. `MOSAIC_NVRTC` and
+//! `MOSAIC_NVCC` are the paths of compilers that aren't where they usually are.
+
+use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::ptr::{null, null_mut};
+
+unsafe extern "C" {
+    fn dlopen(name: *const c_char, how: c_int) -> *mut c_void;
+    fn dlsym(library: *mut c_void, name: *const c_char) -> *const c_void;
+}
+
+type Pointer = *mut c_void;
+/// An address on the card.
+type Address = u64;
+
+/// Declares functions of a library that all give a number, which is 0 if they did what they should.
+macro_rules! library {
+    ($library:ident { $($name:ident($($t:ty),*);)* }) => {
+        #[allow(non_snake_case)]
+        #[derive(Clone, Copy)]
+        struct $library { $($name: unsafe extern "C" fn($($t),*) -> c_int,)* }
+
+        impl $library {
+            /// Opens the first of these that is there. It stays open until the program ends.
+            fn open(names: &[String]) -> Option<Self> {
+                let library = names.iter().find_map(|name| {
+                    let name = CString::new(name.as_str()).ok()?;
+                    // SAFETY: the name ends with a zero byte. Both libraries are made for being opened like this.
+                    let library = unsafe { dlopen(name.as_ptr(), 2) };
+                    (!library.is_null()).then_some(library)
+                })?;
+                Some(Self { $($name: {
+                    let name = CString::new(stringify!($name)).ok()?;
+                    // SAFETY: the library is open, and the name ends with a zero byte.
+                    let found = unsafe { dlsym(library, name.as_ptr()) };
+                    if found.is_null() {
+                        return None;
+                    }
+                    // SAFETY: the function with this name has this type in the headers of CUDA.
+                    unsafe { std::mem::transmute::<*const c_void, unsafe extern "C" fn($($t),*) -> c_int>(found) }
+                },)* })
+            }
+        }
+    };
+}
+
+// From <nvrtc.h>.
+library! { Nvrtc {
+    nvrtcVersion(*mut c_int, *mut c_int);
+    nvrtcCreateProgram(*mut Pointer, *const c_char, *const c_char, c_int, *const *const c_char, *const *const c_char);
+    nvrtcCompileProgram(Pointer, c_int, *const *const c_char);
+    nvrtcGetPTXSize(Pointer, *mut usize);
+    nvrtcGetPTX(Pointer, *mut c_char);
+    nvrtcGetProgramLogSize(Pointer, *mut usize);
+    nvrtcGetProgramLog(Pointer, *mut c_char);
+    nvrtcDestroyProgram(*mut Pointer);
+} }
+
+// From <cuda.h>, where names without `_v2` stand for these.
+library! { Driver {
+    cuInit(c_uint);
+    cuDriverGetVersion(*mut c_int);
+    cuDeviceGet(*mut c_int, c_int);
+    cuDeviceGetName(*mut c_char, c_int, c_int);
+    cuDeviceGetAttribute(*mut c_int, c_int, c_int);
+    cuCtxCreate_v2(*mut Pointer, c_uint, c_int);
+    cuCtxDestroy_v2(Pointer);
+    cuCtxSynchronize();
+    cuModuleLoadDataEx(*mut Pointer, *const c_void, c_uint, *mut c_int, *mut Pointer);
+    cuModuleGetFunction(*mut Pointer, Pointer, *const c_char);
+    cuModuleUnload(Pointer);
+    cuMemAlloc_v2(*mut Address, usize);
+    cuMemFree_v2(Address);
+    cuMemcpyHtoD_v2(Address, *const c_void, usize);
+    cuMemcpyDtoH_v2(*mut c_void, Address, usize);
+    cuLaunchKernel(Pointer, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, c_uint, Pointer, *mut Pointer, *mut Pointer);
+    cuGetErrorName(c_int, *mut *const c_char);
+} }
+
+/// Something that makes PTX of C++ for cards.
+pub struct Compiler {
+    kind: Kind,
+    /// What it is, with its version.
+    pub name: String,
+}
+
+enum Kind {
+    Nvrtc(Nvrtc),
+    Nvcc(PathBuf),
+}
+
+impl Compiler {
+    /// Those that are here.
+    pub fn all() -> Vec<Self> {
+        let all: Vec<_> = [Self::nvrtc(), Self::nvcc()]
+            .into_iter()
+            .flatten()
+            .collect();
+        if all.is_empty() {
+            println!(
+                "skipped: there is neither NVRTC nor nvcc; MOSAIC_NVRTC and MOSAIC_NVCC can say where they are"
+            );
+        }
+        all
+    }
+
+    fn nvrtc() -> Option<Self> {
+        let usual = [
+            "libnvrtc.so.13",
+            "libnvrtc.so.12",
+            "/usr/local/cuda/lib64/libnvrtc.so",
+        ];
+        let names = std::env::var("MOSAIC_NVRTC")
+            .map_or_else(|_| usual.map(String::from).to_vec(), |path| vec![path]);
+        let library = Nvrtc::open(&names)?;
+        let (mut major, mut minor) = (0, 0);
+        // SAFETY: both are places for a number.
+        unsafe { (library.nvrtcVersion)(&mut major, &mut minor) };
+        Some(Self {
+            kind: Kind::Nvrtc(library),
+            name: format!("NVRTC {major}.{minor}"),
+        })
+    }
+
+    fn nvcc() -> Option<Self> {
+        let usual = ["nvcc", "/usr/local/cuda/bin/nvcc"];
+        let names = std::env::var("MOSAIC_NVCC")
+            .map_or_else(|_| usual.map(String::from).to_vec(), |path| vec![path]);
+        names.into_iter().find_map(|path| {
+            let out = Command::new(&path).arg("--version").output().ok()?;
+            let text = String::from_utf8_lossy(&out.stdout);
+            let version = text.split("release ").nth(1)?.split(',').next()?;
+            Some(Self {
+                name: format!("nvcc {version}"),
+                kind: Kind::Nvcc(path.into()),
+            })
+        })
+    }
+
+    /// Makes PTX, and gives what the compiler says as well.
+    ///
+    /// # Panics
+    /// If it can't, with what it says.
+    pub fn compile(&self, text: &str, options: &[&str]) -> (String, String) {
+        let (ptx, log) = match &self.kind {
+            Kind::Nvrtc(library) => library.compile(text, options),
+            Kind::Nvcc(path) => in_folder(|folder| {
+                let (from, to) = (folder.join("kernel.cu"), folder.join("kernel.ptx"));
+                std::fs::write(&from, text).expect("a file");
+                let out = Command::new(path)
+                    .arg("-ptx")
+                    .args(options)
+                    .arg("-o")
+                    .args([&to, &from])
+                    .output();
+                let out = out.expect("it was there a moment ago");
+                let log = [out.stderr, out.stdout]
+                    .map(|text| String::from_utf8_lossy(&text).into_owned());
+                (
+                    std::fs::read_to_string(&to)
+                        .ok()
+                        .filter(|_| out.status.success()),
+                    log.concat(),
+                )
+            }),
+        };
+        match ptx {
+            Some(ptx) => (ptx, log),
+            None => panic!("{} says\n{log}", self.name),
+        }
+    }
+}
+
+impl Nvrtc {
+    /// PTX if it can, and what it says.
+    fn compile(&self, text: &str, options: &[&str]) -> (Option<String>, String) {
+        let zero = |text: &str| CString::new(text).expect("no zeros");
+        let (text, options) = (
+            zero(text),
+            options.iter().map(|o| zero(o)).collect::<Vec<_>>(),
+        );
+        let options: Vec<_> = options.iter().map(|o| o.as_ptr()).collect();
+        let mut program = null_mut();
+        // SAFETY: texts end with a zero byte, and there are as many options as the number says.
+        let done = unsafe {
+            let made = (self.nvrtcCreateProgram)(
+                &mut program,
+                text.as_ptr(),
+                c"kernel.cu".as_ptr(),
+                0,
+                null(),
+                null(),
+            );
+            assert_eq!(made, 0, "NVRTC takes a text");
+            (self.nvrtcCompileProgram)(program, options.len() as c_int, options.as_ptr())
+        };
+        type Size = unsafe extern "C" fn(Pointer, *mut usize) -> c_int;
+        type Get = unsafe extern "C" fn(Pointer, *mut c_char) -> c_int;
+        let read = |size: Size, get: Get| {
+            let mut bytes = Vec::new();
+            // SAFETY: there is room for what `size` says and a zero after it.
+            unsafe {
+                let mut count = 0;
+                if size(program, &mut count) == 0 {
+                    bytes.resize(count + 1, 0u8);
+                    get(program, bytes.as_mut_ptr().cast());
+                }
+            }
+            bytes.truncate(bytes.iter().position(|byte| *byte == 0).unwrap_or(0));
+            String::from_utf8(bytes).expect("a text")
+        };
+        let log = read(self.nvrtcGetProgramLogSize, self.nvrtcGetProgramLog);
+        let ptx = (done == 0).then(|| read(self.nvrtcGetPTXSize, self.nvrtcGetPTX));
+        // SAFETY: nobody uses it any more.
+        unsafe { (self.nvrtcDestroyProgram)(&mut program) };
+        (ptx, log)
+    }
+}
+
+/// Gives a new folder, which is gone afterwards.
+fn in_folder<T>(use_it: impl FnOnce(&Path) -> T) -> T {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let number = NEXT.fetch_add(1, Ordering::Relaxed);
+    let folder = std::env::temp_dir().join(format!("mosaic-cuda-{}-{number}", std::process::id()));
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let result = use_it(&folder);
+    // Nothing depends on it.
+    let _ = std::fs::remove_dir_all(&folder);
+    result
+}
+
+/// A card with a context of its own.
+pub struct Card {
+    driver: Driver,
+    context: Pointer,
+    /// What compilers call its architecture.
+    pub architecture: String,
+}
+
+impl Driver {
+    fn check(&self, result: c_int) -> Result<(), String> {
+        if result == 0 {
+            return Ok(());
+        }
+        let mut name = null();
+        // SAFETY: gives a text that stays, or leaves the pointer alone.
+        let name = unsafe {
+            (self.cuGetErrorName)(result, &mut name);
+            if name.is_null() {
+                c"unknown"
+            } else {
+                CStr::from_ptr(name)
+            }
+        };
+        Err(format!("{} ({result})", name.to_string_lossy()))
+    }
+}
+
+impl Card {
+    /// The first card, if there is one. Says why not.
+    pub fn new() -> Option<Self> {
+        let Some(driver) = Driver::open(&["libcuda.so.1".into()]) else {
+            println!("skipped: there is no driver for CUDA");
+            return None;
+        };
+        let mut name = [0u8; 128];
+        let (mut context, mut version) = (null_mut(), 0);
+        let (mut device, mut major, mut minor) = (0, 0, 0);
+        // SAFETY: every pointer is to a place for one value, or for as many bytes as the number after it says.
+        let found = unsafe {
+            driver
+                .check((driver.cuInit)(0))
+                .and_then(|()| driver.check((driver.cuDriverGetVersion)(&mut version)))
+                .and_then(|()| driver.check((driver.cuDeviceGet)(&mut device, 0)))
+                .and_then(|()| {
+                    driver.check((driver.cuDeviceGetName)(
+                        name.as_mut_ptr().cast(),
+                        128,
+                        device,
+                    ))
+                })
+                // The two parts of its architecture.
+                .and_then(|()| driver.check((driver.cuDeviceGetAttribute)(&mut major, 75, device)))
+                .and_then(|()| driver.check((driver.cuDeviceGetAttribute)(&mut minor, 76, device)))
+                // This thread sleeps while the card works.
+                .and_then(|()| driver.check((driver.cuCtxCreate_v2)(&mut context, 4, device)))
+        };
+        if let Err(problem) = found {
+            println!("skipped: there is no card for CUDA: {problem}");
+            return None;
+        }
+        let name = CStr::from_bytes_until_nul(&name)
+            .expect("a zero")
+            .to_string_lossy();
+        println!(
+            "{name}, compute_{major}{minor}, a driver for CUDA {}.{}",
+            version / 1000,
+            version / 10 % 100
+        );
+        Some(Self {
+            driver,
+            context,
+            architecture: format!("compute_{major}{minor}"),
+        })
+    }
+
+    /// Has the driver make a program of PTX.
+    pub fn load(&self, ptx: &str) -> Result<Program<'_>, String> {
+        let text = CString::new(ptx).map_err(|e| e.to_string())?;
+        let mut log = vec![0u8; 16_384];
+        // Where errors go, and how much room there is.
+        let mut options = [5, 6];
+        let mut values = [log.as_mut_ptr().cast::<c_void>(), log.len() as Pointer];
+        let mut module = null_mut();
+        // SAFETY: the text ends with a zero byte, and there are two options with their values. Numbers are given in place of pointers.
+        let loaded = unsafe {
+            (self.driver.cuModuleLoadDataEx)(
+                &mut module,
+                text.as_ptr().cast(),
+                2,
+                options.as_mut_ptr(),
+                values.as_mut_ptr(),
+            )
+        };
+        log[16_383] = 0;
+        self.driver.check(loaded).map_err(|e| {
+            format!(
+                "{e}: {}",
+                CStr::from_bytes_until_nul(&log)
+                    .expect("a zero")
+                    .to_string_lossy()
+            )
+        })?;
+        Ok(Program { card: self, module })
+    }
+
+    /// Room for so many words. It is freed with the context.
+    fn room(&self, words: usize) -> Result<Address, String> {
+        let mut address = 0;
+        // SAFETY: a place for an address.
+        self.driver
+            .check(unsafe { (self.driver.cuMemAlloc_v2)(&mut address, words.max(1) * 4) })?;
+        Ok(address)
+    }
+}
+
+impl Drop for Card {
+    fn drop(&mut self) {
+        if !self.context.is_null() {
+            // SAFETY: programs borrow the card, so nothing uses the context any more.
+            unsafe { (self.driver.cuCtxDestroy_v2)(self.context) };
+        }
+    }
+}
+
+/// Functions that are ready to run.
+pub struct Program<'a> {
+    card: &'a Card,
+    module: Pointer,
+}
+
+/// What a function on the card is given.
+pub enum Given<'a> {
+    /// The address of these words.
+    Words(&'a [u32]),
+    /// The address of room for so many words, all of which have the same value at first. They are the result.
+    Room(usize, u32),
+    /// These words themselves.
+    Value(&'a [u32]),
+}
+
+impl Program<'_> {
+    /// Runs a function for `count` items in groups of `group`, and gives the words of each [`Given::Room`].
+    pub fn run(
+        &self,
+        name: &str,
+        count: usize,
+        group: usize,
+        given: &[Given],
+    ) -> Result<Vec<Vec<u32>>, String> {
+        let (card, driver) = (self.card, self.card.driver);
+        let mut function = null_mut();
+        let name = CString::new(name).map_err(|e| e.to_string())?;
+        // SAFETY: the name ends with a zero byte.
+        driver.check(unsafe {
+            (driver.cuModuleGetFunction)(&mut function, self.module, name.as_ptr())
+        })?;
+        let mut addresses = Vec::new();
+        for given in given {
+            let words = match given {
+                Given::Words(words) => words.to_vec(),
+                Given::Room(count, value) => vec![*value; *count],
+                Given::Value(_) => continue,
+            };
+            let address = card.room(words.len())?;
+            // SAFETY: there is room for all of them.
+            driver.check(unsafe {
+                (driver.cuMemcpyHtoD_v2)(address, words.as_ptr().cast(), words.len() * 4)
+            })?;
+            addresses.push(address);
+        }
+        let mut next = addresses.iter();
+        let mut values: Vec<Pointer> = given
+            .iter()
+            .map(|given| match given {
+                Given::Value(words) => words.as_ptr().cast_mut().cast(),
+                _ => std::ptr::from_ref(next.next().expect("one for each"))
+                    .cast_mut()
+                    .cast(),
+            })
+            .collect();
+        // SAFETY: the caller gives what the function takes. The values are copied before this returns.
+        let started = unsafe {
+            let (groups, group) = (count.div_ceil(group) as c_uint, group as c_uint);
+            (driver.cuLaunchKernel)(
+                function,
+                groups,
+                1,
+                1,
+                group,
+                1,
+                1,
+                0,
+                null_mut(),
+                values.as_mut_ptr(),
+                null_mut(),
+            )
+        };
+        driver.check(started)?;
+        // SAFETY: waits for all that was started.
+        driver.check(unsafe { (driver.cuCtxSynchronize)() })?;
+        let mut results = Vec::new();
+        let mut next = addresses.iter();
+        for given in given {
+            if let Given::Value(_) = given {
+                continue;
+            }
+            let address = *next.next().expect("one for each");
+            if let Given::Room(count, _) = given {
+                let mut words = vec![0; *count];
+                // SAFETY: both have so many words.
+                driver.check(unsafe {
+                    (driver.cuMemcpyDtoH_v2)(words.as_mut_ptr().cast(), address, count * 4)
+                })?;
+                results.push(words);
+            }
+            // SAFETY: nothing uses it any more.
+            driver.check(unsafe { (driver.cuMemFree_v2)(address) })?;
+        }
+        Ok(results)
+    }
+}
+
+impl Drop for Program<'_> {
+    fn drop(&mut self) {
+        // SAFETY: nothing of it runs, because `run` waits.
+        unsafe { (self.card.driver.cuModuleUnload)(self.module) };
+    }
+}

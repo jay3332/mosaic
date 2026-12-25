@@ -3,6 +3,8 @@
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod chrome;
+#[cfg(target_os = "linux")]
+pub mod cuda;
 pub mod effect;
 pub mod entries;
 pub mod pictures;
