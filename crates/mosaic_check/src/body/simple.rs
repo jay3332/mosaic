@@ -280,9 +280,10 @@ impl<'a> Checker<'a> {
             }
             self.program.funcs[id].defaults = defaults;
         }
+        // Those of types also count where nothing in the code uses them: for values out of JSON, and for made up ones.
         for id in (0..self.structs.len()).map(|i| StructId(i as u32)) {
             let place = self.structs[id];
-            if !self.is_looked_at(place.module) || self.is_known_right(place.module) {
+            if !self.is_looked_at(place.module) || self.is_of_library(place.module) {
                 continue;
             }
             let generics = self.program.structs[id].generics.clone();
@@ -300,7 +301,7 @@ impl<'a> Checker<'a> {
             let Some(ast) = place.ast else {
                 continue;
             };
-            if !self.is_looked_at(place.module) || self.is_known_right(place.module) {
+            if !self.is_looked_at(place.module) || self.is_of_library(place.module) {
                 continue;
             }
             let generics = self.program.enums[id].generics.clone();

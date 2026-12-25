@@ -100,7 +100,7 @@ impl Play {
             return Err(unknown(&format!("there is no request `{what}`")));
         }
         let files = optional(request, "files", Json::as_arr, "a list")?;
-        if let Some(packages) = optional(request, "packages", |json| Some(json), "")? {
+        if let Some(packages) = optional(request, "packages", Some, "")? {
             self.set_packages(packages)?;
         }
         if let Some(gone) = optional(request, "gone", Json::as_arr, "a list")? {

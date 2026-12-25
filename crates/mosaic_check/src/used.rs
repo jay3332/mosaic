@@ -106,6 +106,11 @@ impl Checker<'_> {
         self.used.is_on && (of.is_std || self.used.shown.is_some_and(|shown| shown != of.file))
     }
 
+    /// The same for the library alone.
+    pub fn is_of_library(&self, module: ModuleId) -> bool {
+        self.used.is_on && self.modules[module].is_std
+    }
+
     /// Whether only one file is shown, which isn't this one.
     pub fn is_out_of_sight(&self, module: ModuleId) -> bool {
         let shown = self.used.shown;
