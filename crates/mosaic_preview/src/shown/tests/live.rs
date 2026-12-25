@@ -297,7 +297,7 @@ fn a_picture_doesnt_depend_on_when_it_is_asked_for() {
             let moving = screen.pixels.clone();
             let program = screen.shown.program.as_mut().expect("it runs");
             let picture = program.session.picture_down_to(300.0);
-            screen.pass(1000.0);
+            screen.pass(3000.0);
             if let Some(others) = difference(&picture, &screen.pixels) {
                 wrong += &format!("{frames} frames after {labels:?}: {others}\n");
             }
