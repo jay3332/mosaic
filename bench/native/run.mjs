@@ -298,9 +298,12 @@ if (parts.includes('check') || isMeasured) {
       // The first start fills caches of files, fonts and shaders. It isn't measured.
       for (const run of right) await attempt(run, 'at the first start', () => running(run, 'start'));
       for (let sample = 1; sample <= samples; sample++) {
+        // Three starts of the same program right after each other would all meet the processor at the same speed.
+        if (parts.includes('start')) for (let i = 0; i < 3; i++) for (const run of shuffle(right)) {
+          await attempt(run, `at a start in round ${sample}`, () => running(run, 'start', program => run.starts.push(look(run, program.started))));
+        }
         for (const run of shuffle(right)) {
           await attempt(run, `in round ${sample}`, async () => {
-            if (parts.includes('start')) for (let i = 0; i < 3; i++) await running(run, 'start', program => run.starts.push(look(run, program.started)));
             if (parts.includes('idle')) put(run, 'idle', await idle(run));
             if (run.program === 'rows' && parts.includes('scroll')) put(run, 'scroll', await scroll(run));
             if (run.program === 'rows' && parts.includes('type')) put(run, 'type', await type(run));

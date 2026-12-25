@@ -83,7 +83,7 @@ What is measured:
   - Lists of Qt Quick have a highest speed, so they don't come as far. The report shows it.
 - **Memory after scrolling**: 5 seconds after it.
 
-Each round starts every program three times for its start, and then once for each of the others. The programs take turns, in another random order every round, so that a machine that gets slower or busier meets all of them. The report has the median of 5 rounds with the lowest and the highest. Between programs, it measures how busy the machine is with other things.
+Each round starts every program three times for its start, and then once for each of the others. The programs take turns, also with their three starts, in another random order every time, so that a machine that gets slower or busier meets all of them. The report has the median of 5 rounds with the lowest and the highest. Between programs, it measures how busy the machine is with other things.
 
 ### What it takes for numbers that count
 
