@@ -37,7 +37,7 @@ The colors, which are 16 JSON files in the original, aren't counted there. In Mo
 | `duration.formatted(.units())`, `Text(meeting.date, style: .date)` | `duration.text(units: 3)`, `Date.at(meeting.date, offset).text(.long)` | Both write in the language of the person |
 | `CardView`, `TrailingIconLabelStyle` | `SyncUpCard` | A row with the icon at its end needs no style |
 | `MeetingProgressViewStyle` | Two boxes in `MeetingHeader` | `Progress` of the library is lower and takes the colors of the theme |
-| `Picker` with `ThemeView` | `ThemePicker`, a group of radio buttons | `Select` can only show words |
+| `Picker` with `ThemeView` | `ThemePicker`, a group of radio buttons | When this was written, `Select` could only show words. Today it has `row:` for a view for each choice |
 
 ## What was left out, and what is different
 
