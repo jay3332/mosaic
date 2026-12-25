@@ -11,7 +11,7 @@ use super::data::{
 use crate::Error;
 use crate::material::{Cover, Material};
 use crate::math::{sin_cos, to_linear, to_srgb};
-use crate::texture::{self, Edge, Laid, Look, Picture, Texture, Textures};
+use crate::texture::{self, Edge, Laid, Look, Meaning, Picture, Texture, Textures};
 
 /// A material, and which places in textures its meshes need as their first and second ones.
 #[derive(Clone)]
@@ -64,7 +64,7 @@ fn room(pictures: [&Option<Arc<Picture>>; 2], data: &mut Data) -> Result<()> {
     data.spend(size(|p| p.width) * size(|p| p.height), 6)
 }
 
-/// What a texture is for: its function in `texture`, and a number for the key.
+/// What a texture is for: its function in `texture`, a number for the key, and what the numbers of both pictures mean.
 type Pack = (
     fn(
         Option<&Picture>,
@@ -72,18 +72,28 @@ type Pack = (
         Look,
     ) -> std::result::Result<Option<Arc<Texture>>, Error>,
     u8,
+    [Meaning; 2],
 );
-const COLOR: Pack = (|a, b, look| texture::color(a, b, false, look), 0);
-const RELIEF: Pack = (texture::relief, 1);
-const GLOW: Pack = (texture::glow, 2);
-const SOLID: Pack = (|a, b, look| texture::color(a, b, true, look), 3);
+const COLOR: Pack = (
+    |a, b, look| texture::color(a, b, false, look),
+    0,
+    [Meaning::Color, Meaning::Plain],
+);
+const RELIEF: Pack = (texture::relief, 1, [Meaning::Plain; 2]);
+const GLOW: Pack = (texture::glow, 2, [Meaning::Solid, Meaning::Plain]);
+const SOLID: Pack = (
+    |a, b, look| texture::color(a, b, true, look),
+    3,
+    [Meaning::Solid, Meaning::Plain],
+);
 
 pub(super) struct Surfaces {
     /// The files of all pictures, as they are, until one is needed.
     files: Vec<Vec<u8>>,
     /// How often each picture is used by materials that aren't made yet.
     uses: Vec<u32>,
-    pictures: HashMap<usize, Arc<Picture>>,
+    /// Those that were too large are only right for one meaning.
+    pictures: HashMap<usize, Vec<(Option<Meaning>, Arc<Picture>)>>,
     /// The averages of pictures. Every material could ask for them.
     means: HashMap<usize, [f32; 4]>,
     textures: HashMap<Key, Arc<Texture>>,
@@ -138,8 +148,10 @@ impl Surfaces {
         Ok(())
     }
 
-    fn picture(&mut self, index: usize, data: &mut Data) -> Result<Arc<Picture>> {
-        if let Some(p) = self.pictures.get(&index) {
+    /// A picture whose numbers mean this.
+    fn picture(&mut self, index: usize, meaning: Meaning, data: &mut Data) -> Result<Arc<Picture>> {
+        let mut made = self.pictures.get(&index).into_iter().flatten();
+        if let Some((_, p)) = made.find(|(own, _)| own.is_none_or(|own| own == meaning)) {
             return Ok(p.clone());
         }
         let Some(file) = self.files.get(index) else {
@@ -147,10 +159,12 @@ impl Surfaces {
         };
         // While it is decoded, it is there twice.
         let picture = Picture::decode_up_to(file, data.left as u64 / 8)?;
-        data.pass(picture.pixels.len() * 4)?;
-        let picture = Arc::new(picture.small_enough());
+        data.pass(picture.pixels.len() * 8)?;
+        let is_large = picture.width.max(picture.height) > Picture::LARGEST;
+        let picture = Arc::new(picture.small_enough(meaning));
         data.spend(picture.pixels.len(), 4)?;
-        self.pictures.insert(index, picture.clone());
+        let made = self.pictures.entry(index).or_default();
+        made.push((is_large.then_some(meaning), picture.clone()));
         Ok(picture)
     }
 
@@ -159,7 +173,7 @@ impl Surfaces {
         if let Some(&mean) = self.means.get(&index) {
             return Ok(mean);
         }
-        let mean = self.picture(index, data)?.mean();
+        let mean = self.picture(index, Meaning::Plain, data)?.mean();
         self.means.insert(index, mean);
         Ok(mean)
     }
@@ -180,8 +194,10 @@ impl Surfaces {
         let texture = if let Some(t) = self.textures.get(&key) {
             t.clone()
         } else {
-            let mut get = |index: Option<usize>| index.map(|i| self.picture(i, data)).transpose();
-            let (a, b) = (get(a)?, get(b)?);
+            let mut get = |index: Option<usize>, meaning| {
+                index.map(|i| self.picture(i, meaning, data)).transpose()
+            };
+            let (a, b) = (get(a, pack.2[0])?, get(b, pack.2[1])?);
             room([&a, &b], data)?;
             let texture = pack.0(a.as_deref(), b.as_deref(), lie.look)?;
             let texture = texture.expect("there is a picture");
@@ -239,8 +255,15 @@ impl Surfaces {
         let texture = if let Some(t) = self.glasses.get(&key) {
             t.clone()
         } else {
-            let mut get = |index: Option<usize>| index.map(|i| self.picture(i, data)).transpose();
-            let (a, b) = (get(a)?, get(b)?);
+            let mut get = |index: Option<usize>, meaning| {
+                index.map(|i| self.picture(i, meaning, data)).transpose()
+            };
+            let colors = if cover == Cover::Whole {
+                Meaning::Solid
+            } else {
+                Meaning::Color
+            };
+            let (a, b) = (get(a, colors)?, get(b, Meaning::Plain)?);
             room([&a, &b], data)?;
             let texture = texture::glass(a.as_deref(), b.as_deref(), factor, cover, lie.look)?;
             let texture = texture.expect("there is a picture");
@@ -271,10 +294,10 @@ impl Surfaces {
             };
             if let Some(uses) = self.uses.get_mut(i) {
                 *uses -= 1;
-                if *uses == 0
-                    && let Some(picture) = self.pictures.remove(&i)
-                {
-                    data.left += picture.pixels.len() * 4;
+                if *uses == 0 {
+                    for (_, picture) in self.pictures.remove(&i).into_iter().flatten() {
+                        data.left += picture.pixels.len() * 4;
+                    }
                 }
             }
         }
@@ -510,15 +533,42 @@ mod tests {
         });
         let json = Json::parse("{}").unwrap();
         let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
-        data.passing = 8192 * 2 * 4 * 2;
+        data.passing = 8192 * 2 * 8 * 2;
         let mut surfaces = Surfaces::new(&json);
         surfaces.files = vec![wide.unwrap(); 3];
-        let mut read = |i| surfaces.picture(i, &mut data).map(|p| (p.width, p.height));
+        let mut read = |i| {
+            let picture = surfaces.picture(i, Meaning::Plain, &mut data);
+            picture.map(|p| (p.width, p.height))
+        };
         assert_eq!(read(0), Ok((4096, 1)));
         assert_eq!(read(1), Ok((4096, 1)));
         assert_eq!(read(2), Err(Error::TooLarge("a model")));
         // Those that are there already cost nothing.
         assert_eq!(read(1), Ok((4096, 1)));
+    }
+
+    /// Black and white are gray in linear light where they are colors, and not where they are only numbers.
+    #[test]
+    fn wide_pictures_by_what_they_mean() {
+        let json = r#"{"images":[{"uri":"a"}],"textures":[{"source":0}],"materials":[{"emissiveTexture":{"index":0},
+            "pbrMetallicRoughness":{"baseColorTexture":{"index":0},"metallicRoughnessTexture":{"index":0}}}]}"#;
+        let json = Json::parse(json).unwrap();
+        let stripes = mosaic_image::encode_png(&mosaic_image::Pixels {
+            width: 8192,
+            height: 1,
+            data: [0, 0, 0, 255, 255, 255, 255, 255].repeat(4096),
+        });
+        let stripes = stripes.unwrap();
+        let mut data = Data::new(&json, None, &mut |_| None, 0).unwrap();
+        let mut surfaces = Surfaces::new(&json);
+        let mut file = |_: &str| Some(stripes.clone());
+        surfaces.fetch(&mut data, &mut file).unwrap();
+        let made = surfaces.material(Some(0), &mut data).unwrap();
+        let t = &made.material.textures;
+        let first = |laid: &Option<Laid>| laid.as_ref().unwrap().texture.levels[0].pixels[0];
+        assert_eq!(first(&t.color), [188, 188, 188, 255]);
+        assert_eq!(first(&t.glow)[..3], [188; 3]);
+        assert_eq!(first(&t.relief), [128; 4]);
     }
 
     /// What is transparent in a picture counts for something opaque like the rest of it.

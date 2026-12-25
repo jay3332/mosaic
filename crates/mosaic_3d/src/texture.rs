@@ -49,13 +49,13 @@ impl Picture {
     }
 
     /// From a file: PNG or JPEG, or another format that `mosaic_image` was built with. The numbers are those of the file,
-    /// whatever color profile it has. Halved until it isn't too large.
+    /// whatever color profile it has. Halved until it isn't too large, with plain means, because it doesn't say what it is for.
     ///
     /// # Errors
     /// If the file can't be decoded, or has more than 2^26 pixels: 8192 by 8192.
     #[cfg(feature = "gltf")]
     pub fn decode(file: &[u8]) -> Result<Self, Error> {
-        Self::decode_up_to(file, u64::MAX).map(Self::small_enough)
+        Self::decode_up_to(file, u64::MAX).map(|p| p.small_enough(Meaning::Plain))
     }
 
     /// The same if it has at most so many pixels, but with all of them.
@@ -81,30 +81,20 @@ impl Picture {
 
     /// Halved until it isn't too large.
     #[cfg(feature = "gltf")]
-    pub(crate) fn small_enough(mut self) -> Self {
-        while self.width.max(self.height) > Self::LARGEST {
-            self = self.halved();
-        }
-        self
-    }
-
-    /// Half as wide and high, with averages.
-    #[cfg(feature = "gltf")]
-    fn halved(&self) -> Self {
-        let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let at = |x: u32, y: u32| {
-            let (x, y) = (x.min(self.width - 1), y.min(self.height - 1));
-            self.pixels[(y * self.width + x) as usize].map(u16::from)
-        };
-        let pixels = pixels((width, height), |x, y| {
-            let (x, y) = (x * 2, y * 2);
-            let four = [at(x, y), at(x + 1, y), at(x, y + 1), at(x + 1, y + 1)];
-            std::array::from_fn(|i| ((four.iter().map(|p| p[i]).sum::<u16>() + 2) >> 2) as u8)
-        });
-        Self {
+    pub(crate) fn small_enough(self, meaning: Meaning) -> Self {
+        let (width, height, pixels) = (self.width, self.height, self.pixels);
+        let mut level = Level {
             width,
             height,
             pixels,
+        };
+        while level.width.max(level.height) > Self::LARGEST {
+            level = level.half(meaning);
+        }
+        Self {
+            width: level.width,
+            height: level.height,
+            pixels: level.pixels,
         }
     }
 
@@ -160,6 +150,9 @@ pub(crate) enum Meaning {
     Relief,
     /// Light in sRGB, and how much of what is around can be seen from there.
     Glow,
+    /// Anything else, before it is put into a texture.
+    #[cfg(feature = "gltf")]
+    Plain,
 }
 
 /// One size of a texture.
@@ -323,6 +316,8 @@ impl Meaning {
                 let color = |i: usize| srgb_byte(even(i));
                 [color(0), color(1), color(2), (mean(3) + 0.5) as u8]
             }
+            #[cfg(feature = "gltf")]
+            Self::Plain => std::array::from_fn(|i| (mean(i) + 0.5) as u8),
             Self::Relief => {
                 let mut normal = Vec3::ZERO;
                 let mut spread = 0.0;
@@ -447,13 +442,13 @@ impl Level {
     /// Half as large, rounded down, which is what graphics devices expect.
     fn half(&self, meaning: Meaning) -> Self {
         let (width, height) = ((self.width / 2).max(1), (self.height / 2).max(1));
-        let columns: Vec<_> = (0..width).map(|x| merged(self.width, x)).collect();
         let is_odd = |size: u32| size > 1 && size % 2 == 1;
         let three = is_odd(self.width) || is_odd(self.height);
         let mut pixels = Vec::with_capacity((width * height) as usize);
         for y in 0..height {
             let rows = merged(self.height, y);
-            for columns in &columns {
+            for x in 0..width {
+                let columns = merged(self.width, x);
                 let at = |x: usize, y: usize| {
                     let ((x, across), (y, down)) = (columns[x], rows[y]);
                     let pixel = self.pixels[(y * self.width + x) as usize];
