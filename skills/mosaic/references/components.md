@@ -39,6 +39,7 @@
 | Several of many, for one action | `chosen: bind picked` on a `RowList`, `Table` or `TileList`, and a `SelectionBar` in the place of the toolbar while some are chosen | A `Checkbox` in each row by hand, or a button in each row alone |
 | Photos, files, covers side by side | `TileList(…, tile: p => …)`, which knows the arrow keys and `chosen` | A `Grid` of things that can be pressed |
 | Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
+| How long it is until something | `Countdown(until: sale.ends, on end => …)`, with `tiles: true` for an opening | A `state` that counts by hand |
 | One number that matters | `Stat` | A chart |
 | Change over time, comparison | `Chart`, `Sparkline` | `Donut` for more than 5 parts |
 | State of a thing | `Badge(tone: .success)`, `Dot` | Color alone |

@@ -136,6 +136,9 @@ component Gallery {
     // Steps
     Steps(titles: ["Address", "Payment", "Done"], current: 1)
 
+    // Countdown
+    Countdown(label: "The sale ends", from: 26h, tiles: true)
+
     // Rating
     Rating(label: "Your rating", value: bind stars)
 

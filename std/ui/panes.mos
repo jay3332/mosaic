@@ -582,6 +582,109 @@ layout StepTitles(gap: px) {
   }
 }
 
+/// How long it is until something: `Countdown(until: sale.ends)`, or `Countdown(from: 10min)` for a time that begins when it is first shown.
+/// For another size, keep the figures equally wide, or what stands beside it moves: `font: font.heading.numeric`.
+///
+/// With `tiles: true`, days, hours, minutes and seconds stand beside each other, for the opening of a shop or the start of a journey.
+///
+/// Assistive technology reads how much is left when somebody goes there, and by itself says only a few marks: an hour, ten minutes, one
+/// minute, the last ten seconds, and the end. For a timer that can be paused, count yourself, as `examples/pomodoro.mos` does.
+export component Countdown {
+  /// What the time is for, for assistive technology: "The sale ends".
+  property label: string = ""
+  property until: Instant? = none
+  /// Used if there is no `until`.
+  property from: Duration = 0s
+  property tiles: bool = false
+  /// The time is up. It also comes if it was up before this was shown.
+  event end?()
+  consume clock
+  state began = clock.now()
+  state now = clock.now()
+  state ready = false
+  /// What was said last.
+  state said = ""
+  computed goal = until ?? began.plus(from)
+  /// In whole seconds, and only 0 when it is over.
+  computed left: Duration = 1s * max((goal.since(now) / 1s).ceil(), 0)
+  computed run: Instant? = if ready { goal } else { none }
+  computed name = if label == "" { "" } else { "$label: " }
+
+  Box(align: .start, font: font.body.numeric) {
+    if tiles {
+      Row(role: .text, label: "$name${words_left(left)}", gap: space.sm) {
+        if left >= 24h { TimeTile(number: days(left), unit: "day") }
+        if left >= 1h {
+          TimeTile(number: left.whole_seconds / 3600 % 24, unit: "hour")
+        }
+        TimeTile(number: left.whole_seconds / 60 % 60, unit: "minute")
+        TimeTile(number: left.whole_seconds % 60, unit: "second")
+      }
+    } else {
+      Text("${if left >= 24h { "${count_of(days(left), "day")} " } else { "" }}${(left - 24h * days(left)).clock_text()}", label: "$name${words_left(left)}")
+    }
+    // Only heard.
+    Text(said, live: .polite, height: 0px, clip: true)
+  }
+
+  mount { ready = true }
+
+  watch run {
+    if run == none { return }
+    now = clock.now()
+    while left > 0s {
+      let before = left
+      await clock.until(goal.plus(1s - left))
+      now = clock.now()
+      let passed = time_marks.filter(m => before > m && left <= m)
+      if let mark = passed.last {
+        if left > 0s { said = "$name${words_left(mark)}" }
+      }
+    }
+    said = "${name}The time is up"
+    end()
+  }
+}
+
+/// What is left is said at these.
+const time_marks: List<Duration> = [24h, 1h, 30min, 10min, 5min, 1min, 30s, 10s]
+
+func days(time: Duration) -> int = time.whole_seconds / 86_400
+
+func count_of(number: int, unit: string) -> string =
+  if number == 1 { "1 $unit" } else { "${number.text()} ${unit}s" }
+
+/// The two largest parts of a time, such as "2 hours 5 minutes left".
+func words_left(time: Duration) -> string {
+  let all = [
+    (days(time), "day"),
+    (time.whole_seconds / 3600 % 24, "hour"),
+    (time.whole_seconds / 60 % 60, "minute"),
+    (time.whole_seconds % 60, "second"),
+  ]
+  let first = all.find_index(part => part.0 > 0) ?? 3
+  let words = all.drop(first).take(2).filter(part => part.0 > 0).map(part => count_of(part.0, unit: part.1))
+  return "${if words.is_empty { "0 seconds" } else { words.join(" ") }} left"
+}
+
+component TimeTile {
+  property number: int
+  property unit: string
+  Column(
+    align: .center,
+    fill: true,
+    min_width: 64px,
+    max_width: 96px,
+    pad_x: space.sm,
+    pad_y: space.md,
+    radius: radius.lg,
+    background: color.fill,
+  ) {
+    Text(if number < 10 { "0$number" } else { number.text() }, font: font.title.numeric)
+    Text(if number == 1 { unit } else { "${unit}s" }, font: font.caption, color: color.text_muted)
+  }
+}
+
 /// Stars from 1 to `high`.
 export component Rating {
   property label: string = "Rating"
@@ -735,4 +838,37 @@ test "a finished step leads back" {
   expect !view.has(.button, "Back to Bike")
   view.find(.button, "Back to Dates").click()
   expect view.events == [.select(0)]
+}
+
+test "counts down to a moment, and says when it is over" {
+  let clock = TestClock()
+  let view = render Countdown(label: "The sale ends", until: clock.now().plus(1min + 2s)) with { clock }
+  expect view.text.contains("1:02")
+  expect view.has(.text, "The sale ends: 1 minute 2 seconds left")
+  clock.advance(1s)
+  expect view.text.contains("1:01")
+  clock.advance(1s)
+  expect view.text.contains("The sale ends: 1 minute left")
+  clock.advance(59s)
+  expect view.text.contains("0:01")
+  expect view.events.is_empty
+  clock.advance(1s)
+  expect view.text.contains("0:00") && view.text.contains("The time is up")
+  clock.advance(1min)
+  expect view.events == [.end]
+}
+
+test "counts from a time in tiles" {
+  let clock = TestClock()
+  let view = render Countdown(from: 49h + 30min, tiles: true) with { clock }
+  expect view.has(.text, "2 days 1 hour left")
+  expect view.text.contains("02") && view.text.contains("30") && view.text.contains("minutes")
+}
+
+test "a time in words has its two largest parts" {
+  expect words_left(26h + 5s) == "1 day 2 hours left"
+  expect words_left(24h + 5min) == "1 day left"
+  expect words_left(1h + 1min) == "1 hour 1 minute left"
+  expect words_left(12s) == "12 seconds left"
+  expect words_left(0s) == "0 seconds left"
 }

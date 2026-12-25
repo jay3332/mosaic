@@ -47,6 +47,7 @@ pub(super) const WORDS: &[(&str, &str)] = &[
         "CommandPalette",
         "launcher spotlight quick open keyboard search",
     ),
+    ("Countdown", "timer clock deadline time left"),
     ("DateField", "datepicker date picker input"),
     (
         "Dialog",
