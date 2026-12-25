@@ -544,8 +544,15 @@ impl<'p> Machine<'p> {
             ExprKind::CheckRefined(id, value) => {
                 let value = self.expr(value, locals)?;
                 let condition = self.program.refined[*id].condition;
-                let holds = self.call(condition, Vec::new(), vec![value.clone()], e.span)?;
-                if holds.truth() {
+                let holds = match self.call(condition, Vec::new(), vec![value.clone()], e.span) {
+                    // One that stops isn't true, and the program goes on.
+                    Err(Exit::Trap(_)) => {
+                        self.is_blamed = false;
+                        false
+                    }
+                    holds => holds?.truth(),
+                };
+                if holds {
                     V::Some(Box::new(value))
                 } else {
                     V::None

@@ -99,7 +99,7 @@ impl Gen {
     pub(super) fn add_refined(&mut self) {
         let (name, this) = (self.upper_name(), SELF);
         let read = |ty: &Type| Expr::var(this, ty.clone());
-        let (base, cond) = match self.rng.below(5) {
+        let (base, cond) = match self.rng.below(6) {
             0 if self.has.floats => {
                 let float = |x: f64| Expr::lit(Value::Float(x), Type::Float);
                 let high = Expr::binary(Op::Le, read(&Type::Float), float(1.5));
@@ -119,6 +119,12 @@ impl Gen {
             2 => {
                 let rest = Expr::binary(Op::Rem, read(&INT), Expr::int(self.rng.range(2, 4)));
                 (INT, Expr::binary(Op::Eq, rest, Expr::int(0)))
+            }
+            // Stops for 0, which isn't in the type then.
+            3 => {
+                let part = Expr::binary(Op::Div, Expr::int(100), read(&INT));
+                let least = Expr::int(self.rng.range(1, 5));
+                (INT, Expr::binary(Op::Gt, part, least))
             }
             _ => {
                 let low = self.rng.range(-5, 2);

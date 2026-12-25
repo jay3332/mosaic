@@ -64,7 +64,13 @@ pub fn numbers(seed: u64) -> Numbers {
         ],
     );
     let is_small = b.func("is_small", &[("x", T::INT)], T::BOOL, |f| {
-        both(at_least(f.param(0), 0), lt(f.param(0), int(10)))
+        let is_inside = both(at_least(f.param(0), 0), lt(f.param(0), int(10)));
+        if seed % 2 == 0 {
+            return is_inside;
+        }
+        // The same without 0, for which the condition stops.
+        let rest = binary(BinaryOp::Rem, int(100), f.param(0));
+        both(is_inside, lt(rest, int(60)))
     });
     let small = b.program.refined.push(Refined {
         name: "Small".into(),
