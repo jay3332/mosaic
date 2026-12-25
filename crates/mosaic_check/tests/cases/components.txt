@@ -469,6 +469,46 @@ component D { property n: int; if n > 0 { D(n - 1) } else { D(n + 1) } }
 >>   note: `A` shows `B`, which shows `A`
 >>   note: show it in an `if`, or in a `for` over what is left to show
 
+## functions and defaults that show themselves
+struct Item { name: string, kids: List<Item> = [] }
+component Tree {
+  property item: Item
+  func branch(item: Item) -> View {
+    Column {
+      Text(item.name)
+      for kid in item.kids { branch(kid) }
+    }
+  }
+  branch(item)
+}
+component Turns {
+  func one(n: int) -> View { if n > 0 { two(n - 1) } }
+  func two(n: int) -> View { if n > 0 { one(n - 1) } }
+  Row {
+    Button(on click => print("a")) { one(1) }
+    Button(on click => print("b")) { two(1); "b" }
+  }
+}
+component Card { property content: View; Row { content } }
+component Cards {
+  func cards(n: int) -> View = if n > 0 { Card(content: cards(n - 1)) } else { Card(content: Text("a")) }
+  Column { cards(3) }
+}
+component Left { property content: View = Right(); Row { content } }
+component Right { property content: View = Left(); Row { content } }
+component Page {
+  Column {
+    Tree(Item("a", [Item("b")]))
+    Turns()
+    Cards()
+    Box(on click => print("a")) { Left() }
+  }
+}
+>> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+>> access.no_label 32:5 `Box`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
+
 ## the instance isn't a value
 component A {
   property name: string

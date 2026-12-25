@@ -112,6 +112,16 @@ func f(xs: List<int>) -> int {
 >> warning name.unused 7:11 `d`: nothing uses the name `d`
 >>   fix (certain): use `_` where a value isn't needed: 7:11 `d` -> `_`
 
+## functions of a library that need a context
+export context scale: int = 3
+func twice() -> int needs { scale } = scale * 2
+func nobody() -> int needs { scale } = scale
+export component Page { consume scale; Text("${twice()}") }
+>> warning name.unused 3:6 `nobody`: nothing in this module uses the function `nobody`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 3:1 `func nobody() -> int needs { scale } = scale…` -> ``
+>>   fix (likely): export it: 3:1 `` -> `export `
+
 ## unused parameters are fine
 func f(a: int) -> int = 1
 
