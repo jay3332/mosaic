@@ -1,10 +1,10 @@
 //! Goes through the views of a component, and knows what is around each.
 
-use mosaic_abi::{EventId, PropId};
+use mosaic_abi::{EventId, Interaction, NodeKind, PropId};
 use mosaic_ir::visit::{each_code, each_expr};
 use mosaic_ir::{
     Attr, BlockId, CompId, CompUse, Component, Expr, ExprKind, Handler, HandlerEvent, Node,
-    Program, Rule, View,
+    Program, Rule, StyleCond, View,
 };
 
 use crate::comps::rules::walk::blocks_of;
@@ -134,6 +134,12 @@ pub(super) struct Facts {
     presses: Set<CompId>,
     /// It is used in a place where that is so.
     in_press: Set<CompId>,
+    /// Something in it changes with the focus.
+    shows_focus: Set<CompId>,
+    /// It is used in a place where that is so.
+    in_focus: Set<CompId>,
+    /// It has a view in a layer of its own.
+    layers: Set<CompId>,
 }
 
 /// A component in the views of another.
@@ -172,8 +178,20 @@ impl Facts {
                     given.extend(more);
                     is_new |= given.len() > before;
                 }
-                if facts.presses.contains(&used.comp) {
-                    is_new |= facts.presses.insert(used.by);
+                for all in [
+                    &mut facts.presses,
+                    &mut facts.shows_focus,
+                    &mut facts.layers,
+                ] {
+                    is_new |= all.contains(&used.comp) && all.insert(used.by);
+                }
+                if facts.in_focus.contains(&used.by)
+                    || used
+                        .given_to
+                        .iter()
+                        .any(|comp| facts.shows_focus.contains(comp))
+                {
+                    is_new |= facts.in_focus.insert(used.comp);
                 }
                 if facts.in_press.contains(&used.by)
                     || used
@@ -207,6 +225,45 @@ impl Facts {
     }
 }
 
+impl Facts {
+    /// Whether something in a component changes with the focus.
+    pub fn shows_focus(&self, comp: CompId) -> bool {
+        self.shows_focus.contains(&comp)
+    }
+
+    /// Whether something around a view can show that it has the focus.
+    pub fn shows_focus_around(&self, comp: CompId, around: &[Step<'_>]) -> bool {
+        self.in_focus.contains(&comp)
+            || around.iter().any(|step| match step {
+                Step::Node(node) => shows_focus(&node.rules, &node.handlers),
+                Step::Given(comp) => self.shows_focus.contains(comp),
+                Step::Unknown => true,
+            })
+    }
+
+    /// Whether a component puts something into a layer.
+    pub fn has_layer(&self, comp: CompId) -> bool {
+        self.layers.contains(&comp)
+    }
+}
+
+/// Whether a view changes with the focus, or a program hears about it.
+pub(super) fn shows_focus(rules: &[Rule], handlers: &[Handler]) -> bool {
+    fn asks(cond: &StyleCond) -> bool {
+        match cond {
+            StyleCond::Interaction(what) => {
+                matches!(what, Interaction::Focused | Interaction::FocusVisible)
+            }
+            StyleCond::Not(cond) => asks(cond),
+            StyleCond::All(all) | StyleCond::Any(all) => all.iter().any(asks),
+            _ => false,
+        }
+    }
+    rules.iter().any(|rule| asks(&rule.cond))
+        || listens(handlers, EventId::Focus)
+        || listens(handlers, EventId::Blur)
+}
+
 /// Whether one of these is for an event of the runtime.
 pub(super) fn listens(handlers: &[Handler], event: EventId) -> bool {
     let mut events = handlers.iter().map(|handler| handler.event);
@@ -230,10 +287,29 @@ impl Find {
 impl Each for Find {
     fn node(&mut self, node: &Node, _: &[Step<'_>]) {
         self.handlers(&node.handlers, self.of);
+        if shows_focus(&node.rules, &node.handlers) {
+            self.facts.shows_focus.insert(self.of);
+        }
+        if node.kind == NodeKind::Layer {
+            self.facts.layers.insert(self.of);
+        }
     }
 
     fn usage(&mut self, usage: &CompUse, around: &[Step<'_>]) {
         self.handlers(&usage.outer_handlers, usage.comp);
+        // Not in the component itself, but in what uses it.
+        if shows_focus(&usage.outer_rules, &usage.outer_handlers) {
+            self.facts.shows_focus.insert(self.of);
+            self.facts.in_focus.insert(usage.comp);
+        }
+        let is_in_focus = around.iter().any(|step| match step {
+            Step::Node(node) => shows_focus(&node.rules, &node.handlers),
+            Step::Given(_) => false,
+            Step::Unknown => true,
+        });
+        if is_in_focus {
+            self.facts.in_focus.insert(usage.comp);
+        }
         let given = self.facts.given.entry(usage.comp).or_default();
         given.extend(props(&usage.outer, &usage.outer_rules));
         let is_pressed = around.iter().any(|step| match step {

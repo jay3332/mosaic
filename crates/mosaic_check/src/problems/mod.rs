@@ -5,8 +5,11 @@
 //! change it, or what another component does with the views that it is given.
 
 mod around;
+mod contrast;
 mod lines;
 mod pictures;
+mod rings;
+mod silent;
 mod targets;
 
 use std::cell::RefCell;
@@ -72,11 +75,15 @@ impl Each for Look<'_> {
     fn node(&mut self, node: &Node, around: &[Step<'_>]) {
         self.small_view(node, around);
         self.control_in_picture(node, around);
+        self.no_ring(node, around);
+        self.faint_text(node, around);
+        self.silent(node, around);
     }
 
     fn usage(&mut self, usage: &CompUse, around: &[Step<'_>]) {
         self.lost_line(usage, around);
         self.component_in_picture(usage, around);
+        self.no_ring_of(usage, around);
     }
 }
 
@@ -105,6 +112,28 @@ impl Look<'_> {
         let lengths = self.in_each(value)?;
         let lengths = lengths.iter().map(length);
         lengths.reduce(|a, b| Some(a?.max(b?))).flatten()
+    }
+
+    /// The value of a property that goes on to what is inside, if it is certain which one a view has.
+    fn inherited<'n>(&self, node: &'n Node, around: &[Step<'n>], prop: PropId) -> Option<&'n Attr> {
+        let mut at = node;
+        let mut outer = around.iter().rev();
+        loop {
+            // Where another theme begins, this starts again.
+            let is_open = has_any(&[], &at.rules, &[prop])
+                || has_any(&at.attrs, &at.rules, &[PropId::Theme])
+                || self.facts.is_given(self.of, at, &[prop, PropId::Theme]);
+            if is_open {
+                return None;
+            }
+            if let Some(found) = at.attrs.iter().find(|attr| attr.prop == prop) {
+                return Some(found);
+            }
+            let Some(Step::Node(next)) = outer.next() else {
+                return None;
+            };
+            at = next;
+        }
     }
 
     /// Proposes one more argument for the call of a component.
