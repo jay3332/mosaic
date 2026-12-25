@@ -344,3 +344,42 @@ const x = expect /* a */ /* b */
   .a()
   .map()
 const y = raw /* a */ /* b */ .a()
+
+=== about the whole file
+// Copyright 2026 The Authors.
+// SPDX-License-Identifier: MIT
+import ui.{Text}
+import app.{B}
+---
+// Copyright 2026 The Authors.
+// SPDX-License-Identifier: MIT
+import app.{B}
+import ui.{Text}
+
+=== about the whole file, which begins with something else than an import
+// What this is for.
+
+const x = 1
+
+import ui.{Text}
+---
+// What this is for.
+
+import ui.{Text}
+
+const x = 1
+
+=== documentation with an empty line after it
+import ui.{Text}
+
+/// About the application.
+
+import app.{B}
+
+component Page {}
+---
+/// About the application.
+import app.{B}
+import ui.{Text}
+
+component Page {}

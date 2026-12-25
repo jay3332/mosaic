@@ -60,10 +60,10 @@ pub(super) fn extent(walker: &Walker<'_>, item: &Item) -> Extent {
             previous
         };
         let own_line = above == 0 || walker.breaks_between(above, comment.span.start) > 0;
-        if comment.kind == CommentKind::ModuleDoc
-            || !own_line
-            || walker.breaks_between(comment.span.end, below) > 1
-        {
+        // Documentation belongs to what follows, even after an empty line.
+        let apart =
+            comment.kind != CommentKind::Doc && walker.breaks_between(comment.span.end, below) > 1;
+        if comment.kind == CommentKind::ModuleDoc || !own_line || apart {
             break;
         }
         below = comment.span.start;
@@ -105,12 +105,16 @@ impl<'a> Imports<'a> {
             tokens: Vec::with_capacity(walker.tokens.len()),
             comments: Vec::with_capacity(walker.comments.len()),
         };
+        let about = about_file(walker, first == 0);
         let (mut token, mut comment) = (0, 0);
         for (i, item) in items.iter().enumerate().skip(first) {
             let ItemKind::Import(import) = &item.kind else {
                 continue;
             };
-            let extent = extent(walker, item);
+            let mut extent = extent(walker, item);
+            if i == 0 {
+                extent.comments.start = extent.comments.start.max(about);
+            }
             out.tokens
                 .extend_from_slice(&walker.tokens[token..extent.tokens.start]);
             let free = &walker.comments[comment..extent.comments.start];
@@ -131,12 +135,7 @@ impl<'a> Imports<'a> {
         out.comments.extend_from_slice(&walker.comments[comment..]);
         if first > 0 {
             // The block comes before the first item, and so does the text about the file.
-            let docs = out
-                .comments
-                .iter()
-                .take_while(|c| c.kind == CommentKind::ModuleDoc)
-                .count();
-            out.header.extend(out.comments.drain(..docs));
+            out.header.extend(out.comments.drain(..about));
             let next = out.comments.first().map_or(u32::MAX, |c| c.span.start);
             out.end[0].span.start = next.min(items[0].span.start);
         }
@@ -175,6 +174,50 @@ impl<'a> Imports<'a> {
             group.print(src, &mut doc);
         }
         doc
+    }
+}
+
+/// How many comments at the beginning are about the whole file: `//!` lines, and the first lines of others if they are
+/// set apart by an empty line or say whose the file is. `///` is about the first item, unless that is an import.
+fn about_file(walker: &Walker<'_>, import_first: bool) -> usize {
+    let next = walker.next_start();
+    let count = walker.comments.partition_point(|c| c.span.start < next);
+    let comments = &walker.comments[..count];
+    let Some(first) = comments.first() else {
+        return 0;
+    };
+    let before = &walker.src[..first.span.start as usize];
+    if !before.trim_start_matches('\u{feff}').trim().is_empty() {
+        // Only a part of the file is formatted.
+        return 0;
+    }
+    let module_docs = |from: usize| {
+        let docs = comments[from..].iter();
+        let docs = docs.take_while(|c| c.kind == CommentKind::ModuleDoc);
+        from + docs.count()
+    };
+    let start = module_docs(0);
+    let mut end = start;
+    let mut is_license = false;
+    while let Some(comment) = comments.get(end)
+        && comment.kind != CommentKind::ModuleDoc
+        && (import_first || comment.kind != CommentKind::Doc)
+    {
+        let words = ["Copyright", "License", "SPDX-"];
+        is_license |= words.iter().any(|w| text(walker.src, comment).contains(w));
+        end += 1;
+        let below = comments.get(end).map_or(next, |c| c.span.start);
+        if walker.breaks_between(comment.span.end, below) > 1 {
+            return module_docs(end);
+        }
+    }
+    let ends = comments
+        .get(end)
+        .is_some_and(|c| c.kind == CommentKind::ModuleDoc);
+    if is_license || ends {
+        module_docs(end)
+    } else {
+        start
     }
 }
 
