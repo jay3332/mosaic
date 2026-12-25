@@ -26,19 +26,20 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: Checker, crates: -p mosaic_check, texts: -p mosaic_check --test golden --test lowered --test certain }
+          - { name: Checker, packages: python3-z3, crates: -p mosaic_check, texts: -p mosaic_check --test golden --test lowered --test certain }
           - { name: Interpreter and scene, crates: -p mosaic_interp -p mosaic_scene --features mosaic_interp/check --features mosaic_scene/accesskit }
           - { name: Web, crates: -p mosaic_js, texts: -p mosaic_js --test golden }
-          - { name: Native, crates: -p mosaic_c }
+          - { name: Native, packages: gcc-mingw-w64-x86-64, crates: -p mosaic_c }
           - { name: Prover, crates: -p mosaic_prove --features mosaic_prove/check, but: --skip everything_in_the_library_fits --skip examples_do_what_they_say }
           # They can take more memory than there is, which ends the whole job, and nobody hears of the tests after them.
           - { name: Prover on the library and the examples, crates: -p mosaic_prove --features mosaic_prove/check --test library }
           - { name: Editor server, crates: -p mosaic_lsp -p mosaic_mcp }
           - { name: Tools, crates: -p mosaic_tools }
-          - { name: Command, crates: -p mosaic_cli }
+          - { name: Command, packages: zsh fish, crates: -p mosaic_cli }
           - { name: Random programs, crates: -p mosaic_fuzz }
           - { name: Terminal, crates: -p mosaic_tui --features mosaic_tui/pictures }
-          - { name: Previews, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind, texts: -p mosaic_bind }
+          # The packages are the libraries whose headers `mosaic bind` reads.
+          - { name: Previews, packages: libsqlite3-dev libcurl4-openssl-dev libsdl2-dev liblua5.4-dev libpng-dev, crates: -p mosaic_preview -p mosaic_play -p mosaic_bind, texts: -p mosaic_bind }
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -49,17 +50,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld tmux
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends clang lld tmux ${{ matrix.packages }}
       # The bundler for tests of the generated code.
       - if: matrix.name == 'Web'
         run: npm ci
         working-directory: bench/web
-      # `views` and `css` compare with Chromium, and leave everything out without it.
-      - if: matrix.name == 'Web'
+      # `views` and `css` compare with Chromium, and `bind` runs packages in a page.
+      - if: matrix.name == 'Web' || matrix.name == 'Previews'
         run: |
-          npm install --no-save --prefix crates/mosaic_js playwright
-          npx --prefix crates/mosaic_js playwright install --with-deps chromium
-          echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
+          npm install --prefix "$HOME/browser" playwright
+          npx --prefix "$HOME/browser" playwright install --with-deps chromium
+          echo "NODE_PATH=$HOME/browser/node_modules" >> "$GITHUB_ENV"
       - shell: bash
         run: |
           cargo test ${{ matrix.crates }} --no-fail-fast -- ${{ matrix.but }} 2>&1 | tee said.txt
@@ -71,6 +72,10 @@ jobs:
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
           exit $code
+      # A test that can't run proves nothing.
+      - name: See whether tests have left out what they may not
+        if: always()
+        run: python3 ci/left_out.py said.txt | tee -a "$GITHUB_STEP_SUMMARY"; exit ${PIPESTATUS[0]}
       # Writing them anew takes minutes here and half an hour on a busy computer. Read all of it before `git apply`: a mistake
       # looks like a change that was wanted.
       - name: Write the expected texts anew

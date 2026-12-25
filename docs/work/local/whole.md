@@ -138,7 +138,7 @@ None. Both are answered on the board.
 
 ## For others
 
-- **For `library-4`: `on select` without `selectable: true` is ignored without a word**, in `RowList`, `TileList`, `Table` and wherever else it is. Even our own test fell into it, and its writer didn't see why nothing happened. Since `language` lets a component ask whether somebody listens, `property selectable: bool = select != none` could make the short form right, and `selectable: false` still turns it off.
+- **For `library-4`: `on select` without `selectable: true` is ignored without a word**, in `RowList`, `TileList`, `Table` and wherever else it is. Even our own test fell into it, and its writer didn't see why nothing happened. Since `language` lets a component ask whether somebody listens, `property selectable: bool? = none` with `computed pressable = selectable ?? (select != none)` makes the short form right, and `selectable: false` still turns it off. I tried that in a small program: it works.
 - Whoever has an example or a program in more than one crate: give it a name that no other crate has. A test that starts one can get the other (`bench`, `build`, `pack`, `speed`, `web`).
 - `mac-green` found that `mosaic bind` leaves out every function on macOS that writes a length to a `size_t *`. For the fifth machine.
 

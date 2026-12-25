@@ -429,6 +429,8 @@ pub(crate) const fn kinds(prop: PropId) -> Option<Kinds> {
         P::Fill | P::Aspect | P::MaxLines => Kinds::Positive,
         P::ColumnSpan => Kinds::Many,
         P::MinWidth | P::MaxWidth | P::MinHeight | P::MaxHeight | P::LineGap => Kinds::Optional,
+        // Without one the lines are those of the data.
+        P::StrokeWidth => Kinds::Optional,
         // Without one it is that of the view around, which a custom property that isn't valid wouldn't be.
         P::FocusRing => Kinds::Color,
         P::Data => Kinds::Stroke,

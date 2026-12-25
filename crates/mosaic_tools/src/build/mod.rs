@@ -65,6 +65,8 @@ pub struct Options {
     pub out: Option<PathBuf>,
     /// For looking for mistakes: readable, with a map to the source.
     pub develop: bool,
+    /// A page can give its state to a changed one, for `mosaic run`.
+    pub keeps_state: bool,
     /// Say what takes the space.
     pub explain: bool,
     /// The path of a page on its server, such as `/shop/`. Without it, `/`.

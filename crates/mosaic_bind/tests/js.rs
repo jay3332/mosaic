@@ -5,7 +5,7 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::node::Verdict;
-use common::{args, golden, node, path, sound, web};
+use common::{args, golden, left_out, node, path, sound, web};
 use mosaic_bind::{JsOptions, bind_js};
 
 /// The packages in `tests/js`: the folder of each one, and the name that its `package.json` gives it.
@@ -68,7 +68,7 @@ fn packages() {
             "{name}: not the same again"
         );
         if !node::is_there() {
-            eprintln!("{name}: not tested with Node");
+            left_out("Node isn't there");
         } else if let Verdict::NotHere(said) | Verdict::Wrong(said) =
             node::compare(&bound.library, &project, false)
         {
@@ -194,7 +194,7 @@ fn names(project: &Path) -> Vec<String> {
 #[test]
 fn whole_packages() {
     let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
-        return eprintln!("not tested: `MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
+        return left_out("`MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
     };
     let has_page = node::has_page();
     for name in names(&project) {
@@ -250,10 +250,10 @@ fn whole_packages() {
 #[test]
 fn programs() {
     let Some(project) = std::env::var_os("MOSAIC_BIND_PROJECT").map(PathBuf::from) else {
-        return eprintln!("not tested: `MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
+        return left_out("`MOSAIC_BIND_PROJECT` is a folder with `node_modules`");
     };
     if !node::is_there() {
-        return eprintln!("not tested: Node isn't there");
+        return left_out("Node isn't there");
     }
     let inside = |folder: PathBuf| {
         let entries = std::fs::read_dir(folder).unwrap();
@@ -264,7 +264,7 @@ fn programs() {
     if node::has_page() {
         programs.extend(inside(pages.clone()));
     } else {
-        eprintln!("those that need a page aren't tested: Playwright isn't there");
+        left_out("Playwright isn't there");
     }
     let mut wrong = Vec::new();
     for program in programs.iter().filter(|it| it.is_file()) {

@@ -32,6 +32,9 @@ mod kept;
 mod kernels;
 mod lang;
 mod language;
+#[cfg(test)]
+#[path = "../../../ci/left_out.rs"]
+mod left_out;
 mod library;
 mod look;
 mod lost;

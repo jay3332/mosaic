@@ -3,6 +3,8 @@
 mod boxes;
 mod browser;
 mod expected;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 mod played;
 mod program;
 mod sheet;

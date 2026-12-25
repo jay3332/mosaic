@@ -190,7 +190,7 @@ component Page {
 >> type.mismatch 8:14 `5`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 8:14 `5` -> `"5"`
 >> type.mismatch 9:28 `"2"`: this is a `string`, and an `int` is expected
->>   note: `int.parse("2")` reads a number, and gives `none` for other texts
+>>   fix (likely): write it without quotes: 9:28 `"2"` -> `2`
 >> type.mismatch 10:30 `1.0`: this is a `float`, and a `Ratio` is expected
 >>   fix (likely): give it the unit `x`: 10:33 `` -> `x`
 >> type.mismatch 10:42 `"wide"`: this is a `string`, and an `Extent` is expected
