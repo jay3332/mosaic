@@ -6,7 +6,7 @@ use std::mem::offset_of;
 use std::ptr;
 
 /// The number of the interface that this library speaks: `MOS_INTERFACE`.
-pub const INTERFACE: u32 = 16;
+pub const INTERFACE: u32 = 18;
 
 /// How many owners a block has that is never counted or freed: `MOS_STATIC`.
 pub const STATIC: u32 = u32::MAX;
@@ -843,6 +843,7 @@ pub struct Surroundings {
     pub reduced_motion: bool,
     pub right_to_left: bool,
     pub theme: u8,
+    pub can_hover: bool,
     pub fonts: i32,
     pub storage_problem: u8,
 }

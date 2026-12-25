@@ -118,7 +118,7 @@ pub(crate) fn plan<'p>(
         names,
         frames,
         frame_of,
-        problems,
+        mut problems,
         spots,
         spot_of,
         ..
@@ -157,6 +157,11 @@ pub(crate) fn plan<'p>(
             cells[cell].set = names.unique(format!("{name}_set_{field}"));
         }
     }
+    let asks = |cell: &&mosaic_ir::Cell| matches!(cell.kind, CellKind::SelfIs(_));
+    problems.extend(comp.cells.iter().find(asks).map(|cell| Problem {
+        span: cell.span,
+        text: "`self.hovered`, `self.pressed` and `self.focused` don't work in native programs yet".into(),
+    }));
     let mut plan = Plan {
         id,
         comp,
@@ -258,7 +263,7 @@ const PARTS: &[&str] = &[
 ];
 
 /// How many facts about what is around a view the library tells of: those of [`around`], and [`THEME`].
-pub(super) const FACTS: usize = 8;
+pub(super) const FACTS: usize = 9;
 
 /// The number of the theme among them.
 pub(super) const THEME: usize = 5;
@@ -270,8 +275,9 @@ fn around(name: &str) -> How {
         "window.height" => How::Around("window_height", 1),
         "dark" => How::Around("dark", 2),
         "reduced_motion" => How::Around("reduced_motion", 3),
-        "fonts" => How::Around("fonts", 6),
-        "storage_problem" => How::Around("storage_problem", 7),
+        "can_hover" => How::Around("can_hover", 6),
+        "fonts" => How::Around("fonts", 7),
+        "storage_problem" => How::Around("storage_problem", 8),
         "locale" => How::Locale,
         _ => How::Around("right_to_left", 4),
     }

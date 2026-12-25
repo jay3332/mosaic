@@ -417,10 +417,16 @@ void mos_node_gesture(mos_node n, const mos_handler *handlers, uint32_t count, v
   memmove(x->listens + x->gestures + 1, x->listens + x->gestures, (x->listeners - 1u - x->gestures) * sizeof *x->listens);
   x->listens[x->gestures++] = new;
 }
-void mos_node_watch_size(mos_node n, void *cx, bool width, bool height) {
+void mos_node_watch_size(mos_node n, void *cx, bool width, bool height, const mos_size *knows) {
   node *x = at(n);
   if (x->watching + 1 == sizeof x->watcher / sizeof *x->watcher) wrong("too many ask for the size", n);
-  else x->watcher[++x->watching] = (watcher){.cx = cx, .width = width, .height = height};
+  else {
+    bool sized = false; // through its root from before
+    for (uint32_t i = 1; i < node_count; i++)
+      for (uint32_t w = 1; w <= nodes[i].watching; w++) sized |= nodes[i].watcher[w].cx == cx && nodes[i].watcher[w].sized;
+    x->watcher[++x->watching] = (watcher){.cx = cx, .width = width, .height = height, .knows = knows, .sized = knows && sized};
+    if (knows) x->watcher[x->watching].told = *knows;
+  }
 }
 void mos_node_claim(mos_node n, const void *gesture) {
   at(n), MOS_UNUSED(gesture);
@@ -518,6 +524,7 @@ static const mos_cond *out_cond(const mos_cond *c) {
     case MOS_WHEN_INTERACTION: printf("%s", is_names[c->which]); break;
     case MOS_WHEN_DARK: printf("dark"); break;
     case MOS_WHEN_REDUCED_MOTION: printf("reduced motion"); break;
+    case MOS_WHEN_CAN_HOVER: printf("can hover"); break;
     case MOS_WHEN_SELF_WIDTH: case MOS_WHEN_WINDOW_WIDTH:
       out_number((double)c->from), printf(c->what == MOS_WHEN_SELF_WIDTH ? " <= self < " : " <= window < "), out_number((double)c->below);
       break;
@@ -964,7 +971,7 @@ void mos_stopped(const char *code, const char *message, size_t bytes, const char
 
 // Turns ---------------------------------------------------------------------------------------------------------------
 
-static mos_surroundings around = {800, 600, false, false, false, 0};
+static mos_surroundings around = {800, 600, false, false, false, 0, true};
 
 // Everything is as large as it says, or as what it is in without its padding.
 static double number_of_prop(mos_node n, uint32_t prop) {

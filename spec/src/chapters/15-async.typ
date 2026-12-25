@@ -469,7 +469,7 @@ These services are part of every target. Their functions without a body are call
   [call a foreign function that has effects], [`needs { … }` with what the foreign function declares],
 )
 
-The size of the window, `dark`, `reduced_motion` and `direction` are cells, which all code may read.
+The size of the window, `dark`, `reduced_motion`, `can_hover` and `direction` are cells, which all code may read.
 
 == Addresses <async-addresses>
 

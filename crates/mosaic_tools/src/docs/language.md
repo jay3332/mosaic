@@ -582,8 +582,11 @@ app Shop {
   route "/" => Text("Home")
   route "/product/:id" => Text("Product ${route.id}")
   window Main(width: 960px, min_width: 320px) { Router() }
+  on stop(problem) { storage.set("problem", problem.message) }
 }
 ```
+
+`on stop` runs once when the program has stopped, to save something. Nothing goes on afterwards.
 
 ## test, render, expect, with, at
 
@@ -920,6 +923,20 @@ component Panel {
 
 component Shelf {
   Panel(title: "Books", actions: Badge("New")) { Text("Emma") }
+}
+```
+
+## self.hovered, self.pressed, self.focused
+
+Whether the pointer, a press or the focus is somewhere in this component, for something inside that changes with it. For the look of one view itself, `when hovered { … }` is enough.
+
+```mosaic
+component Card {
+  property title: string
+  Column(pad: space.md, background: color.surface) {
+    Text(title, color: if self.hovered { color.accent } else { color.text })
+    if self.hovered || self.focused { Text("Open") }
+  }
 }
 ```
 

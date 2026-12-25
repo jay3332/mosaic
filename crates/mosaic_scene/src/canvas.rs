@@ -168,6 +168,12 @@ impl<'a> Canvas<'a> {
         self.drawing
     }
 
+    /// Calls a function with every picture that has been painted so far. A host that counts who shows them asks this at the end of
+    /// [`Host::draw`](crate::Host::draw).
+    pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
+        self.drawing.each_image(f);
+    }
+
     /// Notes that the next step covers this at most.
     fn covers(&mut self, area: PxRect) {
         let area = both(&self.now.m.bounds(&area), &self.now.clip);

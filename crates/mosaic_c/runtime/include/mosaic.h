@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 16 // changes whenever something here changes
+#define MOS_INTERFACE 18 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -190,6 +190,7 @@ enum {
   MOS_WHEN_DARK, MOS_WHEN_REDUCED_MOTION,
   MOS_WHEN_SELF_WIDTH, MOS_WHEN_WINDOW_WIDTH, // from … up to, but not including, below
   MOS_WHEN_SLOT, MOS_WHEN_NOT, MOS_WHEN_ALL, MOS_WHEN_ANY,
+  MOS_WHEN_CAN_HOVER,
 };
 typedef struct mos_rule {
   const mos_cond *cond;
@@ -235,7 +236,7 @@ void mos_set_shadow(mos_node node, uint32_t slot, const mos_shadow *value);
 void mos_set_motion(mos_node node, uint32_t slot, const mos_motion *value);
 void mos_set_transition(mos_node node, uint32_t slot, const mos_transition *value);
 void mos_set_tracks(mos_node node, uint32_t slot, const mos_tracks *value);
-void mos_set_image(mos_node node, uint32_t slot, mos_image value); // null is none
+void mos_set_image(mos_node node, uint32_t slot, mos_image value); // null is none; the node is an owner of its own
 void mos_set_icon(mos_node node, uint32_t slot, const mos_icon *value);
 
 // Handlers. The library calls `call` with what a node was made to listen with, and then mos_settle: that is a turn.
@@ -252,7 +253,8 @@ void mos_node_gesture(mos_node node, const mos_handler *handlers, uint32_t count
 
 // The node is the root of a component that asks for its width, its height or both: after a layout that changed one of those, mos_resized is called. A
 // change of the other alone is no new size. Several can ask for the same node, each for something else, and are told in the order in which they did.
-void mos_node_watch_size(mos_node node, void *cx, bool width, bool height);
+// `knows` is the size of the component if it had another root before, so that the size of this one is no first size for it, and null otherwise.
+void mos_node_watch_size(mos_node node, void *cx, bool width, bool height, const mos_size *knows);
 
 // `focus.to` of this instance can find the node by its `id`: the instance has made it, or it is the root view of a component that the instance uses.
 // Only needed when the node may have an `id`.
@@ -519,6 +521,7 @@ typedef struct mos_surroundings {
   bool dark, reduced_motion;
   bool right_to_left;
   uint8_t theme; // place in mos_app.themes
+  bool can_hover; // the main pointer is no finger
   int32_t fonts; // how often the fonts have changed, and with them the sizes of texts
   uint8_t storage_problem; // why the last mos_storage_set or mos_storage_remove didn't work, as `StorageProblem?`: 0 no room, 1 not allowed, or MOS_NO_CASE
 } mos_surroundings;
@@ -528,6 +531,8 @@ struct mos_frame *mos_window_open(uint32_t window, mos_node root, const mos_surr
 void mos_window_closed(struct mos_frame *window);      // removes everything in it; a whole turn
 void mos_surroundings_set(struct mos_frame *window, const mos_surroundings *around); // then mos_settle
 void mos_settle(void);   // ends a turn: resumes tasks, starts watches, updates views
+void mos_handles(void);  // before a handler of the program runs
+const char *mos_begun(void); // what a program does that never comes to an end, if that is a handler or a watch: words for a person. Otherwise null
 // After a layout, in tree order, for each root that asked and has another size; then the `resize` handlers of nodes, and then mos_settle, all in one turn.
 void mos_resized(void *cx, mos_size size);
 bool mos_mounted(void);  // after a layout without new sizes: a turn with `mount` and `appear` of what is new. True when something ran and may need another layout

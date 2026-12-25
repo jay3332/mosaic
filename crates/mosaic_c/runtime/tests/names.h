@@ -118,6 +118,10 @@ static const struct {
     {"wrap", KIND_ENUM},
     {"raise", KIND_F32},
     {"mirror", KIND_BOOL},
+    {"min_width_size", KIND_EXTENT},
+    {"max_width_size", KIND_EXTENT},
+    {"min_height_size", KIND_EXTENT},
+    {"max_height_size", KIND_EXTENT},
     {"rows", KIND_TRACKS},
 };
 static const char *const node_names[] = {"Row", "Column", "Box", "Grid", "Flow", "Scroll", "Text", "Span", "TextInput", "Image", "Icon", "Layer", "Canvas", "Custom", "Platform", 0};

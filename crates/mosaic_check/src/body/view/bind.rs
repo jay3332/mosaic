@@ -432,7 +432,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The event of the component around that reports changes of one of its properties.
-    fn event_of_property(&self, cell: CellId) -> Option<usize> {
+    pub(in crate::body) fn event_of_property(&self, cell: CellId) -> Option<usize> {
         let (comp, _) = self.here();
         let of = &self.c.program.comps[comp];
         let events = of.events.iter();

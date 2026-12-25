@@ -143,6 +143,11 @@ impl<'a> Body<'_, 'a> {
                     set(rank, P::BORDER_STYLES[edge], part(whole, 2, style));
                 }
             }
+            "min_width" | "max_width" | "min_height" | "max_height" => {
+                if let Some(props) = super::limits::props(name.as_str()) {
+                    out.0[1].extend(self.limit(name, props, value));
+                }
+            }
             "label" => {
                 for (prop, value) in self.label(&value) {
                     out.0[0].push(Attr { prop, value });
@@ -688,6 +693,7 @@ impl<'a> Body<'_, 'a> {
             StyleCond::ReducedMotion => {
                 bool_of(ExprKind::Cell(self.c.fact_cell(comp, "reduced_motion")))
             }
+            StyleCond::CanHover => bool_of(ExprKind::Cell(self.c.fact_cell(comp, "can_hover"))),
             StyleCond::SelfWidth(from, below) => {
                 let cell = self.c.fact_cell(comp, "self.width");
                 in_range(cell, *from, *below, span)

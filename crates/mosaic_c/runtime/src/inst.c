@@ -375,10 +375,26 @@ static void update_views(void) {
 
 enum { MOST_ROUNDS = 100 };
 static uint32_t rounds; // of the turn that runs, from 1; 0 between turns
-static MOS_NORETURN MOS_COLD void endless(mos_at at) { mos_stop_text("turn.endless", "what the program does in this turn leads to more of the same, without an end", at); }
-void mos_due(mos_at at) {
-  if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless(at);
+
+// What the program began last by itself in this turn. If it never comes to an end, that is most likely why.
+static const char *begun;
+static mos_at begun_at;
+static bool handled; // in the turn that `mos_settle` will end
+
+static MOS_NORETURN MOS_COLD void endless(void) {
+  mos_stop_text("turn.endless", begun ? begun : "what the program does in this turn leads to more of the same, without an end", begun ? begun_at : 0);
 }
+static void begins(const char *what, mos_at at) {
+  begun = what, begun_at = at;
+  if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless();
+}
+void mos_due(mos_at at) { begins("this `watch` starts again and again, because what it changes leads back to what it watches", at); }
+void mos_due_load(mos_at at) { begins("this `async computed` starts again and again, because what it leads to changes what it uses", at); }
+void mos_handles(void) {
+  begun = "this runs again and again, because what it changes leads to the same event", begun_at = 0;
+  handled = true;
+}
+const char *mos_begun(void) { return begun; }
 
 static bool views_wait(void) {
   for (uint32_t i = 0; i < queue.count; i++)
@@ -393,14 +409,16 @@ void mos_settle(void) {
 #endif
     return;
   }
+  if (!handled && (mos_tasks_ready() || queue.count || later.count)) begun = NULL;
+  handled = false;
   for (rounds = 1; mos_tasks_ready() || queue.count || later.count; rounds++) {
     // The round after the last one only looks whether something is left to do.
     bool over = rounds > MOST_ROUNDS;
-    if (over && mos_tasks_ready()) endless(0);
+    if (over && mos_tasks_ready()) endless();
     mos_tasks_run();
     spread();
     bool watched = start(false), fetched = start(true);
-    if (over && (watched || fetched || views_wait())) endless(0);
+    if (over && (watched || fetched || views_wait())) endless();
     if (!watched && !fetched) update_views();
   }
   rounds = 0;
@@ -486,6 +504,7 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.reduced_motion != new.reduced_motion) cells |= 1 << MOS_AROUND_REDUCED_MOTION;
   if (old.right_to_left != new.right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
   if (old.theme != new.theme) cells |= 1 << MOS_AROUND_THEME;
+  if (old.can_hover != new.can_hover) cells |= 1 << MOS_AROUND_CAN_HOVER;
   if (old.fonts != new.fonts) cells |= 1 << MOS_AROUND_FONTS;
   if (old.storage_problem != new.storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
   mos_source_stale(&a->source, cells);
@@ -681,9 +700,11 @@ bool mos_source_changed(mos_source *source, uint32_t cells) {
   for (mos_link *link = source->links; link; link = link->next) {
     mos_frame *f = &link->who->frame;
     uint32_t dirty = follow(link, cells).dirty;
-    if (f->flags & MOS_FRAME_REMOVED || !(dirty & ~f->dirty)) continue;
-    news = true;
+    if (f->flags & MOS_FRAME_REMOVED || !dirty) continue;
+    // A computed cell that code reads early notes its bits in `dirty` too, but queues nothing.
     if (!(f->flags & MOS_FRAME_QUEUED)) mos_queue(f);
+    else if (!(dirty & ~f->dirty)) continue;
+    news = true;
     f->dirty |= dirty;
   }
   return news;

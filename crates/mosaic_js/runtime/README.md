@@ -342,7 +342,7 @@ serve(top, { bank: App$bank });                    // `app`, and `with` in tests
 - One that is only called, not read, needs `service(…)` without `follow`.
 - It is made when it is first asked for.
 
-`follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`. Prefer CSS.
+`follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16, `can_hover` 32. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`, `_hovers`. Prefer CSS.
 
 *Sizes of texts.* `Font.measure` is `textSize(text, font, width, most)` of `ruler.js`, with `undefined` for no width and 0 for no limit. The page lays the text out in an element that nobody sees, so the size is that of the `Text` that will be there; a canvas shapes words one by one and gives others. The last 4096 answers are kept, and 8192 at most. A new one takes about 0.1 ms, because the page has to lay the element out. When fonts arrive, `follow(o, fontsHere(), 1, bit)` marks whoever has measured something: the fact `fonts`. There is no answer without a page, such as in node: the program stops with `text.unmeasured`.
 

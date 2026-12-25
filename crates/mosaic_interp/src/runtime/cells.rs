@@ -46,6 +46,10 @@ impl Runtime {
             }
             CellKind::SelfWidth => Ok(Value::Float(self.size_of(scope).0)),
             CellKind::SelfHeight => Ok(Value::Float(self.size_of(scope).1)),
+            CellKind::SelfIs(what) => {
+                let state = scope.inst().state.get();
+                Ok(Value::Bool(state & (1 << *what as u8) != 0))
+            }
             CellKind::Environment(name) => self.environment(scope, *name),
             _ => {
                 self.refresh_here(home, cell, place.index)?;
@@ -146,6 +150,7 @@ impl Runtime {
             Some(Environment::Height) => Value::Float(around.height),
             Some(Environment::Dark) => Value::Bool(self.is_dark(Some(scope))?),
             Some(Environment::ReducedMotion) => Value::Bool(around.reduced_motion),
+            Some(Environment::CanHover) => Value::Bool(around.can_hover),
             Some(Environment::Direction) => Value::case(u32::from(around.rtl), []),
             Some(Environment::Locale) => self.locale(),
             Some(Environment::Fonts) => Value::Int(around.fonts),

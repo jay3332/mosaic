@@ -29,7 +29,7 @@ as far as the program is concerned; the scene shows an `exit` transition from wh
 | `Context`, `Service` | follows the provider's cell |
 | `Item`, `Bound`, `SlotParam` | set by whoever makes or updates the block instance |
 | `SelfWidth`, `SelfHeight` | size last given to the root node. Before the first layout they are **unknown**: they read as the window's size, and views that depend on them wait (see below) |
-| `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`; what the user speaks (`locale` without a `provide`); how often the fonts have changed (`fonts`, for `Font.measure`); `storage.problem` |
+| `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `can_hover`, `direction`; what the user speaks (`locale` without a `provide`); how often the fonts have changed (`fonts`, for `Font.measure`); `storage.problem` |
 
 "Differs" is structural inequality for equatable types, except that NaN is the same as itself, 0.0 and -0.0 differ, and the order of maps and sets counts. Values that contain functions or views always differ.
 
@@ -99,7 +99,7 @@ Every node has a **style**: attributes that are constant, that come from the the
 ```rust
 pub struct StyleDef { pub base: Vec<(PropId, StyleValue)>, pub rules: Vec<(Cond, Vec<(PropId, StyleValue)>)> }
 pub enum StyleValue { Const(Value), Token(u32), Slot(u8) }
-pub enum Cond { Interaction(Interaction), Dark, ReducedMotion, SelfWidth(f32, f32), WindowWidth(f32, f32), Slot(u8), Not(Box<Cond>), All(Vec<Cond>), Any(Vec<Cond>) }
+pub enum Cond { Interaction(Interaction), Dark, ReducedMotion, CanHover, SelfWidth(f32, f32), WindowWidth(f32, f32), Slot(u8), Not(Box<Cond>), All(Vec<Cond>), Any(Vec<Cond>) }
 ```
 
 - A node has one or more **layers**: first the style of the node itself, then, for the root node of a component, the attributes and rules from each call site outward. A later layer wins over all of an earlier one. Inside a layer, rules win over the base, and later rules over earlier ones.

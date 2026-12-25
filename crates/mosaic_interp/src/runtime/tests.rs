@@ -120,6 +120,7 @@ impl Runtime {
         match (self.program.contexts[context].name.as_str(), &value) {
             ("dark", Value::Bool(dark)) => look.dark = *dark,
             ("reduced_motion", Value::Bool(reduced)) => look.reduced_motion = *reduced,
+            ("can_hover", Value::Bool(can)) => look.can_hover = *can,
             ("direction", Value::Enum(direction, _)) => look.rtl = Some(*direction == 1),
             ("theme", Value::Theme(given)) => *theme = Some(*given),
             ("motion", Value::Bool(motion)) => *is_still = !motion,

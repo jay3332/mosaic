@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::EventId;
+use mosaic_abi::{EventId, Interaction};
 use mosaic_ir::outside::FromOutside;
 use mosaic_scene::{
     ArrangeCx, Canvas, EventData, Frame, Host, ImageRef, Input, NodeId, Scene, Size,
@@ -341,6 +341,36 @@ impl Host for Runtime {
                 rt.begin_sizes();
                 rt.sized(&instance, size);
             }
+        });
+    }
+
+    fn state_changed(&mut self, scene: &mut Scene, node: NodeId) {
+        let states = [
+            Interaction::Hovered,
+            Interaction::Pressed,
+            Interaction::Focused,
+        ];
+        let holding = states.iter().filter(|what| scene.is(node, **what));
+        let state = holding.fold(0, |all, what| all | 1 << *what as u8);
+        self.with_scene(scene, |rt, window| {
+            let Some(view) = rt.view_of(window, node) else {
+                return;
+            };
+            let asking: Vec<Rc<Scope>> = (view.asking.borrow().iter())
+                .filter(|asking| !asking.gone.get() && asking.inst().state.get() != state)
+                .cloned()
+                .collect();
+            if asking.is_empty() {
+                return;
+            }
+            rt.turn("the pointer, a press or the focus", |rt| {
+                for scope in &asking {
+                    scope.inst().state.set(state);
+                    scope.inst().state_changed.set(rt.now.next());
+                    super::changes::mark(scope, &scope.plan.state_readers);
+                }
+                Ok(())
+            });
         });
     }
 

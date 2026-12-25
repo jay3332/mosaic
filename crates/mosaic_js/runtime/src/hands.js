@@ -126,14 +126,15 @@ export const atRest = look => {
   all.forEach(([a, at]) => { a.currentTime = at });
   return seen;
 };
-/** Media queries can't be told what a test has said about less motion, so they get another condition: one that is always true, or never. */
-export const followLess = () => {
-  const less = surroundings._less, look = rules => {
+/** Media queries can't be told what a test has said about the device, so they get another condition: one that is always true, or never. */
+export const followMedia = () => {
+  const said = [[/\(prefers-reduced-motion:\s*([\w-]+)\)/g, 'reduce', surroundings._less], [/\(hover:\s*([\w-]+)\)/g, 'hover', surroundings._hovers]];
+  const look = rules => {
     for (const rule of rules) {
       if (rule.media) {
         rule._media ??= rule.media.mediaText;
-        const text = less === undefined ? rule._media
-          : rule._media.replace(/\(prefers-reduced-motion:\s*([\w-]+)\)/g, (_, want) => want === 'reduce' === less ? '(min-width:0)' : '(max-width:0)');
+        const text = said.reduce((all, [query, yes, holds]) => holds === undefined ? all
+          : all.replace(query, (_, want) => want === yes === holds ? '(min-width:0)' : '(max-width:0)'), rule._media);
         if (rule.media.mediaText !== text) rule.media.mediaText = text;
       }
       if (rule.cssRules) look(rule.cssRules);
@@ -147,8 +148,10 @@ export const prepareTest = () => {
   const { matchMedia } = globalThis, define = (of, name, get) => Object.defineProperty(of, name, { get, configurable: true });
   define(document, 'hidden', () => !hands._view?._moves);
   define(document, 'timeline', () => ({ currentTime: hands._time }));
-  if (matchMedia) globalThis.matchMedia = query => query === '(prefers-reduced-motion:reduce)' && surroundings._less !== undefined
-    ? { matches: surroundings._less, addEventListener() {} } : matchMedia(query);
+  if (matchMedia) globalThis.matchMedia = query => {
+    const said = query === '(prefers-reduced-motion:reduce)' ? surroundings._less : query === '(hover:hover)' ? surroundings._hovers : undefined;
+    return said === undefined ? matchMedia(query) : { matches: said, addEventListener() {} };
+  };
   const still = ['', ' *', ' ::before', ' ::after'].map(part => '[data-still]' + part);
   document.head.insertAdjacentHTML('beforeend', `<style>html,body,${still}{transition:none!important;animation:none!important}</style>`);
   // What the browser tells later was told at once, by `rest`, `scrollWith` and `holdMotion`.
@@ -180,7 +183,7 @@ export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   });
   inside._moves = usual;
   inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves) rest() } };
-  followLess();
+  followMedia();
   rest();
   return view;
 };

@@ -44,7 +44,7 @@ export async function start(canvas, source) {
   const surroundings = () => {
     const box = canvas.getBoundingClientRect();
     const has = (query) => +matchMedia(query).matches;
-    return [box.width, box.height, devicePixelRatio, has("(prefers-color-scheme: dark)"), has("(prefers-reduced-motion: reduce)")];
+    return [box.width, box.height, devicePixelRatio, has("(prefers-color-scheme: dark)"), has("(prefers-reduced-motion: reduce)"), has("(hover: hover)")];
   };
   // What the browser doesn't want to keep is there as long as the page.
   const waiting = new Map();
@@ -345,7 +345,7 @@ export async function start(canvas, source) {
   const sizes = new ResizeObserver(() => wasm.mos_page_changed());
   sizes.observe(canvas);
   cleanups.push(() => sizes.disconnect());
-  for (const query of ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)", `(resolution: ${devicePixelRatio}dppx)`]) {
+  for (const query of ["(prefers-color-scheme: dark)", "(prefers-reduced-motion: reduce)", "(hover: hover)", `(resolution: ${devicePixelRatio}dppx)`]) {
     listen(matchMedia(query), "change", () => wasm.mos_page_changed());
   }
   if (document.hasFocus()) wasm.mos_page_focus(true);

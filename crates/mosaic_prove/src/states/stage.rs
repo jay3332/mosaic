@@ -52,6 +52,7 @@ pub(super) struct Given {
     pub language: String,
     pub dark: bool,
     pub reduced_motion: bool,
+    pub can_hover: bool,
     pub rtl: bool,
 }
 
@@ -376,6 +377,7 @@ impl<'a> Run<'a> {
                 dark: given.dark,
                 reduced_motion: given.reduced_motion,
                 rtl: Some(given.rtl),
+                can_hover: given.can_hover,
             },
             ..Options::default()
         };

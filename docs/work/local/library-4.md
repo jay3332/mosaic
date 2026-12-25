@@ -26,7 +26,7 @@ The five large parts are joined too. What each one decides, and why, is in [the 
 
 - **Narrow windows**: `fits.patch`, brought into the components as they are now. Long names end with `…`, a very long word breaks, and rows of small parts go on in the next line: `Segments`, `Pagination`, `Steps`, `Rating`. A `Popover` scrolls, charts keep their labels inside, and there are at most four toasts. Where the prover can't decide, a test at the component does.
 
-`MOS_INTERFACE` is 16 on this branch. The shared branch has 15.
+`MOS_INTERFACE` is 18 on this branch, as the board says. The shared branch has 17.
 
 ## To go on
 

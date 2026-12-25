@@ -350,3 +350,55 @@ test "a view of a program that was opened again" {
   view.find(.button, "file a").click()
   button.click()
 }
+
+/// Services that others follow, with computed cells that code reads before the change has gone around.
+service songs {
+  state opened = 0
+  state names: List<string> = []
+  computed count = names.count
+  func open(name: string) {
+    opened += 1
+    names = names.concat([name])
+  }
+}
+
+service desk_of_songs {
+  consume songs
+  state log: List<string> = []
+  computed title = "${songs.opened} songs"
+  computed last = songs.names.last ?? "nothing"
+  watch songs.opened { log = log.concat(["opened ${songs.opened}"]) }
+  watch title { log = log.concat(["title $title"]) }
+}
+
+component Titles {
+  consume desk_of_songs
+  Column { Text(desk_of_songs.title)  Text(desk_of_songs.last) }
+}
+
+component Songs {
+  consume songs
+  consume desk_of_songs
+  state seen: List<string> = []
+  computed words = desk_of_songs.log.join(", ")
+  Column {
+    Button(on click => {
+      songs.open("a")
+      seen = [desk_of_songs.title, desk_of_songs.last, words]
+    }) { "Open" }
+    Text(seen.join(" / "))
+    Titles()
+    Text(words)
+    Text("${songs.opened} opened")
+  }
+}
+
+test "a value that is computed before others hear of it" {
+  let view = render Songs()
+  expect view.text == "Open\n0 songs\nnothing\n0 opened"
+  view.find(.button, "Open").click()
+  expect view.text == "Open\n1 songs / a / \n1 songs\na\nopened 1, title 1 songs\n1 opened"
+  view.find(.button, "Open").click()
+  expect view.text == "Open\n2 songs / a / opened 1, title 1 songs\n2 songs\na\nopened 1, title 1 songs, opened 2, title 2 songs\n2 opened"
+}
+

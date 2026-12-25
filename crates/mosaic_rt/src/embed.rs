@@ -166,6 +166,7 @@ pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
             reduced_motion: appearance.reduced_motion,
             right_to_left: appearance.right_to_left,
             theme,
+            can_hover: appearance.can_hover,
             fonts: 0,
             storage_problem: rt.storage_problem as u8,
         }

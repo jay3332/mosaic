@@ -144,11 +144,7 @@ pub struct Person {
 impl Person {
     /// Opens the program.
     pub fn new(program: &Rc<Program>, size: Size) -> Self {
-        let look = Look {
-            dark: false,
-            reduced_motion: false,
-            rtl: None,
-        };
+        let look = Look::default();
         let options = Options {
             look,
             step_limit: Some(100_000_000),

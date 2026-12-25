@@ -7,7 +7,7 @@ use mosaic_base::FileId;
 use mosaic_check::Project;
 use mosaic_interp::platform::{Memory, StorageProblem};
 use mosaic_interp::tools::{Action, Session, Setup};
-use mosaic_interp::{Look, Options, Runtime, Trap, Value};
+use mosaic_interp::{Code, Look, Options, Runtime, Trap, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{FuncId, Program, math};
@@ -656,6 +656,40 @@ fn handled_events() {
 }
 
 #[test]
+fn pointers_that_can_hover() {
+    check("can_hover.mos", include_str!("library/can_hover.mos"), "");
+}
+
+#[test]
+fn states_that_may_not_be() {
+    check("tristate.mos", include_str!("library/tristate.mos"), "");
+}
+
+#[test]
+fn written_beside_equals() {
+    check("written.mos", include_str!("library/written.mos"), "");
+}
+
+#[test]
+fn names_behind_none() {
+    check("arms.mos", include_str!("library/arms.mos"), "");
+}
+
+#[test]
+fn the_pointer_in_a_component() {
+    check(
+        "self_hovered.mos",
+        include_str!("library/self_hovered.mos"),
+        "",
+    );
+}
+
+#[test]
+fn components_in_the_background() {
+    check("background.mos", include_str!("library/background.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");
@@ -1080,4 +1114,65 @@ export component App {
     }
     // Only the ends of lines and corners may differ, as icons have round ones.
     assert!(dark > 1500 && other < 60, "{dark} px, {other} differ");
+}
+
+const LAST_MOMENT: &str = r#"
+service drafts {
+  state text = ""
+  state count = 0
+  func write(new: string) {
+    text = new
+    let last = [1][new.count]
+    count = last
+  }
+}
+component App {
+  consume drafts, storage
+  state later = ""
+  watch drafts.text { later = drafts.text; storage.set("watched", later) }
+  Column {
+    Button(on click => drafts.write("a")) { "one" }
+    Button(on click => drafts.write("ab")) { "two" }
+  }
+}
+app Notes {
+  window Main { App() }
+  on stop(problem) {
+    storage.set("draft", "${drafts.text} ${drafts.count}")
+    storage.set("problem", "${problem.code} at ${problem.place}: ${problem.message}")
+    files.write("log.txt", problem.code)
+    drafts.write("abc")
+    storage.set("after", "never")
+  }
+}
+"#;
+
+#[test]
+fn a_program_that_stops_can_still_save_something() {
+    let project = Project::single("app.mos", LAST_MOMENT);
+    let program = Rc::new(compile(&project, &MonoOptions::app()));
+    let options = Options {
+        places: Some(Rc::new(|span| format!("app.mos:{}", span.start))),
+        ..Options::default()
+    };
+    let setup = Setup::default();
+    let platform = Box::new(Memory::default());
+    let mut session =
+        Session::start(program, platform, setup, options).expect("the setup is right");
+    let click: Action = r#"click "one""#.parse().expect("an action");
+    let trap = session.act(&click).expect_err("the program stops");
+    assert_eq!(trap.code(), Code::ListIndex);
+    let memory = session.platform::<Memory>().expect("it is this one");
+    let kept = |key: &str| memory.storage.get(key).map(|text| text.to_string());
+    let log = memory.files.read("log.txt").expect("it was written");
+    assert_eq!(log, b"list.index");
+    assert_eq!(kept("draft").as_deref(), Some("a 0"));
+    let place = LAST_MOMENT.find("[1][new.count]").expect("it is there");
+    let problem =
+        format!("list.index at app.mos:{place}: position 1 is outside of a list with 1 item");
+    assert_eq!(kept("problem"), Some(problem));
+    assert_eq!(kept("after"), None);
+    assert_eq!(kept("watched"), None);
+    // The first reason counts.
+    assert_eq!(session.stopped(), Some(&trap));
 }
