@@ -219,8 +219,7 @@ impl<I: Copy + Eq> Layout<I> {
                 cache.set(Flags::HIDDEN);
             }
         }
-        tree.cache(id)
-            .put(Flags::RUNS_AGAIN, height < UNLIMITED);
+        tree.cache(id).put(Flags::RUNS_AGAIN, height < UNLIMITED);
         let style = tree.style(id);
         let mut size = Size::default();
         self.trying += 1;

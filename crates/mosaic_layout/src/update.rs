@@ -237,10 +237,7 @@ impl<I: Copy + Eq> Layout<I> {
                 }
                 cache.clear(Flags::ARRANGED);
                 let old = cache.rect.replace(Rect::default());
-                if old != Rect::default()
-                    && cache.has(Flags::PLACED)
-                    && !cache.has(Flags::MOVED)
-                {
+                if old != Rect::default() && cache.has(Flags::PLACED) && !cache.has(Flags::MOVED) {
                     self.moved.push(child);
                 }
                 self.order.push((child, false));

@@ -270,6 +270,18 @@ For a `char` $c$, `c.code` is its number, `char.from_code(n)` is the character w
 
 #choice[The Unicode version for these functions is the one used for names (#sec("lexical")).]
 
+=== Texts for people <types-words>
+
+`Words` is another name for `string`, and the same type everywhere. As the type that is expected of an expression (#sec("types-generics")), it also says that a literal is read by people. A #term[text for people] is a literal of which `Words` is expected, directly or in a part of a type such as `List<Words>`, and in which at least one letter stands outside of its holes.
+
+A `Text` that has several children is one text for people. In it, each `Span` or `Link` is a #term[mark] with a number, counted from 1.
+
+`raw "…"` (#nt("RawText")) is never a text for people.
+
+`s.by(c)` is `s`. If `s` is a text for people, its translations can choose by $c$, whose type is `bool` or an enum without payloads.
+
+#error-rule("language.by")[`by` stands after something else than a string in quotes, or its argument has another type.]
+
 === Colors <types-colors>
 
 A `Color` has four channels from 0 to 255: red, green, blue and opacity. The first three are encoded as in sRGB, and not multiplied by the opacity.
