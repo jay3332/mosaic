@@ -681,6 +681,30 @@ fn constants_wait_for_those_they_need() {
     assert!(text.contains("state @s: int = 43"), "{text}");
 }
 
+#[test]
+fn a_large_constant_is_data_if_it_was_as_large_before() {
+    let mut b = Builder::new();
+    let long = "a page of a book ".repeat(60_000);
+    let half = b.global("half", string(&long));
+    let read = || make(ExprKind::Global(half), T::STR);
+    let joined = |a, b| make(ExprKind::Concat(vec![a, b]), T::STR);
+    let twice = b.global("twice", joined(read(), read()));
+    let whole = b.global("whole", joined(string(&long), string(&long)));
+    let comp = b.component("A");
+    for id in [twice, whole] {
+        b.state(comp, "s", make(ExprKind::Global(id), T::STR));
+    }
+    let after = run(b.finish(), &OptOptions::default());
+    let is_data = |name: &str| {
+        let mut globals = after.globals.iter();
+        let found = globals.find(|global| global.name.as_str() == name);
+        matches!(found.unwrap().value.expr.kind, ExprKind::Const(_))
+    };
+    assert!(is_data("whole"));
+    // The program would be larger with it.
+    assert!(!is_data("twice"));
+}
+
 // Components
 
 #[test]
