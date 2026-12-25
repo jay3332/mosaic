@@ -11,6 +11,7 @@ use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
 use super::Body;
+use super::instance::Instead;
 use super::names::Prefix;
 use super::target::known_types;
 use crate::checker::{Mention, ServiceMember};
@@ -566,7 +567,7 @@ impl<'a> Body<'_, 'a> {
         true
     }
 
-    /// `names.count`, where `names` is still loading or has failed.
+    /// `names.count`, where `names` is still loading or may have failed.
     fn member_of_loaded(&mut self, loaded: TyId, ty: TyId, object: Span, name: Ident) {
         let (whole, part) = (self.show(ty), self.show(loaded));
         let is_there = !self
@@ -582,10 +583,14 @@ impl<'a> Body<'_, 'a> {
             format!("`{whole}` has no member `{}`", name.name)
         };
         let mut diagnostic = Diagnostic::error("type.unknown_member", name.span, message)
-            .note(self.how_to_read(object));
-        if is_there && let Some(new) = self.loaded_or_empty(loaded, object) {
-            let title = "use what is loaded, and something empty before that";
-            diagnostic = diagnostic.fix(FixStatus::Likely, title, object, format!("({new})"));
+            .note(self.how_to_read(ty, object));
+        if is_there {
+            diagnostic = match self.loaded_or_empty(ty, object) {
+                Some(Instead { title, new }) => {
+                    diagnostic.fix(FixStatus::Likely, title, object, format!("({new})"))
+                }
+                None => self.with_value(diagnostic, ty, object),
+            };
         }
         self.report(diagnostic);
     }

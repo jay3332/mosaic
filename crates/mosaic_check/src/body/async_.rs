@@ -134,12 +134,13 @@ impl<'a> Body<'_, 'a> {
             .is_some_and(|f| f.is_async && !f.in_defer)
     }
 
-    /// Whether `await` could stand here, also if nothing waits so far: a handler is only `async` if something in it waits.
+    /// Whether `await` could stand here, also if nothing waits so far: a handler is only `async` if something in it waits,
+    /// and one of a phase never waits.
     pub(super) fn could_wait(&self) -> bool {
         let is_handler = |f: &super::Frame| {
             f.handler.is_some() && !f.in_defer && matches!(f.ret, Ret::Known(TypeTable::VOID))
         };
-        self.can_wait() || self.frames.last().is_some_and(is_handler)
+        self.can_wait() || self.frames.last().is_some_and(is_handler) && !self.in_phase()
     }
 
     /// The call of an async function gives a task.
@@ -269,6 +270,10 @@ impl<'a> Body<'_, 'a> {
 
     /// `await e`
     pub(super) fn await_(&mut self, e: &'a ast::Expr, span: Span, want: Want) -> Expr {
+        if let Some(whole) = self.async_computed() {
+            self.quietly_expr(e);
+            return self.more_than_a_call(whole);
+        }
         let word = Span::new(span.file, span.start, span.start + 5);
         let refusal = self.refusal(word, e, "await");
         let allowed = refusal.is_none();
@@ -313,6 +318,10 @@ impl<'a> Body<'_, 'a> {
 
     /// `spawn f()`. The result is a task, which only a `let` or a statement takes.
     pub(super) fn spawn(&mut self, e: &'a ast::Expr, span: Span) -> Expr {
+        if let Some(whole) = self.async_computed() {
+            self.quietly_expr(e);
+            return self.more_than_a_call(whole);
+        }
         let word = Span::new(span.file, span.start, span.start + 5);
         let refusal = self.refusal(word, e, "spawn");
         let allowed = refusal.is_none();
@@ -505,16 +514,13 @@ impl<'a> Body<'_, 'a> {
                 self.effect(EffectKind::Refused, span);
                 if let Some(edits) = self.make_async(span) {
                     diagnostic.fix_edits(FixStatus::Likely, "make the function `async`", edits)
-                } else if let Some(word) = self.computed_word(span) {
+                } else if let Some(edit) = self.to_async_computed(span) {
                     let text = self.c.text(span);
                     let spaces =
                         text["await".len()..].len() - text["await".len()..].trim_start().len();
                     let end = span.start + ("await".len() + spaces) as u32;
                     let edits = vec![
-                        Edit {
-                            span: word,
-                            text: "async ".into(),
-                        },
+                        edit,
                         Edit {
                             span: Span::new(span.file, span.start, end),
                             text: String::new(),

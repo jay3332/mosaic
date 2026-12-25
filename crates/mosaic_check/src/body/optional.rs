@@ -14,7 +14,7 @@ use super::proof::has_errors;
 use super::{Body, Ret, Want};
 use crate::text::is_inside;
 
-const VALUE_OF: &str = "use the value, which is `none` after an error";
+pub(super) const VALUE_OF: &str = "use the value, which is `none` after an error";
 
 /// A member behind `?.`, what stands before that, and the name.
 pub(super) type First<'a> = (*const ast::Expr, &'a ast::Expr, Span);
@@ -293,7 +293,8 @@ impl<'a> Body<'_, 'a> {
                 .fix_edits(FixStatus::Certain, format!("write `{shown}`"), edits);
             (diagnostic, ok)
         } else {
-            let fixed = diagnostic.fix(FixStatus::Likely, VALUE_OF, span.at_end(), ".value");
+            let new = format!("{}.value", self.as_object(span));
+            let fixed = diagnostic.fix(FixStatus::Likely, VALUE_OF, span, new);
             (fixed, self.c.optional(ok))
         };
         self.report(diagnostic);
@@ -502,8 +503,8 @@ impl<'a> Body<'_, 'a> {
             let before = self.flow.fork();
             let other = self.value(b, (!is_never).then_some(ty));
             self.flow.back(before);
-            if self.loaded_type(left.ty).is_some() {
-                self.none_while_loading(a.span, &shown);
+            if self.is_load(left.ty) {
+                self.none_while_loading(left.ty, a.span);
                 return self.error(span);
             }
             if !is_never && !self.without_other_value(a.span, span) {
@@ -512,8 +513,9 @@ impl<'a> Body<'_, 'a> {
                     "this is a `{shown}`, which is never `none`, so `??` has nothing to replace"
                 );
                 let diagnostic = Diagnostic::error("type.not_optional", a.span, message);
+                let value = format!("{}.value", self.as_object(a.span));
                 self.report(self.is_never_none(diagnostic, &left, |d| match result {
-                    Some(_) => d.fix(FixStatus::Likely, VALUE_OF, a.span.at_end(), ".value"),
+                    Some(_) => d.fix(FixStatus::Likely, VALUE_OF, a.span, value),
                     None => d.fix(FixStatus::Likely, "remove the other value", span, text),
                 }));
             }

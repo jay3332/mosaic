@@ -172,11 +172,11 @@ impl<'a> Body<'_, 'a> {
                 (Ty::Dim(_), Ty::Float | Ty::Float32) => {
                     diagnostic = self.dimension_note(diagnostic, x, b, y);
                 }
-                (Ty::Enum(id, _), _) if self.c.is_load(*id) => {
-                    diagnostic = diagnostic.note(self.how_to_read(a.span));
+                _ if self.loaded_type(x).is_some() => {
+                    diagnostic = diagnostic.note(self.how_to_read(x, a.span));
                 }
-                (_, Ty::Enum(id, _)) if self.c.is_load(*id) => {
-                    diagnostic = diagnostic.note(self.how_to_read(b.span));
+                _ if self.loaded_type(y).is_some() => {
+                    diagnostic = diagnostic.note(self.how_to_read(y, b.span));
                 }
                 _ if x == TypeTable::COLOR && y == TypeTable::RATIO => {
                     let how = "`.faded(50%)` makes a color see-through, and `.mix(other, 50%)` puts it together with another one";

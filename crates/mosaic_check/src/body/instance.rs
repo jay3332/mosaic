@@ -8,6 +8,7 @@ use mosaic_syntax::ast::{self, Ident};
 
 use super::assigned::Assigned;
 use super::members::Target;
+use super::optional::VALUE_OF;
 use super::{Body, LocalName, Ret, Want};
 use crate::checker::Checker;
 use crate::comps::{
@@ -23,6 +24,15 @@ use crate::text::similar;
 
 /// Facts that any code of a component can name.
 pub(super) const FACTS: [&str; 4] = ["dark", "reduced_motion", "can_hover", "direction"];
+
+/// The fix for something that is loading, whose value is needed.
+const LAST: &str = "take what was loaded last, or `none`";
+
+/// What to write for something that may have no value.
+pub(super) struct Instead {
+    pub title: &'static str,
+    pub new: String,
+}
 
 /// What is known of a `Load`.
 struct Loaded {
@@ -321,63 +331,125 @@ impl<'a> Body<'_, 'a> {
             .next()
     }
 
-    /// What to do with something that is loaded.
-    pub(super) fn how_to_read(&self, span: Span) -> String {
+    /// What to do with a `Load` or a `Result`.
+    pub(super) fn how_to_read(&self, ty: TyId, span: Span) -> String {
         let text = self.c.text(span);
         let is_name = !text.is_empty() && text.chars().all(|c| c.is_alphanumeric() || c == '_');
         let name = if is_name { text } else { "value" };
-        let all = format!(
-            "it is loading, loaded or failed: `match {} {{ case loading => …; case ready({name}) => …; case failed(e) => … }}` handles each of them",
-            if text.contains('\n') { "…" } else { text }
-        );
-        if self.has_last_value(text) {
-            format!("{all}, and `{text}.value` is what was loaded last, or `none`")
+        let is_short = !text.contains('\n');
+        let shown = if is_short { text } else { "…" };
+        let (is_load, has_value) = (self.is_load(ty), self.has_value(ty, text));
+        let all = if is_load {
+            format!(
+                "it is loading, loaded or failed: `match {shown} {{ case loading => …; case ready({name}) => …; case failed(e) => … }}` handles each of them"
+            )
         } else {
-            all
+            let name = if has_value { &format!("({name})") } else { "" };
+            format!(
+                "it has worked or failed: `match {shown} {{ case ok{name} => …; case error(e) => … }}` handles both"
+            )
+        };
+        if !has_value || !is_short {
+            return all;
+        }
+        let value = format!("{}.value", self.as_object(span));
+        match is_load {
+            true => format!("{all}, and `{value}` is what was loaded last, or `none`"),
+            false => format!("{all}, and `{value}` is `none` if it has failed"),
         }
     }
 
     /// Reports `xs ?? []` for something that is loaded, whose `.value` can be `none`.
-    pub(super) fn none_while_loading(&mut self, span: Span, shown: &str) {
+    pub(super) fn none_while_loading(&mut self, ty: TyId, span: Span) {
+        let shown = self.show(ty);
         let message =
             format!("this is a `{shown}`, which is never `none`, so `??` has nothing to replace");
         let mut diagnostic =
-            Diagnostic::error("type.not_optional", span, message).note(self.how_to_read(span));
-        if self.has_last_value(self.c.text(span)) {
-            let title = "take what was loaded last, or `none`";
-            diagnostic = diagnostic.fix(FixStatus::Likely, title, span.at_end(), ".value");
+            Diagnostic::error("type.not_optional", span, message).note(self.how_to_read(ty, span));
+        if self.has_value(ty, self.c.text(span)) {
+            diagnostic = diagnostic.fix(FixStatus::Likely, LAST, span.at_end(), ".value");
         }
         self.report(diagnostic);
     }
 
-    /// Whether this is the name of an `async computed`, which has a `.value`.
-    fn has_last_value(&self, name: &str) -> bool {
+    /// Whether a `Load` or `Result` has a `.value`: the name of an `async computed`, and each `Result` of something.
+    fn has_value(&self, ty: TyId, text: &str) -> bool {
+        if !self.is_load(ty) {
+            return self.loaded_type(ty) != Some(TypeTable::VOID);
+        }
         let Some(comp) = self.comp() else {
             return false;
         };
         let mut cells = self.c.program.comps[comp].cells.iter();
-        cells.any(|c| c.name == name && matches!(c.kind, CellKind::Async { .. }))
+        cells.any(|c| c.name == text && matches!(c.kind, CellKind::Async { .. }))
     }
 
-    /// What is loaded, if a type is a `Load`.
+    pub(super) fn is_load(&self, ty: TyId) -> bool {
+        matches!(self.c.kind(ty), Ty::Enum(id, _) if self.c.is_load(*id))
+    }
+
+    /// What is in a `Load` when it is ready, or in a `Result` that has worked.
     pub(super) fn loaded_type(&self, ty: TyId) -> Option<TyId> {
         match self.c.kind(ty) {
-            Ty::Enum(id, args) if self.c.is_load(*id) => args.first().copied(),
+            Ty::Enum(id, args) if self.c.is_load(*id) || Some(*id) == self.c.lang.result => {
+                args.first().copied()
+            }
             _ => None,
         }
     }
 
-    /// `names.value ?? []`: what is loaded, or something empty as long as there is nothing.
-    pub(super) fn loaded_or_empty(&self, loaded: TyId, span: Span) -> Option<String> {
-        let text = self.c.text(span);
-        let empty = match self.c.kind(self.c.underlying(loaded)) {
+    /// `names.value ?? []`: what is in it, or something empty as long as there is nothing. `ty` is the type of all of it.
+    pub(super) fn loaded_or_empty(&self, ty: TyId, span: Span) -> Option<Instead> {
+        let empty = match self.c.kind(self.c.underlying(self.loaded_type(ty)?)) {
             Ty::List(_) | Ty::Set(_) => "[]",
             Ty::Map(..) => "[:]",
             Ty::Str => "\"\"",
             _ => return None,
         };
-        self.has_last_value(text)
-            .then(|| format!("{text}.value ?? {empty}"))
+        self.has_value(ty, self.c.text(span)).then(|| Instead {
+            title: match self.is_load(ty) {
+                true => "use what is loaded, and something empty before that",
+                false => "use its value, and something empty if it has failed",
+            },
+            new: format!("{}.value ?? {empty}", self.as_object(span)),
+        })
+    }
+
+    /// `page.value?.body`, for a member that only what is loaded has.
+    pub(super) fn with_value(&self, diagnostic: Diagnostic, ty: TyId, object: Span) -> Diagnostic {
+        if !self.has_value(ty, self.c.text(object)) {
+            return diagnostic;
+        }
+        let title = if self.is_load(ty) { LAST } else { VALUE_OF };
+        diagnostic.fix(FixStatus::Likely, title, object.at_end(), ".value?")
+    }
+
+    /// All of the value of an `async computed`, if the code is directly in it.
+    pub(super) fn async_computed(&self) -> Option<Span> {
+        if self.role != Some(CodeRole::Load) || self.frames.len() > 1 {
+            return None;
+        }
+        let comp = &self.c.comps[self.comp()?];
+        let (cell, _) = comp.open.last()?;
+        Some(comp.cells[*cell].value?.span)
+    }
+
+    /// Reports that such a value does something with a task, instead of only starting it.
+    pub(super) fn more_than_a_call(&mut self, whole: Span) -> Expr {
+        if !self.does_more_than_a_call(whole) {
+            let message = "an `async computed` is one call of an `async` function, and this is more than that";
+            self.report(
+                Diagnostic::error("load.call", whole, message)
+                    .note("put this into an `async` function, and call that here"),
+            );
+        }
+        self.error(whole)
+    }
+
+    /// Whether that was reported.
+    fn does_more_than_a_call(&self, whole: Span) -> bool {
+        let mut reported = self.c.diagnostics.iter().rev();
+        reported.any(|d| d.code == "load.call" && d.span == whole)
     }
 
     /// `async computed x = f(…)`
@@ -391,7 +463,9 @@ impl<'a> Body<'_, 'a> {
             ty: want.unwrap_or(TypeTable::ERROR),
             fallible: false,
         };
-        if let ast::ExprKind::Await(_) | ast::ExprKind::Spawn(_) = &inner.kind {
+        if let ast::ExprKind::Await(call) | ast::ExprKind::Spawn(call) = &inner.kind
+            && !matches!(call.kind, ast::ExprKind::Tuple(_))
+        {
             let word = Span::new(inner.span.file, inner.span.start, inner.span.start + 5);
             let after = Span::new(word.file, word.start, word.start + 6);
             self.report(
@@ -402,6 +476,9 @@ impl<'a> Body<'_, 'a> {
                 )
                 .fix(FixStatus::Certain, "leave out the word", after, ""),
             );
+            self.task_ok = true;
+            self.quietly_expr(call);
+            self.task_ok = false;
             return wrong(self);
         }
         self.task_ok = true;
@@ -410,6 +487,7 @@ impl<'a> Body<'_, 'a> {
         let result = match *self.c.kind(call.ty) {
             Ty::Task(result) => result,
             Ty::Error => return wrong(self),
+            _ if self.does_more_than_a_call(value.span) => return wrong(self),
             _ => {
                 let mut diagnostic = Diagnostic::error(
                     "load.call",

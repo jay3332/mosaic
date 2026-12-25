@@ -213,6 +213,18 @@ func leave() needs { } { go away }
 >> gesture.go 12:40 `go`: `go` changes the phase of a gesture, and this isn't in one
 >> gesture.go 14:26 `go`: `go` changes the phase of a gesture, and this isn't in one
 
+## go, written like a call
+gesture Hold {
+  state n = 0
+  when idle { on pointer_down { go(held); n = 1 } }
+  when held { on pointer_up { go("idle") } }
+}
+gesture Tap {
+  when idle { on pointer_down => go .down }
+  when down { on pointer_up { let next = go(idle); go(up); go(down, 3) } }
+}
+component App { Box(label: "a", use Hold(), use Tap()) }
+
 ## go before and after other statements
 gesture Hold() {
   event done()

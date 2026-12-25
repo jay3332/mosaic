@@ -5,6 +5,7 @@ use mosaic_ir::{Const, Conversion, Expr, ExprKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::StrPart;
 
 use super::Body;
+use super::instance::Instead;
 use crate::checker::Mention;
 use crate::effects::EffectKind;
 
@@ -138,12 +139,15 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         if let Some(loaded) = self.loaded_type(ty) {
-            diagnostic = diagnostic.note(self.how_to_read(at));
+            diagnostic = diagnostic.note(self.how_to_read(ty, at));
             if self.c.underlying(loaded) == TypeTable::STR
-                && self.loaded_or_empty(loaded, at).is_some()
+                && let Some(Instead { title, new }) = self.loaded_or_empty(ty, at)
             {
-                let title = "show what is loaded, and nothing before that";
-                diagnostic = self.wrap_in_string(diagnostic, at, title, ".value ?? \"\"");
+                let new = match self.is_short_in_string(at) {
+                    true => format!("{{{new}}}"),
+                    false => new,
+                };
+                diagnostic = diagnostic.fix(FixStatus::Likely, title, at, new);
             }
             self.report(diagnostic);
             return;
@@ -191,12 +195,16 @@ impl<'a> Body<'_, 'a> {
         title: &str,
         add: &str,
     ) -> Diagnostic {
-        let file = &self.c.project.sources.file(at.file).text;
-        let is_short = file[..at.start as usize].ends_with('$');
-        if is_short {
+        if self.is_short_in_string(at) {
             let text = format!("{{{}{add}}}", self.c.text(at));
             return diagnostic.fix(FixStatus::Likely, title, at, text);
         }
         diagnostic.fix(FixStatus::Likely, title, at.at_end(), add)
+    }
+
+    /// Whether a value in a text is written as `$name`, without braces.
+    fn is_short_in_string(&self, at: Span) -> bool {
+        let file = &self.c.project.sources.file(at.file).text;
+        file[..at.start as usize].ends_with('$')
     }
 }

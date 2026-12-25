@@ -246,7 +246,7 @@ impl<'a> Body<'_, 'a> {
     }
 
     /// The text of the file from the end of a name.
-    fn after(&self, name: Span) -> &'a str {
+    pub(super) fn after(&self, name: Span) -> &'a str {
         &self.c.project.sources.file(name.file).text[name.end as usize..]
     }
 

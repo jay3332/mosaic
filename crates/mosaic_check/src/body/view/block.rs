@@ -317,11 +317,8 @@ impl<'a> Body<'_, 'a> {
                             false => format!("\"${{{text}}}\""),
                         };
                         diagnostic.fix(FixStatus::Certain, "put it into a text", e.span, new)
-                    } else if let Ty::Enum(id, _) = *self.c.kind(value.ty)
-                        && self.c.is_load(id)
-                    {
-                        let note = self.how_to_read(e.span);
-                        diagnostic.note(note)
+                    } else if self.loaded_type(value.ty).is_some() {
+                        diagnostic.note(self.how_to_read(value.ty, e.span))
                     } else {
                         diagnostic
                     }

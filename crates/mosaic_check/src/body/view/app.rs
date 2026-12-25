@@ -260,6 +260,34 @@ impl<'a> Body<'_, 'a> {
         Some(text.replacen(part, &format!(":{name}"), 1))
     }
 
+    /// Reports `route` alone, which is no value.
+    pub(in crate::body) fn report_route(&mut self, name: Ident) -> bool {
+        let Some(route) = self.route.as_ref().filter(|_| name.name == "route") else {
+            return false;
+        };
+        let diagnostic = Diagnostic::error(
+            "name.unknown",
+            name.span,
+            "`route` is no value itself, it only has the parts that the pattern names",
+        );
+        let diagnostic = match &route.names[..] {
+            _ if route.is_unclear => diagnostic,
+            [] => diagnostic
+                .note("in the route `\"/notes/:id\"`, `route.id` is the part after `/notes/`"),
+            // With one name there is nothing else that could be meant.
+            [(only, _)] => {
+                let new = format!("route.{only}");
+                diagnostic.fix(FixStatus::Likely, format!("use `{new}`"), name.span, new)
+            }
+            all => {
+                let all = all.iter().map(|(part, _)| format!("route.{part}"));
+                diagnostic.note(format!("here it has {}", crate::text::list_of_names(all)))
+            }
+        };
+        self.report(diagnostic);
+        true
+    }
+
     /// What a name alone means in a route: `id` for `route.id`, or `params` for `route`.
     pub(in crate::body) fn meant_in_route(&self, name: Symbol) -> Option<String> {
         let route = self.route.as_ref()?;

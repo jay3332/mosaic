@@ -6,6 +6,7 @@ use mosaic_syntax::ast::{self, Ident, PatternKind};
 
 use super::assigned::Assigned;
 use super::control::to_type;
+use super::instance::Instead;
 use super::pattern::{Lowered, Role};
 use super::{Body, LocalName, Part, Ret, VarKind};
 use crate::refine::Facts;
@@ -889,11 +890,10 @@ impl<'a> Body<'_, 'a> {
             ),
             Ty::Optional(_) if has_items => diagnostic.note("`if let` takes care of `none` first"),
             _ if let Some(loaded) = self.loaded_type(ty) => {
-                let diagnostic = diagnostic.note(self.how_to_read(e.span));
+                let diagnostic = diagnostic.note(self.how_to_read(ty, e.span));
                 let has_items = self.item_type(loaded).is_some();
-                match self.loaded_or_empty(loaded, e.span) {
-                    Some(new) if has_items => {
-                        let title = "go through what is loaded, and through nothing before that";
+                match self.loaded_or_empty(ty, e.span) {
+                    Some(Instead { title, new }) if has_items => {
                         diagnostic.fix(FixStatus::Likely, title, e.span, new)
                     }
                     _ => diagnostic,

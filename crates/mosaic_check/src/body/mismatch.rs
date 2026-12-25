@@ -8,6 +8,7 @@ use mosaic_syntax::ast::{self, NumberValue, Unit};
 use super::Body;
 use super::call::unit_word;
 use super::infer::Arg;
+use super::instance::Instead;
 use super::keys::FITS;
 use super::meant::WEIGHT;
 use crate::decl::{MemberKind, Sig};
@@ -611,12 +612,14 @@ impl<'a> Body<'_, 'a> {
             (Ty::View, _) if self.show(to) == "Paint" => diagnostic.note(
                 "a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves()  Text(title) }`",
             ),
-            (Ty::Enum(id, _), _) if self.c.is_load(id) => {
-                let diagnostic = diagnostic.note(self.how_to_read(span));
-                let loaded = self.loaded_type(base).filter(|ty| self.fits(*ty, to));
-                match loaded.and_then(|ty| self.loaded_or_empty(ty, span)) {
-                    Some(new) => {
-                        let title = "use what is loaded, and something empty before that";
+            (Ty::Enum(..), _)
+                if let Some(loaded) = self.loaded_type(base)
+                    && self.loaded_type(target).is_none() =>
+            {
+                let diagnostic = diagnostic.note(self.how_to_read(base, span));
+                let fits = self.fits(loaded, to);
+                match self.loaded_or_empty(base, span).filter(|_| fits) {
+                    Some(Instead { title, new }) => {
                         replace(diagnostic, FixStatus::Likely, title.into(), new)
                     }
                     None => diagnostic,

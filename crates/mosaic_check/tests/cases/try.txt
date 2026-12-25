@@ -174,3 +174,28 @@ func d(t: string) -> Result<int, string> {
 >>   fix (certain): write `(read(t)?)`: 6:11 `` -> `(`, 6:18 `…` -> `?)`
 >> type.not_optional 8:11 `read(t)`: this is a `Result<List<int>, string>`, which is never `none`, so `??` has nothing to replace
 >>   fix (likely): use the value, which is `none` after an error: 8:18 `` -> `.value`
+
+## a result that is used as its value
+struct Page { body: string; size: int }
+func read() -> Result<string, int> = .ok("a")
+func page() -> Result<Page, int> = .ok(Page(body: "a", size: 1))
+func numbers() -> Result<List<int>, int> = .ok([1])
+func save() -> Result<void, int> = .ok()
+async func load() -> Result<string, int> needs { } { return read() }
+func count() -> int = read().count
+func body() -> string = page().body
+func all() -> string = read()
+func whole() -> Page = page()
+func total() -> int { var sum = 0; for n in numbers() { sum += n }; return sum }
+func same() -> bool = read() == "a"
+func more() -> int = page() + 1
+func text() -> string = "${read()}"
+func short() -> string { let r = read(); return "$r" }
+func done() -> bool = save()
+func nothing() -> int = save().count
+func none_of() -> int = page().pages
+func other() -> Result<int, int> = read()
+func both() -> bool = read() == page()
+async func later() -> string needs { } { return await load() ?? "" }
+async func lines() -> List<string> needs { } { return (await load()).lines() }
+component App { Column { read(); "${numbers().first ?? 0}" } }

@@ -307,6 +307,30 @@ component A {
 >> async.task_value 9:16 `count()`: a task can only be named, awaited or left alone, not used as a value
 >>   fix (likely): load it with `async computed`: 9:3 `` -> `async `
 
+## loading what does more than a call
+async func count() -> int needs { } { return 3 }
+async func find(id: int) -> int? needs { } { return id }
+component A {
+  consume http
+  property id: int? = 3
+  async computed a = if id == 3 { count() } else { count() }
+  async computed b = find(3) ?? 0
+  async computed c = count().max(4) + 1
+  async computed d = if let id { find(id) } else { none }
+  async computed e = (await http.get("https://example.com")).value
+  async computed f = await (count(), find(1))
+  async computed g = [1, 2].map(n => count())
+  async computed h = nothing() ?? count()
+  Text("${a is .ready} ${b is .ready} ${c is .ready} ${d is .ready} ${e is .ready} ${f is .ready} ${g is .ready} ${h is .ready}")
+}
+
+## loading a call after await, with the service that it needs
+component Page {
+  consume http
+  async computed page = await http.get("https://example.com")
+  Text("${page is .ready}")
+}
+
 ## loaded values in other values
 async func count(from: int) -> int needs { } { return from }
 component A {
@@ -478,6 +502,24 @@ component A {
 }
 >> async.task_value 9:27 `step()`: a task can only be named, awaited or left alone, not used as a value
 >>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
+
+## a task as a value in handlers and first values
+async func load() -> int needs { } { return 1 }
+gesture Hold {
+  state n = 0
+  when idle { on pointer_down { n = load() } }
+}
+component App {
+  state n = 0
+  state data = load()
+  state typed: int = load()
+  Column {
+    Button(on click => n = load()) { "$n $data $typed" }
+    Button(on click { defer { n = load() }; n = 2 }) { "a" }
+    Box(label: "b", on key(k) { n = load(); return k.key == .enter })
+    Box(label: "c", use Hold())
+  }
+}
 
 ## facts
 component A {

@@ -91,6 +91,7 @@ impl<'a> Body<'_, 'a> {
                 self.report(Diagnostic::error("type.void", e.span, message));
                 self.error(e.span)
             }
+            Ty::Task(_) if let Some(whole) = self.async_computed() => self.more_than_a_call(whole),
             Ty::Task(result) => {
                 let diagnostic = Diagnostic::error(
                     "async.task_value",
@@ -104,15 +105,16 @@ impl<'a> Body<'_, 'a> {
                 let diagnostic = if !diagnostic.notes.is_empty() {
                     // With `await`, a function that hides another one often calls itself for ever.
                     diagnostic
-                } else if self.can_wait() {
+                } else if self.could_wait() {
                     self.with_await(diagnostic, e, result)
-                } else if let Some(word) = self.computed_word(e.span) {
-                    diagnostic.fix(
-                        FixStatus::Likely,
-                        "load it with `async computed`",
-                        word,
-                        "async ",
-                    )
+                } else if let Some(edit) = self.to_async_computed(e.span) {
+                    let title = "load it with `async computed`";
+                    diagnostic.fix_edits(FixStatus::Likely, title, vec![edit])
+                } else if self.frames.last().is_some_and(|f| f.handler.is_some()) {
+                    diagnostic.note(format!(
+                        "its result, a `{}`, is there after `await`, and this handler can't wait; an `async` function that it calls can",
+                        self.show(result)
+                    ))
                 } else {
                     diagnostic.note(format!(
                         "its result, a `{}`, is there after `await`, which `async` functions and handlers can do",
@@ -126,19 +128,27 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// The place before the word `computed`, if an expression is all of a computed value without a type.
-    pub(super) fn computed_word(&self, value: Span) -> Option<Span> {
-        if self.role != Some(CodeRole::Computed) || self.frames.len() > 1 {
+    /// What makes a `computed` or `state` without a type an `async computed`, if an expression is all of its value.
+    pub(super) fn to_async_computed(&self, value: Span) -> Option<Edit> {
+        let (word, left, new) = match self.role {
+            Some(CodeRole::Computed) => ("computed ", 0, "async "),
+            Some(CodeRole::State) => ("state ", "state".len(), "async computed"),
+            _ => return None,
+        };
+        if self.frames.len() > 1 {
             return None;
         }
         let text = &self.c.project.sources.file(value.file).text;
-        let start = text[..value.start as usize].rfind("computed ")?;
-        let between = &text[start + "computed ".len()..value.start as usize];
+        let start = text[..value.start as usize].rfind(word)?;
+        let between = &text[start + word.len()..value.start as usize];
         let name = between.trim_end().strip_suffix('=')?.trim();
         let is_name = name.chars().all(|c| c.is_alphanumeric() || c == '_');
         let after = text[value.end as usize..].trim_start_matches(' ');
         let is_all = after.is_empty() || after.starts_with(['\n', '\r', ';', '}', '/']);
-        (is_name && is_all).then(|| Span::new(value.file, start as u32, start as u32))
+        (is_name && !name.is_empty() && is_all).then(|| Edit {
+            span: Span::new(value.file, start as u32, (start + left) as u32),
+            text: new.into(),
+        })
     }
 
     /// The text of a place, if it is short.

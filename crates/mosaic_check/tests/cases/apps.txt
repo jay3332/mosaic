@@ -212,6 +212,16 @@ app Small {
 >>   fix (likely): use `first`: 5:47 `frist` -> `first`
 >> route.value 6:32 `id`: the pattern of this route has no `:id`
 
+## a route alone
+component Place { property a: string; "$a" }
+app Small {
+  window Main { Router() }
+  route "/e/:x" => Place(a: route)
+  route "/f/:x/:y" => Place(a: route)
+  route "/g" => Place(a: route)
+  route "/h/:x" => Place(a: "$route")
+}
+
 ## what routes show
 component Note { property id: string; "$id" }
 func name() -> string { print("n"); return "" }
