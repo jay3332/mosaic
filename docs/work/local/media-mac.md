@@ -1,7 +1,7 @@
 # Sound on a Mac
 
 Status: ready
-Updated: 2026-12-25 05:11 UTC
+Updated: 2026-12-25 05:14 UTC
 Paths: `crates/mosaic_media`
 
 On a Mac with an M1 Max and macOS 26.3. The code for Apple's systems ran for the first time, and played at once. What was wrong was mostly around it, and three of the mistakes were on every system.
@@ -16,13 +16,14 @@ Each is a commit of its own, with a test unless it says otherwise.
 4. **A player woke up 43 times a second**, on every system. Once its ring had been full, it topped it up by one piece each time. Now it fills half of it at once and sleeps for 0.7 s.
 5. **The example `play` had no media keys and was missing in Control Center.** MediaPlayer does everything through the loop of the first thread, and the example waited there for a channel. It turns the loop now, and the documentation of `Controls` and the README say that it is needed. A program with a window does so anyway. Tried by hand, no test.
 6. **A damaged part in the middle of a file ended the sound there, on Apple's systems only**, without a problem in `state`. A song of 20 s with a hole of 20 kB was over after 8.6 s. AudioToolbox reports an error there, or says that the file is over. Now that part is silent, and what comes after it is where it belongs. If nothing can be read any more, it still ends at once. `tests/files/tone-6s.m4a` is new, 17 kB, a tone made with `afconvert`.
-7. Tests for the Mac: the callback of the real device with silence, all seven commands, and what Control Center is given, with its picture. They call the commands inside the process, so they take nobody's place in Control Center. Where there is no output, the one for the device does nothing.
+7. As the board answered to question 1: **a short sound may wait up to 500 ms for a device that opens slowly**, and the 200 ms count only the rest. That is also so for a sound that is asked for while the device is opening. If the device takes longer, the sound is left out.
+8. Tests for the Mac: the callback of the real device with silence, all seven commands, and what Control Center is given, with its picture. They call the commands inside the process, so they take nobody's place in Control Center. Where there is no output, the one for the device does nothing.
 
 ## How it was tested
 
 The Mac was very loaded all the time, with a load of 170 to 280 on 10 cores. No dropout was seen: the place never fell behind. About 40 seconds were audible, everything else was silence or had the volume 0.
 
-- `cargo test -p mosaic_media`: 64 tests, twice with the final code after taking in the shared branch, and four times just before the last correction (6). All passed. Clippy for macOS, iOS, Windows and Linux.
+- `cargo test -p mosaic_media`: 66 tests, three times with the final code, after taking in the shared branch. All passed. Clippy for macOS, iOS, Windows and Linux.
 - **Start:** 130 ms for the first sound of a program, 50 ms when the device was closed, 20 ms while it is open. A jump arrives after 21 ms, resuming after 11 to 25.
 - **Place:** over 30 s it is at most 10 ms, one buffer, behind the clock of the computer, and doesn't drift. A track of 2 s ended after 2.10 s, start included.
 - **Rates** of 22,050, 44,100 and 96,000 on a device with 48,000, one after the other, with pause, jump, volume, speed and a short sound over them.
@@ -46,7 +47,7 @@ The Mac was very loaded all the time, with a load of 170 to 280 on 10 cores. No 
 
 1. Control Center: the entry has the name of the file, "Somebody", a bar that moves, and after typing `cover <picture>` the picture. Its buttons for play, pause, next and back work, and so does dragging the bar.
 2. The keys F7, F8 and F9, and the button of headphones: the terminal prints `Previous`, `Toggle` or `Pause`, `Next`.
-3. Pull out headphones while it plays: it should go on from the loudspeakers after about half a second (see question 2).
+3. Pull out headphones while it plays: it should go on from the loudspeakers after about half a second (as decided).
 4. Choose Bluetooth headphones in the sound menu while it plays: it goes on there. Type `pause` and `resume`: nothing cracks.
 5. Close the lid or choose Sleep while it plays, and wake it after a minute: it should go on by itself within a few seconds, from where it was.
 6. Type `pause`, wait ten seconds, `resume`: no crack when the device closes and opens.
@@ -55,11 +56,13 @@ The Mac was very loaded all the time, with a load of 170 to 280 on 10 cores. No 
 
 ## Questions
 
-1. **A short sound on an output that starts slowly is never heard.** With a display as the output, a bare unit takes 230 ms to start and the first sound of a program was ready after 340 to 570 ms. What is over 200 ms late is left out. So a click that comes more than five seconds after the last one is always silent there. Section 15 says "if the data isn't there within 200ms", which could mean only the file. Shall the time that the device takes not count? The click would be 0.25 to 0.5 s late there, once. I left it as it is.
-2. When headphones are pulled out, an iPhone gets `Pause`, and a Mac plays on over the loudspeakers, as the README says. Shall the Mac pause too? I left it as it is.
+None is open. Both were answered on the board:
+
+1. The time that the device takes doesn't count for a short sound, up to 500 ms: done, see 7. On a display's output the device took 180 to 220 ms in a loaded computer, silently, and the sound is no longer left out.
+2. A Mac plays on when headphones are pulled out. It did already, and the README says so now.
 
 ## For others
 
-- `sounds.play(at:)` and `Playing`, which the board gives to `media-mac`, are not in here: this was only about running what exists.
+- `sounds.play(at:)` and `Playing`, which the board gives to `media-mac`, come on a branch of their own, `local/media-play`.
 - **For `second-look` at `mosaic_media`:** `play/engine.rs`, `play/feed.rs`, `play/track.rs`, `play/ring.rs` and `output/apple.rs` changed here. Not looked at: a 17th player at once gets no place in the mixer.
 - **For all who measure memory on a Mac:** a large `Vec` that was made and freed in another thread still counts in the footprint. It looks like a leak of the whole size each time, and a program of ten lines without this crate does the same.
