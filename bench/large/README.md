@@ -62,7 +62,7 @@ Neither has to say when it is done. The window is as large as a private display,
 
 ### Compilers
 
-`check` has each compiler alone, without anything that makes a program of what it writes: `mosaic check`, `slint-viewer --check`, which is Slint's interpreter without a window, and `slint-compiler`, which writes C++.
+`check` has each compiler alone, without anything that makes a program of what it writes. Two only look for mistakes: `mosaic check` and `slint-viewer --check`. Two also write code: Mosaic's writes C, and `slint-compiler` writes C++.
 
 ### Builds
 

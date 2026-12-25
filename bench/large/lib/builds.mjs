@@ -15,9 +15,9 @@ export async function run(command, options = {}) {
   // Settings of whoever runs this. People build with those that Cargo has by itself.
   for (const name of Object.keys(env)) if (/^CARGO_(PROFILE_|INCREMENTAL|ENCODED_)|^RUSTFLAGS$/.test(name)) delete env[name]
   const began = now()
-  const child = spawn(command[0], command.slice(1), { ...options, env, stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(command[0], command.slice(1), { stdio: ['ignore', 'pipe', 'pipe'], ...options, env })
   let said = ''
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (part) => (said = (said + part).slice(-20_000)))
+  for (const stream of [child.stdout, child.stderr]) stream?.on('data', (part) => (said = (said + part).slice(-20_000)))
   let most = 0
   const look = setInterval(() => {
     try {
@@ -65,17 +65,19 @@ function cargo(base, { live = false, release = 'release' } = {}) {
   }
 }
 
-/** Mosaic's way with C. An example of `mosaic_c` does what `mosaic build` will do. */
+/** An example of `mosaic_c`, which does what `mosaic build` will do. */
+const builder = process.env.MOSAIC_BUILD ?? fileURLToPath(new URL('../../../target/release/examples/build', import.meta.url))
+
+/** Mosaic's way with C. */
 function native(base) {
   const cache = join(base, 'build', 'mosaic-cache')
   const libraries = join(base, 'build', 'mosaic-libraries')
   const program = (isRelease) => join(base, 'build', isRelease ? 'mosaic-release' : 'mosaic')
-  const maker = process.env.MOSAIC_BUILD ?? fileURLToPath(new URL('../../../target/release/examples/build', import.meta.url))
   const level = (isRelease) => ['--optimize', isRelease ? 'balanced' : 'develop']
   const options = { env: { CARGO_TARGET_DIR: libraries } }
   return {
     prepare: () => mkdirSync(join(base, 'build'), { recursive: true }),
-    make: (isRelease) => run([maker, join(base, 'mosaic'), program(isRelease), '--cache', cache, ...level(isRelease)], options),
+    make: (isRelease) => run([builder, join(base, 'mosaic'), program(isRelease), '--cache', cache, ...level(isRelease)], options),
     clean: () => readdirSync(cache).filter((name) => !name.endsWith('.library.a')).forEach((name) => rmSync(join(cache, name), { recursive: true })),
     empty: () => [cache, libraries].forEach((folder) => rmSync(folder, { recursive: true, force: true })),
     program,
@@ -162,6 +164,7 @@ export function builds(base, plan, programs, pictures) {
     check: {
       tools: [
         { name: 'mosaic', title: '`mosaic check`', command: [programs.mosaic, 'check', join(base, 'mosaic')] },
+        { name: 'mosaic-c', title: 'Mosaic to C', command: [builder, join(base, 'mosaic'), '--optimize', 'develop'], options: { stdio: ['ignore', 'ignore', 'pipe'] } },
         { name: 'slint', title: '`slint-viewer --check`', command: [programs.viewer, '--check', '.'], options: { cwd: join(base, 'slint') } },
         { name: 'slint-compiler', title: '`slint-compiler -f cpp`', command: [programs.compiler, '-f', 'cpp', '-o', '/dev/null', '.'], options: { cwd: join(base, 'slint') } },
       ],
