@@ -387,10 +387,10 @@ impl Look<'_> {
             self.shown
                 .letters
                 .extend(table.chars().filter(|c| *c != '\n'));
-            // The digits of a language follow its zero, which is the fifth part of a line about numbers.
-            let lines = table.lines().filter_map(|line| line.strip_prefix('n'));
-            let zeros = lines.filter_map(|line| line.split('|').nth(4)?.chars().next());
-            for zero in zeros {
+            // Of other digits only the zero is there, in the line about numbers of the language or of a region, and the others follow it.
+            let lines = table.lines().filter(|line| line.starts_with('n'));
+            let zeros = lines.flat_map(|line| line.chars().filter(|c| c.is_numeric()));
+            for zero in zeros.filter(|c| !c.is_ascii()) {
                 let digits = (0..10).filter_map(|digit| char::from_u32(u32::from(zero) + digit));
                 self.shown.letters.extend(digits);
             }
@@ -871,7 +871,7 @@ mod tests {
     #[test]
     fn upper_and_lower_case() {
         let letters = |name: &str, of: &str| text(&calling(name, of, &["en"]).letters);
-        assert_eq!(letters("string.upper", "straße"), "ARSTaerstß");
+        assert_eq!(letters("string.upper", "straße"), "AERSTaerstß");
         assert_eq!(letters("string.lower", "ΣΑ"), "ΑΣαςσ");
         assert_eq!(letters("string.trim", "Ab"), "Ab");
     }
