@@ -216,13 +216,13 @@ impl Body<'_, '_> {
         diagnostic: Diagnostic,
         target: TyId,
         span: Span,
-    ) -> Result<Diagnostic, Diagnostic> {
+    ) -> Result<Diagnostic, Box<Diagnostic>> {
         let written = self.c.text(span).strip_prefix('"');
         let Some(text) = written.and_then(|text| text.strip_suffix('"')) else {
-            return Err(diagnostic);
+            return Err(Box::new(diagnostic));
         };
         if text.contains(['\\', '$', '"', '\n']) {
-            return Err(diagnostic);
+            return Err(Box::new(diagnostic));
         }
         let name = self.show(target);
         // `var(--accent)` and `var(--color-accent)`
@@ -257,7 +257,7 @@ impl Body<'_, '_> {
             name => read(text, name),
         };
         let Some(css) = css else {
-            return Err(diagnostic);
+            return Err(Box::new(diagnostic));
         };
         let mut diagnostic = diagnostic;
         diagnostic.notes.extend(css.note.map(str::to_owned));

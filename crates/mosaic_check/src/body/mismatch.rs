@@ -405,7 +405,7 @@ impl<'a> Body<'_, 'a> {
         let diagnostic = if base == TypeTable::STR {
             match self.with_css(diagnostic, target, span) {
                 Ok(diagnostic) => return diagnostic,
-                Err(diagnostic) => diagnostic,
+                Err(diagnostic) => *diagnostic,
             }
         } else {
             diagnostic
