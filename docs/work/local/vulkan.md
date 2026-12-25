@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 14:08 UTC
+Updated: 2026-12-25 14:22 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -89,6 +89,9 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | The same with the barriers, 13:27 UTC | Linux and Windows: all pass, with `short_branches_do_the_same` and `where_barriers_are`. clippy and `cargo fmt` say nothing. So they do on macOS |
 | `mosaic_shader`: unit tests, `check`, `validate`, `processor`, 11:52 UTC | 7, 8, 4 and 1 pass. `processor` failed first, see `cases.mos` in *For others* |
 | `cargo check -p mosaic_vulkan -p mosaic_compute -p mosaic_spirv --all-targets --target x86_64-pc-windows-gnu`, 12:08 UTC | No error and no warning |
+
+## Known to fail, 14:22 UTC
+- **Two tests of `functions` at the same time on the card**: `functions_do_the_same_as_in_the_interpreter` and `short_branches_do_the_same`, each on a thread of its own, use one device. In two of four runs both ended with `the graphics card was reset`, in another place each time, and one run doesn't end: a thread called `kernels` computes without a pause while the two tests wait for locks. The machine code of the kernels that ran has no loop, so it isn't that. Being looked at.
 
 ## How to go on
 **Step 1, kernels**, is there. What is open:
