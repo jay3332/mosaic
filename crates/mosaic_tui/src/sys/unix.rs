@@ -204,24 +204,36 @@ unsafe fn errno() -> *mut i32 {
     }
 }
 
-extern "C" fn crash(signal: i32, info: *const libc::siginfo_t, _: *mut libc::c_void) {
+/// What a handler is that wants to know more than the signal, and one that doesn't.
+type Handler = extern "C" fn(i32, *const libc::siginfo_t, *mut libc::c_void);
+type OldHandler = extern "C" fn(i32);
+
+extern "C" fn crash(signal: i32, info: *const libc::siginfo_t, context: *mut libc::c_void) {
     restore();
     let before = CRASHES
         .iter()
         .position(|s| *s == signal)
         .map_or(std::ptr::null_mut(), |n| BEFORE[n].load(Ordering::Acquire));
-    // SAFETY: both functions may be called from a signal handler, and the pointer is null or to a leaked box. The
-    // signal is blocked until this returns; then what was to happen without this program happens.
+    // SAFETY: these functions may be called from a signal handler, and the pointer is null or to a leaked box. Its
+    // handler gets what the system would have given it, and is one of the kind that the flag says.
     unsafe {
-        // The handler of the standard library wants to see a real crash again, which doesn't come if someone only sent
-        // the signal.
-        let is_sent = !info.is_null() && (*info).si_code <= 0;
-        if before.is_null() || is_sent {
-            libc::signal(signal, libc::SIG_DFL);
-        } else {
-            libc::sigaction(signal, before, std::ptr::null_mut());
+        // The one of the standard library says that the stack is full, and doesn't return then.
+        if let Some(before) = before.as_ref()
+            && ![libc::SIG_DFL, libc::SIG_IGN].contains(&before.sa_sigaction)
+        {
+            if before.sa_flags & libc::SA_SIGINFO != 0 {
+                let handler = std::mem::transmute::<usize, Handler>(before.sa_sigaction);
+                handler(signal, info, context);
+            } else {
+                std::mem::transmute::<usize, OldHandler>(before.sa_sigaction)(signal);
+            }
         }
-        libc::raise(signal);
+        libc::signal(signal, libc::SIG_DFL);
+        // A real crash happens again when this returns. One that someone sent doesn't, and macOS tells no difference.
+        // The signal is blocked until then.
+        if cfg!(target_vendor = "apple") || info.is_null() || (*info).si_code <= 0 {
+            libc::raise(signal);
+        }
     }
 }
 
@@ -557,7 +569,8 @@ impl Terminal {
             input: ready.input,
             ..Woken::default()
         };
-        if !ready.pipe {
+        // One can come after the files were looked at.
+        if !ready.pipe && ARRIVED.load(Ordering::Acquire) == 0 {
             return out;
         }
         let mut buffer = [0_u8; 64];
@@ -568,6 +581,9 @@ impl Terminal {
         let arrived = ARRIVED.swap(0, Ordering::AcqRel);
         let has = |n: usize| arrived >> n & 1 != 0;
         (out.resized, out.suspend, out.resumed) = (has(0), has(STOPS), has(CONTINUED));
+        // What came while the program was stopped was for the shell, which has read it: to read now could wait forever. If
+        // there is more, it is still there the next time.
+        out.input &= !out.resumed && !out.suspend;
         out.ended = (ENDS..NOTED.len()).find(|n| has(*n)).map(|n| NOTED[n]);
         out
     }
@@ -712,5 +728,24 @@ impl Files {
                 output: output >= 0 && libc::FD_ISSET(output, &writes),
             })
         }
+    }
+}
+
+unsafe extern "C" {
+    /// Finds out which time zone the system has now. Only some systems have it in `libc`.
+    fn tzset();
+}
+
+pub(crate) fn utc_offset(at: f64) -> f64 {
+    let seconds = (at / 1000.0).floor() as libc::time_t;
+    // SAFETY: all zeros are valid for this plain structure, and `localtime_r` only writes to it. It may go on with the time zone
+    // that was right when it was first called, unless `tzset` looks again. That reads the environment, which nothing here changes.
+    unsafe {
+        tzset();
+        let mut parts: libc::tm = std::mem::zeroed();
+        if libc::localtime_r(&raw const seconds, &raw mut parts).is_null() {
+            return 0.0;
+        }
+        parts.tm_gmtoff as f64 * 1000.0
     }
 }

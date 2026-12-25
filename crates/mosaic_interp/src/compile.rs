@@ -105,6 +105,25 @@ pub(crate) fn expression(
     c.finish()
 }
 
+/// Compiles the call of an `async computed`. Its result is the task, which belongs to the instance that evaluates it.
+pub(crate) fn awaited(
+    source: Source<'_>,
+    home: Home,
+    locals: &IndexVec<LocalId, Local>,
+    call: &Expr,
+) -> Chunk {
+    let mut c = Compiler::new(source, home, locals);
+    for local in locals.indices() {
+        c.local(local);
+    }
+    c.above_locals = c.top;
+    c.span = call.span;
+    let d = c.new_value();
+    c.task(call, d);
+    c.emit(Op::RetV { s: d });
+    c.finish()
+}
+
 /// Compiles a test whether the one parameter, a value of type `ty`, matches a pattern. Gives a `bool`.
 pub(crate) fn matching(
     source: Source<'_>,

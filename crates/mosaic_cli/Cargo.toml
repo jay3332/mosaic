@@ -18,5 +18,13 @@ mosaic_mcp.workspace = true
 mosaic_preview = { path = "../mosaic_preview" }
 mosaic_tools.workspace = true
 
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+# Tests write what a terminal shows as pictures.
+mosaic_paint = { workspace = true, features = ["png"] }
+mosaic_text.workspace = true
+
 [lints]
 workspace = true

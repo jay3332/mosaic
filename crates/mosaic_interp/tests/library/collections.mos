@@ -128,3 +128,12 @@ test "several items at once" {
   lists.insert_all([[3], [4]], at: 1)
   expect lists == [[1], [3], [4], [2]]
 }
+
+test "two items change places" {
+  var list = [1, 2, 3]
+  let before = list
+  list.swap(0, 2)
+  expect list == [3, 2, 1] && before == [1, 2, 3]
+  list.swap(1, 1)
+  expect list == [3, 2, 1]
+}

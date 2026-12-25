@@ -6,10 +6,14 @@ use crate::caps::Capabilities;
 /// Asks what it can do. The last answer is that to a question which every terminal answers.
 ///
 /// With `probe` it is also tried out how it measures and repeats letters. That needs a second line which may be
-/// overwritten: in the first one the answers would look like keys. With `strings` there may be questions that are strings of
-/// their own kind (DCS).
-pub(crate) fn questions(probe: bool, strings: bool) -> Vec<u8> {
+/// overwritten: in the first one the answers would look like keys.
+pub(crate) fn questions(capabilities: &Capabilities, probe: bool) -> Vec<u8> {
     let mut out = Vec::with_capacity(256);
+    if !capabilities.can_be_asked {
+        out.extend_from_slice(COLORS);
+        out.extend_from_slice(ATTRIBUTES);
+        return out;
+    }
     for mode in ["2026", "2027", "2031", "1016", "69"] {
         out.extend_from_slice(b"\x1b[?");
         out.extend_from_slice(mode.as_bytes());
@@ -18,7 +22,7 @@ pub(crate) fn questions(probe: bool, strings: bool) -> Vec<u8> {
     out.extend_from_slice(b"\x1b[?u\x1b[>0q\x1b[16t");
     out.extend_from_slice(COLORS);
     // A color that needs all of them, and what became of it.
-    if strings {
+    if capabilities.takes_strings {
         out.extend_from_slice(b"\x1b[48;2;17;34;51m\x1bP$qm\x1b\\\x1b[m");
     }
     if probe {
@@ -30,9 +34,12 @@ pub(crate) fn questions(probe: bool, strings: bool) -> Vec<u8> {
         out.extend_from_slice("\u{1F469}\u{200D}\u{1F680}".as_bytes());
         out.extend_from_slice(b"\x1b[6n\x1b[m\r\x1b[K\x1b[H");
     }
-    out.extend_from_slice(b"\x1b[c");
+    out.extend_from_slice(ATTRIBUTES);
     out
 }
+
+/// The question that every terminal answers.
+pub(crate) const ATTRIBUTES: &[u8] = b"\x1b[c";
 
 /// Asks for the colors.
 pub(crate) const COLORS: &[u8] = b"\x1b]10;?\x1b\\\x1b]11;?\x1b\\";

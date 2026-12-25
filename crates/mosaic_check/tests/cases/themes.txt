@@ -284,8 +284,8 @@ theme Pale {
 }
 >> theme.contrast 2:24 `#c0c0c0`: `color.text_muted` can't be read well on `color.surface_sunken`: the contrast is 1.65, and it needs 4.5
 >>   note: the same goes for `color.text_muted` on `color.surface` and `color.text_muted` on `color.surface_raised`
->>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#707070`
->>   fix (likely): use `#707070`: 2:24 `#c0c0c0` -> `#707070`
+>>   note: the nearest color for `color.text_muted` with the same hue and enough contrast is `#6e6e6e`
+>>   fix (likely): use `#6e6e6e`: 2:24 `#c0c0c0` -> `#6e6e6e`
 
 ## contrast because of the surface
 theme Pale {
@@ -294,9 +294,9 @@ theme Pale {
   }
 }
 >> theme.contrast 3:15 `#707070`: `color.text_muted` can't be read well on `color.surface`: the contrast is 1.29, and it needs 4.5
->>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface` and `color.text_danger` on `color.surface`
->>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#f0f0f0`
->>   fix (likely): use `#f0f0f0`: 3:15 `#707070` -> `#f0f0f0`
+>>   note: the same goes for `color.text` on `color.surface`, `color.text_accent` on `color.surface`, `color.line_strong` on `color.surface`, `color.text_danger` on `color.surface` and 2 more
+>>   note: the nearest color for `color.surface` with the same hue and enough contrast is `#ededed`
+>>   fix (likely): use `#ededed`: 3:15 `#707070` -> `#ededed`
 
 ## contrast with a see-through color
 theme Pale {

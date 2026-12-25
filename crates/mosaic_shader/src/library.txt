@@ -192,6 +192,17 @@ int mo_saturating_add(int a, int b) {
   return 2147483647;
 }
 
+uint mo_saturating_add_uint(uint a, uint b) {
+  uint r = a + b;
+  if (r < a) { return 4294967295u; }
+  return r;
+}
+
+uint mo_saturating_sub_uint(uint a, uint b) {
+  if (a < b) { return 0u; }
+  return a - b;
+}
+
 int mo_saturating_sub(int a, int b) {
   int r = int(uint(a) - uint(b));
   if (((a ^ b) & (a ^ r)) >= 0) { return r; }

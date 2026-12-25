@@ -4,9 +4,11 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { escape } from './highlight.mjs';
 
-/** Reads how large a picture is, so that nothing moves when it arrives. The files are WebP without loss. */
+/** Reads how large a picture is, so that nothing moves when it arrives. The files are WebP, without loss unless they are full of noise. */
 function size(data, name) {
-  if (data.toString('latin1', 12, 16) !== 'VP8L') throw new Error(`${name} has to be WebP without loss, so that letters stay sharp`);
+  const kind = data.toString('latin1', 12, 16);
+  if (kind === 'VP8 ') return [data.readUInt16LE(26) & 0x3fff, data.readUInt16LE(28) & 0x3fff];
+  if (kind !== 'VP8L') throw new Error(`${name} has to be WebP, as \`paint.py\` writes it`);
   const bits = data.readUInt32LE(21);
   return [(bits & 0x3fff) + 1, ((bits >> 14) & 0x3fff) + 1];
 }

@@ -6,11 +6,10 @@
 //! | [`preview`] | Runs one: what a person does goes in, and what to paint, to ask the system and to wait for comes out |
 //! | [`shown`] | The running program, with what is wrong lying over it |
 //! | [`trouble`] | Mistakes, in words for what lies over the program |
-//! | [`world`], [`http`] | This computer as a `Platform`: files, storage, pictures, HTTP |
+//! | [`world`] | This computer, as programs see it |
 //! | [`window`], [`terminal`] | Connect that to `mosaic_shell` and to `mosaic_tui` |
 //! | [`tell`] | Tells whoever started it what happens |
 
-mod http;
 mod preview;
 mod shown;
 mod source;
@@ -99,7 +98,6 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
     let (workspace, subject) = stage::open(run.what.as_deref())?;
     let (target, why) = target(&run, &source::targets(&workspace))?;
     let what = source::title(&workspace, &subject);
-    let data = world::data_folder(&workspace.package().folder);
     let source = Source {
         workspace,
         subject,
@@ -112,7 +110,6 @@ pub fn run(run: Run) -> Result<Exit, Failure> {
         run,
         what,
         why,
-        data,
         start,
     };
     match target {
@@ -128,8 +125,6 @@ struct Show {
     what: String,
     /// Why it isn't where somebody may expect it.
     why: Option<&'static str>,
-    /// Where the program keeps its things.
-    data: Option<std::path::PathBuf>,
     /// When the command began.
     start: Instant,
 }

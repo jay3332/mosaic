@@ -76,8 +76,12 @@ impl<'a> Checker<'a> {
         let light = setting("theme").map(|value| (value.span, self.theme_setting(id, value)));
         let dark = setting("dark_theme").and_then(|value| self.theme_setting(id, value));
         let terminal = setting("terminal_theme");
-        let has_terminal = terminal.is_some() || ast.targets.iter().any(|t| t.name == "terminal");
+        let terminal_dark = setting("terminal_dark_theme");
+        let has_terminal = terminal.is_some()
+            || terminal_dark.is_some()
+            || ast.targets.iter().any(|t| t.name == "terminal");
         let terminal = terminal.and_then(|value| self.theme_setting(id, value));
+        let terminal_dark = terminal_dark.and_then(|value| self.theme_setting(id, value));
         let of_app = light.and_then(|(_, theme)| theme).unwrap_or(base);
         let terminal = match terminal {
             Some(terminal) => terminal,
@@ -90,7 +94,7 @@ impl<'a> Checker<'a> {
                 None => self.theme_form(of_app, true),
             },
             terminal,
-            terminal_dark: self.theme_form(terminal, true),
+            terminal_dark: terminal_dark.unwrap_or_else(|| self.theme_form(terminal, true)),
             has_terminal,
             place: light.map_or(ast.name.span, |(span, _)| span),
             is_set: light.is_some(),

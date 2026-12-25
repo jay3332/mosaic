@@ -1,10 +1,11 @@
 //! Tells whoever started the command what happens: people on standard error, and programs in lines of JSON on standard output, where the program
 //! itself prints.
 //!
-//! While a program has the terminal, nothing else can be written there, so what there is to say waits for its end.
+//! In a terminal, standard output is the picture of the program, so the rest goes to standard error. It waits for the end if that is the same
+//! terminal.
 
 use std::collections::VecDeque;
-use std::io::{self, Write};
+use std::io::{self, IsTerminal, Write};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mosaic_base::json::Json;
@@ -19,6 +20,8 @@ struct Teller {
     style: Style,
     /// What waits, with whether it goes to standard output, and how much more there was before it.
     held: Option<(VecDeque<(bool, String)>, usize)>,
+    /// Standard output is for the picture of the program.
+    is_picture: bool,
     /// The last thing that was said, and how often it was said since then.
     last: (String, usize),
 }
@@ -33,6 +36,7 @@ fn with<R>(f: impl FnOnce(&mut Teller) -> R) -> R {
         is_json: false,
         style: Style::default(),
         held: None,
+        is_picture: false,
         last: (String::new(), 0),
     }))
 }
@@ -45,10 +49,13 @@ pub fn begin(is_json: bool, color: Color) {
     });
 }
 
-/// The terminal belongs to the program from now on, until [`release`].
-pub fn hold() {
+/// Standard output is for the picture of the program from now on. If the program `has_terminal`, what goes there waits until [`release`].
+pub fn leave_screen(has_terminal: bool) {
     with(|teller| {
-        teller.held.get_or_insert_default();
+        teller.is_picture = true;
+        if has_terminal && io::stderr().is_terminal() {
+            teller.held.get_or_insert_default();
+        }
     });
 }
 
@@ -83,6 +90,7 @@ fn write(is_output: bool, text: &str) {
 
 impl Teller {
     fn tell(&mut self, is_output: bool, text: String) {
+        let is_output = is_output && !self.is_picture;
         match &mut self.held {
             None => write(is_output, &text),
             Some((lines, omitted)) => {

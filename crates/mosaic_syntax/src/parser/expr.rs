@@ -14,7 +14,7 @@ pub(super) enum Op {
     Is,
 }
 
-const COMPARISON: u8 = 4;
+pub(super) const COMPARISON: u8 = 4;
 pub(super) const RANGE: u8 = 5;
 
 impl Parser<'_> {
@@ -70,7 +70,9 @@ impl Parser<'_> {
             T::Underscore if self.nth(1) == T::FatArrow => return self.lambda(false),
             T::Forall | T::Exists
                 if (self.nth(1).is_name() || self.nth(1) == T::Underscore)
-                    && !self.nth_token(1).newline_before =>
+                    && !self.nth_token(1).newline_before
+                    // `for x in exists key x.id { … }`: a list called `exists`.
+                    && (self.nth(1) != T::Key || matches!(self.nth(2), T::In | T::Comma)) =>
             {
                 return self.quantifier();
             }
@@ -123,6 +125,11 @@ impl Parser<'_> {
         let binary = |op: BinaryOp| Some((Op::Binary(op), op.precedence(), 1));
         match self.tok.kind {
             T::QuestionQuestion => binary(BinaryOp::Coalesce),
+            T::Question if self.second_touches(T::Colon) => Some((
+                Op::Binary(BinaryOp::Coalesce),
+                BinaryOp::Coalesce.precedence(),
+                2,
+            )),
             T::PipePipe => binary(BinaryOp::Or),
             T::AmpAmp => binary(BinaryOp::And),
             T::EqEq => binary(BinaryOp::Eq),
@@ -174,7 +181,7 @@ impl Parser<'_> {
         let mut last = 0;
         loop {
             let Some((op, strength, len)) = self.operator() else {
-                if matches!(self.tok.kind, T::Ident | T::As)
+                if matches!(self.tok.kind, T::Ident | T::As | T::If)
                     && self.same_line()
                     && self.foreign_suffix(&mut left)
                 {
@@ -200,6 +207,9 @@ impl Parser<'_> {
             }
             if self.at(T::Ident) {
                 self.word_operator(op);
+            }
+            if self.at(T::Question) {
+                self.elvis();
             }
             if last == strength && matches!(strength, COMPARISON | RANGE) {
                 self.chained(first, &left, op);
@@ -387,6 +397,20 @@ impl Parser<'_> {
         );
     }
 
+    /// `a ?: b`, from Kotlin and PHP.
+    #[cold]
+    fn elvis(&mut self) {
+        let sign = self.tok.span.to(self.nth_token(1).span);
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                sign,
+                "what stands in for `none` follows `??`",
+            )
+            .fix(FixStatus::Certain, "write `??`", sign, "??"),
+        );
+    }
+
     /// True at `??=`, `**`, `++` and the like, which statements report.
     fn odd_operator(&self) -> bool {
         match self.tok.kind {
@@ -397,6 +421,7 @@ impl Parser<'_> {
             | T::Amp
             | T::Caret
             | T::Shl => self.second_touches(T::Eq),
+            T::Gt => self.second_touches(T::Ge),
             T::Plus | T::Minus if self.second_touches(self.tok.kind) => {
                 // `a--` and the end of the line; `a --` leads to a negative number on the next line.
                 let after = self.nth_token(2);

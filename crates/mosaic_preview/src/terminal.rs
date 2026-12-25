@@ -1,29 +1,55 @@
 //! A program in the terminal that the command was started from.
 
 use std::cell::Cell;
+use std::io::IsTerminal;
 use std::rc::Rc;
 use std::sync::mpsc::Receiver;
+use std::{io, panic, thread};
 
-use mosaic_interp::platform::{Answer, OperationId};
+use mosaic_interp::platform::{Answer, OperationId, Request};
 use mosaic_interp::{Look, Str};
 use mosaic_scene::Input;
 use mosaic_text::{Cells, FontDb};
+use mosaic_tools::run::system::Wish;
+use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
-use mosaic_tui::{App, CELL_HEIGHT, CELL_WIDTH, Event, Notice, Options, RequestId, Shell, Target};
+use mosaic_tui::{
+    App, CELL_HEIGHT, CELL_WIDTH, Capabilities, Event, Notice, Options, RequestId, Shell, Target,
+};
 
-use crate::preview::Around;
+use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
-use crate::world::{Wish, World};
+use crate::world::{self, Place};
 use crate::{Show, tell};
 
-/// Shows a program in the terminal until somebody ends it.
+/// What a program may use of the stack, and what its thread has: enough for the deepest of programs.
+const STACK_LIMIT: usize = 32 << 20;
+const STACK: usize = 64 << 20;
+
+/// Shows a program in the terminal until somebody ends it. Where there is none, it writes the first picture as text.
 pub fn run(show: Show, source: Source) -> Result<Exit, Failure> {
-    let (news, orders, bell) = source::load(source, true);
+    let thread = thread::Builder::new()
+        .name("program".into())
+        .stack_size(STACK);
+    let running = thread.spawn(move || run_here(show, source));
+    let running =
+        running.map_err(|why| Failure::tool(format!("the program can't start: {why}")))?;
+    // Panics were told already.
+    running
+        .join()
+        .unwrap_or_else(|why| panic::resume_unwind(why))
+}
+
+fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
+    let is_capable = Capabilities::guess(|name| std::env::var(name).ok()).is_some();
+    let is_shown = is_capable && io::stdout().is_terminal();
+    let (news, orders, bell) = source::load(source, is_shown);
     // Until there is something to show, the terminal has what is wrong.
     let mut first = Vec::new();
     while !matches!(first.last(), Some(News::Program(_))) {
         match news.recv() {
+            Ok(News::Trouble(_)) if !is_shown => return Ok(Exit::Problem),
             Ok(News::Trouble(_)) => show.tell_waiting(),
             Ok(news) => first.push(news),
             Err(_) => return Err(Failure::tool("nothing looks at the files any more")),
@@ -43,18 +69,23 @@ pub fn run(show: Show, source: Source) -> Result<Exit, Failure> {
         pastes: Vec::new(),
         joins: Rc::default(),
     };
-    tell::hold();
+    tell::leave_screen(is_shown);
     let result = mosaic_tui::run(options, &mut terminal);
+    let mut has_stopped = false;
     if let Some(shown) = &mut terminal.shown {
         // Only the first picture was written, because there is no terminal.
         shown.end();
+        has_stopped = shown.has_stopped();
     }
     tell::release();
     result.map_err(|why| Failure::tool(format!("the terminal can't be used: {why}")))?;
     if let Some(why) = terminal.show.why {
         tell::note(why);
     }
-    Ok(Exit::Fine)
+    Ok(match has_stopped {
+        true => Exit::Problem,
+        false => Exit::Fine,
+    })
 }
 
 /// The program in the terminal: its first window.
@@ -97,10 +128,15 @@ impl Terminal {
                 Input::Resize { size, .. } => Some(*size),
                 _ => None,
             },
+            place: Place {
+                name: "terminal",
+                language,
+                bell: self.bell.clone(),
+            },
+            dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
+            stack: STACK_LIMIT,
         };
-        let (data, bell) = (self.show.data.clone(), self.bell.clone());
-        let world = move || World::new("terminal", language.clone(), data.clone(), bell.clone());
-        let mut shown = Shown::new(around, Rc::new(world), self.orders.clone(), true);
+        let mut shown = Shown::new(around, self.orders.clone(), true);
         shown.input(size, cx.now());
         self.shown = Some(shown);
         let first = std::mem::take(&mut self.first);
@@ -125,7 +161,6 @@ impl Terminal {
             }
         }
         self.pastes.clear();
-        cx.set_text_input(None);
         cx.set_title(&shown.window(&self.show.what).title);
         cx.request_frame();
     }
@@ -156,21 +191,21 @@ impl Terminal {
             return;
         };
         match wish {
-            Wish::Title(title) => cx.set_title(&title),
-            Wish::Close => self.close(cx),
+            Wish::Title(0, title) => cx.set_title(&title),
+            Wish::Close(0) => self.close(cx),
+            // There is one window.
+            Wish::Title(..) | Wish::Close(_) => {}
             Wish::Open(url) => {
                 cx.open_url(&url);
             }
             Wish::Copy(text) => cx.write_clipboard(&text),
             Wish::Paste(id) => self.pastes.push((cx.read_clipboard(), Some(id))),
             // Nobody can be asked for a file here.
-            Wish::Choose { id, .. } => {
-                tell::note("A program in a terminal can't let anybody choose files.");
-                shown.answer(id, Answer::Files(Vec::new()), cx.now());
-            }
-            Wish::SaveAs { id, .. } => {
-                tell::note("A program in a terminal can't ask where to save.");
-                shown.answer(id, Answer::Agreed(false), cx.now());
+            Wish::Ask(id, request) => {
+                if let Request::Share { text, url, .. } = &request {
+                    cx.write_clipboard(&world::shared_text(text, url));
+                }
+                shown.answer(id, world::refused(&request), cx.now());
             }
         }
     }

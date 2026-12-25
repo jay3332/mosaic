@@ -14,8 +14,8 @@ mod simple;
 #[cfg(feature = "shaping")]
 mod words;
 
-pub use cells::Cells;
 pub(crate) use cells::shape as shape_cells;
+pub use cells::{Cells, count_cells};
 #[cfg(feature = "shaping")]
 pub(crate) use complex::Shaper;
 #[cfg(not(feature = "shaping"))]

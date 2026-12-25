@@ -342,7 +342,7 @@ impl<'a> Body<'a, '_> {
     }
 
     /// Keeps the bits of small types, whose values have 32 bits in shaders.
-    fn wrapped(&mut self, value: Val, ty: IntTy) -> Val {
+    pub(super) fn wrapped(&mut self, value: Val, ty: IntTy) -> Val {
         let unused = 32 - ty.bits();
         let text = match ty {
             _ if unused == 0 => return value,

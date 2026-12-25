@@ -3,6 +3,9 @@
 //! The program makes a range of items. Space above and below stands for the others, by their height when they were last
 //! there, or by an estimate. When an estimate turns out wrong, the scroll moves by the difference, so that what is
 //! visible stays where it is.
+//!
+//! An item that is pressed or has the focus stays, however far away it is. It then stands alone, at the place where it
+//! belongs in that space.
 
 use std::ops::Range;
 
@@ -20,8 +23,8 @@ const GUESS: f32 = 40.0;
 /// Items this far beyond the visible part exist too, in px, or as far as half of the visible part if that is more.
 const MARGIN: f32 = 200.0;
 
-/// An item that has the focus stays if no more than this many are between it and the others.
-const MOST_HELD: u32 = 100;
+/// In place of the number of an item that was taken out, until the program removes its child.
+const GONE: u32 = u32::MAX;
 
 /// Items per entry of [`Heights::blocks`].
 const BLOCK: usize = 64;
@@ -32,8 +35,10 @@ pub(crate) struct LazyNode {
     /// Space in place of the items before and after those that exist.
     pub pads: (f32, f32),
     heights: Heights,
-    /// The items that exist.
+    /// The items near the visible part.
     range: Range<u32>,
+    /// The items that exist, in order, one for each child: those in `range`, and the few that are held far from it.
+    numbers: Vec<u32>,
     /// The program has to be asked even if everything visible is there.
     stale: bool,
     /// The item that was at the top of the visible part before items came or went, and how far it was from the start of
@@ -63,10 +68,36 @@ impl LazyNode {
         self.added = all;
     }
 
-    /// The number of the first item that exists, and how many there are, also those that don't.
-    pub fn numbers(&self) -> (u32, u32) {
-        (self.range.start, self.heights.each.len() as u32)
+    /// The number of the item that a child is, counted among those that aren't leaving.
+    pub fn number(&self, child: usize) -> Option<u32> {
+        let number = self.numbers.get(child).copied();
+        number.filter(|&number| number != GONE)
     }
+
+    /// How many items there are, also those that don't exist.
+    pub fn count(&self) -> u32 {
+        self.heights.each.len() as u32
+    }
+
+    /// The items that exist, as ranges.
+    pub fn ranges(&self) -> Vec<Range<u32>> {
+        let numbers = self.numbers.iter().filter(|&&number| number != GONE);
+        merged(numbers.map(|&number| number..number + 1).collect())
+    }
+}
+
+/// Sorts ranges and makes one of those that touch.
+fn merged(mut ranges: Vec<Range<u32>>) -> Vec<Range<u32>> {
+    ranges.retain(|range| !range.is_empty());
+    ranges.sort_by_key(|range| range.start);
+    ranges.dedup_by(|next, before| {
+        let touches = next.start <= before.end;
+        if touches {
+            before.end = before.end.max(next.end);
+        }
+        touches
+    });
+    ranges
 }
 
 /// Heights of all items, as far as they are known.
@@ -234,6 +265,14 @@ impl Scene {
         lazy.heights.each.splice(from..to, unknown);
         lazy.note_added(from as u32, (to - from) as u32, added);
         lazy.heights.sum_up();
+        for number in &mut lazy.numbers {
+            *number = match *number as usize {
+                _ if *number == GONE => GONE,
+                at if at >= to => *number - (to - from) as u32 + added,
+                at if at >= from => GONE,
+                _ => *number,
+            };
+        }
         // `learn_heights` moves the scroll as far as the item moved.
         lazy.anchor = anchor.map(|(item, start)| {
             let after = |item: u32| item - (to - from) as u32 + added;
@@ -243,9 +282,20 @@ impl Scene {
                 _ => (item, start),
             }
         });
-        // Which items the children are isn't known until the program was asked.
+        // Until the program was asked, some that should be there are missing.
         lazy.range = lazy.range.start..lazy.range.start;
         self.items_changed(ix);
+    }
+
+    /// Says which items the children of a container with `lazy` are, in order. A program calls it if that isn't what
+    /// [`Host::items`] asked for, or what followed from that by [`splice_items`](Self::splice_items): after items have
+    /// changed places, for example. An item that is held is found by its number.
+    pub fn name_items(&mut self, node: NodeId, numbers: impl IntoIterator<Item = u32>) {
+        let lazy = self.nodes.find(node).map(|ix| &mut self.nodes[ix]);
+        if let Some(lazy) = lazy.and_then(|node| node.lazy_mut()) {
+            lazy.numbers.clear();
+            lazy.numbers.extend(numbers);
+        }
     }
 
     /// The nodes of the items that exist. One that is leaving isn't an item anymore, even if it still takes up room.
@@ -260,12 +310,12 @@ impl Scene {
         let Some(lazy) = self.nodes[ix].lazy() else {
             return;
         };
-        let range = lazy.range.clone();
-        self.unfold_heights(ix, range.clone(), &(0..0));
-        if range.len() != self.item_nodes(ix).count() {
+        let numbers = lazy.numbers.clone();
+        self.unfold_heights(ix, &numbers, &[]);
+        if numbers.len() != self.item_nodes(ix).count() {
             return;
         }
-        let gone = range.zip(self.item_nodes(ix));
+        let gone = numbers.iter().zip(self.item_nodes(ix));
         let gone: Vec<NodeId> = gone
             .filter(|(item, _)| which.contains(item))
             .map(|(_, child)| self.nodes.id(child))
@@ -368,7 +418,7 @@ impl Scene {
             let anchor = lazy.anchor.take().or_else(|| lazy.at_top(top - above));
             lazy.gap = gap;
             let mut sum = (0.0, 0u32);
-            for (item, child) in lazy.range.clone().zip(self.item_nodes(ix)) {
+            for (&item, child) in lazy.numbers.iter().zip(self.item_nodes(ix)) {
                 let child = &self.nodes[child];
                 let height = height_of(child, gap);
                 lazy.heights.set(item as usize, height);
@@ -408,11 +458,20 @@ impl Scene {
         }
         let before = std::mem::take(&mut lazy.folding);
         let mut by = 0.0;
-        let mut next = lazy.range.start;
+        let after_all = lazy
+            .numbers
+            .last()
+            .map_or(0, |&last| last.saturating_add(1));
+        let mut numbers = lazy.numbers.iter().copied();
+        let mut next = numbers.next().unwrap_or(after_all);
         for &child in self.nodes[ix].children.for_layout() {
             let node = &self.nodes[child];
             if !node.has(Flags::LEAVING) {
-                next += 1;
+                next = numbers.next().unwrap_or(after_all);
+                continue;
+            }
+            if node.apart().is_some() {
+                // It was one of those that stand alone, so it takes up no room.
                 continue;
             }
             let (now, above) = (height_of(node, gap) + gap, next <= item);
@@ -430,15 +489,16 @@ impl Scene {
         by
     }
 
-    /// Leaves space for the items that don't exist.
+    /// Leaves space for the items that don't exist, and puts those that stand alone at their places in it.
     fn update_pads(&mut self, ix: u32) {
-        let exist = self.item_nodes(ix).count();
+        let children: Vec<u32> = self.item_nodes(ix).collect();
         let Some(lazy) = self.nodes[ix].lazy_mut() else {
             return;
         };
         let (count, gap) = (lazy.heights.each.len(), lazy.gap);
         let all = lazy.heights.start_of(count, gap);
-        let pads = if exist.min(lazy.range.len()) == 0 {
+        let exist = lazy.numbers.iter().zip(&children);
+        let pads = if !exist.clone().any(|(item, _)| lazy.range.contains(item)) {
             (0.0, (all - gap).max(0.0))
         } else {
             let end = (lazy.range.end as usize).min(count);
@@ -449,8 +509,28 @@ impl Scene {
         };
         // An item that is as high as a part of its container would make both change by the least bit forever.
         let near = |a: f32, b: f32| (a - b).abs() <= mosaic_layout::SLACK;
-        if !(near(lazy.pads.0, pads.0) && near(lazy.pads.1, pads.1)) {
+        let have_changed = !(near(lazy.pads.0, pads.0) && near(lazy.pads.1, pads.1));
+        if have_changed {
             lazy.pads = pads;
+        }
+        let from = lazy.pads.0;
+        let place = |item: u32| {
+            let is_alone = item != GONE && !lazy.range.contains(&item);
+            is_alone.then(|| lazy.heights.start_of(item as usize, gap) - from)
+        };
+        let places: Vec<(u32, Option<f32>)> =
+            exist.map(|(&item, &child)| (child, place(item))).collect();
+        for (child, place) in places {
+            let is_same = match (self.nodes[child].apart(), place) {
+                (Some(old), Some(new)) => near(old, new),
+                (old, new) => old == new,
+            };
+            if !is_same {
+                self.nodes[child].own().apart = place;
+                self.mark_layout(child, true);
+            }
+        }
+        if have_changed {
             self.adjust_layout(ix);
         }
     }
@@ -486,7 +566,7 @@ impl Scene {
         let visible = between(from, to);
         let covered = visible.is_empty()
             || (lazy.range.start <= visible.start && visible.end <= lazy.range.end);
-        let complete = exists >= lazy.range.len() as u32;
+        let complete = exists >= lazy.numbers.len() as u32;
         if covered && complete && !lazy.stale {
             return;
         }
@@ -497,17 +577,25 @@ impl Scene {
             let end = lazy.range.end.min(count as u32);
             range = lazy.range.start.min(end)..end;
         }
-        let range = self.with_held(ix, range);
+        let mut ranges = self.held_items(ix);
+        ranges.push(range.clone());
+        let ranges = merged(ranges);
+        let numbers: Vec<u32> = ranges.iter().cloned().flatten().collect();
+        // It has grown if a held one is right beside it.
+        let around = ranges.iter().find(|all| all.contains(&range.start));
+        let around = around.filter(|_| !range.is_empty());
+        let range = around.cloned().unwrap_or(0..0);
         let Some(lazy) = self.nodes[ix].lazy_mut() else {
             return;
         };
-        if range == lazy.range && !lazy.stale {
+        if numbers == lazy.numbers && range == lazy.range && !lazy.stale {
             // The program doesn't have them.
             return;
         }
         lazy.stale = false;
-        let before = std::mem::replace(&mut lazy.range, range.clone());
-        self.unfold_heights(ix, before, &range);
+        lazy.range = range;
+        let before = std::mem::replace(&mut lazy.numbers, numbers.clone());
+        self.unfold_heights(ix, &before, &numbers);
         let Some(lazy) = self.nodes[ix].lazy_mut() else {
             return;
         };
@@ -515,14 +603,14 @@ impl Scene {
         // What comes and goes by scrolling does so without transitions.
         let new = self.nodes[ix].has(Flags::FRESH);
         let quiet = std::mem::replace(&mut self.motion.quiet, !new);
-        host.items(self, node, range.clone());
+        host.items(self, node, &ranges);
         self.motion.quiet = quiet;
         // Their heights are learned after the next layout.
         self.lazies_stale = true;
         if let Some(ix) = self.nodes.find(node) {
             if !new {
                 let children: Vec<u32> = self.item_nodes(ix).collect();
-                for (item, child) in range.zip(children) {
+                for (item, child) in numbers.into_iter().zip(children) {
                     let node = &mut self.nodes[child];
                     if node.has(Flags::FRESH) && !added.iter().any(|range| range.contains(&item)) {
                         node.set(Flags::SILENT);
@@ -536,11 +624,13 @@ impl Scene {
 
     /// Items that go out of sight while they come, and take up only a part of their room, will have all of it when they
     /// are there again.
-    fn unfold_heights(&mut self, ix: u32, before: Range<u32>, after: &Range<u32>) {
+    fn unfold_heights(&mut self, ix: u32, before: &[u32], after: &[u32]) {
         let folded: Vec<(u32, f32)> = before
+            .iter()
             .zip(self.item_nodes(ix))
-            .filter(|(item, child)| !after.contains(item) && self.nodes[*child].room() != 1.0)
-            .map(|(item, child)| (item, self.nodes[child].cache.full_size().height))
+            .filter(|(_, child)| self.nodes[*child].room() != 1.0)
+            .filter(|(item, _)| after.binary_search(item).is_err())
+            .map(|(&item, child)| (item, self.nodes[child].cache.full_size().height))
             .collect();
         if folded.is_empty() {
             return;
@@ -554,38 +644,36 @@ impl Scene {
         }
     }
 
-    /// Adds the items to a range that must not go away because they are pressed or have the focus. All between them exist
-    /// too, so what has the focus is given up when it is very far away.
-    fn with_held(&self, ix: u32, range: Range<u32>) -> Range<u32> {
+    /// The items that must not go away because they are pressed or have the focus, however far away they are.
+    fn held_items(&self, ix: u32) -> Vec<Range<u32>> {
         let children: Vec<u32> = self.item_nodes(ix).collect();
         let Some(lazy) = self.nodes[ix].lazy() else {
-            return range;
+            return Vec::new();
         };
-        if range.is_empty() || children.len() != lazy.range.len() {
+        if children.len() != lazy.numbers.len() {
             // Which items the children are isn't known.
-            return range;
+            return Vec::new();
         }
-        let count = lazy.heights.each.len() as u32;
-        let near = range.start.saturating_sub(MOST_HELD)..range.end.saturating_add(MOST_HELD);
-        let mut all = range;
-        for (child, pressed) in crate::input::held_children(self, ix) {
-            let Some(at) = children.iter().position(|&other| other == child) else {
-                continue;
-            };
-            let item = lazy.range.start + at as u32;
-            if item < count && (pressed || near.contains(&item)) {
-                // Those next to it are where Tab goes.
-                let (first, last) = (item.saturating_sub(1), (item + 1).min(count - 1));
-                all = all.start.min(first)..all.end.max(last + 1);
-            }
-        }
-        all
+        let count = lazy.count();
+        crate::input::held_children(self, ix)
+            .filter_map(|child| lazy.number(children.iter().position(|&other| other == child)?))
+            .filter(|&item| item < count)
+            // Those next to it are where Tab goes.
+            .map(|item| item.saturating_sub(1)..(item + 2).min(count))
+            .collect()
     }
 
-    /// The items of a container with `lazy` that exist.
+    /// The items of a container with `lazy` near the visible part, which exist. Others exist as long as they are pressed
+    /// or have the focus: [`held`](Self::held) has all.
     pub fn items(&self, node: NodeId) -> Option<Range<u32>> {
         let lazy = self.nodes[self.nodes.find(node)?].lazy()?;
         Some(lazy.range.clone())
+    }
+
+    /// All items of a container with `lazy` that exist, in the order of its children.
+    pub fn held(&self, node: NodeId) -> Vec<Range<u32>> {
+        let lazy = self.nodes.find(node).and_then(|ix| self.nodes[ix].lazy());
+        lazy.map_or(Vec::new(), LazyNode::ranges)
     }
 }
 

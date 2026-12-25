@@ -253,7 +253,13 @@ fn parts(was: &Line, is: &Line) -> Vec<Part> {
     };
     add("scrolled", scrolled(was), scrolled(is));
     let items = |view: &Line| match &view.items {
-        Some((here, count)) => format!("{}..{} of {count}", here.start, here.end),
+        Some((here, count)) => {
+            let here: Vec<_> = here
+                .iter()
+                .map(|part| format!("{}..{}", part.start, part.end))
+                .collect();
+            format!("{} of {count}", here.join(", "))
+        }
         None => "all".to_owned(),
     };
     add("items", items(was), items(is));

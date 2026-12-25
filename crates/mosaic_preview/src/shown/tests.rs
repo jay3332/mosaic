@@ -2,6 +2,7 @@
 
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::mpsc::Receiver;
 use std::time::Duration;
 
@@ -11,10 +12,13 @@ use mosaic_scene::Ask;
 use mosaic_shell::{Button, Key, Metrics, NamedKey, Point, Pointer, Size, Wheel, WheelUnit};
 use mosaic_text::FontDb;
 use mosaic_tools::Workspace;
+use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::stage::{self, Surroundings};
 
 use super::*;
+use crate::preview::PATIENCE;
 use crate::source::{Bell, Source, load};
+use crate::world::Place;
 
 /// Longer than anything here takes, also on a computer with much to do.
 const LONG: Duration = Duration::from_secs(120);
@@ -57,10 +61,12 @@ struct Screen {
     news: Receiver<News>,
     pixels: Pixmap,
     now: f64,
+    /// Where the program keeps its things.
+    data: PathBuf,
 }
 
 impl Screen {
-    fn new(path: &Path, data: Option<PathBuf>) -> Self {
+    fn new(path: &Path, data: &Path) -> Self {
         let (workspace, subject): (Workspace, _) = stage::open(path.to_str()).unwrap();
         let source = Source {
             workspace,
@@ -73,14 +79,21 @@ impl Screen {
             fonts: Rc::new(FontDb::new),
             props: Vec::new(),
             size: None,
+            place: Place {
+                name: "linux",
+                language: "en-US".to_owned(),
+                bell: Bell::default(),
+            },
+            dog: Watchdog::new(PATIENCE).ok().map(Rc::new),
+            stack: 1 << 20,
         };
-        let world = move || World::new("linux", "en-US".to_owned(), data.clone(), Bell::default());
         let mut screen = Self {
-            shown: Shown::new(around, Rc::new(world), orders, false),
+            shown: Shown::new(around, orders, false),
             news,
             pixels: Pixmap::new(1200, 800),
             // The clocks of systems don't start at 0.
             now: 5_000_000.0,
+            data: data.to_owned(),
         };
         screen.event(Event::Resized(Metrics {
             size: Size::new(600.0, 400.0),
@@ -97,7 +110,10 @@ impl Screen {
 
     /// Waits until something has come of the files, and shows it.
     fn read(&mut self) {
-        let news = self.news.recv_timeout(LONG).unwrap();
+        let mut news = self.news.recv_timeout(LONG).unwrap();
+        if let News::Program(loaded) = &mut news {
+            loaded.data.clone_from(&self.data);
+        }
         self.shown.news(news, self.now).unwrap();
         self.frame();
     }
@@ -196,7 +212,7 @@ const EXAMPLES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
 fn somebody_uses_a_program() {
     let data = Folder::new("todo", "");
     let path = Path::new(EXAMPLES).join("todo.mos");
-    let mut screen = Screen::new(&path, Some(data.0.clone()));
+    let mut screen = Screen::new(&path, &data.0);
     screen.click(Role::TextField, "New item");
     let asks = screen.shown.asks();
     assert!(
@@ -216,8 +232,8 @@ fn somebody_uses_a_program() {
     screen.click(Role::Checkbox, "Buy milk");
     assert!(screen.has("All done"));
     // It is still there the next time.
-    assert!(Screen::new(&path, Some(data.0.clone())).has("Buy milk"));
-    assert!(!Screen::new(&path, None).has("Buy milk"));
+    assert!(Screen::new(&path, &data.0).has("Buy milk"));
+    assert!(!Screen::new(&path, &data.0.join("other")).has("Buy milk"));
 }
 
 const LIST: &str = "export component App {
@@ -237,7 +253,7 @@ const LIST: &str = "export component App {
 #[test]
 fn a_changed_program_goes_on() {
     let folder = Folder::new("changed", LIST);
-    let mut screen = Screen::new(&folder.0, None);
+    let mut screen = Screen::new(&folder.0, &folder.0);
     screen.click(Role::Button, "Add");
     screen.click(Role::Button, "Add");
     assert!(screen.has("It is 2"));
@@ -267,7 +283,7 @@ fn a_changed_program_goes_on() {
 #[test]
 fn mistakes_lie_over_the_program_until_they_are_corrected() {
     let folder = Folder::new("mistakes", LIST);
-    let mut screen = Screen::new(&folder.0, None);
+    let mut screen = Screen::new(&folder.0, &folder.0);
     screen.click(Role::Button, "Add");
     folder.write(&LIST.replace("height: 200px", "hight: 200px"));
     screen.read();
@@ -299,7 +315,7 @@ fn a_program_can_begin_with_a_mistake_and_fix_it() {
     let wrong =
         "export component App {\n  let list = [1, 2]\n  Text(\"${list.length} of them\")\n}\n";
     let folder = Folder::new("begins", wrong);
-    let mut screen = Screen::new(&folder.0, None);
+    let mut screen = Screen::new(&folder.0, &folder.0);
     assert!(screen.shown.program.is_none());
     assert!(screen.has("There is a mistake"));
     assert!(screen.has("The program starts when you save the corrected file."));
@@ -314,7 +330,7 @@ fn a_program_can_begin_with_a_mistake_and_fix_it() {
 fn a_program_that_has_stopped_starts_anew() {
     let wrong = LIST.replace("count += 1", "count = 1 / count");
     let folder = Folder::new("stopped", &wrong);
-    let mut screen = Screen::new(&folder.0, None);
+    let mut screen = Screen::new(&folder.0, &folder.0);
     screen.click(Role::Button, "Add");
     assert!(screen.has("The program has stopped"));
     assert!(screen.has("src/main.mos:4:33"));
@@ -340,7 +356,7 @@ fn a_program_that_has_stopped_starts_anew() {
 fn all_files_of_a_program_are_watched() {
     let main = "import parts.{Part}\n\nexport component App {\n  Column { Part() }\n}\n";
     let folder = Folder::new("files", main);
-    let mut screen = Screen::new(&folder.0, None);
+    let mut screen = Screen::new(&folder.0, &folder.0);
     assert!(screen.has("mistake"), "there is no such file yet");
     folder.file(
         "src/parts.mos",

@@ -107,7 +107,7 @@ impl Host for Question {
     fn resized(&mut self, _: &mut Scene, _: NodeId, _: Size, again: bool) -> Heard {
         Heard::once(again)
     }
-    fn items(&mut self, _: &mut Scene, _: NodeId, _: Range<u32>) {}
+    fn items(&mut self, _: &mut Scene, _: NodeId, _: &[Range<u32>]) {}
     fn settle(&mut self, _: &mut Scene, _: f64) {}
     fn mounted(&mut self, _: &mut Scene, _: f64) {}
     fn wake_at(&self) -> Option<f64> {

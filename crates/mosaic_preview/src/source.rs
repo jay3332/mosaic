@@ -12,6 +12,7 @@ use mosaic_interp::Trap;
 use mosaic_ir::Program;
 use mosaic_syntax::ast::ItemKind;
 use mosaic_tools::fix::fix;
+use mosaic_tools::run::system::folder_for;
 use mosaic_tools::stage::{Play, Refusal, Subject, Surroundings};
 use mosaic_tools::watch::Watcher;
 use mosaic_tools::{Answer, Failure, Workspace};
@@ -44,8 +45,10 @@ pub struct Loaded {
     pub sources: SourceMap,
     /// Where the files are that `asset` names.
     pub assets: HashMap<String, PathBuf>,
-    /// The folder of the package.
-    pub folder: PathBuf,
+    /// Where the program is opened, if not where it starts: `/message/1`.
+    pub address: Option<String>,
+    /// The folder with what the program keeps.
+    pub data: PathBuf,
 }
 
 /// What has come of the files.
@@ -208,14 +211,37 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
     fn own<T: Clone>(shared: std::rc::Rc<T>) -> T {
         std::rc::Rc::unwrap_or_clone(shared)
     }
+    let address = match play.subject {
+        Subject::App(address) => address,
+        Subject::Component { .. } => None,
+    };
+    let id = play.program.app.as_ref().map(|app| app.id.clone());
+    let id = id
+        .filter(|id| !id.is_empty())
+        .unwrap_or_else(|| own_id(workspace));
     Loaded {
         program: own(play.program),
         component: play.setup.component,
         services: play.setup.services,
         sources: own(play.sources),
         assets,
-        folder: workspace.package().folder.clone(),
+        address,
+        data: folder_for(&id),
     }
+}
+
+/// A name for a program that has none, because it isn't an app. Two files with the same name in two folders are two programs.
+fn own_id(workspace: &Workspace) -> String {
+    let folder = workspace.package().folder.as_path();
+    let folder = folder.canonicalize().unwrap_or_else(|_| folder.to_owned());
+    // FNV: it is the same with each version of the command.
+    let hash = folder
+        .to_string_lossy()
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    format!("{}-{:08x}", workspace.name(), hash as u32)
 }
 
 /// Where the files are that the program names with `asset`.

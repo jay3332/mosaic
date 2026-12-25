@@ -45,7 +45,9 @@ pub fn on_main_thread<R: Send + 'static>(job: impl FnOnce() -> R + Send + 'stati
     main.send(Box::new(job))
         .expect("the main thread waits until the command has ended");
     // A panic ends the whole program before this could wait in vain.
-    answer.recv().expect("the main thread does what it is given")
+    answer
+        .recv()
+        .expect("the main thread does what it is given")
 }
 
 fn main() -> ExitCode {
