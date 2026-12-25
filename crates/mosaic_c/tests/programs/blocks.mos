@@ -463,3 +463,24 @@ test "functions that give themselves to others" {
   view.find(.button, "Mark").click()
   expect view.text == "a+> b c, d; e\na2+> b2 c2, d2; e2\nMark"
 }
+
+component Lists {
+  state is_on = false
+  Column {
+    Button("Go", on click => is_on = true)
+    for a in [60, 61] key a {
+      match is_on {
+        case false => "off"
+        case true => "on"
+      }
+    }
+    for b in [1, 2, 3] key b { "at $b" }
+  }
+}
+
+// What is new in the last item of a list goes before the first item of the next one.
+test "an item changes before another list" {
+  let view = render Lists()
+  view.find(.button, "Go").click()
+  expect view.text == "Go\non\non\nat 1\nat 2\nat 3"
+}

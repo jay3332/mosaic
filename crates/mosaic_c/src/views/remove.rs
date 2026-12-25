@@ -250,7 +250,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 Piece::For(each) => {
                     let list = if each.lazy { ".each" } else { "" };
                     out.push_str(&format!(
-                        "    case {}: {{\n      mos_node node = mos_each_at(&{var}->{}{list}, index);\n      if (node) return node;\n      MOS_FALLTHROUGH;\n    }}\n    case {}:\n",
+                        "    case {}: {{\n      mos_node node = mos_each_at(&{var}->{}{list}, index);\n      if (node) return node;\n      index = 0; // of another list\n      MOS_FALLTHROUGH;\n    }}\n    case {}:\n",
                         each.pos, each.name, each.pos + 1
                     ));
                     is_ended = false;
