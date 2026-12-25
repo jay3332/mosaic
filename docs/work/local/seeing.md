@@ -1,7 +1,7 @@
 # Seeing: `render`, `tree`, `try`, `run`
 Status: working
 Updated: 2026-12-25 10:49 UTC
-Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, new crate `crates/mosaic_preview`, commands in `crates/mosaic_cli/src/commands/`, and what stands under *For others*
+Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, the crate `crates/mosaic_preview`, commands in `crates/mosaic_cli/src/commands/`, and what stands under *For others*
 
 ## Done
 - **`mosaic run [what]`** shows a package, a file, an address or a component in a window. It uses the terminal with `--target terminal`, without a display, when the display can't be reached, and for programs that are only for terminals. What is saved shows at once, and state stays. What is wrong lies over the program, with its place, its lines and a button for fixes that are certain, and so does a stop. Code without an end is stopped after 10 seconds, or with Ctrl+C after one.
@@ -27,7 +27,7 @@ Release builds of 25 Dec, 03:27 to 07:03, not measured again since. Others compi
 | `run examples/apps/board`, the same | 359 ms | 120 ms | |
 
 - The goals are 50 ms for `tree` and 100 ms for `render` of a small component. `tree` reaches its goal. `render` reaches it in time of the processor, and nobody has seen it on the clock, because the machine was never quiet.
-- Half of the work is parsing the library, and most of that the icons. Not to parse their drawings would be the next step.
+- For `counter.mos`, half of the instructions are for parsing the library, and for `mail` a third. Most of its text are the drawings of icons, so not to parse these would be the next step.
 
 ## To go on
 Everything is pushed, and nothing is half done.
@@ -40,7 +40,7 @@ Everything is pushed, and nothing is half done.
 | `run` | `crates/mosaic_preview`, whose `README.md` has a table of its files, and `mosaic_tools::run` for files, network, storage and the watchdog |
 
 What comes next, in the order of what helps most:
-1. **`mosaic run --target web`.** Chapter 1 of the guide says that it opens a browser, and the command says that it can't yet and names `mosaic build`. It is possible now: `mosaic build` made pages of 20 of the 26 single files, `mail` and `apps` in `examples` that were tried at 10:20, and the other six have no `app` or are only for terminals. Missing is a small server in `mosaic_preview` that builds with `mosaic_tools::build` after each change (half a second for a small program) and tells the page to load again. The page needs a way to show mistakes, and state would be lost.
+1. **`mosaic run --target web`.** Chapter 1 of the guide says that it opens a browser, and the command says that it can't yet and names `mosaic build`. It is possible now: `mosaic build` made pages of 18 of the 23 programs that were tried at 10:20 (`examples/*.mos`, `mail` and `apps`). Of the other five, three need an `app`, and two are not made for the web. Missing is a small server in `mosaic_preview` that builds with `mosaic_tools::build` after each change (half a second for a small program) and tells the page to load again. The page needs a way to show mistakes, and state would be lost.
 2. **The tools `render`, `tree` and `try` of `mosaic mcp`** can use `Subject::find`, `Surroundings::read`, `Shots::sheet`, `Steps::read` and `Attempt`.
 3. Previews and values from the samples of tests, as soon as the language has them. Until then `--props` takes their place.
 4. In `run`: more than the first window of an app, C functions, painting with a graphics card, `--json` in terminals. The command says so where it matters.
@@ -63,7 +63,7 @@ On Linux in a container with 4 cores, which others used at the same time. **Not 
 `mosaic_tui` before that merge, which changed nothing in it: 31, 113 and 2 passed. The tests that were red in the last report (`docs`, `fix`, `gallery::sizes`) are green with the shared branch. `mosaic_check`, `mosaic_interp` and `mosaic_scene` were not run again.
 
 **By hand, as three people** (25 Dec, 10:00 to 11:00, development build):
-- *Somebody who begins*: README and chapter 1 of the guide in Xvfb and in tmux: `mosaic new`, `run`, clicks, other words, five kinds of mistakes, a stop, a loop, an empty and a missing file, and corrections. All four templates with `check`, `test`, `tree`, `render`, `try` and `run`. The pictures were looked at.
+- *Somebody who begins*: README and chapter 1 of the guide in Xvfb and in tmux: `mosaic new`, `run`, clicks, other words, several mistakes, a stop, a loop, an empty and a missing file, and corrections. All four templates with `check`, `test`, `tree`, `render`, `try` and `run`. The pictures were looked at.
 - *An agent*: a card and a page written from the skill, then `check`, `tree` in two sizes, `render` as a sheet, `try` with three actions.
 - *Somebody with nonsense*: no files, no package, binary files, no rights, a full disk (a small `tmpfs`), pipes that close, a closed standard output, sizes from 0 to 100,000, loops without an end, recursion, a list that grows without an end, 100,000 views, `/dev/zero`, wrong actions, Ctrl+C at ten moments from the start on, `--json` with mistakes. Each had an answer in plain words and the number that `tools.md` gives.
 
@@ -75,7 +75,7 @@ What this found, and what is corrected with a test for each:
 - `mosaic check --watch` could call a program right while an editor was writing it.
 - The place of a long mistake stood twice in the window.
 
-Before that, with a release build: sway at a scale of 1.5, Sixel in xterm, dark and light. Kitty and iTerm2 only by the bytes that they get, in tests.
+Earlier today: sway at a scale of 1.5, Sixel in xterm, dark and light. Kitty and iTerm2 only by the bytes that they get, in tests.
 
 ## Questions
 1. **Shall `mosaic run --target web` be made here?** See *To go on*. Meanwhile the command says what it can't do, and programs that are only for the web run in a window.
@@ -87,6 +87,7 @@ Changed outside of the paths, each in a commit of its own:
 - **`mosaic_paint`**: `png::encode` is new inside. It takes between a fourth and a seventh of the time, with files of the same size within 1 %.
 - **`mosaic_tools`**: `run/{terminal,sheet,source}.rs` are gone. What they did is in `crates/mosaic_preview/src/{terminal,shown,source}.rs`, for windows and terminals in one way.
 - **`README.md`, `docs/guide/README.md`, `skills/mosaic/SKILL.md`**: a few sentences about what works. Chapter 1 of the guide still promises `mosaic run --target web`.
+- **`architecture.md`** could have the line: `mosaic_preview` | `mosaic run`: a program in a window or a terminal, which goes on while it is edited | tools, shell, tui |
 
 Found elsewhere:
 - **`mosaic_check`**: `stale_lambdas` stops the checker with an index out of bounds (`kept.rs`): functions are made after `effects` has filled `does`. The test `lowered` showed it. It was not looked at again after the last merges.

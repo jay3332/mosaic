@@ -105,7 +105,7 @@ fn is_field(item: &Item) -> bool {
 
 /// Whether a view is one that takes text, or has one in it.
 fn takes_text(scene: &Scene, node: NodeId) -> bool {
-    let mut children = scene.children(node).into_iter();
+    let mut children = scene.children(node);
     scene.kind(node) == Some(NodeKind::TextInput) || children.any(|child| takes_text(scene, child))
 }
 
