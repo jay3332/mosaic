@@ -239,7 +239,7 @@ fn translations_are_fixed() {
 #[test]
 fn files_that_are_read_while_compiling() {
     let folder = TestFolder::package(
-        "export const notes = asset.text(\"notes.md\")\nexport const all = asset.names(\"chapters\")\nexport func logo() -> image = asset(\"logo.png\")\n",
+        "export const my_notes = asset.text(\"notes.md\")\nexport const all = asset.names(\"chapters\")\nexport func logo() -> image = asset(\"logo.png\")\n",
     );
     folder.write("notes.md", "one");
     folder.write("other.md", "one");
@@ -264,7 +264,7 @@ fn files_that_are_read_while_compiling() {
 
     let text = |workspace: &Workspace| {
         let mut globals = workspace.checked().program.globals.iter();
-        let notes = globals.find(|global| global.name.as_str().ends_with("notes"));
+        let notes = globals.find(|global| global.name.as_str().ends_with("my_notes"));
         format!("{:?}", notes.unwrap().value.expr.kind)
     };
     for (path, noticed) in [
