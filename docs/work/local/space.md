@@ -6,6 +6,17 @@ Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_
 ## Being built
 Steps 1 and 2 are built at the same time, in this worktree, by two agents. Each keeps a section here.
 
+### Step 1, a thin way through everything
+Everything but `mosaic_3d`. The places that [step 1](#step-1-a-thin-way-through-everything-1500-to-2000-lines-with-tests) names are as it says. How it is built:
+
+- **Two kinds of views.** `mosaic_ir` has `Ty::ScenePart` beside `Ty::View`, and `ViewKind { Flat, Thing }`. Every component says in `shows` which one it is. `TextPart` adds a case to both. After `mono`, every slot is a `View` again, so nothing behind it has to know the second type.
+- **Numbers.** A shape, a material, a place, a camera and an environment are one kind of value, `ValueKind::Numbers`: a number for each float, four for a color, and for an enum the number of its case and then its parts. So no layer between the language and `mosaic_space` knows what a material is.
+- **`mosaic_space`** keeps the things of a scene, finds the cylinder around them, and paints. `mosaic_scene` knows it by a trait in `mosaic_abi`, made of numbers, and gets it from the interpreter when the first scene is made. A program without a scene doesn't have it.
+- **`mosaic_scene`** keeps things as nodes like all others, but never lays them out, paints or hits them as boxes. `Scene::frame` paints a scene when something of it is new, and its picture is part of the node.
+- **Modules with an import** get the table that `pages-contents` has, in the same shape, because that branch isn't on the shared branch yet.
+
+Not built in step 1: everything about hands, pins, labels, motion, light, models, and a graphics card.
+
 ### Step 2, the renderer
 Only `crates/mosaic_3d`. **`local/nvidia` is taken in** (`4d5000bb`, merge `9022141d`), before anything else: it corrects `mosaic_3d`, `mosaic_gpu`, `mosaic_paint`, `mosaic_shader` and `mosaic_compute`, and its test of random scenes is what the nine points add to. What comes later on that branch is taken in here too, so step 1 needn't do it.
 
