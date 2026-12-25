@@ -312,11 +312,17 @@ fn many_forms_go_both_ways() {
     probe.wait_for(&["ClipboardForms", "[Png]"]);
     probe.tell("read png");
     probe.wait_for(&["ClipboardContent", "Some(Png("]);
-    output(&mut other.run(
-        "board.clearContents; board.writeObjects($([$.NSURL.fileURLWithPath('/usr/bin'), $.NSURL.fileURLWithPath('/etc')]))",
-    ));
+    // The system gets all but the first of them when somebody asks, so the other program has to be there.
+    let mut command = other.run(
+        "board.clearContents; board.writeObjects($([$.NSURL.fileURLWithPath('/usr/bin'), $.NSURL.fileURLWithPath('/etc')])); \
+         $.NSFileManager.defaultManager.createFileAtPathContentsAttributes('ready', $(), $()); \
+         $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(60))",
+    );
+    let copies = Running::start(&mut command);
+    until("the files are copied", || other.0.join("ready").exists());
     probe.tell("read files");
     probe.wait_for(&[r#"Files(["/usr/bin", "/etc"])"#]);
+    drop(copies);
 
     // What was still to be made when the program ended.
     probe.tell("offer later:1200:png=64x48");

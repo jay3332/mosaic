@@ -1141,6 +1141,12 @@ public final class Tests extends Instrumentation {
         tell("read+png");
         waitFor("ClipboardContent", "None");
         Things.png = png;
+        if (Build.VERSION.SDK_INT < 26) {
+            // As every program has to there that copies more than text.
+            for (String name : new String[] {"a.png", "own", "nonsense.png", "endless.png", "silent.png"}) {
+                getContext().grantUriPermission(PROBE, Things.address(name), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+        }
         String[][] things = {
             // Old versions of Android say that there are addresses, too.
             {"a.png", "forms", "[Png"},
