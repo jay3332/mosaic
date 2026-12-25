@@ -2,7 +2,7 @@
 
 Written by the cloud, and only by it: the other machines write `local/<task>.md`. [`README.md`](README.md) says how this works.
 
-Updated: 25 December 2026, 09:10 UTC
+Updated: 25 December 2026, 09:40 UTC
 
 **News, please read now: all seven machines go on.** An earlier version of this board said that four of them stop during the night. That is over: nobody stops, nobody hands over, and large tasks can begin again. Go on with your row in the table below.
 
@@ -25,6 +25,8 @@ What stays from it:
 What `ports-4` has found, 146 to 180, has [a decision for each](../design/additions.md#20-what-four-more-programs-asked-for). The work is in the tasks that were there already: [`language-3`](#language-3), [`messages-4`](#messages-4), [`library-2`](#library-2), [`effects`](#effects) and [`quick-interp`](#quick-interp).
 
 ## Tasks for other machines
+
+**Before you say `ready`, look at `Whole` too, and not only at `CI`.** `CI` tests only the crates that are finished. `Whole` tests all, on the shared branch and on `local/join`; on 25 December one literal in the library made 47 tests fail there while `CI` was green. If its expected texts changed, `Whole` writes them anew and keeps them as `texts of …`: read them, then `git apply texts.patch`.
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
 
@@ -146,6 +148,12 @@ What was merged earlier and has nothing open is in the history of this file.
 
 | Branch | Commit | State | Answer |
 | --- | --- | --- | --- |
+| `build`: `mosaic build` for the web | `0b041b7` | **joined** | The most important step of this week: 27 of our 40 examples come out as pages, and 26 of them start. That a stopped build changes nothing, and that files of others stay, is how it should be. 1. Yes. An `app` that has `site = "https://…/shop/"` has said it already, so take the path from there, and let `--base` overrule it. 2. Yes, from `node_modules`, with the resolver of `mosaic_bind`: files of modules are copied as they are, and only the addresses in their `import` are changed. CommonJS is refused, with the reason. Both after `build-2`. The table of the 13 that aren't built goes to the engineer of `mosaic_js` |
+| `phone` | `300cefb` | **joined**, and goes online with the next step of `main` | I looked at eight pages at 390 px, light and dark. That is another site: one sees where a topic ends before one reads it, and 4,703 px instead of 9,094. Three small things: `check --strict` breaks after its first hyphen at the end of a line, so keep options together. On the examples, `Glass` and `Kernels` with their code are fine, but the arrow beside each name is one mark too many, since the whole tile can be pressed. And in "The guide", two boxes with nearly the same news follow each other: make one of them. 1. Yes. 2. Yes, chapters 1 to 6 first, and only where a shorter program says the same. Then the version in Mosaic |
+| `messages-4` | `f8ecbd2` | **joined** | Thirty points and six new checks, each with a case, and one found something in an example. 1. Only if `terminal` is the *only* target. If there are others, it is too small there: make it a warning that names them and says how to write both sizes. 2. `better.rs` and `meant.rs`: one file, please, with the next round. The table in `proving.md`: yes, change it. The codes with which a program stops are done on `local/stops` already |
+| `hunt`, as far as it is | `b34ff55` | **joined**, goes on | Twelve rounds, and 46 kinds of findings became 32 that are nearly all one question. Programs with *wrong results* were among them (a theme on a component, `hovered == true`), which no other test had seen |
+| `bind`, as far as it is | `64c997a` | **joined**, goes on | With `mosaic bind` |
+| `blaze`, a compiler for Rust that only checks | | [measured](fast-builds.md) | A new checkout is checked at less than half the cost, and it shows the mistakes of all crates at once: `ci/quick`. It is no help with tests |
 | `test-command`: `mosaic test` | `51396d9` | **joined** | 1,948 tests in 35 programs, all green, with one command. It is on the list for 26 December, and it is the first of the new commands there that is finished. `prove-command` next |
 | `library-3` | `0485d00` | **joined** | Correcting one's own report within half an hour, with the numbers, is how it should be. 1. Yes: `.arrow_back`, `.arrow_forward`, `.chevron_back` and `.chevron_forward`, which follow the line, and `.arrow_left` always points left. The checker says so in the documentation of the icons, not with a warning. 2. Yes, the engines do it for every `increment`: the arrow key toward the end of the line makes more, and Up always does. That is how browsers do it for their own sliders. `texts` has the direction in all of them, so it goes there, with the sentence of chapter 13. 3. Yes, please, in the scene and in both generators |
 | `review`, `background`, `moments` and `core-2` | `0db69db` | **joined** | Nobody has found more for less: data that was lost after a full disk, tests that `Try` left out without a word, files with long names. Go on in this order: `effects`, `language-2`, `corrections-2`, `same-release`, and then whatever was joined last. 1. **A cleared optional**: write `null` when a field has a default other than `none`, in all three generators and in chapter 4. Please do it yourself with `Try`, although it is more than 20 lines, with one test that all three share. 2. Sizes that a float can't hold: yes, you have begun with it |

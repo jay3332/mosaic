@@ -85,6 +85,9 @@ impl<'a> Body<'_, 'a> {
             self.not_bindable(call, of, own);
             return None;
         };
+        if self.is_part_of_property(call, of, event) {
+            return None;
+        }
         let into = self.bind_target(of.value)?;
         Some(Bound {
             event: EventOf::Own(event),
@@ -92,6 +95,85 @@ impl<'a> Body<'_, 'a> {
             into,
             span,
         })
+    }
+
+    /// Reports `value: bind page.title`, where `page` is a property. Its event brings a whole `page`, so a handler makes one:
+    /// `value: page.title, on change(v) => page_change(page.with(title: v))`.
+    fn is_part_of_property(&mut self, call: &Use<'a>, of: &Value<'a>, event: usize) -> bool {
+        let (root, found, true) = self.bind_root(of.value) else {
+            return false;
+        };
+        let Root::Instance(member) = found else {
+            return false;
+        };
+        let InstanceKind::Cell(cell, Change::Property) = member.kind else {
+            return false;
+        };
+        let Some(own) = self.event_of_property(cell) else {
+            return false;
+        };
+        let (comp, _) = self.here();
+        let own = self.c.program.comps[comp].events[own].name;
+        let name = self.c.text(root.span);
+        let diagnostic = self
+            .not_bound(
+                of.value,
+                format!("this is a part of the property `{name}`, which only the parent changes"),
+            )
+            .note(format!(
+                "`{own}` tells the parent about a whole new `{name}`"
+            ));
+        let sig = &call.sig.events[event].sig;
+        let change = sig.name;
+        let is_handled = |h: &super::args::Handled| call.event(h.event).sig.name == change;
+        let whole = match call.handlers.iter().any(is_handled) {
+            true => None,
+            false => self.with_part(of.value, "v"),
+        };
+        let word = self.bind_word(of.value.span);
+        self.report(match whole {
+            Some(whole) => {
+                let handler = format!("on {change}(v) => {own}({whole})");
+                diagnostic.fix_edits(
+                    FixStatus::Likely,
+                    format!("tell the parent: `{handler}`"),
+                    vec![
+                        Edit {
+                            span: Span::new(word.file, word.start, of.value.span.start),
+                            text: String::new(),
+                        },
+                        Edit {
+                            span: of.value.span.at_end(),
+                            text: format!(", {handler}"),
+                        },
+                    ],
+                )
+            }
+            None => diagnostic.note(format!(
+                "pass the value, and make the new `{name}` in a handler of `{change}`"
+            )),
+        });
+        true
+    }
+
+    /// `page.with(title: v)` for `page.title`, if each step on the way is a field.
+    fn with_part(&self, place: &ast::Expr, value: &str) -> Option<String> {
+        match &place.kind {
+            ast::ExprKind::Paren(inner) => self.with_part(inner, value),
+            ast::ExprKind::Name(_) => Some(value.to_owned()),
+            ast::ExprKind::Member {
+                object,
+                name,
+                optional: false,
+            } => {
+                let object_text = self.c.text(object.span);
+                self.with_part(
+                    object,
+                    &format!("{object_text}.with({}: {value})", name.name),
+                )
+            }
+            _ => None,
+        }
     }
 
     /// The word `bind` before a value.
