@@ -308,7 +308,12 @@ fn textures() {
             d.copy(Target::Texture(large), ALL, Target::Texture(copy), (0, 0));
             cover(d, copy, Target::Texture(shown), [size, size, 1.0, 0.125]);
             let pixels = d.read(Target::Texture(shown), ALL);
-            assert!(pixels.iter().all(|&p| p == 0xff40_80ff || p == 0xff3f_7fff));
+            // 63.75 and 127.5, which cards round in their own ways.
+            for p in pixels {
+                let [r, g, b, a] = p.to_le_bytes();
+                let is_right = r == 255 && matches!(g, 127 | 128) && matches!(b, 63 | 64);
+                assert!(is_right && a == 255, "{p:08x}");
+            }
             d.free_texture(large);
             d.free_texture(copy);
         }
