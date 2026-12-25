@@ -29,7 +29,18 @@ The command with its options is in `mosaic_cli`, and calls `run` here. Values fo
 | `src/interrupt.rs` | Ctrl+C in the terminal ends what is in a window |
 | `src/tell.rs` | What the command says while a program runs |
 
-It shows only the first window of an app. Foreign functions can't be called, and pictures aren't painted on the graphics card.
+Foreign functions can't be called, and pictures aren't painted on the graphics card.
+
+## Several windows
+
+An app has the windows that it would have when it is built: all of them on a desktop, where closing the first one ends the program, and only the
+first in a terminal. What is in another one shows there as a component, `mosaic run notes.mos:Palette --target terminal`.
+
+- A changed program keeps its windows, by their names: their places, sizes, state and focus. A new one opens, and one that isn't there any more
+  closes. The first stays open under another name, but what is in it begins anew then.
+- What somebody has closed stays closed until the program begins anew, with *Start again* or a new `mosaic run`.
+- What is wrong lies over all windows, and goes away in all when somebody puts it away in one. `src/shown.rs` says why.
+- Tools see and use all of them, and `--hidden` has them too.
 
 ## Tests
 

@@ -81,7 +81,9 @@ fn child_facts(node: &Node, inside: Facts, main: char) -> Facts {
     Facts {
         fills_x: filled_x
             || matches!(style.width, Extent::Fill(_))
-            || (style.width == Extent::Auto && inside.fills_x && !(has_ratio(node) && height_px)),
+            || (style.width == Extent::Auto
+                && inside.fills_x
+                && (node.uses_width || !(has_ratio(node) && height_px))),
         fills_y: filled_y
             || matches!(style.height, Extent::Fill(_))
             || (style.height == Extent::Auto && inside.fills_y && !by_ratio),
@@ -182,6 +184,8 @@ fn facts(arena: &Arena, id: u32) -> Facts {
         _ => found,
     };
     found.cut_short |= cuts;
+    // What it shows has no say in its width.
+    found.fills_x |= node.uses_width;
     found
 }
 
@@ -264,6 +268,15 @@ fn picture(size: Size) -> String {
             let _ = write!(url, "%{byte:02x}");
             url
         })
+}
+
+/// The attribute that says which picture an element shows. One that isn't there yet has none.
+fn source(size: Size) -> String {
+    if size.width > 0.0 {
+        format!(" src=\"{}\"", picture(size))
+    } else {
+        String::new()
+    }
 }
 
 /// Classes and inline style of one element.
@@ -357,8 +370,12 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     // Width
     let in_cell = matches!(parent, Some(NodeKind::Box | NodeKind::Grid));
     let covers = image && matches!(style.height, Extent::Fill(_) | Extent::Ratio(_));
+    // The style sheet contains a `<canvas>` along both axes.
+    if node.uses_width && (kind != NodeKind::Canvas || ratio) {
+        contain(&mut look);
+    }
     match (style.width, style.height) {
-        (Extent::Auto | Extent::Hug, Extent::Px(h)) if ratio => {
+        (Extent::Auto | Extent::Hug, Extent::Px(h)) if ratio && !node.uses_width => {
             look.add("w wr");
             if !image || style.aspect > 0.0 {
                 let mut frame = style.border.top + style.border.bottom;
@@ -522,8 +539,15 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
         if is_upright(align) {
             look.add("ac");
         }
-        look.set("--ax", x);
-        look.set("--ay", y);
+        // Nobody can scroll to what is before the start of the content.
+        let in_scroll = parent == Some(NodeKind::Scroll);
+        let within = |word| match word {
+            "center" if in_scroll => "safe center",
+            "end" if in_scroll => "safe end",
+            _ => word,
+        };
+        look.set("--ax", within(x));
+        look.set("--ay", within(y));
     }
     if style.column_span > 1 {
         look.add("sp");
@@ -551,6 +575,12 @@ fn outside(node: &Node, parent: Option<NodeKind>, others: [bool; 2], inside: Fac
     look
 }
 
+/// Says that what a view shows has no say in its width.
+fn contain(look: &mut Look) {
+    look.set("contain", "inline-size");
+    look.set("contain-intrinsic-inline-size", 0);
+}
+
 /// A layer is laid out in the window, whatever it is written in, so its classes don't depend on the parent.
 fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
     let style: &LayoutStyle = &node.style;
@@ -564,8 +594,11 @@ fn layer(node: &Node, inside: Facts, gaps: Size) -> Look {
             look.set(name, format_args!("{gap}px"));
         }
     }
+    if node.uses_width {
+        contain(&mut look);
+    }
     match (style.width, style.height) {
-        (width, Extent::Px(h)) if own(width) && style.aspect > 0.0 => {
+        (width, Extent::Px(h)) if own(width) && style.aspect > 0.0 && !node.uses_width => {
             look.add("w");
             let frame = style.border.top + style.border.bottom + style.pad.top + style.pad.bottom;
             let h = h.min(style.max_height).max(style.min_height).max(frame);
@@ -1019,18 +1052,14 @@ fn element(arena: &Arena, id: u32, gaps: Size, html: &mut String) {
             look.add("rel");
             *html += &look.open("div", "");
             *html += &if kind == NodeKind::Image {
-                format!(
-                    "<img class=\"over\" src=\"{}\"></div>",
-                    picture(node.picture)
-                )
+                format!("<img class=\"over\"{}></div>", source(node.picture))
             } else {
                 "<canvas class=\"over\"></canvas></div>".to_string()
             };
             return;
         }
         NodeKind::Image => {
-            let source = format!(" src=\"{}\"", picture(node.picture));
-            *html += &look.open("img", &source);
+            *html += &look.open("img", &source(node.picture));
             return;
         }
         NodeKind::Icon if has_plain_height(style) => {
@@ -1280,16 +1309,14 @@ fn has_more(arena: &Arena, id: u32) -> bool {
     })
 }
 
-/// Makes some views inside scrolls stick, but none inside another one that does.
+/// Makes some views inside scrolls stick, also inside of others that do.
 fn add_sticky(arena: &mut Arena, rng: &mut Rng) {
-    // Whether a view is in a scroll, and whether it sticks or something around it does.
-    let mut known: Vec<(bool, bool)> = Vec::new();
+    let mut in_scroll: Vec<bool> = Vec::new();
     for id in 0..arena.nodes.len() {
         let parent = arena.nodes[id].parent.map(|p| p as usize);
         let inside =
-            parent.is_some_and(|p| known[p].0 || arena.nodes[p].kind == Some(NodeKind::Scroll));
-        let mut sticks = parent.is_some_and(|p| known[p].1);
-        if inside && !sticks && rng.chance(30) {
+            parent.is_some_and(|p| in_scroll[p] || arena.nodes[p].kind == Some(NodeKind::Scroll));
+        if inside && rng.chance(30) {
             arena.nodes[id].style.sticky = rng.pick(&[
                 Sticky::Top,
                 Sticky::Top,
@@ -1297,9 +1324,8 @@ fn add_sticky(arena: &mut Arena, rng: &mut Rng) {
                 Sticky::Start,
                 Sticky::End,
             ]);
-            sticks = true;
         }
-        known.push((inside, sticks));
+        in_scroll.push(inside);
     }
 }
 
@@ -1320,7 +1346,7 @@ fn tree(seed: u64, grids: bool) -> Arena {
         layers: false,
         grids,
     };
-    let mut arena = common::random_tree(seed, choices);
+    let mut arena = common::random_tree_by_size(seed, choices);
     if seed % 2 == 1 {
         add_sticky(&mut arena, &mut Rng(!seed));
     }
@@ -1330,6 +1356,13 @@ fn tree(seed: u64, grids: bool) -> Arena {
             root.kind = Some(NodeKind::Layer);
             root.style.align_self = None;
             root.style.beside = seed % 16 == 7;
+        }
+    }
+    for node in &mut arena.nodes {
+        // CSS has nothing like it for the height alone. A picture as the root view of a component stands in an element of its own.
+        node.uses_height = false;
+        if matches!(node.kind, Some(NodeKind::Image | NodeKind::Icon)) {
+            node.uses_width = false;
         }
     }
     for id in 0..arena.nodes.len() as u32 {

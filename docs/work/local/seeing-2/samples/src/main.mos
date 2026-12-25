@@ -1,0 +1,21 @@
+app People {
+  id = "org.mosaic.people"
+  window Main(title: "People") { Home() }
+}
+export component InviteRow {
+  property name: string
+  state is_open = false
+  Row(gap: space.sm, pad: space.sm) {
+    Text(name)
+    Button("More", on click => is_open = true)
+    if is_open { Text("Invited by mail") }
+  }
+}
+export component Home {
+  state names = ["Ana", "Ben"]
+  Column(gap: space.xs, pad: space.lg) {
+    Text("People")
+    for name in names key name { InviteRow(name: name) }
+    Button("Add", on click => names.push("Cem"))
+  }
+}

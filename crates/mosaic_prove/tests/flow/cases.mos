@@ -328,3 +328,20 @@ component Told {
     assert forall t in self.transitions { !t.from.is_open || t.to.is_open }  // proved
   }
 }
+
+// A button that is off leads nowhere, also beside a field, where the same click can change something before.
+
+enum Post { case open  case sent }
+
+component Off {
+  state text = ""
+  state left = false
+  state post: Post = .open
+  Column {
+    TextInput(value: text, on change(now) => text = now, on blur => left = true)
+    Button(disabled: true, on click => post = .sent) { "Send" }
+  }
+  spec {
+    assert forall s in self.states { s is sent || s.reaches(.sent) }  // unknown
+  }
+}

@@ -88,6 +88,8 @@ maybe: use `Text`
 
 You read what is wrong, where it is, and often how it would be right. "maybe" says that you have to decide. When only one correction is possible, it says "fix", and `mosaic fix` makes all of those at once. `mosaic check --watch` stays and checks again each time you save: many people leave it open beside the editor. Behind each kind of mistake is a longer text with examples, here with `mosaic explain name.unknown`.
 
+In Visual Studio Code, the [extension](../../editors/vscode/README.md) underlines mistakes while you write, and its *Mosaic: Open Preview* shows the program beside its source, also before you save.
+
 Two more commands are good to know from the first day:
 
 - `mosaic fmt` puts spaces and line breaks where they belong. There is one style, so nobody has to think about it.

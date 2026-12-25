@@ -1,4 +1,4 @@
-//! What `tree` and `render` answer.
+//! What `tree`, `render` and `why` answer.
 
 use mosaic_base::base64;
 use mosaic_base::json::Json;
@@ -211,6 +211,108 @@ fn too_much() {
 }
 
 #[test]
+fn says_what_decides() {
+    let folder = package();
+    let why = |arguments: Json| {
+        let (failed, blocks) = ask(&folder, "why", arguments);
+        assert_eq!(blocks.len(), 1);
+        (failed, blocks[0].clone())
+    };
+    let button = obj! { "component" => "Low", "view" => "button \"Save\"", "property" => "height" };
+    let (failed, text) = why(button);
+    assert!(
+        !failed && text.starts_with("height of button \"Save\" is "),
+        "{text}"
+    );
+    assert!(
+        text.contains("\n  decides  high  ") && text.contains("src/cards.mos:9:31\n"),
+        "{text}"
+    );
+    assert!(text.contains("\nsteps\n  natural  "), "{text}");
+    // A line of a file says what to show.
+    let line =
+        obj! { "path" => "src/cards.mos", "view" => "9:30", "after" => "hover button \"Save\"" };
+    let (failed, text) = why(line);
+    assert!(!failed && text.contains("\n  decides  high  "), "{text}");
+    // The app.
+    let (failed, text) = why(obj! { "view" => "\"This is start\"" });
+    assert!(
+        !failed && text.starts_with("Page \"This is start\"  "),
+        "{text}"
+    );
+    let updates = obj! { "component" => "Low", "updates" => "click button \"Save\"" };
+    let (failed, text) = why(updates);
+    assert!(!failed && text.contains("  no view was updated"), "{text}");
+    for (arguments, expected) in [
+        (obj! { "view" => "9" }, "Name it with `path`."),
+        (
+            obj! { "component" => "Low", "view" => "#save" },
+            "nothing has the id `save`",
+        ),
+        (
+            obj! { "component" => "Low", "property" => "heihgt" },
+            "Is it `height`?",
+        ),
+        (
+            obj! { "component" => "Low", "size" => "300,400" },
+            "Give one `size`",
+        ),
+        (
+            obj! { "component" => "Low", "dark" => "both" },
+            "without `both`",
+        ),
+    ] {
+        let (failed, text) = why(arguments);
+        assert!(failed && text.contains(expected), "{expected}: {text}");
+    }
+}
+
+#[test]
+fn says_what_is_different() {
+    let folder = package();
+    let diff = |arguments: Json| {
+        let (failed, blocks) = ask(&folder, "diff", arguments);
+        assert_eq!(blocks.len(), 1);
+        (failed, blocks[0].clone())
+    };
+    let (failed, text) = diff(obj! {});
+    assert!(
+        failed && text.contains("isn't in a Git repository"),
+        "{text}"
+    );
+    for words in [
+        &["init", "--quiet"][..],
+        &["add", "--all"],
+        &["commit", "--quiet", "--message", "All"],
+    ] {
+        let status = std::process::Command::new("git")
+            .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(words)
+            .current_dir(folder.path())
+            .status();
+        assert!(status.expect("git").success());
+    }
+    let cards = folder.read("src/cards.mos");
+    folder.write("src/cards.mos", &cards.replace("\"Save\"", "\"Keep\""));
+    let (failed, text) = diff(obj! { "since" => "HEAD" });
+    assert!(
+        !failed && text.contains("button \"Keep\" text \"Save\" → \"Keep\""),
+        "{text}"
+    );
+    let (failed, text) = diff(obj! { "component" => "Low" });
+    assert!(
+        !failed && text.contains("\n  Low  ") && !text.contains("as before"),
+        "{text}"
+    );
+    let (failed, text) = diff(obj! { "since" => "yesterday" });
+    assert!(
+        failed && text.contains("there is no commit `yesterday` here"),
+        "{text}"
+    );
+}
+
+#[test]
 fn says_why_nothing_is_shown() {
     let folder = package();
     folder.write(
@@ -225,7 +327,7 @@ fn says_why_nothing_is_shown() {
         "{text}"
     );
     assert!(text.ends_with("src/alone.mos"), "{text}");
-    for tool in ["tree", "render"] {
+    for tool in ["tree", "render", "why"] {
         let refused = |arguments: Json| {
             let (failed, blocks) = ask(&folder, tool, arguments);
             assert!(failed && blocks.len() == 1, "{blocks:?}");
@@ -262,4 +364,44 @@ fn says_why_nothing_is_shown() {
             assert!(text.contains(expected), "{expected}: {text}");
         }
     }
+}
+
+/// Each test is a state that can be looked at.
+#[test]
+fn shows_what_a_test_reaches() {
+    let folder = package();
+    folder.write(
+        "src/cards_test.mos",
+        "import cards.{Card}\n\
+         test \"two cards\" {\n\
+           let small = render Card(name: \"Ana\") at (100px, 50px)\n\
+           let large = render Card(name: \"Bo\", count: 2) at (200px, 60px)\n\
+         }\n\
+         test \"wrong\" {\n\
+           let view = render Card(name: \"Cy\") at (100px, 50px)\n\
+           expect view.text == \"Cy\"\n\
+         }\n",
+    );
+    let (failed, blocks) = ask(&folder, "tree", obj! { "test" => "two cards" });
+    assert!(!failed, "{blocks:?}");
+    let text = blocks.concat();
+    assert!(
+        text.contains("Ana has 1") && text.contains("Bo has 2"),
+        "{text}"
+    );
+    let (_, blocks) = ask(&folder, "render", obj! { "test" => "two cards" });
+    let pictures: Vec<_> = blocks.iter().skip(1).step_by(2).collect();
+    assert_eq!(pictures, ["100x50", "200x60"]);
+    let (_, blocks) = ask(
+        &folder,
+        "render",
+        obj! { "test" => "wrong", "size" => "10,20" },
+    );
+    assert_eq!(blocks[1..], ["100x50"]);
+    assert!(blocks[0].contains("the test fails here"), "{blocks:?}");
+    let (failed, blocks) = ask(&folder, "tree", obj! { "test" => "too cards" });
+    assert!(
+        failed && blocks[0].contains("Is it `two cards`?"),
+        "{blocks:?}"
+    );
 }

@@ -10,7 +10,11 @@
 mod actions;
 mod analysis;
 mod capabilities;
+mod closed;
 mod colors;
+#[cfg(test)]
+#[path = "../../mosaic_syntax/tests/common/mod.rs"]
+mod common;
 mod completion;
 mod declared;
 mod definition;
@@ -26,6 +30,7 @@ mod hover;
 mod library;
 mod packages;
 mod pictures;
+mod preview;
 mod protocol;
 mod question;
 mod references;

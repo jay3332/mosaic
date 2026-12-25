@@ -935,3 +935,71 @@ pub(super) mod zxdg_exported_v2 {
     pub const DESTROY: u32 = 0;
     pub const ON_HANDLE: u32 = 0;
 }
+
+static ZWP_PRIMARY_SELECTION_DEVICE_MANAGER_V1_REQUESTS: [Message; 3] = [
+    Message::new(c"create_source", c"n", &[&ZWP_PRIMARY_SELECTION_SOURCE_V1]),
+    Message::new(c"get_device", c"no", &[&ZWP_PRIMARY_SELECTION_DEVICE_V1, &WL_SEAT]),
+    Message::new(c"destroy", c"", &[]),
+];
+static ZWP_PRIMARY_SELECTION_DEVICE_MANAGER_V1_EVENTS: [Message; 0] = [
+];
+/// `zwp_primary_selection_device_manager_v1`, version 1.
+pub(super) static ZWP_PRIMARY_SELECTION_DEVICE_MANAGER_V1: Interface = Interface::new(c"zwp_primary_selection_device_manager_v1", 1, &ZWP_PRIMARY_SELECTION_DEVICE_MANAGER_V1_REQUESTS, &ZWP_PRIMARY_SELECTION_DEVICE_MANAGER_V1_EVENTS);
+/// Numbers of the messages of `zwp_primary_selection_device_manager_v1`.
+pub(super) mod zwp_primary_selection_device_manager_v1 {
+    pub const CREATE_SOURCE: u32 = 0;
+    pub const GET_DEVICE: u32 = 1;
+    pub const DESTROY: u32 = 2;
+}
+
+static ZWP_PRIMARY_SELECTION_DEVICE_V1_REQUESTS: [Message; 2] = [
+    Message::new(c"set_selection", c"?ou", &[&ZWP_PRIMARY_SELECTION_SOURCE_V1, NONE]),
+    Message::new(c"destroy", c"", &[]),
+];
+static ZWP_PRIMARY_SELECTION_DEVICE_V1_EVENTS: [Message; 2] = [
+    Message::new(c"data_offer", c"n", &[&ZWP_PRIMARY_SELECTION_OFFER_V1]),
+    Message::new(c"selection", c"?o", &[&ZWP_PRIMARY_SELECTION_OFFER_V1]),
+];
+/// `zwp_primary_selection_device_v1`, version 1.
+pub(super) static ZWP_PRIMARY_SELECTION_DEVICE_V1: Interface = Interface::new(c"zwp_primary_selection_device_v1", 1, &ZWP_PRIMARY_SELECTION_DEVICE_V1_REQUESTS, &ZWP_PRIMARY_SELECTION_DEVICE_V1_EVENTS);
+/// Numbers of the messages of `zwp_primary_selection_device_v1`.
+pub(super) mod zwp_primary_selection_device_v1 {
+    pub const SET_SELECTION: u32 = 0;
+    pub const DESTROY: u32 = 1;
+    pub const ON_DATA_OFFER: u32 = 0;
+    pub const ON_SELECTION: u32 = 1;
+}
+
+static ZWP_PRIMARY_SELECTION_OFFER_V1_REQUESTS: [Message; 2] = [
+    Message::new(c"receive", c"sh", &[NONE, NONE]),
+    Message::new(c"destroy", c"", &[]),
+];
+static ZWP_PRIMARY_SELECTION_OFFER_V1_EVENTS: [Message; 1] = [
+    Message::new(c"offer", c"s", &[NONE]),
+];
+/// `zwp_primary_selection_offer_v1`, version 1.
+pub(super) static ZWP_PRIMARY_SELECTION_OFFER_V1: Interface = Interface::new(c"zwp_primary_selection_offer_v1", 1, &ZWP_PRIMARY_SELECTION_OFFER_V1_REQUESTS, &ZWP_PRIMARY_SELECTION_OFFER_V1_EVENTS);
+/// Numbers of the messages of `zwp_primary_selection_offer_v1`.
+pub(super) mod zwp_primary_selection_offer_v1 {
+    pub const RECEIVE: u32 = 0;
+    pub const DESTROY: u32 = 1;
+    pub const ON_OFFER: u32 = 0;
+}
+
+static ZWP_PRIMARY_SELECTION_SOURCE_V1_REQUESTS: [Message; 2] = [
+    Message::new(c"offer", c"s", &[NONE]),
+    Message::new(c"destroy", c"", &[]),
+];
+static ZWP_PRIMARY_SELECTION_SOURCE_V1_EVENTS: [Message; 2] = [
+    Message::new(c"send", c"sh", &[NONE, NONE]),
+    Message::new(c"cancelled", c"", &[]),
+];
+/// `zwp_primary_selection_source_v1`, version 1.
+pub(super) static ZWP_PRIMARY_SELECTION_SOURCE_V1: Interface = Interface::new(c"zwp_primary_selection_source_v1", 1, &ZWP_PRIMARY_SELECTION_SOURCE_V1_REQUESTS, &ZWP_PRIMARY_SELECTION_SOURCE_V1_EVENTS);
+/// Numbers of the messages of `zwp_primary_selection_source_v1`.
+pub(super) mod zwp_primary_selection_source_v1 {
+    pub const OFFER: u32 = 0;
+    pub const DESTROY: u32 = 1;
+    pub const ON_SEND: u32 = 0;
+    pub const ON_CANCELLED: u32 = 1;
+}

@@ -294,16 +294,16 @@ export const sayTitle = () => {
 };
 /** The title that the components in `within` say. The last one in the order of the tree counts. What it is in comes before a component. */
 export const titleIn = within => {
-  const said = titles._all.map(([o, read]) => [placeOf(o, within), read]).filter(([place]) => place).sort(([a], [b]) => byPlace(b, a));
+  const said = titles._all.map(([o, read]) => [placeInTree(o, within), read]).filter(([place]) => place).sort(([a], [b]) => byPlace(b, a));
   for (const [, read] of said) {
     const title = read();
     if (title !== unknown) return title;
   }
 };
 /** Where an instance is in the tree inside of `within`: its place in what it is in, after the place of that. Nothing if it isn't there. */
-export const placeOf = (o, within) => {
+export const placeInTree = (o, within) => {
   if (o === within) return [];
-  const place = o._path >= 0 && o._up && placeOf(o._up, within);
+  const place = o._path >= 0 && o._up && placeInTree(o._up, within);
   return place && [...place, o._up._in.indexOf(o)];
 };
 export const byPlace = (a, b) => {

@@ -3,6 +3,8 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use mosaic_base::Severity;
+
 use super::{NOT_SHOWN, loaded};
 use crate::Project;
 use crate::codes::{Entry, all, files};
@@ -106,7 +108,10 @@ fn examples_give_their_code() {
         let found = found(code, entry.wrong);
         // Exactly this one, but the mistake can leave something unused.
         let own = |found: &str| found.trim_end_matches('?') == code;
-        let given = found.iter().any(|(found, _)| own(found));
+        // The entry says whether it is an error or a warning.
+        let is_warning = entry.severity == Severity::Warning;
+        let given =
+            (found.iter()).any(|(found, _)| own(found) && found.ends_with('?') == is_warning);
         let others = found
             .iter()
             .any(|(found, _)| !own(found) && !found.ends_with('?'));

@@ -36,6 +36,7 @@ Members can be written in any order and mixed with views. A member can be used b
 A branch without a view is allowed. The instance then shows nothing, but it exists, with its state, tasks and watches. It takes no place, and the `gap` of a container isn't put around it.
 
 #error-rule("component.root")[A component without `mount` and `watch` shows no view, or one has two views next to each other, a `for`, or a `View` that was passed to it, where its root view belongs.]
+#error-rule("component.endless")[A component always shows itself, directly or through other components. What stands in an `if`, in a `for`, in a `match` with several arms or in a call of another component isn't shown always.]
 
 #example[The first component is right. The second one needs a `Column` around its views.
 ```mosaic
@@ -63,7 +64,7 @@ component Pair { "one"  "two" }        // error component.root
 What needs the size of the instance waits until it is known (#sec("execution-size")).
 
 #algorithm("Remove an instance", takes: [an instance])[
-  + Remove what its views show, from last to first, and each thing's contents before the thing itself.
+  + Remove the instances in its views, from last to first, in the same way (#sec("execution-life")).
   + Cancel its tasks, the newest first (#sec("async-cancellation")).
   + Send `disappear` to the views it owned that listen to it, in reverse tree order.
   + Run the `defer`s of every `mount` that has ended, the last `mount` first, and in it the last `defer` first.

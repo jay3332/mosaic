@@ -4,7 +4,9 @@ mod common;
 
 use std::ops::Range;
 
-use common::{Arena, CURIOUS, Choices, Rng, random_node, random_style, random_tree, random_words};
+use common::{
+    Arena, CURIOUS, Choices, Rng, random_node, random_style, random_tree_by_size, random_words,
+};
 use mosaic_abi::{Extent, NodeKind};
 use mosaic_layout::{Layout, LayoutStyle, Rect, Size, Tree};
 
@@ -41,13 +43,19 @@ fn edit(
         0..4 => {
             // One property of a random style.
             let other = random_style(rng, kind);
-            let which = rng.below(19);
+            let which = rng.below(21);
             if which == 17 {
                 arena.nodes[id as usize].apart =
                     rng.pick(&[None, Some(0.0), Some(-300.0), Some(70.5)]);
             }
             if which == 16 {
                 arena.nodes[id as usize].room = rng.pick(&[None, Some(0.0), Some(0.25), Some(0.7)]);
+            }
+            if which == 18 {
+                arena.nodes[id as usize].uses_width ^= true;
+            }
+            if which == 19 {
+                arena.nodes[id as usize].uses_height ^= true;
             }
             let style = arena.style_mut(id);
             match which {
@@ -66,8 +74,8 @@ fn edit(
                 12 => style.align_self = other.align_self,
                 13 => style.justify = other.justify,
                 14 => (style.column_span, style.row_span) = (other.column_span, other.row_span),
-                16 | 17 => {}
-                18 => style.rows = other.rows,
+                16..=19 => {}
+                20 => style.rows = other.rows,
                 _ => (style.columns, style.axis) = (other.columns, other.axis),
             }
             layout.changed_style(id);
@@ -192,7 +200,7 @@ fn edits_around_programs_that_look_at_heights() {
 fn compare_edits(seeds: Range<u64>, turns: bool, prepare: impl Fn(&mut Arena)) {
     let (mut reported, mut changed) = (0usize, 0usize);
     for seed in seeds {
-        let mut arena = random_tree(seed, CHOICES);
+        let mut arena = random_tree_by_size(seed, CHOICES);
         prepare(&mut arena);
         let mut rng = Rng(seed ^ 0xED17);
         let mut layout = Layout::new();
@@ -276,7 +284,7 @@ fn compare_edits(seeds: Range<u64>, turns: bool, prepare: impl Fn(&mut Arena)) {
 #[test]
 fn nothing_changes_without_an_edit() {
     for seed in 0..3000 {
-        let arena = random_tree(seed, CHOICES);
+        let arena = random_tree_by_size(seed, CHOICES);
         let mut layout = Layout::new();
         let window = Size::new(500.0, 400.0);
         let roots = arena.roots(0);

@@ -170,7 +170,7 @@ Limits: 3 choices of what the component gets, 1,500 questions, 12 runs. Nothing 
 
 ### For tools
 
-`Prover::states` gives the graph as data, with `to_json`, `to_dot` and `to_mermaid`. Classes that look alike from outside are one node there: those with the same cases and waiting tasks, from which the same turns lead to the same nodes. The graph of `examples/checkout.mos` has the four nodes that its author thinks of. `mosaic explore --states C` draws it, and `mosaic tree` can show every node once.
+`Prover::states` gives the graph as data, with `to_json`, `to_dot` and `to_mermaid`. Classes that look alike from outside are one node there: those with the same cases and waiting tasks, from which the same turns lead to the same nodes. The graph of `examples/checkout.mos` has the four nodes that its author thinks of. `mosaic states` lists it, and draws it with `--as mermaid`. `mosaic tree` can show every node once.
 
 ## Refinement types
 

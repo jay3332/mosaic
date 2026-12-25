@@ -6,7 +6,7 @@ use mosaic_layout::{
 };
 
 mod common;
-use common::{Arena, Choices, Program, Rng, random_extent, random_style, random_tree};
+use common::{Arena, Choices, Program, Rng, random_extent, random_style, random_tree_by_size};
 
 const WINDOW: Size = Size {
     width: 800.0,
@@ -203,7 +203,7 @@ fn numbers_that_make_no_sense() {
             layers: true,
             grids: false,
         };
-        let mut arena = random_tree(seed, choices);
+        let mut arena = random_tree_by_size(seed, choices);
         let mut rng = Rng(seed);
         let edges = [Sticky::Top, Sticky::End, Sticky::Bottom, Sticky::Start];
         for (id, node) in arena.nodes.iter_mut().enumerate() {

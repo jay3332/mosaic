@@ -18,9 +18,10 @@ use mosaic_ir::{App, ExprKind, Program, ThemeId};
 use mosaic_scene::Size;
 use mosaic_syntax::ast::ItemKind;
 
-use super::{Extent, Refusal, Subject, Surroundings};
+use super::{Extent, Refusal, Subject, Surroundings, tested};
 use crate::answer::{Failure, there_are};
 use crate::report::View;
+use crate::test;
 use crate::workspace::Workspace;
 
 /// A program that was checked. A [`Workspace`] keeps it until something changes.
@@ -35,8 +36,10 @@ pub(crate) struct Script {
 struct Key {
     /// Files that count as if they weren't there.
     left_out: BTreeSet<FileId>,
-    /// Components and implementations of the library that are shown, whether the program uses them or not.
+    /// Components and implementations that are shown, whether the program uses them or not.
     library: BTreeSet<String>,
+    /// All other files are only looked at as far as this one uses them.
+    shown: Option<FileId>,
 }
 
 impl Script {
@@ -44,7 +47,9 @@ impl Script {
     fn of(workspace: &Workspace, key: &Key) -> Arc<Self> {
         let known = workspace.scripts();
         let fits = |script: &&Arc<Self>| {
-            script.key.left_out == key.left_out && script.key.library.is_superset(&key.library)
+            script.key.left_out == key.left_out
+                && script.key.shown == key.shown
+                && script.key.library.is_superset(&key.library)
         };
         if let Some(script) = known.borrow().iter().find(fits) {
             return script.clone();
@@ -54,7 +59,10 @@ impl Script {
             project.remove_file(*file);
         }
         let library: Vec<&str> = key.library.iter().map(String::as_str).collect();
-        let checked = mosaic_check::check_for(&project, &library);
+        let checked = match key.shown {
+            Some(shown) => mosaic_check::check_shown(&project, &library, shown),
+            None => mosaic_check::check_for(&project, &library),
+        };
         let script = Arc::new(Self {
             key: key.clone(),
             checked,
@@ -66,6 +74,11 @@ impl Script {
     /// The files besides the modules that it was made of.
     pub(crate) fn seen(&self) -> &[Seen] {
         &self.checked.seen
+    }
+
+    /// What is known about the whole program, such as what is wrong with it, if this is about all of it.
+    pub fn of_everything(&self) -> Option<&Checked> {
+        (self.key == Key::default()).then_some(&self.checked)
     }
 
     fn errors(&self) -> impl Iterator<Item = &Diagnostic> {
@@ -97,6 +110,8 @@ pub struct Play {
     pub subject: Subject,
     /// What is around it.
     pub around: Surroundings,
+    /// Whether it was made with [`Play::quickly`].
+    is_quick: bool,
     /// The texts that places in the program are in.
     pub sources: Rc<SourceMap>,
     /// Files that have errors, or import one that has. The program runs without them, because the subject doesn't need them.
@@ -105,16 +120,43 @@ pub struct Play {
     pub assets: Vec<Asset>,
     /// Where the assets are, by name.
     pub(super) places: Rc<HashMap<String, PathBuf>>,
+    /// The folders of the modules, if this is a test.
+    pub(super) folders: Rc<HashMap<FileId, PathBuf>>,
     /// Services that have no implementation of their own, each with those that there are.
     open_services: Vec<(String, Vec<String>)>,
 }
 
 impl Play {
     /// Checks a program, unless that was done since its last change, and takes what is needed of it.
+    ///
+    /// # Errors
+    /// When what is needed has mistakes, or there is no such subject.
     pub fn new(
         workspace: &Workspace,
         subject: &Subject,
         around: &Surroundings,
+    ) -> Result<Self, Refusal> {
+        Self::of(workspace, subject, around, false)
+    }
+
+    /// The same for somebody who writes the program and wants to see it after every letter: of other files, only what the subject uses is
+    /// checked. That is faster in large programs, and less is known about what is wrong in the rest of it.
+    ///
+    /// # Errors
+    /// When what is needed has mistakes, or there is no such subject.
+    pub fn quickly(
+        workspace: &Workspace,
+        subject: &Subject,
+        around: &Surroundings,
+    ) -> Result<Self, Refusal> {
+        Self::of(workspace, subject, around, true)
+    }
+
+    fn of(
+        workspace: &Workspace,
+        subject: &Subject,
+        around: &Surroundings,
+        is_quick: bool,
     ) -> Result<Self, Refusal> {
         let shown = subject.file(workspace);
         let Some(shown) = shown else {
@@ -123,7 +165,7 @@ impl Play {
             }
             return Err(Failure::usage(match subject {
                 Subject::App(_) => format!("{} has no `app`", workspace.name()),
-                Subject::Component { file, name } => format!(
+                Subject::Component { file, name } | Subject::Test { file, name, .. } => format!(
                     "`{name}` is gone: {} has no file `{file}`",
                     workspace.name()
                 ),
@@ -138,9 +180,27 @@ impl Play {
                 return Err(failure.hint(there_are(all.len(), &all.join(", "))).into());
             }
         }
-        let mut key = Key::default();
+        // The library is looked at by what is shown of it.
+        let is_own = !workspace.project().is_std(shown);
+        let mut key = Key {
+            shown: (is_quick && is_own).then_some(shown),
+            ..Key::default()
+        };
+        let mut folders = HashMap::new();
+        if let Subject::Test { .. } = subject {
+            tested::fits(around)?;
+            key.library.extend(test::GIVEN.map(str::to_owned));
+            let files: Vec<FileId> = workspace.files().collect();
+            folders = test::folders(workspace, &files);
+        }
         key.library
             .extend(around.services.iter().map(|(_, by)| by.clone()));
+        if is_quick {
+            // If some of them are needed, it is known only after this, and then nothing has to be checked again.
+            let stand_ins = super::stand_ins(workspace).into_iter();
+            let by = stand_ins.filter_map(|(pair, _)| Some(pair.split_once('=')?.1.to_owned()));
+            key.library.extend(by);
+        }
         if let Subject::Component { name, .. } = subject
             && workspace.project().is_std(shown)
         {
@@ -183,6 +243,7 @@ impl Play {
             },
             subject: subject.clone(),
             around: around.clone(),
+            is_quick,
             sources: Rc::new(workspace.sources().clone()),
             left_out,
             places: Rc::new(
@@ -196,6 +257,7 @@ impl Play {
                     })
                     .collect(),
             ),
+            folders: Rc::new(folders),
             assets: script.checked.assets.clone(),
             open_services: open_services(&script.checked.program),
         };
@@ -209,7 +271,7 @@ impl Play {
             (&a.theme, &a.services, a.terminal) == (&b.theme, &b.services, b.terminal)
         };
         if !is_same(&self.around, around) {
-            return Self::new(workspace, &self.subject, around);
+            return Self::of(workspace, &self.subject, around, self.is_quick);
         }
         let mut play = self.clone();
         play.around = around.clone();
@@ -311,6 +373,7 @@ fn take(
     let mut program = program.clone();
     use_theme(&mut program, around);
     let mut options = MonoOptions {
+        tests: matches!(subject, Subject::Test { .. }),
         // The state of the program before may lack what is new.
         defaults: true,
         ..MonoOptions::app()
@@ -327,12 +390,22 @@ fn take(
             };
             options.roots.push(comp.path);
             component = Some(comp.path.to_string());
-            if let Some(app) = &mut program.app {
-                // Its theme and services count for the component too.
-                app.windows.clear();
-                routes = std::mem::take(&mut app.routes);
+        }
+        Subject::Test { name, .. } => {
+            let is_it =
+                |test: &mosaic_ir::Test| test.span.file == file && test.name == name.as_str();
+            program.tests.retain(is_it);
+            if program.tests.is_empty() {
+                return Err(Failure::usage(format!("the test `{name}` is gone")));
             }
         }
+    }
+    if !matches!(subject, Subject::App(_))
+        && let Some(app) = &mut program.app
+    {
+        // Its theme and services count for the others too.
+        app.windows.clear();
+        routes = std::mem::take(&mut app.routes);
     }
     for (service, by) in &around.services {
         let services = || program.services.iter().map(|s| s.name.as_str());
@@ -375,7 +448,7 @@ fn take(
     if let Some(mut whole) = whole
         && program.comps.iter().any(|comp| comp.name == "Router")
     {
-        // The component shows the current route, which needs all of them.
+        // Something in it shows the current route, which needs all of them.
         whole
             .app
             .iter_mut()

@@ -187,7 +187,7 @@ fn each_hears_of_one_size_in_a_frame() {
 #[test]
 fn no_size_is_told_as_well() {
     let mut world = World::new(200.0, 100.0);
-    let node = world.add(row().with([row().watch()]));
+    let node = world.add(row().with([block(0.0, 0.0, RED).watch()]));
     let node = world.child(node, 0);
     assert!(world.host.take().is_empty());
     world.check();

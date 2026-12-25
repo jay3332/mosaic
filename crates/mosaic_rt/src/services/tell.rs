@@ -35,8 +35,8 @@ pub(crate) fn ask() -> bool {
     true
 }
 
-/// Shows a message. False if nobody will see it.
-#[cfg_attr(not(any(feature = "desktop", feature = "terminal")), allow(dead_code))]
+/// Shows a message of a program in a terminal. False if nobody will see it. Windows have `Shell::show_notification`.
+#[cfg_attr(not(feature = "terminal"), allow(dead_code))]
 pub(crate) fn notify(app: &str, title: &str, text: &str) -> bool {
     system::notify(app, title, text)
 }

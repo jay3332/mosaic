@@ -85,6 +85,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
     let mut hidden = Hidden {
         show,
         shown: Shown::new(around, orders, false, Some(live)),
+        sizes: Vec::new(),
         clipboard: None,
         has_begun: false,
         is_closed: false,
@@ -97,7 +98,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
         let at = next.map(|next| next.max(last + PICTURE));
         if at.is_some_and(|at| at <= now()) {
             last = now();
-            hidden.shown.frame(last);
+            hidden.frames(last);
             continue;
         }
         let waited = match at {
@@ -122,6 +123,8 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
 struct Hidden {
     show: Show,
     shown: Shown,
+    /// The windows by their names, with the sizes that the program wants for them.
+    sizes: Vec<(String, Size)>,
     /// Nothing gets to that of the system, which a person uses for other things.
     clipboard: Option<Str>,
     /// There was a program already.
@@ -142,8 +145,7 @@ impl Hidden {
                 tell::failed(&failure);
             } else if !self.has_begun && self.shown.is_program() {
                 self.has_begun = true;
-                let size = self.shown.window(&self.show.what).size;
-                self.resize(Size::new(size.width, size.height), now);
+                self.arrange(now);
                 self.show.tell_shown(self.shown.number());
             } else if !self.has_begun && is_trouble {
                 self.show.tell_waiting();
@@ -152,6 +154,33 @@ impl Hidden {
         Ok(())
     }
 
+    /// Gives the windows that the program has now the sizes that it wants for them, if it wants others than before.
+    fn arrange(&mut self, now: f64) {
+        if !self.shown.has_other_windows() {
+            return;
+        }
+        let before = std::mem::take(&mut self.sizes);
+        for (number, name) in self.shown.windows() {
+            self.shown.use_window(number);
+            let size = self.shown.window(&self.show.what).size;
+            let wanted = (name, Size::new(size.width, size.height));
+            if !before.contains(&wanted) {
+                self.resize(wanted.1, now);
+            }
+            self.sizes.push(wanted);
+        }
+    }
+
+    /// Makes a frame of each window that is due.
+    fn frames(&mut self, now: f64) {
+        for (number, _) in self.shown.windows() {
+            if self.shown.use_window(number) && self.shown.next().is_some_and(|next| next <= now) {
+                self.shown.frame(now);
+            }
+        }
+    }
+
+    /// Changes the size of the window that everything is about.
     fn resize(&mut self, size: Size, now: f64) {
         let resize = Input::Resize {
             size,
@@ -164,20 +193,34 @@ impl Hidden {
     /// Does what the program and its scene want from the system, and says when something is due.
     fn after(&mut self, now: f64) -> Option<f64> {
         loop {
+            self.arrange(now);
             let size = self.shown.wanted_size();
-            let (wishes, asks) = (self.shown.wishes(), self.shown.asks());
-            if size.is_none() && wishes.is_empty() && asks.is_empty() {
-                return self.shown.next();
+            let wishes = self.shown.wishes();
+            let (mut asks, mut next) = (Vec::new(), None);
+            for (number, _) in self.shown.windows() {
+                self.shown.use_window(number);
+                asks.extend(self.shown.asks().into_iter().map(|ask| (number, ask)));
+                next = [next, self.shown.next()]
+                    .into_iter()
+                    .flatten()
+                    .reduce(f64::min);
             }
-            if let Some(size) = size {
+            if size.is_none() && wishes.is_empty() && asks.is_empty() {
+                return next;
+            }
+            if let Some((number, size)) = size
+                && self.shown.use_window(number)
+            {
                 self.resize(size, now);
                 self.shown.pass(now);
             }
-            for ask in asks {
+            for (number, ask) in asks {
                 match ask {
                     Ask::Copy(text) => self.clipboard = Some(text),
                     Ask::Paste => {
-                        if let Some(text) = self.clipboard.clone() {
+                        if let Some(text) = self.clipboard.clone()
+                            && self.shown.use_window(number)
+                        {
                             self.shown.input(Input::Paste(text), now);
                         }
                     }
@@ -187,8 +230,13 @@ impl Hidden {
             for wish in wishes {
                 match wish {
                     Wish::Close(0) => self.is_closed = true,
+                    Wish::Close(number) => {
+                        if self.shown.use_window(number) {
+                            self.shown.close();
+                        }
+                    }
                     // Tools hear of them.
-                    Wish::Title(..) | Wish::Close(_) | Wish::Open(_) => {}
+                    Wish::Title(..) | Wish::Open(_) => {}
                     Wish::Copy(text) => self.clipboard = Some(Str::new(&text)),
                     Wish::Paste(id) => {
                         self.shown

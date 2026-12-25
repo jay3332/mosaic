@@ -71,8 +71,6 @@ fn says_what_is_wrong_with_a_request() {
         .expect("it starts");
     assert_eq!(code(client.request("initialize", params)), -32600);
     client.notify("initialized", obj! {});
-    // This one comes later. An editor hides its button while it isn't there.
-    assert_eq!(code(client.request("mosaic/preview", obj! {})), -32601);
     assert_eq!(
         code(client.request("textDocument/unheard", obj! {})),
         -32601

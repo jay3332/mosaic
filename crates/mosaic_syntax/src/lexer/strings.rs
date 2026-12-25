@@ -151,7 +151,7 @@ impl Lexer<'_> {
                     self.text_piece(from, self.pos);
                     let start = self.pos;
                     self.pos += 1;
-                    self.skip_word();
+                    self.skip_name();
                     self.push(T::StrName, start, self.pos);
                     from = self.pos;
                 }

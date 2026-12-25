@@ -606,7 +606,7 @@ component Shelf {
     error(
         "layout.cyclic",
         "The size depends on the content, and the content on the size",
-        "`self.width` and `self.height` can be read only if the root view says that its size comes from outside: with `.fill`, a length or a percentage. Otherwise the content could decide the size that decides the content. Being stretched by the parent isn't enough, because another parent might not do that. A view that fills a `Row` is still at least as wide as its content, so if `self.width` decides how wide that is, the root view needs `min_width: 0px` too.",
+        "`self.width` and `self.height` can be read only if the root view says that its size comes from outside: with `.fill`, a length or a percentage. Otherwise the content could decide the size that decides the content. Being stretched by the parent isn't enough, because another parent might not do that. What a component shows has no say in a size that it reads, so it takes the space that there is and asks for none. In a view that is only as wide as what is in it, as with `width: .hug`, nothing gives it a width.",
         r#"
 component Name {
   Row(width: .hug) { if self.width > 200px { "Ana Lopez" } else { "Ana" } }

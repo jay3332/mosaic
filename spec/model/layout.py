@@ -21,7 +21,7 @@ class View:
     def __init__(v, d, nodes):
         v.d = d
         v.kind = d["kind"]
-        for k in ("min_width", "max_width", "min_height", "max_height", "axis", "justify", "align_self"):
+        for k in ("min_width", "max_width", "min_height", "max_height", "axis", "justify", "align_self", "uses_width", "uses_height"):
             setattr(v, k, d[k])
         v.children = []
         v.gap = 0 if v.kind in ("Scroll", "Layer") and False else max(0, d["gap"])
@@ -67,6 +67,7 @@ def high(v, w):
     return max(0, w - v.inset_x) / r + v.inset_y if content else w / r
 
 def fills_sideways(v):
+    if v.uses_width: return True
     if v.kind == "Grid":
         t, a, *_ = v.d["columns"]
         return t != "list" or not a or any(e[0] == "fr" for e in a)
@@ -77,6 +78,7 @@ def fills_sideways(v):
             if X[0] == "fr" and not (covers and main_axis(v) != "h"): return True
     return False
 def fills_upright(v):
+    if v.uses_height: return True
     if v.kind == "Box" and others(v, 1): return False
     if v.kind in ("Row", "Column", "Box", "Layer") or (v.kind == "Scroll" and v.axis == "h"):
         for c in v.children:
@@ -100,14 +102,16 @@ def asks(v, main):
         if main in ("h", "cell"): X = ["fr", v.d["fill"]]
         if main in ("v", "cell"): Y = ["fr", v.d["fill"]]
     covers = False
+    if v.uses_width and X[0] == "auto": X = ["fr", 1]
+    if v.kind == "Image" and v.uses_height and not v.d["aspect"] > 0 and Y[0] in ("auto", "hug"): Y = ["fr", 1]
     if ratio(v):
-        if X[0] in ("auto", "hug") and own[0] == "px" and (v.kind != "Image" or Y == own):
+        if X[0] in ("auto", "hug") and own[0] == "px" and (v.kind != "Image" or Y == own) and not v.uses_width:
             X = ["px", wide(v, v.limit_y(own[1]))]
         if Y[0] in ("auto", "hug"): Y = ["width"]
     if v.kind == "Icon" and X[0] in ("auto", "hug"): X = ["px", N(v, X, Y, covers, main)]
     if v.kind == "Image" and Y[0] in ("fr", "%"):
         covers = True
-        if X[0] in ("auto", "hug"): X = ["fr", 1]
+        if X[0] in ("auto", "hug") and not v.uses_width: X = ["fr", 1]
     if X[0] == "auto" and fills_sideways(v): X = ["fr", 1]
     if Y[0] == "auto" and fills_upright(v): Y = ["fr", 1]
     v.__dict__[key] = (X, Y, covers)
@@ -117,6 +121,9 @@ def content_widths(v):
     """N and L of the table, with the inset."""
     if "content" in v.__dict__: return v.content
     k, cs = v.kind, v.children
+    if v.uses_width:
+        v.content = (v.frame_x, v.frame_x)
+        return v.content
     m = main_axis(v)
     gaps = v.gap * max(0, len(cs) - 1)
     ns, ls = [counts(c, v)[0] for c in cs], [counts(c, v)[1] for c in cs]
@@ -143,6 +150,7 @@ def content_widths(v):
 def clips(v): return v.d["clip"] and v.kind not in ("Image", "Icon")
 
 def NL(v, X, Y, covers, main):
+    if v.uses_width: return content_widths(v)
     if covers: return v.inset_x, v.inset_x
     n, l = content_widths(v)
     if v.kind == "Image" and ratio(v) and Y[0] == "px": n = wide(v, v.limit_y(Y[1]))
@@ -177,7 +185,7 @@ def bends(c, p): return asks(c, main_axis(p))[1][0] in ("auto", "hug", "fr")
 def passes_height_on(v):
     return v.kind in ("Row", "Column", "Box", "Layer", "Scroll") or (v.kind == "Grid" and any(e[0] == "fr" for e in v.d["rows"]))
 def holds_scroll(v):
-    if v.kind == "Scroll" and v.axis in ("v", "b"): return True
+    if v.uses_height or v.kind == "Scroll" and v.axis in ("v", "b"): return True
     return passes_height_on(v) and any(holds_scroll(c) and bends(c, v) for c in v.children)
 def cut_short(v):
     if holds_scroll(v) or clips(v) or v.d["one_line"] is not None: return True
@@ -281,7 +289,7 @@ def H(v):
     p = v.parent
     Y, covers = asks(v, main_axis(p) if p else "v")[1:]
     if Y[0] == "width": h = high(v, v.w)
-    elif covers: h = v.inset_y
+    elif covers or v.uses_height: h = v.frame_y
     else: h = natural_height(v) + v.inset_y
     v.height = h
     return h
@@ -383,7 +391,9 @@ def arrange(v, h, given):
                 elif Y[0] == "%" and given: ch, g = c.limit_y(Y[1] * S), True
                 else: ch, g = own(c), given_by_itself(c)
                 if place == "baseline": y = A - own_baseline(c)
-                else: y = {"middle": (lh - ch) / 2, "bottom": lh - ch}.get(place, 0)
+                else:
+                    free = max(0, lh - ch) if k == "Scroll" else lh - ch
+                    y = {"middle": free / 2, "bottom": free}.get(place, 0)
                 put(c, x, y, ch, g)
                 x += c.w + v.gap + d
             top0 = top
@@ -396,7 +406,7 @@ def arrange(v, h, given):
             M = INF if c.max_height is None else c.max_height
             short = cut_short(c) and k != "Scroll"
             q = 0 if short or c.kind == "Icon" else min(H(c), M)
-            if short and c.d["one_line"] is not None: q = min(c.d["one_line"] + c.inset_y, M)
+            if short and c.d["one_line"] is not None and not c.uses_height: q = min(c.d["one_line"] + c.inset_y, M)
             t = Y[0]
             if t == "px": b, m, g, s = Y[1], 0, 0, False
             elif t == "%" and given: b, m, g, s = Y[1] * S, 0, 0, False
@@ -410,7 +420,8 @@ def arrange(v, h, given):
         a, d = spread(v.justify, S - gaps - sum(hs), len(cs))
         y = a
         for c, ch in zip(cs, hs):
-            x = {"middle": (W - c.w) / 2, "end": W - c.w}.get(side(c, v), 0)
+            free = max(0, W - c.w) if k == "Scroll" else W - c.w
+            x = {"middle": free / 2, "end": free}.get(side(c, v), 0)
             put(c, x, y, ch, given or given_by_itself(c))
             y += ch + v.gap + d
     elif k == "Box":
@@ -578,7 +589,7 @@ def check(line):
     d = json.loads(line)
     vs = [View(n, d) for n in d["nodes"]]
     root = View(dict(d["nodes"][0], kind="Column", width=["px", d["window"][0]], height=["px", d["window"][1]], min_width=None, max_width=None,
-                min_height=None, max_height=None, fill=0, aspect=0, pad=[0] * 4, border=[0] * 4, gap=0, line_gap=None, align=None, align_self=None, justify="Start"), d)
+                min_height=None, max_height=None, uses_width=False, uses_height=False, fill=0, aspect=0, pad=[0] * 4, border=[0] * 4, gap=0, line_gap=None, align=None, align_self=None, justify="Start"), d)
     root.children, vs[0].parent, root.parent = [vs[0]], root, None
     for v in vs:
         v.children = [vs[c] for c in v.d["children"]]

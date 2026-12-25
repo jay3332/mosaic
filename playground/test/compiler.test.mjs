@@ -67,6 +67,23 @@ test('what takes too long is ended', async () => {
   assert.equal(threads.length, 2);
 });
 
+test('what takes much longer than usual is given up for a newer one', async () => {
+  let threads = 0;
+  // It answers at once, but never to this program.
+  const worker = () => {
+    const thread = { terminate() {}, postMessage: ({ id, question }) => question?.files?.[0].text === 'loop' || setTimeout(() => thread.onmessage({ data: id ? { id, answer: { ok: true, interface: 1 } } : { module: {} } })) };
+    threads++;
+    return thread;
+  };
+  const { compiler } = begin({ worker });
+  assert.ok((await compiler.show(main(''))).ok);
+  const old = compiler.show(main('loop')), begun = performance.now();
+  assert.ok((await compiler.show(main('corrected'))).ok);
+  assert.equal(await old, undefined);
+  assert.ok(performance.now() - begun < 5000);
+  assert.equal(threads, 2);
+});
+
 test('says how much of the module is there', async () => {
   const heard = [], { compiler } = begin({ progress: bytes => heard.push(bytes) });
   await compiler.ready;
