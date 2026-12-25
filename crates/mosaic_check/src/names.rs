@@ -85,7 +85,7 @@ impl<'a> Checker<'a> {
         }
         diagnostic = match self.with_import(diagnostic, name.name, module, found, hidden) {
             Ok(done) => return self.report(done),
-            Err(diagnostic) => diagnostic,
+            Err(diagnostic) => *diagnostic,
         };
 
         if let Some(path) = self.module_called(name.name, module)
@@ -216,7 +216,7 @@ impl<'a> Checker<'a> {
         module: ModuleId,
         found: Vec<Exported>,
         hidden: Option<(String, Span)>,
-    ) -> Result<Diagnostic, Diagnostic> {
+    ) -> Result<Diagnostic, Box<Diagnostic>> {
         if let [first, ..] = &found[..] {
             let paths = list_of_names(found.iter().map(|e| &e.path));
             diagnostic = diagnostic.note(if found.len() == 1 {
@@ -234,7 +234,7 @@ impl<'a> Checker<'a> {
             return Ok(diagnostic.fix_edits(status, title, vec![edit]));
         }
         let Some((path, span)) = hidden else {
-            return Err(diagnostic);
+            return Err(Box::new(diagnostic));
         };
         Ok(diagnostic.label(span, "declared here").note(format!(
             "the module `{path}` has it, but doesn't `export` it"
@@ -247,7 +247,7 @@ impl<'a> Checker<'a> {
         diagnostic: Diagnostic,
         name: Symbol,
         module: ModuleId,
-    ) -> Result<Diagnostic, Diagnostic> {
+    ) -> Result<Diagnostic, Box<Diagnostic>> {
         let (found, hidden) = self.elsewhere(name, module, Wanted::Used);
         self.with_import(diagnostic, name, module, found, hidden)
     }
