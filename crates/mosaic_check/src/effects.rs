@@ -555,6 +555,10 @@ impl<'a> Checker<'a> {
                 format!("add {what} to `needs`"),
                 vec![edit],
             );
+        } else if matches!(self.funcs[id].source, Source::Value(_)) {
+            diagnostic = diagnostic.note(
+                "a `computed` value has no `needs`; a `func` can say that it needs something",
+            );
         }
         self.report(diagnostic);
         true

@@ -319,6 +319,7 @@ impl Atlas {
             }
             let mut pages = self.pages.iter_mut().enumerate();
             if let Some((i, page)) = pages.rfind(|(_, page)| !page.own) {
+                let before = page.width;
                 while page.width < most {
                     page.width = (page.width * 2).min(most);
                     page.height = page.width;
@@ -326,6 +327,7 @@ impl Atlas {
                         return (i, shelf, x, y);
                     }
                 }
+                (page.width, page.height) = (before, before);
             }
         }
         let size = width.max(height).next_power_of_two();
@@ -461,13 +463,17 @@ impl Atlas {
         // After something large, such as a picture, the memory isn't needed again soon.
         self.bytes.shrink_to(1 << 20);
         self.gathered.shrink_to(1 << 20);
-        self.now += 1;
         sent
     }
 
     /// Ends a frame. Now and then, pages of which only a small part is still used start anew: what is needed is made
     /// again, and they are only as large as that then.
     pub fn next(&mut self, device: &mut dyn Device) {
+        if !self.pending.is_empty() {
+            // Nothing of this frame was painted, but later ones count on what is new in it.
+            self.send(device);
+        }
+        self.now += 1;
         if !self.now.is_multiple_of(LOOK) {
             return;
         }
@@ -496,5 +502,174 @@ impl Atlas {
         self.pending = Vec::new();
         self.bytes = Vec::new();
         self.gathered = Vec::new();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fake::Fake;
+
+    /// Xorshift.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, n: u64) -> u64 {
+            self.0 ^= self.0 << 13;
+            self.0 ^= self.0 >> 7;
+            self.0 ^= self.0 << 17;
+            (self.0.wrapping_mul(0x2545_f491_4f6c_dd1d) >> 11) % n
+        }
+    }
+
+    /// How large the thing with this key is. Most are like letters, and few are larger than a page.
+    fn size(key: u64) -> (u32, u32) {
+        let r = &mut Random(key.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+        let kind = r.below(400);
+        let mut up_to = |n: u64| 1 + r.below(n) as u32;
+        match kind {
+            0 => (up_to(6000), up_to(20)),
+            1 => (up_to(20), up_to(6000)),
+            2..6 => (up_to(2100), up_to(30)),
+            6..10 => (up_to(700), up_to(700)),
+            10..60 => (up_to(200), up_to(150)),
+            _ => (up_to(40), up_to(40)),
+        }
+    }
+
+    fn pixels(key: u64) -> Vec<u8> {
+        let (width, height) = size(key);
+        let r = &mut Random(!key | 1);
+        (0..width * height).map(|_| r.below(256) as u8).collect()
+    }
+
+    /// Uses a thing, which is made if it isn't there.
+    fn take(atlas: &mut Atlas, key: u64, (width, height): (u32, u32), pixels: &[u8]) {
+        if atlas.get(key).is_none() {
+            assert!(atlas.add(key, width, height).is_some());
+            atlas.pixels(pixels);
+        }
+    }
+
+    #[test]
+    fn what_is_not_sent_yet_keeps_its_place() {
+        let mut device = Fake::new();
+        let mut atlas = Atlas::new(Format::R8, 4096);
+        // A page that is larger than a new one, and hardly used when it is looked at.
+        while !atlas.now.is_multiple_of(LOOK) {
+            take(&mut atlas, 1, (1000, 8), &[1; 8000]);
+            atlas.send(&mut device);
+            atlas.next(&mut device);
+        }
+        // It grows for a picture of which nothing is wanted.
+        take(&mut atlas, 2, (2000, 8), &[2; 16000]);
+        atlas.next(&mut device);
+        take(&mut atlas, 3, (400, 8), &[3; 3200]);
+        atlas.send(&mut device);
+        for (key, width, value) in [(1, 1000, 1), (2, 2000, 2), (3, 400, 3)] {
+            let Some(entry) = atlas.peek(key) else {
+                continue;
+            };
+            let area = IRect::new(entry.at.0, entry.at.1, width, 8);
+            let texture = atlas.texture(entry.page).unwrap();
+            let is = device.part(texture, area);
+            assert!(is.iter().all(|&v| v == value), "{key}");
+        }
+        assert!(atlas.peek(3).is_some());
+    }
+
+    /// A page doesn't become larger if that doesn't make enough room.
+    #[test]
+    fn pages_do_not_grow_in_vain() {
+        let mut device = Fake::new();
+        let mut atlas = Atlas::new(Format::R8, 4096);
+        for key in 0..2 {
+            take(&mut atlas, key, (1100, 600), &[1; 660_000]);
+        }
+        take(&mut atlas, 3, (20, 3000), &[2; 60_000]);
+        atlas.send(&mut device);
+        assert_eq!(device.bytes(), (2048 * 2048) + (4096 * 4096));
+    }
+
+    /// After text has become large and small again, the page isn't kept for a few letters.
+    #[test]
+    fn a_page_with_little_on_it_starts_anew() {
+        let mut device = Fake::new();
+        let mut atlas = Atlas::new(Format::R8, 16384);
+        let mut frame = |zoom: u64, device: &mut Fake| {
+            for letter in 0..40 {
+                let (width, height) = (8 + letter % 9, 9 + letter % 7);
+                let size = |v: u64| (v * (20 + zoom) / 20) as u32;
+                let size = (size(width), size(height));
+                let pixels = vec![letter as u8; (size.0 * size.1) as usize];
+                take(&mut atlas, zoom * 100 + letter + 1, size, &pixels);
+            }
+            atlas.send(device);
+            atlas.next(device);
+        };
+        for zoom in (0..70).chain((0..70).rev()) {
+            frame(10 * zoom, &mut device);
+        }
+        assert!(device.bytes() >= 4096 * 4096);
+        for _ in 0..2 * LOOK {
+            frame(0, &mut device);
+        }
+        assert!(device.bytes() <= 512 * 512, "{}", device.bytes());
+    }
+
+    /// Whatever happens to the pages, the pixels of what a frame uses must be where they are said to be.
+    #[test]
+    fn everything_stays_where_it_is() {
+        for limit in [1024, 4096, 16384] {
+            let mut device = Fake::new();
+            let mut atlas = Atlas::new(Format::R8, limit);
+            let r = &mut Random(u64::from(limit));
+            // Long enough for a look at all of them.
+            for frame in 0..LOOK + 200 {
+                // Sometimes much is new.
+                let new = [0, 3, 12, 80][[0, 0, 1, 1, 1, 1, 2, 3][r.below(8) as usize]];
+                let mut used = Vec::new();
+                for i in 0..r.below(20) + new {
+                    let key = if i < new {
+                        1_000_000 + frame * 100 + i
+                    } else {
+                        // Things that are used for some time.
+                        1 + frame / 40 * 5 + r.below(100)
+                    };
+                    let (width, height) = size(key);
+                    if atlas.get(key).is_none() {
+                        let is_there = atlas.add(key, width, height).is_some();
+                        assert_eq!(is_there, width.max(height) <= limit);
+                        if !is_there {
+                            continue;
+                        }
+                        atlas.pixels(&pixels(key));
+                    }
+                    used.push(key);
+                }
+                match r.below(20) {
+                    // A picture that isn't finished.
+                    0 | 1 => continue,
+                    // One of which nothing is wanted.
+                    2 | 3 => {}
+                    4..15 => _ = atlas.send(&mut device),
+                    _ => {
+                        atlas.send(&mut device);
+                        for &key in &used {
+                            let ((width, height), entry) = (size(key), atlas.peek(key).unwrap());
+                            let ((x, y), texture) = (entry.at, atlas.texture(entry.page).unwrap());
+                            let area = IRect::new(x, y, width as i32, height as i32);
+                            let is_right = device.part(texture, area) == pixels(key);
+                            assert!(is_right, "{limit}: {key} in frame {frame} at {area:?}");
+                        }
+                    }
+                }
+                atlas.next(&mut device);
+                if r.below(500) == 0 {
+                    atlas.clear(&mut device);
+                    assert_eq!(device.bytes(), 0);
+                }
+            }
+        }
     }
 }

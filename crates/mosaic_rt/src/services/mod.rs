@@ -24,7 +24,7 @@ use mosaic_abi::Address;
 use crate::abi::{List, Op, TextRef};
 use crate::convert::strings;
 use crate::core::{borrow, give_new, keep};
-use crate::nodes::Number;
+use crate::nodes::{Cx, Number};
 use crate::ops::Ticket;
 #[cfg(any(feature = "terminal", feature = "test-host"))]
 use crate::ops::{Answer, Sharing, finish};
@@ -177,12 +177,12 @@ pub unsafe extern "C" fn mos_window_open_url(url: TextRef) {
 /// `focus.to`: when the turn is over. The last one counts.
 ///
 /// # Safety
-/// `id` is a string of the program.
+/// `id` is a string of the program. `instance` is only compared.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn mos_focus_to(inside: Number, component: u32, id: TextRef) {
+pub unsafe extern "C" fn mos_focus_to(inside: Number, instance: Cx, id: TextRef) {
     // SAFETY: the caller promises it.
     let id = unsafe { keep(id) };
-    with(|rt| rt.focus = Some(Focus::To(inside, component as u16, id)));
+    with(|rt| rt.focus = Some(Focus::To(inside, instance, id)));
 }
 
 /// `focus.clear`

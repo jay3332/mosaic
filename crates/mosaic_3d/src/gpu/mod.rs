@@ -172,7 +172,8 @@ pub struct Stats {
 
 /// Paints scenes with a device. One of these is enough for all scenes that are painted with the same one.
 ///
-/// What it made goes away with the device. After the device was lost, a new one of these is needed.
+/// What it made goes away with the device, or with [`GpuPainter::trim`]: one that is dropped leaves everything on the device.
+/// After the device was lost, a new one of these is needed.
 #[derive(Default)]
 pub struct GpuPainter {
     frame: u64,

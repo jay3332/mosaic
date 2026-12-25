@@ -6,6 +6,7 @@ use std::{env, fs};
 use mosaic_base::Diagnostic;
 use mosaic_bundle::Kind;
 use mosaic_c::driver::{self, Link, Links};
+use mosaic_c::target::System;
 use mosaic_c::whole::{self, Front, Library, Whole};
 use mosaic_c::{Options as How, Target};
 use mosaic_check::Checked;
@@ -13,7 +14,7 @@ use mosaic_check::package::Loader;
 use mosaic_ir::App;
 
 use super::folder::Folder;
-use super::{Files, Options, level};
+use super::{Content, Options, Said, level, parts};
 use crate::answer::Failure;
 use crate::files::{describe, shown};
 use crate::workspace::Workspace;
@@ -28,7 +29,7 @@ pub fn build(
     options: &Options,
     target: &str,
     place: &Path,
-) -> Result<Files, Failure> {
+) -> Result<Said, Failure> {
     let Some(app) = checked.program.app.as_ref() else {
         return Err(Failure::tool("the program has no `app`"));
     };
@@ -86,18 +87,40 @@ pub fn build(
     } else {
         Front::Window
     };
+    // It isn't a part of the result.
+    let list = options.explain.then(|| {
+        let name = format!("mosaic-{}-{target}.map", std::process::id());
+        env::temp_dir().join(name)
+    });
+    let link: Vec<String> = list
+        .iter()
+        .filter_map(|list| wish_for_list(host, list))
+        .collect();
     let whole = Whole {
         options: &how,
         component: None,
         fronts: &[front],
         library,
         extra: &[],
-        link: &[],
+        link: &link,
         links: &links,
         cache: &cache,
         program: &program,
     };
-    if let Err(error) = whole::build(checked.program.clone(), workspace.sources(), &whole) {
+    let built = whole::build(checked.program.clone(), workspace.sources(), &whole);
+    let mut content = Content::default();
+    if let Some(list) = list {
+        // Paths in it don't have to be text.
+        let text = fs::read(&list).unwrap_or_default();
+        _ = fs::remove_file(&list);
+        let text = String::from_utf8_lossy(&text);
+        content.parts = parts::of_program(&text, &checked.program, workspace.project());
+        if content.parts.is_empty() {
+            let note = "The linker here doesn't say what takes the space.";
+            content.notes.push(note.to_owned());
+        }
+    }
+    if let Err(error) = built {
         return wrong(error).map(Err);
     }
     if let Some(work) = work {
@@ -123,7 +146,18 @@ pub fn build(
         }
         folder.write(NOTICES, about.notices.as_bytes())?;
     }
-    folder.finish().map(Ok)
+    content.files = folder.finish()?;
+    Ok(Ok(content))
+}
+
+/// Asks the linker for a list of what it puts into the program. Microsoft's has one without the crates.
+fn wish_for_list(host: Target, list: &Path) -> Option<String> {
+    let option = match host.system {
+        System::MacOs => "-map",
+        System::Windows { gnu: false } => return None,
+        _ => "-Map",
+    };
+    Some(format!("-Wl,{option},{}", list.display()))
 }
 
 /// A finished library, for computers without the source of Mosaic.
