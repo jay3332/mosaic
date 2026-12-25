@@ -45,13 +45,13 @@ function look(properties) {
     if (!['Image', 'Icon'].includes(view.dataset.k)) {
       for (let at = view; (at = at.querySelector(':scope > :not(.g, .C.Z:not(.Y))')) && !('v' in at.dataset);) all.push(at);
     }
-    // A picture can be the view itself, or be in it. Its corners are inside of the border.
+    // A picture can be the view itself, or be in it. Its corners are inside of the border. At the edge is `0%` or `0px`, depending on how it was written.
     const drawn = view.querySelector(':scope > .over') ?? view, shape = getComputedStyle(drawn), px = parseFloat;
     const corners = view.dataset.k !== 'Image' ? '' : [['top', 'left'], ['top', 'right'], ['bottom', 'right'], ['bottom', 'left']].map(([y, x]) => {
       const [a, b = a] = shape[`border-${y}-${x}-radius`].split(' ').map(px);
       return [a - px(shape[`border-${x}-width`]), b - px(shape[`border-${y}-width`])].map(v => Math.max(0, Math.round(v * 100) / 100)).join(' ');
     }).join();
-    const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'object-position', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name)).join(' ') + corners;
+    const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'object-position', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name).replace(/\b0%/g, '0px')).join(' ') + corners;
     const r = view.getBoundingClientRect(), box = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10);
     const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(css.getPropertyValue(name)), css)); });
     const g = view.querySelector(':scope > .g');
