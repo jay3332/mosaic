@@ -98,6 +98,7 @@ impl<'c, 'p> Views<'c, 'p> {
         let same = cx.op(&mut needs, Op::Same, ty, &place, "given");
         let mut text = String::new();
         match cx.drop(&mut needs, ty, "given") {
+            _ if same == "false" => {}
             Some(drop) => _ = writeln!(text, "  if ({same}) {{\n    {drop};\n    return;\n  }}"),
             None => _ = writeln!(text, "  if ({same}) return;"),
         }
