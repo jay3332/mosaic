@@ -513,6 +513,29 @@ fn the_step_limit_is_respected() {
 
 /// Without bounds, branching could go on forever.
 #[test]
+fn the_fact_limit_is_respected() {
+    let mut solver = Solver::new();
+    let x = solver.real("x");
+    let y = solver.real("y");
+    solver.assert(x.ge(0));
+    solver.assert(y.ge(x));
+    let goal = y.ge(0);
+    // With its negation, that makes three.
+    solver.set_fact_limit(2);
+    assert!(matches!(
+        solver.prove(&goal),
+        Outcome::Unknown(Reason::FactLimit)
+    ));
+    assert!(solver.check().is_sat());
+    solver.set_fact_limit(1);
+    assert!(solver.prove_near(&goal, 1000).is_none());
+    assert!(solver.prove_beside(&goal, 1000).is_none());
+    solver.set_fact_limit(3);
+    assert!(solver.prove(&goal).is_unsat());
+    assert!(solver.prove_near(&goal, 1000).is_some());
+}
+
+#[test]
 fn unbounded_searches_end() {
     let mut solver = Solver::new();
     solver.set_step_limit(200_000);

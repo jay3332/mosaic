@@ -1,11 +1,11 @@
 //! Types, type parameters and type arguments.
 
-use mosaic_base::{Diagnostic, FixStatus};
+use mosaic_base::{Diagnostic, FixStatus, Span};
 
 use super::Parser;
 use super::naming::Case;
 use super::recover::is_closer;
-use crate::ast::{Generic, Path, Type, TypeKind};
+use crate::ast::{Generic, Ident, Path, Type, TypeKind};
 use crate::token::TokenKind as T;
 
 impl Parser<'_> {
@@ -73,7 +73,10 @@ impl Parser<'_> {
                 {
                     ty = self.bracketed_args(ty, start);
                 }
-                T::Pipe if matches!(self.nth(1), T::None | T::Ident) => {
+                T::Pipe
+                    if matches!(self.nth(1), T::None | T::Ident)
+                        && self.recovery.closing_bar != Some(self.pos) =>
+                {
                     ty = self.union(ty, start);
                 }
                 _ => return ty,
@@ -248,13 +251,24 @@ impl Parser<'_> {
         out
     }
 
-    /// `(A, B)`, `(A)`, `(A, B) -> R`
+    /// `(A, B)`, `(A)`, `(A, B) -> R`, `(a: A, b: B) -> R`
     fn paren_type(&mut self, start: u32, is_async: bool) -> Type {
+        let mut names = Vec::new();
         let mut parts = self.list("a type", |p| {
-            if p.nth(1) == T::Colon && p.tok.kind.is_word() {
-                p.labeled_type();
+            let is_named = p.nth(1) == T::Colon && p.tok.kind.is_word();
+            let name = is_named.then(|| {
+                let name = match p.tok.kind.is_name() {
+                    true => p.ident(),
+                    false => p.reserved_name(),
+                };
+                p.bump();
+                name
+            });
+            if !p.starts_type() {
+                return None;
             }
-            if p.starts_type() { Some(p.ty()) } else { None }
+            names.push(name);
+            Some(p.ty())
         });
         if self.at(T::FatArrow) && self.same_line() {
             let span = self.tok.span;
@@ -274,12 +288,22 @@ impl Parser<'_> {
             TypeKind::Func {
                 is_async,
                 params: parts,
+                names: if names.iter().any(Option::is_some) {
+                    names
+                } else {
+                    Vec::new()
+                },
                 ret,
             }
         } else if is_async {
             self.expected("`->` and a result type");
             TypeKind::Error
         } else {
+            for (name, part) in names.iter().zip(&parts) {
+                if let Some(name) = name {
+                    self.named_part(*name, part.span.start);
+                }
+            }
             match parts.len() {
                 0 => {
                     let span = self.span_from(start);
@@ -313,25 +337,19 @@ impl Parser<'_> {
         }
     }
 
-    /// `name:` before a parameter type or tuple part.
+    /// `name:` before a part of a tuple type.
     #[cold]
-    fn labeled_type(&mut self) {
-        let label = self.tok.span;
-        let text = self.word();
-        self.bump();
-        self.bump();
-        let end = self.tok.span.start.max(self.prev.span.end);
-        let span = label.to(self.prev.span);
-        let edit = self.edit(label.start, end, "");
+    fn named_part(&mut self, name: Ident, start: u32) {
+        let text = self.slice(name.span);
+        let message = format!("parts of a tuple have no names, so `{text}:` can't be here");
+        let colon = Span::new(name.span.file, name.span.end, start);
+        let after = self.slice(colon).find(':').map_or(0, |at| at as u32 + 1);
+        let span = Span::new(name.span.file, name.span.start, name.span.end + after);
+        let edit = self.edit(name.span.start, start, "");
         self.report(
-            Diagnostic::error(
-                "syntax.type",
-                span,
-                format!(
-                    "parts of a tuple or function type have no names, so `{text}:` can't be here"
-                ),
-            )
-            .fix_edits(FixStatus::Certain, "remove the name", vec![edit]),
+            Diagnostic::error("syntax.type", span, message)
+                .note("a `struct` has names for its fields")
+                .fix_edits(FixStatus::Certain, "remove the name", vec![edit]),
         );
     }
 
