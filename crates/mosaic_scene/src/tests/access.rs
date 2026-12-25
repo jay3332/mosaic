@@ -388,11 +388,11 @@ fn numbers_in_lazy_lists() {
             .with([column().role(Role::List).p(PropId::Lazy, yes())]),
     );
     let list = world.child(scroll, 0);
-    world.host.items = Some(Box::new(|scene, node, range| {
+    world.host.items = Some(Box::new(|scene, node, ranges| {
         for old in scene.children(node).collect::<Vec<_>>() {
             scene.remove(old);
         }
-        for _ in range {
+        for _ in ranges.iter().cloned().flatten() {
             let item = row()
                 .size(200.0, 20.0)
                 .role(Role::ListItem)

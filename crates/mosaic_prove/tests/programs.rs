@@ -39,6 +39,10 @@ fn functions_of_the_library_are_followed() {
         if !matches!(func.body, FuncBody::Expr(_)) || !func.is_pure || func.captures > 0 {
             continue;
         }
+        let shows = std::env::var_os("MOSAIC_PROVE_SHOW").is_some();
+        if shows {
+            print!("{}: ", func.name);
+        }
         let start = Instant::now();
         let answer = prover.same(id, id);
         slowest.push((start.elapsed(), func.name.to_string()));
@@ -46,8 +50,8 @@ fn functions_of_the_library_are_followed() {
         assert!(!is_refuted, "{}: {answer}", func.name);
         all += 1;
         proved += u32::from(answer.is_proved());
-        if std::env::var("MOSAIC_PROVE_SHOW").is_ok() {
-            println!("{}: {answer}", func.name);
+        if shows {
+            println!("{answer}");
         }
     }
     slowest.sort();

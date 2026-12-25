@@ -1,0 +1,8 @@
+//! paint 354 fit
+
+const papers = ["Newsprint", "Bible paper", "Kraft", "Laid", "Cotton", "Vellum"]
+
+export component Preview {
+  state paper = "Laid"
+  ListBox(label: "Paper", items: papers, name: p => p, value: bind paper)
+}

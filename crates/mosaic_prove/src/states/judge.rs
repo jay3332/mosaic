@@ -171,7 +171,7 @@ impl Judge {
             let listens = seen.handlers.iter().any(|(e, ..)| e.name() == event);
             if listens {
                 let node = NodeId(index as u32);
-                let is_free = !&seen.disabled;
+                let is_free = !seen.is_off();
                 any.push(m.g.there(node) & is_free & !front_of(m, node).possibly);
             }
         }

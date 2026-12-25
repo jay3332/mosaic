@@ -63,7 +63,7 @@ On a Mac with an M1 Max, with some ten others building beside it (a load of 200 
 
 ## Questions
 1. `sin`, `exp` and `pow` of a `float32` give a `float32`, and `pow` takes a `float` as its exponent, so `x.pow(0.41666667)` has all digits of the exponent. The design doesn't say so. Done like this meanwhile.
-2. The other functions (`cos`, `ln`, `sqrt`, `abs`) aren't there for `float32`. Section 18 of the additions wants `sqrt`, `abs` "and the others". Should they come with the same change as `sin`, or with those? Not done meanwhile.
+2. `cos`, `ln` and the rest aren't there for `float32`; `sqrt`, `abs` and some others are since `core-2`. Shall they come too? The design names only three, so not done meanwhile.
 
 ## For others
 1. `mosaic_scene/src/input/hit.rs`, line 145: the hit test looks at every new row of a long list, about 3,500 instructions for each. `geometry.visible` can leave out children only after a layout, and `update_hover` (`hover.rs`, line 25) runs in the turn of the click, when the new rows have none yet. That is a quarter of what 1,000 new rows cost without a frame. To see it: `views again 100` under a profiler. Nodes without a layout can't be hit, so they should be left out.

@@ -258,6 +258,17 @@ impl Border {
     }
 }
 
+/// One side of a border whose sides may look different from each other.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Side {
+    /// How thick it is.
+    pub width: f32,
+    /// Continuous, dashed or dotted.
+    pub style: LineStyle,
+    /// Its color.
+    pub color: Color,
+}
+
 /// A blurred copy of a shape, drawn around or inside it.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Shadow {

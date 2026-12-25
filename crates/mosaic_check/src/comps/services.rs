@@ -152,11 +152,21 @@ impl<'a> Checker<'a> {
                 .iter()
                 .position(|m| member_name(m).is_some_and(|n| n.name == name.name));
             if let Some(at) = instead {
-                written.push(Written {
-                    member: own.remove(at),
-                    module,
-                    quiet: false,
-                });
+                let instead = own.remove(at);
+                written.push(
+                    match self.private_instead(service, member, instead, module) {
+                        true => Written {
+                            member: instead,
+                            module,
+                            quiet: false,
+                        },
+                        false => Written {
+                            member,
+                            module: place.module,
+                            quiet,
+                        },
+                    },
+                );
             } else {
                 if !has_code(member) && !matches!(member.kind, MemberKind::Property(_)) {
                     missing.push(name);
@@ -175,7 +185,9 @@ impl<'a> Checker<'a> {
         }));
         let (comp, declared) = self.service_implementation(service, ast.name, module, def, written);
         if !missing.is_empty() {
-            self.missing_members(ast, service, &missing);
+            if !self.private_missing(ast, service, &missing, module) {
+                self.missing_members(ast, service, &missing);
+            }
             self.comps[comp].is_broken = true;
         }
         self.same_signatures(comp, service);
@@ -475,7 +487,7 @@ impl<'a> Checker<'a> {
 }
 
 /// The name of a member, if it has one.
-fn member_name(member: &ast::Member) -> Option<Ident> {
+pub(crate) fn member_name(member: &ast::Member) -> Option<Ident> {
     match &member.kind {
         MemberKind::Property(p) => Some(p.name),
         MemberKind::Event { name, .. } => Some(*name),

@@ -108,7 +108,12 @@ pub(super) fn parse_key(name: &str, system: System) -> Key {
         "Insert" => K::Insert,
         letter => {
             assert_eq!(letter.chars().count(), 1, "what is {name}?");
-            key.text = letter.into();
+            key.base = letter.to_lowercase().as_str().into();
+            key.text = if key.modifiers.shift {
+                letter.to_uppercase().as_str().into()
+            } else {
+                letter.into()
+            };
             K::Character
         }
     };

@@ -1,7 +1,7 @@
 //! Calls, tasks, and values that are made of code.
 
 use mosaic_ir::{
-    Expr, ExprKind, Func, FuncBody, FuncId, LocalId, Place, Ty, TyId, intrinsics::normalized,
+    Expr, ExprKind, Func, FuncBody, FuncId, IntTy, LocalId, Place, Ty, TyId, intrinsics::normalized,
 };
 
 use super::Compiler;
@@ -350,7 +350,9 @@ impl<'p> Compiler<'p> {
                 self.value_into(key, k);
                 self.emit(Op::MapGet { d, map, key: k });
             }
-            ("wrapping_add" | "wrapping_sub" | "wrapping_mul", [b], Register::N(d)) => {
+            ("wrapping_add" | "wrapping_sub" | "wrapping_mul", [b], Register::N(d))
+                if matches!(self.program.types.get(a.ty), Ty::Int(IntTy::I32)) =>
+            {
                 let first = self.operand(a, &[b]);
                 let (a, b) = (self.number(first), self.number_of(b));
                 self.emit(match name {
@@ -493,7 +495,7 @@ impl<'p> Compiler<'p> {
     }
 
     /// Evaluates what is waited for. A call that gives the task belongs to the one that waits.
-    fn task(&mut self, e: &'p Expr, d: V) {
+    pub(super) fn task(&mut self, e: &'p Expr, d: V) {
         let mark = self.top;
         match &e.kind {
             ExprKind::Call(..) | ExprKind::CallValue(..) | ExprKind::CallService(..) => {

@@ -317,15 +317,24 @@ pub fn pow_float32(x: f64, exponent: f64) -> f64 {
     narrow(pow(x, exponent))
 }
 
-/// Sine of an angle in degrees; exact for multiples of 90.
+/// Sine of an angle in degrees; the nearest number for multiples of 30 and 45.
 pub fn sin_degrees(degrees: f64) -> f64 {
-    let (quadrant, radians) = quarter_degrees(degrees);
-    sin_of_quadrant(quadrant, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(degrees);
+    sin_of_degrees(quadrant, rest)
 }
-/// Cosine of an angle in degrees; exact for multiples of 90.
+/// Cosine of an angle in degrees; the nearest number for multiples of 30 and 45.
 pub fn cos_degrees(degrees: f64) -> f64 {
-    let (quadrant, radians) = quarter_degrees(degrees);
-    sin_of_quadrant(quadrant + 1, radians, 0.0)
+    let (quadrant, rest) = quarter_degrees(degrees);
+    sin_of_degrees(quadrant + 1, rest)
+}
+/// Sine and cosine of a hue. Every runtime has this in its colors, where multiples of 30 are nothing special.
+pub(crate) fn turn_of_hue(degrees: f64) -> (f64, f64) {
+    let (quadrant, rest) = quarter_degrees(degrees);
+    let radians = rest * 0.017453292519943295;
+    (
+        sin_of_quadrant(quadrant, radians, 0.0),
+        sin_of_quadrant(quadrant + 1, radians, 0.0),
+    )
 }
 
 /// The nearest `float32`.
@@ -460,10 +469,26 @@ fn quarter_degrees(degrees: f64) -> (i32, f64) {
     }
     let turn = degrees % 360.0;
     let count = (turn / 90.0 + 0.5).floor();
-    (
-        (count as i32).rem_euclid(4),
-        (turn - 90.0 * count) * 0.017453292519943295,
-    )
+    ((count as i32).rem_euclid(4), turn - 90.0 * count)
+}
+fn sin_of_degrees(quadrant: i32, rest: f64) -> f64 {
+    let size = abs(rest);
+    if size != 30.0 && size != 45.0 {
+        return sin_of_quadrant(quadrant, rest * 0.017453292519943295, 0.0);
+    }
+    let q = quadrant % 4;
+    let value = if size == 45.0 {
+        0.7071067811865476
+    } else if q % 2 == 0 {
+        0.5
+    } else {
+        0.8660254037844386
+    };
+    if (q >= 2) != (q % 2 == 0 && rest < 0.0) {
+        -value
+    } else {
+        value
+    }
 }
 fn sin_of_quadrant(quadrant: i32, a: f64, b: f64) -> f64 {
     let q = quadrant % 4;

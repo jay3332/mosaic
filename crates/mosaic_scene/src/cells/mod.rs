@@ -16,7 +16,7 @@ use mosaic_layout::{Cell, LayoutStyle};
 use mosaic_paint::IRect;
 use mosaic_text::FontDb;
 
-use crate::fill::Filler;
+use crate::fill::{Filler, on_screen};
 use crate::geometry::{Geometry, When, grown};
 use crate::glyphs::QuickMap;
 use crate::look::{Fill, Look};
@@ -53,10 +53,9 @@ pub(crate) struct CellStyles {
 }
 
 impl CellStyles {
-    /// Whether a node has a border that may have no room in its layout.
-    pub fn has_lines(&self, ix: u32) -> bool {
-        let meant = self.meant.get(&ix);
-        meant.is_some_and(|meant| meant.border != [0.0; 4])
+    /// The border of a node, which may have no room in its layout: top, end, bottom, start.
+    pub fn lines(&self, ix: u32) -> [f32; 4] {
+        self.meant.get(&ix).map_or([0.0; 4], |meant| meant.border)
     }
 }
 
@@ -395,7 +394,8 @@ impl<'a> CellWalk<'a> {
             }
         }
         let has_ring = node.has_ring();
-        let has_look = has_ring || !look.background.is_clear() || look.border_color & 0xff != 0;
+        let has_line = look.border_colors.iter().any(|color| color & 0xff != 0);
+        let has_look = has_ring || !look.background.is_clear() || has_line;
         if has_look && !edges.is_empty() {
             let meant = self.scene.cells.meant.get(&ix).copied();
             let meant = meant.unwrap_or_default();
@@ -415,7 +415,7 @@ impl<'a> CellWalk<'a> {
                 radii: self.corners(look),
                 blurs: look.backdrop_blur > 0.0,
                 leaf: geometry.nodes.is_bar(ix),
-                lines: lines.filter(|lines| lines.color & 0xff != 0),
+                lines: lines.filter(CellsLines::is_seen),
                 ..self.plain(edges)
             };
             self.fill(&area, &look.background);
@@ -446,20 +446,15 @@ impl<'a> CellWalk<'a> {
     }
 
     fn lines(&self, node: &Node, meant: &Meant) -> Option<CellsLines> {
-        let [top, end, bottom, start] = meant.border;
         if meant.border == [0.0; 4] {
             return None;
         }
-        let (left, right) = if self.geometry.rtl {
-            (end, start)
-        } else {
-            (start, end)
-        };
+        let rtl = self.geometry.rtl;
         Some(CellsLines {
-            widths: [top, right, bottom, left],
+            widths: on_screen(meant.border, rtl),
             room: self.geometry.borders(&node.layout).map(|v| v > 0.0),
-            color: node.look.border_color,
-            style: node.look.border_style,
+            colors: on_screen(node.look.border_colors, rtl),
+            styles: on_screen(node.look.border_styles, rtl),
         })
     }
 
@@ -480,14 +475,18 @@ impl<'a> CellWalk<'a> {
                 );
             }
             Content::Icon(icon) => {
-                let (_, area) = self.content_box(node, place);
+                let (at, area) = self.content_box(node, place);
+                let [_, right, _, left] = self.geometry.insets(&node.layout);
+                let width = (node.full_rect(self.geometry.rtl).width - left - right).max(0.0);
                 let area = self.cells(area.intersect(&edges));
                 if area.is_empty() {
                     return;
                 }
+                let start = at.x as f32 + at.rest_x;
                 self.out.icon(&CellsIcon {
                     name: &icon.icon.name,
                     area,
+                    exact: [start, start + width].map(|x| x / f32::from(self.geometry.grid.x)),
                     clip: self.cells(self.clip),
                     opacity: self.opacity,
                     color: node.inherited.color,

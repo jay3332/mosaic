@@ -4,7 +4,7 @@ use mosaic_abi::NodeKind;
 
 use crate::{
     Layout, LayoutStyle, NodeCache, Tree, UNLIMITED,
-    child::{Child, Rooms, inside},
+    child::{Child, Rooms, in_line, inside},
     flex::Item,
     tree::{Flags, at_most, length, positive},
     wants::{Model, Place, Tall, align_of},
@@ -56,26 +56,44 @@ impl<I: Copy + Eq> Layout<I> {
             Model::Column | Model::ScrollY | Model::ScrollBoth | Model::Layer => {
                 let mut total = 0.0f64;
                 let mut rooms = Rooms::NONE;
-                for &child in tree.children(id) {
-                    let child = Child::known(tree, child);
-                    if !child.is_layer() {
-                        let room = child.room();
-                        total += f64::from(child.own_height()) * f64::from(room);
-                        rooms.add(room);
-                    }
+                for child in in_line(tree, id) {
+                    let room = child.room();
+                    total += f64::from(child.own_height()) * f64::from(room);
+                    rooms.add(room);
                 }
                 (total + f64::from(model.gap(style)) * rooms.gaps()) as f32
             }
-            Model::Box => inside(tree, id)
-                .map(|child| child.own_height() * child.room())
-                .fold(0.0, f32::max),
+            Model::Box => {
+                // What fills is as high as the others make the box, if there are others.
+                let has_others = inside(tree, id).any(|child| !child.wants.fills_y());
+                inside(tree, id)
+                    .map(|child| {
+                        let height = if has_others && child.wants.fills_y() {
+                            child.limit_height(0.0)
+                        } else {
+                            child.own_height()
+                        };
+                        height * child.room()
+                    })
+                    .fold(0.0, f32::max)
+            }
             Model::Grid => {
                 self.size_rows(tree, id);
                 self.rows_height(style)
             }
             Model::Custom => {
                 let space = (cache.width.get() - style.inset_x()).max(0.0);
-                self.run_custom(tree, id, space, UNLIMITED).height
+                let height = self.run_custom(tree, id, space, UNLIMITED).height;
+                let is_unbounded = height >= UNLIMITED / 2.0;
+                cache.put(Flags::UNBOUNDED, is_unbounded);
+                if is_unbounded {
+                    inside(tree, id)
+                        .filter(|child| !child.cache.is_hidden())
+                        .map(|child| child.own_height() * child.room())
+                        .fold(0.0, f32::max)
+                } else {
+                    height
+                }
             }
         };
         finish_height(style, cache, height);
@@ -304,9 +322,11 @@ pub(crate) fn column_item<T: Tree>(
             min_height
         }
     };
-    // Only what holds a scroll can be less high than its content, and not where there is unlimited space.
+    // Only what cuts or scrolls something can be less high than its content, and not where there is unlimited space.
     let shrinks = !scrolls && child.can_shrink();
-    let least = if shrinks || child.cache.has(Flags::ICON) {
+    let least = if shrinks {
+        child.least_height().min(max_height)
+    } else if child.cache.has(Flags::ICON) {
         0.0
     } else {
         natural.min(max_height)

@@ -219,10 +219,11 @@ final class MosaicView extends SurfaceView {
                 accent = 0;
             }
         }
-        int plain = KeyEvent.META_CTRL_MASK | KeyEvent.META_ALT_MASK | KeyEvent.META_META_MASK;
-        String own = text(e.getUnicodeChar(e.getMetaState() & ~plain) & KeyCharacterMap.COMBINING_ACCENT_MASK);
+        int others = KeyEvent.META_CTRL_MASK | KeyEvent.META_ALT_MASK | KeyEvent.META_META_MASK;
+        String own = text(e.getUnicodeChar(e.getMetaState() & ~others) & KeyCharacterMap.COMBINING_ACCENT_MASK);
+        String plain = text(e.getUnicodeChar(e.getMetaState() & KeyEvent.META_NUM_LOCK_ON) & KeyCharacterMap.COMBINING_ACCENT_MASK);
         return activity.key(
-                down, code, e.getScanCode(), typed, own, dead, e.getMetaState(), e.getRepeatCount() > 0, e.getEventTime());
+                down, code, e.getScanCode(), typed, own, plain, dead, e.getMetaState(), e.getRepeatCount() > 0, e.getEventTime());
     }
 
     /** Presses a key and lets it go, for those who have none. */

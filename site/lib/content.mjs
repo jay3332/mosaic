@@ -12,6 +12,9 @@ import { landing } from './landing.mjs';
 import { inlines, parse, plain, slug, walk, walkInlines } from './markdown.mjs';
 import { mosaic, parallel } from './mosaic.mjs';
 
+/** A program with more lines than this has a page for each of its files, and not all of them on one. */
+const LARGE = 2000;
+
 export const REPOSITORY = 'https://github.com/jay3332/mosaic';
 
 const text = value => ({ type: 'text', text: value });
@@ -322,7 +325,7 @@ export async function content({ root, command, cache }) {
     return { id: 'examples', title: 'Examples', groups: [{ title: '', pages: [intro] }, ...groups.filter(g => g.pages.length)] };
   }
 
-  /** A program with its files, read from the first line to the last. */
+  /** A program with its files, read from the first line to the last. A large one begins with its first file, and the others have their own pages. */
   function listing(files, path, folder) {
     const sources = files.map(file => ({ file, text: read(file) }));
     const about = sources.map(({ text }) => [...text.matchAll(/^\/\/! ?(.*)$/gm)].map(m => m[1]).join('\n'));
@@ -338,17 +341,32 @@ export async function content({ root, command, cache }) {
       const name = folder ? relative(folder, file).replace(/^src\//, '') : basename(file);
       return { name, id: slug(name), lines: lines[i] };
     });
+    const total = lines.reduce((a, b) => a + b, 0);
+    const alone = total > LARGE ? parts.slice(1) : [];
+    // The first page is `puzzles/` then, because a page and a folder can't have the same name.
+    if (alone.length) parts[0].path = path = `${path}/`;
+    for (const part of alone) part.path = `${path}${part.name.replace(/\.mos$/, '').replaceAll('/', '-')}`;
     const end = blocks.findIndex(b => b.type !== 'paragraph');
     blocks.splice(end < 0 ? blocks.length : end, 0, ...(shown ? [{ type: 'shots', name: shown }] : existsSync(join(root, `site/files/previews/example-${shot}.webp`)) ? [{ type: 'preview', name: `example-${shot}`, alt: `${title}, painted from the program below`, window: true }] : []), ...(parts.length > 1 ? [{ type: 'files', files: parts }] : []));
-    for (const [i, { file, text }] of sources.entries()) {
+    const code = ({ file, text }) => ({ ...program(text.replace(/^(\/\/!.*\n)+\n*/, '')), numbered: true, file, info: '' });
+    const together = alone.length ? sources.slice(0, 1) : sources;
+    for (const [i, source] of together.entries()) {
       if (sources.length > 1) {
         blocks.push(heading(2, parts[i].name));
         const words = i || readme ? about[i] : '';
         if (words) blocks.push(...parse(words).blocks);
       }
-      blocks.push({ ...program(text.replace(/^(\/\/!.*\n)+\n*/, '')), numbered: true, file, info: '' });
+      blocks.push(code(source));
     }
-    return { path, source: folder ?? files[0], base: readme && `${folder}/README.md`, title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', shot: existsSync(join(root, `site/files/shots/${shot}-card.webp`)) ? shot : undefined, files: sources.map((s, i) => ({ file: s.file, lines: lines[i] })), lines: lines.reduce((a, b) => a + b, 0), description: describe(blocks) };
+    const page = { path, source: folder ?? files[0], base: readme && `${folder}/README.md`, title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', shot: existsSync(join(root, `site/files/shots/${shot}-card.webp`)) ? shot : undefined, files: together.map((s, i) => ({ file: s.file, lines: lines[i] })), count: sources.length, lines: total, description: describe(blocks) };
+    const own = alone.map((part, i) => {
+      const [source, words] = [sources[i + 1], about[i + 1]];
+      const list = { type: 'files', files: parts, at: part.path };
+      const kindName = `${title}, ${part.lines.toLocaleString('en')} line${part.lines === 1 ? '' : 's'}`;
+      return add({ path: part.path, source: source.file, title: part.name, code: true, up: page, kind: 'program', kindName, files: [{ file: source.file, lines: part.lines }], count: 1, lines: part.lines, blocks: [...(words ? parse(words).blocks : []), code(source), list], description: shorten(`${part.name} of ${title}. ${words.split('\n')[0]}`, 170), quiet: true });
+    });
+    own.forEach((one, i) => Object.assign(one, { before: own[i - 1] ?? page, after: own[i + 1] }));
+    return page;
   }
 
   // --- For programs that write programs

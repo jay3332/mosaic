@@ -242,7 +242,7 @@ List_Todo_drop(t1);
 
 When the list is the same but items read other cells, `mos_each_changed(&each, dirty, f, pos)` calls `update` of each. Bits of an item's own cells must then differ from those of the frames around it that it reads: the example `rows.c` numbers both together. Without `key`, leave `hash` null and let `same` give true.
 
-`Column(lazy: true)` with a `for` directly in it uses `mos_lazy` and `mos_node_lazy`; only the items that the library asks for exist.
+`Column(lazy: true)` with a `for` directly in it uses `mos_lazy` and `mos_node_lazy`; only the items that the library asks for exist. An item in which the focus or a press is stays, however far away it is. The range that `X_items` gets covers it too, and `mos_lazy_update` tells the library with `mos_node_exist` which items there are.
 
 ### Components in it
 
@@ -331,7 +331,7 @@ A `mos_style` is static data: properties in order of their number, then rules wi
 
 Handlers are tables: `static const mos_handler Row_12_on[] = {{MOS_ON_CLICK, Row_12_click}};` and `mos_node_on(node, Row_12_on, 1, cx)`, where `cx` is the innermost frame whose variables they read. `block.self` of an item is the frame around it. They give true, except key handlers, whose result says whether the key was used.
 
-Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own has the case `MOS_NO_CASE` there, and takes that of `mos_app.enter_motion` or `exit_motion`. `surface_token` and `settle_token` there name `color.surface`, which fills the window behind everything, and `motion.settle`. All four are the number of the token plus 1, so that 0 is none.
+Themes are lists of token values. A theme that is computed is computed by the compiler. Tokens that no style and no code uses are left out, and the rest numbered. `theme` in a view is `mos_node_theme`. A transition without a motion of its own has the case `MOS_NO_CASE` there, and takes that of `mos_app.enter_motion` or `exit_motion`. `surface_token` and `settle_token` there name `color.surface`, which fills the window behind everything, and `motion.settle`. `color_token`, `font_token` and `focus_token` name `color.text`, `font.body` and `color.focus`, for everything in a window that says nothing else. All of them are the number of the token plus 1, so that 0 is none.
 
 `draw` and `layout` are functions given to `mos_node_draw` and `mos_node_arrange` once; `mos_node_redraw` and `mos_node_rearrange` in `X_show` when a cell changed that they read. A gesture (`use`) is an instance without nodes: its handlers are put on the node with the gesture as `cx`, `claim()` is `mos_claim(&self->inst)`, and its own state is only reset after a `pointer_cancel` when `mos_has_press` says no. `focus.to(id)` is `mos_focus_in(&self->inst, id)`. Both do nothing after removing.
 
@@ -343,7 +343,7 @@ Code that reads a token, not a style, depends on the theme: it needs the cell `M
 
 - **Turns don't nest.** Whatever happens while the program runs (an event caused by `focus.to`, a size, a result that is there at once) waits until the turn is over. `mos_settle` inside a turn does nothing, and stops the program in builds with `MOS_COUNT_BLOCKS`.
 - An event goes to the nodes that were under it when it came, each handler in a turn of its own. A node that was removed in between gets nothing.
-- `mos_finished`, `mos_mounted`, `mos_wake` and `mos_window_closed` are whole turns, without a `mos_settle` after them. `mos_end` is one for each window that is left and one for each service.
+- `mos_finished`, `mos_mounted`, `mos_wake` and `mos_window_closed` are whole turns, without a `mos_settle` after them. `mos_end` is one for each window that is left and one for all services, which are removed from the last to the first.
 - `mos_stack_end` is the address where `MOS_CHECK_DEPTH` stops the program: the library sets it in `main`, with room left for itself. For WebAssembly it comes from `__stack_low`, and the linker needs `--stack-first`: otherwise recursion that is too deep writes over the program's data before anything notices.
 
 The library must provide everything declared in `mosaic.h` above "What the library calls in the program", and allocate what programs free with `mos_alloc(size)`: a string of n bytes has exactly `mos_str_size(n)`, which has room for one byte more, a list `sizeof(mos_list) + room * size`.

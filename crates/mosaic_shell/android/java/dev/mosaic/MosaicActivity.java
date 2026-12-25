@@ -103,7 +103,7 @@ public class MosaicActivity extends Activity
 
     /** Whether the program takes the key. */
     native boolean key(
-            boolean down, int code, int scan, String typed, String own, boolean dead, int meta, boolean repeat, long time);
+            boolean down, int code, int scan, String typed, String own, String plain, boolean dead, int meta, boolean repeat, long time);
 
     native void commit(String text, int caret);
 

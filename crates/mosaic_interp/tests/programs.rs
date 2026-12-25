@@ -342,10 +342,6 @@ dark: true, 32
 
 #[test]
 fn a_part_can_have_another_theme() {
-    if mosaic_abi::PropId::from_name("theme").is_none() {
-        // The other crates don't have the property yet.
-        return;
-    }
     check(
         "a theme for a part",
         r#"

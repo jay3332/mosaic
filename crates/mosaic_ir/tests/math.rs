@@ -217,6 +217,28 @@ fn exact_results() {
         assert_eq!(math::sin_degrees(degrees), sin);
         assert_eq!(math::cos_degrees(degrees), cos);
     }
+    // Nothing is nearer: with 50 digits, they are 0.70710678118654752440… and 0.86602540378443864676….
+    let sixty = 0.866_025_403_784_438_6;
+    let of_eight = [0.0, 0.707_106_781_186_547_6, 1.0, 0.707_106_781_186_547_6];
+    let of_twelve = [0.0, 0.5, sixty, 1.0, sixty, 0.5];
+    for turn in [-720, -360, 0, 360, 3600] {
+        for i in 0..8 {
+            let expected = if i < 4 { of_eight[i] } else { -of_eight[i - 4] };
+            let degrees = f64::from(turn) + 45.0 * i as f64;
+            assert_eq!(math::sin_degrees(degrees), expected);
+            assert_eq!(math::cos_degrees(degrees - 90.0), expected);
+        }
+        for i in 0..12 {
+            let expected = if i < 6 {
+                of_twelve[i]
+            } else {
+                -of_twelve[i - 6]
+            };
+            let degrees = f64::from(turn) + 30.0 * i as f64;
+            assert_eq!(math::sin_degrees(degrees), expected);
+            assert_eq!(math::cos_degrees(degrees - 90.0), expected);
+        }
+    }
     assert!((math::sin_degrees(30.0) - 0.5).abs() < 2e-16);
     for (x, asin, acos) in [
         (0.0, 0.0, 90.0),
