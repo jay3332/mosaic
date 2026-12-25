@@ -172,7 +172,7 @@ impl Body<'_, '_> {
 
     /// Reports a `set` to `none`. What is weaker counts then, as it does without the `set`.
     fn set_to_none(&mut self, name: Symbol, at: Span, whole: Span) {
-        let whole = self.with_space_before(whole);
+        let whole = self.with_separators(whole);
         let diagnostic = Diagnostic::warning("style.none", at, GIVES_NOTHING).note(format!(
             "for `none` in some cases, write the condition where the value is given: `{name}: if … {{ none }} else {{ … }}`"
         ));
@@ -238,7 +238,7 @@ impl Body<'_, '_> {
                 },
             );
             diagnostic = if same_place {
-                let whole = self.with_space_before(one.whole);
+                let whole = self.with_separators(one.whole);
                 diagnostic.fix(FixStatus::Likely, "leave it out", whole, "")
             } else {
                 diagnostic.note(
@@ -265,12 +265,13 @@ impl Body<'_, '_> {
         })
     }
 
-    /// A place with the space that separates it from what stands before.
-    fn with_space_before(&self, span: Span) -> Span {
+    /// A `set` with what separates it from others: the space before it, and a `;` after it.
+    fn with_separators(&self, span: Span) -> Span {
         let text = &self.c.project.sources().file(span.file).text;
         let before = &text[..span.start as usize];
         let start = before.trim_end().len() as u32;
-        Span::new(span.file, start, span.end)
+        let has_end = text[span.end as usize..].starts_with(';');
+        Span::new(span.file, start, span.end + u32::from(has_end))
     }
 }
 

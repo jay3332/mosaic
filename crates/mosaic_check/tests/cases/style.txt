@@ -323,7 +323,7 @@ component A {
 >> style.rule_property 13:24 `children`: `children` is a property of the component, whose code can't know about the pointer and the focus
 >> warning style.overridden 15:24 `opacity`: this never has an effect: `opacity` is always set again
 >>   15:43 `opacity`: this comes later
->>   fix (likely): leave it out: 15:19 ` set opacity = 50%` -> ``
+>>   fix (likely): leave it out: 15:19 ` set opacity = 50%;` -> ``
 >> style.rule_property 16:24 `theme`: `theme` is one for the whole view, so it can't depend on a condition
 >> warning style.literal 17:30 `13px`: this distance is written out, so no theme can change it
 >>   note: the nearest token is `space.md`, which is `12px`
@@ -364,7 +364,7 @@ export component App {
 >>   note: a template gives `max_lines` a value here, and that one counts
 >> warning style.none 18:51 `focus_group`: this never has an effect: a value that is `none` counts as not given
 >>   note: for `none` in some cases, write the condition where the value is given: `focus_group: if … { none } else { … }`
->>   fix (likely): leave it out: 18:46 ` set focus_group = none` -> ``
+>>   fix (likely): leave it out: 18:46 ` set focus_group = none;` -> ``
 
 ## what only rules know
 component A {
