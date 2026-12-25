@@ -2,7 +2,7 @@
 Taken over by the Mac, 2026-12-25 19:51 UTC
 
 Status: ready
-Updated: 2026-12-25 20:37 UTC
+Updated: 2026-12-25 21:06 UTC
 Paths: `crates/mosaic_3d`
 
 Somebody read all of `mosaic_3d` line by line and listed 44 mistakes. The machine that had this branch corrected them and is off now, without a report. This one is written from its commits and from what the tests say on a Mac, so findings that may have been left out aren't named.
@@ -79,6 +79,9 @@ Not tested: models of Khronos (`MODELS`), and browsers.
 None.
 
 ## For others
+
+- **`5d0460949` isn't joined yet, and it matters.** The branch was joined before it. Without it, `the_shaders_are_those_of_the_texts` in `tests/vulkan.rs` is red on Linux and Windows, because `shadow.glsl` has changed and `packed.spv` hasn't.
+  Vulkan paints with the old shader until then, as it did before. The commit changes one line of `shadow.glsl` back, and this report. With it, all 118 tests pass with Metal and 400 random scenes too; on GitHub it wasn't looked at.
 
 - `Model::from_gltf` refuses files that don't say their version, or another one than 2.
 - Colored glass that is behind itself could be right on cards too, with two colors for each pixel (*dual-source blending*). WebGL 2 only has that as an extension, so it is left as it is.
