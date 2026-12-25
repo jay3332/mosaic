@@ -234,8 +234,10 @@ app ReadingList {
   route "/books/:id" => BookPage(id: route.id)
   route "/*rest" => Shelf()
   window Main(title: "Reading list", width: 720px, height: 640px, min_width: 320px) {
-    Router()
-    Toasts()
+    Box(width: .fill, height: .fill) {
+      Router()
+      Toasts()
+    }
   }
 }
 ```

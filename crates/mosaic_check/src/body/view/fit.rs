@@ -553,12 +553,15 @@ fn same(a: &Expr, b: &Expr) -> Option<bool> {
             if a != b {
                 return Some(false);
             }
-            let parts = xs.iter().zip(ys).map(|(x, y)| same(x, y));
-            parts.fold(Some(true), |all, one| match (all, one) {
-                (Some(false), _) | (_, Some(false)) => Some(false),
-                (Some(true), Some(true)) => Some(true),
-                _ => None,
-            })
+            let mut all = Some(true);
+            for (x, y) in xs.iter().zip(ys) {
+                match same(x, y) {
+                    Some(true) => {}
+                    Some(false) => return Some(false),
+                    None => all = None,
+                }
+            }
+            all
         }
         _ => None,
     }

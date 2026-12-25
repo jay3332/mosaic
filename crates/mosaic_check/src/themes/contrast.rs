@@ -141,14 +141,14 @@ impl<'a> Checker<'a> {
         let mut pairs = Vec::new();
         for (name, front) in &colors {
             let front = *front;
-            if let Some(behind) = name.strip_prefix("on_") {
-                if let Some((_, behind)) = colors.iter().find(|(n, _)| *n == behind) {
-                    pairs.push(Pair {
-                        front,
-                        behind: *behind,
-                        is_line: false,
-                    });
-                }
+            if let Some(behind) = name.strip_prefix("on_")
+                && let Some((_, behind)) = colors.iter().find(|(n, _)| *n == behind)
+            {
+                pairs.push(Pair {
+                    front,
+                    behind: *behind,
+                    is_line: false,
+                });
             }
             let is_line = *name == "line_strong";
             if is_line || is_of(name, "text") {
@@ -319,8 +319,7 @@ impl<'a> Contrasts<'_, 'a, '_> {
     /// where the color is right as it is.
     fn better(&self, say: Say) -> Option<Better> {
         let themes = self.themes_of(say);
-        let pairs: Vec<Pair> = self.pairs.iter().copied().collect();
-        let touched = pairs.into_iter().filter(|pair| {
+        let touched = self.pairs.iter().copied().filter(|pair| {
             pair.front == say.token || pair.behind == say.token || say.token == self.surface
         });
         let touched: Vec<Pair> = touched.collect();

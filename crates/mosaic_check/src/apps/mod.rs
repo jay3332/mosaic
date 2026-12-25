@@ -117,13 +117,13 @@ fn or_similar<'n>(
 struct Once(Map<Symbol, Span>);
 
 impl Once {
-    fn add(&mut self, name: Symbol, span: Span, code: &'static str) -> Result<(), Diagnostic> {
+    fn add(&mut self, name: Symbol, span: Span, code: &'static str) -> Result<(), Box<Diagnostic>> {
         match self.0.insert(name, span) {
             None => Ok(()),
-            Some(first) => Err(
-                Diagnostic::error(code, span, format!("`{name}` is there twice"))
-                    .label(first, "the first one is here"),
-            ),
+            Some(first) => {
+                let twice = Diagnostic::error(code, span, format!("`{name}` is there twice"));
+                Err(Box::new(twice.label(first, "the first one is here")))
+            }
         }
     }
 }

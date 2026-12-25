@@ -56,7 +56,6 @@ export extend Canvas {
   intrinsic func rotate(by: deg)
   intrinsic func scale(by: float)
   intrinsic func clip(rect: Rect, radius: px = 0px)
-
 }
 
 /// Paints a `draw` that has `pixel` where no graphics card does it: the color in the middle of each square of 1px.
