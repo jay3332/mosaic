@@ -451,6 +451,18 @@ impl<'a> Checker<'a> {
         let is_code = matches!(self.funcs[id].source, Source::Func(_));
         let owner = self.funcs[id].owner;
         let first = missing.first().map(|m| (m.2, m.3));
+        // It may have it by a name that is still unknown, which is reported.
+        let needs = self.funcs[id].needs.iter().flatten();
+        let mut unknown: Vec<Symbol> = needs
+            .filter(|n| n.what == Needed::Error)
+            .map(|n| n.name.name)
+            .collect();
+        if let Owner::Component(comp) = owner {
+            let consumed = self.comps[comp].consumed.iter();
+            let consumed = consumed.filter(|c| c.what == Needed::Error);
+            unknown.extend(consumed.map(|c| c.name.name));
+        }
+        missing.retain(|m| !unknown.contains(&m.1));
         if let Owner::Component(comp) = owner {
             // Adding what was reported before cures this too.
             missing.retain(|m| self.comps[comp].missing.insert(m.1));

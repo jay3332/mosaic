@@ -52,6 +52,23 @@ func b() needs { int } { }
 >>   fix (likely): use `random`: 1:18 `randm` -> `random`
 >> name.unknown 2:18 `int`: `int` is a type, not a service or context
 
+## a need that is still unknown
+// file: main.mos
+import api.{submit}
+component A { consume outbox; Button(on click => submit()) { "Send" } }
+component B { Button(on click => submit()) { "Send" } }
+func f() needs { outbox } { submit() }
+export component Main { Column { A(); B() } }
+
+// file: api.mos
+export service outbox { state count = 0  func add() { count += 1 } }
+export func submit() needs { outbox } { outbox.add() }
+>> needs.missing 3:34 `submit`: `submit` needs `outbox`, and this handler doesn't have it
+>>   fix (certain): let `B` use `outbox`: 3:15 `` -> `consume outbox; `
+>> name.unknown 4:18 `outbox`: there is no service or context `outbox` here
+>>   note: the module `api` exports it
+>>   fix (certain): import it from `api`: 1:19 `` -> `, outbox`
+
 ## effects without needs
 func each<T>(xs: List<T>, act: (T) -> void) { for x in xs { act(x) } }
 func each2<T>(xs: List<T>, act: (T) -> void) needs { } { for x in xs { act(x) } }
