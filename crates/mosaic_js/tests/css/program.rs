@@ -104,9 +104,9 @@ impl Types {
             &[],
             &[
                 ("count", &[TypeTable::INT]),
-                ("fitting", &[float, TypeTable::INT]),
+                ("fit", &[float, TypeTable::INT]),
                 ("list", &[extents]),
-                ("filling", &[float, TypeTable::INT]),
+                ("fill", &[float, TypeTable::INT]),
             ],
         );
         let tracks = b.enum_ty(tracks);
