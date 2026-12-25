@@ -163,3 +163,48 @@ export component Toaster {
     if let place = hovered, !positions.contains(place) { hovered = none }
   }
 }
+
+component PageOfTest {
+  consume toast
+  Column {
+    Button(on click => toast.success("Saved")) { "Save" }
+    Button(on click => toast.show("Sent")) { "Send" }
+  }
+}
+
+theme InkOfTest: ToastLook {
+  color { toast = #f0f4ff }
+}
+
+test "a Toaster can say how long toasts stay, where, and with which icons" {
+  let clock = TestClock()
+  let view = render Toaster(
+    lifetime: .lasts(1s),
+    visible: 1,
+    expand: true,
+    gap: raw 30px,
+    offset: .all(50px),
+    narrow_offset: .all(5px),
+    light_look: InkOfTest,
+    dark_look: InkOfTest,
+    icon: kind => if kind is .success { .view(() => Text("Hurray")) } else { .usual },
+    full_label: "News",
+    close_button: true,
+    close_icon: .x,
+  ) { PageOfTest() } with { clock }
+  view.resize(1000px, 800px)
+  expect view.has(.region, "News")
+  view.find(.button, "Save").click()
+  clock.advance(500ms)
+  expect view.text.contains("Hurray")
+  expect view.find(.list_item).bounds.y + view.find(.list_item).bounds.height == 750px
+  view.find(.button, "Send").click()
+  clock.advance(400ms)
+  let toasts = view.find_all(.list_item).map(t => t.bounds)
+  expect toasts.count == 2
+  expect (toasts[0].y - toasts[1].y).abs() == toasts[0].height + 30px
+  view.resize(500px, 800px)
+  expect view.find(.list_item).bounds.width == 490px
+  clock.advance(1s)
+  expect !view.text.contains("Saved")
+}
