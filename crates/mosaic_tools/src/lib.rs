@@ -18,6 +18,7 @@ pub mod build;
 pub mod declarations;
 pub mod dependencies;
 pub mod docs;
+#[cfg(not(target_family = "wasm"))]
 pub mod doctor;
 pub mod explain;
 pub mod files;
