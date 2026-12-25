@@ -1,7 +1,7 @@
 # Messages of the checker, third round
 
-Status: working
-Updated: 2026-12-25 04:46 UTC
+Status: ready
+Updated: 2026-12-25 05:10 UTC
 Paths: in `crates/mosaic_check`: `src/suggest`, `src/body`, `src/codes`, `src/unused.rs` and `src/circles.rs` (new), `tests/cases` and `tests/certain.*` (new); `crates/mosaic_syntax/src/parser` and `src/format`; `crates/mosaic_tools/src/fix.rs` and `src/fix`; the lines about patterns in `language.md` and chapter 5
 
 On [the third machine](machine-3.md). Both parts are done, everything that the board lists for this task. The numbers are those of [`ports-2`](ports-2.md) and [`ports-3`](ports-3.md).
@@ -66,25 +66,29 @@ The doc of `FixStatus::Certain` says the rule, for whoever adds a fix.
 
 On the third machine (Linux, 4 cores, 2 of them for this), while random tests of other tasks ran beside it. In all of these: `cargo fmt --check` and `cargo clippy --all-targets --no-deps -- -D warnings` for `mosaic_check`, `mosaic_syntax` and `mosaic_tools` are clean, `tests/certain.rs` passes, and `spec/diagnostics.py --check`, `build.py --check` and `check_grammar.py` find nothing.
 
-All tests ran on `2490f13a`, which has the shared branch of 04:21 UTC (`145ef2eb`) in it. The run was at `mosaic_fuzz` when this was written. In `mosaic_check`, `mosaic_cli`, `mosaic_lsp`, `mosaic_syntax` and `mosaic_tools` these twelve fail:
+All tests of fourteen packages ran on `2490f13a`, which has the shared branch of 04:21 UTC (`145ef2eb`) in it. 39 fail:
 
 | Package | Tests |
 | --- | --- |
+| `mosaic_c` | `no_compiler_warns`, `small_programs`, `functions_of_the_library` |
 | `mosaic_check` | `examples`, `golden`, `components_become_what_the_ir_says`, `a_list_of_all_tokens` |
 | `mosaic_cli` | `find::documentation_with_and_without_a_package`, `seeing::every_example` |
+| `mosaic_fuzz` | `codes_are_covered`, `grammar::tests::the_grammar_accepts_the_library_and_the_examples` |
+| `mosaic_interp` | `a_changed_program_goes_on_with_the_state`, `updates_show_what_making_it_anew_does` |
+| `mosaic_js` | `boxes::boxes_are_where_the_engine_puts_them`, `boxes::the_same_views_give_the_same_text`, `played::views_come_and_go_as_the_specification_says`, `sheet::an_icon_that_begins_to_fill_has_its_size`, `sheet::equal_rules_are_shared`, `sheet::fonts_can_be_without_ligatures`, `sheet::icons_are_filled_by_their_rule`, `sheet::motions_are_played_by_the_sheet_where_they_can_be`, `sheet::only_used_tokens_that_differ_are_custom_properties`, `sheet::values_that_are_missing_are_those_of_mosaic`, `source::every_style_sheet_is_right`, `states::states_look_as_if_written_down`, `a_library`, `survives_reading_and_writing`, `css::rules::tests::only_used_rules_are_written`, `css::rules::tests::rules_apply_by_strength_and_order`, `css::rules::tests::selectors_with_choices_and_pseudo_elements` |
 | `mosaic_lsp` | `completion::colors_have_squares`, `completion::what_is_usual_comes_early`, `theme::tests::every_color_of_the_library_is_known` |
+| `mosaic_prove` | `what_is_proved_holds_in_random_runs`, `problems_are_told_in_these_words`, `states::tests::certain_steps_can_be_made` |
 | `mosaic_tools` | `docs::tests::a_component_has_everything_about_it`, `docs::tests::a_package_comes_before_the_library`, `docs::tests::every_component_can_be_shown` |
 
-They were not compared with the shared branch alone yet, see *To go on*.
+`mosaic_ir`, `mosaic_locale`, `mosaic_shader`, `mosaic_compute` and `mosaic_syntax` have none.
+
+**All of them fail in the same way on the shared branch alone.** Everything in `crates`, `std` and `spec` is the same there, because this branch was joined before: the two differ in `examples/ports/sonner/src/toaster.mos` and `examples/ports/sqlime/src/editor/editor.mos` only, and in this report. I ran those that read the examples again on `145ef2eb`, and the two of `mosaic_interp`: `examples`, `seeing::every_example`, `the_grammar_accepts_the_library_and_the_examples`, `a_changed_program_goes_on_with_the_state` and `updates_show_what_making_it_anew_does`. The other 34 were not run a second time.
+
+One of them has to do with this task. `examples` wants no warnings, and five of the ports that were joined at the same time have things that nothing uses, see *For others*.
 
 ## To go on
 
-Everything that the board lists is done and pushed. The code is finished, and all of it up to `11d9df43` is in the shared branch. After that there are only two commits for the examples (`sonner`, `sqlime`) and this report. What is missing before `ready`:
-
-1. Run the twelve tests above, and those of `mosaic_fuzz`, `mosaic_c`, `mosaic_interp`, `mosaic_ir`, `mosaic_js` and `mosaic_prove`, on the shared branch alone and compare the names. An earlier run on `edf2ee6e` had 26 failing tests. Those that I looked at came from the new look of the library and from other tasks, for example `kept.rs:94` (index out of bounds in `components_become_what_the_ir_says`), and none from these messages.
-2. Set `ready`, or correct what only fails here.
-
-Nothing is half done, and no test is red on purpose.
+Nothing is half done. What isn't in the shared branch yet are the two examples.
 
 ## Questions
 
@@ -103,6 +107,7 @@ Nothing is half done, and no test is red on purpose.
 - **`mosaic check` said nine times that nothing in `ChartPlot` uses a function**, for every program, since only what a program uses of the library is checked. Corrected in `primitives.rs`, with a test for the library alone
 - **Fixes that lead back to their own message**, found by `golden`: "call `other` so" for `layout.function` (`components.txt`, layouts and drawings without what they need)
 - `golden` fails in the shared branch in cases of other tasks whose expected output isn't written yet: `components`, `consts`, `events`, `files`, `gestures`, `gestures_more`, `style` and `themes`. I wrote mine and left theirs alone
+- **What nothing uses in the new ports.** The finds are true, and `tests/examples.rs` fails with them: the component `Online` in `compass/src/server.mos:10`, the property `size` of `Words` in `drawing_board/src/ui/welcome.mos:50`, the eleven kernels in `fluid/src/kernels.mos` (its first line says that nothing calls them yet), `renumbered` in `piano_roll/src/song_file.mos:84`, and `StoredArchive` and `color.text_up` in `uptime`. I left them, because each is for whoever wrote the port to decide
 - `site/src/theme.mos:50`: nothing uses `color.on_indigo`. It is the first find of 130 there, and a true one
 - `examples/ports/sonner` never gave ten properties of its `Toaster`, and `examples/ports/sqlime` one of its `CodeEditor`, so `tests/examples.rs` failed with the new `name.unused`. The first has a test with these properties now, and in the second it is a constant
 - Not formatted in the shared branch: `std/core/drawing.mos` (`=>` in front of a block) and two programs in `site/tutorials/02-weather.md`, whose line got too long with `href`
