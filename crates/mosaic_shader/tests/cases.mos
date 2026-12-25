@@ -17,6 +17,8 @@ const bits_of_3: uint32 = 3
 const most_bits: uint32 = 4294967295
 const huge: float = 1.0 / 0.0
 const gamma: float = 2.4
+const twos: List<float> = [0.0000152587890625, 0.25, 1.0, 2.0, 1024.0, 16777216.0, 1099511627776.0]
+const tens: List<float> = [1.0, 10.0, 100.0, 1000.0, 10000.0, 100000.0, 1000000.0, 10000000.0, 100000000.0, 1000000000.0, 10000000000.0]
 
 // Integers
 
@@ -151,6 +153,14 @@ export func near_asin(a: float) -> float = a.asin().radians()
 export func near_acos(a: float) -> float = a.acos().radians()
 export func near_atan(a: float) -> float = a.atan().radians()
 export func near_atan2(a: float, b: float) -> float = a.atan2(b).radians()
+// The library says that all of these are exact.
+export func exact_angles(a: int, b: int) -> (deg, deg, deg, deg) {
+  let half = 0.5 * float(a.clamp(-2, 2))
+  let x = float(a.clamp(-1, 1))
+  let y = float(b.clamp(-1, 1))
+  return (half.asin(), half.acos(), x.atan(), y.atan2(x))
+}
+export func near_exact_logarithms(a: int) -> (float, float) = (twos[a.clamp(0, 6)].log2(), tens[a.clamp(0, 10)].log10())
 export func near_exp(a: float) -> float = a.exp()
 export func near_ln(a: float) -> float = a.ln()
 export func near_log2(a: float) -> float = a.log2()

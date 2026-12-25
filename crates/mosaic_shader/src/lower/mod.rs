@@ -83,6 +83,8 @@ pub(crate) struct Lower<'a> {
     has_sight: bool,
     /// Whether parameters of what is called from outside can be lists of any length.
     pub(crate) has_buffers: bool,
+    /// Whether more functions can be those of the card.
+    pub(crate) is_cuda: bool,
 }
 
 impl<'a> Lower<'a> {
@@ -90,6 +92,7 @@ impl<'a> Lower<'a> {
         Self {
             has_sight,
             has_buffers: false,
+            is_cuda: false,
             program,
             shapes: Shapes::default(),
             problems: Vec::new(),
@@ -458,7 +461,7 @@ impl<'a> Lower<'a> {
         };
         [
             language.head(),
-            &library::own(&functions, language),
+            &library::own(&rest, language),
             types,
             &sight[0],
             &buffers,

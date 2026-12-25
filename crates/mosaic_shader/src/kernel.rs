@@ -171,6 +171,11 @@ impl Kernel {
         }
         let glsl = translated(Language::Glsl)?;
         let wgsl = translated(Language::Wgsl)?;
+        let cuda = translated(Language::Cuda)?;
+        // `stop` looks up in one list what any of them writes.
+        for other in [&glsl, &wgsl, &cuda] {
+            debug_assert_eq!(other.sites, module.sites, "{}", decl.name);
+        }
         let result = function.result.clone();
         // Every number of this kind is made or read somewhere in the text.
         let exact = !glsl
@@ -187,7 +192,7 @@ impl Kernel {
             } else {
                 pixels(&glsl, &params)
             },
-            cuda: cuda(&translated(Language::Cuda)?, &params),
+            cuda: self::cuda(&cuda, &params),
             params,
             result,
             exact,

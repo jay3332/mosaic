@@ -42,8 +42,9 @@ struct Counts { ulong all; ulong other; ulong few; ulong worst; ulong inside; ul
 // How far `found` is off, in units in the last place of the nearest number.
 __device__ static inline float units(float found, double exact) {
   int power;
-  frexp((double)(float)exact, &power);
-  if (power < -125) { power = -125; }
+  double nearest = (float)exact;
+  frexp(nearest, &power);
+  if (power < -125 || nearest == 0.0) { power = -125; }
   return (float)(fabs((double)found - exact) / ldexp(1.0, power - 24));
 }
 __device__ static inline ulong more(ulong most, float off, uint word) {
@@ -127,7 +128,7 @@ fn how_far_off() {
         )
         .unwrap();
     }
-    let loaded = card.compile(compiler, &text, &["-diag-suppress=177,550"]);
+    let loaded = card.compile(compiler, &text, &[]);
     println!(
         "| Function | Not the nearest number | By more than one unit | At most | At most where … | Infinite or no number instead |"
     );
@@ -137,7 +138,8 @@ fn how_far_off() {
     for (i, (ty, mosaic, _, inside)) in all.iter().enumerate() {
         let mut counts = [0u64; 6];
         for first in (0..1u64 << 32).step_by(THREADS * 64) {
-            let given = [Given::Value(&[first as u32]), Given::Room(12, 0)];
+            let first = [first as u32];
+            let given = [Given::Value(&first), Given::Room(12, 0)];
             let words = loaded.run(&format!("measure{i}"), THREADS, 256, &given);
             for (k, pair) in words[0].chunks(2).enumerate() {
                 let word = u64::from(pair[0]) | u64::from(pair[1]) << 32;
@@ -233,23 +235,21 @@ extern \"C\" __global__ void loop{i}(uint count, uint rounds, const float* __res
         None => unreachable!("all have a value"),
     };
     let flipped: Vec<_> = CUDA_OPTIONS.iter().map(|option| flipped(option)).collect();
-    let mut sets = vec![vec!["-arch"]; 0];
-    let arch = format!("-arch={}", card.architecture);
-    sets.push(vec![&arch]);
-    sets.extend(flipped.iter().map(|option| vec![arch.as_str(), option]));
-    let loaded: Vec<_> = sets
-        .iter()
-        .map(|more| card.compile(compiler, &text, more))
-        .collect();
+    let own = format!("-arch={}", card.architecture);
+    let mut loaded = vec![card.compile(compiler, &text, &[&own])];
+    for option in &flipped {
+        loaded.push(card.compile(compiler, &text, &[&own, option]));
+    }
     const LIST: usize = 1 << 24;
     const LOOP: usize = 1 << 18;
     let input: Vec<_> = (0..LIST)
         .map(|i| (0.01 + (i * 7919 % 65536) as f32 / 11000.0).to_bits())
         .collect();
     let measure = |set: usize, name: &str, count: usize, rounds: u32| {
+        let numbers = [count as u32, rounds];
         let given = [
-            Given::Value(&[count as u32]),
-            Given::Value(&[rounds]),
+            Given::Value(&numbers[..1]),
+            Given::Value(&numbers[1..]),
             Given::Words(&input[..count]),
             Given::Room(count, 0),
         ];

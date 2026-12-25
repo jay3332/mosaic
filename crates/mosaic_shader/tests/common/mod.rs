@@ -697,9 +697,9 @@ impl Judge {
 
     /// How alike the results of a function have to be.
     fn alike(&self, case: &Case) -> Alike {
-        // The last ones have text of their own for CUDA.
+        // `float32` has functions of its own only in the text for CUDA.
         let is_exact = match case.name.as_str() {
-            "near_div_f32" | "near_sqrt" => true,
+            "near_div_f32" | "near_sqrt" | "near_exact_logarithms" => true,
             name => name.ends_with("_f32") && self.language.starts_with("CUDA"),
         };
         if self.exact && is_exact {

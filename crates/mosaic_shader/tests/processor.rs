@@ -328,3 +328,8 @@ fn kernels_for_cuda_do_the_same() {
 fn kernels_for_cuda_with_whole_lists_do_the_same() {
     one_by_one("whole", kernels::whole);
 }
+
+#[test]
+fn kernels_for_cuda_of_long_lists_do_the_same() {
+    one_by_one("lists", kernels::lists);
+}

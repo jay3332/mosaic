@@ -118,7 +118,7 @@ pub struct Stopped {
 }
 
 /// Somewhere that a run can stop.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Site {
     pub span: Span,
     pub message: Option<Symbol>,
@@ -279,6 +279,7 @@ fn translate_for(
 ) -> Result<Module, Vec<Diagnostic>> {
     let mut lower = lower::Lower::new(program, sight.is_some());
     lower.has_buffers = has_buffers;
+    lower.is_cuda = language == Language::Cuda;
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);

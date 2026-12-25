@@ -189,9 +189,10 @@ export func f3(a: float32) -> float32 = a.pow(0.4166666666666667)
     for (i, name, ours) in ones {
         for first in (0..1u64 << 32).step_by(COUNT * step) {
             let (first, step) = (first as u32, step as u32);
+            let numbers = [first, step];
             let given = [
-                Given::Value(&[first]),
-                Given::Value(&[step]),
+                Given::Value(&numbers[..1]),
+                Given::Value(&numbers[1..]),
                 Given::Words(&[]),
                 Given::Room(COUNT, 0),
             ];
@@ -252,4 +253,9 @@ fn kernels_do_the_same() {
 #[test]
 fn kernels_with_whole_lists_do_the_same() {
     on_card(kernels::whole);
+}
+
+#[test]
+fn kernels_of_long_lists_do_the_same() {
+    on_card(kernels::lists);
 }

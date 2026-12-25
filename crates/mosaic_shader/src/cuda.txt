@@ -1,11 +1,70 @@
-// `float32.sin`, `exp` and `pow` for CUDA, which give the same bits as `std/core/math.mos`. This is C++ and not the dialect. As in
-// `library.txt`, a block comes after everything that it uses, and only what a program uses becomes part of it.
+// What only CUDA has, in its own words: this is C++ and not the dialect. It takes the place of what has the same name in `library.txt`. As
+// there, a block comes after everything that it uses, and only what a program uses becomes part of it.
+
+// The card's own functions are right for zeros, infinity and NaN, so they have nothing around them.
+__device__ static inline float mo_sin(float v) {
+  return sinf(v);
+}
+
+__device__ static inline float mo_cos(float v) {
+  return cosf(v);
+}
+
+__device__ static inline float mo_tan(float v) {
+  return tanf(v);
+}
+
+__device__ static inline float mo_exp(float v) {
+  return expf(v);
+}
+
+__device__ static inline float mo_ln(float v) {
+  return logf(v);
+}
+
+__device__ static inline float mo_log2(float v) {
+  return log2f(v);
+}
+
+// `log10f` isn't here, because it isn't exact for a billion, and the library says that powers of 10 are.
+
+// A square is exact.
+__device__ static inline float mo_pow(float v, float y) {
+  return y == 2.0f ? v * v : powf(v, y);
+}
+
+__device__ static inline float mo_cbrt(float v) {
+  return cbrtf(v);
+}
+
+__device__ static inline float mo_hypot(float a, float b) {
+  return hypotf(a, b);
+}
+
+// Angles are in degrees. They are exact where `math.mos` says so, and that needs the first case of the next two.
+__device__ static inline float mo_asin(float v) {
+  return fabsf(v) == 0.5f ? 60.0f * v : asinf(v) * 57.2957802f;
+}
+
+__device__ static inline float mo_acos(float v) {
+  return fabsf(v) == 0.5f ? 90.0f - 60.0f * v : acosf(v) * 57.2957802f;
+}
+
+__device__ static inline float mo_atan(float v) {
+  return atanf(v) * 57.2957802f;
+}
+
+__device__ static inline float mo_atan2(float v, float x) {
+  return atan2f(v, x) * 57.2957802f;
+}
+
+// From here on, `float32.sin`, `exp` and `pow`, which give the same bits as `std/core/math.mos`.
 //
 // Most cards compute with 64 bits at 1/64 of their speed. So each function first computes with pairs of numbers with 32 bits, and knows how
-// far they can be off. Where that could change the last digit of the result, which it does for one argument in a thousand, the
+// far they can be off. Where that could change the last digit of the result, which it does for about one argument in a thousand, the
 // function of `math.mos` computes it again with 64 bits.
 //
-// `fmaf` and `fma` round once, and `a * b + c` twice, whatever the options say about contraction.
+// `fmaf` and `fma` round once. All else is rounded after each step, which takes `-fmad=false`.
 
 // A number as the sum of two, of which `h` is by far the larger.
 struct mo_Pair {

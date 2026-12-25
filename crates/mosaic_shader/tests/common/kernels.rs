@@ -2,8 +2,9 @@
 
 use std::rc::Rc;
 
+use mosaic_base::Span;
 use mosaic_interp::Value;
-use mosaic_shader::Kernel;
+use mosaic_shader::{Kernel, MOST_CARD_ROUNDS, Stop};
 
 use super::{Case, End, Judge, Rng, find, interpreter, run, words};
 
@@ -185,8 +186,6 @@ enum Arg {
 
 /// The kernels of `whole.mos`, with lists that every item can read anywhere.
 pub fn whole() -> Kernels {
-    let program = Rc::new(super::compile(include_str!("../whole.mos")));
-    let mut runtime = interpreter(&program);
     let mut rng = Rng::new(7);
     let ints = |values: Vec<i64>| values.into_iter().map(Value::Int).collect::<Vec<_>>();
     let mut tests = Vec::new();
@@ -222,7 +221,69 @@ pub fn whole() -> Kernels {
         "nearest",
         vec![Arg::Each(ints(vec![4, 5])), Arg::Whole(Vec::new())],
     ));
+    let kernels = made(include_str!("../whole.mos"), tests);
+    let mut ends = kernels.jobs.iter().flat_map(|job| &job.case.expected);
+    assert!(ends.any(is_stop));
+    kernels
+}
 
+/// The functions that `mosaic_compute` makes long lists of in its tests: `tests/common/lists.rs` there.
+const LISTS: &str = "
+export func step(x: int, by: int) -> int {
+  var y = x
+  for i in 0..<20 { y = y.wrapping_mul(by).wrapping_add(i) }
+  return y
+}
+
+export func checked(x: int, most: int) -> int {
+  if x == most { panic(\"too much\") }
+  return x + 1
+}
+
+export func rounds(count: int, end: int) -> int {
+  var sum = 0
+  for i in 0..<count { sum = sum.wrapping_add(i % 7) }
+  return sum
+}
+
+export func pair(a: int, b: Color) -> (int, Color, bool, int, int) = (a, b, a > 5, a.wrapping_mul(a), b.red)
+";
+
+/// These, also with as many rounds as a card does for one item, and with one more.
+pub fn lists() -> Kernels {
+    let mut rng = Rng::new(8);
+    let mut numbers = |count: usize| -> Vec<i64> {
+        (0..count).map(|_| i64::from(rng.next() as i32)).collect()
+    };
+    let each = |values: Vec<i64>| Arg::Each(values.into_iter().map(Value::Int).collect());
+    let same = |value| Arg::Same(Value::Int(value));
+    let mut tests = Vec::new();
+    for count in [1, 63, 64, 65, 2049] {
+        tests.push(("step", vec![each(numbers(count)), same(3)]));
+    }
+    // Several items stop, and the first one of them counts.
+    for first in [0, 1, 63, 64, 299] {
+        let is_most = |i| i >= first && (i - first) % 3 == 0;
+        let values = (0..300).map(|i| if is_most(i) { 9 } else { 1 });
+        tests.push(("checked", vec![each(values.collect()), same(9)]));
+    }
+    let colors = numbers(500).into_iter();
+    let colors = colors.map(|word| Value::Color(word as u32)).collect();
+    tests.push(("pair", vec![each(numbers(500)), Arg::Each(colors)]));
+    let most = i64::from(MOST_CARD_ROUNDS);
+    tests.push(("rounds", vec![each(vec![0, 65_537, most]), same(0)]));
+    tests.push(("rounds", vec![each(vec![1, most + 1, 5]), same(0)]));
+    let mut kernels = made(LISTS, tests);
+    // The interpreter goes on.
+    let last = kernels.jobs.last_mut().expect("the one that is too long");
+    last.case.expected[1] = End::Stop(Stop::TooLong.name(), Span::default());
+    kernels
+}
+
+/// Kernels of functions in this source with these arguments, and what the interpreter gives.
+fn made(source: &str, tests: Vec<(&str, Vec<Arg>)>) -> Kernels {
+    let program = Rc::new(super::compile(source));
+    let mut runtime = interpreter(&program);
     let all_words = |values: &[Value]| {
         let mut all = Vec::new();
         values.iter().for_each(|value| words(value, &mut all));
@@ -270,6 +331,5 @@ pub fn whole() -> Kernels {
         });
         kernels.push(kernel.unwrap_or_else(|problems| panic!("{name}: {problems:#?}")));
     }
-    assert!(jobs.iter().any(|job| job.case.expected.iter().any(is_stop)));
     Kernels::new(kernels, jobs)
 }
