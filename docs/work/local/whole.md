@@ -8,7 +8,7 @@ The seventh machine has stopped, as [all have](../stopped.md). Everything that i
 ## To go on
 
 - **`local/whole` and `local/join` are the shared branch `a43b2571` of 21:00 with two corrections that it needs:**
-  - Seven tests of `mosaic_interp` failed there because of chapters 14 and 15: [what was wrong](attack-14-15-fixes.md#how-it-was-tested). All 384 pass here.
+  - Seven tests of `mosaic_interp` failed there because of chapters 14 and 15: [what was wrong](attack-14-15-fixes.md#how-it-was-tested). All 391 pass here.
   - The editor shows the words that describe an icon also after a check that left them out (`mosaic_lsp/src/declared.rs`). `one_declaration_is_enough` failed without it. With it, all 113 tests of the editor server's session pass.
 - **`local/pages-2-join`** is in the shared branch, and nobody needs it any more.
 - **`local/live-2`** has the shared branch of 20:00, `library-4` and `pages-2` in it, with all collisions resolved. It was never compiled in this state. Its report says what comes next.

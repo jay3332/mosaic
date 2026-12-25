@@ -39,7 +39,7 @@ On Linux, joined with the shared branch `9cfcf4c7` of 20:00 and [chapters 18 to 
 
 - **Passed:** Clippy of everything, the playground for browsers, `mosaic_check` with its golden files, `certain`, `shown` and `nesting`, `mosaic_tools`, `mosaic_c` (`programs`, `std`, `compilers`, `kernels`), `mosaic_js` (`views`), `mosaic_interp` (`blocks`), `mosaic_fuzz` (`parts`, `corpus`), `mosaic_cli` (`terminal`), `mosaic_tui` (`terminal`), and the server for coding agents.
 - **Failed, and not because of this:** `numbers` in `mosaic_js` and a test of the editor server, both corrected since. The prover on the library, and the browser's kernels without a graphics card, as [`whole`](whole.md) says.
-- **All of `mosaic_interp` passed later**, 384 tests with the shared branch of 21:00, but seven of them only after corrections that aren't in it yet and wait in `local/whole`. All seven were tests, and none a mistake of the interpreter:
+- **All of `mosaic_interp` passed later**, 391 tests with the shared branch of 21:00, but seven of them only after corrections that aren't in it yet and wait in `local/whole`. All seven were tests, and none a mistake of the interpreter:
   - `random_programs.py` still had the old rule about inputs. With the one of chapter 15, the model and the interpreter agree in all 36 programs.
   - `a_load_has_the_inputs_that_its_text_names` let the call write what its input is made from, which doesn't count any more. A press writes it now.
   - `values_that_nobody_needs`, and three new scenarios that no list had, need the library. They run in `library.rs`, with the real checker.
