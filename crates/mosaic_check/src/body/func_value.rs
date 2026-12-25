@@ -50,6 +50,10 @@ impl<'a> Body<'_, 'a> {
         if self.c.lang.claim == Some(func) {
             return self.claim_as_value(span, function);
         }
+        if let Some(wanted) = self.takes_asset(func) {
+            self.report(super::asset::not_written(wanted, span));
+            return self.error(span);
+        }
         let sig = self.c.sig(func);
         self.mention(Mention::Func(func), span);
         known.resize(sig.generics.len(), None);
