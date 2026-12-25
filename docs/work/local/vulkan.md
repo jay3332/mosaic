@@ -1,6 +1,6 @@
 # A device for Vulkan
 Status: working
-Updated: 2026-12-25 12:16 UTC
+Updated: 2026-12-25 12:23 UTC
 Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosaic_compute`, `crates/mosaic_gpu`, `crates/mosaic_3d/src/gpu`, `crates/mosaic_shell/src/gpu.rs`, `ci/spirv.py`, `docs/design/gpu.md`
 
 ## Done
@@ -16,6 +16,8 @@ Paths: `crates/mosaic_vulkan` and `crates/mosaic_spirv` (both new), `crates/mosa
 - **Results are copied once instead of twice** on their way from the card to the program, with every place for kernels: `Answer` has them as programs get them.
 - **A stopped program doesn't lose its card.** Only the time in which somebody waits counts for the ten seconds, and at most a second between two questions. On lavapipe, the random functions of seed 3 failed once with `the graphics card doesn't answer any more`. The ten seeds had been paused for 20 s in that run, which is probably why, but nobody saw when. The same seed passed three times afterwards.
 - **HLSL has run on a card for the first time**, and it had a mistake. `crates/mosaic_compute/tests/hlsl.rs` gives the functions that `mosaic_shader` writes for it to `dxc`, which makes SPIR-V of them, and runs that with Vulkan. A number has no type of its own in HLSL and takes that of the other operand. So `(-3) >> n` shifted zeros in from the left, because `n` is unsigned, and `a < (7 >> n)` compared without the sign. As C++ the same text was right, so `processor.rs` couldn't see it. `mosaic_shader` now writes `int(-3) >> n`. The test fails if `dxc` warns about anything.
+- **Tests of kernels don't need a card any more**, on any system: if there is no driver for Vulkan, they take SwiftShader from Chrome, which GitHub's computers have (`check::of_chrome` in `mosaic_vulkan`). So kernels have run on Windows for the first time.
+- **Long lists come back in parts** of 2 MB instead of all at once, and the first piece of memory of each kind has 1 MB instead of 4, because a card gets memory of the computer slowly: for 33 MB that took 62 ms.
 - **Barriers for everything are slow**, 3.4 µs of the card for each pass instead of 1.3. The layout doesn't matter on this card.
 
 ## How it was tested
@@ -52,12 +54,7 @@ void main() { a[gl_GlobalInvocationID.x] = a[gl_GlobalInvocationID.x] / 2.0; }
 
 From others: the shares of cards are those of gpuinfo.org on 2026-12-25 (`VK_KHR_dynamic_rendering` 79.85 % on Windows and 97.48 % on Linux, `VK_KHR_push_descriptor` 89.74 % and 97.25 %). What Mesa's drivers promise is in `docs/features.txt` of its version 27.0.0-devel (`VK_KHR_unified_image_layouts`, `VK_KHR_push_descriptor`), and the 4,096 allocations in `src/nouveau/vulkan/nvk_physical_device.c`. That 27 % of Android's devices have Vulkan 1.3 comes from Google's numbers of November 2025, as one of the designs quotes them. The numbers of lines are estimates.
 
-**Nobody has tried yet:** any window; Windows, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs; what `naga` makes together with the mode for rounding on this driver.
-
-**Not compiled yet**, as of 12:16 UTC:
-- A kernel only asks for rounding if something in it is rounded (`is_rounded` in `mosaic_spirv`), so that a card which doesn't promise that can still choose and move numbers.
-- `Way::rounds` in the tests of `mosaic_compute`: SwiftShader may refuse kernels for that reason, and nothing else may.
-- `check::of_chrome` in `mosaic_vulkan`: tests take SwiftShader from Chrome if a system has no driver for Vulkan.
+**Nobody has tried yet:** any window; Windows with a card, Android, and cards of AMD and Intel; a lost device, and whether windows keep theirs when a kernel hangs; what `naga` makes together with the mode for rounding on this driver.
 
 **Kernels**, with the validation layer 1.4.370 and its checks of synchronization, which said nothing. The programs of `cargo test -p mosaic_vulkan -p mosaic_spirv -p mosaic_compute --no-run`, through `small`, with
 
@@ -77,15 +74,16 @@ export VK_LAYER_PATH=$SDK/share/vulkan/explicit_layer.d LD_LIBRARY_PATH=$SDK/lib
 | `hlsl`, all functions, 12:12 UTC | 63,600 runs on the card and 62,800 on lavapipe, 10,523 of them stop, all as in the interpreter |
 | `hlsl`, random ones, seeds 1 to 10, 11:57 UTC | Pass on the card and on lavapipe, 240,000 runs on each. Before the correction, 7 functions of the seeds 2, 5, 7, 9 and 10 were wrong, and `dxc` had warned about the type in each of them |
 | All of these with lavapipe of Mesa 26.2.4 and LLVM 22 (`other.sh`), 12:08 UTC | Pass, also `too_many_rounds` and `too_many_masked`. 53,077 runs of functions and 63,600 with HLSL |
-| The same with SwiftShader, which comes with Chrome | `mosaic_vulkan`, the unit tests and `hlsl` pass. It doesn't promise to round to the nearest, so exact kernels with sums stay on the processor, as they should. `functions` and `whole` didn't know that such cards exist, and are corrected |
-| `gh workflow run try.yml --ref local/vulkan-try`, 12:00 UTC, together with the shared branch | On macOS (Metal) and Windows, all tests of `mosaic_compute`, `mosaic_spirv` and `mosaic_vulkan` pass, on macOS also those of `mosaic_shader`. Neither had a driver for Vulkan |
+| The same with SwiftShader, which comes with Chrome, 12:09 UTC | `mosaic_vulkan`, the unit tests and `hlsl` pass. It doesn't promise to round to the nearest, so exact kernels with sums stay on the processor, as they should. `functions` and `whole` didn't know that such cards exist, and are corrected |
+| `gh workflow run try.yml --ref local/vulkan-try -f crates='mosaic_vulkan mosaic_spirv mosaic_compute' -f system=…`, 12:14 UTC, together with the shared branch | **Linux (x86-64), Windows (x86-64) and macOS (ARM): all tests pass, with SwiftShader from the Chrome that is there**, without the layer. On macOS only the unit tests take Vulkan, the others Metal. One round earlier, without Vulkan, `mosaic_shader`, `mosaic_gpu` and `mosaic_interp` passed on Linux, too, and clippy and `cargo fmt` said nothing. `mosaic_check` fails in `suggest`, `certain` and `golden`, as on the shared branch itself |
 | `mosaic_shader`: unit tests, `check`, `validate`, `processor`, 11:52 UTC | 7, 8, 4 and 1 pass. `processor` failed first, see `cases.mos` in *For others* |
 | `cargo check -p mosaic_vulkan -p mosaic_compute -p mosaic_spirv --all-targets --target x86_64-pc-windows-gnu`, 12:08 UTC | No error and no warning |
 
 ## How to go on
 **Step 1, kernels**, is there. What is open:
 - Nobody has lost a real card. The tests imitate it: `lose`, a submission that is never done, and work that somebody forgets.
-- Windows is only compiled. Android, and cards of AMD and Intel: not tried.
+- On Windows, kernels have only run with SwiftShader, not with a card. Android, and cards of AMD and Intel: not tried.
+- With Vulkan, another thread could prepare kernels, so that nobody waits for the compiler of the driver (`Card::program` would need an answer for "not yet"). Where the processor reads the memory of a card fast, as with those that are part of it, results could do without a copy. Neither is done.
 
 What the next steps can use:
 - `Device::open(&card, vk::QUEUE_GRAPHICS_BIT)` is a device for painting, which all windows share. `Shared::queue` gives its queue, also for showing pictures, while nobody else has it.
