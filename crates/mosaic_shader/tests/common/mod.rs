@@ -135,6 +135,20 @@ pub fn limited(text: &str, most: u32) -> String {
     out
 }
 
+/// The same for a kernel, in every language.
+pub fn limit(kernel: &mut mosaic_shader::Kernel, most: u32) {
+    for text in [
+        &mut kernel.metal,
+        &mut kernel.compute,
+        &mut kernel.wgsl,
+        &mut kernel.pixels,
+        &mut kernel.hlsl,
+        &mut kernel.cuda,
+    ] {
+        *text = limited(text, most);
+    }
+}
+
 /// Some functions in a language. All have the same limit.
 pub fn translated(program: &Program, cases: &[Case], language: Language) -> Module {
     let funcs: Vec<_> = cases.iter().map(|case| case.func).collect();
