@@ -2,7 +2,6 @@
 //!
 //! `é` can be written as one character or as `e` and an accent behind it, and most keyboards give the first.
 
-use std::collections::HashMap;
 use std::sync::LazyLock;
 
 /// Made by `tools/compose.py` from the Unicode Character Database, whose license is in
@@ -11,13 +10,28 @@ static BYTES: &[u8] = include_bytes!("compose.bin");
 
 static TABLES: LazyLock<Tables> = LazyLock::new(Tables::read);
 
+/// The playground loads this with the compiler, so it needs little code: no maps, and nothing that sorts.
 struct Tables {
-    /// Characters and the one or two others that they stand for.
-    parts: HashMap<char, (char, Option<char>)>,
-    /// The way back, for those that have one.
-    whole: HashMap<(char, char), char>,
+    /// Characters and the one or two others that they stand for, sorted.
+    parts: Vec<Parts>,
+    /// The way back: places in `parts` plus one, each at the first free place from [`slot`] on.
+    slots: Vec<u16>,
     /// The first and the last of some signs with the same class, and that. Sorted.
     classes: Vec<(char, char, u8)>,
+}
+
+struct Parts {
+    whole: char,
+    first: char,
+    second: Option<char>,
+}
+
+/// Four times as many as there are characters with a way back.
+const SLOTS: usize = 4096;
+
+fn slot(first: char, second: char) -> usize {
+    let number = u32::from(first).wrapping_mul(31) ^ u32::from(second).wrapping_mul(1009);
+    number as usize % SLOTS
 }
 
 impl Tables {
@@ -35,14 +49,13 @@ impl Tables {
             }
         };
         let sign = |n: u32| char::from_u32(n).unwrap_or_default();
-        let count = number().unwrap_or(0);
         let mut tables = Self {
-            parts: HashMap::with_capacity(count as usize),
-            whole: HashMap::with_capacity(count as usize / 2),
+            parts: Vec::new(),
+            slots: vec![0; SLOTS],
             classes: Vec::new(),
         };
         let (mut code, mut first) = (0, 0u32);
-        for _ in 0..count {
+        for _ in 0..number().unwrap_or(0) {
             let (Some(step), Some(to_first), Some(second)) = (number(), number(), number()) else {
                 break;
             };
@@ -52,11 +65,19 @@ impl Tables {
             } else {
                 first - to_first.div_ceil(2)
             };
-            let second = (second > 0).then(|| sign(second + 0x2ff));
-            tables.parts.insert(sign(code), (sign(first), second));
-            if let Some(second) = second.filter(|_| step % 2 == 0) {
-                tables.whole.insert((sign(first), second), sign(code));
+            let parts = Parts {
+                whole: sign(code),
+                first: sign(first),
+                second: (second > 0).then(|| sign(second + 0x2ff)),
+            };
+            if let Some(second) = parts.second.filter(|_| step % 2 == 0) {
+                let mut at = slot(parts.first, second);
+                while tables.slots[at] > 0 {
+                    at = (at + 1) % SLOTS;
+                }
+                tables.slots[at] = tables.parts.len() as u16 + 1;
             }
+            tables.parts.push(parts);
         }
         let mut end = 0;
         while let (Some(gap), Some(more), Some(class)) = (number(), number(), number()) {
@@ -76,10 +97,10 @@ impl Tables {
     }
 
     fn take_apart(&self, c: char, out: &mut Vec<(u8, char)>) {
-        if let Some((first, second)) = self.parts.get(&c) {
-            self.take_apart(*first, out);
-            if let Some(second) = second {
-                self.take_apart(*second, out);
+        if let Ok(i) = self.parts.binary_search_by_key(&c, |p| p.whole) {
+            self.take_apart(self.parts[i].first, out);
+            if let Some(second) = self.parts[i].second {
+                self.take_apart(second, out);
             }
         } else if ('가'..='힣').contains(&c) {
             // Korean syllables consist of two or three letters, by a rule.
@@ -103,7 +124,16 @@ impl Tables {
             (0xac00..0xd7a4, 0x11a8..0x11c3) if (a - 0xac00).is_multiple_of(28) => {
                 char::from_u32(a + b - 0x11a7)
             }
-            _ => self.whole.get(&(first, second)).copied(),
+            _ => {
+                let mut at = slot(first, second);
+                loop {
+                    let parts = &self.parts[usize::from(self.slots[at]).checked_sub(1)?];
+                    if parts.first == first && parts.second == Some(second) {
+                        return Some(parts.whole);
+                    }
+                    at = (at + 1) % SLOTS;
+                }
+            }
         }
     }
 }
@@ -118,8 +148,19 @@ pub(crate) fn composed(text: &str) -> Option<String> {
     let mut signs = Vec::with_capacity(text.len());
     text.chars().for_each(|c| tables.take_apart(c, &mut signs));
     // However somebody has typed the signs of a letter, there is one order.
-    for signs in signs.chunk_by_mut(|a, b| a.0 > 0 && b.0 > 0) {
-        signs.sort_by_key(|s| s.0);
+    let mut from = 0;
+    while let Some(start) = signs[from..].iter().position(|s| s.0 > 0) {
+        let start = from + start;
+        let length = signs[start..].iter().position(|s| s.0 == 0);
+        from = length.map_or(signs.len(), |length| start + length);
+        let run = &mut signs[start..from];
+        if !run.is_sorted_by_key(|s| s.0) {
+            let old = run.to_vec();
+            let sorted = (1..=u8::MAX).flat_map(|class| old.iter().filter(move |s| s.0 == class));
+            run.iter_mut()
+                .zip(sorted)
+                .for_each(|(to, sign)| *to = *sign);
+        }
     }
     let mut out: Vec<char> = Vec::with_capacity(signs.len());
     // Where the last letter is, and the class of what was put behind it last.
@@ -177,8 +218,10 @@ mod tests {
         let tables = &*TABLES;
         assert_eq!(tables.parts.len(), 2081);
         assert_eq!(tables.classes.len(), 422);
+        let used = tables.slots.iter().filter(|slot| **slot > 0).count();
+        assert_eq!(used, 961);
         // No sign stands for one that isn't in the composed form.
-        for c in tables.parts.keys().map(char::to_string) {
+        for c in tables.parts.iter().map(|p| p.whole.to_string()) {
             let once = composed(&c).unwrap_or(c);
             assert_eq!(composed(&once), None, "{once:?}");
         }

@@ -30,7 +30,7 @@ pub struct Lexed {
     pub diagnostics: Vec<Diagnostic>,
     /// `{name}` in strings, which may be meant as interpolation. The parser decides, knowing which names exist.
     pub braces_in_strings: Vec<BraceInString>,
-    /// Names with characters that aren't ASCII, also those in strings, without their `$`.
+    /// Names with characters that aren't ASCII, in order, also those in strings, without their `$`.
     pub names_beyond_ascii: Vec<Span>,
 }
 
@@ -260,7 +260,11 @@ impl Lexer<'_> {
     fn skip_name(&mut self) {
         let start = self.pos;
         if self.skip_word() {
-            self.out.names_beyond_ascii.push(self.span(start, self.pos));
+            let span = self.span(start, self.pos);
+            let names = &mut self.out.names_beyond_ascii;
+            // After a quote that is missing, a part of the text is read again.
+            while names.pop_if(|n| n.start >= span.start).is_some() {}
+            names.push(span);
         }
     }
 
