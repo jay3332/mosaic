@@ -55,7 +55,7 @@ component Opened {
 
   Frame(path: page.path, source: page.source, on scroll(position) => offset = position.offset.y) {
     if let section = section, is_listed && !is_large {
-      Sheet(title: section.title, width: min(340px, window.width * 86%), on close => is_listed = false) {
+      Sheet(title: section.title, on close => is_listed = false) {
         SideBar(section: section, page: page)
       }
     }
