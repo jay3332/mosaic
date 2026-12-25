@@ -51,7 +51,7 @@ Three parts, and what they say to each other:
 
    `frame` has `stand_ins`, too, when it is different from before, and then also `unanswered`: `["GET https://example.com/people"]`.
 
-   `at` with `x` and `y` gives `{ ok, file, line, column, from, to, area }` of the view that is there. `file` is a path as in `files`, `from` and `to` are UTF-16 units in its text, and `area` is `[x, y, width, height]` in px, to show what would be clicked. Without a view there, it is only `{ ok: true }`.
+   `at` with `x` and `y` gives `{ ok, file, line, column, from, to, area }` of the view that is there. `file` is a path as in `files`, `from` and `to` are UTF-16 units in its text, and `area` is `[x, y, width, height]` in px, to show what would be clicked. Without a view there, it is only `{ ok: true }`. Without `x` and `y` it is the view that has the focus, for people who use the keyboard. `version` lists `at` among its `requests` as soon as all of this is there, so that a page also works with an older module.
 3. **The panel** is a page with a `Stage` out of `playground/compiler/`, in a webview, with `show.wasm` from the folder of the extension. Messages between the extension and the page: `files` (the answer of 1), `goto` (the answer of `at`), `choose` (what is chosen, which the extension keeps for the next time).
 
 ## To go on
