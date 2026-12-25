@@ -244,6 +244,7 @@ fn themes_of_an_app(program: &Program) -> Option<App> {
         on_stop: None,
         windows: Vec::new(),
         routes: Vec::new(),
+        on_stop: None,
         span: Default::default(),
     })
 }

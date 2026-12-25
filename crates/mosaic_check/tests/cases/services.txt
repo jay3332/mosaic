@@ -530,7 +530,7 @@ component Other {
 >>   13:25 `system`: the same here
 >>   fix (certain): let `Other` use `system`: 11:16 `` -> `, system`
 >> type.not_describable 14:20 `clock.now()`: an `Instant` has no text
->>   note: `extend Instant: Describable { … }` gives it
+>>   note: `clock.now().iso` and `clock.now().text()` give one
 
 ## code of a service that each implementation replaces
 service zone { state store = "UTC" }
@@ -745,3 +745,17 @@ test "with a store" { let _ = render Tree() with { store: Kept() } }
 >>   3:27 `store`: it is needed here
 >>   1:9 `store`: it has functions without a body, so it needs an implementation
 >>   fix (likely): provide `Kept` in the app: 10:11 `` -> `\n  provide store = Kept()\n `
+
+## a view asks a service that nothing implements yet
+service shelf {
+  func is_demo() -> bool
+  func size() -> int = 1
+  func next() -> int needs { }
+}
+component Page {
+  consume shelf
+  Column {
+    Text("${shelf.is_demo()} ${shelf.size()}")
+    Button("next", on click => print("${shelf.next()}"))
+  }
+}

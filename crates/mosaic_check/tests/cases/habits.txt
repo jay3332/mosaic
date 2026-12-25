@@ -44,7 +44,7 @@ component Page { Box(width: "100%", height: "auto", opacity: "50%") { "a" } }
 >> type.mismatch 1:45 `"auto"`: this is a `string`, and an `Extent` is expected
 >>   fix (certain): use `.auto`: 1:45 `"auto"` -> `.auto`
 >> type.mismatch 1:62 `"50%"`: this is a `string`, and a `Ratio` is expected
->>   fix (certain): write it without quotes: 1:62 `"50%"` -> `50%`
+>>   fix (likely): write it without quotes: 1:62 `"50%"` -> `50%`
 
 ## enum values from CSS
 component Page { Row(justify: "space-between", align: "center") { "a" }  }
@@ -278,6 +278,7 @@ component Page { Mark(tint: color.accent) }
 >> type.unknown_member 5:12 `fillStyle`: `Canvas` has no member `fillStyle`
 >>   note: what draws is given its color, and nothing is remembered for the next call: `canvas.fill_rect(rect, color.accent)` and `canvas.line(a, b, Stroke(2px, color.line))`.
 >> type.unknown_member 6:12 `fill`: `Canvas` has no member `fill`
+>>   note: a `Canvas` has `fill_circle`, `fill_path` and `fill_rect`
 >> type.unknown_member 7:12 `fillRect`: `Canvas` has no member `fillRect`
 >>   note: `canvas.fill_rect(Rect(0px, 0px, 10px, 10px), paint)` fills one.
 >> type.unknown_member 8:12 `strokeCircle`: `Canvas` has no member `strokeCircle`
