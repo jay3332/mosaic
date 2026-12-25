@@ -1,6 +1,6 @@
 # The interpreter is quick where most programs spend their time
 Status: working
-Updated: 2026-12-25 05:00 UTC
+Updated: 2026-12-25 05:33 UTC
 Paths: `crates/mosaic_interp`; for the functions of `float32` also `std/core/math.mos`, `crates/mosaic_ir/src/math.rs` with its test, and three names in `crates/mosaic_shader/src/lower/call.rs`
 
 Everything in the example `bench` takes less than 40 times as long as C, without `unsafe`, and values are as large as before. What is written to a cell but is still the same in memory isn't a change any more, `==` looks at the memory first, sorting by a tuple doesn't make tuples again and again, and `float32` has its own `sin`, `exp` and `pow`.
@@ -55,8 +55,10 @@ The example `library` times all of this (`cargo run --release -p mosaic_interp -
 ## How it was tested
 On a Mac with an M1 Max, with some ten others building beside it (a load of 200 to 260). All with `nice` and at most four jobs.
 
-- `cargo test -p mosaic_interp`: all pass but the two in `tests/incremental`. Their random programs are refused by the validator of `mosaic_ir` before the interpreter sees them, see below.
-- `cargo test -p mosaic_interp --features check --test library`: all pass but `numbers`, whose source has an `expect` that the test can't change, see below.
+- `cargo test -p mosaic_interp` before the last merge: all pass but the two in `tests/incremental`, which the shared branch has corrected since.
+- `cargo test -p mosaic_interp --features check` after the merge with a517ea97: these fail, and the same ones fail in a517ea97 alone: `examples` in `blocks`, `library` in `components`, `seams` in `library`, `services_take_their_places`, `tasks_of_a_service` and `the_time_between_two_frames` in `model`, `each_service_ends_in_a_turn_of_its_own` in `programs`, `a_stopped_program_can_be_corrected` in `windows`. All others pass.
+- `cargo clippy -p mosaic_interp --all-targets --features check --no-deps -- -D warnings`: nothing before the merge. After it, one `match` in `src/runtime/services.rs`, line 115, which came with the shared branch.
+- `mosaic_ir`, `mosaic_shader`: all pass after the merge.
 - 1,000,000 random programs of statements that change fields of items, against the reference (`SEEDS=1000000 cargo test --release -p mosaic_interp --lib items_change`): no difference. They had found one mistake before: a product that belonged to a field was taken into the sum that used it, and the field was never written.
 - `MATH_ROUNDS=40000000 cargo test --release -p mosaic_ir --test math float32 -- --nocapture` compares the functions of `float32` with the more precise ones, rounded: no wrong result in 120 million for `sin` and in 80 million for `exp`, and one in 160 million for `pow`, which was the number beside the right one.
 - New tests: `the_same_again_is_no_change` in `tests/rules/turns.rs`, `sharing_memory` in `value/compare.rs`, `sorting` and `a_key_that_stops` in `tests/library.rs`.
@@ -67,8 +69,12 @@ On a Mac with an M1 Max, with some ten others building beside it (a load of 200 
 
 ## For others
 1. `mosaic_scene/src/input/hit.rs`, line 145: the hit test looks at every new row of a long list, about 3,500 instructions for each. `geometry.visible` can leave out children only after a layout, and `update_hover` (`hover.rs`, line 25) runs in the turn of the click, when the new rows have none yet. That is a quarter of what 1,000 new rows cost without a frame. To see it: `views again 100` under a profiler. Nodes without a layout can't be hit, so they should be left out.
-2. `mosaic_interp/tests/incremental` fails since 45b4f0fe: "component `Main`: `@is_small` needs the size but is recorded as not needing it", from `mosaic_ir/src/validate/text.rs`, line 90. The generator of the test makes programs without what that commit writes down.
-3. `mosaic_interp/tests/library/numbers.mos`, line 94, has an `expect` inside a `for` on one line. `check_functions` in `tests/library.rs` only changes lines that begin with `expect`, so the test `numbers` doesn't compile. Three lines instead of one would do.
 
 ## To go on
-Finished: all parts of the task. Still to do: the numbers on a quiet computer, the comparison of the failing tests with the shared branch alone, and what depends on `mosaic_interp`.
+Finished: fields of items, rows, what counts as a change, `==`, sorting by a key, and `float32`. Nothing is half done.
+
+Still to do:
+- The numbers on a quiet computer, old and new in turns, for both tables above.
+- The tests of `mosaic_c`, `mosaic_js`, `mosaic_check`, `mosaic_gpu`, `mosaic_fuzz`, `mosaic_prove`, `mosaic_tools` and `mosaic_compute` with the new functions of `math.mos`.
+
+Tried and dropped: reading a cell of a `computed` without a call of its own. It saves a frame, so a recursion that is too deep would stop later than before.
