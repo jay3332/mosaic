@@ -55,12 +55,7 @@ component A {  ela.map { x in { }#÷
 1:31 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
 1:34 error syntax.character at `#`: `#` starts a color such as `#2bc0de`, but no digits follow
 1:35 error syntax.character at `÷`: `÷` has no meaning here
-    fix (Certain): write `/`
----
-component A {  ela.map { x in { }#/
-1:24 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
-1:31 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
-1:34 error syntax.character at `#`: `#` starts a color such as `#2bc0de`, but no digits follow
+    fix (Likely): write `/`
 
 === types that are null or something else
 type A = (int) | none
@@ -494,3 +489,21 @@ enum C {
 3:3 error syntax.missing_type at `h`: the field `h` needs its type: `h: T`
 9:3 error syntax.expected at `init`: expected a field, a function or `}`, but found `init`
 14:3 error syntax.expected at `var`: expected `case`, a function or `}`, but found `var`
+
+=== an open parenthesis in the type of a field
+struct A {
+  a: (
+  b: int = 1
+  c: int
+}
+struct B {
+  a: (b: int = 1
+  c: int
+}
+---
+2:6 error syntax.unclosed at `(`: this `(` is never closed
+    2:7 expected `)` here
+    fix (Likely): add `)`
+7:7 error syntax.type at `b:`: parts of a tuple or function type have no names, so `b:` can't be here
+    fix (Likely): remove the name
+7:14 error syntax.unexpected at `=`: `=` doesn't belong here
