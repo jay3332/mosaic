@@ -228,6 +228,10 @@ fn changes_have_the_line_breaks_of_the_file() {
     let found = actions(&mut session, "Text(\"a\")\r\n    Text(\"b\")", None);
     assert!(found.iter().any(|(_, new)| new.matches('\n').count() > 6));
     for (title, new) in found {
-        assert_eq!(new.matches('\n').count(), new.matches("\r\n").count(), "{title}: {new:?}");
+        assert_eq!(
+            new.matches('\n').count(),
+            new.matches("\r\n").count(),
+            "{title}: {new:?}"
+        );
     }
 }

@@ -475,7 +475,10 @@ fn imports_are_added() {
     // The lines are those of the file.
     let list = editor.complete("// One\r\ncomponent A { PlantC‸ }\r\n");
     let accepted = list.accept("PlantCard");
-    assert!(accepted.starts_with("import garden.{PlantCard}\r\n\r\n"), "{accepted:?}");
+    assert!(
+        accepted.starts_with("import garden.{PlantCard}\r\n\r\n"),
+        "{accepted:?}"
+    );
     let list = editor.complete("//! About this.\n\nfunc f(p: Plan‸) {}");
     assert_eq!(
         list.accept("Plant"),
