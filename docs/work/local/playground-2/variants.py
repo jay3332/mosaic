@@ -1,8 +1,7 @@
+# from the programs of places.py: the same about heights (h), about both sides (b), and with a width that comes from a value (s)
 import glob,os,re
 for f in glob.glob('w/*.mos'):
     n=os.path.basename(f); s=open(f).read()
-    if n.startswith(('low','slots','matches')) or True:
-        pass
     # heights
     i=s.index('component Owner'); a,b=s[:i],s[i:]
     h=b.replace('self.width < 500px','self.height < 300px')

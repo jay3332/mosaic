@@ -1,3 +1,4 @@
+# a rule, code and a call about `self.width` beside each other, in all places that a view can come from
 import os,sys
 out=os.path.join(os.getcwd(),'w'); os.makedirs(out,exist_ok=True)
 COMMON='''
