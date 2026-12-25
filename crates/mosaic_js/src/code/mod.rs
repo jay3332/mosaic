@@ -24,6 +24,7 @@ mod shaders;
 mod stmt;
 mod tasks;
 mod testing;
+mod turned;
 mod types;
 pub(crate) mod view;
 
@@ -354,6 +355,9 @@ impl<'p> Gen<'p> {
         self.script.items.splice(0..0, self.views.take_themes());
         if self.options.is_dev {
             self.runtime.parts.add(runtime::Part::DEV);
+        }
+        if turned::has_turned(self.program) {
+            self.runtime.parts.add(runtime::Part::TURNED);
         }
         self.runtime.link(&mut self.script);
         Ok(self.script)

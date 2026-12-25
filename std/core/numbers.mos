@@ -25,7 +25,7 @@ export extend int {
   /// Moved to the nearest end when outside `low` to `high`.
   func clamp(low: int, high: int) -> int = max(low, min(self, high))
   /// This number `exponent` times itself. `exponent` must not be negative.
-  func pow(exponent: int) -> int {
+  const func pow(exponent: int) -> int {
     var result = 1
     var base = self
     var left = exponent
@@ -53,7 +53,7 @@ export extend int {
 export extend int {
   /// Parses a whole number with an optional sign and digits of another base from 2 to 36: `int.parse("ff", base: 16)` is 255.
   /// Upper and lower case are the same. Gives `none` for anything else, including values out of range.
-  static func parse(text: string, base: int) -> int? {
+  static const func parse(text: string, base: int) -> int? {
     if base < 2 || base > 36 { panic("a base has to be from 2 to 36") }
     let is_negative = text.has("-", at: 0)
     let digits = if is_negative || text.has("+", at: 0) { text.slice(1) } else { text }
@@ -78,7 +78,7 @@ export extend int {
     return if value == int.least { none } else { -value }
   }
   /// Its digits in another base from 2 to 36, in lower case: `255.text(base: 16)` is `"ff"`.
-  func text(base: int) -> string {
+  const func text(base: int) -> string {
     if base < 2 || base > 36 { panic("a base has to be from 2 to 36") }
     let digits = "0123456789abcdefghijklmnopqrstuvwxyz"
     var left = if self < 0 { self } else { -self }
@@ -236,9 +236,11 @@ export extend float {
   intrinsic func to_float32() -> float32
   /// Square root.
   intrinsic func sqrt() -> float
-  /// Exactly `digits` decimals: `2.5.fixed(2)` is `"2.50"`. Halves go away from zero.
+  /// Exactly `digits` decimals: `2.5.fixed(2)` is `"2.50"`. Halves go away from zero. Stops when
+  /// `digits` is outside 0 to 100.
   intrinsic func fixed(digits: int) -> string
   /// The nearest number with at most this many decimals: `37.7777778.rounded(to: 2)` is `37.78`. Halves go away from zero.
+  /// Stops when `to` is outside 0 to 100.
   func rounded(to: int) -> float = float.parse(fixed(to)) ?? self
   /// True for the result of `0.0 / 0.0`.
   func is_nan() -> bool = self != self

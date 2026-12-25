@@ -31,7 +31,7 @@ use mosaic_ir::{FuncId, Program};
 
 pub use code::Problem;
 pub use code::externs::Library;
-pub use context::{Cx, Linked, Options, Param};
+pub use context::{Cx, Linked, Options, Param, Renderer};
 pub use exports::Exports;
 pub use file::{File, Pieces};
 pub use host::{Host, NoHost};
@@ -51,6 +51,8 @@ pub struct Output {
     pub problems: Vec<Problem>,
     /// What makes this a library, if it is one.
     pub header: Option<Header>,
+    /// Why it is linked with the renderer for graphics cards. Without it, it isn't.
+    pub card: Option<whole::Card>,
 }
 
 /// What other programs need of a library.

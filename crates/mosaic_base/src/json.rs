@@ -97,7 +97,7 @@ impl Json {
                 let _ = write!(out, "{n}");
             }
             Self::Num(_) => out.push_str("null"),
-            Self::Str(s) => write_str(out, s),
+            Self::Str(s) => write_text(out, s),
             Self::Arr(items) if items.is_empty() => out.push_str("[]"),
             Self::Arr(items) => {
                 out.push('[');
@@ -119,7 +119,7 @@ impl Json {
                         out.push(',');
                     }
                     line(out, depth + 1);
-                    write_str(out, key);
+                    write_text(out, key);
                     out.push(':');
                     if indent.is_some() {
                         out.push(' ');
@@ -207,21 +207,27 @@ impl Json {
     }
 }
 
-fn write_str(out: &mut String, s: &str) {
+/// Writes a text with its quotes, for whoever writes JSON without making a [`Json`] of everything first.
+pub fn write_text(out: &mut String, text: &str) {
     out.push('"');
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
+    let mut rest = text;
+    // Few texts have something in them that can't stay as it is.
+    let is_special = |byte: u8| byte < 0x20 || matches!(byte, b'"' | b'\\');
+    while let Some(at) = rest.bytes().position(is_special) {
+        out.push_str(&rest[..at]);
+        match rest.as_bytes()[at] {
+            b'"' => out.push_str("\\\""),
+            b'\\' => out.push_str("\\\\"),
+            b'\n' => out.push_str("\\n"),
+            b'\r' => out.push_str("\\r"),
+            b'\t' => out.push_str("\\t"),
+            byte => {
+                let _ = write!(out, "\\u{byte:04x}");
             }
-            c => out.push(c),
         }
+        rest = &rest[at + 1..];
     }
+    out.push_str(rest);
     out.push('"');
 }
 
@@ -409,5 +415,18 @@ mod tests {
         );
         assert!(Json::parse("[1,]").is_err());
         assert!(Json::parse("{} x").is_err());
+    }
+
+    #[test]
+    fn texts_keep_every_letter() {
+        let all: String = (0..0x80)
+            .map(char::from)
+            .chain("é😀\u{2028}".chars())
+            .collect();
+        let mut out = String::new();
+        write_text(&mut out, &all);
+        assert!(out.starts_with(r#""\u0000\u0001"#), "{out}");
+        assert!(out.contains(r"\t\n\u000b\u000c\r\u000e"), "{out}");
+        assert_eq!(Json::parse(&out).unwrap(), Json::Str(all));
     }
 }

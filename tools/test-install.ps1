@@ -22,7 +22,7 @@ try {
     Wants 'Installed mosaic '
     Wants 'Replaced mosaic '
     $bin = Join-Path $work 'Programs\mosaic'
-    if ("$(Get-ChildItem $bin -Name)" -ne 'mosaic.exe') { throw "there is more than the command: $(Get-ChildItem $bin -Name)" }
+    if ("$(Get-ChildItem $bin -Name)" -ne 'lib mosaic.exe') { throw "there is more than the command: $(Get-ChildItem $bin -Name)" }
     $new = [Environment]::GetEnvironmentVariable('Path', 'User') -split ';'
     if (@($new | Where-Object { $_ -eq $bin }).Count -ne 1) { throw "the folder isn't in the Path once: $new" }
 } finally {
@@ -32,6 +32,14 @@ Set-Location $work
 & "$bin\mosaic.exe" new hello
 & "$bin\mosaic.exe" check hello
 if ($LASTEXITCODE -ne 0) { throw 'the new project has problems' }
+# Linked with what came along. Nothing builds it from the source, because Rust can't be found.
+$all_places = $env:Path
+$env:Path = ($all_places -split ';' | Where-Object { -not ($_ -and (Test-Path (Join-Path $_ 'cargo.exe'))) }) -join ';'
+foreach ($target in 'terminal', 'windows') {
+    & "$bin\mosaic.exe" build hello --target $target --out "in-$target"
+    if ($LASTEXITCODE -ne 0) { throw "there is no program for $target" }
+}
+$env:Path = $all_places
 
 $env:MOSAIC_BIN = Join-Path $work 'other'
 New-Item -ItemType Directory $env:MOSAIC_BIN | Out-Null

@@ -89,6 +89,7 @@ const TESTED: &[&str] = &[
     "crates/mosaic_interp/tests/library/background.mos",
     "crates/mosaic_interp/tests/library/arrivals.mos",
     "crates/mosaic_c/tests/programs/works.mos",
+    "crates/mosaic_interp/tests/library/direction.mos",
     "examples/counter.mos",
     "examples/todo.mos",
     "examples/apps/notes",
@@ -139,6 +140,14 @@ fn test_blocks() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// Tests that ask for exact places, or for places in something that is rotated. Only a browser knows those.
+const EXACT: &[&str] = &[
+    "the pointer in a view is where it is without what turns it, and arrows are steps",
+    "a view with a direction lays out what is in it",
+    "the pointer, keys, scrolling and places go by the direction of the view",
+    "layers go beside a view by its direction, and have it inside",
+];
+
 /// The same without a browser, where nothing has an exact place.
 #[test]
 fn test_blocks_in_node() {
@@ -146,6 +155,11 @@ fn test_blocks_in_node() {
     for path in TESTED {
         wrong.extend(differences(path, true, run_tests_in_node));
     }
+    wrong.retain(|wrong| {
+        !EXACT
+            .iter()
+            .any(|name| wrong.contains(&format!("{name:?}")))
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
@@ -367,12 +381,24 @@ const SHOWN: &[(&str, [u32; 2], &str)] = &[
         [900, 700],
         r#"type "New item" "Buy milk"; press enter; click checkbox "Buy milk"; click radio "Done"; click radio "All""#,
     ),
+    // Its messages stick to the end.
+    ("examples/chat.mos", [900, 700], ""),
     ("examples/files.mos", [900, 700], ""),
     ("examples/dashboard.mos", [900, 700], ""),
+    (
+        "crates/mosaic_js/tests/programs/values.mos",
+        [900, 700],
+        r#"click button "Next""#,
+    ),
     (
         "crates/mosaic_js/tests/from_the_right",
         [900, 700],
         r#"focus slider "Guests"; press left; press up; press right; focus tree_item "Home"; press left; press left; press right; focus tab "Tuesday"; press left; click button "Next page""#,
+    ),
+    (
+        "crates/mosaic_js/tests/programs/both_ways.mos",
+        [900, 900],
+        r#"focus slider "Guests"; press left; press right; press right; focus slider "Volume"; press right; focus tab "Tuesday"; press left; click button "Next page"; click button "Back"; click combo_box "Size"; press escape; click button "From the left"; focus slider "Guests"; press left; click button "As around it"; click button "From the right""#,
     ),
     (
         "examples/settings.mos",

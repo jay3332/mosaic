@@ -17,6 +17,7 @@ export const reserved = 'x y z r d x1 x2 y1 y2 cx cy dx dy rx ry fx fy fr k1 k2 
 export const parts = {
   SCOPE: 'contexts, services, or cells about the surroundings (`provide`, `service`, `follow`)',
   THEME: 'code that reads values of the theme in force (`startThemes`)',
+  WAYS: 'views with a `direction` of their own',
   DIRECTION: 'texts in several languages, one of which is written from right to left',
   TASKS: 'async functions (`start`), or ASYNC',
   WATCH: '`watch`, or `followHistory`',
