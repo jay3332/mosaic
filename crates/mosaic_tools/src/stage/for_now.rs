@@ -36,6 +36,7 @@ struct AddedApp {
     name: Symbol,
     title: String,
     theme: String,
+    dark_theme: String,
     /// Windows by name, and which arguments they have.
     windows: Vec<(Symbol, Vec<Symbol>)>,
     provides: Vec<(Symbol, Symbol)>,
@@ -73,12 +74,17 @@ impl Added {
         });
         let mut added = Self::default();
         let mut texts: BTreeMap<FileId, String> = BTreeMap::new();
-        let of_app = app.and_then(|(_, _, app)| {
-            let theme = app.settings.iter().find(|(name, _)| name.name == "theme");
-            theme.map(|(_, value)| last_name(&before, value.span))
-        });
-        let of_app = of_app.unwrap_or_else(|| "Base".into());
-        for name in [Some(of_app.as_str()), theme].into_iter().flatten() {
+        let of_app = |setting: &str| {
+            let (_, _, app) = app?;
+            let (_, value) = app.settings.iter().find(|(name, _)| name.name == setting)?;
+            Some(last_name(&before, value.span))
+        };
+        let usual = of_app("theme").unwrap_or_else(|| "Base".into());
+        let dark = of_app("dark_theme").unwrap_or_else(|| usual.clone());
+        for name in [Some(usual.as_str()), Some(&dark), theme]
+            .into_iter()
+            .flatten()
+        {
             if !added.themes.iter().any(|(known, _)| known == name)
                 && let Some(chain) = chain(&themes, name)
             {
@@ -91,8 +97,10 @@ impl Added {
         }
         if let Some((file, item, app)) = app {
             let text = texts.entry(file).or_default();
-            let app = write_app(&before, file, item, app, of_app, text);
-            added.library.extend(app.provides.iter().map(|(_, by)| by.to_string()));
+            let app = write_app(&before, file, item, app, [usual, dark], text);
+            added
+                .library
+                .extend(app.provides.iter().map(|(_, by)| by.to_string()));
             added.app = Some(app);
         }
         for (file, text) in texts {
@@ -109,13 +117,24 @@ impl Added {
     }
 
     fn is_in(&self, span: Span) -> bool {
-        self.files.iter().any(|(file, from)| *file == span.file && *from <= span.start)
+        self.files
+            .iter()
+            .any(|(file, from)| *file == span.file && *from <= span.start)
     }
 
     /// Gives the program its themes and its app.
     pub fn complete(&self, checked: &mut Checked) {
-        let wrong: Vec<Span> = checked.diagnostics.iter().filter(|d| d.is_error() && self.has(d)).map(|d| d.span).collect();
-        let is_wrong = |span: Span| wrong.iter().any(|at| at.file == span.file && span.start <= at.start && at.end <= span.end);
+        let wrong: Vec<Span> = checked
+            .diagnostics
+            .iter()
+            .filter(|d| d.is_error() && self.has(d))
+            .map(|d| d.span)
+            .collect();
+        let is_wrong = |span: Span| {
+            wrong
+                .iter()
+                .any(|at| at.file == span.file && span.start <= at.start && at.end <= span.end)
+        };
         let program = &mut checked.program;
         let mut funcs: HashMap<String, FuncId> = HashMap::new();
         for (id, func) in program.funcs.iter_enumerated() {
@@ -126,7 +145,11 @@ impl Added {
         }
         let call = |funcs: &IndexVec<FuncId, mosaic_ir::Func>, id: FuncId| {
             let func = &funcs[id];
-            Expr::new(ExprKind::Call(id, Vec::new(), Vec::new()), func.ret, func.span)
+            Expr::new(
+                ExprKind::Call(id, Vec::new(), Vec::new()),
+                func.ret,
+                func.span,
+            )
         };
         let nothing = |ty| Expr::new(ExprKind::Error, ty, Span::default());
         for (name, prefix) in &self.themes {
@@ -137,7 +160,8 @@ impl Added {
                     funcs.get(&name).copied()
                 };
                 let own = of("_value").or_else(|| of(""));
-                values.push(own.map_or_else(|| nothing(token.ty), |func| call(&program.funcs, func)));
+                values
+                    .push(own.map_or_else(|| nothing(token.ty), |func| call(&program.funcs, func)));
                 // It has another value where a part of a window is dark.
                 if let (Some(_), Some(read)) = (of("_value"), of("")) {
                     let func = &mut program.funcs[read];
@@ -153,8 +177,10 @@ impl Added {
             });
         }
         let Some(app) = &self.app else { return };
-        let theme = self.themes.iter().position(|(name, _)| *name == app.theme);
-        let theme = ThemeId(theme.unwrap_or(0) as u32);
+        let theme = |wanted: &str| {
+            let at = self.themes.iter().position(|(name, _)| name == wanted);
+            ThemeId(at.unwrap_or(0) as u32)
+        };
         let mut windows = Vec::new();
         for (at, (name, args)) in app.windows.iter().enumerate() {
             let wanted = format!("{WINDOW}{at}");
@@ -173,9 +199,14 @@ impl Added {
             });
         }
         let provides = app.provides.iter().filter_map(|(service, by)| {
-            let (service, _) = program.services.iter_enumerated().find(|(_, s)| s.name == *service)?;
+            let (service, _) = program
+                .services
+                .iter_enumerated()
+                .find(|(_, s)| s.name == *service)?;
             let mut comps = program.comps.iter_enumerated();
-            let (comp, _) = comps.find(|(_, c)| c.name == *by && c.implements.as_ref().is_some_and(|i| i.service == service))?;
+            let (comp, _) = comps.find(|(_, c)| {
+                c.name == *by && c.implements.as_ref().is_some_and(|i| i.service == service)
+            })?;
             let props = Vec::new();
             Some((service, Provided { comp, props }))
         });
@@ -186,9 +217,9 @@ impl Added {
             version: String::new(),
             icon: None,
             targets: Vec::new(),
-            theme,
-            dark_theme: theme,
-            terminal_theme: theme,
+            theme: theme(&app.theme),
+            dark_theme: theme(&app.dark_theme),
+            terminal_theme: theme(&app.theme),
             fidelity: Default::default(),
             optimize: Default::default(),
             provides: provides.collect(),
@@ -201,12 +232,19 @@ impl Added {
 
 /// Whether a component is one of the additions, which nobody knows by its name.
 pub(crate) fn is_added(comp: &mosaic_ir::Component) -> bool {
-    comp.name.as_str().starts_with(WINDOW)
+    comp.name.as_str().starts_with(WINDOW) || comp.name == "Router"
 }
 
 fn written(project: &Project) -> impl Iterator<Item = (FileId, &ast::Item)> {
     let files = project.files();
-    files.flat_map(|file| project.parsed(file).module.items.iter().map(move |item| (file, item)))
+    files.flat_map(|file| {
+        project
+            .parsed(file)
+            .module
+            .items
+            .iter()
+            .map(move |item| (file, item))
+    })
 }
 
 /// `Postcard` for `themes.Postcard`
@@ -221,7 +259,10 @@ fn chain<'a, 'b>(themes: &'b [Written<'a>], name: &str) -> Option<Vec<&'b Writte
     let mut name = Symbol::new(name);
     loop {
         // One of the program counts before one of the library.
-        let theme = themes.iter().rev().find(|theme| theme.ast.name.name == name)?;
+        let theme = themes
+            .iter()
+            .rev()
+            .find(|theme| theme.ast.name.name == name)?;
         if chain.iter().any(|other| std::ptr::eq(*other, theme)) {
             return None;
         }
@@ -237,7 +278,13 @@ fn chain<'a, 'b>(themes: &'b [Written<'a>], name: &str) -> Option<Vec<&'b Writte
 }
 
 /// Writes a function for each token of a theme, and those that it has itself.
-fn write_theme(project: &Project, chain: &[&Written<'_>], prefix: &str, out: &mut String, all: &mut Vec<String>) {
+fn write_theme(
+    project: &Project,
+    chain: &[&Written<'_>],
+    prefix: &str,
+    out: &mut String,
+    all: &mut Vec<String>,
+) {
     let mut values = Values::new();
     let mut funcs: BTreeMap<Symbol, (FileId, Span)> = BTreeMap::new();
     for theme in chain {
@@ -245,7 +292,9 @@ fn write_theme(project: &Project, chain: &[&Written<'_>], prefix: &str, out: &mu
             match entry {
                 ThemeEntry::Group(group, tokens) => {
                     for token in tokens {
-                        let ThemeEntry::Token(token) = token else { continue };
+                        let ThemeEntry::Token(token) = token else {
+                            continue;
+                        };
                         let key = (group.name, token.name.name);
                         let ty = token.ty.as_ref().map(|ty| (theme.file, ty));
                         let ty = ty.or_else(|| values.get(&key).and_then(|value| value.ty));
@@ -264,11 +313,13 @@ fn write_theme(project: &Project, chain: &[&Written<'_>], prefix: &str, out: &mu
         replaced(project, file, span, &mut |before, words| match words {
             [group, dot, token, ..] if *dot == "." && before != Some(T::Dot) => {
                 let key = (Symbol::new(group), Symbol::new(token));
-                values.contains_key(&key).then(|| (3, format!("{prefix}{group}_{token}()")))
+                values
+                    .contains_key(&key)
+                    .then(|| (3, format!("{prefix}{group}_{token}()")))
             }
-            [name, open, ..] if *open == "(" && before != Some(T::Dot) => {
-                funcs.contains_key(&Symbol::new(name)).then(|| (1, format!("{prefix}{name}")))
-            }
+            [name, open, ..] if *open == "(" && before != Some(T::Dot) => funcs
+                .contains_key(&Symbol::new(name))
+                .then(|| (1, format!("{prefix}{name}"))),
             _ => None,
         })
     };
@@ -293,20 +344,39 @@ fn write_theme(project: &Project, chain: &[&Written<'_>], prefix: &str, out: &mu
 }
 
 /// Writes a component for each window, and `Router` for the routes.
-fn write_app(project: &Project, file: FileId, item: &ast::Item, app: &ast::App, theme: String, out: &mut String) -> AddedApp {
+fn write_app(
+    project: &Project,
+    file: FileId,
+    item: &ast::Item,
+    app: &ast::App,
+    themes: [String; 2],
+    out: &mut String,
+) -> AddedApp {
     let slice = |span: Span| project.sources().slice(span);
     let mut windows = Vec::new();
     for (at, window) in app.windows.iter().enumerate() {
         let _ = writeln!(out, "component {WINDOW}{at} {}", slice(window.body.span));
         let mut args = Vec::new();
         for arg in &window.args {
-            let ArgKind::Value { name: Some(name), value, .. } = &arg.kind else { continue };
+            let ArgKind::Value {
+                name: Some(name),
+                value,
+                ..
+            } = &arg.kind
+            else {
+                continue;
+            };
             let ty = match name.name.as_str() {
                 "title" => "string",
                 "width" | "height" | "min_width" | "min_height" => "px",
                 _ => continue,
             };
-            let _ = writeln!(out, "func stage_window_{at}_{}() -> {ty} = {}", name.name, slice(value.span));
+            let _ = writeln!(
+                out,
+                "func stage_window_{at}_{}() -> {ty} = {}",
+                name.name,
+                slice(value.span)
+            );
             args.push(name.name);
         }
         windows.push((window.name.name, args));
@@ -318,6 +388,7 @@ fn write_app(project: &Project, file: FileId, item: &ast::Item, app: &ast::App, 
         let _ = writeln!(out, "component {WINDOW}0 {{ Router() }}");
         windows.push((app.name.name, Vec::new()));
     }
+    let [theme, dark_theme] = themes;
     let title = app.settings.iter().find(|(name, _)| name.name == "title");
     let title = title.map(|(_, value)| slice(value.span).trim_matches('"').to_owned());
     let provides = app.provides.iter().filter_map(|(service, value)| {
@@ -328,6 +399,7 @@ fn write_app(project: &Project, file: FileId, item: &ast::Item, app: &ast::App, 
         name: app.name.name,
         title: title.unwrap_or_else(|| app.name.name.to_string()),
         theme,
+        dark_theme,
         windows,
         provides: provides.collect(),
         span: item.span,
@@ -336,10 +408,14 @@ fn write_app(project: &Project, file: FileId, item: &ast::Item, app: &ast::App, 
 
 fn write_router(project: &Project, file: FileId, app: &ast::App, out: &mut String) {
     out.push_str(
-        "component Router {\n  consume router\n  computed stage_parts: List<string> = (router.path.split(\"?\").first ?? \"\").split(\"/\").filter(part => part != \"\")\n",
+        "component Router {\n  consume router\n  computed stage_parts = (router.path.split(\"?\").first ?? \"\").split(\"/\").filter(part => part != \"\")\n",
     );
     for (at, (pattern, view)) in app.routes.iter().enumerate() {
-        let parts: Vec<&str> = pattern.value.split('/').filter(|part| !part.is_empty()).collect();
+        let parts: Vec<&str> = pattern
+            .value
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
         let mut tests = Vec::new();
         let mut names: Vec<(&str, String)> = Vec::new();
         for (n, part) in parts.iter().enumerate() {
@@ -382,7 +458,9 @@ fn replaced(project: &Project, file: FileId, span: Span, change: Change<'_>) -> 
     let mut copied = span.start as usize;
     let mut at = 0;
     while at < inside.len() {
-        let word = |token: &mosaic_syntax::token::Token| &source[token.span.start as usize..token.span.end as usize];
+        let word = |token: &mosaic_syntax::token::Token| {
+            &source[token.span.start as usize..token.span.end as usize]
+        };
         let words: Vec<&str> = inside[at..].iter().take(3).map(word).collect();
         let before = at.checked_sub(1).map(|before| inside[before].kind);
         let Some((count, text)) = change(before, &words) else {
@@ -404,7 +482,8 @@ mod tests {
 
     #[test]
     fn the_checker_does_not_know_themes_yet() {
-        let source = "theme Own { look { hue = 1.0 } }\napp A { theme = Own  window Main() { \"a\" } }\n";
+        let source =
+            "theme Own { look { hue = 1.0 } }\napp A { theme = Own  window Main() { \"a\" } }\n";
         let checked = mosaic_check::check(&Project::single("a.mos", source));
         assert!(
             checked.program.themes.is_empty() && checked.program.app.is_none(),
@@ -424,24 +503,41 @@ app A {
   window Main(title: \"A\", width: 700px) { Router() }
 }
 component List { Text(\"list\", color: color.mine) }
-component Note { property id: string  property rest: string  \"$id and $rest\" }
+component Note {
+  property id: string
+  property rest: string
+  \"$id and $rest\"
+}
 ";
         let mut project = Project::single("a.mos", source);
         let added = Added::to(&mut project, Some("TerminalTheme"));
         let funcs: Vec<&str> = added.library.iter().map(String::as_str).collect();
         let mut checked = mosaic_check::check_for(&project, &funcs);
-        let found: Vec<_> = checked.diagnostics.iter().filter(|d| d.is_error()).collect();
+        let found: Vec<_> = checked
+            .diagnostics
+            .iter()
+            .filter(|d| d.is_error())
+            .collect();
         let shown = project.sources().iter().last().unwrap().1;
         assert!(found.is_empty(), "{found:#?}\n{}", shown.text);
         added.complete(&mut checked);
         let program = &checked.program;
-        let names: Vec<_> = program.themes.iter().map(|theme| theme.name.as_str()).collect();
+        let names: Vec<_> = program
+            .themes
+            .iter()
+            .map(|theme| theme.name.as_str())
+            .collect();
         assert_eq!(names, ["Own", "TerminalTheme"]);
         for theme in &program.themes {
             for (token, value) in program.tokens.iter().zip(&theme.values) {
                 // Another theme doesn't have the tokens of this one.
                 let is_missing = matches!(value.kind, ExprKind::Error);
-                assert_eq!(is_missing, theme.name == "TerminalTheme" && token.name == "color.mine", "{}", token.name);
+                assert_eq!(
+                    is_missing,
+                    theme.name == "TerminalTheme" && token.name == "color.mine",
+                    "{}",
+                    token.name
+                );
             }
         }
         let app = program.app.as_ref().unwrap();

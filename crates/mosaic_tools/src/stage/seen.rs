@@ -15,7 +15,7 @@ use crate::workspace::Workspace;
 /// use mosaic_tools::{Answer, Workspace};
 ///
 /// let mut workspace = Workspace::in_memory("app");
-/// workspace.set_modules(&[("a.mos", "component Save {\n  Button(\"Save\", on_click: () => {})\n}\n")]);
+/// workspace.set_modules(&[("a.mos", "component Save {\n  Button(\"Save\", on click {})\n}\n")]);
 /// let subject = Subject::find(&workspace, "Save")?;
 /// let seen = Seen::look(&workspace, &subject, &Surroundings::read([("size", "200x60")])?)?;
 /// let text = seen.text(Default::default());
@@ -50,7 +50,11 @@ pub struct Sight {
 
 impl Seen {
     /// Shows something with each of the surroundings.
-    pub fn look(workspace: &Workspace, subject: &Subject, all: &[Surroundings]) -> Result<Self, Refusal> {
+    pub fn look(
+        workspace: &Workspace,
+        subject: &Subject,
+        all: &[Surroundings],
+    ) -> Result<Self, Refusal> {
         let mut sights = Vec::new();
         let mut last: Option<Play> = None;
         for around in all {
@@ -119,21 +123,27 @@ impl Answer for Seen {
             false => sight.tree.to_string(),
         });
         let trees: Vec<String> = trees.collect();
-        let rests: Vec<String> = self.sights.iter().map(|sight| sight.notes.rest_text(style)).collect();
+        let rests: Vec<String> = self
+            .sights
+            .iter()
+            .map(|sight| sight.notes.rest_text(style))
+            .collect();
         let is_same_rest = rests.windows(2).all(|two| two[0] == two[1]);
         for (at, sight) in self.sights.iter().enumerate() {
             if at > 0 {
                 out.push('\n');
             }
             out.push_str(&style.bold(&sight.heading()));
-            let same = trees[..at].iter().position(|tree| *tree == trees[at] && !tree.is_empty());
+            let same = trees[..at]
+                .iter()
+                .position(|tree| *tree == trees[at] && !tree.is_empty());
             match same {
-                Some(same) => out.push_str(&format!(": the same as {}\n", self.sights[same].heading())),
+                Some(same) => {
+                    out.push_str(&format!(": the same as {}\n", self.sights[same].heading()))
+                }
                 None => {
                     out.push('\n');
-                    for line in trees[at].lines() {
-                        out.push_str(&format!("  {line}\n"));
-                    }
+                    out.push_str(&trees[at]);
                 }
             }
             out.push_str(&sight.notes.problems_text(style));

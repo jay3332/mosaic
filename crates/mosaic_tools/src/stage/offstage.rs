@@ -62,11 +62,15 @@ impl Platform for Offstage {
                 self.leave(format!("the file {path:?}"));
                 return Ok(());
             }
-            Request::ListFolder(path) if *files == Files::default() || files.list(path).is_err() => {
+            Request::ListFolder(path)
+                if *files == Files::default() || files.list(path).is_err() =>
+            {
                 self.leave(format!("the files in {path:?}"));
                 return Ok(());
             }
-            Request::Foreign { function, .. } => format!("`{}` of {}", function.name, function.source),
+            Request::Foreign { function, .. } => {
+                format!("`{}` of {}", function.name, function.source)
+            }
             _ => return self.memory.start(id, request),
         };
         match self.memory.start(id, request) {
@@ -122,7 +126,12 @@ impl Platform for Offstage {
         self.memory.print(line);
     }
 
-    fn matches_picture(&mut self, file: FileId, name: &str, picture: &Pixmap) -> Result<bool, Trap> {
+    fn matches_picture(
+        &mut self,
+        file: FileId,
+        name: &str,
+        picture: &Pixmap,
+    ) -> Result<bool, Trap> {
         self.memory.matches_picture(file, name, picture)
     }
 

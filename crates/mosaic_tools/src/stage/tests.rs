@@ -1,0 +1,379 @@
+//! Stages on small programs in memory.
+
+use mosaic_interp::tools::Action;
+use mosaic_syntax::ast::ItemKind;
+
+use super::*;
+use crate::style::Style;
+
+/// A program of one file or several, each beginning with `# path`.
+fn workspace(files: &[(&str, &str)]) -> Workspace {
+    let mut workspace = Workspace::in_memory("small");
+    workspace.set_modules(files);
+    workspace
+}
+
+#[track_caller]
+fn open_one(workspace: &Workspace, what: &str, settings: &[(&str, &str)]) -> Stage {
+    let subject = Subject::find(workspace, what).unwrap();
+    let around = Surroundings::read(settings.iter().copied()).unwrap();
+    match Stage::open(workspace, &subject, &around[0]) {
+        Ok(stage) => stage,
+        Err(refusal) => panic!("{}", refusal.answer(workspace).text(Style::default())),
+    }
+}
+
+#[track_caller]
+fn refused(workspace: &Workspace, what: &str, settings: &[(&str, &str)]) -> String {
+    let around = Surroundings::read(settings.iter().copied()).unwrap();
+    let refusal = match Subject::find(workspace, what) {
+        Ok(subject) => match Stage::open(workspace, &subject, &around[0]) {
+            Ok(_) => panic!("nothing is wrong with {what}"),
+            Err(refusal) => refusal,
+        },
+        Err(failure) => failure.into(),
+    };
+    refusal.answer(workspace).text(Style::default())
+}
+
+/// The tree without places and sizes.
+fn words(stage: &Stage) -> String {
+    let lines = stage.tree().lines.into_iter().map(|line| {
+        let view = mosaic_scene::Line {
+            place: mosaic_scene::Place::Inline,
+            ..line.view
+        };
+        view.to_string().trim().to_owned()
+    });
+    lines.collect::<Vec<_>>().join("\n")
+}
+
+fn click() -> Action {
+    Action::parse_all("click button").unwrap().remove(0)
+}
+
+const CARDS: &str = "\
+export component Card1 {
+  property title: string
+  Text(title)
+}
+component Card2 { Text(\"two\") }
+component Box1<T: Describable> {
+  property value: T
+  Text(\"$value\")
+}
+";
+
+#[test]
+fn what_is_shown() {
+    let small = workspace(&[
+        ("cards.mos", CARDS),
+        ("one.mos", "component One { Text(\"one\") }\n"),
+    ]);
+    let find = |what: &str| Subject::find(&small, what).unwrap().to_string();
+    assert_eq!(find("Card2"), "Card2");
+    assert_eq!(find("cards.mos:Card2"), "Card2");
+    // The only one that is exported.
+    assert_eq!(find("cards.mos"), "Card1");
+    assert_eq!(find("one.mos"), "One");
+    // Of the library.
+    assert_eq!(find("Button"), "Button");
+    let text = refused(&small, "Card3", &[]);
+    assert!(
+        text.contains("no component `Card3`") && text.contains("`Card2`"),
+        "{text}"
+    );
+    let text = refused(&small, "Box1", &[]);
+    assert!(text.contains("Box1"), "{text}");
+    let text = refused(&small, "other.mos", &[]);
+    assert!(text.contains("no file `other.mos`"), "{text}");
+    let text = refused(&small, "/one", &[]);
+    assert!(text.contains("no `app`"), "{text}");
+}
+
+const APP: &str = "\
+app Places {
+  route \"/\" => First()
+  route \"/note/:id\" => Note(id: route.id)
+  route \"/files/*rest\" => Note(id: route.rest)
+  window Main(title: \"Places\", width: 300px, height: 200px) { Router() }
+}
+component First { Text(\"first\") }
+component Note {
+  property id: string
+  Text(\"note $id\")
+}
+";
+
+#[test]
+fn addresses() {
+    let app = workspace(&[("main.mos", APP)]);
+    let mut first =
+        Stage::of(Play::new(&app, &Subject::App(None), &Surroundings::default()).unwrap()).unwrap();
+    assert_eq!(words(&first), "First \"first\"");
+    assert_eq!(first.name(), "Places");
+    assert_eq!(
+        first.session().scene().window_size(),
+        Size::new(300.0, 200.0)
+    );
+    let mut note = open_one(&app, "/note/7", &[]);
+    assert_eq!(words(&note), "Note \"note 7\"");
+    assert_eq!(note.name(), "Places /note/7");
+    assert_eq!(
+        words(&open_one(&app, "/files/a/b.txt", &[])),
+        "Note \"note a/b.txt\""
+    );
+    let text = refused(&app, "/not/7", &[]);
+    assert!(
+        text.contains("no route of small fits `/not/7`") && text.contains("`/note/:id`"),
+        "{text}"
+    );
+}
+
+#[test]
+fn errors_elsewhere_do_not_matter() {
+    let files = [
+        ("good.mos", "export component Good { Text(\"good\") }\n"),
+        (
+            "bad.mos",
+            "import good\nexport component Bad { Text(1 + \"\") }\n",
+        ),
+        (
+            "uses_bad.mos",
+            "import bad\ncomponent UsesBad { bad.Bad() }\n",
+        ),
+    ];
+    let mut small = workspace(&files);
+    let mut good = open_one(&small, "Good", &[]);
+    assert_eq!(words(&good), "Text \"good\"");
+    assert_eq!(good.notes().left_out, ["bad.mos", "uses_bad.mos"]);
+    for what in ["Bad", "UsesBad"] {
+        let text = refused(&small, what, &[]);
+        assert!(
+            text.starts_with("error[") && text.contains("--> bad.mos:2:"),
+            "{text}"
+        );
+    }
+    // What stands before an edit is as good as new after it.
+    small.set_modules(&[
+        files[0],
+        ("bad.mos", "export component Bad { Text(\"fine\") }\n"),
+        files[2],
+    ]);
+    assert!(open_one(&small, "UsesBad", &[]).notes().left_out.is_empty());
+}
+
+#[test]
+fn stops_have_a_place() {
+    let small = workspace(&[(
+        "main.mos",
+        "\
+component Endless {
+  state n = 0
+  Button(\"Go\", on click { while n >= 0 { n = (n + 1) % 100 } })
+}
+component Wrong {
+  property list: List<int>
+  computed all = 10 / (list.count - 1)
+  Text(\"$all\")
+}
+",
+    )]);
+    let mut wrong = open_one(&small, "Wrong", &[("props", "{\"list\": [1]}")]);
+    let stop = wrong.stop().unwrap();
+    assert_eq!(wrong.place(stop.span.unwrap()), "main.mos:7:18", "{stop:?}");
+    assert_eq!(wrong.notes().exit(), crate::Exit::Problem);
+
+    let mut endless = open_one(&small, "Endless", &[]);
+    assert!(endless.stop().is_none());
+    let _ = endless.session().act(&click());
+    let stop = endless.stop().unwrap();
+    assert_eq!(stop.code, "program.interrupted");
+    assert!(stop.message.contains("doesn't end"), "{}", stop.message);
+    assert!(endless.place(stop.span.unwrap()).starts_with("main.mos:3:"));
+}
+
+const PEOPLE: &str = "\
+struct Person { name: string  age: int }
+export component Row1 {
+  property person: Person
+  property note: string
+  property open: bool = false
+  Text(\"${person.name}, $note, $open\")
+}
+";
+
+#[test]
+fn what_nobody_gives_is_made_up() {
+    let small = workspace(&[("main.mos", PEOPLE)]);
+    let mut stage = open_one(&small, "Row1", &[("props", "{\"note\": \"hi\"}")]);
+    let made_up = stage.notes().made_up;
+    assert_eq!(made_up.len(), 1, "{made_up:?}");
+    assert_eq!(made_up[0].0, "person");
+    assert!(
+        made_up[0].1.starts_with("Person(name: \"Ana de Vries\""),
+        "{made_up:?}"
+    );
+    assert!(
+        words(&stage).contains("Ana de Vries, hi, false"),
+        "{}",
+        words(&stage)
+    );
+    let mut again = open_one(&small, "Row1", &[("props", "{\"note\": \"hi\"}")]);
+    assert_eq!(again.notes().made_up, made_up);
+    let text = refused(&small, "Row1", &[("props", "{\"nte\": 1}")]);
+    assert!(text.contains("nte") && text.contains("note"), "{text}");
+    let text = refused(&small, "Row1", &[("props", "{\"note\": 1}")]);
+    assert!(text.contains("note"), "{text}");
+}
+
+const LETTERS: &str = "\
+export component Letters {
+  consume http
+  async computed letters = http.get(\"https://example.com/letters\")
+  match letters {
+    case loading => Text(\"waiting\")
+    case failed(_) => Text(\"failed\")
+    case ready(answer) => Text(\"there: ${answer.status}\")
+  }
+}
+service Fine for http {
+  async func send(request: Request) -> Result<Response, HttpError> =
+    .ok(Response(status: 200, headers: [:], body: \"[]\"))
+}
+";
+
+#[test]
+fn nothing_gets_out() {
+    let small = workspace(&[("main.mos", LETTERS)]);
+    let mut stage = open_one(&small, "Letters", &[]);
+    assert!(words(&stage).contains("waiting"), "{}", words(&stage));
+    assert_eq!(stage.unanswered(), ["GET https://example.com/letters"]);
+    let fine = open_one(&small, "Letters", &[("with", "http=Fine")]);
+    assert!(words(&fine).contains("there: 200"), "{}", words(&fine));
+    let text = refused(&small, "Letters", &[("with", "http=Fin")]);
+    assert!(
+        text.contains("nothing called `Fin`") && text.contains("`Fine`"),
+        "{text}"
+    );
+    let text = refused(&small, "Letters", &[("with", "htp=Fine")]);
+    assert!(
+        text.contains("no service `htp`") && text.contains("`http`"),
+        "{text}"
+    );
+}
+
+#[test]
+fn what_is_around() {
+    let source = "\
+export component A {
+  consume clock
+  state start = clock.now().ms
+  Column {
+    Text(\"$start\")
+    Text(if look.dark { \"dark\" } else { \"light\" })
+    Row {
+      Text(\"a\")
+      Text(\"b\")
+    }
+  }
+}
+";
+    let small = workspace(&[("main.mos", source)]);
+    let mut usual = open_one(&small, "A", &[]);
+    assert!(words(&usual).contains("light"), "{}", words(&usual));
+    let mut dark = open_one(&small, "A", &[("dark", "")]);
+    let light = |stage: &mut Stage| stage.session().picture().get(389, 1) & 0xff;
+    assert!(light(&mut usual) > 200 && light(&mut dark) < 60);
+    let mut old = open_one(&small, "A", &[("theme", "TerminalTheme"), ("dark", "")]);
+    assert!(light(&mut old) < 60);
+    assert!(words(&dark).contains("dark"), "{}", words(&dark));
+    let large = open_one(&small, "A", &[("text-scale", "2")]);
+    let height = |stage: &Stage| match stage.tree().lines[1].view.place {
+        mosaic_scene::Place::At(_, size) => size.height,
+        _ => panic!(),
+    };
+    assert!(
+        height(&large) > 1.8 * height(&usual),
+        "{} and {}",
+        height(&large),
+        height(&usual)
+    );
+    let left = |stage: &Stage| match stage.tree().lines.last().unwrap().view.place {
+        mosaic_scene::Place::At(at, _) => at.x,
+        _ => panic!(),
+    };
+    let arabic = open_one(&small, "A", &[("locale", "ar")]);
+    assert!(left(&arabic) > 300.0 && left(&usual) < 100.0);
+    let later = open_one(&small, "A", &[("time", "2030-01-02T03:04")]);
+    assert_ne!(words(&later), words(&usual));
+    let text = refused(&small, "A", &[("theme", "Nothing")]);
+    assert!(text.contains("no theme `Nothing`"), "{text}");
+}
+
+#[test]
+fn one_check_is_enough_for_many() {
+    let mut small = workspace(&[("cards.mos", CARDS), ("main.mos", PEOPLE)]);
+    for what in ["Card1", "Card2", "Row1"] {
+        for dark in ["", "both"] {
+            open_one(&small, what, &[("dark", dark), ("size", "200x100")]);
+        }
+    }
+    assert_eq!(small.scripts().borrow().len(), 1);
+    small.set_modules(&[("cards.mos", CARDS)]);
+    assert_eq!(small.scripts().borrow().len(), 0);
+}
+
+#[test]
+fn state_stays_after_an_edit() {
+    let source = |word: &str| {
+        format!(
+            "component Count {{ state n = 0\n  Button(\"{word} $n\", on click {{ n += 1 }})\n}}\n"
+        )
+    };
+    let mut small = workspace(&[("main.mos", &source("Clicked"))]);
+    let mut stage = open_one(&small, "Count", &[]);
+    stage.session().act(&click()).unwrap();
+    assert!(words(&stage).contains("Clicked 1"), "{}", words(&stage));
+    small.set_modules(&[("main.mos", &source("Pressed"))]);
+    stage.reload(&small).unwrap();
+    assert!(words(&stage).contains("Pressed 1"), "{}", words(&stage));
+    small.set_modules(&[("main.mos", "component Count { Text(1 + \"\") }")]);
+    assert!(matches!(stage.reload(&small), Err(Refusal::Errors(_))));
+    assert!(words(&stage).contains("Pressed 1"), "{}", words(&stage));
+}
+
+/// Checking only what is used of the library must not leave out something that is.
+#[test]
+fn components_of_the_library_are_whole() {
+    let small = Workspace::in_memory("small");
+    let project = small.project();
+    let mut wrong = Vec::new();
+    let mut count = 0;
+    for file in project.files().filter(|file| project.is_std(*file)) {
+        let path = small.sources().file(file).path.clone();
+        for item in &project.parsed(file).module.items {
+            let ItemKind::Component(component) = &item.kind else {
+                continue;
+            };
+            if component.is_intrinsic || !component.generics.is_empty() || !item.exported {
+                continue;
+            }
+            let subject = Subject::Component {
+                file: path.clone(),
+                name: component.name.name.to_string(),
+            };
+            count += 1;
+            match Stage::open(&small, &subject, &Surroundings::default()) {
+                Ok(stage) => wrong.extend(
+                    stage
+                        .stop()
+                        .map(|stop| format!("{subject}: {}", stop.message)),
+                ),
+                Err(refusal) => wrong.push(format!("{subject}: {refusal:?}")),
+            }
+        }
+    }
+    assert!(count > 40, "{count}");
+    assert_eq!(wrong, Vec::<String>::new());
+}

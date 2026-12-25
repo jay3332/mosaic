@@ -81,7 +81,7 @@ use mosaic_base::Span;
 use mosaic_interp::data::Data;
 use mosaic_interp::tools::{Restored, Session, sample};
 use mosaic_interp::{Code, Options};
-use mosaic_scene::Size;
+use mosaic_scene::{Problem, ProblemKind, Size};
 
 pub use notes::{Notes, Stop};
 pub use offstage::Offstage;
@@ -90,7 +90,7 @@ pub(crate) use script::Script;
 pub use seen::{Seen, Sight};
 pub use subject::{Subject, components, open, stand_ins, themes};
 pub use surroundings::{Extent, Setting, Surroundings, Time};
-pub use tree::{Tree, TreeLine};
+pub use tree::{More, Tree, TreeLine};
 
 use crate::answer::{Answer, Failure};
 use crate::report::View;
@@ -137,7 +137,11 @@ pub struct Stage {
 
 impl Stage {
     /// Shows something of a program, which goes on until it waits. If it stops, that is in [`Self::stop`].
-    pub fn open(workspace: &Workspace, subject: &Subject, around: &Surroundings) -> Result<Self, Refusal> {
+    pub fn open(
+        workspace: &Workspace,
+        subject: &Subject,
+        around: &Surroundings,
+    ) -> Result<Self, Refusal> {
         Ok(Self::of(Play::new(workspace, subject, around)?)?)
     }
 
@@ -210,8 +214,15 @@ impl Stage {
 
     /// What is wrong on that window, and what isn't as it would be outside.
     pub fn notes(&mut self) -> Notes {
-        let problems = self.session.problems(self.play.around.touch);
-        let problems = problems.into_iter().map(|problem| {
+        let window = self.session.scene().root();
+        let is_component = matches!(self.play.subject, Subject::Component { .. });
+        let problems = self.session.problems(self.play.around.touch).into_iter();
+        // The window is just as large as a component that is shown by itself, which leaves no room for a ring around it.
+        let is_cut = |problem: &Problem| {
+            problem.kind == ProblemKind::FocusRing && problem.other == Some(window)
+        };
+        let problems = problems.filter(|problem| !(is_component && is_cut(problem)));
+        let problems = problems.map(|problem| {
             let place = self.session.source_of(problem.node);
             (problem, place)
         });
@@ -220,7 +231,9 @@ impl Stage {
         Notes {
             problems,
             stop: self.stop(),
-            made_up: made_up.map(|(name, value)| (name, value.to_string())).collect(),
+            made_up: made_up
+                .map(|(name, value)| (name, value.to_string()))
+                .collect(),
             unanswered: self.unanswered(),
             printed: self.outside().memory.printed.clone(),
             left_out: self.play.left_out.clone(),
@@ -252,7 +265,11 @@ impl Stage {
     pub fn samples(&mut self) -> Vec<(String, Data)> {
         let program = self.play.program.clone();
         let path = self.play.setup.component.as_deref();
-        let Some(comp) = program.comps.iter().find(|comp| Some(comp.path.as_str()) == path) else {
+        let Some(comp) = program
+            .comps
+            .iter()
+            .find(|comp| Some(comp.path.as_str()) == path)
+        else {
             return Vec::new();
         };
         let props = comp.props.iter().filter(|prop| prop.default.is_none());
@@ -293,7 +310,10 @@ fn start(play: &Play) -> Result<Session, Failure> {
 fn height(session: &mut Session) -> f32 {
     let scene = session.scene();
     let bottom = |node| scene.rect(node).map(|(at, size)| at.y + size.height);
-    let lowest = scene.children(scene.root()).filter_map(bottom).fold(0.0, f32::max);
+    let lowest = scene
+        .children(scene.root())
+        .filter_map(bottom)
+        .fold(0.0, f32::max);
     match scene.open_layers().next() {
         None if lowest >= 1.0 => lowest.ceil(),
         _ => HIGH,
@@ -311,10 +331,14 @@ fn larger_text(session: &mut Session, scale: f32) -> Vec<(String, Data)> {
     };
     let mut tokens = Vec::new();
     for name in names.filter(|name| name.starts_with("font.") || name.starts_with("control.")) {
-        let Some(mut value) = session.token(name) else { continue };
+        let Some(mut value) = session.token(name) else {
+            continue;
+        };
         match &mut value {
             Data::Struct(_, fields) => {
-                let sizes = fields.iter_mut().filter(|(name, _)| matches!(name.as_str(), "size" | "line"));
+                let sizes = fields
+                    .iter_mut()
+                    .filter(|(name, _)| matches!(name.as_str(), "size" | "line"));
                 sizes.for_each(|(_, value)| scale(value));
             }
             value => scale(value),

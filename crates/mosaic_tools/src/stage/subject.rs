@@ -51,7 +51,7 @@ impl Found<'_> {
 /// | --- | --- |
 /// | nothing | The app of the package around the current folder |
 /// | `examples/mail` | The app of that package |
-/// | `/message/1` | The app at this address |
+/// | `/message/1`, `examples/mail:/message/1` | The app at this address |
 /// | `counter.mos` | The app or the one component of this file |
 /// | `album.mos:TrackRow`, `examples/mail:Inbox` | A component of this file or package |
 /// | `InviteRow` | A component of the package around the current folder, or of the library |
@@ -75,8 +75,13 @@ pub fn open(what: Option<&str>) -> Result<(Workspace, Subject), Failure> {
     let in_place = |place: &str, name: Option<&str>| {
         let path = Path::new(place);
         let workspace = Workspace::open(path)?;
-        let file = if path.is_dir() { None } else { workspace.file_at(path) };
+        let file = if path.is_dir() {
+            None
+        } else {
+            workspace.file_at(path)
+        };
         let subject = match (file, name) {
+            (_, Some(name)) if name.starts_with('/') => Subject::at(&workspace, name)?,
             (_, Some(name)) => Subject::named(&workspace, file, name)?,
             (Some(file), None) => Subject::of_file(&workspace, file)?,
             (None, None) => Subject::of_package(&workspace)?,
@@ -116,27 +121,59 @@ impl Subject {
     /// What is meant in a program that is open: `/message/1`, `src/cards.mos`, `src/cards.mos:TrackRow` or `TrackRow`.
     pub fn find(workspace: &Workspace, what: &str) -> Result<Self, Failure> {
         if what.starts_with('/') && !is_code(what) {
-            return match app(workspace) {
-                Some(_) => Ok(Self::App(Some(what.to_owned()))),
-                None => Err(Failure::usage(format!(
-                    "`{what}` is an address of an app, and {} has no `app`",
-                    workspace.name()
-                ))),
-            };
+            return Self::at(workspace, what);
         }
         let (place, name) = match what.rsplit_once(':') {
             Some((place, name)) => (place, Some(name)),
             None if is_code(what) => (what, None),
             None => return Self::named(workspace, None, what),
         };
-        let file = workspace.project().find(place).or_else(|| workspace.file_at(Path::new(place)));
+        let file = workspace
+            .project()
+            .find(place)
+            .or_else(|| workspace.file_at(Path::new(place)));
         let Some(file) = file else {
-            return Err(Failure::usage(format!("{} has no file `{place}`", workspace.name())));
+            return Err(Failure::usage(format!(
+                "{} has no file `{place}`",
+                workspace.name()
+            )));
         };
         match name {
+            Some(name) if name.starts_with('/') => Self::at(workspace, name),
             Some(name) => Self::named(workspace, Some(file), name),
             None => Self::of_file(workspace, file),
         }
+    }
+
+    /// The app at an address, for which it needs a route.
+    fn at(workspace: &Workspace, address: &str) -> Result<Self, Failure> {
+        let Some(file) = app(workspace) else {
+            let name = workspace.name();
+            return Err(Failure::usage(format!(
+                "`{address}` is an address of an app, and {name} has no `app`"
+            )));
+        };
+        let items = &workspace.project().parsed(file).module.items;
+        let routes = items.iter().filter_map(|item| match &item.kind {
+            ItemKind::App(app) => Some(&app.routes),
+            _ => None,
+        });
+        let patterns: Vec<&str> = routes
+            .flatten()
+            .map(|(pattern, _)| pattern.value.as_str())
+            .collect();
+        if patterns.iter().any(|pattern| fits(pattern, address)) {
+            return Ok(Self::App(Some(address.to_owned())));
+        }
+        let patterns: Vec<String> = patterns
+            .iter()
+            .map(|pattern| format!("`{pattern}`"))
+            .collect();
+        let failure = Failure::usage(format!("no route of {} fits `{address}`", workspace.name()));
+        Err(failure.hint(match patterns.is_empty() {
+            true => "It has no routes at all.".to_owned(),
+            false => format!("There are {}.", patterns.join(", ")),
+        }))
     }
 
     /// The app of the package, or what stands for it: the component called `App`, or the only one that is exported.
@@ -147,7 +184,11 @@ impl Subject {
         let all = in_files(workspace, workspace.files());
         one_of(&all).map(Found::subject).ok_or_else(|| {
             let name = workspace.name();
-            choose(&all, &format!("{name} has no `app`"), &format!("{name} has nothing to show: no `app` and no component"))
+            choose(
+                &all,
+                &format!("{name} has no `app`"),
+                &format!("{name} has nothing to show: no `app` and no component"),
+            )
         })
     }
 
@@ -159,7 +200,11 @@ impl Subject {
         let all = in_files(workspace, [file]);
         one_of(&all).map(Found::subject).ok_or_else(|| {
             let path = &workspace.sources().file(file).path;
-            choose(&all, &format!("`{path}` has several components"), &format!("`{path}` has no component to show"))
+            choose(
+                &all,
+                &format!("`{path}` has several components"),
+                &format!("`{path}` has no component to show"),
+            )
         })
     }
 
@@ -175,9 +220,14 @@ impl Subject {
             [found] => return Ok(found.subject()),
             [] => {}
             [..] => {
-                let places: Vec<_> = found.iter().map(|c| format!("`{}:{name}`", c.path)).collect();
-                return Err(Failure::usage(format!("several components are called `{name}`"))
-                    .hint(format!("Name one: {}.", places.join(", "))));
+                let places: Vec<_> = found
+                    .iter()
+                    .map(|c| format!("`{}:{name}`", c.path))
+                    .collect();
+                return Err(
+                    Failure::usage(format!("several components are called `{name}`"))
+                        .hint(format!("Name one: {}.", places.join(", "))),
+                );
             }
         }
         if file.is_none() {
@@ -191,7 +241,10 @@ impl Subject {
             if let Some(found) = in_library(workspace, name) {
                 return Ok(found);
             }
-            if in_files(workspace, library(workspace)).iter().any(|c| c.name == name) {
+            if in_files(workspace, library(workspace))
+                .iter()
+                .any(|c| c.name == name)
+            {
                 return Err(is_generic(name));
             }
         }
@@ -201,10 +254,16 @@ impl Subject {
         };
         let mut failure = Failure::usage(format!("{place} has no component `{name}`"));
         let library = in_files(workspace, library(workspace).filter(|_| file.is_none()));
-        let names = own.iter().chain(&library).map(|c| c.name);
-        if let Some(near) = closest(name, names) {
-            failure = failure.hint(format!("There is `{near}`."));
-        } else if !own.is_empty() {
+        let near = |all: &[Found<'_>]| closest(name, all.iter().map(|c| c.name)).map(str::to_owned);
+        if own.len() > LISTED || own.is_empty() {
+            let near = near(&own).or_else(|| near(&library));
+            failure
+                .hints
+                .extend(near.map(|near| format!("Is it `{near}`?")));
+        } else if let Some(near) = near(&library).filter(|_| near(&own).is_none()) {
+            failure = failure.hint(format!("The library has `{near}`."));
+        }
+        if !own.is_empty() {
             failure = failure.hint(format!("There is {}.", list(&own, false)));
         }
         Err(failure)
@@ -236,7 +295,11 @@ pub fn components(workspace: &Workspace) -> Vec<(String, String)> {
     all.retain(|c| !c.generic);
     let own = |c: &Found<'_>| {
         let is_only = all.iter().filter(|other| other.name == c.name).count() == 1;
-        let name = if is_only { c.name.to_owned() } else { format!("{}:{}", c.path, c.name) };
+        let name = if is_only {
+            c.name.to_owned()
+        } else {
+            format!("{}:{}", c.path, c.name)
+        };
         (name, c.path.to_owned())
     };
     all.iter().map(own).collect()
@@ -265,14 +328,41 @@ pub fn stand_ins(workspace: &Workspace) -> Vec<(String, String)> {
     all.collect()
 }
 
-fn items(workspace: &Workspace, files: impl Iterator<Item = FileId>) -> impl Iterator<Item = (FileId, &Item)> {
+fn items(
+    workspace: &Workspace,
+    files: impl Iterator<Item = FileId>,
+) -> impl Iterator<Item = (FileId, &Item)> {
     let project = workspace.project();
-    files.flat_map(|file| project.parsed(file).module.items.iter().map(move |item| (file, item)))
+    files.flat_map(|file| {
+        project
+            .parsed(file)
+            .module
+            .items
+            .iter()
+            .map(move |item| (file, item))
+    })
+}
+
+/// Whether a route is for an address: `/note/:id` for `/note/1`, and `/files/*rest` for all that begin like this.
+fn fits(pattern: &str, address: &str) -> bool {
+    let path = address.split(['?', '#']).next().unwrap_or_default();
+    let mut parts = path.split('/').filter(|part| !part.is_empty());
+    for wanted in pattern.split('/').filter(|part| !part.is_empty()) {
+        if wanted.starts_with('*') {
+            return true;
+        }
+        match parts.next() {
+            Some(part) if part == wanted || wanted.starts_with(':') => {}
+            _ => return false,
+        }
+    }
+    parts.next().is_none()
 }
 
 /// Whether a text is written like the name of a component.
 fn is_name(what: &str) -> bool {
-    what.starts_with(|c: char| c.is_ascii_uppercase()) && what.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+    what.starts_with(|c: char| c.is_ascii_uppercase())
+        && what.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// The file with the `app` of the package that is open.
@@ -280,7 +370,9 @@ pub(super) fn app(workspace: &Workspace) -> Option<FileId> {
     let mut files = workspace.files();
     files.find(|file| {
         let items = &workspace.project().parsed(*file).module.items;
-        items.iter().any(|item| matches!(item.kind, ItemKind::App(_)))
+        items
+            .iter()
+            .any(|item| matches!(item.kind, ItemKind::App(_)))
     })
 }
 
@@ -297,21 +389,24 @@ fn in_library(workspace: &Workspace, name: &str) -> Option<Subject> {
 
 /// Everything in files that can be shown by itself.
 fn in_files(workspace: &Workspace, files: impl IntoIterator<Item = FileId>) -> Vec<Found<'_>> {
-    let components = items(workspace, files.into_iter()).filter_map(|(file, item)| match &item.kind {
-        ItemKind::Component(component) if !component.is_intrinsic => Some(Found {
-            path: &workspace.sources().file(file).path,
-            name: component.name.name.as_str(),
-            exported: item.exported,
-            generic: !component.generics.is_empty(),
-        }),
-        _ => None,
-    });
+    let components =
+        items(workspace, files.into_iter()).filter_map(|(file, item)| match &item.kind {
+            ItemKind::Component(component) if !component.is_intrinsic => Some(Found {
+                path: &workspace.sources().file(file).path,
+                name: component.name.name.as_str(),
+                exported: item.exported,
+                generic: !component.generics.is_empty(),
+            }),
+            _ => None,
+        });
     components.collect()
 }
 
 /// The component that all of them are about.
 fn one_of<'a, 'b>(all: &'b [Found<'a>]) -> Option<&'b Found<'a>> {
-    let only = |mut some: Box<dyn Iterator<Item = &'b Found<'a>> + 'b>| some.next().filter(|_| some.next().is_none());
+    let only = |mut some: Box<dyn Iterator<Item = &'b Found<'a>> + 'b>| {
+        some.next().filter(|_| some.next().is_none())
+    };
     let shown = || all.iter().filter(|c| !c.generic);
     only(Box::new(shown().filter(|c| c.name == "App")))
         .or_else(|| only(Box::new(shown().filter(|c| c.exported))))
@@ -323,12 +418,15 @@ fn choose(all: &[Found<'_>], several: &str, none: &str) -> Failure {
     if all.is_empty() {
         return Failure::usage(none);
     }
-    Failure::usage(format!("{several}, and which one to show isn't said")).hint(format!("Name one: {}.", list(all, true)))
+    Failure::usage(format!("{several}, and which one to show isn't said"))
+        .hint(format!("Name one: {}.", list(all, true)))
 }
 
 fn is_generic(name: &str) -> Failure {
-    Failure::usage(format!("`{name}` has type parameters, so it can't be shown by itself"))
-        .hint("Make a component that uses it, and show that.")
+    Failure::usage(format!(
+        "`{name}` has type parameters, so it can't be shown by itself"
+    ))
+    .hint("Make a component that uses it, and show that.")
 }
 
 /// `TrackList`, `TrackRow` and 3 more

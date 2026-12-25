@@ -140,20 +140,29 @@ impl Setting {
     pub const DARK: Self = setting(
         "dark",
         None,
-        "With dark colors. `--dark both` is once with light ones and once with dark ones",
+        "With dark colors. `both` is once with light ones and once with dark ones",
     );
     /// Another theme.
     pub const THEME: Self = setting("theme", Some("name"), "A theme in place of that of the app");
     /// More pixels.
     pub const SCALE: Self = setting("scale", Some("number"), "Pixels for each px, such as 2");
     /// The language.
-    pub const LOCALE: Self = setting("locale", Some("language"), "The language of the person: `de`, `pt-BR`");
+    pub const LOCALE: Self = setting(
+        "locale",
+        Some("language"),
+        "The language of the person: `de`, `pt-BR`",
+    );
     /// The direction.
-    pub const RTL: Self = setting("rtl", None, "From right to left, as `--locale ar` is too");
+    pub const RTL: Self = setting(
+        "rtl",
+        None,
+        "From right to left, as it is with the language `ar` too",
+    );
     /// The size of text.
     pub const TEXT_SCALE: Self = setting("text-scale", Some("number"), "Larger text, such as 1.5");
     /// Less motion.
-    pub const REDUCED_MOTION: Self = setting("reduced-motion", None, "As for people who want less motion");
+    pub const REDUCED_MOTION: Self =
+        setting("reduced-motion", None, "As for people who want less motion");
     /// Fingers.
     pub const TOUCH: Self = setting("touch", None, "For fingers, which need larger controls");
     /// Stand-ins for services.
@@ -163,7 +172,11 @@ impl Setting {
         "What takes the place of a service: `http=FakeHttp`, several with commas",
     );
     /// The time.
-    pub const TIME: Self = setting("time", Some("time"), "What the clocks show: `2026-05-15T10:30`");
+    pub const TIME: Self = setting(
+        "time",
+        Some("time"),
+        "What the clocks show: `2026-05-15T10:30`",
+    );
 
     /// All of them, in the order of the help.
     pub const ALL: [Self; 12] = [
@@ -185,7 +198,9 @@ impl Setting {
 impl Surroundings {
     /// Reads [`Setting`]s with their values, which are empty for those that take none. Several sizes, or `both` for `dark`, give
     /// several surroundings: first every size in light colors, then in dark ones.
-    pub fn read<'a>(given: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<Vec<Self>, Failure> {
+    pub fn read<'a>(
+        given: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Result<Vec<Self>, Failure> {
         let mut one = Self::default();
         let mut sizes = Vec::new();
         let mut darks = vec![false];
@@ -193,13 +208,16 @@ impl Surroundings {
             match name {
                 "props" => one.props = props(value)?,
                 "size" => {
-                    sizes = value.split(',').map(|size| extent(size.trim())).collect::<Result<_, _>>()?;
+                    sizes = value
+                        .split(',')
+                        .map(|size| extent(size.trim()))
+                        .collect::<Result<_, _>>()?;
                 }
                 "dark" => {
                     darks = match value {
                         "" | "true" => vec![true],
                         "both" => vec![false, true],
-                        _ => return Err(wrong(name, value, "Write only `--dark`, or `--dark both`.")),
+                        _ => return Err(wrong(name, value, "It takes nothing, or `both`.")),
                     }
                 }
                 "theme" => one.theme = Some(value.to_owned()),
@@ -213,7 +231,8 @@ impl Surroundings {
                 "time" => one.time = time(value)?,
                 _ => {
                     let known = Setting::ALL.map(|setting| setting.name);
-                    let mut failure = Failure::usage(format!("nothing around a program is called `{name}`"));
+                    let mut failure =
+                        Failure::usage(format!("nothing around a program is called `{name}`"));
                     if let Some(near) = closest(name, known) {
                         failure = failure.hint(format!("`{near}` is."));
                     }
@@ -260,7 +279,11 @@ impl Surroundings {
         }
         parts.extend(self.reduced_motion.then(|| "reduced motion".to_owned()));
         parts.extend(self.touch.then(|| "touch".to_owned()));
-        parts.extend(self.services.iter().map(|(service, by)| format!("{service}={by}")));
+        parts.extend(
+            self.services
+                .iter()
+                .map(|(service, by)| format!("{service}={by}")),
+        );
         parts.join(", ")
     }
 }
@@ -276,7 +299,7 @@ impl std::fmt::Display for Extent {
 }
 
 fn wrong(name: &str, value: &str, hint: &str) -> Failure {
-    Failure::usage(format!("`--{name}` can't be `{value}`")).hint(hint)
+    Failure::usage(format!("`{name}` can't be `{value}`")).hint(hint)
 }
 
 fn props(value: &str) -> Result<Vec<(String, Json)>, Failure> {
@@ -284,22 +307,25 @@ fn props(value: &str) -> Result<Vec<(String, Json)>, Failure> {
     match Json::parse(value) {
         Ok(Json::Obj(fields)) => Ok(fields),
         Ok(_) => Err(wrong("props", value, hint)),
-        Err(error) => Err(Failure::usage(format!("`--props` isn't JSON: {error}")).hint(hint)),
+        Err(error) => Err(Failure::usage(format!("`props` isn't JSON: {error}")).hint(hint)),
     }
 }
 
 fn extent(value: &str) -> Result<Extent, Failure> {
     // Larger ones need more memory for a picture than a mistake in typing should.
     let side = |text: &str| {
-        let side: f32 = text.strip_suffix("px").unwrap_or(text).parse().ok()?;
+        let side: f32 = text.parse().ok()?;
         (1.0..=16_384.0).contains(&side).then_some(side)
     };
-    let found = match value.split_once(['x', 'X', '×']) {
+    let found = match value.replace("px", "").split_once(['x', 'X', '×']) {
         Some((width, height)) => side(width).zip(side(height)).map(|(width, height)| Extent {
             width,
             height: Some(height),
         }),
-        None => side(value).map(|width| Extent { width, height: None }),
+        None => side(value.trim_end_matches("px")).map(|width| Extent {
+            width,
+            height: None,
+        }),
     };
     found.ok_or_else(|| {
         wrong(
@@ -312,17 +338,30 @@ fn extent(value: &str) -> Result<Extent, Failure> {
 
 fn number(name: &str, value: &str, least: f32, most: f32) -> Result<f32, Failure> {
     let number = value.parse().ok().filter(|n| (least..=most).contains(n));
-    number.ok_or_else(|| wrong(name, value, &format!("Give a number from {least} to {most}.")))
+    number.ok_or_else(|| {
+        wrong(
+            name,
+            value,
+            &format!("Give a number from {least} to {most}."),
+        )
+    })
 }
 
 fn language(value: &str) -> Result<String, Failure> {
     let mut parts = value.split(['-', '_']);
-    let is_language = |part: &str| (2..=3).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphabetic());
-    let is_part = |part: &str| (1..=8).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphanumeric());
+    let is_language =
+        |part: &str| (2..=3).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphabetic());
+    let is_part = |part: &str| {
+        (1..=8).contains(&part.len()) && part.chars().all(|c| c.is_ascii_alphanumeric())
+    };
     if parts.next().is_some_and(is_language) && parts.all(is_part) {
         Ok(value.replace('_', "-"))
     } else {
-        Err(wrong("locale", value, "Write a tag such as `de`, `pt-BR` or `ar`."))
+        Err(wrong(
+            "locale",
+            value,
+            "Write a tag such as `de`, `pt-BR` or `ar`.",
+        ))
     }
 }
 
@@ -333,7 +372,8 @@ fn services(value: &str) -> Result<Vec<(String, String)>, Failure> {
         (!service.is_empty() && !by.is_empty()).then(|| (service.to_owned(), by.to_owned()))
     });
     pairs.collect::<Option<_>>().ok_or_else(|| {
-        let hint = "Write the name of a service and that of an implementation, such as `http=FakeHttp`.";
+        let hint =
+            "Write the name of a service and that of an implementation, such as `http=FakeHttp`.";
         wrong("with", value, hint)
     })
 }
@@ -350,7 +390,9 @@ fn read_time(value: &str) -> Option<Time> {
     let (date, time) = value.split_once(['T', ' ']).unwrap_or((value, "00:00"));
     let numbers = |text: &str, by: char| {
         let is_number = |part: &str| !part.is_empty() && part.chars().all(|c| c.is_ascii_digit());
-        let parts = text.split(by).map(|part| part.parse::<i64>().ok().filter(|_| is_number(part)));
+        let parts = text
+            .split(by)
+            .map(|part| part.parse::<i64>().ok().filter(|_| is_number(part)));
         parts.collect::<Option<Vec<_>>>()
     };
     let (time, offset) = match time.strip_suffix('Z') {
@@ -414,12 +456,27 @@ mod tests {
     fn times() {
         assert_eq!(read_time("2026-05-15T10:30Z"), Some(Time::default()));
         assert_eq!(read_time("1970-01-01").map(|time| time.at), Some(0.0));
-        assert_eq!(read_time("2000-02-29T00:00:01").map(|time| time.at), Some(951_782_401_000.0));
+        assert_eq!(
+            read_time("2000-02-29T00:00:01").map(|time| time.at),
+            Some(951_782_401_000.0)
+        );
         let there = read_time("2026-05-15T12:30+02:00").unwrap();
         assert_eq!((there.at, there.offset), (Time::default().at, 7_200_000.0));
         let there = read_time("2026-05-15T05:00-05:30").unwrap();
-        assert_eq!((there.at, there.offset), (Time::default().at, -19_800_000.0));
-        for wrong in ["", "today", "2026-02-29", "2026-13-01", "2026-05-15T24:00", "2026-05-15T10", "2026-5-", "+1-1-1"] {
+        assert_eq!(
+            (there.at, there.offset),
+            (Time::default().at, -19_800_000.0)
+        );
+        for wrong in [
+            "",
+            "today",
+            "2026-02-29",
+            "2026-13-01",
+            "2026-05-15T24:00",
+            "2026-05-15T10",
+            "2026-5-",
+            "+1-1-1",
+        ] {
             assert_eq!(read_time(wrong), None, "{wrong}");
         }
     }
@@ -431,15 +488,24 @@ mod tests {
         assert_eq!(size("390").as_deref(), Ok("390"));
         assert_eq!(size("390px").as_deref(), Ok("390"));
         for wrong in ["", "0x10", "390x", "x", "1e9", "NaN", "-1x5", "390x844x2"] {
-            assert_eq!(size(wrong), Err(format!("`--size` can't be `{wrong}`")));
+            assert_eq!(size(wrong), Err(format!("`size` can't be `{wrong}`")));
         }
     }
 
     #[test]
     fn one_line_can_stand_for_several() {
-        let all = Surroundings::read([("dark", "both"), ("size", "390, 1280x800"), ("touch", "")]).unwrap();
+        let all = Surroundings::read([("dark", "both"), ("size", "390, 1280x800"), ("touch", "")])
+            .unwrap();
         let all: Vec<_> = all.iter().map(Surroundings::describe).collect();
-        assert_eq!(all, ["390, touch", "1280x800, touch", "390, dark, touch", "1280x800, dark, touch"]);
+        assert_eq!(
+            all,
+            [
+                "390, touch",
+                "1280x800, touch",
+                "390, dark, touch",
+                "1280x800, dark, touch"
+            ]
+        );
     }
 
     #[test]
@@ -454,7 +520,10 @@ mod tests {
     fn stand_ins() {
         let around = read("with", "http=FakeHttp(), payments=Bank").unwrap();
         let expected = [("http", "FakeHttp"), ("payments", "Bank")];
-        assert_eq!(around.services, expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
+        assert_eq!(
+            around.services,
+            expected.map(|(a, b)| (a.to_owned(), b.to_owned()))
+        );
         assert!(read("with", "FakeHttp").is_err());
     }
 
@@ -463,7 +532,10 @@ mod tests {
         let failure = Surroundings::read([("them", "x")]).unwrap_err();
         assert_eq!(failure.hints, ["`theme` is."]);
         let failure = Surroundings::read([("props", "{count: 3}")]).unwrap_err();
-        assert!(failure.message.starts_with("`--props` isn't JSON"), "{failure:?}");
+        assert!(
+            failure.message.starts_with("`props` isn't JSON"),
+            "{failure:?}"
+        );
         assert!(read("props", "[1]").is_err());
         assert!(read("scale", "0").is_err());
         assert!(read("text-scale", "2").is_ok());

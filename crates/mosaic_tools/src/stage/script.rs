@@ -5,14 +5,15 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use mosaic_base::diagnostic::closest;
-use mosaic_base::{Diagnostic, FileId, SourceMap};
+use mosaic_base::{Diagnostic, FileId, SourceMap, Symbol};
 use mosaic_check::Checked;
-use mosaic_interp::tools::{Given, Setup};
 use mosaic_interp::Look;
+use mosaic_interp::tools::{Given, Setup};
 use mosaic_ir::expr::Const;
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptOptions, opt};
-use mosaic_ir::{ExprKind, Program};
+use mosaic_ir::view::CellKind;
+use mosaic_ir::{App, Expr, ExprKind, FuncBody, Program};
 use mosaic_scene::Size;
 use mosaic_syntax::ast::ItemKind;
 
@@ -111,20 +112,36 @@ pub struct Play {
 
 impl Play {
     /// Checks a program, unless that was done since its last change, and takes what is needed of it.
-    pub fn new(workspace: &Workspace, subject: &Subject, around: &Surroundings) -> Result<Self, Refusal> {
+    pub fn new(
+        workspace: &Workspace,
+        subject: &Subject,
+        around: &Surroundings,
+    ) -> Result<Self, Refusal> {
         let shown = subject.file(workspace);
         let Some(shown) = shown else {
             return Err(Failure::usage(match subject {
                 Subject::App(_) => format!("{} has no `app`", workspace.name()),
-                Subject::Component { file, name } => format!("`{name}` is gone: {} has no file `{file}`", workspace.name()),
+                Subject::Component { file, name } => format!(
+                    "`{name}` is gone: {} has no file `{file}`",
+                    workspace.name()
+                ),
             })
             .into());
         };
+        if let Some(theme) = &around.theme {
+            let all = super::themes(workspace);
+            if !all.iter().any(|(name, _)| name == theme) {
+                let all: Vec<_> = all.iter().map(|(name, _)| format!("`{name}`")).collect();
+                let failure = Failure::usage(format!("there is no theme `{theme}`"));
+                return Err(failure.hint(format!("There is {}.", all.join(", "))).into());
+            }
+        }
         let mut key = Key {
             theme: around.theme.clone(),
             ..Key::default()
         };
-        key.library.extend(around.services.iter().map(|(_, by)| by.clone()));
+        key.library
+            .extend(around.services.iter().map(|(_, by)| by.clone()));
         if let Subject::Component { name, .. } = subject
             && workspace.project().is_std(shown)
         {
@@ -137,11 +154,17 @@ impl Play {
                 ..View::default()
             })
         };
-        if workspace.loaded().diagnostics.iter().any(Diagnostic::is_error) {
+        if workspace
+            .loaded()
+            .diagnostics
+            .iter()
+            .any(Diagnostic::is_error)
+        {
             return Err(errors());
         }
         if script.errors().next().is_some() {
-            key.left_out = with_importers(workspace, script.errors().map(|d| d.span.file).collect());
+            key.left_out =
+                with_importers(workspace, script.errors().map(|d| d.span.file).collect());
             if key.left_out.contains(&shown) {
                 return Err(errors());
             }
@@ -189,14 +212,20 @@ impl Play {
             // A component of an app gets what the app provides.
             for (service, by) in program.app.iter().flat_map(|app| &app.provides) {
                 let service = program.services[*service].name;
-                if by.props.is_empty() && !services.iter().any(|(known, _)| service == known.as_str()) {
+                if by.props.is_empty()
+                    && !services.iter().any(|(known, _)| service == known.as_str())
+                {
                     services.push((service.to_string(), program.comps[by.comp].name.to_string()));
                 }
             }
         }
         self.setup = Setup {
             component: self.setup.component.take(),
-            props: around.props.iter().map(|(name, value)| (name.clone(), Given::Json(value.clone()))).collect(),
+            props: around
+                .props
+                .iter()
+                .map(|(name, value)| (name.clone(), Given::Json(value.clone())))
+                .collect(),
             samples: true,
             size: Size::new(size.width, size.height.unwrap_or(super::HIGH)),
             scale: around.scale,
@@ -205,7 +234,8 @@ impl Play {
                 reduced_motion: around.reduced_motion,
                 rtl: around.is_rtl(),
             },
-            theme: around.theme.clone(),
+            // The app has it: see `use_theme`.
+            theme: None,
             tokens: Vec::new(),
             services,
             still: true,
@@ -215,9 +245,12 @@ impl Play {
     /// What to do if a message says that a service is missing.
     pub(super) fn missing(&self, message: &str) -> Option<String> {
         let mut services = self.open_services.iter();
-        let (service, all) = services.find(|(service, _)| message.contains(&format!("`{service}`")))?;
+        let (service, all) =
+            services.find(|(service, _)| message.contains(&format!("`{service}`")))?;
         Some(match &all[..] {
-            [] => format!("nothing implements it yet, which takes a `service Fake: {service} {{ … }}`"),
+            [] => format!(
+                "nothing implements it yet, which takes a `service Fake for {service} {{ … }}`"
+            ),
             all => {
                 let all: Vec<_> = all.iter().map(|by| format!("`{service}={by}`")).collect();
                 format!("say what takes its place: with {}", all.join(" or "))
@@ -236,10 +269,7 @@ impl Play {
         let window = self.program.app.iter().flat_map(|app| &app.windows).next();
         let side = |name: &str| {
             let (_, value) = window?.args.iter().find(|(arg, _)| *arg == name)?;
-            match value.kind {
-                ExprKind::Const(Const::Float(side)) => Some(side as f32),
-                _ => None,
-            }
+            constant(&self.program, value).map(|side| side as f32)
         };
         Extent {
             width: side("width").unwrap_or(Extent::DESK.width),
@@ -248,13 +278,32 @@ impl Play {
     }
 }
 
+/// A number that is written as it is, or that a function gives which does nothing else.
+fn constant(program: &Program, value: &Expr) -> Option<f64> {
+    match &value.kind {
+        ExprKind::Const(Const::Float(number)) => Some(*number),
+        ExprKind::Call(func, _, args) if args.is_empty() => match &program.funcs[*func].body {
+            FuncBody::Expr(value) => constant(program, value),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 /// Copies what a subject needs out of a program. Also gives the path of its component.
-fn take(program: &Program, subject: &Subject, file: FileId, around: &Surroundings) -> Result<(Program, Option<String>), Failure> {
+fn take(
+    program: &Program,
+    subject: &Subject,
+    file: FileId,
+    around: &Surroundings,
+) -> Result<(Program, Option<String>), Failure> {
     let mut program = program.clone();
+    use_theme(&mut program, around);
     let mut options = MonoOptions::app();
     let mut component = None;
     match subject {
-        Subject::App(_) => {}
+        Subject::App(None) => {}
+        Subject::App(Some(address)) => go_to(&mut program, address),
         Subject::Component { name, .. } => {
             let mut comps = program.comps.iter();
             let Some(comp) = comps.find(|c| c.span.file == file && c.name == name.as_str()) else {
@@ -279,21 +328,28 @@ fn take(program: &Program, subject: &Subject, file: FileId, around: &Surrounding
             });
         }
         let implements = |c: &&mosaic_ir::Component| {
-            let of = c.implements.as_ref().map(|i| program.services[i.service].name);
+            let of = c
+                .implements
+                .as_ref()
+                .map(|i| program.services[i.service].name);
             of.is_some_and(|of| of == service.as_str())
         };
         let all: Vec<_> = program.comps.iter().filter(implements).collect();
         let Some(found) = all.iter().find(|c| c.name == by.as_str()) else {
             let names: Vec<_> = all.iter().map(|c| format!("`{}`", c.name)).collect();
             let hint = match names.is_empty() {
-                true => format!("Write one with `service {by}: {service} {{ … }}`."),
+                true => format!("Write one with `service {by} for {service} {{ … }}`."),
                 false => format!("There is {}.", names.join(", ")),
             };
-            return Err(Failure::usage(format!("nothing called `{by}` implements the service `{service}`")).hint(hint));
+            return Err(Failure::usage(format!(
+                "nothing called `{by}` implements the service `{service}`"
+            ))
+            .hint(hint));
         };
         options.roots.push(found.path);
     }
-    let program = mono_with(program, &options).map_err(|error| Failure::tool(error.message.clone()))?;
+    let program =
+        mono_with(program, &options).map_err(|error| Failure::tool(error.message.clone()))?;
     let options = OptOptions {
         keep_unused: true,
         ..OptOptions::default()
@@ -301,12 +357,72 @@ fn take(program: &Program, subject: &Subject, file: FileId, around: &Surrounding
     Ok((opt(program, &options), component))
 }
 
+/// Makes the theme that somebody wants that of the app. A program without an app gets one for it: only with an app, its theme also
+/// counts in its dark form when values are written into the program.
+fn use_theme(program: &mut Program, around: &Surroundings) {
+    let name = around.theme.as_deref().unwrap_or("Base");
+    let mut themes = program.themes.iter_enumerated();
+    let Some((theme, _)) = themes.find(|(_, theme)| theme.name == name) else {
+        return;
+    };
+    if program.app.is_some() && around.theme.is_none() {
+        return;
+    }
+    let app = program.app.take().unwrap_or_else(|| App {
+        name: Symbol::new(""),
+        id: String::new(),
+        title: String::new(),
+        version: String::new(),
+        icon: None,
+        targets: Vec::new(),
+        theme,
+        dark_theme: theme,
+        terminal_theme: theme,
+        fidelity: Default::default(),
+        optimize: Default::default(),
+        provides: Vec::new(),
+        windows: Vec::new(),
+        routes: Vec::new(),
+        span: Default::default(),
+    });
+    program.app = Some(App {
+        theme,
+        dark_theme: theme,
+        ..app
+    });
+}
+
+/// Lets the program begin at an address: that is what the history of `router` starts with.
+fn go_to(program: &mut Program, address: &str) {
+    let router = program
+        .services
+        .iter()
+        .find(|service| service.name == "router");
+    let Some(comp) = router.and_then(|service| service.default) else {
+        return;
+    };
+    let cells = &mut program.comps[comp].cells;
+    let history = cells.iter_mut().find(|cell| cell.name == "history");
+    if let Some(CellKind::State(code)) = history.map(|cell| &mut cell.kind)
+        && let ExprKind::List(places) = &mut code.expr.kind
+        && let Some(place) = places.last_mut()
+    {
+        place.kind = ExprKind::Const(Const::Str(Symbol::new(address)));
+    }
+}
+
 fn open_services(program: &Program) -> Vec<(String, Vec<String>)> {
-    let open = program.services.iter_enumerated().filter(|(_, service)| service.default.is_none());
+    let open = program
+        .services
+        .iter_enumerated()
+        .filter(|(_, service)| service.default.is_none());
     let named = open.map(|(id, service)| {
         let all = program.comps.iter();
         let all = all.filter(|c| c.implements.as_ref().is_some_and(|i| i.service == id));
-        (service.name.to_string(), all.map(|c| c.name.to_string()).collect())
+        (
+            service.name.to_string(),
+            all.map(|c| c.name.to_string()).collect(),
+        )
     });
     named.collect()
 }
@@ -320,10 +436,16 @@ fn with_importers(workspace: &Workspace, mut files: BTreeSet<FileId>) -> BTreeSe
             if files.contains(&other) {
                 continue;
             }
-            let Some(path) = project.import_path(file, other) else { continue };
+            let Some(path) = project.import_path(file, other) else {
+                continue;
+            };
             let items = &project.parsed(other).module.items;
             let is_path = |item: &mosaic_syntax::ast::Item| match &item.kind {
-                ItemKind::Import(import) => import.path.iter().map(|part| part.name.as_str()).eq(path.split('.')),
+                ItemKind::Import(import) => import
+                    .path
+                    .iter()
+                    .map(|part| part.name.as_str())
+                    .eq(path.split('.')),
                 _ => false,
             };
             if items.iter().any(is_path) {

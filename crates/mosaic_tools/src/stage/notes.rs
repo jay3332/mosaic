@@ -65,9 +65,14 @@ impl Notes {
             (problems, _) => {
                 out.push_str("problems:\n");
                 for (problem, span) in problems {
-                    let place = span.map(|span| style.dim(&format!("  at {}", self.sources.locate(span))));
+                    let place =
+                        span.map(|span| style.dim(&format!("  at {}", self.sources.locate(span))));
                     let kind = style.warning(problem.kind.name());
-                    out.push_str(&format!("  {kind}: {}{}\n", printable(&problem.message), place.unwrap_or_default()));
+                    out.push_str(&format!(
+                        "  {kind}: {}{}\n",
+                        printable(&problem.message),
+                        place.unwrap_or_default()
+                    ));
                 }
             }
         }
@@ -76,7 +81,10 @@ impl Notes {
 
     /// What isn't as it would be outside, as text. Usually nothing.
     pub fn rest_text(&self, style: Style) -> String {
-        let made_up = self.made_up.iter().map(|(name, value)| format!("{name} = {value}"));
+        let made_up = self
+            .made_up
+            .iter()
+            .map(|(name, value)| format!("{name} = {value}"));
         let parts = [
             ("made up", made_up.collect()),
             ("waits for", self.unanswered.clone()),
@@ -95,7 +103,8 @@ impl Notes {
     /// Everything for programs: the fields of an object. Lists that are empty are there too, and `stopped` only if it has.
     pub fn json(&self) -> Vec<(String, Json)> {
         let place = |span: Span| Json::from(self.sources.locate(span));
-        let texts = |all: &[String]| Json::Arr(all.iter().map(|text| text.as_str().into()).collect());
+        let texts =
+            |all: &[String]| Json::Arr(all.iter().map(|text| text.as_str().into()).collect());
         let problems = self.problems.iter().map(|(problem, span)| {
             let mut fields = vec![
                 ("kind".into(), problem.kind.name().into()),
@@ -104,7 +113,10 @@ impl Notes {
             fields.extend(span.map(|span| ("source".into(), place(span))));
             Json::Obj(fields)
         });
-        let made_up = self.made_up.iter().map(|(name, value)| (name.clone(), value.as_str().into()));
+        let made_up = self
+            .made_up
+            .iter()
+            .map(|(name, value)| (name.clone(), value.as_str().into()));
         let mut fields = vec![
             ("problems".into(), Json::Arr(problems.collect())),
             ("made_up".into(), Json::Obj(made_up.collect())),
@@ -122,7 +134,11 @@ impl Notes {
 impl Stop {
     /// In the form of what the checker finds.
     pub fn diagnostic(&self) -> Diagnostic {
-        let diagnostic = Diagnostic::error(self.code, self.span.unwrap_or_default(), self.message.as_str());
+        let diagnostic = Diagnostic::error(
+            self.code,
+            self.span.unwrap_or_default(),
+            self.message.as_str(),
+        );
         match &self.hint {
             Some(hint) => diagnostic.note(hint.as_str()),
             None => diagnostic,
