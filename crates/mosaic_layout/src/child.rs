@@ -441,12 +441,18 @@ impl<'a, T: Tree> Child<'a, T> {
     /// the content goes by the height.
     #[inline]
     pub fn content_height(&self) -> f32 {
-        let uses_height = !self.is_free() && self.tree.uses_height(self.id);
-        if self.wants.hugs_height() && !uses_height {
+        if self.is_free() {
             self.cache.natural_height.get()
-        } else if self.wants.y() == Tall::ByWidth {
+        } else {
+            self.content_height_by_style()
+        }
+    }
+
+    #[inline(never)]
+    fn content_height_by_style(&self) -> f32 {
+        if self.wants.y() == Tall::ByWidth {
             self.height_for(self.cache.width.get())
-        } else if self.wants.covers() || uses_height {
+        } else if self.wants.covers() || self.tree.uses_height(self.id) {
             self.frame_y()
         } else {
             self.cache.natural_height.get()
