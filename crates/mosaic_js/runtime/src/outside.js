@@ -4,14 +4,24 @@ import { task, wait, wake } from './task.js';
 import { fromBytes, toBytes } from './text.js';
 import { turn } from './tree.js';
 
-/** Files are bytes by their paths. `_done` has the operations that are finished, each as a function that makes the turn for it, and `_open` counts foreign ones. */
-export const inside = { _kept: new Map, _files: new Map, _copied: undefined, _done: [], _open: 0 };
+/**
+ * Files are bytes by their paths. `_done` has the operations that are finished, each as a function that makes the turn for it, and `_open` counts foreign ones.
+ * `_moves` is the setting `motion`, `_motion` has what the windows of a test do when time passes, `_clocks` are the `TestClock`s with the moment at which each
+ * starts, and `_passed` is the time that has passed while there was none.
+ */
+export const inside = {
+  _kept: new Map, _files: new Map, _copied: undefined, _done: [], _open: 0, _moves: false, _motion: undefined, _clocks: new Map, _passed: 0,
+};
 /** As it is when a test begins. */
 export const emptyInside = () => {
   inside._kept = new Map;
   inside._files = new Map;
   inside._copied = undefined;
   inside._done = [];
+  inside._moves = false;
+  inside._motion = undefined;
+  inside._clocks = new Map;
+  inside._passed = 0;
 };
 /** Lets the program go on with what is ready, one turn after the other. */
 export const untilIdle = () => {
