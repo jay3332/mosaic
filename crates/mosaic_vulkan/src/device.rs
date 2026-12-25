@@ -77,6 +77,8 @@ impl Device {
 
     fn new(shared: Arc<Shared>) -> Self {
         let card = &shared.card;
+        // A driver that computes with the processor doesn't get stuck, but waits for its turn like every other program.
+        let patience = Duration::from_secs(if card.is_software { 300 } else { 10 });
         Self {
             memory: Memory::new(card.memory, card.most_memory),
             shared,
@@ -85,8 +87,7 @@ impl Device {
             submitted: 0,
             asked: None,
             waited: Duration::ZERO,
-            // A driver that computes with the processor doesn't get stuck, but waits for its turn like every other program.
-            patience: Duration::from_secs(if card.is_software { 300 } else { 10 }),
+            patience,
             idle: Vec::new(),
             freed: VecDeque::new(),
         }
