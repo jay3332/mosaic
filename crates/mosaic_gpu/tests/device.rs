@@ -755,11 +755,11 @@ fn an_empty_buffer_is_harmless() {
     .unwrap();
 }
 
-/// Metal ends the program if it is asked for one of these.
-#[cfg(target_vendor = "apple")]
+/// Metal ends the program if it is asked for one of these, and with Vulkan anything may happen. OpenGL refuses them itself.
 #[test]
 fn impossible_textures_are_refused() {
-    let Some(gpu) = common::gpu() else {
+    let is_asked = cfg!(target_vendor = "apple") || common::is_vulkan();
+    let Some(gpu) = common::gpu().filter(|_| is_asked) else {
         return;
     };
     gpu.with_renderer(|r| {
