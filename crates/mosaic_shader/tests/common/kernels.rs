@@ -279,9 +279,9 @@ pub fn lists() -> Kernels {
         let from = LISTS.get(place.start as usize..);
         from.is_some_and(|text| text.starts_with("for i in 0..<count"))
     };
-    let mut places = kernels.kernels[last.kernel].sites().map(|(place, _)| place);
-    let place = places.find(is_loop).expect("a loop can be too long");
-    last.case.expected[1] = End::Stop(Stop::TooLong.name(), place);
+    let places: Vec<_> = kernels.kernels[last.kernel].sites().collect();
+    let place = places.iter().map(|(place, _)| place).find(|p| is_loop(p));
+    last.case.expected[1] = End::Stop(Stop::TooLong.name(), *place.expect("one of a loop"));
     kernels
 }
 

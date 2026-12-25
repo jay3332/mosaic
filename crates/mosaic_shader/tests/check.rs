@@ -285,7 +285,7 @@ fn whole_lists_are_only_read() {
 /// Tests with CUDA compare the bits of what is said to be exact there.
 #[test]
 fn what_is_exact_with_cuda() {
-    let (program, cases) = common::cases();
+    let (_, cases) = common::cases();
     for case in &cases {
         if case.name.ends_with("_f32") {
             assert!(case.exact_with_cuda, "{} isn't", case.name);
