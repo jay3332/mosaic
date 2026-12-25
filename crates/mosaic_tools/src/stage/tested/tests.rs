@@ -268,7 +268,11 @@ fn two_tests_of_one_name_in_a_file_are_a_mistake() {
         panic!("it runs");
     };
     let (text, _) = text(&*refusal.answer(&workspace));
-    has(&text, &["already has a test", "a.mos:2"], &["Name the file"]);
+    has(
+        &text,
+        &["already has a test", "a.mos:2"],
+        &["Name the file"],
+    );
 }
 
 fn text_of(failure: &Failure) -> String {
