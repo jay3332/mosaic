@@ -202,15 +202,14 @@ async function turns(part, { tools, run }) {
       try {
         await run({ name, ...tool }, (what, value) => found.push([what, value]), !round)
       } catch (e) {
-        // What can't be measured is said below the table, and the others go on.
-        result.failed[name] = e.message
-        console.error(`${part}: ${title}: ${e.message}`)
+        // What can't be measured is said below the table, and the others go on. The numbers before it are true all the same.
+        result.failed[name] = `${found.length ? `after "${found.at(-1)[0]}", ` : ''}${e.message}`
+        console.error(`${part}: ${title}: ${result.failed[name]}`)
         take_all_back()
-        continue
       }
       if (!round) continue
       for (const [what, value] of found) ((result.samples[what] ??= {})[name] ??= []).push(value)
-      result.rounds[name] = (result.rounds[name] ?? 0) + 1
+      result.rounds[name] = (result.rounds[name] ?? 0) + (result.failed[name] ? 0 : 1)
       save(result)
     }
     if (round) console.error(`${part}: round ${round} of ${rounds}`)

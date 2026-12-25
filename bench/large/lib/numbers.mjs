@@ -28,7 +28,7 @@ function cell(values) {
 
 /** Prints one part as a table in Markdown. Times are in ms and memory in MB. */
 export function compare(part, { samples, rounds, failed }, tools) {
-  const measured = tools.filter(({ name }) => rounds[name])
+  const measured = tools.filter(({ name }) => name in rounds)
   if (measured.length) {
     console.log(`\n| ${part} | ${measured.map(({ title }) => title).join(' | ')} |`)
     console.log(`|---|${measured.map(() => '---').join('|')}|`)
