@@ -1,49 +1,81 @@
 //! `mosaic run`.
 
-use mosaic_tools::run::Turn;
-use mosaic_tools::{Answer, Exit, Failure, Style, Workspace};
+use mosaic_preview::{Run, Target};
+use mosaic_tools::stage::{Setting, Surroundings};
+use mosaic_tools::{Exit, Failure};
 
-use crate::arguments::Call;
+use super::seeing;
+use crate::arguments::{Call, Opt, Value};
 use crate::output::Output;
 
-/// Where programs can run, the usual place first.
-pub const TARGETS: &[&str] = &["terminal", "web"];
+/// Its options. Of those for what is around a program, it has the ones that make sense for a real window.
+pub const OPTIONS: [Opt; 10] = [
+    Opt {
+        name: "target",
+        letter: Some('t'),
+        about: "Where it runs. Without it, in a window, or in the terminal if the program is only made for that",
+        value: Some(Value::Choice(Target::NAMES)),
+    },
+    Opt {
+        name: "port",
+        letter: None,
+        about: "The port for `--target web`. Without it, a free one from 4400 on",
+        value: Some(Value::Word("number", Vec::new)),
+    },
+    Opt {
+        about: "Values for properties: '{\"count\": 3}'. The others get samples",
+        ..seeing::option(Setting::PROPS)
+    },
+    Opt {
+        about: "Width and height of the window in px: `390x844`",
+        value: Some(Value::Word("size", crate::complete::sizes)),
+        ..seeing::option(Setting::SIZE)
+    },
+    Opt {
+        about: "With dark colors, whatever the system prefers",
+        value: None,
+        ..seeing::option(Setting::DARK)
+    },
+    Opt {
+        about: "A theme in place of that of the app",
+        ..seeing::option(Setting::THEME)
+    },
+    Opt {
+        about: "The language of the person: `de`, `pt-BR`",
+        ..seeing::option(Setting::LOCALE)
+    },
+    seeing::option(Setting::RTL),
+    seeing::option(Setting::REDUCED_MOTION),
+    seeing::option(Setting::WITH),
+];
 
-pub fn run(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
-    let workspace = Workspace::open(&call.path())?;
-    if call.value("target").as_deref() == Some("web") {
-        return in_browser(call, workspace);
+pub fn run(call: &Call, _: &mut Output) -> Result<Exit, Failure> {
+    let given = call
+        .options()
+        .filter(|(name, _)| Setting::ALL.iter().any(|s| s.name == *name));
+    let given: Vec<(&str, String)> = given.collect();
+    let mut all = Surroundings::read(given.iter().map(|(name, value)| (*name, value.as_str())))?;
+    let around = all.remove(0);
+    if !all.is_empty() {
+        return Err(Failure::usage(
+            "a window has one size, one theme and one language at a time",
+        ));
     }
-    if call.has("port") {
-        return Err(Failure::usage("`--port` is for pages").hint("Add `--target web`."));
-    }
-    let ended = mosaic_tools::run::in_terminal(workspace)?;
-    if output.json {
-        return output.answer(&ended);
-    }
-    // On standard output, there may be a picture of the program.
-    eprint!("{}", ended.text(Style::for_stderr(call.color)));
-    Ok(ended.exit())
-}
-
-/// Gives a page to browsers until somebody ends the tool.
-fn in_browser(call: &Call, workspace: Workspace) -> Result<Exit, Failure> {
-    let port = match call.value("port") {
-        None => None,
-        Some(text) => Some(text.parse().map_err(|_| {
+    let port = call.value("port").map(|text| {
+        text.parse().map_err(|_| {
             Failure::usage("`--port` has to be a number from 0 to 65535")
                 .hint("Without it, a free one is taken, from 4400 on.")
-        })?),
+        })
+    });
+    let run = Run {
+        port: port.transpose()?,
+        what: call.names().into_iter().next(),
+        target: call.value("target").and_then(|name| Target::named(&name)),
+        dark: call.has("dark").then_some(true),
+        language: call.has("locale").then(|| around.language.clone()),
+        around,
+        json: call.json,
+        color: call.color,
     };
-    let style = Style::for_stderr(call.color);
-    let tell = |turn| match turn {
-        Turn::Open(address) => {
-            eprintln!("{} {address}", style.good("Open"));
-            eprintln!("{}", style.dim("It follows your changes. Ctrl+C ends it."));
-        }
-        Turn::New(time) => eprintln!("{} in {:.2} s", style.good("Changed"), time.as_secs_f64()),
-        Turn::Same => {}
-        Turn::Wrong(text) => eprint!("{text}"),
-    };
-    match mosaic_tools::run::in_browser(workspace, port, style, tell)? {}
+    crate::on_main_thread(move || mosaic_preview::run(run))
 }

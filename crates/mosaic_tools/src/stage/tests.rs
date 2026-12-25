@@ -89,6 +89,49 @@ fn what_is_shown() {
     assert!(text.contains("no file `other.mos`"), "{text}");
     let text = refused(&small, "/one", &[]);
     assert!(text.contains("no `app`"), "{text}");
+
+    // Whoever makes a mistake in the only component wants to hear of the mistake.
+    for (broken, code) in [
+        ("component {\n  Text(\"one\")\n}\n", "syntax."),
+        ("Text(\"one\")\n", "syntax."),
+    ] {
+        let text = refused(&workspace(&[("one.mos", broken)]), "one.mos", &[]);
+        assert!(text.contains(code) && text.contains("one.mos:1:"), "{text}");
+    }
+    let nothing = workspace(&[
+        ("one.mos", ""),
+        ("box.mos", "component Box1<T> { Row() }\n"),
+    ]);
+    let text = refused(&nothing, "one.mos", &[]);
+    assert!(
+        text.contains("no component to show") && text.contains("component App {"),
+        "{text}"
+    );
+    let text = refused(&nothing, "box.mos", &[]);
+    assert!(text.contains("has type parameters"), "{text}");
+}
+
+#[test]
+fn what_is_shown_after_a_change() {
+    let app = "app A { window Main() { One() } }\n";
+    let one = "export component One { Text(\"one\") }\n";
+    let two = "export component Two { Text(\"two\") }\n";
+    let both = format!("{app}{one}");
+    let mut small = workspace(&[("a.mos", &both)]);
+    let whole = Subject::of_package(&small).unwrap();
+    let named = Subject::find(&small, "One").unwrap();
+    assert_eq!(whole, Subject::App(None));
+    small.set_modules(&[("a.mos", one)]);
+    assert_eq!(whole.after_change(&small, None).unwrap(), named);
+    small.set_modules(&[("a.mos", two)]);
+    let now = whole.after_change(&small, None).unwrap();
+    assert_eq!(now.to_string(), "Two");
+    // Somebody has named this one, so nothing takes its place.
+    assert_eq!(named.after_change(&small, Some("One")).unwrap(), named);
+    let several = "component One { Row() }\ncomponent Two { Row() }\n";
+    small.set_modules(&[("a.mos", several)]);
+    let failure = whole.after_change(&small, None).unwrap_err();
+    assert!(failure.message.contains("no `app`"), "{failure:?}");
 }
 
 const APP: &str = "\
@@ -303,8 +346,11 @@ export component A {
         mosaic_scene::Place::At(at, _) => at.x,
         _ => panic!(),
     };
+    let mirrored = open_one(&small, "A", &[("rtl", "")]);
+    assert!(left(&mirrored) > 300.0 && left(&usual) < 100.0);
+    // It has no Arabic, so it is in English for everybody.
     let arabic = open_one(&small, "A", &[("locale", "ar")]);
-    assert!(left(&arabic) > 300.0 && left(&usual) < 100.0);
+    assert_eq!(left(&arabic), left(&usual));
     let later = open_one(&small, "A", &[("time", "2030-01-02T03:04")]);
     assert_ne!(words(&later), words(&usual));
     let text = refused(&small, "A", &[("theme", "Nothing")]);

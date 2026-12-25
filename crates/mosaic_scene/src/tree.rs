@@ -87,9 +87,12 @@ impl Tree for View<'_> {
     fn picture_size(&self, id: u32) -> LayoutSize {
         match &self.nodes[id].content {
             Content::Image(image) => self.pictures.size(image.source).into(),
-            Content::Icon(icon) => {
-                let side = icon.icon.size.clamp(0.0, 1e6);
-                LayoutSize::new(side, side)
+            // As high as a line of the text around it, and as wide.
+            Content::Icon(_) => {
+                let line = self.nodes[id].inherited.text.line;
+                let side = self.fonts.borrow().as_cells().map_or(line, |c| c.height);
+                let side = if side.is_finite() { side } else { 0.0 };
+                LayoutSize::new(side.clamp(0.0, 1e6), side.clamp(0.0, 1e6))
             }
             _ => LayoutSize::default(),
         }

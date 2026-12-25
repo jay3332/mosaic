@@ -78,7 +78,10 @@ fn ports() {
     let ran = folder.run(&["run", "--target", "web", "--port", "many"]);
     assert_eq!(ran.code, Some(2));
     assert!(ran.err.contains("a number from 0 to 65535"), "{}", ran.err);
-    let ran = folder.run(&["run", "--port", "4400"]);
+    let ran = folder.run(&["run", "--target", "web", "--size", "390"]);
+    assert_eq!(ran.code, Some(2));
+    assert!(ran.err.contains("the browser decides"), "{}", ran.err);
+    let ran = folder.run(&["run", "--target", "terminal", "--port", "4400"]);
     assert_eq!(ran.code, Some(2));
     assert!(ran.err.contains("`--port` is for pages"), "{}", ran.err);
 }

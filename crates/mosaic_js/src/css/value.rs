@@ -1,6 +1,6 @@
 //! Constants of a program as values of properties, and their text. Their parts are in the order of `std/core/style.mos`.
 
-use mosaic_ir::{Const, Conversion, Expr, ExprKind};
+use mosaic_ir::{Const, Conversion, Expr, ExprKind, TokenId};
 
 use super::text::{color, number, percent, px, quoted};
 
@@ -53,6 +53,51 @@ pub(crate) fn case(e: &Expr) -> Option<(u32, &[Expr])> {
     match &bare(e).kind {
         ExprKind::Variant(case, parts) => Some((*case, parts)),
         ExprKind::Const(Const::Bool(on)) => Some((u32::from(*on), &[])),
+        _ => None,
+    }
+}
+
+/// Whether two expressions surely have the same value, and calculating one of them does nothing else. False for all that has locals or calls something.
+pub(crate) fn repeats(a: &Expr, b: &Expr) -> bool {
+    use ExprKind as E;
+    let all =
+        |a: &[Expr], b: &[Expr]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| repeats(a, b));
+    a.ty == b.ty
+        && match (&a.kind, &b.kind) {
+            (E::Const(Const::Float(a)), E::Const(Const::Float(b))) => a.to_bits() == b.to_bits(),
+            (E::Const(a), E::Const(b)) => a == b,
+            (E::None, E::None) => true,
+            (E::Cell(a), E::Cell(b)) => a == b,
+            (E::Token(a), E::Token(b)) => a == b,
+            (E::Some(a), E::Some(b)) => repeats(a, b),
+            (E::Convert(c, a), E::Convert(d, b)) => c == d && repeats(a, b),
+            (E::Field(a, i), E::Field(b, j)) => i == j && repeats(a, b),
+            (E::Unary(o, a), E::Unary(p, b)) => o == p && repeats(a, b),
+            (E::Binary(o, a, c), E::Binary(p, b, d)) => o == p && repeats(a, b) && repeats(c, d),
+            (E::And(a, c), E::And(b, d)) | (E::Or(a, c), E::Or(b, d)) => {
+                repeats(a, b) && repeats(c, d)
+            }
+            (E::If(a, c, Some(e)), E::If(b, d, Some(f))) => {
+                repeats(a, b) && repeats(c, d) && repeats(e, f)
+            }
+            (E::Struct(a), E::Struct(b)) => all(a, b),
+            (E::Variant(c, a), E::Variant(d, b)) => c == d && all(a, b),
+            _ => false,
+        }
+}
+
+/// The case of an enum that holds only a token, and which one that is, as in `.color(color.accent)`.
+pub(crate) fn token_in(e: &Expr) -> Option<(u32, TokenId)> {
+    let ExprKind::Variant(case, parts) = &bare(e).kind else {
+        return None;
+    };
+    match &parts[..] {
+        [
+            Expr {
+                kind: ExprKind::Token(id),
+                ..
+            },
+        ] => Some((*case, *id)),
         _ => None,
     }
 }

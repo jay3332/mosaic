@@ -594,10 +594,11 @@ fn letters_of_a_field() {
         x = start + width;
     }
     assert!((x - first.rect.size.width).abs() < 0.01 && x > 20.0);
-    // Hebrew starts at the right.
-    let hebrew = &text.runs[1];
-    assert_eq!(hebrew.places[0].0, 0.0);
-    assert!(hebrew.rect.origin.x + hebrew.rect.size.width > 150.0);
+    // The Hebrew line goes from right to left, and stands at the start of the field as the others do.
+    let [hebrew, digits] = [1, 2].map(|i| text.runs[i].rect);
+    assert_eq!(text.runs[1].places[0].0, 0.0);
+    assert!(digits.origin.x < 1.0 && hebrew.origin.x >= digits.origin.x + digits.size.width);
+    assert!(hebrew.origin.x + hebrew.size.width < 100.0);
     // All characters are in exactly one run.
     let mut at = 0;
     for run in text.runs.iter() {

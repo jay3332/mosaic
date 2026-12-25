@@ -189,7 +189,7 @@ impl Workspace {
     }
 
     /// Everything that is wrong: with the packages, and in their modules. Finding it takes less than [`Self::checked`], so who
-    /// needs both asks for that first.
+    /// needs both asks for that first. Advice about the library isn't in it, because who uses the library can't follow it.
     pub fn diagnostics(&self) -> impl Iterator<Item = &Diagnostic> {
         let problems = match self.found.checked.get() {
             Some(checked) => &checked.diagnostics,
@@ -198,7 +198,17 @@ impl Workspace {
                 problems.get_or_init(|| mosaic_check::diagnose(&self.loaded.project).diagnostics)
             }
         };
+        let is_std = |d: &Diagnostic| self.loaded.project.is_std(d.span.file);
+        let problems = problems.iter().filter(move |d| d.is_error() || !is_std(d));
         self.loaded.diagnostics.iter().chain(problems)
+    }
+
+    /// Whether the package can't be read, or these files of it can't be understood. What they mean isn't looked at.
+    pub(crate) fn has_errors_in(&self, files: impl IntoIterator<Item = FileId>) -> bool {
+        let mut of_package = self.loaded.diagnostics.iter();
+        let mut files = files.into_iter();
+        of_package.any(Diagnostic::is_error)
+            || files.any(|file| !self.loaded.project.parsed(file).is_ok())
     }
 
     /// Everything that is wrong, ordered for people and agents.
@@ -405,6 +415,12 @@ impl Workspace {
             self.found = Found::default();
         }
         Ok(has_changed)
+    }
+
+    /// Something without code has changed, such as a picture, which [`Self::refresh`] doesn't look at. What was found out about the program
+    /// may be wrong now.
+    pub fn forget(&mut self) {
+        self.found = Found::default();
     }
 
     /// Folders and files whose changes matter to this program.

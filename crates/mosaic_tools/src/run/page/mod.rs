@@ -12,10 +12,10 @@ use std::time::{Duration, Instant};
 use mosaic_base::Diagnostic;
 
 use self::server::Server;
-use super::source::Trouble;
 use crate::answer::{Answer, Failure};
 use crate::build::{self, Options};
 use crate::files::describe;
+use crate::report;
 use crate::style::Style;
 use crate::watch::Watcher;
 use crate::workspace::Workspace;
@@ -116,6 +116,6 @@ fn text(workspace: &Workspace, found: &[Diagnostic], style: Style) -> String {
     let sources = workspace.sources();
     let all = found
         .iter()
-        .map(|found| Trouble::of(sources, found).text(sources, style));
+        .map(|found| report::text(sources, found, style));
     all.collect::<Vec<_>>().join("\n")
 }

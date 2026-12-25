@@ -1,7 +1,7 @@
 # `mosaic build` for phones and other systems
 
 Status: working
-Updated: 2026-12-25 12:08 UTC
+Updated: 2026-12-25 13:22 UTC
 Paths: those of [`build-4`](build-4.md), which is in it, `crates/mosaic_rt/android` and `src/services`, `adjust_layout` in `crates/mosaic_scene/src/restyle.rs`
 
 ## Done
@@ -13,6 +13,9 @@ Paths: those of [`build-4`](build-4.md), which is in it, `crates/mosaic_rt/andro
 - A program for Android is linked as the library that Android loads, with the one name that Java calls and nothing else to be seen from outside.
 - **Programs for other systems than its own**: a Mac or a Linux computer with MinGW makes `.exe` and `.msi`, and a Mac with Zig the program and the AppImage for Linux, both for `x86_64`. The first one takes a minute, because the parts of Mosaic in Rust are compiled for that system, and the next ones a second. On GitHub a Mac builds `counter` and `todo` for both, and a Windows and a Linux machine start them.
 - **A job on GitHub** builds `todo` and `album`, starts them in an iPhone simulator and an Android emulator, and keeps a picture of each. Here: `python3 crates/mosaic_cli/tests/examples/phone.py ios`.
+
+- **`mosaic run --target web` is a part of the new `run`**: `crates/mosaic_preview/src/browser.rs` tells what happens as the window does, also with `--json`, and `mosaic_tools::run::in_browser` makes the page. An app that is only made for the web runs there without `--target`.
+- No test of `mosaic run` opens a window on macOS and Windows any more. Two did, and waited for somebody to close them.
 
 ## How it was tested
 `todo` in the iPhone simulator, without its window, and in the emulator of Android 15 on GitHub: the title is below the clock, the content above the keyboard, and TalkBack finds the field, the button and the choice. `mosaic_scene` 503 of 503, with a new test for covered edges in both directions of writing.
@@ -26,3 +29,4 @@ Nothing for phones. After it: state that a page keeps while it changes, and web 
 ## For others
 - `effects-4` has two finds from here: a picture that is written directly in a view isn't shown natively, and an SVG is blurred when it is shown larger than its own size.
 - `rows-first`: its goal is met here, so I leave it alone. The scene needs 3.4 ms from the call to pixels for 1,000 rows with five views each, and 4.5 ms with two pixels in each px (goal: 5 ms). A whole program from `mosaic build` makes 1,000 rows with a circle and two texts, paints them, removes them and paints again in 4.3 ms together, with 69 million instructions.
+- `whole`: `render::files_have_names_of_their_own` in `mosaic_cli` is red with the shared branch: the names have the size, `PersonRow-390x68-name-A-B`.
