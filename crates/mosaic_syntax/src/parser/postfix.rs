@@ -5,7 +5,7 @@ use mosaic_base::{Diagnostic, FixStatus, Span};
 use super::Parser;
 use super::expr::starts_operand;
 use super::naming::to_upper;
-use crate::ast::{Block, Call, Expr, ExprKind, Ident, If, Type};
+use crate::ast::{Call, Expr, ExprKind, Ident, Type};
 use crate::token::TokenKind as T;
 
 /// Components of the standard library, for guessing what a lower-case name means.
@@ -70,7 +70,9 @@ impl Parser<'_> {
                         self.children_after(expr, types)
                     };
                 }
-                T::Question if self.same_line() && !self.at_ternary() => {
+                T::Question
+                    if self.same_line() && !self.second_touches(T::Colon) && !self.at_ternary() =>
+                {
                     self.bump();
                     if self.wrap() {
                         expr = Expr {
@@ -511,23 +513,7 @@ impl Parser<'_> {
             )
             .fix_edits(FixStatus::Certain, "write `if`", edits),
         );
-        let block = |expr: Expr| Block {
-            span: expr.span,
-            stmts: vec![crate::ast::Stmt {
-                span: expr.span,
-                kind: crate::ast::StmtKind::Expr(expr),
-            }],
-        };
-        Expr {
-            span: self.span_from(start),
-            kind: ExprKind::If(Box::new(If {
-                cond: crate::ast::Condition {
-                    parts: vec![crate::ast::ConditionPart::Expr(cond)],
-                },
-                then: block(yes),
-                or_else: Some(block(no)),
-            })),
-        }
+        super::foreign::choice(self.span_from(start), cond, yes, no)
     }
 
     /// `x!`, from Swift and TypeScript.

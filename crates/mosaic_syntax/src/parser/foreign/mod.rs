@@ -22,7 +22,29 @@ pub(super) use block::Stray;
 pub(super) use expr::Leaving;
 
 use super::Parser;
+use crate::ast::{Block, Condition, ConditionPart, Expr, ExprKind, If, Stmt, StmtKind};
 use crate::token::{Token, TokenKind as T};
+
+/// `if cond { yes } else { no }`
+pub(super) fn choice(span: Span, cond: Expr, yes: Expr, no: Expr) -> Expr {
+    let block = |expr: Expr| Block {
+        span: expr.span,
+        stmts: vec![Stmt {
+            span: expr.span,
+            kind: StmtKind::Expr(expr),
+        }],
+    };
+    Expr {
+        span,
+        kind: ExprKind::If(Box::new(If {
+            cond: Condition {
+                parts: vec![ConditionPart::Expr(cond)],
+            },
+            then: block(yes),
+            or_else: Some(block(no)),
+        })),
+    }
+}
 
 impl Parser<'_> {
     /// Reports that `span` holds another language's word for `better`.

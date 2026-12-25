@@ -125,6 +125,11 @@ impl Parser<'_> {
         let binary = |op: BinaryOp| Some((Op::Binary(op), op.precedence(), 1));
         match self.tok.kind {
             T::QuestionQuestion => binary(BinaryOp::Coalesce),
+            T::Question if self.second_touches(T::Colon) => Some((
+                Op::Binary(BinaryOp::Coalesce),
+                BinaryOp::Coalesce.precedence(),
+                2,
+            )),
             T::PipePipe => binary(BinaryOp::Or),
             T::AmpAmp => binary(BinaryOp::And),
             T::EqEq => binary(BinaryOp::Eq),
@@ -176,7 +181,7 @@ impl Parser<'_> {
         let mut last = 0;
         loop {
             let Some((op, strength, len)) = self.operator() else {
-                if matches!(self.tok.kind, T::Ident | T::As)
+                if matches!(self.tok.kind, T::Ident | T::As | T::If)
                     && self.same_line()
                     && self.foreign_suffix(&mut left)
                 {
@@ -198,6 +203,9 @@ impl Parser<'_> {
             }
             if self.at(T::Ident) {
                 self.word_operator(op);
+            }
+            if self.at(T::Question) {
+                self.elvis();
             }
             if last == strength && matches!(strength, COMPARISON | RANGE) {
                 self.chained(first, &left, op);
@@ -358,6 +366,20 @@ impl Parser<'_> {
                 span,
                 op.text(),
             ),
+        );
+    }
+
+    /// `a ?: b`, from Kotlin and PHP.
+    #[cold]
+    fn elvis(&mut self) {
+        let sign = self.tok.span.to(self.nth_token(1).span);
+        self.report(
+            Diagnostic::error(
+                "syntax.operator",
+                sign,
+                "what stands in for `none` follows `??`",
+            )
+            .fix(FixStatus::Certain, "write `??`", sign, "??"),
         );
     }
 

@@ -821,3 +821,81 @@ async func f() throws -> int { 1 }
 async func f(a: int) { 1 }
 1:16 error syntax.try at `throws`: a function that can fail returns a `Result<T, E>`
     note: Inside, `return .ok(value)` or `return .error(reason)`.
+
+=== `?:` for `??`
+func f() { let x = a ?: 1
+ let y = a.b() ?: c ?: return
+ let z = if a ?: b { 1 } else { 2 } 
+ let q = c ? a? : b
+ let r = {a?: 1} }
+---
+1:22 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+2:16 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+2:21 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+2:24 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    fix (Certain): write `else { return }`
+3:15 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+4:12 error syntax.ternary at `?`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+5:10 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+5:12 error syntax.operator at `?:`: what stands in for `none` follows `??`
+    fix (Certain): write `??`
+---
+func f() { let x = a ?? 1
+ let y = a.b() ?? c ?? return
+ let z = if a ?? b { 1 } else { 2 } 
+ let q = if c { a? } else { b }
+ let r = {a?? 1} }
+2:24 error syntax.expected at `return`: `??` needs another value, and `return` gives none
+    fix (Certain): write `else { return }`
+5:10 error syntax.block_value at `{`: a block is not a value here
+    fix (Likely): write the value without braces
+
+=== a choice as in Python
+func f() { let x = b if c else d
+ let y = g(a.b() if a == b && c else 2, 1)
+ let z = [1, 2 if a else 3]
+ g() if a { }
+ let w = 1 if a else 2 if b else 3
+ return a if b else none
+ let q = 1 if (a else 3
+ let r = 1 if a else
+ let s = 1 if a }
+---
+1:22 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+2:18 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+3:16 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+5:24 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+6:11 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+7:12 error syntax.same_line at `if`: expected an operator or a new line, but found `if`
+    fix (Likely): separate the statements
+7:18 error syntax.missing_comma at `else`: a comma is missing before `else`
+    fix (Likely): add the comma
+7:18 error syntax.expected at `else`: expected an expression, but found `else`
+---
+func f() { let x = if c { b } else { d }
+ let y = g(if a == b && c { a.b() } else { 2 }, 1)
+ let z = [1, if a { 2 } else { 3 }]
+ g() if a { }
+ let w = 1 if a else if b { 2 } else { 3 }
+ return if b { a } else { none }
+ let q = 1 if (a else 3
+ let r = 1 if a else
+ let s = 1 if a }
+5:12 error syntax.ternary at `if`: a choice between two values is written `if c { a } else { b }`
+    fix (Certain): write `if`
+7:12 error syntax.same_line at `if`: expected an operator or a new line, but found `if`
+    fix (Likely): separate the statements
+7:18 error syntax.missing_comma at `else`: a comma is missing before `else`
+    fix (Likely): add the comma
+7:18 error syntax.expected at `else`: expected an expression, but found `else`
