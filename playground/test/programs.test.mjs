@@ -29,6 +29,7 @@ test('every icon of the page is there', () => {
 test('everything that is loaded is there, and the page asks for all of it at once', () => {
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8'), named = new Set([...html.matchAll(/(?:href|src)="([^":#]+)"/g)].map(([, path]) => path)), files = sizes().map(({ file }) => file);
   for (const path of named) assert.ok(files.includes(path), `there is no ${path}`);
-  // The thread loads these two, and the frame loads the stage.
-  for (const file of files) assert.ok(named.has(file) || ['index.html', 'compiler/worker.js', 'compiler/module.js', 'page/stage.html'].includes(file), `${file} isn't in index.html`);
+  // The threads load these, the frame loads its stage, and a program that is shown needs the last two.
+  const later = ['index.html', 'compiler/worker.js', 'compiler/module.js', 'page/stage.html', 'compiler/stage.js', 'compiler/player.js'];
+  for (const file of files) assert.ok(named.has(file) || later.includes(file), `${file} isn't in index.html`);
 });
