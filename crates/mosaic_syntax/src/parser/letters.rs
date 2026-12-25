@@ -1,7 +1,7 @@
 //! Names with letters that ASCII doesn't have: some can be written in two ways, and some look like those of another
 //! script. Such names look the same and are different ones.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::iter::Peekable;
 use std::slice::Iter;
 
@@ -183,12 +183,12 @@ impl Parser<'_> {
     /// Warns about names that look like others, once for each. This has to be the last look at the file: a fix is only
     /// certain if nothing else is wrong.
     pub(super) fn report_letters(&mut self, module: &Module) {
-        let mut spans = std::mem::take(&mut self.names_beyond_ascii);
-        if spans.is_empty() {
+        if self.names_beyond_ascii.is_empty() {
             return;
         }
-        spans.sort_unstable_by_key(|s| s.start);
-        let mut spans = spans.into_iter().peekable();
+        let mut spans = std::mem::take(&mut self.names_beyond_ascii)
+            .into_iter()
+            .peekable();
         let mut names = Names {
             all: Vec::new(),
             by_text: HashMap::new(),
@@ -208,7 +208,9 @@ impl Parser<'_> {
             names.pass(before, *token);
             before = token.kind;
             while spans.next_if(|s| s.end < token.span.end).is_some() {}
-            if let Some(span) = spans.next_if(|s| s.end == token.span.end) {
+            // After a quote that is missing, a name can have become a piece of text.
+            let is_name = token.kind.is_name() || token.kind == T::StrName;
+            if let Some(span) = spans.next_if(|s| is_name && s.end == token.span.end) {
                 let name = names.index(self.slice(span));
                 let is_own = names.is_own(name, &self.tokens, i);
                 names.all[name].is_shared |= !is_own;
@@ -222,13 +224,11 @@ impl Parser<'_> {
     fn warn_about(&mut self, names: Vec<Name>, is_right: bool) {
         let better: Vec<_> = names.iter().map(|name| composed(name.text)).collect();
         // Two names must not become one.
-        let mut taken = HashSet::new();
-        let mut twice = HashSet::new();
+        let mut forms: HashMap<&str, usize> = HashMap::new();
         for (name, better) in names.iter().zip(&better) {
-            let text = better.as_deref().unwrap_or(name.text);
-            if !taken.insert(text) {
-                twice.insert(text);
-            }
+            *forms
+                .entry(better.as_deref().unwrap_or(name.text))
+                .or_default() += 1;
         }
         for (name, better) in names.iter().zip(&better) {
             let Some(first) = name.places.first() else {
@@ -245,8 +245,12 @@ impl Parser<'_> {
                     warning =
                         warning.note("Other files that use the name have to be changed as well.");
                 }
+                let is_twice = forms[better.as_str()] > 1;
+                if is_twice {
+                    warning = warning.note("The file has the other name, too.");
+                }
                 // The sign for Kelvin becomes a letter of ASCII, and those names weren't looked at.
-                let is_free = !twice.contains(better.as_str()) && !better.is_ascii();
+                let is_free = !is_twice && !better.is_ascii();
                 let status = if is_right && is_free && !name.is_shared {
                     FixStatus::Certain
                 } else {
