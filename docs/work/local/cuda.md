@@ -1,6 +1,6 @@
 # Kernels through CUDA
 Status: working
-Updated: 2026-12-25 15:05 UTC
+Updated: 2026-12-25 14:53 UTC
 Paths: `crates/mosaic_shader` for the text of CUDA, `crates/mosaic_compute`
 
 ## Done
@@ -100,7 +100,7 @@ nothing else.
 On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux: `machine-8.md` on the branch `local/machine-8`. NVRTC 12.8 makes PTX for
 `compute_52`, which is what it does if nobody says anything. `nvcc` 12.8 and clang 21.1.8 make it for `compute_120`, which is this card.
 
-All of this was before `local/nvidia` was taken in at 14:58 UTC, with the shared branch and the comparisons of `local/nvidia-negations`. That state is being
+All of this was before `local/nvidia` was taken in at 14:52 UTC, with the shared branch and the comparisons of `local/nvidia-negations`. That state is being
 built.
 
 | What | What came out |
