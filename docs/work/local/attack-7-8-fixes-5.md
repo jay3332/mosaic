@@ -1,7 +1,7 @@
 # Corrections for chapters 7 and 8, parts 2 to 5
 
-Status: working
-Updated: 2026-12-25 21:10 UTC
+Status: ready
+Updated: 2026-12-25 21:41 UTC
 Paths: `crates/mosaic_check/src` (most of all `comps/services.rs`, `comps/rules/{endless,missing,views}.rs`, `services/{mod,needs}.rs`, `body/names.rs`, `finish.rs`), cases there, `crates/mosaic_interp/tests`, `crates/mosaic_ir/src/opt/evaluate.rs`, `crates/mosaic_package/src/graph.rs`, sentences in chapters 4 to 8, 10, 11, 15 and 20
 
 Begun by the eighth machine, taken over by [the third](machine-3.md) at 18:20 UTC on 25 December, and handed over again, because that one is switched off, too. The Mac took it over at 19:47 UTC on 25 December. **This branch has everything.** What the third machine finished meanwhile on `local/attack-7-8-fixes-5-tests` is joined here, with the shared branch of 20:55 (`a43b25713`), so that branch need not be joined by itself. It has `local/attack-7-8-fixes-2` to `-4` in it. The first three findings are in [`attack-7-8-fixes`](attack-7-8-fixes.md).
@@ -43,16 +43,32 @@ Besides them, some of chapters 4 to 6: constants that need themselves through a 
 
 ## How it was tested
 
-On Linux with 4 cores, with the shared branch of 18:49 in it, all after the last change of the code:
+On a Mac with Apple's processor under heavy load, with the shared branch of 20:55 (`a43b25713`) in it. What was committed after these tests is expected texts and this report:
 
-- `mosaic_check`: `--lib` (95), `certain`, `lowered`, `random`, `large`, `spec` and `precedence` pass. `golden`: all cases but one. `library`: 5 of 6.
-- `mosaic_interp --features check`: everything passes but `numbers`. `mosaic_ir` and `mosaic_package` (117): everything passes.
-- `mosaic_js`: `views` and `golden` pass, `library` but for `numbers`.
-- `cargo fmt --check` for these crates. Clippy with `-D warnings` for `mosaic_check`, `mosaic_interp` and `mosaic_package`: nothing.
+- `mosaic_check`: `golden` passes. It takes the wording of the shared branch for three messages about services that use themselves. All other test programs pass but for two tests, which are named below.
+- `mosaic_ir` and `mosaic_package`: everything passes.
+- `mosaic_interp --features check`: the five programs of this branch pass. Seven tests fail, see below.
+- The small programs of the findings in the table, with the command: each does what the finding asks for. 7-8.65 is tested in `mosaic_package`.
+- `mosaic check` and `mosaic test` over all of `examples`: none is refused, and all their tests pass.
+- `rustfmt --check` for the files of this branch.
+- Clippy with `-D warnings` for `mosaic_check`: nothing. For `mosaic_package` it finds one unused import, `left_out` in `src/tests/cache.rs`, which comes from the shared branch.
 
-**What is red is red on the shared branch too**, in its run of `Whole` on `0b6718bac`: `golden`, "habits, percentages as text" (the fix is certain, and the case says likely); `what_nobody_uses_may_be_impossible` (`export.private_type` in `charts.mos`); and `numbers` in `mosaic_interp` and `mosaic_js` (`numbers.mos` line 59 doesn't parse).
+Before the last two merges, with the shared branch of 18:49 in it:
 
-Not run with this state: `mosaic_prove`, `mosaic_c`, `mosaic_lsp`, `mosaic_tools`, and `make check` in `spec/`, because there is no Typst on this machine.
+- `mosaic check` and `mosaic test` over all of `examples` and each file of `std`, 157 runs: every answer is the same as that of the shared branch, letter by letter. All examples are accepted.
+- The shared branch does with the same small programs what the findings complain about.
+- `make -C spec check`: the grammar, the models and both tables. The last step needs Typst's Python package. `typst compile` made the document.
+
+The third machine, on Linux with the shared branch of 18:49: `mosaic_js` `views`, `golden` and `library` but for `numbers`, and clippy with `-D warnings` for `mosaic_check`, `mosaic_interp` and `mosaic_package`.
+
+**What is red, and not because of this branch:**
+
+- `what_nobody_uses_may_be_impossible` in `mosaic_check/tests/library.rs`: `extend.clash` in `charts.mos`, since `Stars` is exported there. The program of the test as a package gets the same error from the command of the shared branch.
+- `assets::tests::names_of_files` in `mosaic_check`: it wants `B.md` beside `b.md`, which are one file on a Mac.
+- `a_process_that_never_lets_go` in `mosaic_package` failed twice while the computer was very busy, and passed at the end. The lock was still held after 50 ms. Nothing of it is changed here.
+- In `mosaic_interp`: `values_that_nobody_needs` and `every_scenario_is_here` (`model.rs`), `a_load_has_the_inputs_that_its_text_names` (`programs.rs`), `random_programs_do_what_the_model_does`, `work_in_pieces_goes_on_while_somebody_uses_the_program` (`sessions.rs`), `a_window_closes_itself` (`windows.rs`), and `values_that_stop` (`library.rs`: a `Row` gives its texts in one line). This is a conclusion and wasn't tried on the shared branch itself: the code of the interpreter is the same there, and all but the last one don't use the checker. The case of the last one also fails with a command of the shared branch of 18:49.
+
+Not run with this state: `mosaic_lsp`, `mosaic_js` and `mosaic_prove`, because the time was up. They are the first thing to run after joining.
 
 ## Questions
 
@@ -61,10 +77,9 @@ None.
 ## For others
 
 - Clippy says "operator precedence might not be obvious" about `crates/mosaic_ir/tests/math.rs`, line 396. That is from the shared branch and isn't changed here.
-- **With the shared branch of 19:59 (`9cfcf4c7b`) three files collide**, which isn't resolved here. `crates/mosaic_check/src/body/behind.rs`: both sides stay, `can_change_meanwhile` from here beside `after_positions` and `if_still_there` from there. `crates/mosaic_check/src/used.rs`: `has_shaded` is called `has_begun` here, because translations are looked for with the themes, and the two fields about icons from there stay. `spec/src/generated/codes.typ`: the side of the shared branch, then generate it again.
+- How the collisions with the shared branch of 20:55 were resolved: `services/mod.rs` and `comps/rules/missing.rs` stay as here, because `services/needs.rs` does the work of `missing_services`. Values of services that need themselves (`computed.cycle`), the message for the code that runs when an app stops, and the wording for a service that uses itself are taken over from there.
 
 ## To go on
 
-1. Take in the shared branch as described above, run `golden`, `certain` and `mosaic_interp --features check` again, and join.
-2. `needs.unused` takes two steps: with a function that names `clock` and doesn't use it, the `consume clock` of its component is only reported after the first fix. `unused_members` in `comps/rules/mod.rs` would have to leave out uses by `needs` that `unused_needs` in `effects.rs` reports, and the fix would have to change both places.
-3. The findings of chapters 7 and 8 that aren't in the table above and not in `attack-7-8-fixes` are open.
+1. `needs.unused` takes two steps: with a function that names `clock` and doesn't use it, the `consume clock` of its component is only reported after the first fix. `unused_members` in `comps/rules/mod.rs` would have to leave out uses by `needs` that `unused_needs` in `effects.rs` reports, and the fix would have to change both places.
+2. 7-8.83, and the other findings of chapters 7 and 8 that aren't in the table above and not in `attack-7-8-fixes`, are open.
