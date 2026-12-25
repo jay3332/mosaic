@@ -77,7 +77,7 @@ In words: an expression fits an expected type if its own type can be converted t
 $Gamma tack e : T$ is short for $e arrow.l.double T$ above the line and for $e => T$ below it.
 
 #error-rule("type.mismatch")[An expression doesn't fit the type that its place expects.]
-#error-rule("type.unknown")[The type of an expression can't be found: `[]`, `[:]`, `none` or a name with a `.` in front stands where no type is expected, a parameter of a lambda has no type, or a type parameter can't be inferred.]
+#error-rule("type.unknown")[The type of an expression can't be found: `[]`, `[:]`, `none` or a name with a `.` in front stands where no type is expected, or for a type parameter that nothing else determines; a parameter of a lambda has no type; a type parameter can't be inferred; or the name of several functions is used as a value, and more than one of them fits.]
 
 These places have an expected type: an argument, if the type of its parameter is known; the value of anything with a written type; what is assigned; the value of `return` and of a body with `=`; a condition; and parts of expressions where #sec("expressions") says so.
 
@@ -208,9 +208,10 @@ A `ByteSize` counts whole bytes. `+`, `-`, `%` and unary `-` work and stop like 
 
 #stop-rule("int.overflow")[The result of `+`, `-`, `*`, `/` or unary `-` isn't in the range of an integer type, or that of a computation with a `ByteSize` isn't a number of bytes in the range of `int64`.]
 
-A share of two whole numbers needs a `float` first, `float(done) / float(count) * 1x`, because `int / int` is a whole number.
+*Lost rests.* `int / int` is a whole number: `2 / 3` is 0. Where a number with a fraction is needed, that is nearly always a mistake. So a quotient of integers isn't converted to `float`, `float32` or `Ratio`, and neither is a sum, a difference, a product or a negative of integers with such a quotient in it. `float(done) / float(count)` divides with a fraction, and `float(done) / float(count) * 1x` is the share. `float(i / columns)` says that the whole number is meant.
+This is not about quotients of literals, which are computed exactly (`let half: float = 1 / 2`), and not about dimensions: `row_height * (i / columns)` is right.
 
-#error-rule("type.whole_division")[The quotient of two values of an integer type is an operand beside a `float` or `float32`, or stands where a `float32` or a `Ratio` is expected. A percentage such as `done * 100 / count` in place of a `Ratio` is #code-ref("type.mismatch").]
+#error-rule("type.whole_division")[A quotient of integers that has lost its rest, by itself or in a sum, a difference, a product or a negative of integers, is an operand beside a `float` or `float32`, or stands where a `float`, a `float32` or a `Ratio` is expected. A percentage such as `done * 100 / count` in place of a `Ratio` is #code-ref("type.mismatch").]
 #error-rule("number.whole_share", severity: "warning")[The quotient of two values of an integer type, also after a conversion to `float`, is multiplied by the literal `1x` or `100%`.]
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
@@ -609,12 +610,12 @@ extend Square: Shape { func area() -> float = side * side }
 
 #error-rule("trait.missing_function")[An `extend` with a trait lacks a function of the trait, or has one with another signature, or one that the trait doesn't have.]
 #error-rule("trait.foreign")[A package gives a type a trait, and neither is its own.]
-#error-rule("trait.overlap")[Two `extend`s give the same trait to the same type, or could for some type arguments.]
+#error-rule("trait.overlap")[Two `extend`s give the same trait, with the same type arguments of its own, to the same type, or could for some type arguments. No type is a part of itself, so `extend<A> P<A, A>: T` and `extend<A> P<A, List<A>>: T` never do.]
 #error-rule("generic.missing")[A type is used where a trait is needed that it doesn't have.]
 
 *Added functions.* `extend T { … }` adds members to a type of any package. They can have the kinds of members that structs have, except fields and cases.
 #Sec("declarations-extend") says where they can be seen.
-A type may have two functions with the same name if two `extend` blocks have added them and no call fits both: the numbers of arguments that they take don't overlap, or a parameter without a default in one has a label that the other doesn't have. Such a function is always called with that label.
+A type may have two functions with the same name if two `extend` blocks have added them and no call fits both: the numbers of arguments that they take don't overlap, or a parameter without a default in one has a label that the other doesn't have. Such a function is always called with that label: a call without it is #code-ref("call.arguments"), also where the other function doesn't fit. So a function that is added somewhere else can make a call an error, but it never changes which function is called.
 
 === Built-in traits <types-built-in-traits>
 
@@ -633,7 +634,7 @@ These types have the trait without an `extend`:
 A struct with a private field is `Codable` only if its module says so (#sec("declarations-private")). Apart from that, `Equatable`, `Hashable` and `Codable` can't be given with `extend`, because they always mean the same. `Comparable` and `Describable` can, for structs and enums.
 The library itself writes some of the rows above as `extend`s, for example `extend int: Comparable`. That can't be observed: a second one for the same type is the error #code-ref("trait.overlap") in either case.
 For the types in the table, `compare` agrees with `<` of #sec("expressions-operators"). For `float`, `float32` and dimensions it also orders NaN: it is equal to itself and greater than everything else. `false` is less than `true`.
-A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A refinement type has every trait of its base, and may have its own `Describable`.
+A type with type parameters, such as `Pair<A, B>`, has a trait of the first three if it has it for its arguments. A map whose keys have the type of a type parameter isn't `Codable`, whatever bounds the parameter has, because it can stand for a type that isn't among the keys above. A refinement type has every trait of its base, and may have its own `Describable`.
 
 `extend T: Comparable` should describe a total order that agrees with `==`. Nothing checks this. `sorted_with` and the others give the result that their source defines, whatever `compare` does.
 
@@ -700,7 +701,7 @@ An error gives the first problem in the order of the text. `path` leads there, w
 - The condition is pure, has the type `bool`, and may use constants and functions, but doesn't print. If it stops, the value isn't in the type.
 - The base may be any type, also another refinement type. A refinement type can't have type parameters.
 - Everything that works on the base works on the refinement type, and the result has the type that it has for the base: `p + 1` is an `int`.
-- `Percent.from(e)` has the type `Percent?`. `e` fits the base; the result is `none` if the condition doesn't hold.
+- `Percent.from(e)` has the type `Percent?`. `e` fits the base; the result is `none` if the condition doesn't hold, also if it stops.
 
 A value goes from the base to the refinement type without a word where the condition is _proved_, as below. A constant expression proves it by its value.
 
@@ -754,6 +755,18 @@ What is true for another reason, for example by a product of two variables or th
 == Type aliases <types-aliases>
 
 `type Handler = (Track) -> void` gives a type a second name. Both are the same type everywhere. An alias can have type parameters: `type Pairs<T> = List<(T, T)>`.
+
+The alias of a struct makes values like the struct, with its own type parameters, and the fields have the types that they have in the type it stands for. Everything else that is written after its name and a `.` is that of the type itself.
+
+#example[
+```mosaic
+struct Pair<A, B> { a: A, b: B }
+type Swap<A, B> = Pair<B, A>
+type Both<T> = Pair<T, T>
+const a: Pair<float, string> = Swap<string, float>(1, "a")
+const b = Both(1, 2.5)
+const c = Both(1, "a")    // error type.mismatch
+```]
 
 #error-rule("type.alias_cycle")[An alias or the base of a refinement type is defined by itself, directly or through others.]
 

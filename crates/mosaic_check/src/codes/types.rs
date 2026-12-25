@@ -478,7 +478,7 @@ func double(numbers: List<int>) -> List<int> {
     error(
         "type.whole_division",
         "The division has lost its rest",
-        "A division of two whole numbers gives a whole number, as `7 / 2` is `3` and `2 / 3` is `0`. Beside a `float`, or where a share is expected, the rest is nearly always wanted. So make both sides `float` before they are divided. If the whole number is meant, as for the row of a grid, write `float(index / columns)`.",
+        "A division of two whole numbers gives a whole number, as `7 / 2` is `3` and `2 / 3` is `0`. Where a `float` or a share is expected, and beside a `float`, the rest is nearly always wanted. So make both sides `float` before they are divided. If the whole number is meant, as for the row of a grid, write `float(index / columns)`.",
         r#"
 func strength(i: int, count: int) -> float = 1.0 - 0.85 * (i / count)
 "#,

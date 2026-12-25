@@ -8,6 +8,7 @@ async.no_wait: write `…`, it goes on by itself
 async.operand: remove `…`
 budget.form: turn it around
 call.arguments: ask a list of them
+call.arguments: call `…`
 call.not_callable: remove the parentheses
 component.unknown_argument: handle the event
 component.unknown_argument: name it `…`
