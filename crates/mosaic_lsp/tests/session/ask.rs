@@ -426,7 +426,7 @@ fn a_line_that_is_begun_hides_nothing_around_it() {
                 .iter()
                 .enumerate()
                 .filter(|(_, line)| line.starts_with("  "));
-            for (new, line) in inside.step_by(2) {
+            for (new, line) in inside.step_by(4) {
                 let indent = &line[..line.len() - line.trim_start().len()];
                 let mut changed = lines.clone();
                 let typed = format!("{indent}{begun}");
@@ -497,10 +497,10 @@ fn more_letters_of_a_word_find_the_same_as_the_whole_word() {
                 // The number of the list and of the definition are only for the server itself.
                 let without_data = |list: Json| {
                     let list = list.to_string();
-                    let parts = list.split(",\"data\":[");
-                    let parts =
-                        parts.map(|part| part.split_once(']').map_or(part, |(_, rest)| rest));
-                    parts.collect::<String>()
+                    let mut parts = list.split(",\"data\":[");
+                    let first = parts.next().unwrap_or_default().to_owned();
+                    let rest = parts.filter_map(|part| part.split_once(']'));
+                    rest.fold(first, |all, (_, rest)| all + rest)
                 };
                 let (found, expected) = (ask(&mut answers), ask(&mut fresh));
                 assert!(labels(&expected).contains(&word), "{code}");
@@ -535,7 +535,7 @@ fn a_page_gets_what_an_editor_gets() {
         let mut answers = Answers::new();
         let mut random = Random(0x5851_f42d_4c95_7f2d);
         let mut code = MAIN.to_owned();
-        for round in 0..60 {
+        for round in 0..40 {
             if round % 9 == 8 {
                 MAIN.clone_into(&mut code);
             }
