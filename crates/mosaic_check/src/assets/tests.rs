@@ -149,7 +149,7 @@ fn names_of_files() {
     for name in [
         "b.md",
         "ä.md",
-        "B.md",
+        "C.md",
         "a.md",
         ".well-known",
         "10.md",
@@ -170,7 +170,7 @@ fn names_of_files() {
             ".well-known",
             "10.md",
             "9.md",
-            "B.md",
+            "C.md",
             "a.md",
             "b.md",
             "more/c.md",

@@ -4,7 +4,7 @@ mod common;
 
 use common::{check_all, sound};
 use mosaic_check::Project;
-use mosaic_ir::mono::MonoOptions;
+use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::validate::{Stage, validate};
 use mosaic_ir::{
     Expr, ExprKind, Func, FuncBody, FuncId, GenericParam, Local, LocalId, Place, PlaceRoot,
@@ -291,7 +291,13 @@ fn what_nobody_uses_may_be_impossible() {
         project.add_dependency(main, "charts", charts);
         project.add_file(main, "main.mos", own);
         project.add_file(charts, "charts.mos", better);
-        let found = check_all(&project).diagnostics;
+        let checked = check_all(&project);
+        let mut found = checked.diagnostics;
+        if !found.iter().any(|d| d.is_error()) {
+            // The checker doesn't say it yet: whoever builds or tests the program does.
+            let options = MonoOptions::app();
+            found.extend(mono_with(checked.program, &options).err().map(|d| *d));
+        }
         let errors = found.iter().filter(|d| d.is_error());
         errors
             .map(|d| format!("{} in {}", d.code, project.sources().file(d.span.file).path))

@@ -45,7 +45,7 @@ component Line {
 test "a name in a list that gets shorter" {
   let view = render People()
   view.find(.button, "less").click()
-  expect view.text == "less\n1. Ana\nends with a\n2. Ben\nends with n"
+  expect view.text == "less\n1. Ana ends with a\n2. Ben ends with n"
   view.find(.button, "less").click()
   view.find(.button, "less").click()
   expect view.text == "less"

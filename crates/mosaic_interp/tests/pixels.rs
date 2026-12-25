@@ -177,7 +177,7 @@ fn pixels_have_the_same_mathematics() {
         "a.log2()",
         "a.log10()",
         "a.cbrt()",
-        "a.pow(b)",
+        "a.pow(exponent: b)",
         "a.hypot(b)",
         // A program's own functions, which are no others because of their names.
         "a.pow(more: b)",
