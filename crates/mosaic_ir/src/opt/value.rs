@@ -33,6 +33,8 @@ pub(super) enum Value {
     Set(Arc<Keyed<()>>),
     Map(Arc<Keyed<Value>>),
     Func(FuncId, Many),
+    /// A file of the package that only the running program can open: the function that does, and the path.
+    File(FuncId, Arc<str>),
 }
 
 /// Values next to each other, shared and copied when changed.
@@ -100,6 +102,21 @@ impl Value {
             }
         }
         Self::Set(Arc::new(set))
+    }
+
+    /// What a `for` goes through.
+    pub fn items(&self) -> Option<Vec<Self>> {
+        Some(match self {
+            Self::List(items) => items.to_vec(),
+            Self::Set(items) => items.iter().map(|(item, ())| item.clone()).collect(),
+            Self::Str(text) => text.chars().map(Self::Char).collect(),
+            Self::Map(map) => {
+                let pairs = map.iter();
+                let pairs = pairs.map(|(k, v)| Self::Parts(vec![k.clone(), v.clone()].into()));
+                pairs.collect()
+            }
+            _ => return None,
+        })
     }
 
     pub fn option(value: Option<Self>) -> Self {
@@ -206,7 +223,30 @@ impl Value {
 
 /// The value of an expression made only of constants and function values.
 pub(super) fn from_expr(program: &Program, e: &Expr) -> Option<Value> {
-    let from_expr = |e: &Expr| from_expr(program, e);
+    from_expr_with(program, e, &|_| None)
+}
+
+/// The value of what a file gives, which can also have calls in it that open others.
+pub(super) fn from_file(program: &Program, e: &Expr) -> Option<Value> {
+    from_expr_with(program, e, &|e| match &e.kind {
+        ExprKind::Call(func, types, args) if types.is_empty() => match &args[..] {
+            [path] => match &path.kind {
+                ExprKind::Const(Const::Str(path)) => Some(Value::File(*func, path.as_str().into())),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    })
+}
+
+/// `other` gives the value of an expression that isn't a constant.
+fn from_expr_with(
+    program: &Program,
+    e: &Expr,
+    other: &dyn Fn(&Expr) -> Option<Value>,
+) -> Option<Value> {
+    let from_expr = |e: &Expr| from_expr_with(program, e, other);
     let all = |es: &[Expr]| es.iter().map(from_expr).collect::<Option<Vec<_>>>();
     Some(match &e.kind {
         ExprKind::Const(c) => from_const(program, c, e.ty),
@@ -226,7 +266,7 @@ pub(super) fn from_expr(program: &Program, e: &Expr) -> Option<Value> {
                 .map(|(k, v)| Some((from_expr(k)?, from_expr(v)?)));
             Value::Map(Arc::new(entries.collect::<Option<_>>()?))
         }
-        _ => return None,
+        _ => return other(e),
     })
 }
 
@@ -316,6 +356,11 @@ pub(super) fn to_expr(program: &Program, value: &Value, ty: TyId, span: Span) ->
             }
             let captures = each(captures, &mut locals.iter().map(|l| l.ty))?;
             e(ExprKind::Closure(*func, captures))
+        }
+        (Value::File(func, path), Ty::Opaque(_)) => {
+            let path = ExprKind::Const(Const::Str(Symbol::new(path)));
+            let path = Expr::new(path, TypeTable::STR, span);
+            e(ExprKind::Call(*func, Vec::new(), vec![path]))
         }
         _ => None,
     }

@@ -1,4 +1,4 @@
-//! Evaluating constants and themes of a checked program, to find what would stop it, and what tokens look like.
+//! Evaluating constants and themes of a checked program, to find what would stop it, what tokens look like, and which files it opens.
 
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -43,12 +43,39 @@ pub enum Outcome {
     Generic,
 }
 
+/// A call of a function that opens a file of the package, such as `asset("photos/$name")`, with the path that came out.
+pub struct Opening<'a> {
+    /// The function.
+    pub func: FuncId,
+    /// The path.
+    pub path: &'a str,
+    /// The call.
+    pub span: Span,
+    /// The calls that led there, the outermost first. The last ones can be around the call.
+    pub calls: &'a [Span],
+}
+
+/// Opens files for an [`Evaluator`], which reads none itself.
+pub trait Files: Sync {
+    /// Whether this function takes the path of a file.
+    fn opens(&self, func: FuncId) -> bool;
+    /// Whether the path of this call is still to be found out. Otherwise its argument is a constant that names something the program comes with.
+    fn is_computed(&self, call: Span) -> bool;
+    /// What such a call gives, as an expression made of constants and of calls whose path is known. `None` if there is nothing. Whoever opens
+    /// files remembers why.
+    fn open(&self, opening: &Opening<'_>) -> Option<Expr>;
+}
+
 /// Evaluates constants and conditions, with a limit for the work of each.
 pub struct Evaluator<'a> {
-    program: &'a Program,
-    globals: Vec<Option<Value>>,
-    most: u64,
+    pub(super) program: &'a Program,
+    /// Values of constants that were evaluated and have one.
+    pub(super) globals: Vec<Option<Value>>,
+    /// What came out for the constants that were evaluated.
+    seen: Vec<Option<Outcome>>,
+    pub(super) most: u64,
     language: Option<&'a str>,
+    files: Option<&'a dyn Files>,
 }
 
 impl<'a> Evaluator<'a> {
@@ -58,9 +85,17 @@ impl<'a> Evaluator<'a> {
         Self {
             program,
             globals: vec![None; program.globals.len()],
+            seen: vec![None; program.globals.len()],
             most,
             language: None,
+            files: None,
         }
+    }
+
+    /// Opens files where the path is computed. Without this, nothing that needs one has a value.
+    pub fn with_files(mut self, files: &'a dyn Files) -> Self {
+        self.files = Some(files);
+        self
     }
 
     /// Evaluates what somebody sees who reads the language with this tag. Otherwise nothing that depends on the language has a value.
@@ -86,12 +121,18 @@ impl<'a> Evaluator<'a> {
             &self.globals,
             self.most,
             |eval| {
-                eval.language = self.language;
+                self.prepare(eval);
                 prepare(eval);
             },
             run,
         );
         outcome(eval, result)
+    }
+
+    /// Says what is known besides the program and its constants.
+    pub(super) fn prepare(&self, eval: &mut Eval<'a>) {
+        eval.language = self.language;
+        eval.files = self.files;
     }
 
     /// Evaluates constants and those that they need, and gives what comes out for each, in an order in which every constant
@@ -102,11 +143,22 @@ impl<'a> Evaluator<'a> {
     ) -> Vec<(GlobalId, Outcome)> {
         let order = global_order(self.program, roots);
         let outcomes = order.into_iter().map(|id| {
+            if let Some(seen) = &self.seen[id.index()] {
+                return (id, seen.clone());
+            }
             let (outcome, value) = self.value(&self.program.globals[id].value);
             self.globals[id.index()] = value;
+            self.seen[id.index()] = Some(outcome.clone());
             (id, outcome)
         });
         outcomes.collect()
+    }
+
+    /// Evaluates the constants that some code needs, and gives the first one that has no value, with what came out for it.
+    pub(super) fn needed(&mut self, e: &Expr) -> Option<(GlobalId, Outcome)> {
+        let needed = globals_of(self.program, [e]);
+        let outcomes = self.globals(needed);
+        outcomes.into_iter().find(|(_, out)| *out != Outcome::Done)
     }
 
     /// Evaluates code without parameters that isn't a constant itself, such as a setting of the app, and gives an

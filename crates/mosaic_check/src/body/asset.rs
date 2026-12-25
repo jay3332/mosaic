@@ -1,12 +1,14 @@
 //! `asset("logo.png")`, `asset.text("notes.md")` and `asset.names("chapters")`
 
-use mosaic_base::{Diagnostic, Span, Symbol};
-use mosaic_ir::{Const, Expr, ExprKind, FuncId, TypeTable};
+use mosaic_base::{Diagnostic, FixStatus, Span};
+use mosaic_ir::{Expr, ExprKind, FuncId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind};
 
 use super::Body;
 use super::infer::{Called, Given};
-use crate::assets::{Asset, Wanted, Written};
+use crate::assets::{Wanted, Written};
+use crate::checker::Mention;
+use crate::paths::Computed;
 
 impl<'a> Body<'_, 'a> {
     /// What the path of a function is for, if it is one of those that take the path of an asset.
@@ -20,7 +22,9 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Something of the package. Its path is known while compiling, so that it comes with the program.
+    /// Something of the package. A path that is written out is known at once, and another one in [`Checker::open_files`].
+    ///
+    /// [`Checker::open_files`]: crate::checker::Checker::open_files
     pub(super) fn asset(
         &mut self,
         func: FuncId,
@@ -52,8 +56,7 @@ impl<'a> Body<'_, 'a> {
             _ => None,
         };
         let Some(path) = path else {
-            self.report(not_written(wanted, written.span));
-            return wrong;
+            return self.computed_asset(func, wanted, called, given.span, written.span);
         };
         let package = self.c.modules[self.env.module].package;
         let place = Written {
@@ -68,24 +71,7 @@ impl<'a> Body<'_, 'a> {
         {
             self.c.seen.push(seen);
         }
-        let made = match wanted {
-            Wanted::Text => place
-                .read_text()
-                .map(|text| ExprKind::Const(Const::Str(text))),
-            Wanted::Names => place.read_names().map(|names| {
-                let names = names.into_iter().map(|name| constant(name, written.span));
-                ExprKind::List(names.collect())
-            }),
-            Wanted::Picture | Wanted::Icon => match place.problem() {
-                Some(problem) => Err(Box::new(problem)),
-                None => {
-                    let name = self.shipped(package, path);
-                    let name = constant(name, written.span);
-                    Ok(ExprKind::Call(func, Vec::new(), vec![name]))
-                }
-            },
-        };
-        match made {
+        match crate::paths::read(func, place, &mut self.c.assets) {
             Ok(made) => Expr::new(made, called.ret, span),
             Err(problem) => {
                 self.report(*problem);
@@ -94,40 +80,39 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
-    /// Lets a file come with the program, and gives its name there.
-    fn shipped(&mut self, package: crate::project::PackageId, path: &str) -> Symbol {
-        let asset = Asset {
-            name: self.c.project.asset_name(package, path),
-            package,
-            path: path.to_owned(),
-        };
-        let name = Symbol::new(&asset.name);
-        if !self.c.assets.contains(&asset) {
-            self.c.assets.push(asset);
+    /// The path is found out when all code is there.
+    fn computed_asset(
+        &mut self,
+        func: FuncId,
+        wanted: Wanted,
+        called: Called,
+        call: Span,
+        path: Span,
+    ) -> Expr {
+        let ty = called.ret;
+        let computed = Computed { wanted, ty, path };
+        self.c.opener.add(func, call, computed);
+        if let Some(lookup) = self.c.lang.asset_opened {
+            self.c.uses(Mention::Func(lookup));
         }
-        name
+        let expr = Expr::new(ExprKind::Call(func, Vec::new(), called.values), ty, call);
+        super::call::after(called.before, expr)
     }
 }
 
-fn constant(text: Symbol, span: Span) -> Expr {
-    Expr::new(ExprKind::Const(Const::Str(text)), TypeTable::STR, span)
-}
-
-/// For a path that isn't a string without computed parts, and for one of the functions without a path.
-pub(super) fn not_written(wanted: Wanted, span: Span) -> Diagnostic {
-    let error = |message| Diagnostic::error("asset.constant", span, message);
-    match wanted {
-        Wanted::Picture | Wanted::Icon => {
-            error("the path of an asset is written out, as in `asset(\"logo.png\")`")
-                .note("the file comes with the program, so it must be known while compiling; to choose between several, write each: `if dark { asset(\"night.png\") } else { asset(\"day.png\") }`")
-        }
-        Wanted::Text => {
-            error("the path of a text is written out, as in `asset.text(\"notes.md\")`")
-                .note("the text is read while compiling, so its path must be known then; to choose between several, write each: `if is_long { asset.text(\"long.md\") } else { asset.text(\"short.md\") }`")
-        }
-        Wanted::Names => {
-            error("the path of a folder is written out, as in `asset.names(\"chapters\")`")
-                .note("the folder is read while compiling, so its path must be known then")
-        }
-    }
+/// For one of the functions without a path.
+pub(super) fn not_called(wanted: Wanted, span: Span) -> Diagnostic {
+    let name = match wanted {
+        Wanted::Picture | Wanted::Icon => "asset",
+        Wanted::Text => "asset.text",
+        Wanted::Names => "asset.names",
+    };
+    let message = format!("`{name}` is called with a path, and can't be a value itself");
+    let lambda = format!("name => {name}(name)");
+    Diagnostic::error("asset.constant", span, message).fix(
+        FixStatus::Likely,
+        format!("write `{lambda}`"),
+        span,
+        lambda,
+    )
 }

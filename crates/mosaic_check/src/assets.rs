@@ -5,12 +5,15 @@ mod reading;
 #[cfg(test)]
 mod tests;
 
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
 pub use self::reading::Seen;
+use crate::hash::{Map, Set};
 use crate::project::{PackageId, Project};
 
 /// A file that comes with the program.
@@ -81,6 +84,43 @@ enum There {
     Outside,
 }
 
+/// What is in the folders that were looked into since the program is checked. Many files can be in one folder.
+#[derive(Default, Debug)]
+pub(crate) struct Listed(Mutex<Map<PathBuf, Set<OsString>>>);
+
+/// It is about one check.
+impl Clone for Listed {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl Listed {
+    fn all(&self) -> MutexGuard<'_, Map<PathBuf, Set<OsString>>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Forgets everything, since files can have changed.
+    pub fn clear(&self) {
+        self.all().clear();
+    }
+
+    fn has(&self, folder: &Path, name: &str) -> bool {
+        let mut all = self.all();
+        if let Some(names) = all.get(folder) {
+            return names.contains(OsStr::new(name));
+        }
+        let entries = fs::read_dir(folder).into_iter().flatten();
+        let names = entries
+            .filter_map(Result::ok)
+            .map(|entry| entry.file_name());
+        let names: Set<OsString> = names.collect();
+        let has = names.contains(OsStr::new(name));
+        all.insert(folder.to_owned(), names);
+        has
+    }
+}
+
 impl Project {
     /// Says which folder a package is in, the one with its `mosaic.toml`. Its assets are found there.
     pub fn set_place(&mut self, package: PackageId, folder: impl Into<PathBuf>) {
@@ -122,11 +162,7 @@ impl Project {
         // Some systems don't tell upper from lower case, and others do. It must be right for all.
         let mut at = folder.clone();
         for part in path.split('/').filter(|part| !part.is_empty()) {
-            let is_there = fs::read_dir(&at).is_ok_and(|names| {
-                let mut names = names.filter_map(Result::ok);
-                names.any(|entry| entry.file_name().to_str() == Some(part))
-            });
-            if !is_there {
+            if !self.listed.has(&at, part) {
                 return There::Nothing;
             }
             at.push(part);

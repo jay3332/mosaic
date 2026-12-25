@@ -75,6 +75,7 @@ fn check<'a>(a: &'a Value, b: &'a Value, how: Relation, deep: u32, later: &mut L
         (V::Func(a, p), V::Func(b, q)) => {
             how == Relation::Identical && a == b && all(p, q, how, deep, later)
         }
+        (V::File(f, a), V::File(g, b)) => f == g && a == b,
         (V::Some(a), V::Some(b)) => check(a, b, how, deep, later),
         (V::Set(a), V::Set(b)) => {
             a.len() == b.len()
@@ -160,6 +161,7 @@ fn hash(value: &Value, deep: u32) -> u64 {
             .hash(&mut hasher),
         // No key holds one.
         Value::Func(id, _) => id.0.hash(&mut hasher),
+        Value::File(_, path) => path.hash(&mut hasher),
     }
     hasher.finish()
 }

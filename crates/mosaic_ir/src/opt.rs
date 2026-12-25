@@ -23,6 +23,7 @@ mod facts;
 mod inline;
 mod intrinsic;
 mod json;
+pub mod paths;
 mod shape;
 mod simplify;
 mod tail;

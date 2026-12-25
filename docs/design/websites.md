@@ -701,8 +701,9 @@ Grid(columns: .fit(min: 240px)) {
 }
 ```
 
-- For the second form the compiler makes the first one: a list of pictures beside the list of names. So a path in an `if` in the `for` is read for every item. Filter the list, if some of its files are something else.
-- A function that opens a path from its parameter, as `in_folder` above, can only be called with a constant. The checker finds this as it finds effects, through calls. Elsewhere the call is `asset.constant`.
+- For the second form the compiler makes a table with what each path gives, in which the program looks up the path. So a path in an `if` in the `for` is read for every item. Filter the list, if some of its files are something else.
+- A function that opens a path from its parameter, as `in_folder` above, can only be called with something that is known: a constant, an item of such a `for`, or a parameter of a function for which the same holds. The checker finds this through calls. Elsewhere the call is `asset.constant`, where the part stands that isn't known.
+- What a lambda gets depends on what is done with it. There the compiler computes the whole expression around it, all of `names.map(…)`, and takes the paths that come up.
 - **What `asset(…)` gives** is what is expected at its place: `image`, `Media`, `string` or `Bytes`. A file of another kind is `asset.content`. If nothing is expected, the ending decides, and with a computed path that is `asset.type`: write `let photo: image = …`.
 
 **Folders outside of the package** get a name in `mosaic.toml`. Mosaic's own site needs it, because its texts are in `docs/`:

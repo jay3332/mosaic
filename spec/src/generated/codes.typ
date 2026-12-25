@@ -6,7 +6,6 @@
   ("access.unasked_sound", false, [Only in the design, in #raw("additions.md"), for something that this text doesn't cover.]),
   ("app.css", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
   ("app.js", false, [Only in the design, in #raw("cores.md"), for something that this text doesn't cover.]),
-  ("asset.constant", false, [A file that #raw("asset") names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an #raw("asset") for each. The same is true of #raw("asset.text") and #raw("asset.names"), which are read while compiling.]),
   ("asset.content", false, [Only in the design, in #raw("websites.md"), for something that this text doesn't cover.]),
   ("asset.kind", false, [The ending of a file says what it is. Pictures end with #raw(".png"), #raw(".jpg"), #raw(".jpeg"), #raw(".webp"), #raw(".gif") or #raw(".svg").]),
   ("asset.missing", false, [The path of an asset starts at the folder with #raw("mosaic.toml"), has #raw("/") between folders, and is written with the same capital letters as the file. It can't lead out of the package, also not through a link. A picture from the web is #raw("image.url(\"https://…\")").]),

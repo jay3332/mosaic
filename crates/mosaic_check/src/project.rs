@@ -75,6 +75,8 @@ pub struct Project {
     pub(crate) sources: SourceMap,
     pub(crate) packages: IndexVec<PackageId, Package>,
     pub(crate) files: IndexVec<FileIx, File>,
+    /// What is in the folders with assets.
+    pub(crate) listed: crate::assets::Listed,
 }
 
 define_index! {
@@ -106,6 +108,7 @@ impl Project {
             sources: SourceMap::new(),
             packages: IndexVec::new(),
             files: IndexVec::new(),
+            listed: Default::default(),
         };
         project.packages.push(Package {
             name: "std".into(),
@@ -304,6 +307,11 @@ impl Project {
             true => path,
             false => format!("{name}.{path}"),
         })
+    }
+
+    /// The package that a file belongs to.
+    pub(crate) fn package_of(&self, file: FileId) -> PackageId {
+        self.files[FileIx(file.0)].package
     }
 
     /// Whether a file belongs to the standard library.

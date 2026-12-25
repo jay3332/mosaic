@@ -83,7 +83,26 @@ A program can have texts and pictures of its own. They lie anywhere beside `src`
 - `asset.text("notes/dune.md")` is the text of a file.
 - `asset.names("notes")` is a sorted list with the names of the files in a folder.
 
-The texts are read when the program is built. So they are part of it, and nobody has to wait for them or load them from anywhere. A path that is wrong is a mistake that `mosaic check` finds.
+The files are read when the program is built. So they are part of it, and nobody has to wait for them or load them from anywhere. A path that is wrong is a mistake that `mosaic check` finds.
+
+Because of that, Mosaic has to know every path before the program runs. A path can be made of constants, and of what a `for` gives that goes through a constant. So this shows every picture in a folder, also the ones that you put there tomorrow:
+
+```mosaic
+const covers = asset.names("covers")
+
+component Covers {
+  Grid(columns: .fit(min: 120px), gap: 12px) {
+    for name in covers key name { Image(asset("covers/$name"), label: name) }
+  }
+}
+```
+
+It can't be made of a `state` or a property, because these only have a value when the program runs. Give a component the picture instead of its name: `property cover: image`. To choose one while the program runs, make a constant with all of them:
+
+```mosaic
+const names = ["dune", "emma"]
+const all: List<image> = names.map(name => asset("covers/$name.jpg"))
+```
 
 ## Use what others have made
 

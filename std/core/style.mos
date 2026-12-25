@@ -470,8 +470,9 @@ extend Theme {
 /// A picture.
 export intrinsic type image
 
-/// A picture that comes with the program: a PNG, JPEG, WebP, GIF or SVG file of the package. `path` is a string without
-/// computed parts, and starts at the folder of `mosaic.toml`. `asset.text` is the text of a file, and `asset.names` are the files in a folder.
+/// A picture that comes with the program: a PNG, JPEG, WebP, GIF or SVG file of the package. `path` starts at the folder of `mosaic.toml`, and is
+/// known while the program is built: it is made of constants, and of what a `for` around it gives that goes through a constant. `asset.text` is
+/// the text of a file, and `asset.names` are the files in a folder.
 export intrinsic func asset(path: string) -> image
 
 export extend image {

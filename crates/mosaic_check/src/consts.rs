@@ -319,18 +319,20 @@ impl<'a> Checker<'a> {
             .map(|(id, _)| id)
             .collect();
         let proofs = std::mem::take(&mut self.pending_proofs);
-        if own.is_empty() && proofs.is_empty() {
+        if own.is_empty() && proofs.is_empty() && self.opener.is_empty() {
             return;
         }
         let mut found = Vec::new();
         let mut is_generic = false;
-        let mut evaluator = Evaluator::new(&self.program, STEPS);
+        let mut evaluator = self.evaluator();
+        let unknown = self.open_files(&mut evaluator);
         let everything = !proofs.is_empty();
         let all = self.globals.iter_enumerated();
         // Those of the library that nothing uses may have no value yet.
         let all = all.filter(|(_, g)| g.state == GlobalState::Done);
         let all = all.map(|(id, _)| id);
-        let roots: Vec<GlobalId> = if everything { all.collect() } else { own };
+        let all: Vec<GlobalId> = all.collect();
+        let roots = if everything { all } else { own };
         for (id, outcome) in evaluator.globals(roots) {
             is_generic |= outcome == Outcome::Generic;
             if let Outcome::Stops(places, why) = outcome {
@@ -357,6 +359,7 @@ impl<'a> Checker<'a> {
             }
         }
         drop(evaluator);
+        self.put_files_in(&unknown);
         let is_right = found.is_empty() && !self.diagnostics.iter().any(Diagnostic::is_error);
         if is_generic && is_right {
             found = self.evaluate_generic();

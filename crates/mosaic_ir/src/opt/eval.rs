@@ -11,12 +11,12 @@ use std::sync::Arc;
 
 use mosaic_base::Span;
 
-use super::evaluate::Why;
-use super::value::{Keyed, Value, from_const, is_set};
+use super::evaluate::{Files, Opening, Why};
+use super::value::{Keyed, Value, from_const, from_file, is_set};
 use super::{intrinsic, json};
 use crate::{
-    Expr, ExprKind, Func, FuncBody, FuncId, JsonOp, LocalId, Program, Quantifier, TokenId, TraitId,
-    Ty, TyId, intrinsics::normalized, types_util::is_generic,
+    CellId, Expr, ExprKind, Func, FuncBody, FuncId, JsonOp, LocalId, Program, Quantifier, TokenId,
+    TraitId, Ty, TyId, intrinsics::normalized, types_util::is_generic,
 };
 use ops::{convert, unary};
 
@@ -63,6 +63,13 @@ pub(super) struct Eval<'a> {
     pub tokens: Option<Tokens<'a>>,
     /// The tag of the language that is read, if that is known.
     pub language: Option<&'a str>,
+    /// Who opens files whose path is computed, and the calls that are running, which are only kept for that.
+    pub files: Option<&'a dyn Files>,
+    pub running: Vec<Span>,
+    /// A file couldn't be opened.
+    pub is_missing: bool,
+    /// Where a pattern puts what it binds to cells. Without this, one that does isn't evaluated.
+    pub bound: Option<Vec<(CellId, Value)>>,
     /// Work that may still be done, in steps of about one expression each.
     pub fuel: u64,
     /// Calls and rounds of loops that may still be done.
@@ -81,7 +88,7 @@ pub(super) struct Eval<'a> {
     /// Where this stack began, and how much of it may be used.
     stack: (usize, usize),
     /// What the type parameters of the function that is running are, as far as that is known.
-    types: Vec<Option<TyId>>,
+    pub types: Vec<Option<TyId>>,
 }
 
 /// Values of locals.
@@ -111,6 +118,10 @@ impl<'a> Eval<'a> {
             cells: &[],
             tokens: None,
             language: None,
+            files: None,
+            running: Vec::new(),
+            is_missing: false,
+            bound: None,
             fuel,
             rounds: u64::MAX,
             trap: Vec::new(),
@@ -211,7 +222,7 @@ impl<'a> Eval<'a> {
 
     /// What the type parameters of a function are when it is called with these. Those that are left out are the ones of the
     /// function that is running.
-    fn types_inside(&self, id: FuncId, given: &[TyId]) -> Vec<Option<TyId>> {
+    pub(super) fn types_inside(&self, id: FuncId, given: &[TyId]) -> Vec<Option<TyId>> {
         let left_out = self.program.funcs[id]
             .generics
             .len()
@@ -419,8 +430,48 @@ impl<'a> Eval<'a> {
         }
     }
 
+    /// What a file gives, if this is a call that opens one.
+    fn open(&mut self, e: &Expr, func: FuncId, args: &[Value]) -> Option<Result> {
+        let files = self.files.filter(|files| files.opens(func))?;
+        let [Value::Str(path)] = args else {
+            return Some(Err(Stop::Unknown));
+        };
+        if !files.is_computed(e.span) {
+            return Some(Ok(Value::File(func, path.clone())));
+        }
+        // The last one is the call itself.
+        let calls = self
+            .running
+            .split_last()
+            .map_or(&[][..], |(_, calls)| calls);
+        let opening = Opening {
+            func,
+            path,
+            span: e.span,
+            calls,
+        };
+        let found = files.open(&opening);
+        let found = found.and_then(|found| from_file(self.program, &found));
+        self.is_missing |= found.is_none();
+        Some(found.ok_or(Stop::Unknown))
+    }
+
     fn expr(&mut self, e: &Expr, locals: &mut Locals) -> Result {
+        let is_call = self.files.is_some()
+            && matches!(
+                e.kind,
+                ExprKind::Call(..)
+                    | ExprKind::CallMut(..)
+                    | ExprKind::CallTrait { .. }
+                    | ExprKind::CallValue(..)
+            );
+        if is_call {
+            self.running.push(e.span);
+        }
         let result = self.value(e, locals);
+        if is_call {
+            self.running.pop();
+        }
         if let Err(Stop::Trap) = result {
             self.trap.push(e.span);
         }
@@ -507,6 +558,9 @@ impl<'a> Eval<'a> {
             }
             ExprKind::Call(func, types, args) => {
                 let args = self.all(args, locals)?;
+                if let Some(opened) = self.open(e, *func, &args) {
+                    return opened;
+                }
                 let inside = self.types_inside(*func, types);
                 self.call_generic(*func, inside, args)?
             }

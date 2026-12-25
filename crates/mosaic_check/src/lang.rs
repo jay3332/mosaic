@@ -28,6 +28,8 @@ pub(crate) struct Lang {
     pub asset_members: Option<ModuleId>,
     pub asset_text: Option<FuncId>,
     pub asset_names: Option<FuncId>,
+    /// Looks up a path that is computed.
+    pub asset_opened: Option<FuncId>,
     /// What is behind an effect. It has the name of a component, so only the library itself finds it by its name.
     pub layer: Option<OpaqueDeclId>,
     /// `Canvas`, on which a `draw` paints.
@@ -110,6 +112,7 @@ impl Checker<'_> {
             lang.asset_members = Some(id);
             lang.asset_text = module.func(Symbol::new("text"));
             lang.asset_names = module.func(Symbol::new("names"));
+            lang.asset_opened = module.func(Symbol::new("opened"));
         }
         drop(members);
         lang.result = lang.enums.get(&Symbol::new("Result")).copied();

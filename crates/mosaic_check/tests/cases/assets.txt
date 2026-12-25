@@ -1,0 +1,120 @@
+# Paths of files that are computed while the program is built.
+
+## a path that is made of constants
+// file: main.mos
+struct Photo { file: string }
+const folder = "photos"
+const is_dark = false
+const cat = Photo(file: "cat.png")
+func path_of(name: string) -> string = "$folder/$name.png"
+const a = asset("$folder/cat.png")
+const b = asset(path_of("cat"))
+const c = asset("$folder/${cat.file}")
+const d = asset(if is_dark { "photos/night.png" } else { path_of("cat") })
+const e: List<image> = asset.names("photos").map(name => asset("photos/$name"))
+const f = asset.text(folder + "/cat.txt")
+const g = asset.names("${folder}")
+const h = asset.text(path_of("dog"))
+const i = asset(path_of("Cat"))
+const j = asset.names("photo")
+const k = asset.names("$folder")
+const l = asset("$folder/cat.txt")
+const m = asset.text("$folder/../../notes.md")
+// file: photos/cat.png
+// file: photos/cat.txt
+
+## a `for` around a path
+// file: main.mos
+struct Photo { file: string, title: string }
+const all = [Photo(file: "cat.png", title: "Cat"), Photo(file: "dog.png", title: "Dog")]
+const names = asset.names("photos")
+component Gallery {
+  state is_open = false
+  Column {
+    for name in names { Image(asset("photos/$name"), label: name) }
+    for name in names.filter(name => name.ends_with(".png")).sorted() { Image(asset("photos/$name"), label: name) }
+    for (i, photo) in all.enumerated() { if is_open && i == 0 { Image(asset("photos/${photo.file}"), label: photo.title) } }
+  }
+}
+// file: photos/cat.png
+// file: photos/cat.txt
+
+## a `for` through something that changes
+// file: main.mos
+component Gallery {
+  property countries: List<string>
+  state names = ["cat.png"]
+  state chosen = "cat"
+  computed file = "$chosen.png"
+  Column {
+    for name in names { Image(asset("photos/$name"), label: name) }
+    for country in countries { Image(asset("$country.png"), label: country) }
+    Image(asset("photos/$file"), label: "Chosen")
+    for name in ["cat"] { Image(asset(if chosen == name { "photos/cat.png" } else { "photos/dog.png" }), label: name) }
+  }
+}
+// file: photos/cat.png
+
+## a function that opens a path from its parameter
+// file: main.mos
+func in_folder(name: string) -> image = asset("photos/$name")
+func deeper(name: string) -> image = in_folder("$name.png")
+func text(name: string) -> string { return asset.text("$name.txt") }
+component Page {
+  property country: string
+  state chosen = "cat"
+  Column {
+    Image(in_folder("cat.png"), label: "Cat")
+    Image(in_folder("dog.png"), label: "Dog")
+    Image(deeper(chosen), label: "Chosen")
+    Image(in_folder("$country.png"), label: country)
+    TextField(value: bind chosen, label: "Name", on_change: new => { print(text(new)) })
+  }
+}
+// file: photos/cat.png
+
+## what a lambda gets
+// file: main.mos
+const names = ["cat", "dog"]
+const both = names.map(name => asset("$name.png"))
+const by_name = names.sorted(name => asset.text("$name.txt"))
+func each(f: (string) -> image) -> List<image> = names.map(f)
+const more = each(name => asset("$name.png"))
+const open: (string) -> image = name => asset("$name.png")
+component Page {
+  state chosen = "cat"
+  Column {
+    for picture in each(name => asset("$name.png")) { Image(picture, label: "Animal") }
+    Image(open(chosen), label: "Chosen")
+  }
+}
+// file: cat.png
+// file: dog.png
+// file: cat.txt
+// file: dog.txt
+
+## a path that is made by a variable
+// file: main.mos
+func pages() -> List<string> {
+  var all: List<string> = []
+  var i = 0
+  while i < 3 { i += 1; all.push(asset.text("$i.md")) }
+  return all
+}
+func down(i: int) -> List<string> = if i == 0 { [] } else { down(i - 1) + [asset.text("$i.md")] }
+const all = down(2)
+component Page { state count = 0; Column { for page in pages() + down(count) { Text(page) } } }
+// file: 1.md
+// file: 2.md
+
+## a circle through files
+// file: main.mos
+const a = asset.text("$b.txt")
+const b = asset.text("$a.txt")
+const c = asset.text("${c}.txt")
+
+## a constant that stops
+// file: main.mos
+const names: List<string> = []
+const a = asset.text("${names[0]}.txt")
+const b = asset.text("${1 / names.count}.txt")
