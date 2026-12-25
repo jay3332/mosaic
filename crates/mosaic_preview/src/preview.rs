@@ -49,6 +49,8 @@ pub struct Preview {
     /// What the program wants from here, and what it gets.
     desk: Desk,
     sources: SourceMap,
+    /// Services that nothing provides, each with what to do about it.
+    missing: Vec<(String, String)>,
     around: Around,
     /// When the program started.
     start: f64,
@@ -109,6 +111,7 @@ impl Preview {
             session,
             desk,
             sources: loaded.sources,
+            missing: loaded.missing,
             around,
             start: now,
             resize: None,
@@ -156,6 +159,7 @@ impl Preview {
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
         tell_kept(restored.kept, restored.lost.len());
         self.sources = loaded.sources;
+        self.missing = loaded.missing;
         self.warned = 0;
         self.is_new = true;
         match self.resize.clone() {
@@ -323,7 +327,7 @@ impl Preview {
         if let Some(trap) = self.session.stopped()
             && !self.is_told
         {
-            self.stop = Some(source::stop(&self.sources, trap));
+            self.stop = Some(source::stop(&self.sources, trap, &self.missing));
             self.is_told = true;
         }
     }

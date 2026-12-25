@@ -248,6 +248,11 @@ impl Play {
         };
     }
 
+    /// Services that nothing provides, each with the components that implement it.
+    pub fn open_services(&self) -> &[(String, Vec<String>)] {
+        &self.open_services
+    }
+
     /// What to do if a message says that a service is missing.
     pub(super) fn missing(&self, message: &str) -> Option<String> {
         let mut services = self.open_services.iter();

@@ -46,6 +46,8 @@ pub struct Loaded {
     pub component: Option<String>,
     /// What implements services that the program doesn't provide itself.
     pub services: Vec<(String, String)>,
+    /// Services that nothing provides, each with what to do about it.
+    pub missing: Vec<(String, String)>,
     /// For the places of stops.
     pub sources: SourceMap,
     /// Where the files are that `asset` names.
@@ -231,6 +233,9 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
     fn own<T: Clone>(shared: std::rc::Rc<T>) -> T {
         std::rc::Rc::unwrap_or_clone(shared)
     }
+    let missing = play.open_services().iter();
+    let missing = missing.map(|(service, all)| (service.clone(), provided(service, all)));
+    let missing = missing.collect();
     let address = match play.subject {
         Subject::App(address) => address,
         Subject::Component { .. } => None,
@@ -240,6 +245,7 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
         .filter(|id| !id.is_empty())
         .unwrap_or_else(|| own_id(workspace));
     Loaded {
+        missing,
         program: own(play.program),
         component: play.setup.component,
         services: play.setup.services,
@@ -247,6 +253,28 @@ fn loaded(workspace: &Workspace, play: Play, assets: HashMap<String, PathBuf>) -
         assets,
         address,
         data: folder_for(&id),
+    }
+}
+
+/// What to do about a service that nothing provides.
+fn provided(service: &str, all: &[String]) -> String {
+    match all {
+        [] => format!(
+            "Write a `service Fake for {service} {{ … }}`, and run it with `--with {service}=Fake`."
+        ),
+        [one] => format!(
+            "Run it with `--with {service}={one}`, or write `provide {service} = {one}()` into the `app`."
+        ),
+        all => {
+            let all: Vec<_> = all
+                .iter()
+                .map(|by| format!("`--with {service}={by}`"))
+                .collect();
+            format!(
+                "Run it with {}, or write one into the `app` with `provide`.",
+                all.join(" or ")
+            )
+        }
     }
 }
 
@@ -314,8 +342,8 @@ pub fn title(workspace: &Workspace, subject: &Subject) -> String {
     }
 }
 
-/// Tells why a program stopped, and gives what the window shows of it.
-pub fn stop(sources: &SourceMap, trap: &Trap) -> Trouble {
+/// Tells why a program stopped, and gives what the window shows of it. `missing` are the services that nothing provides.
+pub fn stop(sources: &SourceMap, trap: &Trap, missing: &[(String, String)]) -> Trouble {
     let mut found = Diagnostic::error(
         trap.code().name(),
         trap.span().unwrap_or_default(),
@@ -327,8 +355,14 @@ pub fn stop(sources: &SourceMap, trap: &Trap) -> Trouble {
     if let Some(turn) = trap.turn() {
         found = found.note(format!("it happened during {turn}"));
     }
+    let is_named = |service: &str| trap.message().contains(&format!("`{service}`"));
+    let hint = missing.iter().find(|(service, _)| is_named(service));
+    if let Some((_, hint)) = hint {
+        found = found.note(hint);
+    }
     if found.span == Span::default() {
-        tell::failed(&Failure::tool(trap.to_string()));
+        let failure = Failure::tool(trap.message());
+        tell::failed(&found.notes.iter().fold(failure, Failure::hint));
     } else {
         let json = mosaic_tools::report::json(sources, &found);
         tell::event("stopped", json, |style| {
