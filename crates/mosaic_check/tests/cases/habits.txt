@@ -150,13 +150,13 @@ component Page {
     Button("a", on click => open = !open)
   }
 }
->> type.mismatch 5:18 `200ms`: this is a `Duration`, and a `Motion` is expected
+>> type.mismatch 5:18 `200ms`: this is a `Duration`, and a `Motions` is expected
 >>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
 >>   fix (likely): write `raw ease(200ms)`: 5:18 `200ms` -> `raw ease(200ms)`
->> type.mismatch 6:18 `true`: this is a `bool`, and a `Motion` is expected
+>> type.mismatch 6:18 `true`: this is a `bool`, and a `Motions` is expected
 >>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
 >>   fix (likely): write `motion.quick`: 6:18 `true` -> `motion.quick`
->> type.mismatch 7:18 `"ease-in-out 0.2s"`: this is a `string`, and a `Motion` is expected
+>> type.mismatch 7:18 `"ease-in-out 0.2s"`: this is a `string`, and a `Motions` is expected
 >>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
 >> warning style.literal 8:18 `ease(200ms)`: this motion is written out, so no theme can change it
 >>   note: the nearest token is `motion.enter`

@@ -250,12 +250,13 @@ export struct Motions {
 1. `animate` has the type `Motions`, and `Transition.motion` the type `Motions?`. The list of conversions gets `Motion → Motions`, which is `Motions(v)`. So everything written today keeps its meaning. `Motions` has static functions `curve` and `spring` with the parameters of the cases of `Motion`, so `.instant`, `.curve(…)` and `.spring(…)` work in both.
 2. A part without a motion takes `all`. Without `all`, it is what counts when nothing is written: `.instant` for `animate`, `motion.enter` or `motion.exit` for a transition.
 3. **When things change in the middle**, each part goes by the rule of today, for itself: the new motion starts at the value that is shown, a spring keeps the speed of each number, and a motion that runs isn't changed by a new `animate`.
-4. A theme can hold them: `motion { toast: Motions = Motions(spring(300.0, 30.0), opacity: ease(200ms)) }`.
+4. The checker writes `Motions(m)` for a `Motion`, as it writes a `Border` for a `Color`: the IR has no conversion of its own for it. For `animate` it takes one with the same motion for all parts apart again, so a token stays a token in a style, and a program with one motion compiles to what it did before. `motion.settle` and the other tokens of the library stay a `Motion`.
+5. A theme can hold them: `motion { toast: Motions = Motions(spring(300.0, 30.0), opacity: ease(200ms)) }`.
 
 `Motion` gets three things:
 
 - `.after(d)`: the same motion with `d` more delay. `Transition.after(d)` adds as well now; until today it replaced the delay.
-- `.length: Duration`: from the start to the end, with the delay. For a spring, the time until less than 0.001 of the way is left, for good. `.instant` has 0ms.
+- `.length: Duration`: from the start to the end, with the delay. For a spring, the time until less than 0.001 of the way is left, for good. `.instant` has 0ms. It is written in Mosaic, in `std/core/style.mos`: the functions that it needs give the same bits on every target, so no generator has to know it.
 - A case `steps(count: int, duration: Duration, delay: Duration = 0ms)`, with a function `steps(8, 800ms)` like `linear(…)`: `p(t) = floor(count · t / duration) / count`, and 1 at the end. With `count < 1` it is `.instant`. It has no speed to hand on.
 
 **Rejected.** A motion for each property, as in CSS and Framer: 30 names, and half of the lists forget one, so `background` and `border_color` drift apart. Four parts are what people mean. Material has two kinds of motions, too: springs for what moves in space, and others for color and fading.
@@ -581,16 +582,16 @@ test "a row that is thrown flies on" {
   let row = view.find(.list_item, "Tea")
   row.drag(by: Point(-120px, 0px), over: 80ms)
   clock.advance(48ms)
-  expect row.shown.box.left < -150px
+  expect row.shown.box.x < -150px
   expect view.matches_picture("row-in-the-middle")
   view.settle()
   expect !view.has(.list_item, "Tea")
 }
 ```
 
-1. `motion: true` in `with` needs a `clock` that the test can move. **Time passes only in `clock.advance`, `drag(over:)` and `settle`.** There is a frame every 16ms and one at the end, and timers of the program run between them in the order of their times. So results are the same on every machine. Everywhere else, a motion that isn't over doesn't count as a reason for a frame: "run until idle" of chapter 19 would never end otherwise.
-2. `found.shown: Shown` is what is painted now: `box: Rect` in the window with every offset, scale and way in it (the box around it, if it is turned), `opacity: Ratio` multiplied with all around it, `scale: float`, `rotate: deg`. `bounds` stays the box at rest. A view that is leaving is still found by a `Found` that the test already has, but not by `find`.
-3. `view.settle()` lets time pass until nothing moves except loops and `time`. After 10s the test fails and names what still moves.
+1. `motion: true` in `with` needs a `clock` that the test can move. **Time passes only in `clock.advance`, `drag(over:)` and `settle`.** There is a frame every 16ms and one at the end, and timers of the program run between them in the order of their times. So results are the same on every machine. Everywhere else, a motion that isn't over doesn't count as a reason for a frame: "run until idle" of chapter 19 would never end otherwise. Views that repeat their motion get a frame only at the end of an `advance`: where they are follows from the time alone, and a spinner would make each `advance(1h)` render 225,000 frames. `test.motion` says where the clock is missing, or isn't a `TestClock`. It may stand after the `with` of the test itself.
+2. `found.shown: Shown` is what is painted now: `box: Rect` in the window with every offset, scale and way in it (the box around it, if it is turned), `opacity: Ratio` multiplied with all around it, `scale: float`, `rotate: deg`. `bounds` stays the box at rest; conditions about widths hold there as they do at the moment, because to know what they are at rest would take a layout for each one that depends on another. A view that is leaving is still found by a `Found` that the test already has, but not by `find`.
+3. `view.settle()` lets time pass until nothing moves except loops and `time`. After 10s the test fails with `test.waits` and names what still moves.
 4. `drag(by:, over: Duration = 0ms)`: the finger takes this long, in even steps, and is lifted at the end. With `0ms` it has no speed.
 5. `view.matches_picture` paints the moment.
 
@@ -708,7 +709,7 @@ Numbers are in compiled programs: append, never reorder. `MOS_INTERFACE` goes up
 | `PropId::part()` | `Place`, `Size`, `Color`, `Opacity`, for each property with `animatable`. A test demands one |
 | `ValueKind` | `Loop` |
 | `mosaic_abi` enums | `Cue`: `alone` 0, `with_parent` 1, `in_sight` 2, `by_scroll` 3. `Repeat` stays as it is |
-| `mosaic_ir` | `Ty` and constants of `Motions`, `Loop`, `Cue`; `Motion.steps`; the conversion `MotionToMotions`; in a call of a `draw` or `layout`, `moving: Vec<ParamId>`, empty if nothing can move them; in a `draw`, `wants_time: bool`; the intrinsics `Motion.length` and `CountingText` |
+| `mosaic_ir` | `Ty` and constants of `Motions`, `Loop`, `Cue`; `Motion.steps`; in a call of a `draw` or `layout`, `moving: Vec<ParamId>`, empty if nothing can move them; in a `draw`, `wants_time: bool`; the intrinsic `CountingText` |
 | `mosaic.h`, types | `mos_motion` gets the case `MOS_MOTION_STEPS`. In `mos_transition`, `with_parent` becomes `uint8_t runs`, `repeats` goes, `motion` becomes a `mos_motions`, and `offset_x_part`, `offset_y_part` and `numbers` come. `mos_paint` gets `uint8_t repeats` for the three gradients, `mos_stroke` a `mos_paint` in place of its color. New: `mos_motions`, `mos_loop`, `mos_moving { uint8_t kind; union { double number; mos_color color; mos_paint paint; } as; }` |
 | `mosaic.h`, functions | `mos_set_motions`, `mos_set_loop`, `mos_node_moving(node, const mos_moving *, count)`, `mos_node_ticking(node)`, `mos_canvas_moved(canvas) -> const mos_moving *`, `mos_canvas_time(canvas)`, `mos_limits_moved(node)` for `arrange`, `mos_node_counting(node, mos_str (*text)(void *cx, double value), void *cx)` |
 | `mosaic_scene` | `set_moving`, `set_ticking`, `shown(node)`, `is_moving()`. `Host` gets `counting(node, value) -> String` with a default |

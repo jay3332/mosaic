@@ -635,3 +635,17 @@ component Hello {
     Box(enter: Transition(opacity: 0%, motion: Motions(opacity: motion.quick)))
   }
 }
+>> motion.part 5:41 `background`: `background` belongs to the part `color`
+>>   note: the parts are `place`, `size`, `color` and `opacity`
+>>   fix (likely): use `color`: 5:41 `background` -> `color`
+>> motion.part 6:26 `pad`: `pad` belongs to the part `size`
+>>   note: the parts are `place`, `size`, `color` and `opacity`
+>>   fix (likely): use `size`: 6:26 `pad` -> `size`
+>> call.unknown_name 7:41 `colour`: `Motions` has no parameter `colour`
+>>   fix (likely): use `color`: 7:41 `colour` -> `color`
+>> motion.part 8:18 `Motion`: a `Motion` is the same for every part of a view
+>>   note: `Motions` has one for each: `Motions(motion.settle, color: motion.quick)`
+>>   fix (certain): use `Motions`: 8:18 `Motion` -> `Motions`
+>> type.mismatch 9:18 `200ms`: this is a `Duration`, and a `Motions` is expected
+>>   note: how something moves comes from the theme: `motion.quick`, `motion.settle`, `motion.enter`, `motion.exit`, `motion.page`
+>>   fix (likely): write `raw ease(200ms)`: 9:18 `200ms` -> `raw ease(200ms)`
