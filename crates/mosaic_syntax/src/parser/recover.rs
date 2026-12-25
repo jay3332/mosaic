@@ -32,6 +32,10 @@ pub(super) struct State {
     groups: Vec<(usize, &'static str, usize)>,
     /// How many bytes all fixes write.
     written: usize,
+    /// Some `{` of the file is never closed. Known with `pairs`.
+    open_brace: bool,
+    /// Where a bracket starts that isn't closed, and where that was noticed.
+    unclosed: Vec<(u32, u32)>,
     /// The start of the item in which too deep nesting was reported.
     deep_in: Option<usize>,
     /// The first token of the current item.
@@ -131,6 +135,33 @@ impl Parser<'_> {
         self.diagnostics.push(diagnostic);
     }
 
+    /// Asks before a fix is made after a bracket that isn't closed: what is there may be read as something else once it
+    /// is, such as the next function as one inside of this one.
+    pub(super) fn doubt_fixes(&mut self) {
+        let mut regions = std::mem::take(&mut self.recovery.unclosed);
+        if regions.is_empty() {
+            return;
+        }
+        regions.sort_unstable();
+        // The furthest end of all that start before a place.
+        let mut last = 0;
+        for (_, end) in &mut regions {
+            last = last.max(*end);
+            *end = last;
+        }
+        for diagnostic in &mut self.diagnostics {
+            let at = diagnostic.span.start;
+            let before = regions.partition_point(|(start, _)| *start <= at);
+            if before > 0 && at < regions[before - 1].1 {
+                for fix in &mut diagnostic.fixes {
+                    if fix.status == FixStatus::Certain {
+                        fix.status = FixStatus::Likely;
+                    }
+                }
+            }
+        }
+    }
+
     /// Puts what was reported in the order of the source.
     pub(super) fn sort_diagnostics(&mut self) {
         let diagnostics = &mut self.diagnostics;
@@ -225,7 +256,10 @@ impl Parser<'_> {
     /// The partner of the bracket at `index`.
     pub(super) fn pair(&mut self, index: usize) -> Option<usize> {
         if self.recovery.pairs.is_none() {
-            self.recovery.pairs = Some(match_brackets(&self.tokens));
+            let pairs = match_brackets(&self.tokens);
+            let mut all = self.tokens.iter().zip(&pairs);
+            self.recovery.open_brace = all.any(|(t, p)| t.kind == T::LBrace && *p == NO_PAIR);
+            self.recovery.pairs = Some(pairs);
         }
         let pairs = self.recovery.pairs.as_deref().unwrap_or_default();
         pairs
@@ -298,10 +332,36 @@ impl Parser<'_> {
     /// At the start of a line, a declaration that can't be inside the bracket at `open`: that bracket was not closed.
     /// A declaration that is indented further than the bracket's line is misplaced instead.
     pub(super) fn at_outer_item(&mut self, open: usize) -> bool {
-        self.tok.newline_before
-            && self.starts_item()
-            && self.indent(self.tok.span.start) <= self.indent(self.tokens[open].span.start)
-            && self.pair(open).is_none()
+        if !self.tok.newline_before
+            || !(self.starts_item() || self.recovery.block == open && self.starts_member())
+        {
+            return false;
+        }
+        let indent = self.indent(self.tokens[open].span.start);
+        if self.indent(self.tok.span.start) > indent {
+            return false;
+        }
+        match self.pair(open) {
+            None => true,
+            // A brace is missing in this file, and this one would close further left than its line starts.
+            Some(close) => {
+                let close = self.tokens[close];
+                self.recovery.open_brace
+                    && close.newline_before
+                    && self.indent(close.span.start) < indent
+            }
+        }
+    }
+
+    /// True at `property a` and the like, which no block of statements can hold.
+    #[inline]
+    fn starts_member(&self) -> bool {
+        self.tok.kind.is_contextual()
+            && matches!(
+                self.tok.kind,
+                T::Property | T::Event | T::State | T::Computed | T::Consume | T::Mount | T::Watch
+            )
+            && self.declares()
     }
 
     /// Reports that the bracket at `open` is not closed, which was noticed at the current token.
@@ -316,6 +376,8 @@ impl Parser<'_> {
             (open, 1)
         };
         let bracket = self.tokens[culprit];
+        let noticed = self.tok.span.start;
+        self.recovery.unclosed.push((bracket.span.start, noticed));
         let text = match bracket.kind {
             T::StrOpen => "${",
             T::Lt => "<",

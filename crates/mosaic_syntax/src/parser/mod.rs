@@ -176,6 +176,7 @@ impl<'a> Parser<'a> {
         self.report_braces_in_strings();
         self.report_late_module_docs();
         self.restore_split_tokens();
+        self.doubt_fixes();
         self.sort_diagnostics();
         Parsed {
             module,

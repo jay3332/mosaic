@@ -20,7 +20,7 @@ component A {
 2:13 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `café`
     fix (Likely): write `Café`
 2:15 error syntax.argument at `size`: `size` goes in the parentheses: `café(size: …)`
-    fix (Certain): move it into the parentheses
+    fix (Likely): move it into the parentheses
 
 === a property of a layout whose parameters aren't closed
 layout A(a: é {
@@ -38,11 +38,7 @@ func f() { a.map(é { x in b }
 1:17 error syntax.unclosed at `(`: this `(` is never closed
     fix (Likely): add `)`
 1:20 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
-    fix (Certain): put it in the parentheses
----
-func f() { a.map(é(x => b)
-1:17 error syntax.unclosed at `(`: this `(` is never closed
-    fix (Likely): add `)`
+    fix (Likely): put it in the parentheses
 
 === a closure that isn't closed
 func f() { a.map { x in { }
@@ -370,3 +366,54 @@ func f() {
 8:19 error syntax.expected at `xs`: expected `in`, but found `xs`
 9:10 error syntax.missing_comma at `b`: a comma is missing before `b`
     fix (Likely): add the comma
+
+=== a function without its last brace in a component
+component A {
+  state n: int = 0
+
+  func a() {
+    if n > 1 {
+      n += 1
+  }
+
+  func b(x: int) { c(x) }
+
+  Text("a")
+}
+---
+5:14 error syntax.unclosed at `{`: this `{` is never closed
+    6:13 the indentation says that it ends here
+    fix (Likely): add the missing `}`
+
+=== a function without its last brace before properties
+component A {
+  func a() {
+    if n > 1 {
+      n += 1
+  }
+
+  property x: int
+  state y: int = 1
+  Text("a")
+}
+---
+3:14 error syntax.unclosed at `{`: this `{` is never closed
+    4:13 the indentation says that it ends here
+    fix (Likely): add the missing `}`
+
+=== habits after a brace that isn't closed
+func a(x: E) {
+  match x {
+    case .a => b()
+    .b => c() and d()
+
+func c(d: int) {
+  e(d)
+}
+---
+2:11 error syntax.unclosed at `{`: this `{` is never closed
+    6:1 found this instead
+    fix (Likely): add the missing `}`
+4:8 error syntax.expected at `=>`: expected the end of the expression, but found `=>`
+4:15 error syntax.operator at `and`: `and` is written `&&`
+    fix (Likely): write `&&`
