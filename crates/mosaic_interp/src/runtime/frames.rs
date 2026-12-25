@@ -305,6 +305,15 @@ impl Host for Runtime {
         if self.stopped.is_some() {
             return;
         }
+        let pixels = match &view.inner {
+            Some(inner) => self.pixels(inner, size),
+            None => Ok(None),
+        };
+        match pixels {
+            Ok(Some(pixels)) => return canvas.pixels(pixels),
+            Ok(None) => {}
+            Err(trap) => return self.stop(trap.in_turn(|| "a drawing".to_owned())),
+        }
         let side = |side: f32| Value::Float(f64::from(side));
         let mut args = [
             Value::Handle(Rc::new(Handle::Canvas)),

@@ -562,6 +562,17 @@ impl Drawing {
         self.size.width = f32::NAN;
     }
 
+    /// Whether something in it is an effect.
+    pub fn sees_behind(&self) -> bool {
+        let is_effect = |step: &Step| matches!(step, Step::Pixels(pixels) if pixels.is_effect);
+        self.steps.iter().any(is_effect)
+    }
+
+    /// Whether a function paints it, and nothing else.
+    pub fn is_only_pixels(&self) -> bool {
+        matches!(self.steps[..], [Step::Pixels(_)])
+    }
+
     /// Calls a function with every picture that it shows.
     pub fn each_image(&self, f: &mut dyn FnMut(ImageRef)) {
         for step in &self.steps {
@@ -573,17 +584,6 @@ impl Drawing {
                 _ => {}
             }
         }
-    }
-
-    /// Whether something in it is an effect.
-    pub fn sees_behind(&self) -> bool {
-        let is_effect = |step: &Step| matches!(step, Step::Pixels(pixels) if pixels.is_effect);
-        self.steps.iter().any(is_effect)
-    }
-
-    /// Whether a function paints it, and nothing else.
-    pub fn is_only_pixels(&self) -> bool {
-        matches!(self.steps[..], [Step::Pixels(_)])
     }
 
     /// Whether it shows a picture.
