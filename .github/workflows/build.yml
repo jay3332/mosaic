@@ -1,6 +1,6 @@
 name: Build
 
-# Builds every example with `mosaic build` on three systems, and starts what came out. Branches that aren't joined yet ask for it with
+# Builds every example with `mosaic build` on three systems, and one for phones, and starts what came out. Branches that aren't joined yet ask for it with
 # `[build]` in their newest message, or by hand: `gh workflow run build.yml --ref local/look-media`.
 on:
   push:
@@ -50,3 +50,40 @@ jobs:
       # With one part, which has the test of the command itself.
       - run: cargo test -p mosaic_cli --test program build -- --include-ignored
       - run: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }} python3 -u crates/mosaic_cli/tests/examples/run.py --windows
+
+  phones:
+    name: Example on ${{ matrix.system }}
+    if: ${{ !startsWith(github.ref, 'refs/heads/local/') || github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build]') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: ios, os: macos-latest }
+          - { system: android, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    concurrency:
+      group: build-${{ github.ref }}-${{ matrix.system }}
+      cancel-in-progress: ${{ startsWith(github.ref, 'refs/heads/local/') }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: phones
+      - run: rustup component add rust-src
+      - run: rustup target add ${{ matrix.system == 'ios' && 'aarch64-apple-ios aarch64-apple-ios-sim' || 'aarch64-linux-android x86_64-linux-android' }}
+      - run: cargo build -p mosaic_cli
+      - if: matrix.system == 'android'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          crates/mosaic_shell/tests/phones/emulator.sh 35 emulator.log
+      - run: python3 -u crates/mosaic_cli/tests/examples/phone.py ${{ matrix.system }} phones
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: phones-${{ matrix.system }}
+          path: |
+            phones/*.png
+            phones/*.log
+          retention-days: 3
