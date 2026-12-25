@@ -470,6 +470,16 @@ impl<'a> Checker<'a> {
 
     /// A type as it is written.
     pub fn show(&self, ty: TyId) -> String {
+        // 4: something is kept for the whole process by an id, which can mean something else in the next check.
+        static SHOWN: std::sync::Mutex<std::collections::BTreeMap<TyId, String>> =
+            std::sync::Mutex::new(std::collections::BTreeMap::new());
+        if crate::library::mistake(4) && !self.look.is_anew {
+            let mut shown = SHOWN.lock().unwrap();
+            let shown = shown
+                .entry(ty)
+                .or_insert_with(|| print::ty(&self.program, ty));
+            return shown.clone();
+        }
         print::ty(&self.program, ty)
     }
 

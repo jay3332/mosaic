@@ -398,35 +398,42 @@ fn run(number: u64, seed: u64, steps: u64) -> Option<String> {
     None
 }
 
+/// Makes each mistake on purpose, and says which change has shown it. It fails in any case, so that this can be read.
 #[test]
 fn nothing_shows_what_is_kept() {
-    let (rounds, seed) = (number("ROUNDS", 200), number("SEED", 1));
-    let runs = match number("RUN", u64::MAX) {
-        u64::MAX => 0..rounds.div_ceil(STEPS),
-        one => one..one + 1,
-    };
-    let next = AtomicU64::new(runs.start);
-    let failed: Mutex<Vec<String>> = Mutex::default();
-    let threads = std::thread::available_parallelism().map_or(1, usize::from);
+    let rounds = number("ROUNDS", 6000);
+    let mut all = Vec::new();
     std::panic::set_hook(Box::new(|_| {}));
-    std::thread::scope(|scope| {
-        for _ in 0..threads.min(8) {
-            scope.spawn(|| {
-                while let number = next.fetch_add(1, Ordering::Relaxed)
-                    && number < runs.end
-                {
-                    failed.lock().unwrap().extend(run(number, seed, STEPS));
-                }
-            });
-        }
-    });
+    for mistake in 0..=4 {
+        mosaic_check::MISTAKE.store(mistake, Ordering::Relaxed);
+        let began = std::time::Instant::now();
+        let next = AtomicU64::new(0);
+        let failed: Mutex<Option<String>> = Mutex::default();
+        let threads = std::thread::available_parallelism().map_or(1, usize::from);
+        std::thread::scope(|scope| {
+            for _ in 0..threads.min(8) {
+                scope.spawn(|| {
+                    while let number = next.fetch_add(1, Ordering::Relaxed)
+                        && number < rounds.div_ceil(STEPS)
+                        && failed.lock().unwrap().is_none()
+                    {
+                        if let Some(problem) = run(number, 1, STEPS) {
+                            failed.lock().unwrap().get_or_insert(problem);
+                        }
+                    }
+                });
+            }
+        });
+        let runs = next.into_inner();
+        let found = failed.into_inner().unwrap();
+        let found = found.map_or("nothing found".to_owned(), |f| {
+            f.chars().take(700).collect()
+        });
+        all.push(format!(
+            "MISTAKE {mistake}, {runs} runs, {:?}: {found}",
+            began.elapsed()
+        ));
+    }
     let _ = std::panic::take_hook();
-    let failed = failed.into_inner().unwrap();
-    assert!(
-        failed.is_empty(),
-        "{} of {} runs failed\n{}",
-        failed.len(),
-        runs.end - runs.start,
-        failed[..failed.len().min(5)].join("\n")
-    );
+    panic!("{}", all.join("\n"));
 }

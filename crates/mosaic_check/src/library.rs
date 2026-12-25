@@ -74,6 +74,13 @@ macro_rules! added {
 }
 pub(crate) use added;
 
+/// Which mistake is made on purpose.
+pub static MISTAKE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+pub(crate) fn mistake(n: u32) -> bool {
+    MISTAKE.load(std::sync::atomic::Ordering::Relaxed) == n
+}
+
 /// Makes what every check begins with. Otherwise the first one does it, which takes that one longer.
 pub fn get_ready() {
     LazyLock::force(&KEPT[0]);
@@ -91,7 +98,11 @@ impl<'a> Checker<'a> {
         let has_notes = Notes::are_needed(project);
         // Somebody can have changed the library, or ask about a place in it.
         let at = look.at.filter(|at| project.is_std(at.file));
-        let is_kept = !look.is_anew && at.is_none() && project.has_usual_library();
+        // 1: a changed library isn't noticed. 2: a place in the library isn't noticed. 3: nobody thinks of the notes for languages.
+        let is_kept = !look.is_anew
+            && (at.is_none() || mistake(2))
+            && (project.has_usual_library() || mistake(1));
+        let has_notes = has_notes && !(is_kept && mistake(3));
         let mut checker = match is_kept {
             true => KEPT[usize::from(has_notes)].clone(),
             false => Self::with_library(project, at, has_notes),

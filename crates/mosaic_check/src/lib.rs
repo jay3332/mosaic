@@ -65,7 +65,7 @@ pub use apps::{Exports, exports, start};
 pub use assets::Asset;
 pub use checker::{Checked, check};
 pub use index::{Definition, DefinitionId, DefinitionKind, Meaning, SemanticIndex};
-pub use library::get_ready;
+pub use library::{MISTAKE, get_ready};
 pub use look::{
     Called, Choice, ChoiceKind, Here, LOOK_STACK, LibraryCode, Look, Looked, Origin, Parameter,
     look, look_on_this_thread,
