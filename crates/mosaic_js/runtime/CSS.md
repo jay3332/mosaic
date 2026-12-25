@@ -192,7 +192,7 @@ A program that never changes such an attribute writes it into the HTML. If it do
 
 and what it passes on to its layers is set back on the layer: `cursor`, `text-align`, `user-select`, and `font` and `color` if they come from its element (`<button>`) and not from a property.
 
-*Conditions of a view that change the classes of the one around it* are asked for with `:has()`, as in `.p:has(>.d:hover)`. `:has()` can't be in itself. So what must not be inside of `.d` is said again from the outside: `.p:has(>.d:hover):not(:has(>.d:hover .L:hover))`.
+*Conditions of a view that change the classes of the one around it* are asked for with `:has()`, as in `.p:has(>.d:hover)`. `:has()` can't be in itself. So what must not be inside of `.d` is said again from the outside: `.p:has(>.d:hover):not(:has(>.d:hover .L:hover))`. And "there is no `.d` that isn't like this" becomes two selectors: there is no `.d`, or there is one that is like this.
 
 *A press that something has claimed* counts for that view alone. If the program has `drag`, or a gesture that calls `claim`, the rules of `pressed` for views in and around it are `.d:active:not([data-held] *,:has([data-held]))`. The view with `drag` has the class `drag`.
 
