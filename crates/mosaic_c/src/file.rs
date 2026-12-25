@@ -102,6 +102,8 @@ pub struct Pieces<'a> {
     pub problems: Vec<Problem>,
     text: String,
     done: HashSet<Item>,
+    /// The names of what belongs to a type in C, which several types can share: all handles are a `mos_foreign`.
+    shared: HashSet<String>,
     circles: HashSet<u32>,
     lowered: &'a Lowered,
     homes: Option<(&'a Homes, u32)>,
@@ -125,6 +127,7 @@ impl<'a> Pieces<'a> {
             problems: Vec::new(),
             text: String::new(),
             done: HashSet::default(),
+            shared: HashSet::default(),
             circles: HashSet::default(),
             lowered,
             homes,
@@ -249,9 +252,17 @@ impl<'a> Pieces<'a> {
             Item::Extern(func) => cx.define_extern(self, func),
             Item::Callback(ty) => cx.define_callback(self, ty),
             Item::Close(of) => cx.define_close(self, of),
-            Item::Operation(ty) => cx.define_operation(self, ty),
+            Item::Operation(ty) => {
+                if self.shared.insert(cx.operation_kind(ty)) {
+                    cx.define_operation(self, ty);
+                }
+            }
             Item::MapAsync(ty) => cx.define_map_async(self, ty),
-            Item::ResultDrop(ty) => cx.define_result_drop(self, ty),
+            Item::ResultDrop(ty) => {
+                if self.shared.insert(cx.result_drop_name(ty)) {
+                    cx.define_result_drop(self, ty);
+                }
+            }
             Item::Func(_) => {}
             _ => {}
         }

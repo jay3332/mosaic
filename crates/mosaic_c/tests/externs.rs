@@ -568,22 +568,25 @@ fn handles_keep_others_open() {
         let (q, first) = f.bind("q", f.call(prepare, vec![opened, int(2)]));
         block(vec![first], f.call(step, vec![f.get(q)]))
     });
-    // Closing the base closes its queries, the newest first, and no other handle.
-    case(&mut b, value("(47,\"532174\",)"), &|f| {
+    // Closing the base closes its queries, the newest first, and no other handle. They are still in variables then.
+    case(&mut b, value("(57,\"532174\",)"), &|f| {
         let (a, first) = f.bind("a", f.call(open_base, vec![int(1)]));
         let (other, second) = f.bind("other", f.call(open_base, vec![int(4)]));
         let query = |f: &mut Body<'_>, name, of, n| {
             let made = f.call(prepare, vec![f.get(of), int(n)]);
-            f.bind(name, made)
+            f.bind(name, make(ExprKind::Struct(vec![made, int(n)]), pair_ty))
         };
-        let (_, third) = query(f, "q2", a, 2);
-        let (_, fourth) = query(f, "q3", a, 3);
+        let (q2, third) = query(f, "q2", a, 2);
+        let (q3, fourth) = query(f, "q3", a, 3);
         let (left, fifth) = query(f, "left", other, 7);
-        let (_, sixth) = query(f, "q5", a, 5);
+        let (q5, sixth) = query(f, "q5", a, 5);
         let closed = discard(f.call(close_base, vec![f.get(a)]));
+        let n = |f: &Body<'_>, of| f.field(f.get(of), 1);
+        let used = add(n(f, q2), add(n(f, q3), n(f, q5)));
+        let query = make(ExprKind::Field(Box::new(f.get(left)), 0), query_ty);
         block(
             vec![first, second, third, fourth, fifth, sixth, closed],
-            f.call(step, vec![f.get(left)]),
+            add(f.call(step, vec![query]), used),
         )
     });
     // Also those behind `out` parameters and in structs. The last one keeps the first query, and that the base.
