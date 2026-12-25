@@ -94,6 +94,7 @@ export component CodeEditor {
   Box(
     width: .fill,
     role: .group,
+    label: label,
     tab_index: -1,
     focus_ring: .clear,
     align: .top_start,
