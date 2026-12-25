@@ -4,7 +4,8 @@
     pip install fonttools brotli
     python3 -I tools/subset_fonts.py SOURCE_DIR ../../assets/fonts
 
-SOURCE_DIR holds the variable fonts from https://github.com/google/fonts/tree/main/ofl, renamed as in FONTS.
+SOURCE_DIR holds the variable fonts from https://github.com/google/fonts/tree/main/ofl, renamed as in FONTS. The bundled
+ones work as well, for a change that only takes something away.
 Every variation axis is kept. The .ttf files are for our own renderer, the .woff2 files for browsers.
 """
 
@@ -44,6 +45,41 @@ RANGES = [
 FEATURES = "abvm blwm calt ccmp clig curs kern liga locl mark mkmk rclt rlig rvrn tnum zero".split()
 
 
+def without_replacements(font):
+    """Takes out what draws other characters than those that were written: an arrow for `->`, and `5×5` for `5x5`.
+
+    What stays in `calt` only moves signs to the height of the capitals and digits beside them, as the colon in 12:30.
+    """
+    table = font["GSUB"].table
+    lookups = table.LookupList.Lookup
+    letter = font.getBestCmap()[ord("x")]
+
+    def parts(lookup):
+        return [getattr(part, "ExtSubTable", part) for part in lookup.SubTable]
+
+    def joins(lookup):
+        """Whether it makes one sign out of several, by itself or with another lookup."""
+        return any(
+            hasattr(part, "ligatures") or any(joins(lookups[rule.LookupListIndex]) for rule in rules(part))
+            for part in parts(lookup)
+        )
+
+    def rules(part):
+        return getattr(part, "SubstLookupRecord", [])
+
+    for record in table.FeatureList.FeatureRecord:
+        if record.FeatureTag != "calt":
+            continue
+        feature = record.Feature
+        feature.LookupListIndex = [i for i in feature.LookupListIndex if not joins(lookups[i])]
+        feature.LookupCount = len(feature.LookupListIndex)
+        for i in feature.LookupListIndex:
+            lookup = lookups[i]
+            stays = [not any(letter in glyphs.glyphs for glyphs in part.InputCoverage) for part in parts(lookup)]
+            lookup.SubTable = [part for part, stay in zip(lookup.SubTable, stays) if stay]
+            lookup.SubTableCount = len(lookup.SubTable)
+
+
 def main():
     source, target = sys.argv[1:]
     for file, name in FONTS.items():
@@ -56,6 +92,8 @@ def main():
         options.name_languages = [0x409]
         options.drop_tables += ["DSIG", "gasp", "prep"]
         font = TTFont(os.path.join(source, file), recalcTimestamp=False)
+        if name.startswith("Inter"):
+            without_replacements(font)
         sub = subset.Subsetter(options)
         sub.populate(unicodes=[c for lo, hi in RANGES for c in range(lo, hi + 1)])
         sub.subset(font)
