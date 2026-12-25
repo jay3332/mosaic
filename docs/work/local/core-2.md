@@ -1,7 +1,7 @@
 # The library of additions 18
 
 Status: ready
-Updated: 2026-12-25 05:01 UTC
+Updated: 2026-12-25 05:46 UTC
 Paths: `std/core`, and what its functions need in `mosaic_ir`, `mosaic_interp`, `mosaic_c`, `mosaic_js`, `mosaic_rt` and `mosaic_text`; the chapters 4, 15, 19 and 20; `language.md`, the guide and the skills; this report
 
 ## Done
@@ -33,14 +33,20 @@ After joining the shared branch at `145ef2eb`:
 
 **Never seen:** the sheets for sharing on a screen; Android's code isn't compiled here; `storage.changed` of the wasm build is compiled and hasn't run in a page.
 
-## Questions
+## Answers of the board, built
 
-1. Should `int` have the members `a.wrapping_add(b)` too, like all other whole numbers, and lose the free functions? I have left both as they are.
-2. Two fields such as `line_2` and `line2` have the same name with `.camel`. `encode` writes both, and `decode` differs: JavaScript gives both fields the last value, the others give them out in order. The specification leaves it open now. I would have the checker refuse such a struct in `json.encode` and `decode` with `names`. Yes?
-3. 91 also wished that a type of one's own can choose its text in JSON. That needs a trait for it. Is it wanted?
+- `int` has `wrapping_…` and `saturating_…` as members, as all whole numbers have, and the free functions are gone. All programs, tests and texts here use the members. Who writes `wrapping_add(a, b)` is told the new form.
+- `json.same_name` is an error: with `names`, two fields, two cases or two parts of a case would have the same name in JSON. If `names` isn't written as one of the four, all of them count. In a generic function nothing can be said, and the specification leaves that open.
+- Chapter 4 says that a function that makes a `Json` is the way to have another text.
+
+## To go on
+
+Nothing is half done. What fails on the shared branch `cbee095` and was left: `each_service_ends_in_a_turn_of_its_own` in `mosaic_interp` (the last line of the log is missing); the end of `seams.mos` there (`clock.now()` in the text of a view is refused; its first two mistakes are corrected here); 26 cases in `mosaic_check` whose messages have changed, which somebody has to read before `UPDATE=1`; programs of `examples` with warnings about `export`, which the board has decided; five tests of `mosaic_fuzz`.
 
 ## For others
 
+- The tests of `mosaic_js` run Node in UTC now, as the interpreter's world is. All fifteen tests of the library failed on computers elsewhere, because of `zone_offset`.
+- `test_host.rs` in `mosaic_rt` gives `items` the new kind of ranges; the crate didn't compile with `test-host`.
 - `local/pictures` changes `mosaic.h` too and still has `MOS_INTERFACE` 5. Whoever joins both takes 7.
 - `mosaic_preview` and `mosaic_play` know the new requests. In a preview, `files.changed` looks at the file four times a second, `storage.changed` never comes, because nobody else has the texts of a preview, and `share.send` gives `.cancelled`. The page of the playground has no files.
 - **The owner wants hot reload and a live preview in editors for certain** (25 December). Both are in the design and on the board. `mosaic-preview` (`local/preview`) reloads on each save already, and `mosaic/preview` of the language server is still unanswered while the editors have a command for it.
