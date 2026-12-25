@@ -2,7 +2,7 @@
 
 There is much code in the world that you don't want to write again. Mosaic can call functions in C, Rust and JavaScript, and programs in these languages can show interfaces written in Mosaic. You can skip this chapter until you need it.
 
-> **Planned:** `mosaic run` and `mosaic build` don't exist yet, and nothing here runs without them. `mosaic check` reads the programs of this chapter, but doesn't look into the libraries.
+`mosaic run` and `mosaic build` are being written, and nothing here runs without them. `mosaic check` reads the programs of this chapter, but doesn't look into the libraries.
 
 ## Call something
 

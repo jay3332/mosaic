@@ -37,7 +37,7 @@ test "stops at the last page" {
 mosaic test
 ```
 
-> **Planned:** `mosaic test` doesn't exist yet. `mosaic check` finds mistakes in the code of a test, but doesn't run it.
+`mosaic test` is being written. Until it is there, `mosaic check` finds mistakes in the code of a test, but doesn't run it.
 
 - `render App()` makes the component, on a screen that nobody sees.
 - `view.find(.button, "Read")` looks for a button with this name, the way a person would. If there is none, or more than one, the test fails and lists what there is.
@@ -213,7 +213,7 @@ A test may use services directly, without `consume`.
 
 ## What not to test
 
-- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff` is planned for this: it compares pictures and layout with the last version in Git, and shows what has changed.
+- **Not the look.** A test for "the title is 28 pixels high" only says that you have written 28. `mosaic diff`, which is being written too, compares pictures and layout with the last version in Git, and shows what has changed.
 - **Not every line.** Test what the program promises to people.
 
 Some promises can't be tested, because there are too many cases: "no text sticks out, at any width". They can be *proved*, and that is the next chapter.
