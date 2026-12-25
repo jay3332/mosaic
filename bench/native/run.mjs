@@ -191,8 +191,9 @@ const scroll = run => running(run, 'scroll', async program => {
   if (first) result.first = summary(first);
   if (pictures) {
     // Lists that glide go on after the last notch, but not at full speed.
-    const steady = pictures.filter(time => time < result.ms);
-    result.between = summary(steady.slice(1).map((time, i) => time - steady[i]));
+    const steady = pictures.filter(time => time < result.ms), between = steady.slice(1).map((time, i) => time - steady[i]), middle = median(between);
+    result.between = summary(between);
+    result.uneven = quantile(between.map(time => Math.abs(time - middle)), 0.99);
     result.perSecond = steady.length / result.ms * 1000;
     result.perPicture = each.reduce((a, b) => a + b, 0) / steady.length;
   }

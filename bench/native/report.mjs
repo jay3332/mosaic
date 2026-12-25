@@ -105,10 +105,10 @@ ${table(['', 'Processor time per key, mean', '95th percentile', 'Until the list 
 
 600 times, once per refresh of the display, the wheel goes on by 100 points.${mac ? '' : ' A notch of a wheel under X11 is another distance in every toolkit, so there are as many of them as it takes, spread over the same time.'} All values in ms, but for counts and points. The processor time is that of everything between two refreshes, which is the work for one picture.${outside ? ' The first picture is the one in which the list begins to move after a single notch, while nothing else happens.' : ''}
 
-${table(['', 'Processor time per refresh, median', '99th percentile', 'Per picture, mean', ...outside ? ['First picture, median', 'highest'] : [], 'Pictures per second', 'Between pictures, median', '99th percentile', 'Late, %', 'Points in all', ...mac ? [] : ['A notch, points'], ...inside ? ['Main thread per refresh, median', '95th percentile'] : []], lines([
+${table(['', 'Processor time per refresh, median', '99th percentile', 'Per picture, mean', ...outside ? ['First picture, median', 'highest'] : [], 'Pictures per second', 'Between pictures, median', 'Off that by, 99th percentile', 'Late, %', 'Points in all', ...mac ? [] : ['A notch, points'], ...inside ? ['Main thread per refresh, median', '95th percentile'] : []], lines([
         inRows(one => one.scroll?.process?.median, 2), inRows(one => one.scroll?.process?.slowest, 2), inRows(one => one.scroll?.perPicture, 2),
         ...outside ? [inRows(one => one.scroll?.first?.median, 1), inRows(one => one.scroll?.first?.highest, 1)] : [],
-        inRows(one => one.scroll?.perSecond), inRows(one => one.scroll?.between?.median, 1), inRows(one => one.scroll?.between?.slowest, 1),
+        inRows(one => one.scroll?.perSecond), inRows(one => one.scroll?.between?.median, 1), inRows(one => one.scroll?.uneven, 1),
         inRows(one => one.scroll && one.scroll.late / one.scroll.of * 100, 1), inRows(one => one.scroll?.points), ...mac ? [] : [inRows(one => one.scroll?.notch)],
         ...inside ? [inRows(one => one.scroll?.busy?.median, 1), inRows(one => one.scroll?.busy?.high, 1)] : [],
       ]))}`);
