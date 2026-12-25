@@ -416,7 +416,7 @@ A `Scene3D` is a flat view that holds **things**, and a `Pin` is a thing that ho
 | `Line` | `points: List<float3>`, `color: Color`, `width: px = 2px` |
 | `Light` | `kind: LightKind = .sun`, `look_at: float3 = .zero`, `color: Color = .white`, `shadows: bool = true` |
 | `Pin` | `origin: Align = .center`, `in_front: bool = false` |
-| `Group`, and every thing | `at: float3 = .zero`, `turn tilt roll: deg = 0deg`, `scale: float = 1`, `opacity`, `cursor`, `animate`, `enter`, `exit`, `id`, all of meaning and focus such as `label`, `role`, `inert` and `focus_group`, and [events](#events). `Light`, `Line` and `Pin` have no angles, `scale` or events |
+| `Group`, and every thing | `at: float3 = .zero`, `turn tilt roll: deg = 0deg`, `scale: float = 1`, `opacity`, `cursor`, `animate`, `enter`, `exit`, `id`, all of meaning and focus such as `label`, `role`, `inert` and `focus_group`, and [events](#events). `Light` and `Line` have only `at`, `animate`, `enter`, `exit` and `id`, and `Pin` has no angles, `scale` or events |
 
 - What is in a thing moves, turns, grows and fades with it. Its places count from the `origin` of that thing.
 - **`origin`** is the point of a thing that lies at its `at`, and stays there when it turns or grows. `.bottom` stands there. `none` is the middle, for land its ground, for `.rod` and `.triangles` the 0 of their places, and for a model that of the file. `.start` is the left side, also where one writes from right to left.

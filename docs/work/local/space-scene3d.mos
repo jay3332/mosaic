@@ -1,7 +1,8 @@
-//! Things in space: `import scene3d.{Scene3D, Mesh, Camera}`. X goes to the right, Y up and Z toward the viewer. Lengths have no unit.
+//! Things in space: `import scene3d.{Scene3D, Mesh, Camera}`. X goes to the right, Y up and Z toward the viewer.
+//! Lengths have no unit.
 
-/// Things in space, seen by a camera. What is in it is a [Mesh], a [Model], a [Pin] with flat views and the like, or a component that
-/// shows one.
+/// Things in space, seen by a camera. What is in it is a [Mesh], a [Model], a [Pin] with flat views and the like, or
+/// a component that shows one.
 export component Scene3D {
   /// What it shows, for people who can't see it. `.decorative` if it says nothing.
   property label: Label
@@ -75,7 +76,8 @@ export component Scene3D {
 
 /// From where a scene is seen.
 export struct Camera {
-  /// How far it has gone around what it looks at: 0deg is the front, 90deg the right side. `animate` takes the shorter way around.
+  /// How far it has gone around what it looks at: 0deg is the front, 90deg the right side. `animate` takes the
+  /// shorter way around.
   turn: deg = 0deg
   /// 0deg is level with it, 90deg looks down from straight above.
   tilt: deg = 15deg
@@ -288,7 +290,7 @@ export struct Environment {
 }
 export enum Surroundings { case studio  case sky(sun: float3)  case even(color: Color) }
 
-/// What every thing accepts, as [View] says it for flat views. `Light`, `Line`, `Pin` and `Part` say what they leave out.
+/// What every thing accepts, as [View] says it for flat views. `Light`, `Line` and `Pin` say what they leave out.
 export intrinsic component ScenePart {
   /// Where it is, in what it is in.
   property at: float3 = .zero
@@ -366,7 +368,8 @@ export enum Shape {
   /// `corners` has three numbers of `points` for each triangle, against the clock as seen from outside.
   case triangles(points: List<float3>, corners: List<int>)
 
-  /// Land from a function that says how high it is at `x` and `z`. It is asked `steps` times each way. Its `origin` is the ground.
+  /// Land from a function that says how high it is at `x` and `z`. It is asked `steps` times each way. Its `origin`
+  /// is the ground.
   static func land(width: float, depth: float, steps: int = 128, height: (float, float) -> float) -> Shape {
     let at = (i: int, long: float) => long * (float(i) / float(steps - 1) - 0.5)
     let all = (0..<steps * steps).map(i => height(at(i % steps, width), at(i / steps, depth)).to_float32())
@@ -416,8 +419,8 @@ export intrinsic component Model {
   property children: ScenePart? = none
 }
 
-/// A part of the [Model] that it is in, with all that the file has in it. `at`, angles, `scale` and `opacity` are added to what the file
-/// says, and things in it go along. With `opacity: 0%, inert: true` it isn't there.
+/// A part of the [Model] that it is in, with all that the file has in it. `at`, angles, `scale` and `opacity` are
+/// added to what the file says, and things in it go along. With `opacity: 0%, inert: true` it isn't there.
 export intrinsic component Part {
   /// As in the file.
   property name: string
@@ -450,7 +453,7 @@ export enum ModelError {
   }
 }
 
-/// A lamp besides the one of the environment. Of what things accept it has `at`, `animate`, `enter` and `exit`.
+/// A lamp besides the one of the environment. Of what things accept it has `at`, `animate`, `enter`, `exit` and `id`.
 export intrinsic component Light {
   property kind: LightKind = .sun
   /// Where it shines to, from `at`. Straight down if both are the same place.
@@ -468,14 +471,15 @@ export enum LightKind {
 }
 
 /// A line through places, as wide from afar as from near. It has exactly its color, casts no shadow and can't be hit.
+/// Of what things accept it has the same as a [Light].
 export intrinsic component Line {
   property points: List<float3>
   property color: Color
   property width: px = 2px
 }
 
-/// Flat views at a place, in their own size and toward the viewer. What hears nothing in it lets presses through. It has no angles,
-/// `scale` or events.
+/// Flat views at a place, in their own size and toward the viewer. What hears nothing in it lets presses through. It
+/// has no angles, `scale` or events.
 export intrinsic component Pin {
   property children: View
   /// The point of them that lies at `at`. `.bottom` lets them stand there.
@@ -486,7 +490,8 @@ export intrinsic component Pin {
 
 /// Where a thing was hit.
 export struct Hit {
-  /// In the thing that has the handler, so a [Pin] in it can stand there. For [Drag3D.over] it is where the thing's own `at` would be.
+  /// In the thing that has the handler, so a [Pin] in it can stand there. For [Drag3D.over] it is where the thing's
+  /// own `at` would be.
   at: float3
   /// In the whole scene.
   scene_at: float3
