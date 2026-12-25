@@ -172,24 +172,24 @@ export enum Motion {
 
   /// The same, starting `delay` later than it would.
   func after(delay: Duration) -> Motion = match self {
-    .instant => .instant
-    .curve(duration, x1, y1, x2, y2, wait) => .curve(duration, x1, y1, x2, y2, wait + delay)
-    .spring(stiffness, damping, mass, wait) => .spring(stiffness, damping, mass, wait + delay)
-    .steps(count, duration, wait) => .steps(count, duration, wait + delay)
+    case .instant => .instant
+    case .curve(duration, x1, y1, x2, y2, wait) => .curve(duration, x1, y1, x2, y2, wait + delay)
+    case .spring(stiffness, damping, mass, wait) => .spring(stiffness, damping, mass, wait + delay)
+    case .steps(count, duration, wait) => .steps(count, duration, wait + delay)
   }
 
   /// How long it takes from its start to its end, with the delay. For a spring, this is when less than a thousandth
   /// of the way is left, for good.
   computed length: Duration = match self {
-    .instant => 0ms
-    .curve(duration, _, _, _, _, wait) => if duration > 0ms { wait + duration } else { 0ms }
-    .spring(stiffness, damping, mass, wait) =>
+    case .instant => 0ms
+    case .curve(duration, _, _, _, _, wait) => if duration > 0ms { wait + duration } else { 0ms }
+    case .spring(stiffness, damping, mass, wait) =>
       if is_usable(stiffness) && is_usable(damping) && is_usable(mass) {
         wait + 1s * spring_rest((stiffness / mass).sqrt(), damping / (2.0 * mass))
       } else {
         0ms
       }
-    .steps(count, duration, wait) => if count > 0 && duration > 0ms { wait + duration } else { 0ms }
+    case .steps(count, duration, wait) => if count > 0 && duration > 0ms { wait + duration } else { 0ms }
   }
 }
 
