@@ -290,10 +290,15 @@ impl App for Window {
             return;
         };
         // Only the last one counts.
-        if let Some(program) = self.programs.try_iter().last()
-            && let Err(wrong) = preview.load(program, cx.now())
-        {
-            say(&format!("error: {wrong}\n"));
+        if let Some(program) = self.programs.try_iter().last() {
+            if let Err(wrong) = preview.load(program, cx.now()) {
+                say(&format!("error: {wrong}\n"));
+            }
+            // What the system was asked for was for the scene before.
+            self.waiting.clear();
+            cx.set_text_input(*window, None);
+            cx.set_cursor(*window, mosaic_shell::Cursor::Arrow);
+            cx.set_title(*window, &preview.window().title);
         }
         preview.pass(cx.now());
         cx.request_frame(*window);
