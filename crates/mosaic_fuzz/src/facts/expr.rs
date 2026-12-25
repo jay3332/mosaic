@@ -156,8 +156,13 @@ impl Writer {
                 format!("\"${{{first}}} ${{{}}}\".count", self.int(deeper))
             }
             8 => {
-                let key = self.int(deeper);
-                format!("[\"${{{key}}}\": {}].count", self.int(deeper))
+                let entries = self.rng.range(1, 2);
+                let entry = |w: &mut Self| {
+                    let key = w.int(deeper);
+                    format!("\"${{{key}}}\": {}", w.int(deeper))
+                };
+                let entries: Vec<String> = (0..entries).map(|_| entry(self)).collect();
+                format!("[{}].count", entries.join(", "))
             }
             _ => {
                 let item = self.in_lambda(|w| w.int(deeper));
@@ -261,11 +266,13 @@ impl Writer {
     fn compared(&mut self, depth: u32) -> Condition {
         let left = self.int(depth);
         let sign = *self.rng.pick(&["<", ">", "==", ">="]);
-        let text = if self.rng.chance(20) {
-            let first = self.int(0);
-            format!("{left} in {first}..{}", self.int(depth))
-        } else {
-            format!("{left} {sign} {}", self.int(depth))
+        let text = match self.rng.weighted([8, 2, 2]) {
+            0 => format!("{left} {sign} {}", self.int(depth)),
+            1 => {
+                let first = self.int(depth);
+                format!("{left} in {first}..{}", self.int(depth))
+            }
+            _ => format!("{left} in [{}]", self.int(depth)),
         };
         self.neutral(text)
     }
@@ -398,7 +405,7 @@ impl Writer {
             if ty == "() -> int" {
                 result = format!("p{i}()");
             }
-            is_generic |= ty == "T";
+            is_generic |= ty == "T" || ty == "T?";
             params.push(format!("p{i}: {ty}"));
             args.push(arg);
         }
@@ -418,7 +425,7 @@ impl Writer {
             let ty = self.type_name(self.foci[focus].ty);
             return (ty, self.ask(focus));
         }
-        let (ty, text) = match self.rng.below(13) {
+        let (ty, text) = match self.rng.below(14) {
             0 => ("bool", self.boolean(depth)),
             1 => ("int?", self.maybe(depth)),
             2 | 3 => ("Way", format!(".one({})", self.int(depth))),
@@ -435,6 +442,10 @@ impl Writer {
                 ("() -> int", format!("() => {body}"))
             }
             11 => ("T", self.int(depth)),
+            12 => {
+                let condition = self.deciding(|w| w.boolean(0));
+                ("T?", format!("if {condition} {{ none }} else {{ 1 }}"))
+            }
             _ => ("int", self.int(depth)),
         };
         (ty.to_string(), text)

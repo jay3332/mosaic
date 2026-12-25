@@ -285,6 +285,35 @@ func f(s: Stock) -> int {
 }
 test "0" { let _ = f(Stock(5)) }
 
+=== 4.8 arguments
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func need(it: Small) -> int = it
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  return if t.refill() in [need(t.left)] { 1 } else { 0 }
+}
+test "0" { let _ = f(Stock(5)) }
+
+=== 4.8 arguments
+type Small = int where self < 10
+struct Stock {
+  left: int
+  mutating func refill() -> int { left = 100; return 0 }
+}
+func need(it: Small) -> int = it
+func f(s: Stock) -> int {
+  var t = s
+  if t.left >= 10 { return 1 }
+  let _ = (if t.refill() == 0 { 1 } else { 2 })..need(t.left)
+  return 0
+}
+test "0" { let _ = f(Stock(5)) }
+
 === 4.9 traits
 type Percent = int where self >= 0 && self <= 100
 func total(xs: List<Percent>) -> Percent = xs.sum()
