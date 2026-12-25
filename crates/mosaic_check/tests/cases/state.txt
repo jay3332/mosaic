@@ -499,7 +499,7 @@ component C { func wide() -> bool = window.width > 3px && !dark; Text("${wide()}
 >> name.unknown 1:23 `window.width`: `window.width` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 2:17 `dark`: `dark` is only known in components
->>   note: constants are evaluated while compiling
+>>   note: constants are evaluated while compiling; an `app` has a `theme`, and a `dark_theme` for a system that is dark
 >> name.unknown 3:26 `window.width`: `window.width` is only known in components
 >>   note: a function gets it as an argument, from the component that calls it
 >> name.unknown 3:59 `dark`: `dark` is only known in components
@@ -857,4 +857,24 @@ func last(names: List<string>, more: List<string>?) -> string? {
 func lost(more: List<string>?) {
   var more = more
   more?.pop()
+}
+>> warning statement.lost_change 11:3 `more?.pop()`: nothing reads `more` after this, so the change is lost
+>>   10:7 `more`: this is a copy, and what it was copied from stays as it is
+
+## a state that is changed as elsewhere
+component Page {
+  state item_count = 0
+  state open = false
+  Column {
+    Button("$item_count", on click => setItemCount(item_count + 1))
+    Button("Switch", on click { setOpen(!open) })
+    Button("${open.value}", on click => item_count.value += 1)
+    Button("Set", on click => item_count.set(3))
+  }
+}
+
+## a state that is changed with a function of its value
+component Page {
+  state count = 0
+  Button("$count", on click => setCount(c => c + 1))
 }

@@ -19,6 +19,8 @@ pub(crate) struct Site<'v, 'c, 'p> {
     pub plan: &'v Plan<'p>,
     /// The frame.
     pub frame: usize,
+    /// The view with a theme that the code is in.
+    pub spot: Option<usize>,
     /// It is the function that brings the views up to date, in which the fields of `let` have their values.
     pub is_show: bool,
     /// Cells that are somewhere else for this code.
@@ -33,6 +35,9 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
             views,
             plan,
             frame,
+            spot: plan.frames[frame]
+                .block
+                .and_then(|block| plan.spot_of[block]),
             is_show: false,
             over: Vec::new(),
             bound: Mutex::default(),
@@ -137,8 +142,12 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
                 .owned_by(own)
             }
             How::Around(field, _) => {
-                let link = self.plan.link(LinkTo::Around).unwrap_or("around");
-                Val::place(format!("self->{link}->now.{field}"), Own::Plain, SEES)
+                let around = self.plan.around(self.spot);
+                Val::place(format!("{around}->now.{field}"), Own::Plain, SEES)
+            }
+            How::Locale => {
+                needs.add(Item::LocaleHere(ty));
+                self.lent(needs, "(*mos_here())".into(), ty, SEES)
             }
             How::Context(context) => {
                 needs.add(Item::Context(*context));
@@ -266,28 +275,10 @@ impl<'c, 'p> Views<'c, 'p> {
 
 impl Host for Site<'_, '_, '_> {
     fn expr<'q>(&self, fun: &mut Fun<'_, 'q>, e: &'q Expr) -> Option<Val> {
-        let cx = self.views.cx;
         let plan = self.plan;
         Some(match &e.kind {
             ExprKind::Cell(cell) => self.read(&mut fun.needs, *cell),
-            ExprKind::Token(token) => {
-                fun.need(Item::Token(*token));
-                let link = plan.link(LinkTo::Around).unwrap_or("around");
-                let own = if cx.layouts.get(e.ty).counted {
-                    Own::Static
-                } else {
-                    Own::Plain
-                };
-                let name = &self.views.sheet.token_names[*token];
-                Val::place(
-                    format!("{name}_values[self->{link}->now.theme]"),
-                    own,
-                    Fx {
-                        sees: true,
-                        ..Fx::NONE
-                    },
-                )
-            }
+            ExprKind::Token(token) => (self.views).token(fun, *token, &plan.around(self.spot)),
             ExprKind::ServiceCell(service, n) => {
                 self.service_cell(&mut fun.needs, *service, *n, e.ty)
             }
@@ -364,9 +355,12 @@ impl Host for Site<'_, '_, '_> {
     }
 
     fn instance(&self, _: &mut Fun<'_, '_>, func: FuncId) -> Option<String> {
+        if self.views.cx.services.is_themed(func) {
+            return Some(self.plan.around(self.spot));
+        }
         let (comp, block) = self.views.cx.program.funcs[func].owner?;
         (comp == self.plan.id).then(|| {
-            let frame = self.plan.frame_of[block];
+            let frame = self.plan.frame_with(block);
             self.plan.frames[frame].var().to_owned()
         })
     }
@@ -525,16 +519,6 @@ impl Plan<'_> {
             _ => format!("0x{bits:X}"),
         }
     }
-}
-
-/// `(*x).name` as `x->name`.
-pub(crate) fn part(place: &str, name: &str) -> String {
-    member(place, name)
-}
-
-/// Whether a value needs parentheses as an operand of `&&`.
-pub(crate) fn operand(val: &Val) -> String {
-    val.at(prec::AND)
 }
 
 /// Whether a cell is a property.

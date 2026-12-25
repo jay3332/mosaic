@@ -189,6 +189,37 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// The property that a `bind` is for, if it stands at another one: `checked: bind done` or only `bind done` for
+    /// `value: bind done`. With the change that puts it there.
+    fn meant_to_bind(&self, call: &Use<'a>, of: &Value<'a>, own: bool) -> Option<(Symbol, Edit)> {
+        let meant = call.unbound()?.name;
+        let word = self.bind_word(of.value.span);
+        let text = &self.c.project.sources.file(word.file).text;
+        let edit = match name_before(text, word, of.name) {
+            Some(span) if !own => Edit {
+                span,
+                text: meant.as_str().into(),
+            },
+            None if own => Edit {
+                span: word.at_start(),
+                text: format!("{meant}: "),
+            },
+            _ => return None,
+        };
+        Some((meant, edit))
+    }
+
+    /// Whether a `bind` was reported together with the property that it is for.
+    pub(super) fn binds_other(&self, call: &Use<'a>) -> bool {
+        let events = call.events();
+        let is_bind = |v: &&Value<'a>| v.mode == ast::ArgMode::Bind;
+        let mut own = call.own.iter().filter(is_bind);
+        let mut other = call.universal.iter().filter(is_bind);
+        own.any(|v| {
+            reports(&events, v.name).is_none() && self.meant_to_bind(call, v, true).is_some()
+        }) || other.any(|v| self.meant_to_bind(call, v, false).is_some())
+    }
+
     fn not_bindable(&mut self, call: &Use<'a>, of: &Value<'a>, own: bool) {
         let word = self.bind_word(of.value.span);
         let name = of.name;
@@ -200,20 +231,12 @@ impl<'a> Body<'_, 'a> {
                 call.sig.sig.name
             ),
         );
-        // `checked: bind done` for `value: bind done`
-        if let Some(meant) = call.unbound().filter(|_| !own)
-            && let Some(at) = name_before(&self.c.project.sources.file(word.file).text, word, name)
-        {
-            let meant = meant.name;
+        if let Some((meant, edit)) = self.meant_to_bind(call, of, own) {
+            let title = format!("bind `{meant}`");
             self.report(
                 diagnostic
                     .note(format!("what it changes is its `{meant}`"))
-                    .fix(
-                        FixStatus::Likely,
-                        format!("bind `{meant}`"),
-                        at,
-                        meant.as_str(),
-                    ),
+                    .fix(FixStatus::Likely, title, edit.span, edit.text),
             );
             return;
         }

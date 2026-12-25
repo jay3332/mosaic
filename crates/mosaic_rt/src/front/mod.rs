@@ -98,7 +98,8 @@ fn new_scene() -> Scene {
     let (is_small, language) = with(|rt| (rt.app.optimize == MEMORY, rt.language.clone()));
     fonts.set_locale(&language);
     if is_small {
-        fonts.set_word_cache(64 << 10);
+        // Enough for a few styles and a Latin script. More text is shaped again more often.
+        fonts.set_word_cache(32 << 10);
     }
     Scene::new(fonts)
 }

@@ -13,7 +13,7 @@ pub enum Form {
     /// One element, which also holds the children.
     #[default]
     One,
-    /// A grid whose number of columns follows from its width, in an element that has the limits of the width.
+    /// A container in an element that has the size: a grid whose number of columns follows from its width, or one that cuts what is in it.
     Limited,
     /// Text in an element of its own, which cuts it.
     Cut,
@@ -97,6 +97,7 @@ pub(crate) fn is_plain_column(kind: NodeKind, state: &State<'_, '_>) -> bool {
         && !state.is_positive(PropId::Fill)
         && !state.is_positive(PropId::Aspect)
         && !state.has(PropId::AlignSelf)
+        && !state.flag(PropId::Clip)
         && state.case(PropId::Sticky).unwrap_or(0) == 0
         && LIMITS.iter().all(|(_, prop)| is_free(*prop))
 }

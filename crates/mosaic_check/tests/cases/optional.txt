@@ -317,6 +317,36 @@ func tests(mode: Mode, count: int?, text: string) -> bool {
   let e = !(mode is .dark) && (count ?? 0) > 3 && !a == b
   return a && b && c && d && e
 }
+>> type.operator 4:11 `!`: this `!` is only for `mode`, which is a `Mode` and not a `bool`
+>>   fix (certain): put the test into parentheses: 4:12 `` -> `(`, 4:25 `` -> `)`
+>> type.operator 5:11 `!`: this `!` is only for `text`, which is a `string` and not a `bool`
+>>   fix (certain): put the test into parentheses: 5:12 `` -> `(`, 5:23 `` -> `)`
+>> type.mismatch 6:20 `0 > 3`: `??` takes all of this as the other value, which is a `bool` and not an `int`
+>>   fix (certain): replace `none` first: 6:11 `` -> `(`, 6:21 `` -> `)`
+>> type.mismatch 7:20 `0 == 3 && a`: `??` takes all of this as the other value, which is a `bool` and not an `int`
+>>   fix (certain): replace `none` first: 7:11 `` -> `(`, 7:21 `` -> `)`
+
+## a test with `none` doesn't change the type
+struct Mail { title: string, from: string? }
+func tested(a: int?, b: string?) -> int {
+  if a != none && a > 3 { return a + 1 }
+  if b == none { return 0 }
+  return b.count
+}
+func in_a_block(xs: List<int>) -> int {
+  let a = xs.first
+  if a == none { return 0 }
+  return a + 1
+}
+func field(m: Mail) -> int = if m.from != none { m.from.count } else { 0 }
+component Page {
+  state selected: Mail? = none
+  Column {
+    if selected != none { Text(selected.title) }
+    Button("Close", on click => { if selected == none { return }; print(selected.title); selected = none })
+    Button("Open", on click => selected = Mail(title: "a", from: none))
+  }
+}
 
 ## `??` after a comparison
 func below(target: float?, warm: float) -> bool = warm < target ?? 0.0

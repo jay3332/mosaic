@@ -7,7 +7,7 @@ use mosaic_syntax::ast::{self, Ident, ItemKind};
 use crate::checker::Checker;
 use crate::decl::{Def, Entry, ModuleId};
 use crate::hash::Map;
-use crate::suggest::{Use, foreign};
+use crate::suggest::{Foreign, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
 use crate::types::Wanted;
 
@@ -126,17 +126,23 @@ impl<'a> Checker<'a> {
             Wanted::Value | Wanted::Need => Use::Value,
         };
         // `int32.max` and `f32(x)`
-        let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 1));
+        let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 2));
+        let is_shown = next.trim_start().starts_with(['(', '{']);
         let number = foreign(text, Use::Type).filter(|f| {
             let is_number = ["int", "uint", "float"]
                 .iter()
                 .any(|n| f.write.starts_with(n));
             wanted == Wanted::Value && is_number && f.fix.is_some()
         });
-        let known = foreign(text, used);
-        let known = match next {
-            "." => number.or(known),
-            "(" => known.or(number),
+        // `div { … }` is meant as a component, and `toggle()` rather not as `Toggle`.
+        let is_meant = |foreign: &&Foreign| {
+            let is_component = foreign.write.starts_with(char::is_uppercase);
+            !is_component || text.starts_with(char::is_uppercase) || is_shown && is_tag(text)
+        };
+        let known = foreign(text, used).filter(is_meant);
+        let known = match next.chars().next() {
+            Some('.') => number.or(known),
+            Some('(') => known.or(number),
             _ => known,
         };
         if let Some(foreign) = known {
@@ -489,4 +495,14 @@ impl<'a> Checker<'a> {
             },
         }
     }
+}
+
+/// The elements of HTML that people write out of habit, as far as they have a component here.
+fn is_tag(name: &str) -> bool {
+    const TAGS: [&str; 29] = [
+        "a", "article", "aside", "button", "dialog", "div", "footer", "form", "h1", "h2", "h3",
+        "header", "hr", "img", "input", "kbd", "label", "li", "main", "nav", "ol", "p", "pre",
+        "section", "select", "span", "strong", "textarea", "ul",
+    ];
+    TAGS.contains(&name)
 }
