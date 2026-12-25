@@ -6,7 +6,7 @@ pub const ENTRIES: &[Entry] = &[
     warning(
         "asset.font",
         "The font may be missing",
-        "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the package, or use one that is always there, such as `system`.",
+        "The theme names a font that doesn't come with the program, so it is only shown where it happens to be installed. Put the file of the font into the folder `fonts` beside `mosaic.toml`, or use one that is always there, such as `system`.",
         r#"
 theme Office {
   font { title = Font(family: "Garamont", size: 28px, line: 34px) }
@@ -32,6 +32,21 @@ component Save {
 component Save {
   event save()
   Button(on click => save(), when hovered { set opacity = 80% }) { "Save" }
+}
+"#,
+    ),
+    error(
+        "style.limit",
+        "A limit isn't a share of the free space",
+        "`min_width`, `max_width`, `min_height` and `max_height` are a length, a percentage of the parent, or `.hug` for the size of the content. What takes the space that is left is `width: .fill` or `fill: true`, and a limit beside it says how far that may go.",
+        r#"
+component Page {
+  Text("Hi", min_width: .fill)
+}
+"#,
+        r#"
+component Page {
+  Text("Hi", width: .fill, min_width: 50%)
 }
 "#,
     ),
@@ -214,7 +229,7 @@ component Saved {
     error(
         "theme.contrast",
         "The text is hard to read",
-        "A color named `on_x` is for text on `x`, and the `text` colors are for text on the surfaces. Each pair needs enough contrast to be read by nearly everyone: 4.5 to 1. The message names the nearest color that has enough.",
+        "A color named `on_x` is for text on `x`, and the `text` colors and those of the group `code` are for text on the surfaces. Each pair needs enough contrast to be read by nearly everyone: 4.5 to 1. The message names the nearest color that has enough.",
         r#"
 theme Sun {
   color {

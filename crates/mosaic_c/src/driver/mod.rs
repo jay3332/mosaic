@@ -22,6 +22,7 @@ pub use links::{Link, Links};
 
 use crate::context::{Linked, Options};
 use crate::file::File;
+use crate::whole::Card;
 use crate::{Library, Output};
 use cache::Cache;
 use hash::Hash;
@@ -67,6 +68,8 @@ pub struct Built {
     pub files: usize,
     /// Whether the program was linked, and not in the cache.
     pub linked: bool,
+    /// Why the program has the renderer for graphics cards, if it has it.
+    pub card: Option<Card>,
 }
 
 /// One file to compile.
@@ -197,6 +200,7 @@ impl Build<'_> {
             compiled: compiled.into_inner(),
             files: units.len(),
             linked,
+            card: self.output.card,
         })
     }
 
@@ -250,6 +254,7 @@ impl Build<'_> {
             command.args(compiler.dependencies(&made_needed));
         }
         command.args(compiler.compile_to(&made));
+        command.args(compiler.always_the_same(&object));
         let result = output(&mut command);
         if let Some(folder) = source {
             _ = std::fs::remove_dir_all(folder);

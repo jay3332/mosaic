@@ -1,5 +1,6 @@
 //! A running program that is replaced when it is saved, without anything of the window around it.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -10,13 +11,16 @@ use mosaic_interp::data::Data;
 use mosaic_interp::platform::{Answer, OperationId};
 use mosaic_interp::tools::{Given, Session, Setup, Wrong};
 use mosaic_interp::{Look, Options, Value};
+use mosaic_live::{Act, Moment, Pixels, Question, Refused};
 use mosaic_paint::{IRect, Painter};
 use mosaic_scene::{Ask, DropItem, Frame, Input, Point, Scene, Size, Str, TextInputState};
 use mosaic_shell::{Drop, Event, WindowOptions};
 use mosaic_text::FontDb;
+use mosaic_tools::live::{self, Journal, Origin, Trace, Watched};
 use mosaic_tools::report::count;
 use mosaic_tools::run::system::{Desk, Wish};
 use mosaic_tools::run::watchdog::Watchdog;
+use mosaic_tools::stage::OwnFonts;
 
 use crate::source::{self, Loaded};
 use crate::trouble::Trouble;
@@ -38,6 +42,8 @@ pub struct Around {
     pub dog: Option<Rc<Watchdog>>,
     /// How much of the stack of this thread the program may use.
     pub stack: usize,
+    /// Notes for tools what goes out of the program.
+    pub trace: Trace,
 }
 
 /// How long a program may be busy with one thing. Nothing else could stop it, and nobody could close its window.
@@ -58,6 +64,8 @@ pub struct Preview {
     resize: Option<Input>,
     /// The next frame has nothing in common with the last one.
     is_new: bool,
+    /// The fonts of the package, for each window that is made.
+    fonts: Rc<RefCell<OwnFonts>>,
     /// Why the program has stopped, until somebody has asked, and whether it was told.
     stop: Option<Trouble>,
     is_told: bool,
@@ -69,6 +77,10 @@ pub struct Preview {
     is_clear: bool,
     /// When the scene wants its next frame.
     next: Option<f64>,
+    /// What was moved or changed in frames that nobody has painted.
+    unpainted: Vec<IRect>,
+    /// What the program calls its window, once it has another name than at the start.
+    title: Option<String>,
     /// How the clocks here differ from UTC, now and in half a year, and when to look again.
     offsets: Option<([f64; 2], f64)>,
     /// The pointer and the field that has the focus, as the window was told last.
@@ -79,6 +91,13 @@ pub struct Preview {
 impl Preview {
     /// Starts a program at the time `now`.
     pub fn start(loaded: Loaded, around: Around, now: f64) -> Result<Self, Wrong> {
+        let fonts = Rc::new(RefCell::new(OwnFonts::among(&loaded.assets)));
+        let (usual, own) = (around.fonts.clone(), fonts.clone());
+        let all = Rc::new(move || {
+            let mut fonts = usual();
+            own.borrow().add_to(&mut fonts);
+            fonts
+        });
         let desk = Desk::new(loaded.assets);
         let system = around
             .place
@@ -96,8 +115,10 @@ impl Preview {
             still: false,
             ..Setup::default()
         };
+        let sources = loaded.sources.clone();
         let options = Options {
-            fonts: around.fonts.clone(),
+            places: Some(Rc::new(move |span| sources.locate(span))),
+            fonts: all,
             cancel: around
                 .dog
                 .as_ref()
@@ -107,11 +128,13 @@ impl Preview {
             ..Options::default()
         };
         let program = Rc::new(loaded.program);
+        let system = Watched::new(system, around.trace.clone());
         let begin = || Session::start(program, Box::new(system), setup, options);
         let session = during(around.dog.as_deref(), begin)?;
         let mut preview = Self {
             session,
             desk,
+            fonts,
             sources: loaded.sources,
             missing: loaded.missing,
             around,
@@ -124,6 +147,8 @@ impl Preview {
             has_more: false,
             is_clear: false,
             next: None,
+            unpainted: Vec::new(),
+            title: None,
             offsets: None,
             cursor: Cursor::Auto,
             field: None,
@@ -170,8 +195,14 @@ impl Preview {
             // The changed program is laid out for this size from the start.
             self.session.resize(*size);
         }
+        let fonts = OwnFonts::among(&loaded.assets);
         self.desk.go_on(loaded.assets);
+        let has_other_fonts = self.fonts.replace(fonts.clone()) != fonts;
         let restored = self.run(|session| session.reload(Rc::new(loaded.program)))?;
+        let usual = has_other_fonts.then(|| (self.around.fonts)());
+        if let Some(fonts) = usual.filter(|fonts| fonts.as_cells().is_none()) {
+            self.set_fonts(fonts);
+        }
         if let (Some(loaded), Some(_)) = (again, self.session.stopped()) {
             return self.start_anew(loaded, now);
         }
@@ -301,6 +332,7 @@ impl Preview {
 
     /// What the program has asked for is there.
     pub fn answer(&mut self, id: OperationId, answer: Answer) {
+        self.around.trace.answered(id);
         self.run(|session| session.runtime().finished(id, answer));
         self.settle();
     }
@@ -386,8 +418,111 @@ impl Preview {
     }
 
     /// What the program wants from the window since the last call.
-    pub fn wishes(&self) -> Vec<Wish> {
-        self.desk.wishes()
+    pub fn wishes(&mut self) -> Vec<Wish> {
+        let wishes = self.desk.wishes();
+        for wish in &wishes {
+            if let Wish::Title(0, title) = wish {
+                self.title = Some(title.clone());
+            }
+        }
+        wishes
+    }
+
+    /// Does something for a tool as a person would, and says why if that can't be done.
+    pub fn act(&mut self, act: &Act) -> Option<Refused> {
+        let origin = origin(&self.session, &self.sources, self.is_touched());
+        let dog = self.around.dog.as_deref();
+        let refused = during(dog, || live::act(&mut self.session, origin, act));
+        // The session has made frames that nobody has painted, and more can be due.
+        self.is_new = true;
+        self.next = Some(self.session.now());
+        self.settle();
+        refused
+    }
+
+    /// What a tool wants to know about the program as it is now.
+    pub fn tell(&mut self, journal: &Journal, question: &Question, now: f64) -> Moment {
+        // Everything has its place then.
+        let frame = self.frame(now);
+        let moved = frame.moves.iter().map(|moved| moved.area);
+        self.unpainted.extend(moved.chain(frame.damage));
+        let title = self.title.clone();
+        let title = title.unwrap_or_else(|| self.window().title);
+        let origin = origin(&self.session, &self.sources, self.is_touched());
+        let is_elsewhere = question.window.is_some_and(|window| window != 0);
+        let nothing = Question::default();
+        let asked = if is_elsewhere { &nothing } else { question };
+        let mut moment = live::tell(&mut self.session, origin, journal, asked);
+        moment.name = self.name();
+        moment.around = self.around();
+        // The others are open for the program, but nobody sees them.
+        moment.windows.retain(|window| window.number == 0);
+        for window in &mut moment.windows {
+            window.title.clone_from(&title);
+        }
+        if let Some(stop) = &mut moment.stop {
+            let mut missing = self.missing.iter();
+            let hint = missing.find(|(service, _)| source::is_about(&stop.message, service));
+            stop.hint = hint.map(|(_, hint)| hint.clone());
+        }
+        if is_elsewhere {
+            moment.window = question.window.unwrap_or_default();
+            moment.found = vec![Vec::new(); question.find.len()];
+            return moment;
+        }
+        if let Some(paint) = &question.paint {
+            let whole = self.session.scene().window_size().height;
+            let height = paint.down_to.unwrap_or(whole);
+            let picture = self.session.picture_down_to(height);
+            moment.picture = Some(Pixels {
+                width: picture.width(),
+                height: picture.height(),
+                scale: self.session.scene().scale(),
+                data: picture.bytes().to_vec(),
+            });
+        }
+        moment
+    }
+
+    /// `InviteRow`, or `Mail /message/1` for an app and the place in it.
+    fn name(&self) -> String {
+        let program = self.session.program();
+        if let Some(path) = &self.session.setup().component {
+            let shown = program.comps.iter().find(|comp| comp.path.as_str() == path);
+            return shown.map_or(String::new(), |comp| comp.name.to_string());
+        }
+        let app = program.app.as_ref();
+        let name = app.map_or(String::new(), |app| app.name.to_string());
+        match self.session.place() {
+            Some(place) if place != "/" => format!("{name} {place}"),
+            _ => name,
+        }
+    }
+
+    /// Whether people use it with their fingers. In a terminal nothing hovers either, but nobody makes its lines larger for that.
+    fn is_touched(&self) -> bool {
+        !self.around.look.can_hover && self.around.place.name != "terminal"
+    }
+
+    /// What is around the program, as options of the tools.
+    fn around(&self) -> Vec<(String, String)> {
+        let Look {
+            dark,
+            reduced_motion,
+            rtl,
+            can_hover: _,
+        } = self.around.look;
+        let language = self.around.place.language.clone();
+        let mut all = vec![("locale".to_owned(), language)];
+        for (name, is_so) in [
+            ("dark", dark),
+            ("rtl", rtl == Some(true)),
+            ("reduced-motion", reduced_motion),
+            ("touch", self.is_touched()),
+        ] {
+            all.extend(is_so.then(|| (name.to_owned(), String::new())));
+        }
+        all
     }
 
     /// What its scene wants from the window since the last call.
@@ -410,6 +545,9 @@ impl Preview {
 
     /// When a frame is due without anything happening. A time long ago means with the next picture of the display.
     pub fn next(&mut self) -> Option<f64> {
+        if !self.unpainted.is_empty() {
+            return Some(f64::MIN);
+        }
         let code = self.session.runtime().wake_at();
         let code = code.filter(|_| self.session.stopped().is_none());
         let next = [self.next, code].into_iter().flatten().reduce(f64::min);
@@ -433,10 +571,25 @@ impl Preview {
         self.settle();
         self.next = frame.next;
         if std::mem::take(&mut self.is_new) {
+            self.unpainted.clear();
             frame.moves.clear();
             frame.damage = vec![self.bounds()];
         }
+        if !self.unpainted.is_empty() {
+            // What is to be moved isn't on the screen yet as it was in the frame before.
+            let moved = frame.moves.drain(..).map(|moved| moved.area);
+            frame.damage.extend(moved);
+            frame.damage.append(&mut self.unpainted);
+        }
         frame
+    }
+
+    /// Where the picture has changed since the last [`frame`](Self::frame), because tools have done something or looked at it.
+    pub fn changed_since(&mut self) -> Vec<IRect> {
+        if self.is_new {
+            self.unpainted = vec![self.bounds()];
+        }
+        std::mem::take(&mut self.unpainted)
     }
 
     /// The scene of the last frame, for a terminal.
@@ -453,7 +606,8 @@ impl Preview {
     }
 
     /// The terminal measures letters in another way than before.
-    pub fn set_fonts(&mut self, fonts: FontDb) {
+    pub fn set_fonts(&mut self, mut fonts: FontDb) {
+        self.fonts.borrow().add_to(&mut fonts);
         let scene = self.session.scene();
         *scene.fonts() = fonts;
         scene.fonts_changed();
@@ -479,6 +633,21 @@ impl Preview {
         let Size { width, height } = self.session.scene().window_size();
         let side = |side: f32| (side * scale).round().max(0.0) as u32;
         (side(width), side(height))
+    }
+}
+
+/// Where a program comes from, for what tools hear about it.
+fn origin<'a>(session: &Session, sources: &'a SourceMap, touch: bool) -> Origin<'a> {
+    let path = session.setup().component.as_ref();
+    let shown = path.and_then(|path| {
+        let mut all = session.program().comps.iter();
+        all.find(|comp| comp.path.as_str() == path)
+    });
+    Origin {
+        sources,
+        looked_at: shown.map(|comp| sources.file(comp.span.file).path.as_str()),
+        fits: false,
+        touch,
     }
 }
 

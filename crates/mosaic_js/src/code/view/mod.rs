@@ -9,7 +9,7 @@ mod attrs;
 mod component;
 mod element;
 mod events;
-mod facts;
+pub(super) mod facts;
 pub(crate) mod html;
 mod meaning;
 mod parts;
@@ -110,6 +110,8 @@ pub(super) struct Frame {
     loud: bool,
     /// What is generated now belongs to a node that a piece makes.
     is_late: bool,
+    /// Owners that a piece makes, so what belongs to them has to wait for it.
+    late_owners: Vec<Var>,
     /// The bits of a theme that a view around gives.
     theme_bits: u32,
     /// Its outermost views are those of the component.
@@ -213,6 +215,7 @@ impl<'p> Gen<'p> {
             is_lazy: false,
             loud: false,
             is_late: false,
+            late_owners: Vec::new(),
             theme_bits,
             is_root,
             at_root: is_root,
@@ -289,6 +292,16 @@ impl<'p> Gen<'p> {
     fn when_new(&mut self, stmts: Vec<Stmt>) {
         if self.frame().is_loud() {
             self.piece(0, stmts);
+        } else {
+            self.once(stmts);
+        }
+    }
+
+    /// [`Gen::once`] for something that belongs to the owner.
+    fn once_owned(&mut self, stmts: Vec<Stmt>) {
+        let owner = self.frame().owner;
+        if self.frame().late_owners.contains(&owner) {
+            self.when_new(stmts);
         } else {
             self.once(stmts);
         }

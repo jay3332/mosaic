@@ -7,7 +7,7 @@ import { advance } from './test.js';
 import { child, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
 import { count, graphemes } from './text.js';
-import { canScroll, isDisabled, isLink, nearest } from './event.js';
+import { canScroll, isDisabled, isLink, isMirrored, nearest } from './event.js';
 import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers } from './layer.js';
 import { surroundings } from './env.js';
@@ -125,14 +125,15 @@ export const atRest = look => {
   all.forEach(([a, at]) => { a.currentTime = at });
   return seen;
 };
-/** Media queries can't be told what a test has said about less motion, so they get another condition: one that is always true, or never. */
-export const followLess = () => {
-  const less = surroundings._less, look = rules => {
+/** Media queries can't be told what a test has said about the device, so they get another condition: one that is always true, or never. */
+export const followMedia = () => {
+  const said = [[/\(prefers-reduced-motion:\s*([\w-]+)\)/g, 'reduce', surroundings._less], [/\(hover:\s*([\w-]+)\)/g, 'hover', surroundings._hovers]];
+  const look = rules => {
     for (const rule of rules) {
       if (rule.media) {
         rule._media ??= rule.media.mediaText;
-        const text = less === undefined ? rule._media
-          : rule._media.replace(/\(prefers-reduced-motion:\s*([\w-]+)\)/g, (_, want) => want === 'reduce' === less ? '(min-width:0)' : '(max-width:0)');
+        const text = said.reduce((all, [query, yes, holds]) => holds === undefined ? all
+          : all.replace(query, (_, want) => want === yes === holds ? '(min-width:0)' : '(max-width:0)'), rule._media);
         if (rule.media.mediaText !== text) rule.media.mediaText = text;
       }
       if (rule.cssRules) look(rule.cssRules);
@@ -146,8 +147,10 @@ export const prepareTest = () => {
   const { matchMedia } = globalThis, define = (of, name, get) => Object.defineProperty(of, name, { get, configurable: true });
   define(document, 'hidden', () => !hands._view?._moves);
   define(document, 'timeline', () => ({ currentTime: hands._time }));
-  if (matchMedia) globalThis.matchMedia = query => query === '(prefers-reduced-motion:reduce)' && surroundings._less !== undefined
-    ? { matches: surroundings._less, addEventListener() {} } : matchMedia(query);
+  if (matchMedia) globalThis.matchMedia = query => {
+    const said = query === '(prefers-reduced-motion:reduce)' ? surroundings._less : query === '(hover:hover)' ? surroundings._hovers : undefined;
+    return said === undefined ? matchMedia(query) : { matches: said, addEventListener() {} };
+  };
   const still = ['', ' *', ' ::before', ' ::after'].map(part => '[data-still]' + part);
   document.head.insertAdjacentHTML('beforeend', `<style>html,body,${still}{transition:none!important;animation:none!important}</style>`);
   // What the browser tells later was told at once, by `rest`, `scrollWith` and `holdMotion`.
@@ -176,7 +179,7 @@ export const renderTest = (o, make, [width, height] = [1280, 800]) => {
   });
   inside._moves = usual;
   inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves) rest() } };
-  followLess();
+  followMedia();
   rest();
   return view;
 };
@@ -457,7 +460,7 @@ export const clickOn = el => clickTimes(el, 1);
 export const doubleClickOn = el => clickTimes(el, 2);
 /** With `ms`, this takes as long, with a step for each frame. */
 export const dragBy = (el, by, ms) => {
-  const from = hoverOver(el), sign = document.dir === 'rtl' ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
+  const from = hoverOver(el), sign = isMirrored(el) ? -1 : 1, steps = ms > 0 ? Math.min(Math.ceil(ms / 16), 65535) : 10;
   let at = from;
   pressAt(from, 1);
   for (let i = 1; i <= steps; i++) {
@@ -471,7 +474,7 @@ export const dragBy = (el, by, ms) => {
 };
 /** Turns the wheel. */
 export const scrollBy = (el, by) => {
-  const at = hoverOver(el), x = by.$x * (document.dir === 'rtl' ? -1 : 1), y = by.$y;
+  const at = hoverOver(el), x = by.$x * (isMirrored(el) ? -1 : 1), y = by.$y;
   if (dispatch(at[2], globalThis.WheelEvent, 'wheel', { clientX: at[0], clientY: at[1], deltaX: x, deltaY: y, deltaMode: 0 })) {
     const scroll = nearest(at[2], n => n === document || canScroll(n, x, y));
     if (scroll && scroll !== document) {

@@ -15,6 +15,7 @@ use crate::decl::{
 };
 use crate::hash::{Map, Set};
 use crate::index::{DefinitionId, DefinitionKind};
+use crate::library::{Reach, reach};
 use crate::project::{PackageId, STD_PACKAGE};
 use crate::syms::sym;
 
@@ -460,6 +461,9 @@ impl<'a> Checker<'a> {
         for id in (0..self.modules.len()).map(|i| ModuleId(i as u32)) {
             let module = &self.modules[id];
             if !module.is_std {
+                continue;
+            }
+            if reach(&module.path) != Reach::Everywhere {
                 continue;
             }
             let is_json = module.path == "core.json";

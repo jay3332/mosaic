@@ -6,9 +6,9 @@ import record.{Record}
 import setup.{Setup}
 
 export service archive {
-  func load_setup(now: Instant) -> Setup
+  func load_setup(now: Instant) -> Setup needs {}
   func save_setup(setup: Setup)
-  func load_record(id: int, now: Instant) -> Record
+  func load_record(id: int, now: Instant) -> Record needs {}
   func save_record(id: int, record: Record)
   func remove_record(id: int)
   /// True if what is in it was made up.

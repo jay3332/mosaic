@@ -59,6 +59,7 @@ impl<'a> Body<'_, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            opened: false,
             item_of: None,
             start: None,
             copy_of: None,
@@ -123,6 +124,7 @@ impl<'a> Body<'_, 'a> {
             mentions: Vec::new(),
             instead: None,
             like_case: false,
+            opened: false,
             item_of: None,
             start: None,
             copy_of: None,
@@ -130,6 +132,59 @@ impl<'a> Body<'_, 'a> {
         self.names.push((name.name, LocalName::Var(var)));
         self.track(var);
         (var, local)
+    }
+
+    /// Introduces a name again that is there already, for a value that it has in an arm. It is the same thing for editors, and
+    /// needn't be used.
+    pub(super) fn bind_again(
+        &mut self,
+        name: Symbol,
+        span: Span,
+        ty: TyId,
+        def: DefinitionId,
+    ) -> PatternVar {
+        let (cell, frame) = match self.binding {
+            Some(block) => (
+                Some(self.new_bound(block, ast::Ident { name, span }, ty)),
+                self.frames.len().wrapping_sub(1),
+            ),
+            None => (None, self.frames.len() - 1),
+        };
+        let var = self.vars.next_id();
+        let local = match cell {
+            Some(_) => LocalId(u32::MAX),
+            None => {
+                let into = &mut self.frames[frame];
+                into.vars.push(Some(var));
+                into.locals.push(Local {
+                    name,
+                    ty,
+                    mutable: false,
+                    span,
+                })
+            }
+        };
+        self.vars.push(Variable {
+            name,
+            span,
+            def,
+            frame,
+            local,
+            cell,
+            ty,
+            kind: VarKind::Param,
+            used: true,
+            opened: false,
+            mentions: Vec::new(),
+            instead: None,
+            like_case: false,
+            item_of: None,
+            start: None,
+            copy_of: None,
+        });
+        self.names.push((name, LocalName::Var(var)));
+        self.track(var);
+        cell.map_or(PatternVar::Local(local), PatternVar::Cell)
     }
 
     /// Without a note, it is a parameter.
@@ -216,6 +271,9 @@ impl<'a> Body<'_, 'a> {
                         *span,
                         test.clone(),
                     ),
+                    None if var.opened && !self.c.behind_none.contains(&var.span) => diagnostic.note(
+                        "`_` would match `none`, too, so it can stand here only behind an arm for `none`",
+                    ),
                     None => {
                         let mut all = vec![var.span];
                         if var.kind == VarKind::Pattern {
@@ -232,7 +290,9 @@ impl<'a> Body<'_, 'a> {
                         // Somebody gave a name to a whole value in order to use it.
                         let text = &self.c.project.sources.file(var.span.file).text;
                         let before = text[..var.span.start as usize].trim_end();
-                        let status = if before.ends_with("let") || before.ends_with("var") {
+                        let is_whole = before.ends_with("let") || before.ends_with("var");
+                        // If the arms are put in another order, `_` matches `none` again.
+                        let status = if is_whole || var.opened {
                             FixStatus::Likely
                         } else {
                             FixStatus::Certain

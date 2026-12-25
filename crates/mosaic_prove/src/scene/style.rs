@@ -147,6 +147,21 @@ impl Machine<'_> {
         let Some(setting) = settings.get(prop) else {
             return Limit::unset();
         };
+        let size = match prop {
+            PropId::MinWidth => PropId::MinWidthSize,
+            PropId::MaxWidth => PropId::MaxWidthSize,
+            PropId::MinHeight => PropId::MinHeightSize,
+            _ => PropId::MaxHeightSize,
+        };
+        if settings.get(size).is_some() {
+            // A percentage, or as large as the content: there may be any limit, or none.
+            let why = self.g.cx.note("a limit that isn't a length");
+            let value = self.g.cx.loose_real(why, Range::ANY);
+            return Limit {
+                set: self.g.cx.loose_truth(why),
+                value: self.g.cx.positive(value),
+            };
+        }
         let value = self.num(&setting.value);
         Limit {
             set: setting.set.clone(),
@@ -273,6 +288,13 @@ impl Machine<'_> {
         all
     }
 
+    /// The direction that a view gives itself: whether it does, and whether it is from right to left.
+    fn direction_of(&mut self, settings: &Settings) -> Option<[Formula; 2]> {
+        let setting = settings.get(PropId::Direction)?.clone();
+        self.g.window_rtl = self.window_rtl();
+        Some([setting.set, self.case_of(&setting.value, 1).0])
+    }
+
     /// The style that layout sees.
     pub(super) fn layout_style(&mut self, kind: NodeKind, s: &Settings) -> Style {
         use PropId as P;
@@ -305,6 +327,7 @@ impl Machine<'_> {
             offset_x: self.number_of(s, P::OffsetX, Term::zero()),
             clip: self.flag(s, P::Clip),
             offset_y: self.number_of(s, P::OffsetY, Term::zero()),
+            rtl: self.direction_of(s),
             ..Style::default()
         };
         if !matches!(kind, NodeKind::Text | NodeKind::Image | NodeKind::Icon) {

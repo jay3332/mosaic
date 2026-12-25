@@ -7,7 +7,7 @@ export struct Instant {
 
   /// The moment `time` later, or earlier if that is less than `0s`.
   func plus(time: Duration) -> Instant = Instant(ms + time / 1ms)
-  /// The time from `earlier` until this moment.
+  /// The time from `earlier` until this moment, such as `clock.now().since(began)` for a stopwatch.
   func since(earlier: Instant) -> Duration = 1ms * (ms - earlier.ms)
 }
 
@@ -21,7 +21,8 @@ export service clock {
   /// Continues at the moment `moment`, or at once when it has passed. For a beat that doesn't come later each time:
   /// `next = next.plus(1s)`, then `await clock.until(next)`.
   async func until(moment: Instant) { await sleep(moment.since(now())) }
-  /// Continues at the next frame, and gives the time from the call to that frame.
+  /// Continues at the next frame, and gives the time from the call to that frame. For a game, a loop in `mount` that moves everything on
+  /// by this time.
   async intrinsic func frame() -> Duration
   /// How far this place's clocks are from UTC at a moment. Views that show it follow the person to another time zone.
   func utc_offset(at: Instant) -> Duration = time_zone.offset(at)
@@ -185,7 +186,8 @@ export service files {
   ) -> Result<void, FileError>
   /// Removes a file.
   async intrinsic func remove(path: string) -> Result<void, FileError>
-  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app.
+  /// The names of the files and folders in a folder, in order. `"."` is the folder of the app. A file is an `.error`, which is how to tell
+  /// it from a folder: `(await files.list(path)) is .ok`.
   async intrinsic func list(folder: string) -> Result<List<string>, FileError>
   /// Waits until somebody else has written, made or removed this file: another program, or on the web another page of the site. What this
   /// program writes isn't a change. It compares with the file as this program last read or wrote it, so nothing is lost that happens between
@@ -227,7 +229,14 @@ export service clipboard {
   intrinsic func write_text(text: string)
 }
 
+/// What somebody has asked `router` for.
+enum Wish { case push(path: string)  case replace(path: string)  case back(to: string?) }
+
 /// Which screen of the app is shown.
+///
+/// `push`, `replace` and `back` are wishes. They come true when the code that called them has ended, in the order of the calls and before the next frame. So
+/// `path` and what `Router` shows always change together, and a function that reads `path` right after `push` gets the old place. So does a test, until it
+/// asks a view for something or uses it, such as with `click()`.
 export service router {
   /// Everything visited, the current place last.
   state history: List<string> = ["/"]
@@ -236,25 +245,33 @@ export service router {
   /// True when there is somewhere to go back to.
   computed can_go_back: bool = history.count > 1
   /// Goes to a place. Nothing happens when it is the current one. A link with an `href` such as `/books/3` does this by itself.
-  func push(path: string) {
-    if path != self.path { history.push(path) }
-  }
+  func push(path: string) { wishes.push(.push(path)) }
   /// Goes to a place without remembering the current one.
-  func replace(path: string) {
-    history = history.slice(0, history.count - 1).concat([path])
-  }
+  func replace(path: string) { wishes.push(.replace(path)) }
   /// Goes back, when possible.
   ///
   /// With `to`, it goes back to the last time that place was shown, and forgets everything after it. When it wasn't shown, this is
   /// the only place there is afterwards: `router.back(to: "/")` always ends at the start, with nothing to go back to.
-  func back(to: string? = none) {
-    if let place = to {
-      var i = history.count - 1
-      while i >= 0 && history[i] != place { i -= 1 }
-      history = if i >= 0 { history.slice(0, i + 1) } else { [place] }
-    } else if can_go_back {
-      history.pop()
+  func back(to: string? = none) { wishes.push(.back(to)) }
+
+  private state wishes: List<Wish> = []
+  watch wishes {
+    for wish in wishes {
+      match wish {
+        case push(path) => if path != self.path { history.push(path) }
+        case replace(path) => history = history.slice(0, history.count - 1).concat([path])
+        case back(to) {
+          if let place = to {
+            var i = history.count - 1
+            while i >= 0 && history[i] != place { i -= 1 }
+            history = if i >= 0 { history.slice(0, i + 1) } else { [place] }
+          } else if can_go_back {
+            history.pop()
+          }
+        }
+      }
     }
+    wishes = []
   }
 }
 
@@ -290,4 +307,23 @@ export service log {
   func info(message: string) { print(message) }
   /// Writes a line for developers, about something that went wrong. It begins with `error: `.
   func error(message: string) { print("error: $message") }
+}
+
+/// Why a program has stopped, for `on stop(problem) { … }` in the `app`: the last moment, in which it can still save something.
+///
+/// ```
+/// app Notes {
+///   window Main { Editor() }
+///   on stop(problem) {
+///     storage.set("crash", "${problem.code} ${problem.place}: ${problem.message}")
+///   }
+/// }
+/// ```
+export struct Problem {
+  /// Which kind of problem it is, such as `list.index` or `program.panic`.
+  code: string
+  /// What has happened, for people who write programs.
+  message: string
+  /// Where in the source, such as `notes.mos:12:3`, or empty if that isn't known.
+  place: string
 }

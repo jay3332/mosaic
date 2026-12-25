@@ -220,12 +220,18 @@ pub(crate) struct Checker<'a> {
     pub pending_stale: Vec<crate::kept::PendingStale>,
     /// Functions used as values of types that promise to have no effects.
     pub passed: Vec<crate::effects::Passed>,
+    /// Calls of `in_background`.
+    pub works: Vec<crate::background::Work>,
+    /// The functions after `await` and `spawn` in works. The word before them is reported.
+    pub waited_in_works: Vec<Span>,
     /// What each function does, found after all code was checked.
     pub does: Vec<crate::effects::Does>,
     /// Values whose fit is decided by evaluating them, when all functions are there.
     pub pending_proofs: Vec<crate::consts::PendingProof>,
     /// Tests and `render`s with an entry after `with` that stands for nothing, so that what they lack isn't known.
     pub unclear_with: Set<Span>,
+    /// Patterns of arms behind an arm for `none`, where `_` matches nothing that a name doesn't.
+    pub behind_none: Set<Span>,
     /// Unknown names that an import makes known, and where each was reported, so that one missing import is one error.
     pub reported: Map<(ModuleId, Symbol), Span>,
     /// Type parameters that nothing declares, each with the item that should, and where it was reported.
@@ -347,9 +353,12 @@ impl<'a> Checker<'a> {
             pending_unused: Vec::new(),
             pending_stale: Vec::new(),
             passed: Vec::new(),
+            works: Vec::new(),
+            waited_in_works: Vec::new(),
             does: Vec::new(),
             pending_proofs: Vec::new(),
             unclear_with: Set::default(),
+            behind_none: Set::default(),
             reported: Map::default(),
             undeclared: Map::default(),
             follow_facts: false,
@@ -394,6 +403,7 @@ impl<'a> Checker<'a> {
             self.finish_specs();
             self.kernels_in_themselves();
             self.effects();
+            self.background();
             self.endless_copies();
             self.type_circles();
             self.constants();
@@ -424,6 +434,7 @@ impl<'a> Checker<'a> {
             self.unused_declarations();
         }
         self.finish_diagnostics();
+        self.assets.extend(self.project.fonts());
         let checked = Checked {
             program: self.program,
             diagnostics: self.diagnostics,

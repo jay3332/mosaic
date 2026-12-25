@@ -12,12 +12,15 @@ let why = module.stop(number);                                        // what st
 ```
 
 Results are those of the interpreter, except for what `src/lib.rs` lists: `float` has 32 bits, and rounding, numbers below 1.2e-38 and whether arithmetic
-gives NaN are the card's own. An overflow, a position outside, a division by 0 and `panic` stop, as everywhere.
+gives NaN are the card's own. An overflow, a position outside, a division by 0 and `panic` stop, as everywhere. With CUDA, a
+kernel whose floating-point numbers are all `float32` gives the same bits as the interpreter, and `Kernel::exact_with_cuda` says which ones these are.
 
 ## How it works
 
 `lower` writes one text in a dialect that looks like C, and `dialect.rs` spells it in each language. `library.txt` has the functions that a shader may need,
-such as `a + b` that notices an overflow, and only those that it uses become part of it.
+such as `a + b` that notices an overflow, and only those that it uses become part of it. `cuda.txt` has those that CUDA gets in its own words: they are
+faster there, or give the same bits as the processor. Compile what is made for CUDA with `CUDA_OPTIONS`. The text of `translate_pixel` has none of them:
+`mosaic_c` makes C of it, for processors.
 
 A graphics card can't stop in the middle. The first stop is noted in `run.stop`, and what is computed afterwards doesn't count. Loops look at it and end, and
 they count their rounds together, so that none hangs the screen. Loops whose number of rounds is small and known when translating do neither, if that is so
@@ -36,6 +39,7 @@ Shaders that are written by hand meet these as well. Each has functions in `test
 | Mesa 23.2 for OpenGL | Makes the machine's minimum of `if (b < a) { r = b; } else { r = a; }` | `b` and not NaN if `a` is NaN | The same |
 | `naga` and `tint` for Vulkan | Make a comparison of `a != b` that is false for NaN | `x != x` never finds NaN | `!mo_same(a, b)`, and `mo_is_nan` looks at the bits |
 | NVIDIA for Vulkan, driver 580.159.04 | Crashes with SIGILL if a loop can end at the last 2 to 4 bits of something that the loop around it counts: `for j in 0..<(i & 3)`, or `if j == (i & 7) { break }` | The process that makes the pipeline ends. In Chrome that is the one for all graphics, so WebGPU is lost | A round of the loop around can go to the last number and skip the rest: `repeat` in `lower/stmt.rs` |
+| The same, also behind WebGPU | Mixes up old and new values in short branches where one comes from another that changes too: `if (d) { s = s + z; y = s + 5; }` | `y` is `s + z + z + 5` for one such function in 50, without a message | `mo_keep()` in WGSL, a store that never happens, so that the branch stays one: `branches.rs` |
 | Apple for Metal, macOS 26.3 with an M1, also behind WebGL | Computes with 16 bits if it knows that both numbers have no more, and takes the wrong half | `(x >> 16) % 10` is wrong for most `x`, and `(x >> 16) / 10` can be | `mo_quotient` and `mo_left` in `library.txt` |
 | The same | Takes a constant that is almost 2^32 for 2^32 when it divides it | `4294967294 / 3` is one too large | The same |
 
@@ -45,7 +49,8 @@ the check. So nothing is ever divided by 0 here: after a check that fails, the d
 ## Tests
 
 `cargo test -p mosaic_shader` needs no graphics card, except on a Mac, where it uses Metal and OpenGL. `naga` reads all WGSL and GLSL, and a C++ compiler runs
-the texts for HLSL and CUDA on the processor if there is one. WebGL 2 and WebGPU need Chrome:
+the texts for HLSL and CUDA on the processor if there is one. Where Linux has a card of NVIDIA, and NVRTC or `nvcc`, `tests/cuda.rs` runs the text for CUDA there,
+and otherwise says what is missing. WebGL 2 and WebGPU need Chrome:
 
 ```sh
 cargo test --release -p mosaic_shader --test browser -- --ignored --nocapture
@@ -61,3 +66,12 @@ Each runs the functions of `tests/cases.mos` and random ones, and compares resul
 | `MOSAIC_CASES` | How many arguments each function gets: 400 |
 | `MOSAIC_WRITE` | A folder for the texts |
 | `MOSAIC_CHROME`, `MOSAIC_CHROME_ARGS` | The browser, and more arguments for it, such as those that choose a driver |
+| `MOSAIC_NVRTC`, `MOSAIC_NVCC`, `MOSAIC_CLANG` | The compilers for CUDA, if they aren't in the usual place. Clang is only used if this says where it is |
+| `MOSAIC_CUDA_OPTIONS` | More options for them, such as `-arch=compute_75` |
+| `MOSAIC_ALL` | With 1, `float32.sin`, `exp` and `pow` are compared for all numbers with CUDA, and not for every 251st |
+
+How far the functions of a card of NVIDIA are off, and how long they take:
+
+```sh
+cargo test -p mosaic_shader --test cuda_functions -- --ignored --nocapture --test-threads 1
+```

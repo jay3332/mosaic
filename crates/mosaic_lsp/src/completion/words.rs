@@ -25,6 +25,12 @@ const fn word(text: &'static str, insert: &'static str, about: &'static str) -> 
     }
 }
 
+const CONST_FUNC: Word = word(
+    "const func",
+    "const func $0",
+    "A function that is called before the program runs if its arguments are known",
+);
+
 const ITEMS: &[Word] = &[
     word("component", "component $0", "A part of the interface"),
     word("import", "import $0", "Names from other modules"),
@@ -42,6 +48,7 @@ const ITEMS: &[Word] = &[
         "const $0",
         "A value that is known before the program runs",
     ),
+    CONST_FUNC,
     word(
         "service",
         "service $0",
@@ -135,6 +142,11 @@ const COMPONENT: &[Word] = &[
         "semantics",
         "semantics($0)",
         "What assistive technology hears",
+    ),
+    word(
+        "page",
+        "page(title: $0)",
+        "What is true of the page it is shown on, such as its title",
     ),
     word("spec", "spec {\n  $0\n}", "What always has to be true"),
 ];
@@ -234,6 +246,12 @@ const TYPE: &[Word] = &[
     ),
     word("computed", "computed $0", "What follows from the value"),
     word("const", "const $0", "A constant of the type"),
+    CONST_FUNC,
+    word(
+        "static const func",
+        "static const func $0",
+        "The same as a function of the type itself",
+    ),
 ];
 
 const CODE: &[Word] = &[
@@ -342,6 +360,7 @@ pub fn fixed(of: Fixed) -> &'static [(&'static str, &'static str)] {
             ("dark", "bool"),
             ("direction", "TextDirection"),
             ("reduced_motion", "bool"),
+            ("can_hover", "bool"),
         ],
         Fixed::Measure => &[
             ("contrast", ""),
@@ -444,6 +463,11 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
     const ROUTE: &Word = &word("route", "route \"/$0\" => ", "A page at an address");
     const WINDOW: &Word = &word("window", "window $0 {\n}", "A window with a view");
     const TARGETS: &Word = &word("targets", "targets { $0 }", "What is built");
+    const ON_STOP: &Word = &word(
+        "on stop",
+        "on stop(problem) {\n  $0\n}",
+        "What is still saved when the program has stopped",
+    );
     const PROVIDE: &Word = &word("provide", "provide $0", "Which service is used");
     const REFERENCE: &Word = &word("reference", "reference $0", "The simple version");
     const IMPL: &Word = &word("impl", "impl $0", "A fast version");
@@ -453,6 +477,8 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         Place::Next(Next::For) => vec![IN],
         Place::Next(Next::Key) => vec![KEY],
         Place::Next(Next::Async) => vec![FUNC, COMPUTED],
+        Place::Next(Next::Const) => vec![FUNC],
+        Place::Next(Next::Static) => vec![FUNC, &CONST_FUNC],
         Place::Next(Next::Signature) => vec![NEEDS],
         Place::Next(Next::Name) => vec![FOR],
         Place::Next(Next::Rendered { with, at }) => {
@@ -496,7 +522,7 @@ pub fn words(place: &Place, probe: &Probe) -> Vec<&'static Word> {
         }
         Place::Member(Inside::Template) => vec![SET, WHEN, USE],
         Place::Member(Inside::Theme) => vec![USE, FUNC],
-        Place::Member(Inside::App) => vec![ROUTE, WINDOW, TARGETS, PROVIDE],
+        Place::Member(Inside::App) => vec![ROUTE, WINDOW, TARGETS, PROVIDE, ON_STOP],
         Place::Member(Inside::Gesture) => GESTURE.iter().collect(),
         Place::Member(Inside::Phase) => vec![ON],
         Place::Member(Inside::Platform) => PLATFORM.iter().collect(),

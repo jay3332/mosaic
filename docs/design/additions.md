@@ -641,7 +641,7 @@ Five programs from Slint, SwiftUI, C, React and JavaScript were translated ([`lo
 
 - A lambda with as many parameters as the tuple that it gets has parts takes it apart: `.filter((i, name) => …)` (32).
 - Where a `View` is expected, `{ … }` is a view, for every argument and not only for `children`: `actions: { Button(…) … }` (68).
-- `direction` can be read everywhere, like `dark` (36). `clock.utc_offset(at:)` can too, and views follow it when the person travels (31).
+- `direction` can be read everywhere, like `dark` (36). As an argument, `direction: .right_to_left` turns a view with all that is in it, and what is inside reads that one. `clock.utc_offset(at:)` can too, and views follow it when the person travels (31).
 - `inert: true` takes a view and all in it out of everything but the layout and the picture: no presses, no focus, not in the tree for screen readers. Like `inert` in HTML (24).
 - `Drag.claimed`: the drag has taken the press, so no click will follow (34).
 - `focus.back()`: to where the focus was before this component took it (43).
@@ -851,10 +851,10 @@ Numbers are in compiled programs: append, never reorder. Whoever builds first ap
 
 | Kind | New |
 | --- | --- |
-| `PropId` | `KeyEdge` (Bool, Meaning), `OffsetXPart` and `OffsetYPart` (F32, Paint, animatable), `Position` (Position, Meaning), `Carry` (I32, Meaning), `Grip` (Bool, Meaning), `DragAxis` (Enum, Meaning), `TextDirection` (Enum, Layout), `Wrap` (Enum, Layout), `Raise` (F32, Layout), `Hit` (Enum, Meaning), `DragButtons` (Enum, Meaning), and percentages for the four limits |
+| `PropId` | `KeyEdge` (Bool, Meaning), `OffsetXPart` and `OffsetYPart` (F32, Paint, animatable), `Position` (Position, Meaning), `Carry` (I32, Meaning), `Grip` (Bool, Meaning), `DragAxis` (Enum, Meaning), `TextDirection` (Enum, Layout), `Wrap` (Enum, Layout), `Raise` (F32, Layout), `Hit` (Enum, Meaning), `DragButtons` (Enum, Meaning), and `MinWidthSize`, `MaxWidthSize`, `MinHeightSize`, `MaxHeightSize` (Extent, Layout) for limits that aren't lengths. These four are there |
 | `ValueKind` | `Position` |
 | `EventId` | `KeyUp`. `Scroll` stays, although it is called `change` in a program |
-| `Interaction` | `Carried`, `Targeted`, `SelfHovered`, `SelfPressed`, `SelfFocused` |
+| `Interaction` | `Carried`, `Targeted`. `self.hovered` needs none: it is a value of the component (`CellKind::SelfIs`), which the scene reports with `Host::state_changed` |
 | `PointerKind` | `Keyboard`, `Assistive` |
 | `AssistAction` | `Move` |
 | `Host` and scene | `item`, `names`, `may_drop`; the list of types beside `listen(node, Drop)` |

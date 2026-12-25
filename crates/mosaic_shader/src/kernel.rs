@@ -7,11 +7,14 @@
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{FuncId, IntTy, Program};
 
-use crate::{Function, Language, MOST_CARD_ROUNDS, Module, Stopped, Type, lower, translate_for};
+use crate::{
+    Function, Language, MOST_CARD_ROUNDS, Module, Stopped, Type, is_exact_with_cuda, lower,
+    translate_for,
+};
 
 /// Words that a kernel can be given for the parameters that are the same for all items.
 const MOST_WORDS: usize = 60;
-/// Before them: the first item to compute, and how many. The other two are free.
+/// Before them: the first item to compute, how many, a zero that compilers don't know, and one that is free.
 const RANGE_WORDS: usize = 4;
 /// Buffers that every device has room for: 8, without those for results and stops.
 const MOST_LISTS: usize = 6;
@@ -22,12 +25,15 @@ const ROW: u32 = 2048;
 
 /// A function that runs for every item of lists, in every form that `mosaic_compute` can use.
 ///
-/// - `metal` has the kernel `mo_main`. Buffer 0 has the numbers: the first item, how many there are, two unused words, and then the
+/// - `metal` has the kernel `mo_main`. Buffer 0 has the numbers: the first item, how many there are, two words that are 0, and then the
 ///   [parameters](Self::params) that are the same for all, padded to four words. Buffer 1 is the least position that stopped, 2 the result,
 ///   and the lists follow in their order.
 /// - `compute` is GLSL 4.30 and ES 3.10 without the line with the version. The numbers are the uniform `mo_c`, and the bindings 0, 1 and
 ///   so on are those of Metal from 1 on.
 /// - `wgsl` has the entry point `mo_main`, with the bindings of Metal in group 0.
+/// - `cuda` is C++ with the kernel `mo_main`. It takes the numbers as a structure of so many words, and then the addresses of what Metal has
+///   in the buffers from 1 on. It doesn't matter how many items are in a block. Compile it with [`CUDA_OPTIONS`](crate::CUDA_OPTIONS).
+///   Positions have 32 bits, so neither a list nor the result may have more than 2^32 words. Other languages have smaller limits of their own.
 /// - `pixels` is GLSL ES 3.00 for the pixels of textures with rows of 2048 items. Each takes as many textures as its words need, with
 ///   four in each, but one or two if that is all. Those of the lists are `mo_t0`, `mo_t1` and so on. Those of the result are painted in the same
 ///   order, and then comes one with a word that says why an item stopped. The first item has to begin a row.
@@ -43,12 +49,16 @@ pub struct Kernel {
     pub wgsl: String,
     /// For WebGL 2.
     pub pixels: String,
+    /// For cards of NVIDIA.
+    pub cuda: String,
     /// The parameters.
     pub params: Vec<Param>,
     /// What it gives for each item.
     pub result: Type,
     /// Whether it has no floating-point numbers. Then results are the same as on the processor, to the last bit.
     pub exact: bool,
+    /// Whether [results with CUDA](crate::is_exact_with_cuda) are the same as on the processor, to the last bit. It can have a `float32` then.
+    pub exact_with_cuda: bool,
     module: Module,
 }
 
@@ -167,6 +177,11 @@ impl Kernel {
         }
         let glsl = translated(Language::Glsl)?;
         let wgsl = translated(Language::Wgsl)?;
+        let cuda = translated(Language::Cuda)?;
+        // `stop` looks up in one list what any of them writes.
+        for other in [&glsl, &wgsl, &cuda] {
+            debug_assert_eq!(other.sites, module.sites, "{}", decl.name);
+        }
         let result = function.result.clone();
         // Every number of this kind is made or read somewhere in the text.
         let exact = !glsl
@@ -183,9 +198,11 @@ impl Kernel {
             } else {
                 pixels(&glsl, &params)
             },
+            cuda: self::cuda(&cuda, &params),
             params,
             result,
             exact,
+            exact_with_cuda: exact || is_exact_with_cuda(program, func),
             module,
         })
     }
@@ -216,8 +233,12 @@ fn groups(params: &[Param]) -> usize {
 }
 
 /// How a word of the numbers is read.
-fn number(i: usize) -> String {
-    format!("mo_c[{}].{}", i / 4, ["x", "y", "z", "w"][i % 4])
+fn number(language: Language, i: usize) -> String {
+    match language {
+        // A parameter can't be an array there, but a structure with one.
+        Language::Cuda => format!("mo_c.at[{i}]"),
+        _ => format!("mo_c[{}].{}", i / 4, ["x", "y", "z", "w"][i % 4]),
+    }
 }
 
 /// A value from its words, in the dialect.
@@ -269,6 +290,7 @@ fn put(ty: &Type, value: &str, out: &mut String, flags: &mut usize, words: &mut 
 fn call(
     function: &Function,
     params: &[Param],
+    language: Language,
     item: &dyn Fn(usize, usize) -> String,
 ) -> (String, Vec<String>) {
     let mut args = Vec::new();
@@ -286,14 +308,14 @@ fn call(
             }));
             list += 1;
         } else if param.is_whole() {
-            counts += &format!("run.mo_n{whole} = {};\n", number(next));
+            counts += &format!("run.mo_n{whole} = {};\n", number(language, next));
             args.push("0u".into());
             next += 1;
             whole += 1;
         } else {
             args.push(get(&param.ty, &mut || {
                 next += 1;
-                number(next - 1)
+                number(language, next - 1)
             }));
         }
     }
@@ -311,7 +333,7 @@ fn call(
 /// What languages with buffers have in common. `min` keeps the least position.
 fn buffers(module: &Module, params: &[Param], language: Language, min: &str) -> String {
     let lists: Vec<_> = params.iter().filter(|p| p.each).map(Param::words).collect();
-    let (mut body, words) = call(&module.functions[0], params, &|list, k| {
+    let (mut body, words) = call(&module.functions[0], params, language, &|list, k| {
         format!("mo_l{list}[(mo_i * {}u) + {k}u]", lists[list])
     });
     let count = words.len();
@@ -322,8 +344,8 @@ fn buffers(module: &Module, params: &[Param], language: Language, min: &str) -> 
     }
     let body = format!(
         "if (mo_id >= {}) {{ return; }}\nuint mo_i = {} + mo_id;\n{body}",
-        number(1),
-        number(0)
+        number(language, 1),
+        number(language, 0)
     );
     let text = language.spell(&body);
     text.lines().map(|line| format!("  {line}\n")).collect()
@@ -348,10 +370,15 @@ fn lists(params: &[Param]) -> impl Iterator<Item = (usize, String)> {
     names.enumerate()
 }
 
-fn metal(module: &Module, params: &[Param]) -> String {
-    let whole: String = (0..params.iter().filter(|p| p.is_whole()).count())
+/// Statements that give `run` the addresses of the lists that every item can read, for languages that pass it on.
+fn whole(params: &[Param]) -> String {
+    (0..params.iter().filter(|p| p.is_whole()).count())
         .map(|k| format!("  run.mo_w{k} = mo_w{k};\n"))
-        .collect();
+        .collect()
+}
+
+fn metal(module: &Module, params: &[Param]) -> String {
+    let whole = whole(params);
     let lists: String = lists(params)
         .map(|(k, name)| format!("device const uint* {name} [[buffer({})]], ", k + 3))
         .collect();
@@ -360,6 +387,19 @@ fn metal(module: &Module, params: &[Param]) -> String {
         "#include <metal_stdlib>\nusing namespace metal;\n{}kernel void mo_main(constant uint4* mo_c [[buffer(0)]], device atomic_uint* mo_least [[buffer(1)]], device uint* mo_o [[buffer(2)]], {lists}uint mo_id [[thread_position_in_grid]]) {{\n  mo_Run run;\n{whole}{}}}\n",
         module.text,
         buffers(module, params, Language::Metal, min)
+    )
+}
+
+fn cuda(module: &Module, params: &[Param]) -> String {
+    let lists: String = lists(params)
+        .map(|(_, name)| format!(", const uint* {name}"))
+        .collect();
+    format!(
+        "{}struct mo_Numbers {{\n  uint at[{}];\n}};\nextern \"C\" __global__ void mo_main(mo_Numbers mo_c, uint* mo_least, uint* mo_o{lists}) {{\n  uint mo_id = (blockIdx.x * blockDim.x) + threadIdx.x;\n  mo_Run run;\n{}{}}}\n",
+        module.text,
+        groups(params) * 4,
+        whole(params),
+        buffers(module, params, Language::Cuda, "atomicMin(mo_least, mo_i);")
     )
 }
 
@@ -389,8 +429,17 @@ fn web(module: &Module, params: &[Param]) -> String {
             )
         })
         .collect();
+    // See `branches.rs`.
+    let keep = if module.text.contains("mo_keep();") {
+        format!(
+            "fn mo_keep() {{ if ({} != 0u) {{ mo_o[0] = 0u; }} }}\n",
+            number(Language::Wgsl, 2)
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "{}@group(0) @binding(0) var<uniform> mo_c: array<vec4<u32>, {}>;\n@group(0) @binding(1) var<storage, read_write> mo_least: atomic<u32>;\n@group(0) @binding(2) var<storage, read_write> mo_o: array<u32>;\n{lists}@compute @workgroup_size({GROUP}) fn mo_main(@builtin(global_invocation_id) mo_g: vec3<u32>) {{\n  let mo_id = mo_g.x;\n{}}}\n",
+        "{}{keep}@group(0) @binding(0) var<uniform> mo_c: array<vec4<u32>, {}>;\n@group(0) @binding(1) var<storage, read_write> mo_least: atomic<u32>;\n@group(0) @binding(2) var<storage, read_write> mo_o: array<u32>;\n{lists}@compute @workgroup_size({GROUP}) fn mo_main(@builtin(global_invocation_id) mo_g: vec3<u32>) {{\n  let mo_id = mo_g.x;\n{}}}\n",
         module.text,
         groups(params),
         buffers(
@@ -410,7 +459,7 @@ fn pixels(module: &Module, params: &[Param]) -> String {
         textures += param.words().div_ceil(4);
     }
     let channel = |k: usize| ["x", "y", "z", "w"][k % 4];
-    let (body, words) = call(&module.functions[0], params, &|list, k| {
+    let (body, words) = call(&module.functions[0], params, Language::Glsl, &|list, k| {
         format!("mo_v{}.{}", first[list] + k / 4, channel(k))
     });
     let planes = words.len().div_ceil(4);
@@ -432,8 +481,8 @@ fn pixels(module: &Module, params: &[Param]) -> String {
     }
     out += &format!(
         "  mo_why = uvec4(0u);\n  ivec2 mo_at = ivec2(gl_FragCoord.xy);\n  if ((uint((mo_at.y * {ROW}) + mo_at.x) - {}) >= {}) {{ return; }}\n",
-        number(0),
-        number(1)
+        number(Language::Glsl, 0),
+        number(Language::Glsl, 1)
     );
     for i in 0..textures {
         out += &format!("  uvec4 mo_v{i} = texelFetch(mo_t{i}, mo_at, 0);\n");

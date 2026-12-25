@@ -43,6 +43,7 @@ impl Scene {
         motion::after_layout(self);
         self.arrange(host);
         self.draw_canvases(host);
+        self.want_larger(host);
         edit::finish(self);
         input::update_bars(self);
         let (moves, damage) = self.present();
@@ -125,6 +126,8 @@ impl Scene {
     pub fn next_besides_motion(&self, host: &dyn Host) -> Option<f64> {
         let waiting = !self.is_settled()
             || !self.raised.is_empty()
+            || !self.changed.is_empty()
+            || !self.unsure.is_empty()
             || !self.resized.is_empty()
             || !self.redraw.is_empty()
             || !self.pictures.wanted.is_empty();
@@ -280,7 +283,6 @@ impl Scene {
             nodes: &self.nodes,
             fonts: &self.fonts,
             pictures: &self.pictures,
-            rtl: self.rtl,
             host: Some(RefCell::new(host)),
             ran: Some(&ran),
         };
@@ -461,8 +463,14 @@ impl Scene {
     pub(crate) fn deliver(&mut self, host: &mut dyn Host) -> bool {
         let mut any = false;
         for _ in 0..MOST_TURNS {
-            if self.raised.is_empty() {
+            if self.raised.is_empty() && self.changed.is_empty() {
                 break;
+            }
+            for node in std::mem::take(&mut self.changed) {
+                if self.there(node).is_some() {
+                    host.state_changed(self, node);
+                    any = true;
+                }
             }
             for (node, event, data) in std::mem::take(&mut self.raised) {
                 if self.there(node).is_some() {
@@ -485,8 +493,8 @@ impl Scene {
     /// Size of the content box of a node.
     fn drawing_size(&self, ix: u32) -> Size {
         let node = &self.nodes[ix];
-        let [top, right, bottom, left] = self.geometry().insets(&node.layout);
-        let rect = node.full_rect(self.rtl);
+        let [top, right, bottom, left] = self.geometry().insets(node);
+        let rect = node.full_rect();
         Size {
             width: (rect.width - left - right).max(0.0),
             height: (rect.height - top - bottom).max(0.0),
@@ -506,7 +514,8 @@ impl Scene {
             }
             let size = self.drawing_size(ix);
             let fonts = self.fonts.get_mut();
-            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, self.rtl);
+            let rtl = self.nodes[ix].is_rtl();
+            let mut canvas = Canvas::new(size, fonts, &mut self.pictures, rtl);
             host.draw(self.nodes.id(ix), &mut canvas, size);
             let drawing = canvas.finish();
             let node = &mut self.nodes[ix];

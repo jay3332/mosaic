@@ -10,6 +10,7 @@ use mosaic_interp::platform::{Answer, OperationId, Request};
 use mosaic_interp::{Look, Str};
 use mosaic_scene::Input;
 use mosaic_text::{Cells, FontDb};
+use mosaic_tools::live::Trace;
 use mosaic_tools::run::system::Wish;
 use mosaic_tools::run::watchdog::Watchdog;
 use mosaic_tools::{Exit, Failure};
@@ -17,6 +18,7 @@ use mosaic_tui::{
     App, CELL_HEIGHT, CELL_WIDTH, Capabilities, Event, Notice, Options, RequestId, Shell, Target,
 };
 
+use crate::live::Live;
 use crate::preview::{Around, PATIENCE};
 use crate::shown::Shown;
 use crate::source::{self, Bell, News, Orders, Source};
@@ -65,6 +67,7 @@ fn run_here(show: Show, source: Source) -> Result<Exit, Failure> {
         orders,
         bell,
         first,
+        is_shown,
         shown: None,
         pastes: Vec::new(),
         joins: Rc::default(),
@@ -99,6 +102,8 @@ struct Terminal {
     bell: Bell,
     /// What has come before there was a terminal.
     first: Vec<News>,
+    /// There is a terminal that shows it.
+    is_shown: bool,
     shown: Option<Shown>,
     /// Operations that wait for the clipboard, and those requests that are for a text field.
     pastes: Vec<(RequestId, Option<OperationId>)>,
@@ -109,7 +114,7 @@ struct Terminal {
 impl Terminal {
     fn look(&self, cx: &Shell) -> Look {
         let now = cx.appearance();
-        self.show.look(now.dark, now.reduced_motion)
+        self.show.look(now.dark, now.reduced_motion, false)
     }
 
     /// Starts the program in a terminal of this size.
@@ -143,8 +148,12 @@ impl Terminal {
             },
             dog,
             stack: STACK_LIMIT,
+            trace: Trace::default(),
         };
-        let mut shown = Shown::new(around, self.orders.clone(), true);
+        // Whoever wants only the first picture has it before a tool could come.
+        let hello = self.is_shown.then(|| self.show.hello.clone());
+        let live = hello.and_then(|hello| Live::open(hello, &self.bell, true));
+        let mut shown = Shown::new(around, self.orders.clone(), true, live);
         shown.input(size, cx.now());
         self.shown = Some(shown);
         let first = std::mem::take(&mut self.first);
@@ -236,6 +245,9 @@ impl App for Terminal {
     fn start(&mut self, cx: &mut Shell) {
         let waker = cx.waker();
         let _ = self.bell.set(Box::new(move || waker.wake()));
+        // Something may have come before there was a bell. There is no size yet, so it is only kept.
+        let news = self.news.try_iter().collect();
+        self.show_news(cx, news);
     }
 
     fn event(&mut self, cx: &mut Shell, event: Event) -> bool {

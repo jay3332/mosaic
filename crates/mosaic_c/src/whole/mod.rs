@@ -1,6 +1,7 @@
 //! From a checked program to one that runs: takes out what isn't used, improves it, translates it, and builds it with the library that has the
 //! windows, texts and pictures.
 
+mod card;
 mod library;
 
 use std::path::Path;
@@ -9,9 +10,10 @@ use std::{error, fmt};
 use mosaic_base::{Diagnostic, SourceMap, Span, Symbol};
 use mosaic_ir::{App, CompId, Fidelity, Optimize, Program, ThemeId, Window, mono, opt};
 
+pub use card::Card;
 pub use library::{Front, Library};
 
-use crate::context::{Linked, Options};
+use crate::context::{Linked, Options, Renderer};
 use crate::driver::{self, Build, Built, Links};
 use crate::file::File;
 use crate::target::System;
@@ -120,7 +122,15 @@ pub fn build(program: Program, sources: &SourceMap, whole: &Whole) -> Result<Bui
         _ => None,
     };
     let platform = platform.map(Symbol::new);
-    let output = translate_for(program, sources, whole.options, whole.component, platform)?;
+    let has_window = whole.fronts.contains(&Front::Window);
+    let output = translate_for(
+        program,
+        sources,
+        whole.options,
+        whole.component,
+        platform,
+        has_window,
+    )?;
     link(&output, whole)
 }
 
@@ -135,16 +145,17 @@ pub fn translate(
     options: &Options,
     component: Option<Symbol>,
 ) -> Result<Output, Error> {
-    translate_for(program, sources, options, component, None)
+    translate_for(program, sources, options, component, None, false)
 }
 
-/// The same for one platform, if it is known: then what only others need is left out.
+/// The same for one platform, if it is known: then what only others need is left out. Only programs with a window are painted with a card.
 fn translate_for(
     program: Program,
     sources: &SourceMap,
     options: &Options,
     component: Option<Symbol>,
     platform: Option<Symbol>,
+    has_window: bool,
 ) -> Result<Output, Error> {
     let mut program = program;
     if options.tests {
@@ -166,13 +177,25 @@ fn translate_for(
     if program.app.is_none() {
         return Err(Error::NothingToShow);
     }
+    if let Some(func) = program.app.as_ref().and_then(|app| app.on_stop) {
+        return Err(Error::Problems(vec![Problem {
+            span: program.funcs[func].span,
+            text: "`on stop` doesn't work in native programs yet".into(),
+        }]));
+    }
     let program = ready(program, options, platform)?;
+    let mut options = options.clone();
+    let card = has_window.then(|| Card::of(&program, &options)).flatten();
+    if has_window && card.is_none() {
+        // A finished library may have the renderer for cards all the same.
+        options.renderer = Renderer::Software;
+    }
     let roots = Roots::app_of(&program);
-    let output = generate_program(&program, sources, options, roots);
+    let output = generate_program(&program, sources, &options, roots);
     if !output.problems.is_empty() {
         return Err(Error::Problems(output.problems));
     }
-    Ok(output)
+    Ok(Output { card, ..output })
 }
 
 /// The C of a program that runs the `test` blocks: each one in a process of its own, or only one of them with `--run` and its number.
@@ -185,6 +208,7 @@ fn translate_tests(
     let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
     app.windows.clear();
     app.provides.clear();
+    app.on_stop = None;
     program.app = Some(app);
     let only = mono::MonoOptions {
         tests: true,
@@ -200,7 +224,7 @@ fn translate_tests(
     Ok(output)
 }
 
-/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays.
+/// An app with one window that shows a component, with the themes that programs have usually. What the `app` of the program says stays, except for its last moment.
 pub fn app_of(program: &Program, comp: CompId) -> App {
     let shown = &program.comps[comp];
     let windows = vec![Window {
@@ -212,6 +236,7 @@ pub fn app_of(program: &Program, comp: CompId) -> App {
     if let Some(app) = &program.app {
         return App {
             windows,
+            on_stop: None,
             ..app.clone()
         };
     }
@@ -251,6 +276,7 @@ fn usual_app(program: &Program) -> App {
         windows: Vec::new(),
         routes: Vec::new(),
         provides: Vec::new(),
+        on_stop: None,
         span: Span::default(),
     }
 }
@@ -274,6 +300,7 @@ pub fn translate_library(
     let mut app = program.app.take().unwrap_or_else(|| usual_app(&program));
     app.windows.clear();
     app.routes.clear();
+    app.on_stop = None;
     program.app = Some(app);
     crate::exports::keep(&mut program, &exports.funcs);
     let paths: Vec<Symbol> = exports
@@ -335,7 +362,9 @@ pub fn build_library(
     let built = link(&output, whole)?;
     if let Some(header) = &output.header {
         let path = whole.program.with_file_name(format!("{}.h", header.name));
-        let needs = library::needs(whole.options.target.system).join(" ");
+        let needs = library::needs(whole.options.target.system, false)
+            .collect::<Vec<_>>()
+            .join(" ");
         let text = match whole.options.library {
             Some(Linked::Static) => {
                 format!(
@@ -383,14 +412,18 @@ pub fn link(output: &Output, whole: &Whole) -> Result<Built, Error> {
         _ if whole.options.develop => Optimize::Balanced,
         level => level,
     };
-    let library = (whole.library).get(target, level, whole.fronts, whole.options, whole.cache)?;
+    let has_card = output.card.is_some();
+    let library = (whole.library).get(
+        target,
+        level,
+        whole.fronts,
+        has_card,
+        whole.options,
+        whole.cache,
+    )?;
     let mut link = vec![library.to_string_lossy().into_owned()];
     link.extend_from_slice(whole.link);
-    link.extend(
-        library::needs(target.system)
-            .iter()
-            .map(|&arg| arg.to_owned()),
-    );
+    link.extend(library::needs(target.system, has_card).map(str::to_owned));
     let options = Options {
         page: target.system == System::Wasm,
         ..whole.options.clone()

@@ -7,7 +7,7 @@ use mosaic_scene::NodeId;
 
 use super::Runtime;
 use super::theme::InForce;
-use crate::instance::{Level, Scope};
+use crate::instance::{Level, Outdated, Scope};
 use crate::plan::{LayerPlan, SlotValue};
 use crate::task::{Body, Task};
 use crate::views::{Item, NodeView, Root, Shown, add_scopes_in, nodes_of};
@@ -166,7 +166,11 @@ impl Runtime {
             }
             // What ran for these belongs to the instance, which would keep itself.
             inst.watches.take();
-            inst.loads.take();
+            for load in inst.loads.take() {
+                if let Outdated::Since(number) = load.outdated {
+                    self.timers.remove(number);
+                }
+            }
         } else {
             scope.leave();
         }
@@ -175,6 +179,7 @@ impl Runtime {
             let node = self.going.1[at].clone();
             self.forget_node(window, &node);
             node.sized.take();
+            node.asking.take();
         }
         Ok(())
     }

@@ -140,6 +140,11 @@ impl<'a> Body<'_, 'a> {
                     set(rank, P::BORDER_STYLES[edge], part(whole, 2, style));
                 }
             }
+            "min_width" | "max_width" | "min_height" | "max_height" => {
+                if let Some(props) = super::limits::props(name.as_str()) {
+                    out.0[1].extend(self.limit(name, props, value));
+                }
+            }
             "label" => {
                 for (prop, value) in self.label(&value) {
                     out.0[0].push(Attr { prop, value });
@@ -319,8 +324,8 @@ impl<'a> Body<'_, 'a> {
         self.c.index.refer(name.span, of.every.prop_defs[prop]);
         let ty = of.every.sig.params[prop].ty;
         let value = self.styled(name.name, raw, value, ty);
-        if name.name == "theme" {
-            self.no_theme_here(name);
+        if name.name == "theme" || name.name == "direction" {
+            self.only_for_the_whole(name);
             return;
         }
         self.attrs(name.name, value, ranked);
@@ -343,16 +348,21 @@ impl<'a> Body<'_, 'a> {
         code
     }
 
-    /// The theme decides which templates there are, so nothing that depends on it can choose one.
-    fn no_theme_here(&mut self, name: Ident) {
+    /// The theme decides which templates there are, so nothing that depends on it can choose one. And what code reads as `direction` in a view
+    /// has to be known where the view is written.
+    fn only_for_the_whole(&mut self, name: Ident) {
+        let is_theme = name.name == "theme";
         if self.is_template() {
+            let what = if is_theme {
+                "a template can't set the theme, which decides what tokens and templates mean"
+            } else {
+                "a template can't set the direction, which all code in the view reads"
+            };
             self.report(
-                Diagnostic::error(
-                    "template.property",
-                    name.span,
-                    "a template can't set the theme, which decides what tokens and templates mean",
-                )
-                .note("give the view an argument `theme: …` where the template is used"),
+                Diagnostic::error("template.property", name.span, what).note(format!(
+                    "give the view an argument `{}: …` where the template is used",
+                    name.name
+                )),
             );
         } else {
             self.not_in_rule(
@@ -625,6 +635,7 @@ impl<'a> Body<'_, 'a> {
             StyleCond::ReducedMotion => {
                 bool_of(ExprKind::Cell(self.c.fact_cell(comp, "reduced_motion")))
             }
+            StyleCond::CanHover => bool_of(ExprKind::Cell(self.c.fact_cell(comp, "can_hover"))),
             StyleCond::SelfWidth(from, below) => {
                 let cell = self.c.fact_cell(comp, "self.width");
                 in_range(cell, *from, *below, span)

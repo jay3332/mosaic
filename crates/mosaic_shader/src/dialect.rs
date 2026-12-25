@@ -8,6 +8,7 @@
 //! - A declaration is a type, a name and maybe a value: `int x = 5;`. Every variable has a declaration of its own.
 //! - Functions, `if`, `for`, `break`, `continue`, `return`, assignments and the operators of C on operands of the same type. The amount of a
 //!   shift is a `uint`. Operators of different kinds are always in parentheses, because WGSL asks for them.
+//! - A number with `d` at its end has the digits for 64 bits. Only CUDA gets such numbers, for what `cuda.txt` defines.
 //! - `int(x)`, `uint(x)` and `float(x)` convert, and `native_…` are functions that every language has under some name.
 //! - `RUN` as the first parameter and argument passes on `run`, the structure with everything that belongs to one run, such as whether it
 //!   stopped. Metal and CUDA have no variables that each run has for itself, so they pass a reference. The others have one, and `RUN` is
@@ -28,9 +29,14 @@ pub enum Language {
     /// The language of Direct3D, shader model 5.0 and later. Compile it with `/Gis`, because otherwise the compiler may change what
     /// floating-point arithmetic gives.
     Hlsl,
-    /// C++ for cards from NVIDIA. Compile it with `-fmad=false`, because otherwise `a * b + c` is rounded once and not twice.
+    /// C++ for cards from NVIDIA. Compile it with [`CUDA_OPTIONS`].
     Cuda,
 }
+
+/// What NVRTC and `nvcc` have to be told so that numbers with 32 bits are computed as the language says. Without the first one, `a * b + c` is
+/// rounded once and not twice. The others are so if nobody says anything else, but `nvcc` also takes options from the environment: numbers near
+/// zero stay, and quotients are the nearest number. Clang does the same with `-ffp-contract=off`.
+pub const CUDA_OPTIONS: &[&str] = &["-fmad=false", "-ftz=false", "-prec-div=true"];
 
 /// A piece of text.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -99,6 +105,12 @@ impl Language {
         matches!(self, Self::Metal | Self::Hlsl | Self::Cuda)
     }
 
+    /// Whether a compiler reads it that mixes up values in short branches: see `branches.rs`. NVIDIA's compiler for Vulkan gets WGSL from
+    /// browsers. GLSL is for OpenGL and WebGL, where it computes the same functions right.
+    pub(crate) const fn can_mix_up(self) -> bool {
+        matches!(self, Self::Wgsl)
+    }
+
     /// What has to be in front of everything else.
     pub(crate) const fn head(self) -> &'static str {
         match self {
@@ -137,6 +149,8 @@ impl Language {
             // Otherwise it depends on the options of the compiler how exact they are.
             (Self::Metal, name) => format!("precise::{name}"),
             (Self::Cuda, "abs") => "fabsf".into(),
+            // `sqrtf` would be another option for `nvcc`, and one more that clang only knows by another name.
+            (Self::Cuda, "sqrt") => "__fsqrt_rn".into(),
             (Self::Cuda, name) => format!("{name}f"),
             (_, name) => name.into(),
         }
@@ -155,6 +169,9 @@ impl Language {
     }
 
     fn number(self, number: &str) -> String {
+        if let Some(digits) = number.strip_suffix('d') {
+            return digits.into();
+        }
         let is_float = !number.ends_with('u') && number.contains(['.', 'e']);
         if is_float && matches!(self, Self::Metal | Self::Cuda) {
             format!("{number}f")
@@ -391,6 +408,16 @@ static void h(thread mo_Run& run) { run.stop = as_type<uint>(2.0f); }
         let cuda = Language::Cuda.spell(TEXT);
         assert!(cuda.contains("__device__ static inline int f(mo_Run& run, float a, A b) {"));
         assert!(cuda.contains("int(floorf(a))"));
+        assert_eq!(Language::Cuda.spell("native_sqrt(a)"), "__fsqrt_rn(a)");
+    }
+
+    #[test]
+    fn digits_for_64_bits() {
+        let text = "f(x, 0.4166666666666667d, (-1e-7d))";
+        assert_eq!(
+            Language::Cuda.spell(text),
+            "f(x, 0.4166666666666667, (-1e-7))"
+        );
     }
 
     #[test]

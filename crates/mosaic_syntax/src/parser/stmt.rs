@@ -12,7 +12,10 @@ impl Parser<'_> {
     /// `{ … }`
     pub(super) fn block(&mut self) -> Block {
         if !self.at(T::LBrace) {
-            if self.at(T::Colon) && self.same_line() {
+            // Not the `:=` in `for i := range xs`, nor `for i in 0:3 {`.
+            let is_block = !self.second_touches(T::Eq)
+                && !(self.nth(1) == T::Number && self.nth(2) == T::LBrace);
+            if self.at(T::Colon) && self.same_line() && is_block {
                 return self.colon_block();
             }
             let before = self.missing();
@@ -166,18 +169,25 @@ impl Parser<'_> {
         if is_closer(self.tok.kind) || self.quiet() {
             return self.after_broken_stmt();
         }
-        if matches!(self.prev.kind, T::RParen | T::RBrace | T::Str | T::StrEnd)
+        if (matches!(self.prev.kind, T::RParen | T::RBrace | T::Str | T::StrEnd)
+            || self.prev.kind == T::Gt && self.at(T::Lt))
             && self.may_share_line()
         {
             return;
         }
         if self.at(T::Else) {
-            return self.stray_else();
+            if !self.ctx.colon {
+                self.stray_else();
+            }
+            return;
         }
         let starts = self.starts_operand() || self.tok.kind.is_word();
         let percent = self.prev.kind == T::Number && self.slice(self.prev.span).ends_with('%');
         if starts && !percent {
             return self.crowded_line();
+        }
+        if matches!(self.tok.kind, T::Comma | T::Colon) && self.recovery.is_in_list {
+            return self.skip_line();
         }
         if self.at(T::Comma) && self.nth_token(1).newline_before && self.comma_again() {
             return self.skip_line();
@@ -404,8 +414,13 @@ impl Parser<'_> {
                 StmtKind::Expect(p.expr_here())
             }),
             T::Expect if next == T::LParen && next_same_line => self.add_kind(Self::expect_call),
-            T::Assert if self.at_prefix() => self.add_kind(Self::assert),
-            T::Assert if self.in_test && next == T::LParen && next_same_line => {
+            T::Assert if self.at_prefix() && !self.is_own("assert") => self.add_kind(Self::assert),
+            T::Assert
+                if self.in_test
+                    && next == T::LParen
+                    && next_same_line
+                    && !self.is_own("assert") =>
+            {
                 self.read_as(T::Expect);
                 self.add_kind(Self::expect_call)
             }
@@ -574,7 +589,9 @@ impl Parser<'_> {
 
     /// `p: T = e else { … }`
     fn let_rest(&mut self, start: u32, word: &str, mutable: bool) -> Stmt {
-        let pattern = if self.starts_pattern() && self.same_line() {
+        // The name after a comma can stand in the next line.
+        let here = self.same_line() || self.tok.span.start == start;
+        let pattern = if self.starts_pattern() && here {
             let from = self.tok.span.start;
             let first = self.beside(Self::pattern);
             if self.at(T::Comma) && self.pair_follows() {
@@ -587,7 +604,7 @@ impl Parser<'_> {
             } else {
                 first
             }
-        } else if self.tok.kind.is_keyword() && self.same_line() {
+        } else if self.tok.kind.is_keyword() && here {
             let name = self.reserved_name();
             crate::ast::Pattern {
                 span: name.span,
@@ -636,7 +653,7 @@ impl Parser<'_> {
             && !(self.ctx.free || self.ctx.head)
             && !matches!(self.nth(1), T::Case | T::RBrace)
         {
-            self.second_let(word, mutable);
+            self.second_let(start, word, mutable);
         }
         Stmt {
             span: self.span_from(start),

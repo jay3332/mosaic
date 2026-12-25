@@ -27,6 +27,13 @@ impl Axis {
             Self::Y => [PropId::Height, PropId::MinHeight, PropId::MaxHeight],
         }
     }
+    /// The limits that aren't lengths.
+    fn limits(self) -> [PropId; 2] {
+        match self {
+            Self::X => [PropId::MinWidthSize, PropId::MaxWidthSize],
+            Self::Y => [PropId::MinHeightSize, PropId::MaxHeightSize],
+        }
+    }
     pub fn word(self) -> &'static str {
         match self {
             Self::X => "width",
@@ -195,6 +202,16 @@ impl<'p> Sizes<'p> {
                 }
             }
         }
+        // A limit that asks the content.
+        let limits = self.axis.limits();
+        for layer in layers {
+            let of_rules = layer.rules.iter().flat_map(|rule| &rule.attrs);
+            let mut all = layer.attrs.iter().chain(of_rules);
+            let asks = |a: &&Attr| limits.contains(&a.prop) && !is_fixed(program, &a.value.expr);
+            if let Some(attr) = all.find(asks) {
+                return Some(self.depends(attr.value.expr.span, Change::None));
+            }
+        }
         // The outermost call wins over what the views inside of it say.
         let outermost = layers.first()?.span;
         let unknown = |at: usize, attr: &Attr| match at {
@@ -296,6 +313,7 @@ impl<'p> Sizes<'p> {
         let choice = choice?;
         let mut props = self.axis.props().to_vec();
         props.push(PropId::Fill);
+        props.extend(self.axis.limits());
         let written = |view: &View| {
             let (attrs, rules) = match view {
                 View::Node(node) => (&node.attrs, &node.rules),

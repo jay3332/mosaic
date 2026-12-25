@@ -99,6 +99,18 @@ component Home {
 
 If you write a color, a distance or a font in the middle of a program, `mosaic check` warns you, because no theme can change it there. When you do it on purpose, put `raw` in front: `background: raw #ffd700`. In an `if`, it can stand in the branch that needs it: `if gold { raw #ffd700 } else { color.surface }`.
 
+## Your own font
+
+Put the file of a font into a folder `fonts` beside `mosaic.toml`. Its family is then there under its name, in `mosaic run`, on pages and in apps, on every computer:
+
+```mosaic
+theme Library {
+  look { title_font = "Source Sans 3" }
+}
+```
+
+A `.ttf` or `.otf` works everywhere. If you also have it as `.woff2` with the same name, pages take that one, because it is smaller. Look at the license of a font before you give it away with your program: most of them want their text beside it, which can be in the same folder.
+
 ## Under the pointer
 
 `when` changes arguments as long as something is true:
@@ -142,6 +154,8 @@ export component App {
 `hovered`, `pressed`, `focused`, `disabled`, `selected` and `checked` are there for every view. You can ask for the width with `self.width < 480px`, for a dark theme with `dark`, and combine all of them with `&&` (and), `||` (or) and `!` (not). When two rules change the same thing, the later one wins.
 
 If your component has a property or a state with one of these names, `when` means that one. For `property selected: bool` that is what you want. But don't call a state `hovered`: then nobody asks for the pointer any more, and `mosaic check` warns you.
+
+To change something *inside* of a card while the pointer is on the card, ask the component: `Text(title, color: if self.hovered { color.accent } else { color.text })`. `self.hovered`, `self.pressed` and `self.focused` are about all of it.
 
 `animate: motion.quick` lets the changes happen softly instead of at once.
 

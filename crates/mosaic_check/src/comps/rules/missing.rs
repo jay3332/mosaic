@@ -78,6 +78,20 @@ impl Checker<'_> {
             });
         }
         let mut found = Vec::new();
+        if let Some(app) = &self.program.app
+            && let Some(func) = app.on_stop
+        {
+            let mut code = TestCode {
+                checker: self,
+                given: app.provides.iter().map(|(service, _)| *service).collect(),
+                is_unclear: false,
+                starts: &mut starts,
+                missing: Vec::new(),
+                seen: Set::default(),
+            };
+            code.func(func);
+            found.append(&mut code.missing);
+        }
         for test in &self.program.tests {
             let mut code = TestCode {
                 checker: self,
@@ -334,7 +348,7 @@ impl Visitor for TestCode<'_, '_> {
                     self.needs(service, e.span);
                 }
             }
-            ExprKind::Closure(func, _) => self.func(*func),
+            ExprKind::Closure(func, _) | ExprKind::Background(func, _) => self.func(*func),
             ExprKind::MakeService(comp, _) if !self.is_unclear => {
                 self.starts.push(Start {
                     span: e.span,

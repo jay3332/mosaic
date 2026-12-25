@@ -32,7 +32,7 @@ test "counts" {
 ## services for a component
 struct Failure {}
 service mailer {
-  func send(to: string) -> Result<int, Failure>
+  func send(to: string) -> Result<int, Failure> needs { }
 }
 service FakeMailer for mailer {
   property answer: int = 1
@@ -75,7 +75,7 @@ test "in depth" with { depth: 2, clock: TestClock() } {
   expect now() == before
   let view = render Shown()
   expect view.text == "2"
-  let other = render Shown() with { depth: 5, dark: true, reduced_motion: true, direction: .right_to_left, theme: Base }
+  let other = render Shown() with { depth: 5, dark: true, reduced_motion: true, can_hover: false, direction: .right_to_left, theme: Base }
   expect other.text == "5"
 }
 test "with the default" { expect deep() == 1 }

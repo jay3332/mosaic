@@ -4,7 +4,8 @@
 use mosaic_abi::{NodeKind, PropId};
 use mosaic_base::{Diagnostic, FixStatus, Span};
 use mosaic_ir::{
-    Attr, CellId, Code, CompId, CompUse, Component, Expr, ExprKind, Node, Program, Rule, Ty, View,
+    Attr, CellId, Code, CompId, CompUse, Component, Expr, ExprKind, FuncId, Node, Program, Rule,
+    Ty, View,
 };
 
 use super::labels::roots;
@@ -57,10 +58,28 @@ fn is_always(program: &Program, attrs: &[Attr], prop: PropId, names: &[&str]) ->
     !found.is_empty() && found.iter().all(|name| names.contains(name))
 }
 
+/// Whether a view says itself how narrow it can get, without asking its content.
+fn has_least(program: &Program, attrs: &[Attr], rules: &[Rule]) -> bool {
+    let is_set = attrs.iter().any(|a| a.prop == PropId::MinWidth);
+    let mut all = attrs.iter().chain(rules.iter().flat_map(|r| &r.attrs));
+    is_set
+        && all.all(|a| {
+            a.prop != PropId::MinWidthSize
+                || is_always(
+                    program,
+                    std::slice::from_ref(a),
+                    a.prop,
+                    &["length", "part"],
+                )
+        })
+}
+
 /// Looks for something in the content of a component that needs its width, and decides the least width of the content.
 struct Content<'p> {
     program: &'p Program,
     comp: &'p Component,
+    /// The functions whose views were looked at for this root view. They can show each other.
+    followed: Set<FuncId>,
 }
 
 /// What a view says about its least width by itself.
@@ -96,7 +115,7 @@ impl Content<'_> {
     fn own(&self, attrs: &[Attr], rules: &[Rule], in_box: bool) -> Own {
         let has = |prop| attrs.iter().any(|a| a.prop == prop);
         // Where a child has a cell for itself, a least width that is written wins over the content.
-        if in_box && has(PropId::MinWidth) && !has(PropId::Width) {
+        if in_box && has_least(self.program, attrs, rules) && !has(PropId::Width) {
             return match self.value(attrs, rules, &[PropId::MinWidth]) {
                 Some(span) => Own::Needs(span),
                 None => Own::Fixed,
@@ -115,11 +134,11 @@ impl Content<'_> {
         Own::Open
     }
 
-    fn views(&self, views: &[View], in_box: bool) -> Option<Span> {
+    fn views(&mut self, views: &[View], in_box: bool) -> Option<Span> {
         views.iter().find_map(|view| self.view(view, in_box))
     }
 
-    fn view(&self, view: &View, in_box: bool) -> Option<Span> {
+    fn view(&mut self, view: &View, in_box: bool) -> Option<Span> {
         let choice = match view {
             View::Node(node) => return self.node(node, in_box),
             View::Comp(usage) => {
@@ -147,7 +166,7 @@ impl Content<'_> {
         found
     }
 
-    fn node(&self, node: &Node, in_box: bool) -> Option<Span> {
+    fn node(&mut self, node: &Node, in_box: bool) -> Option<Span> {
         // It isn't in the layout of what it stands in.
         if node.kind == NodeKind::Layer {
             return None;
@@ -160,7 +179,7 @@ impl Content<'_> {
     }
 
     /// The same for what is in the box of a node.
-    fn inside(&self, node: &Node) -> Option<Span> {
+    fn inside(&mut self, node: &Node) -> Option<Span> {
         let (attrs, rules) = (&node.attrs, &node.rules);
         let always = |prop, names: &[&str]| {
             let changes = rules.iter().any(|r| r.attrs.iter().any(|a| a.prop == prop));
@@ -191,7 +210,7 @@ impl Content<'_> {
     }
 
     /// The same for what a component is given.
-    fn inside_call(&self, usage: &CompUse) -> Option<Span> {
+    fn inside_call(&mut self, usage: &CompUse) -> Option<Span> {
         if let Some(span) = self.value(&usage.outer, &usage.outer_rules, &WIDENS) {
             return Some(span);
         }
@@ -199,24 +218,30 @@ impl Content<'_> {
             if self.needs(code) {
                 return Some(code.expr.span);
             }
-            let mut look = Look::new(self.program);
-            look.view(&code.expr);
+            let look = Look::onward(self.program, &code.expr, &mut self.followed);
             let mut blocks = look.blocks.iter();
             blocks.find_map(|block| self.views(&self.comp.blocks.get(*block)?.views, false))
         })
     }
 
     /// The same for the whole content, with the root view that it is in. One with a least width of its own doesn't ask its content.
-    fn whole(&self) -> Vec<(Span, Span)> {
-        let has_least = |attrs: &[Attr]| attrs.iter().any(|a| a.prop == PropId::MinWidth);
-        let needs = |view: &View| match view {
-            View::Node(node) if !has_least(&node.attrs) => Some((self.inside(node)?, node.span)),
-            View::Comp(usage) if !has_least(&usage.outer) => {
-                Some((self.inside_call(usage)?, usage.span))
+    fn whole(&mut self) -> Vec<(Span, Span)> {
+        let program = self.program;
+        let has_least = |attrs: &[Attr], rules: &[Rule]| has_least(program, attrs, rules);
+        let views = roots(self.comp);
+        let needs = |view: &View| {
+            self.followed.clear();
+            match view {
+                View::Node(node) if !has_least(&node.attrs, &node.rules) => {
+                    Some((self.inside(node)?, node.span))
+                }
+                View::Comp(usage) if !has_least(&usage.outer, &usage.outer_rules) => {
+                    Some((self.inside_call(usage)?, usage.span))
+                }
+                _ => None,
             }
-            _ => None,
         };
-        let mut found: Vec<_> = roots(self.comp).into_iter().filter_map(needs).collect();
+        let mut found: Vec<_> = views.into_iter().filter_map(needs).collect();
         found.sort_by_key(|(at, _)| at.start);
         found
     }
@@ -321,12 +346,7 @@ fn is_open<'p>(
 }
 
 fn shares(program: &Program, layers: &[Layer<'_>]) -> bool {
-    let says = |prop| {
-        layers
-            .iter()
-            .any(|l| l.attrs.iter().any(|a| a.prop == prop))
-    };
-    if says(PropId::MinWidth) {
+    if layers.iter().any(|l| has_least(program, l.attrs, l.rules)) {
         return false;
     }
     // The outermost one that says something wins.
@@ -363,9 +383,10 @@ impl Checker<'_> {
             let Some((_, at)) = used.filter(|_| !info.is_broken) else {
                 continue;
             };
-            let content = Content {
+            let mut content = Content {
                 program: &self.program,
                 comp: &self.program.comps[of],
+                followed: Set::default(),
             };
             let is_reported = |at: Span| {
                 self.diagnostics

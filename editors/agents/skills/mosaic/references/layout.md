@@ -19,7 +19,7 @@ There are no margins and no positions. Containers place their children, `gap` se
 | `.hug` | The same, never stretched |
 | `.fill`, `2fr` | A share of the free space |
 | `320px`, `50%` | Fixed; part of the parent |
-| `min_width: max_width:` | Limits. A minimum wins |
+| `min_width: max_width:` | Limits: `320px`, `50%` or `.hug`, never `.fill`. A minimum wins |
 
 `fill: true` in a `Row` or `Column` takes the remaining space along it:
 
@@ -45,7 +45,7 @@ component Header {
 
 - A bar, and what scrolls below it: `Column(width: .fill, height: 100%) { Bar(title: …) { … }  Scroll(fill: true) { … } }`. The same in each column of a `Row(width: .fill, height: 100%)`.
 - Such a screen below something else in a column stands in a `Box(fill: true, min_height: 0px) { … }`.
-- A page that scrolls: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone, which scrolls by itself.
+- A page that scrolls: `Scroll(width: .fill, height: 100%) { Page(title: …) { … } }`. In a `SidebarLayout`, `Page` alone.
 - Something small in the middle, such as signing in: `Scroll(width: .fill, height: 100%) { Box(fill: true, pad: space.lg, align: .center) { Column(width: .fill, max_width: 360px) { … } } }`.
 - Parts as wide as the window: for each, a `Column(width: .fill, align: .center)` with the ground, and in it a `Column(width: .fill, max_width: 1080px, pad_x: space.lg)`.
 - Messages that come in at the bottom, as in a chat: `Scroll(fill: true, stick_to_end: true)`.

@@ -3,7 +3,7 @@
 = Layout <layout>
 
 Layout gives every view a box. This chapter defines the boxes by calculation, so that two implementations get the same ones.
-It depends on nothing but the tree of views with their properties, the size of the window, the writing direction, and what #sec("text") says about the size of text.
+It depends on nothing but the tree of views with their properties, the size of the window, the writing directions, and what #sec("text") says about the size of text.
 
 #note[The calculation goes over the tree four times: content widths from the inside out, widths from the outside in, content heights from the inside out, then heights and positions from the outside in. A width never depends on a height, except on one given in `px` together with a ratio. So the time is linear in the number of views, and every box is a result of adding, comparing and dividing.]
 
@@ -27,6 +27,17 @@ For a view $v$:
 In words: a minimum beats a maximum, and no box is smaller than its border and padding.
 Every length, weight and percentage that a program gives counts as 0 if it is NaN or below 0, and as $10^9$ if it is above that. No $w$ or $h$ in the table is above $10^9$ either.
 `min_width`, `max_width`, `min_height`, `max_height`, `aspect` and `align_self` are unset unless the program sets them; a limit that is NaN is unset too. Setting `min_width: 0px` isn't the same as leaving it out.
+
+A limit is written like an extent (below), but it can't be a share of the free space:
+
+- a length is the limit itself;
+- a percentage is that part of the space that a width or height in percent would be a part of, and unset where such a size counts as `.auto`;
+- `.hug` is as large as the view would be with `.hug` as its width or height, and without this limit;
+- `.auto` is unset.
+
+In a rule, any of them replaces any other.
+
+#error-rule("style.limit")[A limit is `.fill` or a weight.]
 
 An #term[extent] says how large a view wants to be along an axis:
 
@@ -67,7 +78,8 @@ Row {
 }
 ```]
 
-*Direction.* The writing direction of a window is that of the language in which the program is shown there (#sec("declarations-languages")), whatever the one of the system is: a program that only knows English runs from left to right everywhere. `start` is left when it is left to right, and right otherwise. Everything here is calculated from the start. In a window from right to left, a child at $x$ with the width $w$ in a parent of the width $W$ is $W - x - w$ from the left. Texts, pictures, the angles of gradients and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as those of `.arrow_forward`, `.send` and `.undo` do, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_forward` with `rotate: 90deg` points down in both directions. An icon of the standard library whose name has `left` or `right` in it shows that side everywhere. Those for the way along a line are `arrow_back`, `arrow_forward`, `chevron_back` and `chevron_forward`.
+*Direction.* The writing direction of a window is that of the language in which the program is shown there (#sec("declarations-languages")), whatever the one of the system is: a program that only knows English runs from left to right everywhere. A view with the argument `direction` has another one, and so has everything inside of it (#sec("style-direction")). `start` is left when it is left to right, and right otherwise. Everything here is calculated from the start. In a parent that runs from right to left and has the width $W$, a child at $x$ with the width $w$ is $W - x - w$ from the left.
+Where a view is, beside others or in a cell, goes by the direction of its parent. By its own go its padding, its border, its corners, its `offset_x` and what is in it. Texts, pictures, the angles of gradients and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as those of `.arrow_forward`, `.send` and `.undo` do, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_forward` with `rotate: 90deg` points down in both directions. An icon of the standard library whose name has `left` or `right` in it shows that side everywhere. Those for the way along a line are `arrow_back`, `arrow_forward`, `chevron_back` and `chevron_forward`.
 `offset_x`, `offset_y`, `scale` and `rotate` change where a view and its contents are painted and hit, and no box.
 
 *Percentages.* A width in `%` counts as the content's while the parent that hugs finds its own size, and is then a part of the result. For heights, #sec("layout-row-heights") says when a percentage is used.
@@ -404,7 +416,7 @@ A layer _belongs to a view_ if its anchor doesn't refer to the window, so also w
 + A weight is all of the room. `.auto` and `.hug` give the width $min(N, max(L, "room"))$ and the height $H$.
 + The size is then limited to at most `max_width` and the room, and after that to at least `min_width` and $"frame"_x$; likewise for the height.
 
-*Place.* Everything here is mirrored in a window from right to left.
+*Place.* Everything here is mirrored if the view that the layer is in runs from right to left, whatever the direction of the layer itself is.
 
 #table(
   columns: (auto, 1fr),
@@ -477,12 +489,17 @@ Widths, heights, limits, tracks and borders that are more than 0 become at least
 In a component, `self.width` and `self.height` are the size of the box that its root view was given in the last layout. #Sec("execution-size") says what they are before the first one.
 A component whose root statement shows nothing now has the size that it had last.
 
+A `draw`, a `layout` and a `gesture` have neither: `paint` and `pixel` get the size as a parameter, `arrange` gets the limits and gives the size, and a pointer brings the size of its view.
+
+#error-rule("layout.no_component")[`self.width` or `self.height` stands in a `draw`, a `layout` or a `gesture`.]
+
 They can be used only if the size along that axis can't depend on what the component shows:
 
 + For every root view that the root statement can show, $X$ is a length, a percentage or a weight, by its own arguments. For `self.height`, $Y$ is.
 + A call of the component doesn't replace this extent by `.auto` or `.hug`. `fill: true` replaces it by a weight.
 + If the root view is a call of another component, this must hold for it, with these arguments.
 + The arguments and rules that give the root view $X$, `min_width` or `max_width` don't need `self.width`, neither directly nor through `self.height`; likewise for the height.
++ No limit of a root view along that axis, by its own arguments, its rules or those of a call around it, is `.hug`.
 + If the condition or subject of the root statement needs the size, $X$, `min_width` and `max_width` are written in the same way for all root views that it can show; likewise for the height, if `self.height` is used.
 + If the root view fills along the main axis of a `Row` or `Flow` that a call of the component stands in, and has no `min_width`, nothing that decides the least width of its content needs `self.width`: such a view is at least as wide as its content (#sec("layout-row")).
 

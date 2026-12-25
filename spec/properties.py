@@ -33,6 +33,7 @@ SEVERAL = {
     "pad_x": ["pad_start", "pad_end"],
     "pad_y": ["pad_top", "pad_bottom"],
     "border": [f"border_{e}_{part}" for part in BORDER for e in EDGES],
+    **{f"{limit}_{size}": [f"{limit}_{size}", f"{limit}_{size}_size"] for limit in ["min", "max"] for size in ["width", "height"]},
     "border_x": [f"border_{e}_{part}" for part in BORDER for e in ["start", "end"]],
     "border_y": [f"border_{e}_{part}" for part in BORDER for e in ["top", "bottom"]],
     **{f"border_{e}": [f"border_{e}_{part}" for part in BORDER] for e in EDGES},
@@ -51,7 +52,7 @@ UNSET = {
 }  # fmt: skip
 # In views.mos and the design, but not in the ABI so far. As soon as it is there, this script asks to take it out here.
 AHEAD = {}
-INHERITED = ["color", "font", "text_align", "focus_ring"]
+INHERITED = ["color", "font", "text_align", "focus_ring", "direction"]
 # What the sources don't describe because the name says it, for a reader who has only the table.
 MEANING = {
     "border": "A line along every edge, inside the box.",

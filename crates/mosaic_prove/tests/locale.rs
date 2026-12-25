@@ -68,7 +68,7 @@ fn questions_get_the_expected_answers() {
         let func = program
             .funcs
             .iter_enumerated()
-            .find(|(_, f)| f.name == name);
+            .find(|(_, f)| f.name == name && !project.is_std(f.span.file));
         let func = func.unwrap_or_else(|| panic!("no {name}")).0;
         let verdict = prover.always(func);
         assert_eq!(verdict.name(), answer, "{name}: {verdict}");

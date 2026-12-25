@@ -10,7 +10,9 @@ use mosaic_scene::{Host, Input, Modifiers, NamedKey, NodeId, Point, Scene, Size,
 use super::hands::{self, Act, Hands, Window};
 use super::text::{spoken, text};
 use super::tree::{self, describe};
-use super::{At, Code, Look, Shown, Trap, busy, do_what_is_left, leave_test, state, time};
+use super::{
+    At, Code, Look, Shown, Trap, busy, do_what_is_left, follow_test, leave_test, state, time,
+};
 use crate::abi::{Frame, List, Surroundings, TextRef, c_text};
 use crate::core::{borrow, give_list, give_new};
 use crate::host::Program;
@@ -92,6 +94,7 @@ impl Window for Rendered {
                 "only the code of a test can look at what it has rendered",
             ));
         }
+        follow_test()?;
         let scene = with(|rt| rt.windows[self.0].scene().map(std::ptr::from_mut));
         let scene = scene.expect("no scene is at work while the code of a test runs");
         // SAFETY: the scene stays as long as its window, which is never closed before the end. Nobody else uses it while the code of the test
@@ -215,6 +218,11 @@ pub(crate) unsafe extern "C" fn mos_test_render(
             reduced_motion: or(look.reduced_motion, usual.reduced_motion),
             right_to_left: or(look.right_to_left, usual.right_to_left),
             theme,
+            // A window of a test has a mouse, unless the test says otherwise.
+            can_hover: [look.can_hover, usual.can_hover]
+                .into_iter()
+                .find(|&can| can >= 0)
+                != Some(0),
         }
     });
     let mut scene = crate::front::new_scene();

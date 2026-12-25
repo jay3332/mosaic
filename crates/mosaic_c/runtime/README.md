@@ -48,7 +48,7 @@ Everything counted is a pointer to a block that starts with `uint32_t owners`. L
 
 1. **Arguments are borrowed.** The caller keeps an owner until the call returns. A function that stores an argument adds an owner: `T_keep`.
 2. **Results are owned.** The caller must store, give away or drop them.
-3. **`given` in a name means that the callee takes the owner over.** `T_push(&xs, given)`, `mos_set_str(node, slot, given)`, `T_concat(given, other)`.
+3. **`given` in a name means that the callee takes the owner over.** `T_push(&xs, given)`, `mos_set_str(node, slot, given)`, `T_concat(given, other)`. Pictures, fonts and paints are only lent: a node keeps an owner of its own for each picture that it shows or that its `draw` has painted, until it shows another one or goes.
 4. **A variable's last use gives it away** instead of keeping and dropping. This is what makes changes happen in place: with a second owner left over, the first change copies everything.
 5. **`T_drop` ends an owner**, at the end of the scope, last variable first. `T_set(&slot, value)` stores a value that is given and drops the old one afterwards, so that the new one may come from the old one.
 6. **What is assigned to can change meanwhile**, so the order of the language is kept: indexes and keys of the place first, into temporaries; with an operator, the old value next, kept; then the value on the right; and only then the way down to the place, as it is by then. `xs[i()] += f()` becomes `int32_t t1 = i(), t2 = *Ints_at(xs, t1, at), t3 = f(); *Ints_change(&xs, t1, at) = mos_add_i32(t2, t3, at);`. When the right side can't change the variable, `s += part` is one call. Arguments of `push`, `insert` and the like are evaluated before the variable is touched in the same way.

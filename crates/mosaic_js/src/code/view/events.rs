@@ -138,6 +138,7 @@ impl<'p> Gen<'p> {
         match event {
             E::Drag => self.uses(Part::DRAG),
             E::LongPress | E::ContextMenu => self.uses(Part::HOLD),
+            E::Increment | E::Decrement => self.uses(Part::STEPS),
             _ => {}
         }
     }
@@ -311,7 +312,7 @@ impl<'p> Gen<'p> {
                     js::Func::arrow(Vec::new(), vec![Stmt::expr(gone)])
                 };
                 let mount = self.call("mount", vec![owner, run.into(), n], handler.span);
-                self.once(vec![Stmt::expr(mount)]);
+                self.once_owned(vec![Stmt::expr(mount)]);
             }
             EventId::Resize => {
                 let f = self.plain_handler(handler.func);
@@ -319,7 +320,7 @@ impl<'p> Gen<'p> {
                 let args = vec![owner, n, f];
                 let watch = self.call("watchSize", args, handler.span);
                 self.uses(crate::runtime::Part::SIZE);
-                self.once(vec![Stmt::expr(watch)]);
+                self.once_owned(vec![Stmt::expr(watch)]);
             }
             // Those of a `Scroll`, `Layer` or `draw` are set with what the kind has of its own.
             _ => {}

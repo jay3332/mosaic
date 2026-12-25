@@ -93,6 +93,7 @@ impl Gen {
             n(is_async && !around.asyncs.is_empty(), 6),
             n(!around.asyncs.is_empty() && (may_spawn || may_start), 5),
             n(!around.loads.is_empty(), 4),
+            n(is_async && self.has.works, 8),
         ]);
         match way {
             1 => {
@@ -183,6 +184,7 @@ impl Gen {
                 let load = Expr::new(Kind::Member(id), ty);
                 vec![Stmt::Expr(self.lib(load, "reload", Vec::new(), Type::Void))]
             }
+            8 => self.work(d).into_iter().collect(),
             _ => Vec::new(),
         }
     }
@@ -192,6 +194,81 @@ impl Gen {
         let time = Expr::lit(Value::Dim(Dim::Time, time), Type::Dim(Dim::Time));
         let sleep = Expr::new(Kind::Sleep(boxed(time)), Type::Void);
         Stmt::Expr(Expr::new(Kind::Await(boxed(sleep)), Type::Void))
+    }
+
+    /// `let x = await in_background(() => …)`
+    fn work(&mut self, d: u32) -> Option<Stmt> {
+        use crate::walk::Visit;
+        /// Whether something is read that can't go to the background.
+        struct Stays<'g>(&'g Gen, bool);
+        impl Visit for Stays<'_> {
+            fn expr(&mut self, e: &Expr) {
+                let reads = matches!(
+                    e.kind,
+                    Kind::Var(_) | Kind::Member(_) | Kind::Shared(..) | Kind::Consumed(_)
+                );
+                self.1 |= reads && !self.0.can_leave(&e.ty);
+            }
+        }
+        let ty = self.cell_type();
+        let work = self.lambda(&[], &ty, d, false);
+        let mut stays = Stays(self, !self.can_leave(&ty));
+        stays.walk_expr(&work);
+        if stays.1 {
+            return None;
+        }
+        let call = Expr::new(Kind::Background(boxed(work)), ty.clone());
+        let id = self.name();
+        self.bind(id, ty.clone(), false);
+        Some(Stmt::Let {
+            mutable: false,
+            pat: Pat::Name(id),
+            // Not every expression says by itself which type it has.
+            ty: Some(ty.clone()),
+            value: Expr::new(Kind::Await(boxed(call)), ty),
+            other: None,
+        })
+    }
+
+    /// Whether values of a type can go to the background: no functions are in them.
+    fn can_leave(&self, ty: &Type) -> bool {
+        let is_known = |ty: &Type| {
+            !matches!(
+                ty,
+                Type::Func(..) | Type::View | Type::Param(_) | Type::Text(_)
+            )
+        };
+        let mut seen: Vec<usize> = Vec::new();
+        let mut all = vec![ty.clone()];
+        while let Some(ty) = all.pop() {
+            if ty.any(&|t| !is_known(t)) {
+                return false;
+            }
+            let found = std::cell::RefCell::new(Vec::new());
+            ty.any(&|t| {
+                if let Type::Named(def, _) = t {
+                    found.borrow_mut().push(*def);
+                }
+                false
+            });
+            for def in found.into_inner() {
+                if !seen.contains(&def) {
+                    seen.push(def);
+                    // Type parameters in there are the arguments, which are looked at already.
+                    let parts: Vec<Type> = match &self.p.types[def].shape {
+                        Shape::Struct(fields) => fields.iter().map(|f| f.ty.clone()).collect(),
+                        Shape::Enum(cases) => {
+                            let fields = cases.iter().flat_map(|(_, fields)| fields);
+                            fields.map(|f| f.ty.clone()).collect()
+                        }
+                        Shape::Refined(base, ..) => vec![base.clone()],
+                    };
+                    let is_param = |ty: &Type| matches!(ty, Type::Param(_));
+                    all.extend(parts.into_iter().filter(|ty| !is_param(ty)));
+                }
+            }
+        }
+        true
     }
 
     /// A call of a function of the component or of a service.

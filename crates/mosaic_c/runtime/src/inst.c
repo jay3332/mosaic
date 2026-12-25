@@ -367,22 +367,26 @@ static void update_views(void) {
 
 enum { MOST_ROUNDS = 100 };
 static uint32_t rounds; // of the turn that runs, from 1; 0 between turns
-static mos_at due_at; // the last `watch` or `async computed` that started in this turn
-static bool due_loads;
+
+// What the program began last by itself in this turn. If it never comes to an end, that is most likely why.
+static const char *begun;
+static mos_at begun_at;
+static bool handled; // in the turn that `mos_settle` will end
+
 static MOS_NORETURN MOS_COLD void endless(void) {
-  const char *what = "what the program does in this turn leads to more of the same, without an end";
-  if (due_at) what = "this `watch` starts again and again, because what it changes leads back to what it watches";
-  if (due_loads) what = "this `async computed` starts again and again, because what it leads to changes what it uses";
-  mos_stop_text("turn.endless", what, due_at);
+  mos_stop_text("turn.endless", begun ? begun : "what the program does in this turn leads to more of the same, without an end", begun ? begun_at : 0);
 }
-void mos_due(mos_at at) {
-  due_at = at, due_loads = false;
+static void begins(const char *what, mos_at at) {
+  begun = what, begun_at = at;
   if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless();
 }
-void mos_due_load(mos_at at) {
-  due_at = at, due_loads = true;
-  if (MOS_UNLIKELY(rounds > MOST_ROUNDS)) endless();
+void mos_due(mos_at at) { begins("this `watch` starts again and again, because what it changes leads back to what it watches", at); }
+void mos_due_load(mos_at at) { begins("this `async computed` starts again and again, because what it leads to changes what it uses", at); }
+void mos_handles(void) {
+  begun = "this runs again and again, because what it changes leads to the same event", begun_at = 0;
+  handled = true;
 }
+const char *mos_begun(void) { return begun; }
 
 static bool views_wait(void) {
   for (uint32_t i = 0; i < queue.count; i++)
@@ -397,7 +401,8 @@ void mos_settle(void) {
 #endif
     return;
   }
-  due_at = 0, due_loads = false;
+  if (!handled && (mos_tasks_ready() || queue.count || later.count)) begun = NULL;
+  handled = false;
   for (rounds = 1; mos_tasks_ready() || queue.count || later.count; rounds++) {
     // The round after the last one only looks whether something is left to do.
     bool over = rounds > MOST_ROUNDS;
@@ -491,6 +496,7 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.reduced_motion != new.reduced_motion) cells |= 1 << MOS_AROUND_REDUCED_MOTION;
   if (old.right_to_left != new.right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
   if (old.theme != new.theme) cells |= 1 << MOS_AROUND_THEME;
+  if (old.can_hover != new.can_hover) cells |= 1 << MOS_AROUND_CAN_HOVER;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);

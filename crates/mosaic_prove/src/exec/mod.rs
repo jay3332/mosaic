@@ -41,6 +41,7 @@ pub(crate) use tasks::Cut;
 pub use tasks::{Moment, Started, Waits};
 pub(crate) use theme::InForce;
 pub use theme::PartTheme;
+pub(crate) use theme::WorkedOut;
 pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
@@ -218,6 +219,8 @@ pub struct Machine<'p> {
     pub program: &'p Program,
     /// Which themes are in force where, and what tokens are there.
     pub(crate) stacks: Rc<Stacks>,
+    /// Tokens that are constant in a theme.
+    pub(crate) worked_out: Rc<WorkedOut>,
     /// Constraints on everything, and the boxes.
     pub g: Geometry,
     /// Strings.
@@ -285,6 +288,8 @@ pub struct Machine<'p> {
     pub(crate) awaited_calls: usize,
     /// What the call that was made last has to wait for.
     waits: Option<Waits>,
+    /// What goes wrong in works in the background that nothing has waited for so far. The program stops when they arrive.
+    pub(crate) wrong_works: Vec<Issue>,
     /// The languages of the program, once a function needs them.
     languages: OnceCell<Rc<mosaic_locale::Languages>>,
     /// The places of the languages that somebody may have, among those of the program.
@@ -301,6 +306,7 @@ impl<'p> Machine<'p> {
         Self {
             program,
             stacks: Rc::new(Stacks::of(program)),
+            worked_out: Rc::default(),
             g,
             texts: Texts::default(),
             scene: Scene::default(),
@@ -337,6 +343,7 @@ impl<'p> Machine<'p> {
             is_awaited: false,
             awaited_calls: 0,
             waits: None,
+            wrong_works: Vec::new(),
             languages: OnceCell::new(),
             spoken: locale::all_languages(program),
             speech: OnceCell::new(),
@@ -668,10 +675,13 @@ impl<'p> Machine<'p> {
         }
         let token = &self.program.tokens[id];
         let in_window = |m: &mut Self| {
+            let themes = m.themes();
+            if let Some(value) = m.known_token(&themes, id) {
+                return value;
+            }
             if let Some(derived) = &token.derived {
                 return m.expr(derived, &mut Frame::default());
             }
-            let themes = m.themes();
             if themes.is_empty() {
                 return m.outside_value(token.name.as_str(), token.ty);
             }

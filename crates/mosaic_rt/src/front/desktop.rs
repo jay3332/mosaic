@@ -77,6 +77,7 @@ fn appearance_of(cx: &Shell) -> Appearance {
         dark: now.dark,
         reduced_motion: now.reduced_motion,
         right_to_left: turns::is_rtl(),
+        can_hover: now.can_hover,
     }
 }
 
@@ -451,7 +452,8 @@ impl Program {
         #[cfg(feature = "gpu")]
         if target.pixels.is_empty() {
             self.views[at].was_painted = false;
-            return at_work(place, |scene| {
+            self.graphics.watch(crate::pixels::can_stop());
+            let changed = at_work(place, |scene| {
                 self.graphics
                     .paint(cx, window, target, &changed, &mut |canvas| {
                         use mosaic_paint::Painter;
@@ -459,6 +461,8 @@ impl Program {
                         scene.paint(canvas, area);
                     })
             });
+            crate::pixels::stopped(&self.graphics.stops(window));
+            return changed;
         }
         let follows = std::mem::replace(&mut self.views[at].was_painted, true);
         let mut areas = &frame.damage[..];
@@ -749,8 +753,7 @@ fn choice(app: &abi::App) -> mosaic_shell::gpu::Choice {
     match app.renderer {
         1 => Choice::Cpu,
         2 => Choice::Gpu,
-        // The drivers alone need more memory than such a program.
-        _ if app.optimize == super::MEMORY => Choice::Cpu,
+        // Whether it is worth its memory was decided when the program was built.
         _ => Choice::Best,
     }
 }

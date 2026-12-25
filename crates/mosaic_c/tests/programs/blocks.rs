@@ -70,14 +70,7 @@ fn compare(case: &Case, native: &Native) -> Result<(), String> {
         }
         let mut wrong = String::new();
         for (at, (name, wanted)) in expected.iter().enumerate() {
-            let mut found = made.run_test(at)?;
-            // Which handler began last is only known to the interpreter.
-            let is_handler = |stop: &String| stop.starts_with("turn.endless: this runs again");
-            if wanted.stop.as_ref().is_some_and(is_handler)
-                && (found.stop.as_ref()).is_some_and(|stop| stop.starts_with("turn.endless: "))
-            {
-                found.stop.clone_from(&wanted.stop);
-            }
+            let found = made.run_test(at)?;
             if found == *wanted {
                 continue;
             }
@@ -106,9 +99,7 @@ fn compare(case: &Case, native: &Native) -> Result<(), String> {
 /// The scenarios of the executable model of the language.
 #[test]
 fn blocks_of_the_model() {
-    let mut cases = Case::all(&root().join("spec/model/scenarios"));
-    // The checker refuses a view that decides by its own size which of several sizes it has, so no program can do that.
-    cases.retain(|case| case.name != "a_root_that_is_replaced");
+    let cases = Case::all(&root().join("spec/model/scenarios"));
     each(&cases, &compare);
 }
 
@@ -124,6 +115,8 @@ fn blocks_of_the_library() {
         .collect();
     let of_interpreter = root().join("crates/mosaic_interp/tests/library");
     cases.extend(Case::all(&of_interpreter));
+    // Native programs can't ask `self.hovered` yet and know no `in_background`, and say so.
+    cases.retain(|case| !["self_hovered", "background"].contains(&case.name.as_str()));
     // It uses the file beside it by the name that a test of the interpreter gives that file.
     let user = cases.iter_mut().find(|case| case.name == "private_user");
     let user = user.expect("it is there");

@@ -6,8 +6,8 @@ use mosaic_abi::Role;
 use mosaic_base::json::Json;
 use mosaic_base::{Symbol, obj};
 use mosaic_scene::{
-    AssistAction, Button, DropItem, Input, Key, Modifiers, Point, PointerAction, PointerKind, Size,
-    Str,
+    AssistAction, Button, DropItem, Input, Key, Modifiers, NodeId, Point, PointerAction,
+    PointerKind, Size, Str,
 };
 
 use super::action::{Action, Keys, Target};
@@ -90,17 +90,19 @@ fn read_size(json: &Json) -> Option<Size> {
 
 fn look(look: Look) -> Json {
     let rtl = look.rtl.map_or(Json::Null, Json::from);
-    list([look.dark.into(), look.reduced_motion.into(), rtl])
+    let (dark, reduced_motion) = (look.dark.into(), look.reduced_motion.into());
+    list([dark, reduced_motion, rtl, look.can_hover.into()])
 }
 
 fn read_look(json: &Json) -> Option<Look> {
-    let [dark, reduced_motion, rtl] = json.as_arr()? else {
+    let [dark, reduced_motion, rtl, can_hover] = json.as_arr()? else {
         return None;
     };
     Some(Look {
         dark: dark.as_bool()?,
         reduced_motion: reduced_motion.as_bool()?,
         rtl: rtl.as_bool(),
+        can_hover: can_hover.as_bool()?,
     })
 }
 
@@ -259,6 +261,8 @@ fn target(target: &Target) -> Json {
         Target::Id(id) => list(["id".into(), id.as_str().into()]),
         Target::Text(text) => list(["text".into(), text.as_str().into()]),
         Target::Nth(target, nth) => list(["nth".into(), self::target(target), (*nth).into()]),
+        // As text, because it can have more digits than JSON keeps.
+        Target::View(node) => list(["view".into(), node.to_u64().to_string().into()]),
     }
 }
 
@@ -271,6 +275,7 @@ fn read_target(json: &Json) -> Option<Target> {
         ("nth", [target, nth]) => {
             Target::Nth(Box::new(read_target(target)?), read_count(nth)? as usize)
         }
+        ("view", [node]) => Target::View(NodeId::from_u64(node.as_str()?.parse().ok()?)?),
         _ => return None,
     })
 }

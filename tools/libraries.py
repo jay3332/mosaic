@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Builds what an installed `mosaic` links native programs with, so that nobody needs Rust or the source of Mosaic for them.
+
+    tools/libraries.py FOLDER [--target aarch64-unknown-linux-gnu]
+
+FOLDER gets `<target>/libmosaic_rt.a` for programs with windows and `<target>/libmosaic_rt_terminal.a` for those in terminals: with both in one, a
+program for terminals would be twice as large. The tool looks for them in `../lib/mosaic`, and in `lib/mosaic` beside itself.
+"""
+import argparse
+import subprocess
+import sys
+from pathlib import Path
+
+BUILD = Path(__file__).absolute().parents[1] / "crates/mosaic_rt/tools/build.py"
+# As in `features` of crates/mosaic_c/src/whole/library.rs, where a test compares them.
+WINDOW = "images,shaping,desktop,accessibility"
+WINDOW_LINUX = "images,shaping,picture-emoji,desktop,accessibility,x11,wayland"
+TERMINAL = "images,terminal"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("folder", type=Path)
+    parser.add_argument("--target")
+    options = parser.parse_args()
+    target = options.target
+    if not target:
+        lines = subprocess.run(["rustc", "-vV"], check=True, capture_output=True, text=True).stdout.splitlines()
+        target = next(line.removeprefix("host: ") for line in lines if line.startswith("host: "))
+    window = WINDOW_LINUX if "linux" in target else WINDOW
+    for name, features in ("libmosaic_rt.a", window), ("libmosaic_rt_terminal.a", TERMINAL):
+        out = options.folder.absolute() / target / name
+        subprocess.run([sys.executable, BUILD, out, "--features", features, "--target", target], check=True)
+
+
+if __name__ == "__main__":
+    main()

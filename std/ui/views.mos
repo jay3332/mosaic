@@ -12,16 +12,16 @@ export intrinsic component View {
   property height: Extent = .auto
   /// Sets `width` and `height`. In the same call, those two win over it.
   property size: Extent = .auto
-  /// Least width. It wins over `max_width`. Once it is set, a text in a `Row` can also get narrower than its longest
-  /// word.
-  property min_width: px = 0px
-  /// Greatest width. There is none unless it is set. `width: .fill, max_width: 640px, align_self: .center` keeps a
+  /// Least width: a length, `50%` of the parent, or `.hug` for never narrower than its content. It wins over
+  /// `max_width`. Once it is a length, a text in a `Row` can also get narrower than its longest word.
+  property min_width: Extent = .auto
+  /// Greatest width, as for `min_width`. There is none unless it is set, or with `.auto`. `width: .fill, max_width: 640px, align_self: .center` keeps a
   /// page readable in a wide window.
-  property max_width: px = 0px
-  /// Least height. It wins over `max_height`.
-  property min_height: px = 0px
-  /// Greatest height. There is none unless it is set. Content that is higher sticks out, except in a `Scroll`.
-  property max_height: px = 0px
+  property max_width: Extent = .auto
+  /// Least height, as for `min_width`. It wins over `max_height`.
+  property min_height: Extent = .auto
+  /// Greatest height, as for `max_width`. Content that is higher sticks out, except in a `Scroll`.
+  property max_height: Extent = .auto
   /// `true`, or a weight such as `2fr`: takes a share of the free space along the parent's main axis, which is the
   /// width in a `Row` and the height in a `Column`. In a `Box` or `Grid` it fills both ways. A `Column` that is only
   /// as high as its content has no free space.
@@ -120,6 +120,10 @@ export intrinsic component View {
   /// Where the lines of a text stand within its width, here and in everything inside. A `Text` that is only as wide
   /// as its words doesn't move by it: that is `align` of the parent.
   property text_align: TextAlign = .start
+  /// Which way it and everything inside runs, for what is the same in every language: `.left_to_right` for code or the
+  /// buttons of a player. `start`, `end` and `offset_x` go by it, here and inside, but where the view itself stands
+  /// goes by what is around it. Unless it is set, it is that of the view around, and of the language at the outside.
+  property direction: TextDirection? = none
   // Motion
   /// How changes of its own size, place and look move, such as `motion.quick`. `.instant`, the default, is at once.
   /// It isn't for what is inside, and a size that changes because the content did changes at once.

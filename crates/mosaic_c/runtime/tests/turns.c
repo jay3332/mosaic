@@ -10,7 +10,7 @@ static mos_node box_new(mos_node parent, mos_node before) { return mos_node_new(
 static mos_frame *(*opens)(mos_node parent);
 static mos_frame *open_app(mos_node parent) { return opens(parent); }
 static mos_frame *open_window(void) {
-  static const mos_surroundings around = {800, 600, false, false, false, 0};
+  static const mos_surroundings around = {800, 600, false, false, false, 0, true};
   mos_frame *main = mos_window_open(0, fake_window(), &around);
   mos_settle();
   fake_layout();
@@ -426,7 +426,7 @@ typedef struct Reader {
 } Reader;
 enum { READER_LEVEL = 1, READER_WIDTH = 2, READER_SUM = 4, READER_TWICE = 8 };
 static const mos_follow Reader_level_cells[] = {{0, READER_SUM}};
-static const mos_follow Reader_window_cells[] = {{0, READER_SUM}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
+static const mos_follow Reader_window_cells[] = {{0, READER_SUM}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}, {0, 0}};
 static int32_t Reader_sum(Reader *self) {
   if (self->inst.frame.stale & READER_SUM) {
     self->inst.frame.stale &= ~(uint32_t)READER_SUM;
@@ -490,7 +490,7 @@ static mos_frame *Provider_open(mos_node parent) {
   return &self->inst.frame;
 }
 static void after_removing(void) {
-  static mos_surroundings around = {500, 600, false, false, false, 0};
+  static mos_surroundings around = {500, 600, false, false, false, 0, true};
   begin("what still works after a component is gone", Provider_open);
   open_window();
   Provider *app = (Provider *)open_window();

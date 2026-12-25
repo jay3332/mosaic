@@ -26,17 +26,22 @@
 //! - GLSL and WGSL let the compiler assume that arithmetic never gives NaN, and GLSL has 0 without a sign. So `0.0 / 0.0`, the difference of
 //!   two infinities and the root of a negative number can be any number there, and so can what comes of them, such as a color that is
 //!   mixed with them. What is NaN is compared as everywhere, also by `min`, `max`, `clamp`, `match` and `is_nan`.
-//! - Everywhere, numbers below about 1.2e-38 can be taken for 0.
+//! - Numbers below about 1.2e-38 can be taken for 0, but not with CUDA.
 //! - Because of this, something in the middle of a calculation can be too large or too small for a number with 32 bits where the processor,
 //!   which computes `float` with 64, has no such trouble: `(x * x + y * y).sqrt()` is infinite from about 1.8e19.
 //! - `sin`, `pow` and the like are those of the graphics card. Colors are mixed with these, so a channel can be off by one. The sine of numbers with
 //!   many digits before the point can be anything from -1 to 1.
+//! - With CUDA, though, `float32.sin`, `exp` and `pow` give the same bits as on the processor. They take two to seven times as long as the
+//!   card's, and up to 1.8 times in a kernel that does nothing else with its lists. An exponent has all of its digits only if it is a constant or
+//!   a `float32`. So a function whose floating-point numbers are all `float32` gives the same with CUDA, and [`is_exact_with_cuda`] finds these.
 //! - A run stops with [`Stop::TooLong`] when its loops need more than [`MOST_ROUNDS`] rounds, and for an item of a [`Kernel`]
 //!   more than [`MOST_CARD_ROUNDS`]. Otherwise it could hang the graphics card, and the screen with it. The processor may go on for an item
 //!   until [`MOST_KERNEL_ROUNDS`].
 #![forbid(unsafe_code)]
 
+mod branches;
 mod dialect;
+mod exact;
 mod kernel;
 mod library;
 mod lower;
@@ -46,7 +51,8 @@ mod shape;
 use mosaic_base::{Diagnostic, Span, Symbol};
 use mosaic_ir::{CellId, CompId, FuncId, IntTy, Program, TokenId};
 
-pub use dialect::Language;
+pub use dialect::{CUDA_OPTIONS, Language};
+pub use exact::is_exact_with_cuda;
 pub use kernel::{Kernel, Param};
 pub use pixel::{Backdrop, Frame, Number, OnStop, Pixel};
 
@@ -118,7 +124,7 @@ pub struct Stopped {
 }
 
 /// Somewhere that a run can stop.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) struct Site {
     pub span: Span,
     pub message: Option<Symbol>,
@@ -128,6 +134,10 @@ pub(crate) struct Site {
 #[derive(Clone, Debug)]
 pub struct Module {
     /// Types, the variable or type `run`, helpers and functions, each after everything that it uses. Entry points go after it.
+    ///
+    /// In WGSL, functions may call `mo_keep()`, so that NVIDIA's compiler for Vulkan computes their branches right. Who writes the shader around
+    /// them has to give that too. It writes something to a buffer if a number is not 0 that always is, which compilers must not know:
+    /// `fn mo_keep() { if (uniforms.zero != 0u) { results[0] = 0u; } }`.
     pub text: String,
     /// The functions that were asked for, in that order.
     pub functions: Vec<Function>,
@@ -272,6 +282,8 @@ pub fn translate(
 /// Its text calls `mo_behind(RUN, x, y)`, `mo_picture(RUN, number, x, y, is_smooth)` and `mo_value`, which takes the same, where the function
 /// looks at what is behind it and at pictures. They have to be given. The inputs are those of the [`Pixel`], in the same order.
 ///
+/// The text for CUDA has none of CUDA's own helpers here, unlike that of [`translate`]: `mosaic_c` makes C of it, for processors.
+///
 /// # Errors
 /// What [`check`] says about it.
 pub fn translate_pixel(
@@ -302,6 +314,8 @@ fn translate_for(
 ) -> Result<Module, Vec<Diagnostic>> {
     let mut lower = lower::Lower::new(program, sight.is_some());
     lower.has_buffers = has_buffers;
+    // `mosaic_c` makes C of the text for a pixel, and C doesn't have what these helpers use.
+    lower.has_own = language == Language::Cuda && sight.is_none();
     let functions: Vec<_> = funcs.iter().map(|func| lower.entry(*func)).collect();
     if !lower.problems.is_empty() {
         return Err(lower.problems);
