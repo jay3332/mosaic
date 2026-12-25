@@ -109,6 +109,9 @@ pub(crate) const MOST: f32 = 16_384.0;
 /// Steps of the program after which it counts as endless. That is about a second.
 const STEPS: u64 = 100_000_000;
 
+/// How much of its stack a program may use: enough for the deepest of programs. The command and the server for agents give their threads 128 MB.
+const STACK_LIMIT: usize = 32 << 20;
+
 /// How long motion has to come to rest before a look, in ms. What still moves then moves for ever.
 const REST: f64 = 1000.0;
 /// The time between two pictures on most displays.
@@ -378,6 +381,7 @@ fn start(play: &Play) -> Result<Session, Failure> {
     platform.assets = play.places.clone();
     let options = Options {
         step_limit: Some(STEPS),
+        stack_limit: STACK_LIMIT,
         ..Options::default()
     };
     let session = Session::start(play.program.clone(), platform, play.setup.clone(), options);

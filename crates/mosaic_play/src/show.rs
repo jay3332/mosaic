@@ -274,6 +274,7 @@ impl Shown {
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: STACK,
+            is_live: true,
             look: wanted.look,
             // `pixel` of a drawing runs in the interpreter.
             shaders: None,

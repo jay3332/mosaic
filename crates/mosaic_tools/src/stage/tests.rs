@@ -553,3 +553,20 @@ fn components_of_the_library_are_whole() {
     assert!(count > 40, "{count}");
     assert_eq!(wrong, Vec::<String>::new());
 }
+
+#[test]
+fn a_thousand_values_that_need_each_other() {
+    let mut source = "component App {\n  state v0 = 1\n  Text(\"$v1000\")\n".to_owned();
+    for i in 1..=1000 {
+        source += &format!("  computed v{i} = v{} + 1\n", i - 1);
+    }
+    source += "}\n";
+    let look = move || {
+        let stage = open_one(&workspace(&[("main.mos", &source)]), "App", &[]);
+        assert_eq!(stage.stop().map(|stop| stop.message), None);
+        assert!(words(&stage).contains("1001"), "{}", words(&stage));
+    };
+    // As the command does it.
+    let roomy = std::thread::Builder::new().stack_size(128 << 20);
+    roomy.spawn(look).unwrap().join().unwrap();
+}

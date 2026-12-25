@@ -91,6 +91,7 @@ pub struct Runtime {
     /// Where the native stack was when the runtime was entered, and how much of it may be used.
     pub(crate) stack_start: Option<usize>,
     pub(crate) stack_limit: usize,
+    pub(crate) is_live: bool,
     stopped: Option<Trap>,
     /// What the app does when the program has stopped, until then.
     on_stop: Option<FuncId>,
@@ -208,8 +209,12 @@ pub struct Options {
     pub cancel: Arc<AtomicBool>,
     /// How many calls may be active at the same time.
     pub most_calls: usize,
-    /// How many bytes of the stack of the thread may be used.
+    /// How many bytes of the stack of the thread may be used. 1000 computed values that need each other, which every program may have, take 2 MB.
+    /// That is all that a thread has which doesn't ask for more, so the usual limit is lower.
     pub stack_limit: usize,
+    /// Somebody uses the program while it runs, and it goes on between two pictures. So it may go on and on without any time passing: that is how
+    /// `clock.sleep(0s)` does long work in pieces. Without this, as for a tool, it counts as endless and stops the program.
+    pub is_live: bool,
     /// What the person prefers.
     pub look: Look,
     /// What runs shaders in the windows of the program: `mosaic_gpu::SHADERS`. Without it, the functions `pixel` of drawings run here.
@@ -227,6 +232,7 @@ impl Default for Options {
             cancel: Arc::default(),
             most_calls: 10_000,
             stack_limit: 1 << 20,
+            is_live: false,
             look: Look::default(),
             shaders: None,
         }
@@ -302,6 +308,7 @@ impl Runtime {
             most_calls: options.most_calls,
             stack_start: None,
             stack_limit: options.stack_limit,
+            is_live: options.is_live,
             stopped: None,
             on_stop: None,
             places: options.places,

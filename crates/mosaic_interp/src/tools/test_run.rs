@@ -289,6 +289,7 @@ fn run_one(
             fonts: Rc::new(options.fonts),
             step_limit: options.step_limit,
             cancel,
+            stack_limit: STACK / 2,
             ..Options::default()
         };
         let mut runtime = Runtime::new(program.clone(), Box::new(platform), settings);
