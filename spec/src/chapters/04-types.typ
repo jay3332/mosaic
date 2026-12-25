@@ -211,6 +211,10 @@ A share of two whole numbers needs a `float` first, `float(done) / float(count) 
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
 
+*Angles.* `sin`, `cos` and `tan` are functions of a `deg`, and `asin`, `acos`, `atan` and `atan2` of a `float` give one: `1.0.atan2(-1.0)` is `135deg`.
+`a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
+Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
+
 == Text and colors <types-text>
 
 A `char` is one Unicode scalar value, as #sec("lexical") says for "#t[character]".
@@ -277,7 +281,7 @@ A linear value $y$ becomes a channel like this: let $x = "clamp"(y)$, and $e = 1
   [`oklch(l, c, h, alpha)`], [the color with $L = "clamp"(l)$, $a = "clamp"(c) cos h$, $b = "clamp"(c) sin h$ and the opacity $alpha$, moved into sRGB as below. NaN or an infinity for $h$ counts as 0. $cos h$ is `deg(h).cos()`, and $sin h$ is `deg(h).sin()`],
   [`Color.from_channels(r, g, b, a)`], [these channels, each moved to the nearest end of 0 to 255],
   [`c.red` `c.green` `c.blue` `c.alpha`], [the channels],
-  [`c.lightness` `c.chroma` `c.hue`], [$"clamp"(L)$, $sqrt(a a + b b)$, and `b.atan2(a)` times 57.29577951308232, plus 360 if that is below 0. If red, green and blue are equal, the last two are exactly 0],
+  [`c.lightness` `c.chroma` `c.hue`], [$"clamp"(L)$, $sqrt(a a + b b)$, and `b.atan2(a) / 1deg`, plus 360 if that is below 0. If red, green and blue are equal, the last two are exactly 0],
   [`c.mix(d, t)`], [let $u = "clamp"(t)$. $c$ if $u = 0$, $d$ if $u = 1$. Otherwise let $p = (alpha_c \/ 255) (1 - u)$ and $q = (alpha_d \/ 255) u$. The opacity is $p + q$, and each of $L$, $a$, $b$ is $(x_c p + x_d q) \/ (p + q)$, moved into sRGB as below. If $p + q = 0$, the color is `#00000000`],
   [`c.covered(d)`], [$d$ painted over $c$. Let $q = alpha_d \/ 255$ and $p = (alpha_c \/ 255) (1 - q)$. The opacity is $p + q$, and each other channel, without decoding, $floor((x_d q + x_c p) \/ (p + q) + 0.5)$. If $p + q = 0$, the color is `#00000000`],
   [`c.contrast(d)`], [$(Y_1 + 0.05) \/ (Y_2 + 0.05)$, where $Y = 0.2126 R + 0.7152 G + 0.0722 B$ of the linear channels and $Y_1$ is the larger one. Opacity is ignored],

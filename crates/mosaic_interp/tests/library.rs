@@ -241,9 +241,9 @@ const ONE: [One; 13] = [
     ("sin", "x.sin()", math::sin),
     ("cos", "x.cos()", math::cos),
     ("tan", "x.tan()", math::tan),
-    ("asin", "x.asin()", math::asin),
-    ("acos", "x.acos()", math::acos),
-    ("atan", "x.atan()", math::atan),
+    ("asin", "x.asin() / 1deg", math::asin),
+    ("acos", "x.acos() / 1deg", math::acos),
+    ("atan", "x.atan() / 1deg", math::atan),
     ("exp", "x.exp()", math::exp),
     ("ln", "x.ln()", math::ln),
     ("log2", "x.log2()", math::log2),
@@ -254,7 +254,7 @@ const ONE: [One; 13] = [
 ];
 
 const TWO: [Two; 3] = [
-    ("atan2", "x.atan2(y)", math::atan2),
+    ("atan2", "x.atan2(y) / 1deg", math::atan2),
     ("pow", "x.pow(y)", math::pow),
     ("hypot", "x.hypot(y)", math::hypot),
 ];

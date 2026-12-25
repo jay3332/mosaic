@@ -38,6 +38,7 @@ func to_single(a: float) -> float32 = a.to_float32()
 func from_int(a: int) -> (float, int64, float) = (float(a), int64(a), int64(a).to_float())
 func lengths(a: px, b: px, k: float) -> (px, px, px, float, bool) = (a + b, a - b, a * k, a / b, a < b)
 func times(a: Duration, n: int) -> (Duration, Duration, float) = (a * float(n), a + 1s, a / 1ms)
+func angles(a: float, b: float) -> (deg, deg, deg, deg, deg, float) = (a.atan2(b), a.asin(), b.acos(), a.atan(), deg.radians(b), a.atan2(b).radians())
 func shares(a: Ratio, b: float) -> (Ratio, float) = (a + 5%, b * (a / 1%))
 func sizes(a: ByteSize, b: ByteSize) -> (ByteSize, bool) = (a + b, a < b)
 

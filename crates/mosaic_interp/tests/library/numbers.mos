@@ -77,3 +77,10 @@ test "colors" {
   expect again == #3366cc
   expect rgb(1, 2, 3).hex() == "#010203"
 }
+
+test "angles" {
+  expect 3.0.atan2(4.0) > 36.8deg && 3.0.atan2(4.0) < 36.9deg
+  expect 0.5.asin() == 30deg && (-0.5).acos() == 120deg && 1.0.atan2(-1.0) == 135deg
+  expect deg.radians(float.pi) == 180deg && 180deg.radians() == float.pi
+  expect (90deg - 0.3.atan()).tan() > 3.33
+}
