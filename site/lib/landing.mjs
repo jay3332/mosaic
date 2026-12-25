@@ -90,7 +90,7 @@ ${POSTER.map(text => `  ${text}`).join('\n')}
 </section>
 <section class="ink today" id=today>
 <div class=says><h2>It runs today, in a terminal.</h2>
-<p>Change the program while it runs, and it goes on where it was. Windows and browsers come next. You need <a href="${repository}">the repository</a> and Rust 1.90 or newer.</p>
+<p>Change the program while it runs, and it goes on where it was. The first ones run in browsers, and windows come next. You need <a href="${repository}">the repository</a> and Rust 1.90 or newer.</p>
 <p class=acts>${go('status', 'What works and what doesn’t', ' quiet')}</p></div>
 <pre>${['cargo install --path crates/mosaic_cli', 'mosaic new garden --template app', 'mosaic run garden --target terminal'].map(text => line(text, 2)).join('')}</pre>
 </section>

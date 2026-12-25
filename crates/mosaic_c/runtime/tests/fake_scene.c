@@ -572,6 +572,7 @@ void fake_tree(mos_node root, bool styles) {
 // Drawing -------------------------------------------------------------------------------------------------------------
 
 struct mos_canvas { int depth; };
+static float fake_first(mos_image image);
 static void draws(mos_canvas *c, const char *what, const double *x, int n) {
   printf("%*s%s", c->depth * 2 + 2, "", what);
   for (int i = 0; i < n; i++) printf(" "), out_number(x[i]);
@@ -591,6 +592,30 @@ void mos_canvas_text(mos_canvas *c, mos_str text, mos_point p, const mos_font *f
 }
 double mos_canvas_measure(mos_canvas *c, mos_str text, const mos_font *font) { return MOS_UNUSED(c), text->chars * font->size / 2; }
 void mos_canvas_image(mos_canvas *c, mos_image image, const mos_rect *r) { MOS_UNUSED(image), draws(c, "image", &r->x, 4), printf("\n"); }
+// Behind an effect, everything is as red as it is far to the right, and as green as it is far down. Pictures are there with the first pixel of
+// those that are made of numbers.
+struct mos_sight { const mos_image *pictures; };
+mos_color mos_sight_behind(const mos_sight *s, float x, float y) { return MOS_UNUSED(s), mos_color_from_channels((int32_t)x, (int32_t)y, 0, 255); }
+float mos_sight_value(const mos_sight *s, uint32_t picture, float x, float y, bool is_smooth) {
+  return MOS_UNUSED(x), MOS_UNUSED(y), MOS_UNUSED(is_smooth), fake_first(s->pictures[picture]);
+}
+mos_color mos_sight_picture(const mos_sight *s, uint32_t picture, float x, float y, bool is_smooth) {
+  int32_t gray = (int32_t)(mos_sight_value(s, picture, x, y, is_smooth) * 255);
+  return mos_color_from_channels(gray, gray, gray, 255);
+}
+void mos_canvas_pixels(mos_canvas *c, const mos_shader *shader, mos_size size, const float *numbers, const mos_image *pictures) {
+  static const char *const reasons[] = {"", "int.overflow", "int.divide_by_zero", "int.shift", "float.to_int", "list.index", "program.panic", "gpu.too_long"};
+  draws(c, shader->is_effect ? "effect" : "pixels", NULL, 0);
+  mos_sight sight = {pictures};
+  for (int i = 0; i < 4; i++) {
+    uint32_t stop;
+    mos_point at = {size.width * (i % 2 ? 0.75 : 0.25), size.height * (i / 2 ? 0.75 : 0.25)};
+    printf(" "), out_color(shader->color(numbers, &sight, at, size, &stop));
+    if (stop) printf(" (%s)", reasons[stop & 7]);
+    if (stop && shader->stops) printf(" at line %u", shader->stops[stop >> 3].line);
+  }
+  printf("\n");
+}
 void mos_canvas_save(mos_canvas *c) { draws(c, "save\n", NULL, 0), c->depth++; }
 void mos_canvas_restore(mos_canvas *c) { c->depth--, draws(c, "restore\n", NULL, 0); }
 void mos_canvas_translate(mos_canvas *c, mos_point by) { draws(c, "translate", &by.x, 2), printf("\n"); }
@@ -770,25 +795,36 @@ mos_str mos_system_platform(void) { return mos_str_ascii("linux", 5); }
 mos_str mos_system_language(void) { return mos_str_ascii("en-US", 5); }
 void mos_print(mos_str line) { printf("%.*s\n", FAKE_TEXT(line)); }
 // What makes a picture the same as another one: where it is from, how wide it is, and its text or bytes.
-typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; uint8_t data[]; } fake_image;
+typedef struct fake_image { struct mos_image_data shared; int32_t width; uint32_t count; bool is_values; uint8_t data[]; } fake_image;
 static mos_image new_image(int32_t width, const void *data, uint32_t count) {
   fake_image *i = mos_alloc(sizeof *i + count);
-  *i = (fake_image){{1}, width, count};
+  *i = (fake_image){{1}, width, count, false};
   if (count) memcpy(i->data, data, count);
   return &i->shared;
 }
 mos_image mos_image_url(mos_str address) { return new_image(-1, address->text, address->bytes); }
 mos_image mos_image_bytes(mos_bytes data) { return new_image(-2, data->at, data->head.count); }
 mos_image mos_image_pixels(mos_bytes data, int32_t width) { return new_image(width, data->at, data->head.count); }
+mos_image mos_image_values(const mos_list *data, int32_t width) {
+  mos_image image = new_image(width, (const char *)data + sizeof *data, data->count * (uint32_t)sizeof(float));
+  ((fake_image *)image)->is_values = true;
+  return image;
+}
+static float fake_first(mos_image image) {
+  const fake_image *i = (const fake_image *)image;
+  float first = 0;
+  if (i->is_values && i->count >= sizeof first) memcpy(&first, i->data, sizeof first);
+  return first;
+}
 bool mos_image_eq(mos_image a, mos_image b) {
   const fake_image *x = (const fake_image *)a, *y = (const fake_image *)b;
-  return x->width == y->width && x->count == y->count && !memcmp(x->data, y->data, x->count);
+  return x->width == y->width && x->is_values == y->is_values && x->count == y->count && !memcmp(x->data, y->data, x->count);
 }
 uint32_t mos_image_hash(mos_image image) {
   const fake_image *i = (const fake_image *)image;
   uint32_t hash = (uint32_t)i->width;
   for (uint32_t k = 0; k < i->count; k++) hash = hash * 31 + i->data[k];
-  return hash;
+  return hash ? hash : 1;
 }
 void mos_image_free(mos_image image) { mos_free(image, sizeof(fake_image) + ((fake_image *)image)->count); }
 void mos_http_send(mos_op *op, const mos_request *r) {
@@ -838,6 +874,7 @@ static mos_str map_case(mos_str s, bool upper) {
     if (upper && c == 0xDF) mos_chars_push(&out, 'S'), c = 'S';
     if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307; // İ
     if (upper && c == 0xFB01) mos_chars_push(&out, 'F'), c = 'I';
+    if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307;
     mos_chars_push(&out, cased(c, upper));
   }
   mos_str r = mos_str_from_chars(out);

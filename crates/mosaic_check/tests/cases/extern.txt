@@ -613,3 +613,27 @@ const limit = 3
 >>   3:8 `open`: the first one is here
 >> name.duplicate 8:7 `limit`: this module already has something with the name `limit`
 >>   5:9 `limit`: the first one is here
+
+## handles that are made like a class
+extern c "sqlite3" version 3 {
+  type Database
+  func sqlite3_open(path: string) -> (int, Database)
+}
+func open() -> int {
+  let db = Database("a.db")
+  let result = sqlite3_open("a.db")
+  return result.code
+}
+>> extern.option 1:20 `version`: a library for C has no `version`
+>>   note: `version` is for JavaScript, Rust, Swift and Kotlin
+>>   fix (likely): remove it: 1:19 ` version 3` -> ``
+>> extern.type 3:38 `(int, Database)`: C can't give a `(int, Database)` to a program
+>>   note: C has no tuples; a struct in this block gives the parts names
+>> call.not_callable 6:12 `Database`: `Database` can't be called
+>>   note: a `Database` belongs to a foreign library, whose functions make it, such as `sqlite3_open`
+>> effect.not_pure 7:16 `sqlite3_open`: `sqlite3_open` has effects, so it can't be called in pure code
+>>   note: if all that `sqlite3_open` does is to compute its result, it is a `pure func`
+>>   note: functions are pure unless they say otherwise, and `open` doesn't
+>>   fix (likely): let `open` have effects: 5:19 `` -> ` needs { }`
+>> type.unknown_member 8:17 `code`: `(int, Database)` has no member `code`
+>>   note: the parts of a tuple have numbers, from `.0` to `.1`, and `let (a, b) = …` gives them names
