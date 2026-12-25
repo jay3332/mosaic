@@ -3,7 +3,15 @@ Status: working
 Updated: 2026-12-25 17:33 UTC
 Paths: `playground`, `crates/mosaic_lsp`, `crates/mosaic_play`
 
-Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`).
+Two halves: the answers (`mosaic_lsp`, `mosaic_play`), and the page (`playground/`). Both work. It goes on from `local/editor-preview`.
+
+**The last look by somebody who hasn't written it has not happened.** Nobody has written small programs with completion only, typed as fast as they can, used it with the keyboard and a screen reader alone, or tried a real phone, Safari and Firefox. Nor has anybody measured on an idle machine.
+
+## What doesn't work
+
+- **The first letter of a completion takes longer than a frame**: 16.7 ms with 568 lines, and the goal was 16. With 5,000 lines everything but one more letter does.
+- **`Button(on click => ` begun right above a `property`, and `func f(` above a view, hide what comes after them** until the line is finished, because the parser takes the rest as arguments. In `counter`, 54 of 92 hovers are gone at that one line, and 5 and 8 % over all lines. An extra `}` and `match a {` cost 11 to 12 %.
+- `for` isn't offered in front of `(i, t) in`. Every snippet has one place, `$0`, though the page can do several.
 
 ## The interface
 
@@ -37,7 +45,7 @@ On a machine with 4 cores, with a load of 20 to 40 from other builds.
 
 - `crates/mosaic_lsp/tests/session/ask.rs` asks without a thread. A table has 47 beginnings of statements, each with three endings of the file, and a name that has to be among the first ten offers. Others type the examples word by word, begin a line at every place of an example, and compare a page with an editor after random edits, and one checked declaration with the whole check.
 - `playground/test/questions.test.mjs` asks the module in Node, also while a program is typed from its first letter to its last. The table went through the module once, too: 141 cases, none wrong.
-- *Being tested again with the newest shared branch, results follow.*
+RESULTS
 
 **Time in the module in Node**, right after a letter, with a text that it hasn't seen (`node playground/asking.mjs 20`, Node 22, load 22). It is the time of the processor in ms, median and 95 %. The clock said two to three times as much, because so many programs waited for the same cores.
 
@@ -86,14 +94,28 @@ On a machine with 4 cores, with a load of 20 to 30 from other builds, in the Chr
 - **Whoever joins `local/race-editor-2`**: it changes the same places of `mosaic_lsp` (`analysis`, `packages`, `server`) and `Look`. What has to stay from here: no `Instant`, thread or folder below `Answers`, and `Look::code`. When the library is made once for the process, `ask` should have it, too. That could save up to two thirds of an answer. This is an estimate from a profile, and nobody has tried it.
 - **Whoever joins `local/seeing-2`**: its tests of the smaller icons name `MOSAIC_STD_TEXT=names`, which is `docs` here, and it changes the same function in `build.rs`.
 - **The jobs of GitHub** run the tests of `mosaic_play` without features. The test of `ask` needs `cargo test -p mosaic_play --features ask`.
-- **`mosaic_tools` didn't compile for wasm on the shared branch** (`doctor` uses `build`, which isn't there), so neither the playground nor the job for Pages could build `mosaic.wasm`. `1225da5c0` leaves `doctor` out there, as `build` and `run` are. Every branch with the shared branch of 17:13 needs it.
-- **`cargo clippy -p mosaic_check` fails on the shared branch**: `body/css.rs:219` returns a large `Err` (`result_large_err`). Not corrected here.
-- **`mosaic_syntax`**: `Button(on click => ` right above a `property` makes arguments of the whole rest of the component, and `func f(` above its view takes a part of that. Hovers there are gone until the line is finished. In `counter` that is 54 of 92 names at that one line, and 5 and 8 % over all lines.
 - **The page**: "a name with very many equal letters takes no time" in `words.test.mjs` fails on a busy machine. It allows 200 ms by the clock, and the function takes 25 ms of the processor.
-- **For later**: every snippet has one place, `$0`. The page can do more, such as `if ${1:condition} {` and then the lines in it, but other editors would get it as well.
+- **Taking in the shared branch**: do it through `local/editor-preview`, which has all of it. `e29366465` from there goes in without a conflict, but nobody has compiled the two together. The shared branch alone collides in `crates/mosaic_play/src/show.rs`, where `local/editor-preview` is right.
 
 ## To go on
 
-**The server**: measure `node playground/asking.mjs` once on an idle machine. The newest `mosaic.wasm` (17:28, everything above is in it) is in the scratchpad of this machine, in `editor-preview-2/`.
+1. **Take in `local/editor-preview`**, and see that `Answers` stays without `Instant`, a thread or a folder (`crates/mosaic_lsp/src/answers.rs`, `requests.rs`), and that `playground/build.mjs` builds `mosaic.wasm` with `ask` and `MOSAIC_STD_TEXT=docs`. Then build both modules and run all tests of the page once, with `show.wasm`.
+2. **The last look**, as at the top. Mistakes in what is offered belong as a line into the table `UNFINISHED` in `crates/mosaic_lsp/tests/session/ask.rs`, those of the page into `playground/test/ask.test.mjs`. For Safari and Firefox begin with `playground/page/match.js` and the card and list over the text.
+3. **Make the names and types of the library once.** They are most of an answer: `signatures` in `crates/mosaic_check/src/signatures.rs` takes 55 to 59 % of it. `local/race-editor-2` does it for `mosaic lsp` (`get_ready`, `LibraryCode`). `Answers::ask` and `Look::code` have to use the same.
 
-**The page**: measure `node typing.mjs 5000` once while nothing else compiles.
+After that: let the parser end arguments at a line that begins a member of a component (`crates/mosaic_syntax`, a proposal, not a path of this task), and several places in snippets (`crates/mosaic_lsp/src/completion/words.rs`).
+
+**How to test it**
+
+```
+cargo test -p mosaic_lsp                          # 4 to 10 minutes; ask:: alone is most of it
+cargo test -p mosaic_play --features ask
+cargo test -p mosaic_check --test look --test random --test golden --test certain
+cd playground && node build.mjs && node build.mjs --show && node page.mjs
+node --test --test-concurrency=1 test/*.test.mjs
+node asking.mjs 20                                # times of the module
+```
+
+`docs/work/local/editor-preview-2/` has four scripts: `table.mjs` sends the table of unfinished code through the module, `every.mjs` begins a line at every line of a program and counts the hovers that change, and `profile.mjs` with `phases.mjs` says where the time goes.
+
+**Tried, and not worth it**: the words by which icons are found, in the module (22 kB), and the documentation of private things (5 kB). Checking the whole file at each letter: 36 ms with 568 lines.
