@@ -489,7 +489,7 @@ At          = <same-line> "at" "(" Expr "," Expr ")"
 ```
 
 `(e)` is `e`, and `(a, b)` is a tuple. There is no tuple with one part and none without parts.
-`self` is an ordinary #nt("name") in the grammar, except in #nt("WithChildren"); #sec("declarations-lookup") gives it its meaning.
+`self` is an ordinary #nt("name") in the grammar, except at the start of #nt("WithChildren"). #Sec("declarations-lookup") gives it its meaning.
 
 *Generic calls.* `f<A, B>(x)` has type arguments only if `<` touches the name before it, everything up to `>` is a list of types, and `(` follows on the same line, or for a component also `{`.
 Otherwise `<` compares.
