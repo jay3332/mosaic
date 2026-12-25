@@ -30,9 +30,11 @@ export component SplitPane {
   /// Of the first part.
   state share: float? = none
   state before = 0px
-  /// Room for both parts, without a border around them. Nobody knows it before the first layout.
-  state room: px? = none
+  /// Without a border around both parts. Nobody knows it before the first layout.
+  state inner: Size? = none
   computed across = axis is .horizontal
+  /// For both parts.
+  computed room = inner.map(all => max(if across { all.width } else { all.height } - 1px, 0px))
   computed limit = max(least, min(greatest, (room ?? .unlimited) - least))
   computed kept = (if keep is .share { room.map(all => all * (share ?? 0.5)) ?? now } else { now })
     .rounded()
@@ -58,17 +60,15 @@ export component SplitPane {
   }
 
   func start_over() {
-    if let start = size {
-      set_size(start)
-    } else if keep is .share {
+    if size == none && keep is .share {
       share = 0.5
     } else {
-      set_size(280px)
+      set_size(size ?? 280px)
     }
   }
 
   func measured(all: Size) {
-    room = max(if across { all.width } else { all.height } - 1px, 0px)
+    inner = all
     if share == none {
       share = if let start = size { share_of(start) } else { 0.5 }
     }
@@ -165,6 +165,21 @@ test "a split pane goes back to its size, and no part gets too small" {
   expect view.by_id("second").bounds.width == 680px
   view.find(.separator).double_click()
   expect view.by_id("second").bounds.width == 200px
+}
+
+component Turning {
+  state axis: Axis = .horizontal
+  Box(width: 100%, height: 100%) {
+    TwoParts(keep: .second, size: 200px, axis: axis, on change {})
+    Button(align_self: .top_start, on click => axis = .vertical) { "Turn" }
+  }
+}
+
+test "a split pane that is turned leaves enough room to both parts" {
+  let view = render Turning()
+  view.resize(width: 801px, height: 301px)
+  view.find(.button, "Turn").click()
+  expect view.by_id("first").bounds.height == 120px
 }
 
 component LongParts {
