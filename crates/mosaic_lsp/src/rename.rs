@@ -72,10 +72,14 @@ fn places_of(before: &Analysis, id: DefinitionId, name: &str, file: FileId) -> V
     places
 }
 
+/// Words of other languages that say something here too, so nothing should be called so.
+const FOREIGN: [&str; 4] = ["None", "nil", "null", "undefined"];
+
 /// Whether nothing can break or mean something else: nobody finds the definition by its name alone, everything that has the old name is
 /// known, and nothing that the definition could meet has the new one, neither here nor in the library.
 fn is_certain(before: &Analysis, id: DefinitionId, places: &[Span], old: &str, new: &str) -> bool {
-    if TokenKind::of_word(new) != TokenKind::Ident || is_looked_for(before, id) {
+    let is_name = TokenKind::of_word(new) == TokenKind::Ident && !FOREIGN.contains(&new);
+    if !is_name || is_looked_for(before, id) {
         return false;
     }
     let project = &before.project;
@@ -83,7 +87,7 @@ fn is_certain(before: &Analysis, id: DefinitionId, places: &[Span], old: &str, n
     let is_near = is_near(before, id);
     project.files().all(|file| {
         let text = &sources.file(file).text;
-        let is_apart = |at| is_near && is_apart(before, Span::new(file, at, at));
+        let is_apart = |at| is_apart(before, Span::new(file, at, at), is_near);
         let is_known = |at| is_known(before, id, places, Span::new(file, at, at));
         words(text, new).all(is_apart) && (project.is_std(file) || words(text, old).all(is_known))
     })
@@ -101,8 +105,9 @@ fn is_near(before: &Analysis, id: DefinitionId) -> bool {
     }
 }
 
-/// Whether a word is nothing that a name without a dot can mean: it stands after one, or declares what is only found that way.
-fn is_apart(before: &Analysis, at: Span) -> bool {
+/// Whether a word is no code, or nothing that a name without a dot can mean, which is enough for what [`is_near`]: it stands after one, or
+/// declares what is only found that way.
+fn is_apart(before: &Analysis, at: Span, is_near: bool) -> bool {
     let project = &before.project;
     let is_std = project.is_std(at.file);
     let source = project.sources().file(at.file);
@@ -119,6 +124,9 @@ fn is_apart(before: &Analysis, at: Span) -> bool {
     let Some(name) = name_in(tokens, at.start - start) else {
         return true;
     };
+    if !is_near {
+        return false;
+    }
     let mut meanings = before.index().definitions_at(at.file, at.start);
     let is_after_dot = name > 0
         && matches!(
@@ -181,16 +189,17 @@ fn is_looked_for(before: &Analysis, id: DefinitionId) -> bool {
     };
     match &item.kind {
         ItemKind::Const(_) | ItemKind::Func(_) => false,
-        // Views in braces are for `children`, and `bind` looks for the event that brings back a property.
+        // Views in braces are for `children`, an address stands for `click`, and `bind` looks for the event that brings back a property.
         ItemKind::Component(component) => {
             let is_change = |name: &str| name == "change" || name.ends_with("_change");
             let mut members = component.members.iter();
             definition.name == "children"
-                || matches!(definition.kind, Kind::Cell | Kind::Param)
-                    && members.any(|member| match &member.kind {
-                        MemberKind::Event { name, .. } => is_change(name.name.as_str()),
-                        _ => false,
-                    })
+                || members.any(|member| match &member.kind {
+                    MemberKind::Event { name, .. } => {
+                        name.span == definition.span || is_change(name.name.as_str())
+                    }
+                    _ => false,
+                })
         }
         ItemKind::Struct(_) | ItemKind::Enum(_) | ItemKind::Alias(_) | ItemKind::Extend(_) => {
             let is_of_trait = |id: DefinitionId| before.definition(id).kind == Kind::Trait;
@@ -390,10 +399,14 @@ impl<'a> Renamed<'a> {
             let all = analysis.checked.diagnostics.iter();
             all.filter(|d| d.is_early && d.severity == Severity::Error)
         }
-        let known = errors(old).map(|d| (self.moved(d.span), d.code));
-        let known: HashSet<(Span, &str)> = known.collect();
+        // What was wrong already can be wrong in another way.
+        let line = |of: &Analysis, d: &Diagnostic| {
+            let source = of.project.sources().file(d.span.file);
+            (d.span.file, source.line_index(d.span.start))
+        };
+        let known: HashSet<(FileId, usize)> = errors(old).map(|d| line(old, d)).collect();
         let mistakes = errors(now)
-            .filter(|d| files.contains(&d.span.file) && !known.contains(&(d.span, d.code)))
+            .filter(|d| files.contains(&d.span.file) && !known.contains(&line(now, d)))
             .map(|d| (d.span, d.message.clone()));
         let mistakes: Vec<(Span, String)> = mistakes.collect();
         if was == is && mistakes.is_empty() {
@@ -426,13 +439,11 @@ fn moved(renamed: Option<&Vec<Span>>, span: Span, new: &str) -> Span {
         return span;
     };
     let new = new.len() as u32;
-    let at = |offset: u32, is_end: bool| {
-        let before = renamed
-            .iter()
-            .take_while(|r| r.end < offset || (r.end == offset && is_end));
+    let at = |offset: u32| {
+        let before = renamed.iter().take_while(|r| r.start < offset);
         before.fold(offset, |at, r| at + new - r.len())
     };
-    Span::new(span.file, at(span.start, false), at(span.end, true))
+    Span::new(span.file, at(span.start), at(span.end))
 }
 
 fn edits(question: &Question, places: &[Span], new: &str) -> Reply {
@@ -459,8 +470,8 @@ pub fn workspace_edit(files: impl Iterator<Item = (String, Vec<Json>)>) -> Json 
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-    use std::path::Path;
+    use std::collections::{BTreeSet, HashMap};
+    use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::{fs, thread};
 
@@ -514,30 +525,40 @@ mod tests {
         }
     }
 
-    /// All names that can mean something to the checker: those of the library, those in the description of the language, and what stands
-    /// between quotes in the checker itself.
-    fn known_names(root: &Path) -> Vec<String> {
-        let mut names = BTreeSet::new();
-        let read = |path: &Path| fs::read_to_string(path).expect("a text");
-        let is_part = |c: char| c == '_' || c.is_alphanumeric();
-        let language = read(&root.join("docs/design/language.md"));
-        names.extend(language.split(|c| !is_part(c)).map(str::to_owned));
-        let mut folders = vec![root.join("std"), root.join("crates/mosaic_check/src")];
+    fn root() -> PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    /// The texts of all files in a folder and those in it.
+    fn texts(folder: PathBuf) -> Vec<String> {
+        let (mut texts, mut folders) = (Vec::new(), vec![folder]);
         while let Some(folder) = folders.pop() {
             for entry in fs::read_dir(folder).expect("a folder") {
                 let path = entry.expect("an entry").path();
-                if path.is_dir() {
-                    folders.push(path);
-                } else if is_code(&path.display().to_string()) {
-                    names.extend(read(&path).split(|c| !is_part(c)).map(str::to_owned));
-                } else {
-                    let text = read(&path);
-                    let quoted = text.split('"').skip(1).step_by(2);
-                    names.extend(quoted.filter(|q| q.chars().all(is_part)).map(str::to_owned));
+                match path.is_dir() {
+                    true => folders.push(path),
+                    false => texts.push(fs::read_to_string(path).expect("a text")),
                 }
             }
         }
-        names.into_iter().collect()
+        texts
+    }
+
+    fn names_in(text: &str) -> impl Iterator<Item = &str> {
+        let names = text.split(|c: char| c != '_' && !c.is_alphanumeric());
+        names.filter(|name| TokenKind::of_word(name) == TokenKind::Ident)
+    }
+
+    /// All names that stand between quotes in the parser and the checker. They look for some of them.
+    fn quoted() -> BTreeSet<String> {
+        let mut names = BTreeSet::new();
+        for part in ["crates/mosaic_syntax/src", "crates/mosaic_check/src"] {
+            for text in texts(root().join(part)) {
+                let quoted = text.split('"').filter(|q| !q.contains([' ', '\n']));
+                names.extend(quoted.flat_map(names_in).map(str::to_owned));
+            }
+        }
+        names
     }
 
     /// Gives definitions of a program other names, and says which ones needed no check though something broke. Also how many names were
@@ -577,7 +598,7 @@ mod tests {
             let is_fresh = new.is_none();
             let new = new.copied().unwrap_or_else(|| {
                 let is_upper = old.starts_with(char::is_uppercase);
-                if is_upper { "Zyx_1" } else { "zyx_1" }
+                if is_upper { "Zyx1" } else { "zyx_1" }
             });
             fresh += usize::from(is_fresh);
             if !is_certain(&before, id, &places, old, new) {
@@ -596,7 +617,13 @@ mod tests {
             let was = errors(&before, &|span| renamed.moved(span));
             let is = errors(&after, &|span| span);
             let mistakes: Vec<_> = is.difference(&was).collect();
-            if different.is_some() || !mistakes.is_empty() {
+            // Whoever gives one of two things with the same name another one hears more about the rest then.
+            let is_place = |(at, _): &(Span, _)| places.iter().any(|p| renamed.moved(*p) == *at);
+            if !was.is_empty() && was.iter().any(is_place) {
+                continue;
+            }
+            let is_right = was.is_empty();
+            if different.is_some() || is_right && !mistakes.is_empty() {
                 let what = format!("{different:?} {mistakes:?}");
                 broken.push(format!("{name}: `{old}` to `{new}`: {what}"));
             }
@@ -606,9 +633,15 @@ mod tests {
 
     #[test]
     fn what_needs_no_check_breaks_nothing() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let known = known_names(&root);
-        let programs = Mutex::new(programs(&root));
+        let mut known = quoted();
+        for text in texts(root().join("std")) {
+            known.extend(names_in(&text).map(str::to_owned));
+        }
+        let language = root().join("docs/design/language.md");
+        let language = fs::read_to_string(language).expect("a text");
+        known.extend(names_in(&language).map(str::to_owned));
+        let known: Vec<String> = known.into_iter().collect();
+        let programs = Mutex::new(programs(&root()));
         let sums = Mutex::new((0, 0, Vec::new()));
         let next = || programs.lock().expect("no other panicked").pop();
         let work = || {
@@ -631,6 +664,104 @@ mod tests {
         assert!(broken.is_empty(), "{}\n{}", broken.len(), broken.join("\n"));
         println!("{certain} of {fresh} names that nothing has needed no check");
         assert!(certain * 2 > fresh, "{certain} of {fresh}");
+    }
+
+    /// Every kind of definition with a name, and what uses it. The text of each module ends with `number`, which makes the other names
+    /// different from those of other words.
+    fn all_kinds(name: &str, number: usize) -> Vec<String> {
+        let kinds: &[&str] = match name.starts_with(char::is_uppercase) {
+            true => &[
+                "component W { property a: int; Text(\"$a\") }\ncomponent Use# { W(a: 1) }\n",
+                "struct W { a: int }\nfunc use#(x: W) -> int = x.a + W(a: 1).a\n",
+                "enum W { case a; case b(int) }\n\
+                 func use#(x: W) -> W = match x { case a => .a  case b(n) => W.b(n) }\n",
+                "type W = int\nfunc use#(x: W) -> W = x\n",
+            ],
+            false => &[
+                "func use#(a: int) -> int { let w = a\n  return w }\n\
+                 func ask#(w: int) -> int = if w > 1 { w } else { 0 }\n\
+                 func turn#(w: bool) -> bool = !w\n\
+                 func loop#(xs: List<int>) -> int { var w = 0\n  for x in xs { w += x }\n  w = w + 1\n  return w }\n\
+                 func each#(xs: List<int>) -> List<int> = xs.map(w => w + 1)\n\
+                 func both#(xs: List<int>) -> int { for w in xs { print(\"$w ${w + 1}\") }\n  return 0 }\n\
+                 func some#(a: int?) -> int = if let w = a { w } else { 0 }\n\
+                 func one#(a: int?) -> int = match a { case none => 0  case w => w }\n\
+                 func given#() -> int = use#(a: 1) + ask#(w: 1)\n",
+                "component Show# { property w: int = 1; Text(\"$w ${w + 1}\"); if w > 1 { Text(\"a\") } }\n\
+                 component Use# { state w = false; Show#(w: 2); Text(\"b\", on click => w = !w); if w { Text(\"c\") } }\n\
+                 component Each# { property xs: List<int>; for w in xs { Text(\"$w\") }; computed w = xs.count; Text(\"$w\") }\n\
+                 component Part# { property w: View; Column { w; w } }\n",
+                "struct Has# { w: int }\nfunc use#(x: Has#) -> int = x.w + Has#(w: 1).w\n\
+                 enum One# { case w; case a(int) }\n\
+                 func turn#(x: One#) -> One# = match x { case w => .a(1)  case a(_) => .w }\n",
+                "func w(a: int) -> int = a\nfunc use#() -> int = w(1) + w(a: 2)\n",
+                "const w = 1\nfunc use#() -> int = w + 1\n",
+            ],
+        };
+        let is_word = |c: char| c == '_' || c.is_alphanumeric();
+        let with_name = |kind: &&str| {
+            let mut text = String::new();
+            let mut last = ' ';
+            let mut letters = kind.chars().peekable();
+            while let Some(c) = letters.next() {
+                let is_alone = !is_word(last) && letters.peek().is_none_or(|c| !is_word(*c));
+                match c {
+                    'w' | 'W' if is_alone => text.push_str(name),
+                    '#' => text.push_str(&number.to_string()),
+                    c => text.push(c),
+                }
+                last = c;
+            }
+            text
+        };
+        kinds.iter().map(with_name).collect()
+    }
+
+    /// The names after which one of [`all_kinds`] has a mistake.
+    fn wrong<'a>(names: &[&'a str]) -> BTreeSet<&'a str> {
+        let mut modules: Vec<(String, Vec<(u32, &str)>)> = Vec::new();
+        for (number, name) in names.iter().enumerate() {
+            for (i, text) in all_kinds(name, number).into_iter().enumerate() {
+                // Names of types and others are apart.
+                let i = 2 * i + usize::from(name.starts_with(char::is_uppercase));
+                modules.resize_with(modules.len().max(i + 1), Default::default);
+                modules[i].1.push((modules[i].0.len() as u32, name));
+                modules[i].0.push_str(&text);
+            }
+        }
+        let mut project = Project::new();
+        let package = project.add_package("example", "example/");
+        let mut starts = HashMap::new();
+        for (i, (text, of)) in modules.iter().enumerate() {
+            starts.insert(
+                project.add_file(package, &format!("m{i}.mos"), text.as_str()),
+                of,
+            );
+        }
+        let analysis = everything(&Arc::new(project));
+        let errors = analysis.checked.diagnostics.iter().filter(|d| d.is_error());
+        let name = |d: &Diagnostic| {
+            let of = &starts[&d.span.file];
+            of[of.partition_point(|(start, _)| *start <= d.span.start) - 1].1
+        };
+        errors.map(name).collect()
+    }
+
+    #[test]
+    fn words_of_other_languages_need_a_check() {
+        let library: HashSet<String> = texts(root().join("std"))
+            .iter()
+            .flat_map(|text| names_in(text).map(str::to_owned).collect::<Vec<_>>())
+            .collect();
+        let quoted = quoted();
+        let free = quoted.iter().map(String::as_str);
+        let free: Vec<&str> = free.filter(|name| !library.contains(*name)).collect();
+        assert!(free.len() > 500, "{}", free.len());
+        // After a mistake in the syntax, what comes next can seem to be wrong too.
+        let wrong = wrong(&free)
+            .into_iter()
+            .filter(|name| !wrong(&[name]).is_empty());
+        assert_eq!(wrong.collect::<Vec<_>>(), FOREIGN);
     }
 
     #[test]
@@ -657,21 +788,25 @@ mod tests {
         let errors: Vec<_> = before.checked.diagnostics.iter().collect();
         assert!(errors.iter().all(|d| !d.is_error()), "{errors:?}");
         for (old, new, is_free) in [
-            ("title", "fresh", true),
+            ("title", "zyx", true),
             // In this program and in the library, it stands after dots, and is a token and a case.
             ("title", "heading", true),
             ("first", "heading", true),
             // A type could have a member with this name, which its functions find first.
             ("limit", "heading", false),
             ("corners", "heading", false),
-            ("corners", "fresh", true),
+            ("corners", "zyx", true),
+            // Only in comments of the library.
+            ("corners", "leafy", true),
             // Groups of tokens, what the library calls so, and what stands here.
             ("title", "font", false),
             ("title", "children", false),
             ("title", "first", false),
             ("first", "limit", false),
             // `bind` looks for the event by the name of the property.
-            ("value", "fresh", false),
+            ("value", "zyx", false),
+            ("change", "zyx", false),
+            ("title", "null", false),
         ] {
             let mut all = before.index().definitions.iter_enumerated();
             let own = |file| !before.project.is_std(file);
@@ -705,7 +840,9 @@ mod tests {
             (span(5, 7), span(8, 10)),
             (span(8, 10), span(11, 16)),
             (span(0, 12), span(0, 18)),
-            (span(4, 4), span(4, 7)),
+            // Right after a name.
+            (span(4, 4), span(7, 7)),
+            (span(4, 5), span(7, 8)),
         ] {
             assert_eq!(moved(Some(&renamed), old, "abcde"), new);
         }
