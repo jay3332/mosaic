@@ -140,9 +140,18 @@ impl Parser<'_> {
         let dot = self.prev.span;
         let word = self.tok.span;
         self.bump();
+        // `await a.b` waits for `a.b`.
+        let goes_on = matches!(self.tok.kind, T::Dot | T::QuestionDot)
+            || matches!(self.tok.kind, T::LParen | T::LBracket) && self.touching()
+            || self.at(T::Question) && matches!(self.nth(1), T::Dot);
+        let (before, after) = if goes_on {
+            ("(await ", ")")
+        } else {
+            ("await ", "")
+        };
         let edits = vec![
-            self.edit(object.span.start, object.span.start, "await "),
-            self.edit(dot.start, word.end, ""),
+            self.edit(object.span.start, object.span.start, before),
+            self.edit(dot.start, word.end, after),
         ];
         self.report(
             Diagnostic::error("syntax.keyword", word, "`await` is written before the call")

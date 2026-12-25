@@ -110,7 +110,7 @@ impl Parser<'_> {
                             "the value of a foreign constant comes from the foreign code",
                         )
                         .fix_edits(
-                            FixStatus::Certain,
+                            FixStatus::Likely,
                             "remove the value",
                             vec![edit],
                         ),

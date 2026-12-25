@@ -353,10 +353,7 @@ impl Parser<'_> {
                 |e| ExprKind::Unary(UnaryOp::Neg, e)
             }
             T::Await | T::Spawn => return self.awaited(),
-            T::Ident if self.at_word_not() => {
-                self.word_not();
-                |e| ExprKind::Unary(UnaryOp::Not, e)
-            }
+            T::Ident if self.at_word_not() => return self.word_not(),
             _ => return self.postfix(),
         };
         let operator = self.tok.kind;
@@ -487,17 +484,44 @@ impl Parser<'_> {
                 ))
     }
 
+    /// `not a` or `not a == b`, which is about the whole comparison there.
     #[cold]
-    fn word_not(&mut self) {
-        let span = self.tok.span;
-        let edit = self.edit(span.start, self.nth_token(1).span.start, "!");
+    fn word_not(&mut self) -> Expr {
+        let word = self.tok.span;
+        self.bump();
+        let from = self.tok.span.start;
+        let operand = match self.deeper(|p| p.binary(COMPARISON)) {
+            Some(operand) => operand,
+            None => self.missing_expr(),
+        };
+        let span = self.span_from(word.start);
+        let is_one = !matches!(
+            operand.kind,
+            ExprKind::Binary(..) | ExprKind::Is(..) | ExprKind::Range { .. }
+        );
+        let sign = if is_one { "!" } else { "!(" };
+        let mut edits = vec![self.edit(word.start, from, sign)];
+        if !is_one {
+            edits.push(self.edit(span.end, span.end, ")"));
+        }
         self.report(
-            Diagnostic::error("syntax.operator", span, "`not` is written `!`").fix_edits(
+            Diagnostic::error("syntax.operator", word, "`not` is written `!`").fix_edits(
                 FixStatus::Certain,
-                "write `!`",
-                vec![edit],
+                if is_one {
+                    "write `!`"
+                } else {
+                    "write `!(…)`"
+                },
+                edits,
             ),
         );
+        if !self.wrap() {
+            return operand;
+        }
+        Expr {
+            span,
+            kind: ExprKind::Unary(UnaryOp::Not, Box::new(operand)),
+        }
     }
 
     // Conditions.

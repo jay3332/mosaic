@@ -467,6 +467,12 @@ impl Parser<'_> {
         let span = self.span_from(start);
         let end = self.tok.span.start.max(self.prev.span.end);
         let edit = self.edit(start, end, "");
+        // What is behind another one than `&T` can change, or be missing.
+        let status = if self.slice(span) == "&" {
+            FixStatus::Certain
+        } else {
+            FixStatus::Likely
+        };
         self.report(
             Diagnostic::error(
                 "syntax.reference",
@@ -474,7 +480,7 @@ impl Parser<'_> {
                 "there are no references or pointers",
             )
             .note("Every value is passed by value; copies are cheap.")
-            .fix_edits(FixStatus::Certain, "remove it", vec![edit]),
+            .fix_edits(status, "remove it", vec![edit]),
         );
         self.ty()
     }

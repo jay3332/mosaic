@@ -153,15 +153,7 @@ impl Parser<'_> {
             }
             T::Use if self.same_line_name(1) => self.rust_use(),
             T::Let | T::Var if self.nth(1).is_word() => {
-                let word = self.tok;
-                self.read_as(T::Const);
-                if word.kind == T::Var
-                    && let Some(diagnostic) = self.diagnostics.last_mut()
-                {
-                    diagnostic
-                        .notes
-                        .push("What changes is the `state` of a component or service.".to_owned());
-                }
+                self.read_as_const();
             }
             _ => {}
         }
@@ -204,11 +196,14 @@ impl Parser<'_> {
             word,
             format!("`{what}` can't be exported"),
         );
+        let mut status = FixStatus::Certain;
         if what == "import" {
             diagnostic =
                 diagnostic.note("Other modules import the names from where they are declared.");
+            // Some may import them from here.
+            status = FixStatus::Likely;
         }
-        self.report(diagnostic.fix_edits(FixStatus::Certain, "remove `export`", vec![edit]));
+        self.report(diagnostic.fix_edits(status, "remove `export`", vec![edit]));
     }
 
     fn finish_item(
@@ -513,6 +508,22 @@ impl Parser<'_> {
             };
             Some(ImportName { name, alias })
         })
+    }
+
+    /// `let x = 1` or `var x = 1` where only a `const` can be, at `let` or `var`.
+    #[cold]
+    pub(super) fn read_as_const(&mut self) {
+        let word = self.tok.kind;
+        self.read_as(T::Const);
+        if word == T::Var
+            && let Some(diagnostic) = self.diagnostics.last_mut()
+        {
+            let note = "What changes is the `state` of a component or service.";
+            diagnostic.notes.push(note.to_owned());
+            for fix in &mut diagnostic.fixes {
+                fix.status = FixStatus::Likely;
+            }
+        }
     }
 
     /// `const name: T = e`

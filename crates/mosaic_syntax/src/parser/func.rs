@@ -73,13 +73,21 @@ impl Parser<'_> {
             })
             .collect();
         let word = self.slice(first);
+        // What all values have in common is something else than what each one has.
+        let is_shared =
+            self.tok.kind == T::Computed && words.iter().any(|w| self.slice(*w) == "static");
+        let status = if is_shared {
+            FixStatus::Likely
+        } else {
+            FixStatus::Certain
+        };
         self.report(
             Diagnostic::error(
                 "syntax.modifier",
                 first,
                 format!("only functions can be `{word}`"),
             )
-            .fix_edits(FixStatus::Certain, format!("remove `{word}`"), edits),
+            .fix_edits(status, format!("remove `{word}`"), edits),
         );
     }
 

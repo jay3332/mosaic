@@ -103,6 +103,10 @@ impl Parser<'_> {
         if self.at(T::Ident) {
             self.foreign_func_word();
         }
+        if modifiers.is_static && matches!(self.tok.kind, T::Let | T::Var) && self.nth(1).is_word()
+        {
+            self.read_as_const();
+        }
         match self.tok.kind {
             T::Func => {
                 let func = self.func(docs, modifiers);

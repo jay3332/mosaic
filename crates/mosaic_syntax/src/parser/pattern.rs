@@ -7,6 +7,8 @@ use crate::ast::{Expr, ExprKind, Path, Pattern, PatternKind, StrPart, UnaryOp};
 use crate::lexer::{color_value, number_value};
 use crate::token::TokenKind as T;
 
+const LABELED: &str = "the parts of a case are matched in order, without their names";
+
 impl Parser<'_> {
     /// A pattern with alternatives.
     pub(super) fn pattern(&mut self) -> Pattern {
@@ -102,15 +104,29 @@ impl Parser<'_> {
             return None;
         }
         let open = self.pos;
-        Some(self.list("a pattern", |p| {
+        let known = self.diagnostics.len();
+        let mut labels = false;
+        let args = self.list("a pattern", |p| {
             if p.nothing_inside(open) {
                 return None;
             }
             if p.nth(1) == T::Colon && p.tok.kind.is_word() {
                 p.labeled_pattern();
+                labels = true;
             }
             p.starts_pattern().then(|| p.pattern())
-        }))
+        });
+        if labels && args.len() > 1 {
+            // The names may stand in another order than the parts.
+            let labeled = self.diagnostics[known..].iter_mut();
+            for fix in labeled
+                .filter(|d| d.message == LABELED)
+                .flat_map(|d| &mut d.fixes)
+            {
+                fix.status = FixStatus::Likely;
+            }
+        }
+        Some(args)
     }
 
     /// `name:` before a payload pattern.
@@ -122,12 +138,11 @@ impl Parser<'_> {
         let end = self.tok.span.start.max(self.prev.span.end);
         let edit = self.edit(label.start, end, "");
         self.report(
-            Diagnostic::error(
-                "syntax.pattern",
-                label.to(self.prev.span),
-                "the parts of a case are matched in order, without their names",
-            )
-            .fix_edits(FixStatus::Certain, "remove the name", vec![edit]),
+            Diagnostic::error("syntax.pattern", label.to(self.prev.span), LABELED).fix_edits(
+                FixStatus::Certain,
+                "remove the name",
+                vec![edit],
+            ),
         );
     }
 
