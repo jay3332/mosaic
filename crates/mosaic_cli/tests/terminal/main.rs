@@ -9,6 +9,8 @@ mod common;
 mod emulator;
 mod everything;
 mod gallery;
+#[path = "../../../../ci/left_out.rs"]
+mod left_out;
 #[path = "../../../mosaic_tui/tests/terminal/picture.rs"]
 mod picture;
 mod play;
