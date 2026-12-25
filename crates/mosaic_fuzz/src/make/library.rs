@@ -116,7 +116,12 @@ impl Gen {
                 } else {
                     list
                 };
-                let x = self.expr(&item, d);
+                // It is checked against the type of the items, but has to share its own with the ends of a range.
+                let x = if matches!(list.kind, Kind::Range(..)) {
+                    self.alone_of(&item, d)
+                } else {
+                    self.expr(&item, d)
+                };
                 Expr::new(Kind::In(boxed(x), boxed(list)), bool)
             }
             5 => {
