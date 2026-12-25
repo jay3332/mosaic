@@ -201,6 +201,11 @@ impl Shell {
         self.backend.raw_window(window)
     }
 
+    #[cfg(feature = "gpu")]
+    pub(crate) fn is_wayland(&self) -> bool {
+        self.backend.is_wayland()
+    }
+
     /// Changes how the window's pixels get onto the screen, beginning with the next frame, which this asks for. For programs that find out that
     /// their GPU library doesn't work here. The library must have let go of the window. Does nothing on Android; a transparent window without
     /// decorations on Windows doesn't become transparent again.

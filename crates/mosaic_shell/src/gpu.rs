@@ -60,7 +60,7 @@ use mosaic_gpu::{Gpu, Prepared, Renderer, Server, Window, window};
 use crate::app::Target;
 use crate::geometry::Damage;
 use crate::options::{Presentation, WindowId, WindowOptions};
-use crate::shell::{Backend, Error, Shell};
+use crate::shell::{Error, Shell};
 
 /// How often the graphics processor may go away before we give up, unless it works for a while in between.
 const MOST_LOSSES: u32 = 3;
@@ -106,7 +106,7 @@ impl Preparation {
             unix,
             not(any(target_vendor = "apple", target_os = "android"))
         ));
-        let server = if cx.backend.is_wayland() {
+        let server = if cx.is_wayland() {
             Server::Wayland
         } else {
             Server::X11
