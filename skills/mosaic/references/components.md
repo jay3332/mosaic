@@ -36,7 +36,7 @@
 | Settings, facts about one thing (day, reference, total), or other rows written one by one | `RowGroup` with `ListRow`s, and each `Switch`, `Checkbox` or `Disclosure` straight in it | A `Card` with `Divider`s |
 | Questions and answers, reports, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | A list of bare ones |
 | What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | A `Row` for each, by hand |
-| Several of many, for one action | `chosen: bind picked` on a `RowList`, `Table` or `TileList`, and a `SelectionBar` in the place of the toolbar while some are chosen | A `Checkbox` in each row by hand, or a button in each row alone |
+| Several of many, for one action | `chosen: bind picked` on a `RowList`, `Table`, `TileList` or `Tree`, and a `SelectionBar` in the place of the toolbar while some are chosen | A `Checkbox` in each row by hand, or a button in each row alone |
 | Photos, files, covers side by side | `TileList(…, tile: p => …)`, which knows the arrow keys and `chosen` | A `Grid` of things that can be pressed |
 | Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
 | Photos over the whole window, to look through and enlarge | `PhotoViewer(photos: album, first: 3, on close => …)` with `Photo(picture, label: …)` | A `Dialog` with an `Image` |

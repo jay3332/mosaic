@@ -41,6 +41,12 @@ pub(crate) use wake::Wake;
 /// X11 or Wayland, chosen when the program starts.
 pub(crate) type Native = dyn Desktop;
 
+/// The user's first language.
+#[allow(clippy::unnecessary_wraps)] // Other systems may not know it.
+pub(crate) fn language() -> Option<String> {
+    Some(locale::language())
+}
+
 /// Milliseconds on the system's monotonic clock, which event times use too.
 pub(crate) fn now() -> f64 {
     let mut t = libc::timespec {

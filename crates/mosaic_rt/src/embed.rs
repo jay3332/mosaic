@@ -1,0 +1,704 @@
+//! The program as a library of another one: `mosaic/view.h` in the runtime of `mosaic_c`, for `mosaic build --lib`.
+//!
+//! Each instance of a component is the root of a scene of its own. The core keeps the list of them, with what the other program has set
+//! (`mosaic/library.h`), and says when one has to be made or removed. Here are their scenes, what drives them by hand, and the clock.
+
+use std::cell::RefCell;
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::sync::{Mutex, PoisonError};
+#[cfg(not(feature = "desktop"))]
+use std::time::Instant;
+
+use mosaic_scene::{Ask, Button, Input, Modifiers, Point, PointerAction, PointerKind, Size, Str};
+
+use crate::abi::{App, Frame, Surroundings};
+use crate::front::surface::Surface;
+use crate::ops::{self, Answer, Arrival};
+use crate::runtime::{self, Main, at_work, with};
+use crate::services::{self, Wish};
+use crate::turns::{self, Appearance, Turns};
+
+/// `mos_guest`. The fields before are those of the core.
+#[repr(C)]
+pub(crate) struct Item {
+    kind: *const c_void,
+    next: *mut Item,
+    frame: *mut Frame,
+    given: u64,
+    waiting: u64,
+    is_gone: bool,
+    is_over: bool,
+}
+
+unsafe extern "C" {
+    static mos_guest_calls: u32;
+    fn mos_guests_do();
+    fn mos_guests_end();
+    fn mos_guest_show(item: *mut Item, root: u32, around: *const Surroundings) -> *mut Frame;
+}
+
+/// What is known of an instance before and after it is made.
+struct Shown {
+    item: *mut Item,
+    /// The place of its scene in the list of the runtime.
+    place: Option<usize>,
+    size: Size,
+    scale: f32,
+    surface: Surface,
+    /// When the scene wants its next picture.
+    next: Option<f64>,
+    turns: Turns,
+}
+
+/// A function of the other program, and what it gets.
+type Call<F> = Option<(F, *mut c_void)>;
+
+struct State {
+    shown: Vec<Shown>,
+    appearance: Appearance,
+    language: Option<String>,
+    clipboard: String,
+    asks: Call<extern "C" fn(*mut c_void, *const c_char, *const c_char)>,
+    clock: Clock,
+    #[cfg(feature = "desktop")]
+    windows: Vec<Window>,
+}
+
+/// What a window was asked for.
+#[cfg(feature = "desktop")]
+pub(crate) struct Window {
+    pub item: *mut Item,
+    /// Closes the one that there is, if this is `None`.
+    pub open: Option<(String, Size)>,
+}
+
+static STATE: Main<RefCell<State>> = Main::new(RefCell::new(State {
+    shown: Vec::new(),
+    appearance: Appearance {
+        dark: false,
+        reduced_motion: false,
+        right_to_left: false,
+    },
+    language: None,
+    clipboard: String::new(),
+    asks: None,
+    clock: Clock::New,
+    #[cfg(feature = "desktop")]
+    windows: Vec::new(),
+}));
+
+/// Uses the state. No code of either program runs in `f`.
+fn state<R>(f: impl FnOnce(&mut State) -> R) -> R {
+    f(&mut STATE.borrow_mut())
+}
+
+// Time ----------------------------------------------------------------------------------------------------------------
+
+/// Where the time comes from.
+#[derive(Clone, Copy)]
+enum Clock {
+    /// Nobody has looked yet.
+    New,
+    /// The system: the time since then.
+    #[cfg(not(feature = "desktop"))]
+    Since(Instant),
+    /// The other program has said it.
+    Told(f64),
+}
+
+/// The time of the clock that counts.
+fn now() -> f64 {
+    state(|state| match state.clock {
+        Clock::Told(ms) => ms,
+        // Windows use the same one, so time goes on when they come and go.
+        #[cfg(feature = "desktop")]
+        Clock::New => mosaic_shell::now(),
+        #[cfg(not(feature = "desktop"))]
+        Clock::New => {
+            state.clock = Clock::Since(Instant::now());
+            0.0
+        }
+        #[cfg(not(feature = "desktop"))]
+        Clock::Since(start) => start.elapsed().as_secs_f64() * 1000.0,
+    })
+}
+
+// What the core calls ---------------------------------------------------------------------------------------------------
+
+/// Starts the program, unless it runs already.
+///
+/// # Safety
+/// `app` describes the program and stays as it is.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_library_begin(app: *const App) {
+    if runtime::is_started() {
+        return;
+    }
+    // SAFETY: the caller promises it.
+    let app: &'static App = unsafe { &*app };
+    crate::front::begin_library(app, state(|state| state.language.clone()));
+    turns::pass_time(now());
+}
+
+/// Ends a turn.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_library_settle() {
+    turns::settle();
+}
+
+/// Makes the scene of an instance, and the instance.
+///
+/// # Safety
+/// The item is in the list of the core and has no instance.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn mos_guest_open(item: *mut Item) {
+    let (size, scale, appearance) = shown(item, |shown, state| {
+        shown.turns = Turns::new();
+        shown.next = Some(0.0);
+        (shown.size, shown.scale, state)
+    });
+    let around = with(|rt| {
+        let theme = rt.theme_for(appearance.dark);
+        Surroundings {
+            window_width: size.width.into(),
+            window_height: size.height.into(),
+            dark: rt.sheet.is_dark(theme),
+            reduced_motion: appearance.reduced_motion,
+            right_to_left: appearance.right_to_left,
+            theme,
+        }
+    });
+    let place = turns::open_with(
+        crate::front::new_scene(),
+        resize(size, scale),
+        around,
+        // SAFETY: `root` is the one of the new scene, and `around` is there during the call.
+        |root, around| unsafe { mos_guest_show(item, root, around) },
+    );
+    shown(item, |shown, _| shown.place = Some(place));
+}
+
+/// The instance goes, and nobody uses the item any more.
+#[unsafe(no_mangle)]
+pub extern "C" fn mos_guest_close(item: *mut Item) {
+    let gone = state(|state| {
+        let at = state.shown.iter().position(|shown| shown.item == item)?;
+        Some(state.shown.swap_remove(at))
+    });
+    if let Some(place) = gone.and_then(|shown| shown.place)
+        && runtime::is_started()
+    {
+        turns::close(place);
+        with(|rt| rt.free_window(place));
+    }
+}
+
+/// Uses what is known of an item, which begins here.
+fn shown<R>(item: *mut Item, f: impl FnOnce(&mut Shown, Appearance) -> R) -> R {
+    state(|state| {
+        let at = state.shown.iter().position(|shown| shown.item == item);
+        let at = at.unwrap_or_else(|| {
+            state.shown.push(Shown {
+                item,
+                place: None,
+                size: Size::new(800.0, 600.0),
+                scale: 1.0,
+                surface: Surface::new(),
+                next: Some(0.0),
+                turns: Turns::new(),
+            });
+            state.shown.len() - 1
+        });
+        f(&mut state.shown[at], state.appearance)
+    })
+}
+
+fn resize(size: Size, scale: f32) -> Input {
+    Input::Resize {
+        size,
+        scale,
+        insets: [0.0; 4],
+    }
+}
+
+// What the other program calls ------------------------------------------------------------------------------------------
+
+/// Whether the program runs and can go on: not while it calls the other one.
+fn can_go_on() -> bool {
+    // SAFETY: only the thread of the program changes it.
+    runtime::is_started() && unsafe { mos_guest_calls } == 0
+}
+
+/// Does what was set and wanted since the last time. False if the program can't go on now.
+pub(crate) fn follow() -> bool {
+    if !can_go_on() {
+        return false;
+    }
+    // SAFETY: nothing of the program runs.
+    unsafe { mos_guests_do() };
+    true
+}
+
+/// The same at the time that it is now.
+fn go_on() -> bool {
+    if can_go_on() {
+        turns::pass_time(now());
+    }
+    follow()
+}
+
+/// The place of the scene of an instance, once there is one.
+pub(crate) fn place_of(item: *mut Item) -> Option<usize> {
+    state(|state| {
+        let mut all = state.shown.iter();
+        all.find(|shown| shown.item == item)?.place
+    })
+}
+
+/// Whether this one wasn't freed.
+#[cfg(feature = "desktop")]
+pub(crate) fn is_there(item: *mut Item) -> bool {
+    state(|state| state.shown.iter().any(|shown| shown.item == item))
+}
+
+/// What comes after input and time: more of what was set meanwhile, and what the program wants from the system.
+fn after() {
+    loop {
+        follow();
+        let places: Vec<_> =
+            state(|state| state.shown.iter().filter_map(|shown| shown.place).collect());
+        let asks = places.into_iter().flat_map(|place| {
+            let asks = at_work(place, mosaic_scene::Scene::take_asks);
+            asks.into_iter().map(move |ask| (place, ask))
+        });
+        let asks: Vec<_> = asks.collect();
+        let wishes = services::wishes();
+        if asks.is_empty() && wishes.is_empty() {
+            return;
+        }
+        for (place, ask) in asks {
+            match ask {
+                Ask::Copy(text) => tell("copy", &text),
+                Ask::Open(url) => tell("open", &url),
+                Ask::Paste => {
+                    let text = clipboard();
+                    turns::input(place, Input::Paste(Str::new(&text)));
+                }
+                Ask::Cursor(_) | Ask::TextInput(_) => {}
+            }
+        }
+        wishes.into_iter().for_each(fulfill);
+    }
+}
+
+fn clipboard() -> String {
+    state(|state| state.clipboard.clone())
+}
+
+fn fulfill(wish: Wish) {
+    // The program goes on in the next round, and not in the middle of this one.
+    let answer = |ticket, answer| ops::arrive(Arrival::Answer(ticket, answer));
+    match wish {
+        Wish::Title(_, title) => tell("title", &title),
+        Wish::Close(_) => tell("close", ""),
+        Wish::OpenUrl(url) => tell("open", &url),
+        Wish::Copy(text) => tell("copy", &text),
+        Wish::Paste(ticket) => {
+            let text = Some(clipboard()).filter(|text| !text.is_empty());
+            answer(ticket, Answer::Text(text));
+        }
+        // Nobody can choose anything here.
+        Wish::Choose { ticket, .. } => answer(ticket, Answer::Files(Vec::new())),
+        Wish::SaveAs { ticket, .. } => answer(ticket, Answer::Done(false)),
+        Wish::Notify {
+            ticket,
+            title,
+            text,
+        } => {
+            tell("notify", &format!("{title}\n{text}"));
+            answer(ticket, Answer::Done(true));
+        }
+        Wish::Share {
+            ticket,
+            text,
+            title,
+            url,
+        } => {
+            let parts = [title, text, url];
+            let parts: Vec<_> = parts.into_iter().filter(|part| !part.is_empty()).collect();
+            tell("share", &parts.join("\n"));
+            answer(ticket, Answer::Done(true));
+        }
+    }
+}
+
+/// Tells the other program what the program wants.
+fn tell(what: &str, text: &str) {
+    if what == "copy" {
+        set_clipboard(text);
+    }
+    if let Some((call, context)) = state(|state| state.asks) {
+        let (what, text) = (c_string(what), c_string(text));
+        call(context, what.as_ptr(), text.as_ptr());
+    }
+}
+
+/// The text up to the first zero in it.
+fn c_string(text: &str) -> CString {
+    let text = text.split('\0').next().unwrap_or("");
+    CString::new(text).unwrap_or_default()
+}
+
+fn set_clipboard(text: &str) {
+    state(|state| text.clone_into(&mut state.clipboard));
+}
+
+/// A text from the other program. Nothing for null and for what isn't UTF-8.
+///
+/// # Safety
+/// It ends with a zero, and stays as it is during the call.
+unsafe fn text_of<'a>(text: *const c_char) -> Option<&'a str> {
+    if text.is_null() {
+        return None;
+    }
+    // SAFETY: the caller promises it.
+    unsafe { CStr::from_ptr(text) }.to_str().ok()
+}
+
+/// Gives input to an instance.
+fn input(item: *mut Item, input: impl FnOnce(f64) -> Input) -> bool {
+    if !go_on() {
+        return false;
+    }
+    let time = with(|rt| rt.time);
+    let used = place_of(item).is_some_and(|place| turns::input(place, input(time)));
+    after();
+    used
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_update() -> f64 {
+    if !go_on() {
+        return 0.0;
+    }
+    turns::timers();
+    turns::arrivals();
+    after();
+    if ops::has_arrivals() {
+        return 0.0;
+    }
+    let now = with(|rt| rt.time);
+    turns::timer_at().map_or(f64::INFINITY, |at| (at - now).max(0.0))
+}
+
+/// The function that wakes the other program. It says that this is possible from every thread.
+struct Wake(extern "C" fn(*mut c_void), *mut c_void);
+
+// SAFETY: whoever gives it promises this: see `mosaic/view.h`.
+unsafe impl Send for Wake {}
+
+static WAKE: Mutex<Option<Wake>> = Mutex::new(None);
+
+/// Something has arrived, on any thread.
+pub(crate) fn wake() {
+    // The function can ask for another one, so nothing is held while it runs.
+    let wake = {
+        let wake = WAKE.lock().unwrap_or_else(PoisonError::into_inner);
+        wake.as_ref().map(|wake| (wake.0, wake.1))
+    };
+    if let Some((call, context)) = wake {
+        call(context);
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_on_wake(call: Option<extern "C" fn(*mut c_void)>, context: *mut c_void) {
+    *WAKE.lock().unwrap_or_else(PoisonError::into_inner) = call.map(|call| Wake(call, context));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_set_time(ms: f64) {
+    if ms.is_finite() {
+        state(|state| state.clock = Clock::Told(ms));
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_set_appearance(dark: bool, reduced_motion: bool, right_to_left: bool) {
+    let new = Appearance {
+        dark,
+        reduced_motion,
+        right_to_left,
+    };
+    state(|state| state.appearance = new);
+    if go_on() {
+        turns::appearance(new);
+        after();
+    }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_set_language(language: *const c_char) {
+    // SAFETY: the caller promises that it is a text.
+    let language = unsafe { text_of(language) }.map(str::to_owned);
+    state(|state| state.language = language);
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_on_ask(
+    call: Option<extern "C" fn(*mut c_void, *const c_char, *const c_char)>,
+    context: *mut c_void,
+) {
+    state(|state| state.asks = call.map(|call| (call, context)));
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_set_clipboard(text: *const c_char) {
+    // SAFETY: the caller promises that it is a text.
+    set_clipboard(unsafe { text_of(text) }.unwrap_or(""));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_end() {
+    if !can_go_on() {
+        return;
+    }
+    turns::end();
+    // SAFETY: nothing of the program is left.
+    unsafe { mos_guests_end() };
+    state(|state| {
+        state.shown.iter_mut().for_each(|shown| shown.place = None);
+        state.clock = Clock::New;
+    });
+    runtime::end();
+    ops::finish_line();
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_resize(item: *mut Item, width: f32, height: f32, scale: f32) {
+    let is_size = |x: f32| (0.0..=16_384.0).contains(&x);
+    if !is_size(width) || !is_size(height) || !(0.1..=16.0).contains(&scale) {
+        return;
+    }
+    let size = Size::new(width, height);
+    shown(item, |shown, _| (shown.size, shown.scale) = (size, scale));
+    input(item, |_| resize(size, scale));
+}
+
+fn modifiers(bits: c_int) -> Modifiers {
+    Modifiers {
+        shift: bits & 1 != 0,
+        control: bits & 2 != 0,
+        alt: bits & 4 != 0,
+        meta: bits & 8 != 0,
+    }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_pointer(
+    item: *mut Item,
+    action: c_int,
+    x: f32,
+    y: f32,
+    kind: c_int,
+    id: c_int,
+    button: c_int,
+    held: c_int,
+) -> bool {
+    let action = match action {
+        0 => PointerAction::Move,
+        1 => PointerAction::Down,
+        2 => PointerAction::Up,
+        3 => PointerAction::Leave,
+        4 => PointerAction::Cancel,
+        _ => return false,
+    };
+    input(item, |time| Input::Pointer {
+        time,
+        action,
+        position: Point::new(x, y),
+        kind: match kind {
+            1 => PointerKind::Touch,
+            2 => PointerKind::Pen,
+            _ => PointerKind::Mouse,
+        },
+        id,
+        button: match button {
+            1 => Button::Secondary,
+            2 => Button::Middle,
+            _ => Button::Primary,
+        },
+        pressure: 1.0,
+        modifiers: modifiers(held),
+    })
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_scroll(
+    item: *mut Item,
+    x: f32,
+    y: f32,
+    right: f32,
+    down: f32,
+    held: c_int,
+) -> bool {
+    input(item, |time| Input::Wheel {
+        time,
+        position: Point::new(x, y),
+        delta: Point::new(right, down),
+        precise: true,
+        modifiers: modifiers(held),
+    })
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_key(item: *mut Item, key: *const c_char) -> bool {
+    // SAFETY: the caller promises that it is a text.
+    let key = unsafe { text_of(key) }.and_then(|name| crate::front::key_called(name).ok());
+    key.is_some_and(|key| input(item, |time| Input::Key { time, key }))
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_type(item: *mut Item, text: *const c_char) -> bool {
+    // SAFETY: the caller promises that it is a text.
+    let text = unsafe { text_of(text) };
+    text.is_some_and(|text| input(item, |_| Input::Text(Str::new(text))))
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_focus(item: *mut Item, has_focus: bool) {
+    input(item, |_| Input::WindowFocus(has_focus));
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_frame(item: *mut Item) -> bool {
+    if !go_on() {
+        return false;
+    }
+    turns::arrivals();
+    let Some(place) = place_of(item) else {
+        return false;
+    };
+    let now = with(|rt| rt.time);
+    let frame = turns::frame(place, now);
+    let is_other = shown(item, |shown, _| {
+        shown.next = frame.next;
+        shown.turns.have_passed();
+        let mut is_other = false;
+        at_work(place, |scene| {
+            let pixels = |x: f32| (x * scene.scale()).round().max(1.0) as u32;
+            let size = scene.window_size();
+            let size = (pixels(size.width), pixels(size.height));
+            shown
+                .surface
+                .paint(scene, &frame, size, |_| is_other = true);
+        });
+        is_other
+    });
+    after();
+    is_other
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_next_frame(item: *mut Item) -> f64 {
+    if !go_on() {
+        return 0.0;
+    }
+    if place_of(item).is_none() {
+        return f64::INFINITY;
+    }
+    let now = with(|rt| rt.time);
+    let is_waiting = turns::waits_for_frame();
+    shown(item, |shown, _| {
+        if shown.turns.are_passed() || is_waiting {
+            return 0.0;
+        }
+        shown
+            .next
+            .map_or(f64::INFINITY, |next| (next - now).max(0.0))
+    })
+}
+
+/// # Safety
+/// There is room for both numbers, or they are null.
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_pixels(
+    item: *mut Item,
+    width: *mut u32,
+    height: *mut u32,
+) -> *const u8 {
+    let (at, size) = state(|state| {
+        let shown = state.shown.iter().find(|shown| shown.item == item);
+        let pixmap = shown.map(|shown| &shown.surface.pixmap);
+        let pixmap = pixmap.filter(|pixmap| !pixmap.pixels().is_empty());
+        pixmap.map_or((std::ptr::null(), (0, 0)), |pixmap| {
+            (
+                pixmap.pixels().as_ptr().cast(),
+                (pixmap.width(), pixmap.height()),
+            )
+        })
+    });
+    for (to, value) in [(width, size.0), (height, size.1)] {
+        // SAFETY: the caller promises it.
+        if let Some(to) = unsafe { to.as_mut() } {
+            *to = value;
+        }
+    }
+    at
+}
+
+// Windows -----------------------------------------------------------------------------------------------------------------
+
+/// # Safety
+/// The title is a text or null.
+#[cfg(feature = "desktop")]
+#[unsafe(no_mangle)]
+unsafe extern "C" fn mosaic_open_window(
+    item: *mut Item,
+    title: *const c_char,
+    width: f32,
+    height: f32,
+) {
+    // SAFETY: the caller promises it.
+    let title = unsafe { text_of(title) }.unwrap_or("").to_owned();
+    shown(item, |_, _| ());
+    let open = Some((title, Size::new(width, height)));
+    state(|state| state.windows.push(Window { item, open }));
+    crate::ops::wake();
+}
+
+#[cfg(feature = "desktop")]
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_close_window(item: *mut Item) {
+    state(|state| state.windows.push(Window { item, open: None }));
+    crate::ops::wake();
+}
+
+/// The windows that were asked for since the last time.
+#[cfg(feature = "desktop")]
+pub(crate) fn windows() -> Vec<Window> {
+    state(|state| std::mem::take(&mut state.windows))
+}
+
+/// The window of an instance has this size.
+#[cfg(feature = "desktop")]
+pub(crate) fn sized(item: *mut Item, size: Size, scale: f32) {
+    shown(item, |shown, _| (shown.size, shown.scale) = (size, scale));
+}
+
+/// What the system says about all programs.
+#[cfg(feature = "desktop")]
+pub(crate) fn set_appearance(new: Appearance) {
+    state(|state| state.appearance = new);
+}
+
+#[cfg(feature = "desktop")]
+#[unsafe(no_mangle)]
+extern "C" fn mosaic_run() -> c_int {
+    if !can_go_on() {
+        return 1;
+    }
+    let code = crate::front::run_library();
+    ops::finish_line();
+    code
+}

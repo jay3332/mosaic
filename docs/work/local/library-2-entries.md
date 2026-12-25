@@ -45,7 +45,7 @@ Only what the library shows or could correct. What isn't here is about the check
 
 | Entry | Now |
 | --- | --- |
-| L 2 From right to left | With `texts`, first of all `direction`. The arrow of `Page(back:)` and the chevrons point the wrong way, and Left and Right are the wrong way round in `Calendar`, `Slider` and on the line of `SplitPane`, and by the same reason in `Chart` and `Tree`. "⌘+" in a menu becomes "+⌘". Dragging the line of a `SplitPane` is right, and so are the places of all components that I painted |
+| L 2 From right to left | Done in `library-3`: the arrow of `Page(back:)`, the chevrons, and Left and Right in `Calendar`, `Slider`, `Tree` and on the line of `SplitPane`. A `Chart` isn't turned, so its keys are right. Open: "⌘+" in a menu becomes "+⌘", because a text can't say that it always runs from left to right |
 | L 3 `focus.to` | With the cloud |
 | L 4 What is marked, scrolled into view | `Scroll` has no `position` yet, so the repairs in `EntryPanel` and `Combobox` stay |
 | L 5 Layers at the edge | A layer still touches the edge, so the repairs in `Menu`, `Popover`, `Tooltip` and `MenuButton` stay. Corrected here: a wide `Menu` or `Popover` in a narrow window touched the edge at its start, and a high one the edge above or below. What is higher than half of the window and opens upwards stands 12px from its button, in place of 4px, because a component doesn't know on which side it opens |
@@ -73,7 +73,7 @@ Only what the library shows or could correct. What isn't here is about the check
 | L 54 `focus.to` while a sheet closes | Corrected. The focus goes where the program has sent it |
 | L 57 Amounts of money | A field for them needs `read_number` of [`languages.md`](../../design/languages.md). Nobody has it |
 | L 59 `Calendar`, `TimeField` and the locale | Corrected here: their descriptions say that they follow the `locale` around them |
-| L 62 Letters that Inter changes | The library can't say it. It is one line in the script that cuts the fonts, and nobody has it |
+| L 62 Letters that Inter changes | Done in `library-3`: the script that cuts the fonts leaves `->`, `=>` and `5x5` as they are written |
 
 ## What additions 19 and 20 want from the components
 

@@ -442,3 +442,29 @@ component Main {
 >> async.no_wait 16:15 `spawn`: `spawn` is for code that can wait, and this function isn't `async`
 >>   note: a call of an `async` function by itself starts a task
 >>   fix (certain): remove `spawn`: 16:15 `spawn ` -> ``
+
+## the call of an async function gets a name
+async func load() -> int { return 1 }
+async func pair() -> (int, int) { return (1, 2) }
+async func both() -> int needs { } {
+  let a = load()
+  let b = (load())
+  let (c, d) = pair()
+  let e = load()
+  let f: int = load()
+  let g = await (e, spawn load())
+  return a + await b + c + d + f + g.0
+}
+func start() { let a = load() }
+>> async.forgotten 4:11 `load()`: `load` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait for its result, an `int`: 4:11 `` -> `await `
+>> async.forgotten 5:12 `load()`: `load` is `async`, and nothing says whether to wait for it
+>>   fix (likely): let it run on its own, and wait for it with `await` later: 5:12 `` -> `spawn `
+>> async.forgotten 6:16 `pair()`: `pair` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait for its result, a `(int, int)`: 6:16 `` -> `await `
+>> async.forgotten 7:11 `load()`: `load` is `async`, and nothing says whether to wait for it
+>>   fix (likely): let it run on its own, and wait for it with `await` later: 7:11 `` -> `spawn `
+>> async.forgotten 8:16 `load()`: `load` is `async`, and nothing says whether to wait for it
+>>   fix (likely): wait for its result, an `int`: 8:16 `` -> `await `
+>> async.task_value 12:24 `load()`: a task can only be named, awaited or left alone, not used as a value
+>>   note: its result, an `int`, is there after `await`, which `async` functions and handlers can do
