@@ -988,6 +988,34 @@ fn a_border_over_words() {
     assert_ne!(behind(4), behind(2), "nothing says that it is chosen");
 }
 
+/// A ring around the thumb of a slider leaves the thumb and its track, also if it is as small as a mark.
+#[test]
+fn a_ring_around_a_thumb() {
+    let look = DARK;
+    let track = || boxed().size(24.0, 4.0).fill(look.accent);
+    let thumb = |ring: Option<View>| {
+        let knob = boxed().size(8.0, 16.0).radius(999.0).fill(0xffff_ffff);
+        let knob = knob.border(2.0, look.accent);
+        let over = boxed().size(24.0, 16.0).align(Align::Center);
+        over.with([track(), knob].into_iter().chain(ring))
+    };
+    let ring = boxed().size(24.0, 16.0).radius(999.0);
+    let ring = ring.border(2.0, look.focus);
+    let page = look.window().with([thumb(None), thumb(Some(ring))]);
+    let world = World::show(8, 3, &page);
+    let screen = &world.terminal;
+    assert!(screen.line(0).contains('●'), "{}", screen.text());
+    assert_eq!(screen.line(0), screen.line(1));
+    let behind = |y| (0..3).map(|x| screen.cell(x, y).pen.bg).collect::<Vec<_>>();
+    assert!(
+        behind(0)
+            .iter()
+            .zip(behind(1))
+            .all(|(without, with)| *without != with)
+    );
+    assert_eq!(behind(2)[0], behind(0)[0]);
+}
+
 /// The focus on something that starts with a small box leaves that whole, also if it has two lines.
 #[test]
 fn the_focus_at_a_small_box() {

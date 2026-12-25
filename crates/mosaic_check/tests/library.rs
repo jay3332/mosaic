@@ -240,7 +240,7 @@ fn an_extend_changes_nothing_in_the_packages_below() {
 /// constant, is checked as if it weren't there, whether it belongs to the program or to a package that this uses.
 #[test]
 fn what_nobody_uses_may_be_impossible() {
-    let better = "type Stars = int where self >= 0 && self <= 5\n\
+    let better = "export type Stars = int where self >= 0 && self <= 5\n\
                   trait Steps { mutating func step() }\n\
                   extend int: Steps { mutating func step() { self += 1 } }\n\
                   func twice<T: Steps>(x: T) -> T { var next = x; next.step(); next.step(); return next }\n\
