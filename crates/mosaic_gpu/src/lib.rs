@@ -20,6 +20,7 @@ mod map;
 mod metal;
 #[cfg(not(any(target_arch = "wasm32", target_vendor = "apple")))]
 mod names;
+mod programs;
 mod record;
 mod renderer;
 mod sheet;
@@ -32,6 +33,7 @@ pub use device::{Device, Info, Load, Target};
 #[cfg(not(target_vendor = "apple"))]
 pub use gl::Gl;
 pub use mosaic_paint;
+pub use programs::{SHADERS, Shaders};
 pub use renderer::{Renderer, Stats};
 #[cfg(not(target_arch = "wasm32"))]
 pub use window::Prepared;

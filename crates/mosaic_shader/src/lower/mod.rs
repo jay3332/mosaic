@@ -76,11 +76,14 @@ pub(crate) struct Lower<'a> {
     pub(super) ops_made: HashSet<String>,
     pub(crate) sites: Vec<Site>,
     inputs: Vec<(Source, String, Shape)>,
+    /// Whether there can be something behind.
+    has_behind: bool,
 }
 
 impl<'a> Lower<'a> {
-    pub fn new(program: &'a Program) -> Self {
+    pub fn new(program: &'a Program, has_behind: bool) -> Self {
         Self {
+            has_behind,
             program,
             shapes: Shapes::default(),
             problems: Vec::new(),
@@ -200,6 +203,12 @@ impl<'a> Lower<'a> {
             Ty::Task(_) => ("a task", "It can't wait for anything."),
             Ty::View => ("a `View`", "Views belong to the processor."),
             Ty::Service(..) => ("a service", "It can only compute."),
+            Ty::Opaque(id) if program.opaques[*id].name.as_str() == "Layer" => {
+                if self.has_behind {
+                    return Shape::Layer;
+                }
+                ("`Layer`", "Only an effect has something behind it.")
+            }
             Ty::Opaque(id) => {
                 let what = format!("`{}`", program.opaques[*id].name);
                 self.problem(span, &what, "Only the processor can use it.");
@@ -376,20 +385,32 @@ impl<'a> Lower<'a> {
             .collect()
     }
 
-    /// Everything, in a language.
-    pub fn text(&self, language: Language) -> String {
+    /// Everything, in a language. Loops may take so many rounds together.
+    ///
+    /// `behind` has what `mo_behind` needs: more members of `mo_Run`, and the function, both in the language.
+    pub fn text(&self, language: Language, rounds: u32, behind: [&str; 2]) -> String {
         let functions = self.shapes.makers() + &self.ops + &self.functions;
         let mut types = self.shapes.types() + "struct mo_Run {\nuint stop;\nuint rounds;\n";
         for (_, name, shape) in &self.inputs {
             types += &format!("{} {name};\n", self.shapes.name(*shape));
         }
-        types += "};\n";
-        let rest = library::needed(&functions, language) + &functions;
+        let rest = library::needed(&functions, language, rounds) + &functions;
         let spell = |text: &str| language.spell(&indented(text));
+        let behind = if rest.contains("mo_behind(") {
+            behind
+        } else {
+            [""; 2]
+        };
+        // The last structure is that of `run`, where the rest of its members go before the end.
+        let types = spell(&(types + "};\n"));
+        let (types, end) = types.split_at(types.rfind('}').expect("it is there"));
         [
             language.head(),
-            &spell(&types),
+            types,
+            behind[0],
+            end,
             language.run(),
+            behind[1],
             &spell(&rest),
         ]
         .concat()
