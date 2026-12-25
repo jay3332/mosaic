@@ -187,9 +187,13 @@ fn files_have_names_of_their_own() {
         .ended(0);
     let files = text.lines().filter_map(|line| line.split_once(".png"));
     let files: Vec<&str> = files.map(|(file, _)| file).collect();
+    // The third one is higher, because its long word takes several lines. So all of them say their size.
     assert_eq!(
         files[..2],
-        ["all/PersonRow-name-A-B", "all/PersonRow-name-A-B-2"]
+        [
+            "all/PersonRow-390x68-name-A-B",
+            "all/PersonRow-390x68-name-A-B-2"
+        ]
     );
     assert_eq!(files.len(), 3);
 }

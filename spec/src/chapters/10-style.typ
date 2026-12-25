@@ -66,7 +66,7 @@ Under `Orchard`, `color.surface` has the hue 140, though only `Base` says how it
 
 The name of a theme is a value of the type `Theme`. For a theme $T$, `T.dark` is a theme that extends $T$ and sets only `look.dark = true`. `T.light` does the same with `false`.
 
-A program has a light theme and a dark one. `theme` in `app` names the first, and is `Base` without it. `dark_theme` names the second, and is `theme.dark` without it. The dark one is in force while the system or the user asks for dark colors.
+A program has a light theme and a dark one. `theme` in `app` names the first, and is `Base` without it. `dark_theme` names the second, and is `theme.dark` without it, or `theme` itself if that or a theme that it extends says `look.dark`: `look { dark = false }` is a theme that is always light. The dark one is in force while the system or the user asks for dark colors.
 The value `dark`, in conditions and expressions, is `look.dark` of the theme in force.
 
 === The theme of a part <style-parts>
@@ -106,7 +106,7 @@ A theme that the program uses must have readable colors. The following pairs are
   table.header[Color in front][Color behind][At least],
   [`on_`$x$], [$x$], [4.5],
   [`text`, and each `text_`$x$], [`surface`, and each `surface_`$x$], [4.5],
-  [`line_strong`], [`surface`, and each `surface_`$x$], [3],
+  [`line_strong` and `focus`], [`surface`, and each `surface_`$x$], [3],
 )
 
 The contrast of two colors is defined as in WCAG 2.2. For a color with the channels $r$, $g$ and $b$ from 0 to 255, the luminance is

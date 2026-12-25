@@ -1,6 +1,6 @@
 //! What is known about the program while it is checked, and the order in which everything happens.
 
-use std::rc::Rc;
+use std::sync::Arc;
 
 use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::{
@@ -92,7 +92,7 @@ pub(crate) struct ServiceInfo<'a> {
     /// Functions and cells by name.
     pub members: Map<Symbol, ServiceMember>,
     /// How its own implementation is made, if it has code for everything.
-    pub made: Option<Rc<ViewSig>>,
+    pub made: Option<Arc<ViewSig>>,
     /// Its code belongs to an implementation that is checked, so others that take it over don't report mistakes again.
     pub is_checked: bool,
     /// Stands for the missing implementation, so that the code of the service is checked. It isn't in the program.
@@ -127,7 +127,7 @@ pub(crate) struct Checker<'a> {
     pub services: IndexVec<ServiceId, ServiceInfo<'a>>,
     pub others: IndexVec<OtherId, Other<'a>>,
     /// What everything that views can call looks like from outside.
-    pub views: Map<OtherId, Rc<ViewSig>>,
+    pub views: Map<OtherId, Arc<ViewSig>>,
     /// Everything with instances, as in [`Program::comps`].
     pub comps: IndexVec<CompId, CompInfo<'a>>,
     pub tokens: Tokens<'a>,
@@ -186,8 +186,8 @@ pub(crate) struct Checker<'a> {
     pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
-    pub struct_sigs: Map<StructId, Rc<Sig>>,
-    pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
+    pub struct_sigs: Map<StructId, Arc<Sig>>,
+    pub case_sigs: Map<(EnumId, u32), Arc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
     /// Structs with private fields whose modules say that they are `Codable`, and the blocks that say it.
     pub codable: Set<StructId>,
@@ -409,6 +409,7 @@ impl<'a> Checker<'a> {
         self.check_literals();
         self.index.finish();
         self.leave_out_uses_of_misfits();
+        self.consume_for_all();
         if self.look.files.is_none() {
             self.unused_declarations();
         }
@@ -443,20 +444,6 @@ impl<'a> Checker<'a> {
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
-    }
-
-    /// Gives errors since `reported` about a value as a whole, which has another type, the code of the rule for its place.
-    pub fn unfit_value(&mut self, value: &ast::Expr, reported: usize, code: &'static str) {
-        let mut inner = value;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        for diagnostic in &mut self.diagnostics[reported..] {
-            let is_it = [value.span, inner.span].contains(&diagnostic.span);
-            if is_it && diagnostic.code == "type.mismatch" {
-                diagnostic.code = code;
-            }
-        }
     }
 
     /// The text of a place in the program.
@@ -788,7 +775,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The signature of a function, as callers see it.
-    pub fn sig(&self, func: FuncId) -> Rc<Sig> {
+    pub fn sig(&self, func: FuncId) -> Arc<Sig> {
         self.funcs[func]
             .sig
             .clone()

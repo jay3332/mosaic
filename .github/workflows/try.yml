@@ -2,7 +2,8 @@ name: Try
 
 # Tests some crates of a branch, for machines that are too small to compile them. Two ways to ask for it:
 # - a push whose newest message ends with `[test mosaic_media mosaic_solver]`
-# - `gh workflow run try.yml --ref local/look-media -f crates='mosaic_media mosaic_solver'`, also for other systems
+# - `gh workflow run try.yml --ref local/look-media -f crates='mosaic_media mosaic_solver'`, also for other systems.
+#   `-f skip='gallery::sizes'` leaves tests out that are known to fail, or need more memory than there is. Say so in the report
 on:
   push:
     branches: ["local/**"]
@@ -11,6 +12,8 @@ on:
       crates:
         description: Names of crates, with spaces between them
         required: true
+      skip:
+        description: Names of tests that don't run, with spaces between them
       system:
         description: Where the tests run
         default: ubuntu-latest
@@ -51,6 +54,7 @@ jobs:
       - name: Which crates
         env:
           ASKED: ${{ inputs.crates || github.event.head_commit.message }}
+          SKIP: ${{ inputs.skip }}
         run: |
           # Only names of crates that are there, whatever else the text says.
           parts=
@@ -65,6 +69,15 @@ jobs:
           done
           echo "PARTS=$parts" >> "$GITHUB_ENV"
           echo "FEATURES=$features" >> "$GITHUB_ENV"
-      - run: cargo test $PARTS $FEATURES --no-fail-fast
+          skip=
+          for name in $(printf '%s' "$SKIP" | grep -oE '[a-z0-9_:]+'); do skip="$skip --skip $name"; done
+          echo "SKIP=${skip:+--$skip}" >> "$GITHUB_ENV"
+      # `views` and `css` compare with Chromium, and leave everything out without it.
+      - if: runner.os == 'Linux' && contains(env.PARTS, 'mosaic_js')
+        run: |
+          npm install --no-save --prefix crates/mosaic_js playwright
+          npx --prefix crates/mosaic_js playwright install --with-deps chromium
+          echo "MOSAIC_BROWSER=1" >> "$GITHUB_ENV"
+      - run: cargo test $PARTS $FEATURES --no-fail-fast $SKIP
       - if: always() && runner.os == 'Linux'
         run: cargo fmt $PARTS --check && cargo clippy $PARTS $FEATURES --all-targets --no-deps -- -D warnings

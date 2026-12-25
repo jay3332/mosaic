@@ -15,9 +15,9 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic add <place> [--name …]` | Adds a dependency: a folder, or a Git repository as `github.com/ana/charts` or `github.com/ana/charts@2.1` |
 | `mosaic remove <name>…` | Removes dependencies |
 | `mosaic update [name]…` | Takes the newest versions that are compatible. `--newest` also takes others |
-| `mosaic run [path] [--target native\|web\|terminal]` | Runs with hot reload: edits appear while state stays |
+| `mosaic run [path] [--target native\|web\|terminal] [--port …]` | Runs with hot reload: edits appear while state stays. A page keeps it when only styles have changed, and begins again otherwise |
 | `mosaic test [path] [filter]` | Runs `test` blocks: of a package, or of a file or folder in one. `--watch` repeats after changes |
-| `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--explain-size] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, `--base` where the page is on its server |
+| `mosaic build [path] [--target …] [--optimize …] [--out …] [--base …] [--develop] [--offline] [--explain-size] [--lib]` | Makes something to ship. `--explain-size` says what takes the space, `--base` where the page is on its server. `--lib` makes a library of what the package exports, for programs that can call C: a shared one, a static one and the header. Web and React components aren't there yet. `ios` and `android` are built when the app or the command names them, because few have the tools |
 | `mosaic render <what>` | A PNG of a component |
 | `mosaic tree <what>` | The same as text: every view with its box, role, words and problems |
 | `mosaic try <what> '<actions>'` | Does things to it, then shows what changed |
@@ -28,11 +28,11 @@ What agents need that people don't is in the design from the start: answers that
 | `mosaic prove [path]` | Specs: proved, refuted with an example, or unknown |
 | `mosaic bench [path]` | Budgets, kernels and frame times |
 | `mosaic docs [words]` | Finds and shows documentation of the library and the package |
-| `mosaic outline [path]` | A package in as few words as possible: components with their properties and events, services, types, tokens |
+| `mosaic outline [path]` | A package in as few words as possible: components with their properties and events, services, types, tokens. A folder outside the current one is named once, at the top |
 | `mosaic icons <words>` | Finds icons by meaning |
 | `mosaic languages [language]` | What is missing in each language, or everything that a translator needs for one. `--add de` makes the file or adds what it lacks, `--tidy` takes out what isn't used. [More](languages.md#9-tools-and-tests) |
 | `mosaic explain <code>` | What a diagnostic means, with a wrong and a right example |
-| `mosaic skills [--install <folder>]` | Guides for coding agents, for this version of the language |
+| `mosaic skills [--install <folder>]` | Guides for coding agents, for this version of the language. With a home folder, it also adds the server to the settings of programs that have no plugins, and asks before it changes a file that is there |
 | `mosaic approve` | Accepts a weakened spec or a changed picture. Asks a person at the terminal, and refuses without one |
 | `mosaic lsp`, `mosaic mcp` | Servers for editors and agents |
 | `mosaic doctor` | What this computer can build for, and what is missing for the rest |
@@ -153,6 +153,18 @@ Tests that pass are only counted. If the failure is outside of the block, the bl
 
 `--json` gives `{"ok": false, "passed": 1, "failed": 1, "left_out": 0, "ms": 21, "failures": […]}`. Each failure has the form of a problem, and with it `test`, `test_at`, and where there are some `left`, `right`, `after` (what it ran because of), `pictures`, `printed` and `screens`. `new_pictures` names those that `matches_picture` has written for the first time.
 
+## Proving: `prove`
+
+`mosaic prove` decides every `assert` of the `spec` blocks of a package, or of a file or folder in one, and every version of its kernels. What isn't proved comes first, in the form of `mosaic check`: `spec.refuted` with an example that was run and the changes that help, `spec.unknown` with the place that makes it hard, `spec.contradiction`, `kernel.refuted` and the others. Then there is a line for each component and kernel, and the sum:
+
+```
+Tag: 1 proved, 1 refuted
+Dot: 1 proved
+2 proved, 1 refuted in small, 1 file, 0.31 s
+```
+
+`tested` is a kernel with `verify sampled(n)`, `about nothing` a statement whose conditions no input meets. Statements of something generic are decided for each type that the program uses it with, and are only named if it uses none. Exit code 1 if something is refuted, unknown or about nothing. `--json` has the same numbers, `parts` for each component and kernel, and `diagnostics`.
+
 ## What changed: `diff`
 
 Compares the working tree with a commit (default `HEAD`), by behavior and not by text:
@@ -178,6 +190,9 @@ Ranking is by measurable things only: contrast, alignment (how few different edg
 - `mosaic mcp` has the tools `check`, `fix`, `render` (returns an image), `tree`, `try`, `apps`, `state`, `log`, `diff`, `why`, `explore`, `docs`, `outline`, `icons`, `test`, `prove`, and the skills as resources. `render`, `tree`, `try` and `why` also take [a program that is running](#a-program-that-is-running). Descriptions are short, because they are in every request.
 - `mosaic lsp` has diagnostics while typing, fixes, completion (including `.implied` members, arguments, tokens with color swatches, icons with pictures), hover (also on the words of the language), signatures, definitions, references, rename, symbols, semantic colors, inlay hints for types, folding, formatting, and a live preview.
 - Both keep the program checked in memory, so an answer after an edit takes milliseconds.
+- **Which project** `mosaic mcp` serves: the folder behind it; else the one that the program for agents names in a variable; else the one where it was started. Some start the server of a plugin in the plugin's folder. Then the first whole path in a call decides, and the repository around it is the project from then on.
+- `mosaic check --edited` is for programs for agents that run a command after each change (a hook). It reads what has happened from standard input as JSON, finds the files of Mosaic in it, and answers in the form of the program that asks: all errors of the package, and the warnings of the files that were changed. Without a problem it says nothing, because an agent pays for every word. It never ends with 2, which stops the agent in some programs.
+- `editors/agents` is the plugin: the skills, `mosaic mcp`, `mosaic lsp` and that hook, described for each program in its own form.
 
 ## Skills
 
