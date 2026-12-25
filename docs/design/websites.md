@@ -716,7 +716,7 @@ guide = "../docs/guide"
 
 **What the build doesn't do.** It runs no commands and asks no network. If contents come out of another program, that program writes them into a file first, in a line before `mosaic build`: `mosaic docs --all --json > reference.json`. So a build gives the same site each time, and a package can't run anything on somebody's computer.
 
-**How large it may get.** The checker and the optimizer give up on a constant after 10 million steps. A site reads some megabytes of text. So constants that a route needs are computed by the interpreter, without this limit, each one once. What came out is kept under a hash of the code and of the files that were read, beside the answers of the prover. Nobody knows yet how fast this is: the first step of the work measures it, and [step 1](#21-in-which-order) says what to do if it is too slow.
+**How large it may get.** The checker and the optimizer give up on a constant after 2 million steps. A site reads some megabytes of text. So constants that a route needs are computed by the interpreter, without this limit, each one once. What came out is kept under a hash of the code and of the files that were read, beside the answers of the prover. Nobody knows yet how fast this is: the first step of the work measures it, and [step 1](#21-in-which-order) says what to do if it is too slow.
 
 **Why not like others.** Astro's [content collections](https://docs.astro.build/en/guides/content-collections/) are the best of their kind: a schema for each folder, checked when the site is built. They need a file of their own, a library for schemas and a query language. Here the schema is a `struct`, and the query is `filter` and `sorted`.
 
