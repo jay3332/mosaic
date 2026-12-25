@@ -84,6 +84,18 @@ component Cells {
       Cell(3, align_self: .bottom_end)
       Cell(4, column_span: .all)
     }
+    Row(gap: space.sm, align: .baseline) {
+      Text("Beside", font: font.title)
+      Grid(
+        columns: .fit(min: 60px),
+        min_width: 140px,
+        pad: space.md,
+        background: if wide { gradient([color.accent, color.surface]) } else { color.surface },
+      ) {
+        Cell(13)
+        Cell(14)
+      }
+    }
   }
 }
 
