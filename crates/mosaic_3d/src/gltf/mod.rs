@@ -382,7 +382,11 @@ impl Loader<'_> {
                 .surfaces
                 .material(whole(j, "material")?, &mut self.data)?;
             let left = self.data.left;
-            let parts = self.parts(j, mode, &made)?;
+            let mut parts = self.parts(j, mode, &made)?;
+            if parts.indices.is_empty() {
+                // One or two corners are no triangle, but a mesh without a list of them takes all vertices in their order.
+                parts = Parts::default();
+            }
             let (count, each) = parts.needs();
             self.data.spend(count, each)?;
             let mesh = Mesh::new(parts)?;
