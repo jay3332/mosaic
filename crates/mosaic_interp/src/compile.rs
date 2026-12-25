@@ -426,7 +426,7 @@ impl<'p> Compiler<'p> {
             let d = self.fresh(repr);
             self.copy(d, register);
         }
-        self.emit(Op::Call {
+        self.emit_call(Op::Call {
             func: reference,
             hops: 0,
             n: window.numbers,
