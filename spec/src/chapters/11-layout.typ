@@ -488,6 +488,10 @@ Widths, heights, limits, tracks and borders that are more than 0 become at least
 In a component, `self.width` and `self.height` are the size of the box that its root view was given in the last layout. #Sec("execution-size") says what they are before the first one.
 A component whose root statement shows nothing now has the size that it had last.
 
+A `draw`, a `layout` and a `gesture` have neither: `paint` and `pixel` get the size as a parameter, `arrange` gets the limits and gives the size, and a pointer brings the size of its view.
+
+#error-rule("layout.no_component")[`self.width` or `self.height` stands in a `draw`, a `layout` or a `gesture`.]
+
 They can be used only if the size along that axis can't depend on what the component shows:
 
 + For every root view that the root statement can show, $X$ is a length, a percentage or a weight, by its own arguments. For `self.height`, $Y$ is.

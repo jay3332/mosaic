@@ -373,8 +373,12 @@ impl<'a> Body<'_, 'a> {
             self.not_in_default(Symbol::new(name), what, span);
             return self.error(span);
         }
+        let is_size = matches!(name, "self.width" | "self.height");
+        if is_size && self.size_comes_otherwise(name, span) {
+            return self.error(span);
+        }
         let cell = self.c.fact_cell(comp, name);
-        if matches!(name, "self.width" | "self.height") {
+        if is_size {
             self.c.comps[comp].sizes.push((Symbol::new(name), span));
         }
         self.effect(EffectKind::Read(Symbol::new(name)), span);

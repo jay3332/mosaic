@@ -321,7 +321,9 @@ impl<'a> Body<'_, 'a> {
         };
         out.retain(is_member);
         if self.has_facts() {
-            out.extend(["width", "height"].map(|name| fact(name, TypeTable::PX)));
+            if !self.is_without_size() {
+                out.extend(["width", "height"].map(|name| fact(name, TypeTable::PX)));
+            }
             if !self.is_template() {
                 let asked = ["hovered", "pressed", "focused"];
                 out.extend(asked.map(|name| fact(name, TypeTable::BOOL)));
