@@ -41,9 +41,16 @@ layout Steps(by: px) {
 }
 component Page { Steps(by: 4px) { "a"; "b" } }
 
-## the own size of a drawing and of a layout
-draw Dot { func paint(canvas: Canvas, size: Size) { canvas.fill_circle(size.center, self.width / 4, #ff0000) } }
+## the own size of a drawing, of a layout and of a gesture
+draw Dot {
+  func paint(canvas: Canvas, area: Size) { canvas.fill_circle(area.center, self.width / 4, #ff0000); more(canvas) }
+  func more(canvas: Canvas) { canvas.fill_circle(Point(), self.height, #ff0000) }
+}
 layout Wide { func arrange(children: List<Child>, limits: Limits) -> Size { return Size(self.width / 2, self.height / 2) } }
+gesture Edge {
+  event reached()
+  on pointer_down(p) { if p.position.x > self.width - 8px { reached() } }
+}
 component Page { Column { Dot(size: 20px); Wide { "a" } } }
 
 ## a shader

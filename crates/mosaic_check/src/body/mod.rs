@@ -46,6 +46,7 @@ mod names;
 mod operands;
 mod ops;
 mod optional;
+mod own_size;
 mod pattern;
 mod pattern_values;
 mod place;
