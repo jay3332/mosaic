@@ -411,7 +411,7 @@ impl Paragraph {
         if self.style.overflow != Overflow::Wrap {
             return 0.0;
         }
-        if self.style.wrap == Wrap::None {
+        if self.style.wrap == Wrap::Off {
             return self.natural_width(db);
         }
         if let Some(least) = self.least {
@@ -544,7 +544,7 @@ fn push_part(block: &mut Block, style: u16, kept: bool) {
 
 /// Lines are broken to fit.
 fn wraps(style: &ParagraphStyle) -> bool {
-    if style.wrap == Wrap::None {
+    if style.wrap == Wrap::Off {
         return false;
     }
     match style.overflow {

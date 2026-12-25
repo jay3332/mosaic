@@ -54,7 +54,7 @@ enum { // Overflow
 };
 
 enum { // Wrap
-  MOS_WRAP_AUTO = 0, MOS_WRAP_BALANCE, MOS_WRAP_NONE,
+  MOS_WRAP_AUTO = 0, MOS_WRAP_BALANCE, MOS_WRAP_OFF,
 };
 
 enum { // TextDirection

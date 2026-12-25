@@ -498,7 +498,7 @@ fn balanced_lines() {
 fn text_that_stays_on_its_line() {
     let mut db = FontDb::bundled();
     let text = "Run it at once\nand again";
-    let mut p = with(text, |s| s.wrap = Wrap::None);
+    let mut p = with(text, |s| s.wrap = Wrap::Off);
     let natural = p.natural_width(&mut db);
     assert_eq!(p.least_width(&mut db), natural);
     p.layout(&mut db, 40.0);
@@ -506,7 +506,7 @@ fn text_that_stays_on_its_line() {
     assert_near(p.lines()[0].width(), natural);
     // Each line that is too long says so.
     let mut p = with(text, |s| {
-        (s.wrap, s.overflow) = (Wrap::None, Overflow::Ellipsis)
+        (s.wrap, s.overflow) = (Wrap::Off, Overflow::Ellipsis)
     });
     assert_eq!(p.least_width(&mut db), 0.0);
     p.layout(&mut db, 80.0);

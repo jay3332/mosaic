@@ -777,7 +777,7 @@ One program is now the web site of Mosaic itself, with 77 previews and five tuto
 - `Grid`: `align` takes the nine places; `rows: [.fit, 1fr, .fit]`; `columns: .fill(min: 200px)` stretches a few cards over the whole line where `.fit` leaves room for more; `column_span: .all` (16).
 - `asset.text(path)` and `asset.names(folder)` for files of one's own package, checked when the program is (25). `Image(align:)` (26). `http.get(url, query: ["name": name])` and `url.encode(text)` (24). `notifications.ask()` (27).
 - `Duration`, `px` and `deg` have `floor`, `ceil` and `rounded(to:)` (28). `std/icons/all` for those who show all icons (29).
-- `Text(wrap: .balance)` for titles, and `wrap: .none` for a `Text` or a `Span` that stays on one line (67). `Span(raise: 6px)` for raised and lowered words (30). `Stroke(join: .round)` (L 18).
+- `Text(wrap: .balance)` for titles, and `wrap: .off` for a `Text` or a `Span` that stays on one line (67). `Span(raise: 6px)` for raised and lowered words (30). `Stroke(join: .round)` (L 18).
 - `PointerKind.keyboard` and `.assistive` for clicks that aren't presses (45).
 - A menu entry with `checked` is one that can be checked, for screen readers too (9, L 26).
 - The colors of charts are chosen by a program that also sees them as people with the common kinds of color blindness do, and a test keeps it so (21).

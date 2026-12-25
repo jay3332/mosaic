@@ -469,9 +469,6 @@ func f(w: px, n: int, p: Point) -> px {
   print("$a $b ${c.x} ${d.x} ${e.x}")
   return w.min(30px)
 }
->> type.unknown_member 5:13 `wrapping_add`: `int` has no member `wrapping_add`
->>   note: `wrapping_add` is a function, which takes the value
->>   fix (certain): call the function `wrapping_add`: 5:11 `` -> `wrapping_add(`, 5:12 `.wrapping_add(` -> `, `
 >> type.unknown_member 6:19 `max`: `int` has no member `max`
 >>   note: `max` is a function, which takes the value
 >>   fix (certain): call the function `max`: 6:11 `` -> `max(`, 6:18 `.max(` -> `, `

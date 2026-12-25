@@ -245,7 +245,7 @@ impl Scene {
         let mut new = SpanNode::default();
         self.each_value(ix, Group::Content, |prop, value| match prop {
             PropId::Text => new.text = string(value),
-            PropId::Wrap => new.kept = case(value, Wrap::from_u8, Wrap::Auto) == Wrap::None,
+            PropId::Wrap => new.kept = case(value, Wrap::from_u8, Wrap::Auto) == Wrap::Off,
             PropId::Raise => new.raise = finite(value),
             PropId::Underline => new.underline = yes(value),
             PropId::Strikethrough => new.strikethrough = yes(value),
@@ -383,7 +383,7 @@ pub(crate) fn paragraph_style(inherited: &Inherited, own: Shape, rtl: bool) -> P
         wrap: match own.wrap {
             Wrap::Auto => mosaic_text::Wrap::Auto,
             Wrap::Balance => mosaic_text::Wrap::Balance,
-            Wrap::None => mosaic_text::Wrap::None,
+            Wrap::Off => mosaic_text::Wrap::Off,
         },
         direction: match own.direction {
             None => Direction::Auto,

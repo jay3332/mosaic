@@ -538,7 +538,7 @@ named_enum! {
         /// The same, but so that a few lines are about equally long, as in a title.
         Balance = "balance",
         /// Only where the text has a line break.
-        None = "none",
+        Off = "off",
     }
 }
 

@@ -111,7 +111,7 @@ pub enum Wrap {
     /// [`MOST_BALANCED`] lines is broken as usual.
     Balance,
     /// Only where the text itself has a line break.
-    None,
+    Off,
 }
 
 /// The most lines that [`Wrap::Balance`] makes equally long.

@@ -340,7 +340,7 @@ export intrinsic component Text {
   /// Most lines that are shown. Without it, that is one with `.ellipsis`, and any number otherwise. 0 is always any
   /// number. With `.wrap`, nothing shows that lines are missing.
   property max_lines: int? = none
-  /// Where its lines can break. `.balance` makes the few lines of a title about equally long, and `.none` keeps a text
+  /// Where its lines can break. `.balance` makes the few lines of a title about equally long, and `.off` keeps a text
   /// on one line even where that sticks out. With `overflow: .ellipsis`, each line that is too long then ends with "…".
   property wrap: Wrap = .auto
   /// Which way it is read. Its first letter says that by itself, and numbers and signs without any letter run from left
@@ -359,7 +359,7 @@ export intrinsic component Text {
 export intrinsic component Span {
   /// What this part says.
   property text: Words
-  /// `.none` keeps the words of this part together on one line, such as a name or a command. The other two cases are
+  /// `.off` keeps the words of this part together on one line, such as a name or a command. The other two cases are
   /// only for a whole `Text`.
   property wrap: Wrap = .auto
   /// How far it stands above the others, or below them if it is negative: `raise: 6px` with a smaller `font` for the

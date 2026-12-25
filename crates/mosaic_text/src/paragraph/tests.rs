@@ -436,13 +436,7 @@ fn any_text_keeps_the_rules() {
                 Direction::LeftToRight,
                 Direction::RightToLeft,
             ]),
-            wrap: random.pick(&[
-                Wrap::Auto,
-                Wrap::Auto,
-                Wrap::Auto,
-                Wrap::Balance,
-                Wrap::None,
-            ]),
+            wrap: random.pick(&[Wrap::Auto, Wrap::Auto, Wrap::Auto, Wrap::Balance, Wrap::Off]),
             rtl: random.below(4) == 0,
             editable: random.below(2) == 0,
         };
