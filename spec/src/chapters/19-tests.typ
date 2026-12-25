@@ -238,7 +238,7 @@ The result has the type `Found`. It stands for the node, not for a copy: `text`,
   [`f.shown`], [How it is painted at the moment, as in #sec("tests-moments")],
 )
 
-Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
+Before the mouse goes to a view, each `Scroll` around it moves as little as needed to show it. If the view is somewhere else when the mouse has come, because something that the mouse has left is smaller now, the mouse goes there too. If then something is hit there that neither is the view nor in it, the test fails with `test.gone`, because a person couldn't do it either.
 Clicking a disabled control is possible, and nothing happens, as in reality.
 
 *Text.* `text` has the texts of all `Text` nodes in tree order, and for each text field what it shows: its text, one `•` for each grapheme cluster of a `secure` one, or its placeholder. Nodes that are left out of the accessibility tree are left out here too. But a view that a test has found is looked at even if a modal layer is in front of it.
