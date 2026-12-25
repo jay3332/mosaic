@@ -98,7 +98,9 @@ impl Search<'_> {
 
 impl Visitor for Search<'_> {
     fn expr(&mut self, e: &Expr) {
-        self.found = self.found || self.stops(e);
+        if !self.found && self.stops(e) {
+            self.found = true;
+        }
         if !self.found {
             read::walk_expr(self, e);
         }
