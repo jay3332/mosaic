@@ -312,8 +312,8 @@ impl Build<'_> {
                 .iter()
                 .map(|path| path.to_string_lossy().into_owned()),
         );
-        args.extend(self.link.iter().cloned());
-        args.extend(rust.needs.iter().cloned());
+        let needs = self.link.iter().chain(&rust.needs);
+        args.extend(needs.map(|arg| compiler.as_link_argument(arg)));
         let names = self
             .output
             .header

@@ -200,6 +200,16 @@ impl Compiler {
         }
     }
 
+    /// What Rust and [`crate::whole`] name for Microsoft's linker, as this compiler takes it: Clang looks for `kernel32.lib` in this folder.
+    pub(super) fn as_link_argument(&self, arg: &str) -> String {
+        let is_name = !arg.contains(['/', '\\', ' ']);
+        match arg.strip_suffix(".lib") {
+            Some(name) if is_name && !self.is_msvc() => format!("-l{name}"),
+            _ if arg.starts_with("/defaultlib:") && !self.is_msvc() => format!("-Wl,{arg}"),
+            _ => arg.to_owned(),
+        }
+    }
+
     /// The file of a library that becomes a part of programs.
     pub(super) fn archive(&self, name: &str) -> String {
         if self.is_msvc() {
