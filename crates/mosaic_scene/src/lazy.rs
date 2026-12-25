@@ -41,9 +41,8 @@ pub(crate) struct LazyNode {
     numbers: Vec<u32>,
     /// The program has to be asked even if everything visible is there.
     stale: bool,
-    /// The item that was at the top of the visible part before items came or went, and how far it was from the start of
-    /// the first one then.
-    anchor: Option<(u32, f32)>,
+    /// What was at the top of the visible part before items came or went.
+    anchor: Option<Anchor>,
     /// Space between items.
     gap: f32,
     /// Items that are leaving and still take up room, how much of it, and whether they are above what is visible.
@@ -51,6 +50,16 @@ pub(crate) struct LazyNode {
     /// Items that the program added since it was asked last. Others that come were there all the time, for whoever
     /// looks.
     added: Vec<Range<u32>>,
+}
+
+/// An item that stays where it is on the screen while other items come and go.
+#[derive(Clone, Copy, Debug)]
+struct Anchor {
+    item: u32,
+    /// How far it was from the start of the first item.
+    start: f32,
+    /// For an item that wasn't made yet, the height that was assumed for it, and how much of that was above what is visible.
+    guessed: Option<(f32, f32)>,
 }
 
 impl LazyNode {
@@ -186,20 +195,51 @@ impl Heights {
 }
 
 impl LazyNode {
-    /// The first item that is seen below a distance from the start of the first one, and how far it is from there itself. Nothing if none
-    /// is above that.
-    fn at_top(&self, top: f32) -> Option<(u32, f32)> {
-        if self.heights.each.is_empty() || top <= 0.0 {
+    /// The first item that is seen between two distances from the start of the first one. It is one whose height is known, if there is any, because
+    /// the others move everything below them when they are made. One that exists comes before one that was seen earlier, because between that and
+    /// what is on the screen there can be others whose height isn't known. Nothing if no item is above that.
+    fn at_top(&self, (top, bottom): (f32, f32)) -> Option<Anchor> {
+        let count = self.heights.each.len();
+        if count == 0 || top <= 0.0 {
             return None;
         }
+        let start_of = |item: usize| self.heights.start_of(item, self.gap);
         let mut item = self.heights.item_at(top, self.gap);
         // In the gap after an item, nothing is seen of it anymore.
-        let next = item + 1;
-        if next < self.heights.each.len() && self.heights.start_of(next, self.gap) - self.gap <= top
-        {
-            item = next;
+        if item + 1 < count && start_of(item + 1) - self.gap <= top {
+            item += 1;
         }
-        Some((item as u32, self.heights.start_of(item, self.gap)))
+        let is_known = |item: &usize| !self.heights.each[*item].is_nan();
+        let seen = (item..count).take_while(|&other| other == item || start_of(other) < bottom);
+        let mut known = seen.filter(is_known);
+        let first = known.clone().next();
+        let exists = |item: &usize| self.numbers.contains(&(*item as u32));
+        if let Some(known) = known.find(exists).or(first) {
+            return Some(Anchor {
+                item: known as u32,
+                start: start_of(known),
+                guessed: None,
+            });
+        }
+        let (start, guess) = (start_of(item), self.heights.guess());
+        Some(Anchor {
+            item: item as u32,
+            start,
+            guessed: Some((guess, (top - start).clamp(0.0, guess))),
+        })
+    }
+
+    /// How far what is visible has moved since an item was noted.
+    fn moved(&self, anchor: Anchor) -> f32 {
+        let by = self.heights.start_of(anchor.item as usize, self.gap) - anchor.start;
+        let height = self.heights.each.get(anchor.item as usize);
+        match (anchor.guessed, height) {
+            // The same part of it stays above.
+            (Some((guess, above)), Some(height)) if !height.is_nan() => {
+                by + (above * (height / guess - 1.0)).round()
+            }
+            _ => by,
+        }
     }
 }
 
@@ -253,11 +293,11 @@ impl Scene {
         };
         self.make_lazy(ix);
         self.drop_items(ix, at..at.saturating_add(removed));
-        let (_, (top, _), _) = self.lazy_view(ix);
+        let (_, visible, _) = self.lazy_view(ix);
         let Some(lazy) = self.nodes[ix].lazy_mut() else {
             return;
         };
-        let anchor = lazy.anchor.or_else(|| lazy.at_top(top));
+        let anchor = lazy.anchor.or_else(|| lazy.at_top(visible));
         let count = lazy.heights.each.len();
         let from = (at as usize).min(count);
         let to = from.saturating_add(removed as usize).min(count);
@@ -274,13 +314,13 @@ impl Scene {
             };
         }
         // `learn_heights` moves the scroll as far as the item moved.
-        lazy.anchor = anchor.map(|(item, start)| {
-            let after = |item: u32| item - (to - from) as u32 + added;
-            match item as usize {
-                at if at >= to => (after(item), start),
-                at if at >= from => (from as u32, start),
-                _ => (item, start),
-            }
+        lazy.anchor = anchor.map(|anchor| {
+            let item = match anchor.item as usize {
+                at if at >= to => anchor.item - (to - from) as u32 + added,
+                at if at >= from => from as u32,
+                _ => anchor.item,
+            };
+            Anchor { item, ..anchor }
         });
         // Until the program was asked, some that should be there are missing.
         lazy.range = lazy.range.start..lazy.range.start;
@@ -409,13 +449,14 @@ impl Scene {
     fn learn_heights_of(&mut self, ix: u32) {
         let gap = self.nodes[ix].base_layout().gap;
         let gap = if gap > 0.0 { gap } else { 0.0 };
-        let (_, (top, _), scroll) = self.lazy_view(ix);
+        let (_, (top, bottom), scroll) = self.lazy_view(ix);
         let mut content = std::mem::take(&mut self.nodes[ix].content);
         let mut shift = 0.0;
         if let Content::Lazy(lazy) = &mut content {
             let above = lazy.folding.iter().filter(|(_, _, above)| *above);
             let above: f32 = above.map(|(_, height, _)| height).sum();
-            let anchor = lazy.anchor.take().or_else(|| lazy.at_top(top - above));
+            let visible = (top - above, bottom - above);
+            let anchor = lazy.anchor.take().or_else(|| lazy.at_top(visible));
             lazy.gap = gap;
             let mut sum = (0.0, 0u32);
             for (&item, child) in lazy.numbers.iter().zip(self.item_nodes(ix)) {
@@ -424,13 +465,13 @@ impl Scene {
                 lazy.heights.set(item as usize, height);
                 sum = (sum.0 + height, sum.1 + 1);
             }
-            shift = self.folded_by(ix, lazy, anchor.map_or(0, |(item, _)| item), gap);
+            shift = self.folded_by(ix, lazy, anchor.map_or(0, |anchor| anchor.item), gap);
             if lazy.heights.estimate.is_nan() && sum.1 > 0 {
                 // Whole, so that replacing one by a real height moves nothing by a part of a pixel.
                 lazy.heights.estimate = (sum.0 / sum.1 as f32).round();
             }
-            if let Some((item, start)) = anchor {
-                shift += lazy.heights.start_of(item as usize, gap) - start;
+            if let Some(anchor) = anchor {
+                shift += lazy.moved(anchor);
             } else {
                 shift = 0.0;
             }
@@ -594,6 +635,7 @@ impl Scene {
         }
         lazy.stale = false;
         lazy.range = range;
+        lazy.anchor = lazy.anchor.or_else(|| lazy.at_top((from, to)));
         let before = std::mem::replace(&mut lazy.numbers, numbers.clone());
         self.unfold_heights(ix, &before, &numbers);
         let Some(lazy) = self.nodes[ix].lazy_mut() else {
@@ -635,9 +677,9 @@ impl Scene {
         if folded.is_empty() {
             return;
         }
-        let (_, (top, _), _) = self.lazy_view(ix);
+        let (_, visible, _) = self.lazy_view(ix);
         if let Some(lazy) = self.nodes[ix].lazy_mut() {
-            lazy.anchor = lazy.anchor.or_else(|| lazy.at_top(top));
+            lazy.anchor = lazy.anchor.or_else(|| lazy.at_top(visible));
             for (item, height) in folded {
                 lazy.heights.set(item as usize, height);
             }
