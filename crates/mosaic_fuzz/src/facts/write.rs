@@ -330,6 +330,7 @@ impl Writer {
                 self.members.push_str(&member);
                 place = place.read_by(|_| name.clone());
                 place.vars = self.all_at(Home::State);
+                place.is_computed = true;
                 self.readers.push((name, place.vars.clone()));
             }
             26..36 if place.base == Base::Int => {

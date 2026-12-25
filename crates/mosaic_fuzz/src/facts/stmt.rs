@@ -187,16 +187,14 @@ impl Writer {
         false
     }
 
-    /// A state got a value that isn't one of the variables. For the checker of today a computed value may read any state, so nothing is
-    /// known about it any more.
+    /// A state got a value that isn't one of the variables, which ends what is known about computed values.
     fn kept_changed(&mut self) {
-        let all = self.all_at(Home::State);
-        if self.home != Home::State || all.is_empty() {
+        if self.home != Home::State {
             return;
         }
         self.calls += 1;
-        for known in &mut self.facts {
-            if matches!(known, Known::Yes { vars, .. } if *vars == all) {
+        for (known, focus) in self.facts.iter_mut().zip(&self.foci) {
+            if focus.place.is_computed && matches!(known, Known::Yes { .. }) {
                 *known = Known::Perhaps(Doubt::default());
             }
         }

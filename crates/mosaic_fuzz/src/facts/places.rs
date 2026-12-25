@@ -283,6 +283,8 @@ pub(super) struct Place {
     /// Whether an assignment to it can change where it is.
     pub is_own_index: bool,
     pub is_function_value: bool,
+    /// For the checker of today it may read any state.
+    pub is_computed: bool,
     /// Whether the checker sees that it is the same value twice.
     pub is_same: bool,
     /// A call of another function with the same name.
@@ -299,6 +301,7 @@ impl Place {
             is_target: true,
             is_own_index: false,
             is_function_value: false,
+            is_computed: false,
             is_same: true,
             twin: None,
         }
