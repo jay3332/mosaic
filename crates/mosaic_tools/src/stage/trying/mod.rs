@@ -175,6 +175,10 @@ impl<P: Program> Attempt<P> {
         around: Option<Surroundings>,
     ) -> Result<Self, Lost> {
         let with_notes = around.is_some();
+        let look = Look {
+            named: true,
+            ..look
+        };
         let mut moment = program.ask(&Question {
             window,
             look: Some(look.clone()),

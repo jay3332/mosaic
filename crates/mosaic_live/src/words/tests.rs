@@ -115,6 +115,7 @@ fn questions_come_back() {
             look: Some(Look {
                 inside: Some(12),
                 most: u32::MAX,
+                named: true,
             }),
             state: Some("Row[2]".into()),
             notes: true,

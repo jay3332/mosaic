@@ -164,6 +164,9 @@ pub struct Look {
     pub inside: Option<u64>,
     /// At most so many: those that can be seen, and then those nearest to them.
     pub most: u32,
+    /// Also how names find each of them ([`View::item`]). It takes time to find that out, and only what says why an action can't be done has a
+    /// use for it.
+    pub named: bool,
 }
 
 impl Default for Look {
@@ -171,6 +174,7 @@ impl Default for Look {
         Self {
             inside: None,
             most: 2_000,
+            named: false,
         }
     }
 }
@@ -307,7 +311,8 @@ pub struct View {
     pub items: Option<(Vec<Range<u32>>, u32)>,
     /// Events that the program listens to.
     pub events: Vec<EventId>,
-    /// As names find it. Nothing if they don't: it is hidden, behind a dialog, or says nothing by itself.
+    /// As names find it. Nothing if they don't: it is hidden, behind a dialog, or says nothing by itself. Only for a [`Look`] that is
+    /// `named`.
     pub item: Option<Item>,
 }
 

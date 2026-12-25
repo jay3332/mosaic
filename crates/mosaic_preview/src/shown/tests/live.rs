@@ -448,8 +448,12 @@ fn how_long_answers_take() {
 ";
     let folder = Folder::new("time", text);
     let mut open = Open::new(&folder);
-    let look = |notes| Question {
-        look: Some(Look::default()),
+    // `tree` asks for problems, and `try` for how names find the views.
+    let look = |notes: bool| Question {
+        look: Some(Look {
+            named: !notes,
+            ..Look::default()
+        }),
         notes,
         ..Question::default()
     };

@@ -356,7 +356,7 @@ macro_rules! objects {
 objects! {
     Keys { key, shift, control, alt, meta, command }
     Hello { words, number, name, folder, what, target, since }
-    Look { inside, most }
+    Look { inside, most, named }
     Wait { until, within }
     Paint { scale, down_to }
     Window { number, name, title, size, scale, bottom }
