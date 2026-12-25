@@ -35,6 +35,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use mosaic_base::{Idx, IndexVec, Span};
+use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
 use mosaic_scene::{ImageRef, Picture, Ruler, Scene, Str};
 use mosaic_text::FontDb;
@@ -49,7 +50,6 @@ use crate::plan::{Plans, ProvidePlan};
 use crate::platform::Platform;
 use crate::stack::Stack;
 use crate::task::Task;
-use crate::value::Theme;
 use crate::views::NodeView;
 use crate::{Trap, Value};
 
@@ -126,8 +126,9 @@ pub struct Runtime {
     theme_now: InForce,
     themes: Vec<Rc<theme::Table>>,
     themes_changed: u64,
-    computing: Option<Theme>,
-    dark_token: Option<TokenId>,
+    /// The pile for which the value of a token is made.
+    computing: Option<PileId>,
+    stacks: Rc<Stacks>,
     enter_token: Option<TokenId>,
     exit_token: Option<TokenId>,
     settle_token: Option<TokenId>,
@@ -139,6 +140,8 @@ pub struct Runtime {
     is_in_turn: bool,
     /// Rounds that this turn may still have.
     rounds_left: u32,
+    /// What the program has begun by itself last, for saying what doesn't come to an end.
+    begun: Option<turns::Begun>,
     /// How many passes over the views there have been.
     pass: u32,
     has_worked: bool,
@@ -224,7 +227,7 @@ impl Default for Options {
             look: Look {
                 dark: false,
                 reduced_motion: false,
-                rtl: false,
+                rtl: None,
             },
             shaders: None,
         }
@@ -285,7 +288,7 @@ impl Runtime {
         let (clock_service, test_clock_comp) = Self::find_clock(&program);
         let token = |name: &str| theme::token_named(&program, name);
         let look = options.look;
-        Self {
+        let mut runtime = Self {
             facts: Facts::new(&program),
             code: Compiled::default(),
             plans: Plans::default(),
@@ -318,7 +321,7 @@ impl Runtime {
                 height: 0.0,
                 dark: look.dark,
                 reduced_motion: look.reduced_motion,
-                rtl: look.rtl,
+                rtl: false,
                 fonts: 0,
                 theme: None,
                 changed: 0,
@@ -332,7 +335,7 @@ impl Runtime {
             themes: Vec::new(),
             themes_changed: 0,
             computing: None,
-            dark_token: token("look.dark"),
+            stacks: Rc::new(Stacks::of(&program)),
             enter_token: token("motion.enter"),
             exit_token: token("motion.exit"),
             settle_token: token("motion.settle"),
@@ -340,6 +343,7 @@ impl Runtime {
             is_terminal: platform.name() == "terminal",
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
+            begun: None,
             pass: 0,
             has_worked: false,
             ready: VecDeque::new(),
@@ -371,7 +375,9 @@ impl Runtime {
             recorder: None,
             platform,
             program,
-        }
+        };
+        runtime.nowhere.rtl = runtime.is_right_to_left(look);
+        runtime
     }
 
     /// Only for trying library functions.

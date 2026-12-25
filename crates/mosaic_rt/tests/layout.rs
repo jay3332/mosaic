@@ -153,7 +153,7 @@ fn structs_are_the_same_in_c() {
         path,
         stroke,
         fill_rule,
-        mirrors
+        mirrored
     );
     same!(
         out,
@@ -343,7 +343,8 @@ fn structs_are_the_same_in_c() {
         font_token,
         focus_token,
         push,
-        travelled
+        travelled,
+        right_to_left
     );
     same!(
         out,

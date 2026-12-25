@@ -67,7 +67,7 @@ Row {
 }
 ```]
 
-*Direction.* `start` is left when the writing direction is left to right, and right otherwise. Everything here is calculated from the start. In a window from right to left, a child at $x$ with the width $w$ in a parent of the width $W$ is $W - x - w$ from the left. Text and pictures aren't mirrored.
+*Direction.* The writing direction of a window is that of the language in which the program is shown there (#sec("declarations-languages")), whatever the one of the system is: a program that only knows English runs from left to right everywhere. `start` is left when it is left to right, and right otherwise. Everything here is calculated from the start. In a window from right to left, a child at $x$ with the width $w$ in a parent of the width $W$ is $W - x - w$ from the left. Texts, pictures, the angles of gradients and what a `draw` paints aren't mirrored. An `Icon` is if its data says `mirrored: true`, as those of `.arrow_forward`, `.send` and `.undo` do, and its `mirror` isn't `false`: then it is painted the other way round in its place, together with its `rotate`: turned first, and mirrored then, so that a `.chevron_forward` with `rotate: 90deg` points down in both directions. An icon of the standard library whose name has `left` or `right` in it shows that side everywhere. Those for the way along a line are `arrow_back`, `arrow_forward`, `chevron_back` and `chevron_forward`.
 `offset_x`, `offset_y`, `scale` and `rotate` change where a view and its contents are painted and hit, and no box.
 
 *Percentages.* A width in `%` counts as the content's while the parent that hugs finds its own size, and is then a part of the result. For heights, #sec("layout-row-heights") says when a percentage is used.
@@ -149,6 +149,7 @@ Let $S$ be the width of the content box. The widths of the children are the resu
 )
 
 If `min_width` is set, it is $m$. So a `Text` in a row can be told to become narrower than its longest word.
+For a `Text` without `max_width` whose $X$ is neither a length nor a percentage, $M = S$, except in a `Scroll`. So a row makes room for the longest word of a text as long as there is any, and a word that is longer than the whole row breaks.
 
 === Heights in a Row <layout-row-heights>
 
@@ -270,7 +271,7 @@ Say that the button's text makes $N = 90$. The bases are 40, 0 and 90. 134 are l
 
 The #term[baseline] of a view is the distance from its top to the line on which text stands. It is defined for a view that has its size, with everything in it in place:
 
-- `Text` and `TextInput`: that of the first line (#sec("text-measuring")), and the padding and border above it. With `multiline` it isn't below the bottom of the visible part, as for a `Scroll`.
+- `Text` and `TextInput`: that of the first line (#sec("text-measuring")), and the padding and border above it. The line of a `TextInput` without `multiline` is in the middle of the content box: if the view is $h$ high, and $h_0$ is the height of the line and $"inset"_y$, then $(h - h_0) \/ 2$ is added, also where that is negative. With `multiline` it isn't below the bottom of the visible part, as for a `Scroll`.
 - Containers: $y$ of one child plus the baseline of that child. The child is the first one that is placed by its baseline on the first line of a `Row`, `Flow`, `Grid` or horizontal `Scroll`, or if there is none, the first child.
 - `Scroll`: the same as if it weren't scrolled, but not above the lower edge of its top border, and not below the bottom of its visible part. That counts as at least as high as its padding here.
 - Everything else, a `layout`, and containers without children: the height of the view, that is, its bottom edge. A `Scroll` limits this in the same way.
@@ -454,6 +455,8 @@ A view has a #term[ratio] $rho$, its width divided by its height, in these cases
 - An `Image` whose size is known, without `aspect`: $rho$ is that of the picture, and applies to the content box.
 - An `Icon` without `aspect`: 1. It applies to the content box. So `size` is the size of the drawing, and padding comes on top of it.
 
+An `Icon` that isn't told its size is as large as the text around it: its _own size_ is `line` of its font, or the height of a cell in a terminal. The `size` of its data only says in which numbers the path is written.
+
 A ratio counts as at least $10^(-6)$ and at most $10^6$.
 
 Let $"wide"(h)$ be the width that goes with a height: $rho h$, or for the content box $rho dot.c max(0, h - "inset"_y) + "inset"_x$. Let $"high"(w)$ be the reverse.
@@ -463,12 +466,12 @@ Let $"wide"(h)$ be the width that goes with a height: $rho h$, or for the conten
 + If $X$ is `.auto` or `.hug` and `height` is a length $y$ (for an `Image`: and $Y$ is still this length), $X$ becomes the length $"wide"("limit"_y (y))$.
 + If $Y$ is `.auto` or `.hug`, it becomes "by width".
 
-Then for an `Icon`: if $X$ is still `.auto` or `.hug`, it becomes the length `size` of its data, and $"inset"_x$. And for an `Image`, with or without a ratio: if $Y$ is a weight or a percentage, the picture _covers_. If $X$ is `.auto` or `.hug` then, it becomes `1fr`.
+Then for an `Icon`: if $X$ is still `.auto` or `.hug`, it becomes the length of its own size and $"inset"_x$. And for an `Image`, with or without a ratio: if $Y$ is a weight or a percentage, the picture _covers_. If $X$ is `.auto` or `.hug` then, it becomes `1fr`.
 
 A picture that covers takes the space that it is given and doesn't ask for any: $N = L = "inset"_x$ and $H = "inset"_y$. It doesn't make its parent fill (#sec("layout-extents")) across the parent's main axis, nor in a cell.
 
-*Sizes.* "By width" means $H = "high"(w)$ for the width $w$ that the view has. For an `Icon` whose $Y$ is something else, $H$ is the `size` of its data and $"inset"_y$.
-$N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the picture and 0, for an `Icon` the `size` of its data and 0, and for every other view what #sec("layout-intrinsic") says. Then:
+*Sizes.* "By width" means $H = "high"(w)$ for the width $w$ that the view has. For an `Icon` whose $Y$ is something else, $H$ is its own size and $"inset"_y$.
+$N$ and $L$ are $"inset"_x$ and the following, for an `Image` the width of the picture and 0, for an `Icon` its own size and 0, and for every other view what #sec("layout-intrinsic") says. Then:
 
 + For an `Image` with a ratio, if $Y$ is a length, $N = "wide"(h(v))$.
 + An `Image` or `Icon` _gives way_ if $X$ is a percentage, or $X$ is a weight and the parent's main axis isn't horizontal, or `max_width` is unset. If it doesn't, $L = N$.

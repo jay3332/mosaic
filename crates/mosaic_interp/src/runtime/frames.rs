@@ -106,7 +106,8 @@ impl Runtime {
         if self.frame_rounds >= ROUNDS && goes_on(self) {
             let message =
                 "what the program does after a layout leads to another layout, without an end";
-            self.stop(Trap::new(Code::TurnEndless, message).in_turn(|| "a frame".to_owned()));
+            let trap = self.endless(message);
+            self.stop(trap.in_turn(|| "a frame".to_owned()));
         }
         if self.images.are_many() {
             self.forget_pictures();

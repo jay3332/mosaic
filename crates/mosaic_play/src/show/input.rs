@@ -122,6 +122,7 @@ pub(super) fn read(event: &Json, start: f64) -> Result<Vec<Input>> {
             let end = text.chars().count() as u32;
             Input::Compose {
                 text: Str::new(text),
+                over: None,
                 selection: Some((end, end)),
             }
         }

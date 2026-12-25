@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 13 // changes whenever something here changes
+#define MOS_INTERFACE 16 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -121,7 +121,7 @@ typedef struct mos_tracks {
 } mos_tracks;
 enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST, MOS_TRACKS_FILL };
 
-typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrors; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
+typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrored; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
 
 typedef struct mos_modifiers { bool shift, control, alt, meta; } mos_modifiers;
 typedef struct mos_pointer {
@@ -497,6 +497,9 @@ typedef struct mos_app {
   // What the library calls in services by itself, and then mos_settle, all in one turn. Null if the program doesn't use the service.
   void (*push)(struct mos_frame *window, mos_str path); // `router.push`: a link in this window leads to a place in the program. The path is lent
   void (*travelled)(void);                              // `time_zone.travelled`: this place has other clocks now, as in another time zone
+  // Whether the language of the program that is shown is written from right to left, which is the direction of every window. Null if none is.
+  // It is called when a window opens, after mos_start.
+  bool (*right_to_left)(void);
 } mos_app;
 
 // `main` of a program is `return mos_main(&app, argc, argv);`.

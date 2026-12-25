@@ -1598,9 +1598,9 @@ export component Tree {
                 on click => opened.toggle(item.id),
               ) {
                 Icon(
-                  .chevron_right,
+                  .chevron_forward,
                   size: 14px,
-                  rotate: if is_open { 90deg } else if direction == .right_to_left { 180deg } else { 0deg },
+                  rotate: if is_open { 90deg } else { 0deg },
                   animate: motion.quick,
                 )
               }

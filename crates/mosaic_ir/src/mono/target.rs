@@ -5,23 +5,22 @@
 
 use mosaic_base::Symbol;
 
+use crate::visit::read::Visitor;
 use crate::visit::write::{self, VisitorMut};
 use crate::{
-    BinaryOp, BlockId, Component, Const, Expr, ExprKind, FuncBody, Pattern, Program, ServiceId,
-    TypeTable, UnaryOp, View,
+    BinaryOp, BlockId, CompId, Component, Const, Expr, ExprKind, FuncBody, Pattern, Program,
+    ServiceId, TyId, TypeTable, UnaryOp, View,
 };
 
 /// Puts the name of the target in the place of `system.platform()`, and takes only the branches that it leads to.
 ///
-/// Does nothing if the program has an implementation of `system` of its own, which can say something else.
-pub(super) fn settle(program: &mut Program, target: Symbol) {
+/// Does nothing if the program makes an implementation of `system` of its own, which can say something else. One that only its tests
+/// make counts if these are kept.
+pub(super) fn settle(program: &mut Program, target: Symbol, with_tests: bool) {
     let Some((service, method)) = platform(program) else {
         return;
     };
-    let implementations = (program.comps.iter())
-        .filter_map(|comp| comp.implements.as_ref())
-        .filter(|implements| implements.service == service);
-    if implementations.count() > 1 {
+    if makes_another(program, service, with_tests) {
         return;
     }
     let mut settle = Settle {
@@ -42,6 +41,47 @@ pub(super) fn settle(program: &mut Program, target: Symbol) {
     for context in program.contexts.iter_mut() {
         settle.code(&mut context.default);
     }
+}
+
+/// Whether some code makes an implementation of a service that isn't the usual one.
+fn makes_another(program: &Program, service: ServiceId, with_tests: bool) -> bool {
+    struct Made<'p> {
+        program: &'p Program,
+        service: ServiceId,
+        found: bool,
+    }
+    impl Visitor for Made<'_> {
+        fn comp_id(&mut self, id: &CompId, _: Option<&Vec<TyId>>) {
+            let implements = self.program.comps[*id].implements.as_ref();
+            self.found |= implements.is_some_and(|of| of.service == self.service)
+                && self.program.services[self.service].default != Some(*id);
+        }
+    }
+    let mut made = Made {
+        program,
+        service,
+        found: false,
+    };
+    let provided = program.app.iter().flat_map(|app| &app.provides);
+    provided.for_each(|(_, provided)| made.provided(provided));
+    for (id, func) in program.funcs.iter_enumerated() {
+        let is_test = || program.tests.iter().any(|test| test.func == id);
+        // Only the body: a function of an implementation names the one that it belongs to.
+        if let FuncBody::Expr(body) = &func.body
+            && (with_tests || !is_test())
+        {
+            made.expr(body);
+        }
+    }
+    program.comps.iter().for_each(|comp| made.component(comp));
+    let globals = program.globals.iter().map(|global| &global.value);
+    let contexts = program.contexts.iter().map(|context| &context.default);
+    globals.chain(contexts).for_each(|code| made.code(code));
+    if with_tests {
+        let services = program.tests.iter().flat_map(|test| &test.services);
+        services.for_each(|(_, code)| made.code(code));
+    }
+    made.found
 }
 
 /// The service with `platform()`, and the number of that function.

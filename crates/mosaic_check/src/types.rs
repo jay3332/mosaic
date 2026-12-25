@@ -571,7 +571,7 @@ impl<'a> Checker<'a> {
                     Some(bound) if !param.bounds.contains(&bound) => param.bounds.push(bound),
                     Some(_) => {}
                     None => {
-                        self.unbound.insert(param.name);
+                        self.unbound.insert((scope.module, param.name));
                     }
                 }
             }

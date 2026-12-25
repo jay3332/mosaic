@@ -94,6 +94,24 @@ impl Scene {
         {
             *time = self.now;
         }
+        let for_focus = matches!(
+            input,
+            Input::Key { .. }
+                | Input::Text(_)
+                | Input::Paste(_)
+                | Input::Compose { .. }
+                | Input::Replace { .. }
+                | Input::Select(..)
+        );
+        if for_focus && self.moves_focus() {
+            // The last turn may have opened a field, and what comes now is for that. In a terminal, all keys of a word can
+            // come before the next frame.
+            let time = match input {
+                Input::Key { time, .. } => Some(time),
+                _ => None,
+            };
+            self.settle_early(time, host);
+        }
         let used = self.handle(input, host);
         self.deliver(host);
         // Handlers may have removed or disabled what has the focus.
@@ -158,8 +176,16 @@ impl Scene {
             },
             // Nothing would end it in a window that isn't the active one.
             Input::Compose { .. } if self.input.focus.away => return false,
-            Input::Compose { text, selection } => match self.text_input() {
-                Some(ix) => edit::compose(self, ix, &text, selection, host),
+            Input::Compose {
+                text,
+                over,
+                selection,
+            } => match self.text_input() {
+                Some(ix) => edit::compose(self, ix, &text, over, selection, host),
+                None => return false,
+            },
+            Input::Replace { from, to, text } => match self.text_input() {
+                Some(ix) => edit::insert_over(self, ix, (from, to), &text, host),
                 None => return false,
             },
             Input::Select(from, to) => match self.text_input() {

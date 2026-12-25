@@ -880,14 +880,28 @@ static mos_char cased(mos_char c, bool upper) {
   if (c >= 0x400 && c <= 0x40F) return c + 80;
   return pairs && !(c & 1) ? c + 1 : c;
 }
+// Signs within a word: ' . : ^ ` and accents.
+static bool skipped(mos_char c) { return c == '\'' || c == '.' || c == ':' || c == '^' || c == '`' || c == 0xA8 || c == 0xAD || c == 0xAF || c == 0xB4 || c == 0xB7 || c == 0xB8 || (c >= 0x300 && c < 0x370) || c == 0x2019 || c == 0x200D || c == 0xFE0F || (c >= 0x1F3FB && c <= 0x1F3FF); }
+static bool has_case(mos_char c) { return cased(c, true) != c || cased(c, false) != c || c == 0x3C2 || c == 0xDF; }
+// Whether the next letter behind signs that count as no letter has two cases.
+static bool case_follows(const char *p, const char *end) {
+  while (p < end) {
+    mos_char c = mos_char_next(&p);
+    if (!skipped(c)) return has_case(c);
+  }
+  return false;
+}
 static mos_str map_case(mos_str s, bool upper) {
   mos_chars out = mos_chars_new(s->chars);
+  bool in_word = false;
   for (const char *p = s->text, *end = p + s->bytes; p < end;) {
     mos_char c = mos_char_next(&p);
+    bool sigma = !upper && c == 0x3A3 && in_word && !case_follows(p, end); // Σ at the end of a word
+    if (!skipped(c)) in_word = has_case(c);
+    if (sigma) c = 0x3C2;
     if (upper && c == 0xDF) mos_chars_push(&out, 'S'), c = 'S';
     if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307; // İ
     if (upper && c == 0xFB01) mos_chars_push(&out, 'F'), c = 'I';
-    if (!upper && c == 0x130) mos_chars_push(&out, 'i'), c = 0x307;
     mos_chars_push(&out, cased(c, upper));
   }
   mos_str r = mos_str_from_chars(out);
@@ -896,7 +910,7 @@ static mos_str map_case(mos_str s, bool upper) {
 }
 mos_str mos_unicode_upper(mos_str s) { return map_case(s, true); }
 mos_str mos_unicode_lower(mos_str s) { return map_case(s, false); }
-bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000) || c == 0xFB01); }
+bool mos_unicode_is_letter(mos_char c) { return c >= 0xC0 && c != 0xD7 && c != 0xF7 && (c < 0x300 || c >= 0x370) && (c < 0x2000 || (c >= 0x3041 && c < 0xA000) || (c >= 0xAC00 && c < 0xD7A4) || c == 0xFB01 || c == 0x10000); }
 int32_t mos_unicode_cells(mos_str s) { return (int32_t)s->chars; }
 mos_strs mos_unicode_graphemes(mos_str s) {
   mos_strs out = mos_strs_new(0);

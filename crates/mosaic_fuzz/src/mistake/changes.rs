@@ -5,6 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::{CLOSE, File, Finder, Mistake, OPEN};
 use crate::ast::*;
 use crate::change::{closed_values, new_name};
+use crate::closed::Closed;
 use crate::make::Case;
 use crate::print;
 use crate::rng::Rng;
@@ -146,11 +147,12 @@ fn constant(case: &Case, rng: &mut Rng) -> Option<Mistake> {
         Value::Float(_) | Value::Float32(_) | Value::Dim(..) => value.as_float().is_finite(),
         _ => true,
     };
+    let closed = Closed::new(&case.program);
     let found = (0..4).flat_map(|_| closed_values(&case.program, rng));
     let found: Vec<_> = found
         .filter(|(_, e, value)| is_plain(&e.ty) && has_literal(value))
-        // JSON is written and read when the program runs.
-        .filter(|(_, e, _)| !print::expression(&case.program, e).contains("json."))
+        // Texts for people have a value for each language, and JSON isn't always written and read while compiling.
+        .filter(|(_, e, _)| !closed.calls(e, &["text", "json.encode", "json.decode"]))
         .take(1)
         .collect();
     let (_, e, value) = found.into_iter().next()?;

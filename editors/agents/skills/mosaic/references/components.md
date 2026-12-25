@@ -1,0 +1,116 @@
+# Which component to use
+
+`mosaic docs <name>` shows properties, events and an example. All of these follow the theme, work with keyboard and assistive technology, and look right in light, dark and in a terminal. Prefer them to your own from `Box`.
+
+| Need | Use | Not |
+|---|---|---|
+| The one main action | `Button(use Primary)` | Two of them side by side |
+| Other actions | `Button`, `Button(use Quiet)`, `IconButton(icon: .pencil, label: "Edit")` | A clickable `Text` |
+| Something that is on or off: a filter, a reaction | `Button(active: on, on click => on = !on)`, `IconButton(active: …)` | Two looks with an `if` |
+| Destroying something | `Button(use Danger)` in a `Dialog`, or do it and offer "Undo" in a toast | A dialog for everything |
+| Going somewhere | `Link`, `NavItem`, `Breadcrumbs`, and `href:` of `Button`, `ListRow`, `CardButton` | `router.push` in a `Button` |
+| Parts of one page, pages of one list | `Tabs`, with `count: t => …` for a number beside each, or `none` for no number, `Pagination` | "People (9)" as a name |
+| A whole card that can be pressed | `CardButton`, with `active: …` where one is chosen or open. A button in it does only what it does | |
+| Short text | `TextField`, `SearchField`, `NumberField` | `TextInput`, which has no look |
+| Long text, a message | `TextArea`. With `enter_submits: true` Enter sends it, as in a chat | |
+| Yes or no in a form, several of a few things | `Checkbox` | |
+| A setting that acts at once | `Switch` | A switch that needs "Save" |
+| One of 2 to 5 short choices | `Segments`, or `RadioGroup` when they need explaining: `row:` shows a view for each | `Select` |
+| One of up to about 15, one of many | `Select`, `Combobox`. In each row of a table `Select(use Quiet, use Small, hide_label: true, …)` | `Select` with 200 entries |
+| One of many, always in sight, beside its details | `ListBox` | |
+| A date, a time of day | `DateField`, `Calendar`, `TimeField`. `clear: () => due = none` lets people take it away, `allowed: d => …` leaves days out | Number fields |
+| An amount where the exact number doesn't matter | `Slider`, for an `int`, a `float`, a `px` or a `Duration` | |
+| Several actions behind one button | `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` with `MenuItem`s; `shows:` for something else than the label | |
+| Something needs an answer first | `Dialog` | |
+| A longer side task | `Sheet`, which comes from below on a phone, where a `Dialog` stays in the middle | A dialog that scrolls |
+| Details of something in the content: a thread, an invoice | `DetailLayout(title: …, open: …, details: …, on close => …) { … }` | A column on wide windows and a `Sheet` on narrow ones, by hand |
+| Something attached to a control | `Popover` | |
+| A few words about a control | `Tooltip` inside it. An `IconButton` shows its `label` by itself | Important information in it |
+| It worked | `toasts.show("Saved", tone: .success)`, with one `Toasts()` in the app. `key: "cart"` replaces the one before | A dialog |
+| Something on this page needs attention | `Callout("…", tone: .warning)` | |
+| Loading, first time | `Skeleton(rows: 4)` | A spinner in an empty page |
+| Loading after a press | `Button(busy: saving)` | |
+| Nothing there yet | `EmptyState` with the action that changes it | An empty area |
+| It failed | `ErrorNote(message: …, busy: loading, on retry => …)` | "Something went wrong" |
+| Things with a title and a line of text | `RowList` with `ListRow`, and `selectable` if one can be chosen | A `Table` |
+| Settings, facts about one thing (day, reference, total), or other rows written one by one | `RowGroup` with `ListRow`s, and each `Switch`, `Checkbox` or `Disclosure` straight in it | A `Card` with `Divider`s |
+| Questions and answers, reports, more on demand | `Disclosure("…", text: …, end: Badge(…)) { … }`, several of them in a `RowGroup` | A list of bare ones |
+| What happened one after the other: stops, a parcel, a failure | `Timeline(label: …, items: [TimelineItem("Solved", time: "12:26", text: …, tone: .success)])` | A `Row` for each, by hand |
+| Several of many, for one action | `chosen: bind picked` on a `RowList`, `Table`, `TileList` or `Tree`, and a `SelectionBar` in the place of the toolbar while some are chosen | A `Checkbox` in each row by hand, or a button in each row alone |
+| Photos, files, covers side by side | `TileList(…, tile: p => …)`, which knows the arrow keys and `chosen` | A `Grid` of things that can be pressed |
+| Things with the same facts to compare | `Table`, with a `row:` that it shows on phones, and there with a button to sort | Cards, or a second list for phones |
+| Photos over the whole window, to look through and enlarge | `PhotoViewer(photos: album, first: 3, on close => …)` with `Photo(picture, label: …)` | A `Dialog` with an `Image` |
+| How long it is until something | `Countdown(until: sale.ends, on end => …)`, with `tiles: true` for an opening | A `state` that counts by hand |
+| One number that matters | `Stat` | A chart |
+| Change over time, comparison, parts of a whole | `Chart`, `Sparkline`, `Donut` | `Donut` for more than 5 parts |
+| State of a thing | `Badge("Paid", tone: .success)`, `Dot` | Color alone |
+| A frame around related things | `Card` | Cards in cards |
+| Where somebody is in a task of several steps | `Steps(titles: …, current: at)` above a form, with `numbered: true` on a page of its own, and `selectable: true` to go back | "Step 2 of 4" alone |
+| The page itself | `SidebarLayout`, `Page` with `actions` and `back`, `Section` and `Section(level: 3)` in it, both with `actions` | |
+| A line at the top or the bottom | `Bar(title: …) { … }`, `Bar(edge: .bottom) { … }` | A `Row` with a height and a border |
+
+**Also there:** `Avatar`, `CommandPalette`, `DropZone` for files from outside, with its own button, `Rating` for stars, `SplitPane` for two parts side by side, not on a phone (`keep: .second` or `.share` when the first part should not be the one that keeps its size), `Tree` for folders.
+
+**Names of controls.** Every control has a `label`. Where the name can be read already, `hide_label: true` keeps it for those who listen:
+
+```mosaic
+state sounds = true
+state weeks = 2
+
+RowGroup {
+  Switch(label: "Sounds", hint: "When a message comes", value: bind sounds)
+  ListRow(title: "Weeks to keep") {
+    NumberField(label: "Weeks to keep", hide_label: true, value: bind weeks, low: 1)
+  }
+  ListRow(title: "Language", href: "/language") { "English" }
+}
+```
+
+**Forms.** A button straight in a `Column`, `Section` or `Card` is as wide as it. For one of its own width, put it into a `Row`. Fields next to each other need `Row(align: .start)`, or one with an error moves the others. What may stay empty says so in its label: "Company (optional)". Every control takes a `hint` and an `error`, so nothing needs a `Field` around it, except your own, `Rating`, and a list with a mistake such as "Add at least one thing".
+
+A question without an answer yet is `state way: Way? = none` with `RadioGroup(label: "How do you arrive?", options: Way.cases, name: w => w.title, value: bind way)`. If `none` is itself one of the options, write the type: `RadioGroup<Light?>(…)`. Say a mistake after somebody has left the field, `on blur`, or on sending. Then `focus.to("email")` goes to the first one, by the `id` that you gave to the `TextField`.
+
+**Icons.** In a button they are its `icon:`, and where one stands beside words by hand, `Icon(.star, size: control.icon)`. For a picker, `import std.icons.all.{icons}` is a `List<IconData>` of all of them, with `icon.name`.
+
+**Toolbars.** `Segments`, `Tabs`, buttons, and with `hide_label: true` also `Select`, `NumberField`, `DateField` and `TimeField` are as wide as their words. A `SearchField` takes the room that is left, so no `Spacer()` stands beside it.
+
+**Slots.** An argument of type `View` takes one view, `Page(title: "Team", actions: Button(on click => invite()) { "Invite" }) { … }`, or several in a `Row(gap: space.sm) { … }`. For more than a few lines, write a `func details() -> View { … }`: in there, several views and an `if` are fine.
+
+**Lists.** A `RowList` shows many of the same, and with `selectable: true` one of them is chosen. A row of your own brings its padding: `Row(pad_x: space.lg, pad_y: space.row) { … }`. A person outside of a list is `Row(gap: space.md) { Avatar(…)  Column { … } }`, because a `ListRow` is indented. `RowList` and `Table` make all rows at once, so show pages for more than a thousand.
+
+**Choosing several.** The set holds keys, and the list draws the boxes. Shift and a press, Shift and the arrow keys, Control+A and Escape are there without another line.
+
+```mosaic
+struct Letter { id: string, from: string, subject: string }
+
+component Inbox {
+  property letters: List<Letter>
+  event archive(letters: List<Letter>)
+  event open(letter: Letter)
+  state picked: Set<string> = []
+  state query = ""
+  // Not from `picked` alone: it may still have keys of letters that are gone.
+  computed some = letters.filter(l => picked.contains(l.id))
+
+  Column(gap: space.md) {
+    if some.is_empty {
+      SearchField(value: bind query)
+    } else {
+      SelectionBar(chosen: bind picked, all: letters.map(l => l.id)) {
+        Button(icon: .archive, on click => archive(some)) { "Archive" }
+      }
+    }
+    RowList(
+      items: letters,
+      key: l => l.id,
+      name: l => l.subject,
+      row: l => ListRow(title: l.from, text: l.subject),
+      chosen: bind picked,
+      selectable: true,
+      on select(l) => open(l),
+    )
+  }
+}
+```
+
+With `selectable`, a press on a row opens it and the box chooses it. Without it, both choose. A tile has its box over its upper corner, so it begins with a picture or an icon and not with words. `examples/mail` has the whole of it, with "Undo".

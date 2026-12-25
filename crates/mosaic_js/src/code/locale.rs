@@ -161,6 +161,6 @@ impl Gen<'_> {
 }
 
 /// The language that a program is written in.
-fn own_language(program: &Program) -> &'static str {
+pub(super) fn own_language(program: &Program) -> &'static str {
     (program.languages.first()).map_or(DEFAULT_LANGUAGE, |language: &Symbol| language.as_str())
 }

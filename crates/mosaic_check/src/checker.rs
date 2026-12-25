@@ -248,8 +248,10 @@ pub(crate) struct Checker<'a> {
     pub homeless: Set<Symbol>,
     /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
     pub without_trait: Vec<(TyId, usize)>,
-    /// Names of type parameters with a bound that doesn't exist.
-    pub unbound: Set<Symbol>,
+    /// Names of type parameters with a bound that doesn't exist, in the modules where they are.
+    pub unbound: Set<(ModuleId, Symbol)>,
+    /// Names of a `let` or `var` with a written type, the types and the values.
+    pub typed_lets: Vec<(Span, Span, &'a ast::Expr)>,
     flags: Vec<Flags>,
 }
 
@@ -357,6 +359,7 @@ impl<'a> Checker<'a> {
             homeless: Set::default(),
             without_trait: Vec::new(),
             unbound: Set::default(),
+            typed_lets: Vec::new(),
             flags: Vec::new(),
         }
     }
@@ -410,6 +413,7 @@ impl<'a> Checker<'a> {
         }
         self.check_literals();
         self.index.finish();
+        self.leave_out_uses_of_misfits();
         if self.look.files.is_none() {
             self.unused_declarations();
         }
@@ -445,20 +449,6 @@ impl<'a> Checker<'a> {
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
-    }
-
-    /// Gives errors since `reported` about a value as a whole, which has another type, the code of the rule for its place.
-    pub fn unfit_value(&mut self, value: &ast::Expr, reported: usize, code: &'static str) {
-        let mut inner = value;
-        while let ast::ExprKind::Paren(e) = &inner.kind {
-            inner = e;
-        }
-        for diagnostic in &mut self.diagnostics[reported..] {
-            let is_it = [value.span, inner.span].contains(&diagnostic.span);
-            if is_it && diagnostic.code == "type.mismatch" {
-                diagnostic.code = code;
-            }
-        }
     }
 
     /// The text of a place in the program.

@@ -115,7 +115,7 @@ export component App {
 
 ![The words "Page 80" above a bar that is a little filled](page-slider.png)
 
-`d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse. `focusable: true` lets the slider have the keyboard: then the keys Up and Right are an `increment`, Down and Left a `decrement`. A screen reader says `role`, `label` and `value_text`.
+`d.x_ratio` is 0 at the start of the view and 1 at its end. The rest is for people without a mouse. `focusable: true` lets the slider have the keyboard: then the keys Up and Right are an `increment`, Down and Left a `decrement`. Where lines begin on the right, Left is the one for more. A screen reader says `role`, `label` and `value_text`.
 
 ## Keyboard
 

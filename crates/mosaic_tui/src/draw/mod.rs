@@ -217,7 +217,7 @@ impl CellPainter for Drawer<'_> {
 impl Drawer<'_> {
     fn draw_icon(&mut self, icon: &CellsIcon<'_>) {
         let area = icon.area;
-        let letters = icons::symbol(icon.name, icon.turn, icon.mirrored);
+        let letters = icons::symbol(icon.name, icon.mirrored, icon.turn);
         let count = letters.chars().count() as i32;
         let (width, height) = (area.right - area.left, area.bottom - area.top);
         if width <= 0 || height <= 0 {

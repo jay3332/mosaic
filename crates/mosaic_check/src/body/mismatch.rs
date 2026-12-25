@@ -370,6 +370,9 @@ impl<'a> Body<'_, 'a> {
             self.c.diagnostics.retain(|d| !is_about_it(d));
             return replace(diagnostic, status, format!("write `{new}`"), new);
         }
+        if base == TypeTable::STR && self.is_shortcut(target) {
+            return self.with_shortcut(diagnostic, span);
+        }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
         }

@@ -801,7 +801,7 @@ impl<'a> Body<'_, 'a> {
             self.c.fix_again(name);
             return;
         }
-        if self.report_meant(name) || self.report_setter(name) {
+        if self.report_meant(name) || self.report_setter(name) || self.report_let_of_view(name) {
             return;
         }
         if FACTS.iter().any(|f| name.name == **f) {
