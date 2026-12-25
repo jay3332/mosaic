@@ -4,10 +4,10 @@ use mosaic_base::{Diagnostic, Edit, Fix, FixStatus, Span, Symbol};
 use mosaic_ir::{Dim, Expr, ExprKind, IntTy, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, BinaryOp as Op, ExprKind as Kind, Ident, ItemKind, TypeMember};
 
-use super::infer::{Arg, Given};
+use super::infer::Given;
 use super::ops::is_test;
 use super::{Body, Part, Want};
-use crate::decl::{Def, Entry, MemberKind, OtherId, Sig, TypeDef};
+use crate::decl::{Def, Entry, MemberKind, OtherId, TypeDef};
 use crate::text::is_inside;
 
 /// The type of the icons.
@@ -136,24 +136,6 @@ impl<'a> Body<'_, 'a> {
         let start = head.len() - name.len();
         let call = Span::new(span.file, start as u32, span.end + 1);
         Some(Ok((call, new)))
-    }
-
-    /// `[a, b, c].min()` for `min(a, b, c)`.
-    pub(super) fn of_several(
-        &self,
-        sig: &Sig,
-        given: Given<'a>,
-        args: &[Arg<'a>],
-    ) -> Option<String> {
-        let of_two = matches!(sig.name.as_str(), "min" | "max") && sig.this.is_none();
-        let is_std = |p: &crate::decl::ParamSig| self.c.project.is_std(p.span.file);
-        if !of_two || !sig.params.iter().all(is_std) || args.iter().any(|arg| arg.name.is_some()) {
-            return None;
-        }
-        let values: Vec<&str> = args.iter().map(|arg| self.c.text(arg.value.span)).collect();
-        let values = values.join(", ");
-        (!values.contains('\n') && given.type_args.is_empty())
-            .then(|| format!("[{values}].{}()", sig.name))
     }
 
     /// `90%, max_width: 560px` for `min(560px, 90%)`, which CSS has for sizes, and the place of the call.

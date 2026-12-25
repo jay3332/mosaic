@@ -251,6 +251,7 @@ impl<'a> Body<'_, 'a> {
         if self.c.diagnostics.len() >= marks + 2 {
             let types: Vec<TyId> = types.iter().map(|t| self.c.fill(*t, &found)).collect();
             self.other_order(&sig, &args, &types, marks);
+            self.nothing_fits(&sig, &args, given.name, marks);
         }
 
         // Everything has its final type now.
@@ -460,10 +461,12 @@ impl<'a> Body<'_, 'a> {
         if want == TypeTable::ERROR || !self.c.is_open(ret) {
             return None;
         }
-        if !matches!(self.c.kind(ret), Ty::Optional(_))
-            && let Ty::Optional(inner) = *self.c.kind(want)
-        {
-            want = inner;
+        if !matches!(self.c.kind(ret), Ty::Optional(_)) {
+            want = match *self.c.kind(want) {
+                // Only one `?`: `none` can be a value for an `int??`.
+                Ty::Optional(inner) if matches!(self.c.kind(ret), Ty::Infer(_)) => inner,
+                _ => self.c.below_optionals(want),
+            };
         }
         want = self.c.underlying(want);
         if matches!(self.c.kind(ret), Ty::Infer(_)) {

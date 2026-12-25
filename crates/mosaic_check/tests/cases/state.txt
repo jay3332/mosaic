@@ -894,3 +894,14 @@ component Page {
 }
 >> name.unknown 3:32 `setCount`: there is no name `setCount` here
 >>   note: a `state` is assigned like a variable: `count = …`
+
+## a circle through a function
+component App {
+  state n = 1
+  computed a = twice() + 1
+  computed b = a * 2
+  func twice() -> int = b * 2
+  Button("$a $b $n", on click => n += 1)
+}
+>> computed.cycle 3:16 `twice()`: `a` needs its own value
+>>   note: `a` uses `b` through `twice`, which uses `a`

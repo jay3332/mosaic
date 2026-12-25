@@ -1,13 +1,32 @@
 //! Statements that are only a value, which nothing uses.
 
 use mosaic_base::{Diagnostic, Edit, FixStatus, Span};
-use mosaic_ir::{Expr, Ty, TyId, TypeTable};
+use mosaic_ir::{CellKind, Expr, ExprKind, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
 use super::Body;
 use crate::effects::{EffectKind, PendingUnused};
 
 impl<'a> Body<'_, 'a> {
+    /// Whether the left side of a comparison could be given a value.
+    fn compares_place(&mut self, value: &Expr) -> bool {
+        let ExprKind::Binary(_, place, _) = &value.kind else {
+            return false;
+        };
+        let mut place = &**place;
+        while let ExprKind::Field(inner, _) = &place.kind {
+            place = inner;
+        }
+        match &place.kind {
+            ExprKind::Local(id) => self.frame().locals[*id].mutable,
+            ExprKind::Cell(id) => self.comp().is_some_and(|comp| {
+                let cell = &self.c.program.comps[comp].cells[*id];
+                matches!(cell.kind, CellKind::State(_))
+            }),
+            _ => false,
+        }
+    }
+
     /// Warns about a value that nothing uses, unless making it did something.
     pub(super) fn must_be_used(&mut self, e: &'a ast::Expr, value: &Expr, mark: usize) {
         if matches!(
@@ -42,7 +61,10 @@ impl<'a> Body<'_, 'a> {
             },
         );
         diagnostic = match &e.kind {
-            ast::ExprKind::Binary(ast::BinaryOp::Eq, a, b) => {
+            ast::ExprKind::Binary(..) if self.test.is_some() && value.ty == TypeTable::BOOL => {
+                diagnostic.fix(FixStatus::Likely, "expect it", e.span.at_start(), "expect ")
+            }
+            ast::ExprKind::Binary(ast::BinaryOp::Eq, a, b) if self.compares_place(value) => {
                 let between = Span::new(e.span.file, a.span.end, b.span.start);
                 let at = self.c.text(between).find("==").map_or(0, |at| at as u32);
                 let sign = Span::new(e.span.file, between.start + at, between.start + at + 2);

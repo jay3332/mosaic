@@ -14,10 +14,10 @@ theme Night {
 /// What is inside of a view uses its theme, also what it inherits.
 component Part {
   Column(background: color.surface) {
-    Text("outside")
+    Text("outside", overflow: .ellipsis)
     Column(theme: Night, background: color.surface) {
-      Text("inside")
-      Text("said", color: color.text, font: font.body)
+      Text("inside", overflow: .ellipsis)
+      Text("said", overflow: .ellipsis, color: color.text, font: font.body)
     }
   }
   spec {
@@ -71,10 +71,10 @@ component Called {
 component Chosen {
   property later: bool
   Column {
-    Column(theme: if later { Night } else { none }) { Text("maybe") }
+    Column(theme: if later { Night } else { none }) { Text("maybe", overflow: .ellipsis) }
     Column(theme: Night) {
-      Column(theme: if dark { Night } else { Light }) { Text("night") }
-      Column(theme: Light) { Text("light") }
+      Column(theme: if dark { Night } else { Light }) { Text("night", overflow: .ellipsis) }
+      Column(theme: Light) { Text("light", overflow: .ellipsis) }
     }
   }
   spec {

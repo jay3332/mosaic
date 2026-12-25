@@ -406,6 +406,7 @@ func others(n: int, s: string, xs: List<int>, w: px, q: float) -> string {
 >> type.operator 28:3 `r += n`: `+` doesn't work between a `float` and an `int`
 >>   fix (likely): make the `int` a `float`: 28:8 `n` -> `float(n)`
 >> type.not_describable 29:15 `ys`: a `List<int>` has no text
+>>   fix (likely): put its items in a row: 29:15 `ys` -> `{ys.map(item => "$item").join(", ")}`
 
 ## the largest item of a list that may be empty
 func next(xs: List<int>) -> int = (xs.map(x => x + 1).max() ?? 0) + 1
@@ -447,9 +448,11 @@ component Page {
 >>   note: `from` takes a number with a fraction
 >>   note: `ms` is an `int64` already
 >> call.arguments 5:63 `c, d`: `min` takes 2 arguments, and is given 4
->>   fix (certain): use `[a, b, c, d].min()`: 5:53 `min(a, b, c, d)` -> `[a, b, c, d].min()`
+>>   note: its parameters: `a: T`, `b: T`
+>>   fix (certain): ask a list of them: 5:53 `min(` -> `[`, 5:67 `)` -> `].min()`
 >> call.arguments 6:43 `10px`: `max` takes 2 arguments, and is given 3
->>   fix (certain): use `[a, b, 10px].max()`: 6:33 `max(a, b, 10px, )` -> `[a, b, 10px].max()`
+>>   note: its parameters: `a: T`, `b: T`
+>>   fix (certain): ask a list of them: 6:33 `max(` -> `[`, 6:49 `)` -> `].max()`
 >> type.no_join 8:28 `90%`: this is a `Ratio`, and the values before it are a `px`
 >>   8:21 `560px`: a `px`
 >>   fix (likely): write `width: 90%, max_width: 560px`: 8:17 `min(560px, 90%)` -> `90%, max_width: 560px`

@@ -211,3 +211,10 @@ func c<T>(x: T) -> T = larger(x, x)
 >>   note: `extend Dot: Shape { … }` gives it
 >> generic.bound 8:24 `larger`: `larger` needs a type with the trait `Shape` for `T`, and `T` doesn't have it
 >>   fix (likely): ask for it with the bound `T: Shape`: 8:9 `` -> `: Shape`
+
+## an extension of a generic type without its parameters
+struct Stack<T> { items: List<T> = [] }
+extend Stack { func size() -> int = items.count }
+extend Stack: Describable { func describe() -> string = "stack" }
+extend Map { func size() -> int = count }
+func main() { print("${Stack(items: [1]).items.count}") }

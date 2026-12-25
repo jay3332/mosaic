@@ -10,6 +10,30 @@ use crate::decl::{ParamSig, Sig};
 use crate::text::{count_of, list_of_names, similar};
 
 impl<'a> Body<'_, 'a> {
+    /// `min(a, b, c)` is `[a, b, c].min()`.
+    fn of_a_list(&self, sig: &Sig, args: &[Arg<'a>], given: Given<'a>) -> Option<Vec<Edit>> {
+        let name = sig.name.as_str();
+        let is_ours = self.c.project.is_std(sig.params.first()?.span.file);
+        if !is_ours || !matches!(name, "min" | "max") || args.iter().any(|a| a.name.is_some()) {
+            return None;
+        }
+        let parens = given.parens?;
+        let open = Span::new(parens.file, given.name.start, parens.start + 1);
+        let close = Span::new(parens.file, parens.end - 1, parens.end);
+        (self.c.text(open) == format!("{name}(")).then(|| {
+            vec![
+                Edit {
+                    span: open,
+                    text: "[".into(),
+                },
+                Edit {
+                    span: close,
+                    text: format!("].{name}()"),
+                },
+            ]
+        })
+    }
+
     /// Finds the parameter of each argument, and gives which parameters have one.
     pub(super) fn match_arguments(
         &mut self,
@@ -96,12 +120,12 @@ impl<'a> Body<'_, 'a> {
                 first.to(*last),
                 format!("`{}` takes {takes}, and is given {}", sig.name, args.len()),
             );
-            if let Some(new) = self.of_several(sig, given, args) {
-                diagnostic =
-                    diagnostic.fix(FixStatus::Certain, format!("use `{new}`"), given.span, new);
-            } else if !sig.params.is_empty() {
+            if !sig.params.is_empty() {
                 diagnostic =
                     diagnostic.note(format!("its parameters: {}", self.c.show_params(sig)));
+            }
+            if let Some(fix) = self.of_a_list(sig, args, given) {
+                diagnostic = diagnostic.fix_edits(FixStatus::Certain, "ask a list of them", fix);
             }
             self.report(diagnostic);
         }
