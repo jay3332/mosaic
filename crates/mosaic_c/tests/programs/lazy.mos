@@ -13,7 +13,7 @@ component Item {
     diary.note("+$name")
     defer { diary.note("-$name") }
   }
-  Button(height: 20px, on click => presses += 1) { "$name: $presses" }
+  Button(height: 24px, on click => presses += 1) { "$name: $presses" }
 }
 
 component Names {
@@ -41,7 +41,7 @@ test "one that has the focus is there alone, and goes along" {
   expect view.has(.button, "3: 1")
   expect !view.has(.button, "20: 0")
   expect !view.has(.button, "200: 0")
-  expect view.has(.button, "501: 0")
+  expect view.has(.button, "390: 0")
   view.find(.button, "add").click()
   view.find(.button, "turn").click()
   print(view.by_id("log").text)

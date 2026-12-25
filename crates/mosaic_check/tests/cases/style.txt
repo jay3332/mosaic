@@ -745,3 +745,36 @@ func shown(text: string) -> Shortcut = Shortcut(text)
 >>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
 >> shortcut.text 14:29 `""`: a shortcut has one small letter, digit or sign
 >>   note: `Shortcut("s")` is shown as ⌘S or Ctrl+S, `Shortcut.types("n")` is a letter alone, and `Shortcut.key(.f5)` a key with a name
+
+## a theme that only brings tokens
+theme Brand { color { sea = #0000ff } }
+theme Loose { color { accent = #0000ff } }
+export component Page { Box(background: color.sea, width: 10px, height: 10px) }
+>> warning name.unused 2:7 `Loose`: nothing in this module uses the theme `Loose`
+>>   note: without `export`, others can't use it either
+>>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
+>>   fix (likely): export it: 2:1 `` -> `export `
+
+## a theme that brings tokens for a program
+theme Brand { color { sea = #0000ff } }
+theme Loose { color { accent = #0000ff } }
+component Page { Box(background: color.sea, width: 10px, height: 10px) }
+app Main { theme = Base; window Main { Page() } }
+>> warning name.unused 2:7 `Loose`: nothing in this program uses the theme `Loose`
+>>   fix (likely): remove it: 2:1 `theme Loose { color { accent = #0000ff } }…` -> ``
+
+## percentages beside lengths
+component Card {
+  property share: float = 1.0
+  computed less = self.width - 50%
+  computed is_half = self.width == 50%
+  computed more = share > 50%
+  computed sum = 100px + 20
+  Text("$less $is_half $more $sum", width: .fill)
+}
+>> type.operator 3:19 `self.width - 50%`: `-` doesn't work between a `px` and a `Ratio`
+>>   note: a percentage is a part of something, so there is something it is multiplied with: `self.width * 50%`
+>> type.operator 4:22 `self.width == 50%`: `==` can't compare a `px` with a `Ratio`
+>>   note: a percentage is a part of something, so there is something it is multiplied with: `self.width * 50%`
+>> type.operator 6:18 `100px + 20`: `+` doesn't work between a `px` and a number
+>>   fix (likely): give the number the unit `px`: 6:28 `` -> `px`

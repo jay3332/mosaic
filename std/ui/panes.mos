@@ -773,7 +773,8 @@ component TimeTile {
     hidden: true,
     align: .center,
     fill: true,
-    min_width: 56px,
+    // The letters of a terminal are wider than those of `font.caption` in a window.
+    min_width: if look.ruled { 56px } else { 72px },
     max_width: 96px,
     pad_x: space.xs,
     pad_y: space.md,
