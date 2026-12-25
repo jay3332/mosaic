@@ -177,6 +177,29 @@ impl Body<'_, '_> {
         }
     }
 
+    /// For `k == .enter`: what a value has that can be this case, or tests whether it is.
+    pub(super) fn part_with_case(&mut self, ty: TyId, case: Symbol) -> Option<String> {
+        let shown = self.show(ty);
+        for name in self.c.member_names(ty, true, Written::Dotted, &self.env) {
+            if let Some(sig) = self.function_named(ty, name)
+                && let [only] = &sig.params[..]
+                && sig.ret == TypeTable::BOOL
+                && self.enum_case(only.ty, case).is_some()
+            {
+                return Some(format!(
+                    "`{name}(.{case})` of a `{shown}` says whether it is that"
+                ));
+            }
+        }
+        let Ty::Struct(id, _) = *self.c.kind(ty) else {
+            return None;
+        };
+        let fields = self.c.program.structs[id].fields.iter();
+        let mut fields = fields.filter(|field| self.enum_case(field.ty, case).is_some());
+        let field = fields.next()?.name;
+        Some(format!("the `{field}` of a `{shown}` can be `.{case}`"))
+    }
+
     /// The only field of a struct with a type.
     fn field_with(&self, ty: TyId, with: TyId) -> Option<Symbol> {
         let Ty::Struct(id, _) = self.c.kind(ty) else {

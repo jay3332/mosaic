@@ -147,6 +147,21 @@ pub fn similar<'a>(name: &str, known: impl IntoIterator<Item = &'a str>) -> Opti
     known.into_iter().find(|known| sorted_words(known) == words)
 }
 
+/// Puts the names first that have most in common with one that wasn't found: how they begin, and which letters follow each other.
+pub fn nearest_first(name: &str, known: &mut [&str]) {
+    let pairs = |name: &str| -> Vec<(char, char)> {
+        let mut before = '_';
+        let pairs = letters(name).map(|c| (std::mem::replace(&mut before, c), c));
+        pairs.collect()
+    };
+    let wanted = pairs(name);
+    known.sort_by_cached_key(|known| {
+        let pairs = pairs(known);
+        let shared = pairs.iter().filter(|pair| wanted.contains(pair)).count();
+        std::cmp::Reverse(shared * 1000 / (pairs.len() + wanted.len()).max(1))
+    });
+}
+
 fn letters(name: &str) -> impl Iterator<Item = char> {
     let letters = name.chars().filter(|c| !matches!(c, '_' | '-'));
     letters.flat_map(char::to_lowercase)

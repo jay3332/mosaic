@@ -650,3 +650,17 @@ func h(day: Date) -> Date = day.plus(days: max(3, 4))
 >>   fix (likely): use `wait_seconds`: 8:39 `wait(seconds: ` -> `wait_seconds(`
 >> type.unknown_member 9:33 `plus`: `Date` has no member `plus`
 >>   fix (certain): use `plus_days`: 9:33 `plus(days: ` -> `plus_days(`
+
+## a name that a type doesn't have, and the nearest ones that it has
+enum Animal { case ant  case bear  case cat  case dog  case eagle  case fox  case goat  case horse  case ibex  case jaguar  case koala  case lion  case sea_lion  case zebra }
+struct Seen { animal: Animal, at: Date }
+func a() -> Animal = .lion_cub
+func b() -> Animal = .zeal
+func c(seen: Seen) -> bool = seen == .bear
+func d(seen: Seen) -> bool = seen == .bee
+component App {
+  Column {
+    Text("a", role: .foo)
+    Box(focusable: true, label: "b", on key(k) { return k == .enter }) { "x" }
+  }
+}
