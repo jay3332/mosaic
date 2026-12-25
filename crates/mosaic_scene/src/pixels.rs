@@ -5,15 +5,23 @@ use std::borrow::Cow;
 use std::fmt;
 use std::rc::Rc;
 
-use mosaic_paint::{Backdrop, Color, Computed, Painter, PixelShader, Point, Rect, Reference};
+use mosaic_paint::{
+    Backdrop, Color, Computed, Painter, PixelShader, Point, Rect, Reference, Sampled,
+};
+
+use crate::ImageRef;
+use crate::picture::{Picture, Pictures};
 
 /// What [`Canvas::pixels`](crate::Canvas::pixels) paints.
 #[derive(Clone)]
 pub struct Pixels {
     /// Stands for the function. One that gives other colors has another number.
     pub key: u64,
-    /// What it reads besides the position and the size, as the shader wants it. With the same key and values, all colors are the same.
+    /// What it reads besides the position and the size, as the shader wants it. With the same key, values and pictures, all colors are the
+    /// same.
     pub values: Rc<[f32]>,
+    /// The pictures that it reads, in the order that the shader wants them. The function gets them from [`Backdrop::picture`].
+    pub pictures: Rc<[ImageRef]>,
     /// The function for graphics cards.
     pub shader: Option<Rc<ShaderTexts>>,
     /// The function itself, for a position in px.
@@ -45,7 +53,7 @@ pub struct ShaderTexts {
 }
 
 impl Pixels {
-    pub(crate) fn paint(&self, p: &mut dyn Painter, rect: Rect, opacity: f32) {
+    pub(crate) fn paint(&self, p: &mut dyn Painter, pictures: &Pictures, rect: Rect, opacity: f32) {
         let reference = match &self.reference {
             PixelFunction::Shared(f) => Reference::Shared(&**f),
             PixelFunction::Own(f) => Reference::Own(&**f),
@@ -58,6 +66,16 @@ impl Pixels {
             runner: texts.runner,
         });
         computed.values = &self.values;
+        let pictures: Vec<_> = self
+            .pictures
+            .iter()
+            .map(|image| {
+                pictures
+                    .get(*image)
+                    .map_or(Sampled::Missing, Picture::sampled)
+            })
+            .collect();
+        computed.pictures = &pictures;
         computed.is_effect = self.is_effect;
         computed.opacity = opacity;
         p.computed(&computed);
@@ -73,7 +91,10 @@ impl PartialEq for Pixels {
                 .map(|v| v.to_bits())
                 .collect::<Vec<_>>()
         };
-        self.key == other.key && self.is_effect == other.is_effect && bits(self) == bits(other)
+        self.key == other.key
+            && self.is_effect == other.is_effect
+            && self.pictures == other.pictures
+            && bits(self) == bits(other)
     }
 }
 
@@ -82,6 +103,7 @@ impl fmt::Debug for Pixels {
         f.debug_struct("Pixels")
             .field("key", &self.key)
             .field("values", &self.values)
+            .field("pictures", &self.pictures)
             .field("is_effect", &self.is_effect)
             .finish_non_exhaustive()
     }

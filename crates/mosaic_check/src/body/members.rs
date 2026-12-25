@@ -16,7 +16,7 @@ use super::{Body, Want};
 use crate::checker::{Mention, ServiceMember};
 use crate::decl::{Def, MemberKind, OtherId, Sig};
 use crate::effects::EffectKind;
-use crate::members::{Candidate, TypeOrName};
+use crate::members::{Candidate, TypeOrName, Written};
 use crate::suggest::{Use, foreign, look_value};
 use crate::syms::sym;
 use crate::text::{is_inside, similar};
@@ -410,7 +410,7 @@ impl<'a> Body<'_, 'a> {
                 self.member_of_loaded(loaded, value.ty, object.span, name);
                 return Target::Error;
             }
-            if self.is_line_of_its_own(name) {
+            if self.is_line_of_its_own(name) || self.report_box(object, value.ty, name) {
                 return Target::Error;
             }
             let needs_value =
@@ -896,7 +896,7 @@ impl<'a> Body<'_, 'a> {
             name.span,
             format!("`{shown}` has nothing named `.{}`", name.name),
         );
-        let names = self.c.member_names(ty, false, &self.env);
+        let names = self.c.member_names(ty, false, Written::Dotted, &self.env);
         let mut names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
         // The list of all cases isn't one of them.
         if matches!(self.c.kind(ty), Ty::Enum(..)) {

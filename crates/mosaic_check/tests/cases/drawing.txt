@@ -260,6 +260,73 @@ component Page {
 >> gpu.unsupported 22:17 `levels`: a list of unknown length can't be used on a graphics card
 >>   note: It has no memory that grows. A list can be used where its number of items is known when the program is built, as in `[0.25, 0.5, 0.25]`.
 
+## pictures in a shader
+struct Skin { of: image  bumps: image }
+func high(bumps: image, x: float) -> float = float(bumps.value(x, 0.5))
+draw Ground(skin: Skin, sky: image, night: bool) {
+  func pixel(at: Point, size: Size) -> Color {
+    let x = at.x / size.width
+    let source = if night { sky } else { skin.of }
+    return source.at(x, at.y / size.height, smooth: false).mix(#ffffff, 100% * high(skin.bumps, x))
+  }
+}
+component Page {
+  property sky: image
+  Ground(skin: Skin(sky, bumps: image.values([0.5, 1], width: 2)), sky: sky, night: true, size: 10px)
+}
+
+## pictures outside of a shader
+func light(of: image) -> float = float(of.value(0.5, 0.5))
+func twice(of: image) -> float = light(of) * 2.0
+draw Painted(of: image) {
+  func paint(canvas: Canvas, size: Size) { canvas.fill_rect(Rect(0px, 0px, size.width, size.height), of.at(0.0, 0.0)) }
+}
+component Page {
+  property sky: image
+  state level = 0.0
+  computed shade = twice(sky)
+  Column {
+    Text("$shade $level")
+    Button(on click { level = [1.0, 2.0].map(x => x * light(sky)).sum() }) { "Look" }
+    Painted(sky, size: 10px)
+  }
+}
+test "a picture" { expect light(image.pixels([0, 0, 0, 255], width: 1)) == 0.0 }
+>> gpu.unsupported 4:102 `of.at(0.0, 0.0)`: pictures can only be read in `pixel`
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 9:20 `twice(sky)`: pictures can only be read in `pixel`
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 12:55 `light(sky)`: pictures can only be read in `pixel`
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+>> gpu.unsupported 16:27 `light(image.pixels([0, 0, 0, 255], width: 1))`: pictures can only be read in `pixel`
+>>   note: `at` and `value` of a picture are for the function `pixel` of a `draw`, and for functions that it calls
+
+## what pictures can't do in a shader
+draw Same(one: image, other: image) {
+  func pixel(at: Point, size: Size) -> Color = if one == other { #000000 } else { #ffffff }
+}
+draw Made(x: float) {
+  func pixel(at: Point, size: Size) -> Color = image.url("https://example.com/a.png").at(x, 0.5)
+}
+draw Many(a: image, b: image, c: image, d: image, e: image) {
+  func pixel(at: Point, size: Size) -> Color {
+    let here = (at.x / size.width, at.y / size.height)
+    var out = a.at(here.0, here.1)
+    for one in [b, c, d, e] { out = out.mix(one.at(here.0, here.1), 50%) }
+    return out
+  }
+}
+component Page {
+  property sky: image
+  Column { Same(sky, other: sky, size: 9px); Made(0.5, size: 9px); Many(sky, b: sky, c: sky, d: sky, e: sky, size: 9px) }
+}
+>> gpu.unsupported 2:51 `one == other`: comparing pictures, or lists of any length, can't be used on a graphics card
+>>   note: It only knows where they are.
+>> gpu.unsupported 5:58 `"https://example.com/a.png"`: text can't be used on a graphics card
+>>   note: It has no memory for texts, and nothing that could show them.
+>> gpu.unsupported 8:8 `pixel`: `Many.pixel` as a shader can't be used on a graphics card
+>>   note: It reads 5 pictures, and there is room for 4.
+
 ## too much for a shader
 struct Eight { a: float, b: float, c: float, d: float, e: float, f: float, g: float, h: float }
 struct Many { a: Eight, b: Eight, c: Eight, d: Eight, e: Eight, f: Eight, g: Eight, h: Eight }
@@ -376,6 +443,7 @@ draw Ring(progress: Percent, tint: Color) {
 type Percent = int where 0 <= it && it <= 100
 component Page { Ring(progress: 40, tint: color.accent, width: 48px, height: 48px, label: "Progress") }
 >> name.unknown 7:31 `it`: there is no name `it` here
+>>   fix (certain): use `self`: 7:31 `it` -> `self`, 7:37 `it` -> `self`
 
 ## lambdas in drawings
 draw Dots(levels: List<float>, on_painted: () -> void, scale: (float) -> px) {

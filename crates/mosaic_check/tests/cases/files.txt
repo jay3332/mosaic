@@ -231,6 +231,15 @@ app Demo {
 export component Part {
   property side: px = 80px
   property text: string = "part"
+  Column {
+    Own(text: text)
+    Box(size: side) { text }
+  }
+}
+
+component Own {
+  property side: px = 80px
+  property text: string = "own"
   Box(size: side) { text }
 }
 
@@ -266,17 +275,74 @@ export theme Look: Base {
     third: Color = color.other
   }
 }
->> warning name.unused parts.mos:2:12 `side`: nothing in this program gives the property `side` of `Part`, so it always has its default
->> warning name.unused parts.mos:14:13 `unasked`: nothing in this program uses the function `unasked`
->>   fix (likely): remove it: parts.mos:12:1 `/// Says three.…` -> ``
->> warning name.unused parts.mos:17:6 `again`: nothing in this program uses the function `again`
->>   fix (likely): remove it: parts.mos:17:1 `func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }…` -> ``
->> warning name.unused parts.mos:19:8 `Pair`: nothing in this program uses the type `Pair`
->>   fix (likely): remove it: parts.mos:19:1 `struct Pair { a: int; b: int }…` -> ``
->> warning name.unused parts.mos:21:18 `Never`: nothing in this program uses the component `Never`
->>   fix (likely): remove it: parts.mos:21:1 `export component Never {…` -> ``
+>> warning name.unused parts.mos:11:12 `side`: nothing in this program gives the property `side` of `Own`, so it always has its default
+>> warning name.unused parts.mos:23:13 `unasked`: nothing in this program uses the function `unasked`
+>>   fix (likely): remove it: parts.mos:21:1 `/// Says three.…` -> ``
+>> warning name.unused parts.mos:26:6 `again`: nothing in this program uses the function `again`
+>>   fix (likely): remove it: parts.mos:26:1 `func again(n: int) -> int = if n == 0 { 0 } else { 2 + again(n - 1) }…` -> ``
+>> warning name.unused parts.mos:28:8 `Pair`: nothing in this program uses the type `Pair`
+>>   fix (likely): remove it: parts.mos:28:1 `struct Pair { a: int; b: int }…` -> ``
+>> warning name.unused parts.mos:30:18 `Never`: nothing in this program uses the component `Never`
+>>   fix (likely): remove it: parts.mos:30:1 `export component Never {…` -> ``
 >> warning name.unused looks.mos:4:5 `extra`: nothing in this program uses the token `color.extra`
 >> warning name.unused looks.mos:6:5 `third`: nothing in this program uses the token `color.third`
+
+## another implementation of what a program asks for
+// file: main.mos
+import kept.{notes, ShortNotes}
+
+app Demo {
+  provide notes = ShortNotes()
+  window Main { Page() }
+}
+
+component Page {
+  consume notes
+  Box(on click => print(notes.first()), label: "Read")
+}
+// file: kept.mos
+export service notes {
+  func first() -> string
+}
+
+export service ShortNotes for notes {
+  func first() -> string = "a"
+}
+
+export service LongNotes for notes {
+  func first() -> string = "a long note"
+}
+
+/// Nothing names it, but it could stand in the place of `ShortNotes`.
+export service LoudNotes for notes {
+  func first() -> string = "A!"
+}
+
+/// Nothing consumes this one.
+export service clock {
+  func hour() -> int
+}
+
+export service SlowClock for clock {
+  func hour() -> int = 3
+}
+
+/// The page with the other notes.
+export component WithLongNotes {
+  provide notes = LongNotes() { Text("long") }
+}
+
+export component WithSlowClock {
+  provide clock = SlowClock() { Text("slow") }
+}
+
+component Hidden {
+  provide notes = LongNotes() { Text("hidden") }
+}
+>> warning name.unused kept.mos:32:18 `WithSlowClock`: nothing in this program uses the component `WithSlowClock`
+>>   fix (likely): remove it: kept.mos:32:1 `export component WithSlowClock {…` -> ``
+>> warning name.unused kept.mos:36:11 `Hidden`: nothing in this program uses the component `Hidden`
+>>   fix (likely): remove it: kept.mos:36:1 `component Hidden {…` -> ``
 
 ## what a library doesn't use
 // file: main.mos
@@ -286,3 +352,49 @@ export component Part {
 }
 
 export func unasked() -> int = 3
+
+## what an extend of another file gives needs self.
+// file: main.mos
+func half(n: int) -> int = n / 2
+extend int { func quarter() -> int = half(half(self)) }
+extend int { func far() -> int = distance() + self.distance() }
+export struct Track {
+  title: string
+  func shown() -> string = describe() + self.describe()
+  func heard() -> string = twice()
+}
+// file: other.mos
+trait Halved { func half() -> float  func distance() -> int }
+extend int: Halved { func half() -> float = 0.5  func distance() -> int = self }
+trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+extend Track: Told { func describe() -> string = title }
+import main.{Track}
+>> name.unknown 3:34 `distance`: `distance` comes from an `extend` of another module, so it needs `self.`
+>>   other.mos:2:55 `distance`: it is here
+>>   fix (certain): write `self.distance`: 3:34 `` -> `self.`
+>> name.unknown 6:28 `describe`: `describe` comes from an `extend` of another module, so it needs `self.`
+>>   other.mos:4:27 `describe`: it is here
+>>   fix (certain): write `self.describe`: 6:28 `` -> `self.`
+>> name.unknown 7:28 `twice`: `twice` comes from an `extend` of another module, so it needs `self.`
+>>   fix (certain): write `self.twice`: 7:28 `` -> `self.`
+
+## what an exported extend gives needs no self.
+// file: main.mos
+export struct Track {
+  title: string
+  func shown() -> string = describe() + twice() + long()
+}
+extend int { func quarter() -> int = half() / 2 }
+// file: other.mos
+import main.{Track}
+trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+export extend Track: Told { func describe() -> string = title }
+export extend Track { func long() -> string = twice() + shown() }
+export extend int { func half() -> int = self / 2 }
+
+## an extend finds what its own module adds without self.
+trait Told { func describe() -> string  func twice() -> string = describe() + describe() }
+struct Track { title: string  func shown() -> string = describe() + twice() }
+extend Track: Told { func describe() -> string = title + long() }
+extend Track { func long() -> string = twice() + shown() }
+extend int: Told { func describe() -> string = "$self" + twice() }

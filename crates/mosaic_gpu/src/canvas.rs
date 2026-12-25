@@ -3,13 +3,13 @@
 use mosaic_paint::{
     Affine, Blend, BlurredBox, Border, Color, Computed, Coverage, FillRule, Fingerprint,
     GradientShape, IRect, Image, ImagePaint, Layer, LineStyle, Paint, Painter, Path, PixelShader,
-    PlacedGlyph, Point, RRect, Rect, Shadow, Span, Stroke,
+    PlacedGlyph, Point, RRect, Rect, Sampled, Shadow, Span, Stroke,
 };
 
 use crate::blur;
 use crate::device::{Device, Mix, Texture};
 use crate::map::Map;
-use crate::programs::{Programs, Run, Shaders};
+use crate::programs::{Pictures, Programs, Run, Shaders};
 use crate::record::{Clip, Combine, Extra, MaskClip, Quad, Recorder, Uses, ink, kind};
 use crate::tiles;
 
@@ -662,6 +662,39 @@ impl Canvas<'_> {
         self.r.state = outer;
     }
 
+    /// The pictures that a shader reads. Nothing if there are too many, or one has too many numbers.
+    fn sampled(&mut self, pictures: &[Sampled]) -> Option<Pictures> {
+        let mut all = Pictures::default();
+        if pictures.len() > all.len() {
+            return None;
+        }
+        let limit = self.r.limit;
+        for (picture, out) in pictures.iter().zip(&mut all) {
+            let (width, height) = picture.size();
+            let (i, size) = match *picture {
+                Sampled::Colors(mut image) if width > 0 && height > 0 => {
+                    // With less detail if it is too large.
+                    while image.width().max(image.height()) > limit {
+                        image = image.for_scale(0.5);
+                    }
+                    let i = self
+                        .r
+                        .pictures
+                        .get(image, &image.pixmap().bounds(), self.device);
+                    (i, [image.width() as f32, image.height() as f32])
+                }
+                Sampled::Numbers(_) if width.div_ceil(4).max(height) > limit => return None,
+                Sampled::Numbers(numbers) => {
+                    let i = self.r.pictures.numbers(numbers, self.device);
+                    (i, [width as f32, -(height as f32)])
+                }
+                _ => (self.r.pictures.nothing(self.device), [0.0; 2]),
+            };
+            *out = Some((self.r.pictures.texture(i)?, size));
+        }
+        Some(all)
+    }
+
     /// What [`Painter::computed`] does with a shader.
     pub(crate) fn run(
         &mut self,
@@ -681,7 +714,10 @@ impl Canvas<'_> {
             return;
         };
         let is_effect = computed.is_effect;
-        let pipeline = if Run::fits(computed.values.len(), is_effect) {
+        let pictures = self.sampled(computed.pictures);
+        let pipeline = if pictures.is_some()
+            && Run::fits(computed.values.len(), computed.pictures.len(), is_effect)
+        {
             programs.get(shader, self.device)
         } else {
             None
@@ -710,6 +746,7 @@ impl Canvas<'_> {
             to_view,
             size: [computed.rect.width(), computed.rect.height()],
             values: (first, computed.values.len() as u32),
+            pictures: pictures.unwrap_or_default(),
             to_picture: is_effect.then_some(to_picture),
             record,
             place: Default::default(),

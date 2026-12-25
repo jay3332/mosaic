@@ -196,6 +196,19 @@ impl Compiler {
         }
     }
 
+    /// For the linker, when a page runs the program. `list` says what the page calls.
+    pub(super) fn page_flags(&self, options: &Options, list: &Path) -> Vec<String> {
+        let mut flags = texts(&["-nostdlib"]);
+        if self.is_whole(options) {
+            flags.extend(texts(&["-flto", "-Oz"]));
+        }
+        flags.push(format!("-Wl,@{}", list.display()));
+        if !options.develop {
+            flags.push("-Wl,-s".into());
+        }
+        flags
+    }
+
     /// For the linker, which is called through the compiler.
     pub(super) fn link_flags(&self, options: &Options) -> Vec<String> {
         if self.is_msvc() {

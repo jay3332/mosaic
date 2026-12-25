@@ -1,6 +1,5 @@
-//! The parts of a frame that a graphics card could work out for all cells at once, as kernels. **Nothing calls them yet:** a program that
-//! calls a kernel stops today, and `mosaic check` doesn't look into one. Until then, `Field.around` and `Field.map` run the same functions
-//! of `shaders.mos` in a loop.
+//! The parts of a frame that a graphics card could work out for all cells at once, as kernels. **Only their tests call them yet:** they
+//! run on the processor today, where `Field.around` and `Field.map` run the same functions of `shaders.mos` in a loop.
 //!
 //! On a card, a kernel gets one item of each list and can't look at the ones beside it. So neighbors have to come as lists of their own,
 //! in which everything has moved by a cell:

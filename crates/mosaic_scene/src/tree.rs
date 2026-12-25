@@ -54,6 +54,15 @@ impl Tree for View<'_> {
         self.nodes[id].apart()
     }
 
+    fn one_line(&self, id: u32) -> Option<f32> {
+        match &self.nodes[id].content {
+            Content::Input(input) if input.multiline => {
+                Some(input.block.line_height(&self.fonts.borrow()))
+            }
+            _ => None,
+        }
+    }
+
     fn content_widths(&self, id: u32) -> Widths {
         match &self.nodes[id].content {
             Content::Text(text) => text.block.widths(&mut self.fonts.borrow_mut()),

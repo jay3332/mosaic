@@ -14,17 +14,19 @@ mod cells;
 mod expr;
 mod intrinsics;
 mod lengths;
-mod locale;
+pub(crate) mod locale;
 mod loops;
 mod ops;
 mod pattern;
 mod place;
 mod services;
 mod tasks;
+mod theme;
 mod unknown;
 
 use std::cell::OnceCell;
 use std::collections::HashMap;
+use std::ops::Range;
 use std::rc::Rc;
 
 use mosaic_base::{Span, Symbol};
@@ -33,8 +35,11 @@ use mosaic_ir::{
 };
 use mosaic_solver::{Formula, Term};
 
+pub(crate) use locale::all_languages;
 pub(crate) use tasks::Cut;
 pub use tasks::{Moment, Started, Waits};
+pub(crate) use theme::InForce;
+pub use theme::PartTheme;
 pub(crate) use unknown::optional_name;
 pub use unknown::{Ask, Leaf, Leaves, Origin};
 
@@ -225,6 +230,8 @@ pub struct Machine<'p> {
     pub issues: Vec<Issue>,
     /// Theme and window.
     pub environment: Environment,
+    /// The theme for the code that runs, where it isn't that of its own block.
+    theme_now: Option<InForce>,
     /// Limits.
     pub limits: Limits,
     /// Where unknown values come from in an example. Without one, everything from outside is a variable.
@@ -272,6 +279,12 @@ pub struct Machine<'p> {
     waits: Option<Waits>,
     /// The languages of the program, once a function needs them.
     languages: OnceCell<Rc<mosaic_locale::Languages>>,
+    /// The places of the languages that somebody may have, among those of the program.
+    pub(crate) spoken: Range<usize>,
+    /// Which language goes with which tag, once a text needs to know.
+    speech: OnceCell<Rc<locale::Speech>>,
+    /// Paths of the tags of locales from outside, which are always tags of a language of the program.
+    tags: Vec<Rc<str>>,
 }
 
 impl<'p> Machine<'p> {
@@ -289,6 +302,7 @@ impl<'p> Machine<'p> {
             path: Formula::TRUE,
             issues: Vec::new(),
             environment: Environment::default(),
+            theme_now: None,
             limits: Limits::default(),
             origin: Origin::Unknown,
             asked: Vec::new(),
@@ -315,6 +329,9 @@ impl<'p> Machine<'p> {
             awaited_calls: 0,
             waits: None,
             languages: OnceCell::new(),
+            spoken: locale::all_languages(program),
+            speech: OnceCell::new(),
+            tags: Vec::new(),
         }
     }
 
@@ -419,7 +436,12 @@ impl<'p> Machine<'p> {
     ) -> (Value, Option<Value>) {
         let func = &self.program.funcs[id];
         let body = match &func.body {
-            FuncBody::Expr(body) => body,
+            FuncBody::Expr(body) => {
+                if let Some(index) = self.language_index(func, &args) {
+                    return (index, None);
+                }
+                body
+            }
             FuncBody::Kernel(kernel) => {
                 let reference = self.program.kernels[*kernel].reference;
                 return self.call_with(reference, captures, args, scope);
@@ -459,7 +481,9 @@ impl<'p> Machine<'p> {
         {
             *slot = Some(value);
         }
-        let value = self.expr(body, &mut frame);
+        // A function uses the theme of the code that calls it.
+        let theme = self.theme_here(scope);
+        let value = self.with_theme(theme, |m| m.expr(body, &mut frame));
         // The ways out exclude each other. The end of the body is one of them if it is reached.
         let mut result = (!is_false(&self.path)).then(|| (value, self.state(&frame)));
         let mut goes_on = self.path.clone();
@@ -623,13 +647,13 @@ impl<'p> Machine<'p> {
         value
     }
 
-    /// A token of the theme in use.
+    /// A token of the theme of the window.
     pub fn token(&mut self, id: mosaic_ir::TokenId) -> Value {
         if let Some(value) = self.environment.tokens.get(&id.0) {
             return value.clone();
         }
         let token = &self.program.tokens[id];
-        let (value, issues) = self.isolated(|m| {
+        let in_window = |m: &mut Self| {
             if let Some(derived) = &token.derived {
                 return m.expr(derived, &mut Frame::default());
             }
@@ -637,19 +661,9 @@ impl<'p> Machine<'p> {
             if themes.is_empty() {
                 return m.outside_value(token.name.as_str(), token.ty);
             }
-            let program = m.program;
-            let mut value: Option<Value> = None;
-            for (when, theme) in themes.iter().rev() {
-                let own = &program.themes[*theme].values[id];
-                let own = m.expr(own, &mut Frame::default());
-                value = Some(match value {
-                    None => own,
-                    Some(other) if other.is_same(&own) => own,
-                    Some(other) => m.join(when, own, other),
-                });
-            }
-            value.expect("one of them")
-        });
+            m.one_of_themes(&themes, id)
+        };
+        let (value, issues) = self.with_theme(None, |m| m.isolated(in_window));
         self.raise(&issues);
         self.environment.tokens.insert(id.0, value.clone());
         value

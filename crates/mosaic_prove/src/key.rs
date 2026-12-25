@@ -136,7 +136,8 @@ impl<'p> Uses<'p> {
         }
     }
 
-    /// What the prover looks at without being told by the component: which themes there are, and which of them are dark.
+    /// What the prover looks at without being told by the component: which themes there are, which of them are dark, and what texts
+    /// and the window look like if nothing else is said.
     fn environment(&mut self) {
         let program = self.program;
         for theme in &program.themes {
@@ -147,8 +148,14 @@ impl<'p> Uses<'p> {
                 self.say(format_args!("may use {}", program.themes[theme].name));
             }
         }
+        let is_used = |name: &str| {
+            matches!(
+                name,
+                "look.dark" | "color.text" | "font.body" | "color.surface"
+            )
+        };
         let tokens = program.tokens.iter_enumerated();
-        for (id, _) in tokens.filter(|(_, token)| token.name.as_str() == "look.dark") {
+        for (id, _) in tokens.filter(|(_, token)| is_used(token.name.as_str())) {
             self.reach(Part::Token(id));
         }
     }
@@ -246,6 +253,10 @@ impl<'p> Uses<'p> {
                         print::ty(program, field.ty)
                     ));
                     self.ty(&field.ty);
+                }
+                // Then the languages that somebody can have matter.
+                if program.lang.structs.contains(&("Locale".into(), *id)) {
+                    self.say(format_args!("speaks {:?}", program.languages));
                 }
                 args.iter().for_each(|ty| self.ty(ty));
             }

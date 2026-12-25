@@ -240,7 +240,8 @@ impl Runtime {
 
     /// Gives a context another value, for everything that reads it.
     pub(super) fn set_context(&mut self, context: ContextId, cell: &ContextCell, value: Value) {
-        if crate::value::identical(&cell.value.borrow(), &value) {
+        let is_opaque = self.facts.opaque[self.program.contexts[context].ty];
+        if crate::value::identical_in(is_opaque, &cell.value.borrow(), &value) {
             return;
         }
         let old = cell.value.replace(value);
