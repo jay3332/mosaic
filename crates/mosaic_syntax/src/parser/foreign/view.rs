@@ -415,7 +415,7 @@ impl Parser<'_> {
             _ => return false,
         };
         let mut n = 2;
-        while self.nth(n) == T::Ident && PRIVATE_WORDS.contains(&self.nth_word(n)) {
+        while self.nth(n).is_name() && PRIVATE_WORDS.contains(&self.nth_word(n)) {
             n += 1;
         }
         let mut last = n - 1;

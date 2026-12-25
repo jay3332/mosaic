@@ -17,7 +17,7 @@ mod types;
 mod uses;
 mod view;
 
-use mosaic_base::diagnostic::closest;
+use mosaic_base::diagnostic::{closest, one_letter_apart};
 use mosaic_base::{Diagnostic, FixStatus, Span};
 
 pub(super) use block::Stray;
@@ -52,6 +52,10 @@ impl Parser<'_> {
     /// Reports that `span` holds another language's word for `better`.
     #[cold]
     pub(super) fn keyword_mistake(&mut self, span: Span, better: &str) {
+        self.other_word(FixStatus::Certain, span, better);
+    }
+
+    fn other_word(&mut self, status: FixStatus, span: Span, better: &str) {
         let word = self.slice(span);
         self.report(
             Diagnostic::error(
@@ -59,12 +63,7 @@ impl Parser<'_> {
                 span,
                 format!("`{word}` is written `{better}`"),
             )
-            .fix(
-                FixStatus::Certain,
-                format!("write `{better}`"),
-                span,
-                better,
-            ),
+            .fix(status, format!("write `{better}`"), span, better),
         );
     }
 
@@ -84,7 +83,13 @@ impl Parser<'_> {
         let Some(better) = closest(word, known) else {
             return false;
         };
-        self.read_as(T::of_word(better));
+        // More than one wrong letter can also be a word of another language.
+        let status = match one_letter_apart(word, better) {
+            true => FixStatus::Certain,
+            false => FixStatus::Likely,
+        };
+        self.other_word(status, self.tok.span, better);
+        self.tok.kind = T::of_word(better);
         true
     }
 

@@ -53,6 +53,10 @@ impl Parser<'_> {
                 self.expected("a name or pattern after `let`");
                 self.missing_pattern()
             };
+            if self.at(T::Colon) && self.second_touches(T::Eq) {
+                self.walrus();
+            }
+            self.type_in_pattern(T::Eq);
             // `if let x {`, from Swift and newer Rust.
             if self.at(T::LBrace) || self.at(T::Comma) {
                 return self.short_let(pattern);

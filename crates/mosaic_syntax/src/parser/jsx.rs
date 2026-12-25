@@ -352,13 +352,21 @@ impl<'t> Converter<'t> {
             self.braces()?;
             return Some(None);
         }
-        let name = self.name();
-        if name.is_empty() {
-            return None;
-        }
+        let name = match self.name() {
+            "" => return None,
+            "aria-label" => "label",
+            name => name,
+        };
+        // Nothing here is called `data-id`.
+        let is_lost = name.contains(['-', ':', '.'])
+            || matches!(name, "className" | "class" | "style" | "key" | "ref");
+        self.simple &= !is_lost;
         self.skip_space();
         if !self.eat("=") {
-            return Some(Some(vec![format!("{}: true", to_snake(name))]));
+            return Some(Some(match is_lost {
+                true => Vec::new(),
+                false => vec![format!("{}: true", to_snake(name))],
+            }));
         }
         self.skip_space();
         let value = match self.rest().as_bytes().first()? {
@@ -371,8 +379,7 @@ impl<'t> Converter<'t> {
             b'{' => self.braces()?.to_owned(),
             _ => return None,
         };
-        if matches!(name, "className" | "class" | "style" | "key" | "ref") {
-            self.simple = false;
+        if is_lost {
             return Some(Some(Vec::new()));
         }
         if let Some(event) = foreign_event(name) {

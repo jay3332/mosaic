@@ -250,7 +250,7 @@ impl Parser<'_> {
         let next = self.nth_token(1);
         let same_line = !next.newline_before;
         let is_token = self.tok.kind.is_word() && matches!(next.kind, T::Eq | T::Colon);
-        let is_group = self.tok.kind.is_name() && next.kind == T::LBrace && same_line;
+        let is_group = self.tok.kind.is_name() && next.kind == T::LBrace;
         let is_use = self.at(T::Use) && same_line && next.kind.is_name();
         if modifiers.start.is_some() && (is_token || is_group || is_use) {
             self.odd_modifiers(false);
@@ -277,6 +277,9 @@ impl Parser<'_> {
             }
             let name = self.ident();
             self.declare(name, Case::Snake, "token group");
+            if !same_line {
+                self.group_on_next_line();
+            }
             let mut entries = Vec::new();
             self.members("a token such as `accent = …` or `}`", |p, open| {
                 p.theme_entry(open, false, &mut entries);
@@ -329,6 +332,21 @@ impl Parser<'_> {
                 value: binding.value,
             }));
         }
+    }
+
+    /// `color` with its `{` on the next line.
+    #[cold]
+    fn group_on_next_line(&mut self) {
+        let brace = self.tok.span;
+        let edit = self.edit(self.prev.span.end, brace.end, " {");
+        self.report(
+            Diagnostic::error(
+                "syntax.brace_line",
+                brace,
+                "the `{` of a group goes on the same line as its name",
+            )
+            .fix_edits(FixStatus::Certain, "move it up", vec![edit]),
+        );
     }
 
     /// `accent: Color = e`

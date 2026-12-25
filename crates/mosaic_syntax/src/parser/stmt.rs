@@ -15,6 +15,10 @@ impl Parser<'_> {
             // Not the `:=` in `for i := range xs`, nor `for i in 0:3 {`.
             let is_block = !self.second_touches(T::Eq)
                 && !(self.nth(1) == T::Number && self.nth(2) == T::LBrace);
+            if self.at(T::Colon) && self.same_line() && self.nth(1) == T::LBrace {
+                self.colon_before_brace();
+                return self.block();
+            }
             if self.at(T::Colon) && self.same_line() && is_block {
                 return self.colon_block();
             }
@@ -703,6 +707,7 @@ impl Parser<'_> {
         if self.at(T::Ident) && self.word() == "of" {
             self.foreign_of();
         } else {
+            self.type_in_pattern(T::In);
             self.expect(T::In);
         }
         self.for_rest(start, pattern)

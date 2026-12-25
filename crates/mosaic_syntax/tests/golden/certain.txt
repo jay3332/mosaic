@@ -1798,3 +1798,150 @@ component App {
 5:11 warning naming.case at `名`: component names are written in UpperCamelCase, unlike `名`
 7:8 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `_Row`
 8:5 error syntax.children at `{`: only names in UpperCamelCase take children, so `{` can't follow `名`
+
+=== local functions that say more than a lambda does
+func f(n: int) -> int {
+  func add(a: int, by: int = 1) -> int { return a + by }
+  func one() -> int? = none
+  func same(a) { return a }
+  async func all(a: int) -> List<int> { return [] }
+  func half() -> float = 1
+  func twice(a: int) -> int = a * 2
+  return add(n)
+}
+---
+?
+
+=== handlers from Dart, Java and Vue
+component App {
+  state n = 0
+  Button("a", onPressed: () { n += 1 })
+  Field(onChanged: (v) { n = v })
+  Button("b", onClick: () -> { n += 1 })
+  Button("c", onClick: () -> add())
+  Button("d", @click="n += 1")
+}
+---
+?
+
+=== attributes of tags that are no names
+component App {
+  <Button aria-label="Close" onClick={() => print("x")}>x</Button>
+  <Button data-id="3" disabled>y</Button>
+}
+---
+?
+
+=== what follows `return ()`, `final` and a `:`
+func f() -> (() -> int) {
+  final x: int = 1
+  final y = 2
+  final int z = 3
+  for x in xs: { g(x) }
+  return () -> 3
+}
+theme A {
+  color
+  {
+    accent: Color = #fff
+  }
+}
+---
+?
+
+=== an arrow that touches the parameters, and what else looks like something
+const add = (a: int, b: int)->a + b
+const one = ()->1
+const two = (a, b)->a
+const three = f(a)->b
+struct Box { align: ("start" | "end") a: () }
+---
+?
+
+=== types of names in patterns
+func f(n: int?) {
+  if let x: int = n { print("$x") }
+  for y: int in 0..<3 { print("$y") }
+  while let z: List<int> = n { print("$z") }
+}
+---
+?
+
+=== classes from Kotlin with a body
+class Box(val width: int) {
+  fun twice(): int = width * 2
+}
+data class Size(val a: int, val b: int) { fun sum(): int = a + b }
+struct Edge(a: int) { }
+struct Corner(a: int)
+---
+?
+
+=== arms with `else` or a type behind `case`, and arms in a row
+func f(n: int) -> string = match n {
+  case 0 => "none"
+  case else => "some"
+}
+func g(n: int) -> string = match n {
+  case 0 => "none"
+  case m: int => "some"
+}
+func h(a: int) -> int {
+  switch (a) {
+    case 1:
+    case 2:
+      return 1;
+    case 3: case 4: return 2;
+    default:
+      return 0;
+  }
+}
+---
+?
+
+=== bodies from Python with lines that are wrong
+def greet(name: str, loud: bool):
+  if loud:
+    print "HEY"
+    del name
+  print("Hello, $name")
+def short(name: str): print("Hello, $name")
+---
+?
+
+=== `range` and `enumerate` around operators
+func f(n: int?, a: List<int>?) {
+  for i in range(n ?? 3) { print("$i") }
+  for i in range(-1, n + 1) { print("$i") }
+  for i, x in enumerate(a ?? []) { print("$x") }
+  for i, x in enumerate(a.b) { print("$x") }
+}
+---
+?
+
+=== words of other languages that look like ours
+constexpr limit = 10
+concept Shape { func area() -> float }
+func f() {
+  catch e { print("$e") }
+  try { g() } catch (e) { h() }
+}
+device A { }
+---
+?
+
+=== names of parts in patterns, and `:=` in a condition
+func f(x: F, a: int?) -> int {
+  if let b := a { return b }
+  return match x { case .one(b: 1) => 1  case .two(a: x, b: y) => 2  case _ => 0 }
+}
+---
+?
+
+=== result types and keywords in functions without a name
+const a = (x: int) -> int => x + 1
+const b = (x: int): int => x + 1
+const c = (in: int) => in * 2
+const d = [(a): b => c]
+---
+?
