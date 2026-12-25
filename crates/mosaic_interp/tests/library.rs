@@ -166,6 +166,11 @@ fn collections() {
 }
 
 #[test]
+fn bytes() {
+    check_functions("bytes.mos", include_str!("library/bytes.mos"), "");
+}
+
+#[test]
 fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }

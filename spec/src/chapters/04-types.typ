@@ -255,6 +255,9 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
   [`s.upper()`, `s.lower()`], [the full default case conversion of Unicode, without a language: `"ß".upper()` is `"SS"`],
   [`s.graphemes()`], [the pieces between the boundaries of extended grapheme clusters],
   [`s.to_bytes()`, `string.from_bytes(b)`], [the UTF-8 encoding, and the text with this encoding, or `none` if there isn't one],
+  [`b.base64()`, `b.hex()`], [bytes as Base64 by RFC 4648, section 4, with `=` at the end, and as two digits for each byte in lower case],
+  [`Bytes.from_base64(s)`], [the bytes of a text in Base64, or `none`. It also reads `-` and `_` in place of `+` and `/`, and texts without `=`. It reads no white space, and ignores bits that are left over at the end],
+  [`Bytes.from_hex(s)`], [the bytes of a text with two digits for each, in upper or lower case, or `none`],
   [`list.join(p)`], [the texts of a list with $p$ between each two],
 )
 
