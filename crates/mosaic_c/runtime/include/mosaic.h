@@ -47,6 +47,12 @@ typedef struct mos_font {
   bool italic, tabular, ligatures;
 } mos_font;
 
+// What `Font.measure` gives.
+typedef struct mos_text_size {
+  double width, height;
+  int32_t lines;
+} mos_text_size;
+
 typedef struct mos_image_data { uint32_t owners; } *mos_image; // the rest is up to the library
 void mos_image_free(mos_image image);
 MOS_INLINE mos_image mos_image_keep(mos_image image) {
@@ -264,6 +270,10 @@ MOS_LIST(mos_children, mos_child, mos_plain4)
 void mos_node_arrange(mos_node node, mos_size (*arrange)(void *cx, mos_children children, mos_limits limits), void *cx);
 void mos_node_rearrange(mos_node node);
 
+// `Font.measure`: how much room a `Text` with these properties takes. Can be called at any time, also from `draw` and `layout`. The answer is
+// another one after `fonts` of mos_surroundings has changed. Without a limit, `max_lines` is 0.
+void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int32_t max_lines, mos_text_size *size);
+
 typedef struct mos_paths_data *mos_path_commands; // MOS_LIST(…, mos_path_command, …)
 typedef struct mos_path_command { uint8_t tag; mos_point points[3]; } mos_path_command; // move, line, quad, cubic, close
 typedef struct mos_doubles_data *mos_doubles; // List<px>
@@ -454,6 +464,7 @@ typedef struct mos_surroundings {
   bool dark, reduced_motion;
   bool right_to_left;
   uint8_t theme; // place in mos_app.themes
+  int32_t fonts; // how often the fonts have changed, and with them the sizes of texts
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

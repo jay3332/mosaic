@@ -377,6 +377,11 @@ impl<'p> Gen<'p> {
                 }
             }
             "testclock.utc_offset" => int(0),
+            // The last argument only says that the size depends on the fonts.
+            "text_size" => {
+                let args = vec![next(), next(), next(), next()];
+                self.call("textSize", args, at)
+            }
             // Pictures are their addresses.
             "image.url" => next(),
             "asset" => match next() {
@@ -497,7 +502,9 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.remove" => "testRemoveFile",
         "files.list" => "testList",
         "files.choose" => "testChoose",
-        "files.save_as" | "notifications.show" | "share.send" => "testRefuse",
+        "files.save_as" | "notifications.ask" | "notifications.show" | "share.send" => {
+            "testRefuse"
+        }
         "clipboard.read_text" => "testPaste",
         "clipboard.write_text" => "testCopy",
         "window.set_title" | "window.close" | "window.open_url" => "idle",
@@ -557,6 +564,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "files.remove" => "removeFile",
         "files.list" => "listFiles",
         "files.choose" => "openFiles",
+        "notifications.ask" => "askToNotify",
         "notifications.show" => "showNotice",
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",

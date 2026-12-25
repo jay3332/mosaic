@@ -3,7 +3,7 @@
 //! [`crate::FuncBody::Intrinsic`] names one as `type.function` with the type's name as in source, `list.push` and `List.push` being the
 //! same, or just `function` outside of a type.
 //!
-//! [`crate::locale::CURRENT`] is gone after [`crate::mono`], so nobody implements it. Two aren't in the standard library:
+//! Those in [`crate::locale`] are gone after [`crate::mono`], so nobody implements them. Two others aren't in the standard library:
 //! - `router.view(path: string) -> View` is what the app's `route` for a path shows, or nothing. The component `Router` is a slot with
 //!   `router.view(router.path)`.
 //! - `kernel.over` is `fade.over(old, new, 128)`: a function for each signature, whose first parameter is the kernel as a function value.
@@ -53,6 +53,7 @@ const TOTAL: &[&str] = &[
     "float.parse",
     "float.sqrt",
     "float.to_float32",
+    "fonts_now",
     "image.bytes",
     "image.pixels",
     "image.url",
@@ -147,7 +148,9 @@ const TOTAL: &[&str] = &[
     "string.to_bytes",
     "string.trim",
     "string.upper",
+    "storage_problem",
     "system.platform",
+    "text_size",
     "theme.dark",
     "theme.light",
     "time_text",

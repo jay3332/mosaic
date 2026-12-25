@@ -192,6 +192,36 @@ impl<'p> Fun<'_, 'p> {
         }
     }
 
+    /// `Font.measure`, which the scene answers. The last argument only says that the answer depends on the fonts.
+    pub(crate) fn text_size(&mut self, args: &'p [Expr], e: &'p Expr) -> Val {
+        let wants: Vec<_> = args[..4].iter().map(|a| (a, Want::Pass)).collect();
+        let vals = self.operands(&wants);
+        if self.is_dead {
+            return Val::constant("0", Own::Plain);
+        }
+        let fx = vals.iter().fold(Fx::NONE, |fx, v| v.fx.and(fx));
+        let mut texts: Vec<String> = (vals.iter().zip(args))
+            .map(|(val, arg)| self.passed(val, arg.ty))
+            .collect();
+        texts[1] = format!("(const mos_font *){}", texts[1]);
+        let c_type = self.cx.ty(&mut self.needs, e.ty).to_owned();
+        let (name, key) = self.temp();
+        let (place, head) = self.declare(&name, key, &c_type);
+        // Both are written by hand after the same declaration in std/core.
+        self.line(&format!("MOS_SAME_LAYOUT({c_type}, mos_text_size);"));
+        if !head.is_empty() {
+            self.line(&format!("{head}{place};"));
+        }
+        self.stmt(
+            &format!(
+                "mos_text_measure({}, (mos_text_size *)&{place})",
+                texts.join(", ")
+            ),
+            fx,
+        );
+        Val::place(place, Own::Plain, Fx::NONE)
+    }
+
     /// Starts a function of a service that gives its result later.
     pub(crate) fn start_service(
         &mut self,
