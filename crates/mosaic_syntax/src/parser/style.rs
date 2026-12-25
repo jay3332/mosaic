@@ -235,7 +235,10 @@ impl Parser<'_> {
     fn theme_entry(&mut self, open: usize, outer: bool, out: &mut Vec<ThemeEntry>) {
         let docs = self.docs();
         let first = self.nth(1);
-        let mut modifiers = Modifiers::default();
+        let mut modifiers = Modifiers {
+            hiding: Hiding::Public,
+            ..Modifiers::default()
+        };
         // A token or a group can be called `static`.
         if !matches!(first, T::Eq | T::Colon | T::LBrace) {
             modifiers = self.modifiers(modifiers);
