@@ -330,7 +330,7 @@ impl<'a> Checker<'a> {
         };
         let funcs = |members: &'a [ast::TypeMember]| {
             let funcs = members.iter().filter_map(|m| match m {
-                ast::TypeMember::Func(func) => Some(func),
+                ast::TypeMember::Func(func) => Some(&**func),
                 _ => None,
             });
             funcs.collect()

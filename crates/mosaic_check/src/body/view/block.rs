@@ -46,7 +46,7 @@ impl<'a> Body<'_, 'a> {
                 if let Some(block) = or_else {
                     self.no_else(pattern, value, block, span);
                 }
-                self.view_let(pattern, ty.as_ref(), value, or_else.is_some());
+                self.view_let(pattern, ty.as_deref(), value, or_else.is_some());
             }
             StmtKind::Expr(e) => self.view(e, out),
             StmtKind::For {
@@ -54,7 +54,7 @@ impl<'a> Body<'_, 'a> {
                 iter,
                 key,
                 body,
-            } => self.view_for(pattern, iter, key.as_ref(), body, span, out),
+            } => self.view_for(pattern, iter, key.as_deref(), body, span, out),
             StmtKind::Provide { name, value, body } => {
                 self.view_provide(name, value, body, span, out);
             }

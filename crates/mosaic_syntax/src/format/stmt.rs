@@ -112,7 +112,7 @@ impl<'a> Walker<'a> {
                 self.any();
                 self.space();
                 self.pattern(pattern);
-                self.type_note(ty.as_ref());
+                self.type_note(ty.as_deref());
                 self.space();
                 self.tok(T::Eq);
                 self.value(value);

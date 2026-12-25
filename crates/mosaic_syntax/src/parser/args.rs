@@ -82,7 +82,7 @@ impl Parser<'_> {
             }
             T::On if self.at_handler() => {
                 self.bump();
-                ArgKind::On(self.handler(start))
+                ArgKind::On(Box::new(self.handler(start)))
             }
             T::Use if self.at_use_with_choice() => {
                 let (cond, rules) = self.use_with_choice(", ");
@@ -508,7 +508,7 @@ impl Parser<'_> {
         };
         Arg {
             span,
-            kind: ArgKind::On(handler),
+            kind: ArgKind::On(Box::new(handler)),
         }
     }
 
