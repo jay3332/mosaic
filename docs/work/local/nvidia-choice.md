@@ -32,7 +32,11 @@ The programs were combinations of four costs on the processor, cards of 64 to 10
 
 ## How it was tested
 - In the tests with the pretended card, the processor takes made-up time now, too, finding the card and preparing a kernel take time, and something else can keep the computer busy for 5 ms at any moment. `a_try_never_costs_more_than_it_could_have_won` and `a_pause_never_decides_for_long` test the two properties, with and without a clock. The limits are those of the rule: a try is paid for before, and a pause costs at most two tries (24 ms). Every list is compared with what the processor gives.
-- These tests found four errors of cards without a clock, which the model didn't have at first: the short end of a list made the pieces of the next one too small for good; a card that is done before anybody asks counted as not tried; the only measurement of the smallest piece could be the one with the pause; and a piece that can't get longer because it has the most items that are allowed was taken for a slow card.
+- At first both tests failed for cards without a clock: that is the error of point 5. And a card that does many items at once was given up, because the time of its smallest piece was only known from one look. Then the model got such cards, too, and showed four more errors:
+  - The short end of a list made the pieces of the next list too small, for good, also with a clock.
+  - A card that is done before anybody asks counted as not tried, so it hardly got any lists.
+  - The only measurement of the smallest piece could be the one with the pause.
+  - A piece that can't get longer because it has the most items that are allowed was taken for the sign of a slow card.
 
 ## What isn't done
 - A cost that depends on a number for all items, or on the length of a whole list (`Arg::Whole`), is still one number for each kernel. It is measured again and again, so it follows, but by at most an eighth at each measurement.
