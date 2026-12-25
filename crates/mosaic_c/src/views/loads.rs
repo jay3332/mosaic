@@ -146,7 +146,12 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 "{0} *self = ({0} *)(void *)((char *)run - offsetof({0}, {1}_run));",
                 plan.name, load.name
             ));
-            t.line(&format!("{c_type}value = *({c_type}*)result;"));
+            let is_unit = cx.is_unit(result);
+            t.line(&if is_unit {
+                "MOS_UNUSED(result);".to_owned()
+            } else {
+                format!("{c_type}value = *({c_type}*)result;")
+            });
             t.code(&site, call, &mut |f| {
                 use crate::code::value::{Own, Val};
                 let layouts = &cx.layouts;
@@ -213,7 +218,8 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 f.braces(&format!("if (value.tag == {ok})"), &good);
                 f.braces("else", &bad);
             });
-            if let Some(text) = &changed {
+            let cells: Vec<_> = [load.cell].into_iter().chain(load.last).collect();
+            if let Some(text) = plan.changed_all(&cells) {
                 t.line(&format!("{text};"));
             }
             t.needs.add(Item::Inst(plan.id));
@@ -247,13 +253,18 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 t.line(&format!("{text};"));
             }
             let run = format!("&self->{}_run", load.name);
-            t.line(&format!("{c_type}result;"));
+            let (out, given) = if is_unit {
+                (None, "NULL")
+            } else {
+                t.line(&format!("{c_type}result;"));
+                (Some("&result"), "&result")
+            };
             t.code(&site, call, &mut |f| {
                 f.enter();
-                if let Some((text, fx)) = f.start_call(&call.expr, Some("&result")) {
+                if let Some((text, fx)) = f.start_call(&call.expr, out) {
                     f.stmt(&format!("mos_task *call = {text}"), fx);
                     f.stmt(
-                        &format!("mos_run_go({run}, &self->inst, call, &result)"),
+                        &format!("mos_run_go({run}, &self->inst, call, {given})"),
                         Fx {
                             acts: true,
                             changes: true,

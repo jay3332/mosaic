@@ -52,10 +52,58 @@ fn keys_and_mouse() {
     play.wait_for("2");
     play.click("Less", 0);
     play.wait_for("1");
-    // A click gives a button the focus, and the last one comes before the first.
-    play.press("Shift+Tab Space");
-    play.wait_for("2");
+    // It has the focus now.
+    play.press("Space");
+    play.wait_for("0");
     assert_eq!(play.screen().title, "Counter");
+    assert_eq!(play.quit(), "");
+}
+
+/// A key can open what the next ones are for, and all of them can arrive at once.
+#[test]
+fn typed_ahead() {
+    let folder = Folder::new(&[(
+        "cells.mos",
+        r#"
+app Cells {
+  title = "Cells"
+  window Main(width: 480px, height: 256px) { App() }
+}
+
+component App {
+  state text = ""
+  state edits = false
+  state said = "nothing"
+  Column(
+    pad: space.lg,
+    gap: space.md,
+    on key(k) {
+      if edits || k.text != "=" { return false }
+      text = "="
+      edits = true
+      return true
+    },
+  ) {
+    Text("Said: $said")
+    if edits {
+      TextInput(label: "Formula", value: bind text, autofocus: true, on submit {
+        said = text
+        edits = false
+      })
+    } else {
+      Box(focusable: true, autofocus: true, label: "Cell", height: 16px)
+    }
+  }
+}
+"#,
+    )]);
+    let mut play = Play::new(&folder.path().join("cells.mos"), KINDS[0], SIZE);
+    play.wait_for("Said: nothing");
+    // The first one before there was a frame, perhaps.
+    play.press("\"=B2*2\" Enter");
+    play.wait_for("Said: =B2*2");
+    play.press("\"=C3\" Enter \"=D4\" Enter");
+    play.wait_for("Said: =D4");
     assert_eq!(play.quit(), "");
 }
 
@@ -184,6 +232,7 @@ component App {
     let mut play = Play::new(&program, KINDS[0], SIZE);
     play.wait_for("Notes");
     play.press("\"milk\"");
+    // Line breaks are left out where there is one line, as in browsers.
     play.paste(" and \nbread");
     play.wait_for("milk and bread");
     play.click("Copy", 0);

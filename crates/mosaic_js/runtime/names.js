@@ -55,5 +55,6 @@ export const parts = {
   LINK: 'views with `href`',
   ROUTER: 'links to places in the app',
   ADOPT: 'a first screen that is in the HTML',
+  HOME: '`render … with` services, and with that a place of their own',
   DEV: 'development builds',
 };

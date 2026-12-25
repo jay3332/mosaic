@@ -22,7 +22,7 @@ impl Page {
     fn each(source: &str, is_still: bool, check: impl Fn(&mut Self)) {
         let project = Project::single("app.mos", source);
         let checked = mosaic_check::check(&project);
-        if let Some(found) = checked.diagnostics.iter().find(|d| d.is_error()) {
+        if let Some(found) = checked.diagnostics.iter().find(|found| found.is_error()) {
             panic!(
                 "{}",
                 mosaic_base::render::text(project.sources(), found, false)
@@ -118,7 +118,7 @@ component Tag {
 }
 component App {
   state wide = false
-  Column(id: "all", label: "Wider", on click => wide = !wide) {
+  Column(id: "all", role: .button, label: "Wide", on click => wide = !wide) {
     Tag(wide: wide, border_bottom: Border(#ffff00, 1px, .dotted))
   }
 }
@@ -152,8 +152,13 @@ component App {
 #[test]
 fn themes_of_parts() {
     let source = r#"
-theme Day: Base { color { text = #111111  surface = #fefefe } }
-theme Night: Base { look { dark = true }  color { text = #eeeeee  surface = #222222 } }
+theme Day: Base {
+  color {
+    text = if look.dark { #eeeeee } else { #111111 }
+    surface = if look.dark { #222222 } else { #fefefe }
+  }
+}
+theme Warm: Day { color { text = if look.dark { #ffeedd } else { #331100 } } }
 app Main {
   theme = Day
   dark_theme = Day
@@ -166,10 +171,10 @@ component App {
   state night = false
   Column {
     Text("out", id: "out")
-    Column(id: "part", theme: if night { Night } else { Day }, background: color.surface) {
+    Column(id: "part", theme: if night { Day.dark } else { Day }, background: color.surface) {
       Text("in", id: "in")
       Card()
-      Column(theme: Day) { Text("again", id: "again") }
+      Column(theme: Warm) { Text("again", id: "again") }
     }
     Button(on click => night = !night) { "Switch" }
   }
@@ -185,14 +190,15 @@ component App {
         };
         let fill = |page: &mut Page, id| page.prop(id, PropId::Background);
         let (dark, light) = (Value::Color(0x1111_11ff), Value::Color(0xeeee_eeff));
+        let warm = Value::Color(0x3311_00ff);
         let day = (fill(page, "part"), fill(page, "card"));
-        assert_eq!(colors(page), [dark.clone(), dark.clone(), dark.clone()]);
+        assert_eq!(colors(page), [dark.clone(), dark.clone(), warm.clone()]);
         page.act(r#"click button "Switch""#);
-        assert_eq!(colors(page), [dark.clone(), light, dark.clone()]);
+        assert_eq!(colors(page), [dark.clone(), light, warm.clone()]);
         let night = (fill(page, "part"), fill(page, "card"));
         assert!(day.0 != night.0 && day.1 != night.1, "{day:?} {night:?}");
         page.act(r#"click button "Switch""#);
-        assert_eq!(colors(page), [dark.clone(), dark.clone(), dark]);
+        assert_eq!(colors(page), [dark.clone(), dark, warm]);
         assert_eq!((fill(page, "part"), fill(page, "card")), day);
     });
 }
@@ -234,8 +240,8 @@ fn rings() {
     let source = r#"
 component App {
   Column(id: "list", focusable: true, focus_ring: .clear) {
-    Link("inside", href: "/", id: "inside")
-    Column(focus_ring: #ff0000) { Link("red", href: "/", id: "red") }
+    Link("inside", to: "/", id: "inside")
+    Column(focus_ring: #ff0000) { Link("red", to: "/", id: "red") }
   }
 }
 "#;
@@ -273,7 +279,8 @@ component App {
 }
 "#;
     Page::each(source, true, |page| {
-        assert_eq!(page.size("top"), (400.0, 300.0));
+        let tree = page.session.tree();
+        assert_eq!(page.size("top"), (400.0, 300.0), "{tree}");
         assert_eq!(page.size("both"), (90.0, 30.0));
         assert_eq!(page.size("bar"), (90.0, 4.0));
         assert_eq!(page.size("icon"), (30.0, 30.0));

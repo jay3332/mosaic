@@ -21,26 +21,27 @@ use super::when::{When, together};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Child {
     pub view: ViewId,
-    pub times: Times,
+    pub count: Count,
 }
 
 /// How often a view is directly in another one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Times {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Count {
     /// Exactly once whenever the other one is there.
-    Once,
-    /// Once, or not at all.
-    AtMostOnce,
-    /// As often as it likes.
-    Any,
+    One,
+    /// Once or not at all.
+    Maybe,
+    /// Any number of times.
+    Many,
 }
 
-impl Times {
-    /// The same for something that may be left out.
-    pub const fn or_not(self) -> Self {
+impl Count {
+    /// The same for something that isn't always shown.
+    #[must_use]
+    pub const fn maybe(self) -> Self {
         match self {
-            Self::Once | Self::AtMostOnce => Self::AtMostOnce,
-            Self::Any => Self::Any,
+            Self::One | Self::Maybe => Self::Maybe,
+            Self::Many => Self::Many,
         }
     }
 }
@@ -381,7 +382,7 @@ impl<'a, 'p> Web<'a, 'p> {
                     let has_theme = self.has_theme(self.node(child.view));
                     for (when, all) in does.0.iter().zip(&mut content.0) {
                         let Some(seen) =
-                            when.seen_around(marker, child.times, has_theme, &asks_itself)
+                            when.seen_around(marker, child.count, has_theme, &asks_itself)
                         else {
                             let comp = when.facts().find_map(|fact| match fact {
                                 super::when::Fact::Container(comp, _) => Some(CompId(*comp)),
@@ -660,9 +661,9 @@ impl<'a, 'p> Web<'a, 'p> {
                 };
                 let props = [PropId::AlignSelf, PropId::MinWidth];
                 children.len() > 1
-                    || children
-                        .iter()
-                        .any(|child| child.times != Times::Once || self.can(child.view, &props, &is_placed))
+                    || children.iter().any(|child| {
+                        child.count != Count::One || self.can(child.view, &props, &is_placed)
+                    })
                     || by_height()
                     || by_width()
             }
@@ -697,7 +698,7 @@ impl<'a, 'p> Web<'a, 'p> {
             |state: &State<'_, 'p>| pads.iter().any(|pad| !state.length(*pad).is_zero());
         let is_around = axis == Axis::Vertical
             && !self.group_can(node, &pads, &is_padded)
-            && matches!(children, [child] if child.times == Times::Once && self.can_be_content(child.view));
+            && matches!(children, [child] if child.count == Count::One && self.can_be_content(child.view));
         match (is_short, is_around) {
             (true, true) => Form::Around2,
             (true, false) => Form::Scroll2,
@@ -788,7 +789,7 @@ impl<'a, 'p> Web<'a, 'p> {
             if !self.can(child.view, SIZE, &fills) {
                 continue;
             }
-            count += if child.times == Times::Once { 1 } else { 2 };
+            count += if child.count == Count::One { 1 } else { 2 };
             let takes_less = |state: &State<'_, 'p>| {
                 let weight = match state.size(PropId::Height) {
                     _ if state.is_positive(PropId::Fill) => state.number(PropId::Fill),
@@ -827,7 +828,15 @@ impl<'a, 'p> Web<'a, 'p> {
             return false;
         }
         let kind = self.kind(node);
-        let is_px = |state: &State<'_, 'p>| matches!(state.size(PropId::Width), Size::Px(_));
+        // In a row `fill` wins over `width`.
+        let in_rows = self.group[&node].iter().any(|view| {
+            let mut parents = self.parents.get(view).into_iter().flatten();
+            parents.any(|parent| self.main(*parent) == Main::X)
+        });
+        let is_px = |state: &State<'_, 'p>| {
+            matches!(state.size(PropId::Width), Size::Px(_))
+                && !(in_rows && state.is_positive(PropId::Fill))
+        };
         let is_free = |state: &State<'_, 'p>| {
             state.size(PropId::Width) == Size::Hug
                 || state.has(PropId::AlignSelf)

@@ -1,7 +1,8 @@
 // Calls of JavaScript that wasn't generated: what goes there is made for the call, and what comes back is checked and copied.
+import { roomIn } from './arrange.js';
 import { stop, stopped } from './stop.js';
 import { wait } from './task.js';
-import { turn } from './tree.js';
+import { gone, turn } from './tree.js';
 import { holds } from './value.js';
 
 /** What a `take…` throws for a value that isn't of the type. */
@@ -101,3 +102,65 @@ export function* foreignLater(name, type, call, take, fallible) {
   const taken = take && admit(name, type, v, take);
   return fallible ? { _tag: 0, _0: taken } : taken;
 }
+
+/**
+ * A view that a class from outside shows in `el`. It is made in the first frame, and hears of changes in the frame after them. `give(bits)` has the properties
+ * that some bits stand for, and `events` a function for each event. Gives what `o` does when properties have changed.
+ */
+export const platformView = (o, el, name, Class, give, events) => {
+  const box = document.createElement('div'), sizer = document.createElement('i'), line = sizer.appendChild(document.createElement('b'));
+  let made, changed = -1, asked = 0, width, height;
+  const ask = f => {
+    try { return f() } catch (e) { failed(name, e) }
+  };
+  const measure = () => {
+    if (!made.measure) return;
+    const { natural, least, height, baseline } = ask(() => made.measure(width)), px = x => Math.max(0, x || 0) + 'px';
+    sizer.style.gridTemplate = `${px(height)}/minmax(${px(least)},${px(natural)})`;
+    line.style.height = px(baseline ?? height);
+  };
+  const fit = () => {
+    const [w, h] = roomIn(el), isWider = w !== width;
+    [width, height] = [w, h];
+    box.style.width = w + 'px';
+    box.style.height = h + 'px';
+    return isWider;
+  };
+  const run = () => {
+    asked = 0;
+    if (o._path < 0) return;
+    const bits = changed;
+    changed = 0;
+    if (made) {
+      const news = give(bits);
+      if (Object.keys(news).length) ask(() => made.update?.(news));
+    } else {
+      fit();
+      made = ask(() => new Class(box, give(-1), (event, ...values) => {
+        if (!Object.hasOwn(events, event)) stop('extern.result', `\`${name}\` sent ${looks(event)}, which isn't one of its events`);
+        if (o._path >= 0) turn(events[event], ...values);
+      }));
+      // One of its events can have removed it already.
+      if (o._path < 0) return ask(() => made.remove?.());
+      new ResizeObserver(() => { if (made && fit()) measure(), fit() }).observe(el);
+    }
+    measure();
+    fit();
+  };
+  // Without a place of its own, it stands where the content begins. What is behind it has the size of the content, but shows nothing.
+  box.style.cssText = 'position:absolute';
+  sizer.style.cssText = 'display:grid;visibility:hidden;font-size:0;line-height:0';
+  line.style.cssText = 'display:inline-block';
+  el.append(box, sizer);
+  gone(o, () => {
+    cancelAnimationFrame(asked);
+    if (made) ask(() => made.remove?.());
+    made = undefined;
+  });
+  const again = bits => {
+    changed |= bits;
+    asked ||= requestAnimationFrame(run);
+  };
+  again(-1);
+  return again;
+};

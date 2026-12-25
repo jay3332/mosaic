@@ -7,7 +7,7 @@ use mosaic_ir::mono::mono;
 use mosaic_ir::opt::{OptOptions, opt};
 use mosaic_ir::style::{Layer, Styles};
 use mosaic_ir::{BlockId, CompId, CompUse, ExprKind, Optimize, Program, ThemeId, View};
-use mosaic_js::css::{Css, Meaning, Options, Sheet, Target, Times, ViewId};
+use mosaic_js::css::{Count, Css, Meaning, Options, Sheet, Target, ViewId};
 
 use super::browser;
 use super::program::Made;
@@ -58,17 +58,12 @@ pub fn sheet<'p>(program: &'p Program, options: Options<'p>) -> Sheet {
             for parent in walk.views(&Item {
                 comp: id,
                 view,
-                times: Times::Once,
+                always: true,
             }) {
-                for item in walk.items(id, &node.children, Times::Once, 0) {
-                    let views = walk.views(&item);
-                    // The root of a component can be one of several.
-                    let times = match views.len() {
-                        1 => item.times,
-                        _ => item.times.or_not(),
-                    };
-                    for child in views {
-                        walk.css.put(parent, child, times);
+                for item in walk.items(id, &node.children, true, 0) {
+                    for child in walk.views(&item) {
+                        let count = if item.always { Count::One } else { Count::Many };
+                        walk.css.put(parent, child, count);
                     }
                 }
             }
@@ -106,39 +101,39 @@ struct Walk<'p> {
 struct Item<'p> {
     comp: CompId,
     view: &'p View,
-    times: Times,
+    always: bool,
 }
 
 impl<'p> Walk<'p> {
     /// What can be in a place where these views are written.
-    fn items(&self, comp: CompId, views: &'p [View], times: Times, depth: usize) -> Vec<Item<'p>> {
-        let block = |comp: CompId, id: BlockId, times| {
+    fn items(&self, comp: CompId, views: &'p [View], always: bool, depth: usize) -> Vec<Item<'p>> {
+        let block = |comp: CompId, id: BlockId, always| {
             self.items(
                 comp,
                 &self.program.comps[comp].blocks[id].views,
-                times,
+                always,
                 depth + 1,
             )
         };
         let mut out = Vec::new();
         for view in views {
             match view {
-                View::Node(_) | View::Comp(_) => out.push(Item { comp, view, times }),
+                View::Node(_) | View::Comp(_) => out.push(Item { comp, view, always }),
                 View::If { then, or_else, .. } => {
                     let both = [Some(*then), *or_else].into_iter().flatten();
-                    out.extend(both.flat_map(|id| block(comp, id, times.or_not())));
+                    out.extend(both.flat_map(|id| block(comp, id, false)));
                 }
                 View::Match { arms, .. } => {
-                    out.extend(arms.iter().flat_map(|arm| block(comp, arm.body, times.or_not())));
+                    out.extend(arms.iter().flat_map(|arm| block(comp, arm.body, false)));
                 }
-                View::For { body, .. } => out.extend(block(comp, *body, Times::Any)),
+                View::For { body, .. } => out.extend(block(comp, *body, false)),
                 View::ProvideContext { body, .. } | View::ProvideService { body, .. } => {
-                    out.extend(block(comp, *body, times));
+                    out.extend(block(comp, *body, always));
                 }
                 // Anything that is given to the component. Something can give on what it was given.
                 View::Slot { .. } if depth < 8 => {
                     let given = self.given.get(&comp).into_iter().flatten();
-                    out.extend(given.flat_map(|(comp, id)| block(*comp, *id, Times::Any)));
+                    out.extend(given.flat_map(|(comp, id)| block(*comp, *id, false)));
                 }
                 View::Slot { .. } => {}
             }
@@ -198,7 +193,7 @@ impl<'p> Walk<'p> {
             return Vec::new();
         };
         let mut out = Vec::new();
-        for item in self.items(comp, &block.views, Times::Once, 0) {
+        for item in self.items(comp, &block.views, true, 0) {
             for id in self.views(&item) {
                 self.css.root(comp, id);
                 out.push(id);

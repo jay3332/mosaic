@@ -97,6 +97,12 @@ impl Compiler {
         };
         if kind == Kind::Clang {
             compiler.has_lld = is_there("ld.lld") || is_there("ld64.lld");
+            if target.system == System::Wasm {
+                let known = compiler.command().arg("--print-targets").output().ok()?;
+                if !String::from_utf8_lossy(&known.stdout).contains("wasm32") {
+                    return None;
+                }
+            }
         }
         Some(compiler)
     }
@@ -173,6 +179,8 @@ fn candidates(target: Target) -> Vec<Vec<String>> {
                 all.push(words(&format!("{arch}-w64-mingw32-gcc")));
                 all.push(words(&format!("{arch}-w64-mingw32-clang")));
             }
+            // The clang of a system often comes without the linker for this, or can't write it at all.
+            System::Wasm if is_there("wasm-ld") => all.push(words("clang")),
             _ => {}
         }
     }

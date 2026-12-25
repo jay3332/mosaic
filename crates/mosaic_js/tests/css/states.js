@@ -39,7 +39,7 @@ function look(properties) {
   const colorOf = text => { probe.style.color = '', probe.style.color = text; return text && getComputedStyle(probe).color; };
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
-  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' && css.outlineStyle === 'none' ? '' : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' ? /^rgba.*, 0\)$/.test(colorOf(text)) ? 'clear' : '' : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {
@@ -130,20 +130,6 @@ function settle(k, properties) {
   return { facts, look: look(properties) };
 }
 
-// Runs in a page that never changes, where nothing has the focus: gives these views the ring that the sheet gives to `:focus-visible`.
-function ring(visible) {
-  if (!visible.length) return;
-  const all = list => [...list].flatMap(rule => [rule, ...all(rule.cssRules ?? [])]);
-  const rules = all([...document.styleSheets].flatMap(sheet => [...sheet.cssRules]));
-  const rule = rules.find(rule => rule.selectorText === ':focus-visible');
-  if (!rule) throw Error('the sheet has no ring for what has the focus');
-  rule.selectorText = '[data-ring]';
-  for (const i of visible) {
-    const view = document.querySelector(`[data-v="${i}"]`);
-    (view.dataset.k === 'TextInput' && view.querySelector('input, textarea') || view).dataset.ring = '';
-  }
-}
-
 const media = scene => ({ colorScheme: scene.device ? 'dark' : 'light', reducedMotion: scene.less ? 'reduce' : 'no-preference' });
 
 async function record(browser, folder, files) {
@@ -210,7 +196,6 @@ async function compare(browser, folder, files) {
     if (!facts[seed][k].isSettled) continue;
     page = await openFile(browser, page, path.join(folder, file), scene);
     await page.addScriptTag({ content: `${open}\n${look}` });
-    await page.evaluate(ring, facts[seed][k].visible);
     const want = await page.evaluate(properties => look(properties), PROPERTIES);
     const lines = [];
     // Which elements there are depends on what a program can do, and not only on what it does.

@@ -76,6 +76,8 @@ fn judge(mistake: &Mistake, right: &[Said], wrong: &[Said]) -> Option<Finding> {
             "statement.unused",
             "statement.unreachable",
             "syntax.parens",
+            "watch.never_starts",
+            "watch.stops_itself",
         ];
         said.is_foreseen || said.is_warning && usual.contains(&said.code)
     };

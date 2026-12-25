@@ -93,7 +93,7 @@ fn pages() {
     ];
     let show = |kind: Kind| {
         let mut play = Play::new(&gallery(), kind, SIZE);
-        play.wait_for("Gallery");
+        play.wait_for("Layers");
         for (key, name, words) in pages {
             play.press(&format!("Ctrl+{key}"));
             play.wait_for(words);
@@ -251,7 +251,7 @@ fn lists_and_panes() {
     play.click_at((age, y));
     play.rest(300);
     assert_eq!(order(&play)[..4], ["Dmitri", "Chiyo", "Ana", "Ben"]);
-    play.click("58  ", 0);
+    play.click("58  ", 1);
     play.wait_for("Chosen: Dmitri Volkov");
 
     play.press("Ctrl+P");
@@ -325,7 +325,11 @@ fn layers() {
     play.sees("Said: by name");
     play.press("Enter");
     play.wait_for("Delete this trip?");
-    play.click("Delete  ", 0);
+    play.click("Delete this trip?", 0);
+    play.rest(200);
+    play.sees("Delete this trip?");
+    let (x, y) = at(play.screen(), "Cancel");
+    play.click_at((x + 14, y));
     play.wait_for("Said: deleted");
     play.wait_without("Delete this trip?");
 
@@ -373,9 +377,7 @@ fn sizes() {
     play.sees("The largest heading");
     play.wheel((20, 6), 80);
     play.rest(300);
-    // The end of the page, where the last card is.
-    play.sees("button.");
-    // The other page is as far down.
+    play.sees("It is one");
     play.press("Ctrl+F");
     play.wait_for("Password");
     // What gets the focus comes into sight.

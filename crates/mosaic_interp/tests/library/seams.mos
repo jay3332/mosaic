@@ -91,6 +91,14 @@ test "a message in front of a dialog" {
   expect !view.has(.status) && view.has(.dialog)
 }
 
+service echo {
+  state word: string = ""
+  func say(new: string) { word = new }
+  watch word { print("heard $word") }
+}
+
+test "what a test changes last is followed, too" { echo.say("the last word") }
+
 component Hours {
   consume clock
   Text("${clock.utc_offset(Instant(0.0)) == 0ms}")
@@ -254,4 +262,28 @@ component Frames {
 
 test "a function that gives a view and takes nothing" {
   expect (render Frames()).text.contains("hello") && (render Frames()).text.contains("Ada")
+}
+
+component Titled {
+  property heading: (() -> View)? = none
+  property line: (string) -> View
+  Column {
+    if let heading = heading { heading() } else { Text("no heading") }
+    line("a line")
+  }
+}
+
+component TwoTitles {
+  state count = 0
+  Column {
+    Titled(heading: () => Text("$count times"), line: text => Text("$text in $count"))
+    Titled(line: _ => {})
+    Button(on click => count += 1) { "more" }
+  }
+}
+
+test "views that wait to be called" {
+  let view = render TwoTitles()
+  view.find(.button, "more").click()
+  expect view.text == "1 times\na line in 1\nno heading\nmore"
 }
