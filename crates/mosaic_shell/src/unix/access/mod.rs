@@ -35,6 +35,8 @@ struct Window {
     id: WindowId,
     /// None until the program has given the first one.
     tree: Option<Tree>,
+    /// How many of our pixels are one of those that the desktop counts in, and how much of the window is above our content, in the desktop's.
+    units: (f32, f32),
 }
 
 /// What is known about a window even when nobody listens.
@@ -129,7 +131,12 @@ impl Access {
     }
 
     /// Follows which windows there are, and asks for the trees of new ones.
-    pub(super) fn sync(&mut self, open: &[WindowId], queue: &mut VecDeque<Item>) {
+    pub(super) fn sync(
+        &mut self,
+        open: &[WindowId],
+        units: &[(f32, f32)],
+        queue: &mut VecDeque<Item>,
+    ) {
         let Some(link) = &mut self.link else { return };
         while let Some(i) = self.windows.iter().position(|w| !open.contains(&w.id)) {
             let window = self.windows.remove(i);
@@ -142,9 +149,15 @@ impl Access {
             }
         }
         self.known.retain(|k| open.contains(&k.id));
-        for &id in open {
-            if !self.windows.iter().any(|w| w.id == id) {
-                self.windows.push(Window { id, tree: None });
+        for (&id, &units) in open.iter().zip(units) {
+            if let Some(window) = self.windows.iter_mut().find(|w| w.id == id) {
+                window.units = units;
+            } else {
+                self.windows.push(Window {
+                    id,
+                    tree: None,
+                    units,
+                });
                 queue.push_back(Item::Tree(id));
             }
         }
@@ -237,6 +250,11 @@ impl Access {
         if !open {
             self.switch(None);
         }
+    }
+
+    fn units(&self, window: WindowId) -> (f64, f64) {
+        let window = self.windows.iter().find(|w| w.id == window);
+        window.map_or((1.0, 0.0), |w| (w.units.0.into(), w.units.1.into()))
     }
 
     fn position(&self, window: WindowId) -> (i32, i32) {

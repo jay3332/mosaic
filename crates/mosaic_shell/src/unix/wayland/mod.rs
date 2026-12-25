@@ -611,6 +611,12 @@ impl Desktop for Wayland {
         }
     }
 
+    #[cfg(feature = "accessibility")]
+    fn units(&self, id: WindowId) -> (f32, f32) {
+        self.window(id)
+            .map_or((1.0, 0.0), |w| (w.metrics.scale, w.bar()))
+    }
+
     fn finish(&mut self) {
         for w in std::mem::take(&mut self.windows) {
             w.destroy(&self.c);

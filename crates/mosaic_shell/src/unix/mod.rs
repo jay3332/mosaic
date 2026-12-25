@@ -229,6 +229,13 @@ pub(crate) trait Desktop: Backend {
     /// The user changed between light and dark, or something else that windows show without the program: buttons of title bars, the pointer.
     fn theme_changed(&mut self);
 
+    /// How assistive programs count in a window: how many of its pixels are one of theirs, and how much of the window is above the content, in
+    /// theirs.
+    #[cfg(feature = "accessibility")]
+    fn units(&self, _window: WindowId) -> (f32, f32) {
+        (1.0, 0.0)
+    }
+
     /// The last thing before the program ends.
     fn finish(&mut self) {}
 }
@@ -283,8 +290,9 @@ fn turn_until_done(shell: &mut Shell, app: &mut dyn App) -> Result<(), Error> {
         #[cfg(feature = "accessibility")]
         if shell.backend.common().access.is_on() {
             let open = shell.backend.windows();
+            let units: Vec<_> = open.iter().map(|&w| shell.backend.units(w)).collect();
             let common = shell.backend.common();
-            common.access.sync(&open, &mut common.queue);
+            common.access.sync(&open, &units, &mut common.queue);
         }
         shell.backend.decorate(app);
         while let Some(window) = shell.backend.ready(now()) {

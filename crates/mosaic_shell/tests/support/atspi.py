@@ -58,6 +58,18 @@ def say(node, depth=0):
         say(child, depth + 1)
 
 
+def text_places(field):
+    """Where letters and the caret are."""
+    text = field.get_text_iface()
+    assert field.get_editable_text_iface().set_text_contents("hello")
+    pump(0.5)
+    first = text.get_character_extents(0, Atspi.CoordType.WINDOW)
+    print("character", first.x, first.y, first.width, first.height)
+    print("offset", text.get_offset_at_point(first.x + 2 * first.width + 1, first.y + 2, Atspi.CoordType.WINDOW))
+    caret = text.get_character_extents(text.get_caret_offset(), Atspi.CoordType.WINDOW)
+    print("caret", caret.x, caret.y, caret.width, caret.height)
+
+
 if sys.argv[1:] == ["absent"]:
     pump(0.1)
     desktop = Atspi.get_desktop(0)
@@ -69,6 +81,12 @@ print("toolkit", app.get_toolkit_name(), "pid", app.get_process_id())
 say(app)
 window = app.get_child_at_index(0)
 button, check, field = (window.get_child_at_index(i) for i in range(3))
+if sys.argv[1:] == ["places"]:
+    area = check.get_component_iface().get_extents(Atspi.CoordType.WINDOW)
+    found = window.get_component_iface().get_accessible_at_point(area.x + 1, area.y + 1, Atspi.CoordType.WINDOW)
+    print("point", repr(found.get_name()))
+    text_places(field)
+    sys.exit()
 found = window.get_component_iface().get_accessible_at_point(20, 60, Atspi.CoordType.WINDOW)
 print("point", found.get_name())
 print("action", check.get_action_iface().get_action_name(0), check.get_action_iface().do_action(0))
