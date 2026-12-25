@@ -2,7 +2,7 @@
 
 use mosaic_shader::{Number, OnStop, Pixel};
 
-use super::programs::{BLUE, FUNCTIONS, Function};
+use super::programs::{BLUE, FUNCTIONS, Function, Pictures};
 use super::shader;
 
 /// The functions of `FUNCTIONS`, and their shaders.
@@ -14,7 +14,7 @@ pub fn functions() -> (Vec<Function>, Vec<Pixel>) {
         let pixel = Pixel::new(&program, func, OnStop::Magenta).expect("it is one");
         let values = [Number::Int(BLUE.into()), Number::Int(200)];
         let values = pixel
-            .values(&values[..pixel.inputs.len()])
+            .values(&values[..pixel.inputs.len() - pixel.pictures])
             .expect("they fit");
         let function = Function {
             key: i as u64 + 1,
@@ -23,6 +23,7 @@ pub fn functions() -> (Vec<Function>, Vec<Pixel>) {
             is_effect: pixel.is_effect,
             values,
             reference: *reference,
+            pictures: Pictures::of(&pixel.glsl[1]),
         };
         pixels.push(pixel);
         function
