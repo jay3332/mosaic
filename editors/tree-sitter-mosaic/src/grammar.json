@@ -7067,7 +7067,7 @@
           },
           {
             "type": "SYMBOL",
-            "name": "_number_pattern"
+            "name": "_bound"
           },
           {
             "type": "SYMBOL",
@@ -7315,7 +7315,7 @@
             "name": "start",
             "content": {
               "type": "SYMBOL",
-              "name": "_number_pattern"
+              "name": "_bound"
             }
           },
           {
@@ -7340,13 +7340,13 @@
             "name": "end",
             "content": {
               "type": "SYMBOL",
-              "name": "_number_pattern"
+              "name": "_bound"
             }
           }
         ]
       }
     },
-    "_number_pattern": {
+    "_bound": {
       "type": "CHOICE",
       "members": [
         {
@@ -7356,6 +7356,10 @@
         {
           "type": "SYMBOL",
           "name": "negative_number"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "character"
         }
       ]
     },
@@ -7381,6 +7385,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "character"
+        },
+        {
+          "type": "SYMBOL",
           "name": "_constant"
         }
       ]
@@ -7395,10 +7403,6 @@
         {
           "type": "SYMBOL",
           "name": "none"
-        },
-        {
-          "type": "SYMBOL",
-          "name": "character"
         },
         {
           "type": "SYMBOL",

@@ -4028,6 +4028,10 @@
         "required": true,
         "types": [
           {
+            "type": "character",
+            "named": true
+          },
+          {
             "type": "float",
             "named": true
           },
@@ -4063,6 +4067,10 @@
         "multiple": false,
         "required": true,
         "types": [
+          {
+            "type": "character",
+            "named": true
+          },
           {
             "type": "float",
             "named": true
