@@ -14,7 +14,7 @@ use crate::{
 
 /// Facts about one function.
 #[derive(Clone, Copy, Default, Debug)]
-pub(super) struct FuncFacts {
+pub(crate) struct FuncFacts {
     /// It has no effects, always ends, and never stops the program.
     pub droppable: bool,
     /// It has no effects.
@@ -53,7 +53,7 @@ struct Failing {
 }
 
 /// Facts about every function of a program.
-pub(super) struct Facts {
+pub(crate) struct Facts {
     pub funcs: IndexVec<FuncId, FuncFacts>,
     /// Functions, each after those it calls, as far as that is possible.
     pub order: Vec<FuncId>,

@@ -228,7 +228,8 @@ A task that such code starts is cancelled at its first wait (#rule("T-Late")).
 
 To update the views means to run the view code that is out of date, once, in tree order. #Sec("views-updating") says what the results do to the tree. This section says which code runs when.
 
-A piece of view code is the code of one argument, of the condition of an `if`, the subject of a `match`, the items of a `for` with their keys, the value of a slot or a `provide`. It is evaluated, and its result applied, in one go. The pieces of an instance are those in its root block and in all block instances that belong to it, wherever they are shown.
+A piece of view code is the code of one argument, of the condition of an `if`, the subject of a `match`, the items of a `for` with their keys, the value of a slot or a `provide`, the condition of a rule, the value of a `set`. It is evaluated, and its result applied, in one go. The value of a `set` is evaluated only while the conditions around it hold, and a condition only while those around it do. Where only the view knows whether a condition holds, as with `hovered`, the code may also run while it doesn't.
+The pieces of an instance are those in its root block and in all block instances that belong to it, wherever they are shown.
 
 #algorithm("Update the views")[
   + Go through the tree in tree order, starting with the services. Things that are made on the way are not gone through, because they are up to date.

@@ -21,6 +21,9 @@
 //!
 //! [`Layer::slots`] is in the order in which the source has the codes, and every one is evaluated, whether its rule holds or not and even if nothing
 //! uses its result: it could stop the program.
+//!
+//! A value that could stop the program and stands behind a condition of the program asks for that condition itself: [`crate::mono`] writes
+//! `if all != 0 { 100 / all } else { none }` for the value in `when all != 0 { … 100 / all … }`.
 
 mod cond;
 mod constant;

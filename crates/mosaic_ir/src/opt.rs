@@ -19,7 +19,7 @@ mod cleanup;
 mod constants;
 mod eval;
 pub mod evaluate;
-mod facts;
+pub(crate) mod facts;
 mod inline;
 mod intrinsic;
 mod json;

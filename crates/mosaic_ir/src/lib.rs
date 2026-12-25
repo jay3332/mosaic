@@ -31,6 +31,7 @@ pub mod const_intrinsics;
 mod direction;
 pub mod effects;
 pub mod expr;
+mod guards;
 pub mod intrinsics;
 pub mod json;
 pub mod locale;
