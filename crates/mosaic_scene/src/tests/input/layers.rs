@@ -344,7 +344,7 @@ fn keys_without_a_focus() {
     let root = row().on(EventId::Key).with([block(40.0, 40.0, RED)]);
     let mut stage = Stage::new(column().with([root]));
     stage.key(NamedKey::F1);
-    assert_eq!(stage.log(), ["b key"], "the outermost view in the window");
+    assert_eq!(stage.log(), NOTHING, "it isn't the outermost view");
     let menu = stage.put(
         layer(Anchor::Below)
             .on(EventId::Key)
@@ -358,5 +358,16 @@ fn keys_without_a_focus() {
     stage.scene.listen(window, EventId::Key);
     stage.names.push((window, "window".into()));
     stage.key(NamedKey::F1);
-    assert_eq!(stage.log(), ["b key", "window key"]);
+    assert_eq!(stage.log(), ["window key"]);
+}
+
+#[test]
+fn keys_without_a_focus_reach_the_program() {
+    let mut stage = Stage::new(row().on(EventId::Key).with([stop()]));
+    stage.key(NamedKey::F1);
+    assert_eq!(stage.log(), ["a key"], "the outermost view of the program");
+    stage.key(NamedKey::Tab);
+    assert_eq!(stage.log(), ["a key"], "before it moves the focus");
+    stage.key(NamedKey::F1);
+    assert_eq!(stage.log(), ["a key"], "from what has the focus");
 }

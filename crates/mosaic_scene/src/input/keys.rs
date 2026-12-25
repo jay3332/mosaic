@@ -5,13 +5,22 @@ use mosaic_abi::EventId;
 use crate::{Button, EventData, Host, Key, Modifiers, NamedKey, Scene, edit};
 
 impl Scene {
-    /// The layer in front, or the outermost view that the window shows. Keys go there when nothing has the focus.
+    /// The layer in front, or what the window shows. Without a focus, keys scroll in there.
     pub(super) fn key_layer(&self) -> u32 {
         let mut layers = self.layers_in_order().rev();
         layers
             .find(|&ix| self.is_shown_layer(ix))
-            .or_else(|| self.nodes.inside(self.root).next())
             .unwrap_or(self.root)
+    }
+
+    /// What keys are for: the view with the focus, or else the layer in front, or else the outermost view of the program, which is the
+    /// first one in the window's own.
+    fn key_view(&self) -> u32 {
+        self.focused_ix().unwrap_or_else(|| {
+            let layer = self.key_layer();
+            let program = (layer == self.root).then(|| self.nodes.inside(layer).next());
+            program.flatten().unwrap_or(layer)
+        })
     }
 
     /// True if a handler or something in the scene has used it.
@@ -50,7 +59,7 @@ impl Scene {
 
     /// Offers a key to handlers from the inside out until one uses it.
     fn offer_key(&mut self, key: &Key, host: &mut dyn Host) -> bool {
-        let from = self.focused_ix().unwrap_or_else(|| self.key_layer());
+        let from = self.key_view();
         if self.is_off(from) {
             return false;
         }
@@ -132,7 +141,7 @@ impl Scene {
 
     /// The menu key: a menu for the view with the focus.
     fn open_menu(&mut self, modifiers: Modifiers, host: &mut dyn Host) -> bool {
-        let from = self.focused_ix().unwrap_or_else(|| self.key_layer());
+        let from = self.key_view();
         if self.is_off(from) {
             return false;
         }

@@ -90,6 +90,55 @@ fn examples() {
     assert!(count > 60 || !only.is_empty(), "only {count} tests");
 }
 
+/// What a test changes itself is shown as soon as it looks, and a scroll bar that goes away again doesn't keep it busy.
+#[test]
+fn what_a_test_changes_is_shown() {
+    let text = r#"
+service counter {
+  state n = 0
+  func add() { n += 1 }
+}
+service Mine for counter {
+  state n = 0
+  func add() { n += 1 }
+}
+component Shown {
+  consume counter
+  event reached(n: int)
+  watch counter.n { reached(counter.n) }
+  "n is ${counter.n}"
+}
+component Long {
+  Scroll(height: 100px, id: "long") {
+    Column {
+      for i in 0..<100 key i { Text("line $i") }
+    }
+  }
+}
+
+test "a service" {
+  let counter = Mine()
+  let view = render Shown() with { counter }
+  counter.add()
+  expect view.text == "n is 1"
+  counter.add()
+  expect view.events == [.reached(1), .reached(2)]
+}
+
+test "a scroll bar goes away" {
+  let clock = TestClock()
+  let view = render Long() with { clock }
+  view.by_id("long").scroll(Point(0px, -200px))
+  clock.advance(10s)
+  view.by_id("long").scroll(Point(0px, -200px))
+  clock.advance(850ms)
+}
+"#;
+    let (count, wrong) = run("changes", &Project::single("changes.mos", text));
+    assert!(wrong.is_empty(), "\n{wrong}");
+    assert_eq!(count, 2);
+}
+
 /// `autofocus` and `focus.to` at a component of the library, whose outermost view can't have the focus itself.
 #[test]
 fn focus_goes_into_a_component() {

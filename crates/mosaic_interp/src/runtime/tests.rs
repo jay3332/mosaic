@@ -236,6 +236,14 @@ impl Runtime {
         self.do_what_is_left().map(drop)
     }
 
+    /// A test looks at the program, which first follows what the test has changed itself, such as the state of a service.
+    pub(super) fn follow_test(&mut self) -> Result<(), Trap> {
+        if self.is_in_turn || !self.is_unsettled() {
+            return Ok(());
+        }
+        self.run_until_idle()
+    }
+
     /// The time of the clock that a window of a test has.
     pub(super) fn window_time(&self, window: u32) -> f64 {
         self.window_clock(window)

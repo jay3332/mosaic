@@ -369,7 +369,7 @@ pub(crate) fn update_bars(scene: &mut Scene) {
             }
             bar.wide = active;
             bar.opacity = match bar.until {
-                Some(until) if now <= until => 1.0,
+                Some(until) if now < until => 1.0,
                 Some(until) if !still => (1.0 - (now - until) / FADE).max(0.0) as f32,
                 _ => 0.0,
             };

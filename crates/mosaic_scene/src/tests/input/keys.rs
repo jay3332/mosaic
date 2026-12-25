@@ -8,7 +8,6 @@ use crate::{Button, EventData, Key, Modifiers, NamedKey, Point, Value};
 
 const RED: u32 = 0xff00_00ff;
 
-const NOTHING: [&str; 0] = [];
 
 fn stop() -> Spec {
     block(40.0, 40.0, RED).p(PropId::Focusable, yes())
@@ -20,7 +19,7 @@ fn from_the_inside_out_until_one_uses_it() {
     let middle = row().on(EventId::Key).with([inner]);
     let mut stage = Stage::new(column().on(EventId::Key).with([middle, stop()]));
     stage.key(NamedKey::Tab);
-    assert_eq!(stage.log(), NOTHING, "nothing had the focus");
+    assert_eq!(stage.log(), ["a key"], "nothing had the focus");
     assert_eq!(stage.focused(), "c");
     assert!(stage.key(NamedKey::Tab));
     assert_eq!(stage.log(), ["c key", "b key", "a key"]);
@@ -106,6 +105,7 @@ fn a_key_that_removes_what_has_the_focus() {
     let inner = stop().on(EventId::Key).on(EventId::Click);
     let mut stage = Stage::new(row().on(EventId::Key).with([inner, stop()]));
     stage.key(NamedKey::Tab);
+    stage.log();
     stage.on_event(|scene, node, _, _| {
         if scene.focused() == Some(node) {
             scene.remove(node);
@@ -212,12 +212,12 @@ fn the_menu_key() {
 }
 
 #[test]
-fn a_disabled_view_keeps_keys_from_those_around_it() {
+fn a_disabled_view_has_no_keys() {
     let inner = row().p(PropId::Disabled, yes()).with([stop()]);
     let mut stage = Stage::new(row().on(EventId::Key).with([inner]));
     stage.click(10.0, 10.0);
     assert_eq!(stage.focused(), "");
     assert!(!stage.key(NamedKey::Tab));
     stage.key(NamedKey::Enter);
-    assert_eq!(stage.log(), NOTHING);
+    assert_eq!(stage.log(), ["a key", "a key"], "the outermost view");
 }

@@ -65,6 +65,19 @@ fn they_come_and_go() {
     assert_eq!((shown(&stage), frame.next), (None, None));
 }
 
+/// A frame comes exactly when it was asked for, as with the clock of a test. The bar is gone then, and asks for no other frame.
+#[test]
+fn without_motion_they_go_at_once() {
+    let mut stage = stage(Axis::Vertical, 200.0, 400.0);
+    stage.scene.set_reduced_motion(true);
+    stage.wheel(10.0, 10.0, 0.0, 30.0);
+    let next = stage.check().next.expect("a frame when it goes away");
+    assert_ne!(shown(&stage), None);
+    stage.now = next - 16.0;
+    let frame = stage.check();
+    assert_eq!((stage.now, shown(&stage), frame.next), (next, None, None));
+}
+
 #[test]
 fn nothing_to_scroll_has_no_bar() {
     let mut stage = stage(Axis::Both, 200.0, 100.0);
