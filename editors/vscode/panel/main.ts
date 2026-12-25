@@ -109,8 +109,7 @@ async function update(): Promise<void> {
       return;
     }
     if ('diagnostics' in answer) sayErrors(answer.errors, answer.diagnostics);
-    // What the panel stays with may be gone, or have another name.
-    else sayNothing(sentence(answer.reason), stays === undefined ? undefined : make('button', { onclick: follow }, 'Follow the cursor'));
+    else sayNothing(sentence(answer.reason), wayOut());
     // Another look, or another component, is possible all the same.
     if (!good || good.options === key) return;
     const older = await show(stage, good, wanted);
@@ -322,6 +321,8 @@ function follow(): void {
   showParts();
   void update();
 }
+/** What the panel stays with may be gone, or have another name. */
+const wayOut = () => stays === undefined ? undefined : make('button', { onclick: follow }, 'Follow the cursor');
 stay.onclick = () => {
   if (stays !== undefined) return follow();
   stays = shown?.component ?? null;
@@ -497,7 +498,7 @@ window.addEventListener('message', ({ data }: MessageEvent<ToPage>) => {
     if (!isSame) program = { files, packages: data.packages ?? program?.packages };
     void update();
   } else if (data.type === 'nothing') {
-    sayNothing(data.why);
+    sayNothing(data.why, wayOut());
   }
 });
 host.postMessage({ type: 'ready' });

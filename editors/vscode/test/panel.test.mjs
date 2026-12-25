@@ -169,6 +169,11 @@ test('what it stays with can be gone, also since the editor was closed', options
   await line().locator('button').click();
   await shows('main.Count');
   assert.equal(await line().count(), 0);
+  // The file is gone in which the cursor was when it began to stay.
+  await page.locator('#stay').click();
+  await page.evaluate(() => postMessage({ type: 'nothing', why: 'main.mos has nothing to show.' }));
+  await line().locator('button').click();
+  assert.deepEqual((await heard('shown')).at(-1), { type: 'shown', component: 'main.Count', stays: false });
 });
 
 test('a second panel stays with what it begins with, also after the editor was closed', options, async () => {
