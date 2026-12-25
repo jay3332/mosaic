@@ -33,8 +33,8 @@ pub(crate) trait Timed: Read + Write {
     fn wait_at_most(&mut self, time: Option<Duration>) -> io::Result<()>;
 }
 
-pub(crate) fn write(to: &mut impl Write, json: &Json, pixels: &[u8]) -> io::Result<()> {
-    let text = json.to_string();
+/// Writes a text of JSON and pixels.
+pub(crate) fn write(to: &mut impl Write, text: &str, pixels: &[u8]) -> io::Result<()> {
     let length = |bytes: usize| {
         let length = u32::try_from(bytes).map_err(|_| io::Error::other("it is too long"))?;
         Ok::<_, io::Error>(length.to_le_bytes())
@@ -152,8 +152,8 @@ mod tests {
     fn what_is_written_comes_back_in_small_parts() {
         let json = obj! { "a" => "\u{1f600}", "b" => vec![1, 2] };
         let mut bytes = Vec::new();
-        write(&mut bytes, &json, &[1, 2, 3, 4]).expect("a `Vec` takes all");
-        write(&mut bytes, &Json::Null, &[]).expect("a `Vec` takes all");
+        write(&mut bytes, &json.to_string(), &[1, 2, 3, 4]).expect("a `Vec` takes all");
+        write(&mut bytes, "null", &[]).expect("a `Vec` takes all");
         let mut slow = Slow(&bytes);
         let first = read(&mut slow, ANSWER, None).expect("the first");
         assert_eq!(first, (json, vec![1, 2, 3, 4]));

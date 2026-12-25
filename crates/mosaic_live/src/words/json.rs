@@ -1,12 +1,12 @@
 //! The words as JSON. What isn't there or has its usual value is left out, so an answer about many views stays small.
 
 use std::collections::HashMap;
+use std::fmt::Write;
 use std::ops::Range;
 use std::sync::Arc;
 
 use mosaic_abi::{EventId, NodeKind, Role};
-use mosaic_base::json::Json;
-use mosaic_base::obj;
+use mosaic_base::json::{Json, write_text};
 
 use super::{
     Act, Cell, CellKind, Changed, Difference, Differs, Happened, Hello, Instance, Item, Keys, Look,
@@ -17,15 +17,89 @@ use super::{
 /// The largest number that JSON is sure to keep.
 const EXACT: u64 = 1 << 53;
 
-/// Something with a form as JSON. `None` for what isn't one.
+/// Something with a form as JSON.
 trait Word: Sized {
-    fn json(&self) -> Json;
+    /// Writes it right away, because an answer about a thousand views has ten thousand small parts.
+    fn write(&self, out: &mut String);
+
+    /// `None` for what isn't one.
     fn read(json: &Json) -> Option<Self>;
 }
 
+/// The fields of an object that is being written.
+struct Fields<'a> {
+    out: &'a mut String,
+    is_first: bool,
+}
+
+impl Fields<'_> {
+    fn add(&mut self, name: &str, value: &impl Word) {
+        self.out.push_str(if self.is_first { "\"" } else { ",\"" });
+        self.is_first = false;
+        self.out.push_str(name);
+        self.out.push_str("\":");
+        value.write(self.out);
+    }
+
+    /// Leaves out what is as usual.
+    fn add_if(&mut self, is_there: bool, name: &str, value: &impl Word) {
+        if is_there {
+            self.add(name, value);
+        }
+    }
+
+    fn add_some<T: Word>(&mut self, name: &str, value: &Option<T>) {
+        if let Some(value) = value {
+            self.add(name, value);
+        }
+    }
+
+    fn add_list<T: Word>(&mut self, name: &str, all: &Vec<T>) {
+        self.add_if(!all.is_empty(), name, all);
+    }
+}
+
+fn object(out: &mut String, write: impl FnOnce(&mut Fields<'_>)) {
+    out.push('{');
+    write(&mut Fields {
+        out,
+        is_first: true,
+    });
+    out.push('}');
+}
+
+fn list<'a, T: Word + 'a>(out: &mut String, all: impl IntoIterator<Item = &'a T>) {
+    out.push('[');
+    for (at, one) in all.into_iter().enumerate() {
+        if at > 0 {
+            out.push(',');
+        }
+        one.write(out);
+    }
+    out.push(']');
+}
+
+/// As it is sent.
+fn text(word: &impl Word) -> String {
+    let mut out = String::new();
+    word.write(&mut out);
+    out
+}
+
+/// Anything, such as the value for a state.
+impl Word for Json {
+    fn write(&self, out: &mut String) {
+        out.push_str(&self.to_string());
+    }
+
+    fn read(json: &Json) -> Option<Self> {
+        Some(json.clone())
+    }
+}
+
 impl Word for bool {
-    fn json(&self) -> Json {
-        (*self).into()
+    fn write(&self, out: &mut String) {
+        out.push_str(if *self { "true" } else { "false" });
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -37,8 +111,8 @@ impl Word for bool {
 }
 
 impl Word for String {
-    fn json(&self) -> Json {
-        self.as_str().into()
+    fn write(&self, out: &mut String) {
+        write_text(out, self);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -46,9 +120,19 @@ impl Word for String {
     }
 }
 
+/// Writes a number with as many digits as it needs. JSON has none that are infinite.
+macro_rules! number {
+    ($number:expr, $out:expr) => {
+        match $number.is_finite() {
+            true => write!($out, "{}", $number).unwrap_or_default(),
+            false => $out.push_str("null"),
+        }
+    };
+}
+
 impl Word for f64 {
-    fn json(&self) -> Json {
-        (*self).into()
+    fn write(&self, out: &mut String) {
+        number!(self, out);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -60,14 +144,8 @@ impl Word for f64 {
 }
 
 impl Word for f32 {
-    /// With the few digits that make this number, and not the many of its exact value: `1.1`.
-    fn json(&self) -> Json {
-        // Most are whole numbers, which are the same with both kinds of digits. Texts take a hundred times as long.
-        let number = match self.fract() == 0.0 {
-            true => f64::from(*self),
-            false => self.to_string().parse().unwrap_or_default(),
-        };
-        number.into()
+    fn write(&self, out: &mut String) {
+        number!(self, out);
     }
 
     #[allow(clippy::cast_possible_truncation, reason = "it comes from an `f32`")]
@@ -78,11 +156,11 @@ impl Word for f32 {
 
 /// The numbers of views use all bits after some time, so large ones are texts.
 impl Word for u64 {
-    fn json(&self) -> Json {
-        match *self {
-            large if large > EXACT => large.to_string().into(),
-            number => number.into(),
-        }
+    fn write(&self, out: &mut String) {
+        let _ = match *self {
+            large if large > EXACT => write!(out, "\"{large}\""),
+            number => write!(out, "{number}"),
+        };
     }
 
     #[allow(
@@ -104,8 +182,8 @@ impl Word for u64 {
 }
 
 impl Word for u32 {
-    fn json(&self) -> Json {
-        (*self).into()
+    fn write(&self, out: &mut String) {
+        u64::from(*self).write(out);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -114,8 +192,8 @@ impl Word for u32 {
 }
 
 impl Word for u8 {
-    fn json(&self) -> Json {
-        u32::from(*self).into()
+    fn write(&self, out: &mut String) {
+        u64::from(*self).write(out);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -124,8 +202,8 @@ impl Word for u8 {
 }
 
 impl Word for usize {
-    fn json(&self) -> Json {
-        (*self as u64).json()
+    fn write(&self, out: &mut String) {
+        (*self as u64).write(out);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -134,8 +212,11 @@ impl Word for usize {
 }
 
 impl<T: Word> Word for Option<T> {
-    fn json(&self) -> Json {
-        self.as_ref().map_or(Json::Null, Word::json)
+    fn write(&self, out: &mut String) {
+        match self {
+            Some(value) => value.write(out),
+            None => out.push_str("null"),
+        }
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -147,8 +228,8 @@ impl<T: Word> Word for Option<T> {
 }
 
 impl<T: Word> Word for Vec<T> {
-    fn json(&self) -> Json {
-        Json::Arr(self.iter().map(Word::json).collect())
+    fn write(&self, out: &mut String) {
+        list(out, self);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -157,8 +238,8 @@ impl<T: Word> Word for Vec<T> {
 }
 
 impl<T: Word + Copy + Default, const N: usize> Word for [T; N] {
-    fn json(&self) -> Json {
-        Json::Arr(self.iter().map(Word::json).collect())
+    fn write(&self, out: &mut String) {
+        list(out, self);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -168,8 +249,12 @@ impl<T: Word + Copy + Default, const N: usize> Word for [T; N] {
 }
 
 impl<A: Word, B: Word> Word for (A, B) {
-    fn json(&self) -> Json {
-        Json::Arr(vec![self.0.json(), self.1.json()])
+    fn write(&self, out: &mut String) {
+        out.push('[');
+        self.0.write(out);
+        out.push(',');
+        self.1.write(out);
+        out.push(']');
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -181,8 +266,8 @@ impl<A: Word, B: Word> Word for (A, B) {
 }
 
 impl Word for Range<u32> {
-    fn json(&self) -> Json {
-        [self.start, self.end].json()
+    fn write(&self, out: &mut String) {
+        [self.start, self.end].write(out);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -194,8 +279,8 @@ impl Word for Range<u32> {
 macro_rules! named {
     ($($name:ident),*) => {$(
         impl Word for $name {
-            fn json(&self) -> Json {
-                self.name().into()
+            fn write(&self, out: &mut String) {
+                self.name().write(out);
             }
 
             fn read(json: &Json) -> Option<Self> {
@@ -207,8 +292,8 @@ macro_rules! named {
 named!(EventId, NodeKind, Role);
 
 impl Word for CellKind {
-    fn json(&self) -> Json {
-        self.name().into()
+    fn write(&self, out: &mut String) {
+        self.name().write(out);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -218,8 +303,8 @@ impl Word for CellKind {
 }
 
 impl Word for &'static str {
-    fn json(&self) -> Json {
-        (*self).into()
+    fn write(&self, out: &mut String) {
+        write_text(out, self);
     }
 
     /// Only for the states of a view.
@@ -233,13 +318,11 @@ impl Word for &'static str {
 macro_rules! objects {
     ($($name:ident { $($field:ident),* })*) => {$(
         impl Word for $name {
-            fn json(&self) -> Json {
-                let mut fields = Vec::new();
+            fn write(&self, out: &mut String) {
                 let usual = Self::default();
-                $(if self.$field != usual.$field {
-                    fields.push((stringify!($field).to_owned(), self.$field.json()));
-                })*
-                Json::Obj(fields)
+                object(out, |fields| {
+                    $(fields.add_if(self.$field != usual.$field, stringify!($field), &self.$field);)*
+                });
             }
 
             fn read(json: &Json) -> Option<Self> {
@@ -277,12 +360,11 @@ objects! {
 }
 
 impl Word for Until {
-    fn json(&self) -> Json {
-        let name = match self {
-            Self::Over => "over",
-            Self::Rest => "rest",
-        };
-        name.into()
+    fn write(&self, out: &mut String) {
+        out.push_str(match self {
+            Self::Over => "\"over\"",
+            Self::Rest => "\"rest\"",
+        });
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -296,9 +378,9 @@ impl Word for Until {
 
 /// `src/main.mos:12:3-13:10`
 impl Word for Place {
-    fn json(&self) -> Json {
+    fn write(&self, out: &mut String) {
         let (line, column) = self.to;
-        format!("{self}-{line}:{column}").into()
+        write_text(out, &format!("{self}-{line}:{column}"));
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -318,13 +400,13 @@ impl Word for Place {
 }
 
 impl Word for Spot {
-    fn json(&self) -> Json {
+    fn write(&self, out: &mut String) {
         match self {
-            Self::At(at) => at.json(),
-            Self::Inline => "inline".into(),
-            Self::Away => "away".into(),
-            Self::Closed => "closed".into(),
-            Self::None => "none".into(),
+            Self::At(at) => at.write(out),
+            Self::Inline => out.push_str("\"inline\""),
+            Self::Away => out.push_str("\"away\""),
+            Self::Closed => out.push_str("\"closed\""),
+            Self::None => out.push_str("\"none\""),
         }
     }
 
@@ -341,8 +423,8 @@ impl Word for Spot {
 }
 
 impl Word for Scrolled {
-    fn json(&self) -> Json {
-        [self.at, self.most].json()
+    fn write(&self, out: &mut String) {
+        [self.at, self.most].write(out);
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -351,10 +433,12 @@ impl Word for Scrolled {
 }
 
 impl Word for Item {
-    fn json(&self) -> Json {
-        let mut all = vec![self.role.json(), self.label.json()];
-        all.extend(self.is_disabled.then_some(Json::from(true)));
-        Json::Arr(all)
+    fn write(&self, out: &mut String) {
+        out.push('[');
+        self.role.write(out);
+        out.push(',');
+        self.label.write(out);
+        out.push_str(if self.is_disabled { ",true]" } else { "]" });
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -372,27 +456,24 @@ impl Word for Item {
 }
 
 impl Word for Differs {
-    fn json(&self) -> Json {
-        let mut fields = Vec::new();
-        if !self.at.is_empty() {
-            fields.push(("at".to_owned(), self.at.json()));
-        }
-        let mut add = |name: &str, value: Json| fields.push((name.to_owned(), value));
-        match &self.kind {
-            Difference::Other { from, to } => {
-                add("from", from.json());
-                add("to", to.json());
+    fn write(&self, out: &mut String) {
+        object(out, |fields| {
+            fields.add_if(!self.at.is_empty(), "at", &self.at);
+            match &self.kind {
+                Difference::Other { from, to } => {
+                    fields.add("from", from);
+                    fields.add("to", to);
+                }
+                Difference::New { items, count } => {
+                    fields.add("new", items);
+                    fields.add("count", count);
+                }
+                Difference::Gone { items, count } => {
+                    fields.add("gone", items);
+                    fields.add("count", count);
+                }
             }
-            Difference::New { items, count } => {
-                add("new", items.json());
-                add("count", count.json());
-            }
-            Difference::Gone { items, count } => {
-                add("gone", items.json());
-                add("count", count.json());
-            }
-        }
-        Json::Obj(fields)
+        });
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -419,13 +500,16 @@ impl Word for Differs {
 }
 
 impl Word for Named {
-    fn json(&self) -> Json {
-        match self {
-            Self::Role(role, label) => obj! { "role" => role.name(), "label" => label.as_str() },
-            Self::Id(id) => obj! { "id" => id.as_str() },
-            Self::Text(text) => obj! { "text" => text.as_str() },
-            Self::Field(label) => obj! { "field" => label.as_str() },
-        }
+    fn write(&self, out: &mut String) {
+        object(out, |fields| match self {
+            Self::Role(role, label) => {
+                fields.add("role", role);
+                fields.add("label", label);
+            }
+            Self::Id(id) => fields.add("id", id),
+            Self::Text(text) => fields.add("text", text),
+            Self::Field(label) => fields.add("field", label),
+        });
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -447,25 +531,34 @@ impl Word for Named {
 
 /// The first field says what to do: `{"click": 17, "times": 2}`.
 impl Word for Act {
-    fn json(&self) -> Json {
-        match self {
-            Self::Click { view, times } => match times {
-                1 => obj! { "click" => view.json() },
-                times => obj! { "click" => view.json(), "times" => times.json() },
-            },
-            Self::Hover(view) => obj! { "hover" => view.json() },
-            Self::Focus(view) => obj! { "focus" => view.json() },
-            Self::Type { view, text } => match view {
-                None => obj! { "type" => text.as_str() },
-                Some(view) => obj! { "type" => text.as_str(), "in" => view.json() },
-            },
-            Self::Press(keys) => obj! { "press" => keys.json() },
-            Self::Drag { view, by } => obj! { "drag" => view.json(), "by" => by.json() },
-            Self::Scroll { view, by } => obj! { "scroll" => view.json(), "by" => by.json() },
-            Self::Resize(size) => obj! { "resize" => size.json() },
-            Self::Back => obj! { "back" => true },
-            Self::Set { cell, value } => obj! { "set" => cell.as_str(), "to" => value.clone() },
-        }
+    fn write(&self, out: &mut String) {
+        object(out, |fields| match self {
+            Self::Click { view, times } => {
+                fields.add("click", view);
+                fields.add_if(*times != 1, "times", times);
+            }
+            Self::Hover(view) => fields.add("hover", view),
+            Self::Focus(view) => fields.add("focus", view),
+            Self::Type { view, text } => {
+                fields.add("type", text);
+                fields.add_some("in", view);
+            }
+            Self::Press(keys) => fields.add("press", keys),
+            Self::Drag { view, by } => {
+                fields.add("drag", view);
+                fields.add("by", by);
+            }
+            Self::Scroll { view, by } => {
+                fields.add("scroll", view);
+                fields.add("by", by);
+            }
+            Self::Resize(size) => fields.add("resize", size),
+            Self::Back => fields.add("back", &true),
+            Self::Set { cell, value } => {
+                fields.add("set", cell);
+                fields.add("to", value);
+            }
+        });
     }
 
     fn read(json: &Json) -> Option<Self> {
@@ -528,24 +621,23 @@ impl Word for Act {
 
 impl Question {
     /// As it is sent.
-    pub fn json(&self) -> Json {
-        let mut fields = Vec::new();
-        let mut add = |name: &str, value: Option<Json>| {
-            fields.extend(value.map(|value| (name.to_owned(), value)));
-        };
-        add("window", self.window.map(|window| window.json()));
-        add("act", self.act.as_ref().map(Word::json));
-        add("wait", self.wait.as_ref().map(Word::json));
-        add("find", (!self.find.is_empty()).then(|| self.find.json()));
-        add("look", self.look.as_ref().map(Word::json));
-        add("state", self.state.as_ref().map(Word::json));
-        add("notes", self.notes.then(|| true.into()));
-        add("paint", self.paint.as_ref().map(Word::json));
-        add("since", self.since.map(|entry| entry.json()));
-        Json::Obj(fields)
+    pub fn text(&self) -> String {
+        let mut out = String::new();
+        object(&mut out, |fields| {
+            fields.add_some("window", &self.window);
+            fields.add_some("act", &self.act);
+            fields.add_some("wait", &self.wait);
+            fields.add_list("find", &self.find);
+            fields.add_some("look", &self.look);
+            fields.add_some("state", &self.state);
+            fields.add_if(self.notes, "notes", &true);
+            fields.add_some("paint", &self.paint);
+            fields.add_some("since", &self.since);
+        });
+        out
     }
 
-    /// Reads what [`json`](Self::json) made. A question with something in it that isn't known here is an error, and nothing of it may be done.
+    /// Reads what [`text`](Self::text) made. A question with something in it that isn't known here is an error, and nothing of it may be done.
     pub fn read(json: &Json) -> Result<Self, String> {
         let Json::Obj(fields) = json else {
             return Err("a question is an object".into());
@@ -579,46 +671,37 @@ fn set<T: Word>(field: &mut T, value: &Json) -> Option<()> {
 }
 
 impl View {
-    /// `places` has each place once, and its number: many views are made in the same one.
-    fn json(&self, places: &mut Places) -> Json {
-        let mut fields = vec![
-            ("view".to_owned(), self.number.json()),
-            ("kind".to_owned(), self.kind.json()),
-            ("spot".to_owned(), self.spot.json()),
-        ];
-        let mut add = |name: &str, is_there: bool, value: &dyn Fn() -> Json| {
-            if is_there {
-                fields.push((name.to_owned(), value()));
+    /// `place` is the number of its place: many views are made in the same one, so an answer has each place once.
+    fn write(&self, place: Option<usize>, out: &mut String) {
+        object(out, |fields| {
+            fields.add("view", &self.number);
+            fields.add("kind", &self.kind);
+            fields.add("spot", &self.spot);
+            fields.add_if(self.depth > 0, "depth", &self.depth);
+            fields.add_if(self.name != self.kind.name(), "name", &self.name);
+            fields.add_if(self.is_own, "own", &true);
+            fields.add_some("place", &place);
+            fields.add_if(self.role != Role::None, "role", &self.role);
+            for (name, text) in [
+                ("id", &self.id),
+                ("label", &self.label),
+                ("text", &self.text),
+                ("value", &self.value),
+                ("placeholder", &self.placeholder),
+                ("hint", &self.hint),
+            ] {
+                fields.add_if(!text.is_empty(), name, text);
             }
-        };
-        add("depth", self.depth > 0, &|| self.depth.json());
-        add("name", self.name != self.kind.name(), &|| self.name.json());
-        add("own", self.is_own, &|| true.into());
-        if let Some(place) = &self.place {
-            let number = places.number(place);
-            add("place", true, &|| number.json());
-        }
-        add("role", self.role != Role::None, &|| self.role.json());
-        for (name, text) in [
-            ("id", &self.id),
-            ("label", &self.label),
-            ("text", &self.text),
-            ("value", &self.value),
-            ("placeholder", &self.placeholder),
-            ("hint", &self.hint),
-        ] {
-            add(name, !text.is_empty(), &|| text.json());
-        }
-        add("inside", self.label_is_inside, &|| true.into());
-        add("pad", self.pad != [0.0; 4], &|| self.pad.json());
-        add("gap", self.gap != 0.0, &|| self.gap.json());
-        add("states", !self.states.is_empty(), &|| self.states.json());
-        add("opacity", self.opacity != 1.0, &|| self.opacity.json());
-        add("scroll", self.scroll.is_some(), &|| self.scroll.json());
-        add("items", self.items.is_some(), &|| self.items.json());
-        add("events", !self.events.is_empty(), &|| self.events.json());
-        add("item", self.item.is_some(), &|| self.item.json());
-        Json::Obj(fields)
+            fields.add_if(self.label_is_inside, "inside", &true);
+            fields.add_if(self.pad != [0.0; 4], "pad", &self.pad);
+            fields.add_if(self.gap != 0.0, "gap", &self.gap);
+            fields.add_list("states", &self.states);
+            fields.add_if(self.opacity != 1.0, "opacity", &self.opacity);
+            fields.add_some("scroll", &self.scroll);
+            fields.add_some("items", &self.items);
+            fields.add_list("events", &self.events);
+            fields.add_some("item", &self.item);
+        });
     }
 
     fn read(json: &Json, places: &[Place]) -> Option<Self> {
@@ -687,99 +770,89 @@ impl View {
     }
 }
 
-/// The places of the source that views are made in, each once.
-#[derive(Default)]
-struct Places {
-    all: Vec<Json>,
-    numbers: HashMap<Place, usize>,
+/// The places of the source that views are made in, each once, and which one each view has.
+fn places(views: &[View]) -> (Vec<&Place>, Vec<Option<usize>>) {
+    let mut all = Vec::new();
+    let mut numbers = HashMap::new();
+    let of_view = views.iter().map(|view| {
+        let place = view.place.as_ref()?;
+        Some(*numbers.entry(place).or_insert_with(|| {
+            all.push(place);
+            all.len() - 1
+        }))
+    });
+    let of_view = of_view.collect();
+    (all, of_view)
 }
 
-impl Places {
-    fn number(&mut self, place: &Place) -> usize {
-        if let Some(number) = self.numbers.get(place) {
-            return *number;
+/// Reads all places. Their files are shared again, as there are few of them.
+fn read_places(json: &Json) -> Option<Vec<Place>> {
+    let mut files: Vec<Arc<str>> = Vec::new();
+    let mut all = Vec::<Place>::read(json)?;
+    for place in &mut all {
+        match files.iter().find(|file| **file == place.file) {
+            Some(file) => place.file = file.clone(),
+            None => files.push(place.file.clone()),
         }
-        self.all.push(place.json());
-        self.numbers.insert(place.clone(), self.all.len() - 1);
-        self.all.len() - 1
     }
-
-    /// Files are shared again, as there are few of them.
-    fn read(json: &Json) -> Option<Vec<Place>> {
-        let mut files: Vec<Arc<str>> = Vec::new();
-        let mut all = Vec::<Place>::read(json)?;
-        for place in &mut all {
-            match files.iter().find(|file| **file == place.file) {
-                Some(file) => place.file = file.clone(),
-                None => files.push(place.file.clone()),
-            }
-        }
-        Some(all)
-    }
+    Some(all)
 }
 
 impl Moment {
     /// As it is sent, and next to it the pixels of the picture, which would be long as text.
-    pub fn json(&self) -> (Json, &[u8]) {
-        let mut places = Places::default();
-        let views = self.views.iter().map(|view| view.json(&mut places));
-        let views: Vec<Json> = views.collect();
-        let mut fields = vec![
-            ("name".to_owned(), self.name.json()),
-            ("window".to_owned(), self.window.json()),
-            ("now".to_owned(), self.now.json()),
-            ("entry".to_owned(), self.entry.json()),
-        ];
-        let mut add = |name: &str, value: Option<Json>| {
-            fields.extend(value.map(|value| (name.to_owned(), value)));
-        };
-        add("windows", some(&self.windows));
-        add("around", some(&self.around));
-        add("next", self.next.map(|next| next.json()));
-        add("still", self.is_still.then(|| true.into()));
-        add("old", self.is_old.then(|| true.into()));
-        add("refused", self.refused.as_ref().map(Word::json));
-        add("found", some(&self.found));
-        add(
-            "places",
-            (!views.is_empty()).then_some(Json::Arr(places.all)),
-        );
-        add("views", (!views.is_empty()).then_some(Json::Arr(views)));
-        add(
-            "left_out",
-            (self.left_out > 0).then(|| self.left_out.json()),
-        );
-        add("focus", some(&self.focus));
-        add("state", some(&self.state));
-        add(
-            "state_left_out",
-            (self.state_left_out > 0).then(|| self.state_left_out.json()),
-        );
-        add("problems", some(&self.problems));
-        add("made_up", some(&self.made_up));
-        add("waits_for", some(&self.waits_for));
-        add("printed", some(&self.printed));
-        add("left_out_files", some(&self.left_out_files));
-        add("changed", some(&self.changed));
-        add("sent", some(&self.sent));
-        add("happened", some(&self.happened));
-        add("stop", self.stop.as_ref().map(Word::json));
-        let picture = self.picture.as_ref().map(|picture| {
-            obj! {
-                "width" => picture.width,
-                "height" => picture.height,
-                "scale" => picture.scale.json(),
+    pub fn text(&self) -> (String, &[u8]) {
+        let (places, of_view) = places(&self.views);
+        let mut out = String::with_capacity(self.views.len() * 192);
+        object(&mut out, |fields| {
+            fields.add("name", &self.name);
+            fields.add("window", &self.window);
+            fields.add("now", &self.now);
+            fields.add("entry", &self.entry);
+            fields.add_list("windows", &self.windows);
+            fields.add_list("around", &self.around);
+            fields.add_some("next", &self.next);
+            fields.add_if(self.is_still, "still", &true);
+            fields.add_if(self.is_old, "old", &true);
+            fields.add_some("refused", &self.refused);
+            fields.add_list("found", &self.found);
+            if !self.views.is_empty() {
+                fields.out.push_str(",\"places\":");
+                list(fields.out, places);
+                fields.out.push_str(",\"views\":[");
+                for (at, (view, place)) in self.views.iter().zip(of_view).enumerate() {
+                    fields.out.push_str(if at == 0 { "" } else { "," });
+                    view.write(place, fields.out);
+                }
+                fields.out.push(']');
+            }
+            fields.add_if(self.left_out > 0, "left_out", &self.left_out);
+            fields.add_list("focus", &self.focus);
+            fields.add_list("state", &self.state);
+            let more = self.state_left_out;
+            fields.add_if(more > 0, "state_left_out", &more);
+            fields.add_list("problems", &self.problems);
+            fields.add_list("made_up", &self.made_up);
+            fields.add_list("waits_for", &self.waits_for);
+            fields.add_list("printed", &self.printed);
+            fields.add_list("left_out_files", &self.left_out_files);
+            fields.add_list("changed", &self.changed);
+            fields.add_list("sent", &self.sent);
+            fields.add_list("happened", &self.happened);
+            fields.add_some("stop", &self.stop);
+            if let Some(picture) = &self.picture {
+                fields.out.push_str(",\"picture\":");
+                object(fields.out, |fields| {
+                    fields.add("width", &picture.width);
+                    fields.add("height", &picture.height);
+                    fields.add("scale", &picture.scale);
+                });
             }
         });
-        add("picture", picture);
-        let pixels = self
-            .picture
-            .as_ref()
-            .map_or(&[][..], |picture| &picture.data);
-        (Json::Obj(fields), pixels)
+        let pixels = self.picture.as_ref();
+        (out, pixels.map_or(&[][..], |picture| &picture.data))
     }
 
-    /// Reads what [`json`](Self::json) made.
+    /// Reads what [`text`](Self::text) made.
     pub fn read(json: &Json, pixels: Vec<u8>) -> Result<Self, String> {
         let Json::Obj(fields) = json else {
             return Err("an answer is an object".into());
@@ -787,7 +860,7 @@ impl Moment {
         let wrong = |name: &str| format!("`{name}` isn't understood");
         let places = match json.get("places") {
             None => Vec::new(),
-            Some(places) => Places::read(places).ok_or_else(|| wrong("places"))?,
+            Some(places) => read_places(places).ok_or_else(|| wrong("places"))?,
         };
         let mut out = Self::default();
         let mut pixels = Some(pixels);
@@ -835,11 +908,6 @@ impl Moment {
     }
 }
 
-/// Nothing for an empty list.
-fn some<T: Word>(all: &Vec<T>) -> Option<Json> {
-    (!all.is_empty()).then(|| all.json())
-}
-
 fn picture(json: &Json, data: Vec<u8>) -> Option<Pixels> {
     let out = Pixels {
         width: Word::read(json.get("width")?)?,
@@ -853,24 +921,34 @@ fn picture(json: &Json, data: Vec<u8>) -> Option<Pixels> {
 
 impl Lost {
     /// As it is sent.
-    pub fn json(&self) -> Json {
-        match self {
-            Self::Nobody => obj! { "lost" => "nobody" },
-            Self::Closed(why) => obj! { "lost" => "closed", "why" => why.as_str() },
-            Self::Busy { ms, has_begun } => {
-                obj! { "lost" => "busy", "ms" => *ms, "has_begun" => *has_begun }
+    pub fn text(&self) -> String {
+        let (name, why) = match self {
+            Self::Nobody => ("nobody", None),
+            Self::Closed(why) => ("closed", Some(why)),
+            Self::Busy { .. } => ("busy", None),
+            Self::Mistakes(why) => ("mistakes", Some(why)),
+            Self::Ended => ("ended", None),
+            Self::ByPerson => ("by_person", None),
+            Self::NotYours => ("not_yours", None),
+            Self::Full => ("full", None),
+            Self::Newer => ("newer", None),
+            Self::Broken(why) => ("broken", Some(why)),
+        };
+        let mut out = String::new();
+        object(&mut out, |fields| {
+            fields.add("lost", &name);
+            if let Some(why) = why {
+                fields.add("why", why);
             }
-            Self::Mistakes(why) => obj! { "lost" => "mistakes", "why" => why.as_str() },
-            Self::Ended => obj! { "lost" => "ended" },
-            Self::ByPerson => obj! { "lost" => "by_person" },
-            Self::NotYours => obj! { "lost" => "not_yours" },
-            Self::Full => obj! { "lost" => "full" },
-            Self::Newer => obj! { "lost" => "newer" },
-            Self::Broken(why) => obj! { "lost" => "broken", "why" => why.as_str() },
-        }
+            if let Self::Busy { ms, has_begun } = self {
+                fields.add("ms", ms);
+                fields.add("has_begun", has_begun);
+            }
+        });
+        out
     }
 
-    /// Reads what [`json`](Self::json) made. `None` for something else, such as a [`Moment`].
+    /// Reads what [`text`](Self::text) made. `None` for something else, such as a [`Moment`].
     pub fn read(json: &Json) -> Option<Self> {
         Some(match json.get("lost")?.as_str()? {
             "nobody" => Self::Nobody,
@@ -893,11 +971,11 @@ impl Lost {
 
 impl Hello {
     /// As it is sent.
-    pub fn json(&self) -> Json {
-        Word::json(self)
+    pub fn text(&self) -> String {
+        text(self)
     }
 
-    /// Reads what [`json`](Self::json) made.
+    /// Reads what [`text`](Self::text) made.
     pub fn read(json: &Json) -> Result<Self, Lost> {
         match json.get("words").and_then(u32::read) {
             Some(words) if words > WORDS => Err(Lost::Newer),

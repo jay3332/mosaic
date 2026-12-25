@@ -40,12 +40,17 @@ impl Patience {
     }
 
     /// The first words of a tool.
-    pub fn json(self) -> Json {
+    pub fn text(self) -> String {
         let seconds = |time: Duration| time.as_secs_f64();
-        obj! { "words" => WORDS, "begin" => seconds(self.begin), "answer" => seconds(self.answer) }
+        let words = obj! {
+            "words" => WORDS,
+            "begin" => seconds(self.begin),
+            "answer" => seconds(self.answer),
+        };
+        words.to_string()
     }
 
-    /// Reads what [`json`](Self::json) made. `None` for the words of somebody else.
+    /// Reads what [`text`](Self::text) made. `None` for the words of somebody else.
     pub fn read(json: &Json) -> Option<Self> {
         json.get("words")?;
         let time = |name: &str| match json.get(name) {
@@ -80,7 +85,8 @@ mod tests {
     #[test]
     fn the_first_words_say_how_long() {
         let patience = Patience::of(Duration::from_millis(1500));
-        assert_eq!(Patience::read(&patience.json()), Some(patience));
+        let first = Json::parse(&patience.text()).expect("it is JSON");
+        assert_eq!(Patience::read(&first), Some(patience));
         let usual = Some(Patience::of(USUAL));
         assert_eq!(Patience::read(&obj! { "words" => WORDS }), usual);
         let nonsense = obj! { "words" => WORDS, "begin" => -1.0, "answer" => "long" };

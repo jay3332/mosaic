@@ -1,6 +1,6 @@
 # Agents see and use a program that is running
 Status: working
-Updated: 2026-12-25 11:36 UTC
+Updated: 2026-12-25 11:45 UTC
 Paths: `crates/mosaic_live` (new), and for what connects to it `crates/mosaic_tools/src/stage`, `crates/mosaic_preview`, `crates/mosaic_cli`. `crates/mosaic_rt`, `mosaic_c` and `mosaic_js` only after asking
 
 The task has three parts. **The first**, which is being built now: the crate, one interface for the stage and for a program that is running, `tree`, `try` and `render` through it, `apps`, `state`, and `mosaic run` in a window. The others: log, `wait`, secrets, title, edits, terminals; then `mosaic mcp`, native programs, pages, `record`, the attack and the comparison with Slint.
@@ -17,7 +17,7 @@ The task has three parts. **The first**, which is being built now: the crate, on
 - Tried by hand with `examples/todo.mos` in a real window on a private display (Xvfb, painted in software): `apps`, `tree`, `try` with typing and clicks, `state`, `resize`, `render`.
 
 ## Being built
-Written, and compiled at `646cb6a6` (`cargo check` of `mosaic_live`, `mosaic_scene`, `mosaic_interp`, `mosaic_tools`, `mosaic_preview`, `mosaic_cli` and `mosaic_mcp` with `--all-targets`). At `7540048c`, all 26 tests of `mosaic_live` passed, and 23 of 24 in `mosaic_preview`; the last one compared with a stage that didn't note what the program did, and is corrected. The merge of 11:33 UTC hasn't been compiled yet. All other tests ran at `a4e0a5a1` for the last time and run again now.
+Written, and compiled at `646cb6a6` (`cargo check` of `mosaic_live`, `mosaic_scene`, `mosaic_interp`, `mosaic_tools`, `mosaic_preview`, `mosaic_cli` and `mosaic_mcp` with `--all-targets`). At `7540048c`, all 26 tests of `mosaic_live` passed, and 23 of 24 in `mosaic_preview`; the last one compared with a stage that didn't note what the program did, and is corrected. The merge of 11:33 UTC, and that words are written as JSON without a tree of values in between, haven't been compiled yet. All other tests ran at `a4e0a5a1` for the last time and run again now.
 
 - What moves is told and painted where it comes to rest. Trying by hand showed that a dialog that has just been closed was still listed, with all its views, while it faded away, and that a button that fades in had the opacity of that moment. The scene could look at itself at rest already (`Scene::at_rest`).
 - `try` asks a running program for all its views once for each action, and not twice.

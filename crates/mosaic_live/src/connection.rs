@@ -45,7 +45,7 @@ impl Connection {
             Nobody::Failed(why) => Lost::Closed(why.to_string()),
         })?;
         let gone = |_| Lost::Nobody;
-        wire::write(&mut line, &patience.json(), &[]).map_err(gone)?;
+        wire::write(&mut line, &patience.text(), &[]).map_err(gone)?;
         // Its own work doesn't matter for saying who it is, so whoever takes longer is stopped or hangs.
         let most = patience.begin;
         let answer = wire::read(&mut line, wire::ANSWER, Some(most));
@@ -87,7 +87,7 @@ impl Program for Connection {
             return Err(lost.clone());
         }
         let most = self.patience.longest(question);
-        let answer = wire::write(&mut self.line, &question.json(), &[])
+        let answer = wire::write(&mut self.line, &question.text(), &[])
             .and_then(|()| wire::read(&mut self.line, wire::ANSWER, Some(most)));
         let (json, pixels) = answer.map_err(|why| {
             // What comes later would be taken for the answer to another question.

@@ -22,12 +22,11 @@ struct Far(Stage);
 
 impl Program for Far {
     fn ask(&mut self, question: &Question) -> Result<Moment, Lost> {
-        let sent = |json: Json| Json::parse(&json.to_string()).expect("it is JSON");
-        let question = Question::read(&sent(question.json())).map_err(Lost::Broken)?;
+        let read = |text: &str| Json::parse(text).expect("it is JSON");
+        let question = Question::read(&read(&question.text())).map_err(Lost::Broken)?;
         let answer = self.0.ask(&question)?;
-        let (json, pixels) = answer.json();
-        let pixels = pixels.to_vec();
-        Moment::read(&sent(json), pixels).map_err(Lost::Broken)
+        let (text, pixels) = answer.text();
+        Moment::read(&read(&text), pixels.to_vec()).map_err(Lost::Broken)
     }
 }
 

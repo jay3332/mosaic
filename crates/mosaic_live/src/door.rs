@@ -11,8 +11,6 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mosaic_base::json::Json;
-
 use crate::numbers;
 use crate::patience::Patience;
 use crate::place::{Listener, Places, Stream};
@@ -99,7 +97,7 @@ impl Door {
             shared,
         };
         let (listener, shared) = (door.listener.clone(), door.shared.clone());
-        let hello = door.hello.json();
+        let hello = door.hello.text();
         let thread = thread::Builder::new().name("door".into());
         thread.stack_size(STACK).spawn(move || {
             while let Some(line) = wait_for_tool(&listener) {
@@ -207,9 +205,9 @@ fn wait_for_tool(listener: &Listener) -> Option<Stream> {
 }
 
 /// Everything with one tool, until one side ends it.
-fn serve(shared: &Shared, mut line: Stream, hello: &Json) {
+fn serve(shared: &Shared, mut line: Stream, hello: &str) {
     let Some(tool) = Tool::enter(shared, &line) else {
-        let _ = wire::write(&mut line, &Lost::Full.json(), &[]);
+        let _ = wire::write(&mut line, &Lost::Full.text(), &[]);
         return;
     };
     // Whoever only wants to know whether somebody is here goes away without a word.
@@ -233,10 +231,10 @@ fn serve(shared: &Shared, mut line: Stream, hello: &Json) {
         // The program goes on with its own things while this is written.
         let written = match &answer {
             Ok(moment) => {
-                let (json, pixels) = moment.json();
-                wire::write(&mut line, &json, pixels)
+                let (text, pixels) = moment.text();
+                wire::write(&mut line, &text, pixels)
             }
-            Err(lost) => wire::write(&mut line, &lost.json(), &[]),
+            Err(lost) => wire::write(&mut line, &lost.text(), &[]),
         };
         if written.is_err() || matches!(answer, Err(Lost::Ended | Lost::Broken(_))) {
             return;
@@ -348,11 +346,11 @@ mod tests {
         };
         let door = Door::open(&Places::only(&folder), Hello::default(), wake).expect("it opens");
         let mut line = place::connect(&folder, 1).expect("it is there");
-        let mut say = |words: &Json| {
+        let mut say = |words: &str| {
             wire::write(&mut line, words, &[]).expect("somebody reads");
         };
-        say(&patience.json());
-        say(&Question::default().json());
+        say(&patience.text());
+        say(&Question::default().text());
         let mut hear = || {
             wire::read(&mut line, wire::ANSWER, None)
                 .expect("somebody writes")
