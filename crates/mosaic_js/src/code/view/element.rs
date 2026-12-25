@@ -270,6 +270,10 @@ impl Element {
                 .and_then(known)
                 .filter(|_| !facts.takes_text || role != Some(R::TextField));
             out.is_stop = other_stop && !facts.takes_text;
+            // Chromium tells assistive technology of a picture without a name.
+            if facts.kind == NodeKind::Canvas && role.is_none() && !out.sets_role && !out.is_stop {
+                out.role = Some("none");
+            }
             return out;
         }
         if facts.kind == NodeKind::Layer {
