@@ -279,6 +279,22 @@ component Agree {
   }
 }
 
+// What is said about an empty field only after someone was there.
+
+component Field {
+  state text = ""
+  state was_there = false
+  Column {
+    TextInput(value: text, on change(now) => text = now, on blur => was_there = true)
+    if was_there && text == "" { "Say something" }
+  }
+  spec {
+    assert forall s in self.states { !s.was_there }  // refuted
+    assert forall s in self.states { !s.was_there || s.text == "" }  // refuted
+    assert forall t in self.transitions { t.event == "blur" || t.to.was_there == t.from.was_there }  // proved
+  }
+}
+
 // Items that are chosen, added and removed. After that, the model doesn't know them, but a run does.
 
 component Choice {

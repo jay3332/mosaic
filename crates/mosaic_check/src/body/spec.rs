@@ -506,7 +506,7 @@ impl<'a> Body<'_, 'a> {
         let example = match name.name.as_str() {
             "handles" => "click",
             "reaches" => ".done",
-            "calls" => "service.function",
+            "calls" => "payments.charge",
             _ => "other",
         };
         let name = name.name;

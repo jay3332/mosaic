@@ -30,6 +30,9 @@ const MOST_ROUNDS: usize = 5;
 /// How many steps the solver may take to make an example simpler.
 const STEPS_TO_SIMPLIFY: u64 = 300_000;
 
+/// How many cases of the solver are tried for one statement.
+const MOST_CASES: usize = 24;
+
 /// How many examples that can't be run are enough to give up.
 const MOST_NOT_RUN: usize = 6;
 
@@ -38,6 +41,9 @@ const MOST_ITEMS: i64 = 2;
 
 /// How many rounds loops have in an example, if the model says nothing about single rounds.
 pub(super) const ROUNDS_OF_AN_EXAMPLE: u32 = 3;
+
+/// How many expressions code may take then. Nested loops with all their rounds soon are too much for the solver.
+const STEPS_OF_AN_EXAMPLE: u64 = 50_000;
 
 /// Tries a case that the solver found.
 type Run<'a, 'p> = &'a mut dyn FnMut(&Case<'p>, &Model, &mut Tried) -> Option<Replay<'p>>;
@@ -56,6 +62,8 @@ struct Tried {
     is_too_hard: bool,
     /// How many couldn't be run.
     not_run: usize,
+    /// How many there were.
+    cases: usize,
 }
 
 impl<'p> Prover<'p> {
@@ -77,6 +85,7 @@ impl<'p> Prover<'p> {
             // Nothing is known about single rounds of a loop. A loop with a few rounds may do.
             let limits = Limits {
                 few_rounds: Some(ROUNDS_OF_AN_EXAMPLE),
+                steps: STEPS_OF_AN_EXAMPLE,
                 ..Limits::default()
             };
             let at_once = case.machine.scene.singled_out;
@@ -443,9 +452,10 @@ impl<'p> Case<'p> {
         run: Run<'_, 'p>,
     ) -> Option<Replay<'p>> {
         for _ in 0..MOST_ROUNDS {
-            if tried.not_run >= MOST_NOT_RUN {
+            if tried.not_run >= MOST_NOT_RUN || tried.cases >= MOST_CASES {
                 return None;
             }
+            tried.cases += 1;
             let model = self.simplest(condition, &goals.all, tried)?;
             if let Some(replay) = run(self, &model, tried) {
                 return Some(replay);

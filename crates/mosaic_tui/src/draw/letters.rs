@@ -5,7 +5,7 @@ use mosaic_scene::{CellsText, Underline};
 
 use super::Drawer;
 use crate::color::{OWN, alpha, mix};
-use crate::grid::{Cell, attr, cut, text};
+use crate::grid::{Cell, attr, text};
 
 /// The most that is joined with the first character of a cell. A family of four has six, and a flag of a region as well.
 const MOST_JOINED: usize = 24;
@@ -79,10 +79,6 @@ impl Drawer<'_> {
         // A space can be seen if something is under it.
         let space_shows = attrs & (attr::UNDERLINE | attr::STRIKE) != 0 || link != 0;
         let own = self.look.bg;
-        let width = self.grid.width;
-        let row = self.grid.row_mut(line.row, 0, width);
-        // Most letters of a line are in front of the same color.
-        let mut mixed = (own, mix(own, line.color, a));
         let mut letters = line.letters().peekable();
         while let Some(first) = letters.next() {
             let start = match is_harmless(first.letter) {
@@ -124,12 +120,9 @@ impl Drawer<'_> {
             // Half a character can't be shown.
             let whole = x >= clip.left && x + width <= clip.right;
             let (from, to) = (x.max(clip.left), (x + width).min(clip.right));
-            cut(row, from as usize, to as usize);
-            for (n, cell) in row[from as usize..to as usize].iter_mut().enumerate() {
+            self.grid.cut(line.row, from, to);
+            for (n, cell) in self.grid.row_mut(line.row, from, to).iter_mut().enumerate() {
                 let behind = if cell.bg == OWN { own } else { cell.bg };
-                if behind != mixed.0 {
-                    mixed = (behind, mix(behind, line.color, a));
-                }
                 *cell = Cell {
                     text: match (whole, n) {
                         (false, _) => text::BLANK,
@@ -137,7 +130,7 @@ impl Drawer<'_> {
                         (true, _) if letter == text::BLANK => text::BLANK,
                         (true, _) => text::REST,
                     },
-                    fg: mixed.1,
+                    fg: mix(behind, line.color, a),
                     bg: cell.bg,
                     attrs: cell.attrs & attr::MARK | attrs,
                     link,

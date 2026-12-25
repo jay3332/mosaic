@@ -28,6 +28,12 @@ use super::world::{ASKS, CELL, CONTEXT, GIVES, LATER, NUMBER, SHOW, in_world, ma
 /// Steps of the interpreter that a run may take.
 const MOST_STEPS: u64 = 20_000_000;
 
+/// Where nothing of the component is.
+const OUTSIDE: Point = Point {
+    x: -1000.0,
+    y: -1000.0,
+};
+
 /// Time between two frames, in ms.
 const FRAME: f64 = 16.0;
 
@@ -574,6 +580,21 @@ impl<'a> Run<'a> {
                 self.input(assist(AssistAction::Focus));
                 Ok(format!("focus {name}"))
             }
+            EventId::Blur => {
+                let has_focus = self.has_focus(node);
+                if !has_focus {
+                    self.input(assist(AssistAction::Focus));
+                }
+                // A finger, so that the mouse stays where it is.
+                for action in [PointerAction::Down, PointerAction::Up] {
+                    self.point(action, OUTSIDE, PointerKind::Touch, Button::Primary);
+                }
+                Ok(if has_focus {
+                    format!("leave {name}")
+                } else {
+                    format!("focus {name} and leave it")
+                })
+            }
             EventId::Increment | EventId::Decrement => {
                 let is_more = event == EventId::Increment;
                 self.input(assist(if is_more {
@@ -633,22 +654,32 @@ impl<'a> Run<'a> {
             place.0.y + place.1.height / 2.0,
         );
         if !is_over {
-            position = Point::new(-1000.0, -1000.0);
+            position = OUTSIDE;
         }
-        let time = self.now;
         for action in actions {
-            self.input(Input::Pointer {
-                time,
-                action: *action,
-                position,
-                kind: PointerKind::Mouse,
-                id: 0,
-                button,
-                pressure: 1.0,
-                modifiers: Modifiers::default(),
-            });
+            self.point(*action, position, PointerKind::Mouse, button);
         }
         Ok(())
+    }
+
+    fn point(&mut self, action: PointerAction, at: Point, kind: PointerKind, button: Button) {
+        self.input(Input::Pointer {
+            time: self.now,
+            action,
+            position: at,
+            kind,
+            id: i32::from(kind == PointerKind::Touch),
+            button,
+            pressure: 1.0,
+            modifiers: Modifiers::default(),
+        });
+    }
+
+    /// Whether a view or something inside of it has the keyboard.
+    fn has_focus(&mut self, node: NodeId) -> bool {
+        let scene = self.scene();
+        let mut up = std::iter::successors(scene.focused(), |node| scene.parent(*node));
+        up.any(|around| around == node)
     }
 }
 

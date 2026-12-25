@@ -21,7 +21,7 @@ use mosaic_ir::{Code, CompId, KernelId, Spec};
 
 use crate::answer::{Fact, Reason, Refutation, Verdict};
 use crate::fix::{Wanted, fixes};
-use crate::prove::{Assumed, Prover, SpecAnswer};
+use crate::prove::{Assumed, Prover, Shared, SpecAnswer};
 use crate::spec::place_name;
 pub(crate) use place::Places;
 use strict::{Asked, WIDTHS, without};
@@ -169,8 +169,7 @@ impl<'p> Look<'_, '_, 'p> {
             SpecAnswer::Contradiction => return vec![self.contradiction(&spec.givens)],
             SpecAnswer::Unknown(reasons) => {
                 let message = "it isn't known whether any input meets the conditions of this spec";
-                let found = Diagnostic::error("spec.unknown", spec.span, message);
-                return vec![self.words.reasons(found, reasons)];
+                return vec![self.words.unsure(spec.span, message, reasons)];
             }
         };
         let mut all = Vec::new();
@@ -241,10 +240,17 @@ impl<'p> Look<'_, '_, 'p> {
 
     /// Every line or other view out of which something sticks, with an example for each. The second part is why it isn't known whether there
     /// are more.
-    fn crowded(&self, prover: &Prover<'_>, givens: &[Code], inside: &Code) -> Crowded {
+    fn crowded<'q>(
+        &self,
+        prover: &Prover<'q>,
+        givens: &[Code],
+        inside: &Code,
+        shared: &mut Shared<'_, 'q>,
+    ) -> Crowded {
         let mut found = Crowded::default();
         while found.places.len() < MOST_CROWDED {
-            match prover.statement(self.comp, givens, &without(inside, &found.places)) {
+            let others = without(inside, &found.places);
+            match prover.decide(self.comp, givens, &others, shared) {
                 Verdict::Proved(_) => break,
                 Verdict::Unknown(reasons) => {
                     found.open = Some(reasons);
@@ -301,10 +307,11 @@ impl<'p> Look<'_, '_, 'p> {
         };
         let prover = self.checker.prover.assuming(TO_FIT);
         let givens = &asked.givens;
-        let found = self.crowded(&prover, givens, &asked.inside);
+        let mut shared = Shared::new([&asked.inside, &asked.whole]);
+        let found = self.crowded(&prover, givens, &asked.inside, &mut shared);
         let mut all = self.say_crowded(givens, &asked.inside, &found);
         let mut open = found.open;
-        match prover.statement(self.comp, givens, &asked.whole) {
+        match prover.decide(self.comp, givens, &asked.whole, &mut shared) {
             Verdict::Proved(_) => {}
             Verdict::Refuted(r) => {
                 let said = at_view(self.words.refuted(&asked.whole, &r));
@@ -315,8 +322,7 @@ impl<'p> Look<'_, '_, 'p> {
         if let Some(reasons) = open {
             let comp = &program.comps[self.comp];
             let message = format!("it isn't known whether everything in `{}` fits", comp.name);
-            let said = Diagnostic::error("spec.unknown", self.name_span(), message);
-            all.push(self.words.reasons(said, &reasons));
+            all.push(self.words.unsure(self.name_span(), &message, &reasons));
         }
         let [least, most] = WIDTHS.map(px);
         let note = format!(
@@ -336,7 +342,8 @@ impl<'p> Look<'_, '_, 'p> {
             usual_texts: true,
             ..TO_FIT
         });
-        let found = self.crowded(&prover, &asked.givens, &asked.in_line);
+        let mut shared = Shared::new([&asked.in_line]);
+        let found = self.crowded(&prover, &asked.givens, &asked.in_line, &mut shared);
         let mut all = self.say_crowded(&asked.givens, &asked.in_line, &found);
         for said in &mut all {
             said.code = "layout.overflow";

@@ -37,25 +37,26 @@ component Bravo { «Alpha(‹on pick => {}¦›)» }
 component Alpha { event pick(); Button("alpha", on click => pick()) }
 component Bravo { Alpha(on pick => {}‹¦, on nothing => {}›) }
 === event.unknown view
-Button("alpha", on ‹press¦presses› => {})
+Button("alpha", on ‹click¦clicks› => {})
 === event.duplicate view
 Button("alpha", on click => {}‹¦, on click => {}›)
 === event.parameters
 component Alpha { event pick(n: int); Button("alpha", on click => pick(1)) }
 component Bravo { Alpha(on pick‹(n)¦(n, m)› => {}) }
 === bind.property
-component Alpha { property a: int; ‹event change(a: int); ¦›Button("$a"‹, on click => change(a + 1)¦›) }
+component Alpha { property a: int; event ‹change¦other›(a: int); Button("$a", on click => ‹change¦other›(a + 1)) }
 component Bravo { state n = 0; «Alpha(a: bind n)» }
 === bind.target
 component Bravo { state n = ""; computed m = n; Column { TextField("bravo", value: bind ‹n¦m›); "$m" } }
 === bind.target
 component Bravo { state n = ""; Column { ‹¦let m = "a"; ›TextField("bravo", value: bind ‹n¦m›) } }
 === bind.type
-component Bravo { state n‹ = ""¦: string? = none›; TextField("bravo", value: «bind n»‹¦.value›) }
+type Word = string where self.count >= 1
+component Bravo { state n‹¦: Word› = "a"; TextField("bravo", value: «bind n») }
 === state.order
 component Alpha { ‹state b = 1; ¦›state a = «‹b¦b›»; ‹¦state b = 1; ›"$a $b" }
 === state.view
-component Alpha { state a: «‹int¦View›» = ‹1¦Text("a")›; ‹"$a"¦"a"› }
+component Alpha { state «a: ‹int¦View›» = ‹1¦Text("a")›; ‹"$a"¦"a"› }
 === state.view
 context alpha: ‹int¦View› = ‹1¦Text("a")›
 === state.not_owner
@@ -125,7 +126,7 @@ template Alpha for Row { set gap = space.md }
 component Bravo { Row(use ‹Alpha¦Charlie›) { "a" } }
 === template.unknown
 template Alpha for Row { set gap = space.md }
-component Bravo { ‹Row¦Box›(use Alpha) { "a" } }
+component Bravo { «‹Row¦Box›(use Alpha)» { "a" } }
 === template.property
 template Alpha for Row { set ‹gap = space.md¦gaps = 1› }
 === template.property
@@ -172,4 +173,4 @@ Text‹("a")¦(text: "a") { "b" }›
 === text.children view
 Column { ‹Text("a")¦Span("a")› }
 === access.no_label view
-TextInput(value: "a", ‹label: "b", ¦›on change => {})
+«TextInput(value: "a", ‹label: "b", ¦›on change => {})»

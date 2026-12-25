@@ -247,3 +247,11 @@ func deeper(rows: List<List<int>>, y: int, x: int) -> List<List<int>> {
   all[y][x] = all[y][x] / x
   return all
 }
+
+// This position is known to be in the list.
+func one_more(rows: List<List<int>>, by: List<int>) -> List<List<int>> {
+  var all = rows
+  all.push([])
+  all[by.fold(0, (sum, x) => if x > 0 { 1 } else { sum }).clamp(0, 0)].push(by.fold(0, (sum, x) => sum + x))
+  return all
+}

@@ -115,18 +115,6 @@ pub(crate) struct Grid {
     pub cells: Vec<Cell>,
 }
 
-/// The same as [`Grid::cut`] for a row.
-pub(crate) fn cut(row: &mut [Cell], left: usize, right: usize) {
-    if left > 0 && row.get(left).is_some_and(|c| c.text == text::REST) {
-        row[left - 1].text = text::BLANK;
-    }
-    if let Some(rest) = row.get_mut(right)
-        && rest.text == text::REST
-    {
-        rest.text = text::BLANK;
-    }
-}
-
 impl Grid {
     /// Changes the size. Everything is blank then.
     pub fn reset(&mut self, width: i32, height: i32) {
@@ -178,10 +166,18 @@ impl Grid {
 
     /// Something else is going to be in the cells `left..right` of a row: what is only half in them goes away.
     pub fn cut(&mut self, y: i32, left: i32, right: i32) {
-        if left < right && y >= 0 && y < self.height {
-            let (left, right) = (left.clamp(0, self.width), right.clamp(0, self.width));
-            let width = self.width;
-            cut(self.row_mut(y, 0, width), left as usize, right as usize);
+        if left >= right {
+            return;
+        }
+        if self.get(left, y).is_some_and(|c| c.text == text::REST)
+            && let Some(first) = self.get_mut(left - 1, y)
+        {
+            first.text = text::BLANK;
+        }
+        if let Some(rest) = self.get_mut(right, y)
+            && rest.text == text::REST
+        {
+            rest.text = text::BLANK;
         }
     }
 
