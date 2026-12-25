@@ -174,7 +174,9 @@ fn part_of_crate(name: &str) -> &'static str {
         "Languages"
     } else if begins(&["mosaic_scene", "mosaic_layout", "mosaic_rt"]) {
         "Views and layout"
-    } else if begins(&["mosaic_paint", "mosaic_gpu", "mosaic_3d", "mosaic_shader"]) {
+    } else if begins(&["mosaic_gpu"]) {
+        "Graphics card"
+    } else if begins(&["mosaic_paint", "mosaic_3d", "mosaic_shader"]) {
         "Painting"
     } else if begins(&["mosaic_image"]) {
         "Pictures"

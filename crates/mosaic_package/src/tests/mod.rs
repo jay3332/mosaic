@@ -580,6 +580,12 @@ fn mistakes_in_manifests() {
             None,
         ),
         (
+            "renderer = \"cpu\"",
+            "\"cpu\"",
+            "there is no `cpu` here",
+            Some("renderer = \"software\""),
+        ),
+        (
             "[publish]\nmaintainer = \"ada@example.com\"",
             "\"ada@example.com\"",
             "this should be a name with an address for mail",
@@ -1174,6 +1180,20 @@ fn addresses_of_the_same_repository() {
         same("https://github.com/ana/charts"),
         same("https://github.com/ana/charts2")
     );
+}
+
+#[test]
+fn what_programs_are_painted_with() {
+    for (line, renderer) in [
+        ("", None),
+        ("renderer = \"gpu\"\n", Some("gpu")),
+        ("renderer = \"software\"\n", Some("software")),
+    ] {
+        let text = format!("name = \"a\"\nversion = \"1.0.0\"\n{line}");
+        let (manifest, errors) = read_manifest(FILE, &text);
+        assert!(errors.is_empty(), "{errors:?}");
+        assert_eq!(manifest.renderer.as_deref(), renderer);
+    }
 }
 
 #[test]

@@ -58,6 +58,8 @@ Both are built per target and per goal:
 
 Parts that a program doesn't use are not in it: image formats, HTTP, the GPU renderer, bidirectional text tables, the terminal, and each control's code are linked only when referenced. `mosaic build --explain-size` lists what each part costs.
 
+A program with a window has the GPU renderer if it is built for `speed`, or if something in it has `pixel` or `backdrop_blur`, after what only other targets show was left out. It makes a program 100 to 200 kB larger, and its memory up to three times as large, while texts and boxes aren't painted much sooner. `renderer = "gpu"` at the top of `mosaic.toml` puts it in all the same, and `renderer = "software"` leaves it out. `--explain-size` says why it is there. A program that finds no card, or only one that is emulated, paints without it. Programs for Android, for the web and for terminals never have it.
+
 ## Platforms
 
 | | Window and input | Text | Pictures and sound of the system |
