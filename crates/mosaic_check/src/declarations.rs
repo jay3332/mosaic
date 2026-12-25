@@ -542,7 +542,13 @@ impl<'a> Checker<'a> {
                                 param.name
                             ),
                         );
-                        let how = self.with_trait(diagnostic, args[i], *of, spans[i], &env);
+                        let how = self.with_trait(
+                            diagnostic,
+                            args[i],
+                            (*of, &trait_args),
+                            spans[i],
+                            &env,
+                        );
                         self.report(how);
                     }
                 }

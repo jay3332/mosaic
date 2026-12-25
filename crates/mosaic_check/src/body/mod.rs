@@ -19,6 +19,7 @@ mod control;
 mod convert;
 mod expr;
 mod flexible;
+mod follow;
 mod func_value;
 mod gesture;
 mod held;

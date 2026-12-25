@@ -27,6 +27,8 @@ pub(super) enum Hiding {
     /// Nobody else sees the member anyway.
     #[default]
     Needless,
+    /// Others see everything there, as in a theme.
+    Public,
     /// Whoever has the type needs all of it, as of a trait.
     Impossible,
     /// It can be written, and isn't.

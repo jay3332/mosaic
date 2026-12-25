@@ -3825,3 +3825,20 @@ trait Named {
 ---
 2:3 error syntax.misplaced at `computed`: a trait lists functions only
     note: Ask for a value with `func label() -> T`.
+
+=== private in a theme and an extern block
+theme T { color { private accent = #00aaff } private use Plain for Card }
+extern c "a.h" { private func f() -> int }
+---
+1:19 error syntax.visibility at `private`: nothing here can be `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+1:46 error syntax.visibility at `private`: nothing here can be `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+2:18 error syntax.visibility at `private`: nothing here can be `private`
+    note: Whoever has it can use all of its members.
+    fix (Likely): remove `private`
+---
+theme T { color { accent = #00aaff } use Plain for Card }
+extern c "a.h" { func f() -> int }

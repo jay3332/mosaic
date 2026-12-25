@@ -309,6 +309,11 @@ fn vectors() {
 }
 
 #[test]
+fn types_that_follow() {
+    check_functions("follow.mos", include_str!("library/follow.mos"), "");
+}
+
+#[test]
 fn optional() {
     check_functions("optional.mos", include_str!("library/optional.mos"), "");
 }

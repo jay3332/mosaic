@@ -352,6 +352,12 @@ fn vectors() {
 }
 
 #[test]
+fn types_that_follow() {
+    let source = include_str!(library!("follow.mos"));
+    check("follow", &Project::single("follow.mos", source));
+}
+
+#[test]
 fn optional() {
     let source = include_str!(library!("optional.mos"));
     check("optional", &Project::single("optional.mos", source));

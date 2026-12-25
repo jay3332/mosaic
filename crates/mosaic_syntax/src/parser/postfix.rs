@@ -45,9 +45,7 @@ impl Parser<'_> {
                         self.children_after(expr, types)
                     };
                 }
-                T::Question
-                    if self.same_line() && !self.at_elvis() && !self.at_ternary() =>
-                {
+                T::Question if self.same_line() && !self.at_elvis() && !self.at_ternary() => {
                     self.bump();
                     if self.wrap() {
                         expr = Expr {

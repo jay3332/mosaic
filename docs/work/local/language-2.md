@@ -1,14 +1,16 @@
 # the small changes of the language
 Status: working
-Updated: 2026-12-25 04:19 UTC
+Updated: 2026-12-25 04:43 UTC
 Paths: this report, `crates/mosaic_syntax`, `crates/mosaic_check`, the grammars in `editors/`, `language.md` and the chapters. Also `std/core/math.mos` with its copy `crates/mosaic_ir/src/math.rs`, tests of the interpreter, of both generators and of the shaders, `skills/`, and one file of `examples/ports/ray_weekend`
 
 ## Done
 ### The second part
 - **A service that asks for values (109)**, `838ce3e2`. `state token: string?` and `computed signed_in: bool` without a value, beside a function without a body.
 - **Texts in which nothing is special (77)**, `b3997847`. `#"\d+ "x""#`, with more `#` where needed, and over several lines with three quotes.
-- **`private` (76)**, `4b7da4f9`. In front of a field, constant, `computed` or function of a type or an `extend`, and of the members of a service. What a failed test prints still shows the field: question 1.
+- **`private` (76)**, `4b7da4f9`. In front of a field, constant, `computed` or function of a type or an `extend`, and of the members of a service.
 - **Operators for points and several numbers (110)**, `ff0520e9`. `(a + b) * 0.5` for `Point`, `float2`, `float3` and `float4`, which are new in `std/core/vectors.mos`. The checker writes them as arithmetic with the parts, so the IR and the generators are as they were.
+- **Type parameters that follow (75)**, `cb699ebd`. `ending(net)` finds the `P` of `<P, S: Puzzle<P>>` if `Net` has one `Puzzle<…>` only. This also holds for structs, components, members of an `extend` and functions that are used as values, and before the lambdas of a call are looked at.
+- **Private fields in values that are shown (76)**, `5043a124`. A failed `expect` and the states in the tools show `Token(id: 1, …)`. `mosaic_ir::Field` has `is_private` for that.
 
 What was decided where the rule left something open:
 
@@ -22,6 +24,9 @@ What was decided where the rule left something open:
 - 110: the number may stand on the left of `*`, as with dimensions, and may be anything that becomes a `float` by itself, so an `int` and a `Ratio` too. Two points have no product, because the product of two lengths is no length.
 - 110: `length` and `normalized` are `computed`, `mix` takes 0.5 if no amount is given, and `normalized` of zero is zero.
 - 110: the names `float2`, `float3` and `float4` are kept for the library, like `float32`. `Point.plus` and `Point.minus` stay, because programs use them.
+- 75: what follows wins over what an argument or the expected type says, because no other type has the trait. So `same(to: n, of: net)` converts an `int` where `P` is `float`, and a wrong argument is reported at the argument. Only a written type argument stays.
+- 75: with several implementations nothing follows, and the message lists them. Without any, it says which trait is missing. A type that is written still lists all its arguments, `Game<int, Net>`.
+- After taking in `messages-3`: `private` in a theme or an `extern` block gets a message of its own, since others do see what is there.
 
 ### The first part
 Three of the eight changes.
@@ -62,12 +67,9 @@ After taking in the shared branch at `9372352b`, and beside a copy of that commi
 - Every program in `examples/` has as many errors as on the shared branch, where 12 of the 13 ports have some.
 
 ## Questions
-1. 76: the text of a value should leave out private fields. A failed `expect` prints values in `mosaic_interp/src/value/show.rs`, which knows only the IR. Proposal: `mosaic_ir::Field` gets `is_private: bool`, the checker fills it in, and the interpreter shows `Token(id: 1, …)`. Nothing else reads it. Is this new part of the IR all right?
-2. 111: should the message about an index outside of the list name the real number for an `int64` or `uint64` that is too large for an `int`? That needs a change of `list.at` in every generator. Until there is an answer it stays as it is.
+None. The two of before are answered: `is_private` is in the IR, and a message about an index names the nearest `int`.
 
 ## For others
-- **`messages`**: `x += 0.5` with an `int` gets the certain fix `float(x) += 0.5`, which isn't a place that can be assigned to (`body/operands.rs`).
-- **`messages`**: for `angle + float.pi` the likely fix is `deg(float.pi)`, which takes radians for degrees.
 - **`core-2`**: `std/core/math.mos` and `mosaic_ir/src/math.rs` changed in `asin`, `acos`, `atan` and `atan2`, with new helpers `arc` and `direction` for the radians. `sin`, `cos` and `tan` are as they were.
 - **Whoever has the library tests**: `numbers` and `views` in `crates/mosaic_interp/tests/library.rs` don't compile on the shared branch. The first has an `expect` inside of a `for` on one line, the second a size without `px`.
 - **Whoever has the generator for JavaScript**: `look.tint`, `look.hue`, `look.vividness`, `look.accent_hue` and others have no value there, which stops nearly all tests of the library.
