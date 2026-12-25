@@ -275,8 +275,13 @@ impl Run<'_, '_> {
 
     /// Evaluates what the plan is for. Its value doesn't matter, since the files are opened on the way.
     fn evaluate_root(&self, root: &Piece) -> Result<(), (Span, What)> {
-        if let Some(skipping) = &self.skipping {
-            let result = self.evaluate_with(root, Some(skipping));
+        // Mostly little work is enough to find the paths, and then nobody waits for more.
+        let most = self.evaluator.most;
+        for spare in [most / 10, most] {
+            let Some(skipping) = &self.skipping else {
+                break;
+            };
+            let result = self.evaluate_with(root, Some((skipping, spare)));
             if !matches!(result, Err((_, What::Work))) {
                 return result.map(|_| ());
             }
@@ -296,7 +301,7 @@ impl Run<'_, '_> {
     fn evaluate_with(
         &self,
         piece: &Piece,
-        skipping: Option<&Skipping<'_>>,
+        skipping: Option<(&Skipping<'_>, u64)>,
     ) -> Result<Option<Value>, (Span, What)> {
         let of = self.evaluator;
         let program = of.program;
@@ -321,11 +326,11 @@ impl Run<'_, '_> {
         let (code, calls): (&Expr, _) = (&piece.e, &self.calls);
         let (eval, result) = Eval::constant(
             program,
-            skipping.map_or(&of.globals, |skipping| &skipping.globals),
+            skipping.map_or(&of.globals, |(skipping, _)| &skipping.globals),
             of.most,
             |eval| {
                 of.prepare(eval);
-                eval.skip = skipping.map(|skipping| Skip::new(skipping.reach, of.most));
+                eval.skip = skipping.map(|(skipping, spare)| Skip::new(skipping.reach, spare));
                 eval.cells = &cells;
                 eval.types.clone_from(&types);
                 eval.running.clone_from(calls);
