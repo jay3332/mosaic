@@ -1087,6 +1087,8 @@ export component Markdown {
   property link: (string) -> string = to => to
   /// Gets each block and its usual view, and gives the one that is shown.
   property show: (Block, View) -> View = markdown.notes
+  /// Which pictures are loaded. One that isn't is a link with its label.
+  property pictures: Pictures = .all
   /// Of the paragraphs. Headings, tables and all else are as much larger or smaller as it is.
   property font: Font = font.body
   /// Of all words and links, for a ground with a color, such as a bubble of a chat.
@@ -1097,7 +1099,7 @@ export component Markdown {
 | Function | |
 | --- | --- |
 | `markdown.files<T>(folder, at:)` | [Files](#3-contents) with their heads |
-| `markdown.parse(text)` | `List<Block>`, for a program that draws all of it itself |
+| `markdown.parse(text, pictures:)` | `List<Block>`, for a program that draws all of it itself |
 | `markdown.parts(text)` | `List<Part>`: `id`, `title` and plain `text` from each heading to the next. The first one has no title and is what stands before the first heading |
 | `markdown.summary(text)` | The first paragraph as plain text, at most 160 characters, and only whole words |
 | `markdown.with_links(text, link:)` | The same text, with only the addresses of links and pictures changed. One that is shown itself, `<https://example.com>`, stays |
@@ -1125,7 +1127,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 
 **What it reads** is CommonMark with GitHub's tables, boxes, `~~`, addresses without brackets, and notes (`> [!NOTE]`, which is a `tag("note", …)`). Headings get the `id` that GitHub gives them, with `-1` for the second of the same name. The parser of the port [`glow`](../../examples/ports/glow) is the beginning, and the 652 examples of CommonMark are its test, except that HTML stays text. They aren't in the repository, because their license is another one: [`tools/commonmark.py`](../../tools/commonmark.py) loads them, compares them, and lists each difference with its reason. What isn't in the specification, or is decided here:
 
-- **Pictures.** One alone in its paragraph is a `picture`, and several alone in one are several blocks. In a sentence, a heading, a cell or a link, a picture is its label.
+- **Pictures.** One alone in its paragraph is a `picture`, and several alone in one are several blocks. In a sentence, a heading, a cell or a link, a picture is its label. One that isn't loaded is a link with its label, or with its address if it has none.
 - **Notes.** `values["title"]` is the kind, `Tip`, or what stands behind `[!TIP]` in the same line.
 - **`www.example.com`** leads to `https:`, where GitHub says `http:`.
 - **Entities** are the 252 names of HTML 4 and all numbers. HTML 5 has 2,000 more that nobody types, and they would be in the script of each page.
@@ -1141,7 +1143,7 @@ A `picture` from a file of the package knows its size, so nothing jumps.
 - If `show` gives the usual view of a tag back as it is, nobody knows this name. On a page of the build that is the error `markdown.unknown`, with its line in the file. While a program runs, what stands in the tag is shown, without the name.
 - Values are texts. A component that needs a number reads it with `int.parse`.
 
-**HTML in Markdown isn't HTML.** It is shown as the text that it is, and for files of the package there is the warning `markdown.html`. Links follow the [rule for addresses](additions.md#18-what-eight-more-programs-asked-for), so `javascript:` leads nowhere, and if `link` gives `""`, the words are no link. So the text of a stranger runs nothing, on any target. Its pictures are loaded from where it says, and that place learns that somebody reads it: a program that doesn't want that leaves them out with `show`.
+**HTML in Markdown isn't HTML.** It is shown as the text that it is, and for files of the package there is the warning `markdown.html`. Links follow the [rule for addresses](additions.md#18-what-eight-more-programs-asked-for), so `javascript:` leads nowhere, and if `link` gives `""`, the words are no link. So the text of a stranger runs nothing, on any target. Its pictures are loaded from where it says, and that place learns that somebody reads it, and when. `pictures: .own` loads only those that come with the program: their address names no scheme and no host, also after what a browser leaves out or takes for a `/`. With [`site`](#5-where-the-site-is), those under its address are the program's own, too. `pictures: .off` loads none.
 
 **While building**, all of it is computed, and the parser isn't in the script. If a live component shows Markdown, the parser is in the script. That may be some 10 kB, compressed: the source of the one in `glow` has 12.
 

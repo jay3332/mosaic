@@ -37,6 +37,11 @@ fn check(all: &[(&str, &str)]) {
 #[test]
 fn values_move() {
     check(&[
+        // Functions that come first use them later.
+        (
+            "a => { const f = () => c; const b = g(a); const c = b; return h(f, b) }",
+            "a=>{let f=()=>b,b=g(a);return h(f,b)}",
+        ),
         ("a => { const b = g(a); return b + 1 }", "a=>g(a)+1"),
         (
             "(a, b) => { const c = g(a); const d = g(b); return h(c, d) }",

@@ -145,7 +145,7 @@ Default     = "=" Expr
 A module is a list of items.
 Statements and views can't stand at the top level.
 
-#error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block.]
+#error-rule("syntax.misplaced")[A statement or a view is at the top level of a module, or a declaration is in a block. For `let` and `var` at the top level it is `syntax.keyword`, which suggests `const`.]
 #error-rule("syntax.missing_value")[A constant, state, computed value, context or token has no `=` with a value, and isn't left open in a service.]
 #error-rule("syntax.missing_type")[A property, a parameter of a function, a context, or a computed value of a type has no written type.]
 
@@ -173,7 +173,7 @@ Modifiers may have any order. #Sec("statements-functions") says which of them go
 
 #nt("Private") stands in front of all modifiers and everything else that belongs to a member. #Sec("declarations-exports") says what it does.
 
-#error-rule("syntax.modifier")[A modifier is written twice, or stands in front of `private`.]
+#error-rule("syntax.modifier")[A modifier is written twice, or stands in front of `private`, or `static` or `mutating` stands in front of a function of a module.]
 #error-rule("syntax.visibility")[`private`, or a word like it, stands where it has no meaning: in front of an item, a case of an enum, a member of a trait, of an `extend` with a trait or of a component, or a #nt("Consume"), #nt("Watch") or #nt("Mount") of a service.]
 #error-rule("syntax.missing_body")[A function has no body, although it isn't `intrinsic` and isn't declared in a trait, a service or an extern block.]
 #error-rule("syntax.local_function")[A `func` is declared in a block. A lambda bound with `let` does the same.]
@@ -187,7 +187,7 @@ Field       = Private? name TypeNote Default?
 Enum        = "enum" <same-line> name Generics? "{" (";" | Case | TypeMember)* "}"
 Case        = "case" <same-line> name
                 (<same-line> "(" (Payload ("," Payload)* ","?)? ")")?
-Payload     = (name ":")? Type
+Payload     = (name ":")? Type Default?
 TypeMember  = Private? (Const | TypeComputed | Func)
 TypeComputed = "intrinsic" <same-line> "computed" <same-line> name TypeNote
             | "computed" <same-line> name TypeNote "=" Expr
@@ -348,7 +348,7 @@ Window      = "window" <same-line> name (<same-line> Args)? Block
 Block       = "{" (";" | Stmt End)* "}"
 Stmt        = If | Match | Provide | SimpleStmt
 SimpleStmt  = Let | Return | "break" | "continue" | While | For | Defer | Expect
-            | Go | Assignment | Expr
+            | Go | Raw | Assignment | Expr
 Arrow       = "=>" (Block | SimpleStmt)
 
 Let         = ("let" | "var") <same-line> Pattern TypeNote? "=" Expr ("else" Block)?
@@ -563,7 +563,9 @@ A name before `:` is always the label of an argument, also `on`, `use` and `when
 `raw` directly before a string is a #nt("RawText"), also in an argument: in `title: raw "Mosaic " + version` it belongs to the string alone. Before anything else, it belongs to the whole argument.
 
 #error-rule("syntax.handler")[An event is handled in another way than `on name => …` or `on name { … }`, such as `on click: f` or `onClick: f`. `on_click: f` is an argument with a name, which a struct or a function can have. It is this error in a use of a component that has no such property.]
-#error-rule("syntax.mode")[`raw`, but not directly before a string, or `bind` stands inside a value, as in `if a { raw 1px } else { 2px }`. It goes directly after the name of the argument or the `=` of `set`: `pad: raw if a { 1px } else { 2px }`.]
+As a statement, a #nt("Raw") is the value of a branch, as in `pad: if a { raw 1px } else { space.sm }`. #sec("style-literals") says what it means there.
+
+#error-rule("syntax.mode")[`raw`, but not directly before a string, or `bind` stands inside a value, as in `pad: 1px + raw 2px`, or `raw` is in front of a statement that isn't the value of an argument or of `set`, nor that of a branch of one. It goes directly after the name of the argument or the `=` of `set`, or, if that value is an `if` or `match`, in front of the value of a branch.]
 #error-rule("syntax.missing_comma")[Two arguments, parameters or elements have no comma between them.]
 
 == Patterns <grammar-patterns>

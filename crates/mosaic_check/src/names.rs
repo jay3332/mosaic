@@ -7,6 +7,7 @@ use mosaic_syntax::ast::{self, Ident, ItemKind};
 use crate::checker::Checker;
 use crate::decl::{Def, Entry, ModuleId};
 use crate::hash::Map;
+use crate::index::DefinitionId;
 use crate::library::{Reach, reach};
 use crate::suggest::{Foreign, Use, foreign};
 use crate::text::{is_inside, list_of_names, similar};
@@ -19,6 +20,7 @@ impl Wanted {
             Self::Type => matches!(def, Def::Type(_)),
             Self::Trait => matches!(def, Def::Trait(_)),
             Self::Need => matches!(def, Def::Service(_) | Def::Context(_)),
+            Self::Used => matches!(def, Def::Other(_)),
             Self::Value => !matches!(def, Def::Error | Def::Trait(_)),
         }
     }
@@ -28,6 +30,7 @@ impl Wanted {
             Self::Type => "type",
             Self::Trait => "trait",
             Self::Need => "service or context",
+            Self::Used => "template",
             Self::Value => "name",
         }
     }
@@ -81,30 +84,10 @@ impl<'a> Checker<'a> {
                 return;
             }
         }
-        if let [first, ..] = &found[..] {
-            let paths = list_of_names(found.iter().map(|e| &e.path));
-            diagnostic = diagnostic.note(if found.len() == 1 {
-                format!("the module {paths} exports it")
-            } else {
-                format!("the modules {paths} export something with this name")
-            });
-            let status = if found.len() == 1 {
-                FixStatus::Certain
-            } else {
-                FixStatus::Likely
-            };
-            let edit = self.add_import(module, &first.path, text);
-            let title = format!("import it from `{}`", first.path);
-            self.report(diagnostic.fix_edits(status, title, vec![edit]));
-            return;
-        }
-        if let Some((path, span)) = hidden {
-            diagnostic = diagnostic.label(span, "declared here").note(format!(
-                "the module `{path}` has it, but doesn't `export` it"
-            ));
-            self.report(diagnostic);
-            return;
-        }
+        diagnostic = match self.with_import(diagnostic, name.name, module, found, hidden) {
+            Ok(done) => return self.report(done),
+            Err(diagnostic) => diagnostic,
+        };
 
         if let Some(path) = self.module_called(name.name, module)
             && self.text(Span::new(name.span.file, name.span.end, name.span.end + 1)) == "."
@@ -143,8 +126,9 @@ impl<'a> Checker<'a> {
 
         let used = match wanted {
             Wanted::Type | Wanted::Trait => Use::Type,
+            Wanted::Need | Wanted::Used => Use::Value,
             Wanted::Value if self.is_like_view(name.span) => Use::Component,
-            Wanted::Value | Wanted::Need => Use::Value,
+            Wanted::Value => Use::Value,
         };
         // `int32.max` and `f32(x)`
         let next = self.text(Span::new(name.span.file, name.span.end, name.span.end + 2));
@@ -243,6 +227,65 @@ impl<'a> Checker<'a> {
         let line = before.trim_end_matches([' ', '\t']);
         (after.starts_with(['(', '{']) || after.starts_with(" {"))
             && (line.is_empty() || line.ends_with(['\n', '{', '}', ';']) || line.ends_with("=>"))
+    }
+
+    /// Adds to an error about a name what other modules have with this name. `Err` gives it back if there is nothing.
+    fn with_import(
+        &self,
+        mut diagnostic: Diagnostic,
+        name: Symbol,
+        module: ModuleId,
+        found: Vec<Exported>,
+        hidden: Option<(String, Span)>,
+    ) -> Result<Diagnostic, Diagnostic> {
+        if let [first, ..] = &found[..] {
+            let paths = list_of_names(found.iter().map(|e| &e.path));
+            diagnostic = diagnostic.note(if found.len() == 1 {
+                format!("the module {paths} exports it")
+            } else {
+                format!("the modules {paths} export something with this name")
+            });
+            let status = if found.len() == 1 {
+                FixStatus::Certain
+            } else {
+                FixStatus::Likely
+            };
+            let edit = self.add_import(module, &first.path, name.as_str());
+            let title = format!("import it from `{}`", first.path);
+            return Ok(diagnostic.fix_edits(status, title, vec![edit]));
+        }
+        let Some((path, span)) = hidden else {
+            return Err(diagnostic);
+        };
+        Ok(diagnostic.label(span, "declared here").note(format!(
+            "the module `{path}` has it, but doesn't `export` it"
+        )))
+    }
+
+    /// Adds the import that is missing for something after `use`, as [`Checker::with_import`] does for other names.
+    pub fn with_import_of_used(
+        &self,
+        diagnostic: Diagnostic,
+        name: Symbol,
+        module: ModuleId,
+    ) -> Result<Diagnostic, Diagnostic> {
+        let (found, hidden) = self.elsewhere(name, module, Wanted::Used);
+        self.with_import(diagnostic, name, module, found, hidden)
+    }
+
+    /// The changes after which a module knows something by its name: none if it knows it already. `None` if an import
+    /// isn't enough for that.
+    pub fn reach(&self, module: ModuleId, name: Symbol, what: DefinitionId) -> Option<Vec<Edit>> {
+        let is_it = |entry: &Entry| self.definition_of(entry.def) == Some(what);
+        let known = self.modules[module].names.get(&name);
+        if let Some(known) = known.or_else(|| self.prelude.get(&name)) {
+            return is_it(known).then(Vec::new);
+        }
+        let (found, _) = self.elsewhere(name, module, Wanted::Value);
+        let from = found
+            .iter()
+            .find(|e| self.modules[e.module].names.get(&name).is_some_and(is_it))?;
+        Some(vec![self.add_import(module, &from.path, name.as_str())])
     }
 
     /// The edits that give something at a place the name that it has here.
@@ -415,6 +458,18 @@ impl<'a> Checker<'a> {
         !found.is_empty() || hidden.is_some()
     }
 
+    /// What other modules of the same package export under a name, with their paths.
+    pub fn same_name_in_package(&self, name: Symbol, from: ModuleId) -> Vec<(Def, String)> {
+        let package = self.modules[from].package;
+        let (found, _) = self.elsewhere(name, from, Wanted::Value);
+        let own = found.into_iter().filter_map(|exported| {
+            let module = &self.modules[exported.module];
+            let entry = module.names.get(&name)?;
+            (module.package == package).then_some((entry.def, exported.path))
+        });
+        own.collect()
+    }
+
     /// The service or context with this name that a module could import.
     pub fn need_elsewhere(&self, name: Symbol, from: ModuleId) -> Option<Def> {
         let (found, _) = self.elsewhere(name, from, Wanted::Need);
@@ -519,7 +574,7 @@ impl<'a> Checker<'a> {
     }
 
     /// The edit that makes `name` of the module at `path` known in `module`.
-    fn add_import(&self, module: ModuleId, path: &str, name: &str) -> Edit {
+    pub fn add_import(&self, module: ModuleId, path: &str, name: &str) -> Edit {
         let ast = self.modules[module].ast;
         for item in &ast.items {
             let ItemKind::Import(import) = &item.kind else {

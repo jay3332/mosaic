@@ -143,7 +143,18 @@ impl Parser<'_> {
 
     fn call(&mut self, callee: Expr, type_args: Vec<Type>) -> Expr {
         let open = self.tok.span.start;
-        let args = self.args();
+        let pattern = match &callee.kind {
+            ExprKind::Member { name, .. } => name.name == "reaches",
+            ExprKind::Implied(_) => self.ctx.pattern,
+            _ => false,
+        };
+        let args = self.within(
+            super::Ctx {
+                pattern,
+                ..self.ctx
+            },
+            Self::args,
+        );
         if !self.wrap() {
             return callee;
         }

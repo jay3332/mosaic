@@ -10,6 +10,7 @@ use mosaic_ir::{
 use mosaic_syntax::ast::{self, Ident};
 use mosaic_syntax::token::TokenKind;
 
+use super::better::ICON;
 use super::meant::{COLORS, WEIGHT, is_color_name};
 use super::names::Prefix;
 use super::target::known_types;
@@ -20,7 +21,7 @@ use crate::effects::EffectKind;
 use crate::members::{Candidate, TypeOrName, Written};
 use crate::suggest::{TIME, Use, font_weight, foreign, look_value};
 use crate::syms::sym;
-use crate::text::{is_inside, similar};
+use crate::text::{is_inside, list_of_names, similar};
 
 /// What can stand before the parentheses of a call, or be used without them.
 #[derive(Debug)]
@@ -92,7 +93,8 @@ pub(super) enum Object<'a> {
 }
 
 impl<'a> Body<'_, 'a> {
-    /// A module can have the name of a group of tokens, as `code` has. Then what stands behind the point says which of them is meant.
+    /// A module or a member of the component can have the name of a group of tokens, as `code` has. Then what stands behind the point says which of them is
+    /// meant.
     fn module_or_group(
         &mut self,
         prefix: Option<Prefix>,
@@ -106,6 +108,7 @@ impl<'a> Body<'_, 'a> {
         let tokens = self.c.tokens.groups.get(group);
         let is_token = tokens.is_some_and(|tokens| tokens.contains_key(&name));
         match prefix {
+            None if is_token && self.names_token(*group, name) => Some(Prefix::Group(*group)),
             Some(Prefix::Group(_)) if !is_token => {
                 match self.c.lookup(here, *group).map(|entry| entry.def) {
                     Some(Def::Module(module))
@@ -224,7 +227,35 @@ impl<'a> Body<'_, 'a> {
         if is_mode && let Some(form) = self.c.theme_turned(&value, name.name == "dark", name.span) {
             return Target::Value(form);
         }
-        self.value_member(value, object, name)
+        let member = self.value_member(value, object, name);
+        if let ast::ExprKind::Name(group) = object.kind {
+            self.tokens_beside(name.span, group);
+            self.token_meant(group, name);
+        }
+        member
+    }
+
+    /// Adds to an error about `color.accnt` which token may be meant, if `color` is a member with the name of a group.
+    fn token_meant(&mut self, group: Symbol, name: Ident) {
+        let is_new = self
+            .c
+            .diagnostics
+            .last()
+            .is_some_and(|d| d.code == "type.unknown_member" && d.span == name.span);
+        if !is_new
+            || !self.c.knows_group(self.env.module, group)
+            || self.member_here(group).is_none()
+        {
+            return;
+        }
+        if let Some(better) = self.c.token_like(group, name.name.as_str())
+            && let Some(error) = self.c.diagnostics.pop()
+        {
+            let title = format!("use the token `{group}.{better}`");
+            self.c
+                .diagnostics
+                .push(error.fix(FixStatus::Likely, title, name.span, better));
+        }
     }
 
     /// `Button.name`: a component has nothing but the type of its events.
@@ -450,6 +481,9 @@ impl<'a> Body<'_, 'a> {
                 return Target::Error;
             }
             if self.is_line_of_its_own(name) || self.report_box(object, value.ty, name) {
+                return Target::Error;
+            }
+            if self.lacks_call(value.ty, object.span, name) {
                 return Target::Error;
             }
             let needs_value =
@@ -886,17 +920,13 @@ impl<'a> Body<'_, 'a> {
         }
         let Some(want) = want else {
             if !self.quiet_implied {
-                self.report(
-                    Diagnostic::error(
-                        "type.unknown",
-                        name.span,
-                        format!("nothing here says which type `.{}` belongs to", name.name),
-                    )
-                    .note(format!(
-                        "write the type before it: `Direction.{}`",
-                        name.name
-                    )),
+                let diagnostic = Diagnostic::error(
+                    "type.unknown",
+                    name.span,
+                    format!("nothing here says which type `.{}` belongs to", name.name),
                 );
+                let diagnostic = self.with_type_before(diagnostic, name);
+                self.report(diagnostic);
             }
             return Target::Error;
         };
@@ -966,8 +996,36 @@ impl<'a> Body<'_, 'a> {
             "Color" | "Paint" | "Border" => is_color_name(text).then_some(COLORS),
             _ => None,
         };
+        let icons = match shown == ICON {
+            true => self.icons_for(text),
+            false => Vec::new(),
+        };
         if let Some(gone) = gone {
             diagnostic = diagnostic.note(gone);
+        } else if let Some((better, note)) = self.icon_with_old_name(&shown, text) {
+            diagnostic = diagnostic.note(note).fix(
+                FixStatus::Likely,
+                format!("use `.{better}`"),
+                name.span,
+                better,
+            );
+        } else if let [first, others @ ..] = &icons[..] {
+            diagnostic = match others {
+                [] => diagnostic.fix(
+                    FixStatus::Likely,
+                    format!("use `.{first}`, which shows it"),
+                    name.span,
+                    *first,
+                ),
+                _ => {
+                    let shown = icons.iter().take(4).map(|icon| format!(".{icon}"));
+                    let shown = list_of_names(shown).replace(" and ", " or ");
+                    let command = text.replace('_', " ");
+                    diagnostic.note(format!(
+                        "for this there is {shown}; `mosaic icons {command}` shows them all"
+                    ))
+                }
+            };
         } else if let Some(better) = look_value(text, |meant| names.contains(&meant))
             .or_else(|| similar(text, names.iter().copied()))
         {
@@ -989,6 +1047,11 @@ impl<'a> Body<'_, 'a> {
                     Span::new(name.span.file, name.span.start - 1, name.span.start),
                     format!("{other}."),
                 );
+        } else if shown == ICON {
+            diagnostic = diagnostic.note(format!(
+                "`mosaic icons {}` looks for icons by what they show or mean",
+                text.replace('_', " ")
+            ));
         } else if names.is_empty() {
             diagnostic = diagnostic.note(format!("a `{shown}` has no cases or constants"));
         } else {

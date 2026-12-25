@@ -74,7 +74,7 @@ A question without an answer yet is `state way: Way? = none` with `RadioGroup(la
 
 **Icons.** In a button they are its `icon:`, and where one stands beside words by hand, `Icon(.star, size: control.icon)`.
 
-**Markdown.** `Markdown(text)` shows CommonMark with GitHub's tables, boxes and notes such as `> [!TIP]`, and takes text from strangers and text that is still arriving. In a bubble with a color it needs `color: color.on_accent`, in a wide window a `max_width` of about 680px. `link: to => …` says where links lead. `show:` puts components into the text: `::forecast{city="Lima"}` in a line of its own is a tag.
+**Markdown.** `Markdown(text)` shows CommonMark with GitHub's tables, boxes and notes such as `> [!TIP]`, and takes text from strangers and text that is still arriving. In a bubble with a color it needs `color: color.on_accent`, in a wide window a `max_width` of about 680px. `link: to => …` says where links lead. For the text of a stranger, `pictures: .own` loads no picture from another place. `show:` puts components into the text: `::forecast{city="Lima"}` in a line of its own is a tag.
 
 ```mosaic
 import markdown

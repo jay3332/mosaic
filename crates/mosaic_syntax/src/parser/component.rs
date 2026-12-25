@@ -924,6 +924,7 @@ impl Parser<'_> {
         let ctx = super::Ctx {
             head: true,
             guard: true,
+            key: false,
             ..self.ctx
         };
         self.beside(|p| p.within(ctx, |p| p.expr_after(after)))

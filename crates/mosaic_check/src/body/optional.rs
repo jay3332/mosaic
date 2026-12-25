@@ -10,6 +10,7 @@ use mosaic_syntax::ast;
 use super::behind::{Held, Link};
 use super::call::after;
 use super::ops::is_test;
+use super::proof::has_errors;
 use super::{Body, Ret, Want};
 
 const VALUE_OF: &str = "use the value, which is `none` after an error";
@@ -49,6 +50,7 @@ impl<'a> Body<'_, 'a> {
         let task_ok = self.task_ok;
         let link = self.optional_link(first);
         let is_error = self.c.has_error(link.value.ty);
+        let is_never = link.value.ty == TypeTable::NEVER;
         let (rest, held) = self.behind_link(link, |this| {
             this.chain(e, if is_error { None } else { want })
         });
@@ -56,7 +58,11 @@ impl<'a> Body<'_, 'a> {
             return self.error(e.span);
         }
         let Some((local, held)) = held else {
-            return rest;
+            // Whoever writes `?.` expects an optional, so what is done with the value would only repeat the mistake.
+            return match is_never || rest.ty == TypeTable::VOID {
+                true => rest,
+                false => self.error(e.span),
+            };
         };
         if self.skipping.0 != e.span {
             self.skipping = (e.span, Vec::new());
@@ -484,6 +490,10 @@ impl<'a> Body<'_, 'a> {
             let before = self.flow.fork();
             let other = self.value(b, (!is_never).then_some(ty));
             self.flow.back(before);
+            if self.loaded_type(left.ty).is_some() {
+                self.none_while_loading(a.span, &shown);
+                return self.error(span);
+            }
             if !is_never {
                 let text = self.c.text(a.span).to_string();
                 let message = format!(
@@ -527,6 +537,10 @@ impl<'a> Body<'_, 'a> {
             ),
             false => self.value(b, Some(first)),
         };
+        // What is wrong there may have been an optional or not, so nothing is known about all of it.
+        if has_errors(&right) {
+            return self.error(span);
+        }
         if let Some(tested) = tested_first(b)
             && self.c.underlying(right.ty) == TypeTable::BOOL
             && !self.fits(right.ty, inner)

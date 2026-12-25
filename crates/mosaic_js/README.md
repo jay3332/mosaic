@@ -8,7 +8,7 @@ program ─ Facts ─ Gen ─────────────── Script �
                    │                    │
                    ├ code/       functions   └ runtime.rs adds what is used of runtime/src
                    ├ code/view/  Plan ─ css/ ─ app.css
-                   └ index.html
+                   └ first/ ─ index.html
 ```
 
 ## Where things are
@@ -21,6 +21,7 @@ program ─ Facts ─ Gen ─────────────── Script �
 | `src/code/` | Functions, statements, expressions, values, async code, services, foreign functions, JSON, tests |
 | `src/small/` | Makes release scripts smaller, see below |
 | `src/css/` | Styles and the style sheet |
+| `src/first/` | Runs the script to get the first screen as HTML, see below |
 | `runtime/` | The runtime itself, with its own tests and hand-written examples |
 
 `src/code/` in more detail:
@@ -103,8 +104,30 @@ Some rules:
   arguments. A view that is a value (`let x = { … }`) is at the root if a place at the root shows it, wherever it is written.
 - What only some calls add to a root (a role, `on click`, `focusable`) is set by those calls. It never decides the element for all of them (`Sure`).
 
-Not there yet: `Options::prerender` and `Options::fidelity` aren't read by anything. The page is empty until the script has run, all routes share one
-`index.html`, and `Exact` regions are shown like all others. `runAdopted` in the runtime is ready for a page that is there already.
+## The first screen
+
+With `Options::prerender`, which release builds have, the pages show something before the script runs. `src/first/` runs the finished script in a small
+machine for JavaScript, with nodes but without a layout, and writes the nodes as HTML. The script then takes these nodes instead of making new ones.
+So nothing is written down twice, and there can be no node that the script doesn't expect: this is checked by running it a second time with the HTML.
+
+- `/` and each `route` without parameters get a file: `about/index.html`. `Output::empty` says which of them are empty, and why.
+- A program in which nothing can ever happen after its first screen has no script.
+- What the visitor decides has a likely value, and a condition at the end of the page: nothing is stored, the language is American English, the window
+  is 1280 × 800, and it isn't an Apple device. Whoever it isn't right for gets an empty page, as without a first screen. For numbers only
+  comparisons become conditions. A program that has to know the exact size, the time, or something random has no first screen.
+- Colors for light and dark are both known as long as they end in the style sheet. A program that decides by `theme.is_dark` gets a condition.
+- What an async function does before it waits for the first time is part of the first screen, and nothing after that.
+- What the machine doesn't know makes an empty page too, and never a wrong one.
+
+| File of `src/first/` | What it does |
+|---|---|
+| `mod.rs` | `show`: a page for a place, with marks for the runtime |
+| `value.rs`, `run.rs`, `ops.rs` | Values, statements and expressions, operators |
+| `library.rs`, `text.rs`, `regex.rs` | What JavaScript has for lists, maps, numbers, texts and regular expressions |
+| `dom.rs`, `html.rs`, `page.rs` | Nodes, reading and writing them, and what programs see of the browser |
+| `visitor.rs` | What depends on the visitor |
+
+Not there yet: exact pictures. `Fidelity::Exact` is an error, and the library has no `Exact { … }` for a part of a page.
 
 ## Tests
 

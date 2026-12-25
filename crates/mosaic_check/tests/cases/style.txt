@@ -49,6 +49,7 @@ component A {
     Box(border: color.line)
     Box(border: if big { Border(color.line) } else { .off })
     Box(border: color.line, border_start: .off)
+    Box(border_top: .off, border_y: color.line, border: Border(color.danger, 2px), border_x: .off)
     Box(radius: Corners(top_start: radius.sm))
     Box(background: .linear(90deg, [Stop(color.accent, 0%), Stop(color.surface, 100%)]))
   }
@@ -167,6 +168,65 @@ component A {
 
 ## raw where nothing is literal
 component A { Text("x", color: raw color.accent, width: raw 30px) }
+
+## raw in a branch
+template Tinted(c: Color, strong: bool = false) for Row { set background = if strong { raw #ff0000 } else { c } }
+component Own { property size: px; Row(gap: size) { "x" } }
+component Edges { Row(border_x: #ff0000, border_y: raw #ff0000) { Row(borderInline: color.line) { "x" } } }
+component A {
+  property wide: bool
+  property far: int? = none
+  Column {
+    Row(use Tinted(if wide { raw #00ff00 } else { color.accent }), gap: if wide { raw 7px } else if far == 1 { raw 9px } else { space.sm }) { "a" }
+    Row(pad: match far { case none => raw 3px  case 1 { let a = space.md; raw 5px }  case _ => space.md }) { "b" }
+    Row(pad: (if wide { raw 7px } else { 3px }), when hovered { set gap = if wide { raw 1px } else { space.xs } }) { "c" }
+    Own(size: if wide { raw 7px } else { 3px })
+  }
+}
+>> warning style.literal 3:33 `#ff0000`: this color is written out, so no theme can change it
+>>   note: there are `color.line`, `color.line_strong`, `color.fill`, `color.track`, `color.accent` and others
+>>   fix (likely): say that it is meant to be the same in every theme: 3:33 `` -> `raw `
+>> component.unknown_argument 3:71 `borderInline`: `Row` has no property `borderInline`
+>>   fix (certain): use `border_x`: 3:71 `borderInline` -> `border_x`
+>> warning name.unused 9:61 `a`: nothing uses the name `a`
+>>   fix (likely): use `_` where a value isn't needed: 9:61 `a` -> `_`
+>> warning style.literal 10:42 `3px`: this distance is written out, so no theme can change it
+>>   note: the nearest token is `space.xxs`, which is `2px`
+>>   fix (likely): use `space.xxs`: 10:42 `3px` -> `space.xxs`
+>>   fix (likely): say that it is meant to be the same in every theme: 10:42 `` -> `raw `
+
+## raw where no argument is
+func f(wide: bool, size: px) -> px {
+  raw 3px
+  let a = if wide { raw 2px } else { 3px }
+  return f(wide, size: if wide { raw 2px } else { a })
+}
+component A {
+  property wide: bool
+  Column {
+    raw "x"
+    Row(pad: max(if wide { raw 2px } else { 3px }, 1px), gap: [if wide { raw 2px } else { 3px }][0], on click => raw print("x")) { "x" }
+  }
+}
+>> syntax.mode 2:3 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 2:3 `raw ` -> ``
+>> warning statement.unused 2:3 `raw 3px`: nothing uses this value, and making it does nothing else
+>> syntax.mode 3:21 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 3:21 `raw ` -> ``
+>> syntax.mode 4:34 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 4:34 `raw ` -> ``
+>> syntax.mode 10:28 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 10:28 `raw ` -> ``
+>> syntax.mode 10:74 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 10:74 `raw ` -> ``
+>> syntax.mode 10:114 `raw`: `raw` is for what an argument of a component gets, and this value isn't given to one
+>>   note: it stands in front of the whole value of the argument or in front of that of a branch: `pad: if wide { raw 7px } else { space.sm }`
+>>   fix (likely): leave it out: 10:114 `raw ` -> ``
 
 ## tokens
 component A {
@@ -369,6 +429,8 @@ component A {
 >> access.no_label 13:5 `Image`: nobody who only hears the program knows what this picture shows
 >>   note: say it with `label: "…"`, or with `label: .decorative` that it adds nothing
 >>   fix (likely): say that it only decorates: 13:29 `` -> `, label: .decorative`
+>> access.no_label 16:5 `Button`: this can be used, and has no name for people who only hear the program
+>>   note: put a text inside, or say what it is with `label: "…"`
 
 ## what nobody can use needs no label
 component A {
@@ -602,6 +664,26 @@ component A {
 >>   fix (certain): use `.x`: 12:22 `"x"` -> `.x`
 >> type.mismatch 13:18 `"x"`: this is a `string`, and an `IconData?` is expected
 >>   fix (certain): use `.x`: 13:18 `"x"` -> `.x`
+
+## conditions of a view that are compared
+component Page {
+  Column {
+    Row(when hovered == true { set opacity = 50% }) { "a" }
+    Row(when false == hovered { set opacity = 50% }) { "b" }
+    Row(when hovered != true && pressed { set opacity = 50% }) { "c" }
+    Row(when hovered is true { set opacity = 50% }) { "d" }
+    Row(when hovered == pressed { set opacity = 50% }) { "e" }
+  }
+}
+>> style.condition 3:14 `hovered == true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 3:14 `hovered == true` -> `hovered`
+>> style.condition 4:14 `false == hovered`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `!hovered`: 4:14 `false == hovered` -> `!hovered`
+>> style.condition 5:14 `hovered != true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `!hovered`: 5:14 `hovered != true` -> `!hovered`
+>> style.condition 6:14 `hovered is true`: `hovered` is a condition itself, and nothing can be compared with it
+>>   fix (certain): write `hovered`: 6:14 `hovered is true` -> `hovered`
+>> style.condition 7:14 `hovered`: `hovered` can only be combined with other conditions here, by `&&`, `||` and `!`
 
 ## comparisons with a condition of the view
 component A {

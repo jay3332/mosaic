@@ -131,7 +131,11 @@ impl<'a> Checker<'a> {
         let name = path.replace('/', ".");
         let is_std = entry.package == STD_PACKAGE;
         let start = Span::new(file, 0, 0);
-        for part in path.split('/') {
+        // Nobody imports a file that is alone, such as `1.mos` for trying something.
+        let same_package = |f: &&crate::project::File| f.package == entry.package;
+        let is_alone =
+            !path.contains('/') && self.project.files.iter().filter(same_package).count() == 1;
+        for part in path.split('/').filter(|_| !is_alone) {
             let good = part.starts_with(|c: char| c.is_ascii_lowercase())
                 && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
                 && TokenKind::of_word(part).is_name();
@@ -647,6 +651,7 @@ impl<'a> Checker<'a> {
             );
             return;
         }
+        let mut is_folder = false;
         if tree.tops.contains(&(package, import.path[0].name)) {
             let folder = format!("{}.", import.path[0].name);
             let inside = self.modules.iter().filter(|m| m.package == package);
@@ -656,7 +661,8 @@ impl<'a> Checker<'a> {
                 .collect();
             inside.sort_unstable();
             inside.truncate(5);
-            if text == import.path[0].name.as_str() && !inside.is_empty() {
+            is_folder = text == import.path[0].name.as_str() && !inside.is_empty();
+            if is_folder {
                 diagnostic = diagnostic.note(format!(
                     "`{text}` is a folder with the modules {}",
                     crate::text::list_of_names(inside.iter())
@@ -688,6 +694,8 @@ impl<'a> Checker<'a> {
                 whole,
                 better.to_string(),
             );
+        } else if is_folder {
+            // That says it.
         } else if self.modules[module].is_std || import.path.len() > 1 {
             diagnostic = diagnostic.note("a path leads from the source root of the package to a file: `cards.track_row` is `cards/track_row.mos`");
         } else {
@@ -773,8 +781,11 @@ impl<'a> Checker<'a> {
                 && i.span.start <= entry.span.start
                 && entry.span.end <= i.span.end
         });
+        // The files of other packages are changed by those who write them.
+        let from = self.modules.iter().find(|m| m.file == name.span.file);
+        let is_own = from.is_some_and(|m| m.package == self.modules[target].package);
         if let Some(item) = item
-            && !self.modules[target].is_std
+            && is_own
         {
             diagnostic = diagnostic.fix(
                 FixStatus::Likely,

@@ -116,9 +116,11 @@ fn blocks_of_the_library() {
     cases.extend(Case::all(
         &root().join("crates/mosaic_interp/tests/library"),
     ));
-    cases.push(Case::new(
-        &root().join("crates/mosaic_c/tests/programs/blocks.mos"),
-    ));
+    for name in ["blocks", "focus", "lazy", "pages", "settled"] {
+        cases.push(Case::new(
+            &root().join(format!("crates/mosaic_c/tests/programs/{name}.mos")),
+        ));
+    }
     each(&cases, &compare);
 }
 
@@ -137,5 +139,8 @@ fn blocks_of_the_examples() {
 #[test]
 #[ignore = "builds some hundred thousand lines of C"]
 fn blocks_of_the_ports() {
-    each(&Case::all(&root().join("examples/ports")), &compare);
+    let mut cases = Case::all(&root().join("examples/ports"));
+    // It is `compass` with a real server, and its tests are there.
+    cases.retain(|case| case.name != "compass_online");
+    each(&cases, &compare);
 }

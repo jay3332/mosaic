@@ -525,7 +525,7 @@ component LookSettings {
 
 ## 7 Every pair can be read
 
-The promise stays: what a program can show has a contrast of 4.5 for `on_x` on `x` and for all `text` colors on all surfaces, and of 3 for `line_strong` on surfaces. New is 3 for `focus` on surfaces. It is shown while compiling, for more cases than before.
+The promise stays: what a program can show has a contrast of 4.5 for `on_x` on `x` and for all `text` colors and those of `code` on all surfaces, and of 3 for `line_strong` on surfaces. New is 3 for `focus` on surfaces. It is shown while compiling, for more cases than before.
 
 **Which pairs, in which piles**
 
