@@ -46,7 +46,7 @@ The tests of section 16:
 
 ## How it was tested
 
-On this Mac, and with Try on Linux. The shared branch was at `c5450fdd`, and its failures are from its own run of Whole (51761119313).
+On this Mac, and with Try on Linux. The failures of the shared branch are from its own runs of Whole.
 
 | | |
 | --- | --- |
