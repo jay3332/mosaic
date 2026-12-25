@@ -136,17 +136,24 @@ export const setRange = (el, now, min, max) => ['Now', 'Min', 'Max'].forEach((na
   el['ariaValue' + name] = now || min !== max ? x * 0 === 0 ? x : 0 : null;
 });
 
+/** Views that have just said whether they are chosen. */
+let chosen;
 /**
  * Whether an entry of a list is chosen. When one says that it isn't, or two are, people can choose several there.
  * Where only the chosen one says so, as in a list that belongs to a field, choosing another takes its place.
  */
 export const setChosen = (el, is) => {
   el.ariaChecked = is;
-  // It isn't in its list before the view around it is ready.
-  if (is) queueMicrotask(() => {
-    const list = el.matches('[role=option],[role=treeitem]') && el.closest('[role=listbox],[role=tree]');
-    if (list && !list.ariaMultiSelectable && (is !== 'true' || list.querySelectorAll('[aria-checked=true]')[1])) list.ariaMultiSelectable = 'true';
+  // An entry isn't in its list before the view around it is ready, and many can change at once.
+  if (!chosen) chosen = [], queueMicrotask(() => {
+    const listOf = el => el.closest('[role=listbox],[role=tree]'), lists = new Set(chosen.map(listOf));
+    chosen = undefined, lists.delete(null);
+    for (const list of lists) {
+      const entries = [...list.querySelectorAll('[role=option][aria-checked],[role=treeitem][aria-checked]')].filter(el => listOf(el) === list);
+      list.ariaMultiSelectable = entries[1] || entries[0] && entries[0].ariaChecked !== 'true' ? 'true' : null;
+    }
   });
+  chosen.push(el);
 };
 
 /** Says the text of a `live` view that has just appeared: assistive technology only notices changes in places that it knows already. */

@@ -89,6 +89,8 @@ impl PartialEq for IconNode {
             && self.lines == other.lines
             && self.icon.size == other.icon.size
             && self.icon.fill_rule == other.icon.fill_rule
+            // The next change of the direction asks for it.
+            && self.icon.mirrors == other.icon.mirrors
     }
 }
 

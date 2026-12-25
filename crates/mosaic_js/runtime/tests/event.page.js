@@ -443,6 +443,10 @@ test('lists in which several can be chosen', async () => {
   m.setChosen(alone, 'false'), await pause(0);
   same(lists.map(list => list.ariaMultiSelectable), [null, 'true', 'true', null, 'true']);
   same([lists[1].children[1].firstChild.ariaChecked, lists[3].children[0].firstChild.ariaChecked, alone.ariaChecked], ['false', null, 'false']);
+  // The program stops asking for several, and what isn't an entry of this list doesn't count.
+  m.setChosen(lists[1].children[1].firstChild, null), await pause(0), same(lists[1].ariaMultiSelectable, null);
+  lists[1].children[1].innerHTML = '<p role=checkbox aria-checked=true></p><ul role=listbox><li role=option aria-checked=true></ul>';
+  m.setChosen(lists[1].children[0].firstChild, 'true'), await pause(0), same(lists[1].ariaMultiSelectable, null);
 });
 test('live texts are announced', async () => {
   page(`<p>Saved</p>`, o => m.announce(o._n, false));
