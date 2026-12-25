@@ -484,6 +484,6 @@ theme Sea {
 }
 component Home { Text("a", width: size.mast) }
 >> type.unknown 2:18 `tall`: nothing here says which type `.tall` belongs to
->>   note: write the type before it: `Direction.tall`
+>>   note: no type here has a `.tall`
 >> type.unknown_implied 2:40 `deep`: `Extent` has nothing named `.deep`
 >>   note: it has `.auto`, `.fill`, `.hug`, `.length`, `.part` and `.weight`

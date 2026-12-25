@@ -18,6 +18,7 @@ func path_of(name: string) -> string = "$folder/$name.png"
 func in_folder(name: string) -> image = asset("photos/$name")
 func deeper(name: string) -> image = in_folder("$name.png")
 func text_of(name: string) -> string { return asset.text("texts/$name.md") }
+const func twice(name: string) -> string = text_of(name) + text_of(name)
 func made_by<T>(item: T, path: (T) -> string) -> string = asset.text(path(item))
 func down(i: int) -> string = if i <= 0 { "" } else { down(i - 1) + asset.text("$i.txt") }
 
@@ -67,6 +68,8 @@ test "a parameter is a path" {
   expect in_folder("cat.png") == asset("photos/cat.png")
   expect deeper("dog") == asset("photos/dog.png")
   expect ["a", "b"].map(text_of) == texts
+  expect twice("b") == "texts/b.mdtexts/b.md"
+  for name in ["a", "b"] { expect twice(name).ends_with("/$name.md") }
   expect made_by("a", name => "texts/$name.md") == "texts/a.md"
   expect made_by(2, i => "$i.txt") == "2.txt"
 }

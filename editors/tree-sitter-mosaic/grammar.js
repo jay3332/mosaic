@@ -165,6 +165,7 @@ export default grammar({
 
     function_declaration: $ => seq(
       optional($.modifiers),
+      optional('const'),
       'func',
       field('name', choice(alias($._member_name, $.identifier), $.type_identifier)),
       optional(field('type_parameters', $.type_parameters)),
