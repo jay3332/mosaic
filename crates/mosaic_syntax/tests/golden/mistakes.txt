@@ -4053,3 +4053,12 @@ func f() -> bool {
   let e = 3 in (a ?? 1 + 2)
   return (c(d ?? 1) ?? 2) != e
 }
+
+=== fields with a value and without a type
+struct A {
+  x = 1
+  name = "a"
+  b = size(2)
+}
+---
+?

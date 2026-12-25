@@ -675,6 +675,9 @@ impl Parser<'_> {
     /// Checks that a member is followed by a new line or something that may share the line.
     fn end_member(&mut self, owner: Owner) {
         let kind = self.tok.kind;
+        if kind == T::Comma && self.thousands() {
+            return self.end_member(owner);
+        }
         if kind == T::Comma || self.at_member() {
             return;
         }

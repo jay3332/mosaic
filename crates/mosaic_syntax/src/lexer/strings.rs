@@ -1,6 +1,6 @@
 //! Strings, their interpolations, and characters.
 
-use mosaic_base::{Diagnostic, Edit, FixStatus, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 
 use super::{BraceInString, Lexer};
 use crate::token::TokenKind as T;
@@ -14,6 +14,14 @@ enum Quote {
     Triple,
     /// `` ` ``, from JavaScript.
     Backtick,
+}
+
+/// `'rows: for …`, `rows: for …` and `break 'rows`. All of them in a file are one mistake.
+#[cold]
+pub(crate) fn no_labels(label: Span) -> Diagnostic {
+    Diagnostic::error("syntax.unexpected", label, "loops have no labels").note(
+        "`break` and `continue` are for the innermost loop. A function leaves all of its loops with `return`.",
+    )
 }
 
 /// A string whose text or interpolation is being read.
@@ -99,6 +107,7 @@ impl Lexer<'_> {
         let Some(quote) = self.strings.last().map(|s| s.quote) else {
             return;
         };
+        let in_line = self.is_in_line();
         let mut from = self.pos;
         loop {
             let Some(&b) = self.bytes.get(self.pos) else {
@@ -123,7 +132,8 @@ impl Lexer<'_> {
                     self.pos += 1;
                 }
                 b'`' if quote == Quote::Backtick => return self.close_string(from, 1),
-                b'\n' | b'\r' if quote == Quote::Double => {
+                // Also in a `"""…"""` between the braces of a `"…"`.
+                b'\n' | b'\r' if in_line => {
                     let end = self.guess_end(from, self.pos);
                     self.text_piece(from, end);
                     return self.unclosed_string(end, quote);
@@ -350,7 +360,8 @@ impl Lexer<'_> {
         };
         self.pos = end;
         self.push(T::StrEnd, end, end);
-        let message = if quote == Quote::Double {
+        let in_line = quote != Quote::Double && self.is_in_line();
+        let message = if quote == Quote::Double || in_line {
             "this string is not closed on its line"
         } else {
             "this string is never closed"
@@ -363,6 +374,8 @@ impl Lexer<'_> {
         );
         if quote == Quote::Double {
             diagnostic = diagnostic.note("Text over several lines goes between `\"\"\"`.");
+        } else if in_line {
+            diagnostic = diagnostic.note("The `\"…\"` around it ends with its line.");
         }
         self.report(diagnostic);
         self.unclosed_at = Some(end);
@@ -714,6 +727,9 @@ impl Lexer<'_> {
             self.pos = start + 2 + c.len_utf8();
             return self.push(T::Char, start, self.pos);
         }
+        if self.loop_label(start) {
+            return;
+        }
         let mut end = start + 1;
         let closed = loop {
             match self.bytes.get(end) {
@@ -736,6 +752,35 @@ impl Lexer<'_> {
             return self.push(T::Char, start, self.pos);
         }
         self.single_quotes(start, end);
+    }
+
+    /// `'rows: for …` and `break 'rows`, from Rust.
+    fn loop_label(&mut self, start: usize) -> bool {
+        let word = |text: &str| {
+            let end = |c: char| c != '_' && !unicode_ident::is_xid_continue(c);
+            text.find(end).unwrap_or(text.len())
+        };
+        let mut end = start + 1 + word(&self.text[start + 1..]);
+        let label = self.span(start, end);
+        let last = self.out.tokens.last().map(|t| t.kind);
+        if self.newline || !matches!(last, Some(T::Break | T::Continue)) {
+            let after = self.text[end..].trim_start_matches([' ', '\t']);
+            let Some(after) = after.strip_prefix(':').map(str::trim_start) else {
+                return false;
+            };
+            if !matches!(&after[..word(after)], "for" | "while" | "loop") {
+                return false;
+            }
+            end = self.text.len() - after.len();
+        } else if end == start + 1 {
+            return false;
+        }
+        if !std::mem::replace(&mut self.labels, true) {
+            self.report(no_labels(label));
+        }
+        self.push(T::Error, start, end);
+        self.pos = end;
+        true
     }
 
     /// `'''text'''`, from Python. False if nothing closes it.

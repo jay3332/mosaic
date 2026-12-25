@@ -43,6 +43,27 @@ fn split(text: &str) -> (&str, &str) {
     text.split_at(i)
 }
 
+/// `0XFF`, `0B101` and `0o17`, without the first `0`: what is wrong with it and how the number is written.
+#[cold]
+fn in_another_base(suffix: &str) -> Option<(FixStatus, &'static str, String)> {
+    let digits = suffix.get(1..)?;
+    let only = |base: u32| {
+        let is_digit = |c: char| c == '_' || c.is_digit(base);
+        digits.starts_with(|c: char| c.is_digit(base)) && digits.chars().all(is_digit)
+    };
+    let small = "the letter behind the `0` is a small one";
+    match suffix.as_bytes()[0] {
+        b'X' if only(16) => Some((FixStatus::Certain, small, format!("0x{digits}"))),
+        b'B' if only(2) => Some((FixStatus::Certain, small, format!("0b{digits}"))),
+        b'o' | b'O' if only(8) => {
+            let value = u64::from_str_radix(&digits.replace('_', ""), 8).ok()?;
+            let message = "there are no octal numbers";
+            Some((FixStatus::Likely, message, value.to_string()))
+        }
+        _ => None,
+    }
+}
+
 pub(crate) fn unit(suffix: &str) -> Option<Unit> {
     Some(match suffix {
         "px" => Unit::Px,
@@ -297,11 +318,14 @@ impl Lexer<'_> {
         let digits = &self.text[start..end];
         let span = self.span(start, end);
         let bytes = digits.as_bytes();
+        // The `e` of `1_e3` is no digit.
+        let is_digit = match digits.starts_with("0x") {
+            true => u8::is_ascii_hexdigit,
+            false => u8::is_ascii_digit,
+        };
         let loose = bytes.iter().enumerate().any(|(i, b)| {
             *b == b'_'
-                && !(i > 0
-                    && bytes[i - 1].is_ascii_hexdigit()
-                    && bytes.get(i + 1).is_some_and(u8::is_ascii_hexdigit))
+                && !(i > 0 && is_digit(&bytes[i - 1]) && bytes.get(i + 1).is_some_and(is_digit))
         });
         if loose {
             let clean = digits.replace('_', "");
@@ -332,6 +356,18 @@ impl Lexer<'_> {
         let digits = &self.text[start..digits_end];
         let suffix = &self.text[digits_end..self.pos];
         let span = self.span(digits_end, self.pos);
+        if digits == "0"
+            && let Some((status, message, text)) = in_another_base(suffix)
+        {
+            let span = self.span(start, self.pos);
+            let title = format!("write `{text}`");
+            self.report(
+                Diagnostic::error("syntax.number", span, message)
+                    .note("`0x` begins a hexadecimal number, and `0b` a binary one.")
+                    .fix(status, title, span, text),
+            );
+            return;
+        }
         let hex = digits.starts_with("0x") || (digits == "0" && suffix.starts_with('x'));
         if hex || digits.starts_with("0b") || (digits == "0" && suffix.starts_with('b')) {
             let kind = if hex {

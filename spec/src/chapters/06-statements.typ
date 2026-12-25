@@ -151,9 +151,9 @@ component Order {
 ```
 The first statement of `mount` prints `first` once, reads 10, takes out 20, and stores 15 in what is left: `[15, 30]`. The second one stops the program, because position 2 doesn't exist any more.]
 
-#error-rule("assign.target")[Something is assigned to that isn't a place: a name bound by `let`, `for` or a pattern, a parameter, a property, a constant, a computed value, a part of a text or a payload, or the result of a call.]
+#error-rule("assign.target")[Something is assigned to that isn't a place: a name bound by `let`, `for` or a pattern, a parameter, a constant, a computed value, a part of a text or a payload, or the result of a call.]
 #error-rule("assign.map_entry")[Another step or a call of a mutating function follows an entry of a map without `?.`, or an operator such as `+=` is used on it. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`, or `m[k]?.n += 1`.]
-#error-rule("assign.refined")[A part of a value with a refinement type is assigned to. The condition is about the whole value, so the whole is replaced: `range = range.with(end: 5)`, with a proof or `from`.]
+#error-rule("assign.refined")[A part of a value with a refinement type is assigned to, or a mutating function is called on such a value. The condition is about the whole value, so the whole is replaced: `range = range.with(end: 5)`, with a proof or `from`.]
 #error-rule("statement.lost_change", severity: "warning")[A variable of a function or lambda is changed by an assignment, or by a call of a mutating function whose result is `void` or dropped, and on no way from there is the variable read before it gets another value or its block ends. `t += e` doesn't count as reading `t`. Only the last change of each variable is reported.]
 
 === Functions that change their value <statements-mutating>
@@ -287,7 +287,7 @@ An #term[effect] is something that a piece of code does besides giving its value
 
 Reading a state, a context or a token, writing a local `var`, and making a lambda aren't effects. `panic` isn't one either.
 Painting on a `Canvas` isn't one, and neither is calling `place` of a child of a `layout`. A canvas exists only while something is painted, and only `paint` of a `draw` is given one (#sec("layout-custom")). So whoever calls a function with a parameter `Canvas` has got one, and such a function needs no `needs`.
-`print` isn't an effect, but it isn't allowed in constants, conditions of refinement types and specs.
+`print` isn't an effect, but it isn't allowed in constants, tokens, conditions of refinement types and specs.
 
 Code is _pure_ if it has no effects. Its value then depends only on the names in it and on the states that it reads.
 
