@@ -179,7 +179,7 @@ impl<I: Copy + Eq> Layout<I> {
         rect.height = height;
         self.trying += 1;
         let given = child.wants.gives_height();
-        if self.give_box(child.id, child.cache, rect, height, given) {
+        if self.give_box(tree, child.id, child.cache, rect, height, given) {
             self.arrange(tree, child.id);
         }
         self.trying -= 1;

@@ -1,30 +1,35 @@
 # All of Mosaic, tested again and again
 Status: ready
-Updated: 2026-12-25 15:30 UTC
+Updated: 2026-12-25 16:40 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 `ready` means what is in the join. The task itself goes on.
 
 ## Now
 
-- **`local/join` is the shared branch `dd972407` of 14:55 with what is [below](#localjoin).**
+- **`local/join` is the shared branch `f71a7a58` of 15:51 with what is [below](#localjoin).**
 - **Who corrects what:** what `Whole` finds on the shared branch is the cloud's. I do what it can't see: a real browser, windows, terminals, and what lies between two joined parts.
-- **In work here at this moment:** the next part of `agents-2`.
+- **`Whole` had no browser.** Its job `Web` left out all of `views` and the parts of `css` that ask Chromium, and said "ok". `Try` has one. In the join, `Whole` has one too.
+- **In work here at this moment:** all examples again, as pages, windows and in terminals.
 
 ## What fails
 
-On `ab4539ea`, from `Whole` 51796421911. `Programs`, `Interpreter`, `Random programs`, `Terminal`, `Editor server`, `Previews` and **`Web` are green**. What says *corrected*, `Tools`, `Command` and `Native` I also ran here a second time, alone; `Checker`, `Prover` and `CI` only ran on GitHub.
+On `f71a7a58`, from `Whole` 51810695491. `Prover`, `Interpreter`, `Editor server` and `Terminal` are green, and `Web` as far as it looked. `Web`, `Command`, `Tools`, `Previews` and `mosaic_shell` I also ran here.
 
 | Where | What it says | Since | Whose part | State |
 | --- | --- | --- | --- | --- |
-| **Tools** `stage::tests::problems_are_told_where_they_are_written`, `stage::tests::what_is_shown`, `test::tests::closed_layers_are_not_on_the_screen` | three new ones | `9bf6143c` | `mosaic_tools` | cloud |
-| **Tools** `what_is_offered_is_proved` | the prover no longer offers "let long words break with `min_width: 0px`" for a text in a row | `de9f80a0` | `mosaic_prove/src/fix` | cloud |
-| **Checker** `golden`, `certain_fixes_are_what_was_meant` | 8 cases. Two offered fixes don't help: `use surface` for an unused token leads to `theme.contrast`, and `write the type string` for `type.mismatch` leads to `type.operator` | `de9f80a0` | `mosaic_check` | cloud: read the two fixes, the rest is `UPDATE=1` |
-| **Prover** `problems_are_told_in_these_words` | texts of `tests/messages` | `9283710f` | `mosaic_prove` | cloud |
-| **Native** `blocks_of_the_model` | `sizes_that_never_settle`. All others of `blocks` and `apps` pass now | `dcc1c2a2` | `mosaic_c` | cloud |
-| **Windows** `windows_change_when_it_is_ready`, X11 and Wayland | without a graphics card, `MOSAIC_RENDERER=later` never took the emulated one that its description promises | before 06:10 | `mosaic_shell/src/gpu.rs` | **corrected in the join** |
-| **CI**, `mosaic_compute`: `functions_do_the_same_as_in_the_interpreter` | negated comparisons with Mesa 26.2.4 | GitHub's new computers | `nvidia-negations` | on its way |
-| **Prover** `everything_in_the_library_fits` | components that stick out of a narrow window. GitHub's computer ends it when its memory is full | `cbee0959` | `library-4` | on its way |
+| **Web** `states_look_as_if_written_down`, page 30, with a browser | **a real mistake**: where a token is a side, as in `text_align: if look.dark { .end } else { .center }`, a page from right to left had no `--end`, so the text stood on the wrong side | before `dd972407` | `mosaic_js/src/css/finish.rs` | **corrected in the join** |
+| **Web** `shows_the_same`, `from_the_right`, with a browser | a colored program is one text in the interpreter, and a piece for each color in what Chromium tells | `f71a7a58`: `Code` has colors | the test: it reads pieces of one text as one now | **corrected in the join** |
+| **Command** `gallery::rows` | a press on a tile does nothing. The program of the test forgot `selectable: true`, see *For others* | `42beeabb` | the test | **corrected in the join** |
+| **Programs** `fmt --check` | one line of `site/src/document.mos` | my last join | mine | **corrected in the join** |
+| **Tools** `what_is_offered_is_proved` | the prover no longer offers to "let long words of `note` break with `min_width: 0px`" | `de9f80a0` | `mosaic_prove/src/fix` | cloud |
+| **Checker** `components_with_two_ways_to_the_next` | `layout.cyclic` for 40 components in a chain that use their width | `dd972407` | `mosaic_check` | cloud |
+| **Checker** `golden`, `certain_fixes_are_what_was_meant` | `name.not_a_value: write …` is new in the second | `de9f80a0` | `mosaic_check` | cloud |
+| **Random programs** `codes_are_covered` | no program and no reason for `type.too_large` | `f71a7a58` | `mosaic_fuzz` | cloud |
+| **Previews** `types_of_the_library` | `RegexPlain` is missing in the list of `mosaic_bind` | `f71a7a58` | `mosaic_bind/src/names.rs` | cloud |
+| **Native** `blocks_of_the_library` | `in_background` isn't supported in compiled programs yet | `f71a7a58` | `background-3` | on its way |
+| **Prover on the library** `everything_in_the_library_fits`, `examples_do_what_they_say` | components that stick out of a narrow window | `cbee0959` | `library-4` | on its way |
+| **CI**, `mosaic_compute` | negated comparisons with Mesa 26.2.4 | GitHub's new computers | `nvidia-negations` | on its way |
 
 ## The examples, everywhere
 
@@ -119,29 +124,24 @@ What the pictures and the use of the programs showed, all **corrected in the joi
 
 ## `local/join`
 
-On top of `dd972407`:
+On top of `f71a7a58`:
 
-- **A component computes with the theme that its call gives, on the web too.** `Card(theme: Dim)` only colored what is in it before: `theme` and `color.x` in its code, and in its arguments, were those from outside. The interpreter was right. `mosaic_js/src/code/view`, with a test in `views.mos`.
-- **A window that begins with a focused view shows the ring**, in native programs and the interpreter as in browsers.
-- **The site in Mosaic looks like the one in HTML**: the first page, documents, reference, examples, on phones and in the dark. See [`phone.md`](phone.md).
-- **The site in HTML**: a little room above a program or pictures that begin a part.
-- The corrections from the table above, and three remarks of clippy in `mosaic_js`.
+- The corrections from the table above, and Chromium for `Whole`.
+- **`mosaic_js`, `library`: 17 seconds instead of four to ten minutes** for `examples`. Each of the 14 examples compared all functions of the library again, 21,000 values each time. Now each compares what the library doesn't have alone, with new types of generic functions too.
+- **`mosaic docs`** finds something for `stopwatch` and `game loop`, `files.list` says how to tell a folder from a file, and the skill says at the top that nothing scrolls by itself.
 
-**How it was tested**: here, all of `mosaic_js` with a browser, `mosaic_scene`, `mosaic_interp`, `mosaic_tui`, `mosaic_preview`, `mosaic_cli`, `mosaic_c`, `mosaic_rt` and `mosaic_shell` with windows on X11 and Wayland; the site's 82 tests with Chromium and its 13 in Mosaic.
+**How it was tested**: here, `mosaic_js` with Chromium 159, `mosaic_shell` with windows on X11 and Wayland, `mosaic_cli`, `mosaic_tools`, `mosaic_mcp`, `mosaic_preview` and `mosaic_play`. And `effects-5` in a real window on Linux, which its report hadn't tried: an SVG of 16 px is sharp at 200 px, and a place whose picture of 4 million pixels changes every 0.4 s was never empty in 24 pictures of the window.
 
 ## Questions
 
-1. Tab leads to a view that can't be seen: into the middle of the window, as Chromium does, or only as far as needed, as the interpreter does? My guess: the test compares places without this step, and nothing changes in either.
-
-2. The folder `fonts` that the board has decided on: who does it? I can begin at once. Until then, the site in Mosaic shows Inter.
-
-Answered by the code: a wrong value in an `app` or a `template` is `app.setting` and `template.property`.
+None. Both are answered on the board.
 
 ## For others
 
+- **For `library-4`: `on select` without `selectable: true` is ignored without a word**, in `RowList`, `TileList`, `Table` and wherever else it is. Even our own test fell into it, and its writer didn't see why nothing happened. Since `language` lets a component ask whether somebody listens, `property selectable: bool = select != none` could make the short form right, and `selectable: false` still turns it off.
 - Whoever has an example or a program in more than one crate: give it a name that no other crate has. A test that starts one can get the other (`bench`, `build`, `pack`, `speed`, `web`).
 - `mac-green` found that `mosaic bind` leaves out every function on macOS that writes a length to a `size_t *`. For the fifth machine.
 
 ## To go on
 
-The next part of `agents-2`, then the next branches that say `ready`. The scripts for the table of examples are only on this machine: small versions of them belong into `ci/`.
+All examples again on this state, then the next branches that say `ready`. The scripts for the table of examples are only on this machine; `build-5`'s job starts every example on three systems, so what is left for them is the comparison of pictures.

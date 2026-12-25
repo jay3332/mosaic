@@ -262,12 +262,12 @@ pub(super) fn tree(scene: &Scene, known: &mut Known, modal: Option<u32>) -> Acce
     tree
 }
 
-/// The modal layer in front, if there is one.
+/// The modal layer in front, if there is one. What was removed blocks nothing, although it may still be seen.
 pub(crate) fn front(scene: &Scene) -> Option<u32> {
-    scene
-        .layers_in_order()
-        .rev()
-        .find(|&ix| scene.nodes[ix].layer().is_some_and(|l| l.open && l.modal))
+    scene.layers_in_order().rev().find(|&ix| {
+        let node = &scene.nodes[ix];
+        node.layer().is_some_and(|l| l.open && l.modal) && !node.has(Flags::LEAVING)
+    })
 }
 
 /// Whether a layer is `modal` itself or in front of it.
@@ -367,7 +367,7 @@ fn span_bounds(scene: &Scene, ix: u32, found: &Located) -> Rect {
         .iter()
         .filter(|&&child| scene.nodes[child].kind == NodeKind::Span)
         .position(|&child| child == ix);
-    let [top, right, _, left] = geometry.insets(&text.layout);
+    let [top, right, _, left] = geometry.insets(text);
     let width = text.rect().width - left - right;
     content.block.settle(&mut scene.fonts.borrow_mut(), width);
     let s = geometry.scale;

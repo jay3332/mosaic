@@ -106,6 +106,8 @@ pub struct LoadedPackage {
     pub links: Vec<Link>,
     /// What packages for systems say about it.
     pub publish: Publish,
+    /// `renderer` in its manifest: one of [`mosaic_package::RENDERERS`].
+    pub renderer: Option<String>,
 }
 
 impl Loader {
@@ -248,6 +250,7 @@ impl Loading {
             git: None,
             links: Vec::new(),
             publish: Publish::default(),
+            renderer: None,
         });
         self.module(id, &path, file);
     }
@@ -290,6 +293,7 @@ impl Loading {
                 git: package.origin.as_ref().map(|origin| origin.url.clone()),
                 links: package.manifest.links.clone(),
                 publish: package.manifest.publish.clone(),
+                renderer: package.manifest.renderer.clone(),
             });
         }
         for (at, package) in found.list.iter().enumerate() {

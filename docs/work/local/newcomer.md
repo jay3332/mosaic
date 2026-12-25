@@ -1,6 +1,6 @@
 # Somebody new
 Status: working
-Updated: 2026-12-25 08:30 UTC
+Updated: 2026-12-25 15:45 UTC
 Paths: the report, docs/guide, skills, crates/mosaic_tools/src/docs, messages of the checker
 
 ## Done
@@ -42,6 +42,8 @@ What the fifth to eighth met, tried again with the command of 8d041192:
 9. `func look(code: int)` is fine, and `look(3)` is `name.not_a_value`: "`look` is a group of tokens". The same with `space` and `font`. That the name is taken should be said where the function is declared.
 10. `mosaic docs` finds nothing that helps for `url encode` and `query string` (there is no function for it), `stopwatch`, `game loop`, `home folder` and `command line arguments`. `files.list` doesn't say how to tell a folder from a file.
 11. `ErrorNote(on retry => x.reload())`, as in the skill, goes away while it loads, and the focus with it.
+
+From the list above, corrected later by the seventh machine: 1 and 6, and of 10 `stopwatch`, `game loop` and folders (`(await files.list(path)) is .ok`). `url encode` and `query string` come with `Url` and `http.get(query: …)` of `library-4`. The home folder and arguments of the command line don't exist yet (`docs/design/additions.md`, 20). 11 is a question for the library: `user.value` keeps the last result while it loads again, and nothing keeps the last failure.
 
 ## How it was tested
 On the ninth machine, in folders without the repository. The tests for what is corrected here pass in run 51755654553, whose other failures are those of the shared branch.

@@ -344,6 +344,13 @@ impl Machine<'_> {
         all
     }
 
+    /// The direction that a view gives itself: whether it does, and whether it is from right to left.
+    fn direction_of(&mut self, settings: &Settings) -> Option<[Formula; 2]> {
+        let setting = settings.get(PropId::Direction)?.clone();
+        self.g.window_rtl = self.window_rtl();
+        Some([setting.set, self.case_of(&setting.value, 1).0])
+    }
+
     /// The style that layout sees.
     pub(super) fn layout_style(&mut self, kind: NodeKind, s: &Settings) -> Style {
         use PropId as P;
@@ -376,6 +383,7 @@ impl Machine<'_> {
             offset_x: self.number_of(s, P::OffsetX, Term::zero()),
             clip: self.flag(s, P::Clip),
             offset_y: self.number_of(s, P::OffsetY, Term::zero()),
+            rtl: self.direction_of(s),
             ..Style::default()
         };
         if !matches!(kind, NodeKind::Text | NodeKind::Image | NodeKind::Icon) {

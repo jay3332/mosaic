@@ -438,6 +438,7 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "mosaic_base",
+ "mosaic_live",
  "mosaic_lsp",
  "mosaic_mcp",
  "mosaic_paint",
@@ -554,6 +555,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "mosaic_live"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "mosaic_abi",
+ "mosaic_base",
+ "windows-sys",
+]
+
+[[package]]
 name = "mosaic_locale"
 version = "0.1.0"
 dependencies = [
@@ -638,6 +649,8 @@ dependencies = [
  "mosaic_check",
  "mosaic_interp",
  "mosaic_ir",
+ "mosaic_live",
+ "mosaic_package",
  "mosaic_paint",
  "mosaic_scene",
  "mosaic_shell",
@@ -771,9 +784,11 @@ dependencies = [
  "mosaic_bundle",
  "mosaic_c",
  "mosaic_check",
+ "mosaic_image",
  "mosaic_interp",
  "mosaic_ir",
  "mosaic_js",
+ "mosaic_live",
  "mosaic_locale",
  "mosaic_package",
  "mosaic_paint",

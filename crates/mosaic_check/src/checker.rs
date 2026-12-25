@@ -438,6 +438,7 @@ impl<'a> Checker<'a> {
             self.unused_declarations();
         }
         self.finish_diagnostics();
+        self.assets.extend(self.project.fonts());
         let checked = Checked {
             program: self.program,
             diagnostics: self.diagnostics,

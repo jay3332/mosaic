@@ -524,7 +524,7 @@ component B {
 >> type.mismatch 7:21 `3`: this is an `int`, and a `px` is expected
 >>   fix (likely): give it the unit `px`: 7:22 `` -> `px`
 >> type.mismatch 7:24 `2px`: this is a `px`, and an `int` is expected
->>   fix (likely): divide by `1px`, and round: 7:24 `2px` -> `((2px) / 1px).round()`
+>>   fix (likely): write `2`: 7:24 `2px` -> `2`
 >> type.mismatch 7:29 `"a"`: this is a `string`, and a `bool` is expected
 >> type.mismatch 10:30 `2px`: `Border` takes `color` before `width`
 >>   fix (certain): put them in this order: 10:30 `2px` -> `color.text`, 10:35 `color.text` -> `2px`

@@ -496,3 +496,54 @@ export func small_color_aurora(at: Point, size: Size, time: Duration, low: Color
 export func constant_bits(a: uint32) -> (uint32, uint32, int) = (bits_of_3 & a, !bits_of_3 ^ a, -3 >> 1)
 export func constant_shifts(a: int) -> (int, int, int) = ((-3 << 4) ^ a, (1 << 31) ^ a, (-1 >> 31) ^ a)
 export func constant_range(a: int) -> (int, bool, bool) = (-2147483648 ^ a, a == -2147483648, -2147483648 < a)
+
+// NVIDIA's compiler for Vulkan mixed up what was before a short branch and what is after, if a value in it comes from another one that
+// changes there too
+
+export func added_twice(b: int, d: bool) -> int {
+  var s = b
+  var y = b >> 16
+  let z = b ^ 7
+  if d {
+    s = s.wrapping_add(z)
+    y = s.wrapping_add(5)
+  }
+  return y.wrapping_mul(4) ^ s
+}
+export func masked_and_added(b: int, d: bool) -> int {
+  var s = b
+  var y = b >> 16
+  if d { y = y.wrapping_add(1); s = s & 3; s = s.wrapping_add(y) }
+  return (y.wrapping_mul(4) ^ s).wrapping_add(s.wrapping_add(1).wrapping_mul(7))
+}
+// The next rounds only happen if nothing was left.
+export func left_with_a_value(b: int, c: int, e: int, d: bool) -> int {
+  var x = b ^ 7
+  var y = b & 255
+  var z = c >> 16
+  let w = (b & 255) + 3
+  for _ in 0..<4 {
+    z = z.wrapping_add(5)
+    if d {
+      x = z & 3
+      break
+    }
+    y = z.wrapping_sub(w)
+  }
+  return (x.wrapping_mul(4) ^ e).wrapping_add(w * 3).wrapping_add(y.wrapping_mul(7)).wrapping_add(z.wrapping_mul(3))
+}
+// The compiler makes one branch of two that ask the same, also if they are in functions.
+export func asked_twice(b: int, c: int, e: int, d: bool) -> int {
+  var x = c
+  var y = e
+  if d { x = b.wrapping_sub(x) }
+  if d { y = x.wrapping_add(5) }
+  return y ^ x
+}
+func rest_of(b: int, x: int, d: bool) -> int = if d { b.wrapping_sub(x) } else { x }
+func after(x: int, y: int, d: bool) -> int = if d { x.wrapping_add(5) } else { y }
+export func asked_twice_in_functions(b: int, c: int, e: int, d: bool) -> int {
+  let x = rest_of(b, c, d)
+  let y = after(x, e, d)
+  return y ^ x
+}

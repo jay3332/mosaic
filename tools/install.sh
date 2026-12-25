@@ -3,9 +3,10 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/jay3332/mosaic/main/tools/install.sh | sh
 #
-# It writes one file, `~/.local/bin/mosaic`, needs no administrator, and changes nothing else.
+# It writes the command, `~/.local/bin/mosaic`, and what it links native programs with, `~/.local/lib/mosaic`. It needs no administrator, and
+# changes nothing else.
 #
-#   MOSAIC_BIN=folder    another folder for the command
+#   MOSAIC_BIN=folder    another folder for the command. The other one is then `lib/mosaic` beside that folder
 #   MOSAIC_FROM=place    an address or a folder with the archives and SHA256SUMS, instead of the newest release
 set -eu
 
@@ -48,12 +49,18 @@ main() {
   get "$archive"
   get SHA256SUMS
   check "$archive"
-  tar -xzf "$work/$archive" -C "$work" mosaic || stop "$archive can't be opened"
+  tar -xzf "$work/$archive" -C "$work" || stop "$archive can't be opened"
   now=$("$work/mosaic" --version 2>&1 < /dev/null) || stop "it doesn't start on this system: $now"
 
   mkdir -p "$bin" || stop "$bin can't be made"
   # First beside it, so that the command is there at each moment, and whole.
   cp "$work/mosaic" "$bin/.mosaic-new" && chmod 755 "$bin/.mosaic-new" && mv -f "$bin/.mosaic-new" "$bin/mosaic" || stop "nothing can be written into $bin"
+  # Those of another version don't fit.
+  lib=$(cd "$bin/.." && pwd)/lib
+  rm -rf "$lib/mosaic" 2> /dev/null || true
+  if ! { mkdir -p "$lib" && cp -R "$work/lib/mosaic" "$lib/mosaic"; } 2> /dev/null; then
+    say "Nothing can be written into $lib, so \`mosaic build\` makes pages here, and no native programs"
+  fi
   if [ -n "$before" ]; then
     say "Replaced $before with $now in $bin/mosaic"
   else
