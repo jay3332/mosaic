@@ -17,7 +17,8 @@ component Gallery {
   state tab = "Days"
   state stars = 4
   state page = 1
-  state chosen = "inbox"
+  state chosen = "home"
+  state pictures: List<DropItem> = []
   state is_open = false
   state is_asking = false
   state is_searching = false
@@ -31,7 +32,7 @@ component Gallery {
     ) { TextField(label: "Name", value: bind name) }
 
     // SidebarLayout
-    SidebarLayout(title: "Studio", navigation: NavItem(text: "Projects", icon: .folder, href: "/")) {
+    SidebarLayout(title: "Studio", navigation: NavItem("Projects", href: "/", icon: .folder)) {
       Page(title: "Projects") { "No projects yet" }
     }
 
@@ -39,7 +40,7 @@ component Gallery {
     Code("mosaic check")
 
     // CardButton
-    CardButton(on click => router.push("/trips/1")) {
+    CardButton(href: "/trips/1") {
       Heading("Lisbon", level: 3)
       "Three days in May"
     }
@@ -51,7 +52,7 @@ component Gallery {
     Chart(
       label: "Visitors per day",
       names: ["Mon", "Tue", "Wed"],
-      series: [Series(name: "This week", values: [120.0, 180.0, 150.0])],
+      series: [Series("This week", values: [120.0, 180.0, 150.0])],
     )
 
     // Field
@@ -67,19 +68,19 @@ component Gallery {
     NumberField(label: "Guests", value: bind guests, low: 1, high: 8)
 
     // DateField
-    DateField(label: "Arrival", value: day, on change(value) => day = value)
+    DateField(label: "Arrival", value: bind day)
+
+    // Calendar
+    Calendar(value: bind day, earliest: Date(2026, 5, 1))
 
     // TimeField
-    TimeField(label: "Dinner", value: time, earliest: Time(18), step: 15min, on change(value) => time = value)
+    TimeField(label: "Dinner", value: bind time, earliest: Time(18), step: 15min)
 
     // Combobox
-    Combobox(
-      label: "City",
-      options: ["Lisbon", "Oslo", "Rome"],
-      name: c => c,
-      value: city,
-      on change(c) => city = c,
-    )
+    Combobox(label: "City", options: ["Lisbon", "Oslo", "Rome"], name: c => c, value: bind city)
+
+    // ListBox
+    ListBox(label: "City", items: ["Lisbon", "Oslo", "Rome"], name: c => c, value: bind city)
 
     // Tabs
     Tabs(label: "Trip", options: ["Days", "Costs"], name: t => t, value: bind tab) {
@@ -98,8 +99,8 @@ component Gallery {
       rows: people,
       key: p => p.name,
       columns: [
-        TableColumn(title: "Name", text: p => p.name),
-        TableColumn(title: "Age", width: 80px, align: .end, text: p => "${p.age}"),
+        TableColumn("Name", text: p => p.name),
+        TableColumn("Age", width: 80px, align: .end, text: p => "${p.age}"),
       ],
     )
 
@@ -111,6 +112,11 @@ component Gallery {
       selected: chosen,
       on select(id) => chosen = id,
     )
+
+    // Bar
+    Bar(title: "Fern & Fold") {
+      Button(use Quiet, icon: .shopping_cart, href: "/cart") { "Cart" }
+    }
 
     // Breadcrumbs
     Breadcrumbs(items: [("Home", "/"), ("Trips", "/trips"), ("Lisbon", "/trips/1")])
@@ -125,13 +131,23 @@ component Gallery {
     Rating(label: "Your rating", value: bind stars)
 
     // DropZone
-    DropZone(text: "Pictures up to 10 MB", on files(items) => guests = items.count)
+    DropZone(text: "Pictures up to 10 MB", on files(items) => pictures = items)
 
     // Disclosure
-    Disclosure(title: "More about this trip") { "The train leaves at nine." }
+    Disclosure("More about this trip") { "The train leaves at nine." }
 
     // SplitPane
     SplitPane(first: Text("Letters"), second: Text("The chosen letter"), size: 240px)
+
+    // DetailLayout
+    DetailLayout(
+      title: "Lisbon",
+      open: is_open,
+      details: Text("Three days in May"),
+      on close => is_open = false,
+    ) {
+      Button(on click => is_open = true) { "Details" }
+    }
 
     // Popover
     Button(on click => is_open = !is_open) {
@@ -142,10 +158,10 @@ component Gallery {
     }
 
     // MenuButton, MenuItem, MenuLine
-    MenuButton(label: "More", icon: .ellipsis) {
-      MenuItem(text: "Rename", icon: .pencil, on click => is_asking = true)
+    MenuButton(label: "More", icon: .ellipsis, hide_label: true) {
+      MenuItem("Rename", icon: .pencil, on click => is_asking = true)
       MenuLine()
-      MenuItem(text: "Delete", icon: .trash, danger: true, on click => people = [])
+      MenuItem("Delete", icon: .trash, danger: true, on click => people = [])
     }
 
     // Menu
@@ -153,8 +169,8 @@ component Gallery {
       "Sort"
       if is_open {
         Menu(on close => is_open = false) {
-          MenuItem(text: "By name", checked: true, on click => is_open = false)
-          MenuItem(text: "By date", on click => is_open = false)
+          MenuItem("By name", checked: true, on click => is_open = false)
+          MenuItem("By date", checked: false, on click => is_open = false)
         }
       }
     }
@@ -171,7 +187,7 @@ component Gallery {
     // CommandPalette
     if is_searching {
       CommandPalette(
-        commands: [Command(title: "New trip", icon: .plus, keys: "⌘N", run: () => router.push("/new"))],
+        commands: [Command("New trip", icon: .plus, keys: "⌘N", run: () => router.push("/new"))],
         on close => is_searching = false,
       )
     }
