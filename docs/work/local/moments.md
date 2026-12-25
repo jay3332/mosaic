@@ -1,6 +1,6 @@
 # Moments of a motion, and `Motions`
 Status: ready
-Updated: 2026-12-25 06:53 UTC
+Updated: 2026-12-25 06:58 UTC
 Paths: `std`, `crates/mosaic_check`, `crates/mosaic_interp`, `crates/mosaic_scene`, `crates/mosaic_rt`, `crates/mosaic_abi`, `crates/mosaic_ir`, `crates/mosaic_fuzz`, `crates/mosaic_js/runtime`, the parts of `spec`, `docs/guide` and `skills` about this
 
 Steps 1 and 2 of [motion.md](../../design/motion.md), section 17.
@@ -35,7 +35,9 @@ The tests of section 16:
 
 ## How it was tested
 
-With the shared branch at `abdc710d`, on a Mac:
+**The shared branch was taken in once more at the end, at `21dc7d1e`, without a conflict.** With that, only this was done: `cargo check --tests` on `mosaic_scene`, `mosaic_check` and `mosaic_interp`, and `moments.page.js` (8 of 8, both forms). The tests in Rust didn't run again. Before joining: `cargo test -p mosaic_scene -p mosaic_check -p mosaic_interp --features mosaic_interp/check`.
+
+Everything below was run with the shared branch at `abdc710d`, on a Mac:
 
 - `mosaic_scene` (499 of 500), `mosaic_check`, `mosaic_interp`, `mosaic_abi`, `mosaic_ir`, `mosaic_js`, `mosaic_fuzz`, and `mosaic_rt --features test-host` without `tests/fronts.rs`.
 - The runtime for the web in a headless browser: `moments.page.js` 8 of 8, readable and small, and all others.
@@ -63,7 +65,9 @@ None. The three from before are answered: small commits in the generators are fi
 
 ## For others
 
-**To join at once: `local/transition-layout`**, one commit on the shared branch. `Transition.motion` is a `Motion?`, which generated C has as `{value, has}`, 8 bytes more than the bare `mos_motion` in `mosaic.h`. So the scene read `delay`, `repeats` and `with_parent` of each transition from the wrong place, and a transition without a motion was instant and didn't have that of the theme. The header now has `mos_opt_motion`, and the C of each program compares the size of every style type with that of the library: with the old header, a program with `enter: .fade` no longer compiles. `MOS_INTERFACE` is 8 there, because `local/pictures` takes 7; step 2 takes 9.
+**To join at once: `local/transition-layout`**, one commit on the shared branch. `Transition.motion` is a `Motion?`, which generated C has as `{value, has}`, 8 bytes more than the bare `mos_motion` in `mosaic.h`. So the scene read `delay`, `repeats` and `with_parent` of each transition from the wrong place, and a transition without a motion was instant and didn't have that of the theme. The header now has `mos_opt_motion`, and the C of each program compares the size of every style type with that of the library: with the old header, a program with `enter: .fade` no longer compiles. `MOS_INTERFACE` is 8 there, because the shared branch has 7 by now; step 2 takes 9.
+
+It was tested before the last merge with all of `mosaic_rt` but `tests/fronts.rs`, and with `mosaic_c`; after it with `layout` and `programs` of `mosaic_rt`. In `mosaic_c`, three tests failed and weren't compared with the shared branch: `no_compiler_warns` ("`layer.at` needs a component" in `glass`), `small_programs` (`List_Point_2` instead of `List_Point` in `lines.c`) and `functions_of_the_library` (names that the checker doesn't find). None of these messages is about a layout.
 
 **Changes outside of my paths:** "Give the web's tests motion, settle and shown" in `crates/mosaic_js/src` (seven lines: names of functions, and `motion` in the two lists of settings).
 
