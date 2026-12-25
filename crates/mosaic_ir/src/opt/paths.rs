@@ -15,7 +15,7 @@ mod index;
 mod reach;
 mod run;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use mosaic_base::Span;
@@ -23,7 +23,7 @@ use mosaic_base::Span;
 use self::index::{Index, Kind, Mention, Name, Owner, Piece, Source, Wanted};
 pub(super) use self::reach::Reach;
 use super::evaluate::{Evaluator, Files};
-use crate::{CellId, CompId, FuncId, GlobalId, LocalId, effects::Effects};
+use crate::{CellId, CompId, Expr, FuncId, GlobalId, LocalId, effects::Effects};
 
 /// How many combinations of values one call is evaluated for.
 const MOST: u32 = 200_000;
@@ -66,7 +66,7 @@ pub enum What {
 pub fn find(evaluator: &mut Evaluator<'_>, files: &dyn Files, effects: &Effects) -> Vec<Unknown> {
     let mut index = Index::new(evaluator.program, files);
     let mut search = Search {
-        done: HashSet::new(),
+        done: HashMap::new(),
         unknown: Vec::new(),
     };
     let reach = index.reach();
@@ -77,8 +77,8 @@ pub fn find(evaluator: &mut Evaluator<'_>, files: &dyn Files, effects: &Effects)
 }
 
 struct Search {
-    /// What was evaluated already for all values that it can have, by its place in memory.
-    done: HashSet<*const crate::Expr>,
+    /// What was evaluated already for all values that it can have, by its place in memory. It is kept, so that nothing else gets this place.
+    done: HashMap<*const Expr, Rc<Expr>>,
     unknown: Vec<Unknown>,
 }
 
@@ -164,7 +164,8 @@ impl Search {
         let mut plans = vec![Plan::new(site.clone(), Vec::new())];
         while let Some(mut plan) = plans.pop() {
             if plan.steps.is_empty() && plan.open.is_empty() {
-                if !self.done.insert(Rc::as_ptr(&plan.root.e)) {
+                let root = &plan.root.e;
+                if self.done.insert(Rc::as_ptr(root), root.clone()).is_some() {
                     continue;
                 }
                 match index.names(&plan.root, effects) {
