@@ -96,16 +96,6 @@ pub(super) const VALUES: &[Foreign] = &[
         "gradient([color.accent, color.danger])",
         GRADIENT,
     ),
-    near(
-        "LinearGradient",
-        "gradient([color.accent, color.danger])",
-        GRADIENT,
-    ),
-    near(
-        "RadialGradient",
-        "gradient([color.accent, color.danger])",
-        GRADIENT,
-    ),
     gone("vec3", CHANNELS),
     gone("vec4", CHANNELS),
     near("hsla", "oklch(0.6, 0.15, 250.0)", OKLCH),
