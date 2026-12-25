@@ -466,7 +466,8 @@ fn an_example_is_of_the_thing_itself() {
         example.map(|example| example.text)
     };
     for (name, uses) in [
-        ("Font.size", "Font("),
+        // The font of a drawing's ink is one, too.
+        ("Font.size", "font.size"),
         ("Font", "Font"),
         ("Border.color", "Border("),
     ] {
