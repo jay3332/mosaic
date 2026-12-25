@@ -62,12 +62,14 @@ Things that follow from an error elsewhere are left out in `finish.rs`: a name i
 
 | Test | What it does |
 |---|---|
-| `golden` | the programs in `tests/cases`, with exactly the diagnostics that stand there. Every fix is applied, and has to help. Programs without errors go through all steps of the IR |
+| `golden` | the programs in `tests/cases`, with exactly the diagnostics that stand there. Every fix is applied, and has to help. Programs without errors go through all steps of the IR. `habits.txt` and `habits_in_tests.txt` have what people write who know other languages and frameworks |
 | `lowered` | what becomes of components, as text |
 | `spec` | every example and every error rule of the specification |
 | `examples`, `documents` | everything in `examples`, the guide, the skills and what `mosaic new` starts with: nothing is said about it |
 | `precedence` | which value counts, against the algorithm of the specification |
 | `random` | programs that were changed at random: no panic, places that exist, fixes that don't break anything |
+| `random_packages` | the same for packages that use each other |
+| `large` | deep nesting, long chains, big literals and many components end in time and without a full stack |
 | `index…`, `look` | what tools ask |
 | `library`, `themes` | the library in `std` by itself, and its colors for every hue |
 
@@ -75,4 +77,5 @@ Things that follow from an error elsewhere are left out in `finish.rs`: a name i
 UPDATE=1 cargo test -p mosaic_check --test golden          # writes what was found; look at the changes
 CASES=themes,style cargo test -p mosaic_check --test golden
 ROUNDS=100000 SEED=7 cargo test -p mosaic_check --test random
+LAST=folder cargo test -p mosaic_check --test random       # keeps what each thread is at, for a program that never ends
 ```

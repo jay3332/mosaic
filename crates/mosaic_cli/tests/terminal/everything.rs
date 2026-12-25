@@ -9,11 +9,10 @@ use super::random::Random;
 
 /// What there is no program in, and what can't run here, with a word of what the command says about it.
 const OTHERS: &[(&str, &str)] = &[
-    ("checkout.mos", "app.missing"),
-    ("invite_row.mos", "app.missing"),
-    ("kernels.mos", "app.missing"),
+    ("checkout.mos", "--with payments=Bank"),
+    ("kernels.mos", "has no component to show"),
     // Its database is a library in C, which only compiled programs have.
-    ("ports/sqlime", "program.unsupported"),
+    ("ports/sqlime", "is a C function"),
 ];
 
 /// Files that some of them read.
@@ -132,10 +131,17 @@ fn torment(play: &mut Play, random: &mut Random) -> Vec<String> {
             }
         };
         done.push(what);
+        // Ctrl+Z puts it in the background. There is no shell that could bring it back, so it comes back by itself.
+        for _ in 0..100 {
+            if play.screen().is_on_other_page() || play.has_ended() {
+                break;
+            }
+            play.rest(50);
+        }
         let screen = play.screen().text();
         // What the sheet over a program that has stopped says, as far as it fits.
         assert!(
-            !screen.contains("r starts again"),
+            !screen.contains("has stopped") && !screen.contains("press r"),
             "it stopped after\n{}\n{screen}",
             done.join("\n")
         );
@@ -168,9 +174,16 @@ fn every_example_runs() {
                     t.is_on_other_page() && !t.text().is_empty()
                 });
                 play.rest(300);
+                // The size changes again and again, and what was written for the last one arrives later.
+                play.session.terminal.is_changing = true;
                 let first = play.screen().text();
                 assert!(!first.contains("The program starts when"), "{first}");
                 torment(&mut play, &mut Random::new(seed.unwrap_or(at as u64)));
+                if !play.has_ended() {
+                    // After Ctrl+Z it is away for a moment. No shell is here to stop it for longer.
+                    play.session
+                        .wait_until("the program again", |t| t.is_on_other_page());
+                }
                 play.quit();
             };
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).is_err() {

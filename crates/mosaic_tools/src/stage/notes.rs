@@ -64,19 +64,24 @@ impl Notes {
             ([], None) => out.push_str("problems: none\n"),
             (problems, _) => {
                 out.push_str("problems:\n");
-                for (problem, span) in problems {
-                    let place =
-                        span.map(|span| style.dim(&format!("  at {}", self.sources.locate(span))));
-                    let kind = style.warning(problem.kind.name());
-                    out.push_str(&format!(
-                        "  {kind}: {}{}\n",
-                        printable(&problem.message),
-                        place.unwrap_or_default()
-                    ));
+                for problem in problems {
+                    out.push_str(&self.problem_text(problem, style));
                 }
             }
         }
         out
+    }
+
+    /// One of the problems as a line.
+    pub(crate) fn problem_text(
+        &self,
+        (problem, span): &(Problem, Option<Span>),
+        style: Style,
+    ) -> String {
+        let place = span.map(|span| style.dim(&format!("  at {}", self.sources.locate(span))));
+        let kind = style.warning(problem.kind.name());
+        let message = printable(&problem.message);
+        format!("  {kind}: {message}{}\n", place.unwrap_or_default())
     }
 
     /// What isn't as it would be outside, as text. Usually nothing.

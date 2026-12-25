@@ -20,7 +20,10 @@ Most agents take these lines, each in a file of its own, such as `.mcp.json` in 
 { "mcpServers": { "mosaic": { "command": "mosaic", "args": ["mcp"] } } }
 ```
 
-Agents that don't start their servers in the project need its folder after `mcp`. `mosaic mcp --http 8000` is for those that can only
+Agents that don't start their servers in the project need its folder after `mcp`. Without it, the server takes the project that some of
+them name in a variable, and else the folder where it was started. If that is the folder of a plugin, a home folder or the whole disk,
+the first whole path in a call decides: the repository around it is the project from then on. `mosaic check --edited` answers their hooks
+(`src/edited.rs`). `mosaic mcp --http 8000` is for those that can only
 connect to an address, and prints it: `http://127.0.0.1:8000/` with a random word behind it, which is another one each time.
 `--key <word>` chooses the word, for an address that stays the same in the settings of an agent.
 
@@ -37,6 +40,8 @@ connect to an address, and prints it: `http://127.0.0.1:8000/` with a random wor
 | `project` | Open packages, and the folder that nothing leaves |
 | `skills` | The guides in `skills/`, which `build.rs` puts into the program |
 | `install` | Copies of them in the folders of agents |
+| `settings` | The server in the settings of programs without plugins |
+| `edited` | What hooks hear after each change |
 
 ## How it works
 

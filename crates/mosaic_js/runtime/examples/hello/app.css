@@ -1,7 +1,7 @@
 /* What the program needs of reset.css and docs/design/css-mapping.md. */
 @layer {
   html { height: 100%; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
-  body { height: 100%; margin: 0; overflow: hidden; font: 16px/24px system-ui, sans-serif; white-space: pre-wrap; overflow-wrap: break-word; color: #000; -webkit-tap-highlight-color: transparent; }
+  body { height: 100%; margin: 0; overflow: hidden; font: 16px/24px system-ui, sans-serif; text-align: left; white-space: pre-wrap; overflow-wrap: break-word; color: #000; -webkit-tap-highlight-color: transparent; }
   .m { box-sizing: border-box; margin: 0; padding: 0; border: 0 solid; flex: none; }
   .C { display: flex; flex-direction: column; align-items: stretch; }
   .B { display: grid; align-items: normal; justify-items: stretch; }

@@ -464,7 +464,8 @@ fn an_example_is_of_the_thing_itself() {
         example.map(|example| example.text)
     };
     for (name, uses) in [
-        ("Font.size", "Font("),
+        // The font of a drawing's ink is one, too.
+        ("Font.size", "font.size"),
         ("Font", "Font"),
         ("Border.color", "Border("),
     ] {
@@ -778,7 +779,7 @@ fn tokens_with_their_values() {
     let project = Project::new();
     let library = Library::new(&project);
     let page = text(&library, "tokens");
-    assert!(page.contains("look.hue: float = 260.0"), "{page}");
+    assert!(page.contains("look.hue: Hue = 260.0"), "{page}");
     assert!(page.contains("color.accent: Color"), "{page}");
     let page = text(&library, "color.accent");
     assert!(
