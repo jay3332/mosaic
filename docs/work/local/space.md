@@ -1,6 +1,6 @@
 # `Scene3D` in the language
 Status: working
-Updated: 2026-12-25 13:58 UTC
+Updated: 2026-12-25 14:29 UTC
 Paths: `docs/design/space.md`; then `std/ui/scene3d.mos`, the new crate `mosaic_space`, and the crates in its [steps](../../design/space.md#steps), as on the board
 
 ## Being built
@@ -17,7 +17,8 @@ Everything but `mosaic_3d`. What [the plan](#step-1-a-thin-way-through-everythin
 - **`scene3d` needs an import**, as the board has decided. A name that is only known there gets the certain fix to import it (`mosaic_check/src/library.rs`), and everything else is checked as if the import was there, so that a program without it gets all of its messages at once. People from other toolkits write a `Group` around flat views. Among those it gets the hint that nothing is needed, and no import.
 - **Messages**: `space.outside`, `space.flat`, `space.mixed` and `space.argument`, with their fixes, in `tests/cases/space.txt`.
 - **What can show it:** the interpreter. So `mosaic test`, `mosaic tree`, `mosaic render`, `mosaic try` and `mosaic run` in a window (`mosaic_preview`) have scenes.
-- **What can't show it says so**: `mosaic_ir::first_scene` finds the first scene that a program shows. `mosaic build` and `mosaic run` refuse it for terminals, native programs and the web, and so does the playground, with `program.unsupported`.
+- **What can't show it says so**: `mosaic_ir::first_scene` finds the first scene that a program shows. `mosaic build` and `mosaic run` refuse it for terminals, native programs, the web and libraries, and so does the playground, with `program.unsupported`. A library for C leaves out exported things, as it does with components that have type parameters.
+- **`mosaic prove`** knows how large a scene is, where it stands and what it is called, for every size and value. From where it is seen changes nothing of that, so it isn't looked at. What things do by themselves, such as a task in a component that shows one, isn't followed, and every answer about states says so.
 - **The language server** offers the names with their import, and a `Group` around a thing. **`mosaic docs`** says what to import, leads from a thing to what all things take, and finds a scene by the words of other toolkits, such as `three.js`, `WebGL` and `OrbitControls`.
 - **The specification** has chapter 21 as far as this step goes, a table in appendix B that `spec/properties.py` makes from `std/ui/scene3d.mos`, and the sentences in the chapters 7, 8, 9, 11, 14 and 19.
 
@@ -114,11 +115,13 @@ All other findings are in the design, or in the plan below.
 
 | Run | What | Passed | Failed |
 | --- | --- | --- | --- |
-| 51793107798, arm64 | `mosaic_check`, `lsp`, `ir`, `interp`, `scene`, `space`, `layout`, `tools`, with `de9f80a08` taken in | 1,626 | `golden` (nine cases, none of `space.txt`), `json` in `interp`, `an_example_is_of_the_thing_itself`, `what_is_offered_is_proved` |
-| 51794209003, arm64 | `mosaic_prove`, `shader`, `preview`, the same state. Left out: `everything_in_the_library_fits` and `examples_do_what_they_say`, which need more memory than such a machine has | 127 | `problems_are_told_in_these_words` and the five of `checkout.rs` |
-| 51794211944, x64 | `mosaic_cli`, `tools`, `lsp`, `play`, the same state | 482 | `an_example_is_of_the_thing_itself`, `what_is_offered_is_proved` |
-| 51795226984, arm64 | `mosaic_interp`, `scene`, `space`, `play`, the same state | 880 | `json` in `interp` |
-| 51791507917, x64 | `mosaic_c`, `rt`, `abi`, `play`, `fuzz`, with `dde639423` taken in | 186 | `apps`, `blocks_of_the_library`, `every_mistake_of_the_tables_is_found`, `old_mistakes_stay_away` |
+| 51797730847, arm64 | `mosaic_check`, `ir`, `interp`, `scene`, `space`, `layout`, `lsp`, `preview`, with `ab4539ea9` taken in | 1,435 | `golden` (seven cases, none of `space.txt`), `certain_fixes_are_what_was_meant` |
+| 51797727960, x64 | `mosaic_tools`, `cli`, `prove`, the same state. Left out: `everything_in_the_library_fits` and `examples_do_what_they_say`, which need more memory than such a machine has | 454 | In `tools` `what_is_offered_is_proved`, `problems_are_told_where_they_are_written`, `what_is_shown`, `closed_layers_are_not_on_the_screen`; in `cli` `gallery::choices`; in `prove` `problems_are_told_in_these_words` and the five of `checkout.rs` |
+| 51795224347, Windows | `mosaic_space`, `scene`, `interp`, with `de9f80a08` taken in | 860 | `json` in `interp` |
+| 51795221725, x64 | `mosaic_c`, `rt`, `abi`, `fuzz`, the same state | 166 | `apps`, `blocks_of_the_library`, `blocks_of_the_model`, `programs_do_what_is_known_about_them` |
+| 51794209003, arm64 | `mosaic_shader`, with others, the same state | 127 | None in `shader` |
+
+I compared each message with those of the shared branch at the same state (runs 51792355986 and 51796421911), and not only the names. They differ only in the number of a file, because `scene3d.mos` is one more, and in the `\` of paths on Windows.
 
 `cargo fmt --check` and clippy find nothing, except in two crates, where clippy stops at lines that this branch hasn't changed: `mosaic_prove/src/states/plan.rs:175`, and six in `mosaic_c`.
 
@@ -131,7 +134,7 @@ All other findings are in the design, or in the plan below.
 
 **The specification**: `spec/build.py --check` with Typst finds no reference that leads nowhere, and I looked at the two pages of chapter 21. `check_grammar.py` accepts all programs, `properties.py --check` and `diagnostics.py --check` find their files up to date, and `git apply --check docs/work/local/space-spec.patch` says that the rest still fits.
 
-**Not tried:** a window. None may be opened on this machine, so `mosaic run` of a scene was only tested up to there. Neither a scene in the playground of a real browser, nor Windows.
+**Not tried:** a window. None may be opened on this machine, so `mosaic run` of a scene was only tested up to there. Nor a scene in the playground of a real browser.
 
 ### The design
 On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` is 0.1.0, built before.
@@ -159,7 +162,8 @@ On this machine, with programs in `~/mosaic-work/scratch/space/next/`. `mosaic` 
 - **`mosaic_c` and `mosaic_js`** refuse a scene now, before they are asked. To show one, they need: in `mosaic_c` a kind of value for lists of numbers (`src/views/nodes.rs:73`, `style.rs:43`), and in `mosaic_rt` the same (`src/convert.rs:270`). In `mosaic_js` a `<canvas>` for `SceneView` with the size 320 by 240 (`src/css/form.rs:56`, `css/layout.rs:621`, `css/web.rs:367, 449`, `css/finish.rs:458`, `code/view/element.rs:264, 414`), and no elements for things. Steps 8 and 9 of the design say the rest.
 - **Changed outside of the crates of this task**, each a line or two: `mosaic_c/src/testing.rs` says that its view is flat, and `src/types/layout.rs` knows the type; `mosaic_c/runtime/include/mosaic/abi.h` and `runtime/tests/names.h` are made again, with the new nodes, properties and the event of a scene; `mosaic_rt/src/events.rs` gives nothing with that event; `mosaic_shader/src/lower/mod.rs` knows the type, which never gets there; `mosaic_play/src/compile.rs` and `mosaic_preview/src/source.rs` refuse a scene, and so does `mosaic_tools/src/build/`.
 - **`architecture.md`**: a row after `mosaic_3d`: `mosaic_space`, "The things in a scene: keeps them, finds how much room they take, and gives pictures of them", may depend on abi and 3d. `mosaic_interp` may depend on it, and it belongs to the list of runtime crates.
-- **`.github/workflows/ci.yml:25`**: `PARTS` gets `-p mosaic_space`. Its tests take a second.
+- **`.github/workflows`**, which the login of this machine can't change. `ci.yml:25`: `PARTS` gets `-p mosaic_space`, whose tests take a second. `try.yml:67` and `whole.yml:41`: `mosaic_play/show` and `mosaic_play/web` belong to the features there. Without them, all tests that show programs in the playground are left out without a word, and nothing on GitHub runs them.
+- **A mistake that the shared branch has too**: a name that only the handler of something unknown uses, such as `hit` in `Unknown(on click => hit())`, counts as unused, and `mosaic fix` takes its import out. `quietly` in `mosaic_check/src/body/call.rs` looks at values and at the block, and not at `ArgKind::On`.
 - **`local/space-3d`**, three wishes, none of them urgent: a function that gives the children of an object another order, instead of adding all things again; an offset of the projection for a picture that is larger than the part that the camera looks at; and `remove` for a list.
 - **`language-3`**, which is handed in: step 3 needs `event != none` (`275be1ba`) and defaults in the cases of enums (`6b70c37d`). Only the pass that finds the kind of a component is shared with `TextPart`: a paragraph's parts have no arguments of their own list, no places and no hits.
 - **`moments-2`**: `at`, angles, `scale`, `poses` and the camera answer to `place` in `Motions`; the numbers of a shape to `size`; materials and lights to `color`. `settle` doesn't wait for clips.
