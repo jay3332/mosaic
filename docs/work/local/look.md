@@ -28,6 +28,8 @@ What a program can write differently after this. Everything old stays right, unl
 
 - `Button(href: "/pricing")` is a link that looks like a button (ports 94, site 23), and so is `CardButton(href: …)`. With an `href`, nobody has to handle `click`: a rule of the checker, so that `Button { "Save" }` without a handler is still a mistake.
 - `ListRow(href: "/language")` is a link with an arrow at its end.
+- **`Link(to:)` and `NavItem(to:)` are `href` now**, as the board has decided, with all programs, the guide and the skills. The checker proposes `href` for `to`, `url`, `link` and `destination`.
+- `NavItem(lead:)` shows something else than an icon, such as an `Avatar`.
 - `Page` has `back: () => router.push("/albums")`, an arrow before the title, and `max_width`, 960px without it.
 
 **Lists**
@@ -36,6 +38,10 @@ What a program can write differently after this. Everything old stays right, unl
 - `RowList` has `selectable`, `selected` with the key of the chosen row, and `select(item)`, as `Table` and `Tree` have. `Table` has `selected` and `empty`. Without `empty`, both say "Nothing here".
 - `least_width` of a `Table` is 112px for each column, and no longer always 560px. For five columns it is the same as before.
 - A `RowList`, a `RowGroup` and a `Table` in a `Card` use its surface, and don't bring one of their own.
+- `Table(row: i => ListRow(…))`: where the table has no room, it is a list of these, with the same choice and the same order. Before, every program needed a second list for phones.
+- `Table(sorted_by: "Issued", descending: true)` begins sorted, and `on sort(column, descending, order)` lets a program with pages sort the whole list.
+- A `Switch` or a `Checkbox` straight in a `RowGroup` is a row by itself, which can be pressed anywhere.
+- `ListRow(max_lines: 2)`: how many lines its title and its text may have.
 
 **Choosing**
 
@@ -44,6 +50,8 @@ What a program can write differently after this. Everything old stays right, unl
 - `Segments` are as wide as their words, and share out what they get beyond that (ports 69). Programs that relied on them to fill a toolbar need a `Spacer()`.
 - The arrow keys choose in `RadioGroup` and `Segments`. Before, they only moved the focus.
 - `search` leaves out matches whose letters are scattered when there are better ones.
+- `RadioGroup` and `Segments` take a `value` of `T?`, for a question that nobody has answered yet. `name` and `change` still get a `T`. Where `none` is itself one of the options, the type has to be written: `RadioGroup<Light?>(…)`.
+- `ListBox` has `on choose?(item)` beside `change`: Enter or a press, and not each arrow key. A list in a `Sheet` closes with it.
 
 **Fields**
 
@@ -51,6 +59,11 @@ What a program can write differently after this. Everything old stays right, unl
 - `NumberField` can be typed into: a value of 48 took 46 presses. It has `hint` and `error`, as `TextField` does.
 - `Slider` takes a `float`, an `int` or a `px`: `Slider(label: "Guests", low: 1, high: 12, value: bind guests)` (49). For that there is the trait `Steppable`.
 - `Field` has `named`, for a control that says the same name itself, and `label_click`, for what should happen when the label is pressed.
+- Every control in a form has `hint` and `error`: also `Checkbox`, `RadioGroup` and `Segments`.
+- `TextField(input: .password)` has a button that shows what is typed.
+- `TextArea` has `on submit`: Command or Control with Enter, or with `enter_submits: true` Enter alone, as in a chat.
+- `Slider` takes a `Duration`, too, for the position in a piece of music.
+- In a `Calendar`, the title of the month opens the months and the years. A `DateField` whose limits are far back begins with the years, so a date of birth takes three presses and not two hundred.
 - `DateField` has `week_starts`, `DateField` and `TimeField` have `placeholder`. The keys of a `Calendar` stay on days that can be chosen (ports 133).
 
 **Buttons**
@@ -60,6 +73,7 @@ What a program can write differently after this. Everything old stays right, unl
 - `MenuButton(icon: .ellipsis, label: "More", hide_label: true)` shows only its icon.
 - `MenuButton` takes `use Primary`, `use Quiet`, `use Small` and `use Large`, and `shows:` puts something else into it than its label, such as the picture of a person (96).
 - `MenuItem(checked:)` is `bool?` for the same reason.
+- `Button(active: on)` for something that is on or off, such as a filter.
 
 **In front of the page**
 
@@ -67,12 +81,19 @@ What a program can write differently after this. Everything old stays right, unl
 - `Sheet` comes from below on a narrow window, unless it has an `edge`.
 - `toasts.hold(true)` keeps messages while somebody is about to press their button. The component `Toasts` does it by itself.
 
+**Frames**
+
+- `Bar(title:, back:, lead:, edge:, max_width:, …)`: a line at the top or the bottom of a window or a pane. Nine of ten screens had written it by hand, each in another way.
+- `DetailLayout(title:, open:, details:, actions:, on close)`: details beside the content where there is room, and a sheet where there is none.
+- `Section(actions:)`: buttons or a link at the end of its title.
+
 **Showing**
 
 - `Card` and `CardButton` have `gap`.
 - `Section(level: 3)`, 2 without it (ports 57). In the navigation of a `SidebarLayout`, a `Section` is a group with a small title.
 - `Skeleton`: with one row, `size` and `radius` go to the bar itself, so `Skeleton(size: 36px, radius: radius.full)` stands for an `Avatar`.
-- `Stat` shows its change as text beside the number, and not in a `Badge`.
+- `Stat` shows its change as text beside the number, and not in a `Badge`. `note` says what it is compared with: "than last week".
+- `Divider(label: "or")`.
 - `Sparkline` has a `label`. `Chart` and `Donut` write 1.5k and 2M, unless they have a `format`.
 - `Rating(average: 4.3)` shows parts of stars and can only be read. `value` is 0 without it.
 - `DropZone` has a button that chooses files, unless it has `children`.
@@ -81,7 +102,10 @@ What a program can write differently after this. Everything old stays right, unl
 
 - The theme: the colors and fonts above. A theme without `vividness` has an accent close to the color of its text, because a middle gray looks disabled. `density` also reaches the entries of menus, tables, tabs and bars.
 - All components of `std/ui`, each looked at before and after: light and dark, 390px and 1280px, right to left, in a terminal, in warm, round and gray themes, under the pointer, pressed, focused, disabled and busy, with long and with missing words.
+- **Ten screens from the skills alone**, by people who had never seen the library's source and got no picture: a sign-up, a form, a dashboard, invoices, a shop, a chat, a player, an editor, settings, a landing page. They worked and looked decent at once. What wasn't good, or took fifty lines each time, is a default, a component or a line of a skill now.
+- **`skills/mosaic/screens/`**: six whole programs without any look of their own, one for each kind of screen, with a test each. An agent opens the nearest one and changes it. `skills/check.py` checks them like the examples in the texts.
 - The examples use what is new, and those of the branch `site` that were corrected there are taken over.
+- **The tests of the apps and ports that render a view have run for the first time**, now that `blocks.rs` can. They found five mistakes of the engine, which are corrected under *For others*, and some of the programs themselves.
 - `Scene::problems` no longer finds two things that weren't mistakes: a ring that is cut although the view draws it inside, and a layout that reaches out by the same on both sides.
 - `KNOWN` in the test of the components had nine entries. Three are left, and they are meant: a day of a calendar and a button of a stepper, which are reached with the arrow keys of what is around them, and the search field of the `CommandPalette`, which has a hairline instead of an outline.
 
@@ -94,8 +118,9 @@ What a program can write differently after this. Everything old stays right, unl
 
 ## Questions
 
-1. `Link` and `NavItem` say `to`, and `Button`, `CardButton`, `ListRow` and every view say `href`. I kept it: what always leads somewhere has `to`, and what may be a link has `href`. One word for both would be easier to remember. Should `to` go?
-2. `Grid(columns: .fit(min: 200px))` makes as many columns as fit, also with fewer children. Three numbers of a dashboard then leave a hole at the end of the line, and every first try has it. For a list of cards it is right. Proposal: `.fit(min: 200px, most: 3)`, never more columns than that. Until then the skill says which widths give two, three and four columns in a `Page`.
+1. `Grid(columns: .fit(min: 200px))` makes as many columns as fit, also with fewer children. Three numbers of a dashboard then leave a hole at the end of the line, and every first try has it. For a list of cards it is right. Proposal: `.fit(min: 200px, most: 3)`, never more columns than that. Until then the skill says which widths give two, three and four columns in a `Page`.
+2. `Grid(align: .start)` makes the cells as narrow as their content, because `align` in a `Grid` is for both directions. Seven of nine screens wrote it as they would in a `Row`, "begin at the same height", and got narrow cards each time. Proposal: in a `Grid`, `.start`, `.center` and `.end` are for the height only, and `.top_start` and the other corners say both. It is in three engines and in chapter 11, so I left it.
+3. A service that a test makes *before* the `with` doesn't see the services beside it: `let files = FakeFiles()` and then `with { clock, files }` keeps the clock of the test's surroundings, waits for real time, and the test never ends. `with { clock, files: FakeFiles() }` works. All thirteen translated programs had written the first form, because a test wants to look into its stand-in afterwards. Proposal: services that are given together see each other. Until then the stand-ins take the clock as a property, and the skill says so.
 
 ## Findings
 
@@ -105,7 +130,7 @@ What a component of the library needed, and what the engine or the language didn
 
 - **L 1.** `one_file_is_like_all_files` in `crates/mosaic_check/tests/look.rs` fails for `std/core/services.mos`: the parameters `url` and `headers` come in another order.
 - **L 2. Right to left has holes.** No component can ask for the direction, so chevrons, the arrow of `Page(back:)` and the keys Left and Right of a calendar, a chart or a tree are wrong. Icons that point somewhere aren't mirrored, and neither is a `draw` or the angle of a gradient. `Column { Text("Harbor") }` puts Latin words at the left, although `.start` is said to follow the layout. And in `Text("+12%")`, `Text("-10°")` and `Text("⌘1")` the signs change places: a text needs a way to say that it runs from left to right. Proposal: `context` of the direction that `rtl` can be asked from in conditions, `Icon` mirrors `chevron_*` and `arrow_*` sideways by itself, `.start` follows the layout, and `direction: .ltr` for `Text`.
-- **L 3. `focus.to("x")` finds only views that are written in the component that calls it.** Not one inside of another component, and not a component that was given the `id`: `TextField(id: "name", …)  Button(on click => focus.to("name")) { "Go" }` leaves the focus where it is, and says nothing. The arrow keys of the old calendar never worked because of it. A warning would have shown it. It also always shows the ring, after a click, too.
+- **L 3. `focus.to("x")` says nothing when there is no such view**, and it always shows the ring, after a click, too. (That it didn't reach the control inside of a component is corrected here.)
 - **L 4. What is marked can't be scrolled into view** where the keyboard stays in a field, as in `Combobox` and `CommandPalette`, and the chosen one of many `Tabs` may be out of sight at the start. The marked entry sticks to the edge until `Scroll(position: …)` is there. Then `sticky`, `z`, `scrolled`, `list_height` and `top_of` in `EntryPanel` can go.
 - **L 5. Layers have no distance to the edge of the window** (site 18): a menu at the end of a narrow window touches it. Until `place_layer` keeps 8px, `Menu` and `Popover` have `pad_end: space.sm`, `Tooltip` has `pad`, and `MenuButton` adds as much to its width. All four have to go then.
 - **L 6. A layer inherits how texts look** from where it is written: in a `Button(use Primary)`, the text of a `Popover` was white on white. The panels of the library set color, font and alignment again. A layer should begin with those of the window.
@@ -116,7 +141,7 @@ What a component of the library needed, and what the engine or the language didn
 - **L 8.** `focusable: false` does nothing on a view with `on click`: the arrow keys of a `focus_group` stop there. `tab_index: -1` works.
 - **L 9.** After a click on something with `tab_index: -1`, Tab begins at the top of the window, and an arrow key at the first item of the group. Both should go on from where the click was.
 - **L 10.** A `Column` inside of a menu that is focused when it opens: in the web's `focus.js`, `moveInGroup` takes `indexOf(el) - 1`, which is -2 there, so Up goes to the second last entry. (Read.)
-- **L 11.** A button that removes itself leaves nobody with the focus, and then keys of the window don't arrive anywhere.
+- **L 11.** A button that removes itself leaves nobody with the focus, and a screen that takes the place of another one doesn't get it. The keys reach the program again now (*For others*), but Tab begins at the top.
 
 **Layout and text**
 
@@ -126,6 +151,12 @@ What a component of the library needed, and what the engine or the language didn
 - **L 15.** `Link` and `Code` can't stand in a sentence, and a `Span(href:)` looks like the text around it. It should have `color.text_accent` and an underline (15).
 - **L 16.** `children.is_empty` isn't possible, so a component can't leave out the room for children that aren't there.
 - **L 17.** `Icon` is 24px everywhere, and next to words of 14px that is much too large. A size that comes from what is around it would help.
+
+- **L 28.** A text that hugs its content gets as wide as its longest word, also where its parent is narrower. `Text` in a column of 120px with "Rechnungsbescheinigung" sticks out.
+- **L 29.** `Text(max_lines: 0, overflow: .ellipsis)` has one line, although 0 is "as many as needed".
+- **L 30.** `max_width: 100%` is refused, and `Layer(gap: -8px)` counts as 0 in the scene and as -8px on the web.
+- **L 31.** A layout can't ask a child for the least width that it needs. `Bar` guesses it.
+- **L 32.** `focus_group: .both` in a `Grid` doesn't know its lines: Down goes to the next cell, and not to the one below.
 
 **Drawing**
 
@@ -142,11 +173,37 @@ What a component of the library needed, and what the engine or the language didn
 - **L 25.** `raw` isn't possible in a branch of an `if`, only for the whole argument.
 - **L 26.** `role: .menu_item` with `checked`: neither the web nor the desktop tells screen readers that such an entry can be checked. (Read.)
 
+- **L 33.** `Button(use if x { Primary } else { Quiet })` gets a correction that makes no sense. `use` can't have a condition: say so, with an `if` around two buttons, or `active:`.
+- **L 34.** `RadioGroup(options: [none, .low], value: bind light)` takes `T` from `value` alone, and then `none` isn't one. The message could propose `RadioGroup<Light?>(…)`.
+- **L 35.** `navigation: { … }` for a property of type `View` is read as a function. It could say: write one view, or a function that returns several.
+- **L 36.** `Slot(details: if let i = n { … })` is refused, and a function with the same `if let` in it is fine.
+- **L 37.** A type of one's own with the name of a component, such as `struct Order` or `Grid`, wins without a word, and the errors come elsewhere.
+- **L 38.** `statement.unused` warns about a function for tests that only calls `panic`, and a function outside of a `test` can't have an `expect`, so helpers of tests have neither.
+
+**The commands**
+
+- **L 39.** `mosaic fmt` writes one argument on each line as soon as a call has more than about 100 columns, so a `TableColumn` with four short ones takes six lines.
+- **L 40.** `mosaic docs` finds words and not meanings: "modal", "spinner", "dropdown" and "toggle" lead to something else or to nothing, `docs string` says nothing about `words()`, and `docs tokens` doesn't say how large the fonts are. `mosaic icons bread` finds "reading", and a wrong name lists the alphabet.
+
+**What the library hasn't got**
+
+- **L 41.** Choosing several in a `Table` or a `RowList`; the plural of a word ("1 answer is", "2 answers are"); a marker in a text for what was searched; `scroll.to("id")`; where the caret is in a `TextInput`.
+
 **Terminal**
 
 - **L 27.** In a dark terminal with `Base`, a chosen radio is a white block. `draw_mark` in `crates/mosaic_tui/src/draw/border.rs` should ask for `!is_full` before the case of the handle.
 
 ## For others
+
+Mistakes of the engine that the components and the first run of the tests have shown. Each is a commit of its own with a test:
+
+- `crates/mosaic_scene/src/input/focus.rs` and `crates/mosaic_interp/src/runtime/events.rs`: `focus.to("name")` and `autofocus` at a component go to the first view in it that can have the focus. That is section 2 of [additions](../design/additions.md#2-focus-finds-the-control-inside) for the scene and the interpreter. Open there: the warning `focus.no_view`, the chosen entry of a group, and the web.
+- `crates/mosaic_scene/src/input/keys.rs`: without a focus, keys went to the column that the engine puts around a program, and never to `on key` of its outermost view. They do now, as in the browser. Three programs were deaf after a dialog had closed.
+- `crates/mosaic_scene/src/input/bars.rs`: with reduced motion, a scroll bar asked for a new frame without an end, 800 ms after something was scrolled. So each test that scrolls and then waits stopped with `turn.endless`.
+- `crates/mosaic_interp/src/runtime/tests.rs`: `clock.sleep(0ms)` goes on at once in tests, too.
+- `crates/mosaic_check/src/comps/rules/missing.rs`: in `with { clock, files: FakeFiles() }`, the stand-in for the files was said to lack a `clock`, although it stands beside it.
+
+And small things:
 
 - `crates/mosaic_check/src/body/view/call.rs`: an argument `href` gives an event `click()` that has to be handled an empty handler. In the specification it is a sentence in chapter 8, and in `language.md` one in the table of declarations. Tests in `cases/events.txt`.
 - `crates/mosaic_scene/src/dump/controls.rs` and `boxes.rs`: the two rules above, with a test each.

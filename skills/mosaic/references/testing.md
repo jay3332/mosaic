@@ -46,6 +46,20 @@ service FakeHttp for http {
 
 Test what a component shows for each state (loading, failed, empty, many), what it sends, and what the keyboard does. `mosaic diff` watches colors and positions.
 
+### What goes wrong in tests that render
+
+| What you see | Why |
+| --- | --- |
+| A fake waits forever, or asks the real `http` | It was made before the `with`, so it has the services from outside. Write it in there: `with { clock, files: FakeFiles() }` |
+| You have to make it before, to look into it later | Let it need no service. What it waits for can be a function: `property wait: async () -> void = async () => {}`, and in the test `Fake(wait: async () => await clock.sleep(1s))` |
+| `view.type("…")` changes nothing | A click has moved the focus to a button. Click the field first |
+| A shortcut does nothing | It belongs to a frame around the screens: `render Frame { Home() } with { … }` |
+| `view.text.contains("…")` is false, though the words are on the screen | They are painted by a `draw` (give it `role: .text` and a `label`), or have no-break spaces (`==` shows them) |
+| `.button, "Save"` isn't there while it is busy | It is called "Save Loading" then |
+| `render List<Trip>()` doesn't know its types | Write a small component around it: `component Trips { List<Trip>() }` |
+
+A test that expects that nothing has changed passes for wrong reasons, too. Let it also expect a sign that something was tried, such as the message of the error.
+
 ## Specs: things that must hold always
 
 ```mosaic
