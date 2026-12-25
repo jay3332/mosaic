@@ -34,9 +34,10 @@ pub(crate) fn pictures(text: &str) -> Vec<Address> {
         let (inside, is_item) = inside(line);
         let is_quote = line.trim_start().starts_with('>');
         if let Some(before) = &fence {
-            // A quote ends with its last line, whatever is in it.
+            // A quote ends with its last line, whatever is in it. What looks like an end in a quote or an item is a line of the program.
             let is_over = before.is_quote && !is_quote;
-            if is_over || before.ends_with(inside) {
+            let is_end = before.is_quote == is_quote && !is_item && before.ends_with(inside);
+            if is_over || is_end {
                 fence = None;
             }
             open = start..start;
@@ -113,7 +114,7 @@ impl Fence {
     }
 }
 
-/// `[pot]: rice.jpg`, for a picture that is `![A pot][pot]`.
+/// `[pot]: rice.jpg`, for a picture that is `![A pot][pot]`. Most of such addresses are those of links, so the ending says whether it is one.
 fn named(text: &str, start: usize, end: usize, found: &mut Vec<Address>) {
     let line = &text[start..end];
     if !line.starts_with('[') || line.starts_with("[^") {
@@ -122,7 +123,9 @@ fn named(text: &str, start: usize, end: usize, found: &mut Vec<Address>) {
     let Some(name) = line.find("]:") else {
         return;
     };
-    found.extend(address(&text[..end], start + name + 2).map(|(address, _)| address));
+    let address = address(&text[..end], start + name + 2).map(|(address, _)| address);
+    let is_picture = |path: String| super::kind(&path).is_some();
+    found.extend(address.filter(|address| path_of(&address.text).is_some_and(is_picture)));
 }
 
 /// Finds `![A pot](rice.jpg)` in lines that belong together.
@@ -383,8 +386,9 @@ pub(crate) fn parts(text: &str, has_pictures: bool) -> Vec<&str> {
         let mut others = ["https://", "http://", "#"].iter();
         let is_other = others.any(|start| rest.starts_with(start));
         let line = rest.split('\n').next().unwrap_or(rest);
+        let is_text = |ending: &[u8]| ending.eq_ignore_ascii_case(b".md");
         // Nobody goes through a long line for each of its signs.
-        !is_other && (has_pictures || line.len() > 1000 || line.contains(".md"))
+        !is_other && (has_pictures || line.len() > 1000 || line.as_bytes().windows(3).any(is_text))
     };
     let has_address = |part: &str| {
         let mut places = part.match_indices("](").chain(part.match_indices("]:"));
@@ -502,6 +506,11 @@ mod tests {
             ("~~~\n![a](b.png)\n~~~\n![a](a.png)", "a.png"),
             ("> ```\n> ![a](b.png)\n\n![a](a.png)", "a.png"),
             ("> ```\n> ![b](b.png)\n![a](a.png)", "a.png"),
+            (
+                "```\n> ```\n> ![b](b.png)\n> ```\n```\n![a](a.png)",
+                "a.png",
+            ),
+            ("```\n- ```\n  ![b](b.png)\n```\n![a](a.png)", "a.png"),
         ] {
             assert_eq!(found(text), [address], "{text}");
         }
@@ -526,6 +535,7 @@ mod tests {
             "  ~~~ a `b`\n![a](b.png)",
             "[^a]: b.png",
             "[a]:",
+            "[a]: b.md\n[c]: ../\n[d]: e.png/f\n[g]: https://h.i/j.png",
         ] {
             assert_eq!(found(text), Vec::<String>::new(), "{text}");
         }
@@ -596,7 +606,9 @@ mod tests {
             ]
         );
         assert_eq!(parts(text, true)[1..].concat(), text[3..]);
-        assert_eq!(parts("[a](b.md)", false), ["", "[a](b.md)"]);
+        for text in ["[a](b.md)", "[a](B.MD#c)"] {
+            assert_eq!(parts(text, false), ["", text]);
+        }
         for text in [
             "",
             "a.md\n\nb",

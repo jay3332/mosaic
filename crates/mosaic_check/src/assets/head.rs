@@ -339,7 +339,11 @@ impl<'t> Reader<'t> {
             || text.ends_with(':');
         if is_other {
             let better = format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""));
-            let problem = self.error(place.clone(), format!("this text needs quotes: {better}"));
+            let mut problem =
+                self.error(place.clone(), format!("this text needs quotes: {better}"));
+            if text.contains(" #") {
+                problem = problem.note("a head has no comments");
+            }
             let place = self.span(place);
             self.problems
                 .push(problem.fix(FixStatus::Likely, "write the quotes", place, better));

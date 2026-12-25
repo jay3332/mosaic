@@ -166,10 +166,34 @@ fn text() {
     gives("\"ABC\"", |b| {
         intrinsic(b, "string.upper", vec![string("aBc")], T::STR)
     });
-    // Depends on the version of Unicode, so every backend does it the same way while running.
+    gives("\"GRÖSSE – CƠM, ভ, 日本 🧑\"", |b| {
+        let text = string("Größe – cơm, ভ, 日本 🧑");
+        intrinsic(b, "string.upper", vec![text], T::STR)
+    });
+    gives("\"οδός\"", |b| {
+        intrinsic(b, "string.lower", vec![string("ΟΔΌΣ")], T::STR)
+    });
+    // Georgian has capital letters since Unicode 11, so every backend does it the same way while running.
     assert!(
-        left(|b| intrinsic(b, "string.upper", vec![string("ß")], T::STR)).contains("string.upper")
+        left(|b| intrinsic(b, "string.upper", vec![string("ა")], T::STR)).contains("string.upper")
     );
+    let bytes = |b: &mut Builder, bytes: &[u8]| {
+        let ty = b.list(T::UINT8);
+        make(ExprKind::Const(Const::Bytes(bytes.into())), ty)
+    };
+    let text_of = |b: &mut Builder, bytes: Expr| {
+        let maybe = b.optional(T::STR);
+        intrinsic(b, "string.from_bytes", vec![bytes], maybe)
+    };
+    gives("some(\"é\")", |b| {
+        let ty = b.list(T::UINT8);
+        let bytes = intrinsic(b, "string.to_bytes", vec![string("é")], ty);
+        text_of(b, bytes)
+    });
+    gives("none", |b| {
+        let half = bytes(b, &[0xc3]);
+        text_of(b, half)
+    });
     gives("\"1.0 and 0.1\"", |_| {
         let show = |f| convert(Conversion::ToString, float(f), T::STR);
         make(

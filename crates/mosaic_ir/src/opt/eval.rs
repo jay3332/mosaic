@@ -72,6 +72,8 @@ pub(super) struct Eval<'a> {
     pub is_missing: bool,
     /// What can be skipped, if only the files are wanted.
     pub skip: Option<Skip<'a>>,
+    /// Whether a picture can be a part of the result. It is written down as the call that gives it.
+    pub has_pictures: bool,
     /// Where a pattern puts what it binds to cells. Without this, one that does isn't evaluated.
     pub bound: Option<Vec<(CellId, Value)>>,
     /// Work that may still be done, in steps of about one expression each.
@@ -126,6 +128,7 @@ impl<'a> Eval<'a> {
             running: Vec::new(),
             is_missing: false,
             skip: None,
+            has_pictures: false,
             bound: None,
             fuel,
             rounds: u64::MAX,
@@ -276,6 +279,9 @@ impl<'a> Eval<'a> {
                         self.json(func.locals.raw[0].ty, value, *pretty)
                     }
                     ("json.decode", [Value::Str(text)]) => self.read_json(func.ret, text),
+                    ("asset" | "image.url", [Value::Str(name)]) if self.has_pictures => {
+                        Ok(Value::File(id, name.clone()))
+                    }
                     (name, _) => intrinsic::call(self, name, args, ret),
                 };
                 self.explain(name.as_str(), result)

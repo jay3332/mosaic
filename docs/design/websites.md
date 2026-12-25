@@ -1466,7 +1466,7 @@ Each is decided as written above.
 - **`asset.value` with a computed path** works, too. What is in one file can say which other one is read.
 - The empty lines at the start of `text` are left out.
 - **A large folder costs little.** The checker cuts each text at places where Markdown can't hang together: a line that isn't indented, behind an empty one. `markdown.mos` reads only the parts that have a link or a picture whose address changes. Where the checker isn't sure, because an address has a name (`[a]: b.md`) or a program stands in a quote, the text is read as a whole. A test compares both ways with 600 random texts.
-- **The list is data in the program** afterwards, on every target. The limit of 50,000 parts doesn't count for what is no larger than the texts that it is made of.
+- **The list is data in the program** afterwards, on every target. Only a picture in a head is still a call. The limit of 50,000 parts doesn't count for what is no larger than the texts that it is made of. A title in a rare script, such as Georgian, is the exception: the case of its letters depends on the version of Unicode, so the program makes the list when it needs it for the first time.
 
 Measured like the table in [section 3](#3-contents), for checker and optimizer together:
 
@@ -1475,6 +1475,6 @@ Measured like the table in [section 3](#3-contents), for checker and optimizer t
 | No links between them, 1,152 to the web | 0.5 | 82 MB |
 | 1,092 links from one file to another | 3.7 | 84 MB |
 
-Without the parts, both took 9 seconds, and the work was thrown away: 10 million steps weren't enough.
+The links take about 3 million of the 10 million steps. A folder with four times as many of them is computed when the program needs it for the first time. Without the parts, both took more than 9 seconds, and the work was thrown away: 10 million steps weren't enough.
 
 Of the [five programs](#five-programs) at the top, the lists of files work as they are written there. What waits: `for` around `route`, `site`, `page(…)`, `feed`, `facts` and `url`.

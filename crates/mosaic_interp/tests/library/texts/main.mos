@@ -31,15 +31,15 @@ func post(name: string) -> File<Post> = posts.find(post => post.name == name) ??
 func shows(text: string, name: string) -> bool = text.contains("($name)") || text.contains("(assets/$name)")
 
 test "files of a folder and of those below it" {
-  expect names() == ["2026/rice", "a b", "beans", "empty", "no heading"]
-  expect posts.map(post => post.file) == names().map(name => "posts/$name.md")
+  expect names() == ["2026/rice", "LOUD", "a b", "beans", "empty", "no heading"]
+  expect posts.filter(post => post.name != "LOUD").all(post => post.file == "posts/${post.name}.md")
   expect addresses() == names().map(name => "/blog/$name")
   expect alone.map(post => post.name) == names()
   expect alone.all(post => post.address == "")
 }
 
 test "titles" {
-  expect titles() == ["Rice that never sticks", "Beans and rice", "2026", "empty", "no heading"]
+  expect titles() == ["Rice that never sticks", "Größe & Übung", "Beans and rice", "2026", "empty", "no heading"]
   expect alone.map(post => post.title) == titles()
 }
 
@@ -55,7 +55,7 @@ test "heads" {
 test "a heading that is the title isn't in the text" {
   expect post("2026/rice").text.starts_with("Wash it.")
   expect post("a b").text == "    code\n\n[r]: /blog/2026/rice\n"
-  expect post("beans").text == "# Beans\n\n## Cooking\n"
+  expect post("beans").text == "# Beans\n\n## Cooking\n\n[loud](/blog/LOUD)\n"
   expect post("empty").text == ""
   expect post("no heading").text == "#hashtag\n\n# Later\n"
 }
@@ -66,6 +66,7 @@ test "links to other files of the folder" {
   expect text.contains("[here](/blog/2026/rice) [there](/blog/beans) [web](https://example.com/beans.md) [none](peas.md)")
   expect text.contains("[out](../../../beans.md) [root](/beans.md) [page][b]\n`[code](../beans.md)`")
   expect text.contains("[b]: /blog/beans\n")
+  expect post("LOUD").text == "[Größe][größe]\n\n[Größe]: /blog/beans\n"
   expect alone[0].text.contains("[beans](../beans.md#cooking \"Beans\") and [more](<../a%20b.md?x=1#y>)")
 }
 
