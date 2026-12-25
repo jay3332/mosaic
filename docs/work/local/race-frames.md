@@ -1,5 +1,5 @@
 # Frames under X11 without the Present extension, and waiting for parts of a millisecond
-Status: ready
+Status: working
 Updated: 2026-12-25 12:58 UTC
 Paths: `crates/mosaic_shell/src/unix/x11/vsync.rs`, `wait` in `crates/mosaic_shell/src/unix/mod.rs`
 
