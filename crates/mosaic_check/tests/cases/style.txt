@@ -774,6 +774,8 @@ component Page {
     Text("c", min_width: true)
   }
 }
+>> style.limit 4:27 `fill`: `min_width` can't be a share of the space that is left
+>>   note: a limit is a length, a percentage or `.hug`. To take the space that is left, write `width: .fill`
 >> style.limit 5:40 `2fr`: `max_height` can't be a share of the space that is left
 >>   note: a limit is a length, a percentage or `.hug`. To take the space that is left, write `height: .fill`
 >> type.mismatch 6:26 `true`: this is a `bool`, and an `Extent` is expected
