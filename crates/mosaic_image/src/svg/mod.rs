@@ -469,6 +469,32 @@ impl<'a> Painter<'a> {
         place: Place<'_>,
         canvas: &mut Canvas,
     ) -> Result<(), Error> {
+        let Some((place, [w, h], inner)) = self.viewport(element, outer, place) else {
+            return Ok(());
+        };
+        if style.is_overflow_visible || outer == 0 && style.transform.is_none() {
+            return self.draw_children(element, style, inner, canvas);
+        }
+        let clip = self.clip_rect([0.0, 0.0, w, h], place)?;
+        if Area::of(&clip).is_empty() {
+            return Ok(());
+        }
+        let clip_place = Place {
+            clip: Some(&clip),
+            ..inner
+        };
+        self.draw_children(element, style, clip_place, canvas)?;
+        clip.free(&mut self.budget);
+        Ok(())
+    }
+
+    /// Where an element with its own coordinates starts, how large it is, and the place inside of it.
+    fn viewport<'c>(
+        &self,
+        element: usize,
+        outer: usize,
+        place: Place<'c>,
+    ) -> Option<(Place<'c>, Point, Place<'c>)> {
         // The size of the whole picture is already known.
         let is_whole = outer == 0;
         let side = |name, whole: f32| {
@@ -486,7 +512,7 @@ impl<'a> Painter<'a> {
             side("height", place.viewport[1]),
         ];
         if !(size[0] > 0.0 && size[1] > 0.0) {
-            return Ok(());
+            return None;
         }
         let [x, y] = if self.name(element) == "svg" && !is_whole {
             self.point(element, ["x", "y"], place.viewport)
@@ -499,24 +525,7 @@ impl<'a> Painter<'a> {
             viewport,
             ..place.transformed(view)
         };
-        if style.is_overflow_visible || is_whole && style.transform.is_none() {
-            return self.draw_children(element, style, inner, canvas);
-        }
-        let clip = self.clip_rect([0.0, 0.0, size[0], size[1]], place)?;
-        if Area::of(&clip).is_empty() {
-            return Ok(());
-        }
-        self.draw_children(
-            element,
-            style,
-            Place {
-                clip: Some(&clip),
-                ..inner
-            },
-            canvas,
-        )?;
-        clip.free(&mut self.budget);
-        Ok(())
+        Some((place, size, inner))
     }
 
     fn length(&self, element: usize, name: &str, whole: f32) -> Option<f32> {
@@ -736,50 +745,89 @@ impl<'a> Painter<'a> {
     /// The bounds of an element in its own coordinates, for clips and masks that are relative to them.
     fn bounds(&mut self, element: usize, place: Place<'_>) -> Result<[f32; 4], Error> {
         let mut all = Lines::default().bounds(&Transform::IDENTITY);
-        self.add_bounds(element, Transform::IDENTITY, place, &mut all)?;
+        let own = Place {
+            transform: Transform::IDENTITY,
+            ..place
+        };
+        self.add_bounds(element, own, place.transform.size(), &mut all)?;
         Ok(all)
     }
 
+    /// Adds the bounds of all shapes that `draw_content` would draw. `size` is how large the result is in pixels.
     fn add_bounds(
         &mut self,
         element: usize,
-        transform: Transform,
         place: Place<'_>,
+        size: f32,
         all: &mut [f32; 4],
     ) -> Result<(), Error> {
         self.budget.spend(200)?;
         if place.depth > MAX_DEPTH {
             return Ok(());
         }
-        let place = place.transformed(Transform::IDENTITY);
-        if is_shape(self.name(element)) {
-            let lines = self.outline(element, 0.0, place)?;
-            let [left, top, right, bottom] = lines.bounds(&transform);
-            *all = [
-                all[0].min(left),
-                all[1].min(top),
-                all[2].max(right),
-                all[3].max(bottom),
-            ];
-            return Ok(());
-        }
-        let document = self.document;
-        let shift = self.point(element, ["x", "y"], place.viewport);
-        let target = if self.name(element) == "use" {
-            self.reference(element)
-        } else {
-            None
+        // An element whose children are drawn, and where.
+        let inside = match self.name(element) {
+            "g" | "a" => Some((element, place)),
+            "switch" => {
+                if let Some(child) = self.chosen(element, is_drawn)? {
+                    self.add_child_bounds(child, place, size, all)?;
+                }
+                None
+            }
+            "svg" => self
+                .viewport(element, element, place)
+                .map(|v| (element, v.2)),
+            "use" => {
+                let Some(target) = self.reference(element) else {
+                    return Ok(());
+                };
+                let [x, y] = self.point(element, ["x", "y"], place.viewport);
+                let place = place.transformed(Transform::translate(x, y));
+                if matches!(self.name(target), "svg" | "symbol") {
+                    self.viewport(target, element, place).map(|v| (target, v.2))
+                } else {
+                    self.add_child_bounds(target, place, size, all)?;
+                    None
+                }
+            }
+            _ => {
+                let transform = Transform::scale(size, size).after(place.transform);
+                let lines = self.outline(element, 0.0, Place { transform, ..place })?;
+                let [left, top, right, bottom] = lines.bounds(&place.transform);
+                *all = [
+                    all[0].min(left),
+                    all[1].min(top),
+                    all[2].max(right),
+                    all[3].max(bottom),
+                ];
+                None
+            }
         };
-        for child in document.children(element).chain(target) {
-            let own = document
-                .get(child, "transform")
-                .map_or(Transform::IDENTITY, Transform::read);
-            let transform = transform
-                .after(Transform::translate(shift[0], shift[1]))
-                .after(own);
-            self.add_bounds(child, transform, place, all)?;
+        if let Some((parent, place)) = inside {
+            for child in self.document.children(parent) {
+                self.add_child_bounds(child, place, size, all)?;
+            }
         }
         Ok(())
+    }
+
+    fn add_child_bounds(
+        &mut self,
+        element: usize,
+        place: Place<'_>,
+        size: f32,
+        all: &mut [f32; 4],
+    ) -> Result<(), Error> {
+        self.budget.spend(10)?;
+        if !is_drawn(self.name(element)) {
+            return Ok(());
+        }
+        let style = self.style(element, &Style::default())?;
+        if !style.is_displayed {
+            return Ok(());
+        }
+        let transform = own_transform(element, &style, place.viewport);
+        self.add_bounds(element, place.transformed(transform), size, all)
     }
 }
 

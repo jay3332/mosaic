@@ -455,3 +455,27 @@ fn a_switch_draws_what_fits() {
         check(&svg(100, &content), &[((50, 50), RED)]);
     }
 }
+
+#[test]
+fn bounds_are_those_of_what_is_drawn() {
+    // The left half of the bounds stays.
+    let start = "<clipPath id='c' clipPathUnits='objectBoundingBox'><path d='M0 0h.5v1H0z'/></clipPath>\
+                 <symbol id='s' viewBox='0 0 10 10'><path fill='red' d='M0 0h10v10H0z'/></symbol>\
+                 <g fill='red' clip-path='url(#c)'>";
+    let shape = "<path d='M20 20h40v40H20z'/>";
+    let large = "<path d='M0 0h500v500H0z'/>";
+    let half = [((30, 50), RED), ((50, 50), NONE), ((15, 50), NONE)];
+    for content in [
+        shape.to_string(),
+        format!("{shape}<defs>{large}</defs><symbol>{large}</symbol>"),
+        format!("{shape}<clipPath>{large}</clipPath><mask>{large}</mask>"),
+        format!("{shape}<g display='none'>{large}</g><g style='display:none'>{large}</g>"),
+        format!("<switch>{shape}{large}</switch>"),
+        "<path style='transform:translate(10px,10px)' d='M10 10h40v40H10z'/>".to_string(),
+        "<use href='#s' x='20' y='20' width='40' height='40'/>".to_string(),
+        "<svg x='20' y='20' width='40' height='40' viewBox='0 0 4 4'><path d='M0 0h4v4H0z'/></svg>"
+            .to_string(),
+    ] {
+        check(&svg(100, &format!("{start}{content}</g>")), &half);
+    }
+}
