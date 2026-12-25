@@ -28,10 +28,10 @@ component main.Page {
       radius_bottom_start = Corners.all(radius.md).bottom_start
       height = .length(30.0px)
       pad_end = space.sm
+      pad_start = 0.0px
       border_top_width = Border.off.width
       border_top_color = Border.off.color
       border_top_style = Border.off.style
-      pad_start = 0.0px
     }
   }
 }

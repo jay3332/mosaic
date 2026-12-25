@@ -599,3 +599,24 @@ component Card { Column { Image(asset("notes.md"), label: "Notes"); Image(asset(
 ## something else with the name `asset`
 struct Asset { text: string, names: List<string> }
 component Card { property asset: Asset; Column { Text(asset.text); for name in asset.names { Text(name) } } }
+
+## a line of a terminal is high enough
+app Lines {
+  id = "com.example.lines"
+  title = "Lines"
+  targets { terminal, linux }
+  window Main() { Page() }
+}
+component Page {
+  Column {
+    Button("a", height: 16px, on click => print("a"))
+    Button("b", height: 10px, on click => print("b"))
+    Box(width: 16px, height: 16px, label: "c", on click => print("c"))
+  }
+}
+>> access.small_target 10:25 `10px`: `Button` is only 10px high, and controls need at least 16px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 10:25 `10px` -> `16px`
+>> warning access.small_view 11:16 `16px`: this is only 16px wide, and controls need at least 24px
+>>   note: a finger, or a hand that trembles, can't hit less. What is painted inside of the control may be smaller
+>>   fix (likely): make it large enough: 11:16 `16px` -> `24px`

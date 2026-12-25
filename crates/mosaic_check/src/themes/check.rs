@@ -369,6 +369,8 @@ impl Checker<'_> {
         self.diagnostics.extend(stops.into_iter().map(|(_, d)| d));
         let low = self.contrasts(&all);
         self.check_shades(&all, &low);
+        let themes: Vec<TokenValues> = all.into_iter().map(|colors| colors.values).collect();
+        self.problems(&themes);
     }
 
     fn token_stops(

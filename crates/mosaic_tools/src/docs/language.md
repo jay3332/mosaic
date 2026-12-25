@@ -181,7 +181,7 @@ struct Track {
 
 ## enum
 
-One of several cases, which may hold values. Write `.done` where the type is known and `Step.done` elsewhere, and take it apart with `match`. Without values, `Size.cases` lists all of them.
+One of several cases, which may hold values. Write `.done` where the type is known and `Step.done` elsewhere, and take it apart with `match`. A value can have a default, as in `case failed(code: int = 0)`. Without values, `Size.cases` lists all of them.
 
 ```mosaic
 enum Step {
@@ -293,7 +293,7 @@ component Panel {
 
 ## event
 
-What a component tells its parent, called like a function. With `?` nobody has to listen. An event gives no answer, so what a `key` handler returns is decided in the component.
+What a component tells its parent, called like a function. With `?` nobody has to listen, and `if remove != none` asks whether somebody does. An event gives no answer, so what a `key` handler returns is decided in the component.
 
 ```mosaic
 component Chip {
@@ -521,7 +521,7 @@ theme Orchard {
 
 ## raw
 
-Says that a color or distance is written out on purpose, instead of taken from the theme. Look for a token first: `mosaic docs tokens`.
+Says that a color or distance is written out on purpose, instead of taken from the theme. Look for a token first: `mosaic docs tokens`. It stands in front of the whole value, or of that of one branch.
 
 ```mosaic
 component Tape {

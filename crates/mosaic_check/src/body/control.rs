@@ -852,7 +852,7 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// The last expression of a block, if that is what its last statement is.
-fn last_value(block: &ast::Block) -> Option<&ast::Expr> {
+pub(super) fn last_value(block: &ast::Block) -> Option<&ast::Expr> {
     match block.stmts.last().map(|s| &s.kind) {
         Some(ast::StmtKind::Expr(e)) => Some(e),
         _ => None,

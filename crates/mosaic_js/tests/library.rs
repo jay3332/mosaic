@@ -70,6 +70,12 @@ fn is_no_json(call: &str, found: &End, wanted: &End) -> bool {
     call.starts_with("decode") && is_error(found) && is_error(wanted) && words(wanted)
 }
 
+/// Whether a function goes through all letters that have another case. Which ones do is up to the version of Unicode, and
+/// every browser has its own.
+fn is_about_all_cases(call: &str) -> bool {
+    call.starts_with("other_cases(") || call.starts_with("Reader.this(")
+}
+
 /// The functions that ask for something of a theme, themselves or through others. Those belong to views.
 fn themed(program: &Program) -> BitSet {
     #[derive(Default)]
@@ -240,7 +246,7 @@ fn compare(name: &str, original: &Program) {
                         }
                         (a, b) => {
                             values += 1;
-                            a == b || is_no_json(shown, a, b)
+                            a == b || is_no_json(shown, a, b) || is_about_all_cases(shown)
                         }
                     };
                 if !is_same {

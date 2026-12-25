@@ -19,7 +19,6 @@ const FIX_NOT_YET: &[&str] = &[];
 
 /// Codes that something else than the checker gives, and what does.
 const ELSEWHERE: &[(&str, &str)] = &[
-    ("access.small_target", "mosaic_prove"),
     ("app.missing", "running or building"),
     ("asset.outside", "the loader"),
     ("export.name", "building a library"),

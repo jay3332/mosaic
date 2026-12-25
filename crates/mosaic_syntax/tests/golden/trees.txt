@@ -1142,6 +1142,25 @@ func f() {
       (let d (call (. b await) ()))
       (let e (&& (< b c) (> d e))))))
 
+=== raw in a branch
+component C {
+  Box(pad: if a { raw 1px } else { raw -2px }, gap: match b { case c => raw .d  case _ { raw (e + f) } })
+  raw = 2
+}
+---
+(module
+  (component
+    C
+    (view
+      (call
+        Box
+        (()
+          (: pad (if a (block (raw 1px)) (else (block (raw (neg 2px))))))
+          (:
+            gap
+            (match b (case=> c (block (raw .d))) (case _ (block (raw (paren (+ e f))))))))))
+    (view (= raw 2))))
+
 === contextual words where they mean nothing
 func f() {
   let a = b ^ bind -count + raw (1)
@@ -1271,7 +1290,7 @@ func f() {
 === what a component says of its page
 component A { page(title: "x", also: []); save() }
 ---
-(module (component A (page (: title "x") (: also (list))) (view (call save ()))))
+(module (component A (page (: title "x") (: also (list []))) (view (call save ()))))
 
 === names that are contextual keywords, at the end of a line
 component C {
@@ -1399,3 +1418,31 @@ service s {
     (state b (: int) private)
     (async-computed c (call d ()) private)
     (func private e)))
+
+=== a try at the end of a key
+func f() {
+  let a = [b?: 1, c.d()?: 2]
+  let e = [
+    g ?? h?: 3,
+  ]
+}
+---
+(module
+  (func
+    f
+    (block
+      (let a (map [:] (: (try b) 1) (: (try (call (. c d) ())) 2)))
+      (let e (map [:] (: (?? g (try h)) 3))))))
+
+=== defaults of what a case holds
+enum Block { case heading(words: string, number: string = "", int = 2,)  case line }
+---
+(module
+  (enum
+    Block
+    (case
+      heading
+      (param words string)
+      (param number string (= ""))
+      (param int (= 2)))
+    (case line)))

@@ -117,6 +117,11 @@ xcrun simctl io "$phone" screenshot "$out/dark.png"
 xcrun simctl ui "$phone" increase_contrast enabled
 expect '^appearance .*high_contrast: true'
 xcrun simctl ui "$phone" increase_contrast disabled
+# 21 points instead of 17.
+xcrun simctl ui "$phone" content_size extra-extra-large
+expect '^appearance .*text_scale: 1.235'
+xcrun simctl ui "$phone" content_size large
+expect '^appearance .*text_scale: 1.0,'
 xcrun simctl ui "$phone" appearance light
 xcrun simctl terminate "$phone" org.mosaic.Probe
 

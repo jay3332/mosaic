@@ -99,7 +99,11 @@ impl<'a> Checker<'a> {
                 );
             }
         }
-        let (code, effects, closures) = self.token_code(theme, &ast.value, Some(ty));
+        // A value that should have given the token its type, and couldn't, says so only if nothing is expected.
+        let is_first = first.is_some_and(|first| std::ptr::eq(first, ast));
+        let is_failed = ty == TypeTable::ERROR && is_first && ast.ty.is_none();
+        let want = (!is_failed).then_some(ty);
+        let (code, effects, closures) = self.token_code(theme, &ast.value, want);
         self.themes.effects.push(effects);
         self.plain_value(theme, id, code, closures)
     }

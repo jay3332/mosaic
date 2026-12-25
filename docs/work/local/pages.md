@@ -4,11 +4,11 @@ Status: working
 Updated: 2026-12-25 08:06 UTC
 Paths: `std/core/services.mos` for the router; `std/ui/{markdown*,code}.mos`; `page(…)` in `mosaic_syntax`, `mosaic_ir`, `mosaic_check`, `mosaic_interp`, `editors/`; what steps 1 and 6 of [the design](../../design/websites.md#21-in-which-order) name
 
-On [the sixth machine](machine-6.md). The branch stands on `local/library-2` and is joined after it.
+On [the sixth machine](machine-6.md).
 
 ## Done
 
-- **Step 4, wishes of the router**: `push`, `replace` and `back` put their wish into a list, and the service carries it out after the handler, in the same turn. Two tests in `crates/mosaic_interp/tests/library/services.mos`.
+- **Step 4, wishes of the router**: `push`, `replace` and `back` put their wish into a list, and the service carries it out after the handler, in the same turn. A test sees the new place once it asks a view for something or uses it. Two tests in `crates/mosaic_interp/tests/library/services.mos`.
 - **Step 3, `page(…)`**: a component says what is true of the page that it is shown on: `page(title: book?.title ?? "Library")`, with `description`, `picture`, `listed`, `about` and `also`. In the grammar, the checker, the interpreter, the formatter, the language server, all editors, chapter 8, the guide and the skill. The interpreter gives the title to the window: of several components that say one, the last in the order of the tree counts, so an inner one goes before the one around it. When none is left, the window gets its own title back. The rest is only kept, for the step *Pages*.
 - **Step 7, `markdown`**: `import markdown.{Markdown}`. CommonMark with GitHub's tables, boxes, notes and addresses, `::name{…}` for components in a text, `parse`, `parts`, `summary`, `with_links`, and a reader for the head of a file.
 - **Step 7, `code`**: `Code(text, block: true, language: "swift")` has colors in 17 languages, out of a group `code` in the theme. `import code` gives the parts of a program, for whoever shows them in another way.
@@ -56,10 +56,9 @@ Each module had a second look by somebody who hadn't built it: 18 and 5 correcti
 
 ## For others
 
-- **The cloud, for JavaScript and C**: `Component.page` in the intermediate form is a list of `(PageFact, Code)`. A generator needs only `PageFact::Title`: `setTitle` or `mos_window_set_title`, once for each turn in which the title changed, by the rule above. `crates/mosaic_interp/src/runtime/page.rs` has 131 lines and shows it. Until then both leave `page(…)` out, and the examples keep `window.set_title`.
+- **The cloud, for JavaScript and C**: `Component.page` in the intermediate form is a list of `(PageFact, Code)`. A generator needs only `PageFact::Title`: `setTitle` or `mos_window_set_title`, once for each turn in which the title changed, by the rule above. `crates/mosaic_interp/src/runtime/page.rs` has 131 lines and shows it. Until then both leave `page(…)` out, and the examples keep `window.set_title`. In `crates/mosaic_c/src/testing.rs` one line is mine, `page: Vec::new()`, so that it compiles.
 - **`mosaic_scene`**: a link in a `Text` shows no ring when it has the focus, in native programs (`ring` in `crates/mosaic_scene/src/paint.rs`). In a browser it has an outline.
 - **`mosaic_interp`**: a test with many `render`s gets slow: 500 small views take 9 s, 1,000 take 81 s.
-- **`messages-4`**: `elsewhere` in `crates/mosaic_check/src/names.rs` leaves out the library. Whoever writes `Markdown` without an import isn't told what to import.
 - **Whoever adds a word to the language** adds it to `std/ui/code.mos`, too.
 
 ## Findings

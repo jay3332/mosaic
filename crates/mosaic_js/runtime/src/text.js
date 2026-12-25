@@ -47,8 +47,12 @@ export const cellsOfText = s => /^[ -~]*$/.test(s) ? s.length : graphemes(s).red
 }, 0);
 export const split = (s, separator) => separator ? s.split(separator) : [...s];
 export const replace = (s, part, by) => part ? s.replaceAll(part, () => by) : s;
-/** JavaScript's own `trim` also takes U+FEFF, and leaves U+0085. */
-export const trim = s => s.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+/** JavaScript's own `trim` also takes U+FEFF, and leaves U+0085. An expression for the end would try again at every space, which takes long where there are many. */
+export const trim = s => {
+  let end = s.length;
+  while (end && /\p{White_Space}/u.test(s[end - 1])) end--;
+  return s.slice(0, end).replace(/^\p{White_Space}+/u, '');
+};
 export const toBytes = s => [...new TextEncoder().encode(s)];
 /** The bytes of a file that is part of the program, in base64. */
 export const bytesFrom = text => Array.from(atob(text), c => c.charCodeAt());

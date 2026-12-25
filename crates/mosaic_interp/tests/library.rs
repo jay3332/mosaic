@@ -23,8 +23,8 @@ fn compile(project: &Project, options: &MonoOptions) -> Program {
     mono_with(checked.program, options).expect("a program that ends")
 }
 
-/// Runs a program as it is, and optimized.
-fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
+/// A program as it is, and optimized.
+fn optimized(program: &Program) -> impl Iterator<Item = (OptLevel, Rc<Program>)> {
     [OptLevel::None, OptLevel::Release]
         .into_iter()
         .map(|level| {
@@ -33,14 +33,21 @@ fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
                 keep_unused: true,
                 ..Default::default()
             };
-            let program = Rc::new(opt(program.clone(), &options));
-            let options = Options {
-                step_limit: Some(500_000_000),
-                ..Default::default()
-            };
-            let platform = Box::new(Memory::default());
-            (level, Runtime::new(program, platform, options))
+            (level, Rc::new(opt(program.clone(), &options)))
         })
+}
+
+fn runtime(program: Rc<Program>) -> Runtime {
+    let options = Options {
+        step_limit: Some(500_000_000),
+        ..Default::default()
+    };
+    Runtime::new(program, Box::new(Memory::default()), options)
+}
+
+/// Runs a program as it is, and optimized.
+fn runtimes(program: &Program) -> impl Iterator<Item = (OptLevel, Runtime)> {
+    optimized(program).map(|(level, program)| (level, runtime(program)))
 }
 
 fn show(project: &Project, trap: &Trap) -> String {
@@ -69,8 +76,11 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
         .map(|(i, _)| i)
         .collect();
     assert_eq!(tests.len(), source.matches("\ntest \"").count());
-    for (level, mut runtime) in runtimes(&program) {
+    for (level, program) in optimized(&program) {
+        let mut found = Vec::new();
         for i in &tests {
+            // Each has its own, as in `mosaic test`: with a test, its services end.
+            let mut runtime = runtime(program.clone());
             let result = runtime.run_test(*i);
             let name = &program.tests[*i].name;
             assert!(
@@ -78,8 +88,9 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
                 "{name:?}, {level:?}: {}",
                 show(project, &result.unwrap_err())
             );
+            found.append(&mut printed_by(&mut runtime));
         }
-        assert_eq!(all_printed(&mut runtime), printed, "{level:?}");
+        assert_eq!(found.join("\n"), printed, "{level:?}");
     }
 }
 
@@ -129,9 +140,14 @@ fn find(program: &Program, file: FileId, name: &str) -> FuncId {
 }
 
 fn all_printed(runtime: &mut Runtime) -> String {
+    printed_by(runtime).join("\n")
+}
+
+/// The lines that a program has printed until now.
+fn printed_by(runtime: &mut Runtime) -> Vec<String> {
     let platform: &mut dyn std::any::Any = runtime.platform();
     let memory: &mut Memory = platform.downcast_mut().expect("the one that was given");
-    memory.printed.join("\n")
+    std::mem::take(&mut memory.printed)
 }
 
 const TEXT: &str = "3 0.30000000000000004 1e+21 1e-7 0 Infinity\n12px 1500ms 90deg true c";
@@ -211,8 +227,8 @@ fn drawing() {
     check_functions("drawing.mos", include_str!("library/drawing.mos"), "");
 }
 
-/// What is left of the module `code` in a finished program that shows this.
-fn left_of_code(shown: &str) -> String {
+/// A finished program that shows this, printed.
+fn finished(shown: &str) -> String {
     let source = format!(
         "export component App {{\n  state name = \"js\"\n  Column {{\n    TextField(label: \"Name\", value: bind name)\n    {shown}\n  }}\n}}\n"
     );
@@ -224,30 +240,27 @@ fn left_of_code(shown: &str) -> String {
         level: OptLevel::Release,
         ..Default::default()
     };
-    let program = opt(program, &options);
-    let of_code = program.funcs.iter_enumerated().filter(|(_, func)| {
-        let at = project.sources().locate(func.span);
-        at.contains("ui/code.mos")
-    });
-    let of_code: Vec<String> = of_code
-        .map(|(id, _)| mosaic_ir::print::func(&program, id))
-        .collect();
-    of_code.join("\n")
+    mosaic_ir::print::program(&opt(program, &options))
 }
 
 /// The tables for the languages are only in programs that show one, and only that of the one if its name is constant. Each has a word that no other
 /// has. Where they stand is up to the optimizer.
 #[test]
 fn code_brings_only_the_languages_that_it_shows() {
-    let none = left_of_code("Code(\"x\", block: true)");
-    assert!(none.is_empty(), "{none}");
-    let one = left_of_code("Code(\"x\", block: true, language: \"python\")");
-    assert!(one.contains("nonlocal"), "{one}");
-    let any = left_of_code("Code(\"x\", block: true, language: name)");
-    for word in ["judge", "esac", "fileprivate", "ilike", "nonlocal"] {
-        assert!(word == "nonlocal" || !one.contains(word), "{word}");
-        assert!(any.contains(word), "no {word}");
-    }
+    let words = ["judge", "esac", "fileprivate", "ilike", "nonlocal"];
+    let brought = |shown: &str| {
+        let program = finished(shown);
+        words.map(|word| program.contains(word))
+    };
+    assert_eq!(brought("Code(name, block: true)"), [false; 5]);
+    assert_eq!(
+        brought("Code(name, block: true, language: \"python\")"),
+        [false, false, false, false, true]
+    );
+    assert_eq!(
+        brought("Code(name, block: true, language: name)"),
+        [true; 5]
+    );
 }
 
 /// A component of a program in a window without a display.
@@ -427,6 +440,11 @@ fn optional_views() {
 }
 
 #[test]
+fn handled_events() {
+    check("handled.mos", include_str!("library/handled.mos"), "");
+}
+
+#[test]
 fn open_services() {
     let source = include_str!("library/open_services.mos");
     check("open_services.mos", source, "");
@@ -451,11 +469,18 @@ fn views() {
 
 #[test]
 fn moments() {
+    // What the first two tests have rendered goes when they end.
     check(
         "moments.mos",
         include_str!("library/moments.mos"),
-        "gone\nsettled",
+        // At the end of a test, everything in it goes too.
+        "gone\ngone\ngone\nsettled",
     );
+}
+
+#[test]
+fn rest() {
+    check("rest.mos", include_str!("library/rest.mos"), "");
 }
 
 #[test]

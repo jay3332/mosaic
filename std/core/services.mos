@@ -233,7 +233,8 @@ enum Wish { case push(path: string)  case replace(path: string)  case back(to: s
 /// Which screen of the app is shown.
 ///
 /// `push`, `replace` and `back` are wishes. They come true when the code that called them has ended, in the order of the calls and before the next frame. So
-/// `path` and what `Router` shows always change together, and a function that reads `path` right after `push` gets the old place.
+/// `path` and what `Router` shows always change together, and a function that reads `path` right after `push` gets the old place. So does a test, until it
+/// asks a view for something or uses it, such as with `click()`.
 export service router {
   /// Everything visited, the current place last.
   state history: List<string> = ["/"]

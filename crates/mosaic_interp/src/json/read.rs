@@ -452,13 +452,18 @@ impl Reader<'_, '_, '_> {
         let payload = declared.payload.clone();
         let parts = match &*payload {
             [(None, ty)] => vec![self.value(*ty, value).at(|| name.to_string())?],
-            _ => self.payload(&payload, value).at(|| name.to_string())?,
+            _ => {
+                let parts = self.payload(id, case, &payload, value);
+                parts.at(|| name.to_string())?
+            }
         };
         Ok(Value::Enum(case, parts.into()))
     }
 
     fn payload(
         &mut self,
+        id: EnumId,
+        case: u32,
         payload: &[(Option<mosaic_base::Symbol>, TyId)],
         part: usize,
     ) -> Read<Vec<Value>> {
@@ -478,10 +483,19 @@ impl Reader<'_, '_, '_> {
             let (name, ty) = &names[i];
             values[i] = Some(self.value(*ty, value).at(|| name.to_string())?);
         }
-        let parts = values.into_iter().zip(&names);
-        parts
-            .map(|(value, name)| value.map_or_else(|| self.missing(name), Ok))
-            .collect()
+        let has_default = |cx: &Cx<'_>, i| {
+            let case = &cx.program().enums[id].cases[case as usize];
+            case.default_of(i).is_some()
+        };
+        let mut parts = Vec::with_capacity(names.len());
+        for (i, value) in values.into_iter().enumerate() {
+            parts.push(match value {
+                Some(value) => value,
+                None if has_default(self.cx, i) => self.cx.part_default(id, case, i)?,
+                None => self.missing(&names[i])?,
+            });
+        }
+        Ok(parts)
     }
 }
 

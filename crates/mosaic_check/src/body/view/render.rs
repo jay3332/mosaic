@@ -1,7 +1,7 @@
 //! `render C(…) with { … } at (w, h)`: a live instance for a test.
 
 use mosaic_abi::EventId;
-use mosaic_base::{Diagnostic, IndexVec, Span, Symbol};
+use mosaic_base::{Diagnostic, Edit, FixStatus, IndexVec, Span, Symbol};
 use mosaic_ir::{
     BlockId, CellId, CompId, CompUse, Conversion, Event, Expr, ExprKind, FuncBody, FuncId, Handler,
     HandlerEvent, Local, LocalId, Render, Stmt, StmtKind, Ty, TyId, TypeTable, View,
@@ -30,6 +30,9 @@ impl<'a> Body<'_, 'a> {
             self.outside_test("render", word);
         } else {
             self.effect(crate::effects::EffectKind::Action, word);
+        }
+        if self.reads_component(render, word) {
+            return self.error(span);
         }
         let shows = self.apart(|b| b.rendered(&render.view));
         let given = self.apart(|b| {
@@ -69,6 +72,62 @@ impl<'a> Body<'_, 'a> {
             }
             None => view,
         }
+    }
+
+    /// `render C().text`, where `text` is meant for what `render C()` gives.
+    fn reads_component(&mut self, render: &'a ast::Render, word: Span) -> bool {
+        let mut left = &render.view;
+        let mut part = None;
+        let call = loop {
+            match &left.kind {
+                ast::ExprKind::Member { object, name, .. } => (left, part) = (object, Some(*name)),
+                ast::ExprKind::Index(object, _) => left = object,
+                ast::ExprKind::Call(call) => match &call.callee.kind {
+                    ast::ExprKind::Member { object, name, .. }
+                        if !matches!(object.kind, ast::ExprKind::Name(_)) =>
+                    {
+                        (left, part) = (object, Some(*name));
+                    }
+                    _ => break call,
+                },
+                _ => return false,
+            }
+        };
+        let Some(part) = part else {
+            return false;
+        };
+        let marks = self.c.diagnostics.len();
+        let target = self.target_of(&call.callee);
+        let is_view = matches!(target, Some(Target::Other(id)) if self.c.others[id].is_view());
+        if !is_view {
+            self.c.diagnostics.truncate(marks);
+            return false;
+        }
+        let shown = self.shorten(call.callee.span);
+        let mut diagnostic = Diagnostic::error(
+            "view.type",
+            part.span,
+            format!(
+                "`{part}` is read from `{shown}(…)` here, and not from what `render` gives",
+                part = part.name
+            ),
+        );
+        if render.with.is_empty() && render.at.is_none() {
+            let edits = vec![
+                Edit {
+                    span: word.at_start(),
+                    text: "(".into(),
+                },
+                Edit {
+                    span: left.span.at_end(),
+                    text: ")".into(),
+                },
+            ];
+            let title = "render it first, in parentheses";
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, title, edits);
+        }
+        self.report(diagnostic);
+        true
     }
 
     /// The width and height after `at`, with what must run before.
@@ -117,13 +176,17 @@ impl<'a> Body<'_, 'a> {
                 inner.span,
                 "`render` shows a component, as in `render Counter()`",
             );
-            if found.is_some() {
-                diagnostic = diagnostic.fix(
-                    mosaic_base::FixStatus::Certain,
-                    "call it",
-                    inner.span.at_end(),
-                    "()",
-                );
+            if let Some(found) = found {
+                diagnostic = match self.needs_no_arguments(found) {
+                    true => {
+                        let end = inner.span.at_end();
+                        diagnostic.fix(FixStatus::Certain, "call it", end, "()")
+                    }
+                    false => {
+                        let text = self.c.text(inner.span);
+                        diagnostic.note(format!("`{text}(…)` with what it needs makes one"))
+                    }
+                };
             }
             self.report(diagnostic);
             return None;
