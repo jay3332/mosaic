@@ -1183,3 +1183,9 @@ test "signs of Chinese and parts with hyphens go to the next line before anythin
     expect box.find(.checkbox, label).bounds.width <= 150px
   }
 }
+
+test "the unit in a field for searching stays where it is when something is typed" {
+  let empty = render TextField(label: "Paints", value: "", input: .search) { Text("kg", id: "unit") }
+  let full = render TextField(label: "Paints", value: "blue", input: .search) { Text("kg", id: "unit") }
+  expect full.by_id("unit").bounds.x == empty.by_id("unit").bounds.x
+}

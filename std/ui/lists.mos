@@ -2035,3 +2035,16 @@ test "the arrow keys lead from a box that was pressed back to the tiles" {
   expect view.find(.option, "c").focused
   expect view.text.contains("chosen: b c\n")
 }
+
+theme LargeTargets {
+  control { target = 44px }
+}
+
+test "each level of a tree is 16px further in, also with large targets" {
+  let folder =
+    TreeItem("src", "src", children: [TreeItem("ui", "ui", children: [TreeItem("main", "main.mos")])])
+  let view =
+    render Tree(label: "Files", items: [folder], open: ["src", "ui"], chosen: []) with { theme: LargeTargets }
+  let boxes = view.find_all(.checkbox).map(box => box.bounds.x)
+  expect boxes[1] - boxes[0] == 16px && boxes[2] - boxes[1] == 16px
+}

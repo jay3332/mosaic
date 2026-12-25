@@ -573,3 +573,14 @@ export component Donut {
     }
   }
 }
+
+test "a word of a usual length doesn't break beside a Donut with long numbers" {
+  let view = render Donut(
+    label: "Costs",
+    parts: [("Benachrichtigungen per Post", 400.0)],
+    format: v => "€ ${v.text()}.00 a month",
+  ) {}
+  view.resize(width: 245px, height: 400px)
+  // The ring, the gap and two lines.
+  expect view.find(.image).bounds.height == 148px + space.xl + 40px
+}

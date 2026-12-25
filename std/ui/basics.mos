@@ -577,3 +577,11 @@ export component Stat {
     }
   }
 }
+
+test "a value with a hyphen or in Chinese wraps before it sticks out" {
+  for value in ["2026-Kubernetes-Production", "一百二十三万四千五百六十七"] {
+    let view = render Stat(id: "stat", label: "Name", value: value)
+    view.resize(width: 150px, height: 200px)
+    expect view.by_id("stat").bounds.height > 2 * font.title.line
+  }
+}
