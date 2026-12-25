@@ -1,7 +1,7 @@
 # Playground
 Status: working
 Updated: 2026-12-25 10:45 UTC
-Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: two steps in `.github/workflows/pages.yml`, and small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
+Paths: as on the board: new crate `crates/mosaic_play`, new folder `playground/`. Outside of them: two steps in `.github/workflows/pages.yml`, one line in `editors/prism/mosaic.js` and in `crates/mosaic_tools/src/bind.rs`, and small commits in `mosaic_check`, `mosaic_tools`, `mosaic_interp`, `mosaic_js` and `mosaic_locale`, see *For others*
 
 ## Done
 
@@ -46,7 +46,7 @@ What doesn't become a page, or not one that works:
 
 - **It works.** Twelve of the thirteen files in `examples/` have something to show. Eleven are painted and look right in Chromium: `album` says that there is no internet, and `files` that the folder can't be read, as they should here. `checkout` stays empty and says that nothing provides its service `payments`, because it has no `app` that does. **`examples/mail` runs as a whole**: an app of several files with routes, a theme of its own and a service that all screens share. Tried by tests: clicks, keys, Tab, typed text with emoji, cutting, timers, another size, another program with the state of the one before, mistakes while it runs, and loops that never end. Also dragging, a finger that scrolls and presses, and letters that take several keys, as in Chinese.
 - **An `app` is shown as an app**, with its themes, its services, its routes and its first window. A program without one shows a component. The theme comes from the program now, and the part that borrowed it from a test of `mosaic_interp` is gone.
-- **It is safe by its nature.** The program is data for the interpreter and not code of the page, so it can reach nothing, also without a frame. It runs on a thread of its own, so a loop that never ends doesn't stop the page, also in the small Chromium in which the frame can't prevent that. Other browsers should be the same, but weren't tried.
+- **It is safe by its nature.** The module gets no function of the browser, and the program is data for the interpreter and not code of the page, so it can reach nothing, also without a frame. It runs on a thread of its own, so a loop that never ends doesn't stop the page, also in the small Chromium in which the frame can't prevent that. Other browsers should be the same, but weren't tried.
 - **Size:** 13,135 kB, with gzip 4455 kB, **with brotli 3289 kB**, with the generator, of which 335 kB are fonts and about 130 the tables of all languages. The generator was 242 kB when it couldn't do views. It is only loaded when somebody wants to see a program. It isn't part of the budget of 1.5 MB, which is for the compiler: see question 4. With more than 8 MB, Chromium doesn't start it on the thread of the page any more. `Stage` has a thread for it.
 - **Speed**, processor time in Chromium: the first program 300 to 355 ms, a changed one 80 to 90 ms, a step of scrolling 0.4 ms. Four times slower: 2 s, 445 ms and 8.5 ms. Painting all 1600 × 1200 pixels again takes 4 to 5 ms in Node.
 - **Memory:** 57 MB after 80 changes, and the same after 200. In the night it was 40.3, and 40.7 after 1000.
@@ -68,6 +68,15 @@ Plain HTML, CSS and JavaScript in `playground/`, without packages. [`playground/
 - ***Output*** shows the code with names and lines for people, and the size of what browsers get.
 - **Programs**: eleven small ones for one idea each, and twelve of `examples/`. Colors, icons, examples and logo are taken from their folders by `page.mjs`, so there is no copy in the repository.
 - **Light and dark**, a phone, the keyboard alone, letters twice as large, colors that the system forces, and less movement.
+
+**Then others tried to break it**, before this was handed in: one with links that a stranger could send, one as somebody who writes programs for an hour, and a third one doubted what they found. All 20 findings were real, and all are corrected, each with a test. The worst:
+
+- A program that ran was ended when its tab was in the background for 100 seconds, "in a loop that never ends". Now unanswered questions count, and not time.
+- With the page open in two tabs, closing the older one put its old text over the newer one. Now both are kept.
+- After *Copy link*, going on and loading again, the old program came back as somebody else's.
+- A link of 430 letters could stop the page for minutes, and one of 233 broke it so that nothing was kept any more: 300,000 characters in one line. Long lines have no colors now, and one pattern in `editors/prism/mosaic.js` has a limit.
+- *Run* of somebody else's program disappeared for good after a look at *Output*.
+- A program could take all memory. It is ended at 512 MB now, and has a button that ends it.
 
 **Size of the page without the module:** 26 files, 234 kB, with gzip 79 kB, with brotli 67 kB. The programs are a fifth of it.
 
@@ -205,8 +214,15 @@ One of them took longer than 20 s: it shows 200,000 buttons, where a random chan
 
 ## For others
 
-- **`mosaic_js`**, from me: **some programs took minutes or never ended**, such as `dashboard`, `uptime` and `fluid` with `dev`. The conditions of styles were written out as products, up to 256 of them inside each other. `css/when.rs` now looks for one way in which conditions can hold together instead of writing down all of them. `dashboard` needs 2 s here in place of more than a minute. The first version of this, on the branch until 10:20, left out a rule where one component is in two places, such as what a `Dialog` and a `Sheet` have inside. That is corrected. The comparison of the sheets of all examples is being made again.
-- **`mosaic_js`**: `ports/puzzles` stopped in `mosaic_ir/src/uses/last.rs:111`, because a view that is a value needed variables of the code around it. Corrected in `code/view/values.rs`.
+- **`mosaic_js`**, from me: **some programs took minutes or never ended**, such as `dashboard`, `uptime` and `fluid` with `dev`. The conditions of styles were written out as products, up to 256 of them inside each other. `css/when.rs` now looks for one way in which conditions can hold together instead of writing down all of them. `dashboard` needs 2 s here in place of more than a minute. The first version of this, on the branch until 10:20, left out a rule where one component is in two places, such as what a `Dialog` and a `Sheet` have inside. That is corrected. Compared with the slow search, for the 45 programs for which that ends: 41 sheets are the same letter by letter. In `board`, `player` and `mail` rules are missing that can never apply, and in `fluid` nine that say the same became one. In Chromium, all computed styles of `board`, `player` and `mail` are the same after up to 30 random presses, for 27,000 elements. Somebody else has compared the search with trying out all combinations, for random conditions, and found no difference.
+- **`mosaic_js`**, from me, older than that: **where a component is called twice in one box, a rule of a parent was missing for one of them**. Corrected in `css/cascade.rs`, with a test in `tests/css/source.rs`.
+- **`mosaic_js`**, found by reading the sheets, not corrected, all seen in Chromium:
+  1. **An empty text has no height on the web.** `css-mapping.md` and `typing.md` promise it one line, and the engine does it. The rule `:empty::before` waits for the class `e`, and nothing sets it. So everything below `Text(problem)` jumps when the message comes. The class has to be on the element that holds the letters, which is the inner `span` with `max_lines` or `.ellipsis`.
+  2. When a rule depends on `self.width` of two components, only the first one gets into `@container` (`css/selector.rs`, `container` takes the first with `find_map`). `finish.rs` already writes such conditions inside each other, so it only has to give a list.
+  3. From the 13th condition of one view on that sets a size, conditions count as never true, without a word (`MOST` in `css/web.rs`). Neighbouring ones that mean the same for the question could be joined first, and the rest needs a warning.
+- **`mosaic_ir` and `mosaic_interp`**, found on the way, and worth being the first of all these: **`when self.width` in a view that is passed to a component is about that component**, and not about the one in which it is written, as `language.md` says and the web does it. It needs nothing special: `SidebarLayout { Page { Box(when self.width < 900px { … }) } }` is enough, and an `if self.width < 900px` beside it says something else. `Styles::node` in `crates/mosaic_ir/src/style.rs` always calls `Split::new(program, true, false)`. With `other_width` for nodes that are passed to a component that watches its width, the interpreter and the generator for C should be right, because they know such slots already. On the web it should stay the container query that it is. That is a contract, so I propose it and haven't changed it.
+- **`mosaic_ir`**: `examples/ports/glow` doesn't finish in release, because `proofs` joins values with very many cases again and again (`Walker::rounds`, `State::join`, `Loose::or`). Comparing shared parts by their address didn't help. A limit for the number of cases would.
+- **`mosaic_syntax` or `mosaic_check`**: the time for many words in *one line* grows with the square: 20,000 times `a ` takes 2 s, with line breaks a few ms.
 - **Whoever builds `mosaic dev` for the web: use `OptLevel::Release` for it**, with `Options::dev` for names and lines. With `OptLevel::Dev`, `dashboard` gets 1.67 MB of CSS in place of 23 kB, and needs seven times as long. The playground does it like this.
 - **`mosaic_ir` or `mosaic_interp`**: a program without an `app` is never dark, because `opt` writes the values of the light theme into it (`split_dark` in `opt/constants.rs` needs an app). `mosaic_tools::stage` and `mosaic_play` both give it an app for that, with 30 lines each. One of the two crates could do it for all.
 
