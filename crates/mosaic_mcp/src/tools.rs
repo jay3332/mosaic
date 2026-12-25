@@ -189,6 +189,24 @@ pub const TOOLS: &[Tool] = &[
         run: seeing::render,
     },
     Tool {
+        name: "why",
+        about: "Says why a view looks as it does: everything that is said about a property, the strongest first, with places, and for \
+                `width` and `height` the steps of the layout.",
+        parameters: &[
+            PATH.bare(),
+            COMPONENT.bare(),
+            seeing::VIEW,
+            seeing::PROPERTY,
+            seeing::AFTER,
+            seeing::UPDATES,
+            SIZE.bare(),
+            PROPS.bare(),
+        ],
+        silent: &[DARK, WITH, LOCALE, TEXT_SCALE],
+        only_reads: true,
+        run: seeing::why,
+    },
+    Tool {
         name: "explain",
         about: "Explains a code from `check`, with a wrong and a right example.",
         parameters: &[Parameter {

@@ -91,6 +91,20 @@ pub fn surroundings(call: &Call) -> Result<Vec<Surroundings>, Failure> {
     Surroundings::read(given.iter().map(|(name, value)| (*name, value.as_str())))
 }
 
+/// The same for a command that needs one window: `doing` is what it does there, for the message.
+pub fn one_window(call: &Call, doing: &str) -> Result<Surroundings, Failure> {
+    match &surroundings(call)?[..] {
+        [one] => Ok(one.clone()),
+        many => {
+            let failure = Failure::usage(format!(
+                "{doing} in one window, and these are {}",
+                many.len()
+            ));
+            Err(failure.hint("Give one `--size`, and `--dark` without `both`."))
+        }
+    }
+}
+
 /// Says why something can't be shown.
 pub fn refused(
     refusal: Refusal,

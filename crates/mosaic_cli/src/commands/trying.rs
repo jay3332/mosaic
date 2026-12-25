@@ -36,18 +36,7 @@ pub fn try_out(call: &Call, output: &mut Output) -> Result<Exit, Failure> {
         return Err(failure.hint("Name a file for the picture: `--out out.png`."));
     }
     let steps = Steps::read(text.trim_start_matches('\n'))?;
-    let around = match &seeing::surroundings(call)?[..] {
-        [one] => one.clone(),
-        many => {
-            let message = format!(
-                "a program is tried in one window, and these are {}",
-                many.len()
-            );
-            return Err(
-                Failure::usage(message).hint("Give one `--size`, and `--dark` without `both`.")
-            );
-        }
-    };
+    let around = seeing::one_window(call, "a program is tried")?;
     let (workspace, subject) = stage::open(what.as_deref())?;
     let mut attempt = match Attempt::begin(&workspace, &subject, &around) {
         Ok(attempt) => attempt,

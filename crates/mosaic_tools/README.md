@@ -25,6 +25,7 @@ std::process::exit(report.exit().code().into());
 | `files` | Finding modules, writing files in one step without losing links or permissions |
 | `watch` | Waiting for changes |
 | `stage` | `Stage`: a component or a whole app that runs without a window, for everything that shows or uses a program |
+| `why` | What decides how a view looks, how the layout comes to a size, and what makes views update |
 | `test` | Running the `test` blocks of a package, and saying what a failed one has seen |
 | `prove` | What `spec` blocks and kernels say, and whether that is so |
 | `fix` | Making the fixes that are certain, until none is left |
@@ -66,6 +67,11 @@ reaches the network or files.
 
 **Trees** say of the library's components only what people can read or use: a text field is one line, not the five views that it is made of. The
 same views in a row are one line too. What the program makes itself is always there.
+
+**Reasons** come from three places, which have to agree. The scene knows which of the values that a view was given count now, but not where they
+are from. The program knows the calls and layers behind them, but no longer what something stronger always hides. The source has all of it, with
+places. So `why/said.rs` reads the call in the source, `why/chain.rs` lays that beside the program and the scene, and a test compares both for
+every view of all examples. `why/sizes.rs` names a rule of the layout only if that gives the size that the view really has.
 
 **Texts** contain names from files and folders. `style::printable` keeps characters that would change a terminal out of them.
 

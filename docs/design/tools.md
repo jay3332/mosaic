@@ -178,7 +178,41 @@ Things that changed though their source did not are listed first, because those 
 ## Why: `why`
 
 `mosaic why src/app.mos:41:12` or `mosaic why App "#save" background` prints the chain that decides a value, strongest first: the argument, templates and rules (which apply now), the component's own root, the theme, with a location for each. For `width` and `height` it prints the steps of the layout: natural size, free space, share, limits.
-`mosaic why App --updates 'click button "More"'` says which views updated and which state caused it.
+Without a property it lists all that something says something about, one line for each. `counts` in JSON is `decides`, `weaker` (something stronger decides), `not now` (its condition doesn't hold) or `perhaps` (for a property of a component, whose conditions can't be seen from outside):
+
+```
+$ mosaic why App '#delete' background
+background of Card #delete is #ffe9e6
+  not now  color.surface = #fdfdff         argument of Card when hovered, src/app.mos:11:89
+  decides  color.danger_soft               template Danger, src/app.mos:1:45
+  weaker   color.surface_raised = #ffffff  root of Card, src/app.mos:5:19
+made from
+  color.danger_soft = #ffe9e6  token of the theme Base: soft(27.0), std/ui/theme.mos:101:26
+seen at src/app.mos:11:5, App 390x188
+
+$ mosaic why App '#legend' width
+width of Box #legend is 80px
+steps
+  natural  0px       its own content with padding and border
+  free     350px     358px inside Row, without 8px for 1 gap
+  share    116.67px  1 of 3 parts, because of `fill`
+  limit    80px      `max_width` says at most this
+  result   80px
+seen at src/app.mos:15:7, App 390x188
+```
+
+It is about the program as it would be seen, so it takes `--size`, `--dark`, `--props`, `--after 'hover #delete'` and the other options of `tree`. A place says by itself which component to show, and an argument at that place which property is meant. In front of the place can stand what shows it: `mosaic why App src/card.mos:5`.
+`mosaic why App --updates 'click button "More"'` says which views updated and which state caused it:
+
+```
+click button "More"
+  changed
+    App.count  0 → 1  App.on_click, src/app.mos:17:32
+  updated
+    App/Text  text  because of count, src/app.mos:12:10
+```
+
+Code that ran again and gave the same as before is marked, because it is work for nothing.
 
 ## Exploring: `explore`
 

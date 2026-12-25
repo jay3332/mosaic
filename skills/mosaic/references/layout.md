@@ -99,7 +99,7 @@ What is in one place on a phone and in another on a desktop is decided once, in 
 
 ## When it looks wrong
 
-`mosaic tree` lists what is cut off, with a cure. What it doesn't say:
+`mosaic tree` lists what is cut off, with a cure, and `mosaic why src/main.mos:12 width` says how a view came to its size. What they don't say:
 
 | Symptom | Usual cause |
 |---|---|

@@ -39,6 +39,7 @@ pub mod test;
 #[cfg(test)]
 mod testing;
 pub mod watch;
+pub mod why;
 pub mod workspace;
 
 pub use answer::{Answer, Exit, Failure};
