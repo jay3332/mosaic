@@ -33,6 +33,12 @@ What `ports-4` has found, 146 to 180, has [a decision for each](../design/additi
 
 **One `Whole` at a time.** GitHub runs twenty jobs at once for all of us together, and one `Whole` takes twelve of them. At 10:00 UTC on 25 December five of them ran on branches of their own (`*-whole`), and the tests that `main` waits for stood in the line behind them. So before you start one: `gh api "repos/jay3332/mosaic/actions/workflows/whole.yml/runs?per_page=20" --jq '.workflow_runs[] | select(.status != "completed") | .head_branch'`. If one of your own is there, cancel it or wait for it. If two of others are, use `Try` with the names of the crates that you changed, or the computer that you sit at.
 
+**At most two runs for each machine, of any kind.** At 15:14 UTC on 25 December 17 `Try`s of branches filled all twenty places, 17 more runs waited, and with them everything that `main` waits for. So:
+
+- **Linux at home, GitHub for what you don't have.** The eighth machine and the Mac are faster than GitHub's computers, and have all that `Try` tests on Linux or macOS. Ask GitHub for Windows, for the other processor, and once before you say `ready`.
+- A branch that only tries something is pushed with `[skip ci]`. If you want an answer from a second push, cancel the run of the first one.
+- When the shared branch has a run that is `queued` (`gh api "repos/jay3332/mosaic/actions/runs?status=queued&branch=claude/affectionate-sagan-mp30xe" --jq .total_count`), wait with yours.
+
 **Before you say `ready`, look at `Whole` too, and not only at `CI`.** `CI` tests only the crates that are finished. `Whole` tests all, on the shared branch and on `local/join`; on 25 December one literal in the library made 47 tests fail there while `CI` was green. If its expected texts changed, `Whole` writes them anew and keeps them as `texts of …`: read them, then `git apply texts.patch`.
 
 They are here because they need real hardware, a network without restrictions or simply a faster computer, or because nothing else depends on them yet. The container in the cloud has 4 cores for about 20 engineers, so **whatever is done elsewhere is done sooner**. Please take several at once: the paths don't touch, each task has its own branch, and most of the time goes into thinking and writing, not into building.
