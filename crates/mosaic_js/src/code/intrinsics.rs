@@ -359,7 +359,7 @@ impl<'p> Gen<'p> {
             }
             // Those of `TestClock` and `TestRandom`, whose first property says where they begin.
             "testrandom.float" | "testclock.now" | "testclock.sleep" | "testclock.frame"
-            | "testclock.advance" => {
+            | "testclock.advance" | "testclock.skip" => {
                 let of = self.owner();
                 let start = self.cells().read(CellId(0));
                 if name == "testrandom.float" {
@@ -377,10 +377,19 @@ impl<'p> Gen<'p> {
                     }
                     name => {
                         args.push(next());
-                        let sleeps = name == "testclock.sleep";
-                        self.call(if sleeps { "testSleep" } else { "advance" }, args, at)
+                        let function = match name {
+                            "testclock.sleep" => "testSleep",
+                            "testclock.skip" => "skip",
+                            _ => "advance",
+                        };
+                        self.call(function, args, at)
                     }
                 }
+            }
+            // The last argument only says that the size depends on the fonts.
+            "text_size" => {
+                let args = vec![next(), next(), next(), next()];
+                self.call("textSize", args, at)
             }
             // Pictures are their addresses.
             "image.url" => next(),
@@ -502,7 +511,7 @@ fn in_test(name: &str) -> Option<&'static str> {
         "files.remove" => "testRemoveFile",
         "files.list" => "testList",
         "files.choose" => "testChoose",
-        "files.save_as" | "notifications.show" => "testRefuse",
+        "files.save_as" | "notifications.ask" | "notifications.show" => "testRefuse",
         "share.send" => "testShare",
         "files.changed" | "storage.changed" => "testNever",
         "clipboard.read_text" => "testPaste",
@@ -575,6 +584,7 @@ fn direct(name: &str) -> Option<&'static str> {
         "files.remove" => "removeFile",
         "files.list" => "listFiles",
         "files.choose" => "openFiles",
+        "notifications.ask" => "askToNotify",
         "notifications.show" => "showNotice",
         "share.send" => "shareWith",
         "clipboard.read_text" => "readClipboard",

@@ -1,7 +1,6 @@
 //! The table of everything that went down, came back, or was under maintenance.
 
 import pieces.{StatusPill}
-import places.{go}
 import status.{Beat}
 import texts
 import wall.{wall}
@@ -22,11 +21,12 @@ const per_page: int = 25
 export component EventTable {
   /// The newest first.
   property events: List<Event>
-  /// Also says which monitor it was, and leads there.
-  property shows_names: bool = true
-  consume router, wall
+  /// Leads to the monitor. If this is handled, the table also says which one it was.
+  event open?(monitor: int)
+  consume wall
   state page = 1
 
+  computed shows_names = open != none
   computed pages = max((events.count + per_page - 1) / per_page, 1)
   // It can become shorter while somebody is on the last page
   computed here = min(page, pages)
@@ -41,11 +41,10 @@ export component EventTable {
         rows: shown,
         key: e => e.key,
         columns: columns(),
-        selectable: shows_names,
-        on select(e) => go(.monitor(e.monitor)),
+        on select(e) => open(e.monitor),
       )
     } else {
-      RowList(items: shown, key: e => e.key, row: e => SmallEvent(e, shows_name: shows_names))
+      RowList(items: shown, key: e => e.key, row: e => SmallEvent(e, on open => open(e.monitor)))
     }
     if pages > 1 {
       Row(justify: .center) {
@@ -84,8 +83,8 @@ component NameCell {
 /// The same facts one below the other, for narrow windows.
 component SmallEvent {
   property event_of: Event
-  property shows_name: bool
-  consume router, wall
+  event open?()
+  consume wall
 
   Row(
     pad_x: space.md,
@@ -93,12 +92,12 @@ component SmallEvent {
     gap: space.md,
     align: .start,
     width: .fill,
-    when hovered && shows_name { set background = color.hover },
-    on click => if shows_name { go(.monitor(event_of.monitor)) },
+    when hovered && open != none { set background = color.hover },
+    on click => open(),
   ) {
     StatusPill(event_of.beat.status)
     Column(fill: true, min_width: 0px, gap: space.xxs) {
-      if shows_name { Text(event_of.name, font: font.label, overflow: .ellipsis) }
+      if open != none { Text(event_of.name, font: font.label, overflow: .ellipsis) }
       if event_of.beat.message != "" {
         Text(event_of.beat.message, font: font.small, max_lines: 3, overflow: .ellipsis)
       }

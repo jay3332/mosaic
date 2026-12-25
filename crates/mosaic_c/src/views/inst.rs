@@ -4,7 +4,7 @@ use std::fmt::Write;
 
 use mosaic_ir::{CellId, CellKind, CompKind};
 
-use super::build::BITS;
+use super::build::{BITS, FACTS, THEME};
 use super::frame::Writer;
 use super::plan::{How, LinkTo, Piece, Plan, Provides, Source};
 use super::site::Site;
@@ -259,7 +259,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
         let program = views.cx.program;
         let (start, source, map) = match to {
             LinkTo::Around => {
-                let mut map: Vec<(u32, u32)> = vec![(0, 0); super::build::AROUND];
+                let mut map: Vec<(u32, u32)> = vec![(0, 0); FACTS];
                 for (cell, of) in plan.cells.iter_enumerated() {
                     if let How::Around(_, n) = of.how {
                         map[n as usize] = plan.follow_of(Source::Cell(cell));
@@ -268,7 +268,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 let theme = plan.follow_of(Source::Theme);
                 let reads_theme = super::codes::uses_of(views.cx, plan.id).theme;
                 if reads_theme {
-                    map[5] = theme;
+                    map[THEME] = theme;
                 }
                 (
                     "mos_around_of(up, pos)".to_owned(),
@@ -308,14 +308,13 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
                 }
                 let (dirty, stale) = plan.follow_of(Source::Service(service));
                 map[last] = (map[last].0 | dirty, map[last].1 | stale);
-                (
-                    format!(
-                        "mos_frame_keep(&{}(up, pos)->inst.frame)",
-                        views.use_name(service)
-                    ),
-                    format!("self->{field}->source"),
-                    map,
-                )
+                let found = format!("&{}(up, pos)->inst", views.use_name(service));
+                let kept = if views.roots.tests.is_some() {
+                    format!("mos_test_keep({found}, &self->inst)")
+                } else {
+                    format!("mos_frame_keep({found}.frame)")
+                };
+                (kept, format!("self->{field}->source"), map)
             }
         };
         t.line(&format!("self->{field} = {start};"));

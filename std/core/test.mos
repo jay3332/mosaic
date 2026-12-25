@@ -29,6 +29,19 @@ export extend<E> TestView<E> {
   intrinsic func settle()
   /// Changes the size of the screen.
   intrinsic func resize(width: px, height: px)
+  /// Closes the program and opens it again, to see what it remembers. All of its states begin anew, and so does `events`. What is in `storage`
+  /// and `files` is still there. The services that `with` gives and the clock go on, all others begin anew too. Something that was found
+  /// before has to be found again.
+  ///
+  /// ```mosaic
+  /// test "the draft is still there" {
+  ///   let view = render Editor()
+  ///   view.find(.text_field).type("Dear Ana")
+  ///   view.restart()
+  ///   expect view.find(.text_field).value == "Dear Ana"
+  /// }
+  /// ```
+  intrinsic func restart()
   /// Goes through the views as assistive technology reads them.
   intrinsic computed spoken: List<string>
   /// Compares the picture with `name`.png beside the test, or makes it when there is none.
@@ -94,6 +107,9 @@ export service TestClock for clock {
   property work: Duration = 0s
   /// Lets time pass, running everything that was waiting for it in order.
   intrinsic func advance(time: Duration)
+  /// Lets time pass in one step, as when a computer has slept: whatever was waiting for a moment on the way goes on after it, and finds that
+  /// much more time has passed. A loop that sleeps for a minute each time goes on once in `skip(1h)`, and sixty times in `advance(1h)`.
+  intrinsic func skip(time: Duration)
   /// The time that it shows.
   intrinsic func now() -> Instant
   /// Goes on when `advance` has let this much time pass.
@@ -112,10 +128,91 @@ export service TestLog {
   func add(line: string) { lines.push(line) }
 }
 
-/// `random` numbers that are the same every time.
+/// The service `random` with numbers that are the same every time, on every system, and in every version of Mosaic: those of `Random(seed:)`. It has
+/// everything that `random` has: `test "…" with { random: TestRandom(seed: 7) } { … }`. A function can get its numbers from one, too:
+///
+/// ```mosaic
+/// test "a die has six sides" {
+///   let random = TestRandom(seed: 7)
+///   for _ in 1..100 { expect random.int(1, 6) <= 6 }
+/// }
+/// ```
 export service TestRandom for random {
   /// Another number gives others.
   property seed: int = 1
-  /// 0 up to but not including 1.
+  /// The next number, from 0 up to but not including 1: the upper 53 bits of the next 64, divided by 2 to the power of 53. `int` and `id` are
+  /// made from such numbers.
   intrinsic func float() -> float
+}
+
+/// A `storage` that is empty at first, for tests of a program that can't keep something.
+///
+/// ```mosaic
+/// test "says that nothing is saved" {
+///   let storage = TestStorage(fails: .full)
+///   let view = render Notes() with { storage }
+///   view.find(.text_field).type("Buy milk")
+///   expect view.has(.alert, "This can't be saved")
+/// }
+/// ```
+export service TestStorage for storage {
+  /// Why values can't be kept from the start, if they can't.
+  property fails: StorageProblem? = none
+  state failing: StorageProblem? = fails
+  /// What is stored.
+  state values: Map<string, string> = [:]
+  /// Why the last change couldn't be kept.
+  state problem: StorageProblem? = none
+
+  /// From now on no value can be kept, for this reason. With `none`, all can be kept again.
+  func fail(why: StorageProblem?) { failing = why }
+  func get(key: string) -> string? = values[key]
+  func set(key: string, value: string) {
+    problem = failing
+    if failing != .full { values[key] = value }
+  }
+  func remove(key: string) {
+    problem = failing
+    if failing != .full { values.remove(key) }
+  }
+}
+
+/// A `clipboard` of its own, which may refuse to take a text, as a browser does when nobody has pressed anything.
+export service TestClipboard for clipboard {
+  /// Whether the program may put something on it.
+  property allowed: bool = true
+  /// What is on it.
+  state text: string = ""
+
+  async func read_text() -> string? = if text == "" { none } else { text }
+  async func write_text(text: string) -> bool {
+    if allowed { self.text = text }
+    return allowed
+  }
+}
+
+/// Remembers messages in place of showing them.
+///
+/// ```mosaic
+/// test "says when it can't tell" {
+///   let clock = TestClock()
+///   let view = render Timer() with { clock, notifications: TestNotifications(allowed: false) }
+///   view.find(.button, "Start").click()
+///   clock.advance(25min)
+///   expect view.text.contains("No message could be shown")
+/// }
+/// ```
+export service TestNotifications for notifications {
+  /// What the person answers when the program asks.
+  property allowed: bool = true
+  /// What was shown: titles, with their texts after a `: `.
+  state shown: List<string> = []
+
+  async func ask() -> bool = allowed
+  async func show(title: Words, text: Words = "") -> bool {
+    if allowed {
+      shown.push(if text == "" { title } else { "$title: $text" })
+    }
+    return allowed
+  }
 }

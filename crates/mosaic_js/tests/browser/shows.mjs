@@ -9,15 +9,15 @@ import { open, serve } from './run.mjs';
 const ROLES = {
   textbox: 'text_field', searchbox: 'search_field', radiogroup: 'radio_group', spinbutton: 'stepper', progressbar: 'progress', combobox: 'combo_box', listbox: 'list_box',
   listitem: 'list_item', treeitem: 'tree_item', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list', tabpanel: 'tab_panel', menubar: 'menu_bar',
-  menuitem: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer', complementary: 'aside', gridcell: 'cell', splitter: 'separator', StaticText: 'text',
-  img: 'image', SvgRoot: 'image', Canvas: 'image', ComboBoxGrouping: 'combo_box', paragraph: null, ListMarker: null, LineBreak: null, LabelText: null, RootWebArea: null,
+  menuitem: 'menu_item', menuitemcheckbox: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer', complementary: 'aside', gridcell: 'cell', splitter: 'separator',
+  StaticText: 'text', img: 'image', SvgRoot: 'image', Canvas: 'image', ComboBoxGrouping: 'combo_box', paragraph: null, ListMarker: null, LineBreak: null, LabelText: null, RootWebArea: null,
   InlineTextBox: null, generic: null, none: null, Section: null, Iframe: null, presentation: null, '': null,
 };
 const KEYS = {
   enter: 'Enter', tab: 'Tab', space: 'Space', escape: 'Escape', backspace: 'Backspace', delete: 'Delete', up: 'ArrowUp', down: 'ArrowDown', left: 'ArrowLeft',
   right: 'ArrowRight', home: 'Home', end: 'End', page_up: 'PageUp', page_down: 'PageDown', shift: 'Shift', control: 'Control', alt: 'Alt', meta: 'Meta',
 };
-const STATES = ['checked', 'selected', 'expanded', 'disabled', 'level', 'pressed'];
+const STATES = ['checked', 'selected', 'expanded', 'disabled', 'level', 'pressed', 'multiselectable'];
 
 /** `click button "Save" 2` as `[verb, words]`, where texts in quotes are `{ text }`. */
 const read = actions => (actions.match(/(?:"(?:\\.|[^"\\])*"|[^";\n])+/g) || []).map(line =>

@@ -25,7 +25,7 @@ pub fn project(text: &str) -> Project {
         } else if let Some(tag) = language {
             project.add_translations(package, tag, path, text);
         } else {
-            project.add_asset(package, path);
+            project.add_asset(package, path, text);
         }
     }
     project

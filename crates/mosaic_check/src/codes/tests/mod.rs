@@ -16,6 +16,10 @@ use crate::package::Loader;
 /// The codes whose wrong example can't be wrong here, and why.
 const NOT_SHOWN: &[(&str, &str)] = &[
     ("syntax.encoding", "examples are UTF-8 themselves"),
+    (
+        "asset.unreadable",
+        "examples are short, and UTF-8 themselves",
+    ),
     ("syntax.file_size", "it would need 4 GB"),
     ("package.changed", "it needs a repository on the network"),
     ("package.refused", "it needs a repository on the network"),

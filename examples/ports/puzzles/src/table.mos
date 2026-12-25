@@ -163,10 +163,12 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
     }
   }
 
-  func copy_text() {
-    if let text = game.position.text() {
-      clipboard.write_text(text)
+  async func copy_text() {
+    let text = game.position.text() else { return }
+    if await clipboard.write_text(text) {
       toasts.show("Copied as text")
+    } else {
+      toasts.show("The clipboard can't be used here", tone: .danger)
     }
   }
 

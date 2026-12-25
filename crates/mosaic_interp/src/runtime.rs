@@ -39,7 +39,7 @@ use std::sync::atomic::AtomicBool;
 use mosaic_base::{Idx, IndexVec, Span};
 use mosaic_ir::stacks::{PileId, Stacks};
 use mosaic_ir::{CellId, CompId, FuncId, Program, ServiceId, TokenId};
-use mosaic_scene::{ImageRef, Picture, Scene, Str};
+use mosaic_scene::{ImageRef, Picture, Ruler, Scene, Str};
 use mosaic_text::FontDb;
 
 use crate::cells::Facts;
@@ -114,12 +114,15 @@ pub struct Runtime {
     /// Services that aren't provided to only a part of the tree, in the order in which they were made.
     services: Vec<Rc<Scope>>,
     windows: Vec<Window>,
+    /// Measures texts for services without any window.
+    ruler: Option<Ruler>,
     /// What the windows of the app were before the program was changed.
     seats: Vec<Seat>,
     /// What the app or a test provides.
     root: Rc<Level>,
     /// Facts for services without any window.
     nowhere: Around,
+    storage: windows::Storage,
     look: Look,
     /// Instances that give their page a title, in no order.
     titled: Vec<Weak<Scope>>,
@@ -343,8 +346,10 @@ impl Runtime {
             given_tokens: Rc::new([]),
             services: Vec::new(),
             windows: Vec::new(),
+            ruler: None,
             seats: Vec::new(),
             root: Level::outermost(None, Vec::new()),
+            storage: windows::Storage::default(),
             nowhere: Around {
                 width: 0.0,
                 height: 0.0,
@@ -352,6 +357,7 @@ impl Runtime {
                 reduced_motion: look.reduced_motion,
                 can_hover: look.can_hover,
                 rtl: false,
+                fonts: 0,
                 theme: None,
                 changed: 0,
             },

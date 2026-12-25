@@ -344,6 +344,8 @@ serve(top, { bank: App$bank });                    // `app`, and `with` in tests
 
 `follow(o, surroundings(), mask, bit)` follows `window.width` 1, `window.height` 2, `dark` 4, `reduced_motion` 8, `direction` 16, `can_hover` 32. The values are `around._width`, `_height`, `_dark`, `_less`, `_mirrored`, `_hovers`. Prefer CSS.
 
+*Sizes of texts.* `Font.measure` is `textSize(text, font, width, most)` of `ruler.js`, with `undefined` for no width and 0 for no limit. The page lays the text out in an element that nobody sees, so the size is that of the `Text` that will be there; a canvas shapes words one by one and gives others. The last 4096 answers are kept, and 8192 at most. A new one takes about 0.1 ms, because the page has to lay the element out. When fonts arrive, `follow(o, fontsHere(), 1, bit)` marks whoever has measured something: the fact `fonts`. There is no answer without a page, such as in node: the program stops with `text.unmeasured`.
+
 *Directions.* `direction: d` on a view is `dir="rtl"` or `dir="ltr"` in its markup, or `setDirection(n1, d)` if `d` can change; `undefined` takes it away. What code reads as `direction` inside comes from a context, which the generator provides around the view. A program with such a view has the part `WAYS`: then `isMirrored(el)` asks the nearest `dir` around an element, in place of the page's, for keys, pointers, scrolling, layers and children of a `layout`.
 
 *Themes.* `theme: Night` on a view is `setTheme(n1, Night)`, for its styles; the rules are in CSS.md. The value of a `Theme` is an object that the program has once for each, with the name of its rule and what code reads of it: `const Night = { _name: 'night', _dark: true, _accent: 0x5b8cffff }`. `none` is `undefined`. Only a program whose code reads values of the theme (`dark` as a cell, tokens in `draw`) needs the rest, and has the part `THEME`:
@@ -394,6 +396,8 @@ A handler is a property of the node: `n0._click = (event, node) => …`. One lis
 | `resize`, `appear`, `disappear` | `watchSize`, `mount`, `gone` | |
 
 If only a part of `Pointer` is used, take that part: `placeOf(e, n0)`, `e.shiftKey`.
+
+A click by Enter or Space has 3 as its `$kind`, `.keyboard`: `onKeyDown` and `onRepeat` note where these keys go. Any other click without a pointer comes from assistive technology and has 4, `.assistive`. Some screen readers do what a mouse or a finger does, and nobody can tell those.
 
 Several handlers for one event of a node, from a component, its users and gestures, are one function that calls them in order: the root view's own first. For `key` it ends with the first that gives `true`.
 
@@ -481,12 +485,12 @@ n0._motion = settle;                               // animate
 | Mosaic | Runtime |
 |---|---|
 | `http.send` | `yield* send(request)` |
-| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away |
+| `storage` | `getKept setKept removeKept`; `yield* keptChanged(key)`. Reading always gives what was written last. The browser gets all changes at once a moment later, or before the page goes away. `storage.problem` is the cell `storageHere()`, read with `follow`: `undefined`, 0 for `.full` or 1 for `.refused` |
 | `files` | `yield* readText readBytes removeFile listFiles`; `yield* writeFile(path, data, overwrite)`; `yield* fileChanged(path)`, of which pages tell each other through a `BroadcastChannel`; `yield* openFiles(types, many)`, a list of `DropItem`; `saveFile(name, data)` |
-| `clipboard` | `yield* readClipboard()`, `writeClipboard(text)` |
+| `clipboard` | `yield* readClipboard()`, `yield* writeClipboard(text)`, which gives whether it worked |
 | `clock` | `turnTime()`, `sleep`, `frame`, `utcOffset(ms)`. The service behind the last one calls `followClocks(travelled)` at its end |
 | `random.float`; `TestRandom(seed)` | `randomFloat()`; `const next = randomFrom(seed)`, whose calls give the numbers |
-| notifications, sharing | `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
+| notifications, sharing | `yield* askToNotify()`, `yield* showNotice(title, body)`, `yield* shareWith(text, title, url)`, a case of `ShareResult` |
 | `window` | `setTitle openUrl closeWindow` |
 | `theme` | `setDark(true, false or undefined)`; the argument `theme` of a view is in section 8 |
 | `print`, `log`, `system` | `print language`, and `platform` as a constant |
@@ -495,6 +499,7 @@ n0._motion = settle;                               // animate
 | `image.at`, `image.value`, `layer.at` | `pictureAt pictureValue layerAt`, only inside of `pixel` |
 | `live` on something that appears | `announce(node, assertive)` |
 | `value_now`, `value_min`, `value_max` | `setRange(n1, now, min, max)`, when one of them isn't a constant |
+| `checked` of an entry of a list or a tree | `setChosen(n1, is)`, with `'true'`, `'false'`, `'mixed'` or `null`. It also says of the list that several can be chosen |
 
 ## 16. The first screen
 

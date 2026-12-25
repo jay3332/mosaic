@@ -114,7 +114,9 @@ fn next_moment(clock: *const Inst) -> Option<f64> {
         (timer.reduce(f64::min), windows)
     });
     let frames = windows.into_iter().enumerate();
-    let frames = frames.filter(|(window, next)| next.is_some() && clock_of(*window) == clock);
+    let frames = frames.filter(|(window, next)| {
+        next.is_some() && with(|rt| rt.windows[*window].is_open()) && clock_of(*window) == clock
+    });
     frames
         .filter_map(|(_, next)| next)
         .chain(timer)
@@ -135,11 +137,11 @@ fn fire(clock: *const Inst) {
     });
     // Those that are due at the same time go on in the order in which they were started.
     due.sort_by(|a, b| a.0.total_cmp(&b.0));
-    for (_, ticket, is_frame) in due {
+    for (due, ticket, is_frame) in due {
         let Some(op) = with(|rt| rt.ops.take(ticket)) else {
             continue;
         };
-        let mut result = TEST_FRAME;
+        let mut result = now - due + TEST_FRAME;
         let result = if is_frame {
             (&raw mut result).cast()
         } else {
@@ -164,11 +166,21 @@ fn wait(op: *mut Op, clock: *const Inst, ms: f64, is_frame: bool) {
     });
 }
 
+fn set(clock: *const Inst, time: f64) {
+    state(|state| _ = state.time.now.insert(clock, time));
+}
+
+/// Lets time pass in one step, as after a computer has slept. What was waiting goes on after it.
+fn skip(clock: *const Inst, by: f64) -> Result<(), Trap> {
+    do_what_is_left()?;
+    set(clock, time_of(clock) + by.max(0.0));
+    advance(clock, 0.0)
+}
+
 fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
     do_what_is_left()?;
     let start = time_of(clock);
     let target = start + if by.is_nan() { 0.0 } else { by.max(0.0) };
-    let set = |time: f64| state(|state| _ = state.time.now.insert(clock, time));
     let mut moments = 0;
     loop {
         let now = time_of(clock);
@@ -188,11 +200,11 @@ fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
         if moments > MOMENTS {
             return endless("things that wait for no time come again and again");
         }
-        set(next.max(now));
+        set(clock, next.max(now));
         fire(clock);
         do_what_is_left()?;
     }
-    set(target);
+    set(clock, target);
     // What repeats has no frames on the way: where it is follows from the time alone.
     need_frames(&moving_by(clock, |_| true));
     do_what_is_left().map(drop)
@@ -240,6 +252,14 @@ pub(crate) extern "C" fn mos_test_clock_now(clock: *const Inst) -> f64 {
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_clock_advance(clock: *const Inst, ms: f64, at: At) {
     if let Err(trap) = advance(clock, ms) {
+        trap.stop(at);
+    }
+}
+
+/// `clock.skip(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_clock_skip(clock: *const Inst, ms: f64, at: At) {
+    if let Err(trap) = skip(clock, ms) {
         trap.stop(at);
     }
 }

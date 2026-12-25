@@ -127,7 +127,26 @@ export struct ShadowLayer {
   inset: bool = false
 }
 
+/// How much room a text takes, from [Font.measure].
+export struct TextSize {
+  /// That of the widest line. In this width, the same text has the same lines again, unless a word itself had to be broken.
+  width: px
+  /// That of all lines together.
+  height: px
+  /// How many there are.
+  lines: int
+}
+
+/// Which fonts there are at the moment, as a number that is another one as soon as others are used. What calls this is worked out again
+/// then, just as with `dark`.
+intrinsic func fonts_now() -> int
+intrinsic func text_size(text: string, font: Font, width: px?, max_lines: int, fonts: int) -> TextSize
+
 /// A font at a size.
+///
+/// Texts don't grow evenly with the size: many fonts draw small letters wider and with more space between them, so that they can be read,
+/// and a text at 32px isn't twice as wide as at 16px. Ask [Font.measure] for each size that you need, instead of measuring one and
+/// multiplying.
 export struct Font {
   /// Family name, or `system`, `system_mono`, `system_serif`, `system_rounded`. With `fidelity = .exact`, and in tests,
   /// the last two are the same font as `system`.
@@ -158,6 +177,35 @@ export struct Font {
   computed slanted: Font = self.with(italic: true)
   /// With digits of equal width.
   computed numeric: Font = self.with(tabular: true)
+
+  /// How much room a `Text` with this font takes, before anything is painted: its lines break in the same places, in every place where the
+  /// program runs. Without a `width`, only the line breaks in the text count. `max_lines` leaves out what comes after so many lines, and 0
+  /// is no limit, as for a `Text`. One with `wrap: .balance` is as high and has as many lines, and one with `wrap: .off` is as large as
+  /// without a `width`.
+  ///
+  /// For editors, labels in drawings, and lists whose rows have to be placed by hand. This doesn't change anything, so it can stand in a
+  /// `computed`, a view and a constant, and what depends on it is worked out again when other fonts are there. Asking for the same again is
+  /// cheap, because the last few thousand answers are kept.
+  ///
+  /// ```mosaic
+  /// computed label = font.body.measure(name, width: 200px)
+  /// computed is_long = label.lines > 2
+  /// ```
+  func measure(text: Words, width: px? = none, max_lines: int = 0) -> TextSize =
+    text_size(text, self, width, max_lines, fonts_now())
+
+  /// How wide the longest word of a text is. A view that is at least this wide breaks no word apart. A line also breaks after a hyphen or a
+  /// slash that a letter follows, and beside each sign of Chinese, Japanese and Korean, which begin at U+2E80.
+  ///
+  /// `Text(name, min_width: min(font.body.longest_word(name), 160px))` keeps its words whole, unless one is longer than 160px.
+  func longest_word(text: Words) -> px {
+    let signs = text.chars()
+    let is_end = (i: int) =>
+      signs[i].code >= 0x2e80
+      || "-–—/\u{ad}\u{200b}".contains("${signs[i]}") && (signs.get(i + 1) ?? ' ').is_letter()
+    let apart = (0..<signs.count).map(i => if is_end(i) { "${signs[i]} " } else { "${signs[i]}" }).join()
+    return apart.split(" ").map(word => measure(word).width).max()
+  }
 }
 
 /// How a change moves.
@@ -247,17 +295,29 @@ export struct Transition {
   func after(delay: Duration) -> Transition = self.with(delay: delay)
 }
 
-/// Columns of a `Grid`.
+/// Columns of a `Grid`. (abi)
 export enum Tracks {
   /// This many equal columns. Write a number.
   case count(int)
-  /// As many equal columns as fit, each at least this wide.
-  case fit(min: px)
-  /// One extent per column: `px`, `fr` or `.hug`.
+  /// As many equal columns as fit, each at least `min` wide, and never more than `most` if that is above 0. Cards keep
+  /// the size of a column, also when there are few: the others stay empty.
+  case fit(min: px, most: int = 0)
+  /// One extent per column: `px`, `fr` or `.hug`. Write a list.
   case list(List<Extent>)
+  /// The same as `.fit` without columns in which nothing stands: a few cards share the whole line.
+  case fill(min: px, most: int = 0)
 }
 
-/// A vector icon: paths on a square canvas.
+/// How many columns of a `Grid` a view covers.
+export enum ColumnSpan {
+  /// This many. Write a number.
+  case count(int)
+  /// The whole line, however many columns there are.
+  case all
+}
+
+/// A vector icon: paths on a square canvas. The library has over 2,000, such as `.star`, and `import std.icons.all.{icons}` is a list of all
+/// of them, for a program that lets people choose one.
 export struct IconData {
   /// Name for tools.
   name: string
@@ -283,18 +343,21 @@ export enum FillRule {
 }
 
 /// Where children stand in the room that their parent has: up and down in a `Row`, sideways in a `Column`, both ways in a
-/// `Box` or `Grid`. Along a `Row` or `Column` it is `Justify`.
+/// `Box`. In a `Grid`, `.top_start` and the like are places in the cell, and the others are up and down as in a `Row`.
+/// Along a `Row` or `Column` it is `Justify`.
 /// Where one writes from right to left, start and end change places. (abi)
 export enum Align {
-  /// The top in a `Row`, the left in a `Column`. In a `Box`, the middle of the left edge: the corner is `.top_start`.
+  /// The top in a `Row` or `Grid`, the left in a `Column`. In a `Box`, the middle of the left edge: the corner is
+  /// `.top_start`.
   case start
-  /// In the middle. In a `Box` or `Grid`, both ways. The default of `Row` and `Flow`.
+  /// In the middle. In a `Box`, both ways. The default of `Row` and `Flow`.
   case center
-  /// The bottom in a `Row`, the right in a `Column`. In a `Box`, the middle of the right edge: the corner is `.bottom_end`.
+  /// The bottom in a `Row` or `Grid`, the right in a `Column`. In a `Box`, the middle of the right edge: the corner is
+  /// `.bottom_end`.
   case end
   /// As large as the room, unless the view has a size of its own. The default of `Column`, `Box` and `Grid`.
   case stretch
-  /// In a `Row`, puts texts of different sizes on one line, as a price beside its unit.
+  /// In a `Row` or `Grid`, puts texts of different sizes on one line, as a price beside its unit.
   case baseline
   /// The upper left corner of a `Box` or a cell. Also the top in a `Row`, and the left in a `Column`.
   case top_start
@@ -414,6 +477,10 @@ export enum Cursor {
   case resize_horizontal
   /// Arrows up and down, as over the line between two rows.
   case resize_vertical
+  /// Arrows to the bottom left and top right, as over these corners of something that can be made larger.
+  case resize_diagonal_up
+  /// Arrows to the top left and bottom right, as over these corners.
+  case resize_diagonal_down
   /// A crossed circle: this can't be used now.
   case not_allowed
   /// Nothing can be done until something is finished. Rarely right: a `Spinner` shows what is waited for.
@@ -735,7 +802,7 @@ extend Theme {
 export intrinsic type image
 
 /// A picture that comes with the program: a PNG, JPEG, WebP, GIF or SVG file of the package. `path` is a string without
-/// computed parts, and starts at the folder of `mosaic.toml`.
+/// computed parts, and starts at the folder of `mosaic.toml`. `asset.text` is the text of a file, and `asset.names` are the files in a folder.
 export intrinsic func asset(path: string) -> image
 
 export extend image {

@@ -228,6 +228,14 @@ void mos_global_add(mos_inst *service, void *slot) {
   queue.mixed = queue.count > 0, later.mixed = later.count > 0;
 }
 
+#if defined(MOS_TESTS)
+void mos_global_end(mos_inst *service) {
+  global_count--;
+  for (uint32_t i = service->frame.index; i < global_count; i++) (globals[i] = globals[i + 1]).inst->frame.index = i;
+  mos_frame_remove(&service->frame, false);
+}
+#endif
+
 mos_node mos_node_after(mos_frame *f, uint32_t pos) {
   uint32_t index = 0;
   for (pos++; f; f = f->up) {
@@ -459,7 +467,7 @@ static uint32_t window_order;
 // While the main component of a window is made, it has no window yet.
 static window *opening;
 static const mos_kind empty_window = {.name = "nothing", .size = sizeof(mos_frame)};
-static mos_around nowhere = {.owners = MOS_STATIC, .theme = MOS_NO_THEME}; // for services that are there without a window
+static mos_around nowhere = {.owners = MOS_STATIC, .theme = MOS_NO_THEME, .now.storage_problem = MOS_NO_CASE}; // for services that are there without a window
 
 static mos_around *around_of(const mos_frame *f) {
   while (f && f->up) f = f->up;
@@ -497,6 +505,8 @@ static void around_changed(mos_around *a, mos_surroundings new) {
   if (old.right_to_left != new.right_to_left) cells |= 1 << MOS_AROUND_DIRECTION;
   if (old.theme != new.theme) cells |= 1 << MOS_AROUND_THEME;
   if (old.can_hover != new.can_hover) cells |= 1 << MOS_AROUND_CAN_HOVER;
+  if (old.fonts != new.fonts) cells |= 1 << MOS_AROUND_FONTS;
+  if (old.storage_problem != new.storage_problem) cells |= 1 << MOS_AROUND_STORAGE_PROBLEM;
   mos_source_stale(&a->source, cells);
   mos_source_changed(&a->source, cells);
   for (mos_around *inner = a->first; inner; inner = inner->next) around_changed(inner, new);

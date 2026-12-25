@@ -22,11 +22,12 @@ func demo() -> string {
 | `int` (32 bits, overflow stops the program), `int64`, `float` | `42`, `1_000_000`, `2.5` |
 | `string`, `char`, `bool` | `"a $name and ${a + b}"`, `#"\d+ "$5""#` where nothing is special, `'x'`, `true` |
 | `px`, `Ratio`, `fr`, `deg`, `Duration`, `ByteSize` | `12px`, `50%` or `1.5x`, `2fr`, `90deg`, `300ms`, `2s`, `5min`, `4kb` (also `b`, `mb`, `gb`; `1b * n` for a number `n`) |
-| `Color`, `image` | `#1f2937`, `oklch(0.6, 0.2, 250.0)`; `asset("cat.png")`, `image.url("https://…")` |
+| `Color`, `image` | `#1f2937`, `oklch(0.6, 0.2, 250.0)`; `asset("cat.png")`, `image.url("https://…")`; `asset.text("notes.md")` is the text of a file of the package |
 | `T?` | `none`, or any `T` |
 | `List<T>`, `Set<T>`, `Map<K, V>` | `[1, 2]`, `["a": 1]`, `[:]` for an empty map |
 
 Numbers don't mix: `float(count) * 1.5`, `16px * 2`, `40px / 8px` (a `float`), `x.round()` (an `int`). `a / b` of two `int`s cuts. Their share is `float(done) / float(count) * 1x`. Operators also work on `Point` and on `float2`, `float3`, `float4` (`x`, `y`, `z`, `w`): `(a + b) * 0.5`. Your own structs have none; give them functions.
+`px`, `deg` and `Duration` round to a step: `width.floor()` to whole pixels, `y.rounded(to: 8px)` to a grid, `time.ceil(to: 5min)`.
 
 ### Texts for people
 
@@ -73,6 +74,10 @@ func first_even(numbers: List<int>) -> int? {
 - `for (i, x) in xs.enumerated()`, `for (key, value) in map`, `0..<n` without `n` and `1..n` with it.
 - Lambdas: `x => x * 2`, `(a, b) => a + b`, `() => 0`. A pair is one value: `xs.enumerated().map(p => "${p.0}: ${p.1}")`.
 - `let user = found else { return }` leaves when there is nothing. `if let user = found, user.active { … }`.
+- `text.map(int.parse)` on a `string?` is an `int?`: there is only one "nothing", also when the function gives an optional itself.
+- `xs.find_last(test)`, `Map.from(pairs)`, and `a.union(b)`, `a.intersection(b)`, `a.minus(b)`, `filter`, `map`, `any`, `all` of sets.
+- `var random = Random(seed: 7)`, then `random.int(1, 6)`: the same numbers each time. The service `random` has others each time.
+- `bytes.base64()`, `Bytes.from_base64(text)`, `bytes.hex()`, `Bytes.from_hex(text)`; `text.to_bytes()`, `string.from_bytes(bytes)`.
 - `text?.count` is `none` when `text` is. `page?.count += 1` and `pages[id]?.lines.push(x)` do nothing without a value. `value?` at the end of an expression returns early with the `none` or the error.
 - `??` is weaker than a comparison: `(items.last ?? 0.0) > 1.0`.
 - `.value` of a `Result` is what is in `ok`, or `none`. `.or(x)` gives the value or `x`. For a `Result<void, E>` the arm is `case ok => …`.

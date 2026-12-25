@@ -232,13 +232,21 @@ const result = make => new Promise(done => {
   program(up => { o = child(up), o._n = document.createElement('div'); return o });
   turn(() => start(o, function* () { done(yield* make()) }()));
 });
-const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: '', $timeout: 3000, ...more });
+const request = (path, more) => ({ $url: location.origin + '/echo/' + path, $method: 0, $headers: new Map([['x-test', 'h']]), $body: '', $timeout: 3000, $redirects: true, ...more });
 test('http', async () => {
   const ok = await result(() => m.send(request('200', { $method: 1, $body: 'hello' })));
   same([ok._tag, ok._0.$status, ok._0.$body, ok._0.$headers.get('x-method')], [0, 200, 'h:hello', 'POST']);
   same((await result(() => m.send(request('404'))))._0, { _tag: 2, _0: 404, _1: 'h:' });
   same((await result(() => m.send(request('slow', { $timeout: 50 }))))._0._tag, 1);
   same((await result(() => m.send(request('', { $url: 'http://127.0.0.1:1/' }))))._0._tag, 3);
+  same((await result(() => m.send(request('200', { $method: 6 }))))._0.$headers.get('x-method'), 'OPTIONS');
+});
+test('http: answers that lead elsewhere', async () => {
+  const { _0: there } = await result(() => m.send(request('moved#a')));
+  same([there.$status, there.$url], [200, location.origin + '/echo/200?moved']);
+  // Without following, a page isn't told more than that there is one.
+  same(await result(() => m.send(request('moved#a', { $redirects: false }))), { _tag: 0, _0: { $status: 0, $headers: new Map, $body: '', $url: location.origin + '/echo/moved' } });
+  same((await result(() => m.send(request('404', { $redirects: false }))))._0._tag, 2);
 });
 test('http: cancelling aborts', async () => {
   let o;
@@ -252,7 +260,7 @@ test('storage', async () => {
   // Many changes are written once: soon, when something is read, or when the page is left.
   const real = Storage.prototype.setItem, writes = [];
   Storage.prototype.setItem = function (...a) { writes.push(a.join('=')), real.apply(this, a) };
-  m.setKept('k', '1'), m.setKept('j', '1'), m.setKept('k', '2'), same(writes, []), await pause(20), same([writes.splice(0), localStorage.getItem('k'), m.kept.size], [['k=2', 'j=1'], '2', 0]);
+  m.setKept('k', '1'), m.setKept('j', '1'), m.setKept('k', '2'), same(writes, []), await pause(20), same([writes.splice(0), localStorage.getItem('k'), m.kept.size], [['j=1', 'k=2'], '2', 0]);
   m.setKept('k', '3'), dispatchEvent(new Event('pagehide')), same(localStorage.getItem('k'), '3'), m.removeKept('k'), same(localStorage.getItem('k'), '3'), await pause(20), same([localStorage.getItem('k'), writes.length], [null, 1]);
   // What doesn't fit is ignored, and that can be read at once.
   Storage.prototype.setItem = real, m.setKept('j', 'x'.repeat(2e7)), same(m.getKept('j'), '1'), m.removeKept('j'), same([m.getKept('j'), m.kept.size], [undefined, 0]);
@@ -309,7 +317,54 @@ test('files and values that other pages change', async () => {
   await go(() => m.readText('w/c')), await write('c', 'x'), await pause(100), wait('w/c'), await pause(200), same(seen.length, 7);
   told.close(), other.frameElement.remove(), await go(() => m.removeFile('w'));
 });
-test('clipboard', async () => { m.writeClipboard('copied'), await pause(100), same(await result(m.readClipboard), 'copied') });
+test('why nothing is stored', async () => {
+  const real = console.warn, said = [], seen = [];
+  console.warn = line => said.push(line.split(':')[0]);
+  program(up => {
+    const o = child(up), here = m.follow(o, m.storageHere(), 1, 1);
+    return o._n = document.createElement('p'), (o._u = d => { if (d & 1) seen.push(here._v) })(-1), o;
+  });
+  same(seen, [undefined]);
+  // It is known when the browser has said so, and what has read it follows in a turn of its own.
+  m.setKept('j', 'x'.repeat(2e7)), same(seen, [undefined]), await pause(20), same([seen.splice(0), said.splice(0)], [[undefined, 0], ['storage.full']]);
+  m.setKept('j', 'x'.repeat(2e7)), await pause(20), same([seen, said.splice(0)], [[], ['storage.full']]);
+  m.setKept('j', 'fits'), await pause(20), same([seen.splice(0), said], [[undefined], []]);
+  // The last write of a turn counts, as where each is written at once.
+  m.setKept('i', 'x'.repeat(2e7)), m.setKept('j', 'too'), await pause(20), same([seen, said.splice(0), m.getKept('i')], [[], ['storage.full'], undefined]);
+  m.setKept('i', 'x'), m.setKept('j', 'too'), m.setKept('i', 'x'.repeat(2e7)), await pause(20), same([seen.splice(0), said.splice(0)], [[0], ['storage.full']]);
+  m.removeKept('i'), await pause(20), same([seen.splice(0), said], [[undefined], []]);
+  const { localStorage: own } = globalThis;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, get() { throw new DOMException('no', 'SecurityError') } });
+  m.setKept('k', 'w'), await pause(20), m.setKept('k', 'v'), await pause(20), same([seen.splice(0), said.splice(0), m.getKept('k')], [[1], ['storage.refused'], 'v']);
+  // It may still let the page read.
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: key => own.getItem(key), setItem() { throw new DOMException('no', 'SecurityError') } } });
+  m.setKept('j', 'new'), same([m.getKept('j'), m.getKept('k'), own.getItem('j')], ['new', 'v', 'too']);
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: own });
+  m.removeKept('j'), await pause(20), same([seen, said, own.getItem('k'), own.getItem('j')], [[undefined], [], 'v', null]), m.removeKept('k'), await pause(20);
+  console.warn = real;
+});
+test('clipboard', async () => {
+  same([await result(() => m.writeClipboard('copied')), await result(m.readClipboard)], [true, 'copied']);
+  // Nobody has pressed anything, and the browser says no.
+  const real = console.warn, own = navigator.clipboard, said = [];
+  console.warn = line => said.push(line);
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async () => { throw new DOMException('Document is not focused.', 'NotAllowedError') } } });
+  same([await result(() => m.writeClipboard('more')), said.length, said[0].startsWith('clipboard.refused: '), said[0].endsWith('Document is not focused.')], [false, 1, true, true]);
+  // A page without HTTPS has none.
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+  same([await result(() => m.writeClipboard('more')), said.length], [false, 2]);
+  delete navigator.clipboard, console.warn = real, same(navigator.clipboard, own);
+});
+test('permission for notifications', async () => {
+  const { Notification: real } = globalThis, { warn } = console, said = [];
+  console.warn = line => said.push(line.split(':')[0]);
+  const answers = async answer => (globalThis.Notification = { requestPermission: async () => answer }, await result(m.askToNotify));
+  same([await answers('granted'), await answers('denied'), said], [true, false, []]);
+  // This is what a browser gives that doesn't ask, because nobody has pressed anything.
+  same([await answers('default'), said.splice(0)], [false, navigator.userActivation?.isActive ? [] : ['notifications.refused']]);
+  delete globalThis.Notification, same(await result(m.askToNotify), false);
+  globalThis.Notification = real, console.warn = warn;
+});
 test('the theme of a part, for code', async () => {
   // What the generator writes for `theme: chosen` around a component whose code reads `dark` and a token.
   const themes = [['light', false], ['dark', true], ['night', true]].map(([name, dark]) => ({ _name: name, _dark: dark, _accent: name + '-accent' })), [light, dark, night] = themes;

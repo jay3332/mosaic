@@ -170,12 +170,12 @@ A page contains the first screen as HTML, so that it can be seen before the scri
 
 #judgment($"first"(p, v)$)[The first frame of the program $p$ for the visitor $v$, as #sec("execution") defines it, without any HTML.]
 
-+ *When the script starts,* the program begins from its first turn, with the time, storage, size and address of the visitor. After this turn and its frame, the page shows $"first"(p, v)$, and everything goes on as without HTML. `mount`, tasks and requests run once, in the browser.
++ *When the script starts,* the program begins from its first turn, with the time, storage, fonts, size and address of the visitor. After this turn and its frame, the page shows $"first"(p, v)$, and everything goes on as without HTML. `mount`, tasks and requests run once, in the browser.
 + *Adoption.* The script uses the elements that are there instead of making new ones, where they fit. Where they don't, it corrects them before the browser paints the first frame of the program. It never shows a message or stops because of a difference.
 + *Input before that.* What was typed into a text field, chosen or scrolled is kept: after the first turn, it is given to the program as `change` and `scroll`. Links work as links. Other input is lost.
 
 #algorithm("Make the HTML", takes: [a program and a place], gives: [elements])[
-  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion`, `can_hover` and the results of all services _unknown_. `system.platform()` is `"web"`.
+  + Make the root instance as in the first turn, in the interpreter, with the cells of the window, `dark`, `reduced_motion`, `can_hover`, the sizes from `Font.measure` (#sec("text-measure")), which are those of the visitor's fonts, and the results of all services _unknown_. `system.platform()` is `"web"`.
   + No `mount`, `watch` or handler runs. `async computed` values are `loading`, and nothing is called for them.
   + If a block, or a `state` that a block shows, needs an unknown value, leave out this block.
   + Write the rest as HTML, with the styles that it needs.

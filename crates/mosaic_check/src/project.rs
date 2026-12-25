@@ -25,8 +25,8 @@ pub(crate) struct Package {
     pub version: String,
     /// The folder with its `mosaic.toml`, on this machine.
     pub place: Option<PathBuf>,
-    /// Files that aren't modules, for packages without a place.
-    pub assets: Vec<String>,
+    /// Files that aren't modules with what is in them, for packages without a place.
+    pub assets: Vec<(String, Arc<[u8]>)>,
     /// The source root as shown in messages, such as `src/`.
     pub folder: String,
     /// Names that imports find other packages under.
@@ -318,7 +318,7 @@ impl Project {
     }
 
     /// How a file is written in the imports of another one: `cards.track_row`, or `charts.axis` in a package that is found
-    /// under the name `charts`. `None` if it can't be imported there, and for what needs no import, as most of the standard library.
+    /// under the name `charts`. `None` if it can't be imported there, and for what needs no import, as nearly all of the standard library.
     pub fn import_path(&self, file: FileId, from: FileId) -> Option<String> {
         let (to, from) = (&self.files[FileIx(file.0)], &self.files[FileIx(from.0)]);
         let path = without_ending(&to.path).unwrap_or(&to.path);

@@ -20,7 +20,7 @@ impl<'p> Gen<'p> {
             Const::Int(i) => js::Expr::Num(*i as f64),
             Const::Float(x) => js::Expr::Num(*x),
             Const::Char(c) => js::Expr::int(u32::from(*c).into()),
-            Const::Str(text) => js::Expr::Str(*text),
+            Const::Str(text) => self.text(*text),
             Const::Color(c) => js::Expr::int((*c).into()),
             Const::Void => js::Expr::Undefined,
         }

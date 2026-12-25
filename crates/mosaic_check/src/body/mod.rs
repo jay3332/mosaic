@@ -93,7 +93,7 @@ pub(crate) use meant::{COLORS, is_color_name};
 pub(crate) use proof::has_errors;
 pub(crate) use simple::Default as DefaultValue;
 pub(crate) use spec::is_fact;
-pub(crate) use view::{AllSized, Styling};
+pub(crate) use view::{ALL_COLUMNS, AllSized, Styling};
 
 use crate::checker::{Checker, Mention};
 use crate::comps::CodeRole;

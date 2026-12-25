@@ -117,10 +117,8 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
             mut subject,
             around,
         } = source;
-        let mut watcher = Watcher::for_sources(workspace.watched());
+        let mut watcher = Watcher::for_workspace(&workspace);
         let mut is_first = true;
-        // Pictures and fonts matter as much as the code that names them.
-        let mut assets = HashMap::new();
         loop {
             let play = subject
                 .after_change(&workspace, what.as_deref())
@@ -131,20 +129,13 @@ pub fn load(source: Source, watches: bool) -> (Receiver<News>, Orders, Bell) {
                 });
             let news = match play {
                 Ok(play) => {
-                    assets = places_of_assets(&workspace, &play);
-                    News::Program(Box::new(loaded(&workspace, play, assets.clone())))
+                    let assets = places_of_assets(&workspace, &play);
+                    News::Program(Box::new(loaded(&workspace, play, assets)))
                 }
-                Err(refusal) => {
-                    let trouble = trouble(&workspace, &refusal);
-                    // Those of the last program stay, because its mistake may be somewhere else.
-                    assets.extend(missing_assets(&workspace, &trouble));
-                    News::Trouble(trouble)
-                }
+                Err(refusal) => News::Trouble(trouble(&workspace, &refusal)),
             };
-            let mut places = workspace.watched();
-            places.extend(assets.values().cloned());
-            places.sort();
-            watcher.set_places(places);
+            // Pictures and fonts matter as much as the code that names them, also those that are missing.
+            watcher.follow(&workspace);
             if !send(news) || !watches {
                 return;
             }
@@ -309,22 +300,6 @@ fn places_of_assets(workspace: &Workspace, play: &Play) -> HashMap<String, PathB
     let place =
         |asset: &mosaic_check::Asset| Some((asset.name.clone(), project.place_of_asset(asset)?));
     play.assets.iter().filter_map(place).collect()
-}
-
-/// Where the files should be that are missing.
-fn missing_assets(workspace: &Workspace, trouble: &Trouble) -> Vec<(String, PathBuf)> {
-    let missing = trouble.problems.iter();
-    let missing = missing.filter(|problem| problem.code == "asset.missing");
-    let name = |problem: &Diagnostic| {
-        let file = trouble.sources.file(problem.span.file);
-        let written = file
-            .text
-            .get(problem.span.start as usize..problem.span.end as usize)?;
-        let name = written.trim_matches('"').to_owned();
-        let place = workspace.package().folder.join(&name);
-        Some((name, place))
-    };
-    missing.filter_map(name).collect()
 }
 
 /// What the `app` of the package is made for, or nothing if it doesn't say.

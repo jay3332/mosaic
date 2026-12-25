@@ -1,0 +1,303 @@
+//! What tests have in the place of services, time that passes in one step, and a program that is closed and opened again.
+
+component Drafts {
+  consume storage
+  state text = storage.get("draft") ?? ""
+  Column {
+    TextInput(
+      value: text,
+      label: "Draft",
+      on change(new) {
+        text = new
+        storage.set("draft", new)
+      },
+    )
+    if let problem = storage.problem {
+      Text(if problem == .full { "no room" } else { "not allowed" })
+    }
+  }
+}
+
+test "a storage without room" {
+  let storage = TestStorage(fails: .full)
+  let view = render Drafts() with { storage }
+  expect storage.problem == none && !view.text.contains("no room")
+  view.find(.text_field, "Draft").type("one")
+  expect storage.problem == .full && view.text.contains("no room")
+  expect storage.get("draft") == none && storage.values.is_empty
+  storage.fail(.refused)
+  view.find(.text_field, "Draft").type("two")
+  expect view.text.contains("not allowed") && storage.get("draft") == "two"
+  storage.fail(none)
+  view.find(.text_field, "Draft").type("three")
+  expect storage.problem == none && storage.values == ["draft": "three"]
+  expect !view.text.contains("no room") && !view.text.contains("not allowed")
+}
+
+test "the storage of a test has room" {
+  storage.set("a", "1")
+  expect storage.problem == none && storage.get("a") == "1"
+  let view = render Drafts()
+  view.find(.text_field, "Draft").type("one")
+  expect !view.text.contains("room") && !view.text.contains("allowed")
+}
+
+component Copies {
+  consume clipboard
+  state said = "nothing"
+  Row {
+    Button(on click => clipboard.write_text("without waiting")) { "Copy" }
+    Button(on click => said = if await clipboard.write_text("waited") { "copied" } else { "refused" }) {
+      "Copy and say"
+    }
+    Text(said)
+  }
+}
+
+test "a clipboard that refuses" {
+  let clipboard = TestClipboard()
+  let view = render Copies() with { clipboard }
+  view.find(.button, "Copy").click()
+  expect clipboard.text == "without waiting" && await clipboard.read_text() == "without waiting"
+  view.find(.button, "Copy and say").click()
+  expect clipboard.text == "waited" && view.text.contains("copied")
+  let other = TestClipboard(allowed: false)
+  let refused = render Copies() with { clipboard: other }
+  refused.find(.button, "Copy and say").click()
+  expect other.text == "" && await other.read_text() == none && refused.text.contains("refused")
+}
+
+test "the clipboard of a test" {
+  let view = render Copies()
+  view.find(.button, "Copy and say").click()
+  expect view.text.contains("copied") && await clipboard.read_text() == "waited"
+}
+
+component Reminder {
+  consume notifications
+  state answer = "not asked"
+  Column {
+    Button(on click => answer = if await notifications.ask() { "allowed" } else { "refused" }) { "Remind me" }
+    Button(on click => notifications.show("Tea", text: "It is ready")) { "Now" }
+    Text(answer)
+  }
+}
+
+test "messages" {
+  let notifications = TestNotifications()
+  let view = render Reminder() with { notifications }
+  view.find(.button, "Remind me").click()
+  view.find(.button, "Now").click()
+  expect view.text.contains("allowed") && notifications.shown == ["Tea: It is ready"]
+  let no = TestNotifications(allowed: false)
+  let refused = render Reminder() with { notifications: no }
+  refused.find(.button, "Remind me").click()
+  refused.find(.button, "Now").click()
+  expect refused.text.contains("refused") && no.shown.is_empty
+}
+
+test "nobody allows messages in a test that says nothing about them" { expect !await notifications.ask() }
+
+component Ticker {
+  consume clock
+  state ticks = 0
+  state beats = 0
+  state frame = 0ms
+  state times: List<string> = []
+  mount {
+    while true {
+      await clock.sleep(1min)
+      ticks += 1
+      times.push("${clock.now().since(Instant(0.0))}")
+    }
+  }
+  mount {
+    var next = clock.now()
+    while beats < 100 {
+      next = next.plus(1min)
+      await clock.until(next)
+      beats += 1
+    }
+  }
+  mount { frame = await clock.frame() }
+  Text("$ticks ticks, $beats beats, $frame, ${times.join(" ")}")
+}
+
+test "a computer that sleeps" {
+  let clock = TestClock()
+  let view = render Ticker() with { clock }
+  clock.skip(1h)
+  // Who sleeps goes on once. Who waits for moments catches up with those that have passed.
+  expect view.text == "1 ticks, 60 beats, 3600000ms, 3600000ms"
+  expect clock.now().since(Instant(0.0)) == 1h
+  clock.advance(59s)
+  clock.skip(500ms)
+  expect view.text.starts_with("1 ticks, 60 beats")
+  clock.skip(500ms)
+  expect view.text.starts_with("2 ticks, 61 beats")
+  clock.advance(1h)
+  expect view.text.starts_with("62 ticks, 100 beats")
+  clock.skip(-5s)
+  expect clock.now().since(Instant(0.0)) == 2h + 1min
+}
+
+/// Has a state that only lasts as long as the program.
+service visits {
+  consume log
+  state count = 0
+  func add() { count += 1 }
+  mount {
+    defer { log.info("over after $count") }
+  }
+}
+
+/// The same, given by a test.
+service Counted for visits {
+  state count = 100
+  func add() { count += 1 }
+}
+
+context level: int = 1
+
+component Diary {
+  consume clock
+  consume router
+  consume storage
+  consume visits
+  consume level
+  property owner: string
+  state pages = 0
+  state text = storage.get("diary") ?? "empty"
+  event written(text: string)
+  event closed()
+  mount {
+    defer { storage.set("closed", "after ${clock.now().ms}") }
+  }
+
+  Column {
+    Text("$owner: $pages pages, $text, ${visits.count} visits, at ${router.path}, level $level, ${if dark { "dark" } else { "light" }}")
+    Button(
+      on click {
+        pages += 1
+        text = "page $pages"
+        storage.set("diary", text)
+        visits.add()
+        router.push("/page")
+        written(text)
+      },
+    ) { "Write" }
+  }
+}
+
+test "closed and opened again" {
+  let clock = TestClock()
+  let view = render Diary(owner: "Ana") with { clock, level: 3, dark: true } at (500px, 300px)
+  let write = view.find(.button, "Write")
+  write.click()
+  write.click()
+  expect view.text.starts_with("Ana: 2 pages, page 2, 2 visits, at /page, level 3, dark")
+  expect view.events.count == 2 && storage.get("closed") == none
+  clock.advance(1s)
+  let first = random.float()
+  view.resize(400px, 200px)
+  view.restart()
+  expect view.text.starts_with("Ana: 0 pages, page 2, 0 visits, at /, level 3, dark")
+  expect view.events.is_empty && storage.get("closed") == "after 1000"
+  expect clock.now().ms == 1000.0 && random.float() != first
+  view.find(.button, "Write").click()
+  expect view.text.contains("1 pages, page 1, 1 visits") && view.events.count == 1
+}
+
+test "services that the test has given stay" {
+  let visits = Counted()
+  let view = render Diary(owner: "Ben") with { visits }
+  view.find(.button, "Write").click()
+  view.restart()
+  expect view.text.contains("Ben: 0 pages, page 1, 101 visits")
+  view.restart()
+  view.find(.button, "Write").click()
+  expect visits.count == 102
+}
+
+test "a service that another program on a screen uses stays" {
+  storage.remove("diary")
+  let (one, two) = (render Diary(owner: "Ana"), render Diary(owner: "Ben"))
+  one.find(.button, "Write").click()
+  one.restart()
+  expect one.text.contains("Ana: 0 pages, page 1, 1 visits")
+    && two.text.contains("Ben: 0 pages, empty, 1 visits")
+}
+
+/// Holds functions of components, which use it in turn.
+service undo {
+  consume log
+  state steps: List<() -> void> = []
+  func add(step: () -> void) { steps.push(step) }
+  mount {
+    defer { log.info("${steps.count} steps are over") }
+  }
+}
+
+component Sketch {
+  consume log
+  consume undo
+  property name: string
+  state lines = 0
+  state is_there = true
+  mount {
+    defer { log.info("$name ends with $lines lines") }
+  }
+  Column {
+    Text("$name: $lines lines, ${undo.steps.count} steps")
+    Button(
+      on click {
+        lines += 1
+        undo.add(() => { lines -= 1 })
+      },
+    ) { "Draw" }
+    if is_there {
+      Helper(on click { is_there = false })
+    }
+  }
+}
+
+/// Uses it only as long as it is there.
+component Helper {
+  consume undo
+  event click()
+  Button(on click => click()) { "Close at ${undo.steps.count}" }
+}
+
+test "a service that holds functions of what has closed ends" {
+  let view = render Sketch(name: "one")
+  for _ in 0..3 { view.find(.button, "Draw").click() }
+  view.restart()
+  expect view.text.starts_with("one: 0 lines, 0 steps")
+}
+
+test "who has used a service and is gone doesn't keep it" {
+  let (one, two) = (render Sketch(name: "one"), render Helper())
+  one.find(.button, "Draw").click()
+  one.find(.button, "Close at 1").click()
+  one.restart()
+  expect one.text.starts_with("one: 0 lines, 1 steps") && two.text == "Close at 1"
+}
+
+test "a window that was opened again is the last one" {
+  let (one, two) = (render Sketch(name: "one"), render Sketch(name: "two"))
+  one.find(.button, "Draw").click()
+  one.restart()
+  expect one.text == "one: 0 lines, 1 steps\nDraw\nClose at 1"
+  expect two.text == "two: 0 lines, 1 steps\nDraw\nClose at 1"
+}
+
+test "the numbers of a seed" {
+  let random = TestRandom(seed: 7)
+  let (a, b, c) = (random.float(), random.int(1, 6), random.id())
+  expect a >= 0.0 && a < 1.0 && b >= 1 && b <= 6 && c.count == 12
+  let same = TestRandom(seed: 7)
+  expect same.float() == a && same.int(1, 6) == b && same.id() == c
+  let one = TestRandom()
+  // The example of chapter 19.
+  expect (1..6).map(_ => one.int(1, 6)) == [4, 5, 6, 3, 3, 5]
+}

@@ -135,7 +135,7 @@ app Greeter {
     error(
         "asset.constant",
         "The path of an asset must be written out",
-        "A file that `asset` names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an `asset` for each.",
+        "A file that `asset` names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an `asset` for each. The same is true of `asset.text` and `asset.names`, which are read while compiling.",
         r#"
 component Flag {
   property country: string
@@ -163,9 +163,20 @@ component Cover { Image(image.url("https://example.com/cover.png"), label: "A de
     error(
         "asset.missing",
         "The package has no such file",
-        "The path of an asset starts at the folder with `mosaic.toml`, has `/` between folders, and is written with the same capital letters as the file. A picture from the web is `image.url(\"https://…\")`.",
+        "The path of an asset starts at the folder with `mosaic.toml`, has `/` between folders, and is written with the same capital letters as the file. It can't lead out of the package, also not through a link. A picture from the web is `image.url(\"https://…\")`.",
         r#"
 component Cover { Image(asset("no_such_cover.png"), label: "A desert under two moons") }
+"#,
+        r#"
+component Cover { Image(image.url("https://example.com/cover.png"), label: "A desert under two moons") }
+"#,
+    ),
+    error(
+        "asset.unreadable",
+        "The text of this file can't be part of the program",
+        "`asset.text` takes a text in UTF-8 of at most 1 MB, and makes it part of the program. A longer one is better loaded while the program runs. A picture is `asset(\"logo.png\")`. `asset.names` takes a folder in which no link leads to a folder around it.",
+        r#"
+component Cover { Text(asset.text("cover.png")) }
 "#,
         r#"
 component Cover { Image(image.url("https://example.com/cover.png"), label: "A desert under two moons") }

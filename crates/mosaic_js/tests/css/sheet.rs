@@ -50,6 +50,22 @@ fn program<const N: usize>(tokens: &[(&str, [Expr; N])]) -> Program {
     program
 }
 
+/// The point that a view turns around can come from a theme, and the direction of text is known there too.
+#[test]
+fn tokens_know_the_direction_of_text() {
+    let points = program(&[("look.point", [0, 2].map(|point| variant(point, Vec::new())))]);
+    let base = vec![(PropId::TransformOrigin, StyleValue::Token(TokenId(0)))];
+    let rules = Vec::new();
+    let options = Options {
+        can_mirror: true,
+        ..Options::default()
+    };
+    let text = sheet(&points, options, &[(NodeKind::Box, Style { base, rules })]);
+    for part in ["var(--dir,1)", "[dir=rtl]{--dir:-1;"] {
+        assert!(own(&text).contains(part), "{part} in {}", own(&text));
+    }
+}
+
 fn when(cond: Cond, values: Vec<(PropId, StyleValue)>) -> StyleRule {
     StyleRule { cond, values }
 }

@@ -67,6 +67,8 @@ export component App {
 
 ![A wavy line from left to right](waves.png)
 
+`cap: .round` rounds the ends of a line, and `join: .round` its corners, which are pointed otherwise. `dash: [6px, 4px]` makes dashes and gaps. Let `dash_offset` grow, and the dashes move along the line.
+
 For numbers over time you need none of this: there are `Chart`, `Sparkline` and `Donut`.
 
 ## Follow a finger
@@ -81,7 +83,7 @@ draw Lines(lines: List<List<Point>>, tint: Color) {
       for (i, point) in line.enumerated() {
         if i == 0 { path.move_to(point) } else { path.line_to(point) }
       }
-      canvas.stroke_path(path, Stroke(4px, tint, cap: .round))
+      canvas.stroke_path(path, Stroke(4px, tint, cap: .round, join: .round))
     }
   }
 }
@@ -112,6 +114,35 @@ export component App {
 ```
 
 ![A white field with a drawing of a book in a few lines, and a button "Clear"](sketch.png)
+
+## How large a text will be
+
+A drawing with words in it often needs to know how much room they take. Every font can say it, also outside of a drawing:
+
+```mosaic
+/// Words with a bubble that fits around them.
+draw Bubble(words: string, letters: Font, tint: Color, ink: Color) {
+  func paint(canvas: Canvas, size: Size) {
+    let room = letters.measure(words)
+    canvas.fill_rect(Rect(0px, 0px, room.width + 24px, room.height + 16px), tint, radius: 12px)
+    canvas.text(words, at: Point(12px, room.height), font: letters, color: ink)
+  }
+}
+
+export component App {
+  Column(pad: space.lg) {
+    Bubble(
+      words: "See you at eight",
+      letters: font.body,
+      tint: color.accent,
+      ink: color.on_accent,
+      height: 48px,
+    )
+  }
+}
+```
+
+`letters.measure(words, width: 200px)` answers for a text that is broken into lines, with `width`, `height` and `lines`. It is the same as what a `Text` with this font and width takes, to the pixel. Don't guess from the number of letters, and don't measure at one size and multiply: letters have different widths, and they don't grow evenly.
 
 ## An arrangement of your own
 

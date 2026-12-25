@@ -71,9 +71,9 @@ impl Script {
         script
     }
 
-    /// What is wrong with the whole program, if this is about all of it.
-    pub fn of_everything(&self) -> Option<&[Diagnostic]> {
-        (self.key == Key::default()).then_some(&self.checked.diagnostics)
+    /// What is known about the whole program, such as what is wrong with it, if this is about all of it.
+    pub fn of_everything(&self) -> Option<&Checked> {
+        (self.key == Key::default()).then_some(&self.checked)
     }
 
     fn errors(&self) -> impl Iterator<Item = &Diagnostic> {

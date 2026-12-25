@@ -99,6 +99,9 @@ export template Outline(
   when disabled { set opacity = 50%  set cursor = .not_allowed }
 }
 
+/// The field is a `SearchField` that shows its cross.
+context has_cross: bool = false
+
 /// One line of text. `input: .password` and `.new_password` bring a button that shows what is typed.
 ///
 /// `on blur` runs when somebody leaves it, which is the moment to say what is wrong.
@@ -126,6 +129,7 @@ export component TextField {
   /// Enter was pressed.
   event submit?()
   consume focus
+  consume has_cross
   /// What is typed into a field for a password can be read.
   state shown = false
   state typing = false
@@ -143,7 +147,8 @@ export component TextField {
       use Outline(wrong: error != "", typing: typing),
       height: control.height,
       pad_start: space.md,
-      pad_end: if secret { space.xs } else { space.md },
+      // The cross ends as far from the outline as the magnifier begins, and not the ground around it.
+      pad_end: if secret { space.xs } else if has_cross { space.md - space.xs } else { space.md },
       gap: space.sm,
       on pointer_down => focus.to("input"),
     ) {
@@ -268,36 +273,36 @@ export component SearchField {
   event submit?()
   consume focus
 
-  TextField(
-    id: "field",
-    label: label,
-    value: bind value,
-    placeholder: label,
-    icon: .search,
-    input: .search,
-    hide_label: true,
-    on submit => submit(),
-  ) {
-    if value != "" {
-      Box(
-        role: .button,
-        label: "Clear",
-        size: control.target,
-        align: .center,
-        // The cross ends as far from the outline as the magnifier begins, and not the ground around it.
-        offset_x: space.xs,
-        cursor: .pointer,
-        radius: radius.xl,
-        animate: motion.quick,
-        when hovered && !disabled { set background = color.hover  set color = color.text },
-        when pressed { set background = color.press },
-        focus_ring: color.focus_edge,
-        when focus_visible { set shadow = shadow.focus },
-        on click {
-          change("")
-          focus.to("field")
-        },
-      ) { Icon(.x, size: control.icon) }
+  provide has_cross = value != "" {
+    TextField(
+      id: "field",
+      label: label,
+      value: bind value,
+      placeholder: label,
+      icon: .search,
+      input: .search,
+      hide_label: true,
+      on submit => submit(),
+    ) {
+      if value != "" {
+        Box(
+          role: .button,
+          label: "Clear",
+          size: control.target,
+          align: .center,
+          cursor: .pointer,
+          radius: radius.xl,
+          animate: motion.quick,
+          when hovered && !disabled { set background = color.hover  set color = color.text },
+          when pressed { set background = color.press },
+          focus_ring: color.focus_edge,
+          when focus_visible { set shadow = shadow.focus },
+          on click {
+            change("")
+            focus.to("field")
+          },
+        ) { Icon(.x, size: control.icon) }
+      }
     }
   }
 }
@@ -409,7 +414,10 @@ export component Checkbox {
     ) {
       mark()
       if !hide_label {
-        FieldWords(label, hint: hint, error: error, face: font.small)
+        // Only a word that is longer than this breaks.
+        Box(min_width: min(font.small.longest_word(label), 160px)) {
+          FieldWords(label, hint: hint, error: error, face: font.small, min_width: 0px)
+        }
       }
     }
   }
@@ -587,7 +595,7 @@ export component RadioGroup<T: Equatable> {
           on focus => follow(option),
           on choose => change(option),
         ) {
-          if let view = row { view(option) } else { Text(name(option)) }
+          if let view = row { view(option) } else { Text(name(option), min_width: 0px) }
         }
       }
     }
@@ -625,7 +633,8 @@ component RadioLine {
     if fills {
       Box(fill: true, min_width: 0px) { children }
     } else {
-      children
+      // Only a word that is longer than this breaks.
+      Box(min_width: min(font.small.longest_word(label), 160px)) { children }
     }
   }
 }
@@ -802,8 +811,14 @@ export component Slider<T: Steppable> {
   Column(gap: raw 6px, color: color.text, text_align: .start, when disabled { set opacity = 50% }) {
     if !hide_label {
       Row(hidden: true, gap: space.md, align: .baseline) {
-        Text(label, font: font.label, fill: true)
-        Text(name(value), font: font.small.numeric, color: color.text_muted)
+        // Words break only when they are longer than this, so that both have room in a narrow window.
+        Text(label, font: font.label, fill: true, min_width: min(font.label.longest_word(label), 150px))
+        Text(
+          name(value),
+          font: font.small.numeric,
+          color: color.text_muted,
+          min_width: min(font.small.numeric.longest_word(name(value)), 120px),
+        )
       }
     }
     Row(
@@ -880,9 +895,13 @@ export component Slider<T: Steppable> {
           when hovered && !disabled { set border = Border(color.accent_strong, 2px) },
         )
         if by_key {
-          // In a terminal it must not reach into the lines beside this one.
-          let height = if look.ruled { 26px } else { control.track }
-          Box(width: 26px, height: height, radius: radius.full, border: Border(color.focus, 2px))
+          if look.ruled {
+            // 26px wide, with a line of nearly 2px. What is made larger with `scale` takes no more room, so it stays in its place.
+            Box(size: 14px, radius: radius.full, border: Border(color.focus, 1px), scale: 13.0 / 7.0)
+          } else {
+            // In a terminal it must not reach into the lines beside this one.
+            Box(width: 26px, height: control.track, radius: radius.full, border: Border(color.focus, 2px))
+          }
         }
       }
       Box(
@@ -1147,4 +1166,28 @@ test "a number stays between its limits" {
 test "a number can't go beyond its last one" {
   let view = render NumberField(label: "Guests", value: 6, high: 6)
   expect view.find(.button, "More").disabled && !view.find(.button, "Less").disabled
+}
+
+test "a word that is wider than a phone breaks beside a box and a circle" {
+  let word = "Donaudampfschifffahrtsgesellschaftskapitänsmützenfabrikant"
+  let box = render Checkbox(label: word, value: false)
+  box.resize(width: 320px, height: 200px)
+  expect box.find(.checkbox, word).bounds.width <= 320px
+  let circles = render RadioGroup(label: "Work", options: [word, "None"], name: it => it, value: "None")
+  circles.resize(width: 320px, height: 200px)
+  expect circles.find(.radio, word).bounds.width <= 320px
+}
+
+test "signs of Chinese and parts with hyphens go to the next line before anything sticks out" {
+  for label in ["接收关于新产品和特别优惠的电子邮件通知", "kubernetes-cluster-production-europe-west"] {
+    let box = render Checkbox(label: label, value: false)
+    box.resize(width: 150px, height: 200px)
+    expect box.find(.checkbox, label).bounds.width <= 150px
+  }
+}
+
+test "the unit in a field for searching stays where it is when something is typed" {
+  let empty = render TextField(label: "Paints", value: "", input: .search) { Text("kg", id: "unit") }
+  let full = render TextField(label: "Paints", value: "blue", input: .search) { Text("kg", id: "unit") }
+  expect full.by_id("unit").bounds.x == empty.by_id("unit").bounds.x
 }

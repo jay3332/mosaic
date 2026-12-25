@@ -20,7 +20,7 @@
 extern "C" {
 #endif
 
-#define MOS_INTERFACE 17 // changes whenever something here changes
+#define MOS_INTERFACE 18 // changes whenever something here changes
 
 // Types of the standard library that the scene and the platform understand ---------------------------------------------
 // They have the representation that generated code gives to every struct and enum: fields in order; an enum with payloads is a
@@ -46,6 +46,12 @@ typedef struct mos_font {
   double tracking;
   bool italic, tabular, ligatures;
 } mos_font;
+
+// What `Font.measure` gives.
+typedef struct mos_text_size {
+  double width, height;
+  int32_t lines;
+} mos_text_size;
 
 typedef struct mos_image_data { uint32_t owners; } *mos_image; // the rest is up to the library
 void mos_image_free(mos_image image);
@@ -105,11 +111,15 @@ typedef struct mos_transition {
 } mos_transition;
 
 typedef struct mos_extents_data *mos_extents; // MOS_LIST(mos_extents, mos_extent, …)
+typedef struct mos_fit_tracks {
+  double min;
+  int32_t most; // 0 or less is no limit
+} mos_fit_tracks;
 typedef struct mos_tracks {
   uint8_t tag; // MOS_TRACKS_…
-  union { int32_t count; double fit; mos_extents list; } as;
+  union { int32_t count; mos_fit_tracks fit; mos_extents list; } as; // `fit` for both FIT and FILL
 } mos_tracks;
-enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST };
+enum { MOS_TRACKS_COUNT, MOS_TRACKS_FIT, MOS_TRACKS_LIST, MOS_TRACKS_FILL };
 
 typedef struct mos_icon { mos_str name; double size; mos_str path; double stroke; uint8_t fill_rule; bool mirrored; } mos_icon; // `IconData`; the rule is 0 for nonzero and 1 for evenodd
 
@@ -280,10 +290,14 @@ MOS_LIST(mos_children, mos_child, mos_plain4)
 void mos_node_arrange(mos_node node, mos_size (*arrange)(void *cx, mos_children children, mos_limits limits), void *cx);
 void mos_node_rearrange(mos_node node);
 
+// `Font.measure`: how much room a `Text` with these properties takes. Can be called at any time, also from `draw` and `layout`. The answer is
+// another one after `fonts` of mos_surroundings has changed. Without a limit, `max_lines` is 0.
+void mos_text_measure(mos_str text, const mos_font *font, mos_opt_f64 width, int32_t max_lines, mos_text_size *size);
+
 typedef struct mos_paths_data *mos_path_commands; // MOS_LIST(…, mos_path_command, …)
 typedef struct mos_path_command { uint8_t tag; mos_point points[3]; } mos_path_command; // move, line, quad, cubic, close
 typedef struct mos_doubles_data *mos_doubles; // List<px>
-typedef struct mos_stroke { double width; mos_color color; uint8_t cap; mos_doubles dash; } mos_stroke;
+typedef struct mos_stroke { double width; mos_color color; uint8_t cap, join; mos_doubles dash; double dash_offset; } mos_stroke;
 void mos_canvas_fill_rect(mos_canvas *c, const mos_rect *rect, const mos_paint *paint, double radius);
 void mos_canvas_stroke_rect(mos_canvas *c, const mos_rect *rect, const mos_stroke *stroke, double radius);
 void mos_canvas_fill_circle(mos_canvas *c, mos_point center, double radius, const mos_paint *paint);
@@ -343,7 +357,7 @@ void mos_storage_set(mos_str key, mos_str value);
 void mos_storage_remove(mos_str key);
 void mos_storage_changed(mos_op *op, mos_str key); // nothing: by somebody else
 void mos_clipboard_read_text(mos_op *op);      // result: mos_str, null is none
-void mos_clipboard_write_text(mos_str text);
+void mos_clipboard_write_text(mos_op *op, mos_str text); // bool
 // These are for the window that `inside` is in, the root of the calling component, or 0 for the first one that is open.
 void mos_window_set_title(mos_node inside, mos_str title);
 void mos_window_close(mos_node inside);
@@ -391,8 +405,8 @@ mos_image mos_image_pixels(mos_bytes data, int32_t width); // red, green, blue a
 mos_image mos_image_values(const mos_list *data, int32_t width); // of `float`: one number for each
 
 MOS_MAP(mos_dict, mos_str, mos_str, MOS_STR_HASH, MOS_STR_SAME, MOS_KEEP, MOS_STR_DROP, MOS_KEEP, MOS_STR_DROP) // Map<string, string>
-typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; } mos_request;
-typedef struct mos_response { int32_t status; mos_dict headers; mos_str body; } mos_response;
+typedef struct mos_request { mos_str url; uint8_t method; mos_dict headers; mos_str body; double timeout; bool redirects; } mos_request;
+typedef struct mos_response { int32_t status; mos_dict headers; mos_str body, url; } mos_response;
 typedef struct mos_http_error {
   uint8_t tag; // offline, timeout, status, failed
   union { struct { int32_t code; mos_str body; } status; mos_str failed; } as;
@@ -414,6 +428,7 @@ void mos_files_list(mos_op *op, mos_str folder);      // mos_file_names
 void mos_files_changed(mos_op *op, mos_str path);     // nothing: by somebody else, since the program last read or wrote it
 void mos_files_choose(mos_op *op, mos_strs types, bool many); // mos_drop_items
 void mos_files_save_as(mos_op *op, mos_str name, mos_bytes data); // bool
+void mos_notifications_ask(mos_op *op); // bool
 void mos_notifications_show(mos_op *op, mos_str title, mos_str text); // bool
 void mos_share_send(mos_op *op, mos_str text, mos_str title, mos_str url); // uint8_t: shared, copied, cancelled
 
@@ -507,6 +522,8 @@ typedef struct mos_surroundings {
   bool right_to_left;
   uint8_t theme; // place in mos_app.themes
   bool can_hover; // the main pointer is no finger
+  int32_t fonts; // how often the fonts have changed, and with them the sizes of texts
+  uint8_t storage_problem; // why the last mos_storage_set or mos_storage_remove didn't work, as `StorageProblem?`: 0 no room, 1 not allowed, or MOS_NO_CASE
 } mos_surroundings;
 
 void mos_start(const mos_app *app);                    // before anything else

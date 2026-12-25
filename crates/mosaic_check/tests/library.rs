@@ -4,6 +4,8 @@ mod common;
 
 use common::{check_all, sound};
 use mosaic_check::Project;
+use mosaic_ir::mono::MonoOptions;
+use mosaic_ir::validate::{Stage, validate};
 use mosaic_ir::{
     Expr, ExprKind, Func, FuncBody, FuncId, GenericParam, Local, LocalId, Place, PlaceRoot,
     Program, Stmt, StmtKind, TraitId, Ty, TyId, TypeTable,
@@ -38,6 +40,31 @@ fn nothing_is_said_about_the_library_that_a_program_does_not_use() {
     let said = mosaic_check::diagnose(&project).diagnostics;
     let messages: Vec<_> = said.iter().map(|d| &d.message).collect();
     assert_eq!(messages, [] as [&String; 0]);
+}
+
+/// A program that is run from what [`mosaic_check::check_for`] gives has all of its code, also where only the app itself uses
+/// something of the library and no view mentions it.
+#[test]
+fn what_only_an_app_uses_has_its_code() {
+    let main = "component Main { Text(\"Hello\") }\n";
+    for app in [
+        "app A { route \"/\" => Main() }",
+        "app A { route \"/\" => Main()  route \"/:id\" => Main() }",
+        "app A { route \"/\" => Main()  window B { Router() } }",
+        "app A { window B { Main() } }",
+        "app A { window B { Main() }  on stop(p) { storage.set(\"last\", p.message) } }",
+        "app A { window B { Main() }  theme = Base }",
+        "app A { window B { Main() }  on stop(p) { storage.set(\"last\", router.path) } }",
+        "app A { window B { Main() }  on stop(p) { keep() } }\nfunc keep() needs { storage } { storage.set(\"at\", \"b\") }",
+    ] {
+        let project = Project::single("main.mos", format!("{app}\n{main}"));
+        let checked = mosaic_check::check_for(&project, &[]);
+        assert!(checked.is_ok(), "{app}: {:?}", checked.diagnostics);
+        let program = mosaic_ir::mono::mono_with(checked.program, &MonoOptions::app());
+        let program = program.unwrap_or_else(|e| panic!("{app}: {e:?}"));
+        let problems = validate(&program, Stage::Mono);
+        assert!(problems.is_empty(), "{app}: {}", problems.join("\n"));
+    }
 }
 
 /// Puts types in the place of type parameters.

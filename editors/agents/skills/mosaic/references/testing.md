@@ -29,10 +29,11 @@ test "searches once after typing stops" {
 
 - `render C(…) with { service: Fake() } at (390px, 844px)`: first the services, then the size. Both can be left out.
 - `view.text`, `view.find(role, name)`, `find_all(role)`, `by_id(id)`, `view.has(role, name)`, `view.press(.right, modifiers: Modifiers(alt: true))`, `view.shortcut("s")`, `view.type("p")`, `view.events`. On a found view: `click() type("…") focus() hover() drag(Point(200px, 0px)) scroll(…) text value checked disabled focused bounds shown`, and `find(role, name)` and `find_all(role)` for what is inside: `view.find(.dialog).find(.button, "Delete")`. `mosaic docs Role` lists the roles.
-- Time stands still: `clock.advance(1s)` runs all that would happen in that second.
+- Time stands still: `clock.advance(1s)` runs all that would happen in that second. `clock.skip(1h)` is a computer that has slept: an hour passes at once, and a loop with `sleep(1min)` goes on once, not sixty times. Test timers with both.
+- `view.restart()` closes the program and opens it again. What it keeps in `storage` is still there, every `state` is new, and what you have found before is gone.
 - `find(role, name)` fails when no view matches, or two. Role and whole name are what `mosaic tree` prints: `ListRow button "Tides Mira Schulz"` is `find(.button, "Tides Mira Schulz")`.
 - Motion is at its end at once. To look at a moment: `with { clock, motion: true }`, then `clock.advance(80ms)` and `found.shown.box`, `.opacity`, `.scale`, `.rotate`. `view.settle()` goes on until nothing moves. `drag(by: p, over: 80ms)` has a speed when it lets go.
-- The role is what a screen reader says. Not evident: a row of a `RowList(selectable: true)` is an `.option`, a part of `Segments` a `.radio`, a `NumberField` a `.stepper`, a `NavItem` and everything with an `href` a `.link`. A number beside a name isn't part of it.
+- The role is what a screen reader says. Not evident: a row of a `RowList` with `on select` is an `.option`, a part of `Segments` a `.radio`, a `NumberField` a `.stepper`, a `NavItem` and everything with an `href` a `.link`. A number beside a name isn't part of it.
 - A failing `expect` prints the whole tree with roles, names and places. `mosaic tree --test "its name"` and `mosaic render --test "its name"` show the end of any test, also of one that passes.
 - `test "…" with { http: FakeHttp(body: "[]") } { … }` gives services to functions that the test calls itself.
 - No network and no files in tests, but a fake:
@@ -42,6 +43,28 @@ service FakeHttp for http {
   property body: string
   async func send(request: Request) -> Result<Response, HttpError> =
     .ok(Response(status: 200, headers: [:], body: body))
+}
+```
+
+Three stand-ins are there already, for what only goes wrong on other people's devices: `TestStorage(fails: .full)`, `TestClipboard(allowed: false)` and `TestNotifications(allowed: false)`.
+
+```mosaic
+component CopyLink {
+  property link: string
+  consume clipboard
+  state said = ""
+  Column(gap: space.sm) {
+    Button(
+      on click => said = if await clipboard.write_text(link) { "Copied" } else { "Copy it by hand: $link" },
+    ) { "Copy" }
+    Text(said, live: .polite)
+  }
+}
+
+test "says when the clipboard refuses" {
+  let view = render CopyLink(link: "example.com/28") with { clipboard: TestClipboard(allowed: false) }
+  view.find(.button, "Copy").click()
+  expect view.text.contains("by hand")
 }
 ```
 

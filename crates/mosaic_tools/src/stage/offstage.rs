@@ -7,7 +7,8 @@ use std::rc::Rc;
 use mosaic_base::FileId;
 use mosaic_interp::foreign::Name;
 use mosaic_interp::platform::{
-    Answer, Files, Memory, OperationId, Platform, Request, decode_picture, has_same_picture,
+    Answer, Files, Memory, OperationId, Platform, Request, StorageProblem, decode_picture,
+    has_same_picture,
 };
 use mosaic_interp::value::Image;
 use mosaic_interp::{Code, Trap, Value};
@@ -151,8 +152,12 @@ impl Platform for Offstage {
         self.memory.store(key, value);
     }
 
-    fn copy_text(&mut self, text: &str) {
-        self.memory.copy_text(text);
+    fn storage_problem(&self) -> Option<StorageProblem> {
+        self.memory.storage_problem()
+    }
+
+    fn copy_text(&mut self, text: &str) -> bool {
+        self.memory.copy_text(text)
     }
 
     fn set_title(&mut self, window: u32, title: &str) {

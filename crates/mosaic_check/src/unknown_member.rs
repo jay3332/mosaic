@@ -4,7 +4,8 @@ use crate::body::{COLORS, is_color_name};
 use crate::checker::Checker;
 use crate::decl::{Def, MemberId, MemberKind};
 use crate::members::{Candidate, Env, Unfit, Written};
-use crate::suggest::{Foreign, OWN_THEME, Use, foreign};
+use crate::suggest::{OWN_THEME, Use, foreign, foreign_where};
+use crate::syms::sym;
 use crate::text::{list_of_names, similar};
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{TraitId, Ty, TyId, TypeTable};
@@ -142,6 +143,14 @@ impl<'a> Checker<'a> {
             }
             None => {}
         }
+        // `url.encode(url)`: the value has the name of the module, and the nearer name counts.
+        let module = self.text(object);
+        if ["json", "url"].contains(&module) && [sym().encode, sym().decode].contains(&name.name) {
+            self.report(diagnostic.note(format!(
+                "a value here has the name `{module}`, so the `{module}` of the library can't be reached: give the value another name"
+            )));
+            return;
+        }
         if values
             && self.is_key(ty)
             && let Some(meant) = self.meant_of_key(&diagnostic, object, name)
@@ -193,8 +202,9 @@ impl<'a> Checker<'a> {
             true => Use::Member,
             false => Use::Constant,
         };
-        if let Some(foreign) = foreign(name.name.as_str(), used)
-            && has_what_is_written(foreign, &names)
+        let exists = |write: &str| has_what_is_written(write, &names);
+        if let Some(foreign) = foreign_where(name.name.as_str(), used, exists)
+            && exists(foreign.write)
         {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
@@ -432,8 +442,7 @@ enum WhyUnfit {
 }
 
 /// Whether the member that is written in place of a name from elsewhere is one of `names`.
-fn has_what_is_written(foreign: &Foreign, names: &[&str]) -> bool {
-    let write = foreign.write;
+fn has_what_is_written(write: &str, names: &[&str]) -> bool {
     let end = write.find(|c: char| !(c.is_alphanumeric() || c == '_'));
     let (word, rest) = write.split_at(end.unwrap_or(write.len()));
     let is_member = rest.is_empty() || rest.starts_with(['(', '[', '.']);

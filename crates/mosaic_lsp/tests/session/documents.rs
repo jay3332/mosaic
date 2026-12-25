@@ -300,3 +300,35 @@ fn nothing_is_said_twice() {
     // Only the document that has changed hears something, once for each version.
     assert_eq!(session.client.published, before + 2);
 }
+
+#[test]
+fn files_that_a_program_reads_are_watched() {
+    let code = "export const notes = asset.text(\"notes [1].md\")\nexport const all = asset.names(\"chapters\")\n";
+    let folder = Folder::package(&[("main.mos", code)]);
+    folder.write("chapters/a.md", "");
+    let mut client = Client::new(&[&folder]);
+    let main = folder.uri("src/main.mos");
+    client.until("what is missing", |client| {
+        shown(client, &main) == ["asset.missing"]
+    });
+    let watched = |client: &Client| -> Vec<String> {
+        let asked = client.said.iter().rev();
+        let mut asked = asked.filter_map(|said| said.at("params.registrations.0"));
+        let assets = asked.find(|one| text(one, "id") == "mosaic-assets");
+        let watchers = assets.and_then(|one| one.at("registerOptions.watchers"));
+        let watchers = watchers.and_then(Json::as_arr).into_iter().flatten();
+        watchers
+            .map(|w| text(w, "globPattern").to_owned())
+            .collect()
+    };
+    client.until("the patterns", |client| watched(client).len() == 2);
+    let patterns = watched(&client);
+    assert!(patterns[0].ends_with("/chapters/**"), "{patterns:?}");
+    assert!(patterns[1].ends_with("/notes ?1?.md"), "{patterns:?}");
+
+    folder.write("notes [1].md", "Hello");
+    let changes = vec![obj! { "uri" => folder.uri("notes%20%5B1%5D.md"), "type" => 1 }];
+    let params = obj! { "changes" => Json::Arr(changes) };
+    client.notify("workspace/didChangeWatchedFiles", params);
+    client.until("its end", |client| shown(client, &main).is_empty());
+}

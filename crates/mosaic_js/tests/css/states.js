@@ -40,21 +40,24 @@ function look(properties) {
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
   const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' ? /^rgba.*, 0\)$/.test(colorOf(text)) ? 'clear' : '' : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  // All columns are `1 / -1`, or as many as there are.
+  const columns = (name, text, css, el) => !name.startsWith('grid-column') || css.gridColumnStart !== '1' || css.gridColumnEnd !== '-1' ? text : name.endsWith('end') ? 'auto' : `span ${getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').length}`;
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {
       for (let at = view; (at = at.querySelector(':scope > :not(.g, .C.Z:not(.Y))')) && !('v' in at.dataset);) all.push(at);
     }
-    // A picture can be the view itself, or be in it. Its corners are inside of the border.
+    // A picture can be the view itself, or be in it. Its corners are inside of the border. At the edge is `0%` or `0px`, depending on how it was written.
     const drawn = view.querySelector(':scope > .over') ?? view, shape = getComputedStyle(drawn), px = parseFloat;
     const corners = view.dataset.k !== 'Image' ? '' : [['top', 'left'], ['top', 'right'], ['bottom', 'right'], ['bottom', 'left']].map(([y, x]) => {
       const [a, b = a] = shape[`border-${y}-${x}-radius`].split(' ').map(px);
       return [a - px(shape[`border-${x}-width`]), b - px(shape[`border-${y}-width`])].map(v => Math.max(0, Math.round(v * 100) / 100)).join(' ');
     }).join();
-    const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name)).join(' ') + corners;
+    const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'object-position', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name).replace(/\b0%/g, '0px')).join(' ') + corners;
     const r = view.getBoundingClientRect(), box = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10);
     // A container contains its width too, without a word about it in `contain`.
-    const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(name === 'contain' && css.containerType === 'inline-size' ? css.containerType : css.getPropertyValue(name)), css)); });
+    const value = (name, css, el) => name === 'contain' && css.containerType === 'inline-size' ? css.containerType : columns(name, css.getPropertyValue(name), css, el);
+    const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(value(name, css, el)), css)); });
     const g = view.querySelector(':scope > .g');
     const covers = !g || ['x', 'y', 'width', 'height'].every(side => Math.abs(g.getBoundingClientRect()[side] - r[side]) < .1);
     const hasBorder = !g && ['top', 'right', 'bottom', 'left'].some(side => getComputedStyle(view)[`border-${side}-width`] !== '0px');
@@ -65,6 +68,11 @@ function look(properties) {
   });
 }
 
+// Runs in the page: the field in a view is what a program disables. The browser has rules of its own for that.
+function disable(views) {
+  document.querySelectorAll('[data-v]').forEach((el, i) => el.querySelectorAll(':scope > input, :scope > textarea').forEach(field => { field.disabled = views.includes(i); }));
+}
+
 // Runs in the page: what the program would do for a state.
 function apply(k) {
   const scene = scenes[k], all = [...document.querySelectorAll('[data-v]')];
@@ -72,6 +80,7 @@ function apply(k) {
   document.activeElement?.blur();
   if (scene.dark === null) delete document.documentElement.dataset.dark; else document.documentElement.dataset.dark = scene.dark;
   for (const name of ['disabled', 'selected', 'checked']) all.forEach((el, i) => el.setAttribute('aria-' + name, scene[name].includes(i)));
+  disable(scene.disabled);
   for (const [name, id] of [['over', scene.over], ['held', scene.held]]) all.forEach((el, i) => { if (i === id) el.dataset[name] = ''; else delete el.dataset[name]; });
   all.forEach((el, i) => elements[i].forEach(([view], j) => {
     const slots = scene.slots[i][j];
@@ -140,7 +149,7 @@ async function record(browser, folder, files) {
     const errors = [];
     page.on('pageerror', e => errors.push(e));
     await page.goto('file://' + path.join(folder, file), { timeout: PATIENCE });
-    await page.addScriptTag({ content: `${open}\n${look}\n${apply}\n${settle}` });
+    await page.addScriptTag({ content: `${open}\n${look}\n${disable}\n${apply}\n${settle}` });
     if (errors.length) throw errors[0];
     facts[seed] = [], looks[seed] = [];
     for (let k = 0, count = await page.evaluate(() => scenes.length); k < count; k++) {
@@ -197,6 +206,7 @@ async function compare(browser, folder, files) {
     if (!facts[seed][k].isSettled) continue;
     page = await openFile(browser, page, path.join(folder, file), scene);
     await page.addScriptTag({ content: `${open}\n${look}` });
+    await page.evaluate(disable, scene.disabled);
     const want = await page.evaluate(properties => look(properties), PROPERTIES);
     const lines = [];
     // Which elements there are depends on what a program can do, and not only on what it does.

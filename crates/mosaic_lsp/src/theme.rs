@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use mosaic_base::{Span, Symbol};
+use mosaic_base::{FileId, Span, Symbol};
 use mosaic_check::Project;
 use mosaic_ir::const_intrinsics::color;
 use mosaic_syntax::ast::{
@@ -42,13 +42,13 @@ type Names = HashMap<Symbol, Value>;
 impl<'a> Look<'a> {
     /// The theme that an app in the project uses, or the standard one.
     pub fn of(project: &'a Project) -> Self {
-        let mut themes: HashMap<Symbol, &'a Theme> = HashMap::new();
+        let mut themes: HashMap<Symbol, (&'a Theme, FileId)> = HashMap::new();
         let mut used = None;
         for file in project.files() {
             for item in &project.parsed(file).module.items {
                 match &item.kind {
                     ItemKind::Theme(theme) => {
-                        themes.entry(theme.name.name).or_insert(theme);
+                        themes.entry(theme.name.name).or_insert((theme, file));
                     }
                     ItemKind::App(app) => {
                         let theme = app.settings.iter().find(|(name, _)| name.name == "theme");
@@ -63,12 +63,12 @@ impl<'a> Look<'a> {
         let base = Symbol::new("Base");
         let mut chain = Vec::new();
         let mut next = Some(used.unwrap_or(base));
-        while let Some(theme) = next.and_then(|name| themes.get(&name)) {
+        while let Some(&(theme, file)) = next.and_then(|name| themes.get(&name)) {
             // A theme that extends itself is a mistake that others tell.
             if chain.len() > themes.len() {
                 break;
             }
-            chain.push(*theme);
+            chain.push((theme, file));
             next = match &theme.base {
                 Some(path) => path.parts.last().map(|name| name.name),
                 None => (theme.name.name != base).then_some(base),
@@ -79,7 +79,13 @@ impl<'a> Look<'a> {
             names: Vec::new(),
             funcs: HashMap::new(),
         };
-        for theme in chain.into_iter().rev() {
+        for (theme, file) in chain.into_iter().rev() {
+            // Functions of a theme can call those beside it.
+            for item in &project.parsed(file).module.items {
+                if let ItemKind::Func(func) = &item.kind {
+                    look.funcs.entry(func.name.name).or_insert(func);
+                }
+            }
             for entry in &theme.entries {
                 match entry {
                     ThemeEntry::Func(func) => {
@@ -574,8 +580,9 @@ mod tests {
 
     #[test]
     fn themes_extend_each_other() {
-        let text = "theme Night: Red { look { dark = true } }\n\
-                    theme Red { look { hue = 25.0 } color { danger = rgb(1, 2, 3).faded(50%)  own: Color = #abc } }\n\
+        let text = "theme Night: Red { look { dark = true } color { other: Color = shade() } }\n\
+                    theme Red { look { hue = 25.0 } color { danger = rgb(1, 2, 3).faded(50%)  own: Color = #abc } func shade() -> Color = grey(3) }\n\
+                    func grey(part: int) -> Color = rgb(part, part, part)\n\
                     app A { theme = Night }";
         let project = Project::single("a.mos", text);
         let look = Look::of(&project);
@@ -585,6 +592,7 @@ mod tests {
         };
         assert_eq!(of("danger").as_deref(), Some("#01020380"));
         assert_eq!(of("own").as_deref(), Some("#aabbcc"));
+        assert_eq!(of("other").as_deref(), Some("#030303"));
         let surface = look
             .color(Symbol::new("color"), Symbol::new("surface"))
             .unwrap();

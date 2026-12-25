@@ -6,7 +6,7 @@ use mosaic_base::{Diagnostic, Edit, FixStatus, Span, Symbol};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, JsonOp, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast;
 
-use super::infer::{Called, Callee, Defaults, Given};
+use super::infer::{Called, Callee, Class, Defaults, Given};
 use super::members::{Object, Target};
 use super::private::without;
 use super::target::known_types;
@@ -347,6 +347,11 @@ impl<'a> Body<'_, 'a> {
             this: None,
             direct: Direct::To(func),
         };
+        let is_map = self.is_optional_map(func);
+        let want = match want {
+            Some(want) if is_map => self.want_of_map(want, given),
+            _ => want,
+        };
         let called = self.call_with(&callee, given, want);
         if !self.gets_components(func, u32::from(has_self), &called.values) {
             return Expr::new(ExprKind::Error, called.ret, given.span);
@@ -355,7 +360,29 @@ impl<'a> Body<'_, 'a> {
         if callee.sig.name == "types" {
             self.shortcut_given(called.ret, given);
         }
-        self.finish_call(func, this, called, &callee.sig, given)
+        let value = self.finish_call(func, this, called, &callee.sig, given);
+        if is_map {
+            self.joined_optional(value)
+        } else {
+            value
+        }
+    }
+
+    /// `map` of an optional, which never gives an optional of an optional.
+    fn is_optional_map(&self, func: FuncId) -> bool {
+        self.c.program.funcs[func].name == sym().optional_map
+            && self.c.modules[self.c.funcs[func].module].is_std
+    }
+
+    /// What is expected of `map` of an optional, before its two optionals become one. A lambda follows it. Any other function has a type of
+    /// its own, with or without a `?` in its result.
+    fn want_of_map(&mut self, want: TyId, given: Given<'a>) -> Want {
+        let is_lambda = given.args.iter().any(|arg| match &arg.kind {
+            ast::ArgKind::Value { value, .. } => self.class_of(value) == Class::Lambda,
+            _ => false,
+        });
+        let is_optional = matches!(self.c.kind(want), Ty::Optional(_));
+        (is_lambda && is_optional).then(|| self.c.optional(want))
     }
 
     fn finish_call(
@@ -373,8 +400,8 @@ impl<'a> Body<'_, 'a> {
             let expr = Expr::new(ExprKind::Panic(Box::new(message)), TypeTable::NEVER, span);
             return after(called.before, expr);
         }
-        if self.c.lang.asset == Some(func) {
-            return self.asset(func, called, given);
+        if let Some(wanted) = self.takes_asset(func) {
+            return self.asset(func, wanted, called, given);
         }
         if self.c.lang.print == Some(func) {
             self.frame().effects.push(crate::effects::Effect {

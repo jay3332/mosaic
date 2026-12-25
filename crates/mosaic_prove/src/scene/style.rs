@@ -239,9 +239,17 @@ impl Machine<'_> {
                     let count = self.g.cx.clamp(count, Some(1.into()), Some(1000.into()));
                     all.extend(self.counts(&when, &count));
                 }
-                1 => {
+                1 | 3 => {
                     let least = self.num(part);
-                    all.push((when, Tracks::Fit(self.g.cx.positive(least))));
+                    let least = self.g.cx.positive(least);
+                    for (this, most) in self.most_columns(&when, case.parts.get(1)) {
+                        let tracks = Tracks::Fit {
+                            least: least.clone(),
+                            most,
+                            fills: case.tag == 3,
+                        };
+                        all.push((when.clone() & this, tracks));
+                    }
                 }
                 _ => {
                     let list = self.settle(part);
@@ -257,6 +265,54 @@ impl Machine<'_> {
                     all.push((when, Tracks::List(tracks)));
                 }
             }
+        }
+        Cases::new(all)
+    }
+
+    /// The greatest number of columns, if there is one.
+    fn most_columns(
+        &mut self,
+        when: &Formula,
+        most: Option<&Value>,
+    ) -> Vec<(Formula, Option<u16>)> {
+        let Some(most) = most else {
+            return vec![(Formula::TRUE, None)];
+        };
+        let most = self.num(most);
+        match self.g.cx.choices(&most) {
+            Some(all) if all.len() <= 8 => {
+                let limit = |v: &mosaic_solver::Rational| {
+                    let limit = v.to_i64().filter(|n| *n > 0)?;
+                    u16::try_from(limit).ok()
+                };
+                let all = all.iter().map(|(this, v)| (this.clone(), limit(v)));
+                all.collect()
+            }
+            _ => {
+                self.issue_outside(when, "a greatest number of columns that isn't known");
+                vec![(Formula::TRUE, None)]
+            }
+        }
+    }
+
+    fn rows_of(&mut self, settings: &Settings) -> Cases<Vec<Cases<Ext>>> {
+        let Some(setting) = settings.get(PropId::Rows) else {
+            return Cases::default();
+        };
+        let setting = setting.clone();
+        let mut all = vec![(!&setting.set, Vec::new())];
+        for case in self.cases(&setting.value).iter() {
+            let when = setting.set.clone() & &case.when;
+            let Some(part) = case.parts.first() else {
+                continue;
+            };
+            let Value::List(List::Known(items)) = self.settle(part) else {
+                self.issue_outside(&when, "rows that depend on a list");
+                all.push((when, Vec::new()));
+                continue;
+            };
+            let rows = items.iter().map(|item| self.extent(item)).collect();
+            all.push((when, rows));
         }
         Cases::new(all)
     }
@@ -338,6 +394,7 @@ impl Machine<'_> {
             style.anchor = self.choice_of(s, P::Anchor, Anchor::from_u8, Anchor::Window);
             style.beside = style.anchor.is(|anchor| gaps_around(*anchor) == (0, 0));
             style.columns = self.tracks_of(s);
+            style.rows = self.rows_of(s);
         }
         style
     }

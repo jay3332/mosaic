@@ -49,7 +49,14 @@ pub(crate) fn written(prop: PropId, value: &Value) -> String {
         Value::Transition(transition) => motion_of(&transition.motion),
         Value::Tracks(tracks) => match &**tracks {
             Tracks::Count(count) => count.to_string(),
-            Tracks::Fit(least) => format!(".fit({}px)", number_of(*least)),
+            Tracks::Fit { min, most, fills } => {
+                let name = if *fills { "fill" } else { "fit" };
+                let most = match most {
+                    0 => String::new(),
+                    most => format!(", most: {most}"),
+                };
+                format!(".{name}(min: {}px{most})", number_of(*min))
+            }
             Tracks::List(all) => {
                 let all: Vec<_> = all.iter().map(|one| extent_of(*one)).collect();
                 format!("[{}]", all.join(", "))

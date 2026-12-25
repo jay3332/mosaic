@@ -107,9 +107,12 @@ export component IdDialog {
     accept(text.trim(), naming)
   }
 
-  func copy() {
-    clipboard.write_text(text)
-    toasts.show("Copied")
+  async func copy() {
+    if await clipboard.write_text(text) {
+      toasts.show("Copied")
+    } else {
+      toasts.show("The clipboard can't be used here", tone: .danger)
+    }
   }
 
   Dialog(

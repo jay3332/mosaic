@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use mosaic_base::FileId;
 use mosaic_check::Project;
-use mosaic_interp::platform::Memory;
+use mosaic_interp::platform::{Memory, StorageProblem};
 use mosaic_interp::tools::{Action, Session, Setup};
-use mosaic_interp::{Code, Options, Runtime, Trap, Value};
+use mosaic_interp::{Code, Look, Options, Runtime, Trap, Value};
 use mosaic_ir::mono::{MonoOptions, mono_with};
 use mosaic_ir::opt::{OptLevel, OptOptions, opt};
 use mosaic_ir::{FuncId, Program, math};
@@ -79,7 +79,7 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
     for (level, program) in optimized(&program) {
         let mut found = Vec::new();
         for i in &tests {
-            // Each has its own, as in `mosaic test`: with a test, its services end.
+            // Each is a program of its own, as in `mosaic test`: with a test, its services end.
             let mut runtime = runtime(program.clone());
             let result = runtime.run_test(*i);
             let name = &program.tests[*i].name;
@@ -88,8 +88,9 @@ fn check_in(project: &Project, path: &str, source: &str, printed: &str) {
                 "{name:?}, {level:?}: {}",
                 show(project, &result.unwrap_err())
             );
-            found.append(&mut printed_by(&mut runtime));
+            found.push(all_printed(&mut runtime));
         }
+        found.retain(|printed| !printed.is_empty());
         assert_eq!(found.join("\n"), printed, "{level:?}");
     }
 }
@@ -240,6 +241,26 @@ fn a_key_that_stops() {
 #[test]
 fn editing() {
     check_functions("editing.mos", include_str!("library/editing.mos"), "");
+}
+
+#[test]
+fn bytes() {
+    check_functions("bytes.mos", include_str!("library/bytes.mos"), "");
+}
+
+#[test]
+fn addresses() {
+    check("url.mos", include_str!("library/url.mos"), "");
+}
+
+#[test]
+fn random() {
+    check("random.mos", include_str!("library/random.mos"), "");
+}
+
+#[test]
+fn optionals() {
+    check("optionals.mos", include_str!("library/optionals.mos"), "");
 }
 
 #[test]
@@ -441,7 +462,7 @@ fn markdown() {
     check_functions("markdown.mos", include_str!("library/markdown.mos"), "");
 }
 
-const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\n1500ms\nat /next";
+const SERVICES: &str = "noted\nnothing\nvalue\nnothing\ncopied\ncopied too\n1500ms\nat /next";
 
 #[test]
 fn services() {
@@ -540,6 +561,255 @@ test "it stops" {
         assert_eq!(trap.code().name(), "program.panic", "{level:?}");
         assert_eq!(all_printed(&mut runtime), "started\nworks", "{level:?}");
     }
+}
+
+/// What a service says when the program is over, whether it is opened again or not.
+const TESTS: &str = "\
+over after 2
+over after 1
+over after 102
+over after 1
+one ends with 4 lines
+4 steps are over
+one ends with 0 lines
+0 steps are over
+one ends with 1 lines
+one ends with 0 lines
+1 steps are over
+one ends with 1 lines
+one ends with 0 lines
+two ends with 0 lines
+1 steps are over";
+
+#[test]
+fn stand_ins_and_restarts() {
+    check("tests.mos", include_str!("library/tests.mos"), TESTS);
+}
+
+/// The result of the only test of a program.
+fn result_of_test(source: &str) -> Result<(), Trap> {
+    let project = Project::single("app.mos", source);
+    let options = MonoOptions {
+        tests: true,
+        ..MonoOptions::app()
+    };
+    let program = Rc::new(compile(&project, &options));
+    let test = program.tests.iter().position(|test| test.name == "it");
+    let platform = Box::new(Memory::default());
+    let mut runtime = Runtime::new(program, platform, Options::default());
+    runtime.run_test(test.expect("a test with this name"))
+}
+
+#[test]
+fn components_in_other_themes() {
+    check(
+        "other_themes.mos",
+        include_str!("library/other_themes.mos"),
+        "",
+    );
+}
+
+#[test]
+fn measured_texts() {
+    check(
+        "measure.mos",
+        include_str!("library/measure.mos"),
+        "painted",
+    );
+}
+
+/// What depends on the size of a text is worked out again when the window has other fonts.
+#[test]
+fn other_fonts_give_other_sizes() {
+    let mut session = session(
+        r#"
+service notes { computed width: px = Font().measure("Rounded words").width }
+func is_wide(width: px) -> bool = width > Font().measure("Rounded words").width - 1px
+/// Knows about it only from the service.
+component Told {
+  consume notes
+  property before: px
+  Text(if notes.width == before { "as before" } else { "another one" })
+}
+export component App {
+  consume notes
+  state first = Font().measure("Rounded words").width
+  state changes = 0
+  computed width = Font().measure("Rounded words").width
+  watch width { changes += 1 }
+  Column {
+    Text("$changes ${width == first} ${width == notes.width} ${is_wide(width)}")
+    Told(before: first)
+  }
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let tree = session.tree();
+    assert!(
+        tree.contains("0 true true true") && tree.contains("as before"),
+        "{tree}"
+    );
+    let fonts = mosaic_text::FontDb::cells(mosaic_text::Cells {
+        width: 8.0,
+        height: 16.0,
+        joins: true,
+    });
+    *session.scene().fonts() = fonts;
+    session.scene().fonts_changed();
+    // The next frame notices it.
+    session.resize(Size::new(401.0, 100.0));
+    session.advance(20.0).expect("nothing stops");
+    let tree = session.tree();
+    assert!(
+        tree.contains("1 false true true") && tree.contains("another one"),
+        "{tree}"
+    );
+}
+
+/// The same when the theme changes the font.
+#[test]
+fn another_theme_gives_other_sizes() {
+    let mut session = session(
+        r#"
+theme Day { font { body = Font(size: 16px, line: 24px) } }
+theme Night: Day { look { dark = true }  font { body = Font(size: 32px, line: 40px) } }
+app Main {
+  theme = Day
+  dark_theme = Night
+  window Main() { App() }
+}
+export component App {
+  state first = font.body.measure("Rounded words")
+  state changes = 0
+  computed size = font.body.measure("Rounded words")
+  watch size { changes += 1 }
+  Text("$changes ${size.height} ${size.width > first.width * 1.7}")
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let mut look = Look::default();
+    for (dark, wanted) in [
+        (false, "0 24px false"),
+        (true, "1 40px true"),
+        (false, "2 24px false"),
+    ] {
+        look.dark = dark;
+        session.set_look(look);
+        assert!(session.tree().contains(wanted), "{}", session.tree());
+    }
+}
+
+/// Views see that nothing can be stored any more, and that it works again.
+#[test]
+fn a_storage_that_is_full() {
+    let mut session = session(
+        r#"
+service notes {
+  consume storage
+  state all = storage.get("notes") ?? ""
+  computed is_safe = storage.problem == none
+  func add(text: string) { all += text; storage.set("notes", all) }
+}
+export component App {
+  consume notes
+  consume storage
+  state changes = 0
+  computed kept = match storage.problem {
+    case none => "kept"
+    case .full => "full"
+    case .refused => "refused"
+  }
+  watch storage.problem { changes += 1 }
+  Column {
+    Button("Write", on click => notes.add("a"))
+    Button("Forget", on click => storage.remove("notes"))
+    Text("${notes.all}, $kept, ${notes.is_safe}, $changes")
+  }
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let mut press = |name: &str, problem: Option<StorageProblem>, wanted: &str| {
+        let memory: &mut Memory = session.platform().expect("the one of these tests");
+        memory.storage_problem = problem;
+        for action in Action::parse_all(&format!("click {name:?}")).expect("an action") {
+            session.act(&action).expect("nothing stops");
+        }
+        assert!(session.tree().contains(wanted), "{}", session.tree());
+        let memory: &mut Memory = session.platform().expect("the one of these tests");
+        memory.storage.get("notes").map(ToString::to_string)
+    };
+    let (full, refused) = (Some(StorageProblem::Full), Some(StorageProblem::Refused));
+    let kept = |text: &str| Some(text.to_owned());
+    assert_eq!(press("Write", None, "a, kept, true, 0"), kept("a"));
+    assert_eq!(press("Write", full, "aa, full, false, 1"), kept("a"));
+    assert_eq!(press("Write", full, "aaa, full, false, 1"), kept("a"));
+    assert_eq!(
+        press("Forget", refused, "aaa, refused, false, 2"),
+        kept("a")
+    );
+    assert_eq!(press("Forget", None, "aaa, kept, true, 3"), None);
+}
+
+/// What pressed a button, as far as the system tells.
+#[test]
+fn a_click_says_what_pressed() {
+    let mut session = session(
+        r#"
+export component App {
+  state kinds: List<PointerKind> = []
+  Column {
+    Box(role: .button, label: "Go", focusable: true, on click(p) => kinds.push(p.kind)) { Text("Go") }
+    Text(kinds.map(kind => kind.name).join(" "))
+  }
+}
+"#,
+        400.0,
+        100.0,
+    );
+    let actions = "click \"Go\"; focus \"Go\"; press enter; press space";
+    for action in Action::parse_all(actions).expect("actions") {
+        session.act(&action).expect("nothing stops");
+    }
+    let tree = session.tree();
+    assert!(tree.contains("mouse keyboard keyboard"), "{tree}");
+}
+
+/// Something that was found before a restart is gone, also when something else has its place now.
+#[test]
+fn what_was_found_before_a_restart_is_gone() {
+    let source = r#"
+export component App { Button("Write", on click {}) }
+test "it" {
+  let view = render App()
+  let button = view.find(.button)
+  button.click()
+  view.restart()
+  view.find(.button).click()
+  button.click()
+}
+"#;
+    let trap = result_of_test(source).unwrap_err();
+    assert_eq!(trap.code(), mosaic_interp::Code::TestGone, "{trap}");
+}
+
+#[test]
+fn a_program_is_opened_again_twice() {
+    let source = r#"
+export component App { Text("a") }
+test "it" {
+  let view = render App()
+  view.restart()
+  view.restart()
+  expect view.text == "a"
+}
+"#;
+    assert_eq!(result_of_test(source), Ok(()));
 }
 
 #[test]
@@ -652,6 +922,11 @@ fn private_members() {
 #[test]
 fn views() {
     check("views.mos", include_str!("library/views.mos"), VIEWS);
+}
+
+#[test]
+fn grids() {
+    check("grids.mos", include_str!("library/grids.mos"), "");
 }
 
 #[test]

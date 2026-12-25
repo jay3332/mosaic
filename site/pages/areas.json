@@ -24,9 +24,12 @@
   "std/core/math.mos": "Mathematics",
   "std/core/vectors.mos": "Vectors",
   "std/core/collections.mos": "Lists, maps and sets",
+  "std/core/bytes.mos": "Bytes",
   "std/core/types.mos": "Types",
   "std/core/dates.mos": "Time and dates",
+  "std/core/random.mos": "Random numbers",
   "std/core/json.mos": "JSON",
+  "std/core/url.mos": "Web addresses",
   "std/core/services.mos": "Services",
   "std/core/test.mos": "Tests",
   "std/core/simd.mos": "SIMD"

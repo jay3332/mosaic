@@ -2307,7 +2307,7 @@ int main(int argc, char **argv) {
   printf("%s\n", programs[number].name);
   mos_window windows[] = {{.name = "App", .open = programs[number].open}};
   mos_app app = {.interface = MOS_INTERFACE, .windows = windows, .window_count = 1};
-  static const mos_surroundings around = {800, 600, false, false, false, 0, true};
+  static const mos_surroundings around = {800, 600, false, false, false, 0, true, 0, MOS_NO_CASE};
   mos_start(&app);
   main_frame = mos_window_open(0, fake_window(), &around);
   mos_settle();

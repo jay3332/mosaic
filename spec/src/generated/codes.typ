@@ -3,7 +3,8 @@
 
 /// Codes without a rule in the chapters: code, whether it is a warning, what it means.
 #let other-codes = (
-  ("asset.constant", false, [A file that #raw("asset") names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an #raw("asset") for each.]),
+  ("asset.constant", false, [A file that #raw("asset") names comes with the program, so it must be known while compiling. The path can't come from a variable, or have a value in it. To choose between several files, write an #raw("asset") for each. The same is true of #raw("asset.text") and #raw("asset.names"), which are read while compiling.]),
+  ("asset.unreadable", false, [#raw("asset.text") takes a text in UTF-8 of at most 1 MB, and makes it part of the program. A longer one is better loaded while the program runs. A picture is #raw("asset(\"logo.png\")"). #raw("asset.names") takes a folder in which no link leads to a folder around it.]),
   ("style.never", true, [The condition of the #raw("when") can't hold, by itself or together with the one of a #raw("when") around it. So the rule does nothing. Correct the condition, or leave the rule out.]),
   ("style.overridden", true, [Whenever this #raw("set") holds, a stronger one gives the same property another value. Of two rules that hold, the later one wins. So write the general rule first, and the more special one after it.]),
   ("syntax.argument", false, [Arguments and handlers stand between the parentheses of a view, #raw("Row(gap: 8px, on click => f()) { … }"), as #raw("name: value").]),

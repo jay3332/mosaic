@@ -4,8 +4,8 @@ use std::rc::Rc;
 
 use mosaic_abi::{Align, Anchor, Blend, EventId, LineStyle, NodeKind, PropId, TextAlign};
 use mosaic_scene::{
-    Cap, Font, ImageRef, Input, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect, Size,
-    Stroke, Value,
+    Cap, Font, ImageRef, Input, Join, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect,
+    Size, Stroke, Value,
 };
 
 use mosaic_tui::{Capabilities, Depth};
@@ -481,7 +481,9 @@ fn lines_of_a_grid() {
             width: 1.0,
             color: 0xffff_ffff,
             cap: Cap::Butt,
+            join: Join::Miter,
             dash: Vec::new(),
+            dash_offset: 0.0,
         };
         // Every line of cells has one at another height, and the last columns have one upright.
         for n in 0..8 {
@@ -555,7 +557,9 @@ fn charts() {
             width,
             color,
             cap: Cap::Round,
+            join: Join::Miter,
             dash: Vec::new(),
+            dash_offset: 0.0,
         };
         if size.width > 200.0 {
             let bottom = size.height - 1.0;

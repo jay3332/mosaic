@@ -322,6 +322,9 @@ const void *mos_provided(mos_frame *up, uint32_t pos, uint32_t id);
 // in the tree, after the services that it uses and before the windows. `slot` is the address of the global of the program that points to it, which is
 // null again after mos_end. It can be null.
 void mos_global_add(mos_inst *service, void *slot);
+#if defined(MOS_TESTS)
+void mos_global_end(mos_inst *service); // before all others, when a test closes a window. It has no slot
+#endif
 // Facts about the window that a frame is in: window.width and so on. The cells of `source` are numbered MOS_AROUND_….
 // A view with a theme of its own has other ones for all that is in it, where only the theme is different.
 typedef struct mos_around {
@@ -351,6 +354,9 @@ MOS_INLINE void mos_around_leave(mos_around **a, mos_link *link) {
   if (link->to) mos_follow_end(link), link->to = NULL;
   mos_around_drop(*a), *a = NULL;
 }
-enum { MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER };
+enum {
+  MOS_AROUND_WIDTH, MOS_AROUND_HEIGHT, MOS_AROUND_DARK, MOS_AROUND_REDUCED_MOTION, MOS_AROUND_DIRECTION, MOS_AROUND_THEME, MOS_AROUND_CAN_HOVER,
+  MOS_AROUND_FONTS, MOS_AROUND_STORAGE_PROBLEM
+};
 
 #endif

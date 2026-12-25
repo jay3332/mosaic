@@ -351,7 +351,8 @@ impl CellPainter for Marks<'_> {
     }
 
     fn picture(&mut self, picture: &CellsPicture<'_>) {
-        let numbers = format!("{:?}", (picture.fit, picture.radii, picture.opacity));
+        let numbers = (picture.fit, picture.at, picture.radii, picture.opacity);
+        let numbers = format!("{numbers:?}");
         let look = (picture.image.0, numbers);
         self.mark("picture", picture.area, picture.clip, look);
     }

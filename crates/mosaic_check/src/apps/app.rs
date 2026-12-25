@@ -144,6 +144,8 @@ impl<'a> Checker<'a> {
                 args: Vec::new(),
                 titles: Vec::new(),
             });
+            // No view of the program mentions it.
+            self.uses_comp(comp);
         }
     }
 
