@@ -361,7 +361,7 @@ export async function content({ root, command, cache }) {
     const page = { path, source: folder ?? files[0], base: readme && `${folder}/README.md`, title: readme ? plain(readme.title ?? [text(title)]) : title, blocks, kind: 'program', shot: existsSync(join(root, `site/files/shots/${shot}-card.webp`)) ? shot : undefined, files: together.map((s, i) => ({ file: s.file, lines: lines[i] })), count: sources.length, lines: total, description: describe(blocks) };
     const own = alone.map((part, i) => {
       const [source, words] = [sources[i + 1], about[i + 1]];
-      const list = { type: 'files', files: parts };
+      const list = { type: 'files', files: parts, at: part.path };
       const kindName = `${title}, ${part.lines.toLocaleString('en')} line${part.lines === 1 ? '' : 's'}`;
       return add({ path: part.path, source: source.file, title: part.name, code: true, up: page, kind: 'program', kindName, files: [{ file: source.file, lines: part.lines }], count: 1, lines: part.lines, blocks: [...(words ? parse(words).blocks : []), code(source), list], description: shorten(`${part.name} of ${title}. ${words.split('\n')[0]}`, 170), quiet: true });
     });

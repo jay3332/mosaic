@@ -114,6 +114,7 @@ dependencies = [
  "mosaic_locale",
  "mosaic_paint",
  "mosaic_scene",
+ "mosaic_shader",
  "mosaic_text",
 ]
 
