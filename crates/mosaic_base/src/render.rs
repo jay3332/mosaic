@@ -245,4 +245,50 @@ two<U+0007>
         );
         assert_eq!(text(&map, &d, false), wanted);
     }
+
+    /// Whatever is in a line and wherever the place ends, the marks are below it.
+    #[test]
+    fn marks_in_any_line() {
+        let pieces = [
+            "\t", "a", "漢", "🦊", "e\u{301}", "\u{202e}", "\u{1b}", "\r", "\r\n", "\n", " ", "\u{2028}", "\0",
+        ];
+        let mut seed = 9u64;
+        let mut random = |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) as usize % n
+        };
+        for _ in 0..5000 {
+            let count = random(12);
+            let source: String = (0..count).map(|_| pieces[random(pieces.len())]).collect();
+            let mut map = SourceMap::new();
+            let file = map.add("a.mos", source.as_str());
+            let ends = (0..=source.len()).filter(|at| source.is_char_boundary(*at));
+            let ends: Vec<usize> = ends.collect();
+            let (a, b) = (ends[random(ends.len())], ends[random(ends.len())]);
+            let (from, to) = (a.min(b), a.max(b));
+            let d = Diagnostic::error("a.b", Span::new(file, from as u32, to as u32), "c");
+            let shown = text(&map, &d, false);
+            let lines: Vec<&str> = shown.split('\n').collect();
+            assert!(!shown.replace('\n', "").contains(is_unsafe), "{shown:?}");
+            assert_eq!(lines.len(), 5, "{source:?} {from}..{to}: {shown}");
+            let line = lines[2].split_once("| ").unwrap().1;
+            let marks = lines[3].split_once("| ").unwrap().1.trim_end();
+            let before = marks.len() - marks.trim_start().len();
+            let marked = line.chars().skip(before).take(marks.len() - before);
+            // What is marked, up to the end of the first line. At the end of one there is a single mark.
+            let start = source[..from].rfind('\n').map_or(0, |at| at + 1);
+            let end = source[from..].find('\n').map_or(source.len(), |at| from + at);
+            let end = source[..end].trim_end_matches('\r').len().max(start);
+            let (from, to) = (from.min(end), to.min(end));
+            let expected = printable(&source[from..to]);
+            let ahead = printable(&source[start..from]).chars().count();
+            assert_eq!(before, ahead, "{source:?} {from}..{to}: {shown}");
+            match expected.is_empty() {
+                true => assert_eq!(marks.trim_start(), "^", "{source:?} {from}..{to}: {shown}"),
+                false => assert_eq!(marked.collect::<String>(), expected, "{source:?}: {shown}"),
+            }
+        }
+    }
 }
