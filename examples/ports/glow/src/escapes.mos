@@ -1,0 +1,229 @@
+//! Characters that are written in another way: `\*`, `&amp;` and `&#42;`. And HTML without its tags.
+
+const names: Map<string, string> = [
+  "amp": "&",
+  "lt": "<",
+  "gt": ">",
+  "quot": "\"",
+  "apos": "'",
+  "nbsp": "\u{A0}",
+  "copy": "©",
+  "reg": "®",
+  "trade": "™",
+  "hellip": "…",
+  "mdash": "—",
+  "ndash": "–",
+  "lsquo": "‘",
+  "rsquo": "’",
+  "ldquo": "“",
+  "rdquo": "”",
+  "laquo": "«",
+  "raquo": "»",
+  "bull": "•",
+  "middot": "·",
+  "times": "×",
+  "divide": "÷",
+  "plusmn": "±",
+  "deg": "°",
+  "frac12": "½",
+  "frac14": "¼",
+  "frac34": "¾",
+  "sup1": "¹",
+  "sup2": "²",
+  "sup3": "³",
+  "micro": "µ",
+  "para": "¶",
+  "sect": "§",
+  "euro": "€",
+  "pound": "£",
+  "yen": "¥",
+  "cent": "¢",
+  "larr": "←",
+  "uarr": "↑",
+  "rarr": "→",
+  "darr": "↓",
+  "harr": "↔",
+  "lArr": "⇐",
+  "rArr": "⇒",
+  "hArr": "⇔",
+  "le": "≤",
+  "ge": "≥",
+  "ne": "≠",
+  "asymp": "≈",
+  "equiv": "≡",
+  "infin": "∞",
+  "sum": "∑",
+  "radic": "√",
+  "check": "✓",
+  "cross": "✗",
+  "star": "☆",
+  "starf": "★",
+  "hearts": "♥",
+  "ensp": " ",
+  "emsp": " ",
+  "thinsp": " ",
+  "zwj": "\u{200D}",
+  "zwnj": "\u{200C}",
+  "shy": "",
+  "alpha": "α",
+  "beta": "β",
+  "gamma": "γ",
+  "delta": "δ",
+  "epsilon": "ε",
+  "lambda": "λ",
+  "mu": "μ",
+  "pi": "π",
+  "sigma": "σ",
+  "phi": "φ",
+  "omega": "ω",
+  "Delta": "Δ",
+  "Omega": "Ω",
+  "Sigma": "Σ",
+  "auml": "ä",
+  "ouml": "ö",
+  "uuml": "ü",
+  "Auml": "Ä",
+  "Ouml": "Ö",
+  "Uuml": "Ü",
+  "szlig": "ß",
+  "aacute": "á",
+  "eacute": "é",
+  "iacute": "í",
+  "oacute": "ó",
+  "uacute": "ú",
+  "agrave": "à",
+  "egrave": "è",
+  "ecirc": "ê",
+  "ccedil": "ç",
+  "ntilde": "ñ",
+  "aring": "å",
+  "oslash": "ø",
+  "aelig": "æ",
+  "num": "#",
+  "lowbar": "_",
+  "ast": "*",
+  "grave": "`",
+  "lbrack": "[",
+  "rbrack": "]",
+  "lbrace": "{",
+  "rbrace": "}",
+  "vert": "|",
+  "bsol": "\\",
+  "sol": "/",
+]
+
+/// Characters that a backslash can stand in front of.
+const escapable: Set<char> = [
+  '!', '"', '#', '$', '%', '&', '\'', '(', ')', '*', '+', ',', '-', '.', '/', ':', ';', '<', '=', '>', '?',
+  '@', '[', '\\', ']', '^', '_', '`', '{', '|', '}', '~',
+]
+
+export func is_escapable(c: char) -> bool = escapable.contains(c)
+
+/// The character for what stands between `&` and `;`, or nothing.
+export func entity(name: string) -> string? {
+  if !name.starts_with("#") { return names[name] }
+  let is_hex = name.slice(1, 2).lower() == "x"
+  let code = number(name.slice(if is_hex { 2 } else { 1 }), base: if is_hex { 16 } else { 10 }) else {
+    return none
+  }
+  return "${char.from_code(if code == 0 { 0xfffd } else { code }) ?? '\u{FFFD}'}"
+}
+
+/// Up to 7 digits, as in the rules of Markdown.
+func number(digits: string, base: int) -> int? {
+  if digits == "" || digits.count > 7 { return none }
+  var value = 0
+  for c in digits.lower().chars() {
+    let digit = "0123456789abcdef".index_of("$c") else { return none }
+    if digit >= base { return none }
+    value = value * base + digit
+  }
+  return value
+}
+
+/// The text without backslashes in front of signs, and with characters for their names.
+export func unescaped(text: string) -> string {
+  // A sign behind a backslash doesn't start a name.
+  let parts = text.split("\\&")
+  return parts.map(part => without_backslashes(with_entities(part))).join("&")
+}
+
+func without_backslashes(text: string) -> string {
+  if !text.contains("\\") { return text }
+  let chars = text.chars()
+  var plain = ""
+  var is_escaped = false
+  for (i, c) in chars.enumerated() {
+    let escapes = !is_escaped && c == '\\' && is_escapable(chars.get(i + 1) ?? ' ')
+    if !escapes { plain += "$c" }
+    is_escaped = escapes
+  }
+  return plain
+}
+
+/// The text with characters for `&name;`.
+export func with_entities(text: string) -> string {
+  if !text.contains("&") { return text }
+  let parts = text.split("&")
+  var plain = parts[0]
+  for part in parts.slice(1) {
+    let end = part.index_of(";") ?? 0
+    if let sign = entity(part.slice(0, end)) {
+      plain += sign + part.slice(end + 1)
+    } else {
+      plain += "&$part"
+    }
+  }
+  return plain
+}
+
+test "signs with another name" {
+  expect entity("amp") == "&"
+  expect entity("#42") == "*"
+  expect entity("#x1F98A") == "🦊"
+  expect entity("#XE4") == "ä"
+  expect entity("#0") == "\u{FFFD}"
+  expect entity("#xD800") == "\u{FFFD}"
+  expect entity("nothing") == none
+  expect entity("#") == none
+  expect entity("#12345678") == none
+  expect entity("") == none
+}
+
+test "a text without its escapes" {
+  expect unescaped("a \\* b &lt; c") == "a * b < c"
+  expect unescaped("\\\\*") == "\\*"
+  expect unescaped("\\&amp;") == "&amp;"
+  expect unescaped("c:\\new & old; &what;") == "c:\\new & old; &what;"
+}
+
+/// The text of a piece of HTML. Tags and comments leave nothing, and scripts and styles neither.
+export func without_tags(html: string) -> string {
+  var rest = html
+  for (start, end) in [("<!--", "-->"), ("<script", "</script>"), ("<style", "</style>")] {
+    while true {
+      let from = rest.index_of(start) else { break }
+      let to = rest.index_of(end, from: from) else {
+        rest = rest.slice(0, from)
+        break
+      }
+      rest = rest.slice(0, from) + rest.slice(to + end.count)
+    }
+  }
+  var text = ""
+  for (i, part) in rest.split("<").enumerated() {
+    // Before the first `<` there is no tag.
+    let end = if i == 0 { -1 } else { part.index_of(">") ?? -1 }
+    text += if i > 0 && end < 0 { "<$part" } else { part.slice(end + 1) }
+  }
+  let lines = text.lines().map(line => with_entities(line.trim()))
+  return lines.filter(line => line != "").join("\n")
+}
+
+test "HTML without its tags" {
+  expect without_tags("<p align=\"center\">\n  <b>a</b> &amp; b\n</p>") == "a & b"
+  expect without_tags("<!-- a > b -->") == ""
+  expect without_tags("<details>\n<summary>a</summary>\n\n  b < c") == "a\nb < c"
+  expect without_tags("a<script>if (a < b) {}</script>b<style>") == "ab"
+}

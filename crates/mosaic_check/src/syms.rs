@@ -30,6 +30,8 @@ symbols! {
     clamp = "clamp",
     underscore = "_",
     image = "image",
+    lanes = "Lanes",
+    over = "over",
     comparable = "Comparable",
     describable = "Describable",
 }

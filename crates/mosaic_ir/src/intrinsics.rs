@@ -24,6 +24,7 @@ pub struct IntrinsicInfo {
 /// Pure intrinsics that never stop, in alphabetical order.
 const TOTAL: &[&str] = &[
     "ago_text",
+    "asset",
     "char.code",
     "char.from_code",
     "char.is_letter",
@@ -49,12 +50,10 @@ const TOTAL: &[&str] = &[
     "decode",
     "duration_text",
     "encode",
-    "first_weekday",
     "float.floored",
     "float.parse",
     "float.sqrt",
     "float.to_float32",
-    "has_24_hours",
     "image.bytes",
     "image.url",
     "int.from",
@@ -65,7 +64,6 @@ const TOTAL: &[&str] = &[
     "int64.to_float",
     "int64.to_int",
     "int8.from",
-    "is_weekend",
     "json.decode",
     "json.encode",
     "lanes.abs",
@@ -107,7 +105,11 @@ const TOTAL: &[&str] = &[
     "list.slice",
     "list_text",
     "locale.current",
+    "locale_first_weekday",
+    "locale_has_24_hours",
+    "locale_is_weekend",
     "locale_name",
+    "locale_right_to_left",
     "locale_tag",
     "map.count",
     "map.get",
@@ -122,7 +124,6 @@ const TOTAL: &[&str] = &[
     "oklch",
     "percent_text",
     "read_number",
-    "right_to_left",
     "router.view",
     "saturating_add",
     "saturating_sub",
@@ -237,6 +238,7 @@ mod tests {
                 if let Some(rest) = declaration
                     .strip_prefix("extend")
                     .or_else(|| declaration.strip_prefix("service "))
+                    .or_else(|| declaration.strip_prefix("struct "))
                 {
                     let rest = rest
                         .strip_prefix('<')

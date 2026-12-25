@@ -35,7 +35,7 @@ fn names() {
 }
 
 /// What the compiler has its own instructions for.
-const BUILT_IN: &[&str] = &["list.map_async"];
+const BUILT_IN: &[&str] = &["list.map_async", mosaic_ir::locale::CURRENT];
 
 /// Every `intrinsic func` and `intrinsic computed` of the standard library has an implementation, and there are no others.
 #[test]
@@ -60,6 +60,7 @@ fn everything_in_the_library_is_there() {
             if let Some(rest) = declaration
                 .strip_prefix("extend")
                 .or_else(|| declaration.strip_prefix("service "))
+                .or_else(|| declaration.strip_prefix("struct "))
             {
                 let rest = match rest.strip_prefix('<') {
                     Some(generics) => generics.split_once("> ").map_or(generics, |(_, rest)| rest),

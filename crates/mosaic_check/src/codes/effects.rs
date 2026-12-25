@@ -27,7 +27,7 @@ async func twice() needs { clock } {
     error(
         "async.no_wait",
         "This code can't wait",
-        "`await` and `spawn` stand in an `async func`, a handler, a `watch` or a `mount`. Everything else gives its value at once.",
+        "`await` and `spawn` stand in an `async func`, a handler, a `watch` or a `mount`. Everything else gives its value at once. That includes the handler of a `key` that answers with `return`: `save()` without `await` starts there and goes on by itself.",
         r#"
 func pause() needs { clock } {
   await clock.sleep(1s)
@@ -36,6 +36,34 @@ func pause() needs { clock } {
         r#"
 async func pause() needs { clock } {
   await clock.sleep(1s)
+}
+"#,
+    ),
+    warning(
+        "async.old_value",
+        "What changes meanwhile is lost",
+        "`total += await …` reads `total`, then waits, and then writes what was read plus the result. Whatever has changed `total` in the meantime is overwritten: a press of a button, or the same code that was started twice. Wait on a line of its own, and read the state after that.",
+        r#"
+component Timer {
+  consume clock
+  state elapsed = 0s
+  mount {
+    while true { elapsed += await clock.frame() }
+  }
+  Button("${elapsed / 1s} s", on click => elapsed = 0s)
+}
+"#,
+        r#"
+component Timer {
+  consume clock
+  state elapsed = 0s
+  mount {
+    while true {
+      let passed = await clock.frame()
+      elapsed += passed
+    }
+  }
+  Button("${elapsed / 1s} s", on click => elapsed = 0s)
 }
 "#,
     ),

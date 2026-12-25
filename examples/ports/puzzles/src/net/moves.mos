@@ -1,0 +1,103 @@
+//! What the player does in Net, turned into moves.
+
+import frame.puzzle.{Reply, Spot, Way}
+import net.net.{Grip, Net, NetHand}
+import net.tiles.{locked}
+
+export extend Net {
+  /// The move for a tile. A locked one doesn't turn.
+  func act(action: string, tile: int) -> Reply? = if action != "L" && tiles[tile] & locked != 0 {
+    none
+  } else {
+    .move("$action${tile % field.w},${tile / field.w}")
+  }
+
+  /// The tile under the pointer, unless that is on a line between two.
+  func grip(hand: NetHand, spot: Spot) -> Grip? {
+    let line = (spot.tile + 47) / 48
+    let x = spot.x - spot.tile / 2 - line
+    let y = spot.y - spot.tile / 2 - line
+    let column = x / spot.tile
+    let row = y / spot.tile
+    if x < 0 || y < 0 || column >= field.w || row >= field.h { return none }
+    if x % spot.tile >= spot.tile - line || y % spot.tile >= spot.tile - line { return none }
+    let tile = (row + hand.origin.1) % field.h * field.w + (column + hand.origin.0) % field.w
+    return Grip(tile: tile, column: column, row: row, x: x % spot.tile, y: y % spot.tile)
+  }
+
+  // ---- fingers. They turn a tile round its middle, or tap it.
+
+  func take(hand: NetHand, button: PointerButton, spot: Spot) -> (NetHand, Reply) {
+    let next = hand.with(shows_cursor: false, grip: none)
+    let grip = grip(hand, spot) else { return (next, .hand) }
+    if button != .primary { return (next, act("L", grip.tile) ?? .hand) }
+    return (next.with(grip: grip), .hand)
+  }
+
+  /// Turns the tile to where its held place is nearest to the finger.
+  func pull(hand: NetHand, spot: Spot) -> (NetHand, Reply) {
+    var grip = hand.grip else { return (hand, .nothing) }
+    let line = (spot.tile + 47) / 48
+    let x = spot.x - spot.tile / 2 - line - grip.column * spot.tile
+    let y = spot.y - spot.tile / 2 - line - grip.row * spot.tile
+    let end = spot.tile - 1
+    let places = [
+      ("", grip.x, grip.y),
+      ("F", end - grip.x, end - grip.y),
+      ("A", grip.y, end - grip.x),
+      ("C", end - grip.y, grip.x),
+    ]
+    let nearest = places.min_by(p => (x - p.1) * (x - p.1) + (y - p.2) * (y - p.2)) ?? places[0]
+    if nearest.0 == "" { return (hand, .nothing) }
+    grip.x = nearest.1
+    grip.y = nearest.2
+    grip.has_turned = true
+    return (hand.with(grip: grip), act(nearest.0, grip.tile) ?? .nothing)
+  }
+
+  func release(hand: NetHand) -> (NetHand, Reply) {
+    let next = hand.with(grip: none)
+    let grip = hand.grip else { return (next, .nothing) }
+    if grip.has_turned { return (next, .nothing) }
+    return (next, act("A", grip.tile) ?? .nothing)
+  }
+
+  // ---- keys
+
+  func key(hand: NetHand, action: string) -> (NetHand, Reply) {
+    let tile = hand.cursor.1 * field.w + hand.cursor.0
+    return (hand.with(shows_cursor: true), act(action, tile) ?? .hand)
+  }
+
+  func move(hand: NetHand, way: Way, moves_field: bool, moves_source: bool) -> (NetHand, Reply) {
+    let step = (at: (int, int)) => ((at.0 + way.dx).modulo(field.w), (at.1 + way.dy).modulo(field.h))
+    var next = hand
+    if moves_field {
+      if !wrapping { return (hand, .nothing) }
+      next.origin = step(hand.origin)
+    }
+    if moves_source { next.source = step(hand.source) }
+    if !moves_field && !moves_source {
+      next.cursor = step(hand.cursor)
+      next.shows_cursor = true
+    }
+    return (next, .hand)
+  }
+
+  /// Turns every tile that isn't locked at random.
+  func jumble(hand: NetHand) -> (NetHand, Reply) {
+    var next = hand
+    var move = "J"
+    for (tile, wires) in tiles.enumerated() {
+      if wires & locked != 0 { continue }
+      let place = "${tile % field.w},${tile / field.w}"
+      match next.random.upto(4) {
+        case 1 => move += ";A$place"
+        case 2 => move += ";F$place"
+        case 3 => move += ";C$place"
+        case _ {}
+      }
+    }
+    return (next, .move(move))
+  }
+}

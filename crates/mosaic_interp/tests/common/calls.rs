@@ -251,18 +251,23 @@ impl Lower {
                 return make(ExprKind::Reload(self.infos[comp].cells[&object]), T::VOID);
             }
         }
-        if name.as_str() == "push" {
+        if matches!(name.as_str(), "push" | "insert" | "remove") {
             let place = self.place(env, object);
             let Ty::List(item) = self.kind(place.ty) else {
                 panic!("only lists")
             };
-            let push = self.library("list.push", &[place.ty, item], T::VOID);
-            self.func(push).inout_self = true;
-            let args = self.arguments(env, args, &[("".into(), item)]);
-            return make(
-                ExprKind::CallMut(push, vec![], Box::new(place), args),
-                T::VOID,
-            );
+            let (params, ret) = match name.as_str() {
+                "push" => (vec![item], T::VOID),
+                "insert" => (vec![item, T::INT], T::VOID),
+                _ => (vec![T::INT], item),
+            };
+            let types: Vec<TyId> = [place.ty].into_iter().chain(params.clone()).collect();
+            let func = self.library(&format!("list.{name}"), &types, ret);
+            self.func(func).inout_self = true;
+            let params: Vec<(Symbol, TyId)> =
+                params.into_iter().map(|ty| ("".into(), ty)).collect();
+            let args = self.arguments(env, args, &params);
+            return make(ExprKind::CallMut(func, vec![], Box::new(place), args), ret);
         }
         let value = self.expr(env, object, None);
         let of = value.ty;
@@ -274,6 +279,13 @@ impl Lower {
                 builder::binary(BinaryOp::Ne, found, none)
             }
             (Ty::List(_), "enumerated") => self.enumerated(value),
+            (Ty::List(item), "map") => {
+                let ast::ExprKind::Lambda(lambda) = &args[0].1.kind else {
+                    panic!("a lambda")
+                };
+                let change = self.lambda(env, lambda, &[item], None);
+                self.mapped(value, change)
+            }
             (Ty::List(item), "map_async") => {
                 let ast::ExprKind::Lambda(lambda) = &args[0].1.kind else {
                     panic!("a lambda")
@@ -341,6 +353,35 @@ impl Lower {
             id
         });
         make(ExprKind::Call(id, vec![], vec![list]), pairs)
+    }
+
+    /// `list.map(change)`, as in the standard library.
+    fn mapped(&mut self, list: Expr, change: Expr) -> Expr {
+        let (Ty::List(item), Ty::Func { ret, .. }) = (self.kind(list.ty), self.kind(change.ty))
+        else {
+            unreachable!()
+        };
+        let results = self.b.list(ret);
+        let key = format!("map {item:?} {ret:?}");
+        let id = self.made.get(&key).copied().map(mosaic_ir::FuncId);
+        let id = id.unwrap_or_else(|| {
+            let push = self.library("list.push", &[results, ret], T::VOID);
+            self.func(push).inout_self = true;
+            let params = [("self", list.ty), ("change", change.ty)];
+            let id = self.b.func("map", &params, results, |f| {
+                let (out, make_out) = f.var("out", make(ExprKind::List(vec![]), results));
+                let x = f.name("x", item);
+                let changed = f.call_value(f.param(1), vec![f.get(x)]);
+                let body = vec![discard(f.call_mut(push, out, vec![changed]))];
+                builder::block(
+                    vec![make_out, builder::for_each(x, f.param(0), body)],
+                    f.get(out),
+                )
+            });
+            self.made.insert(key, id.0);
+            id
+        });
+        make(ExprKind::Call(id, vec![], vec![list, change]), results)
     }
 
     /// A lambda whose parameters have these types, unless it says something else.

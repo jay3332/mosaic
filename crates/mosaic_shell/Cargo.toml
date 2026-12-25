@@ -25,6 +25,7 @@ x11 = []
 gpu = ["dep:mosaic_gpu"]
 
 [dependencies]
+mosaic_abi.workspace = true
 # The common type for window handles, which GPU libraries accept.
 raw-window-handle = "0.6"
 accesskit = { version = "0.25", default-features = false, optional = true }

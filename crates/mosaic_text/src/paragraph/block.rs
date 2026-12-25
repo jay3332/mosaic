@@ -2,7 +2,10 @@
 //!
 //! Everything in here is counted from the start of the block, so a block stays valid when text before it changes.
 
-use super::Look;
+use super::{
+    Look,
+    signs::{Sign, is_wide},
+};
 use crate::{
     bidi,
     few::Few,
@@ -79,6 +82,10 @@ impl Char {
     /// Ends a hard line.
     pub const fn is_newline(self) -> bool {
         matches!(self.code(), 0x0A..=0x0D | 0x85 | 0x2028 | 0x2029)
+    }
+    /// Cutting the text before it changes a glyph.
+    pub fn join(&mut self) {
+        self.set(Self::JOINED);
     }
     fn set(&mut self, flag: u32) {
         self.0 |= flag;
@@ -163,6 +170,8 @@ pub(crate) struct Shaped {
     pub runs: Few<Run>,
     pub glyphs: Vec<Glyph>,
     pub segments: Vec<Segment>,
+    /// Signs that get narrower next to each other, and those that make them. Empty for most text.
+    pub signs: Vec<Sign>,
 }
 
 #[derive(Default, Debug)]
@@ -183,6 +192,8 @@ pub(crate) struct Scratch {
     props: Vec<Props>,
     levels: Vec<u8>,
     breaker: LineBreaker,
+    /// The text has signs that can get narrower.
+    signs: bool,
 }
 
 /// Glyphs that belong to the same characters.
@@ -372,12 +383,14 @@ impl Block {
         };
         // A line can start after every space, but nowhere else.
         let mut words = false;
+        let mut signs = false;
         if !self.analyze_ascii(db, looks, direction, wrap, &mut words, &mut shaped) {
             let mut scratch = std::mem::take(&mut db.scratch);
             self.analyze(&mut scratch, wrap);
             shaped.base = bidi::levels(&self.chars, direction, &mut scratch.levels);
             shaped.mixed = scratch.levels.iter().any(|l| *l != shaped.base);
             self.itemize(db, looks, &scratch, &mut shaped);
+            signs = scratch.signs;
             db.scratch = scratch;
         }
 
@@ -400,6 +413,9 @@ impl Block {
             simple &= run.simple;
             tabs |= run.kind == Kind::Tab;
         }
+        if signs {
+            self.find_signs(db, looks, &mut shaped);
+        }
         if simple {
             let single = matches!((&*shaped.runs, shaped.base, shaped.mixed), ([_], 0, false));
             let whole = self.segment_simple(words, &mut shaped, !single);
@@ -414,6 +430,7 @@ impl Block {
             }
             self.segment(&mut shaped);
         }
+        self.join_signs(&shaped.signs);
         self.shaped = Some(shaped);
         tabs
     }
@@ -494,6 +511,7 @@ impl Block {
         scratch.props.clear();
         scratch.props.extend(self.chars.iter().map(|c| c.props()));
         let mut graphemes = Graphemes::new();
+        scratch.signs = false;
         for (c, props) in self.chars.iter_mut().zip(&scratch.props) {
             *c = Char(c.code());
             if graphemes.starts_cluster(*props) {
@@ -502,6 +520,7 @@ impl Block {
             if props.is_ideographic() {
                 c.set(Char::IDEOGRAPH);
             }
+            scratch.signs |= is_wide(*c);
             // Spaces of any width, except those that keep words together.
             if matches!(
                 c.code(),

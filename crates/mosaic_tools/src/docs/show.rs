@@ -106,6 +106,10 @@ impl<'a> Docs<'a> {
             return (format!("{name} {}", style.dim(kind)), docs);
         };
         let (kind, docs) = match self.library.part(topic) {
+            // Not everything is described, and then its type says the most.
+            Some((_, part)) if part.docs.is_empty() => {
+                (part.kind.name(), format!("`{}`", part.text))
+            }
             Some((_, part)) => (part.kind.name(), first_sentence(&part.docs)),
             None => {
                 let docs = page.declarations.iter().map(|d| first_sentence(&d.docs));
@@ -144,9 +148,14 @@ impl<'a> Docs<'a> {
         let mut areas: Vec<(String, Vec<String>)> = vec![
             ("Words of the language".into(), Vec::new()),
             ("Types that are built into it".into(), Vec::new()),
+            ("What every value or view has".into(), Vec::new()),
         ];
         for entry in self.library.language {
-            let area = usize::from(entry.kind != "word");
+            let area = match entry.kind {
+                "word" => 0,
+                "type" | "trait" => 1,
+                _ => 2,
+            };
             areas[area]
                 .1
                 .extend(entry.names.iter().map(|name| (*name).to_owned()));

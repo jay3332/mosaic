@@ -303,13 +303,13 @@ impl Eval<'_> {
                 }
                 Value::Int(kind, result)
             }
-            "grouped" => {
-                let separator = arg(args, 0, "separator").map_or(",", Value::as_str);
+            // As in English, the language of a program that names no other.
+            "text" => {
                 let digits = n.unsigned_abs().to_string();
                 let mut out = String::from(if n < 0 { "-" } else { "" });
                 for (i, c) in digits.chars().enumerate() {
                     if i > 0 && (digits.len() - i).is_multiple_of(3) {
-                        out.push_str(separator);
+                        out.push(',');
                     }
                     out.push(c);
                 }
@@ -673,7 +673,9 @@ impl Eval<'_> {
                     },
                     "pop" => Value::optional(items.pop()),
                     "append" => {
-                        items.extend(first(&args).items().iter().cloned());
+                        let more = first(&args).items();
+                        self.pay(items.len() + more.len())?;
+                        items.extend(more.iter().cloned());
                         Value::Unit
                     }
                     "remove_where" => {

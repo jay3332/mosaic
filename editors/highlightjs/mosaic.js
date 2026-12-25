@@ -40,7 +40,7 @@ export default function mosaic(hljs) {
     re`watch(?=[ \t]+(?:\(|${NOT_INFIX}[\p{L}_]))`,
     re`semantics(?=\([\p{L}_]+:)`,
     re`(?<=(?:^|[{;])[ \t]*)reference(?=[ \t]*(?:\{|=[ \t]))`,
-    re`(?<=^[ \t]*type[ \t]+${UPPER}[ \t]+)close${END}`,
+    re`(?<=^[ \t]*type[ \t]+${UPPER}[ \t]+(?:=[ \t]*"[^"\n]*"[ \t]+)?)close${END}`,
     re`keep(?=[ \t]+if${END})`,
     re`at(?=[ \t]+\()`,
     re`on(?=[ \t]+\.)`,
@@ -87,7 +87,7 @@ export default function mosaic(hljs) {
     { scope: 'number', match: /#[0-9a-fA-F]{3,8}\b/ },
     {
       scope: 'number',
-      match: re`${START}(?:0x[0-9a-fA-F_]+|0b[01_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?(?:%|${NAME})?)`,
+      match: re`(?<![\p{L}\p{N}_$]|[^.]\.)(?:0x[0-9a-fA-F_]+|0b[01_]+|\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?\d+)?(?:%|${NAME})?)`,
     },
     // `.center`, but not the member in `a.center`, `f().x`, `a?.b` or `"text".count`.
     { scope: 'variable.constant', match: re`(?<![\p{L}\p{N}_)\]?."'}])\.${LOWER}` },

@@ -369,10 +369,11 @@ impl<'a> Checker<'a> {
                 }
             }
             None => {
-                let reported = self.diagnostics.len();
+                let before = self.before();
                 let env = Env::module(place.module);
                 let ty = self.constant_code(&decl.value, None, env, None).0.expr.ty;
-                self.diagnostics.truncate(reported);
+                // It is checked again wherever it becomes a value.
+                self.take_back(before, decl.value.span);
                 ty
             }
         };

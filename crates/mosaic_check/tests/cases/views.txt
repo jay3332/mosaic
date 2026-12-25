@@ -412,3 +412,112 @@ component Rooms {
     Button(on click => chosen = "z") { "z" }
   }
 }
+
+## a view after `&&`
+struct User { name: string }
+component A {
+  property user: User?
+  property count: int
+  property names: List<string>
+  property ready: bool
+  Column {
+    count > 3 && Text("many")
+    ready && count > 3 && (Text("both"))
+    user && Text(user.name)
+    user && Text("The user")
+    !user && "nobody"
+    names.count && "some"
+    names.first && Text(names[0])
+    names.count > 0 && Text(names[0])
+    count > 3 || Text("few")
+    ready && count > 3
+  }
+}
+>> view.type 8:5 `count > 3 && Text("many")`: `&&` joins two conditions, and here a view stands after it
+>>   fix (certain): show it only sometimes with `if`: 8:5 `count > 3 && ` -> `if count > 3 { `, 8:30 `` -> ` }`
+>> view.type 9:5 `ready && count > 3 && (Text("both"))`: `&&` joins two conditions, and here a view stands after it
+>>   fix (certain): show it only sometimes with `if`: 9:5 `ready && count > 3 && (` -> `if ready && count > 3 { `, 9:40 `)` -> ` }`
+>> view.type 10:5 `user && Text(user.name)`: `&&` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 10:5 `user && ` -> `if let user = user { `, 10:28 `` -> ` }`
+>> view.type 11:5 `user && Text("The user")`: `&&` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 11:5 `user && ` -> `if user != none { `, 11:29 `` -> ` }`
+>> view.type 12:5 `!user && "nobody"`: `&&` joins two conditions, and here a view stands after it
+>>   fix (certain): show it only sometimes with `if`: 12:5 `!user && ` -> `if !user { `, 12:22 `` -> ` }`
+>> type.operator 12:6 `user`: `!` works on a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is no value: 12:5 `!user` -> `user == none`
+>> view.type 13:5 `names.count && "some"`: `&&` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 13:5 `names.count && ` -> `if names.count != 0 { `, 13:26 `` -> ` }`
+>> view.type 14:5 `names.first && Text(names[0])`: `&&` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 14:5 `names.first && ` -> `if names.first != none { `, 14:34 `` -> ` }`
+>> view.type 15:5 `names.count > 0 && Text(names[0])`: `&&` joins two conditions, and here a view stands after it
+>>   fix (certain): show it only sometimes with `if`: 15:5 `names.count > 0 && ` -> `if names.count > 0 { `, 15:38 `` -> ` }`
+>> view.type 16:5 `count > 3 || Text("few")`: `||` joins two conditions, and here a view stands after it
+>>   fix (likely): show it only sometimes with `if`: 16:5 `count > 3 || ` -> `if !(count > 3) { `, 16:29 `` -> ` }`
+>> view.type 17:5 `ready && count > 3`: this is a `bool`, and only views and texts can be shown
+>>   fix (certain): put it into a text: 17:5 `ready && count > 3` -> `"${ready && count > 3}"`
+
+## optional values as conditions
+struct User { name: string }
+component A {
+  state user: User? = none
+  state name: string? = none
+  Column {
+    if user { Text(user.name) } else { "nobody" }
+    if user { "The user" }
+    if !user { "nobody" }
+    if name { "Hello $name" }
+    if name { Card(name: "x") }
+    Row(on click => { if user { user = none } if user && name { name = none } }) { "Clear" }
+  }
+}
+component Card { property name: string; "$name" }
+func f(xs: List<int>, best: int?) -> int {
+  if best { return best }
+  if !xs.count { return 0 }
+  var rest = best
+  while rest { rest = none }
+  return 1
+}
+>> type.mismatch 6:8 `user`: a condition is a `bool`, and this is a `User?`
+>>   fix (likely): take its value if there is one: 6:8 `` -> `let user = `
+>> type.mismatch 7:8 `user`: a condition is a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is a value: 7:12 `` -> ` != none`
+>> type.operator 8:9 `user`: `!` works on a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is no value: 8:8 `!user` -> `user == none`
+>> type.mismatch 9:8 `name`: a condition is a `bool`, and this is a `string?`
+>>   fix (likely): take its value if there is one: 9:8 `` -> `let name = `
+>> type.mismatch 10:8 `name`: a condition is a `bool`, and this is a `string?`
+>>   fix (likely): test whether there is a value: 10:12 `` -> ` != none`
+>> type.mismatch 11:26 `user`: a condition is a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is a value: 11:30 `` -> ` != none`
+>> type.mismatch 11:50 `user`: a condition is a `bool`, and this is a `User?`
+>>   fix (likely): test whether there is a value: 11:54 `` -> ` != none`
+>> type.mismatch 11:58 `name`: a condition is a `bool`, and this is a `string?`
+>>   fix (likely): test whether there is a value: 11:62 `` -> ` != none`
+>> type.mismatch 16:6 `best`: a condition is a `bool`, and this is an `int?`
+>>   fix (likely): take its value if there is one: 16:6 `` -> `let best = `
+>> type.mismatch 17:6 `!xs.count`: a condition is a `bool`, and this is an `int`
+>>   fix (likely): compare it with 0: 17:6 `!xs.count` -> `xs.count == 0`
+>> type.mismatch 19:9 `rest`: a condition is a `bool`, and this is an `int?`
+>>   fix (likely): test whether there is a value: 19:13 `` -> ` != none`
+
+## views that are told whether they are open
+component A {
+  state is_open = false
+  property details: int?
+  Column {
+    Dialog(title: "a", open: is_open, on close => is_open = false) { "b" }
+    Dialog(title: "a", isOpen: bind is_open, on close => is_open = false) { "b" }
+    Sheet(open: details != none, on close => is_open = false) { "b" }
+    Card(visible: is_open)
+  }
+}
+component Card { "card" }
+>> component.unknown_argument 5:24 `open`: `Dialog` has no property `open`
+>>   note: show a view only sometimes with `if`: `if is_open { Dialog(…, on close => is_open = false) }`
+>> component.unknown_argument 6:24 `isOpen`: `Dialog` has no property `isOpen`
+>>   note: show a view only sometimes with `if`: `if is_open { Dialog(…, on close => is_open = false) }`
+>> component.unknown_argument 7:11 `open`: `Sheet` has no property `open`
+>>   note: show a view only sometimes with `if`: `if details != none { Sheet(…, on close => …) }`
+>> component.unknown_argument 8:10 `visible`: `Card` has no property `visible`
+>>   note: show a view only sometimes with `if`: `if is_open { Card(…) }`

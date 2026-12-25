@@ -12,8 +12,9 @@ use super::intrinsic;
 use super::value::{Value, from_const, is_set};
 use crate::{
     BinaryOp, Const, Conversion, Dim, Expr, ExprKind, Func, FuncBody, FuncId, IntTy, Iter, Pattern,
-    PatternVar, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind, Ty, TyId, UnaryOp,
-    const_intrinsics as c, types_util::underlying,
+    PatternVar, Place, PlaceRoot, PlaceStep, Program, Stmt, StmtKind, TraitId, Ty, TyId, UnaryOp,
+    const_intrinsics as c,
+    types_util::{is_generic, underlying},
 };
 
 /// Why there is no value.
@@ -54,6 +55,8 @@ pub(super) struct Eval<'a> {
     /// Something was left because it depends on type arguments.
     pub generic: bool,
     calls: u32,
+    /// What the type parameters of the function that is running are, as far as that is known.
+    types: Vec<Option<TyId>>,
 }
 
 /// Values of locals.
@@ -71,6 +74,7 @@ impl<'a> Eval<'a> {
             why: None,
             generic: false,
             calls: 0,
+            types: Vec::new(),
         }
     }
 
@@ -95,7 +99,45 @@ impl<'a> Eval<'a> {
 
     /// Calls a function.
     pub fn call(&mut self, id: FuncId, args: Vec<Value>) -> Result {
-        self.call_with(id, &[], args)
+        self.call_generic(id, Vec::new(), args)
+    }
+
+    /// Calls a function with type arguments.
+    fn call_generic(&mut self, id: FuncId, types: Vec<Option<TyId>>, args: Vec<Value>) -> Result {
+        let around = std::mem::replace(&mut self.types, types);
+        let result = self.call_with(id, &[], args);
+        self.types = around;
+        result
+    }
+
+    /// What the type parameters of a function are when it is called with these. Those that are left out are the ones of the
+    /// function that is running.
+    fn types_inside(&self, id: FuncId, given: &[TyId]) -> Vec<Option<TyId>> {
+        let left_out = self.program.funcs[id]
+            .generics
+            .len()
+            .saturating_sub(given.len());
+        let around = self.types.iter().copied().chain(std::iter::repeat(None));
+        let given = given.iter().map(|ty| self.known(*ty));
+        around.take(left_out).chain(given).collect()
+    }
+
+    /// A type in the function that is running, if it says nothing about unknown type parameters.
+    fn known(&self, ty: TyId) -> Option<TyId> {
+        match self.program.types.get(ty) {
+            Ty::Param(index, _) => self.types.get(*index as usize).copied().flatten(),
+            _ => (!is_generic(&self.program.types, ty)).then_some(ty),
+        }
+    }
+
+    /// The function that a type has for a trait. `None` where [`crate::mono`] has more to think about.
+    fn implementation(&self, of: TraitId, method: u32, ty: TyId) -> Option<FuncId> {
+        let ty = self.known(ty)?;
+        let mut all = self.program.impls.iter();
+        let found = all.find(|one| one.of == of && one.ty == ty && one.generics.is_empty())?;
+        let func = found.methods[method as usize];
+        // The one that the trait has itself needs to know what `Self` is.
+        (func != self.program.traits[of].methods[method as usize]).then_some(func)
     }
 
     fn call_with(&mut self, id: FuncId, captures: &[Value], args: Vec<Value>) -> Result {
@@ -150,7 +192,12 @@ impl<'a> Eval<'a> {
 
     pub fn call_value(&mut self, callee: &Value, args: Vec<Value>) -> Result {
         match callee {
-            Value::Func(id, captures) => self.call_with(*id, captures, args),
+            Value::Func(id, captures) => {
+                let around = std::mem::take(&mut self.types);
+                let result = self.call_with(*id, captures, args);
+                self.types = around;
+                result
+            }
             _ => Err(Stop::Unknown),
         }
     }
@@ -253,11 +300,15 @@ impl<'a> Eval<'a> {
                 self.work(text.len() / 16)?;
                 Value::text(text)
             }
-            ExprKind::Call(func, _, args) => {
+            ExprKind::Call(func, types, args) => {
                 let args = self.all(args, locals)?;
-                self.call(*func, args)?
+                let inside = self.types_inside(*func, types);
+                self.call_generic(*func, inside, args)?
             }
-            ExprKind::CallMut(func, _, place, args) => self.call_mut(*func, place, args, locals)?,
+            ExprKind::CallMut(func, types, place, args) => {
+                let inside = self.types_inside(*func, types);
+                self.call_mut(*func, inside, place, args, locals)?
+            }
             ExprKind::CallValue(callee, args) => {
                 let callee = self.expr(callee, locals)?;
                 let args = self.all(args, locals)?;
@@ -330,9 +381,22 @@ impl<'a> Eval<'a> {
                 });
                 return Err(Stop::Trap);
             }
-            ExprKind::CallTrait { .. } => {
-                self.generic = true;
-                return Err(Stop::Unknown);
+            ExprKind::CallTrait {
+                of,
+                args,
+                method,
+                self_ty,
+                type_args,
+                values,
+            } => {
+                let is_plain = args.is_empty() && type_args.is_empty();
+                let found = is_plain.then(|| self.implementation(*of, *method, *self_ty));
+                let Some(func) = found.flatten() else {
+                    self.generic = true;
+                    return Err(Stop::Unknown);
+                };
+                let values = self.all(values, locals)?;
+                self.call(func, values)?
             }
             _ => return Err(Stop::Unknown),
         })
@@ -660,6 +724,7 @@ impl<'a> Eval<'a> {
     fn call_mut(
         &mut self,
         id: FuncId,
+        types: Vec<Option<TyId>>,
         place: &Place,
         args: &[Expr],
         locals: &mut Locals,
@@ -681,7 +746,9 @@ impl<'a> Eval<'a> {
                 let mut all = vec![this];
                 all.extend(args);
                 let mut own = self.enter(func, &[], all)?;
+                let around = std::mem::replace(&mut self.types, types);
                 let result = self.body(body, &mut own);
+                self.types = around;
                 self.calls -= 1;
                 let result = result?;
                 (own[0].take().ok_or(Stop::Unknown)?, result)

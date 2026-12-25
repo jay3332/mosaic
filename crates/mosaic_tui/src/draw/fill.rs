@@ -8,14 +8,11 @@ use super::lines::{Arms, THICK, THIN};
 use super::{Drawer, WINDOW, common, contains};
 use crate::color::{Depth, OWN, alpha, is_faint, is_quiet, mix, stands_out};
 use crate::grid::{Cell, attr, text};
+use crate::screen::{CELL_HEIGHT as HEIGHT, CELL_WIDTH as WIDTH};
 
 /// Eighths of a cell from the left, and from the bottom.
 const FROM_LEFT: [char; 9] = [' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉', '█'];
 const FROM_BOTTOM: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
-
-/// A cell in px.
-const WIDTH: f32 = 8.0;
-const HEIGHT: f32 = 16.0;
 
 /// Something between two cells is at an edge if it is this near.
 const NEAR: f32 = 1.0 / 16.0;

@@ -20,7 +20,7 @@ component Order {
   computed price = 4.5 * float(count)       // derived, so not a state
   Column(gap: space.md) {
     Stepper(value: bind count)               // same as: value: count, on change(v) => count = v
-    Text("€${price.fixed(2)}")
+    Text(price.money("EUR"))
   }
 }
 ```

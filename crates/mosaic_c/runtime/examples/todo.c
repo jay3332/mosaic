@@ -2241,6 +2241,6 @@ static const mos_app app = {
   .interface = MOS_INTERFACE, .id = "todo", .name = "todo", .title = "todo", .version = "0.1.0",
   .files = files, .constants = constants, .themes = themes, .windows = windows,
   .constant_count = sizeof constants / sizeof *constants, .theme_count = 2, .token_count = sizeof Base_tokens / sizeof *Base_tokens, .window_count = 1,
-  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1,
+  .light_theme = 0, .dark_theme = 1, .terminal_theme = 1, .surface_token = 1 + T_color_surface, .settle_token = 1 + T_motion_settle,
 };
 int main(int argc, char **argv) { return mos_main(&app, argc, argv); }

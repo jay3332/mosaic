@@ -105,6 +105,7 @@ impl<'a> Body<'_, 'a> {
             ),
             Target::Event(number, sig) => self.event_value(number, &sig, span),
             Target::Reload(cell) => self.reload_value(cell, span),
+            Target::Over(kernel, _) => self.over_as_value(kernel, span),
             Target::Case(id, case, known) => self.case_value(id, case, known, want, span),
             Target::Type(of) => {
                 let shown = self.shorten(span);
@@ -193,7 +194,7 @@ impl<'a> Body<'_, 'a> {
         }
         if known.iter().any(Option::is_none) {
             let shown = self.shorten(span);
-            self.unknown_type(span, &format!("`{shown}`"), "`let x: … = …`");
+            self.unknown_type(span, &format!("`{shown}` has"), "`let x: … = …`");
             return self.error(span);
         }
         let args = known_types(&known);
@@ -252,7 +253,7 @@ impl<'a> Body<'_, 'a> {
             let name = self.c.program.enums[id].name;
             self.unknown_type(
                 span,
-                &format!("`{shown}`"),
+                &format!("`{shown}` has"),
                 &format!("`let x: {name}<…> = …`"),
             );
             return self.error(span);

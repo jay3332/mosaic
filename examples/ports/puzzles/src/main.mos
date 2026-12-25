@@ -1,0 +1,31 @@
+//! A small collection of logic puzzles.
+
+import look.{Cabinet}
+import net.net.{Net, NetHand}
+import net.params.{NetParams}
+import pattern.pattern.{Pattern, PatternHand, PatternParams}
+import shelf.{Shelf}
+import table.{GameTable}
+import tents.params.{TentsParams}
+import tents.tents.{Tents, TentsHand}
+import untangle.untangle.{Untangle, UntangleHand, UntangleParams}
+
+app Puzzles {
+  id = "com.example.puzzles"
+  title = "Puzzles"
+  theme = Cabinet
+
+  route "/" => Shelf()
+  route "/net" => GameTable<NetParams, Net, NetHand>()
+  route "/pattern" => GameTable<PatternParams, Pattern, PatternHand>()
+  route "/tents" => GameTable<TentsParams, Tents, TentsHand>()
+  route "/untangle" => GameTable<UntangleParams, Untangle, UntangleHand>()
+  route "/*rest" => Shelf()
+
+  window Main(width: 1100px, height: 780px, min_width: 320px, min_height: 480px) {
+    Box(width: .fill, height: .fill) {
+      Router()
+      Toasts()
+    }
+  }
+}

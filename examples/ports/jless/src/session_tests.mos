@@ -1,0 +1,397 @@
+//! Keys go in, and a picture of the window comes out.
+
+import cells.{clusters}
+import parser.{parse}
+import screen.{Status}
+import search.{Direction}
+import session.{Effect, Message, Session}
+import viewer.{Mode}
+
+const crabs: string = """{
+  "name": "crab", "legs": 10, "colors": ["red", "blue"], "home town": { "sea": "North", "deep": true }, "none": null
+}"""
+
+func open(json: string, width: int = 40, height: int = 8, mode: Mode = .data) -> Session {
+  var session = Session.open(parse(json).value ?? panic("not JSON"), mode)
+  session.has_numbers = false
+  session.resize(width, height)
+  return session
+}
+
+/// The key that types a character, or one with a name: `<up>`, `<^d>` with Control, or `<!d>` with Alt.
+func key(name: string) -> Key {
+  if name.count == 1 {
+    return Key(named: if name == " " { .space } else { .character }, text: name)
+  }
+  let inner = name.slice(1, name.count - 1)
+  if inner.starts_with("^") {
+    return Key(named: .character, text: inner.slice(1), modifiers: Modifiers(control: true), command: true)
+  }
+  if inner.starts_with("!") {
+    return Key(named: .character, text: inner.slice(1), modifiers: Modifiers(alt: true))
+  }
+  return Key(named: NamedKey.cases.find(named => named.name == inner) ?? panic("no key $inner"))
+}
+
+/// Types `10j<up>`. Gives what the last key wanted from the outside.
+func types(session: Session, keys: string) -> (Session, Effect?) {
+  var out = session
+  var effect: Effect? = none
+  var left = keys
+  while left != "" {
+    let end = if left.starts_with("<") && left.count > 1 { left.index_of(">") ?? 0 } else { 0 }
+    effect = out.press(key(left.slice(0, end + 1)))
+    left = left.slice(end + 1)
+  }
+  return (out, effect)
+}
+
+func after(session: Session, keys: string) -> Session = types(session, keys).0
+
+/// The lines as one text, with the `>` at the edge.
+func picture(session: Session) -> string = session
+  .lines()
+  .map(line => if line.row == none {
+    "~"
+  } else if line.printed.is_cut {
+    "${line.printed.text}${" ".repeated(session.width - 1 - line.printed.cells)}>"
+  } else {
+    line.printed.text
+  })
+  .join("\n")
+
+const in_data: string = """
+▼ (5) {name: "crab", legs: 10, c…: …, …}
+    name: "crab"
+    legs: 10
+  ▽ colors: (2) ["red", "blue"]
+      [0]: "red"
+      [1]: "blue"
+  ▽ "home town": (2) {sea: "North", …}
+      sea: "North"
+"""
+
+const in_lines: string = """
+    "name": "crab",
+    "legs": 10,
+    "colors": [
+      "red",
+▶     "blue"
+    ],
+    "home town": {
+      "sea": "North",
+"""
+
+const at_the_end: string = """
+  ▽ colors: (2) ["red", "blue"]
+      [0]: "red"
+      [1]: "blue"
+  ▷ "home town": (2) {sea: "North", …}
+  ▶ none: null
+~
+~
+~
+"""
+
+const with_numbers: string = """
+ 3       "red",
+ 2       "blue"
+ 1     ],
+8  ▶   "home …": {
+ 1       "sea":  >
+ 2       "deep": >
+ 3     },
+ 4     "none": nu…
+"""
+
+func shows(session: Session, expected: string) {
+  let shown = picture(session) + "\n"
+  if shown != expected { panic("shows\n$shown") }
+}
+
+test "data" { shows(open(crabs), in_data) }
+
+test "lines" { shows(after(open(crabs), "5jm"), in_lines) }
+
+test "the end" { shows(after(open(crabs), "6jhG3<^e>"), at_the_end) }
+
+test "narrow, with both numbers" {
+  var session = after(open(crabs, width: 18, mode: .line), "7jzt")
+  let _ = session.run_command("set number")
+  let _ = session.run_command("set relativenumber")
+  shows(session, with_numbers)
+}
+
+/// The row with the focus after some keys, from the start.
+func goes(session: Session, keys: string, row: int) {
+  let to = after(session, keys).focused_row
+  if to != row { panic("$keys: goes to row $to, not $row") }
+}
+
+test "keys that move" {
+  let session = open(crabs)
+  for (keys, row) in [
+    ("j", 1),
+    ("3j", 3),
+    ("3<down>2<up>", 1),
+    ("<^n><enter><backspace>", 1),
+    ("12j", 11),
+    ("3jl", 4),
+    ("5jh", 3),
+    ("5jH", 3),
+    ("3jJ", 7),
+    ("3j2J", 11),
+    ("6jK", 3),
+    ("6j$", 11),
+    ("6j^", 1),
+    ("6j0", 1),
+    ("w", 1),
+    ("4jw", 7),
+    ("G", 11),
+    ("Gg", 0),
+    ("<end><home>", 0),
+    ("9g", 8),
+    ("9G", 8),
+    ("m7g%", 3),
+    // A zero in a number, and one alone.
+    ("m10j", 10),
+    ("4j10<escape>j", 5),
+    // Only nine digits have room.
+    ("12<escape>2j", 2),
+    ("9999999993j", 11),
+    ("zj3j", 3),
+    ("yz2j", 2),
+  ] {
+    goes(session, keys, row)
+  }
+}
+
+test "a number with ten digits loses the first one" {
+  let session = after(open(crabs), "1234567890")
+  expect session.input == "234567890"
+  // Only zeros are left. In the original, 0 - 1 becomes the largest number, and so the last row.
+  goes(open(crabs), "2j1000000000g", 0)
+}
+
+test "collapsing" {
+  let session = open(crabs)
+  let collapsed = (keys: string) => run(() => {
+    let rows = after(session, keys).json.rows
+    return rows.indices.filter(row => rows[row].is_opening && rows[row].is_collapsed)
+  })
+  expect collapsed("3j ") == [3]
+  expect collapsed("3jh") == [3]
+  expect collapsed("3jhl") == []
+  expect collapsed("c") == [0]
+  expect collapsed("C") == [0, 3, 7]
+  expect collapsed("CE") == []
+  expect collapsed("Ce") == [3, 7]
+  expect collapsed("jc") == [3, 7]
+  // A jump with `G` opens what hides the row, and one with `g` doesn't.
+  expect collapsed("jc6G") == [7]
+  expect collapsed("jc6g") == [3, 7]
+}
+
+test "commands with two keys" {
+  let session = after(open(crabs, height: 10), "7j")
+  let tops = ["zt", "zz", "zb"].map(keys => after(session, keys).viewer.top_row)
+  expect tops == [4, 2, 1]
+  expect after(session, "y").input == "y" && after(session, "yy").input == ""
+  let effect = (keys: string) => types(session, keys).1
+  expect effect("yy") == .copy(text: "\"North\"", name: "value")
+  expect effect("yv") == .copy(text: "\"North\"", name: "value")
+  expect effect("ys") == .copy(text: "North", name: "string contents")
+  expect effect("yk") == .copy(text: "sea", name: "key")
+  expect effect("myk") == .copy(text: "\"sea\"", name: "key")
+  expect effect("yp") == .copy(text: """["home town"].sea""", name: "path")
+  expect effect("yb") == .copy(text: """["home town"]["sea"]""", name: "bracketed path")
+  expect effect("yq") == .copy(text: """.["home town"].sea""", name: "query path")
+  expect effect("HKyv") == .copy(text: """["red", "blue"]""", name: "value")
+  expect effect("HKyy") == .copy(text: "[\n  \"red\",\n  \"blue\"\n]\n", name: "pretty-printed value")
+  expect effect("pP") == .show(text: """["home town"].sea""")
+  expect effect("HKpp") == .show(text: "[\n  \"red\",\n  \"blue\"\n]\n")
+  expect effect("yP") == none && effect("py") == none
+  // With Control it is another key, and only ends the command.
+  expect effect("y<^v>") == none && effect("p<^p>") == none && effect("y<^c>") == none
+  expect after(session, "z<^t>").viewer.top_row == session.viewer.top_row
+}
+
+/// What the last line says after some keys.
+func says(session: Session, keys: string) -> string = after(session, keys).message?.text ?? ""
+
+test "what can't be copied" {
+  let session = open(crabs)
+  expect says(session, "ys") == "Current value is not a string"
+  expect says(session, "yk") == "No object key to copy"
+  expect says(session, "yp") == "Cannot build path to top-level element"
+  expect says(session, "ypj") == ""
+  let half = open("""["\\uDC37"]""")
+  expect says(half, "jys") == "unescaping error at char 1: unexpected low surrogate \"\\uDC37\""
+}
+
+test "effects of single keys" {
+  let effect = (keys: string) => types(open(crabs), keys).1
+  expect effect("q") == .quit && effect("<^c>") == .quit && effect("<f1>") == .help
+  expect effect(":") == .ask(.command) && effect("/") == .ask(.search(.forward, times: 1))
+  expect effect("3?") == .ask(.search(.backward, times: 3))
+  expect effect("x") == .unknown && effect("<^x>") == .unknown && effect("<tab>") == .unknown
+  expect effect("j") == none
+  // With Alt it is another key. It ends what was typed before.
+  let session = open(crabs)
+  expect effect("<!q>") == .unknown && effect("y<!v>") == none
+  expect after(session, "3<!j>").focused_row == 0 && after(session, "3<!j>").input == ""
+  // Control and Z stops the program, and everything stays as it was.
+  expect effect("<^z>") == .unknown
+    && effect("y<^z>") == .unknown
+    && after(session, "y<^z>") == after(session, "y")
+}
+
+test "commands" {
+  let effect = (input: string) => run(() => {
+    var session = open(crabs)
+    return session.run_command(input)
+  })
+  for input in ["q", "quit", "quit()", " exit ", "exit()"] { expect effect(input) == .quit }
+  expect effect("h") == .help && effect("help") == .help
+  expect effect("w a.json") == .save(file: "a.json", overwrites: false)
+  expect effect("write!  a.json") == .save(file: "a.json", overwrites: true)
+  expect effect("w") == none && effect("w a b") == none
+  var session = open(crabs)
+  let _ = session.run_command("set number!")
+  expect session.has_numbers && !session.has_relative_numbers
+  let _ = session.run_command("set numbers")
+  expect session.message == Message("Unknown command: set numbers", .warning)
+  let _ = session.run_command("set nonumber")
+  expect !session.has_numbers && session.message == none
+}
+
+func searching(session: Session, term: string, direction: Direction = .forward, times: int = 1) -> Session {
+  var out = session
+  out.start_search(term, direction, times)
+  return out
+}
+
+test "searching" {
+  let session = open(crabs)
+  expect says(session, "n") == "Type / to search"
+  expect says(session, "*") == "Must be focused on Object key to use '*'"
+  expect says(session, "#") == "Must be focused on Object key to use '#'"
+  let red = searching(session, "e")
+  expect red.focused_row == 1 && red.tracker == "  [1/10]" && red.shown_search == "/e"
+  expect searching(session, "E").message == Message("Pattern not found: E", .warning)
+  expect searching(session, "(").message == Message("regex parse error: unclosed group", .error)
+  expect searching(session, "r", times: 3).focused_row == 4
+  expect searching(session, "r", .backward).tracker == "W [5/5]"
+  // The same again, in the other direction.
+  expect searching(after(red, "2n"), "", .backward).tracker == "  [2/10]"
+  // Moving ends it, scrolling doesn't. Opening something leaves the marks.
+  expect after(red, "j").shown_search == none && after(red, "<escape>").shown_search == none
+  let blue = searching(session, "blue")
+  expect after(blue, "<^e>").tracker == "  [1/1]" && after(blue, "2<^e>").tracker == ""
+  let inside = searching(after(session, "jc"), "blue")
+  expect inside.focused_row == 3 && inside.tracker == "  [1/1]"
+  expect after(inside, "l").tracker == "" && after(inside, "l").shown_search == "/blue"
+  expect after(inside, "ln").focused_row == 5
+}
+
+test "searching for a key" {
+  let session = open("""[{ "a": 1, "b": "a" }, { "a": 2 }, { "a": 3 }]""")
+  let first = after(session, "2j*")
+  expect first.focused_row == 6 && first.shown_search == """/"a": """
+  expect after(first, "n").focused_row == 9 && after(session, "2j2*").focused_row == 9
+  expect after(session, "2j#").focused_row == 9 && after(session, "2j#").tracker == "W [3/3]"
+}
+
+const long: string = """{ "t": "0123456789abcdefghij", "n": 12345678901234567890 }"""
+
+test "long values" {
+  let session = after(open(long, width: 20), "j")
+  let line = (keys: string) => after(session, keys).lines()[1].printed.text
+  expect line("") == "  ▶ t: \"0123456789…\""
+  expect line(".") == "  ▶ t: \"…23456789a…\""
+  expect line("5.") == "  ▶ t: \"…6789abcde…\""
+  expect line("5.2,") == "  ▶ t: \"…456789abc…\""
+  expect line(";") == "  ▶ t: \"…abcdefghij\"" && line(";;") == line("")
+  // The value keeps its place when the focus moves away.
+  expect line("5.jk") == line("5.")
+  let shown = (term: string) => searching(session, term).lines()[1].printed.text
+  expect shown("abc") == "  ▶ t: \"…789abcdef…\"" && shown("f") == "  ▶ t: \"…abcdefghij\""
+}
+
+test "values that are much longer than the window" {
+  let letters = "abcdefghij".repeated(100)
+  let session = after(open("{ \"t\": \"$letters!\", \"u\": 1 }", width: 20), "j")
+  let line = (keys: string) => after(session, keys).lines()[1].printed.text
+  expect line("") == "  ▶ t: \"abcdefghij…\"" && line("500.") == "  ▶ t: \"…bcdefghij…\""
+  expect line(";") == "  ▶ t: \"…bcdefghij!\"" && line(";;") == line("")
+  expect searching(session, "!").lines()[1].printed.text == line(";")
+}
+
+test "less indentation" {
+  let session = after(open(crabs), "<")
+  expect session.less_indentation == 1 && after(session, "<<<<").less_indentation == 2
+  expect session.lines()[4].printed.text == "    [0]: \"red\""
+    && session.lines()[1].printed.text == "  name: \"crab\""
+  expect after(after(session, "<"), ">>").less_indentation == 0
+}
+
+test "pointing" {
+  var session = after(open(crabs), "4y")
+  session.point(.click(line: 2))
+  // The first click only ends the command.
+  expect session.focused_row == 0 && session.input == ""
+  session.point(.click(line: 2))
+  expect session.focused_row == 2
+  // On a container, a click also collapses it.
+  session.point(.click(line: 3))
+  expect session.focused_row == 3 && session.json.rows[3].is_collapsed
+  session.point(.scroll_down(3))
+  expect session.viewer.top_row == 3
+}
+
+test "the line with the path" {
+  let at = (keys: string, width: int) => run(() => {
+    var session = after(open(crabs), keys)
+    session.width = width
+    return session.status("crabs.json")
+  })
+  expect at("7j", 60) == Status("input", """["home town"].sea""", "crabs.json")
+  expect at("7j", 32) == Status("input", """["home town"].sea""", "crabs.…")
+  expect at("7j", 26) == Status("input", """["home town"].sea""", "")
+  expect at("7j", 20) == Status("…ut", """["home town"].sea""", "")
+  expect at("7j", 17) == Status("", """…"home town"].sea""", "")
+  expect at("7j", 10) == Status("", "…own\"].sea", "")
+  // Room for two cells, and then for one.
+  let wide = (width: int) => after(open(crabs), "7j").with(width: width).status("漢字.json").file
+  expect wide(27) == "�…" && wide(26) == ""
+}
+
+const odd: string =
+  """{ "": "", "漢字🦀": "漢字🦀e\u{301}xyz🇩🇪漢字漢字漢字漢字", "a b": [1, [2, { "c": null }]] } [] "one" 7"""
+
+/// Every character is a key.
+const typed: string = "jkJKhlHwbceCE^$%m0123456789gGnN*#.,;<> yvspkbzt"
+
+test "whatever one types, all lines fit" {
+  for doc in [odd, "0", "[{}]", "\"\""] {
+    var session = open(doc)
+    var seed = 7
+    for i in 0..<1000 {
+      seed = (seed * 1103 + 12345) % 1000003
+      let n = seed / 7
+      match n % 8 {
+        case 0 => session.resize(n % 45 + 1, n % 9)
+        case 1 => session.start_search(["a", "漢", "\"", ": \\[", "x*"][n % 5], .forward, times: n % 3 + 1)
+        case 2 => session.point(.click(line: n % 6))
+        case _ => session = after(session, typed.slice(n % typed.count, n % typed.count + 1))
+      }
+      for line in session.lines() {
+        let cells = clusters(line.printed.text).fold(0, (n, c) => n + c.cells)
+        let room = if line.printed.is_cut { session.width - 1 } else { session.width }
+        if cells != line.printed.cells || cells > room {
+          panic("$i: ${line.printed.text} in ${session.width}")
+        }
+      }
+    }
+  }
+}

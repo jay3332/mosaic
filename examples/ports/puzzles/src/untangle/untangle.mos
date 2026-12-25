@@ -1,0 +1,393 @@
+//! Untangle: move the points until no line crosses another.
+
+import frame.puzzle.{About, Input, Invented, Params, Puzzle, Reply, Scene, Spot, Way}
+import frame.random.{Random}
+import frame.reading.{Reader, number_in}
+import frame.settings.{Option, Setting}
+import untangle.graph.{Edge, Place, circle, crossings, far, side, tangle}
+import untangle.picture.{Dot, Web}
+
+export struct UntangleParams { points: int }
+
+extend UntangleParams: Params {
+  static func standard() -> UntangleParams = UntangleParams(points: 10)
+  static func presets() -> List<UntangleParams> = [6, 10, 15, 20, 25].map(n => UntangleParams(points: n))
+  func title() -> string = "$points points"
+
+  func decoded(text: string) -> UntangleParams = UntangleParams(points: number_in(text))
+  func encoded(full: bool) -> string = "$points"
+
+  func settings() -> List<Setting> = [Setting(name: "Number of points", value: .text("$points"))]
+  func with_settings(settings: List<Setting>) -> UntangleParams =
+    UntangleParams(points: number_in(settings[0].as_text))
+
+  func fault(full: bool) -> string? = if points < 4 {
+    "Number of points must be at least four"
+  } else if points > max_points {
+    "Number of points must not be unreasonably large"
+  } else if full && points > max_made {
+    "More than $max_made points take too long to make"
+  } else {
+    none
+  }
+}
+
+/// The square for more points would have coordinates beyond `far`.
+const max_points: int = 10000
+/// Making this many points already takes a few seconds, and the window stands still.
+const max_made: int = 100
+
+export struct Untangle {
+  points: List<Place>
+  /// Sorted, and the same in every position.
+  edges: List<Edge>
+  crossed: List<bool>
+  is_done: bool = false
+  /// The machine solved it, now or before.
+  is_helped: bool = false
+  is_fresh_solution: bool = false
+}
+
+export struct UntangleHand {
+  /// The point that is dragged, or the one that the keys stand on. Never both.
+  dragged: int? = none
+  cursor: int? = none
+  /// Where the point is dragged to so far.
+  target: Place = Place(x: 0, y: 0, d: 1)
+  was_dragged: bool = false
+  /// The last move was a drag, so the point is there already.
+  is_there: bool = false
+  snaps: bool = false
+  shows_crossed: bool = false
+  shows_numbers: bool = false
+}
+
+/// How near a point the pointer has to be, in pixels.
+const reach: float = 12.0
+const reach_of_finger: float = 26.0
+
+/// Tiles are this fine for the keys. A press moves a point by half a tile.
+const fine: int = 64
+
+extend Untangle: Puzzle<UntangleParams, UntangleHand> {
+  static func about() -> About = About(
+    name: "Untangle",
+    word: "untangle",
+    short: "Move the points until no line crosses.",
+    goal: "Move the points until no line crosses another one.",
+    controls: [
+      ("Drag", "move a point"),
+      ("Tab or Space", "go to the next point"),
+      ("Arrow keys", "go to a point in this direction"),
+      ("Enter", "take the point, move it with the arrows, and put it down"),
+    ],
+    solves_slowly: true,
+  )
+
+  static func invent(params: UntangleParams, random: Random) -> Invented = tangle(params.points, random)
+
+  static func desc_fault(params: UntangleParams, desc: string) -> string? {
+    var reader = Reader.over(desc)
+    while !reader.is_done {
+      let a = reader.signed() ?? 0
+      if a < 0 || a >= params.points { return "Number out of range in game description" }
+      if !reader.take('-') { return "Expected '-' after number in game description" }
+      let b = reader.signed() ?? 0
+      if b < 0 || b >= params.points { return "Number out of range in game description" }
+      if !reader.is_done && !reader.take(',') { return "Expected ',' after number in game description" }
+      if a == b { return "Node linked to itself in game description" }
+    }
+    return none
+  }
+
+  static func start(params: UntangleParams, desc: string) -> Untangle {
+    var edges: Set<Edge> = []
+    var reader = Reader.over(desc)
+    while !reader.is_done {
+      let a = reader.number()
+      reader.skip()
+      edges.insert(Edge.between(a, reader.number()))
+      reader.skip()
+    }
+    return Untangle(
+      points: circle(params.points),
+      edges: edges.to_list().sorted(by: e => e),
+      crossed: [],
+    ).marked()
+  }
+
+  /// Uses the way out that is known. Of its eight mirrored and turned forms it takes the one that is
+  /// nearest to where the points are now.
+  func solve(now: Untangle, known: string?) -> Result<string, string> {
+    let text = known else { return .error("Solution not known for this puzzle") }
+    let solved = after(text) else { return .error("Internal error: aux_info badly formatted") }
+    let middle = float(size) / 2
+    var best: List<(float, float)> = []
+    var least = 0.0
+    for form in 0..<8 {
+      let turned = solved.points.map(p => turned(p.across - middle, p.down - middle, form))
+      var distance = 0.0
+      for (i, t) in turned.enumerated() {
+        let (x, y) = t
+        let dx = x + middle - now.points[i].across
+        let dy = y + middle - now.points[i].down
+        distance += dx * dx + dy * dy
+      }
+      if form == 0 || distance < least {
+        best = turned
+        least = distance
+      }
+    }
+    let moves = best.enumerated().map(b => {
+      let (i, (x, y)) = b
+      return ";P$i:${((x + middle) * 2 + 0.5).truncate()},${((y + middle) * 2 + 0.5).truncate()}/2"
+    })
+    return .ok("S${moves.join("")}")
+  }
+
+  func after(move: string) -> Untangle? {
+    var next = self.with(is_fresh_solution: false)
+    var reader = Reader.over(move)
+    while !reader.is_done {
+      if reader.take('S') {
+        reader.take(';')
+        next.is_helped = true
+        next.is_fresh_solution = true
+      }
+      if !reader.take('P') { return none }
+      let p = reader.number()
+      if p >= points.count || !reader.take(':') { return none }
+      let (x, y) = reader.pair() else { return none }
+      if !reader.take('/') { return none }
+      let d = reader.number()
+      if d <= 0 || max(max(x.abs(), y.abs()), d) > far { return none }
+      next.points[p] = Place(x: x, y: y, d: d)
+      reader.take(';')
+    }
+    return next.marked()
+  }
+
+  func is_solved() -> bool = is_done
+  func was_helped() -> bool = is_helped
+
+  func hand(seed: string) -> UntangleHand = UntangleHand()
+
+  func press(hand: UntangleHand, input: Input) -> (UntangleHand, Reply) {
+    var next = hand
+    match input {
+      case press(_, spot) {
+        let point = nearest(spot) else { return (hand, .nothing) }
+        next.dragged = point
+        next.cursor = none
+        next.target = target(spot.x, spot.y, spot.tile, hand.snaps)
+        return (next, .hand)
+      }
+      case drag(_, spot) {
+        if hand.dragged == none { return (hand, .nothing) }
+        next.target = target(spot.x, spot.y, spot.tile, hand.snaps)
+        return (next, .hand)
+      }
+      case release {
+        let point = hand.dragged else { return (hand, .nothing) }
+        next.dragged = none
+        return put_down(next, point)
+      }
+      case arrow(way, _, _) {
+        if hand.dragged != none {
+          next.target = target(
+            hand.target.x * fine / hand.target.d + way.dx * fine / 2,
+            hand.target.y * fine / hand.target.d + way.dy * fine / 2,
+            fine,
+            hand.snaps,
+          )
+          return (next, .hand)
+        }
+        let from = hand.cursor ?? 0
+        next.cursor = neighbor(from, way) ?? hand.cursor ?? 0
+        return (next, if next.cursor == hand.cursor { .unused } else { .hand })
+      }
+      case enter {
+        if let point = hand.dragged {
+          next.cursor = point
+          next.dragged = none
+          return put_down(next, point)
+        }
+        if let point = hand.cursor {
+          next.cursor = none
+          next.dragged = point
+          let place = points[point]
+          next.target = Place(x: place.x * fine / place.d, y: place.y * fine / place.d, d: fine)
+        } else {
+          next.cursor = 0
+        }
+        return (next, .hand)
+      }
+      case space => return cycle(hand, 1)
+      case tab(back) {
+        // Tab has to lead out of the picture, too: after the last point it goes on as usual.
+        let end = if back { 0 } else { points.count - 1 }
+        if hand.cursor == end { return (hand.with(cursor: none), .unused) }
+        if back && hand.cursor == none { return (hand.with(cursor: points.count - 1), .hand) }
+        return cycle(hand, if back { -1 } else { 1 })
+      }
+      case letter => return (hand, .unused)
+    }
+  }
+
+  func let_go(hand: UntangleHand, to: Untangle) -> UntangleHand =
+    hand.with(dragged: none, is_there: hand.was_dragged, was_dragged: false)
+
+  func preferences(hand: UntangleHand) -> List<Setting> = [
+    Setting(name: "Snap points to a grid", value: .flag(hand.snaps), word: "snap-to-grid"),
+    Setting(
+      name: "Show edges that cross another edge",
+      value: .flag(hand.shows_crossed),
+      word: "show-crossed-edges",
+    ),
+    Setting(
+      name: "Display style for vertices",
+      value: .choice(
+        [Option(name: "Circles", word: "circle"), Option(name: "Numbers", word: "number")],
+        picked: if hand.shows_numbers { 1 } else { 0 },
+      ),
+      word: "vertex-style",
+    ),
+  ]
+
+  func with_preferences(hand: UntangleHand, settings: List<Setting>) -> UntangleHand = hand.with(
+    snaps: settings[0].is_on,
+    shows_crossed: settings[1].is_on,
+    shows_numbers: settings[2].picked == 1,
+  )
+
+  func motion(hand: UntangleHand, to: Untangle, forward: bool) -> Duration = if hand.is_there {
+    0s
+  } else if (if forward { to } else { self }).is_fresh_solution {
+    500ms
+  } else {
+    130ms
+  }
+
+  func flash(to: Untangle) -> Duration =
+    if !is_done && to.is_done && !is_helped && !to.is_helped { 300ms } else { 0s }
+
+  func extent() -> (float, float) = (float(size), float(size))
+
+  func picture(scene: Scene<Untangle, UntangleHand>) -> View {
+    let hand = scene.hand
+    let way = if let from = scene.before {
+      scene.moved / max(from.motion(hand, self, scene.forward), 1ms)
+    } else {
+      1.0
+    }
+    let dots = points.enumerated().map(p => {
+      let (i, place) = p
+      let goal = if hand.dragged == i { hand.target } else { place }
+      let from = scene.before?.points[i] ?? goal
+      return Dot(
+        x: from.across + (goal.across - from.across) * way,
+        y: from.down + (goal.down - from.down) * way,
+        look: if hand.dragged == i {
+          .dragged
+        } else if hand.cursor == i {
+          .cursor
+        } else if hand.dragged != none && edges.contains(Edge.between(hand.dragged ?? 0, i)) {
+          .neighbor
+        } else {
+          .free
+        },
+      )
+    })
+    let marks = scene.before?.crossed ?? crossed
+    Web(
+      size: size,
+      dots: dots,
+      lines: edges.enumerated().map(e => {
+        let (i, edge) = e
+        return (edge.a, edge.b, hand.shows_crossed && marks[i])
+      }),
+      numbers: hand.shows_numbers,
+      flash: (scene.flashed / 75ms).truncate(),
+      flashes: scene.flashed > 0s,
+      width: .fill,
+      height: .fill,
+    )
+  }
+}
+
+export extend Untangle {
+  computed size: int = side(points.count)
+
+  func cycle(hand: UntangleHand, step: int) -> (UntangleHand, Reply) {
+    if hand.dragged != none { return (hand, .nothing) }
+    let cursor = hand.cursor else { return (hand.with(cursor: 0), .hand) }
+    return (hand.with(cursor: (cursor + step).modulo(points.count)), .hand)
+  }
+
+  /// The end of a drag. Outside of the square it is no move.
+  func put_down(hand: UntangleHand, point: int) -> (UntangleHand, Reply) {
+    let at = hand.target
+    if at.x < 0 || at.y < 0 || at.x >= size * at.d || at.y >= size * at.d { return (hand, .hand) }
+    return (hand.with(was_dragged: true), .move("P$point:${at.x},${at.y}/${at.d}"))
+  }
+
+  func marked() -> Untangle {
+    let marks = crossings(points, edges)
+    return self.with(crossed: marks, is_done: is_done || !marks.any(c => c))
+  }
+
+  /// Where a point goes when it is dragged to a pixel. The grid has a line less than there are
+  /// points: every graph that can lie flat has a form on such a grid. With more than 429 points it is
+  /// coarser, because the numbers would pass `far`.
+  func target(x: int, y: int, tile: int, snaps: bool) -> Place {
+    if !snaps { return Place(x: x, y: y, d: tile) }
+    let d = min(points.count - 1, far / (2 * size))
+    let column = d * x / (size * tile)
+    let row = d * y / (size * tile)
+    return Place(x: (column * 2 + 1) * size, y: (row * 2 + 1) * size, d: d * 2)
+  }
+
+  /// The point under the pointer. When several are near, it is the nearest.
+  func nearest(spot: Spot) -> int? {
+    // A move from a file can put a point far away, and its square has no room in an `int`.
+    let distances = points.map(p => {
+      let dx = float(p.x * spot.tile / p.d - spot.x)
+      let dy = float(p.y * spot.tile / p.d - spot.y)
+      return dx * dx + dy * dy
+    })
+    let best = distances.indices.min_by(i => distances[i]) else { return none }
+    let limit = if spot.finger { reach_of_finger } else { reach }
+    return if distances[best] <= limit * limit { best } else { none }
+  }
+
+  /// The nearest point in the quarter that an arrow key shows to. A point in the same place is left
+  /// out, because the cursor would never leave it.
+  func neighbor(from: int, way: Way) -> int? {
+    let here = points[from]
+    var best: int? = none
+    var least = 0.0
+    for (i, p) in points.enumerated() {
+      let x = p.x * here.d - here.x * p.d
+      let y = p.y * here.d - here.y * p.d
+      if i == from || (x == 0 && y == 0) { continue }
+      let ahead = x * way.dx + y * way.dy
+      let aside = (x * way.dy).abs() + (y * way.dx).abs()
+      if ahead < aside { continue }
+      let dx = p.across - here.across
+      let dy = p.down - here.down
+      let distance = dx * dx + dy * dy
+      if best == none || distance < least {
+        best = i
+        least = distance
+      }
+    }
+    return best
+  }
+}
+
+/// One of the eight ways to lay a square on itself.
+func turned(x: float, y: float, form: int) -> (float, float) {
+  let one = if form & 2 != 0 { 1.0 } else { -1.0 }
+  let two = if form & 4 != 0 { 1.0 } else { -1.0 }
+  return if form & 1 == 0 { (one * x, two * y) } else { (one * y, two * x) }
+}

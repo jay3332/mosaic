@@ -1,0 +1,242 @@
+// Translated from the behavior of Jetsnack, whose own tests are in `app_tests.mos`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Tests of everything that can be told from functions alone.
+
+import cart.{first_order}
+import collapsing_header.{collapsed, header_height, picture_place, title_top, title_way}
+import filters.{Sorting, lifestyle, quick}
+import paints.{mirrored, part_of, softened}
+import places.{Section, address_of, place_of, section_of, step_to}
+import search_repo.{display_of, matches}
+import snacks.{collections, count_text, format_price, inspired_by_cart, related, snack_with, snacks}
+import swiping.{Sign, Track, leaves, sign_behind}
+
+test "prices" {
+  expect format_price(299) == "$2.99"
+  expect format_price(1299) == "$12.99"
+  expect format_price(5) == "$0.05"
+  expect format_price(0) == "$0.00"
+  expect format_price(123456789) == "$1,234,567.89"
+  expect format_price(-299) == "-$2.99"
+}
+
+test "one item, two items" {
+  expect (0..3).map(count_text) == ["0 items", "1 item", "2 items", "3 items"]
+}
+
+test "collections" {
+  expect collections.map(c => c.id) == ["picks", "popular", "home", "new", "only"]
+  expect collections.map(c => c.snacks.count) == [13, 5, 13, 5, 13]
+  expect collections[0].snacks.first?.name == "Cupcake"
+  expect collections[0].snacks.last?.name == "Oatmeal cookie"
+  expect collections[1].snacks.map(s => s.name) == ["Chips", "Pretzels", "Smoothies", "Popcorn", "Almonds"]
+  expect collections.filter(c => c.kind is .highlight).map(c => c.id) == ["picks", "home", "only"]
+  expect collections.concat(related).concat([inspired_by_cart]).map(c => c.id).unique().count == 8
+}
+
+test "snacks" {
+  expect snacks.map(s => s.id) == 1..28
+  expect snack_with(28)?.name == "Mango"
+  expect snack_with(0) is none
+  expect snack_with(29) is none
+}
+
+test "colors that go back and forth" {
+  expect (-5..9).map(i => mirrored(i, last: 3)) == [1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 1, 2, 3]
+  expect (0..4).map(i => mirrored(i, last: 1)) == [0, 1, 0, 1, 0]
+}
+
+test "a part of a gradient" {
+  let (red, green, blue) = (#ff0000, #00ff00, #0000ff)
+  // All of it
+  expect part_of([red, green, blue], span: 100px, from: 0px, width: 100px)
+    == .linear(90deg, [Stop(red, at: 0%), Stop(green, at: 50%), Stop(blue, at: 100%)])
+  // The first quarter, which needs the color after it
+  expect part_of([red, green, blue], span: 100px, from: 0px, width: 25px)
+    == .linear(90deg, [Stop(red, at: 0%), Stop(green, at: 200%)])
+  // The turning point in the middle
+  expect part_of([red, green, blue], span: 100px, from: 75px, width: 50px)
+    == .linear(90deg, [Stop(green, at: -50%), Stop(blue, at: 50%), Stop(green, at: 150%)])
+  // Before the beginning it goes back, too
+  expect part_of([red, blue], span: 100px, from: -50px, width: 100px)
+    == .linear(90deg, [Stop(blue, at: -50%), Stop(red, at: 50%), Stop(blue, at: 150%)])
+  expect part_of([red], span: 100px, from: 0px, width: 10px) == .solid(red)
+  expect part_of([], span: 100px, from: 0px, width: 10px) == .solid(.clear)
+  expect part_of([red, blue], span: 0px, from: 0px, width: 10px) == .solid(red)
+}
+
+test "colors without a hard edge" {
+  let soft = softened([#000000, #ffffff], steps: 4)
+  expect soft.count == 5
+  expect soft.first == #000000
+  expect soft.last == #ffffff
+  expect soft[2] == Color.black.mix(.white, 50%)
+  // It changes less near both ends than in the middle
+  expect soft[1] == Color.black.mix(.white, 14.644661%)
+  expect softened([#ff0000, #00ff00, #0000ff], steps: 3).count == 7
+  expect softened([#ff0000, #00ff00, #0000ff], steps: 3)[3] == #00ff00
+  expect softened([#ff0000]) == [#ff0000]
+  expect softened([]) == []
+}
+
+test "the title of a snack goes up and stays below the top" {
+  expect title_top(0px) == 351px
+  expect title_top(100px) == 251px
+  expect title_top(title_way) == 56px
+  expect title_top(2000px) == 56px
+  // Where one can pull a page down further than its start, it follows
+  expect title_top(-20px) == 371px
+  expect header_height == 479px
+}
+
+test "the picture of a snack shrinks on its way to the corner" {
+  expect collapsed(-20px) == 0%
+  expect collapsed(title_way / 2) == 50%
+  expect collapsed(1000px) == 100%
+  // A phone: 24px stay free on both sides
+  expect picture_place(0px, width: 400px) == Rect(50px, 56px, 300px, 300px)
+  expect picture_place(title_way / 2, width: 400px) == Rect(119.25px, 34px, 225px, 225px)
+  expect picture_place(title_way, width: 400px) == Rect(226px, 12px, 150px, 150px)
+  expect picture_place(5000px, width: 400px) == picture_place(title_way, width: 400px)
+  // Too narrow for the large picture, and for the small one
+  expect picture_place(0px, width: 248px) == Rect(24px, 56px, 200px, 200px)
+  expect picture_place(title_way, width: 148px) == Rect(24px, 12px, 100px, 100px)
+  expect picture_place(0px, width: 20px).width == 0px
+}
+
+test "the picture never leaves the window or grows on the way" {
+  for width in [320px, 390px, 1280px] {
+    var last = picture_place(0px, width: width)
+    for step in 1..60 {
+      let next = picture_place(5px * step, width: width)
+      expect next.x >= 24px - 0.001px && next.right <= width - 24px + 0.001px
+      expect next.width <= last.width && next.y <= last.y
+      last = next
+    }
+  }
+}
+
+test "a row that is let go leaves or comes back" {
+  // Slowly, it depends on how far it is
+  expect !leaves(-56px, 0px)
+  expect leaves(-56.5px, 0px)
+  expect !leaves(0px, 0px)
+  // Quickly, it goes where it is pushed
+  expect leaves(-10px, -125px)
+  expect !leaves(-10px, -124px)
+  expect !leaves(-300px, 200px)
+}
+
+test "what is behind a row that is pushed aside" {
+  let row = Size(400px, 100px)
+  expect sign_behind(0px, row) == Sign()
+  expect sign_behind(-10px, Size(0px, 0px)) == Sign()
+  // A small circle without anything in it
+  expect sign_behind(-40px, row) == Sign(32px, 32px, 16px)
+  // The circle is as high as the row, and shows what will happen
+  expect sign_behind(-100px, row) == Sign(92px, 92px, 46px, icon: 100%)
+  expect sign_behind(-170px, row).icon == 50%
+  expect sign_behind(-195px, row) == Sign(187px, 92px, 46px)
+  // From the middle on it has words, and slowly gets corners
+  expect sign_behind(-300px, row) == Sign(300px, 100px, 25px, text: 100%)
+  expect sign_behind(-400px, row) == Sign(400px, 100px, 0px, text: 100%)
+  expect sign_behind(-900px, row).width == 400px
+}
+
+test "the speed of a finger" {
+  var track = Track()
+  expect track.speed() == 0px
+  track.add(100px, Instant(1000.0))
+  expect track.speed() == 0px
+  track.add(90px, Instant(1050.0))
+  expect (track.speed() + 200px).abs() < 0.01px
+  // Only the last tenth of a second counts
+  track.add(80px, Instant(2000.0))
+  expect track.speed() == 0px
+  track.add(85px, Instant(2100.0))
+  expect (track.speed() - 50px).abs() < 0.01px
+  // A finger that rests, and is lifted a second later at the same place
+  track.add(85px, Instant(3100.0))
+  expect track.speed() == 0px
+}
+
+test "the cart" {
+  var order = first_order
+  expect order.lines.map(l => (l.snack.name, l.count))
+    == [("Gingerbread", 2), ("Ice Cream Sandwich", 3), ("Kulfi", 1)]
+  expect order.subtotal == 2 * 499 + 3 * 1299 + 549
+  expect order.increase(5)
+  expect order.lines[0].count == 3
+  expect order.decrease(5)
+  expect order.lines[0].count == 2
+  // The last one takes it out
+  expect order.decrease(9)
+  expect order.lines.map(l => l.snack.id) == [5, 7]
+  order.remove(5)
+  expect order.lines.map(l => l.snack.id) == [7]
+  expect order.subtotal == 3897
+  order.remove(5)
+  expect order.lines.count == 1
+}
+
+test "every fifth request fails" {
+  var order = first_order
+  for request in 1..11 { expect order.increase(5) == (request % 5 != 0) }
+  expect order.lines[0].count == 2 + 9
+  // Taking something out isn't a request
+  order.remove(7)
+  expect order.requests == 11
+}
+
+test "addresses" {
+  for section in Section.cases { expect place_of(section.address) == .home(section) }
+  expect place_of("/") == .home(.feed)
+  expect place_of("") == .home(.feed)
+  expect place_of("/home") == .home(.feed)
+  expect place_of("/home/nowhere") == .home(.feed)
+  expect place_of("home/cart/") == .home(.cart)
+  expect place_of(address_of(7, origin: "picks")) == .snack(7, "picks")
+  expect place_of("/snack/cart/12") == .snack(12, "cart")
+  expect place_of("/snack/cart/twelve") == .home(.feed)
+}
+
+test "going from section to section" {
+  expect step_to(.feed, ["/"]) == .stay
+  expect step_to(.cart, ["/"]) == .push("/home/cart")
+  expect step_to(.cart, ["/", "/home/cart"]) == .stay
+  expect step_to(.search, ["/", "/home/cart"]) == .replace("/home/search")
+  expect step_to(.feed, ["/", "/home/cart"]) == .back
+  // Somebody opened an address in the middle of the shop
+  expect step_to(.feed, ["/home/cart"]) == .replace("/home/feed")
+}
+
+test "a snack is in front of the section that was there before" {
+  expect section_of(["/", "/snack/picks/1"]) == .feed
+  expect section_of(["/", "/home/search", "/snack/search/1"]) == .search
+  expect section_of(["/snack/picks/1"]) == .feed
+}
+
+test "filters" {
+  expect lifestyle.choices == quick.choices
+  expect Sorting.cases.map(s => s.text) == ["Our favorite (default)", "Rating", "Alphabetical"]
+}
+
+test "searching" {
+  expect matches("cheese").map(s => s.name) == ["Cheese"]
+  expect matches("APPLE").map(s => s.name)
+    == ["Apples", "Apple sauce", "Apple chips", "Apple juice", "Apple pie"]
+  expect matches("Apple Sauce").map(s => s.name) == ["Apple sauce"]
+  expect matches("organic") == []
+  expect matches("Äpfel 🍎") == []
+  expect matches("") == snacks
+  expect matches(" ").map(s => s.name)
+    == ["Ice Cream Sandwich", "Oatmeal cookie", "Apple sauce", "Apple chips", "Apple juice", "Apple pie"]
+}
+
+test "what is shown below the search field" {
+  expect display_of("", false, []) == .categories
+  expect display_of("", true, snacks) == .suggestions
+  expect display_of("x", true, []) == .no_results
+  expect display_of("x", false, snacks) == .results
+}

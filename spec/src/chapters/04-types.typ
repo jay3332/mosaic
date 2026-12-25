@@ -212,6 +212,7 @@ A `ByteSize` counts whole bytes. `+`, `-`, `%` and unary `-` work and stop like 
 
 A share of two whole numbers needs a `float` first, `float(done) / float(count) * 1x`, because `int / int` is a whole number.
 
+#error-rule("type.whole_division")[The quotient of two values of an integer type is an operand beside a `float` or `float32`, or stands where a `float32` or a `Ratio` is expected. A percentage such as `done * 100 / count` in place of a `Ratio` is #code-ref("type.mismatch").]
 #error-rule("number.whole_share", severity: "warning")[The quotient of two values of an integer type, also after a conversion to `float`, is multiplied by the literal `1x` or `100%`.]
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.

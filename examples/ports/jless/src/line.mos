@@ -1,0 +1,193 @@
+//! What one line of the window shows: number, arrow, indentation, name and value, from left to right, as long as there is room.
+//!
+//!                                   Mode `line`            Mode `data`
+//! Quotes around names               always                 only if JavaScript needs them
+//! Commas behind values              yes                    no
+//! Numbers in front of list items    no                     yes
+//! Preview of a container            if it is collapsed     always
+//! A line for the closing bracket    yes                    no
+
+import cells.{clusters}
+import flatjson.{FlatJson, Row}
+import paths.{is_identifier}
+import pieces.{Found, Frame, Look, Strip}
+import truncated.{Part}
+import viewer.{Mode}
+
+/// The arrow, and a space behind it.
+const arrow_cells = 2
+
+export struct LineNumber {
+  /// The number of the row, from 1.
+  absolute: int? = none
+  /// How far the focus is away.
+  relative: int? = none
+  width: int = 2
+}
+
+export struct Printed {
+  /// Number, arrow and indentation.
+  margin: Strip = Strip()
+  /// Name and value.
+  content: Strip = Strip()
+  /// Something had no room at all. Then a `>` stands at the right edge.
+  is_cut: bool = false
+
+  computed cells: int = margin.cells + content.cells
+  computed text: string = margin.text + content.text
+}
+
+export struct Line {
+  json: FlatJson
+  row: int
+  mode: Mode = .data
+  number: LineNumber = LineNumber()
+  width: int
+  indentation: int = 0
+  is_focused: bool = false
+  /// The focus is on this bracket or on the other one.
+  is_pair_focused: bool = false
+  has_comma: bool = false
+  found: Found = Found()
+  /// The part of the value that was shown last, if somebody has moved it.
+  moved: Part? = none
+
+  computed place: Row = json.rows[row]
+  computed has_label: bool = place.key_range != none || mode == .data && place.parent != none
+
+  func printed() -> Printed {
+    var line = without_value()
+    if line.is_cut { return line }
+    let value = value(width - line.cells)
+    line.content.append(value)
+    line.is_cut = value.is_empty
+    return line
+  }
+
+  func without_value() -> Printed {
+    var margin = line_number()
+    let arrow = arrow(width - margin.cells)
+    margin.append(arrow)
+    if arrow.cells < arrow_cells + indentation { return Printed(margin, is_cut: true) }
+    let label = label(width - margin.cells)
+    return Printed(margin, label, is_cut: has_label && label.is_empty)
+  }
+
+  /// The part of the value that is shown, for scrolling it. A container has none.
+  func value_part() -> Part? {
+    let line = without_value()
+    return if line.is_cut || place.is_container { none } else { part(width - line.cells, can_move: true) }
+  }
+
+  /// With both numbers, the focused line shows the absolute one, on the left. The others show how far away they are.
+  func line_number() -> Strip {
+    var strip = Strip()
+    if number.width + 1 >= width { return strip }
+    let shown =
+      if is_focused { number.absolute ?? number.relative } else { number.relative ?? number.absolute }
+    if let n = shown {
+      let is_left = is_focused && number.absolute != none && number.relative != none
+      let text = if is_left { "$n".pad_end(number.width) } else { "$n".pad_start(number.width) }
+      strip.add(text, if is_focused { .current_number } else { .dimmed }, cells: number.width)
+      strip.add(" ", .plain, cells: 1)
+    }
+    return strip
+  }
+
+  /// In lines, the arrow stands at the left edge. In data, it stands in front of the value, and says whether a container is open.
+  func arrow(room: int) -> Strip {
+    var strip = Strip()
+    if mode == .line && room <= arrow_cells { return strip }
+    let spaces = max(min(indentation, room - 1 - arrow_cells), 0)
+    let arrow = if mode == .line || place.is_primitive {
+      if is_focused { "▶ " } else { "  " }
+    } else if is_focused {
+      if place.is_collapsed { "▶ " } else { "▼ " }
+    } else {
+      if place.is_collapsed { "▷ " } else { "▽ " }
+    }
+    if mode == .line { strip.add(arrow, .plain, cells: arrow_cells) }
+    strip.add(" ".repeated(spaces), .plain, cells: spaces)
+    if mode == .data && spaces == indentation && room > arrow_cells {
+      strip.add(arrow, .plain, cells: arrow_cells)
+    }
+    return strip
+  }
+
+  /// `name: `, or `[3]: ` in a list. Leaves at least one cell for the value.
+  func label(room: int) -> Strip {
+    if !has_label { return Strip() }
+    let name = name()
+    let frame = if place.key_range != none { frame_of(name) } else { Frame.brackets }
+    let part = Part.beginning(name, room - frame.cells - 3) else { return Strip() }
+    let look: Look = match (place.key_range != none, is_focused) {
+      case (true, true) => .focused_key
+      case (true, false) => .key
+      case (false, true) => .focused_index
+      case (false, false) => .dimmed
+    }
+    return named(part, frame, look, sign: .plain)
+  }
+
+  /// The part of the name, and `: `.
+  func named(part: Part, frame: Frame, look: Look, sign: Look) -> Strip {
+    // The quotes are in the file, also when they are not shown.
+    let range = if frame is .nothing { place.key_range.map(key => key.inside) } else { place.key_range }
+    var strip = found.framed(part, frame, range, look)
+    strip.append(found.marked(": ", place.key_range.map(key => key.end), sign, cells: 2))
+    return strip
+  }
+
+  func name() -> string {
+    let key = place.key_range else { return "${place.index_in_parent}" }
+    return json.text(key.inside)
+  }
+
+  func frame_of(name: string) -> Frame =
+    if mode == .line || !is_identifier(name) { .quotes } else { .nothing }
+
+  func value(room: int) -> Strip {
+    if place.is_container { return container(room) }
+    let is_text = place.value is .text
+    let part = part(room) else { return Strip() }
+    // A single `…` says less than a `>`.
+    if part.is_only_dots && !is_text && !has_comma { return Strip() }
+    let look: Look = match place.value {
+      case .null => .null
+      case boolean => .boolean
+      case number => .number
+      case text => .text
+      case _ => .empty
+    }
+    return with_comma(found.framed(part, if is_text { .quotes } else { .nothing }, place.range, look))
+  }
+
+  /// What is shown of a value that isn't a container. The first time this is its start, or the match that a jump went to.
+  func part(room: int, can_move: bool = false) -> Part? {
+    let room = room - (if place.value is .text { 2 } else { 0 }) - (if has_comma { 1 } else { 0 })
+    if let part = moved { return part.resized(room) }
+    let text = json.text(place.inner_range)
+    return if can_move { Part.first(clusters(text), room) } else { Part.beginning(text, room) }
+  }
+
+  func container(room: int) -> Strip {
+    let kind = place.container else { return Strip() }
+    if mode == .line && place.is_expanded {
+      if room < (if has_comma { 2 } else { 1 }) { return Strip() }
+      let look: Look = if is_focused || is_pair_focused { .bold } else { .plain }
+      let bracket = if place.is_opening { kind.open } else { kind.close }
+      return with_comma(found.marked(bracket, place.range.start, look, cells: 1))
+    }
+    // A preview doesn't show which match is the current one. The next jump wouldn't go to the next one in it, but behind the container.
+    let quiet = self.with(found: found.with(current: none))
+    let preview = quiet.preview(row, room - (if has_comma { 1 } else { 0 }))
+    return if preview.is_empty { preview } else { quiet.with_comma(preview) }
+  }
+
+  func with_comma(strip: Strip) -> Strip {
+    if !has_comma { return strip }
+    var longer = strip
+    longer.append(found.marked(",", place.range.end, .plain, cells: 1))
+    return longer
+  }
+}

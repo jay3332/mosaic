@@ -1,0 +1,40 @@
+// Translated from Jetsnack, `ui/components/Gradient.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Colors that go over into each other, and parts of such.
+
+/// From the start to the end.
+export func across(colors: List<Color>) -> Paint = gradient(colors, angle: 90deg)
+
+/// From the top start corner to the bottom end corner.
+export func diagonal(colors: List<Color>) -> Paint = gradient(colors, angle: 135deg)
+
+/// What a window of `width` shows of colors that take `span` from the first to the last, then go back to the first, and so
+/// on. The window begins `from` after the first color. With `angle`, all lengths are measured along that direction.
+export func part_of(colors: List<Color>, span: px, from: px, width: px, angle: deg = 90deg) -> Paint {
+  let last = colors.count - 1
+  if last < 1 || span <= 0px || width <= 0px { return .solid(colors.first ?? .clear) }
+  let step = span / last
+  // One color before the window and one after it, so that the edges are mixed right
+  let (low, high) = ((from / step).floor(), ((from + width) / step).ceil())
+  return .linear(
+    angle,
+    (low..high).map(i => Stop(colors[mirrored(i, last)], at: 1x * ((step * i - from) / width))),
+  )
+}
+
+/// 0, 1, …, `last`, …, 1, 0, 1, … for 0, 1, 2 and so on, and the same backwards for what is below 0.
+export func mirrored(i: int, last: int) -> int {
+  let place = i.abs() % (last * 2)
+  return if place > last { last * 2 - place } else { place }
+}
+
+/// Without a hard edge where the colors turn back, as if the whole was blurred: they change slowly near both ends.
+export func softened(colors: List<Color>, steps: int = 6) -> List<Color> {
+  if colors.count < 2 { return colors }
+  return (0..steps * (colors.count - 1)).map(i => {
+    let from = min(i / steps, colors.count - 2)
+    let part = float(i - from * steps) / float(steps)
+    return colors[from].mix(colors[from + 1], 1x * ((1.0 - (part * float.pi).cos()) / 2.0))
+  })
+}

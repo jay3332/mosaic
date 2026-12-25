@@ -1,0 +1,76 @@
+//! How Pattern is painted.
+
+import pattern.lines.{Shade}
+import pattern.make.{Sheet, room}
+
+export draw Picture(
+  sheet: Sheet,
+  shades: List<Shade>,
+  clues: List<List<int>>,
+  wrong: List<bool>,
+  cursor: (int, int)?,
+) {
+  func paint(canvas: Canvas, size: Size) {
+    let tile = size.width / (float(sheet.w + room(sheet.w)) + 1.25)
+    let left = tile * (float(room(sheet.w)) + 0.75)
+    let top = tile * (float(room(sheet.h)) + 0.75)
+    let line = max(1px, tile / 24)
+    let area = Rect(x: left, y: top, width: tile * sheet.w, height: tile * sheet.h)
+    canvas.fill_rect(area.inset(-line * 1.5), pattern.line, radius: tile / 10)
+    for (at, shade) in shades.enumerated() {
+      let x = at % sheet.w
+      let y = at / sheet.w
+      let paint = match shade {
+        case black => pattern.black
+        case white => pattern.white
+        case unknown => pattern.unknown
+      }
+      // The lines between groups of five are wider.
+      let from = Point(left + tile * x + line * edge(x), top + tile * y + line * edge(y))
+      let to = Point(left + tile * (x + 1) - line * edge(x + 1), top + tile * (y + 1) - line * edge(y + 1))
+      canvas.fill_rect(
+        Rect(x: from.x, y: from.y, width: to.x - from.x, height: to.y - from.y),
+        paint,
+        radius: line,
+      )
+    }
+    if let (x, y) = cursor {
+      let square = Rect(x: left + tile * x, y: top + tile * y, width: tile, height: tile)
+      canvas.stroke_rect(
+        square.inset(line / 2),
+        Stroke(width: max(2px, tile / 9), color: color.focus),
+        radius: tile / 9,
+      )
+    }
+    numbers(canvas, tile, left, top)
+  }
+
+  func edge(i: int) -> float = if i % 5 == 0 { 1.25 } else { 0.5 }
+
+  /// The numbers stand as close to the picture as they fit.
+  func numbers(canvas: Canvas, tile: px, left: px, top: px) {
+    let is_small = clues.take(sheet.w).any(c => c.any(n => n > 9))
+    let font = font.heading.with(size: tile * (if is_small { 0.52 } else { 0.66 }), weight: 600)
+    for (i, clue) in clues.enumerated() {
+      let is_marked = if let (x, y) = cursor { i == x || i == y + sheet.w } else { false }
+      let ink = if wrong[i] { color.text_danger } else if is_marked { color.text_accent } else { color.text }
+      let space = room(if i < sheet.w { sheet.h } else { sheet.w })
+      let step = tile * min(1.0, (float(space) - 0.1) / float(max(clue.count, 1)))
+      for (j, number) in clue.enumerated() {
+        let back = clue.count - j
+        let at = if i < sheet.w {
+          Point(left + tile * (float(i) + 0.5), top - step * back + step * 0.5)
+        } else {
+          Point(left - step * back + step * 0.42, top + tile * (float(i - sheet.w) + 0.5))
+        }
+        canvas.text(
+          "$number",
+          at: Point(at.x, at.y + font.size * 0.35),
+          font: font,
+          color: ink,
+          align: .center,
+        )
+      }
+    }
+  }
+}

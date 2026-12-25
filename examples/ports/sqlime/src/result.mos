@@ -1,0 +1,209 @@
+//! What SQLite answered: a line about it, and the rows.
+
+import bars.{Plain, Words}
+import editor.rows.{Rows as TextRows}
+import playground.{Status, counted, playground}
+import sqlite.{Cell, Rows}
+
+/// How many rows are shown at first, and with each press of the button below them.
+const page = 500
+/// A text that has more cells than this is broken into lines, on a large and on a small screen.
+const widest = 60
+const widest_on_phones = 32
+
+/// A value as people read it. What isn't there is left empty, and bytes are numbers.
+func shown(cell: Cell) -> string = match cell {
+  case empty => ""
+  case integer(n) => "$n"
+  case real(x) => "$x"
+  case text(t) => t
+  case blob(bytes) => bytes.map(b => "$b").join(",")
+}
+
+export component StatusLine {
+  consume playground
+
+  Column(live: .polite, gap: space.md, font: font.body, pad_bottom: space.sm) {
+    match playground.status {
+      case info(text) => Text(text)
+      case success(text) => Marked(text, icon: .check, tint: color.text)
+      case error(text) => Marked(text, icon: .x, tint: color.text_danger)
+      case tables(count) => Text("${counted(count, "table")}:")
+      case table(name) => Row(gap: space.xs) {
+        Words("tables", on click => playground.show_tables())
+        Text("/ $name:", overflow: .ellipsis)
+      }
+      case saved(page) {
+        Row(gap: space.xs) {
+          Icon(.check, size: 16px)
+          "Saved as"
+          Link("gist", to: page)
+        }
+        ShareLink(url: page)
+      }
+      case welcome(can_share) => Welcome(can_share: can_share)
+    }
+  }
+}
+
+component Marked {
+  property text: string
+  property icon: IconData
+  property tint: Color
+  Row(gap: space.xs, align: .start) {
+    Icon(icon, size: 16px, color: tint, offset_y: 4px)
+    Text(text, fill: true, selectable: true)
+  }
+}
+
+component Welcome {
+  property can_share: bool
+  consume playground
+  Column(gap: space.md) {
+    Column {
+      "Run SQL query to see the results"
+      Flow(gap: space.xs) {
+        "or load the"
+        Words("demo database", on click => playground.open(.local("demo.db")))
+      }
+    }
+    "Click the sign at the top anytime to start from scratch."
+    if !can_share {
+      Flow(gap: space.xs) {
+        "Visit"
+        Link("settings", to: "/settings")
+        "to enable sharing."
+      }
+    }
+    Row(gap: space.sm) {
+      Link("Functions", to: "https://sqlite.org/lang_corefunc.html")
+      Text("•", hidden: true)
+      Link("About", to: "/about")
+    }
+  }
+}
+
+/// A button that takes a link along, and says for a moment that it did.
+component ShareLink {
+  property url: string
+  consume clipboard
+  consume clock
+  state is_copied = false
+
+  Row {
+    Button(
+      use Plain,
+      border: color.accent,
+      on click {
+        clipboard.write_text(url)
+        is_copied = true
+        await clock.sleep(500ms)
+        is_copied = false
+      },
+    ) {
+      if is_copied { "copied!" } else { "copy share link" }
+    }
+  }
+}
+
+export component Result {
+  /// On a phone, a table is as wide as the screen.
+  property is_wide: bool
+  consume playground
+
+  match playground.shown {
+    case nothing {}
+    case rows(rows) => ResultTable(rows: rows, is_wide: is_wide)
+    case tables(names) => TableFrame(is_wide: is_wide) {
+      Row(role: .table_row, border_bottom: color.line) { HeadCell("table", width: 0px) }
+      for name in names key name {
+        Row(role: .table_row, pad_x: space.sm, pad_y: space.xs) {
+          Box(role: .cell) { Words(name, on click => playground.show_table(name)) }
+        }
+      }
+    }
+  }
+}
+
+component TableFrame {
+  property is_wide: bool
+  property children: View
+  Scroll(axis: .horizontal) {
+    Column(
+      role: .table,
+      label: "Result",
+      font: font.code,
+      background: color.surface_raised,
+      border: color.line,
+      width: if is_wide { .hug } else { .fill },
+    ) { children }
+  }
+}
+
+component HeadCell {
+  property text: string
+  property width: px
+  Text(text, role: .column_header, font: font.code.bold, pad_x: space.sm, pad_y: space.xs, min_width: width)
+}
+
+/// Rows of a query. Each column is as wide as its longest text, which is known because all characters take one cell or two.
+component ResultTable {
+  property rows: Rows
+  property is_wide: bool
+  state cell = 9px
+  state limit = page
+
+  computed visible = rows.values.take(limit).map(row => row.map(shown))
+  computed widths = rows.columns.indices.map(i => {
+    let longest = visible.fold(cells_in(rows.columns[i]), (most, row) => max(most, cells_in(row[i])))
+    return cell * min(longest, if is_wide { widest } else { widest_on_phones }) + space.sm * 2 + 1px
+  })
+
+  Column(gap: space.sm) {
+    Text(
+      "0".repeated(20),
+      width: .hug,
+      height: 0px,
+      opacity: 0%,
+      hidden: true,
+      font: font.code,
+      on resize(size) => cell = size.width / 20,
+    )
+    TableFrame(is_wide: is_wide) {
+      Row(role: .table_row, border_bottom: color.line) {
+        for (i, name) in rows.columns.enumerated() { HeadCell(name, width: widths[i]) }
+      }
+      for row in visible {
+        Row(role: .table_row, align: .start) {
+          for (i, text) in row.enumerated() {
+            Text(text, role: .cell, width: widths[i], pad_x: space.sm, pad_y: space.xs, selectable: true)
+          }
+        }
+      }
+    }
+    if rows.values.count > limit {
+      Row(gap: space.sm) {
+        Text("The first $limit of ${rows.values.count} rows")
+        Words("show more", on click => limit += page)
+      }
+    }
+  }
+}
+
+/// The widest line of a text, in cells.
+func cells_in(text: string) -> int = TextRows.of(text, int.greatest).lines.map(l => l.cells).max()
+
+test "values are shown as the original does it" {
+  expect shown(.empty) == ""
+  expect shown(.integer(-5)) == "-5"
+  expect shown(.real(3.0)) == "3"
+  expect shown(.real(0.1)) == "0.1"
+  expect shown(.text("a b")) == "a b"
+  expect shown(.blob([1, 0, 255])) == "1,0,255"
+}
+
+test "a column is as wide as its longest line" {
+  expect cells_in("abc") == 3
+  expect cells_in("a\nabcd\n漢") == 4
+  expect cells_in("") == 0
+}

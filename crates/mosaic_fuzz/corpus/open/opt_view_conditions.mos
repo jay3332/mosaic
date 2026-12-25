@@ -1,0 +1,17 @@
+// The IR stays valid, and the meaning the same, when a condition with a name behind another one is known.
+
+func same(value: string?) -> string? = value
+
+component App {
+  state a = ""
+  mount { a = "b" }
+  if let -1..61 = [5, 36].min_by(_ => a), let b = same(none) { "$b" } else { "no" }
+}
+
+test "script" {
+  let view = render App()
+  print("text: ${view.text.words().join(" ")}")
+}
+
+// prints "text: no"
+// ends

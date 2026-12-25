@@ -185,8 +185,8 @@ impl<'a> Body<'_, 'a> {
                 );
                 false
             }
-            ast::StmtKind::Expect(_) => {
-                self.later(span);
+            ast::StmtKind::Expect(e) => {
+                self.expect(e, span, out);
                 false
             }
             ast::StmtKind::Go(_) => {
@@ -402,6 +402,8 @@ impl<'a> Body<'_, 'a> {
             ast::ExprKind::Paren(inner) => self.run(inner),
             _ => {
                 let outer = std::mem::replace(&mut self.task_ok, true);
+                let waits = matches!(e.kind, ast::ExprKind::Await(_) | ast::ExprKind::Spawn(_));
+                self.statement = waits.then_some(e.span.start);
                 let value = self.expr(e, None);
                 self.task_ok = outer;
                 value
@@ -684,7 +686,7 @@ impl<'a> Body<'_, 'a> {
         }
         let before = self.flow.fork();
         let (condition, body, broke) = self.scoped(|b| {
-            let condition = b.condition_list(condition);
+            let condition = b.condition_list(condition, None);
             b.frame().loops.push(false);
             let body = b.steps(body);
             let broke = b.frame().loops.pop().unwrap_or(true);
@@ -816,6 +818,17 @@ impl<'a> Body<'_, 'a> {
                 "0..<",
             ),
             Ty::Optional(_) if has_items => diagnostic.note("`if let` takes care of `none` first"),
+            _ if let Some(loaded) = self.loaded_type(ty) => {
+                let diagnostic = diagnostic.note(self.how_to_read(e.span));
+                let has_items = self.item_type(loaded).is_some();
+                match self.loaded_or_empty(loaded, e.span) {
+                    Some(new) if has_items => {
+                        let title = "go through what is loaded, and through nothing before that";
+                        diagnostic.fix(FixStatus::Likely, title, e.span, new)
+                    }
+                    _ => diagnostic,
+                }
+            }
             _ => diagnostic.note("lists, sets, maps, texts and ranges of integers have items"),
         };
         self.report(diagnostic);

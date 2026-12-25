@@ -1,0 +1,60 @@
+//! What all forms do: check what was filled in, send it once, and say what is wrong.
+
+import api.{Ask, outbox, submit}
+import forms.{Problem, elsewhere, problems_of}
+import page.{Page}
+
+export component FormPage<T> {
+  /// The title of the window.
+  property title: string
+  property heading: string
+  /// The names of the fields. What is wrong with anything else is said above them.
+  property fields: List<string>
+  property action: string
+  /// What to say when the server gives no reason.
+  property trouble: string = "Server error"
+  property widest: px = 420px
+  /// Under the heading, such as the way to another form.
+  property aside: View? = none
+  /// Checks the form and gives what to send.
+  property ask: () -> Result<Ask<T>, List<Problem>>
+  /// The fields. They get what is wrong, and what sends the form when somebody presses Enter.
+  property view: (List<Problem>, () -> void) -> View
+  /// The server has taken it. This doesn't come when the form has gone away in the meantime.
+  event done(answer: T)
+  consume outbox
+  state problems: List<Problem> = []
+  state sending = false
+
+  func send() {
+    if sending { return }
+    match ask() {
+      case error(found) => problems = found
+      case ok(question) {
+        problems = []
+        sending = true
+        submit(question, done: answer => {
+          sending = false
+          match answer {
+            case ok(value) => done(value)
+            case error(e) => problems = problems_of(e, trouble: trouble)
+          }
+        })
+      }
+    }
+  }
+
+  Page(title: title, widest: widest) {
+    Column(gap: space.xs, pad_top: space.xl) {
+      Heading(heading, level: 1)
+      if let more = aside { more }
+    }
+    Column(role: .form, label: heading, gap: space.lg) {
+      Column(live: .assertive, gap: space.sm) {
+        for words in elsewhere(problems, fields) key words { Callout(words, tone: .danger) }
+      }
+      view(problems, send)
+      Button(use Primary, use Large, busy: sending, align_self: .end, on click => send()) { action }
+    }
+  }
+}

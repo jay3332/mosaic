@@ -11,7 +11,7 @@ examples/     hello, counter, rows, todo: .mos, app.js, app.css, index.html, par
 tests/        node tests/run.mjs [part of a file name] [part of a test name]
 ```
 
-Four modules have no section below, only comments: `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
+Five modules have no section below, only comments: `locale.js` writes numbers, dates, units and lists in the language of somebody, `style.js` writes values of styles that the program computes, `extern.js` calls foreign functions, `test.js` has what the code of tests needs, `outside.js` what services do in tests, where nothing is outside.
 
 `node build.mjs` writes the examples into `bench/web/apps/mosaic`. `cd bench/web; node run.mjs --no-build --out <folder> --variants mosaic,vanilla` checks and measures them.
 
@@ -461,7 +461,7 @@ n0._motion = settle;                               // animate
 
 ## 14. Links and the router
 
-- `<a href>` works by itself. For a link that may lead into the app: `n0._go = place => router.$open(place)`, set if `isInternal(href)` and one of the program's routes fits it. A click with a modifier key stays with the browser.
+- `<a href>` works by itself, and would run `javascript:…` too. So an address that is known when the program is built is only written if `mosaic_abi::Address::read` accepts it, and any other is set with `setLink(n0, href)`, never by itself: programs show addresses that strangers have written. For a link that may lead into the app: `n0._go = place => router.$open(place)`, set if `isInternal(href)` and one of the program's routes fits it. A click with a modifier key stays with the browser.
 - The service `router` is compiled from the standard library. At its end: `followHistory(o, () => history, v => { history = v, mark(o, 1) })`; the first value of `history` is `visited()`. An empty `history` stands for `/`.
 - `route` blocks: `const [which, values] = route(['/', '/notes/:id', '/files/*rest'], place) || []`, then `choose(r, which ?? 9, d, values)`. The generator sorts the patterns as the specification says. Values that are the same text aren't new: compare them.
 

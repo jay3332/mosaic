@@ -34,16 +34,6 @@ export extend int {
     }
     return result
   }
-  /// Digits with separators: `1234567.grouped()` is `"1,234,567"`.
-  func grouped(separator: string = ",") -> string {
-    let digits = "$self".trim_prefix("-")
-    var out = ""
-    for (i, c) in digits.chars().enumerated() {
-      if i > 0 && (digits.count - i) % 3 == 0 { out = "$out$separator" }
-      out = "$out$c"
-    }
-    return if self < 0 { "-$out" } else { out }
-  }
   /// At least `width` digits, with zeros in front.
   func padded(width: int) -> string = "$self".pad_start(width, '0')
 }

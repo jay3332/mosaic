@@ -197,7 +197,9 @@ impl<'v, 'a> Body<'v, 'a> {
         {
             return;
         }
-        if !matches(&self.v.program.types, pattern, env, actual) {
+        if !matches(&self.v.program.types, pattern, env, actual)
+            && !self.is_same_opaque(pattern, actual)
+        {
             let message = format!(
                 "{what} is `{}` instead of `{}`",
                 self.name(actual),
@@ -205,6 +207,16 @@ impl<'v, 'a> Body<'v, 'a> {
             );
             self.error(e, message);
         }
+    }
+
+    /// `Lanes<T>` and `Lanes<int>` before mono: only their names say what the type arguments are.
+    fn is_same_opaque(&self, pattern: TyId, actual: TyId) -> bool {
+        let name = |ty| match self.ty(ty) {
+            Ty::Opaque(id) => self.v.program.opaques[*id].name.as_str().split_once('<'),
+            _ => None,
+        };
+        self.v.stage == Stage::Checked
+            && name(pattern).is_some_and(|(of, _)| name(actual).is_some_and(|(with, _)| of == with))
     }
 
     /// The type of `e` itself must be this.

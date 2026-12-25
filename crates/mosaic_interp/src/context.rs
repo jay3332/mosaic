@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use mosaic_base::Span;
 use mosaic_ir::{Func, FuncId, Program, StructId, Ty, TyId};
+use mosaic_locale::Languages;
 use mosaic_scene::{ArrangeCx, Canvas, Host, Scene, Size, Str};
 
 use crate::drawing::Images;
@@ -108,6 +109,11 @@ impl Cx<'_> {
     /// The world outside.
     pub fn platform(&mut self) -> &mut dyn Platform {
         self.runtime.platform()
+    }
+
+    /// The languages of the program.
+    pub fn languages(&self) -> Rc<Languages> {
+        self.runtime.languages()
     }
 
     /// Calls a function value and gives its result. For an `async` one, that is a task.

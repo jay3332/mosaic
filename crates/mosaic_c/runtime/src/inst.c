@@ -469,6 +469,7 @@ void mos_end(void) {
     row_free(rows[i]);
   }
   mos_circles_free(true);
+  mos_foreign_end();
   mos_turn = 1, window_order = 0;
 }
 

@@ -6,6 +6,7 @@ devanagari.ttf: Noto Sans Devanagari. Copyright 2022 The Noto Project Authors (h
 ligatures.ttf: Amiri. Copyright 2010-2022 The Amiri Project Authors (https://github.com/aliftype/amiri).
 emoji-colr.ttf: Noto Color Emoji. Copyright 2021 Google Inc. All Rights Reserved.
 emoji-cbdt.ttf: Noto Color Emoji. Copyright 2013-2017 Google Inc.
+cjk.otf: Noto Sans CJK JP. Copyright 2014-2021 Adobe (http://www.adobe.com/).
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

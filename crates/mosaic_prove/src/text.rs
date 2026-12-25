@@ -283,6 +283,8 @@ pub struct Texts {
     counts: HashMap<Key, Term>,
     lines: HashMap<Key, Term>,
     equal: HashMap<(Key, Key), Formula>,
+    /// The same in the order they were compared. Facts always have to come in the same order, or answers could differ.
+    compared: Vec<(Key, Key, Formula)>,
     widths: HashMap<Measured, Widths>,
     /// The same in the order they were asked for.
     listed: Vec<Measured>,
@@ -501,7 +503,7 @@ impl Texts {
         let (no_x, no_y) = (cx.le(&x, &Term::zero()), cx.le(&y, &Term::zero()));
         cx.fact((no_x & no_y).implies(equal.clone()));
         // A string is equal to at most one of several constants.
-        for ((c, d), other) in &self.equal {
+        for (c, d, other) in &self.compared {
             let (old, fixed) = match (c, d) {
                 (Key::Const(text), old) | (old, Key::Const(text)) => (old, text),
                 _ => continue,
@@ -512,6 +514,7 @@ impl Texts {
             }
         }
         self.equal.insert((a.clone(), b.clone()), equal.clone());
+        self.compared.push((a.clone(), b.clone(), equal.clone()));
         self.both_or_neither(cx, a, b, &equal);
         equal
     }
@@ -526,7 +529,7 @@ impl Texts {
             if is_const(one) {
                 continue;
             }
-            for ((x, y), known) in &self.equal {
+            for (x, y, known) in &self.compared {
                 let third = match (x == one, y == one) {
                     (true, false) if y != other => y,
                     (false, true) if x != other => x,
@@ -537,11 +540,6 @@ impl Texts {
                 }
             }
         }
-        // In the order in which they were compared.
-        pairs.sort_by_key(|(_, _, known)| match known {
-            Formula::Bool(var) => var.index(),
-            _ => 0,
-        });
         for (other, third, known) in pairs {
             let last = self.keys_equal(cx, &other, &third);
             cx.fact((equal.clone() & &known).implies(last.clone()));
@@ -747,7 +745,8 @@ impl Texts {
         String::new()
     }
 
-    /// The characters of a string without alternatives in an example.
+    /// The characters of a string without alternatives in an example. What was asked about the string after the example was found has no value
+    /// in it, and counts as *not equal* and *no line breaks*.
     pub fn example_of(&self, model: &Model, key: &Key) -> String {
         match key {
             Key::Const(text) => text.to_string(),
@@ -758,7 +757,7 @@ impl Texts {
                 let mut fixed: Vec<(&Key, &Key)> = self
                     .equal
                     .iter()
-                    .filter(|(_, equal)| model.holds(equal))
+                    .filter(|(_, equal)| model.knows_all_of(equal) && model.holds(equal))
                     .flat_map(|((a, b), _)| [(a, b), (b, a)])
                     .filter(|(a, _)| *a == key)
                     .collect();
@@ -777,7 +776,10 @@ impl Texts {
                     }
                 }
                 let unknown = &self.unknown[*id as usize];
-                let whole = |term: &Term| model.eval(term).to_i64().unwrap_or(0).clamp(0, 200);
+                let whole = |term: &Term| match model.knows(term) {
+                    true => model.eval(term).to_i64().unwrap_or(0).clamp(0, 200),
+                    false => 0,
+                };
                 let count = whole(&unknown.count);
                 let breaks = unknown.breaks.as_ref().map_or(0, whole);
                 let first = char::from(b'a' + (*id % 26) as u8);

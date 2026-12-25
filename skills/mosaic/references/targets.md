@@ -43,9 +43,12 @@ extern js "marked" version "18" {
 }
 
 extern c "sqlite3.h" link "sqlite3" {
-  type Database = "sqlite3*"
-  func sqlite3_open(path: string, out db: Database) -> int needs { files }
+  type Database = "sqlite3*" close: sqlite3_close_v2
+  func sqlite3_open(path: string, out db: Database?) -> int needs { files }
+  func sqlite3_close_v2(db: Database) -> int
 }
 ```
 
 `mosaic check` compares C declarations with the real header. `pure` is for functions without effects. `platform` embeds a native view, such as a map.
+
+Put foreign code behind a `service` with a few functions and types of your own: tests can replace it, and C isn't there on the web. A text from C that isn't UTF-8 stops the program.

@@ -52,6 +52,22 @@ fn collect(folder: &Path, prefix: &str, files: &mut Vec<ModuleFile>) -> io::Resu
     Ok(())
 }
 
+/// The files with translations in a folder, by the languages that they are named after. There may be no such folder.
+pub(super) fn translations(folder: &Path) -> Vec<(String, PathBuf)> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let mut files: Vec<(String, PathBuf)> = entries
+        .filter_map(|entry| {
+            let name = entry.file_name().into_string().ok()?;
+            let tag = name.strip_suffix(".toml")?;
+            let place = entry.path();
+            let is_file = !tag.is_empty() && !tag.starts_with('.') && place.is_file();
+            is_file.then(|| (tag.to_owned(), place))
+        })
+        .collect();
+    files.sort();
+    files
+}
+
 /// Reports files whose paths aren't those of modules.
 pub(super) fn check_names(files: &[(String, FileId)]) -> Vec<Diagnostic> {
     let mut errors = Vec::new();

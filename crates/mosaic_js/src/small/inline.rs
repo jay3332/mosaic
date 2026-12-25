@@ -5,7 +5,7 @@ use crate::js::tree::{Binding, Expr, Prop, Stmt, StmtKind, Var};
 use crate::js::walk::{Visit, VisitMut, write};
 
 /// The constant that a statement declares, if it declares one.
-fn constant<'a>(s: &'a Stmt, counts: &Counts) -> Option<(Var, &'a Expr)> {
+pub(super) fn constant<'a>(s: &'a Stmt, counts: &Counts) -> Option<(Var, &'a Expr)> {
     match &s.kind {
         StmtKind::Let(_, parts) => match &parts[..] {
             [(Binding::Var(var), Some(value))] if counts.is_fixed(*var) => Some((*var, value)),

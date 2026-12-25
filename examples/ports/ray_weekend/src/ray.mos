@@ -1,0 +1,18 @@
+//! `ray.h`
+
+import vec3.{Point3, Vec3}
+
+/// A straight line from a place on. `direction` can have any length, and one step of `t` is as long.
+export struct Ray {
+  origin: Point3
+  direction: Vec3
+
+  func at(t: float) -> Point3 = origin.plus(direction.scaled(t))
+}
+
+test "at goes along the direction, also back" {
+  let ray = Ray(Point3(1.0, 2.0, 3.0), Vec3(0.0, 0.0, -2.0))
+  expect ray.at(0.0) == Point3(1.0, 2.0, 3.0)
+  expect ray.at(1.5) == Point3(1.0, 2.0, 0.0)
+  expect ray.at(-1.0) == Point3(1.0, 2.0, 5.0)
+}

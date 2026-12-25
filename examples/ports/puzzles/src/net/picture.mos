@@ -1,0 +1,92 @@
+//! How Net is painted.
+
+import net.tiles.{Field, step_x, step_y, ways, wires}
+
+/// One tile as it is to be seen.
+export struct Cell {
+  ways: int
+  is_lit: bool
+  is_locked: bool
+  is_source: bool
+  has_cursor: bool
+  /// The ways whose wire is wrong for sure.
+  wrong: int
+  /// The closed sides.
+  walls: int
+  /// While it turns, how far it is from where it was.
+  angle: deg = 0deg
+}
+
+export draw Network(field: Field, cells: List<Cell>) {
+  func paint(canvas: Canvas, size: Size) {
+    let tile = size.width / (field.w + 1)
+    let line = max(1px, tile / 40)
+    let area = Rect(x: tile / 2, y: tile / 2, width: tile * field.w, height: tile * field.h)
+    canvas.fill_rect(area.inset(-line), net.line, radius: tile / 10)
+    for (i, cell) in cells.enumerated() {
+      let x = tile / 2 + tile * (i % field.w)
+      let y = tile / 2 + tile * (i / field.w)
+      let square = Rect(x: x, y: y, width: tile, height: tile)
+      canvas.fill_rect(
+        square.inset(line / 2),
+        if cell.is_locked { net.locked } else { net.tile },
+        radius: tile / 14,
+      )
+      if cell.has_cursor {
+        canvas.stroke_rect(
+          square.inset(tile / 11),
+          Stroke(width: max(2px, tile / 14), color: color.focus),
+          radius: tile / 6,
+        )
+      }
+    }
+    // The wires come after all tiles, so that two of them meet without a gap.
+    for (i, cell) in cells.enumerated() {
+      let x = tile / 2 + tile * (i % field.w)
+      let y = tile / 2 + tile * (i / field.w)
+      canvas.save()
+      canvas.translate(Point(x + tile / 2, y + tile / 2))
+      canvas.rotate(cell.angle)
+      wire(canvas, cell, tile)
+      canvas.restore()
+    }
+    // Walls lie over the tiles on both sides.
+    for (i, cell) in cells.enumerated() {
+      let middle = Point(tile + tile * (i % field.w), tile + tile * (i / field.w))
+      for way in ways {
+        if cell.walls & way == 0 { continue }
+        let side = Point(middle.x + tile / 2 * step_x(way), middle.y + tile / 2 * step_y(way))
+        let along = Point(tile / 2 * step_y(way), tile / 2 * step_x(way))
+        canvas.line(
+          Point(side.x - along.x, side.y - along.y),
+          Point(side.x + along.x, side.y + along.y),
+          Stroke(width: max(2px, tile / 13), color: net.wall, cap: .round),
+        )
+      }
+    }
+  }
+
+  /// The wires of a tile round the point zero, and the box where one ends.
+  func wire(canvas: Canvas, cell: Cell, tile: px) {
+    let plain = if cell.is_lit { net.lit } else { net.wire }
+    let wide = tile * 0.17
+    // Half a pixel into the next tile, or a line would show between two wires that meet there.
+    let long = tile / 2 + 0.5px
+    for is_wrong in [false, true] {
+      for way in ways {
+        if cell.ways & way == 0 || (cell.wrong & way != 0) != is_wrong { continue }
+        canvas.line(
+          Point.zero,
+          Point(long * step_x(way), long * step_y(way)),
+          Stroke(width: wide, color: if is_wrong { color.danger } else { plain }, cap: .butt),
+        )
+      }
+    }
+    if cell.ways != 0 { canvas.fill_circle(Point.zero, wide / 2, plain) }
+    if cell.is_source || wires(cell.ways) == 1 {
+      let box = Rect(x: 0px, y: 0px, width: 0px, height: 0px).inset(-tile * 0.24)
+      canvas.fill_rect(box, if cell.is_source { net.source } else { plain }, radius: tile * 0.09)
+      if cell.is_source { canvas.fill_circle(Point.zero, tile * 0.1, net.lit) }
+    }
+  }
+}

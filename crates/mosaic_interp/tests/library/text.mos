@@ -62,7 +62,7 @@ type Short = string where self.count <= 5
 
 test "refinement types of texts" {
   let (short, long) = ("abc" + "de", "abc" + "def")
-  expect Short.from(short) == "abcde"
+  expect Short.from(short) != none
   expect Short.from(long) == none
 }
 

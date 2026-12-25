@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import * as c from '../src/color.js';
 import * as j from '../src/json.js';
 import * as n from '../src/number.js';
+import * as r from '../src/router.js';
 import * as t from '../src/text.js';
 import * as v from '../src/value.js';
 import { same, stops, test } from './check.js';
@@ -50,6 +51,14 @@ test('colors', () => wanted.color.forEach(([a, b, l, ch, h, al, m, oklch, mix, c
 }));
 test('color texts', () => wanted.hex.forEach(([text, value]) => same(c.parseColor(text) ?? null, value, text)));
 
+test('addresses', () => {
+  const lines = readFileSync(new URL('../../../mosaic_abi/addresses.txt', import.meta.url), 'utf8').split('\n').filter(line => line && line[0] !== '#');
+  for (const line of lines) {
+    const [, wanted, address] = /^(\w+) (.*)$/.exec(line), href = JSON.parse(address);
+    same([r.isInternal(href), r.isExternal(href)], [wanted === 'inside', wanted === 'outside'], address);
+  }
+  same(lines.length > 40, true);
+});
 test('lists', () => {
   const list = [1, 2, 3];
   same([v.item(list, 0), v.item(list, 2)], [1, 3]), stops(() => v.item(list, 3), 'list.index: 3'), stops(() => v.item(list, -1));

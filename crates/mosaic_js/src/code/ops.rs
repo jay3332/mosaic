@@ -245,7 +245,7 @@ impl<'p> Gen<'p> {
     /// `!a`, `-a`
     pub(super) fn unary(&mut self, op: UnaryOp, e: &'p Expr, a: &'p Expr) -> js::Expr {
         let value = self.value(a, Want::Read);
-        let is_safe = self.facts.proofs.is_safe(e);
+        let is_safe = self.facts.is_safe(e);
         let int = self.types.int(a.ty);
         match (op, int) {
             (UnaryOp::Not, None) => value.not(),

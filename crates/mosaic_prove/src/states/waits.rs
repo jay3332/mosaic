@@ -13,6 +13,9 @@ use crate::answer::Why;
 use crate::exec::Waits;
 use crate::math::is_false;
 
+/// How many steps the solver may take to find out that something doesn't happen. Without that, the graph is only larger.
+const MOST_STEPS: u64 = 50_000;
+
 /// Something that a turn does to waiting tasks, when it does it. They happen in order.
 #[derive(Clone, Debug)]
 pub(super) struct Change {
@@ -23,7 +26,9 @@ pub(super) struct Change {
 
 /// What a turn does to waiting tasks, with as few changes as possible: first those that end, then those that start.
 pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
-    let Turns { all, follow, case, .. } = turns;
+    let Turns {
+        all, follow, case, ..
+    } = turns;
     let all = &all[turn];
     let (mut ends, mut waits): (Vec<Change>, Vec<Change>) = (Vec::new(), Vec::new());
     let mut changes = Vec::new();
@@ -61,7 +66,8 @@ pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
         for (index, change) in changes.iter().enumerate() {
             match change.act {
                 Act::Cancel(root) => {
-                    let is_same = |end: &&mut Change| matches!(end.act, Act::Cancel(r) if r == root);
+                    let is_same =
+                        |end: &&mut Change| matches!(end.act, Act::Cancel(r) if r == root);
                     match ends.iter_mut().find(is_same) {
                         Some(end) => end.when = end.when.clone() | &change.when,
                         None => ends.push(change.clone()),
@@ -82,6 +88,7 @@ pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
         }
     }
     let m = &mut case.machine;
+    m.g.cx.at_most(MOST_STEPS);
     m.g.cx.solver.push();
     for fact in [all.when.clone(), all.given.clone(), !&all.stops] {
         m.g.cx.solver.assert(fact);
@@ -99,7 +106,9 @@ pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
         // Usually only one task waits at a point, whichever way it got there.
         let same = merged.iter_mut().find(|other| {
             matches!(other.act, Act::Wait(p) if p == point)
-                && solver.prove(&!(other.when.clone() & &change.when)).is_unsat()
+                && solver
+                    .prove(&!(other.when.clone() & &change.when))
+                    .is_unsat()
         });
         match same {
             Some(other) => other.when = other.when.clone() | &change.when,
@@ -107,6 +116,7 @@ pub(super) fn changes_of(turns: &mut Turns<'_>, turn: usize) -> Vec<Change> {
         }
     }
     m.g.cx.solver.pop();
+    m.g.cx.at_most(u64::MAX);
     for change in &mut merged {
         change.when = m.short_name(&change.when);
     }
@@ -175,7 +185,10 @@ impl Explored<'_> {
         {
             waits[point] = waits[point].checked_sub(1)?;
         }
-        for (change, done) in self.changes[turn].iter().zip(&self.outcomes[outcome].changes) {
+        for (change, done) in self.changes[turn]
+            .iter()
+            .zip(&self.outcomes[outcome].changes)
+        {
             if !done {
                 continue;
             }

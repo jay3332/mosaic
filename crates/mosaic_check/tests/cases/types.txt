@@ -50,6 +50,7 @@ func a(n: int8) -> uint8 = n
 func a(x: float32) -> float = x
 func b(x: float) -> float32 = x
 >> type.mismatch 2:31 `x`: this is a `float`, and a `float32` is expected
+>>   fix (likely): take the nearest `float32`: 2:31 `x` -> `x.to_float32()`
 
 ## literals out of range
 const a = 9_000_000_000
@@ -159,6 +160,11 @@ func a(x: float) -> int = int(x)
 func b(n: int64) -> int = int(n)
 func c(n: int) -> uint8 = uint8(n)
 func d(n: int64) -> float = float(n)
+func e(celsius: float) -> float32 = float32(celsius * 1.8 + 32.0)
+func f(n: int, most: int64) -> List<float32> = [float32(n), float32(most), float32(0.1)]
+func g(width: px) -> float32 = float32(width)
+func h(x: float) -> float32 = x
+func i(a: int, b: int, change: float32?) -> List<float32> = [a, a / b, change ?? 0.5]
 >> type.conversion 1:27 `int`: a `float` can't always become an `int` without losing something
 >>   note: `round()`, `floor()`, `ceil()` and `truncate()` say how the fraction goes
 >>   fix (likely): round to the nearest whole number: 1:27 `int(x)` -> `x.round()`
@@ -170,6 +176,22 @@ func d(n: int64) -> float = float(n)
 >>   fix (likely): use 0 where there is no such number: 3:27 `uint8(n)` -> `uint8.from(n) ?? 0`
 >> type.conversion 4:29 `float`: an `int64` can't always become a `float` without losing something
 >>   fix (likely): take the nearest `float`: 4:29 `float(n)` -> `n.to_float()`
+>> type.conversion 5:37 `float32`: a `float` can't always become a `float32` without losing something
+>>   fix (likely): take the nearest `float32`: 5:37 `float32(celsius * 1.8 + 32.0)` -> `(celsius * 1.8 + 32.0).to_float32()`
+>> type.conversion 6:49 `float32`: an `int` can't always become a `float32` without losing something
+>>   fix (likely): take the nearest `float32`: 6:49 `float32(n)` -> `float(n).to_float32()`
+>> type.conversion 6:61 `float32`: an `int64` can't always become a `float32` without losing something
+>>   fix (likely): take the nearest `float32`: 6:61 `float32(most)` -> `most.to_float().to_float32()`
+>> type.conversion 7:32 `float32`: a `px` has a unit, so it isn't clear which number is meant
+>>   fix (likely): divide by a unit: the number of `px`: 7:32 `float32(width)` -> `(width / 1px).to_float32()`
+>> type.mismatch 8:31 `x`: this is a `float`, and a `float32` is expected
+>>   fix (likely): take the nearest `float32`: 8:31 `x` -> `x.to_float32()`
+>> type.mismatch 9:62 `a`: this is an `int`, and a `float32` is expected
+>>   note: a `float32` holds whole numbers up to 2^24 exactly
+>>   fix (likely): take the nearest `float32`: 9:62 `a` -> `float(a).to_float32()`
+>> type.whole_division 9:65 `a / b`: `a / b` has no fraction: between `int`s, 2 / 3 is 0
+>>   note: if the whole number is meant, write `float(a / b).to_float32()`
+>>   fix (likely): divide with a fraction: 9:65 `a / b` -> `(float(a) / float(b)).to_float32()`
 
 ## the functions that a lossy conversion needs
 func a(x: float) -> int = x.round()
@@ -207,6 +229,35 @@ func d() -> int = none
 func a(n: int) -> int?? = n
 func b(n: int?) -> int?? = n
 
+## a value after `?.` in a function that can give `none`
+struct Track { parts: List<int?>, next: List<Track> }
+func channel(parts: List<int?>) -> int? {
+  let found: int = parts[0]?.clamp(0, 15)
+  return found
+}
+func later(tracks: List<Track>) -> int? {
+  let found: int = tracks.first?.next.first?.parts.count
+  return found
+}
+func none_here(parts: List<int?>) -> int {
+  let found: int = parts[0]?.clamp(0, 15)
+  return found
+}
+>> type.optional 3:20 `parts[0]?.clamp(0, 15)`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>>   note: `(parts[0]?).clamp(0, 15)` leaves the function with `none` in that case
+>> type.optional 7:20 `tracks.first?.next.first?.parts.count`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+>>   note: `((tracks.first?).next.first?).parts.count` leaves the function with `none` in that case
+>> type.optional 11:20 `parts[0]?.clamp(0, 15)`: this is an `int?`, which can be `none`, and an `int` is expected
+>>   note: `??` gives another value in that case, and `if let x = …` runs code only if there is one
+
+## `none` in place of `none`
+func own(files: Map<string, string?>) -> string? = files["a"] ?? none
+func same(files: Map<string, string?>, short: bool) -> string? = files["a"] ?? if short { none } else { "b" }
+func other(files: Map<string, string?>, b: string??) -> string?? = files["a"] ?? b
+func plain(a: int?) -> int? = a ?? none
+
 ## none without a type
 func f() {
   let x = none
@@ -220,7 +271,7 @@ func f() {
   let x = []
   print("${x.count}")
 }
->> type.unknown 2:11 `[]`: nothing here says which type the items of `[]` has
+>> type.unknown 2:11 `[]`: nothing here says which type the items of `[]` have
 >>   note: write the type where the value goes, as in `let names: List<string> = []`
 
 ## lists
@@ -243,7 +294,7 @@ const a: Map<string, int> = ["a": 1, "b": 2]
 const b: Map<string, int> = [:]
 const c = ["a": 1, "b": 2]
 const d = [:]
->> type.unknown 4:11 `[:]`: nothing here says which type the entries of `[:]` has
+>> type.unknown 4:11 `[:]`: nothing here says which type the entries of `[:]` have
 >>   note: write the type where the value goes, as in `let ages: Map<string, int> = [:]`
 
 ## the same key twice

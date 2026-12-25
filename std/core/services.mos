@@ -73,7 +73,7 @@ export struct Response {
 
 /// HTTP requests.
 export service http {
-  /// Sends a request. Statuses outside 200 to 299 give `.error(.status(…))`.
+  /// Sends a request. A body without the header `Content-Type` is sent as `text/plain;charset=UTF-8`. Statuses outside 200 to 299 give `.error(.status(…))`.
   async intrinsic func send(request: Request) -> Result<Response, HttpError>
   async func get(url: string, headers: Map<string, string> = [:]) -> Result<Response, HttpError> =
     await send(Request(url, headers: headers))

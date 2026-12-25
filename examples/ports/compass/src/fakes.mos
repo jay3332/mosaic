@@ -1,0 +1,157 @@
+//! What stands in for everything outside of a screen in tests. The places and activities are those of the tests of the original.
+
+import api.{Login}
+import dates.{DateRange}
+import demo_server.{DemoServer}
+import itinerary.{itinerary}
+import models.{Activity, Booking, BookingSummary, Destination, Itinerary, Trouble, User}
+import session.{session}
+import trips.{trips}
+
+export const winter: DateRange = DateRange(Date(2024, 1, 1), end: Date(2024, 2, 12))
+
+export const first_place: Destination = Destination(
+  "ref1",
+  name: "name1",
+  country: "country1",
+  continent: "Europe",
+  known_for: "knownFor1",
+  tags: ["tags1"],
+)
+
+export const second_place: Destination = Destination(
+  "ref2",
+  name: "name2",
+  country: "country2",
+  continent: "Europe",
+  known_for: "knownFor2",
+  tags: ["tags2"],
+)
+
+export const one_activity: Activity = Activity(
+  "REF",
+  name: "NAME",
+  description: "DESCRIPTION",
+  location_name: "LOCATION NAME",
+  duration: 3.0,
+  time_of_day: .afternoon,
+  family_friendly: true,
+  price: 3,
+  destination_ref: "DESTINATION",
+)
+
+export const one_booking: Booking = Booking(winter, destination: first_place, activities: [one_activity])
+
+/// Answers at once.
+export service FakeTrips for trips {
+  /// The number of a booking is its place in the list.
+  property start: List<Booking> = []
+  /// Nothing can be deleted.
+  property keeps: bool = false
+  /// Nothing can be loaded.
+  property broken: bool = false
+  state shelf: List<Booking> = start
+
+  func or_error<T>(value: T) -> Result<T, Trouble> =
+    if broken { .error(Trouble("broken")) } else { .ok(value) }
+
+  async func user() -> Result<User, Trouble> = or_error(User("NAME"))
+  async func continents() -> Result<List<string>, Trouble> =
+    or_error(["CONTINENT", "CONTINENT2", "CONTINENT3"])
+  async func destinations() -> Result<List<Destination>, Trouble> = or_error([first_place, second_place])
+  async func activities(destination: string) -> Result<List<Activity>, Trouble> = or_error([one_activity])
+  async func bookings() -> Result<List<BookingSummary>, Trouble> =
+    or_error(shelf.indices.map(i => BookingSummary(i, name: shelf[i].name, dates: shelf[i].dates)))
+  async func booking(id: int) -> Result<Booking, Trouble> = shelf.get(id).ok_or(Trouble("Booking not found"))
+  async func create(booking: Booking) -> Result<int, Trouble> {
+    shelf.push(booking)
+    return .ok(shelf.count - 1)
+  }
+  async func delete(id: int) -> Result<void, Trouble> {
+    if keeps { return .error(Trouble("Failed to delete booking")) }
+    let _ = shelf.remove(id)
+    return .ok()
+  }
+}
+
+/// Lets everybody in, or nobody.
+export service FakeSession for session {
+  property start: string? = none
+  property refuses: bool = false
+  /// How long it takes to sign in.
+  property delay: Duration = 0ms
+  consume clock
+  state token: string? = start
+  state times_asked = 0
+
+  async func login(form: Login) -> Result<void, Trouble> {
+    times_asked += 1
+    await clock.sleep(delay)
+    if refuses { return .error(Trouble("Invalid credentials")) }
+    token = "TOKEN"
+    return .ok()
+  }
+  func logout() { token = none }
+}
+
+/// Remembers where the program went.
+export service Way for router {
+  property start: List<string> = ["/"]
+  state history: List<string> = start
+  computed path: string = history.last ?? "/"
+  computed can_go_back: bool = history.count > 1
+  func push(path: string) { history.push(path) }
+  func replace(path: string) { history = history.take(history.count - 1).concat([path]) }
+  func back() { let _ = history.pop() }
+}
+
+/// Keeps what is written into it as long as the test runs.
+export service Memory for storage {
+  property start: Map<string, string> = [:]
+  state texts: Map<string, string> = start
+  func get(key: string) -> string? = texts[key]
+  func set(key: string, value: string) { texts[key] = value }
+  func remove(key: string) { let _ = texts.remove(key) }
+}
+
+/// The demo server, which counts how often it is asked.
+export service Counting for http {
+  property broken: bool = false
+  state server = DemoServer.sample()
+  state asked: List<Request> = []
+
+  async func send(request: Request) -> Result<Response, HttpError> {
+    asked.push(request)
+    return if broken { .error(.offline) } else { server.answer(request) }
+  }
+}
+
+/// Remembers what was shared.
+export service Shared for share {
+  state texts: List<string> = []
+  async func send(text: string, title: string = "", url: string = "") -> bool {
+    texts.push(text)
+    return true
+  }
+}
+
+/// Fills the itinerary before it shows a screen, as the screens before it do.
+export component Planned {
+  property plan: Itinerary
+  property children: View
+  consume itinerary
+  state ready = false
+
+  mount {
+    itinerary.search(plan)
+    if let ref = plan.destination { itinerary.travel_to(ref) }
+    itinerary.choose(plan.activities)
+    ready = true
+  }
+
+  Column {
+    // For tests that ask what is left of it
+    Text("Planned: ${itinerary.plan.continent ?? "nothing"}")
+    if ready { children }
+  }
+}

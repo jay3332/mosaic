@@ -482,7 +482,7 @@ impl Tracer<'_> {
             Conversion::IntToFloat => {
                 let value = self.num(&value)?;
                 Value::Num(if self.is_single(to) {
-                    self.g.to_single(value)
+                    self.g.int_to_single(value)
                 } else {
                     self.g.push(Op::ToReal(value))
                 })

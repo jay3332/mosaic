@@ -1,0 +1,121 @@
+//! Finds texts by some of their letters, best first. The points are those of the package `sahilm/fuzzy`.
+
+export struct Match {
+  /// Which of the texts this is.
+  index: int
+  points: int
+  /// The places of the letters that were found.
+  places: List<int>
+}
+
+const first_letter = 10
+const behind_separator = 20
+const capital_letter = 20
+const neighbor = 5
+/// For each letter before the first one that was found, and at most.
+const late_start = 5
+const latest_start = 15
+
+/// The texts that have all letters of `pattern` in this order, best first. Those with the same points keep their order.
+export func find_fuzzy(pattern: string, texts: List<string>) -> List<Match> {
+  let letters = pattern.chars()
+  if letters.is_empty { return [] }
+  let matches = texts.enumerated().compact_map(entry => match_of(letters, entry.1.chars(), index: entry.0))
+  return matches.sorted(m => -m.points)
+}
+
+func match_of(letters: List<char>, text: List<char>, index: int) -> Match? {
+  var places: List<int> = []
+  var points = 0
+  var best = -1
+  var best_place = -1
+  var neighbor_points = 0
+  for (i, c) in text.enumerated() {
+    if places.count == letters.count { break }
+    let letter = letters[places.count]
+    if is_same(c, letter) {
+      let last = text.get(i - 1)
+      var here = if i == 0 { first_letter } else { 0 }
+      if let last = last {
+        if is_small(last) && is_capital(c) { here += capital_letter }
+        if "/-_ .\\".contains("$last") { here += behind_separator }
+      }
+      if places.last == i - 1 && i > 0 {
+        let more = neighbor_points * 2 + neighbor
+        here += more
+        // The longer the row of neighbors, the better.
+        neighbor_points += more
+      }
+      if here > best {
+        best = here
+        best_place = i
+      }
+    }
+    // Only when the letter after this one comes, or the end, is it clear which place is the best one.
+    let is_next_here = match (letters.get(places.count + 1), text.get(i + 1)) {
+      case (_, none) => true
+      case (next, after) => is_same(next ?? '\0', after ?? '\0')
+    }
+    if is_next_here && best_place >= 0 {
+      if places.is_empty { best -= min(best_place * late_start, latest_start) }
+      points += best
+      places.push(best_place)
+      best = -1
+      best_place = -1
+    }
+  }
+  if places.count < letters.count { return none }
+  return Match(index, points: points + places.count - text.count, places: places)
+}
+
+func is_same(a: char, b: char) -> bool = a == b || a.lower() == b.lower()
+
+func is_small(c: char) -> bool = c.is_letter() && c != c.upper()
+
+func is_capital(c: char) -> bool = c.is_letter() && c != c.lower()
+
+const with_marks =
+  "ÀÁÂÃÄÅĀĂĄàáâãäåāăąÇĆĈĊČçćĉċčĎďÈÉÊËĒĔĖĘĚèéêëēĕėęěĜĞĠĢĝğġģĤĥÌÍÎÏĨĪĬĮİìíîïĩīĭįĴĵĶķĹĻĽĺļľÑŃŅŇñńņňÒÓÔÕÖŌŎŐòóôõöōŏőŔŖŘŕŗřŚŜŞŠśŝşšŢŤţťÙÚÛÜŨŪŬŮŰŲùúûüũūŭůűųŴŵÝŶŸýÿŷŹŻŽźżž"
+const without_marks =
+  "AAAAAAAAAaaaaaaaaaCCCCCcccccDdEEEEEEEEEeeeeeeeeeGGGGggggHhIIIIIIIIIiiiiiiiiJjKkLLLlllNNNNnnnnOOOOOOOOooooooooRRRrrrSSSSssssTTttUUUUUUUUUUuuuuuuuuuuWwYYYyyyZZZzzz"
+
+/// Without accents and dots, so that `u` finds `ü`. Every letter keeps its place.
+export func plain_letters(text: string) -> string {
+  let from = with_marks.chars()
+  let to = without_marks.chars()
+  let letters = text.chars().map(c => if c < '\u{80}' { c } else { to.get(from.index_of(c) ?? -1) ?? c })
+  return string.from_chars(letters)
+}
+
+test "places of the letters" {
+  let places = (pattern: string, text: string) => find_fuzzy(pattern, [text])[0].places
+  expect places("tk", "The Black Knight") == [0, 10]
+  expect places("mnr", "moduleNameResolver.ts") == [0, 6, 10]
+  expect places("abc", "abc") == [0, 1, 2]
+  expect places("README", "docs/readme.md") == [5, 6, 7, 8, 9, 10]
+}
+
+test "the best comes first" {
+  let texts = ["notes/plan.md", "README.md", "docs/read-me-first.md", "bread.md"]
+  expect find_fuzzy("read", texts).map(m => m.index) == [1, 3, 2]
+  expect find_fuzzy("md", texts).map(m => m.index).count == 4
+  expect find_fuzzy("xyz", texts) == []
+  expect find_fuzzy("", texts) == []
+  expect find_fuzzy("a", ["ba", "ca"]).map(m => m.index) == [0, 1]
+}
+
+test "points" {
+  let points = (pattern: string, text: string) => find_fuzzy(pattern, [text])[0].points
+  // The first letter, and one that was not found.
+  expect points("a", "ab") == 9
+  // Three neighbors: 10, then 5, then 15.
+  expect points("abc", "abc") == 30
+  // Two letters before the first one that was found.
+  expect points("c", "abc") == -12
+  expect points("b", "a-b") == 20 - 10 - 2
+}
+
+test "letters without marks" {
+  expect plain_letters("Größe Čas ÿ – 漢") == "Große Cas y – 漢"
+  expect with_marks.chars().count == without_marks.chars().count
+}

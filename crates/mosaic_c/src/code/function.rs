@@ -395,8 +395,8 @@ impl<'p> Cx<'p> {
 pub(crate) fn wrappers(
     program: &mosaic_ir::Program,
     analysis: &crate::analysis::Analysis,
-) -> std::collections::HashMap<FuncId, Code> {
-    let mut out = std::collections::HashMap::new();
+) -> crate::maps::HashMap<FuncId, Code> {
+    let mut out = crate::maps::HashMap::default();
     for id in analysis.values.keys().copied() {
         let f = &program.funcs[id];
         if !matches!(f.body, FuncBody::Intrinsic(_) | FuncBody::Extern(..)) {

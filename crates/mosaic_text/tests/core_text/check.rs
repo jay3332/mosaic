@@ -78,8 +78,8 @@ fn reason(text: &str, look: &Look, language: &str) -> Option<&'static str> {
         () if look.weight == 900 && look.italic && text.contains('─') => {
             Some("lines of tables are from another font in the heaviest italic")
         }
-        () if look.weight == 900 && language.starts_with("zh") && text.contains('·') => {
-            Some("the middle dot is a little bolder in the heaviest weight")
+        () if look.weight == 900 && language.starts_with("zh") && text.contains(['·', '①']) => {
+            Some("the middle dot and numbers in circles are a little bolder in the heaviest weight")
         }
         () if !system && has('\u{D80}', '\u{DFF}') => {
             Some("a vowel sign has no width in this font")
@@ -93,13 +93,16 @@ fn reason(text: &str, look: &Look, language: &str) -> Option<&'static str> {
         () if language.contains("ja") && text.contains('家') => {
             Some("Core Text shows Japanese people the Chinese form where a Chinese font stands in")
         }
+        () if language == "ko" && look.family == Generic::Serif && text.contains('々') => {
+            Some("it is from a Japanese font and not from a Chinese one")
+        }
         () if has('Ա', '֏') && look.weight <= 300 => Some("a weight next to the right one"),
         () if (language.contains("zh") || language.contains("ja"))
-            && (has('\u{3000}', '\u{303F}')
-                || has('\u{FF00}', '\u{FFEF}')
-                || has('\u{2018}', '\u{201F}')) =>
+            && text.contains(|c| "、。，「」『』（）《》〈〉【】〔〕“”".contains(c)) =>
         {
-            Some("Core Text makes signs narrower next to each other and at the ends of a line")
+            Some(
+                "Core Text has a rule of its own for signs next to each other and at the ends of a line",
+            )
         }
         () => None,
     }
@@ -135,7 +138,7 @@ fn outlines(fonts: &mut Fonts) {
             weight,
             ..Look::default()
         };
-        for c in "Rag&ß漢字这語龍、한글かナעבאבنمஸกខ→♥👍😀🧑🟥".chars()
+        for c in "Rag&ß漢字这語龍、》ｖ｣聋擜匹趸한글かナעבאבنمஸกខ→♥👍😀🧑🟥".chars()
         {
             let (id, theirs) = compare::both(fonts, c, &look).unwrap();
             let font = fonts.db.font(id);

@@ -35,6 +35,9 @@ enum Pattern {
     Name(String),
     /// `files.read`, `color.accent`, `.sorted`: the line around it. The first part can be missing.
     Member(Option<String>, String),
+    /// `Row(pad: space.md)`, `Box(on hover(inside) => …)`: the view that is given an argument or listens to an event. The
+    /// second part has the names of the views that it can be.
+    Argument(String, Vec<String>),
 }
 
 impl Library<'_> {
@@ -59,6 +62,14 @@ impl Library<'_> {
                 Some((first, second)) => Pattern::Member(Some(first.into()), second.into()),
                 None => Pattern::Name(page.name.clone()),
             },
+            Some((_, part)) if matches!(part.kind, PartKind::Property | PartKind::Event) => {
+                let views = self.pages.iter().filter(|other| {
+                    let is_view = other.declarations[0].kind == Kind::Component;
+                    is_view && (page.is_view() || other.name == page.name)
+                });
+                let views = views.map(|page| page.name.clone()).collect();
+                Pattern::Argument(part.name.clone(), views)
+            }
             Some((_, part)) => {
                 let name = part.name.rsplit('.').next().unwrap_or_default().to_owned();
                 let owner = match (first.kind, part.kind) {
@@ -202,6 +213,20 @@ fn find(
                     continue;
                 };
                 (line.0, line.1, usize::from(kind(at + 1) == T::LParen))
+            }
+            Pattern::Argument(name, views) if word(at) == name => {
+                let is_argument =
+                    matches!(before_kind, T::LParen | T::Comma) && kind(at + 1) == T::Colon;
+                let is_event = before.is_some_and(|before| word(before) == "on");
+                if !is_argument && !is_event {
+                    continue;
+                }
+                // An argument on a line of its own doesn't show whose it is.
+                let line = line_around(text, tokens, at);
+                let Some(line) = line.filter(|line| views.iter().any(|v| v == word(line.0))) else {
+                    continue;
+                };
+                (line.0, line.1, 1)
             }
             _ => continue,
         };

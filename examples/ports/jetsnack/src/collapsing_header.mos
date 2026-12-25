@@ -1,0 +1,48 @@
+// Translated from Jetsnack, `ui/snackdetail/SnackDetail.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! The top of the page of a snack: colors, the title and the picture, which make themselves small when somebody scrolls.
+//! Every place follows from how far that was, so nothing has to be kept or moved after it.
+
+/// Where the title ends up: what is above it always stays in sight.
+const title_rest = 56px
+const title_height = 128px
+/// How far the title goes until then.
+export const title_way = 295px
+const sky_height = 280px
+const picture_large = 300px
+export const picture_small = 150px
+/// The picture stays away from the sides.
+const side = 24px
+
+/// Where the header ends before somebody scrolls.
+export const header_height = title_rest + title_way + title_height
+
+/// The title goes with the page until it is almost at the top.
+export func title_top(scrolled: px) -> px = max(title_rest + title_way - scrolled, title_rest)
+
+/// How small the header is: 0% is as large as can be, and 100% as small.
+export func collapsed(scrolled: px) -> Ratio = 1x * (scrolled / title_way).clamp(0.0, 1.0)
+
+/// The picture is large and in the middle first. On its way up it shrinks, and moves to the end of the line.
+export func picture_place(scrolled: px, width: px) -> Rect {
+  let part = collapsed(scrolled)
+  let room = max(width - side * 2, 0px)
+  let size = between(min(picture_large, room), min(picture_small, room), part)
+  let free = room - size
+  return Rect(side + between(free / 2, free, part), between(title_rest, 12px, part), size, size)
+}
+
+func between(from: px, to: px, part: Ratio) -> px = from + (to - from) * part
+
+/// Three children: what is behind the header, the title and the picture.
+export layout CollapsingHeader(scrolled: px) {
+  func arrange(children: Children, limits: Limits) -> Size {
+    let top = title_top(scrolled)
+    let picture = picture_place(scrolled, width: limits.width)
+    children[0].place(x: 0px, y: 0px, width: limits.width, height: min(sky_height, top))
+    children[1].place(x: 0px, y: top, width: limits.width, height: title_height)
+    children[2].place(x: picture.x, y: picture.y, width: picture.width, height: picture.height)
+    return Size(limits.width, top + title_height)
+  }
+}

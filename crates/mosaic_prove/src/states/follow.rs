@@ -4,8 +4,8 @@ use std::cell::RefCell;
 
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    BlockId, CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, HandlerEvent, Program, ServiceId,
-    TyId, visit,
+    BlockId, CellId, CellKind, CompId, Expr, ExprKind, FuncBody, FuncId, HandlerEvent, Program,
+    ServiceId, TyId, visit,
 };
 use mosaic_solver::Formula;
 
@@ -327,13 +327,19 @@ impl Follow {
         let mut around = first;
         for (func, span) in chain {
             let calls = |e: &Expr| {
-                matches!(e.kind, ExprKind::Call(..) | ExprKind::CallMut(..) | ExprKind::CallValue(..))
+                matches!(
+                    e.kind,
+                    ExprKind::Call(..) | ExprKind::CallMut(..) | ExprKind::CallValue(..)
+                )
             };
             is_clear &= around.is_none_or(|code| count(code, *span, &calls) < 2);
             around = body_of(program, *func);
         }
         if !is_clear {
-            m.outside_if(Formula::TRUE, "several places where a task waits, written as one");
+            m.outside_if(
+                Formula::TRUE,
+                "several places where a task waits, written as one",
+            );
         }
     }
 
@@ -550,10 +556,14 @@ impl Effects for Follow {
         };
         if waits == Waits::Service {
             let mut log = self.0.borrow_mut();
-            let calls = log.acts.iter_mut().rev().filter_map(|done| match &mut done.act {
-                Act::Call(call) => Some(call),
-                _ => None,
-            });
+            let calls = log
+                .acts
+                .iter_mut()
+                .rev()
+                .filter_map(|done| match &mut done.act {
+                    Act::Call(call) => Some(call),
+                    _ => None,
+                });
             let calls = calls.filter(|call| m.program.funcs[call.method].is_async);
             let calls = calls.take(m.awaited_calls);
             calls.for_each(|call| call.at_once = Some(at_once.clone()));
@@ -571,7 +581,11 @@ impl Effects for Follow {
             return;
         }
         m.acts += 1;
-        let root = self.root_of(m.program, RootCode::Func(started.func), started.scope.as_ref());
+        let root = self.root_of(
+            m.program,
+            RootCode::Func(started.func),
+            started.scope.as_ref(),
+        );
         self.run(m, root, &started.captures, started.args);
     }
 
@@ -594,7 +608,10 @@ impl Effects for Follow {
         if self.is_now() {
             m.acts += 1;
             let when = m.path.clone();
-            self.0.borrow_mut().reloads.push((when, scope.clone(), cell));
+            self.0
+                .borrow_mut()
+                .reloads
+                .push((when, scope.clone(), cell));
         }
     }
 

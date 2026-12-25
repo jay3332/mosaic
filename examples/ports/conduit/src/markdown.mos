@@ -1,0 +1,189 @@
+//! Markdown from strangers, read into data: paragraphs, headings, lists, quotes and code. Marks inside of a line are in `inline.mos`.
+//! HTML means nothing here and stays text, so nothing that somebody writes can become a part of the program.
+
+import inline.{read_pieces}
+import pieces.{Block}
+
+// A line can begin with a thousand `>`. What is behind this many levels is a paragraph.
+const deepest = 8
+
+/// The `*`, `-`, `+`, `1.` or `1)` of an item.
+struct Marker {
+  mark: string
+  /// Its number, if it has one.
+  number: int?
+  /// Where the words of the item begin. Its other lines are as far to the right.
+  content: int
+}
+
+export func read_markdown(text: string) -> List<Block> =
+  blocks(text.lines().map(l => l.replace("\t", with: "    ")), depth: 0)
+
+func blocks(lines: List<string>, depth: int) -> List<Block> {
+  var out: List<Block> = []
+  var at = 0
+  while at < lines.count {
+    let line = lines[at]
+    let words = line.trim()
+    let from = at
+    at += 1
+    if words == "" { continue }
+    if let fence = fence_of(line) {
+      while at < lines.count && !closes(lines[at], fence) { at += 1 }
+      let indent = indent_of(line)
+      out.push(.code(lines.slice(from + 1, at).map(l => l.slice(min(indent, indent_of(l)))).join("\n")))
+      at += 1
+    } else if indent_of(line) >= 4 {
+      while at < lines.count && (indent_of(lines[at]) >= 4 || lines[at].trim() == "") { at += 1 }
+      while lines[at - 1].trim() == "" { at -= 1 }
+      out.push(.code(lines.slice(from, at).map(l => l.slice(4)).join("\n")))
+    } else if is_rule(words) {
+      out.push(.rule)
+    } else if let level = heading_level(words) {
+      out.push(.heading(level: level, pieces: read_pieces(without_closing_marks(words.slice(level).trim()))))
+    } else if words.starts_with(">") && depth < deepest {
+      // Lines without a `>` still belong to the paragraph above them.
+      while at < lines.count && (lines[at].trim().starts_with(">") || !starts_block(lines[at])) { at += 1 }
+      out.push(.quote(blocks(lines.slice(from, at).map(unquoted), depth: depth + 1)))
+    } else if let marker = marker_of(line), depth < deepest {
+      let (items, end) = items_at(lines, from, marker, depth: depth)
+      out.push(.items(items, start: marker.number))
+      at = end
+    } else {
+      while at < lines.count && underline_level(lines[at]) == none && !starts_block(lines[at]) { at += 1 }
+      let pieces = read_pieces(paragraph(lines.slice(from, at)))
+      if at < lines.count, let level = underline_level(lines[at]) {
+        out.push(.heading(level: level, pieces: pieces))
+        at += 1
+      } else {
+        out.push(.paragraph(pieces))
+      }
+    }
+  }
+  return out
+}
+
+/// The items of a list that begins at the line `from`, and the line behind it.
+func items_at(lines: List<string>, from: int, first: Marker, depth: int) -> (List<List<Block>>, int) {
+  var items: List<List<Block>> = []
+  var at = from
+  while at < lines.count,
+      let marker = marker_of(lines[at]),
+      marker.mark == first.mark,
+      !is_rule(lines[at].trim()) {
+    var inside = [lines[at].slice(marker.content)]
+    at += 1
+    while at < lines.count {
+      let line = lines[at]
+      let next = at + lines.slice(at).take_while(l => l.trim() == "").count
+      if next > at {
+        if next >= lines.count || indent_of(lines[next]) < marker.content { break }
+        inside.append(List.filled(next - at, ""))
+        at = next
+      } else if indent_of(line) >= marker.content {
+        inside.push(line.slice(marker.content))
+        at += 1
+      } else if starts_block(line) || marker_of(line)?.mark == first.mark {
+        break
+      } else {
+        inside.push(line.trim())
+        at += 1
+      }
+    }
+    items.push(blocks(inside, depth: depth + 1))
+    let next = at + lines.slice(at).take_while(l => l.trim() == "").count
+    if next < lines.count, let more = marker_of(lines[next]), more.mark == first.mark { at = next }
+  }
+  return (items, at)
+}
+
+func indent_of(line: string) -> int = line.chars().find_index(c => c != ' ') ?? line.count
+
+/// Whether a line ends the paragraph above it.
+func starts_block(line: string) -> bool {
+  let words = line.trim()
+  if words == "" { return true }
+  if indent_of(line) >= 4 { return false }
+  if words.starts_with(">") || is_rule(words) || heading_level(words) != none || fence_of(line) != none {
+    return true
+  }
+  // A year with a dot at the start of a line is no list, so only a first item counts here.
+  return if let marker = marker_of(line) {
+    (marker.number ?? 1) == 1 && marker.content < line.count
+  } else {
+    false
+  }
+}
+
+func same_marks(words: string) -> int = words.chars().take_while(c => "$c" == words.slice(0, 1)).count
+
+func fence_of(line: string) -> string? {
+  let words = line.trim()
+  let length = same_marks(words)
+  let good =
+    length >= 3
+    && indent_of(line) < 4
+    && (words.starts_with("~") || words.starts_with("`") && !words.slice(length).contains("`"))
+  return if good { words.slice(0, length) } else { none }
+}
+
+func closes(line: string, fence: string) -> bool {
+  let words = line.trim()
+  return words.starts_with(fence) && same_marks(words) == words.count
+}
+
+/// Three or more `*`, `-` or `_`, with or without spaces.
+func is_rule(words: string) -> bool {
+  let marks = words.replace(" ", with: "")
+  return marks.count >= 3 && ["*", "-", "_"].contains(marks.slice(0, 1)) && same_marks(marks) == marks.count
+}
+
+func heading_level(words: string) -> int? {
+  if !words.starts_with("#") { return none }
+  let level = same_marks(words)
+  return if level <= 6 && (words.count == level || words.slice(level, level + 1) == " ") {
+    level
+  } else {
+    none
+  }
+}
+
+/// `## Title ##` is the same as `## Title`.
+func without_closing_marks(words: string) -> string {
+  let end = words.count - words.chars().reversed().take_while(c => c == '#').count
+  return if end == 0 || words.slice(end - 1, end) == " " { words.slice(0, end).trim() } else { words }
+}
+
+/// A line of `=` or `-` makes a heading of what is above it.
+func underline_level(line: string) -> int? {
+  let words = line.trim()
+  if indent_of(line) >= 4 || words == "" || same_marks(words) != words.count { return none }
+  return if words.starts_with("=") { 1 } else if words.starts_with("-") { 2 } else { none }
+}
+
+func unquoted(line: string) -> string {
+  let words = line.slice(min(indent_of(line), 3))
+  return if words.starts_with("> ") { words.slice(2) } else { words.trim_prefix(">") }
+}
+
+func marker_of(line: string) -> Marker? {
+  let indent = indent_of(line)
+  let words = line.slice(indent)
+  if indent >= 4 { return none }
+  let digits = words.chars().take_while(c => c.is_digit()).count
+  let mark = words.slice(digits, digits + 1)
+  let good =
+    if digits == 0 { ["*", "-", "+"].contains(mark) } else { digits <= 9 && [".", ")"].contains(mark) }
+  let rest = words.slice(digits + 1)
+  if !good || !(rest == "" || rest.starts_with(" ")) { return none }
+  // With five spaces or more, the item begins with code.
+  let spaces = if rest.trim() == "" || indent_of(rest) > 4 { 1 } else { indent_of(rest) }
+  return Marker(mark: mark, number: int.parse(words.slice(0, digits)), content: indent + digits + 1 + spaces)
+}
+
+/// The lines without spaces in front of them. Those behind them can mean a line break.
+func paragraph(lines: List<string>) -> string {
+  let text = lines.map(l => l.slice(indent_of(l))).join("\n")
+  let end = text.count - text.chars().reversed().take_while(c => c == ' ').count
+  return text.slice(0, end)
+}

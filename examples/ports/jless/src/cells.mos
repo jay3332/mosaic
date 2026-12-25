@@ -1,0 +1,104 @@
+//! How much room text takes in a terminal.
+
+/// What people see as one character.
+export struct Cluster {
+  text: string
+  /// How many cells it takes.
+  cells: int
+  /// How many bytes it has in a file.
+  bytes: int
+}
+
+/// All clusters of a text.
+export func clusters(text: string) -> List<Cluster> = text.graphemes().map(part => {
+  let chars = part.chars()
+  return Cluster(part, cells: cells(chars[0]), bytes: chars.fold(0, (n, c) => n + bytes(c)))
+})
+
+/// The clusters at the start of a text that fill `room` cells, and one more if there is one. A long text isn't read to its end for that.
+export func first_clusters(text: string, room: int) -> List<Cluster> {
+  var length = max(room, 0) * 2 + 32
+  while true {
+    let part = text.slice(0, length)
+    let found = clusters(part)
+    if part.count < length { return found }
+    // The last one may go on behind the part.
+    let whole = found.slice(0, found.count - 1)
+    if whole.fold(0, (n, c) => n + c.cells) > room { return whole }
+    length *= 4
+  }
+}
+
+/// Bytes in UTF-8.
+func bytes(c: char) -> int =
+  if c < '\u{80}' { 1 } else if c < '\u{800}' { 2 } else if c < '\u{10000}' { 3 } else { 4 }
+
+/// Cells for a character: two for Chinese, Japanese, Korean and most emoji, and none for marks on the character before.
+/// This is East Asian Width in short. The first character of a cluster decides for all of it.
+func cells(c: char) -> int = if c < '\u{300}' {
+  1
+} else {
+  match c {
+    case '\u{300}'..'\u{36F}' | '\u{200B}'..'\u{200F}' | '\u{20D0}'..'\u{20F0}' => 0
+    case '\u{FE00}'..'\u{FE0F}' | '\u{FE20}'..'\u{FE2F}' | '\u{FEFF}' => 0
+    case '\u{1100}'..'\u{115F}' | '\u{2E80}'..'\u{303E}' | '\u{3041}'..'\u{A4CF}' | '\u{A960}'..'\u{A97F}' =>
+      2
+    case '\u{AC00}'..'\u{D7A3}' | '\u{F900}'..'\u{FAFF}' | '\u{FE30}'..'\u{FE6F}' => 2
+    case '\u{FF00}'..'\u{FF60}' | '\u{FFE0}'..'\u{FFE6}' | '\u{20000}'..'\u{3FFFD}' => 2
+    case '⌚' | '⌛' | '⏩'..'⏬' | '⏰' | '⏳' | '◽' | '◾' | '☔' | '☕' | '♈'..'♓' | '♿' | '⚓' | '⚡' | '⚪' | '⚫' =>
+      2
+    case '⚽' | '⚾' | '⛄' | '⛅' | '⛎' | '⛔' | '⛪' | '⛲' | '⛳' | '⛵' | '⛺' | '⛽' | '✅' | '✊' | '✋' | '✨' => 2
+    case '❌' | '❎' | '❓'..'❕' | '❗' | '➕'..'➗' | '➰' | '➿' | '⬛' | '⬜' | '⭐' | '⭕' => 2
+    case '\u{1F004}' | '\u{1F0CF}' | '\u{1F18E}' | '\u{1F191}'..'\u{1F19A}' | '\u{1F1E6}'..'\u{1F320}' => 2
+    case '\u{1F32D}'..'\u{1F335}' | '\u{1F337}'..'\u{1F37C}' | '\u{1F37E}'..'\u{1F393}' => 2
+    case '\u{1F3A0}'..'\u{1F3CA}' | '\u{1F3CF}'..'\u{1F3D3}' | '\u{1F3E0}'..'\u{1F3F0}' | '\u{1F3F4}' => 2
+    case '\u{1F3F8}'..'\u{1F43E}' | '\u{1F440}' | '\u{1F442}'..'\u{1F4FC}' | '\u{1F4FF}'..'\u{1F53D}' => 2
+    case '\u{1F54B}'..'\u{1F54E}'
+        | '\u{1F550}'..'\u{1F567}'
+        | '\u{1F57A}'
+        | '\u{1F595}'
+        | '\u{1F596}'
+        | '\u{1F5A4}' => 2
+    case '\u{1F5FB}'..'\u{1F64F}' | '\u{1F680}'..'\u{1F6C5}' | '\u{1F6CC}' | '\u{1F6D0}'..'\u{1F6D7}' => 2
+    case '\u{1F6DC}'..'\u{1F6DF}'
+        | '\u{1F6EB}'
+        | '\u{1F6EC}'
+        | '\u{1F6F4}'..'\u{1F6FC}'
+        | '\u{1F7E0}'..'\u{1F7F0}' => 2
+    case '\u{1F90C}'..'\u{1F93A}'
+        | '\u{1F93C}'..'\u{1F945}'
+        | '\u{1F947}'..'\u{1F9FF}'
+        | '\u{1FA70}'..'\u{1FAFF}' => 2
+    case _ => 1
+  }
+}
+
+test "cells and bytes" {
+  let measured = (text: string) => clusters(text).map(c => (c.cells, c.bytes))
+  expect measured("aé漢🦀") == [(1, 1), (1, 2), (2, 3), (2, 4)]
+  // An accent of its own, a family, a flag and a check mark.
+  expect measured("e\u{301}") == [(1, 3)]
+  expect measured("👩\u{200D}👩\u{200D}👧") == [(2, 18)]
+  expect measured("🇩🇪✅") == [(2, 8), (2, 3)]
+  expect measured("").is_empty
+}
+
+test "the first clusters are enough" {
+  let texts = [
+    "",
+    "abc",
+    "a".repeated(500),
+    "🦀".repeated(200),
+    "e\u{301}".repeated(300),
+    "\u{200B}".repeated(100) + "ab",
+  ]
+  for text in texts {
+    let all = clusters(text)
+    for room in [-1, 0, 1, 40, 99] {
+      let first = first_clusters(text, room)
+      expect all.slice(0, first.count) == first
+      expect first.count == all.count || first.fold(0, (n, c) => n + c.cells) > room
+    }
+  }
+  expect first_clusters("a".repeated(10000), 20).count < 100
+}

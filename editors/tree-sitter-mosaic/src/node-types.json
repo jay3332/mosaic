@@ -5405,6 +5405,10 @@
           {
             "type": "block",
             "named": true
+          },
+          {
+            "type": "statement",
+            "named": true
           }
         ]
       },

@@ -820,7 +820,7 @@ impl Gen {
                 4 => {
                     let on = self.fixed_of(&INT, d);
                     if self.chance(50) {
-                        self.lib(on, "grouped", Vec::new(), ty)
+                        self.lib(on, "text", Vec::new(), ty)
                     } else {
                         let width = Expr::int(self.rng.range(0, 6));
                         self.lib(on, "padded", vec![width], ty)

@@ -75,7 +75,7 @@ export component SyncUpCard {
 
   Column(
     href: "/sync-ups/${sync_up.id.text}",
-    label: "${sync_up.shown_title}, $people, ${sync_up.duration.in_units}",
+    label: "${sync_up.shown_title}, $people, ${sync_up.duration.text(units: 3)}",
     min_height: card_height,
     pad: space.lg,
     gap: space.md,
@@ -91,7 +91,7 @@ export component SyncUpCard {
     Row(gap: space.xs, font: font.small.numeric) {
       Icon(.users, size: control.icon)
       Text("${sync_up.attendees.count}", fill: true)
-      Text(sync_up.duration.in_units)
+      Text(sync_up.duration.text(units: 3))
       Icon(.clock, size: control.icon)
     }
   }
