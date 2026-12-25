@@ -820,7 +820,7 @@ mod tests {
             width: 8,
             height: 8,
             pixels: (0..64)
-                .map(|i| [255, 200, 90, if (i ^ i / 8) & 1 == 0 { 255 } else { 0 }])
+                .map(|i| [255, 200, 90, if (i ^ (i / 8)) & 1 == 0 { 255 } else { 0 }])
                 .collect(),
         };
         let pictures = Pictures {
