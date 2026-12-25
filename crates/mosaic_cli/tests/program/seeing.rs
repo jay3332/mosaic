@@ -235,9 +235,11 @@ fn every_example() {
         }
         let text = ran.ended(code);
         if code == 0 {
-            // More than one view, and all of them have places.
+            // More than one view, and all that can be seen have places. A layout may leave out the others, as the one of the
+            // sections in jetsnack does.
+            let mut lost = text.lines().filter(|line| line.contains("not placed"));
             assert!(
-                text.lines().count() > 3 && !text.contains("not placed"),
+                text.lines().count() > 3 && lost.all(|line| line.contains("opacity 0")),
                 "{name}:\n{text}"
             );
         }
