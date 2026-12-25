@@ -1,6 +1,6 @@
 # A product and a sum, rounded once
 Status: working
-Updated: 2026-12-25 16:09 UTC
+Updated: 2026-12-25 16:13 UTC
 Paths: `std/core/math.mos`, `crates/mosaic_ir/src/intrinsics.rs` and `opt/intrinsic.rs`, `crates/mosaic_interp/src/intrinsics/numbers.rs` and `tests/library`, `crates/mosaic_c` (one line in `num.h`, so `MOS_INTERFACE` is 20), `crates/mosaic_shader`
 
 `a.multiply_add(b, c)` for `float` and `float32`, as the board decided. The branch begins from `local/cuda-numbers`, so that one is joined first.
@@ -13,6 +13,8 @@ Paths: `std/core/math.mos`, `crates/mosaic_ir/src/intrinsics.rs` and `opt/intrin
 - Metal and CUDA have an instruction that rounds once. GLSL, WGSL and HLSL leave open how often theirs does, so `library.txt` computes that of `float32` with whole
   numbers there. For a `float` it is `a * b + c` in these three: it has 32 bits in shaders and other digits than on the processor anyway.
 - `is_exact_with_cuda` knows `float32.multiply_add`. Chapter 4 and `docs/design/gpu.md` say what it is.
+- `intrinsics::ON_CARDS` also names `float.asin`, `acos`, `atan` and `atan2`, which only CUDA has from the card. In release builds the optimizer put their bodies into
+  kernels, which gives other last digits and takes 9 times as long for `asin`. The test in `lower/call.rs` compares both lists now.
 
 ## How it was tested
 Before it was written in Mosaic, in C against the instruction of the processor (AMD, through `fma` and `fmaf` of the GNU C library 2.35), with random numbers of all sizes,

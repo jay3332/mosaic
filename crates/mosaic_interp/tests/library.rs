@@ -700,12 +700,13 @@ fn sums(pairs: &[(f64, f64)]) -> Vec<(f64, f64, f64)> {
         }
     }
     let two = |k: i32| 2_f64.powi(k);
+    let least = f64::from_bits(1);
     // The last number of each is odd, so exactly in the middle the next one would be nearer.
     for (half, digits, z) in [
         (-53, 30, 1.0 + f64::EPSILON),
         (-1001, 30, (1.0 + f64::EPSILON) * two(-948)),
-        (-1075, 30, two(-1074)),
-        (-1075, 30, f64::MIN_POSITIVE - two(-1074)),
+        (-1075, 30, least),
+        (-1075, 30, f64::MIN_POSITIVE - least),
         (970, 30, f64::MAX),
         // For `float32`.
         (-24, 23, 1.0 + two(-23)),
