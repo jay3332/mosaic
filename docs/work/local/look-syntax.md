@@ -13,7 +13,7 @@ All commits are on `local/look-syntax`. A1, B2 and so on are the places in the t
 ### A source could stop the program, or need all memory or time
 
 - **593 bytes used up all memory** (A1, `7d04c9f0`). `x ??= 1`, which Mosaic doesn't have, was read as `x = x ?? 1`, with the target twice in the tree. In a lambda in the target it doubled with each level: 20 levels, 403 bytes, needed 1.8 GB. The target is there once now. `||=`, `&&=`, `|=`, `&=`, `^=` and `<<=` were the same.
-- **Three sources made the parser panic** (A2, A14, `67736f47`; `52e3090e`). `Text(café` without its `)` and with `{ size: 1 }` in the next line cut a letter in half. A closure that isn't closed gave an edit that ends before it starts, and `mosaic fix` applied it. The third wasn't in the lists: a tag such as `<a>` in parameters took messages away that weren't its own. With ASCII letters only, the certain fix wrote into the middle of the name.
+- **Three sources made the parser panic** (A2, A14, `67736f47`; `52e3090e`; `30d7e8a5`). `Text(café` without its `)` and with `{ size: 1 }` in the next line cut a letter in half. A closure that isn't closed gave an edit that ends before it starts, and `mosaic fix` applied it. The third wasn't in the lists: a tag such as `<a>` in parameters took messages away that weren't its own. With ASCII letters only, the certain fix wrote into the middle of the name. And as long as the `(` isn't closed, a `{` isn't moved up behind it without asking.
 - **`provide a = 1, b = 2, …`** made a tree with one level for each comma, past the limit of 256 (A3, `675be7a0`): 3,000 names, 32 kB, ended the module of the playground. Each counts as a level now, so there is the message about nesting.
 - **Fixes and messages could be hundreds of times larger than the source** (A4, `82796ccc`; A6, A7, `0365c676`): a tag on a line with much white space gave a fix of 256 MB for 64 kB. 4 MB of `,` gave 4,000,000 messages and needed 1.2 GB. A file has 10,000 messages at most now, and the last says that there are more; fixes together write no more than four times the text of the file, and after that messages have none.
 - **At least fifteen forms took time that grew with the square of the length** (A5, `d39bdf51`): `#[] ` many times on one line took 40 s for 512 kB, and for 8 MB it would have been hours. Each place looks only a little ahead now, or remembers what it found. About 100 forms take twice the time for twice the length, up to 8 MB. `long_lines_and_lists` in `tests/nesting.rs` has the forms that were slow.
@@ -83,13 +83,15 @@ A fix that is certain is made without asking. These were certain and wrong:
 
 ### What it costs
 
-Instructions of `valgrind --tool=callgrind` for all files of `std/` and `examples/` (399 files, 3.07 MB), the release build before all changes and after them:
+In millions of instructions, counted by `valgrind --tool=callgrind` for all files of `std/` and `examples/` (399 files, 3.07 MB) in a release build, without reading them. *Before* is `5c9b7e56`, the commit before the first correction:
 
-@COST@
+| | Before | With the corrections, `54b75e2d` | | With the new syntax of other branches, `30d7e8a5` |
+|---|---|---|---|---|
+| Lexer | 77.1 | 81.4 | +5.7 % | 82.3 |
+| Lexer and parser | 357.3 | 365.8 | +2.4 % | 372.0 |
+| Lexer, parser and formatter | 610.8 | 616.7 | +1.0 % | 625.4 |
 
-About half of what the lexer needs more is the look for characters that nobody sees, which has to go over the whole text. `cargo run --release -p mosaic_syntax --example bench`, on a machine where much else was running (load 18 to 24 on 4 cores), so that only instructions count:
-
-@BENCH@
+About half of what the lexer needs more is the look for characters that nobody sees, which has to go over the whole text. `cargo run --release -p mosaic_syntax --example bench -- 20000`, which measures all steps together over the same copy of `std/`: 6,138 million before, 6,387 million at `30d7e8a5` (+4.1 %). Times say nothing here, because the machine did much else (load 18 to 24 on 4 cores).
 
 ## Not corrected, and why
 
