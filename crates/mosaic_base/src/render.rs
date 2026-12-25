@@ -1,5 +1,6 @@
 //! Diagnostics as text for people and as JSON for tools.
 
+use std::borrow::Cow;
 use std::fmt::Write as _;
 
 use crate::diagnostic::{Diagnostic, Severity};
@@ -17,6 +18,37 @@ impl Style {
     }
 }
 
+/// Whether a character does something to a terminal instead of being shown: it controls the terminal, ends a line, or turns the
+/// direction of the text around it.
+fn is_unsafe(c: char) -> bool {
+    c.is_control()
+        || matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+}
+
+/// A text as a terminal can show it, with `<U+202E>` for a character that would do something else.
+fn printable(text: &str) -> Cow<'_, str> {
+    if !text.contains(is_unsafe) {
+        return text.into();
+    }
+    let mut out = String::with_capacity(text.len() + 16);
+    for c in text.chars() {
+        match c {
+            '\t' => out.push(' '),
+            '\n' => out.push('\n'),
+            c if is_unsafe(c) => {
+                let _ = write!(out, "<U+{:04X}>", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.into()
+}
+
+/// How many columns a part of a line takes.
+fn columns(text: &str) -> usize {
+    printable(text).chars().count()
+}
+
 /// Shows a diagnostic for people, with the source line underneath.
 pub fn text(map: &SourceMap, d: &Diagnostic, color: bool) -> String {
     let s = Style { on: color };
@@ -32,7 +64,7 @@ pub fn text(map: &SourceMap, d: &Diagnostic, color: bool) -> String {
         "{bold}{tint}{}[{}]{reset}{bold}: {}{reset}",
         d.severity.name(),
         d.code,
-        d.message
+        printable(&d.message)
     );
     snippet(&mut out, map, d.span, "", tint, dim, reset);
     for label in &d.labels {
@@ -47,7 +79,7 @@ pub fn text(map: &SourceMap, d: &Diagnostic, color: bool) -> String {
         );
     }
     for note in &d.notes {
-        let _ = writeln!(out, "  {dim}note:{reset} {note}");
+        let _ = writeln!(out, "  {dim}note:{reset} {}", printable(note));
     }
     for fix in &d.fixes {
         let _ = writeln!(
@@ -55,7 +87,7 @@ pub fn text(map: &SourceMap, d: &Diagnostic, color: bool) -> String {
             "  {}fix ({}):{reset} {}",
             s.code("\x1b[32m"),
             fix.status.name(),
-            fix.title
+            printable(&fix.title)
         );
     }
     out
@@ -78,22 +110,22 @@ fn snippet(
     let _ = writeln!(
         out,
         "{pad}{dim}-->{reset} {}:{}:{}",
-        file.path, at.line, at.col
+        printable(&file.path),
+        at.line,
+        at.col
     );
-    let _ = writeln!(out, "{dim}{number} |{reset} {}", line.replace('\t', " "));
-    let before = at.col as usize - 1;
-    let line_end = file.line_start(at.line as usize - 1) as usize + line.len();
-    let end = (span.end as usize).min(line_end).max(span.start as usize);
-    let width = file
-        .text
-        .get(span.start as usize..end)
-        .map_or(1, |t| t.chars().count())
-        .max(1);
+    let _ = writeln!(out, "{dim}{number} |{reset} {}", printable(line));
+    let start = file.line_start(at.line as usize - 1);
+    let inside = |offset: u32| ((offset - start) as usize).min(line.len());
+    let (from, to) = (inside(span.start), inside(span.end.max(span.start)));
+    let before = columns(line.get(..from).unwrap_or(line));
+    let width = line.get(from..to).map_or(1, columns).max(1);
     let _ = writeln!(
         out,
         "{pad} {dim}|{reset} {}{tint}{} {message}{reset}",
         " ".repeat(before),
-        "^".repeat(width)
+        "^".repeat(width),
+        message = printable(message)
     );
 }
 
@@ -178,5 +210,39 @@ mod tests {
             Some("true")
         );
         assert_eq!(j.at("range.line").and_then(Json::as_i64), Some(1));
+    }
+
+    /// What controls the terminal or turns text is shown and not done, and the marks stand below the right place.
+    #[test]
+    fn no_character_does_something() {
+        let mut map = SourceMap::new();
+        let source = "let\ta = \"\u{202e}b\u{1b}[31m\" + tru\r\n";
+        let file = map.add("a\u{1b}.mos", source);
+        let find = |part: &str| {
+            let start = source.find(part).unwrap() as u32;
+            Span::new(file, start, start + part.len() as u32)
+        };
+        let d = Diagnostic::error("name.unknown", find("tru"), "`\u{202e}` and `tru`")
+            .label(find("\u{202e}b"), "\u{2066}here")
+            .note("one\ntwo\u{7}")
+            .fix(FixStatus::Certain, "change \u{200f}", find("tru"), "true");
+        let line = "1 | let a = \"<U+202E>b<U+001B>[31m\" + tru";
+        let wanted = format!(
+            "error[name.unknown]: `<U+202E>` and `tru`
+ --> a<U+001B>.mos:1:21
+{line}
+  | {}^^^ 
+ --> a<U+001B>.mos:1:10
+{line}
+  | {}^^^^^^^^^ <U+2066>here
+  note: one
+two<U+0007>
+  fix (certain): change <U+200F>
+",
+            // Below what they are about, after the number of the line.
+            " ".repeat(line.find("tru").unwrap() - 4),
+            " ".repeat(line.find("<U+202E>").unwrap() - 4),
+        );
+        assert_eq!(text(&map, &d, false), wanted);
     }
 }
