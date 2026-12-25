@@ -1,0 +1,55 @@
+//! Stand-ins for tests and pictures. Nothing here is part of the app.
+
+import samples.{sample}
+
+const no_answer: Result<Response, HttpError> = .error(.status(404, ""))
+
+/// GitHub with one gist of somebody else, and room for those that are sent. The rest of the web has one script.
+export service FakeGitHub for http {
+  property token: string = "test"
+  /// The answers for each id.
+  state gists: Map<string, string> = [
+    "e012594111ce51f91590c4737e41a046": answer(
+      "e012594111ce51f91590c4737e41a046",
+      owner: "somebody",
+      body: "{\"description\":\"employees.en.db\",\"files\":{\"schema.sql\":{\"content\":${json_text(sample("demo.db") ?? "")}},\"query.sql\":{\"content\":\"select name, city\\nfrom employees\\nwhere salary > 90;\"}}}",
+    ),
+  ]
+  /// What was sent, the last one at the end.
+  state sent: List<string> = []
+
+  async func send(request: Request) -> Result<Response, HttpError> {
+    if request.url == "https://example.com/data.sql" {
+      return found("create table notes (text); insert into notes values ('from the web');")
+    }
+    let path = request.url.trim_prefix("https://api.github.com/gists")
+    if path == request.url { return .error(.offline) }
+    if request.method is .get {
+      let gist = gists[path.slice(1)] else { return no_answer }
+      return found(gist)
+    }
+    if request.headers["Authorization"] != "Token $token" { return .error(.status(401, "")) }
+    let id = if path == "" { "424242131313" } else { path.slice(1) }
+    sent.push(request.body)
+    gists[id] = answer(id, owner: "test", body: request.body)
+    return found(gists[id] ?? "")
+  }
+}
+
+func found(body: string) -> Result<Response, HttpError> = .ok(Response(status: 200, headers: [:], body: body))
+
+func answer(id: string, owner: string, body: string) -> string =
+  "{\"id\":\"$id\",\"owner\":{\"login\":\"$owner\"},${body.slice(1)}"
+
+func json_text(text: string) -> string = "\"${text.replace("\"", with: "\\\"").replace("\n", with: "\\n")}\""
+
+/// Settings that are forgotten at the end.
+export service Memory for storage {
+  property start: Map<string, string> = [:]
+  state values = start
+  func get(key: string) -> string? = values[key]
+  func set(key: string, value: string) { values[key] = value }
+  func remove(key: string) { values.remove(key) }
+}
+
+export const credentials = ["github.username": "test", "github.token": "test"]

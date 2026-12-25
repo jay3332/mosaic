@@ -1,0 +1,162 @@
+//! Choosing the first and the last day of a trip. The calendar of the library knows only one day.
+
+import dates.{Choice, DateRange, Part, days_of}
+import languages.{texts}
+
+export component DateRangePicker {
+  property value: DateRange?
+  /// Days outside of this can't be chosen.
+  property possible: DateRange
+  /// Shows two months beside each other.
+  property wide: bool = false
+  event save(dates: DateRange)
+  event close()
+  consume focus, texts
+  state choice = Choice.of(value)
+  /// The day that the arrow keys start from, and the only one that Tab reaches. What was chosen before can be over by now.
+  state cursor: Date = clamp(value?.start ?? possible.start, possible.start, possible.end)
+  /// The first month that is shown.
+  state month: Date = cursor.first_of_month
+  computed months: List<Date> = if wide { [month, month.plus_months(1)] } else { [month] }
+
+  func turn(by: int) {
+    month = month.plus_months(by)
+    // Tab has to find a day among those that are shown
+    if !(cursor.first_of_month in months) { cursor = clamp(month, possible.start, possible.end) }
+  }
+
+  func walk_to(day: Date) {
+    cursor = clamp(day, possible.start, possible.end)
+    if !(cursor.first_of_month in months) { month = cursor.first_of_month }
+    focus.to(cursor.iso)
+  }
+
+  Dialog(
+    title: texts.when,
+    width: if wide { 720px } else { 400px },
+    cancel: texts.cancel,
+    actions: Button(
+      use Primary,
+      disabled: choice.range == none,
+      on click {
+        if let dates = choice.range { save(dates) }
+      },
+    ) { texts.save },
+    on close => close(),
+  ) {
+    // The rings of the focus need room at the top
+    Row(gap: space.sm, pad_y: space.xs, pad_end: space.xs) {
+      Text(
+        if let dates = choice.range {
+          texts.date_range(dates)
+        } else if let start = choice.start {
+          "${texts.short(start)} -"
+        } else {
+          texts.add_dates
+        },
+        font: font.heading,
+        color: color.text,
+        fill: true,
+        live: .polite,
+      )
+      IconButton(
+        icon: .chevron_left,
+        label: texts.previous_month,
+        disabled: month <= possible.start,
+        on click => turn(-1),
+      )
+      IconButton(
+        icon: .chevron_right,
+        label: texts.next_month,
+        disabled: (months.last ?? month).plus_months(1) > possible.end,
+        on click => turn(1),
+      )
+    }
+    Row(
+      align: .start,
+      gap: space.xl,
+      on key(k) {
+        if k.is(.left) {
+          walk_to(cursor.plus_days(-1))
+        } else if k.is(.right) {
+          walk_to(cursor.plus_days(1))
+        } else if k.is(.up) {
+          walk_to(cursor.plus_days(-7))
+        } else if k.is(.down) {
+          walk_to(cursor.plus_days(7))
+        } else if k.is(.page_up) {
+          walk_to(cursor.plus_months(-1))
+        } else if k.is(.page_down) {
+          walk_to(cursor.plus_months(1))
+        } else {
+          return false
+        }
+        return true
+      },
+    ) {
+      for shown in months key shown.iso {
+        Column(role: .group, label: texts.month(shown), fill: true, gap: space.sm) {
+          Text(texts.month(shown), font: font.label, color: color.text, align_self: .center)
+          Grid(columns: 7, line_gap: space.xs) {
+            for i in 0..<7 {
+              Text(
+                texts.short_weekdays[i],
+                label: texts.weekdays[i],
+                font: font.caption,
+                text_align: .center,
+                pad_bottom: space.xs,
+              )
+            }
+            for day in days_of(shown) {
+              if let date = day {
+                let part = choice.part(date)
+                let end = part is .first | .last | .alone
+                Box(
+                  id: date.iso,
+                  role: .button,
+                  label: texts.long(date),
+                  selected: !(part is .outside),
+                  disabled: date < possible.start || date > possible.end,
+                  height: 40px,
+                  radius: rounding(part),
+                  background: if part is .first | .between | .last { color.accent_soft } else { .clear },
+                  color: color.text,
+                  cursor: .pointer,
+                  tab_index: if date == cursor { 0 } else { -1 },
+                  when disabled { set opacity = 35%  set cursor = .not_allowed },
+                  on click {
+                    cursor = date
+                    choice = choice.pressed(date)
+                  },
+                ) {
+                  Box(
+                    width: .fill,
+                    max_width: 40px,
+                    aspect: 1.0,
+                    radius: radius.full,
+                    align: .center,
+                    align_self: .center,
+                    background: if end { color.accent } else { .clear },
+                    color: if end { color.on_accent } else { color.text },
+                    font: if end { font.small.semibold } else { font.small },
+                    when hovered && !end && !disabled { set background = color.hover },
+                  ) { Text("${date.day}") }
+                }
+              } else {
+                Box(height: 40px, hidden: true)
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+/// The band between the first and the last day is round at its ends.
+func rounding(part: Part) -> Corners = match part {
+  case first => Corners(top_start: 20px, bottom_start: 20px)
+  case last => Corners(top_end: 20px, bottom_end: 20px)
+  case between => Corners()
+  case outside | alone => Corners.all(20px)
+}

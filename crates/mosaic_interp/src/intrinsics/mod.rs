@@ -26,6 +26,7 @@ mod collections;
 mod core;
 mod drawing;
 mod lanes;
+mod locale;
 mod look;
 mod numbers;
 mod services;
@@ -83,6 +84,7 @@ const TABLES: &[&Table] = &[
     crate::json::TABLE,
     crate::kernel::TABLE,
     lanes::TABLE,
+    locale::TABLE,
     look::TABLE,
     numbers::TABLE,
     services::TABLE,

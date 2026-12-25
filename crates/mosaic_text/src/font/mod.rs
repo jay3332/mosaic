@@ -4,6 +4,7 @@ mod cascade;
 mod color;
 mod db;
 mod emjc;
+mod half;
 mod hvgl;
 mod info;
 mod outline;
@@ -15,6 +16,7 @@ pub use color::{
     BitmapPixels, ColorSink, ColorStop, Composite, Extend, Fill, GlyphBitmap, Transform,
 };
 pub use db::{Family, FontDb, FontError, Loader};
+pub(crate) use half::{Half, Ink};
 use hvgl::Hvgl;
 pub use outline::OutlineSink;
 use tracking::Tracking;
@@ -24,7 +26,7 @@ use read_fonts::{
     model::{self, Blob, metrics::LineBox},
     types::{F48Dot16, GlyphId, Tag},
 };
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// The bytes of a font file.
 #[derive(Clone)]
@@ -162,6 +164,7 @@ impl Spacing {
     }
 
     /// What every glyph with a width gets more, in px. None if it isn't as simple as that.
+    #[cfg_attr(not(feature = "shaping"), allow(dead_code))]
     pub fn extra(&self) -> Option<f32> {
         (!self.whole).then_some(self.extra * self.size)
     }
@@ -204,9 +207,12 @@ pub struct Font {
     /// It is the font of Apple's with color emoji.
     has_pictures: bool,
     /// It has accents without saying where they go. See [`Font::places_marks`].
+    #[cfg_attr(not(feature = "shaping"), allow(dead_code))]
     places_marks: bool,
     /// Characters that it has, but that are taken from another font.
     signs: Signs,
+    /// See [`Font::half`]. Few fonts are asked for it.
+    halt: OnceLock<half::Halt>,
     /// It stands for the font of a terminal: every character is its own glyph.
     is_terminal: bool,
 }
@@ -390,6 +396,7 @@ impl Font {
             has_pictures: model.tables().sbix().is_ok() && model.tables().trak().is_ok(),
             places_marks: setup.named && !knows_marks(&model),
             signs: setup.signs,
+            halt: OnceLock::new(),
             is_terminal: false,
             model: Some(model),
         }
@@ -441,6 +448,7 @@ impl Font {
             has_pictures: false,
             places_marks: false,
             signs: Signs::Plain,
+            halt: OnceLock::new(),
             is_terminal: false,
         }
     }

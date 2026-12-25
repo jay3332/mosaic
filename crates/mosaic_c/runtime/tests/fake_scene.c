@@ -613,7 +613,10 @@ static void take_waiting(waiting **p) {
   mos_str_drop_some(w->a), mos_str_drop_some(w->b);
   free(w);
 }
+#include "fake_work.c"
+
 void mos_op_dropped(mos_op *op) {
+  if (drop_work(op)) return;
   for (waiting **p = &pending; *p; p = &(*p)->next)
     if ((*p)->op == op) {
       if (fake_log) printf("  an operation is dropped\n");

@@ -94,6 +94,14 @@ impl Counts {
         self.reads[to.0 as usize] -= 1;
     }
 
+    /// A new constant with so many reads, in the function that has another variable.
+    pub fn add(&mut self, var: Var, reads: u32, like: Var) {
+        debug_assert_eq!(var.0 as usize, self.reads.len(), "it is the last one");
+        self.reads.push(reads);
+        self.writes.push(0);
+        self.seen_in.push(self.seen_in[like.0 as usize]);
+    }
+
     /// One read or one change is gone.
     pub fn less(&mut self, var: Var, is_change: bool) {
         let counts = if is_change {

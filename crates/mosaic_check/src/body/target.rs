@@ -2,7 +2,6 @@
 
 use mosaic_base::{Diagnostic, Span};
 use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Ty, TyId, TypeTable};
-use mosaic_syntax::ast;
 
 use super::members::Target;
 use super::{Body, Passing, Want};
@@ -12,6 +11,23 @@ use crate::effects::EffectKind;
 use crate::members::TypeOrName;
 
 impl<'a> Body<'_, 'a> {
+    /// A function that changes what it is called on, used as a value.
+    fn changing_func(&mut self, func: FuncId, span: Span) -> Expr {
+        let name = self.c.sig(func).name;
+        self.report(
+            Diagnostic::error(
+                "name.not_a_value",
+                span,
+                format!("`{name}` changes the value it is called on, so it can only be called"),
+            )
+            .note(format!(
+                "a lambda can call it: `() => {}(…)`",
+                self.shorten(span)
+            )),
+        );
+        self.error(span)
+    }
+
     // Using a name without calling it
 
     pub(super) fn use_target(&mut self, target: Target<'a>, want: Want, span: Span) -> Expr {
@@ -36,7 +52,12 @@ impl<'a> Body<'_, 'a> {
                     span,
                 )
             }
-            Target::Several { funcs, this } => {
+            Target::Several {
+                funcs,
+                this,
+                mutating,
+                ..
+            } => {
                 let wanted = function.map(|w| self.c.kind(w).clone());
                 let count = match &wanted {
                     Some(Ty::Func { params, .. }) => Some(params.len()),
@@ -46,6 +67,9 @@ impl<'a> Body<'_, 'a> {
                     .iter()
                     .find(|(f, _)| Some(self.c.sig(*f).params.len()) == count);
                 let (func, known) = fits.unwrap_or(&funcs[0]).clone();
+                if mutating.contains(&func) {
+                    return self.changing_func(func, span);
+                }
                 self.func_value(
                     super::func_value::Named::Func(func),
                     known,
@@ -81,6 +105,7 @@ impl<'a> Body<'_, 'a> {
             ),
             Target::Event(number, sig) => self.event_value(number, &sig, span),
             Target::Reload(cell) => self.reload_value(cell, span),
+            Target::Over(kernel, _) => self.over_as_value(kernel, span),
             Target::Case(id, case, known) => self.case_value(id, case, known, want, span),
             Target::Type(of) => {
                 let shown = self.shorten(span);
@@ -102,23 +127,7 @@ impl<'a> Body<'_, 'a> {
                 self.report(diagnostic);
                 self.error(span)
             }
-            Target::Mutating { func, .. } => {
-                let name = self.c.sig(func).name;
-                self.report(
-                    Diagnostic::error(
-                        "name.not_a_value",
-                        span,
-                        format!(
-                            "`{name}` changes the value it is called on, so it can only be called"
-                        ),
-                    )
-                    .note(format!(
-                        "a lambda can call it: `() => {}(…)`",
-                        self.shorten(span)
-                    )),
-                );
-                self.error(span)
-            }
+            Target::Mutating { func, .. } => self.changing_func(func, span),
             Target::With(..) | Target::From(_) | Target::Clamp(_) => {
                 let shown = self.shorten(span);
                 self.report(
@@ -132,11 +141,7 @@ impl<'a> Body<'_, 'a> {
                 self.error(span)
             }
             Target::Other(id) => {
-                let decl = &self.c.others[id];
-                if let ast::ItemKind::Theme(_) = decl.item.kind {
-                    return self.theme(span);
-                }
-                if decl.is_for_later() {
+                if self.c.others[id].is_extern() {
                     return self.later(span);
                 }
                 self.not_a_value(Def::Other(id), span);
@@ -147,15 +152,6 @@ impl<'a> Body<'_, 'a> {
                 self.error(span)
             }
         }
-    }
-
-    /// The name of a theme, which is a value. Only its type is known yet.
-    fn theme(&mut self, span: Span) -> Expr {
-        let mut value = self.later(span);
-        if let Some(theme) = self.c.lang.theme {
-            value.ty = self.c.opaque(theme, Vec::new());
-        }
-        value
     }
 
     /// A function value with effects goes where only functions without them may go.
@@ -198,7 +194,7 @@ impl<'a> Body<'_, 'a> {
         }
         if known.iter().any(Option::is_none) {
             let shown = self.shorten(span);
-            self.unknown_type(span, &format!("`{shown}`"), "`let x: … = …`");
+            self.unknown_type(span, &format!("`{shown}` has"), "`let x: … = …`");
             return self.error(span);
         }
         let args = known_types(&known);
@@ -257,7 +253,7 @@ impl<'a> Body<'_, 'a> {
             let name = self.c.program.enums[id].name;
             self.unknown_type(
                 span,
-                &format!("`{shown}`"),
+                &format!("`{shown}` has"),
                 &format!("`let x: {name}<…> = …`"),
             );
             return self.error(span);

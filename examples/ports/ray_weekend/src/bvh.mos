@@ -1,0 +1,140 @@
+//! A scene that is found through boxes in boxes, so that a ray asks few spheres: `bvh.h` of the second book.
+
+import aabb.{Aabb, Axis}
+import hittable.{HitRecord, Hittable}
+import hittable_list.{HittableList}
+import interval.{Interval}
+import ray.{Ray}
+import rtweekend.{Random}
+import sphere.{Sphere}
+import vec3.{Vec3}
+
+/// One place in the tree: a sphere, or a box around everything that comes before `after`.
+export struct Node {
+  object: Sphere?
+  box: Aabb
+  after: int
+}
+
+/// The tree in a list, each box in front of what is in it. So a ray goes through the list once, and leaves out what is in a box that it
+/// misses. It needs no calls into the depth, and finds the same as [`HittableList`](hittable_list), which is what says what is right. As in
+/// the original, only a ray that touches the side of a box and doesn't go in can be lost.
+export struct Bvh {
+  nodes: List<Node> = []
+
+  static func of(world: HittableList) -> Bvh {
+    var tree = Bvh()
+    if !world.objects.is_empty { tree.add(world.objects) }
+    return tree
+  }
+
+  mutating func add(objects: List<Sphere>) {
+    if objects.count == 1 {
+      nodes.push(Node(objects[0], objects[0].bounding_box(), nodes.count + 1))
+      return
+    }
+    let box = objects.fold(Aabb(), (all, object) => all.joined(object.bounding_box()))
+    let sorted = in_order(objects, box.longest_axis())
+    let mid = objects.count / 2
+    let at = nodes.count
+    nodes.push(Node(none, box, 0))
+    add(sorted.take(mid))
+    add(sorted.drop(mid))
+    nodes[at].after = nodes.count
+  }
+}
+
+func in_order(objects: List<Sphere>, axis: Axis) -> List<Sphere> = objects.sorted(by: object => {
+  let low = object.bounding_box().low
+  return match axis { case x => low.x  case y => low.y  case z => low.z }
+})
+
+extend Bvh: Hittable {
+  func hit(ray: Ray, within: Interval) -> HitRecord? {
+    let inverse = Vec3(1.0 / ray.direction.x, 1.0 / ray.direction.y, 1.0 / ray.direction.z)
+    var closest: Sphere? = none
+    var closest_so_far = within.max
+    var at = 0
+    while at < nodes.count {
+      let node = nodes[at]
+      if let object = node.object {
+        if let t = object.root(ray, Interval(within.min, closest_so_far)) {
+          closest = object
+          closest_so_far = t
+        }
+        at += 1
+      } else {
+        at =
+          if node.box.is_hit(ray.origin, inverse, within.min, closest_so_far) { at + 1 } else { node.after }
+      }
+    }
+    return closest?.record(ray, closest_so_far)
+  }
+}
+
+/// Balls of all sizes that may be in each other.
+func crowd(count: int, random: Random) -> HittableList {
+  var dice = random
+  var world = HittableList()
+  for i in 0..<count {
+    let center = dice.vec3_between(-4.0, 4.0)
+    world.add(Sphere(center, dice.between(0.5, 2.5).clamp(0.0, 3.0), .dielectric(float(i))))
+  }
+  return world
+}
+
+test "the tree finds what the list finds" {
+  var random = Random(seed: 11)
+  var hits = 0
+  for count in 0..12 {
+    let list = crowd(count, random)
+    let tree = Bvh.of(list)
+    for _ in 0..<60 {
+      let ray = Ray(random.vec3_between(-5.0, 5.0), random.vec3_between(-1.0, 1.0))
+      let rec = list.hit(ray, Interval(0.001, float.infinity))
+      expect tree.hit(ray, Interval(0.001, float.infinity)) == rec
+      if rec != none { hits += 1 }
+    }
+  }
+  expect hits > 150
+}
+
+test "a ray along the side of a box is lost, as in the original" {
+  let world = HittableList([
+    Sphere(Vec3(0.0, 0.0, -3.0), 1.0, .dielectric(1.5)),
+    Sphere(Vec3(0.0, 0.0, -9.0), 1.0, .dielectric(1.5)),
+  ])
+  let touching = Ray(Vec3(1.0, 0.0, 0.0), Vec3(0.0, 0.0, -1.0))
+  expect world.hit(touching, Interval(0.001, float.infinity))?.t == 3.0
+  // How far it is to the side is 0 times infinity, and that is no number.
+  expect Bvh.of(world).hit(touching, Interval(0.001, float.infinity)) == none
+}
+
+test "of two balls in the same place, the first one counts" {
+  let one = Sphere(Vec3(0.0, 0.0, -3.0), 1.0, .dielectric(1.5))
+  let other = one.with(material: .dielectric(1.3))
+  let ray = Ray(Vec3.zero, Vec3(0.0, 0.0, -1.0))
+  for world in [HittableList([one, other]), HittableList([one, other, other])] {
+    expect world.hit(ray, Interval(0.001, float.infinity))?.material == one.material
+    expect Bvh.of(world).hit(ray, Interval(0.001, float.infinity))?.material == one.material
+  }
+}
+
+test "a tree has one box less than balls, and all balls" {
+  for count in 1..9 {
+    let list = crowd(count, Random())
+    let tree = Bvh.of(list)
+    expect tree.nodes.count == 2 * count - 1
+    let found = tree.nodes.compact_map(node => node.object)
+    expect list.objects.all(ball => found.contains(ball))
+  }
+  expect Bvh.of(HittableList()).nodes.is_empty
+}
+
+test "a box ends where the next thing begins that isn't in it" {
+  let nodes = Bvh.of(crowd(8, Random())).nodes
+  expect nodes[0].after == nodes.count
+  for (i, node) in nodes.enumerated() {
+    for inside in nodes.slice(i + 1, node.after) { expect node.box.joined(inside.box) == node.box }
+  }
+}

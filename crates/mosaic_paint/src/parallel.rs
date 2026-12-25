@@ -10,7 +10,7 @@ use crate::kernels::Kernels;
 use crate::paint::{Border, Layer, Paint, Shadow, Stroke};
 use crate::painter::Painter;
 use crate::path::{FillRule, Path};
-use crate::pixmap::Pixmap;
+use crate::target::Target;
 
 /// Bands lower than this cost more in repeated work than they save.
 const MIN_BAND: usize = 32;
@@ -22,12 +22,6 @@ const MIN_BAND: usize = 32;
 /// those of a single [`Renderer`].
 pub struct ParallelRenderer {
     renderers: Vec<Renderer>,
-}
-
-/// The pixels of some whole rows, and which rows those are.
-struct Band<'a> {
-    pixels: &'a mut [u32],
-    bounds: IRect,
 }
 
 impl ParallelRenderer {
@@ -48,14 +42,14 @@ impl ParallelRenderer {
     ///
     /// If anything uses [`Painter::backdrop_blur`] or an effect, which look at pixels painted before, a single thread paints
     /// everything except what functions compute. To find that out, `draw` is called once more with a painter that does nothing.
-    pub fn paint(
+    pub fn paint<'a>(
         &mut self,
-        pixmap: &mut Pixmap,
+        target: impl Into<Target<'a>>,
         area: IRect,
         draw: &(dyn Fn(&mut dyn Painter) + Sync),
     ) {
-        let bounds = pixmap.bounds();
-        let area = area.intersect(&bounds);
+        let target = target.into();
+        let area = area.intersect(&target.bounds);
         let threads = self.renderers.len();
         // More bands than threads, because some have more to do than others.
         let height = area.height().div_ceil(threads * 3).max(MIN_BAND);
@@ -67,20 +61,25 @@ impl ParallelRenderer {
         if alone {
             if let Some(first) = self.renderers.first_mut() {
                 first.threads = threads;
-                draw(&mut first.paint(pixmap, area));
+                draw(&mut first.paint(target, area));
                 first.threads = 1;
             }
             return;
         }
-        let width = bounds.width();
-        let rows =
-            &mut pixmap.pixels_mut()[area.top as usize * width..area.bottom as usize * width];
-        let bands: Vec<Band> = rows
-            .chunks_mut(height * width)
+        let Target {
+            pixels,
+            bounds,
+            stride,
+            order,
+        } = target;
+        let bands: Vec<Target> = pixels[area.top as usize * stride..area.bottom as usize * stride]
+            .chunks_mut(height * stride)
             .zip((area.top..).step_by(height))
-            .map(|(pixels, top)| Band {
-                bounds: IRect::new(0, top, width as i32, (pixels.len() / width) as i32),
+            .map(|(pixels, top)| Target {
+                bounds: IRect::new(0, top, bounds.right, (pixels.len() / stride) as i32),
                 pixels,
+                stride,
+                order,
             })
             .collect();
         // Every thread takes the next band until none is left. If the system can't start more threads, those that are
@@ -90,7 +89,7 @@ impl ParallelRenderer {
             loop {
                 let next = bands.lock().unwrap_or_else(PoisonError::into_inner).next();
                 let Some(band) = next else { return };
-                draw(&mut renderer.paint_rows(band.pixels, band.bounds, area));
+                draw(&mut renderer.paint(band, area));
             }
         };
         let Some((own, others)) = self.renderers.split_first_mut() else {
@@ -195,6 +194,7 @@ mod tests {
     use super::*;
     use crate::color::Color;
     use crate::geom::{Point, Rect};
+    use crate::pixmap::Pixmap;
 
     #[test]
     fn bands_equal_the_whole() {

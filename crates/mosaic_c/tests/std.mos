@@ -42,6 +42,7 @@ func shares(a: Ratio, b: float) -> (Ratio, float) = (a + 5%, b * (a / 1%))
 func sizes(a: ByteSize, b: ByteSize) -> (ByteSize, bool) = (a + b, a < b)
 
 // Texts.
+func letters(n: int, text: string) -> string = "a${if n > 0 { "a" } else { "b" }}b${if n > 1 { text } else { "a" }}"
 func joined(a: string, b: string, n: int, x: float, ok: bool, c: char) -> string = "$a, $b: ${n + 1} $x $ok $c ${a.count}"
 func built(parts: List<string>, n: int) -> string {
   var out = ""
@@ -266,3 +267,26 @@ struct Finger { presses: int, names: List<string> }
 extend Finger: Hand { mutating func press(n: int) -> int? { presses = wrapping_add(presses, n); names.push("$n"); return if presses < 0 { none } else { presses } } }
 func pressed<U: Hand>(start: U, n: int) -> (U, int?) { var hands = [start, start]; hands[1].twice(n); let last = hands[1].press(n); return (hands[1], last) }
 func pressed_finger(f: Finger, n: int) -> (Finger, int?) = pressed(f, n)
+
+/// One branch gives the list away, and the others, which are an `if` themselves, have to end it.
+func given_in_one_branch(xs: List<int>, n: int) -> int {
+  var all = xs.concat([n])
+  var total = 0
+  if n < 0 { total = all.concat([1, 2]).count } else if n % 2 == 0 { all.push(-2) } else { all.push(97) }
+  return total + n % 10
+}
+
+/// Sets are compared the same way by `==` and as items of a set.
+func sets_of_sets(xs: List<float>, ys: List<float>) -> (bool, int, int) {
+  let a = Set.from(xs)
+  let b = Set.from(ys)
+  return (a == b, Set.from([a, b, a]).count, [a: 1, b: 2].count)
+}
+
+/// What is never reached must not make a C compiler warn.
+func unreached(n: int) -> int {
+  var out = 0
+  for _ in ['a'] { out += 1 }
+  let x = match out { case 6 => 113 >> 42  case 7 => 5 / 0  case 8 => 2147483647 + 1  case _ => out }
+  return x + n % 10
+}

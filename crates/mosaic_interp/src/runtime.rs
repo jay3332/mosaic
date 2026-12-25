@@ -3,11 +3,13 @@
 mod cells;
 mod changes;
 mod convert;
+mod cycles;
 mod drive;
 mod events;
 mod frames;
 mod items;
 mod keep;
+mod locale;
 mod make;
 mod names;
 mod nodes;
@@ -89,6 +91,7 @@ pub struct Runtime {
     pub(crate) now: Changes,
     globals: Vec<Global>,
     images: Images,
+    speech: locale::Speech,
 
     // The tree
     /// Services that aren't provided to only a part of the tree, in the order in which they were made.
@@ -151,6 +154,8 @@ pub struct Runtime {
 
     // Tests and tools
     usual: drive::Usual,
+    /// A test runs, and not the app.
+    is_test: bool,
     /// The next task is the body of a test.
     is_body: bool,
     /// Tasks without an instance: those that a test has started, which belong to it.
@@ -277,6 +282,7 @@ impl Runtime {
             now: Changes::default(),
             globals: program.globals.iter().map(|_| Global::default()).collect(),
             images: Images::default(),
+            speech: locale::Speech::default(),
             services: Vec::new(),
             windows: Vec::new(),
             root: Level::outermost(None, Vec::new()),
@@ -322,6 +328,7 @@ impl Runtime {
             is_sizing: false,
             just_sized: Vec::new(),
             usual: drive::Usual::default(),
+            is_test: false,
             is_body: false,
             loose: Vec::new(),
             stand_ins: Vec::new(),

@@ -150,23 +150,24 @@ struct Headers<'a> {
     jfif: bool,
     /// The color transformation in the segment that Adobe programs write.
     adobe: Option<u8>,
-    orientation: Orientation,
-    /// Parts of a color profile with their numbers.
-    profile: Vec<(u8, &'a [u8])>,
+    /// The first one counts.
+    orientation: Option<Orientation>,
+    /// Parts of a color profile with their numbers, from 1, and how many there are.
+    profile: Vec<(u8, u8, &'a [u8])>,
 }
 
 impl<'a> Headers<'a> {
     fn read(&mut self, marker: u8, data: &'a [u8]) {
         match marker {
             0xe0 if data.starts_with(b"JFIF\0") => self.jfif = true,
-            0xe1 if data.starts_with(b"Exif\0") && self.orientation == Orientation::Normal => {
-                self.orientation = orientation(data);
+            0xe1 if data.starts_with(b"Exif\0") => {
+                self.orientation.get_or_insert_with(|| orientation(data));
             }
             0xe2 => {
-                if let Some([number, _, part @ ..]) = data.strip_prefix(b"ICC_PROFILE\0")
+                if let Some([number, all, part @ ..]) = data.strip_prefix(b"ICC_PROFILE\0")
                     && self.profile.len() < 256
                 {
-                    self.profile.push((*number, part));
+                    self.profile.push((*number, *all, part));
                 }
             }
             0xee if data.starts_with(b"Adobe") => self.adobe = data.get(11).copied(),
@@ -189,17 +190,24 @@ impl<'a> Headers<'a> {
 
     fn meta(&self, colors: Colors) -> Meta {
         let mut convert = None;
-        if matches!(colors, Colors::Ycc | Colors::Rgb) && !self.profile.is_empty() {
+        let is_good = self
+            .profile
+            .iter()
+            .all(|(n, all, _)| (1..=*all).contains(n));
+        if matches!(colors, Colors::Ycc | Colors::Rgb | Colors::Gray)
+            && is_good
+            && !self.profile.is_empty()
+        {
             let mut profile = Vec::new();
-            for wanted in 0..=255 {
-                for (_, part) in self.profile.iter().filter(|(n, _)| *n == wanted) {
+            for wanted in 1..=255 {
+                for (_, _, part) in self.profile.iter().filter(|(n, ..)| *n == wanted) {
                     profile.extend_from_slice(part);
                 }
             }
-            convert = Convert::from_profile(&profile).map(Arc::new);
+            convert = Convert::from_profile(&profile, colors == Colors::Gray).map(Arc::new);
         }
         Meta {
-            orientation: self.orientation,
+            orientation: self.orientation.unwrap_or_default(),
             convert,
             opaque: true,
         }
@@ -221,14 +229,15 @@ pub(crate) fn probe(bytes: &[u8]) -> Option<Info> {
         }
     }
     let frame = frame?;
-    let (width, height) = headers.orientation.turn((frame.width, frame.height));
+    let orientation = headers.orientation.unwrap_or_default();
+    let (width, height) = orientation.turn((frame.width, frame.height));
     Some(Info {
         format: Format::Jpeg,
         width,
         height,
         has_alpha: false,
         frames: 1,
-        orientation: headers.orientation,
+        orientation,
     })
 }
 
@@ -285,7 +294,46 @@ impl Tables {
         }
         Ok(())
     }
+
+    /// Adds the standard tables where a scan uses some that the file doesn't have.
+    fn complete(&mut self, scan: &Scan) -> Result<(), Error> {
+        let is_missing = |tables: &[Option<Box<Code>>; 4], i: usize| i < 2 && tables[i].is_none();
+        let mut used = scan.components.iter();
+        if used.any(|&(_, dc, ac)| is_missing(&self.dc, dc) || is_missing(&self.ac, ac)) {
+            let mut all = Tables::default();
+            all.read_codes(&STANDARD)?;
+            for (own, standard) in [(&mut self.dc, all.dc), (&mut self.ac, all.ac)] {
+                for (own, standard) in own.iter_mut().zip(standard) {
+                    *own = own.take().or(standard);
+                }
+            }
+        }
+        Ok(())
+    }
 }
+
+/// The example tables of the standard, Annex K, as in a file. Single pictures of a video (Motion JPEG) use them without having them.
+const STANDARD: [u8; 416] = [
+    0, 0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 16, 0,
+    2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 125, 1, 2, 3, 0, 4, 17, 5, 18, 33, 49, 65, 6, 19, 81,
+    97, 7, 34, 113, 20, 50, 129, 145, 161, 8, 35, 66, 177, 193, 21, 82, 209, 240, 36, 51, 98, 114,
+    130, 9, 10, 22, 23, 24, 25, 26, 37, 38, 39, 40, 41, 42, 52, 53, 54, 55, 56, 57, 58, 67, 68, 69,
+    70, 71, 72, 73, 74, 83, 84, 85, 86, 87, 88, 89, 90, 99, 100, 101, 102, 103, 104, 105, 106, 115,
+    116, 117, 118, 119, 120, 121, 122, 131, 132, 133, 134, 135, 136, 137, 138, 146, 147, 148, 149,
+    150, 151, 152, 153, 154, 162, 163, 164, 165, 166, 167, 168, 169, 170, 178, 179, 180, 181, 182,
+    183, 184, 185, 186, 194, 195, 196, 197, 198, 199, 200, 201, 202, 210, 211, 212, 213, 214, 215,
+    216, 217, 218, 225, 226, 227, 228, 229, 230, 231, 232, 233, 234, 241, 242, 243, 244, 245, 246,
+    247, 248, 249, 250, 1, 0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7,
+    8, 9, 10, 11, 17, 0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 119, 0, 1, 2, 3, 17, 4, 5, 33,
+    49, 6, 18, 65, 81, 7, 97, 113, 19, 34, 50, 129, 8, 20, 66, 145, 161, 177, 193, 9, 35, 51, 82,
+    240, 21, 98, 114, 209, 10, 22, 36, 52, 225, 37, 241, 23, 24, 25, 26, 38, 39, 40, 41, 42, 53,
+    54, 55, 56, 57, 58, 67, 68, 69, 70, 71, 72, 73, 74, 83, 84, 85, 86, 87, 88, 89, 90, 99, 100,
+    101, 102, 103, 104, 105, 106, 115, 116, 117, 118, 119, 120, 121, 122, 130, 131, 132, 133, 134,
+    135, 136, 137, 138, 146, 147, 148, 149, 150, 151, 152, 153, 154, 162, 163, 164, 165, 166, 167,
+    168, 169, 170, 178, 179, 180, 181, 182, 183, 184, 185, 186, 194, 195, 196, 197, 198, 199, 200,
+    201, 202, 210, 211, 212, 213, 214, 215, 216, 217, 218, 226, 227, 228, 229, 230, 231, 232, 233,
+    234, 242, 243, 244, 245, 246, 247, 248, 249, 250,
+];
 
 const WRONG_TABLE: Error = Error::Corrupt("a table has wrong numbers");
 const WRONG_SCAN: Error = Error::Corrupt("a scan header has wrong numbers");
@@ -306,18 +354,14 @@ impl Scan {
             .ok_or(Error::Truncated)?;
         let mut components = Vec::with_capacity(count);
         for &[id, tables] in list.as_chunks::<2>().0 {
-            let index = frame
-                .components
-                .iter()
-                .position(|c| c.id == id)
+            // Some files have the same name for several.
+            let is_new = |i| components.iter().all(|c: &(usize, usize, usize)| c.0 != i);
+            let mut all = frame.components.iter().enumerate();
+            let index = all
+                .position(|(i, c)| c.id == id && is_new(i))
                 .ok_or(WRONG_SCAN)?;
             let (dc, ac) = (usize::from(tables >> 4), usize::from(tables & 15));
-            if dc > 3
-                || ac > 3
-                || components
-                    .iter()
-                    .any(|c: &(usize, usize, usize)| c.0 == index)
-            {
+            if dc > 3 || ac > 3 {
                 return Err(WRONG_SCAN);
             }
             components.push((index, dc, ac));
@@ -363,7 +407,7 @@ pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
     let mut tables = Tables::default();
     let mut frame: Option<Frame> = None;
     let mut scans = 0;
-    // Files with very many scans that say almost nothing would take hours. Real ones have about ten.
+    // Files with very many scans that say almost nothing would take very long. Real ones have about ten.
     let mut budget = 0;
     loop {
         match segments.next() {
@@ -387,6 +431,7 @@ pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
                     let c = &mut frame.components[index];
                     c.quant = c.quant.or(tables.quant[c.table]);
                 }
+                tables.complete(&scan)?;
                 let mut bits = Bits::new(bytes, segments.at);
                 if scans == 0
                     && !frame.progressive
@@ -409,7 +454,7 @@ pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
                     if all / 8 > bytes.len() {
                         return Err(Error::Truncated);
                     }
-                    budget = all * 100;
+                    budget = all * 64;
                     for c in &mut frame.components {
                         c.stored = filled(c.blocks.0 * c.blocks.1, [0; 64])?;
                     }
@@ -420,8 +465,14 @@ pub(crate) fn decode(bytes: &[u8], options: &Options) -> Result<Pixels, Error> {
                     .map(|&(index, ..)| frame.components[index].blocks)
                     .map(|(across, down)| across * down)
                     .sum();
+                // Refining looks at every coefficient of every block, however little there is to read. A file that refines all
+                // of them three times, which is more than programs do, takes half of what there is.
+                let Refinement {
+                    from, to, first, ..
+                } = scan.refinement;
+                let each = if first { 1 } else { 1 + (to - from) / 8 };
                 budget = budget
-                    .checked_sub(work)
+                    .checked_sub(work.saturating_mul(each))
                     .ok_or(Error::Corrupt("there are too many scans"))?;
                 read_scan(frame, &scan, &tables, &mut bits, None)?;
                 segments.at = bits.end();
@@ -468,10 +519,16 @@ fn start_output(
             blocks: c.blocks.0,
         })
         .collect();
-    let (width, height) = scaled(size, scale);
+    // The last samples can lie partly outside of the picture.
+    let inside = |size: u32| u64::from(size) * scale as u64;
     Ok((
         Output::new(colors, size, &shapes, scale),
-        Sink::new(width, height, options, meta)?,
+        Sink::partly(
+            scaled(size, scale),
+            (inside(size.0), inside(size.1)),
+            options,
+            meta,
+        )?,
     ))
 }
 

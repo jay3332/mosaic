@@ -4,7 +4,7 @@ use mosaic_abi::Interaction;
 use mosaic_ir::style::Widths;
 
 use super::cascade::{Cascade, Context};
-use super::layout::Form;
+use super::form::Form;
 use super::rules::Classes;
 use super::symbol::{Owner, Symbol, Symbols};
 use super::text::number;

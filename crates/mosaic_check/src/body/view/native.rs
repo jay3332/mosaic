@@ -9,12 +9,15 @@ use mosaic_ir::{
     BinaryOp, CellKind, Code, CompId, Component, Const, Expr, ExprKind, StyleCond, Ty, TyId,
     TypeTable, UnaryOp,
 };
+use mosaic_syntax::ast::{ItemKind, MemberKind};
 
+use super::super::Body;
 use super::sheet::alone;
 use crate::checker::Checker;
 use crate::comps::{ViewSig, ViewTarget};
-use crate::decl::Sig;
+use crate::decl::{OtherId, Sig, TypeParams};
 use crate::index::DefinitionId;
+use crate::members::Env;
 
 impl Checker<'_> {
     /// What every view takes.
@@ -37,6 +40,23 @@ impl Checker<'_> {
                 target: ViewTarget::Every,
             })
         })
+    }
+
+    /// The default of a property of a built-in view, which has no component to ask.
+    pub(super) fn built_in_default(&mut self, on: OtherId, name: Symbol, ty: TyId) -> Option<Code> {
+        let ItemKind::Component(ast) = &self.others[on].item.kind else {
+            return None;
+        };
+        let default = ast.members.iter().find_map(|member| match &member.kind {
+            MemberKind::Property(param) if param.name.name == name => param.default.as_ref(),
+            _ => None,
+        })?;
+        let before = self.before();
+        let env = Env::module(self.others[on].module);
+        let mut body = Body::new(self, env, TypeParams::from([]), None);
+        let code = body.code(|b| b.check(default, ty));
+        self.take_back(before, default.span);
+        Some(code)
     }
 
     /// An enum of the library without payloads, by its name.

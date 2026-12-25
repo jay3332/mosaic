@@ -363,7 +363,7 @@ service FakeFiles for files {
 test "writes a note and saves it a moment later" {
   let clock = TestClock()
   let files = FakeFiles()
-  let view = render Main() at (1200px, 800px) with { clock, files }
+  let view = render Main() with { clock, files } at (1200px, 800px)
   view.find(.button, "New note").click()
   view.find(.text_field, "Text of the note").type("Milk #shop")
   expect view.text.contains("Saving")
@@ -375,14 +375,14 @@ test "writes a note and saves it a moment later" {
 
 test "says when it can't save" {
   let clock = TestClock()
-  let view = render Main() at (1200px, 800px) with { clock, files: FakeFiles(broken: true) }
+  let view = render Main() with { clock, files: FakeFiles(broken: true) } at (1200px, 800px)
   view.find(.button, "New note").click()
   clock.advance(1s)
   expect view.text.contains("no permission")
 }
 
 test "searches and brings a note back" {
-  let view = render Main() at (1200px, 800px) with { clock: TestClock(), files: FakeFiles() }
+  let view = render Main() with { clock: TestClock(), files: FakeFiles() } at (1200px, 800px)
   view.find(.search_field, "Search notes").type("bridge")
   view.find(.option, "Porto in May").click()
   view.find(.button, "Delete note").click()

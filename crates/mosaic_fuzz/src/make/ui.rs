@@ -466,7 +466,8 @@ impl Gen {
 
     // The program.
 
-    pub(crate) fn interface_program(&mut self) -> Case {
+    /// Writes a program with an interface. Nothing if it runs for too long.
+    pub(crate) fn interface_program(&mut self) -> Option<Case> {
         let size = self.set.size as usize;
         self.add_trace();
         let count = self.rng.below(size + 1);
@@ -497,18 +498,20 @@ impl Gen {
         let items = &mut self.p.items;
         self.rng.shuffle(items);
         let mut script = self.script(app);
+        let mut expected = prediction(&self.p, app, &script);
+        expected.as_ref()?;
         if self.has.scenes && self.chance(40) {
             let count = self.rng.below(size + 1) + 1;
             self.show_scenes(app, count, &mut script);
+            expected = None;
         }
-        let expected = prediction(&self.p, app, &script);
-        Case {
+        Some(Case {
             program: std::mem::take(&mut self.p),
             app,
             main: None,
             script,
             expected,
-        }
+        })
     }
 
     /// Puts parts without a prediction into the program, and what is done with them into its

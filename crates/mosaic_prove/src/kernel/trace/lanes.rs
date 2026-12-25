@@ -63,7 +63,7 @@ impl Tracer<'_> {
                 let root = g.push(Op::Sqrt(a));
                 g.single(root)
             }
-            "to_float32" => g.to_single(a),
+            "to_float32" => g.int_to_single(a),
             "to_int16_clamped" => g.clamp(a, IntTy::I16.range()),
             "to_uint8_clamped" => g.clamp(a, IntTy::U8.range()),
             "to_int_clamped" => g.call(op::Func::Nearest, &[a]),

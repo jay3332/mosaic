@@ -218,31 +218,13 @@ impl<'a> Body<'_, 'a> {
                 self.block_value(block, want)
             }
             K::Quantifier(q) => self.quantifier(q, span),
-            K::Render(render) => {
-                self.outside_test("render", span);
-                self.expr(&render.view, Some(TypeTable::ERROR));
-                let with = render.with.iter().filter_map(|(_, value)| value.as_ref());
-                for value in with.chain(&render.at) {
-                    self.expr(value, Some(TypeTable::ERROR));
-                }
-                self.error(span)
-            }
+            K::Render(render) => self.render(render, span),
         }
     }
 
     /// Parentheses change nothing, except that `(await f())` can be a value and the one who waits doesn't see them.
     fn expr_in_parens(&mut self, inner: &'a ast::Expr, want: Want) -> Expr {
         self.expr(inner, want)
-    }
-
-    /// `expect` or `render` in code that isn't a test.
-    pub(super) fn outside_test(&mut self, word: &str, span: Span) {
-        let at = Span::new(span.file, span.start, span.start + word.len() as u32);
-        self.report(Diagnostic::error(
-            "test.outside_test",
-            at,
-            format!("`{word}` belongs into a test"),
-        ));
     }
 
     /// Something right that isn't checked yet. Whatever is wrong needs a message.
@@ -252,6 +234,9 @@ impl<'a> Body<'_, 'a> {
     }
 
     fn self_value(&mut self, span: Span) -> Expr {
+        if self.whole_kernel(span) {
+            return self.error(span);
+        }
         if let Some(var) = self.self_var {
             if self.default_of.is_some() {
                 self.default_uses(Ident {
@@ -399,13 +384,13 @@ impl<'a> Body<'_, 'a> {
                 self.error(span)
             }
             None => {
-                self.unknown_type(span, "`none`", "`let x: int? = none`");
+                self.unknown_type(span, "`none` has", "`let x: int? = none`");
                 self.error(span)
             }
         }
     }
 
-    /// Reports that nothing says which type something has.
+    /// Reports that nothing says which type something has. `what` ends with "has" or "have".
     pub(super) fn unknown_type(&mut self, span: Span, what: &str, example: &str) {
         if self.quiet_implied {
             return;
@@ -414,7 +399,7 @@ impl<'a> Body<'_, 'a> {
             Diagnostic::error(
                 "type.unknown",
                 span,
-                format!("nothing here says which type {what} has"),
+                format!("nothing here says which type {what}"),
             )
             .note(format!(
                 "write the type where the value goes, as in {example}"
@@ -565,7 +550,10 @@ impl<'a> Body<'_, 'a> {
         }
         let result = values.iter().zip(found).map(|(value, found)| match found {
             Some(expr) if ty == TypeTable::ERROR => expr,
-            Some(expr) => self.convert(expr, ty, value.span),
+            Some(expr) => {
+                let expr = self.below_optional(expr, ty);
+                self.convert(expr, ty, value.span)
+            }
             None if ty == TypeTable::ERROR => self.error(value.span),
             None => self.check(value, ty),
         });

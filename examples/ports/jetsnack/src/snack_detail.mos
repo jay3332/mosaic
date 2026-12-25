@@ -1,0 +1,179 @@
+// Translated from Jetsnack, `ui/snackdetail/SnackDetail.kt`, and changed.
+// Copyright 2020 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! The page of one snack.
+
+import collapsing_header.{CollapsingHeader, collapsed, header_height, picture_small}
+import controls.{Gradient, QuantitySelector}
+import paints.{part_of, softened}
+import pictures.{SnackPicture}
+import places.{address_of}
+import snack_collection.{SnackCollectionRow, shared_name}
+import snacks.{Snack, format_price, related}
+
+/// What isn't on the card of the snack appears together with the page.
+const with_page = Transition(opacity: 0%, motion: ease_out(200ms), with_parent: true)
+
+const lorem =
+  "Lorem ipsum dolor sit amet, consectetur adipiscing elit. Ut tempus, sem vitae convallis imperdiet, lectus nunc pharetra diam, ac rhoncus quam eros eu risus. Nulla pulvinar condimentum erat, pulvinar tempus turpis blandit ut. Etiam sed ipsum sed lacus eleifend hendrerit eu quis quam. Etiam ligula eros, finibus vestibulum tortor ac, ultrices accumsan dolor. Vivamus vel nisl a libero lobortis posuere. Aenean facilisis nibh vel ultrices bibendum. Pellentesque habitant morbi tristique senectus et netus et malesuada fames ac turpis egestas. Suspendisse ac est vitae lacus commodo efficitur at ut massa. Etiam vestibulum sit amet sapien sed varius. Aliquam non ipsum imperdiet, pulvinar enim nec, mollis risus. Fusce id tincidunt nisl."
+
+/// Its parts have the names of those of the card on which somebody pressed, so they come from there.
+export component SnackDetail {
+  property snack: Snack
+  /// The collection of this card.
+  property origin: string
+  event close()
+  state scrolled = 0px
+  computed address = address_of(snack.id, origin: origin)
+
+  Box(size: .fill, exit: Transition(opacity: 0%, motion: motion.blend)) {
+    Box(size: .fill, background: color.surface, shared: shared_name("card", address), enter: with_page)
+    Scroll(height: .fill, label: snack.name, on scroll(to) => scrolled = to.offset.y) {
+      // It takes no room, stays at the top and is in front of what scrolls. As a part of it, one can also scroll with the pointer on the picture.
+      Box(height: 0px, align: .top, sticky: .top, z: 1) {
+        CollapsingHeader(scrolled: scrolled, width: .fill) {
+          Sky(shared: shared_name("sky", address), enter: with_page)
+          Title(snack: snack, address: address, collapsed: collapsed(scrolled))
+          SnackPicture(snack.name, size: .fill, shared: shared_name("picture", address), enter: with_page)
+        }
+      }
+      Column(pad_top: header_height, pad_bottom: raw 64px, enter: with_page) {
+        Description()
+        for collection in related key collection.id {
+          SnackCollectionRow(collection: collection, highlight: false)
+        }
+      }
+    }
+    Box(align_self: .top_start, pad_x: space.lg, pad_y: raw 10px) {
+      IconButton(
+        icon: .arrow_left,
+        label: "Back",
+        size: 36px,
+        radius: radius.full,
+        // The colors behind it change, and it can be seen on each of them
+        background: raw #12121299,
+        color: raw #ffffff,
+        focus_ring: raw #121212,
+        enter: Transition(scale: 0.0, motion: ease_out(300ms), delay: 300ms, with_parent: true),
+        exit: Transition(scale: 0.0, motion: ease_out(20ms), with_parent: true),
+        on click => close(),
+      )
+    }
+    CartBottomBar()
+  }
+}
+
+/// Two colors that wander from corner to corner and back, so slowly that one hardly sees it.
+component Sky {
+  Box(clip: true, align: .top_start) {
+    Box(
+      width: 5000px,
+      height: 280px,
+      background: part_of(softened(blend.tornado), span: 215px, from: 0px, width: 3733px, angle: 135deg),
+      enter: Transition(offset_x: -2000px, motion: linear(50s), repeats: .back_and_forth),
+    )
+  }
+}
+
+component Title {
+  property snack: Snack
+  property address: string
+  property collapsed: Ratio
+
+  Column(background: color.surface, justify: .end) {
+    // The words make room for the picture when that comes down beside them
+    Column(
+      pad_start: space.xl,
+      pad_end: space.xl + (picture_small + space.sm) * collapsed,
+      pad_bottom: space.sm,
+      align: .start,
+    ) {
+      Text(
+        snack.name,
+        role: .heading,
+        level: 1,
+        font: font.title.slanted,
+        overflow: .ellipsis,
+        shared: shared_name("name", address),
+        enter: with_page,
+      )
+      Text(
+        snack.tagline,
+        font: font.heading.slanted,
+        color: color.text_muted,
+        overflow: .ellipsis,
+        shared: shared_name("tagline", address),
+        enter: with_page,
+      )
+      Text(
+        format_price(snack.price),
+        font: font.heading,
+        color: color.brand,
+        pad_top: space.xs,
+        enter: with_page.with(offset_y: -8px),
+      )
+    }
+    Divider()
+  }
+}
+
+component Description {
+  state is_short = true
+
+  Column(pad_top: space.lg) {
+    Column(pad_x: space.xl, max_width: 720px) {
+      Text("Details", role: .heading, level: 2, font: font.overline, color: color.text_muted)
+      Text(
+        lorem,
+        color: color.text_muted,
+        pad_top: space.lg,
+        // `.ellipsis` without a number of lines would be one line
+        max_lines: if is_short { 5 } else { 0 },
+        overflow: if is_short { .ellipsis } else { .wrap },
+      )
+      Button(
+        use Quiet,
+        font: font.button,
+        color: color.text_accent,
+        align_self: .center,
+        on click => is_short = !is_short,
+      ) {
+        if is_short { "SEE MORE" } else { "SEE LESS" }
+      }
+      Text(
+        "Ingredients",
+        role: .heading,
+        level: 2,
+        font: font.overline,
+        color: color.text_muted,
+        pad_top: raw 40px,
+      )
+      Text(
+        "Vanilla, Almond Flour, Eggs, Butter, Cream, Sugar",
+        color: color.text_muted,
+        pad_top: space.xs,
+        pad_bottom: space.lg,
+      )
+    }
+    Divider()
+  }
+}
+
+component CartBottomBar {
+  state count = 1
+
+  Column(
+    align_self: .bottom,
+    width: .fill,
+    background: color.surface,
+    enter: Transition(opacity: 0%, offset_y: 57px, motion: ease_out(300ms), delay: 300ms, with_parent: true),
+    exit: Transition(opacity: 0%, offset_y: 57px, motion: ease_out(50ms), with_parent: true),
+  ) {
+    Divider()
+    Row(min_height: 56px, pad_x: space.xl, gap: space.lg) {
+      QuantitySelector(count: count, on decrease => count = max(count - 1, 0), on increase => count += 1)
+      // It puts nothing into the cart yet, as in the original
+      Button(use Gradient, fill: true, pad_x: space.md, on click {}) { "ADD TO CART" }
+    }
+  }
+}

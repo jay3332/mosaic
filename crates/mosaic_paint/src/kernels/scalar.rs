@@ -163,9 +163,9 @@ pub const fn swap_rb_px(p: u32) -> u32 {
     (p & 0xff00_ff00) | ((p >> 16) & 0xff) | ((p & 0xff) << 16)
 }
 
-pub(super) fn swap_rb(dst: &mut [u32], src: &[u32]) {
-    for (d, &s) in dst.iter_mut().zip(src) {
-        *d = swap_rb_px(s);
+pub(super) fn swap_rb(dst: &mut [u32]) {
+    for d in dst {
+        *d = swap_rb_px(*d);
     }
 }
 

@@ -1,0 +1,61 @@
+//! A small picture for each kind of activity. The original has a photograph for each one.
+
+struct Look { icon: IconData, hue: float }
+
+/// Words that stand in the names of activities, with the picture for them. The first line that fits is taken, so what is special stands
+/// above what is common.
+const kinds: List<(string, Look)> = [
+  ("northern lights stargazing astronomy stargaze", Look(.sparkles, hue: 285.0)),
+  ("jazz music concert tipitina", Look(.eighth_notes, hue: 330.0)),
+  ("nightlife bar", Look(.martini, hue: 320.0)),
+  ("dance performance theater show gion mardi", Look(.drama, hue: 350.0)),
+  ("photo photography", Look(.camera, hue: 240.0)),
+  ("museum gallery art", Look(.palette, hue: 20.0)),
+  ("cemetery cemeteries", Look(.landmark, hue: 280.0)),
+  ("snorkeling scuba dive diving reef swim", Look(.fish, hue: 215.0)),
+  ("fishing", Look(.fishing_rod, hue: 200.0)),
+  ("dolphin whale", Look(.waves_horizontal, hue: 225.0)),
+  ("wine beer limoncello prosecco", Look(.wine, hue: 5.0)),
+  ("tea", Look(.coffee, hue: 95.0)),
+  ("cooking cuisine culinary picnic dinner food seafood market hawker flavors", Look(.utensils, hue: 45.0)),
+  ("balloon", Look(.hot_air_balloon, hue: 35.0)),
+  ("cable gondola", Look(.cable_car, hue: 230.0)),
+  ("flight helicopter soar flightseeing", Look(.plane, hue: 235.0)),
+  ("kayak kayaking boat cruise island sailing canoe surf", Look(.sailboat, hue: 205.0)),
+  ("bear wildlife safari bird animals monkey sledding flamingo", Look(.paw_print, hue: 70.0)),
+  ("biking bike cycling riding ride jeep vespa quad", Look(.route, hue: 150.0)),
+  ("hike hiking trek trekking climbing glacier", Look(.mountain, hue: 180.0)),
+  ("garden bamboo jungle forest canopy bay", Look(.trees, hue: 145.0)),
+  ("temple palace castle pavilion heritage indigenous ruins viking", Look(.landmark, hue: 60.0)),
+  ("city quarter square town village souks walking explore wander", Look(.map, hue: 300.0)),
+]
+
+/// What stands for an activity with this name.
+func look_of(name: string) -> Look {
+  let words = name.lower().split(" ")
+  return kinds.find(k => k.0.split(" ").any(w => w in words))?.1 ?? Look(.map_pin, hue: 260.0)
+}
+
+/// The name of the activity always stands beside it, so it says nothing to screen readers.
+export component ActivityPicture {
+  property name: string
+  let look = look_of(name)
+
+  Box(
+    size: 80px,
+    radius: radius.lg,
+    align: .center,
+    hidden: true,
+    background: gradient(
+      [oklch(0.72, 0.13, look.hue), oklch(0.47, 0.13, (look.hue + 25.0) % 360.0)],
+      angle: 150deg,
+    ),
+    color: raw #ffffff,
+  ) { Icon(look.icon, size: 32px) }
+}
+
+test "the special word decides" {
+  expect look_of("Sunset Cruise with Swimming and Prosecco").icon == IconData.wine
+  expect look_of("Hiking in Denali National Park").icon == IconData.mountain
+  expect look_of("Something else").icon == IconData.map_pin
+}

@@ -379,10 +379,10 @@ impl Scene {
             let size = (rect.width, rect.height);
             let turn = pose.turn(look, self.rtl, PxPoint::default(), size);
             let edge = self.edge();
-            // The box is rounded to pixels first, and that grows with it.
-            let pixel = 1.0 / self.window.scale;
-            all = all.inset(-pixel, -pixel, -pixel, -pixel);
-            all = turn.bounds(&all).inset(-edge, -edge, -edge, -edge);
+            // Boxes are a little larger or somewhere else on whole pixels, which gets larger too.
+            let by = edge * 1.05;
+            let all_pixels = all.inset(-by, -by, -by, -by);
+            all = turn.bounds(&all_pixels).inset(-edge, -edge, -edge, -edge);
             let (wide, high) = pose.stretch;
             if wide != high {
                 // A blur is as wide one way as the other, whatever it is stretched by.

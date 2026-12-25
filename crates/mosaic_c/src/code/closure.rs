@@ -17,8 +17,8 @@ impl Cx<'_> {
 }
 
 /// The same for all types, looked at once.
-pub(crate) fn values_fx(cx: &Cx) -> std::collections::HashMap<TyId, Fx> {
-    let mut all = std::collections::HashMap::new();
+pub(crate) fn values_fx(cx: &Cx) -> crate::maps::HashMap<TyId, Fx> {
+    let mut all = crate::maps::HashMap::default();
     for (func, ty) in &cx.analysis.values {
         let fx = fx_of(cx, *func);
         all.entry(cx.layouts.base(*ty))

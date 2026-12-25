@@ -1,0 +1,92 @@
+//! The parameters of Net.
+
+import frame.puzzle.{Params}
+import frame.reading.{decimal_in, number_in, size_at_front}
+import frame.settings.{Setting}
+
+export struct NetParams {
+  w: int
+  h: int
+  wrapping: bool = false
+  is_unique: bool = true
+  /// The share of the closed sides that get a barrier, which is a hint.
+  barriers: float = 0.0
+}
+
+extend NetParams: Params {
+  static func standard() -> NetParams = NetParams(w: 5, h: 5)
+  static func presets() -> List<NetParams> = [false, true].flat_map(
+    wrapping => [(5, 5), (7, 7), (9, 9), (11, 11), (13, 11)].map(
+      size => NetParams(w: size.0, h: size.1, wrapping: wrapping),
+    ),
+  )
+  func title() -> string = "${w}x$h${if wrapping { " wrapping" } else { "" }}"
+
+  func decoded(text: string) -> NetParams {
+    let (width, height, rest) = size_at_front(text)
+    // A text always says whether the field goes on, so that doesn't stay from before.
+    var out = self.with(w: width, h: height, wrapping: false)
+    var reader = rest
+    while !reader.is_done {
+      if reader.take('w') {
+        out.wrapping = true
+      } else if reader.take('b') {
+        out.barriers = reader.decimal()
+      } else if reader.take('a') {
+        out.is_unique = false
+      } else {
+        reader.skip()
+      }
+    }
+    return out
+  }
+
+  func encoded(full: bool) -> string {
+    let walls = if wrapping { "w" } else { "" }
+    let share = if full && barriers != 0.0 { "b${short(barriers)}" } else { "" }
+    let any = if full && !is_unique { "a" } else { "" }
+    return "${w}x$h$walls$share$any"
+  }
+
+  func settings() -> List<Setting> = [
+    Setting(name: "Width", value: .text("$w")),
+    Setting(name: "Height", value: .text("$h")),
+    Setting(name: "Walls wrap around", value: .flag(wrapping)),
+    Setting(name: "Barrier probability", value: .text("${short(barriers)}")),
+    Setting(name: "Ensure unique solution", value: .flag(is_unique)),
+  ]
+
+  func with_settings(settings: List<Setting>) -> NetParams = NetParams(
+    w: number_in(settings[0].as_text),
+    h: number_in(settings[1].as_text),
+    wrapping: settings[2].is_on,
+    barriers: decimal_in(settings[3].as_text),
+    is_unique: settings[4].is_on,
+  )
+
+  func fault(full: bool) -> string? = if w <= 0 || h <= 0 {
+    "Width and height must both be greater than zero"
+  } else if w <= 1 && h <= 1 {
+    "At least one of width and height must be greater than one"
+  } else if w > max_tiles / h {
+    "Width times height must not be unreasonably large"
+  } else if barriers < 0.0 {
+    "Barrier probability may not be negative"
+  } else if barriers > 1.0 {
+    "Barrier probability may not be greater than 1"
+  } else if full && is_unique && wrapping && (w == 2 || h == 2) {
+    // With two columns that go on into each other, every wire over the middle could as well go
+    // over the border.
+    "No wrapping puzzle with a width or height of 2 can have a unique solution"
+  } else if full && w * h > max_made {
+    "More than $max_made tiles take too long to make"
+  } else {
+    none
+  }
+}
+
+const max_tiles: int = 100000
+/// Making a network of 50x50 already takes some seconds, and the window stands still.
+const max_made: int = 2500
+
+func short(x: float) -> float = float((x * 1000000.0).round()) / 1000000.0

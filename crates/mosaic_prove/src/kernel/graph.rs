@@ -683,7 +683,7 @@ impl Graph {
         }
     }
 
-    pub fn to_single(&mut self, a: Id) -> Id {
+    pub fn int_to_single(&mut self, a: Id) -> Id {
         if fits_single(self.bounds(a)) {
             self.push(Op::ToReal(a))
         } else {

@@ -1,4 +1,5 @@
 // Services of the platform. What takes time is a generator, used as `yield* send(request)`; cancelling its task stops the operation.
+import { isExternal } from './router.js';
 import { wait } from './task.js';
 import { fromBytes } from './text.js';
 
@@ -163,7 +164,7 @@ export const platform = () => 'web';
 export const utcOffset = ms => 0 - new Date(ms).getTimezoneOffset() * 60000;
 /** `window` */
 export const setTitle = title => { document.title = title };
-export const openUrl = url => { if (/^(https?|mailto|tel):/i.test(url)) open(url, '_blank', 'noopener') };
+export const openUrl = url => { if (isExternal(url)) open(url, '_blank', 'noopener') };
 export const closeWindow = () => close();
 /** `image.bytes`: an address for a picture, the same for the same bytes, which nobody has to give back. Browsers look at the bytes to find out what it is; only SVG needs its name. */
 export const imageFrom = bytes => `data:image/${bytes[0] === 60 ? 'svg+xml' : 'png'};base64,${btoa(bytes.reduce((s, b) => s + String.fromCharCode(b), ''))}`;

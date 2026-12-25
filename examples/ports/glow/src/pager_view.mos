@@ -1,0 +1,117 @@
+//! The pager on the screen: the lines, the status line and the help.
+
+import cells.{cells, truncated}
+import line_view.{LineView, kept}
+import look.{Palette, cell_height, cell_width}
+import pager.{Pager}
+
+export component PagerView {
+  property pager: Pager
+  event press(key: string)
+  event follow(path: string)
+
+  computed is_dark = match pager.options.tones {
+    case auto => look.dark
+    case .dark => true
+    case light => false
+  }
+  computed palette = Palette(is_dark: is_dark)
+
+  Column(width: .fill, height: .fill) {
+    Column(
+      role: .article,
+      label: pager.document.name,
+      width: .fill,
+      fill: true,
+      clip: true,
+      background: if is_dark == look.dark { .clear } else { palette.paper },
+    ) {
+      // Without this height, the lines would push the status line out of a window that gets lower.
+      Column(height: 0px, width: .fill) {
+        for (number, line) in pager.shown key number {
+          LineView(
+            line: line,
+            palette: palette,
+            left: pager.left,
+            number: if pager.shows_numbers { number } else { none },
+            on follow(path) => follow(path),
+          )
+        }
+      }
+    }
+    StatusLine(pager: pager, on press(key) => press(key))
+    if pager.shows_help { HelpView(pager: pager) }
+  }
+}
+
+component StatusLine {
+  property pager: Pager
+  event press(key: string)
+
+  computed glow = color.glow
+  computed place = " ${"${pager.percent}".pad_start(3)}% "
+  computed name_room = max(pager.width - cells(" Glow  ? Help ") - cells(place), 0)
+  computed has_message = pager.message != none
+
+  Row(height: cell_height, width: .fill, clip: true) {
+    Text(
+      kept(" Glow "),
+      role: .button,
+      label: "Back to files",
+      font: font.code.bold,
+      color: glow.logo,
+      background: glow.logo_background,
+      cursor: .pointer,
+      focus_ring: .clear,
+      on click => press("esc"),
+      when focus_visible { set color = glow.logo_background  set background = glow.logo },
+    )
+    Text(
+      kept(truncated(" ${pager.message ?? pager.document.name} ", name_room)),
+      role: .status,
+      live: .polite,
+      fill: true,
+      overflow: .clip,
+      color: if has_message { glow.message } else { glow.bar_text },
+      background: if has_message { glow.message_background } else { glow.bar },
+    )
+    Text(
+      kept(place),
+      label: "${pager.percent} percent",
+      color: if has_message { glow.message } else { glow.place },
+      background: if has_message { glow.message_background } else { glow.bar },
+    )
+    Text(
+      kept(" ? Help "),
+      role: .button,
+      label: "Help",
+      expanded: if pager.shows_help { .on } else { .off },
+      cursor: .pointer,
+      color: if has_message { glow.message_help } else { glow.bar_text },
+      background: if has_message { glow.message_help_background } else { glow.help_button },
+      focus_ring: .clear,
+      on click => press("?"),
+      when focus_visible { set color = glow.logo  set background = glow.logo_background },
+    )
+  }
+}
+
+export component Logo {
+  Text(kept(" Glow "), font: font.code.bold, color: color.glow.logo, background: color.glow.logo_background)
+}
+
+component HelpView {
+  property pager: Pager
+  Column(
+    role: .region,
+    label: "Keys",
+    width: .fill,
+    height: cell_height * pager.help_height,
+    pad_y: cell_height,
+    pad_x: cell_width * 2,
+    color: color.glow.bar_text,
+    background: color.glow.help,
+  ) {
+    for line in pager.help_lines() { Text(kept(line), overflow: .clip, height: cell_height) }
+  }
+}

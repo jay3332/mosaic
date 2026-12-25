@@ -8,6 +8,7 @@ mod calls;
 mod expr;
 mod lower;
 mod program;
+pub mod shown;
 mod view;
 
 use std::rc::Rc;
@@ -57,6 +58,10 @@ pub fn run(program: &Program) -> (Vec<String>, Result<(), Trap>) {
         options(),
     );
     let result = runtime.run_test(0);
+    if result.is_ok() {
+        let left = runtime.remains();
+        assert!(left.is_empty(), "still there after the end: {left:?}");
+    }
     (printed(&mut runtime), result)
 }
 

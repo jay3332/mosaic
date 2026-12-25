@@ -1,18 +1,16 @@
 //! Tokens: which groups there are, and the type of every token.
 //!
 //! This is all that components need to know of themes. The first theme that has a token, starting from `Base`, declares it
-//! and gives it its type. Values are left to the part that checks themes, which finds each [`TokenInfo`] with its
-//! declaration here, and fills [`mosaic_ir::Token::derived`] and [`mosaic_ir::Program::themes`].
+//! and gives it its type. What themes say about the values is in [`crate::themes`].
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Symbol};
-use mosaic_ir::{Token, TokenId, TyId, TypeTable};
+use mosaic_ir::{ThemeId, Token, TokenId, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, ItemKind, ThemeEntry};
 
 use crate::checker::Checker;
 use crate::decl::{Def, ModuleId, OtherId};
 use crate::hash::Map;
 use crate::index::{DefinitionId, DefinitionKind, Meaning};
-use crate::members::Env;
 use crate::types::TypeScope;
 
 /// All tokens of the program.
@@ -20,20 +18,25 @@ use crate::types::TypeScope;
 pub(crate) struct Tokens<'a> {
     /// The tokens of each group.
     pub groups: Map<Symbol, Map<Symbol, TokenId>>,
+    /// A module of each package that has a theme with the group.
+    origins: Map<Symbol, Vec<ModuleId>>,
     pub infos: IndexVec<TokenId, TokenInfo<'a>>,
 }
 
 /// The first declaration of a token, next to [`mosaic_ir::Token`].
 pub(crate) struct TokenInfo<'a> {
-    pub ast: &'a ast::ThemeToken,
+    /// `None` for one that isn't written, but made for a template that a theme uses.
+    pub ast: Option<&'a ast::ThemeToken>,
     pub module: ModuleId,
+    /// The theme that declares it.
+    pub theme: ThemeId,
     pub def: DefinitionId,
     /// Its type isn't written, and was looked for in its value already.
     pub is_open: bool,
 }
 
 impl<'a> Checker<'a> {
-    /// Declares the tokens of all themes.
+    /// Declares all themes, with their tokens and functions.
     pub fn declare_tokens(&mut self) {
         let themes = (0..self.others.len()).map(|i| OtherId(i as u32));
         let themes = themes.filter(|id| matches!(self.others[*id].item.kind, ItemKind::Theme(_)));
@@ -45,32 +48,58 @@ impl<'a> Checker<'a> {
                 continue;
             };
             let (module, parent) = (self.others[id].module, self.others[id].def);
+            let number = self.declare_theme(id, theme);
             for entry in &theme.entries {
                 let ThemeEntry::Group(group, tokens) = entry else {
                     continue;
                 };
                 self.tokens.groups.entry(group.name).or_default();
+                let package = self.modules[module].package;
+                let origins = self.tokens.origins.entry(group.name).or_default();
+                if origins.iter().all(|m| self.modules[*m].package != package) {
+                    origins.push(module);
+                }
                 for token in tokens {
                     if let ThemeEntry::Token(token) = token {
-                        self.declare_token(*group, token, module, parent);
+                        let id = self.declare_token(*group, token, (module, number), parent);
+                        self.give_token(number, id, token);
                     }
                 }
             }
         }
+        self.theme_functions();
+    }
+
+    /// Whether a name means a group of tokens in a module. Packages don't know those of packages that use them, whose
+    /// names could be the ones of their own members.
+    pub fn knows_group(&self, module: ModuleId, name: Symbol) -> bool {
+        let Some(origins) = self.tokens.origins.get(&name) else {
+            return false;
+        };
+        let package = self.modules[module].package;
+        origins.iter().map(|m| &self.modules[*m]).any(|of| {
+            of.is_std || of.package == package || self.project.depends_on(package, of.package)
+        })
+    }
+
+    /// The groups that a module knows, in no order.
+    pub fn known_groups(&self, module: ModuleId) -> impl Iterator<Item = Symbol> {
+        let names = self.tokens.groups.keys().copied();
+        names.filter(move |name| self.knows_group(module, *name))
     }
 
     fn declare_token(
         &mut self,
         group: Ident,
         ast: &'a ast::ThemeToken,
-        module: ModuleId,
+        (module, theme): (ModuleId, ThemeId),
         parent: DefinitionId,
-    ) {
+    ) -> TokenId {
         let name = ast.name;
-        if let Some(id) = self.tokens.groups[&group.name].get(&name.name) {
-            let def = self.tokens.infos[*id].def;
+        if let Some(id) = self.tokens.groups[&group.name].get(&name.name).copied() {
+            let def = self.tokens.infos[id].def;
             self.index.refer(name.span, def);
-            return;
+            return id;
         }
         let ty = match &ast.ty {
             Some(ty) => self.written(ty, &TypeScope::module(module)),
@@ -90,14 +119,16 @@ impl<'a> Checker<'a> {
             derived: None,
         });
         self.tokens.infos.push(TokenInfo {
-            ast,
+            ast: Some(ast),
             module,
+            theme,
             def,
             is_open: false,
         });
         if let Some(group) = self.tokens.groups.get_mut(&group.name) {
             group.insert(name.name, id);
         }
+        id
     }
 
     /// How many themes a theme is based on. `Base` comes first, and themes after those that they extend.
@@ -113,8 +144,8 @@ impl<'a> Checker<'a> {
         depth
     }
 
-    /// The theme that a theme extends. Mistakes in its name are reported with the theme.
-    pub fn theme_base(&self, id: OtherId) -> Option<OtherId> {
+    /// The theme that a theme extends, before themes have numbers. Mistakes in its name are reported with the theme.
+    fn theme_base(&self, id: OtherId) -> Option<OtherId> {
         let ItemKind::Theme(theme) = &self.others[id].item.kind else {
             return None;
         };
@@ -150,15 +181,18 @@ impl<'a> Checker<'a> {
     pub fn token_type(&mut self, id: TokenId) -> TyId {
         let ty = self.program.tokens[id].ty;
         let info = &mut self.tokens.infos[id];
-        if ty != TypeTable::ERROR || info.ast.ty.is_some() || info.is_open {
+        let Some(ast) = info.ast else {
+            return ty;
+        };
+        if ty != TypeTable::ERROR || ast.ty.is_some() || info.is_open {
             return ty;
         }
         info.is_open = true;
-        let (ast, module, def) = (info.ast, info.module, info.def);
+        let (theme, def) = (info.theme, info.def);
         // What is wrong with the value is reported with the theme.
-        let reported = self.diagnostics.len();
-        let ty = self.theme_value(&ast.value, Env::module(module)).ty;
-        self.diagnostics.truncate(reported);
+        let before = self.before();
+        let ty = self.token_code(theme, &ast.value, None).0.expr.ty;
+        self.take_back(before, ast.value.span);
         self.program.tokens[id].ty = ty;
         self.index.definitions[def].meaning = Meaning::Type(ty);
         ty

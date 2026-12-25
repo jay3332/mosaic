@@ -87,26 +87,29 @@ pub(crate) fn quoted(text: &str) -> String {
 /// The most bytes of a string that every compiler takes between quotes.
 const LONGEST_QUOTED: usize = 60_000;
 
+/// Declares a string as a constant with this name.
+pub(crate) fn named_text(name: &str, text: &str) -> String {
+    let (bytes, chars) = (text.len(), text.chars().count());
+    if bytes <= LONGEST_QUOTED {
+        return format!(
+            "static MOS_LITERAL({name}, {bytes}, {chars}, {});\n",
+            quoted(text)
+        );
+    }
+    let mut numbers = String::from("{");
+    for (i, byte) in text.bytes().enumerate() {
+        _ = write!(numbers, "{}{byte},", if i % 32 == 0 { "\n  " } else { "" });
+    }
+    numbers.push_str("0}");
+    format!(
+        "static const struct {{\n  uint32_t owners, bytes, chars;\n  uint8_t text[{bytes} + 1];\n}} {name} = {{MOS_STATIC, {bytes}, {chars}, {numbers}}};\n"
+    )
+}
+
 impl Cx<'_> {
     /// Declares a string that is written in the program.
     pub(crate) fn define_text(&self, text: Symbol) -> String {
-        let name = Self::text_name(text);
-        let text = text.as_str();
-        let (bytes, chars) = (text.len(), text.chars().count());
-        if bytes <= LONGEST_QUOTED {
-            return format!(
-                "static MOS_LITERAL({name}, {bytes}, {chars}, {});\n",
-                quoted(text)
-            );
-        }
-        let mut numbers = String::from("{");
-        for (i, byte) in text.bytes().enumerate() {
-            _ = write!(numbers, "{}{byte},", if i % 32 == 0 { "\n  " } else { "" });
-        }
-        numbers.push_str("0}");
-        format!(
-            "static const struct {{\n  uint32_t owners, bytes, chars;\n  uint8_t text[{bytes} + 1];\n}} {name} = {{MOS_STATIC, {bytes}, {chars}, {numbers}}};\n"
-        )
+        named_text(&Self::text_name(text), text.as_str())
     }
 
     /// A constant of a primitive type.

@@ -32,7 +32,7 @@ export component MonthView {
     Grid(columns: 7, border_bottom: color.line) {
       for name in Weekday.cases {
         Text(
-          if self.width < 700px { name.title.slice(0, 3) } else { name.title },
+          name.text(if self.width < 700px { .short } else { .long }),
           font: font.caption,
           color: color.text_muted,
           pad: space.sm,
@@ -42,7 +42,7 @@ export component MonthView {
     Grid(
       columns: 7,
       fill: true,
-      label: "${day.month_name} ${day.year}",
+      label: day.text(.month),
       role: .table,
       on key(k) {
         match k.named {
@@ -87,7 +87,7 @@ component DayCell {
 
   Column(
     role: .cell,
-    label: "${day.long}, ${events.count.of("event", "events")}",
+    label: "${day.text(.full)}, ${events.count.of("event", "events")}",
     focusable: true,
     selected: chosen,
     pad: space.xs,

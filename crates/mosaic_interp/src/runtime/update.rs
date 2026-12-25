@@ -1,11 +1,13 @@
 //! Updating views: one walk over the tree, each thing before what is in it.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use mosaic_ir::CellId;
 use mosaic_scene::NodeId;
 
 use super::Runtime;
+use super::items::Spread;
 use super::theme::InForce;
 use crate::instance::{Due, Flags, GIVEN, Scope};
 use crate::plan::{LayerPlan, NodePlan, Part, Quick, UsePlan, ViewPlan};
@@ -64,6 +66,7 @@ impl Runtime {
         if !flags.has(Flags::VIEWS_IN.and(Flags::DUE)) {
             return Ok(());
         }
+        self.go_deeper()?;
         scope.clear(Flags::VIEWS_IN.and(Flags::DUE));
         let plan = scope.plan.clone();
         let Some(block) = plan.blocks.get(scope.block) else {
@@ -510,21 +513,26 @@ impl Runtime {
         let mut wanted = Vec::new();
         nodes_of(items, &mut |node| wanted.push(node));
         let scene = self.scene_of(window);
-        let mut place = std::collections::HashMap::new();
-        for (at, node) in scene.children(parent).enumerate() {
-            place.insert(node.to_u64(), at as u32);
+        // Most of the time, only a few have come or gone.
+        let old: Vec<NodeId> = scene.children(parent).collect();
+        let pairs = wanted.iter().zip(&old);
+        let start = pairs.take_while(|(new, old)| new == old).count();
+        let (wanted, old) = (&wanted[start..], &old[start..]);
+        let pairs = wanted.iter().rev().zip(old.iter().rev());
+        let end = pairs.take_while(|(new, old)| new == old).count();
+        let last = wanted.get(wanted.len() - end).copied();
+        let (wanted, old) = (&wanted[..wanted.len() - end], &old[..old.len() - end]);
+        if wanted.is_empty() {
+            return;
         }
-        let old: Vec<Option<u32>> = wanted
-            .iter()
-            .map(|node| place.get(&node.to_u64()).copied())
-            .collect();
+        let places = (0..).zip(old).map(|(at, node)| (node.to_u64(), at));
+        let places: HashMap<u64, u32, Spread> = places.collect();
+        let old = wanted.iter().map(|node| places.get(&node.to_u64()));
+        let old: Vec<Option<u32>> = old.map(|place| place.copied()).collect();
         let stays = longest_run(&old);
-        // What goes before the same node is put there from first to last.
-        let mut staying = wanted
-            .iter()
-            .zip(&stays)
-            .filter(|(_, stays)| **stays)
-            .map(|(node, _)| *node);
+        // What goes before the same node is put there from first to last. So new ones at the end are only added.
+        let staying = wanted.iter().zip(&stays).filter(|(_, stays)| **stays);
+        let mut staying = staying.map(|(node, _)| *node).chain(last);
         let mut next = staying.next();
         for (node, stays) in wanted.iter().zip(&stays) {
             if *stays {

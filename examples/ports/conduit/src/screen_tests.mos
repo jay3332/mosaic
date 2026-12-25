@@ -1,0 +1,163 @@
+//! The screens with the demo server behind them. These tests wait for views, so they can't run before there is something that shows them.
+
+import accounts.{SignInScreen}
+import article.{ArticleScreen}
+import demo_server.{Backend}
+import home.{Home}
+import models.{Slug}
+import page.{Fresh}
+import settings.{SettingsScreen}
+
+const noon: Instant = Date(2019, 11, 8).start().plus(12h)
+const tides: Slug = Slug("how-to-read-a-tide-table")
+/// What `session` keeps while the person of the demo is signed in.
+const ana = "{\"user\":{\"username\":\"ana\",\"token\":\"demo-ana-8\"}}"
+
+/// Keeps texts as long as the test runs.
+service Memory for storage {
+  property store: string? = none
+  state texts: Map<string, string> = if let text = store { ["store": text] } else { [:] }
+  func get(key: string) -> string? = texts[key]
+  func set(key: string, value: string) { texts[key] = value }
+  func remove(key: string) { let _ = texts.remove(key) }
+}
+
+/// The demo server, which may refuse everything that changes something.
+service Server for http {
+  property refuses: bool = false
+  property delay: Duration = 0ms
+  consume clock
+  state backend = Backend.sample(noon)
+  async func send(request: Request) -> Result<Response, HttpError> {
+    await clock.sleep(delay)
+    if refuses && !(request.method is .get) { return .error(.offline) }
+    return backend.answer(request, now: noon)
+  }
+}
+
+/// Remembers where the program went.
+service Way for router {
+  property start: string = "/"
+  state history: List<string> = [start]
+  computed path: string = history.last ?? "/"
+  computed can_go_back: bool = history.count > 1
+  func push(path: string) { history.push(path) }
+  func replace(path: string) { history = history.take(history.count - 1).concat([path]) }
+  func back() { let _ = history.pop() }
+}
+
+test "strangers see all articles and no hearts" {
+  let clock = TestClock()
+  let view = render Home() with { clock, http: Server(), storage: Memory() }
+  expect view.has(.tab, "Global Feed")
+  expect !view.has(.tab, "Your Feed")
+  expect view.has(.heading, "How to read a tide table")
+  expect !view.has(.button, "Favorite Article (33)")
+}
+
+test "a tag gets a tab of its own, and begins at its first page" {
+  let clock = TestClock()
+  let view = render Home() with { clock, http: Server(), storage: Memory() }
+  view.find(.button, "Page 2").click()
+  view.find(.button, "Articles about sea").click()
+  expect view.find(.tab, "#sea").selected
+  view.find(.tab, "Global Feed").click()
+  expect !view.has(.tab, "#sea")
+  expect view.find(.button, "Page 1").selected
+}
+
+test "a heart shows at once and stays" {
+  let clock = TestClock()
+  let view = render ArticleScreen(tides) with { clock, http: Server(delay: 1s), storage: Memory(store: ana) }
+  clock.advance(1s)
+  view.find_all(.button).find(b => b.label == "Favorite Article (33)")?.click()
+  expect view.text.contains("Unfavorite Article (34)")
+  clock.advance(1s)
+  expect view.text.contains("Unfavorite Article (34)")
+}
+
+test "a heart that the server refuses goes back" {
+  let clock = TestClock()
+  let server = Server(refuses: true, delay: 1s)
+  let view = render ArticleScreen(tides) with { clock, http: server, storage: Memory(store: ana) }
+  clock.advance(1s)
+  view.find_all(.button).find(b => b.label == "Favorite Article (33)")?.click()
+  expect view.text.contains("Unfavorite Article (34)")
+  clock.advance(1s)
+  expect !view.text.contains("Unfavorite")
+}
+
+test "a comment that couldn't be sent isn't lost" {
+  let clock = TestClock()
+  let storage = Memory(store: ana)
+  let view = render ArticleScreen(tides) with { clock, http: Server(refuses: true), storage }
+  view.find(.text_field, "Your comment").type("Wet feet")
+  view.find(.button, "Post Comment").click()
+  expect view.find(.text_field, "Your comment").value == "Wet feet"
+  expect view.text.contains("No internet connection")
+  expect !view.find(.button, "Post Comment").disabled
+}
+
+test "an article comes together with its comments" {
+  let clock = TestClock()
+  let view = render ArticleScreen(tides) with { clock, http: Server(delay: 1s), storage: Memory() }
+  clock.advance(1s)
+  expect view.text.contains("The rule of twelfths saved my shoes today.")
+}
+
+/// Goes from one article to the next as the router does: the screen stays, and its address changes.
+component TwoArticles {
+  state slug = tides.text
+  Column {
+    Button(on click => slug = "the-clouds-before-rain") { "Next" }
+    Fresh(slug, view: slug => ArticleScreen(Slug(slug)))
+  }
+}
+
+test "a comment doesn't move to the next article" {
+  let clock = TestClock()
+  let view = render TwoArticles() with { clock, http: Server(), storage: Memory(store: ana) }
+  view.find(.text_field, "Your comment").type("Wet feet")
+  view.find(.button, "Next").click()
+  expect view.has(.heading, "The clouds before rain")
+  expect view.find(.text_field, "Your comment").value == ""
+}
+
+test "a deleted article leads home, however its address was written" {
+  let clock = TestClock()
+  let router = Way(start: "/article/what-lives-in-one-square-meter/")
+  let article = Slug("what-lives-in-one-square-meter")
+  let storage = Memory(store: ana)
+  let view = render ArticleScreen(article) with { clock, http: Server(), storage, router }
+  view.find_all(.button).find(b => b.label == "Delete Article")?.click()
+  // The last one is in the question.
+  view.find_all(.button).filter(b => b.label == "Delete Article").last?.click()
+  expect router.path == "/"
+}
+
+test "strangers are asked to sign in" {
+  let clock = TestClock()
+  let view = render ArticleScreen(tides) with { clock, http: Server(), storage: Memory() }
+  expect view.has(.link, "sign up")
+  expect !view.has(.text_field, "Your comment")
+  let form = render SettingsScreen() with { clock, http: Server(), storage: Memory() }
+  expect form.text.contains("Sign in to view your settings.")
+}
+
+test "signing in says what is wrong, and then goes home" {
+  let router = Way(start: "/login")
+  let storage = Memory()
+  let clock = TestClock()
+  let view = render SignInScreen() with { clock, http: Server(), storage, router }
+  view.find(.button, "Sign in").click()
+  expect view.text.contains("Email can't be blank.")
+  view.find(.text_field, "Email").type("ana@example.com")
+  view.find(.text_field, "Password").type("wrong!")
+  view.press(.enter)
+  expect view.text.contains("Email or password is invalid")
+  expect !view.text.contains("Email can't be blank.")
+  view.find(.text_field, "Password").type("tidepool")
+  view.press(.enter)
+  expect router.path == "/"
+  expect storage.texts["store"] == ana
+}

@@ -101,6 +101,7 @@ impl Buffers {
             .enumerate()
             .find(|(i, p)| {
                 *i != slot
+                    && p.frame > 0
                     && p.frame == self.frame
                     && p.has_size(width, height)
                     && p.stride == s.stride

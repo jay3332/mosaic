@@ -2,8 +2,8 @@
 
 use std::sync::LazyLock;
 
-use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol};
 use mosaic_base::source::without_ending;
+use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
 use mosaic_ir::{Code, Context, Enum, Expr, ExprKind, Service, Struct, Trait, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, Ident, Item, ItemKind};
 use mosaic_syntax::token::TokenKind;
@@ -169,10 +169,15 @@ impl<'a> Checker<'a> {
             let (path, other) = (&self.modules[id].path, &self.modules[other]);
             let message = if *path == other.path {
                 let other = &self.project.files[crate::project::FileIx(other.file.0)].path;
-                format!("`{}` and `{other}` are both the module `{path}`", entry.path)
+                format!(
+                    "`{}` and `{other}` are both the module `{path}`",
+                    entry.path
+                )
             } else {
                 let other = &other.path;
-                format!("the modules `{path}` and `{other}` have the same path on systems that don't tell upper from lower case")
+                format!(
+                    "the modules `{path}` and `{other}` have the same path on systems that don't tell upper from lower case"
+                )
             };
             self.report(Diagnostic::error("module.name", start, message));
         }
@@ -198,11 +203,10 @@ impl<'a> Checker<'a> {
             };
         }
         let (name, def) = match &item.kind {
-            ItemKind::Import(_) | ItemKind::Extend(_) => return,
-            ItemKind::Test(_) | ItemKind::Explore(_) => {
-                self.partial.insert(module);
-                return;
-            }
+            ItemKind::Import(_)
+            | ItemKind::Extend(_)
+            | ItemKind::Test(_)
+            | ItemKind::Explore(_) => return,
             ItemKind::Const(ast) => {
                 let def = self.define(item, ast.name, DefinitionKind::Const);
                 let id = self.new_global(
@@ -224,6 +228,11 @@ impl<'a> Checker<'a> {
                 let info = FuncInfo::written(ast, module, Owner::Module, def, exported);
                 let id = self.new_func(ast.name.name, ast.name.span, info);
                 self.index.definitions[def].meaning = crate::index::Meaning::Func(id);
+                (ast.name, Def::Func(id))
+            }
+            ItemKind::Kernel(ast) => {
+                let def = self.define(item, ast.name, DefinitionKind::Func);
+                let id = self.new_kernel(ast, module, def, exported);
                 (ast.name, Def::Func(id))
             }
             ItemKind::Struct(ast) => {
@@ -339,7 +348,6 @@ impl<'a> Checker<'a> {
             | ItemKind::Template(ast::Template { name, .. })
             | ItemKind::Theme(ast::Theme { name, .. })
             | ItemKind::Gesture(ast::Gesture { name, .. })
-            | ItemKind::Kernel(ast::Kernel { name, .. })
             | ItemKind::App(ast::App { name, .. }) => {
                 let def = self.define(item, *name, DefinitionKind::Other);
                 (*name, self.other(module, item, def))
@@ -385,11 +393,10 @@ impl<'a> Checker<'a> {
             return;
         };
         // Templates of one name can be for different components, which is looked at with them.
-        let is_template = |def: Def, others: &IndexVec<_, Other<'_>>| match def {
-            Def::Other(id) => matches!(others[id].item.kind, ItemKind::Template(_)),
-            _ => false,
-        };
-        if is_template(def, &self.others) && is_template(old.def, &self.others) {
+        if self.is_template(def) && self.is_template(old.def) {
+            if exported && let Some(old) = self.modules[module].names.get_mut(&name.name) {
+                old.exported = true;
+            }
             return;
         }
         self.report(
@@ -403,6 +410,13 @@ impl<'a> Checker<'a> {
             )
             .label(old.span, "the first one is here"),
         );
+    }
+
+    fn is_template(&self, def: Def) -> bool {
+        match def {
+            Def::Other(id) => matches!(self.others[id].item.kind, ItemKind::Template(_)),
+            _ => false,
+        }
     }
 
     /// Reports the name of a built-in type for something else.
@@ -459,6 +473,7 @@ impl<'a> Checker<'a> {
                 let old = self.prelude.insert(name, entry);
                 if let Some(old) = old
                     && name != sym().image
+                    && !(self.is_template(old.def) && self.is_template(entry.def))
                 {
                     self.report(
                         Diagnostic::error(

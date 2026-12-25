@@ -1,5 +1,6 @@
 //! The question and its answer.
 
+use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
 
@@ -28,6 +29,41 @@ pub struct Range {
     pub above_low: bool,
     /// `high` itself isn't included.
     pub below_high: bool,
+}
+
+impl Range {
+    /// Where these numbers leave others: `below 0`, `up to 101`. `None` if they don't, as far as the ends tell.
+    pub fn outside(&self, allowed: &Range, unit: &str) -> Option<String> {
+        let low = allowed.low.and_then(|end| match self.low {
+            None if allowed.above_low => Some(format!("{end}{unit} or less")),
+            None => Some(format!("below {end}{unit}")),
+            Some(least) => match least.compare(&end)? {
+                Ordering::Less => Some(format!("down to {least}{unit}")),
+                Ordering::Equal if allowed.above_low && !self.above_low => {
+                    Some(format!("{end}{unit}"))
+                }
+                _ => None,
+            },
+        });
+        let high = allowed.high.and_then(|end| match self.high {
+            None if allowed.below_high => Some(format!("{end}{unit} or more")),
+            None => Some(format!("above {end}{unit}")),
+            Some(most) => match most.compare(&end)? {
+                Ordering::Greater => Some(format!("up to {most}{unit}")),
+                Ordering::Equal if allowed.below_high && !self.below_high => {
+                    Some(format!("{end}{unit}"))
+                }
+                _ => None,
+            },
+        });
+        match (low, high) {
+            (Some(_), Some(_)) if self.low.is_some() && self.high.is_some() => {
+                Some(format!("{self}{unit}"))
+            }
+            (Some(low), Some(high)) => Some(format!("{low} or {high}")),
+            (low, high) => low.or(high),
+        }
+    }
 }
 
 /// How far a value is from fitting.

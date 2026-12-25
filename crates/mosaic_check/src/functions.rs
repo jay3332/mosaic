@@ -47,31 +47,14 @@ impl<'a> Checker<'a> {
         }
         let mut params = Vec::with_capacity(ast.params.len());
         for (i, param) in ast.params.iter().enumerate() {
-            self.param_name(&ast.params[..i], &ast.generics, param.name);
-            let mut ty = match &param.ty {
-                Some(ty) => self.written(ty, &scope),
-                None => TypeTable::ERROR,
-            };
-            if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
-                self.no_value(param.name.span, ty, "a parameter");
-                ty = TypeTable::ERROR;
-            }
+            let sig = self.param(&ast.params[..i], &ast.generics, param, &scope);
             self.program.funcs[id].locals.push(Local {
                 name: param.name.name,
-                ty,
+                ty: sig.ty,
                 mutable: false,
                 span: param.name.span,
             });
-            params.push(ParamSig {
-                name: if param.name.name == sym().underscore {
-                    Symbol::EMPTY
-                } else {
-                    param.name.name
-                },
-                ty,
-                has_default: param.default.is_some(),
-                span: param.name.span,
-            });
+            params.push(sig);
         }
         let ret = match &ast.ret {
             Some(ty) => self.written(ty, &scope),
@@ -119,6 +102,35 @@ impl<'a> Checker<'a> {
             ret,
             is_async: ast.is_async,
         }));
+    }
+
+    /// Resolves a parameter. `before` are those before it.
+    pub(super) fn param(
+        &mut self,
+        before: &'a [ast::Param],
+        generics: &[ast::Generic],
+        param: &'a ast::Param,
+        scope: &TypeScope,
+    ) -> ParamSig {
+        self.param_name(before, generics, param.name);
+        let mut ty = match &param.ty {
+            Some(ty) => self.written(ty, scope),
+            None => TypeTable::ERROR,
+        };
+        if matches!(ty, TypeTable::VOID | TypeTable::NEVER) {
+            self.no_value(param.name.span, ty, "a parameter");
+            ty = TypeTable::ERROR;
+        }
+        ParamSig {
+            name: if param.name.name == sym().underscore {
+                Symbol::EMPTY
+            } else {
+                param.name.name
+            },
+            ty,
+            has_default: param.default.is_some(),
+            span: param.name.span,
+        }
     }
 
     fn param_name(&mut self, before: &[ast::Param], generics: &[ast::Generic], name: Ident) {

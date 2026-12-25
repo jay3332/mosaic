@@ -20,9 +20,11 @@ pub(crate) struct Lang {
     pub comparable: Option<TraitId>,
     pub describable: Option<TraitId>,
     pub image: Option<OpaqueDeclId>,
-    pub theme: Option<OpaqueDeclId>,
+    /// `Lanes<T>`, what most versions of kernels work on.
+    pub lanes: Option<OpaqueDeclId>,
     pub panic: Option<FuncId>,
     pub print: Option<FuncId>,
+    pub asset: Option<FuncId>,
     pub encode: Option<FuncId>,
     pub decode: Option<FuncId>,
     pub min: Option<FuncId>,
@@ -58,6 +60,7 @@ impl Checker<'_> {
                     let slot = match name.as_str() {
                         "panic" => &mut lang.panic,
                         "print" => &mut lang.print,
+                        "asset" => &mut lang.asset,
                         "min" => &mut lang.min,
                         "max" => &mut lang.max,
                         "clamp" => &mut lang.clamp,
@@ -68,8 +71,8 @@ impl Checker<'_> {
                 Def::Type(TypeDef::Opaque(id)) if name == sym().image => {
                     lang.image = Some(id);
                 }
-                Def::Type(TypeDef::Opaque(id)) if name == sym().theme => {
-                    lang.theme = Some(id);
+                Def::Type(TypeDef::Opaque(id)) if name == sym().lanes => {
+                    lang.lanes = Some(id);
                 }
                 Def::Module(id) => {
                     let names = &self.modules[id].names;

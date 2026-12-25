@@ -4,24 +4,27 @@ Numbers, dates, plural and lists as people write them in their language: 118 lan
 system, because nothing is asked of it.
 
 ```rust
-// While the program is built, with the feature `data`: only the languages and the parts that it uses.
-let table = data::pack("de", &[Use::Plural, Use::Numbers, Use::Dates, Use::Ago]);
-let rules = data::rules(&["en", "de", "zh-Hant"]);
+// While the program is built, with the feature `data`: only the languages, and of their tables only what the functions read that it calls.
+let packed = data::packed(&["en", "de", "zh-Hant"], &["date_text", "unit_text"], &["km"]);
 
-// In the program.
-let choice = choose(&rules, &["en", "de", "zh-Hant"], &["gsw-CH", "en"]);   // index 1, tag "de-CH"
-let locale = Locale::new(table, &choice.tag);
-locale.number("1234.5");                              // 1'234.5
-locale.date(day, DateStyle::Long);                    // 24. Dezember 2026
-locale.dates(first, last, DateStyle::Medium);         // 24.–26.12.2026
-locale.ago(-260_000, then, now, Width::Long);         // vor 3 Tagen
-locale.form("5");                                     // Form::Other
+// In the program. The tag of the locale comes with every call, and the last ones stay ready.
+let languages = Languages::new(rules, tables);
+let tag = languages.choose(&["gsw-CH", "en"]);           // de-CH
+languages.date_text(2026, 12, 24, 2, &tag);              // 24. Dezember 2026
+
+// One locale by itself, with everything that a table can say.
+let locale = languages.locale(&tag);
+locale.number("1234.5");                                 // 1’234.5
+locale.dates(first, last, DateStyle::Medium);            // 24.–26.12.2026
+locale.ago(-260_000, then, now, Width::Long);            // vor 3 Tagen
+locale.form("5");                                        // Form::Other
 ```
 
 [`docs/design/languages.md`](../../docs/design/languages.md) says what programs see of it, and why there are tables of our own.
 
 | Module | Has |
 | --- | --- |
+| `program` | `Languages`: those of a program, with a method for each function of the standard library |
 | `choose` | Which of a program's languages somebody gets, and with which region |
 | `plural` | The form of a text for a number (`one`, `few`, …) or a place (1st, 2nd) |
 | `number` | Numbers, percent, prices, short numbers (1.2M), and reading what people type |
@@ -29,11 +32,49 @@ locale.form("5");                                     // Form::Other
 | `words` | "3 days ago", durations, units, lists |
 | `region` | The first day of the week, the weekend, whether hours go to 24 |
 | `data` | The tables of all languages, and making those of a program. Only with the feature `data`, for tools |
+| `files` | Files with translations: reading, checking, comparing and changing them. Only with the feature `files`, for the checker and tools |
 
-`web/locale.js` has the same functions for browsers, over the same tables. Each stands alone: number, date and time are 3.5 kB of JavaScript, 1.7 kB
-compressed, and everything is 10.3 kB, 4.6 kB compressed.
+[`locale.js`](../mosaic_js/runtime/src/locale.js) of the runtime for browsers has the same functions, over the same tables. A program gets those that it calls. This
+is what `cargo test -p mosaic_js --test locale -- --ignored --nocapture` prints for whole scripts with choosing the language, in bytes after compression:
+
+| | English | and German | 20 languages |
+| --- | ---: | ---: | ---: |
+| Nothing for people | 61 | 61 | 61 |
+| `n.text()` | 1,930 | 1,968 | 2,576 |
+| `n.unit(.kilometer)` | 2,389 | 2,441 | 3,445 |
+| `date.text()` | 2,690 | 2,903 | 6,550 |
+| `price.money("EUR")` | 3,112 | 3,179 | 4,784 |
+| Numbers, dates and times | 3,234 | 3,435 | 7,495 |
+
+A native program gets them the same way. This is how much larger `examples/hello.c` of the core becomes, stripped, on Linux for x86-64 with the library of
+`crates/mosaic_rt/tools/build.py --optimize size --features desktop,x11,wayland,accessibility` and the command in the README of `mosaic_rt` (clang 18). The
+program has 1,372 kB:
+
+| | English | and German | 20 languages |
+| --- | ---: | ---: | ---: |
+| `n.text()` | 21 kB | 21 kB | 22 kB |
+| `date.text()` | 22 kB | 23 kB | 33 kB |
+| Both | 25 kB | 26 kB | 36 kB |
+| Numbers, dates, times, "3 days ago", prices, units and lists | 42 kB | 43 kB | 79 kB |
+
+About 9 kB of it are for finding the language and the region of somebody.
 
 **Numbers come in as decimal text**, because the caller has it already, and so there is no doubt about rounding. `fixed` makes it from a `float`.
+
+## Files with translations
+
+With the feature `files`, the crate reads `languages/de.toml`. The texts of the program come from the checker, and nothing here knows the language Mosaic.
+
+```rust
+let (german, mistakes) = File::read("de", file, text, &texts);
+let state = compare(&texts, &german, &all);              // what is missing or not used
+let said = translation(&all, "de-AT", &used);            // from de-AT.toml, then from de.toml
+let changed = set(text, &[New { scope: None, text: message, said: Said::Text(Message::read("Sichern")?) }]);
+```
+
+`set` and `remove` change only the lines that they are about. Comments, order, spaces and line breaks of the rest stay, and the result is read again before it is
+given to anybody. A file with 5,000 texts and 646 kB is read in 29 ms and compared in 12 ms; adding all of them takes 76 ms, and removing half 85 ms. If all 5,000
+have changed, finding the old text that is nearest to each takes 0.4 s. (`cargo test --release -p mosaic_locale large_files -- --ignored --nocapture`, the same machine.)
 
 ## Sizes and speed
 
@@ -59,7 +100,8 @@ and a date 0.5 µs, while a new `Intl.DateTimeFormat` takes 38 µs. (`cargo run 
 
 - `tests/icu.rs` compares 119,000 texts of all languages and regions with ICU 78.3, which Node 22 and 24 have inside. 1,642 differ, each for a reason that
   is written there. It does nothing if Node has another ICU.
-- `tests/web.rs` compares `web/locale.js` with the crate: 457,000 texts.
+- `tests/web.rs` compares the functions for browsers with the crate: 468,000 texts, and 12,600 answers about which language somebody gets and about days,
+  times and numbers that nobody should ask for.
 
 `MOSAIC_NODE` names the Node to take. `MOSAIC_LOCALE_DIFFERENCES` names a file for the differences.
 
@@ -103,7 +145,7 @@ After the language come the regions. `@CH` begins one, or several that are the s
 
 ## New data
 
-`tools/cldr.py` makes the files in `data/` and `web/shared.js`, and says how. It stops at everything that the functions can't do. After that, `tests/icu.rs`
+`tools/cldr.py` makes the files in `data/`, and says how. It stops at everything that the functions can't do. After that, `tests/icu.rs`
 needs a Node with the same CLDR. Data and rules are Unicode's, under the license in [`data/LICENSE-UNICODE`](data/LICENSE-UNICODE).
 
 Haitian isn't there: where CLDR has nothing for it, it has French.

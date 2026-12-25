@@ -1,9 +1,12 @@
 //! Functions of libraries in other languages. See chapter 18 of the specification.
 //!
 //! [`c`] calls C as C does. [`packed`] is for Rust and JavaScript, which get their arguments in a block of bytes; what Rust does with it is made
-//! by [`rust`].
+//! by [`rust`]. [`later`] is for async functions of all three, and [`callback`] for function
+//! values that a library can call.
 
 mod c;
+mod callback;
+mod later;
 mod packed;
 mod rust;
 
@@ -98,6 +101,8 @@ impl Cx<'_> {
         };
         if self.program.externs[library].lang.as_str() == "c" {
             self.define_c(out, func, library, index);
+        } else if self.program.funcs[func].is_async {
+            self.define_packed_later(out, func, library, index);
         } else {
             self.define_packed(out, func, library, index);
         }
@@ -113,14 +118,39 @@ impl<'p> Fun<'_, 'p> {
         args: &'p [Expr],
         e: &'p Expr,
     ) -> Val {
+        match self.extern_text(library, index, args, e) {
+            Some((text, fx)) => self.called(text, e.ty, fx),
+            None => Val::constant("0", Own::Plain),
+        }
+    }
+
+    /// Starts an async foreign function: gives its `mos_task *`. The result always comes later.
+    pub(crate) fn start_extern(
+        &mut self,
+        library: ExternId,
+        index: u32,
+        args: &'p [Expr],
+        e: &'p Expr,
+    ) -> Option<(String, Fx)> {
+        self.extern_text(library, index, args, e)
+    }
+
+    /// The call of the function that stands in for a foreign one.
+    fn extern_text(
+        &mut self,
+        library: ExternId,
+        index: u32,
+        args: &'p [Expr],
+        e: &'p Expr,
+    ) -> Option<(String, Fx)> {
         let func = self.cx.program.externs[library].funcs[index as usize].func;
         if !self.can_call(library, index, func, e) {
-            return Val::constant("0", Own::Plain);
+            return None;
         }
         let wants: Vec<_> = args.iter().map(|a| (a, Want::Pass)).collect();
         let vals = self.operands(&wants);
         if self.is_dead {
-            return Val::constant("0", Own::Plain);
+            return None;
         }
         let mut fx = self.fx_of(func).and(Fx {
             stops: Stops::Any,
@@ -133,11 +163,7 @@ impl<'p> Fun<'_, 'p> {
         }
         texts.push(self.cx.at(e.span));
         self.need(Item::Extern(func));
-        self.called(
-            format!("{}({})", self.cx.funcs[func], texts.join(", ")),
-            e.ty,
-            fx,
-        )
+        Some((format!("{}({})", self.cx.funcs[func], texts.join(", ")), fx))
     }
 
     /// Reports a function that a native program can't call.
@@ -162,20 +188,5 @@ impl<'p> Fun<'_, 'p> {
             );
         }
         fits
-    }
-
-    /// Starts an async foreign function.
-    pub(crate) fn start_extern(
-        &mut self,
-        library: ExternId,
-        index: u32,
-        _args: &'p [Expr],
-        _out: Option<&str>,
-        e: &'p Expr,
-    ) -> Option<(String, Fx)> {
-        let func = self.cx.program.externs[library].funcs[index as usize].func;
-        let name = self.cx.program.funcs[func].name.as_str();
-        self.problem(e.span, format!("`{name}` is async. Native programs can only call foreign functions that aren't so far"));
-        None
     }
 }

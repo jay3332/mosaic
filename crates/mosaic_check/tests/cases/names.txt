@@ -291,11 +291,12 @@ func b() { var _ = Small() }
 >> call.not_callable 3:20 `Small`: `Small` is a template, so it can't be called
 
 ## an app used as a value
-app Notes { name = "Notes" }
+component Main { Text("a") }
+app Notes { window Main { Main() } }
 func a() -> int = Notes
 func b() { var _ = Notes() }
->> name.not_a_value 2:19 `Notes`: `Notes` is an app, not a value
->> call.not_callable 3:20 `Notes`: `Notes` is an app, so it can't be called
+>> name.not_a_value 3:19 `Notes`: `Notes` is an app, not a value
+>> call.not_callable 4:20 `Notes`: `Notes` is an app, so it can't be called
 
 ## a gesture used as a value
 gesture Tap { when idle { } }
@@ -336,17 +337,12 @@ func c() -> string = "$Dark"
 func d() { var _ = Dark() }
 >> type.mismatch 3:19 `Dark`: this is a `Theme`, and an `int` is expected
 >> type.not_describable 4:24 `Dark`: a `Theme` has no text
->> call.not_callable 5:20 `Dark`: `Dark` is a theme, so it can't be called
+>> call.not_callable 5:20 `Dark`: `Dark` is a `Theme`, not a function
+>>   fix (certain): remove the parentheses: 5:24 `()` -> ``
 
-## tests in other code
-component Main { Text("a") }
-func a(n: int) -> int {
-  expect n == wrong
-  return n
-}
-func b(n: int) {
-  let page = render Main() at (n, 2)
-}
->> test.outside_test 3:3 `expect`: `expect` belongs into a test
->> name.unknown 3:15 `wrong`: there is no name `wrong` here
->> test.outside_test 7:14 `render`: `render` belongs into a test
+## a keyword as the name of a parameter
+func go(to: int, extend: bool) -> int = if extend { to } else { 0 }
+func a() -> int = go(1, extend: true) + go(2, extend: false)
+extend int { func half() -> int = self / 2 }
+>> syntax.reserved 1:18 `extend`: `extend` is a keyword and can't be a name
+>>   fix (likely): write `extend_`: 1:24 `` -> `_`, 1:50 `` -> `_`, 2:31 `` -> `_`, 2:53 `` -> `_`

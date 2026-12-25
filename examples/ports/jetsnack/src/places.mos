@@ -1,0 +1,66 @@
+// Translated from Jetsnack, `ui/navigation/JetsnackNavController.kt` and `ui/home/Home.kt`, and changed.
+// Copyright 2020-2025 The Android Open Source Project. Licensed under the Apache License 2.0, see LICENSE.
+
+//! Where one can be in the shop, and the addresses of these places.
+
+export enum Section {
+  case feed
+  case search
+  case cart
+  case profile
+
+  computed address: string = "/home/${self.name}"
+  /// Its place in the bar at the bottom.
+  computed index: int = Section.cases.find_index(s => s == self) ?? 0
+  computed title: string = match self {
+    case feed => "Home"
+    case search => "Search"
+    case cart => "My cart"
+    case profile => "Profile"
+  }
+  computed icon: IconData = match self {
+    case feed => .house
+    case search => .search
+    case cart => .shopping_cart
+    case profile => .circle_user
+  }
+}
+
+export enum Place {
+  case home(Section)
+  /// `origin` is the collection in which somebody pressed the snack, or where else that was.
+  case snack(id: int, origin: string)
+}
+
+export func address_of(id: int, origin: string) -> string = "/snack/$origin/$id"
+
+/// Every address that isn't known is the start page.
+export func place_of(address: string) -> Place {
+  let parts = address.split("/").filter(p => p != "")
+  if parts.count == 3 && parts[0] == "snack" {
+    if let id = int.parse(parts[2]) { return .snack(id, parts[1]) }
+  }
+  if parts.count == 2 && parts[0] == "home" {
+    if let section = Section.cases.find(s => s.name == parts[1]) { return .home(section) }
+  }
+  return .home(.feed)
+}
+
+/// What is below a snack that is open: the section that was there last.
+export func section_of(history: List<string>) -> Section {
+  for address in history.reversed() {
+    if let .home(section) = place_of(address) { return section }
+  }
+  return .feed
+}
+
+/// How to get from section to section. Going back leads from every other one to the feed, and from there out of the shop.
+export enum Step { case stay  case push(string)  case replace(string)  case back }
+
+export func step_to(section: Section, history: List<string>) -> Step {
+  let now = section_of(history)
+  if section == now { return .stay }
+  if now is .feed { return .push(section.address) }
+  if section is .feed && history.count > 1 { return .back }
+  return .replace(section.address)
+}

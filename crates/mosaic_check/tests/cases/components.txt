@@ -47,6 +47,7 @@ component A {
   Text("$siz $size_ ${self.size_} ${self.siz}")
 }
 >> name.unknown 3:10 `siz`: there is no name `siz` here
+>>   note: `$` puts a value into a text, and the character itself is written `\$`
 >> type.unknown_member 3:42 `siz`: `A` has no member `siz`
 
 ## members named like token groups
@@ -122,18 +123,22 @@ component Page {
 component Greeting {
   property name: string
   property times: int = 1
-  Text("Hello, $name $times")
+  property end: string = "."
+  Text("Hello, $name $times$end")
 }
 component Page {
   Column {
     Greeting("Ana", 2)
     Greeting(times: 2, "Ana")
+    Greeting("Ana", 2, "!")
   }
 }
->> component.unknown_argument 8:21 `2`: only the first property of `Greeting` can be given without its name
->>   fix (likely): name it `times`: 8:21 `` -> `times: `
->> call.order 9:24 `"Ana"`: an argument without a name can only be the first one
->>   fix (likely): name it `name`: 9:24 `` -> `name: `
+>> component.unknown_argument 9:21 `2`: only the first property of `Greeting` can be given without its name
+>>   fix (likely): name it `times`: 9:21 `` -> `times: `
+>> call.order 10:24 `"Ana"`: an argument without a name can only be the first one
+>>   fix (likely): name it `name`: 10:24 `` -> `name: `
+>> component.unknown_argument 11:21 `2`: only the first property of `Greeting` can be given without its name
+>>   fix (likely): name them `times` and `end`: 11:21 `` -> `times: `, 11:24 `` -> `end: `
 
 ## arguments of the wrong type
 component Greeting {
@@ -587,3 +592,74 @@ layout Same(gap: px) {
 component A { Same(gap: space.sm) { Dot(level: 1.0) } }
 >> warning name.unused 4:8 `third`: nothing in `Dot` uses the function `third`
 >>   fix (likely): remove it: 4:3 `func third() -> px = 1px * level / 3…` -> ``
+
+## a drawing with a color for each point
+draw Plasma(time: Duration, tint: Color) {
+  func pixel(at: Point, size: Size) -> Color = tint.mix(#ffffff, 50% + 50% * wave(at.x / size.width))
+  func wave(x: float) -> float = (x + time / 1s).sin()
+}
+component Sky { Plasma(time: 1s, tint: color.accent, width: 100px, height: 100px) }
+
+## layouts and drawings without what they need
+draw Nothing(tint: Color) { func other() -> int = 3 }
+layout Nowhere(gap: px) {}
+draw Both { func paint(canvas: Canvas, size: Size) {}; func pixel(at: Point, size: Size) -> Color = #ffffff }
+draw Turned { func paint(size: Size, canvas: Canvas) {} }
+draw Short { func pixel(at: Point) -> Color = #ffffff }
+layout Large { func arrange(children: Children, limits: Limits) -> px = 3px }
+
+## a drawing with properties
+draw Bars {
+  property levels: List<float>
+  property gap: px = 2px
+  func paint(canvas: Canvas, size: Size) {
+    for level in levels { canvas.fill_rect(Rect(0px, 0px, gap, size.height * level), #000000) }
+  }
+}
+component A { Bars(levels: [1.0], gap: 3px) }
+>> syntax.misplaced 2:3 `property`: what a `draw` takes stands in its parentheses: `draw Bars(levels: List<float>, gap: px = 2px)`
+>>   3:3 `property`: and this
+>>   fix (certain): move it there: 1:10 `` -> `(levels: List<float>, gap: px = 2px)`, 2:1 `  property levels: List<float>…` -> ``, 3:1 `  property gap: px = 2px…` -> ``
+
+## a handler written like a property, and fields of other things that are called like one
+struct Note { text: string, on_dismiss: () -> void = () => {} }
+
+func loud(note: Note) -> Note = note.with(on_dismiss: () => print("gone"))
+func plain(text: string) -> Note = Note(text, on_dismiss: () => {})
+func later(on_change: (string) -> void) needs {} { on_change("a") }
+
+component Save {
+  property on_submit: () -> void
+  event save()
+  state text = ""
+  Column {
+    Button(on_click: save) { "Save" }
+    Button(on_click: () => save()) { "Save" }
+    Button(on_press: { save() }) { "Save" }
+    TextField("Name", value: bind text, on_change: value => { later(on_change: _ => print(value)) })
+    TextField("Name", value: bind text, on_change: save())
+    TextField("Name", value: bind text, on_change: seve())
+    Row(on_air: 5) { "a" }
+    Button(on click => on_submit()) { "Send" }
+  }
+}
+
+component Page {
+  Save(on_submit: () => print("sent"), on save { print("saved") })
+}
+>> syntax.handler 12:12 `on_click`: a handler is written `on click => …`
+>>   fix (likely): write `on click`: 12:12 `on_click: ` -> `on click => `, 12:26 `` -> `()`
+>> syntax.handler 13:12 `on_click`: a handler is written `on click => …`
+>>   fix (certain): write `on click`: 13:12 `on_click: () => ` -> `on click => `
+>> syntax.handler 14:12 `on_press`: a handler is written `on click => …`
+>>   fix (certain): write `on click`: 14:12 `on_press: ` -> `on click `
+>> syntax.handler 15:41 `on_change`: a handler is written `on change => …`
+>>   fix (certain): write `on change`: 15:41 `on_change: value => ` -> `on change(value) `
+>> syntax.handler 16:41 `on_change`: a handler is written `on change => …`
+>>   fix (certain): write `on change`: 16:41 `on_change: ` -> `on change => `
+>> syntax.handler 17:41 `on_change`: a handler is written `on change => …`
+>>   fix (certain): write `on change`: 17:41 `on_change: ` -> `on change => `
+>> name.unknown 17:52 `seve`: there is no name `seve` here
+>>   fix (likely): use `save`: 17:52 `seve` -> `save`
+>> component.unknown_argument 18:9 `on_air`: `Row` has no property `on_air`
+>>   note: it has `children`, `gap`, `align`, `justify`, and the arguments that every view takes, such as `width` and `pad`

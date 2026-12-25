@@ -5,6 +5,7 @@ use mosaic_ir::{TokenId, Ty, TyId};
 use mosaic_syntax::ast::{self, ArgKind, ExprKind, StmtKind, StrPart};
 
 use super::super::Body;
+use crate::text::is_inside;
 
 /// Properties whose values are the business of the theme, and what a token for them is called.
 const WITH_TOKENS: &[&str] = &[
@@ -48,6 +49,11 @@ impl<'a> Body<'_, 'a> {
     /// Warns about a value that is written out where there should be a token.
     pub(super) fn written_out(&mut self, name: Symbol, value: &'a ast::Expr) {
         if !WITH_TOKENS.contains(&name.as_str()) {
+            return;
+        }
+        // Something of another type was reported, with what belongs there.
+        let mut last = self.c.diagnostics.iter().rev().take(4);
+        if last.any(|d| d.is_error() && is_inside(d.span, value.span)) {
             return;
         }
         let is_border = name.as_str().starts_with("border");
@@ -131,17 +137,18 @@ impl<'a> Body<'_, 'a> {
         let tokens = self.c.tokens.groups.get(&Symbol::new(group))?;
         let mut tokens: Vec<_> = tokens.iter().collect();
         tokens.sort_by_key(|(_, id)| **id);
-        let value_of = |id: TokenId| &self.c.tokens.infos[id].ast.value;
+        let value_of = |id: TokenId| self.c.tokens.infos[id].ast.map(|ast| &ast.value);
         if let ExprKind::Color(color) = value.kind {
             let mut same = tokens.iter();
-            let same = same
-                .find(|(_, id)| matches!(value_of(**id).kind, ExprKind::Color(c) if c == color));
+            let same = same.find(|(_, id)| {
+                value_of(**id).is_some_and(|v| matches!(v.kind, ExprKind::Color(c) if c == color))
+            });
             return same.map(|(name, _)| (**name, String::new()));
         }
         let size = size_of(value)?;
         let sizes = tokens
             .iter()
-            .filter_map(|(name, id)| Some((**name, size_of(value_of(**id))?)));
+            .filter_map(|(name, id)| Some((**name, size_of(value_of(**id)?)?)));
         let far = |other: f64| (other - size).abs();
         let (name, nearest) = sizes.min_by(|a, b| far(a.1).total_cmp(&far(b.1)))?;
         if nearest == size {

@@ -1,0 +1,183 @@
+//! Questions to the server. An `Ask` is a request and a way to read its answer. It does nothing by itself, so all of this can be tested without a network.
+
+import forms.{Checked, Draft, SettingsForm, SignInForm, SignUpForm}
+import json
+import models.{Article, ArticlePage, Author, Comment, Cred, Shelf, Slug, Story, Username, Viewer}
+import replies.{
+  Account, read_account, read_article, read_articles, read_author, read_comment, read_comments, read_story,
+  read_tags, read_viewer,
+}
+import wire.{escaped, to_server}
+
+const address = "https://conduit.productionready.io/api"
+
+export struct Ask<T> {
+  request: Request
+  /// Gives `none` for an answer that can't be understood.
+  read: (string) -> T?
+
+  func understand(answer: Result<Response, HttpError>) -> Result<T, HttpError> = match answer {
+    case ok(response) => read(response.body).ok_or(.failed("The server's answer can't be understood"))
+    case error(e) => .error(e)
+  }
+}
+
+/// Asks for something to show. Ends with the screen that asks.
+export async func load<T>(ask: Ask<T>) -> Result<T, HttpError> needs { http } =
+  ask.understand(await http.send(ask.request))
+
+/// Sends something that must arrive, even if the screen that sends it goes away in the meantime.
+export func submit<T>(ask: Ask<T>, done: (Result<T, HttpError>) -> void) needs { outbox } {
+  outbox.send(ask.request, answer => done(ask.understand(answer)))
+}
+
+/// A task belongs to whoever has started it, and ends with it. What this service starts goes on as long as the program runs.
+export service outbox {
+  consume http
+  func send(request: Request, answered: (Result<Response, HttpError>) -> void) { deliver(request, answered) }
+  async func deliver(request: Request, answered: (Result<Response, HttpError>) -> void) {
+    answered(await http.send(request))
+  }
+}
+
+/// A request to the place that `parts` lead to. They are escaped, so a name can have any characters.
+func ask<T>(
+  method: Method,
+  parts: List<string>,
+  cred: Cred?,
+  read: (string) -> T?,
+  query: List<(string, string)> = [],
+  body: string = "",
+) -> Ask<T> {
+  var headers: Map<string, string> = [:]
+  if let who = cred { headers["authorization"] = "Token ${who.token.secret}" }
+  if body != "" { headers["content-type"] = "application/json" }
+  let words = query.map(q => "${q.0}=${escaped(q.1)}").join("&")
+  let url = "$address/${parts.map(escaped).join("/")}"
+  return Ask(
+    request: Request(
+      if words == "" { url } else { "$url?$words" },
+      method: method,
+      headers: headers,
+      body: body,
+    ),
+    read: read,
+  )
+}
+
+// People
+
+export func sign_in(checked: Checked<SignInForm>) -> Ask<Viewer> {
+  let form = checked.form
+  let body = json.encode(["user": ["email": form.email, "password": form.password]])
+  return ask(.post, ["users", "login"], none, read: read_viewer, body: body)
+}
+
+export func sign_up(checked: Checked<SignUpForm>) -> Ask<Viewer> {
+  let form = checked.form
+  let body =
+    json.encode(["user": ["username": form.username, "email": form.email, "password": form.password]])
+  return ask(.post, ["users"], none, read: read_viewer, body: body)
+}
+
+export func account(cred: Cred) -> Ask<Account> = ask(.get, ["user"], cred, read: read_account)
+
+export func save_settings(checked: Checked<SettingsForm>, cred: Cred) -> Ask<Viewer> {
+  let form = checked.form
+  // A map, because a struct would leave a picture out that is `none`, and the server would keep the old one.
+  var user: Map<string, string?> = [
+    "username": form.username,
+    "email": form.email,
+    "bio": form.bio,
+    "image": if form.avatar == "" { none } else { form.avatar },
+  ]
+  if form.password != "" { user["password"] = form.password }
+  return ask(.put, ["user"], cred, read: read_viewer, body: json.encode(["user": user]))
+}
+
+export func author(name: Username, cred: Cred?) -> Ask<Author> =
+  ask(.get, ["profiles", name.text], cred, read: t => read_author(t, cred))
+
+export func follow(name: Username, on: bool, cred: Cred) -> Ask<Author> = ask(
+  if on { .post } else { .delete },
+  ["profiles", name.text, "follow"],
+  cred,
+  read: t => read_author(t, cred),
+)
+
+// Articles
+
+export func tags() -> Ask<List<string>> = ask(.get, ["tags"], none, read: read_tags)
+
+export func articles(shelf: Shelf, per_page: int, cred: Cred?) -> Ask<ArticlePage> {
+  let filter = match shelf.source {
+    case yours | global => []
+    case tag(name) => [("tag", name)]
+    case written_by(name) => [("author", name.text)]
+    case liked_by(name) => [("favorited", name.text)]
+  }
+  return ask(
+    .get,
+    if shelf.source is .yours { ["articles", "feed"] } else { ["articles"] },
+    cred,
+    read: t => read_articles(t, cred, page: shelf.page, per_page: per_page),
+    query: filter.concat([("limit", "$per_page"), ("offset", "${(shelf.page - 1) * per_page}")]),
+  )
+}
+
+export func story(slug: Slug, cred: Cred?) -> Ask<Story> =
+  ask(.get, ["articles", slug.text], cred, read: t => read_story(t, cred))
+
+export func like(slug: Slug, on: bool, cred: Cred) -> Ask<Article> = ask(
+  if on { .post } else { .delete },
+  ["articles", slug.text, "favorite"],
+  cred,
+  read: t => read_article(t, cred),
+)
+
+struct SentArticle { title: string, description: string, body: string, tag_list: List<string>? }
+
+export func create(checked: Checked<Draft>, cred: Cred) -> Ask<Story> {
+  let form = checked.form
+  let article =
+    SentArticle(form.title, description: form.description, body: form.body, tag_list: form.tags.words())
+  return ask(
+    .post,
+    ["articles"],
+    cred,
+    read: t => read_story(t, cred),
+    body: to_server(json.encode(["article": article])),
+  )
+}
+
+/// The server has no way to change the tags of an article.
+export func edit(slug: Slug, checked: Checked<Draft>, cred: Cred) -> Ask<Story> {
+  let form = checked.form
+  let article = SentArticle(form.title, description: form.description, body: form.body, tag_list: none)
+  return ask(
+    .put,
+    ["articles", slug.text],
+    cred,
+    read: t => read_story(t, cred),
+    body: to_server(json.encode(["article": article])),
+  )
+}
+
+export func delete_article(slug: Slug, cred: Cred) -> Ask<bool> =
+  ask(.delete, ["articles", slug.text], cred, read: _ => true)
+
+// Comments
+
+export func comments(slug: Slug, cred: Cred?) -> Ask<List<Comment>> =
+  ask(.get, ["articles", slug.text, "comments"], cred, read: t => read_comments(t, cred))
+
+export func post_comment(slug: Slug, body: string, cred: Cred) -> Ask<Comment> = ask(
+  .post,
+  ["articles", slug.text, "comments"],
+  cred,
+  read: t => read_comment(t, cred),
+  body: json.encode(["comment": ["body": body]]),
+)
+
+export func delete_comment(slug: Slug, id: int, cred: Cred) -> Ask<bool> =
+  ask(.delete, ["articles", slug.text, "comments", "$id"], cred, read: _ => true)

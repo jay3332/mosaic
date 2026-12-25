@@ -150,10 +150,10 @@ fn touch(instance: &Rc<Scope>) {
     let (inst, Some(service)) = (instance.inst(), instance.plan.implements) else {
         return;
     };
-    if inst.users.borrow().is_empty() {
+    if inst.users.is_empty() {
         return;
     }
-    for user in inst.living_users() {
+    for user in inst.users.living() {
         if let Some(readers) = CompPlan::readers_of(&user.plan.service_readers, service) {
             mark(&user, readers);
         }
