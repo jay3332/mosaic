@@ -163,10 +163,12 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
     }
   }
 
-  func copy_text() {
-    if let text = game.position.text() {
-      clipboard.write_text(text)
+  async func copy_text() {
+    let text = game.position.text() else { return }
+    if await clipboard.write_text(text) {
       toasts.show("Copied as text")
+    } else {
+      toasts.show("The clipboard can't be used here", tone: .danger)
     }
   }
 
@@ -185,7 +187,7 @@ export component GameTable<P: Params, S: Puzzle<P, U>, U> {
       background: color.surface,
       border_bottom: color.line,
     ) {
-      IconButton(icon: .arrow_left, label: "All games", on click => leave())
+      IconButton(icon: .arrow_back, label: "All games", on click => leave())
       Heading(about.name, level: 1, font: font.heading)
       Sizes<P>(params: game.params, on pick(params) => start(params), on custom => show(.custom))
       Spacer()

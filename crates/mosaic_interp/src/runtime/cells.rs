@@ -3,7 +3,7 @@
 use std::rc::Rc;
 
 use mosaic_base::{Idx, Symbol};
-use mosaic_ir::{BlockId, CellId, CellKind, GlobalId, StructId};
+use mosaic_ir::{BlockId, CellId, CellKind, EnumId, GlobalId, StructId};
 
 use super::Runtime;
 use crate::code::bits;
@@ -148,6 +148,10 @@ impl Runtime {
             Some(Environment::ReducedMotion) => Value::Bool(around.reduced_motion),
             Some(Environment::Direction) => Value::case(u32::from(around.rtl), []),
             Some(Environment::Locale) => self.locale(),
+            Some(Environment::Fonts) => Value::Int(around.fonts),
+            Some(Environment::StorageProblem) => {
+                (self.storage.known.map(|why| Value::case(why as u32, []))).into()
+            }
             None => Value::Void,
         })
     }
@@ -217,6 +221,18 @@ impl Runtime {
             .as_ref()
             .expect("the field has a default");
         self.run_code(None, code)
+    }
+
+    /// The same for a part of a case of an enum.
+    pub(crate) fn part_default(
+        &mut self,
+        id: EnumId,
+        case: u32,
+        part: usize,
+    ) -> Result<Value, Trap> {
+        let program = self.program.clone();
+        let code = program.enums[id].cases[case as usize].default_of(part);
+        self.run_code(None, code.expect("the part has a default"))
     }
 
     /// The value of a property of a service, by name.

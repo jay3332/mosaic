@@ -240,6 +240,20 @@ fn packages_are_apart() {
     );
     let third = three.uri("src/main.mos");
     client.until("the third", |client| !shown(client, &third).is_empty());
+    // It is closed again, and what was wrong with it isn't on the screen any more. The second one has a document that is open.
+    let folder = |folder: &Folder| obj! { "uri" => folder.uri(""), "name" => "x" };
+    let removed = Json::Arr(vec![folder(&three), folder(&two)]);
+    let event = obj! { "added" => Json::Arr(Vec::new()), "removed" => removed };
+    client.notify(
+        "workspace/didChangeWorkspaceFolders",
+        obj! { "event" => event },
+    );
+    client.until("the end of the third", |client| {
+        shown(client, &third).is_empty()
+    });
+    client.replace(&second, "func f() -> int = 1.5");
+    assert_eq!(client.codes(&second), ["type.mismatch"]);
+    assert_eq!(shown(&client, &first), ["type.mismatch"]);
 }
 
 #[test]
@@ -260,4 +274,36 @@ fn nothing_is_said_twice() {
     session.codes();
     // Only the document that has changed hears something, once for each version.
     assert_eq!(session.client.published, before + 2);
+}
+
+#[test]
+fn files_that_a_program_reads_are_watched() {
+    let code = "export const notes = asset.text(\"notes [1].md\")\nexport const all = asset.names(\"chapters\")\n";
+    let folder = Folder::package(&[("main.mos", code)]);
+    folder.write("chapters/a.md", "");
+    let mut client = Client::new(&[&folder]);
+    let main = folder.uri("src/main.mos");
+    client.until("what is missing", |client| {
+        shown(client, &main) == ["asset.missing"]
+    });
+    let watched = |client: &Client| -> Vec<String> {
+        let asked = client.said.iter().rev();
+        let mut asked = asked.filter(|said| text(said, "method") == "client/registerCapability");
+        let last = asked.next().expect("it asks");
+        let watchers = last.at("params.registrations.0.registerOptions.watchers");
+        let watchers = watchers.and_then(Json::as_arr).unwrap().iter();
+        watchers
+            .map(|w| text(w, "globPattern").to_owned())
+            .collect()
+    };
+    client.until("the patterns", |client| watched(client).len() == 2);
+    let patterns = watched(&client);
+    assert!(patterns[0].ends_with("/chapters/**"), "{patterns:?}");
+    assert!(patterns[1].ends_with("/notes ?1?.md"), "{patterns:?}");
+
+    folder.write("notes [1].md", "Hello");
+    let changes = vec![obj! { "uri" => folder.uri("notes%20%5B1%5D.md"), "type" => 1 }];
+    let params = obj! { "changes" => Json::Arr(changes) };
+    client.notify("workspace/didChangeWatchedFiles", params);
+    client.until("its end", |client| shown(client, &main).is_empty());
 }

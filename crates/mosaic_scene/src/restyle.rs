@@ -583,7 +583,7 @@ impl Scene {
     fn make_inherited(&mut self, ix: u32, from: &Rc<Inherited>) -> Inherited {
         let mut made = (**from).clone();
         self.build(ix, Group::Inherited, |scene, prop, value| {
-            made.set(prop, value, from, scene.fonts.get_mut());
+            made.set(prop, value, from, &mut scene.fonts.borrow_mut());
         });
         made
     }
@@ -670,12 +670,14 @@ impl Scene {
             } else {
                 own
             };
-            let (number, path) = self.pictures.icon(&icon);
+            let mirrored = icon.mirrors && self.rtl;
+            let (number, path) = self.pictures.icon(&icon, mirrored);
             Box::new(crate::picture::IconNode {
                 icon,
                 lines,
                 number,
                 path,
+                mirrored,
             })
         });
         let node = &mut self.nodes[ix];

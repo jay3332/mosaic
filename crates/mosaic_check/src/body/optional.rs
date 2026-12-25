@@ -10,7 +10,9 @@ use mosaic_syntax::ast;
 use super::behind::{Held, Link};
 use super::call::after;
 use super::ops::is_test;
+use super::proof::has_errors;
 use super::{Body, Ret, Want};
+use crate::text::is_inside;
 
 const VALUE_OF: &str = "use the value, which is `none` after an error";
 
@@ -39,6 +41,21 @@ impl<'a> Body<'_, 'a> {
         let some = Expr::new(ExprKind::Some(Box::new(inner)), joined, span);
         let none = Expr::new(ExprKind::None, joined, span);
         choose(value, local, some, none, joined, span)
+    }
+
+    /// The optional in an optional, or `none` without one.
+    pub(super) fn joined_optional(&mut self, value: Expr) -> Expr {
+        let Ty::Optional(ty) = *self.c.kind(value.ty) else {
+            return value;
+        };
+        if !matches!(self.c.kind(ty), Ty::Optional(_)) {
+            return value;
+        }
+        let span = value.span;
+        let local = self.temporary(ty, span);
+        let some = Expr::new(ExprKind::Local(local), ty, span);
+        let none = Expr::new(ExprKind::None, ty, span);
+        choose(value, local, some, none, ty, span)
     }
 
     /// A chain of `.`, `( )` and `[ ]`. What follows a `?.` in it is only evaluated if there is a value.
@@ -385,6 +402,22 @@ impl<'a> Body<'_, 'a> {
         }
     }
 
+    /// For `a?.b ?? c` where `a` is never `none`: what was reported for the `?.` says it all, if its fix removes the `??` too.
+    fn without_other_value(&mut self, chain: Span, whole: Span) -> bool {
+        let last = self.c.diagnostics.iter_mut().rev().find(|d| {
+            d.code == "type.not_optional" && d.span.start == chain.start && is_inside(d.span, chain)
+        });
+        let Some(fix) = last.and_then(|d| d.fixes.first_mut()) else {
+            return false;
+        };
+        fix.title.push_str(" and no `??`");
+        fix.edits.push(Edit {
+            span: Span::new(whole.file, chain.end, whole.end),
+            text: String::new(),
+        });
+        true
+    }
+
     /// The first `?.` in a chain whose left side wasn't evaluated yet, with that side and the name after it.
     pub(super) fn first_optional(&self, e: &'a ast::Expr) -> Option<First<'a>> {
         let mut found = None;
@@ -484,7 +517,11 @@ impl<'a> Body<'_, 'a> {
             let before = self.flow.fork();
             let other = self.value(b, (!is_never).then_some(ty));
             self.flow.back(before);
-            if !is_never {
+            if self.loaded_type(left.ty).is_some() {
+                self.none_while_loading(a.span, &shown);
+                return self.error(span);
+            }
+            if !is_never && !self.without_other_value(a.span, span) {
                 let text = self.c.text(a.span).to_string();
                 let message = format!(
                     "this is a `{shown}`, which is never `none`, so `??` has nothing to replace"
@@ -515,7 +552,22 @@ impl<'a> Body<'_, 'a> {
         } else {
             inner
         };
-        let mut right = self.value(b, Some(first));
+        let mut right = match first == inner {
+            // One of the branches can have an optional, or a lambda can give one, which is only seen there.
+            true => self.first_right(
+                b.span,
+                &[
+                    &|this| this.value(b, Some(inner)),
+                    &|this| this.value(b, Some(left.ty)),
+                    &|this| this.value(b, Some(inner)),
+                ],
+            ),
+            false => self.value(b, Some(first)),
+        };
+        // What is wrong there may have been an optional or not, so nothing is known about all of it.
+        if has_errors(&right) {
+            return self.error(span);
+        }
         if let Some(tested) = tested_first(b)
             && self.c.underlying(right.ty) == TypeTable::BOOL
             && !self.fits(right.ty, inner)

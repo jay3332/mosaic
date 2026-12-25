@@ -773,3 +773,86 @@ func main() {
 }
 >> type.missing_else 2:15 `(if 1 < 2 { match 3 { case 1 => []; case _ => ["a"] } })`: without `else`, this `if` has no value when its condition is false
 >>   note: add `else { … }` with the value for that case
+
+## changes in the values of views
+context level: int = 0
+component Leaf { consume level; Text("$level") }
+component Home {
+  state on = true
+  computed a: int = if on {
+    var alpha = [1, 2]
+    alpha.push(3)
+    4
+  } else { 5 }
+  Column {
+    provide level = if on {
+      var beta = [1, 2]
+      beta.push(3)
+      4
+    } else { 5 } {
+      Leaf()
+      Box(width: if on {
+        var gamma = [1, 2]
+        gamma.push(3)
+        4px
+      } else { 5px })
+    }
+    provide level = match 3 {
+      case 6 | _ if true => {
+        var delta = [1, 2]
+        delta.push(3)
+        4
+      }
+      case _ => 5
+    } { Leaf() }
+    provide level = match a {
+      case 6 => {
+        var epsilon = [1, 2]
+        epsilon.push(3)
+        4
+      }
+      case _ => 5
+    } { Leaf() }
+    Text("$a")
+    Button(on click => { on = !on }) { "a" }
+  }
+}
+test "t" { render Home() }
+>> warning statement.lost_change 7:5 `alpha.push(3)`: nothing reads `alpha` after this, so the change is lost
+>> warning statement.lost_change 13:7 `beta.push(3)`: nothing reads `beta` after this, so the change is lost
+>> warning statement.lost_change 19:9 `gamma.push(3)`: nothing reads `gamma` after this, so the change is lost
+>> warning statement.lost_change 26:9 `delta.push(3)`: nothing reads `delta` after this, so the change is lost
+>> warning statement.lost_change 34:9 `epsilon.push(3)`: nothing reads `epsilon` after this, so the change is lost
+
+## a condition after `let` that is joined with `&&`
+enum Load2 { case ready(int)  case failed }
+func main() {
+  let items = [1.0]
+  if let x = items.first && x > 0.5 && items.count > 1 { print("$x") }
+  if let .ready(n) = Load2.ready(1) && n > 0 { print("$n") }
+  let (a, b) = (true, false)
+  if let c = a && b { print("$c") }
+}
+>> match.always 4:26 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 4:25 ` &&` -> `,`
+>> match.always 5:37 `&&`: `&&` joins two values here, and not two conditions
+>>   note: a comma joins conditions: `if let name = name, name != "" { … }`
+>>   fix (certain): write a comma: 5:36 ` &&` -> `,`
+>> match.always 7:10 `c`: this matches every `bool`, so there is nothing to test
+>>   note: `let … = …` alone gives names to a value
+
+## `some` where nothing is chosen
+func sum(items: List<int?>) -> int {
+  var n = 0
+  for .some(x) in items { n += x }
+  return n
+}
+func first(items: List<int>) -> int {
+  let .some(x) = items.first
+  return x
+}
+>> match.pattern_type 3:7 `.some(x)`: `some` is a case of an enum, and the value is an `int`
+>>   note: a value that is there has no case of its own: `if let x = …` and `let x = … else { … }` take it out
+>> match.pattern_type 7:7 `.some(x)`: `some` is a case of an enum, and the value is an `int`
+>>   note: a value that is there has no case of its own: `if let x = …` and `let x = … else { … }` take it out

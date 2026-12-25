@@ -3,7 +3,7 @@
 use mosaic_abi::{EventId, NodeKind, PropId};
 use mosaic_base::Span;
 use mosaic_ir::outside::FromOutside;
-use mosaic_ir::style::{Layer, Style};
+use mosaic_ir::style::{Layer, Source, Style};
 use mosaic_ir::{Attr, Expr, ExprKind, Node};
 
 use super::attrs::{Found, Host};
@@ -13,7 +13,7 @@ use super::events::Listener;
 use super::html::{Element, NodeRef, Part};
 use super::plan::UseIx;
 use crate::code::{Gen, Want};
-use crate::css::{Played, ViewCss};
+use crate::css::{Played, ViewCss, may_go_with_parent};
 use crate::js::tree::{Binary, Prop, StmtKind as Js};
 use crate::js::{self, Name, Stmt, read, scope};
 use crate::runtime::Part as Of;
@@ -67,6 +67,7 @@ impl<'p> Gen<'p> {
                 }
             }
             NodeKind::Scroll => {
+                self.views.listeners.insert(Listener::Scrolls);
                 if constant(style, PropId::StickToEnd).and_then(boolean) == Some(true) {
                     let n = self.node_var(&host.scroller);
                     let stick = self.call("stickToEnd", vec![n], node.span);
@@ -207,6 +208,9 @@ impl<'p> Gen<'p> {
             };
             svg.set("viewBox", &format!("0 0 {size} {size}"));
             path.set("d", element::text(&parts[2]).unwrap_or_default());
+            if boolean(&parts[5]) == Some(true) {
+                path.set("data-m", "");
+            }
         } else if let Some(found) = self.found(style, layer, PropId::Data) {
             let (stmts, value, bits) = found.parts();
             let (svg, path) = (self.node_var(&svg.node), self.node_var(&path.node));
@@ -481,13 +485,16 @@ impl<'p> Gen<'p> {
                     let value = self.played(text, name);
                     self.once(vec![Stmt::expr(js::Expr::assign(to, value))]);
                     if *with_parent && name == "_exit" {
-                        self.uses(Of::DEEP);
-                        let args = vec![js::Expr::str("data-leave"), js::Expr::str("")];
-                        let set = js::Expr::method(n, "setAttribute", args);
-                        self.once(vec![Stmt::expr(set)]);
+                        self.goes_with_parent(n);
                     }
                 }
                 Played::Slot(slot) => {
+                    if let (Source::Code { expr, .. }, "_exit") =
+                        (self.slot(layer, *slot).0.source, name)
+                        && may_go_with_parent(expr)
+                    {
+                        self.goes_with_parent(n.clone());
+                    }
                     let usual = (name != "_motion").then(|| self.usual_motion(name));
                     let (stmts, value, bits) = self.slot_with(layer, *slot);
                     let (more, value) = self.apart(|g| g.stable("v", value));
@@ -523,6 +530,14 @@ impl<'p> Gen<'p> {
         if has(style, PropId::Shared) {
             self.share_place(style, layer, host, moves);
         }
+    }
+
+    /// The `exit` of a node can run together with what is around it.
+    fn goes_with_parent(&mut self, n: js::Expr) {
+        self.uses(Of::DEEP);
+        let args = vec![js::Expr::str("data-leave"), js::Expr::str("")];
+        let set = js::Expr::method(n, "setAttribute", args);
+        self.once(vec![Stmt::expr(set)]);
     }
 
     /// `shared: name`

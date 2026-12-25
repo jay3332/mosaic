@@ -215,6 +215,20 @@ A share of two whole numbers needs a `float` first, `float(done) / float(count) 
 
 To get the number, divide by a unit: `length / 1min`. `min`, `max`, `clamp` and `abs` are functions of the library.
 
+*Rounding.* `px`, `deg` and `Duration` have three functions that go to a multiple of a step $s$ of the same type, which is `1px`, `1deg` or `1s` if it isn't given. In this table $t$ is $|s|$, and $q$ is $d \/ t$, rounded like any quotient.
+
+#table(
+  columns: (auto, 1fr),
+  table.header[Function][Value],
+  [`d.floor(to: s)`], [$t dot.c floor(q)$],
+  [`d.ceil(to: s)`], [$t dot.c ceil(q)$],
+  [`d.rounded(to: s)`], [$t$ times the whole number nearest to $q$; a half goes away from zero],
+)
+
+If that is no finite number, as with a step of 0, the result is $d$.
+
+#example[`50min.rounded(to: 15min)` is `45min`, and `(-1.5s).rounded()` is `-2s`. `clock_text()` drops what is left of a second, so a countdown shows `left.ceil().clock_text()`.]
+
 *Angles.* `sin`, `cos` and `tan` are functions of a `deg`, and `asin`, `acos`, `atan` and `atan2` of a `float` give one: `1.0.atan2(-1.0)` is `135deg`.
 `a.radians()` is the number of an angle in radians, and `deg.radians(x)` the angle with this number. A `float` also has `sin`, `cos` and `tan`, which take it as a number of radians.
 Results are exact for `asin` and `acos` of 0, 0.5 and 1, for `atan` of 0 and 1, all with either sign, and for `atan2` along the axes and halfway between them.
@@ -263,6 +277,10 @@ A text can't be indexed, because `s[i]` would suggest that it is as fast as for 
   [`s.upper()`, `s.lower()`], [the full default case conversion of Unicode, without a language: `"ß".upper()` is `"SS"`],
   [`s.graphemes()`], [the pieces between the boundaries of extended grapheme clusters],
   [`s.to_bytes()`, `string.from_bytes(b)`], [the UTF-8 encoding, and the text with this encoding, or `none` if there isn't one],
+  [`b.base64()`, `b.hex()`], [bytes as Base64 by RFC 4648, section 4, with `=` at the end, and as two digits for each byte in lower case],
+  [`Bytes.from_base64(s)`], [the bytes of a text in Base64, or `none`. It also reads `-` and `_` in place of `+` and `/`, and texts without `=`. It reads no white space, and ignores bits that are left over at the end],
+  [`Bytes.from_hex(s)`], [the bytes of a text with two digits for each, in upper or lower case, or `none`],
+  [`url.encode(s)`, `url.decode(s)`], [$s$ as a piece of an address, and the way back, see #sec("async-addresses")],
   [`list.join(p)`], [the texts of a list with $p$ between each two],
 )
 
@@ -344,6 +362,9 @@ A linear value $y$ becomes a channel like this: let $x = "clamp"(y)$, and $e = 1
 #infer(name: "T-None", $Gamma tack code("none") arrow.l.double T#code("?")$)
 
 There are several ways to get at the value: `if let` and `let … else` (#sec("expressions-conditions")), `??`, `?.` and `?` (#sec("expressions-operators")), `match`, and the functions `or`, `map` and `ok_or` of the library.
+
+`x.map(f)` is `none` if $x$ is, and otherwise what $f$ gives for its value. If $f$ gives a `U?`, then so does `map`, and not a `U??`: `words.get(1).map(n => int.parse(n))` is an `int?`, which is `none` without a second word and also if that is no number.
+
 Comparing with `none` doesn't change the type of a name:
 
 #error-rule("type.optional")[A member of `T` is used on a `T?`, or a `T?` is given where a `T` is expected. The message suggests `?.`, `??` or `if let`.]
@@ -395,6 +416,7 @@ This order is what `for`, `keys`, `values`, `to_list()` and `json.encode` follow
   [`s.contains(v)`], [whether $v$ is in the set],
   [`s.insert(v)` `s.remove(v)`], [adds or takes out $v$; `true` if this changed the set],
   [`s.to_list()`], [the items as a list, in order],
+  [`Map.from(ps)`], [the map made by adding the pairs of a list from first to last],
 )
 
 *Positions.* `i`, `a` and `b` in `xs[i]`, `get`, `slice`, `insert(…, at: i)` and `remove(at: i)`, also in `s.slice(a, b)` for a text, can have any type of whole numbers (#sec("types-numbers")), without a conversion. A literal there is an `int`.
@@ -458,11 +480,13 @@ A value of a struct has one value for each field. The members of a struct, an en
 
 `const` and `static func` are used on the type, all others on a value. Each group has names of its own; within a group, a type has each name once (#sec("types-traits") has the one exception).
 
+Computed values can't need each other in a circle for the same value, as in a component (#code-ref("computed.cycle")): `computed a = b` with `computed b = a`. Every use in the text counts, also one that is never reached. `self.next?.length` is another value, and no circle.
+
 *Construction.* `Track(id: 1, title: "Intro")` is a call with the fields as parameters, in the order of their declarations, and has the type `Track`. Arguments follow the rules of #sec("expressions-calls").
 
 *A changed copy.* `e.with(f: v, …)` is the value of `e` with the named fields replaced. Every argument is named after a field, and fits its type. Every struct has `with`.
 
-#error-rule("type.duplicate_member")[Two members of a type in the same group have the same name, or a member is called `with`, `all` or `name` where the type already has that built in.]
+#error-rule("type.duplicate_member")[Two members of a type in the same group have the same name, or a member is called `with`, `cases` or `name` where the type already has that built in.]
 #error-rule("type.unknown_member")[A type has no member with the name that is used, or a member of a type is used on a value, or the other way round.]
 
 #infer(
@@ -487,6 +511,7 @@ A case with a payload is used like a function, one without like a constant: `Ste
 
 - `.payment("4242")` and `.done` are enough where the enum is expected (#sec("expressions-implied")).
 - Parts of a payload may have names. They are the names of the parameters. Parts without a name are given by position.
+- A part can have a default, as in `case heading(words: string, number: string = "")`. It is used where a value is made without this part, and may use what the default of a field may. A pattern in parentheses still has all parts.
 - A case isn't a function value: `steps.map(Step.payment)` is an error, and #box[`steps.map(s => .payment(s))`] is right.
 - Two cases can't have the same name. An enum without cases is allowed, and has no values.
 
@@ -654,7 +679,7 @@ A type with type parameters, such as `Pair<A, B>`, has a trait of the first thre
 Without `pretty` there is no white space outside of strings. With `pretty`, each entry stands on a line of its own, indented by two spaces for each level, with one space after `:`; empty arrays and objects are `[]` and `{}`.
 In strings, `"`, `\` and the characters below U+0020 are escaped: as `\"`, `\\`, `\n`, `\r`, `\t`, and `\u00xx` for the others. Everything else is written as it is.
 
-*Names in JSON.* `encode` and `decode` have a parameter `names`, which says how the names of fields, cases and parts of cases are written. `.same` is the default. The keys of maps are values and stay as they are, and so do the names in `path`, which are those of the text.
+*Names in JSON.* `encode` and `decode` have a parameter `names`, which says how the names of fields, cases and parts of cases are written. `.same` is the default. The keys of maps are values and stay as they are, except the cases of an enum, which are names there too. The names in `path` are those of the text.
 
 A `_` of a name counts if the character before it is there and is no `_`, and the one after it is a letter from `a` to `z`, in upper or lower case, or a digit.
 
@@ -678,7 +703,7 @@ An `Instant` is written in UTC with three decimals. Parts of a millisecond are l
 
 `decode` accepts any text that is JSON by RFC 8259, with these rules:
 - An entry that the struct doesn't have is ignored. Of several entries with the same key only the last one counts. The values of the others can be anything that is JSON. The keys of a map are the same if the values read from them are (#sec("types-collections")).
-- A missing entry gives the default of the field, or `none` for an optional without one. Otherwise it is an error.
+- A missing entry gives the default of the field or of the part of a case, or `none` for an optional without one. Otherwise it is an error.
 - `null` for a `Json?` is `.null`, and only a missing entry is `none`. For every other optional both are `none`.
 - A number for an integer type must be whole and in range, however it is written: `1e3` and `5.0` are read.
 - A string with an unpaired surrogate, a value of another kind, a case that doesn't exist, a value outside of a refinement type, and text after the end are errors.

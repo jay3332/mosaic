@@ -222,6 +222,8 @@ pub struct Icon {
     pub stroke: f32,
     /// Which points are inside when it is filled.
     pub fill_rule: FillRule,
+    /// Painted as in a mirror where lines begin on the right.
+    pub mirrors: bool,
 }
 
 impl Value {

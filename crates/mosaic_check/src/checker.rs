@@ -12,7 +12,7 @@ use mosaic_locale::files::{File, Texts};
 use mosaic_syntax::ast;
 
 use crate::apps::Apps;
-use crate::assets::Asset;
+use crate::assets::{Asset, Seen};
 use crate::comps::specs::Takes;
 use crate::comps::{CompInfo, ViewSig};
 use crate::decl::{
@@ -45,6 +45,9 @@ pub struct Checked {
     pub index: SemanticIndex,
     /// The files that `asset` names, each once.
     pub assets: Vec<Asset>,
+    /// The other files and folders that matter to the program, as they were. Checking it again after one of them
+    /// [has changed](Seen::has_changed) can give something else.
+    pub seen: Vec<Seen>,
     /// The texts that people read. Empty for a program that has neither translations nor a `language`, and for one with mistakes.
     pub texts: Texts,
     /// The translations of the package that was checked, without those of its dependencies.
@@ -137,6 +140,8 @@ pub(crate) struct Checker<'a> {
     pub externs: IndexVec<ExternId, ExternInfo<'a>>,
     /// Copies of components for templates that depend on their size.
     pub sized: crate::body::AllSized,
+    /// What tells components whether their optional events are handled.
+    pub heard: crate::heard::Heard,
     pub kernels: Kernels<'a>,
     /// Functions with parameters for components and views, with what each of their first locals takes.
     pub takes_views: Map<FuncId, Vec<Takes>>,
@@ -184,6 +189,7 @@ pub(crate) struct Checker<'a> {
     pub test_has_clock: bool,
     pub apps: Apps<'a>,
     pub assets: Vec<Asset>,
+    pub seen: Vec<Seen>,
     pub struct_sigs: Map<StructId, Rc<Sig>>,
     pub case_sigs: Map<(EnumId, u32), Rc<Sig>>,
     pub structural: Map<(TyId, Structural), bool>,
@@ -238,6 +244,12 @@ pub(crate) struct Checker<'a> {
     pub broken: Broken,
     /// What the program uses of the library, where that decides what is checked.
     pub used: crate::used::Used,
+    /// Members of extensions of types that don't exist. They are missing where they were meant to be.
+    pub homeless: Set<Symbol>,
+    /// Types with an extension for a trait that doesn't exist. Nobody knows which one they were meant to have.
+    pub without_trait: Vec<(TyId, usize)>,
+    /// Names of type parameters with a bound that doesn't exist.
+    pub unbound: Set<Symbol>,
     flags: Vec<Flags>,
 }
 
@@ -282,6 +294,7 @@ impl<'a> Checker<'a> {
             templates: Templates::default(),
             externs: IndexVec::new(),
             sized: Default::default(),
+            heard: Default::default(),
             kernels: Kernels::default(),
             takes_views: Map::default(),
             allows_views: false,
@@ -311,6 +324,7 @@ impl<'a> Checker<'a> {
             test_has_clock: false,
             apps: Apps::default(),
             assets: Vec::new(),
+            seen: Vec::new(),
             struct_sigs: Map::default(),
             case_sigs: Map::default(),
             structural: Map::default(),
@@ -340,6 +354,9 @@ impl<'a> Checker<'a> {
             partial: Set::default(),
             broken: Broken::default(),
             used: crate::used::Used::default(),
+            homeless: Set::default(),
+            without_trait: Vec::new(),
+            unbound: Set::default(),
             flags: Vec::new(),
         }
     }
@@ -370,7 +387,9 @@ impl<'a> Checker<'a> {
             self.kernels_in_themselves();
             self.effects();
             self.endless_copies();
+            self.type_circles();
             self.constants();
+            self.tell_handled();
             self.finish_sized();
             self.finish_apps();
             self.what_targets_have();
@@ -382,11 +401,12 @@ impl<'a> Checker<'a> {
             self.lost_changes();
             self.check_themes();
             self.idle_watches();
-            self.type_circles();
+            self.unheard_events();
             self.component_rules();
             self.primitives();
             self.shaders();
             self.languages();
+            self.compute_calls();
         }
         self.check_literals();
         self.index.finish();
@@ -399,6 +419,7 @@ impl<'a> Checker<'a> {
             diagnostics: self.diagnostics,
             index: self.index,
             assets: self.assets,
+            seen: self.seen,
             texts: self.texts,
             translations: self.translations,
         };
@@ -424,6 +445,20 @@ impl<'a> Checker<'a> {
 
     pub fn report(&mut self, diagnostic: Diagnostic) {
         self.diagnostics.push(diagnostic);
+    }
+
+    /// Gives errors since `reported` about a value as a whole, which has another type, the code of the rule for its place.
+    pub fn unfit_value(&mut self, value: &ast::Expr, reported: usize, code: &'static str) {
+        let mut inner = value;
+        while let ast::ExprKind::Paren(e) = &inner.kind {
+            inner = e;
+        }
+        for diagnostic in &mut self.diagnostics[reported..] {
+            let is_it = [value.span, inner.span].contains(&diagnostic.span);
+            if is_it && diagnostic.code == "type.mismatch" {
+                diagnostic.code = code;
+            }
+        }
     }
 
     /// The text of a place in the program.
@@ -529,6 +564,19 @@ impl<'a> Checker<'a> {
                 _ => None,
             }
         })
+    }
+
+    /// Which unknowns of a call occur in a type.
+    pub fn unknowns(&mut self, ty: TyId) -> Vec<usize> {
+        let mut seen = Vec::new();
+        self.replace(ty, &mut |c, ty| {
+            if let Ty::Infer(i) = c.kind(ty) {
+                seen.push(*i as usize);
+            }
+            let is_done = !c.is_open(ty) || matches!(c.kind(ty), Ty::Infer(_));
+            is_done.then_some(ty)
+        });
+        seen
     }
 
     /// Makes a type anew from its parts, where `f` doesn't say what a part becomes.

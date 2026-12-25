@@ -4,14 +4,18 @@
 mod desktop;
 #[cfg(feature = "headless")]
 mod headless;
+#[cfg(any(feature = "headless", feature = "embed"))]
+mod key_names;
 #[cfg(feature = "desktop")]
 mod keys;
+#[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
+mod places;
 #[cfg(feature = "headless")]
 mod png;
 #[cfg(feature = "headless")]
 mod script;
-#[cfg(any(feature = "headless", target_family = "wasm"))]
-mod surface;
+#[cfg(any(feature = "headless", feature = "embed", target_family = "wasm"))]
+pub(crate) mod surface;
 #[cfg(feature = "terminal")]
 mod terminal;
 #[cfg(feature = "desktop")]
@@ -22,7 +26,12 @@ pub(crate) mod web;
 use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int};
 
-#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
 use mosaic_scene::Scene;
 
 use crate::abi::{App, INTERFACE};
@@ -38,6 +47,8 @@ enum Front {
     Terminal,
     Headless,
     Web,
+    /// Another program has it as a library.
+    Library,
 }
 
 static FRONT: Main<Cell<Front>> = Main::new(Cell::new(Front::None));
@@ -82,11 +93,21 @@ pub(crate) fn print(line: &str) {
 }
 
 /// How the program was made: `mos_app.optimize`.
-#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
 const MEMORY: u8 = 3;
 
 /// A scene for a window that is painted with pixels.
-#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
 pub(crate) fn new_scene() -> Scene {
     let mut fonts = if cfg!(feature = "bundled-fonts") || with(|rt| rt.fake.is_some()) {
         bundled_fonts()
@@ -104,8 +125,30 @@ pub(crate) fn new_scene() -> Scene {
     Scene::new(fonts)
 }
 
+/// Measures texts while there is no window.
+pub(crate) fn ruler() -> mosaic_scene::Ruler {
+    #[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+    if !is_terminal() {
+        return new_scene().ruler();
+    }
+    #[cfg(feature = "terminal")]
+    let fonts = mosaic_text::FontDb::cells(mosaic_text::Cells {
+        width: mosaic_tui::CELL_WIDTH,
+        height: mosaic_tui::CELL_HEIGHT,
+        joins: false,
+    });
+    #[cfg(not(feature = "terminal"))]
+    let fonts = mosaic_text::FontDb::new();
+    mosaic_scene::Scene::new(fonts).ruler()
+}
+
 /// The fonts that come with Mosaic, in the program or from the folder `MOSAIC_FONTS`.
-#[cfg(any(feature = "desktop", feature = "headless", target_family = "wasm"))]
+#[cfg(any(
+    feature = "desktop",
+    feature = "headless",
+    feature = "embed",
+    target_family = "wasm"
+))]
 fn bundled_fonts() -> mosaic_text::FontDb {
     #[cfg(feature = "bundled-fonts")]
     return mosaic_text::FontDb::bundled();
@@ -123,6 +166,15 @@ fn bundled_fonts() -> mosaic_text::FontDb {
         }
         fonts
     }
+}
+
+/// Asks on another thread whether messages of the system may be shown.
+#[cfg(any(feature = "desktop", feature = "terminal"))]
+fn ask_to_notify(ticket: crate::ops::Ticket) {
+    crate::ops::work("notifications", move || {
+        let answer = crate::ops::Answer::Done(crate::services::tell::ask());
+        crate::ops::arrive(crate::ops::Arrival::Answer(ticket, answer));
+    });
 }
 
 /// Shows a message of the system on another thread.
@@ -154,6 +206,35 @@ pub(crate) fn begin_test(app: &'static App, language: String) {
     FRONT.set(Front::Headless);
     begin(app, language);
     with(|rt| rt.fake = Some(crate::services::clock::Fake::NEW));
+}
+
+#[cfg(feature = "embed")]
+pub(crate) use key_names::key_called;
+
+/// Starts the program for another one, which has it as a library. Without a language it is that of the system.
+#[cfg(feature = "embed")]
+pub(crate) fn begin_library(app: &'static App, language: Option<String>) {
+    FRONT.set(Front::Library);
+    #[cfg(feature = "desktop")]
+    let language = language.or_else(mosaic_shell::language);
+    let language = language.unwrap_or_else(|| "en".to_owned());
+    begin(app, language);
+    crate::ops::set_waker(crate::embed::wake);
+}
+
+/// Shows the windows of a library until all are closed.
+#[cfg(all(feature = "embed", feature = "desktop"))]
+pub(crate) fn run_library() -> c_int {
+    let app = with(|rt| rt.app);
+    let result = desktop::run_library(app);
+    crate::ops::set_waker(crate::embed::wake);
+    match result {
+        Ok(()) => 0,
+        Err(why) => {
+            crate::stop::warn("platform.none", &why);
+            1
+        }
+    }
 }
 
 /// Makes a PNG file.
@@ -193,11 +274,18 @@ fn var(name: &str) -> Option<String> {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mos_main(
     app: *const App,
-    _argc: c_int,
-    _argv: *const *const c_char,
+    argc: c_int,
+    argv: *const *const c_char,
 ) -> c_int {
     // SAFETY: the caller promises it.
     let app: &'static App = unsafe { &*app };
+    #[cfg(any(feature = "desktop", feature = "headless", feature = "terminal"))]
+    // SAFETY: they come from `main`.
+    unsafe {
+        places::started_with(argc, argv);
+    }
+    #[cfg(not(any(feature = "desktop", feature = "headless", feature = "terminal")))]
+    let _ = (argc, argv);
     // Nothing of the program is left when it is over.
     let code = run(app);
     crate::ops::finish_line();

@@ -755,6 +755,10 @@ impl<A: App> Runner<A> {
 
     /// Gives the terminal back until the shell continues the program.
     fn suspend(&mut self) -> io::Result<()> {
+        // It would only be away for a moment, in which the terminal shows what is typed, and Ctrl+C ends the program.
+        if !self.terminal.can_stop() {
+            return Ok(());
+        }
         self.app.notice(&mut self.shell, Notice::Suspended);
         self.give_back()?;
         self.ended = self.ended.or(self.terminal.stop());

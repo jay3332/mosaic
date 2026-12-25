@@ -1,7 +1,9 @@
 //! Builds programs for a hidden window, and does there what a script says.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
+use std::time::Duration;
 
 use mosaic_c::whole::{Front, Library, Whole};
 use mosaic_c::{Options, Target};
@@ -21,6 +23,21 @@ pub struct Native {
     test_library: Option<PathBuf>,
 }
 
+/// What is built.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    /// A program that is being written.
+    Develop,
+    /// A finished one.
+    Release,
+    /// The same, which looks after its memory.
+    Checked,
+    /// Its `test` blocks.
+    Tests,
+    /// The same, looking after their memory.
+    CheckedTests,
+}
+
 /// A program that was built.
 pub struct Made {
     folder: PathBuf,
@@ -38,20 +55,30 @@ impl Native {
 
     /// Builds a program that looks after its memory.
     pub fn build(&self, source: &Source) -> Result<Made, String> {
-        self.build_with(source, true, false)
+        self.build_with(source, Kind::Checked)
     }
 
     /// Builds the `test` blocks of a program.
     pub fn build_tests(&self, source: &Source, sanitize: bool) -> Result<Made, String> {
-        self.build_with(source, sanitize, true)
+        let kind = if sanitize {
+            Kind::CheckedTests
+        } else {
+            Kind::Tests
+        };
+        self.build_with(source, kind)
     }
 
-    fn build_with(&self, source: &Source, sanitize: bool, tests: bool) -> Result<Made, String> {
+    pub fn build_with(&self, source: &Source, kind: Kind) -> Result<Made, String> {
+        let is_checked = matches!(kind, Kind::Checked | Kind::CheckedTests);
+        let tests = matches!(kind, Kind::Tests | Kind::CheckedTests);
         let options = Options {
-            sanitize,
-            check_core: sanitize,
+            sanitize: is_checked,
+            check_core: is_checked,
             tests,
-            ..Options::release(Target::host(), mosaic_ir::Optimize::Balanced)
+            ..match kind {
+                Kind::Develop => Options::develop(Target::host()),
+                _ => Options::release(Target::host(), mosaic_ir::Optimize::Balanced),
+            }
         };
         let folder = self.folder.join(&source.name);
         std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
@@ -125,21 +152,30 @@ impl Made {
         command
     }
 
+    /// Runs it to its end.
+    fn output(command: &mut Command) -> Result<Output, String> {
+        for _ in 0..200 {
+            match command.output() {
+                // Another thread that started a program at the wrong moment still has the file open for writing.
+                Err(e) if e.kind() == ErrorKind::ExecutableFileBusy => {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                done => return done.map_err(|e| e.to_string()),
+            }
+        }
+        Err("its file is still open for writing after four seconds".into())
+    }
+
     /// The names of its `test` blocks.
     pub fn tests(&self) -> Result<Vec<String>, String> {
-        let done = self
-            .command()
-            .arg("--list")
-            .output()
-            .map_err(|e| e.to_string())?;
+        let done = Self::output(self.command().arg("--list"))?;
         let names = String::from_utf8_lossy(&done.stdout);
         Ok(names.lines().map(str::to_owned).collect())
     }
 
     /// Runs one of them.
     pub fn run_test(&self, test: usize) -> Result<Ended, String> {
-        let done = self.command().args(["--run", &test.to_string()]).output();
-        let done = done.map_err(|e| e.to_string())?;
+        let done = Self::output(self.command().args(["--run", &test.to_string()]))?;
         let errors = String::from_utf8_lossy(&done.stderr).into_owned();
         let stop = errors.strip_prefix("stopped: ");
         let is_only_stop =
@@ -174,11 +210,11 @@ impl Made {
         }
         let path = self.folder.join("script.txt");
         std::fs::write(&path, script).map_err(|e| e.to_string())?;
-        let done = (self.command())
-            .env("MOSAIC_SCRIPT", &path)
-            .env("MOSAIC_SIZE", "800x600@1")
-            .output()
-            .map_err(|e| e.to_string())?;
+        let done = Self::output(
+            (self.command())
+                .env("MOSAIC_SCRIPT", &path)
+                .env("MOSAIC_SIZE", "800x600@1"),
+        )?;
         let text = String::from_utf8_lossy(&done.stdout);
         let errors = String::from_utf8_lossy(&done.stderr).into_owned();
         _ = std::fs::write(self.folder.join("out.txt"), text.as_bytes());

@@ -5,7 +5,7 @@ use std::ptr;
 
 use super::random::Random;
 use super::{
-    At, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_of, state,
+    At, Code, Inst, MOMENTS, Tests, Trap, busy, do_what_is_left, endless, mos_test_clock_of, state,
 };
 use crate::abi::Op;
 use crate::core::mos_finished;
@@ -20,7 +20,7 @@ struct Timer {
     clock: *const Inst,
     due: f64,
     ticket: Ticket,
-    /// It gets the time since the frame before.
+    /// It gets the time from the call to the frame.
     is_frame: bool,
 }
 
@@ -49,7 +49,7 @@ impl Clocks {
         self.forget_dropped();
         let timed: HashSet<Ticket> = self.timers.iter().map(|timer| timer.ticket).collect();
         with(|rt| {
-            let frames: HashSet<Ticket> = rt.ops.frames.iter().map(|(ticket, _)| *ticket).collect();
+            let frames: HashSet<Ticket> = rt.ops.frames.iter().map(|wait| wait.ticket).collect();
             (rt.ops.all())
                 .filter(|ticket| !timed.contains(ticket) && !frames.contains(ticket))
                 .min()
@@ -104,7 +104,9 @@ fn next_moment(clock: *const Inst) -> Option<f64> {
         (timer.reduce(f64::min), windows)
     });
     let frames = windows.into_iter().enumerate();
-    let frames = frames.filter(|(window, next)| next.is_some() && clock_of(*window) == clock);
+    let frames = frames.filter(|(window, next)| {
+        next.is_some() && with(|rt| rt.windows[*window].is_open()) && clock_of(*window) == clock
+    });
     frames
         .filter_map(|(_, next)| next)
         .chain(timer)
@@ -154,10 +156,20 @@ fn wait(op: *mut Op, clock: *const Inst, ms: f64, is_frame: bool) {
     });
 }
 
+fn set(clock: *const Inst, time: f64) {
+    state(|state| _ = state.time.now.insert(clock, time));
+}
+
+/// Lets time pass in one step, as after a computer has slept. What was waiting goes on after it.
+fn skip(clock: *const Inst, by: f64) -> Result<(), Trap> {
+    do_what_is_left()?;
+    set(clock, time_of(clock) + by.max(0.0));
+    advance(clock, 0.0)
+}
+
 fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
     do_what_is_left()?;
     let target = time_of(clock) + by.max(0.0);
-    let set = |time: f64| state(|state| _ = state.time.now.insert(clock, time));
     let mut moments = 0;
     loop {
         let now = time_of(clock);
@@ -168,12 +180,24 @@ fn advance(clock: *const Inst, by: f64) -> Result<(), Trap> {
         if moments > MOMENTS {
             return endless("things that wait for no time come again and again");
         }
-        set(next.max(now));
+        set(clock, next.max(now));
         fire(clock);
         do_what_is_left()?;
     }
-    set(target);
+    set(clock, target);
     do_what_is_left().map(drop)
+}
+
+/// Lets time pass for a window, in ms.
+pub(super) fn pass_in(window: usize, by: f64) -> Result<(), Trap> {
+    let clock = clock_of(window);
+    if clock.is_null() {
+        return Err(Trap::new(
+            Code::TestWaits,
+            "no time can pass: the clock of this view isn't a `TestClock`",
+        ));
+    }
+    advance(clock, by)
 }
 
 // The functions of `mosaic/test.h`. `clock` and `random` are instances of `TestClock` and `TestRandom`.
@@ -188,6 +212,14 @@ pub(crate) extern "C" fn mos_test_clock_now(clock: *const Inst) -> f64 {
 #[unsafe(no_mangle)]
 pub(crate) extern "C" fn mos_test_clock_advance(clock: *const Inst, ms: f64, at: At) {
     if let Err(trap) = advance(clock, ms) {
+        trap.stop(at);
+    }
+}
+
+/// `clock.skip(…)`
+#[unsafe(no_mangle)]
+pub(crate) extern "C" fn mos_test_clock_skip(clock: *const Inst, ms: f64, at: At) {
+    if let Err(trap) = skip(clock, ms) {
         trap.stop(at);
     }
 }

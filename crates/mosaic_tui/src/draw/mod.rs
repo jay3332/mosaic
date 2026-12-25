@@ -11,6 +11,7 @@ mod letters;
 mod lines;
 mod picture;
 
+use mosaic_abi::Blend;
 use mosaic_paint::IRect;
 use mosaic_scene::{
     CellPainter, CellsBar, CellsBox, CellsDrawing, CellsIcon, CellsLines, CellsPicture, CellsText,
@@ -136,8 +137,8 @@ impl CellPainter for Drawer<'_> {
         self.is_new = true;
     }
 
-    fn open(&mut self, area: IRect, opacity: f32) {
-        self.open_group(area, opacity);
+    fn open(&mut self, area: IRect, opacity: f32, blend: Blend) {
+        self.open_group(area, opacity, blend);
     }
 
     fn close(&mut self) {
@@ -216,7 +217,7 @@ impl CellPainter for Drawer<'_> {
 impl Drawer<'_> {
     fn draw_icon(&mut self, icon: &CellsIcon<'_>) {
         let area = icon.area;
-        let letters = icons::symbol(icon.name, icon.turn);
+        let letters = icons::symbol(icon.name, icon.turn, icon.mirrored);
         let count = letters.chars().count() as i32;
         let (width, height) = (area.right - area.left, area.bottom - area.top);
         if width <= 0 || height <= 0 {

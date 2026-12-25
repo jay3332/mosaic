@@ -41,6 +41,23 @@ pub(crate) struct Answered {
     /// In lower case, each once.
     pub headers: Vec<(String, String)>,
     pub body: String,
+    /// The address that answered.
+    pub url: String,
+    /// Whether the program asked for redirects themselves, and not for what is behind them.
+    pub takes_redirects: bool,
+}
+
+impl Answered {
+    /// Whether the program gets it as an answer, and not as the error of a server that refuses.
+    fn is_ok(&self) -> bool {
+        let has_place = || self.headers.iter().any(|(name, _)| name == "location");
+        let is_redirect = match self.status {
+            301 | 302 | 303 | 307 | 308 => has_place(),
+            // A browser tells a page only that there is one.
+            status => status == 0,
+        };
+        (200..300).contains(&self.status) || self.takes_redirects && is_redirect
+    }
 }
 
 /// Why there is no answer.
@@ -55,7 +72,7 @@ pub(crate) enum HttpProblem {
 /// A result, as other threads can make it: nothing of the program.
 #[derive(Debug)]
 pub(crate) enum Answer {
-    /// ms since the frame before.
+    /// ms from the call to the frame.
     Frame(f64),
     /// Whether it was done.
     Done(bool),
@@ -80,15 +97,22 @@ pub(crate) enum Arrival {
     Called(Ticket, crate::foreign::Block),
     /// A picture was decoded, or can't be.
     Picture(u32, Option<mosaic_paint::Pixmap>),
+    /// Values can't be stored any more, or can be again.
+    StorageProblem,
     /// Files, or a text, that were dropped here.
     #[cfg(any(feature = "desktop", target_family = "wasm"))]
-    Drop(mosaic_scene::Point, Vec<(String, Vec<u8>)>, Option<String>),
+    Drop(
+        usize,
+        mosaic_scene::Point,
+        Vec<(String, Vec<u8>)>,
+        Option<String>,
+    ),
 }
 
 struct Inbox {
     arrivals: Vec<Arrival>,
     /// Makes the main thread look here.
-    wake: Option<Box<dyn Fn() + Send>>,
+    wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 
 /// For tests that look at what arrives, which is the same for all of them.
@@ -105,18 +129,24 @@ fn inbox() -> MutexGuard<'static, Inbox> {
 }
 
 /// What wakes the main thread when something arrives.
-#[cfg(any(feature = "desktop", feature = "terminal"))]
-pub(crate) fn set_waker(wake: impl Fn() + Send + 'static) {
-    inbox().wake = Some(Box::new(wake));
+#[cfg(any(feature = "desktop", feature = "terminal", feature = "embed"))]
+pub(crate) fn set_waker(wake: impl Fn() + Send + Sync + 'static) {
+    inbox().wake = Some(Arc::new(wake));
+}
+
+/// Makes the main thread look whether there is something to do.
+pub(crate) fn wake() {
+    // Nobody has the inbox while others are told.
+    let wake = inbox().wake.clone();
+    if let Some(wake) = wake {
+        wake();
+    }
 }
 
 /// Gives something to the main thread. For all threads.
 pub(crate) fn arrive(arrival: Arrival) {
-    let mut inbox = inbox();
-    inbox.arrivals.push(arrival);
-    if let Some(wake) = &inbox.wake {
-        wake();
-    }
+    inbox().arrivals.push(arrival);
+    wake();
 }
 
 /// Whether something has arrived.
@@ -212,14 +242,23 @@ impl Dropped {
     }
 }
 
+/// A call of `clock.frame()`. The next frame is the first one with a later time than the last frame before the call.
+pub(crate) struct FrameWait {
+    pub ticket: Ticket,
+    /// The time of the call.
+    pub since: f64,
+    /// The time of the last frame before it.
+    pub last: f64,
+}
+
 /// The operations that wait.
 #[derive(Default)]
 pub(crate) struct Ops {
     last: Ticket,
     tickets: HashMap<*mut Op, Ticket>,
     waiting: HashMap<Ticket, *mut Op>,
-    /// `clock.frame()`, with the time of the call.
-    pub frames: Vec<(Ticket, f64)>,
+    /// The calls of `clock.frame()`.
+    pub frames: Vec<FrameWait>,
     /// Work that is given up when nobody waits for it.
     costly: HashMap<Ticket, Dropped>,
 }
@@ -233,10 +272,10 @@ impl Ops {
         self.last
     }
 
-    /// Whether the program waits for something that needs no time of the clock.
+    /// Whether the program waits for something that needs no time of the clock, and that comes to an end.
     #[cfg(feature = "headless")]
     pub fn work_goes_on(&self) -> bool {
-        self.waiting.len() > self.frames.len()
+        self.waiting.len() > self.frames.len() + crate::services::watch::waiting()
     }
 
     /// The tickets of everything that the program waits for, in no order.
@@ -303,7 +342,7 @@ pub extern "C" fn mos_op_dropped(op: *mut Op) {
     with(|rt| {
         if let Some(ticket) = rt.ops.tickets.remove(&op) {
             rt.ops.waiting.remove(&ticket);
-            rt.ops.frames.retain(|(other, _)| *other != ticket);
+            rt.ops.frames.retain(|wait| wait.ticket != ticket);
             if let Some(dropped) = rt.ops.costly.remove(&ticket) {
                 dropped.0.store(true, Ordering::Relaxed);
             }
@@ -351,7 +390,7 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
     };
     match result {
         // The error of the standard library for a server that refuses.
-        Ok(answer) if !(200..300).contains(&answer.status) => {
+        Ok(answer) if !answer.is_ok() => {
             let status = abi::Status {
                 code: answer.status,
                 body: give_new(&answer.body),
@@ -365,6 +404,7 @@ fn http_result(result: &Result<Answered, HttpProblem>) -> abi::HttpResult {
                     status: answer.status,
                     headers: crate::core::give_dict(&answer.headers),
                     body: give_new(&answer.body),
+                    url: give_new(&answer.url),
                 },
             },
         },

@@ -13,6 +13,11 @@ impl Views<'_, '_> {
     /// The value of a token for code that has `around` around it.
     pub(super) fn token(&self, fun: &mut Fun<'_, '_>, token: TokenId, around: &str) -> Val {
         fun.need(Item::Token(token));
+        self.token_value(token, around)
+    }
+
+    /// The same for somebody who needs the token already.
+    pub(super) fn token_value(&self, token: TokenId, around: &str) -> Val {
         let own = if self
             .cx
             .layouts
@@ -167,8 +172,8 @@ impl Host for Placed<'_, '_, '_> {
         args: &'q [Expr],
         e: &'q Expr,
     ) -> Option<Val> {
-        if name == "focus.to" {
-            return super::gesture::focus_in("user", fun, args, e);
+        if let Some(done) = super::gesture::of_instance("user", fun, name, args, e) {
+            return Some(done);
         }
         self.0.intrinsic(None, fun, name, args, e)
     }

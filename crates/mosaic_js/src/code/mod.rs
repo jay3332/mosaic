@@ -18,15 +18,16 @@ mod members;
 mod ops;
 mod pattern;
 mod place;
+mod shaders;
 mod stmt;
 mod tasks;
 mod testing;
 mod types;
-mod view;
+pub(crate) mod view;
 
 use std::collections::{HashMap, VecDeque};
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
+use mosaic_base::{BitSet, Idx, IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::const_intrinsics::JsonNames;
 use mosaic_ir::json::JsonForms;
 use mosaic_ir::proofs::{Proofs, Range};
@@ -39,7 +40,7 @@ use mosaic_ir::{
 use crate::js;
 use crate::js::tree::{Binding, FuncKind, Let};
 use crate::js::{Item, Script, Stmt, Var};
-use crate::runtime::Runtime;
+use crate::runtime::{self, Runtime};
 use crate::{Entry, Options};
 use expr::Dest;
 pub use expr::Want;
@@ -79,7 +80,7 @@ impl<'p> Facts<'p> {
             calls: Calls::of(program),
             scope_names,
             has_pixels: program.funcs.iter().any(
-                |f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == "image.pixels"),
+                |f| matches!(&f.body, FuncBody::Intrinsic(name) if ["image.pixels", "image.values"].contains(&name.as_str())),
             ),
         }
     }
@@ -123,6 +124,8 @@ pub struct Gen<'p> {
     facts: &'p Facts<'p>,
     /// What was asked for.
     pub options: &'p Options,
+    /// The sources of the program, for places that are shown to people.
+    pub sources: Option<&'p SourceMap>,
     types: Types<'p>,
     /// The script so far. Functions and constants get there when they are finished, by [`Self::finish`].
     pub script: Script,
@@ -131,6 +134,8 @@ pub struct Gen<'p> {
     /// Variables of functions, constants and generated helpers.
     funcs: HashMap<FuncId, Var>,
     globals: HashMap<GlobalId, constants::Place>,
+    /// Long texts, which are variables too.
+    texts: HashMap<Symbol, Var>,
     helpers: HashMap<(Helper, TyId), Var>,
     /// Types that stand in JSON in a way of their own.
     json_forms: JsonForms,
@@ -295,11 +300,13 @@ impl<'p> Gen<'p> {
             program,
             facts,
             options,
+            sources: None,
             types: Types::of(program),
             script: Script::default(),
             runtime: Runtime::default(),
             funcs: HashMap::new(),
             globals: HashMap::new(),
+            texts: HashMap::new(),
             helpers: HashMap::new(),
             json_forms: JsonForms::of(program),
             names: JsonNames::Same,
@@ -328,7 +335,17 @@ impl<'p> Gen<'p> {
     ///
     /// # Errors
     /// When something can't be generated.
-    pub fn script(mut self) -> Result<Script, Vec<Missing>> {
+    pub fn script(self) -> Result<Script, Vec<Missing>> {
+        let is_release = self.options.is_release();
+        let mut script = self.linked()?;
+        if is_release {
+            crate::small::make_small(&mut script);
+        }
+        Ok(script)
+    }
+
+    /// The same, before it was made small.
+    pub(crate) fn linked(mut self) -> Result<Script, Vec<Missing>> {
         self.finish();
         if !self.missing.is_empty() {
             return Err(self.missing);
@@ -336,10 +353,10 @@ impl<'p> Gen<'p> {
         self.add_languages();
         // Other constants can be made of themes.
         self.script.items.splice(0..0, self.views.take_themes());
-        self.runtime.link(&mut self.script);
-        if self.options.is_release() {
-            crate::small::make_small(&mut self.script);
+        if self.options.is_dev {
+            self.runtime.parts.add(runtime::Part::DEV);
         }
+        self.runtime.link(&mut self.script);
         Ok(self.script)
     }
 

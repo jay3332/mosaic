@@ -21,9 +21,14 @@ mod canvas {
 mod convert;
 #[cfg(feature = "runtime")]
 mod core;
+#[cfg(feature = "embed")]
+mod embed;
 #[cfg(feature = "runtime")]
 mod events;
-#[cfg(all(any(feature = "desktop", feature = "headless"), any(unix, windows)))]
+#[cfg(all(
+    any(feature = "desktop", feature = "headless", feature = "embed"),
+    any(unix, windows)
+))]
 mod fonts;
 #[cfg(feature = "runtime")]
 mod foreign;
@@ -41,6 +46,8 @@ mod look;
 mod nodes;
 #[cfg(feature = "runtime")]
 mod ops;
+#[cfg(feature = "runtime")]
+mod pixels;
 #[cfg(feature = "runtime")]
 mod runtime;
 #[cfg(feature = "runtime")]

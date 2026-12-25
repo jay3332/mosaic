@@ -72,6 +72,8 @@ fn questions_find_what_they_mean() {
         ("fetch", "http"),
         ("copy to the clipboard", "clipboard"),
         ("parse json", "json.decode"),
+        ("embed a file", "asset.text"),
+        ("list the files of a folder", "asset.names"),
         ("random number", "random"),
         ("upload", "DropZone"),
         ("drawer", "Sheet"),
@@ -144,6 +146,8 @@ fn questions_find_what_they_mean() {
         ("table with sorting", "Table"),
         ("svg icon", "Icon"),
         ("icon button", "IconButton"),
+        ("choose an icon", "IconData"),
+        ("list of all icons", "IconData"),
         ("radio buttons", "RadioGroup"),
         ("toggle switch", "Switch"),
         ("disable a button", "View.disabled"),
@@ -268,6 +272,7 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("NavigationLink", &["Link"]),
     ("GeometryReader", &["self.width"]),
     ("Toggle", &["Switch", "Checkbox"]),
+    ("IconPicker", &["IconData"]),
     ("Picker", &["Select", "DateField"]),
     ("Stepper", &["NumberField", "Steps"]),
     ("ScrollView", &["Scroll"]),
@@ -372,6 +377,10 @@ const NAMES_FROM_ELSEWHERE: &[(&str, &[&str])] = &[
     ("display", &["Row", "Grid"]),
     ("flex", &["Row", "Column"]),
     ("grid-template-columns", &["Grid"]),
+    ("grid-template-rows", &["Grid.rows"]),
+    ("grid-column", &["View.column_span"]),
+    ("auto-fit", &["Tracks"]),
+    ("auto-fill", &["Tracks"]),
     ("justify-content", &["Row.justify"]),
     ("align-items", &["Row.align"]),
     ("flex-grow", &["View.fill"]),
@@ -451,6 +460,39 @@ fn what_every_view_takes_is_found_by_its_name() {
             library.named(view).iter().any(is_component),
             "{name}: {example}"
         );
+    }
+}
+
+/// An example that shows something else with the same name is worse than none.
+#[test]
+fn an_example_is_of_the_thing_itself() {
+    let project = Project::new();
+    let library = Library::new(&project);
+    let of = |name: &str| {
+        let example = library.example(library.named(name)[0]);
+        example.map(|example| example.text)
+    };
+    for (name, uses) in [
+        ("Font.size", "Font("),
+        ("Font", "Font"),
+        ("Border.color", "Border("),
+    ] {
+        let example = of(name).unwrap_or_default();
+        assert!(example.contains(uses), "{name}: {example}");
+    }
+    // `icon: .x` is an icon, and has nothing to do with a point.
+    assert!(of("Point.x").is_none_or(|example| example.contains("Point(")));
+    for name in [
+        "string.trim",
+        "List.sorted",
+        "Rect",
+        "Rect.width",
+        "Font",
+        "Date.year",
+    ] {
+        let example = of(name).unwrap_or_default();
+        assert!(!example.starts_with('.'), "{name}: {example}");
+        assert!(!example.ends_with([',', '=']), "{name}: {example}");
     }
 }
 
@@ -817,6 +859,7 @@ fn an_overview_of_everything() {
         "List",
         "gradient",
         "json.decode",
+        "asset.text",
         "gesture",
         "Codable",
     ] {

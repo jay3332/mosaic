@@ -1,0 +1,14 @@
+//! Files of the package that are read while it is compiled: `asset.text("notes.md")`. A picture is `asset("logo.png")`.
+//!
+//! A path is a string without computed parts, and starts at the folder of `mosaic.toml`. What is read is part of the program, so nobody waits for it
+//! and nothing is read while the program runs. `mosaic dev` makes the program again when one of the files changes.
+
+/// The text of a file, in UTF-8 and at most 1 MB long.
+///
+/// ```mosaic
+/// const terms = asset.text("texts/terms.md")
+/// ```
+export intrinsic func text(path: string) -> string
+/// The files in a folder and in those below it, sorted: `asset.names("photos")` gives `["cat.jpg", "summer/lake.jpg"]`. Only what systems put
+/// there by themselves isn't among them, such as `.DS_Store`.
+export intrinsic func names(folder: string) -> List<string>

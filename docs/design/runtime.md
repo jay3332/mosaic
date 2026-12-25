@@ -15,7 +15,7 @@ A program at run time is a tree of **instances**. Each has a component from the 
 **Creating** an instance: (1) properties are set; (2) contexts and service cells are connected; (3) `state` cells get their first values in declaration order; (4) `async computed` cells start, in declaration order; (5) the root block is made: `let`s, then
 views from first to last, each completely before the next; (6) `watch`es remember their current value. `mount` and `appear` wait until after layout.
 
-**Removing** an instance, or a block instance. If an `if`, `match`, `for` or slot removes it, the code of `exit` of the views in it runs once more first, in tree order, with the cells as they are now. Then: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
+**Removing** an instance, or a block instance. If an `if`, `match`, `for` or slot removes it, the code of `exit` of the views in it runs once more first, in tree order, with the cells as they are now. Properties aren't set again for it, so they have their last values. Then: contents last to first and before the thing itself; for each instance its tasks are cancelled, newest first, then `disappear` is sent for its nodes that handle it, then `defer`s of a finished `mount` run. Nodes leave the scene at once
 as far as the program is concerned; the scene shows an `exit` transition from what it last painted.
 
 ## 2 Cells
@@ -29,7 +29,7 @@ as far as the program is concerned; the scene shows an `exit` transition from wh
 | `Context`, `Service` | follows the provider's cell |
 | `Item`, `Bound`, `SlotParam` | set by whoever makes or updates the block instance |
 | `SelfWidth`, `SelfHeight` | size last given to the root node. Before the first layout they are **unknown**: they read as the window's size, and views that depend on them wait (see below) |
-| `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `direction` |
+| `Environment` | `window.width`, `window.height`, `dark`, `reduced_motion`, `direction`; what the user speaks (`locale` without a `provide`); how often the fonts have changed (`fonts`, for `Font.measure`); `storage.problem` |
 
 "Differs" is structural inequality for equatable types, except that NaN is the same as itself, 0.0 and -0.0 differ, and the order of maps and sets counts. Values that contain functions or views always differ.
 
@@ -77,7 +77,7 @@ awaits it goes to the end of the ready queue. A call that is not awaited, and `s
 **Cancelling** a waiting task: the innermost awaited call first: its pending timer or operation is dropped, its `defer`s run (last first), and so on outward. Nothing else in it runs again. A task that starts when its owner is already removed runs to its first wait and is then cancelled, with all calls that it awaits. Cancelling never touches a running task, because it only happens while a watch or async cell restarts, on
 `reload()`, and while views are removed.
 
-**The clock** stands still during a turn: `clock.now()` gives the time at which its cause happened. `clock.frame()` gives the time from its turn to the next frame, never below 0, and the turn after it has the time of that frame. A frame of another window at the same time as the last one isn't the next one. **Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each.
+**The clock** stands still during a turn: `clock.now()` gives the time at which its cause happened. `clock.frame()` gives the time from its turn to the next frame, never below 0, and the turn after it has the time of that frame. A frame of another window at the same time as the last one isn't the next one. **Timers** fire in order of due time, then of creation, each in its own turn. A `TestClock` has its own time: `advance(t)` goes from one due time to the next, with a frame after each. `skip(t)` sets the time first and then does what is due, as after a computer has slept.
 
 **Stopping.** `panic`, overflow, and the other causes listed in the language definition stop the whole program: development builds show the message, source line and turn; tests fail. Every stop has a code (`int.overflow`, `list.index`, …; appendix E of the specification), which is the same on every target.
 

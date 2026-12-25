@@ -58,6 +58,7 @@ export const listen = () => {
   }).forEach(([type, f]) => on(type, f));
   document.addEventListener('click', m.onClickOutside, true);
   document.addEventListener('pointerdown', m.onPointed, true);
+  on('keydown', m.onScrollKey), on('mousedown', m.onPressed);
   addEventListener('resize', m.placeLayers);
 };
 /** A program that is one component with this HTML. `use(o, find)` sets the rest up. */

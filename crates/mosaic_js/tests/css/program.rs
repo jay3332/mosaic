@@ -104,9 +104,9 @@ impl Types {
             &[],
             &[
                 ("count", &[TypeTable::INT]),
-                ("fitting", &[float, TypeTable::INT]),
+                ("fit", &[float, TypeTable::INT]),
                 ("list", &[extents]),
-                ("filling", &[float, TypeTable::INT]),
+                ("fill", &[float, TypeTable::INT]),
             ],
         );
         let tracks = b.enum_ty(tracks);
@@ -610,7 +610,7 @@ impl Maker<'_> {
             NodeKind::Flow => &[P::Gap, P::LineGap, P::Align, P::Justify],
             NodeKind::Text => &[P::Underline, P::Strikethrough, P::MaxLines, P::Overflow],
             NodeKind::Layer => &[P::Align],
-            NodeKind::Image => &[P::Fit],
+            NodeKind::Image => &[P::Fit, P::Align],
             NodeKind::Icon => &[P::StrokeWidth],
             _ => &[],
         };

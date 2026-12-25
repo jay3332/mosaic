@@ -6,10 +6,11 @@
 use std::rc::Rc;
 
 use mosaic_base::{Diagnostic, FixStatus, Span, Symbol};
-use mosaic_ir::{Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
+use mosaic_ir::{EnumId, Expr, ExprKind, FuncId, Stmt, StmtKind, StructId, Ty, TyId, TypeTable};
 use mosaic_syntax::ast::{self, ArgKind, ArgMode, Ident};
 
 use super::flexible::{is_flexible, is_float_literal};
+use super::raw::RAW_ELSEWHERE;
 use super::{Body, Direct, Part, Passing, Want};
 use crate::checker::Checker;
 use crate::decl::{DefaultOf, Sig};
@@ -36,6 +37,8 @@ pub(super) enum Defaults {
     Struct(StructId),
     /// The number counts only the fields that others than its module know.
     Known(StructId),
+    /// The number of a case, and a bit for each part that has the type `void` and so isn't a parameter.
+    Case(EnumId, u32, u64),
 }
 
 /// The arguments of a call.
@@ -131,7 +134,7 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn call_with(&mut self, callee: &Callee, given: Given<'a>, want: Want) -> Called {
         let sig = callee.sig.clone();
         let declared = match callee.defaults {
-            Defaults::None => None,
+            Defaults::None | Defaults::Case(..) => None,
             Defaults::Func(func, _) => Some(self.c.program.funcs[func].span),
             Defaults::Struct(id) | Defaults::Known(id) => {
                 Some(self.c.index.definitions[self.c.structs[id].def].span)
@@ -158,6 +161,9 @@ impl<'a> Body<'_, 'a> {
             })
         });
         let values: Vec<Expr> = values.collect();
+        // After a mistake in the arguments, what they say about the result may be wrong too.
+        let known = callee.known.iter().flatten().count();
+        let is_inferred = known < sig.generics.len() && self.c.has_params(sig.ret);
         // The effects of lambdas belong to the call, which comes after all arguments.
         for (param, span) in found.lambdas {
             if let Some(func) = closure_in(&values[param]) {
@@ -167,7 +173,7 @@ impl<'a> Body<'_, 'a> {
         Called {
             values,
             type_args: found.type_args,
-            ret: if found.failed && self.c.has_error(found.ret) {
+            ret: if found.failed && (is_inferred || self.c.has_error(found.ret)) {
                 TypeTable::ERROR
             } else {
                 found.ret
@@ -219,6 +225,11 @@ impl<'a> Body<'_, 'a> {
         let marks_of_lambdas = self.c.diagnostics.len();
         self.lambda_arguments(&sig, &mut args, &types, &mut known, &mut failed);
         self.follow_in(&sig, &mut args, &types, &unknowns, &mut known, &fixed);
+        if let [Some(ty)] = known[..]
+            && !fixed.contains(&true)
+        {
+            self.type_arg_with_none(ty, given, marks);
+        }
         if let Some(want) = without_none {
             self.result_without_none(&sig, want, given, marks_of_lambdas);
         }
@@ -268,6 +279,7 @@ impl<'a> Body<'_, 'a> {
             } else {
                 self.convert(value, ty, arg.value.span)
             };
+            failed |= matches!(value.kind, ExprKind::Error);
             values[param] = Some(value);
             order.push(param);
         }
@@ -383,17 +395,18 @@ impl<'a> Body<'_, 'a> {
                         bound: None,
                     });
                     match mode {
-                        ArgMode::Plain => continue,
-                        ArgMode::Raw if takes_raw => {
-                            self.c.notes.raw(value);
+                        ArgMode::Plain | ArgMode::Raw if takes_raw => {
+                            if *mode == ArgMode::Raw {
+                                self.c.notes.raw(value);
+                            }
+                            self.raw_in_branches(value);
                             continue;
                         }
+                        ArgMode::Plain => continue,
                         ArgMode::Bind => {
                             "`bind` connects a property of a component to a state, and this isn't a component"
                         }
-                        ArgMode::Raw => {
-                            "`raw` is for the arguments of components, and this isn't one"
-                        }
+                        ArgMode::Raw => RAW_ELSEWHERE,
                     }
                 }
                 ArgKind::On(_) => "`on` handles events of components, and this isn't one",
@@ -442,7 +455,7 @@ impl<'a> Body<'_, 'a> {
     /// How much of the type of an argument is known without the parameter.
     pub(super) fn class_of(&mut self, value: &ast::Expr) -> Class {
         match &value.kind {
-            ast::ExprKind::Paren(inner) => self.class_of(inner),
+            ast::ExprKind::Paren(inner) | ast::ExprKind::Raw(inner) => self.class_of(inner),
             ast::ExprKind::Lambda(_) => Class::Lambda,
             _ if is_flexible(value) => Class::Flexible,
             _ => Class::Plain,
@@ -474,6 +487,9 @@ impl<'a> Body<'_, 'a> {
                 *slot = slot.filter(|ty| !self.c.is_open(*ty));
             }
             *known = found;
+            if self.c.has_error(want) {
+                self.unknown_after_mistake(ret, known);
+            }
         }
         None
     }
@@ -545,6 +561,9 @@ impl<'a> Body<'_, 'a> {
                     self.wrong_argument(sig, param, types[param], known, &found, arg.value);
                 }
             }
+            if unknown.is_none() && self.c.has_error(found.ty) {
+                self.unknown_after_mistake(ty, known);
+            }
             arg.found = Some(found);
         }
         for (slot, mut notes) in known.iter_mut().zip(notes) {
@@ -615,6 +634,13 @@ impl<'a> Body<'_, 'a> {
         base != actual && self.c.unify_call(wanted, base, known)
     }
 
+    /// What a wrong argument for `ty` would have said about type parameters isn't missing in the next ones: it was reported.
+    fn unknown_after_mistake(&mut self, ty: TyId, known: &mut [Option<TyId>]) {
+        for unknown in self.c.unknowns(ty) {
+            known[unknown].get_or_insert(TypeTable::ERROR);
+        }
+    }
+
     fn flexible_arguments(
         &mut self,
         sig: &Sig,
@@ -648,6 +674,9 @@ impl<'a> Body<'_, 'a> {
             if !self.unify_argument(ty, found.ty, known) {
                 *failed = true;
                 self.wrong_argument(sig, param, types[param], known, &found, value);
+            }
+            if self.c.has_error(found.ty) {
+                self.unknown_after_mistake(ty, known);
             }
             arg.found = Some(found);
         }
@@ -720,6 +749,11 @@ impl<'a> Body<'_, 'a> {
                 let mut known = fields.filter(|(_, field)| !field.is_private);
                 let (field, _) = known.nth(param as usize).expect("a field for each one");
                 DefaultOf::Field(id, field as u32)
+            }
+            Defaults::Case(id, case, void) => {
+                let is_void = |part: &u32| void.checked_shr(*part).is_some_and(|v| v & 1 == 1);
+                let mut parts = (0..).filter(|part| !is_void(part));
+                DefaultOf::Part(id, case, parts.nth(param as usize).unwrap_or(param))
             }
         };
         self.use_default(of, type_args, ty, span)

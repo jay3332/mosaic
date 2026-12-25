@@ -227,6 +227,17 @@ func failed(a: int?) -> int = a ?? panic("there is nothing")
 func written(u: User, m: Map<string, Shape>, p: (int, float?), s: Suit) -> List<string> {
   return [json.encode(u), json.encode(m), json.encode(p), json.encode(s), json.encode(u, pretty: true)]
 }
+enum Piece {
+  case heading(words: string, number: string = "", at: List<int> = [1, 2])
+  case line(string, int = 3)
+  case more(next: Piece = .line("last"), far: int? = 4)
+}
+/// Parts that aren't there have their defaults.
+func pieces_back(s: string, n: int) -> string {
+  let word = json.encode(s)
+  let text = "[{\"heading\":{\"words\":$word}},{\"heading\":{\"words\":$word,\"at\":[$n]}},{\"line\":{\"0\":$word}},{\"more\":{}},{\"more\":{\"next\":{\"more\":{\"far\":$n}},\"far\":null}}]"
+  return match json.decode<List<Piece>>(text) { case ok(pieces) => "${pieces == [.heading(s), .heading(s, at: [n]), .line(s), .more(), .more(next: .more(far: n), far: none)]} ${json.encode(pieces)}"  case error(e) => "wrong ${e.path}" }
+}
 func there_and_back(u: User) -> bool = json.decode<User>(json.encode(u)) == .ok(u)
 func read_ints(text: string) -> string {
   return match json.decode<Map<string, List<int?>>>(text) {

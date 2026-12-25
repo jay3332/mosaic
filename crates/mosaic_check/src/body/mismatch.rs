@@ -16,8 +16,12 @@ use crate::text::{char_as_text, has_word, in_text, is_inside};
 const DIVIDE: &str = "divide with a fraction";
 
 impl<'a> Body<'_, 'a> {
-    /// Whether one of the names in a type was reported to be there twice, so that the types are the same for whoever wrote it.
-    fn is_there_twice(&self, ty: &str) -> bool {
+    /// Whether two types only differ because a name in them was reported to be there twice, so that they are the same for
+    /// whoever wrote it.
+    pub(super) fn is_there_twice(&self, ty: &str, other: &str) -> bool {
+        if ty != other {
+            return false;
+        }
         let twice = self
             .c
             .diagnostics
@@ -32,7 +36,7 @@ impl<'a> Body<'_, 'a> {
             return;
         }
         let (from, wanted) = (self.show(value.ty), self.show(to));
-        if from == wanted && self.is_there_twice(&from) {
+        if self.is_there_twice(&from, &wanted) {
             return;
         }
         if let Ty::Optional(inner) = *self.c.kind(value.ty)
@@ -361,10 +365,24 @@ impl<'a> Body<'_, 'a> {
         if self.is_color(target)
             && let Some((status, new)) = color_of_number(&text)
         {
+            // As a color, it isn't too large.
+            let is_about_it = |d: &Diagnostic| d.code == "number.range" && d.span == span;
+            self.c.diagnostics.retain(|d| !is_about_it(d));
             return replace(diagnostic, status, format!("write `{new}`"), new);
         }
         if let Some(look) = self.look_of(base, target, span) {
             return look.say(diagnostic, span);
+        }
+        if target == TypeTable::FLOAT
+            && let Some(found) = self.instead_of_from(base, span)
+        {
+            let diagnostic = diagnostic.note("`from` takes a number with a fraction");
+            return match found {
+                Ok((call, new)) => {
+                    diagnostic.fix(FixStatus::Certain, format!("use `{new}`"), call, new)
+                }
+                Err(why) => diagnostic.note(why),
+            };
         }
         match (self.c.kind(base).clone(), self.c.kind(target).clone()) {
             (Ty::Float | Ty::Float32, Ty::Int(_)) if is_literal => {
@@ -492,6 +510,9 @@ impl<'a> Body<'_, 'a> {
                 let status = self.status_of_text(target, span);
                 replace(diagnostic, status, "put it into a text".into(), new)
             }
+            (Ty::View, _) if self.show(to) == "Paint" => diagnostic.note(
+                "a `draw` is a view and paints its own place; the first view in a `Box` is behind the others: `Box { Waves()  Text(title) }`",
+            ),
             (Ty::Enum(id, _), _) if self.c.is_load(id) => {
                 let diagnostic = diagnostic.note(self.how_to_read(span));
                 let loaded = self.loaded_type(base).filter(|ty| self.fits(*ty, to));
@@ -559,6 +580,13 @@ impl<'a> Body<'_, 'a> {
                 "make a set of it".into(),
                 format!("Set.from({text})"),
             ),
+            // `assert accessible`
+            (Ty::Func { ret, params, .. }, _)
+                if self.knows_views() && params == [TypeTable::VIEW_REF] && self.fits(ret, to) =>
+            {
+                let title = "ask it about this component";
+                diagnostic.fix(FixStatus::Likely, title, span.at_end(), "(self)")
+            }
             (Ty::Func { ret, params, .. }, _) if params.is_empty() && self.fits(ret, to) => {
                 diagnostic.fix(FixStatus::Likely, "call it", span.at_end(), "()")
             }

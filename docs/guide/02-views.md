@@ -81,7 +81,7 @@ A pixel here is not a dot of the display. It is the same size to the eye on ever
 
 ## Icons and pictures
 
-`Icon(.book_open)` draws one of about 2,200 icons. `mosaic icons delete` lists those that have to do with deleting. An icon has the color and roughly the size of a text, and `size:` changes that.
+`Icon(.book_open)` draws one of about 2,200 icons. `mosaic icons delete` lists those that have to do with deleting. An icon has the color and roughly the size of a text, and `size:` changes that. For a button that leads back there is `.arrow_back`, which points the other way in languages that are written from right to left. `.arrow_left` always points left. A program that lets people choose an icon gets a list of all of them with `import std.icons.all.{icons}`.
 
 `Image` shows a picture, `Image(asset("cover.jpg"), label: "A desert under two moons")` one that comes with your program. The `label` is for people who can't see the picture: a program on their device reads it to them. If a picture is only decoration, say that: `label: .decorative`. Mosaic asks for one or the other.
 

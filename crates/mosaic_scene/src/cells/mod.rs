@@ -11,7 +11,7 @@ mod painter;
 
 use std::rc::Rc;
 
-use mosaic_abi::{Axis, Extent, Fit, NodeKind, Overflow, PropId};
+use mosaic_abi::{Axis, Blend, Extent, Fit, NodeKind, Overflow, PropId};
 use mosaic_layout::{Cell, LayoutStyle};
 use mosaic_paint::IRect;
 use mosaic_text::FontDb;
@@ -21,6 +21,7 @@ use crate::geometry::{Geometry, When, grown};
 use crate::glyphs::QuickMap;
 use crate::look::{Fill, Look};
 use crate::node::{Content, Flags, Node};
+use crate::picture::MIDDLE;
 use crate::place::{Grid, Place, overlap};
 use crate::sheet::Group;
 use crate::text::{Block, TextNode};
@@ -339,12 +340,14 @@ impl<'a> CellWalk<'a> {
     fn paint(&mut self, area: &CellsBox, paint: &Paint) {
         match paint {
             Paint::Layers(all) => all.iter().rev().for_each(|p| self.paint(area, p)),
-            Paint::Picture(image) => self.picture(*image, Fit::Cover, area.radii, area.edges),
+            Paint::Picture(image) => {
+                self.picture(*image, Fit::Cover, MIDDLE, area.radii, area.edges)
+            }
             paint => self.out.fill(area, paint),
         }
     }
 
-    fn picture(&mut self, image: ImageRef, fit: Fit, radii: [f32; 4], area: IRect) {
+    fn picture(&mut self, image: ImageRef, fit: Fit, at: (f32, f32), radii: [f32; 4], area: IRect) {
         if let Some(picture) = self.scene.pictures.get(image)
             && !area.is_empty()
         {
@@ -352,6 +355,7 @@ impl<'a> CellWalk<'a> {
                 image,
                 picture,
                 fit,
+                at,
                 radii,
                 area,
                 clip: self.cells(self.clip),
@@ -383,12 +387,14 @@ impl<'a> CellWalk<'a> {
             opacity: self.opacity,
             group: false,
         };
-        if pose.opacity < 1.0 {
-            if node.children.as_slice().is_empty() || node.kind == NodeKind::Text {
+        if pose.opacity < 1.0 || look.blend != Blend::Normal {
+            let is_one = node.children.as_slice().is_empty() || node.kind == NodeKind::Text;
+            if is_one && look.blend == Blend::Normal {
                 self.opacity *= pose.opacity;
             } else {
                 let area = self.around(ink).intersect(&self.cells(self.clip));
-                self.out.open(area, pose.opacity * self.opacity);
+                let opacity = pose.opacity * self.opacity;
+                self.out.open(area, opacity, look.blend);
                 self.opacity = 1.0;
                 end.group = true;
             }
@@ -470,6 +476,7 @@ impl<'a> CellWalk<'a> {
                 self.picture(
                     image.source,
                     image.fit,
+                    node.picture_at(self.geometry.rtl),
                     self.corners(&node.look),
                     self.cells(area),
                 );
@@ -491,6 +498,7 @@ impl<'a> CellWalk<'a> {
                     opacity: self.opacity,
                     color: node.inherited.color,
                     turn: node.look.rotate + node.extra().map_or(0.0, |extra| extra.rotate),
+                    mirrored: icon.mirrored,
                 });
             }
             Content::Canvas(drawing) => {

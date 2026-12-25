@@ -63,13 +63,23 @@ impl<'p> Gen<'p> {
         if let CompKind::Layout(func) | CompKind::Draw(func) = of.kind {
             read.union_with(&program.funcs[func].reads);
         }
+        if let CompKind::Platform(_) = of.kind {
+            // Its class hears of all of them.
+            for prop in &of.props {
+                read.insert(prop.cell.index());
+            }
+        }
+        let facts = self.view_facts();
         let mut next = 1;
         for (id, cell) in of.cells.iter_enumerated() {
             let is_derived = matches!(
                 cell.kind,
                 CellKind::Computed(_) | CellKind::LastValue(_) | CellKind::Let(_)
             );
-            if cell.block.is_none() && !is_derived && read.contains(id.index()) {
+            // Properties that never get another value are like constants.
+            let is_fixed =
+                matches!(cell.kind, CellKind::Prop) && !facts.moving.contains(&(comp, id));
+            if cell.block.is_none() && !is_derived && !is_fixed && read.contains(id.index()) {
                 self.body.cells.set_bits(id, take_bit(&mut next));
             }
         }
@@ -363,6 +373,8 @@ impl<'p> Gen<'p> {
         let nodes = parts.iter().filter(|part| part.is_node()).count();
         let template = self.template(text, nodes > 1);
         let made = js::Expr::call(template.into(), Vec::new(), Span::default());
+        let node_at =
+            (self.options.prerender).then(|| self.runtime.var(&mut self.script.vars, "nodeAt"));
         let mut out = Vec::new();
         if let [part] = &*parts {
             self.settle_nodes(None, &same);
@@ -378,7 +390,13 @@ impl<'p> Gen<'p> {
             if node.is_named() || html::needed(inside) > 0 {
                 let var = node.var(&mut self.script.vars);
                 let mut found = vec![(var, set)];
-                html::find(inside, &var.into(), &mut found, &mut self.script.vars);
+                html::find(
+                    inside,
+                    &var.into(),
+                    &mut found,
+                    &mut self.script.vars,
+                    node_at,
+                );
                 out.extend(html::declaration(found));
             } else {
                 out.push(Stmt::expr(set));
@@ -398,7 +416,13 @@ impl<'p> Gen<'p> {
         let fragment = self.var("f");
         self.settle_nodes(Some(fragment), &same);
         let mut found = vec![(fragment, made)];
-        html::find(&parts, &fragment.into(), &mut found, &mut self.script.vars);
+        html::find(
+            &parts,
+            &fragment.into(),
+            &mut found,
+            &mut self.script.vars,
+            node_at,
+        );
         out.extend(html::declaration(found));
         for (name, var) in ends {
             let set = js::Expr::assign(Self::member(owner, name), var.into());
@@ -682,7 +706,8 @@ impl Bound {
     }
 }
 
-/// Gives places the node that they put their blocks before: the element that follows, or a marker.
+/// Gives places the node that they put their blocks before: the element that follows, or a marker. Those that share a node stay as a sign of where their
+/// blocks are.
 fn add_markers(parts: &mut Vec<Part>, is_top: bool, same: &mut Vec<(Var, Var)>) {
     let mut i = 0;
     while i < parts.len() {
@@ -704,8 +729,7 @@ fn add_markers(parts: &mut Vec<Part>, is_top: bool, same: &mut Vec<(Var, Var)>) 
             match next {
                 Some(node) => {
                     same.extend(at.is_same(&node));
-                    parts.remove(i);
-                    continue;
+                    parts[i] = Part::Spot(node);
                 }
                 None => parts[i] = Part::Marker(at),
             }

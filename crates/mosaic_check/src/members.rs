@@ -9,7 +9,7 @@ use mosaic_syntax::ast::Ident;
 use crate::body::{COLORS, is_color_name};
 use crate::checker::Checker;
 use crate::decl::{Head, Member, MemberId, MemberKind, ModuleId, TypeDef, Visibility};
-use crate::suggest::{Foreign, OWN_THEME, Use, foreign};
+use crate::suggest::{OWN_THEME, Use, foreign, foreign_where};
 use crate::syms::sym;
 use crate::text::{list_of_names, similar};
 
@@ -215,6 +215,13 @@ impl<'a> Checker<'a> {
         if !self.unify(extend.ty, ty, &mut args) {
             return Err(Unfit::OtherArguments);
         }
+        if self.has_error(self.extends[member.of].ty) {
+            // A part of `extend<T> Cache<Wrong>` that nobody knows could have been the one with `T`.
+            for arg in &mut args {
+                arg.get_or_insert(TypeTable::ERROR);
+            }
+        }
+        let extend = &self.extends[member.of];
         if extend.own || extend.generics.iter().all(|g| g.bounds.is_empty()) {
             return Ok(args);
         }
@@ -411,7 +418,11 @@ impl<'a> Checker<'a> {
         needs_value: bool,
         env: &Env,
     ) {
-        if self.has_error(ty) || name.name == Symbol::EMPTY {
+        if self.has_error(ty)
+            || name.name == Symbol::EMPTY
+            || self.homeless.contains(&name.name)
+            || self.may_have_more(ty)
+        {
             return;
         }
         let shown = self.show(ty);
@@ -510,18 +521,8 @@ impl<'a> Checker<'a> {
         }
         match self.why_unfit(ty, name.name, values, env) {
             Some(WhyUnfit::Lacks(arg, of)) => {
-                let shown = self.show(arg);
-                let wanted = self.program.traits[of].name;
-                let diagnostic = Diagnostic::error(
-                    "generic.missing",
-                    name.span,
-                    format!(
-                        "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
-                        name.name
-                    ),
-                );
-                let how = self.with_trait(diagnostic, arg, (of, &[]), name.span, env);
-                self.report(how);
+                let diagnostic = self.lacks_trait(name, arg, of, env);
+                self.report(diagnostic);
                 return;
             }
             Some(WhyUnfit::Private(id)) => {
@@ -536,6 +537,14 @@ impl<'a> Checker<'a> {
                 return;
             }
             None => {}
+        }
+        // `url.encode(url)`: the value has the name of the module, and the nearer name counts.
+        let module = self.text(object);
+        if ["json", "url"].contains(&module) && [sym().encode, sym().decode].contains(&name.name) {
+            self.report(diagnostic.note(format!(
+                "a value here has the name `{module}`, so the `{module}` of the library can't be reached: give the value another name"
+            )));
+            return;
         }
         if values && let Some(meant) = self.meant_elsewhere(&diagnostic, ty, name, object, env) {
             self.report(meant);
@@ -555,9 +564,16 @@ impl<'a> Checker<'a> {
         }
         let names = self.member_names(ty, values, Written::Dotted, env);
         let names: Vec<&str> = names.iter().map(|n| n.as_str()).collect();
-        let used = if values { Use::Member } else { Use::Constant };
-        if let Some(foreign) = foreign(name.name.as_str(), used)
-            && has_what_is_written(foreign, &names)
+        let is_tested =
+            shown.starts_with("TestView<") || matches!(shown.as_str(), "Found" | "TestClock");
+        let used = match values {
+            true if is_tested => Use::Tested,
+            true => Use::Member,
+            false => Use::Constant,
+        };
+        let exists = |write: &str| has_what_is_written(write, &names);
+        if let Some(foreign) = foreign_where(name.name.as_str(), used, exists)
+            && exists(foreign.write)
         {
             if !foreign.hint.is_empty() {
                 diagnostic = diagnostic.note(foreign.hint);
@@ -599,6 +615,14 @@ impl<'a> Checker<'a> {
                     format!(
                         "nothing is known about `{p}`, except what a bound says: `{p}: Comparable`"
                     )
+                }
+                _ if shown == "View" => {
+                    "a view is only shown; in a `test`, `render` makes one that can be looked at"
+                        .to_owned()
+                }
+                Ty::Tuple(parts) if values => {
+                    let last = parts.len().saturating_sub(1);
+                    format!("the parts of a tuple have numbers, from `.0` to `.{last}`, and `let (a, b) = …` gives them names")
                 }
                 _ => format!(
                     "`{shown}` has no members{}",
@@ -670,6 +694,34 @@ impl<'a> Checker<'a> {
         }
     }
 
+    /// Says that a function can't be used because the type argument `arg` lacks a trait.
+    fn lacks_trait(&mut self, name: Ident, arg: TyId, of: TraitId, env: &Env) -> Diagnostic {
+        let shown = self.show(arg);
+        let wanted = self.program.traits[of].name;
+        let diagnostic = Diagnostic::error(
+            "generic.missing",
+            name.span,
+            format!(
+                "`{}` needs the trait `{wanted}`, which `{shown}` doesn't have",
+                name.name
+            ),
+        );
+        self.with_trait(diagnostic, arg, (of, &[]), name.span, env)
+    }
+
+    /// For `items.sorted()`, if only `items.sorted(by: …)` can be used because the items can't be compared.
+    pub fn lacks_without_arguments(
+        &mut self,
+        ty: TyId,
+        name: Ident,
+        env: &Env,
+    ) -> Option<Diagnostic> {
+        match self.why_unfit(ty, name.name, true, env) {
+            Some(WhyUnfit::Lacks(arg, of)) => Some(self.lacks_trait(name, arg, of, env)),
+            _ => None,
+        }
+    }
+
     /// The `.` or `?.` before a member.
     pub fn dot_before(&self, name: Ident) -> Span {
         let text = &self.project.sources.file(name.span.file).text;
@@ -730,9 +782,18 @@ impl<'a> Checker<'a> {
             if let Some(head) = self.head(at) {
                 for id in self.by_head.get(&head).cloned().unwrap_or_default() {
                     let member = self.members[id];
-                    if member.kind.is_for_values() == values
-                        && self.applies(&member, Some(at), written, env).is_ok()
-                    {
+                    if member.kind.is_for_values() != values {
+                        continue;
+                    }
+                    let is_for = match self.applies(&member, Some(at), written, env) {
+                        Ok(_) => true,
+                        // `Map` alone says nothing about its keys.
+                        Err(Unfit::Bound(arg, _)) => {
+                            !values && matches!(self.kind(arg), Ty::Param(..))
+                        }
+                        Err(_) => false,
+                    };
+                    if is_for {
                         names.push(member.name);
                     }
                 }
@@ -790,8 +851,7 @@ enum Unfit {
 }
 
 /// Whether the member that is written in place of a name from elsewhere is one of `names`.
-fn has_what_is_written(foreign: &Foreign, names: &[&str]) -> bool {
-    let write = foreign.write;
+fn has_what_is_written(write: &str, names: &[&str]) -> bool {
     let end = write.find(|c: char| !(c.is_alphanumeric() || c == '_'));
     let (word, rest) = write.split_at(end.unwrap_or(write.len()));
     let is_member = rest.is_empty() || rest.starts_with(['(', '[', '.']);

@@ -124,6 +124,7 @@ const e = pick(true, "a", 1)
 const f = pick(true, none, none)
 >> type.mismatch 4:31 `none`: an `int` is always there, so it can't be `none`
 >>   note: `int?` is the type of an `int` or `none`
+>>   fix (likely): write the type: `pick<int?>(…)`: 4:21 `` -> `<int?>`
 >> type.mismatch 6:27 `1`: this is an `int`, and a `string` is expected
 >>   fix (likely): write it as a text: 6:27 `1` -> `"1"`
 >> type.unknown 7:22 `none`: nothing here says which type `none` has
@@ -223,3 +224,33 @@ func main() { print("${Stack(items: [1]).items.count}") }
 >>   fix (certain): write `extend<T> Stack<T>`: 3:7 `` -> `<T>`, 3:13 `` -> `<T>`
 >> type.arguments 4:8 `Map`: `Map` is generic, and an `extend` names its type parameters
 >>   fix (certain): write `extend<K, V> Map<K, V>`: 4:7 `` -> `<K, V>`, 4:11 `` -> `<K, V>`
+
+## a function that needs a trait without its argument
+struct Point2 { x: int }
+func first<T>(items: List<T>) -> List<T> = items.sorted()
+func second(items: List<Point2>) -> List<Point2> = items.sorted()
+func third(items: List<Point2>) -> List<Point2> = items.sorted(by: p => p.x)
+func fourth(items: List<int>) -> int = items.reduce()
+>> generic.missing 2:50 `sorted`: `sorted` needs the trait `Comparable`, which `T` doesn't have
+>>   note: `sorted(by: …)` works without it
+>>   fix (likely): ask for it with the bound `T: Comparable`: 2:13 `` -> `: Comparable`
+>> generic.missing 3:58 `sorted`: `sorted` needs the trait `Comparable`, which `Point2` doesn't have
+>>   note: `extend Point2: Comparable { … }` gives it
+>>   note: `sorted(by: …)` works without it
+>> type.unknown_member 5:46 `reduce`: `List<int>` has no member `reduce`
+>>   note: `fold` takes the first value, and then the function: `items.fold(0, (sum, x) => sum + x)`.
+
+## arguments of different types for one parameter
+func either<T>(a: T, b: T) -> T = a
+func f() -> int = either(1, "a")
+func g(a: string) -> string = either(a, 2)
+func h(items: List<int>) -> List<int> = items.map(x => missing)
+>> type.mismatch 2:19 `either(1, "a")`: this is a `string`, and an `int` is expected
+>>   note: `int.parse(either(1, "a"))` reads a number, and gives `none` for other texts
+>> type.mismatch 2:26 `1`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 2:26 `1` -> `"1"`
+>> type.mismatch 3:41 `2`: this is an `int`, and a `string` is expected
+>>   fix (likely): write it as a text: 3:41 `2` -> `"2"`
+>> warning name.unused 4:51 `x`: nothing uses the parameter `x`
+>>   fix (certain): use `_` where a value isn't needed: 4:51 `x` -> `_`
+>> name.unknown 4:56 `missing`: there is no name `missing` here

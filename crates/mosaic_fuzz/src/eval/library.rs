@@ -48,6 +48,19 @@ fn int_of(x: f64) -> Outcome {
     }
 }
 
+/// The multiple of a step that `floor`, `ceil` or `rounded` gives for a value with a unit, or the value if that is no finite number.
+fn to_step(x: f64, step: f64, name: &str) -> f64 {
+    let count = x / step.abs();
+    let found = step.abs()
+        * match name {
+            "floor" => count.floor(),
+            // There is no `-0` among them.
+            "ceil" => count.ceil() + 0.0,
+            _ => count.round() + 0.0,
+        };
+    if found.is_finite() { found } else { x }
+}
+
 /// The positions of a text in another one, without overlaps.
 fn places(all: &[char], part: &[char]) -> Vec<usize> {
     let mut found = Vec::new();
@@ -200,6 +213,18 @@ impl Eval<'_> {
             _ => Value::Float(x),
         };
         Ok(match name {
+            "floor" | "ceil" | "rounded" if matches!(on, Value::Dim(..)) => {
+                let one = if matches!(on, Value::Dim(Dim::Time, _)) {
+                    1000.0
+                } else {
+                    1.0
+                };
+                again(to_step(
+                    x,
+                    arg(args, 0, "to").map_or(one, Value::as_float),
+                    name,
+                ))
+            }
             "round" => return int_of(x.round()),
             "floor" => return int_of(x.floor()),
             "ceil" => return int_of(x.ceil()),
@@ -231,7 +256,6 @@ impl Eval<'_> {
                 );
                 Value::Float(x + (to - x) * t)
             }
-            "rounded" => return Ok(again(int_of(x.round())?.as_float())),
             "whole_seconds" => return int_of((x / 1000.0).floor()),
             "clock_text" => {
                 let total = int_of((x / 1000.0).floor())?.as_int();
@@ -385,7 +409,10 @@ impl Eval<'_> {
         Ok(Some(match name {
             "or" => inner.unwrap_or_else(|| first(args).clone()),
             "map" => match inner {
-                Some(value) => Value::optional(Some(self.apply(first(args), vec![value])?)),
+                Some(value) => match self.apply(first(args), vec![value])? {
+                    joined @ (Value::None | Value::Some(_)) => joined,
+                    value => Value::optional(Some(value)),
+                },
                 None => Value::None,
             },
             "ok_or" => match inner {

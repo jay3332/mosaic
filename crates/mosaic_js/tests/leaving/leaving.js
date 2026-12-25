@@ -18,14 +18,17 @@ const server = http.createServer((request, response) => {
     const view = [...document.querySelectorAll('body *')].find(el => getComputedStyle(el).backgroundColor === color);
     return view && Math.round(view.getBoundingClientRect().left);
   }, [color, time]);
-  for (const [button, left] of [['Archive', 220], ['Delete', 80]]) {
+  for (const [button, left, inside] of [['Archive', 220, 290], ['Delete', 80, 10]]) {
     const page = await browser.newPage({ viewport: { width: 400, height: 600 } });
     page.on('pageerror', error => errors.push(error.stack));
     await page.goto(`http://127.0.0.1:${server.address().port}/`);
     assert.strictEqual(await at(page, 'rgb(255, 0, 0)', 0), 150);
     await page.getByRole('button', { name: button }).click();
-    await page.waitForFunction(() => document.getAnimations().length);
+    // The button has transitions of its own, so this waits for those of both views that leave.
+    await page.waitForFunction(() => ['rgb(255, 0, 0)', 'rgb(0, 255, 0)'].every(color =>
+      [...document.querySelectorAll('body *')].some(el => getComputedStyle(el).backgroundColor === color && el.getAnimations().length)));
     assert.strictEqual(await at(page, 'rgb(255, 0, 0)', 500), left, button);
+    assert.strictEqual(await at(page, 'rgb(0, 255, 0)', 500), inside, `${button}: what is inside goes twice as far`);
     assert.strictEqual(await at(page, 'rgb(0, 0, 255)', 500), 150, 'what stays is where it was');
     await page.evaluate(() => document.getAnimations().forEach(a => a.finish()));
     await page.waitForFunction(() => ![...document.querySelectorAll('body *')].some(el => getComputedStyle(el).backgroundColor === 'rgb(255, 0, 0)'));

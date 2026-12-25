@@ -80,7 +80,14 @@ impl Platform for World {
             self.offline.push(id);
             return Ok(());
         }
-        if let Some(answer) = Self::on_disk(&request) {
+        let answer = match request {
+            // Whoever is asked agrees.
+            Request::SaveAs(..) | Request::Notify { .. } | Request::Share { .. } => {
+                Some(Answer::Agreed(true))
+            }
+            _ => Self::on_disk(&request),
+        };
+        if let Some(answer) = answer {
             self.files.push_back((id, answer));
             return Ok(());
         }
@@ -103,8 +110,8 @@ impl Platform for World {
     fn store(&mut self, key: &str, value: Option<&Str>) {
         self.memory.store(key, value);
     }
-    fn copy_text(&mut self, text: &str) {
-        self.memory.copy_text(text);
+    fn copy_text(&mut self, text: &str) -> bool {
+        self.memory.copy_text(text)
     }
     fn set_title(&mut self, window: u32, title: &str) {
         self.memory.set_title(window, title);

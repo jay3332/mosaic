@@ -43,6 +43,25 @@ pub(crate) struct Module<'a> {
     pub def: DefinitionId,
 }
 
+impl Module<'_> {
+    /// Its path as a program writes it: `cards.track_row`, and `json` or `std.icons.all` for the library.
+    pub fn written_path(&self) -> String {
+        match self.path.strip_prefix("core.") {
+            Some(name) if self.is_std => name.to_owned(),
+            None if self.is_std => format!("std.{}", self.path),
+            _ => self.path.clone(),
+        }
+    }
+
+    /// The function with a name.
+    pub fn func(&self, name: Symbol) -> Option<FuncId> {
+        match self.names.get(&name)?.def {
+            Def::Func(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
 /// A name that an import binds.
 pub(crate) struct Imported {
     pub name: Symbol,
@@ -483,6 +502,8 @@ pub(crate) struct ParamSig {
 pub(crate) enum DefaultOf {
     Param(FuncId, u32),
     Field(StructId, u32),
+    /// The number of a case, and that of a part in it.
+    Part(EnumId, u32, u32),
 }
 
 /// Trait-like properties that follow from the structure of a type.

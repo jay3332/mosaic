@@ -59,6 +59,7 @@ One cell is 8 × 16 px. The scene lays out in whole cells; what would be in the 
 | Thin boxes, dividers | Lines, or eighths of a cell: `▁ ▏`. Parts of cells for boxes without content, such as bars of a chart. |
 | Gradients | A color per cell. |
 | Shadows, blurs | Not shown. What is behind a blurred box shows its colors, without letters. |
+| `blend` | Combined cell by cell, letters with what lies over them: a title with a gradient in front of it that only shows where it is darker has letters of its colors. |
 | Opacity, tints, disabled | Mixed with the colors below. Of 16 colors the nearest would often be the same as without it, so what is mostly transparent is gray, and a line that is chosen or under the pointer the gray next to that of the page. |
 | Chosen text | A tint. Where the few colors of a terminal make that the same as what is around it, as in a blue field, black on white or the other way round, and without colors the opposite of an inverse field. |
 | Focus | No ring, which would need cells of others. A frame changes its color; other boxes get `▌ ▐` inside, only the first if they are wide; if there is no room, a tint. |
@@ -113,25 +114,37 @@ program with every component, for looking at them.
 
 ## Speed and size
 
-`examples/speed.rs` in the release profile, on a machine with 4 cores that were busy with much else, median:
+`examples/speed.rs` in the release profile. The machine had 4 cores and 60 others who wanted them, so this is the time that a core has worked for it: the
+median, and the best where it differs much.
 
 | 200 × 60 cells | Scene | Screen | Bytes |
 | --- | --- | --- | --- |
-| Everything painted and sent again | 1 µs | 325 µs | 15,808 |
-| A changed line | 6 µs | 33 µs | 38 |
-| Scrolled by three lines | 13 µs | 640 µs | 1,067 |
-| Nothing changed | 0.2 µs | 0.1 µs | 0 |
-| The first frame of a program | 24 ms, best 7.7 ms | 1.1 ms, best 1.0 ms | 15,808 |
+| Everything painted and sent again | 1 µs | 0.5 ms | 15,808 |
+| A changed line | 4 µs | 20 µs | 38 |
+| Scrolled by three lines | 6 µs | 0.4 ms | 1,075 |
+| Nothing changed | 0.3 µs | 0.2 µs | 0 |
+| The first frame of a program | 2.1 ms, best 1.6 ms | 0.7 ms, best 0.6 ms | 15,808 |
 
 When something scrolls, its area is compared with the screen twice, as it is and moved, to choose what leaves less to send. Most of the time goes into
 painting the area again: the scroll bar over it moves too, and damage is made of few rectangles.
 
+**The first frame** of that program has 2,400 views and 1,500 texts. Of what the scene does for it, 46 % is layout, 38 % looking up styles and 12 % getting memory. On a
+clock on the wall it was 8 to 38 ms on that machine, and nearly all of that was waiting for a core.
+
 From the start of `tasks` to its first screen it takes 11 ms (best 3) in a terminal that answers questions, and 165 ms in one that never does, since that
 is how long the program waits for it. A program where nothing moves isn't woken and sends nothing.
 
-`tasks` is 1.86 MB stripped in the release profile, and 1.37 MB with `opt-level = "s"`, one codegen unit and fat LTO. The goal of 1 MB is missed.
-Of the 1,065 kB of code in the smaller one, the scene is 303 kB, this crate 117 kB, painting 95 kB, text 59 kB, layout 46 kB, and at least 154 kB is the part of
-`std` that prints where a panic happened, which only a `std` built for it would be without.
+**`tasks`** is 851 kB, 726 kB of it code, when it is built like the library for compiled programs with `--optimize size`:
+
+```sh
+RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Cforce-unwind-tables=no -Zunstable-options -Cpanic=immediate-abort" \
+  cargo build -p mosaic_tui --example tasks --release --target x86_64-unknown-linux-gnu -Zbuild-std=std,panic_abort \
+  --config 'profile.release.lto="fat"' --config profile.release.codegen-units=1 --config 'profile.release.panic="abort"' --config 'profile.release.opt-level="z"'
+```
+
+With one codegen unit, fat LTO and `opt-level = "s"`, but the usual `std`, it is 1.37 MB: over 150 kB of that is what prints where a panic happened, 100 kB are
+tables for unwinding, 40 kB more relocations. Without them, a panic is a crash like any other, after which the terminal is as it was. In the plain release
+profile it is 1.98 MB.
 
 ## What was tried
 
@@ -164,6 +177,6 @@ MOSAIC_REAL=tmux cargo test -p mosaic_tui others_show_the_same            # agai
 - Inline programs have no mouse, since that would take the selection from the terminal, and no sixel or iTerm2 pictures, since those can't move with lines.
 - Windows below the main one, file dialogs and notifications of the system don't exist in a terminal.
 - In a terminal smaller than `Options::least` a message asks for more room.
-- Ctrl+Z in a text field undoes, as everywhere; it stops the program where nothing else uses it.
+- Ctrl+Z in a text field undoes, as everywhere; it stops the program where nothing else uses it, if there is a shell that can continue it.
 - GNU Screen isn't asked for the number of its colors, since it would show the question. `COLORTERM` tells it.
 - Nothing is read out: screen readers get the text of the terminal and the place of the cursor, not the accessibility tree.

@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use mosaic_base::source::without_ending;
 use mosaic_base::{Diagnostic, FileId};
-use mosaic_check::{Project, package::Loader};
+use mosaic_check::{Project, Seen, package::Loader};
 use mosaic_tools::Workspace;
 
 use crate::analysis::Analysis;
@@ -41,8 +41,8 @@ pub struct Package {
     pub running: Option<(u64, Arc<AtomicBool>)>,
     /// When the last check was finished, or the first one was asked for.
     pub fresh: Instant,
-    /// A folder of the editor is in it, so it stays open without documents.
-    pub is_kept: bool,
+    /// The folders of the editor that are in it. With one, it stays open without documents.
+    folders: Vec<PathBuf>,
     /// Files have changed on the disk since the last check, which editors don't know.
     pub is_other: bool,
 }
@@ -67,7 +67,7 @@ impl Package {
             due: None,
             running: None,
             fresh: Instant::now(),
-            is_kept: false,
+            folders: Vec::new(),
             is_other: false,
         }
     }
@@ -176,10 +176,24 @@ impl Package {
         self.workspace().map(|w| w.package().folder.as_path())
     }
 
+    /// The files besides the modules that the last check of everything has looked at.
+    pub fn seen(&self) -> &[Seen] {
+        self.last_full().map_or(&[], |full| &full.checked.seen)
+    }
+
+    /// Whether what is known about the program as it is now comes from files that are different by now, and that aren't modules. An editor
+    /// doesn't say so for all of them.
+    pub fn is_outdated(&self) -> bool {
+        let near = self.near.iter().map(|(_, near)| near);
+        let mut known = self.full().into_iter().chain(near);
+        known.any(|known| known.checked.seen.iter().any(Seen::has_changed))
+    }
+
     /// Reads everything from the disk again.
     pub fn refresh(&mut self) {
+        let is_outdated = self.is_outdated();
         if let Content::Disk(workspace) = &mut self.content
-            && matches!(workspace.refresh(), Ok(true))
+            && (matches!(workspace.refresh(), Ok(true)) || is_outdated)
         {
             self.is_other = true;
             self.changed();
@@ -278,11 +292,19 @@ impl Packages {
             .iter_mut()
             .find(|p| p.folder().is_some_and(|f| folder.starts_with(f)));
         if let Some(known) = known {
-            known.is_kept = true;
+            known.folders.push(folder.to_owned());
         } else if let Ok(workspace) = Workspace::open_with(folder, self.loader.clone()) {
             let package = self.push(Content::Disk(Box::new(workspace)));
-            package.is_kept = true;
+            package.folders.push(folder.to_owned());
         }
+    }
+
+    /// Forgets a folder that the editor has closed. Gives the packages that nobody needs any more.
+    pub fn close_folder(&mut self, folder: &Path, open: &[&Document]) -> Vec<Package> {
+        for package in &mut self.list {
+            package.folders.retain(|known| known != folder);
+        }
+        self.take_unused(open)
     }
 
     fn push(&mut self, content: Content) -> &mut Package {
@@ -391,17 +413,22 @@ impl Packages {
                         Ok(false) => {}
                         Ok(true) => package.changed(),
                         // Its files are gone. It ends with its last document.
-                        Err(_) => package.is_kept = false,
+                        Err(_) => package.folders.clear(),
                     }
                 }
             }
         }
+        self.take_unused(others)
+    }
+
+    /// Takes away the packages that have neither a folder of the editor nor one of the documents that are open.
+    fn take_unused(&mut self, open: &[&Document]) -> Vec<Package> {
         let mut gone = Vec::new();
         let mut i = 0;
         while i < self.list.len() {
             let package = &self.list[i];
-            let is_used = package.is_kept
-                || others
+            let is_used = !package.folders.is_empty()
+                || open
                     .iter()
                     .any(|other| match (&package.content, &other.place) {
                         (Content::Disk(workspace), Place::Disk(path)) => {

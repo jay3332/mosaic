@@ -145,6 +145,8 @@ pub struct Func {
     pub is_async: bool,
     /// `static func`
     pub is_static: bool,
+    /// `const func`: a call whose arguments are constant is computed when the program is checked.
+    pub is_const: bool,
     /// `mutating func`: may assign to `self`, which must be a `var` or `state` at the call.
     pub is_mutating: bool,
     /// `pure func`, in extern blocks.
@@ -287,8 +289,19 @@ pub struct Case {
     pub docs: Option<String>,
     /// Its name.
     pub name: Ident,
-    /// Payload parts, each with an optional name.
-    pub payload: Vec<(Option<Ident>, Type)>,
+    /// Payload parts.
+    pub payload: Vec<CasePart>,
+}
+
+/// A part of the payload of a case.
+#[derive(Clone, Debug)]
+pub struct CasePart {
+    /// Its name, if it has one.
+    pub name: Option<Ident>,
+    /// Its type.
+    pub ty: Type,
+    /// Used when a value is made without it.
+    pub default: Option<Expr>,
 }
 
 /// `type A<T> = B where self > 0`
@@ -948,8 +961,8 @@ pub enum ExprKind {
     Await(Box<Expr>),
     /// `spawn e`
     Spawn(Box<Expr>),
-    /// `raw "GitHub"`: a text that is the same in every language. `raw` before any other argument is an
-    /// [`ArgMode::Raw`].
+    /// `raw "GitHub"`: a text that is the same in every language. Before anything else it is the value of a branch, as in
+    /// `pad: if wide { raw 7px } else { space.sm }`. `raw` before the whole of such an argument is an [`ArgMode::Raw`].
     Raw(Box<Expr>),
     /// `x => e`, `(a, b: T) => { … }`
     Lambda(Box<Lambda>),

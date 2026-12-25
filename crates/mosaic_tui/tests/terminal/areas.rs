@@ -1,7 +1,7 @@
 //! What is filled: boxes with some lines, frames, and the areas of drawings.
 
 use mosaic_abi::{Anchor, NodeKind, PropId};
-use mosaic_scene::{Cap, FillRule, Paint, Path, Point, Rect, Size, Stroke, Value};
+use mosaic_scene::{Cap, FillRule, Join, Paint, Path, Point, Rect, Size, Stroke, Value};
 
 use mosaic_tui::{Capabilities, Depth};
 
@@ -85,7 +85,9 @@ fn bars_of_a_drawing() {
                 width: 1.0,
                 color: 0x8080_80ff,
                 cap: Cap::Butt,
+                join: Join::Miter,
                 dash: Vec::new(),
+                dash_offset: 0.0,
             };
             canvas.line(Point::new(0.0, y), Point::new(size.width, y), line);
         }
@@ -199,7 +201,9 @@ fn drawings_in_few_colors() {
                 width: 18.0,
                 color: blue,
                 cap: Cap::Butt,
+                join: Join::Miter,
                 dash: Vec::new(),
+                dash_offset: 0.0,
             };
             canvas.stroke_circle(Point::new(80.0, 80.0), 60.0, ring);
             let bar = |x: f32, y: f32| Rect {
@@ -240,17 +244,17 @@ fn drawings_in_few_colors() {
                     black.push((x, y, cell.clone()));
                 }
                 if cell.text.trim().is_empty() {
-                    found.insert(cell.pen.bg.clone());
+                    found.insert(cell.pen.bg);
                 } else {
-                    found.insert(cell.pen.fg.clone());
-                    found.insert(cell.pen.bg.clone());
+                    found.insert(cell.pen.fg);
+                    found.insert(cell.pen.bg);
                 }
             }
         }
         let shaded = screen.cell(35, 5);
         assert_eq!(shaded.text, "░", "{}", screen.text());
         found.retain(|color| !matches!(color, Color::Own));
-        let expected = [shaded.pen.fg.clone(), Color::Number(4)];
+        let expected = [shaded.pen.fg, Color::Number(4)];
         assert!(
             found.iter().all(|color| expected.contains(color)),
             "{found:?} on {own}\n{}\n{black:?}",
@@ -300,7 +304,7 @@ fn dots_in_few_colors() {
         text("Late").color(yellow),
     ])]));
     world.check();
-    let pen = |x: usize| world.terminal.cell(x, 0).pen.fg.clone();
+    let pen = |x: usize| world.terminal.cell(x, 0).pen.fg;
     assert_eq!(pen(0), Color::Number(3), "{}", world.terminal.text());
     assert_eq!(pen(2), Color::Number(0));
 }

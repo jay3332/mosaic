@@ -95,6 +95,8 @@ func f() { g() go b }
 ---
 component A { B(c: raw if d { 1px } else { 2px }, raw d ?? e) }
 ---
+component A { B(c: if d { raw 1px } else { match e { case f => raw -2px  case _ { raw .g } } }) }
+---
 template A for B { set c = raw 1px }
 ---
 func f() { go = 1
@@ -189,6 +191,10 @@ func f() { match a { case #"\d"# => b case (c, #"""#"""#) => d } }
 test #"a "b""# { }
 ---
 struct A { private a: int, private: int; private const b = 1 private private: int private static async func c() {} }
+---
+const func f() {} const static = 1 const fn = 2 const pure: int = 3 export const func g() -> int = 1 const h = 1
+---
+struct A { static const func a() {} const mutating func b() {} const mutating = 1 private const static func c() {} const d = 1 }
 ---
 enum E { case a private computed b: int = 1 } extend E { private mutating func private() {} }
 ---

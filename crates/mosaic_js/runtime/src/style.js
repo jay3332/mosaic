@@ -18,7 +18,7 @@ export const paintText = (paint, side) => {
     if (p._tag === 4) return p._0.forEach(add);
     const { _tag: tag, _0: first } = p, stops = tag === 1 ? p._1 : p._3;
     if (!tag) first & 255 && layers.push(first);
-    else if (tag > 4) layers.push(`url(${JSON.stringify(first)}) 50%/cover`);
+    else if (tag > 4) layers.push(`url(${JSON.stringify(String(first))}) 50%/cover`);
     else if (stops.length === 1) add({ _tag: 0, _0: stops[0].$color });
     else if (stops.length) {
       const radius = p._2 > 0 ? Math.min(p._2, 1e7) : 0, across = Math.max(p._0, 1 - p._0), down = Math.max(p._1, 1 - p._1);
@@ -69,7 +69,8 @@ export const motionText = motion => {
   return `${m._ms}ms ${m._ease} ${m._wait}ms`;
 };
 /** The drawing of an icon that can change. How its lines look is in the style sheet. */
-export const setIcon = (svg, path, { $size: size, $path: lines }) => {
+export const setIcon = (svg, path, { $size: size, $path: lines, $mirrors: mirrors }) => {
   svg.setAttribute('viewBox', `0 0 ${size} ${size}`);
   path.setAttribute('d', lines);
+  path.toggleAttribute('data-m', !!mirrors);
 };

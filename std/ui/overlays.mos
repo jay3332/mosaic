@@ -31,8 +31,10 @@ export component Tooltip {
       text_align: .start,
       shadow: shadow.md,
     ) {
-      Text(text)
-      if keys != "" { Text(keys, color: color.surface.faded(70%)) }
+      Text(text, max_lines: 8, overflow: .ellipsis)
+      if keys != "" {
+        Text(keys, overflow: .ellipsis, color: color.surface.faded(70%))
+      }
     }
   }
 }

@@ -120,19 +120,28 @@ impl<'a> Body<'_, 'a> {
                     set(0, P::BORDER_STYLES[edge], part(whole, 2, style));
                 }
             }
-            "border_top" | "border_end" | "border_bottom" | "border_start" => {
+            "border_x" | "border_y" | "border_top" | "border_end" | "border_bottom"
+            | "border_start" => {
                 let Some(style) = self.c.style_enum("LineStyle") else {
                     return;
                 };
-                let edge = match name.as_str() {
-                    "border_top" => 0,
-                    "border_end" => 1,
-                    "border_bottom" => 2,
-                    _ => 3,
+                let (rank, edges): (_, &[usize]) = match name.as_str() {
+                    "border_x" => (1, &[1, 3]),
+                    "border_y" => (1, &[0, 2]),
+                    "border_top" => (2, &[0]),
+                    "border_end" => (2, &[1]),
+                    "border_bottom" => (2, &[2]),
+                    _ => (2, &[3]),
                 };
-                set(1, P::BORDER_WIDTHS[edge], px(1));
-                set(1, P::BORDER_COLORS[edge], part(whole, 0, TypeTable::COLOR));
-                set(1, P::BORDER_STYLES[edge], part(whole, 2, style));
+                for &edge in edges {
+                    set(rank, P::BORDER_WIDTHS[edge], px(1));
+                    set(
+                        rank,
+                        P::BORDER_COLORS[edge],
+                        part(whole, 0, TypeTable::COLOR),
+                    );
+                    set(rank, P::BORDER_STYLES[edge], part(whole, 2, style));
+                }
             }
             "label" => {
                 for (prop, value) in self.label(&value) {
@@ -335,6 +344,7 @@ impl<'a> Body<'_, 'a> {
         ranked: &mut Ranked,
         own: &mut Vec<Own>,
     ) {
+        self.raw_in_branches(value);
         if name.name == Symbol::EMPTY {
             self.code(|b| b.expr(value, Some(TypeTable::ERROR)));
             return;
@@ -387,7 +397,11 @@ impl<'a> Body<'_, 'a> {
         value: &'a ast::Expr,
         ty: TyId,
     ) -> Code {
+        let reported = self.c.diagnostics.len();
         let code = self.code(|b| b.check(value, ty));
+        if self.is_template() {
+            self.c.unfit_value(value, reported, "template.property");
+        }
         if raw {
             self.c.notes.raw(value);
         } else {
@@ -560,12 +574,18 @@ impl<'a> Body<'_, 'a> {
     pub(super) fn style_cond(&mut self, e: &'a ast::Expr) -> StyleCond {
         if !self.has_interaction(e) {
             let outer = std::mem::replace(&mut self.in_rule, true);
+            let reported = self.c.diagnostics.len();
             let code = self.code(|b| {
                 let value = b.condition(e);
                 b.assume(&value, true);
                 value
             });
             self.in_rule = outer;
+            // `hovered == pressed` is one mistake.
+            let mut found = self.c.diagnostics.split_off(reported);
+            let mut is_first = true;
+            found.retain(|d| d.code != "style.condition" || std::mem::take(&mut is_first));
+            self.c.diagnostics.append(&mut found);
             return self.c.native(self.here().0, code);
         }
         match &e.kind {

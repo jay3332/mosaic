@@ -168,6 +168,11 @@ impl Engine {
         self.work + self.simplex.work
     }
 
+    /// About how many steps it takes to copy it.
+    pub(crate) fn copy_work(&self) -> u64 {
+        (self.simplex.cell_count() / 8 + self.props.len() + self.sums.len()) as u64
+    }
+
     fn value(&self, literal: Lit) -> Option<bool> {
         self.values[literal.prop()].map(|value| value == literal.is_positive())
     }

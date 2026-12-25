@@ -8,6 +8,7 @@ use mosaic_ir::{CompKind, Expr, FuncId, Handler, HandlerEvent, LocalId, Ty};
 use super::Views;
 use super::frame::Writer;
 use super::nodes::{Given, event_name};
+use super::pixel::looks_with;
 use super::reads;
 use super::site::Site;
 use super::text::Text;
@@ -32,7 +33,8 @@ const LOOKS: Fx = Fx {
 /// What the program can do to a canvas, with the types that the library takes: `*` for a pointer to a value, and a name for a struct.
 const CANVAS: &[(&str, &[&str])] = &[
     ("arc", &["mos_point", "", "", "", "*mos_stroke"]),
-    ("clip", &["*mos_rect", ""]),
+    ("clip_path", &["path", ""]),
+    ("clip_rect", &["*mos_rect", ""]),
     ("fill_circle", &["mos_point", "", "*mos_paint"]),
     ("fill_path", &["path", "*mos_paint"]),
     ("fill_rect", &["*mos_rect", "*mos_paint", ""]),
@@ -61,7 +63,9 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
             CompKind::Draw(func) => {
                 let own = self.named("paint");
                 let mut body = Text::new(self.views);
-                self.call_look(&mut body, *func, true);
+                if !self.shade(&mut body) {
+                    self.call_look(&mut body, *func, true);
+                }
                 let start = self.start(&mut body, "cx", &["canvas", "size"]);
                 let head =
                     format!("static void {own}(void *cx, mos_canvas *canvas, mos_size size)");
@@ -92,7 +96,7 @@ impl<'v, 'c, 'p> Writer<'v, 'c, 'p> {
     pub(super) fn look(&mut self, t: &mut Text<'v, 'c, 'p>) {
         let plan = self.plan;
         let (func, name) = match &plan.comp.kind {
-            CompKind::Draw(func) => (*func, "redraw"),
+            CompKind::Draw(func) => (looks_with(plan.comp, *func), "redraw"),
             CompKind::Layout(func) => (*func, "rearrange"),
             _ => return,
         };
@@ -257,12 +261,16 @@ impl<'c, 'p> Views<'c, 'p> {
         args: &'q [Expr],
         e: &'q Expr,
     ) -> Option<Val> {
+        if site.is_some()
+            && let Some(done) = of_instance("&self->inst", fun, name, args, e)
+        {
+            return Some(done);
+        }
         match name {
             "claim" if site.is_some() => {
                 fun.stmt("mos_claim(&self->inst)", DRAWS);
                 return Some(Val::constant("0", Own::Plain));
             }
-            "focus.to" if site.is_some() => return focus_in("&self->inst", fun, args, e),
             "router.view" => {
                 let path = fun.wanted(args.first()?, Want::Lent);
                 fun.need(Item::Routes);
@@ -363,17 +371,29 @@ fn optional(_: &mut Fun<'_, '_>, val: &Val) -> String {
     val.text.clone()
 }
 
-/// `focus.to`, called for an instance.
-pub(super) fn focus_in<'p>(
+/// What depends on the instance that calls it: `focus.to`, `window.close` and `window.set_title`.
+pub(super) fn of_instance<'p>(
     of: &str,
     fun: &mut Fun<'_, 'p>,
+    name: &str,
     args: &'p [Expr],
     e: &'p Expr,
 ) -> Option<Val> {
-    let id = fun.wanted(args.first()?, Want::Lent);
-    let fx = id.fx.and(Fx {
+    if !["focus.to", "window.close", "window.set_title"].contains(&name) {
+        return None;
+    }
+    let text = args.first().map(|text| fun.wanted(text, Want::Lent));
+    let call = match (name, &text) {
+        ("focus.to", Some(id)) => format!("mos_focus_in({of}, {})", id.text),
+        ("window.set_title", Some(title)) => {
+            format!("mos_window_set_title(mos_window_in({of}), {})", title.text)
+        }
+        ("window.close", _) => format!("mos_window_close(mos_window_in({of}))"),
+        _ => return None,
+    };
+    let fx = Fx {
         stops: Stops::Any,
         ..DRAWS
-    });
-    Some(fun.called(format!("mos_focus_in({of}, {})", id.text), e.ty, fx))
+    };
+    Some(fun.called(call, e.ty, text.map_or(Fx::NONE, |text| text.fx).and(fx)))
 }

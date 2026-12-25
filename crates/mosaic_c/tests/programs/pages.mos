@@ -24,10 +24,10 @@ component Everything {
 
 component Places {
   Column {
-    NavItem(text: "Overview", icon: .file, to: "/")
-    for city in cities { NavItem(text: city, icon: .folder, to: "/trips/${city.lower()}") }
+    NavItem(text: "Overview", icon: .file, href: "/")
+    for city in cities { NavItem(text: city, icon: .folder, href: "/trips/${city.lower()}") }
     Divider()
-    NavItem(text: "Files", icon: .file, to: "/files/2024/plan.txt")
+    NavItem(text: "Files", icon: .file, href: "/files/2024/plan.txt")
   }
 }
 
@@ -70,4 +70,15 @@ component Files {
   Page(title: "Files") {
     for (i, part) in path.split("/").enumerated() key i { Code(part) }
   }
+}
+
+test "a link in a window with a clock of its own" {
+  let view = render Everything() with { clock: TestClock() }
+  expect view.has(.heading, "Overview")
+  view.find(.link, "Oslo").click()
+  expect view.has(.heading, "oslo")
+  let other = render Everything()
+  other.find(.link, "Riga").click()
+  expect other.has(.heading, "riga")
+  expect view.has(.heading, "oslo")
 }

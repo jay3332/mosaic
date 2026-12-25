@@ -209,8 +209,9 @@ impl Small {
                         payload: c
                             .payload
                             .iter()
-                            .map(|(name, ty)| (name.map(|n| n.name), self.ty_or(ty, quietly)))
+                            .map(|p| (p.name.map(|n| n.name), self.ty_or(&p.ty, quietly)))
                             .collect(),
+                        defaults: Vec::new(),
                     });
                     let cases = cases.collect();
                     self.b.program.enums[id].cases = cases;

@@ -17,11 +17,13 @@
 use mosaic_base::FixStatus;
 
 mod looks;
+mod testing;
 mod types;
 mod values;
 mod views;
 
 pub use looks::{font_weight, look_group, look_token, look_value};
+pub(crate) use testing::TIME;
 pub(crate) use values::OWN_THEME;
 pub(crate) use views::SHOWN;
 
@@ -45,6 +47,8 @@ pub enum Use {
     Member,
     /// A name after a type and a `.`: `int.max`.
     Constant,
+    /// A name after a `.` behind something that only a test has: `view.getByText("Save")`, `button.tap()`.
+    Tested,
 }
 
 /// What a name from elsewhere is called in Mosaic.
@@ -101,6 +105,15 @@ const fn gone(name: &'static str, hint: &'static str) -> Foreign {
 ///
 /// Whether the new name exists at this very place is for the caller to know: not every component has an event `close`.
 pub fn foreign(name: &str, used: Use) -> Option<&'static Foreign> {
+    foreign_where(name, used, |_| true)
+}
+
+/// The same for a name that means several things, such as `items`: the first one that fits, or else the first one.
+pub(crate) fn foreign_where(
+    name: &str,
+    used: Use,
+    fits: impl Fn(&str) -> bool,
+) -> Option<&'static Foreign> {
     let tables: &[&[Foreign]] = match used {
         Use::Type => &[types::TYPES],
         Use::Component => &[views::COMPONENTS, values::VALUES],
@@ -109,9 +122,12 @@ pub fn foreign(name: &str, used: Use) -> Option<&'static Foreign> {
         Use::Value => &[values::VALUES],
         Use::Member => &[values::MEMBERS],
         Use::Constant => &[values::CONSTANTS, values::MEMBERS],
+        Use::Tested => &[testing::MEMBERS, values::MEMBERS],
     };
     let mut entries = tables.iter().copied().flatten();
-    entries.find(|entry| same_words(entry.name, name))
+    let first = entries.clone().find(|entry| same_words(entry.name, name));
+    let fitting = entries.find(|entry| same_words(entry.name, name) && fits(entry.write));
+    fitting.or(first)
 }
 
 /// The closest of some names, if one is close enough to be meant: one that only differs in how its words are joined,

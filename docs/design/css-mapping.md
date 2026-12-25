@@ -255,7 +255,7 @@ Words used in the tables:
 | `row_span: n` above 1 | | `grid-row: span n` |
 | `sticky` | `kt` `kb` `ks` `ke` for top, bottom, start and end | |
 | Padding | | `padding-block: top bottom; padding-inline: start end`. A [`Scroll`](#scroll) has it further inside |
-| Borders | | `border-block-width: top bottom; border-inline-width: start end` |
+| Borders | | `border-block-width: top bottom; border-inline-width: start end`. Colors and styles of single edges are logical too: `border-block-start-color`, `border-inline-end-style` and so on. Browsers divide a corner between two edges along the line from its outer to its inner corner |
 
 `offset_x` and `offset_y` don't take part in layout: `translate: calc(x * var(--dir, 1)) y`, with `--dir: -1` in right-to-left content. `z` is `z-index`.
 
@@ -346,9 +346,9 @@ One element is enough for `.ellipsis` where one character more or less doesn't m
 The field inherits the padding and so covers all of the view, and a click anywhere in it places the caret. Without padding there is no margin. The border belongs to the view. A `<textarea>` is as high as its text, and scrolls when the view is lower.
 Where there is little room, a view with `area` gets lower, down to one line: `--line: calc(1lh + 18px)` with the frame, and at most `max_height`.
 
-**Image** is an `<img>`. It says how the picture fits into its box with `object-fit`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
+**Image** is an `<img>`. It says how the picture fits into its box with `object-fit`, and which part stays or where it stands with `object-position`, out of its `align`. A picture that isn't there yet has the size 0, unless `width` and `height` attributes tell the browser what it will be.
 
-**Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes. Some are two elements, see below.
+**Icon** is an `<svg>` with a `viewBox` and no `width` or `height` attributes. Some are two elements, see below. The `<path>` of an icon that `mirrors` has the attribute `data-m`, and one rule turns all of them around on a page from right to left: `[data-m]{transform:scaleX(var(--dir,1));transform-origin:50%}`. It is only in the style sheet of a program that has such an icon and can be shown from right to left.
 
 **Canvas** is a `<canvas>`. The style sheet has the rules that make it ask for no room, whatever its `width` and `height` attributes are. With `aspect` it is two elements, because browsers size replaced elements with a ratio by other rules: the view is a `<div>` that also has the class `rel`, and the `<canvas>` in it has the class `over`.
 
@@ -575,6 +575,7 @@ The comparison allows 0.6px, because browsers lay out in steps of 1/64 px and ro
 - **Scrolls without room.** A scroll that is smaller than its padding scrolls a few pixels less, and one with a width or height of 0 doesn't scroll. Nothing of it can be seen in either case. With `align: .baseline` around it, a scroll whose first line stands below its lower edge stands on that edge itself.
 - **A long word and `max_width`.** Take a `Text` that isn't stretched, with a `max_width`, and a word in it that is longer than its place in a `Column` or cell, but shorter than `max_width`. The engine breaks the word. In a browser the text sticks out of its place, as does one that `aspect` and `min_height` make wider than its place, because `max-width: min(100%, 320px)` would count as no limit at all while something around the text looks for its natural width.
 - **A stretched `Image` with `aspect` and `max_width`.** In a browser its least width is 0, because it gets `width: 100%`. In the engine it is the width of the picture, as for every other `Image` with `max_width`. This only matters where there is too little room for it.
+- **An `Icon` across several rows or columns.** In a browser its size is a length that is given, and in the engine it is that of the content. Tracks that hug make room for what is given first. This only matters if something else is across some of the same tracks, and as many: they can then be a few pixels larger in the browser.
 - **Pictures that can't be loaded** have the size 0 in the engine. A browser may show the `alt` text in place of one, which takes space.
 - **Text** breaks into lines by the browser's own rules and font metrics, unless the program is built with `.exact`.
 - **Chinese and Japanese punctuation** that is half as wide (section 12.3) is `text-spacing-trim: normal`, which is the initial value, so nothing has to be written for it. Only Chromium has it, since version 123. Firefox (152) and Safari (26.3) don't know the property and set all signs in full, so a line of such text can be longer there and break earlier. Chromium differs from section 12.3 in this:

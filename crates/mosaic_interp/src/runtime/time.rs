@@ -25,8 +25,8 @@ pub(super) struct Timer {
     /// The `TestClock` that has to come to this time, or the clock of the platform.
     pub clock: Option<Rc<Scope>>,
     pub task: Rc<Task>,
-    /// What it gets.
-    pub gives: Value,
+    /// It waits for the next frame, and gets the time that has passed.
+    pub is_frame: bool,
 }
 
 /// Everything that waits for a time, in order.
@@ -114,13 +114,19 @@ impl Runtime {
 
     /// Lets the timers go on that are due by the clock. Each is a turn. Those that these turns add wait.
     pub(super) fn fire_timers(&mut self, clock: Option<&Rc<Scope>>) {
-        for number in self.timers.due(clock, self.time_of(clock)) {
+        let now = self.time_of(clock);
+        for number in self.timers.due(clock, now) {
             if self.stopped.is_some() {
                 return;
             }
             if let Some(timer) = self.timers.take(number) {
                 timer.task.pending.take();
-                self.go_on("a timer", &timer.task, timer.gives);
+                let gives = if timer.is_frame {
+                    Value::Float(now - timer.due + TEST_FRAME)
+                } else {
+                    Value::Void
+                };
+                self.go_on("a timer", &timer.task, gives);
             }
         }
     }
@@ -139,7 +145,7 @@ mod tests {
                 number,
                 clock: None,
                 task: Task::new(None),
-                gives: Value::Void,
+                is_frame: false,
             });
         }
         assert_eq!(timers.first(None), Some(-1.0));

@@ -2,10 +2,10 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Align, Anchor, EventId, LineStyle, NodeKind, PropId, TextAlign};
+use mosaic_abi::{Align, Anchor, Blend, EventId, LineStyle, NodeKind, PropId, TextAlign};
 use mosaic_scene::{
-    Cap, Font, ImageRef, Input, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect, Size,
-    Stroke, Value,
+    Cap, Font, ImageRef, Input, Join, Key, Modifiers, NamedKey, Paint, Path, Picture, Point, Rect,
+    Size, Stroke, Value,
 };
 
 use mosaic_tui::{Capabilities, Depth};
@@ -481,7 +481,9 @@ fn lines_of_a_grid() {
             width: 1.0,
             color: 0xffff_ffff,
             cap: Cap::Butt,
+            join: Join::Miter,
             dash: Vec::new(),
+            dash_offset: 0.0,
         };
         // Every line of cells has one at another height, and the last columns have one upright.
         for n in 0..8 {
@@ -555,7 +557,9 @@ fn charts() {
             width,
             color,
             cap: Cap::Round,
+            join: Join::Miter,
             dash: Vec::new(),
+            dash_offset: 0.0,
         };
         if size.width > 200.0 {
             let bottom = size.height - 1.0;
@@ -823,16 +827,53 @@ fn a_border_over_words() {
             boxed().size(80.0, 16.0).border(2.0, look.accent),
         ])
     };
+    // Two lines leave no room between the lines of a frame either.
+    let two = boxed().size(80.0, 32.0).with([
+        text("0123456789"),
+        boxed().size(80.0, 32.0).border(2.0, look.accent),
+    ]);
     let page = look
         .window()
-        .with([chosen("0123456789"), chosen("012"), text("0123456789")]);
-    let world = World::show(20, 4, &page);
+        .with([chosen("0123456789"), chosen("012"), text("0123456789"), two]);
+    let world = World::show(20, 6, &page);
     let screen = &world.terminal;
+    assert_eq!(screen.line(3), "0123456789");
+    assert_eq!(screen.line(4), "");
+    assert_eq!(screen.cell(9, 3).pen.bg, screen.cell(0, 4).pen.bg);
     assert_eq!(screen.line(0), "0123456789");
     assert!(screen.line(1).starts_with("012 "), "{}", screen.line(1));
     let behind = |y| screen.cell(1, y).pen.bg;
     assert_eq!(behind(0), behind(1));
     assert_ne!(behind(0), behind(2), "nothing says that it is chosen");
+    assert_ne!(behind(4), behind(2), "nothing says that it is chosen");
+}
+
+/// The focus on something that starts with a small box leaves that whole, also if it has two lines.
+#[test]
+fn the_focus_at_a_small_box() {
+    let look = DARK;
+    let mut world = World::new(30, 4);
+    let mark = boxed().size(24.0, 16.0).fill(look.accent).radius(4.0);
+    let mark = mark.border(1.0, look.accent).with([icon("check", 14.0)]);
+    let words = column().with([text("Send news"), text("Once a week")]);
+    let choice = row().gap(8.0).p(PropId::Focusable, Value::Bool(true));
+    let choice = choice
+        .p(PropId::FocusRing, color(look.focus))
+        .named("choice");
+    world.add(&look.window().with([choice.with([mark, words])]));
+    world.check();
+    let before = world.terminal.line(0);
+    assert!(before.starts_with("▐✓▌"), "{before}");
+    let behind = |world: &World| world.terminal.cell(8, 0).pen.bg;
+    let without = behind(&world);
+    world.scene.focus(Some(world.names["choice"]), true);
+    world.check();
+    assert_eq!(world.terminal.line(0), before);
+    assert_ne!(
+        behind(&world),
+        without,
+        "nothing says that it has the focus"
+    );
 }
 
 /// What the pointer is on is a little lighter, which few colors don't have.
@@ -861,4 +902,31 @@ fn chosen_in_few_colors() {
             assert_ne!(pen(0), pen(1), "{depth:?}");
         }
     }
+}
+
+/// A color in front of words that is combined with them, as for a title in two colors: it is seen in the letters where the page is
+/// dark, and nothing of it is beside them.
+#[test]
+fn a_color_combined_with_words() {
+    let look = DARK;
+    let (white, red) = (0xffff_ffff, 0xc020_20ff);
+    let over = |blend: Blend| {
+        let cover = boxed().size(160.0, 16.0).fill(red);
+        let cover = cover.p(PropId::Blend, Value::Enum(blend as u8));
+        boxed().with([text("Title").color(white), cover])
+    };
+    let page = [over(Blend::Darken), over(Blend::Lighten), text("Title")];
+    let world = World::show(20, 4, &look.window().with(page));
+    let screen = &world.terminal;
+    let pen = |x, y| screen.cell(x, y).pen.clone();
+    for y in 0..2 {
+        assert_eq!(screen.line(y), "Title");
+    }
+    assert_eq!(pen(0, 0).fg, Color::Rgb(0xc0_2020));
+    let page = pen(19, 2).bg;
+    for x in 0..20 {
+        assert_eq!(pen(x, 0).bg, page, "{x}");
+    }
+    assert_eq!(pen(0, 1).fg, Color::Rgb(0xff_ffff));
+    assert_eq!(pen(19, 1).bg, Color::Rgb(0xc0_2020));
 }

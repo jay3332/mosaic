@@ -4,7 +4,7 @@
 import { stop, stopped } from './stop.js';
 import { inside, untilIdle } from './outside.js';
 import { advance } from './test.js';
-import { child, now, top, turn } from './tree.js';
+import { child, kill, now, top, turn } from './tree.js';
 import { placeNodes } from './block.js';
 import { count, graphemes } from './text.js';
 import { canScroll, isDisabled, isLink, nearest } from './event.js';
@@ -12,7 +12,7 @@ import { focusables, giveFocus, stopsIn } from './focus.js';
 import { frontLayers, placeLayers } from './layer.js';
 import { surroundings } from './env.js';
 import { freshNodes, onTransition, playNow } from './motion.js';
-import { checkSizes, observed } from './scroll.js';
+import { checkSizes, observed, scrollFor } from './scroll.js';
 
 /** `_view`: the window that a test looks at. `_over`: what the mouse is on. `_time`: how much time has passed, in ms. */
 export const hands = { _view: undefined, _over: undefined, _time: 0 };
@@ -28,7 +28,8 @@ export const ROLES = [
 export const WORDS = {
   __proto__: null, img: 'image', textbox: 'text_field', searchbox: 'search_field', radiogroup: 'radio_group', spinbutton: 'stepper', progressbar: 'progress',
   combobox: 'combo_box', listbox: 'list_box', listitem: 'list_item', treeitem: 'tree_item', row: 'table_row', columnheader: 'column_header', tablist: 'tab_list',
-  tabpanel: 'tab_panel', menubar: 'menu_bar', menuitem: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer', complementary: 'aside',
+  tabpanel: 'tab_panel', menubar: 'menu_bar', menuitem: 'menu_item', menuitemcheckbox: 'menu_item', alertdialog: 'alert_dialog', contentinfo: 'footer',
+  complementary: 'aside',
 };
 export const TAGS = {
   __proto__: null, button: 'button', a: 'link', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading', ul: 'list',
@@ -159,26 +160,64 @@ export const setSize = (width, height) => {
   if (frame) frame.style.width = width + 'px', frame.style.height = height + 'px';
   else globalThis.innerWidth = width, globalThis.innerHeight = height;
 };
-/** `make(up, events)` makes the component in the scope of the test, and puts what it tells its parent into `events`. */
-export const renderTest = (o, make, [width, height] = [1280, 800]) => {
+/**
+ * `prepare(up, events)` puts what the test gives into the scope of `up`, the owner of the window. It gives a function that makes the component there, which puts
+ * what it tells its parent into `events`.
+ */
+export const renderTest = (o, prepare, [width, height] = [1280, 800]) => {
   if (!hands._view) prepareTest();
   untilIdle();
-  const view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false }, usual = inside._moves;
+  const up = child(o), usual = inside._moves,
+    view = { _events: [], _el: document.createElement('div'), _root: undefined, _size: [width, height], _moves: false, _up: up, _make: undefined };
   view._el.className = 'C';
   document.body.append(view._el);
   bringUp(view);
   turn(() => {
-    const made = view._root = top._root = make(child(o), view._events);
+    view._make = prepare(up, view._events);
     view._moves = inside._moves;
     view._el.toggleAttribute('data-still', !view._moves);
-    freshNodes().add(view._el);                                //?ENTER
-    placeNodes(made, view._el, null);
+    fillWindow(view);
   });
   inside._moves = usual;
   inside._motion = { _goes: () => !!onTheirWay()[0], _pass: passMotion, _frame: () => { if (hands._view._moves) rest() } };
   followLess();
   rest();
   return view;
+};
+export const fillWindow = view => {
+  const made = view._root = top._root = view._make();
+  freshNodes().add(view._el);                                  //?ENTER
+  placeNodes(made, view._el, null);
+};
+/**
+ * `view.restart()`: closes the program and opens it again. What the test has given stays, and so do the services that something on another screen uses, and those
+ * with these names: the clock and the random numbers. The others end, the last made first.
+ */
+export const restart = (view, names) => {
+  using(view);
+  rest();
+  const { _up: up, _el: el, _root: root, _events: events } = view, home = up._scope._home || top, all = up._up._in;
+  turn(() => {
+    kill(root);
+    up._in.splice(up._in.indexOf(root), 1);
+    el.textContent = '';
+    // The new window is the last one that was opened.
+    all.push(...all.splice(all.indexOf(up), 1));
+  });
+  for (const o of home._in.slice(0, home._services).reverse()) {
+    const name = Object.keys(home._made).find(name => home._made[name]() === o);
+    // The code of the test itself is on no screen.
+    if (!name || names.includes(name) || [...o._users || []].some(user => user._path >= 0 && user !== up._up && user !== top)) continue;
+    turn(() => {
+      delete home._made[name];
+      kill(o);
+      home._in.splice(home._in.indexOf(o), 1);
+      home._services--;
+    });
+  }
+  events.length = 0;
+  turn(fillWindow, view);
+  rest();
 };
 /** Several can be rendered, each in a window of its own, of which the page shows one. */
 export const bringUp = view => {
@@ -278,16 +317,28 @@ export const itemsIn = root => {
   for (const el of root.children) look(el, 0, false);
   return all;
 };
-/** The one view that there has to be. */
-export const only = (found, what, view) => {
-  if (found.length === 1) return found[0];
-  const items = itemsIn(view._el), lines = items.slice(0, 100).map(i => '\n' + '  '.repeat(i._depth + 1) + i._role + (i._label && ' ' + JSON.stringify(i._label)));
-  stop('test.not_found', (found.length ? `there are ${found.length} views where one ${what} is meant` : `there is no ${what}`)
-    + (lines.length ? '. On the screen are:' + lines.join('') : '. Nothing is on the screen') + (items.length > 100 ? `\n  and ${items.length - 100} more` : ''));
+/** Those inside of a view as they are in its window, without itself. The outermost have the depth 0. */
+export const itemsWithin = el => {
+  const items = itemsIn(nearest(viewOf(el), n => n.parentNode === document.body)).filter(i => i._el !== el && el.contains(i._el)), least = Math.min(...items.map(i => i._depth));
+  items.forEach(i => { i._depth -= least });
+  return items;
 };
-export const withRole = (view, role, label) => itemsIn(using(view)).filter(i => i._role === ROLES[role] && (!label || i._label === label)).map(i => i._el);
-export const findOne = (view, role, label) => only(withRole(view, role, label), ROLES[role] + (label && ' ' + JSON.stringify(label)), view);
+export const calledAs = (role, label) => role + (label && ' ' + JSON.stringify(label));
+/** The one view that there has to be in a window, or in the view `el`. */
+export const only = (found, what, view, el) => {
+  if (found.length === 1) return found[0];
+  const items = el ? itemsWithin(el) : itemsIn(view._el), lines = items.slice(0, 100).map(i => '\n' + '  '.repeat(i._depth + 1) + calledAs(i._role, i._label));
+  const around = el && describe(el), where = around ? ` in this ${calledAs(around._role === 'generic' ? 'view' : around._role, around._label)}` : '';
+  stop('test.not_found', (found.length ? `there are ${found.length} views where one ${what} is meant` : `there is no ${what}`) + where
+    + (lines.length ? (el ? '. In it are:' : '. On the screen are:') + lines.join('') : el ? '. Nothing is in it' : '. Nothing is on the screen')
+    + (items.length > 100 ? `\n  and ${items.length - 100} more` : ''));
+};
+export const fitting = (items, role, label) => items.filter(i => i._role === ROLES[role] && (!label || i._label === label)).map(i => i._el);
+export const withRole = (view, role, label) => fitting(itemsIn(using(view)), role, label);
+export const findOne = (view, role, label) => only(withRole(view, role, label), calledAs(ROLES[role], label), view);
 export const findAll = withRole;
+export const findWithin = (el, role, label) => only(fitting(itemsWithin(el), role, label), calledAs(ROLES[role], label), undefined, el);
+export const findAllWithin = (el, role) => fitting(itemsWithin(el), role);
 export const isThere = (view, role, label) => withRole(view, role, label).length > 0;
 export const findById = (view, id) => only([...using(view).querySelectorAll('[id]')].filter(el => el.id === id), `view with the id ${JSON.stringify(id)}`, view);
 export const eventsOf = view => {
@@ -328,7 +379,7 @@ export const labelOf = el => describe(viewOf(el))._label;
 export const valueOf = el => describe(viewOf(el))._value;
 export const isChecked = el => describe(viewOf(el))._checked === 'true';
 export const isSelected = el => describe(viewOf(el))._selected;
-export const isOff = el => isDisabled(viewOf(el));
+export const isOff = el => !!isDisabled(viewOf(el));
 export const isFocused = el => document.activeElement === viewOf(el);
 export const boundsOf = el => {
   if (!isShown(viewOf(el))) stop('test.gone', "this view isn't shown, so it has no bounds");
@@ -489,12 +540,17 @@ export const strike = (named, text, held = {}) => {
   rest();
 };
 /** What a browser does with a key that nobody has used. */
-export const afterKey = (el, named, text, { $shift: shift }, command) => {
+export const afterKey = (el, named, text, { $shift: shift, $alt: alt }, command) => {
   if (named === 2) return tab(shift);
   // The key for menus, or Shift F10.
   if (named === 16 || named === 26 && shift) {
     const { x, y, width, height } = el.getBoundingClientRect();
     return dispatch(el, globalThis.MouseEvent, 'contextmenu', { clientX: x + width / 2, clientY: y + height / 2, detail: 0 });
+  }
+  const [scroll, step] = !command && !alt && scrollFor(KEYS[named], shift) || [];
+  if (scroll) {
+    scroll.scrollBy({ ...step, behavior: 'instant' });
+    return scroll.dispatchEvent(new Event('scroll'));
   }
   if (!isField(el)) {
     if (!command && (named === 1 && /^(a|button)$/.test(el.localName) || named === 3 && el.localName === 'button')) el.click();

@@ -15,7 +15,7 @@ macro_rules! modules {
 }
 modules! {
     "stop" "number" "text" "value" "color" "json" "moment" "tree" "block" "task" "watch" "env" "event" "focus" "layer" "field" "scroll" "motion" "style" "router"
-    "canvas" "arrange" "service" "outside" "test" "hands" "extern" "locale"
+    "canvas" "shader" "effect" "ruler" "arrange" "service" "outside" "test" "hands" "extern" "locale"
 }
 
 macro_rules! parts {
@@ -36,7 +36,7 @@ macro_rules! parts {
 }
 parts! {
     SCOPE THEME TASKS WATCH ASYNC SETTLE TIME LOOP GONE PARK MOUNT FIRST SIZE ORDER AFTER MEMO SLOT KEYS ENTER EXIT DEEP PLACES STAGE SHARED SHOW LAYER FOCUS GROUP FIELD
-    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME DEV
+    LIMIT LONG STEPS DRAG CLAIM HOLD TURNED PRESS LINK ROUTER ADOPT HOME RESTART DEV
 }
 
 /// Parts that follow from others.
@@ -81,7 +81,10 @@ const NEEDS: &[(&str, Part)] = {
         ("service", SCOPE),
         ("serve", SCOPE),
         ("newHome", HOME),
+        ("restart", RESTART),
         ("localeHere", SCOPE),
+        ("fontsHere", SCOPE),
+        ("storageHere", SCOPE),
         ("startThemes", THEME),
         ("turnTime", TIME),
         ("memo", MEMO),
@@ -92,6 +95,7 @@ const NEEDS: &[(&str, Part)] = {
         ("platformView", GONE),
         ("parked", PARK),
         ("mount", MOUNT),
+        ("runAdopted", ADOPT),
         ("readInt", LONG),
         ("readInt64", LONG),
     ]

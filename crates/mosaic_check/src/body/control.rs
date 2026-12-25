@@ -99,7 +99,7 @@ impl<'a> Body<'_, 'a> {
         let ty = value.ty;
         let errors = self.c.diagnostics.len();
         self.binding = binding;
-        let Lowered { ir, pat } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
+        let Lowered { ir, pat, .. } = self.pattern(pattern, ty, true, Role::Bind(VarKind::Pattern));
         self.binding = None;
         let span = pattern.span.to(value.span);
         if ty == TypeTable::ERROR || ty == TypeTable::NEVER || self.c.diagnostics.len() > errors {
@@ -525,6 +525,7 @@ impl<'a> Body<'_, 'a> {
         };
         let (values, ty) = self.branch_values(&[then, otherwise], before, want);
         self.after_test(i, reported);
+        self.lanes_chosen(i, or_else, span, reported);
         if ty == TypeTable::ERROR {
             return self.error(span);
         }
@@ -665,7 +666,7 @@ impl<'a> Body<'_, 'a> {
             let outer = std::mem::replace(&mut self.block, from);
             let reported = self.c.diagnostics.len();
             self.binding = blocks.map(|b| b[i]);
-            let Lowered { ir, pat } = self.pattern(&arm.pattern, ty, true, Role::Arm);
+            let Lowered { ir, pat, .. } = self.pattern(&arm.pattern, ty, true, Role::Arm);
             self.binding = None;
             all_right &= self.c.diagnostics.len() == reported;
             self.matched(value, &ir, true);
@@ -852,7 +853,7 @@ impl<'a> Body<'_, 'a> {
 }
 
 /// The last expression of a block, if that is what its last statement is.
-fn last_value(block: &ast::Block) -> Option<&ast::Expr> {
+pub(super) fn last_value(block: &ast::Block) -> Option<&ast::Expr> {
     match block.stmts.last().map(|s| &s.kind) {
         Some(ast::StmtKind::Expr(e)) => Some(e),
         _ => None,

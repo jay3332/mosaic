@@ -3,7 +3,7 @@
 use std::fmt::Write;
 use std::sync::Mutex;
 
-use mosaic_ir::{CellId, CellKind, CompId, Expr, ExprKind, FuncId, ServiceId, TyId};
+use mosaic_ir::{CellId, CompId, Expr, ExprKind, FuncId, ServiceId, TyId};
 
 use super::Views;
 use super::plan::{FrameKind, How, LinkTo, Plan, Source};
@@ -117,7 +117,7 @@ impl<'v, 'c, 'p> Site<'v, 'c, 'p> {
     }
 
     /// Reads a cell.
-    fn read(&self, needs: &mut Needs, cell: CellId) -> Val {
+    pub(super) fn read(&self, needs: &mut Needs, cell: CellId) -> Val {
         const SEES: Fx = Fx {
             sees: true,
             ..Fx::NONE

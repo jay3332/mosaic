@@ -24,7 +24,7 @@ A name can hide one from a block or declaration further out. Two names in the sa
 *Expressions as statements.* An expression can stand as a statement. It is evaluated, and its value is dropped.
 
 #error-rule("statement.unused", severity: "warning")[An expression whose value is dropped has no effect: it calls no function with effects, no mutating function and no `print`, and its type isn't `void` or `never`.]
-#error-rule("statement.lost_error", severity: "warning")[An expression whose value is dropped has effects, and is a `Result<T, E>` where `E` isn't `never`, so nothing looks at whether it has failed. The same goes for a call that only starts a task with such a result (#sec("async-calls")), if `await` could stand there. `let _ = e` says that it doesn't matter.]
+#error-rule("statement.lost_error", severity: "warning")[An expression whose value is dropped has effects, and is a `Result<T, E>` where `E` isn't `never`, so nothing looks at whether it has failed. The same goes for a call that only starts a task with such a result (#sec("async-calls")). `let _ = e` says that it doesn't matter.]
 
 *The value of a block.* The blocks of an `if` with `else`, and of the arms of a `match`, have a value: that of the last statement if it is an expression, which includes `if` and `match`, and otherwise the value of `void`. The bodies of functions and lambdas, and all other blocks, have none. They need `return`.
 
@@ -76,7 +76,7 @@ Every name gets a value where it is declared, so there is no variable without on
 
 *`let p = e else { … }`* allows a pattern that doesn't match every value. An optional is opened, as in `if let`: after `let user = session.user else { return }`, `user` is the value inside. If the pattern doesn't match, the block runs, and it must always leave. The names of `p` can't be used in it.
 
-#error-rule("name.unused", severity: "warning")[Nothing uses a name that is given by `let`, `var`, a pattern or a parameter of a lambda, a state, computed value or function of a component, or a function of a `layout` or `draw`. `_` takes the place of a value that isn't needed. In a package that has an `app` and that no other package depends on, this also counts for each declaration, for a property with a default that no call gives, and for a token of a theme that is only given a value. There it is only reported when the program has no errors.]
+#error-rule("name.unused", severity: "warning")[Nothing uses a name that is given by `let`, `var`, a pattern or a parameter of a lambda, a state, computed value or function of a component, or a function of a `layout` or `draw`. `_` takes the place of a value that isn't needed. In a package that has an `app` and that no other package depends on, this also counts for each declaration, for a property with a default that no call gives, and for a token of a theme that is only given a value. In others, it counts for each declaration without `export` in a module that exports something. Both are only reported when the program has no errors.]
 #error-rule("statement.else_continues")[The end of the block after `else` of a `let` can be reached.]
 
 == Assignment <statements-assignment>
@@ -152,7 +152,7 @@ component Order {
 The first statement of `mount` prints `first` once, reads 10, takes out 20, and stores 15 in what is left: `[15, 30]`. The second one stops the program, because position 2 doesn't exist any more.]
 
 #error-rule("assign.target")[Something is assigned to that isn't a place: a name bound by `let`, `for` or a pattern, a parameter, a property, a constant, a computed value, a part of a text or a payload, or the result of a call.]
-#error-rule("assign.map_entry")[An entry of a map is followed by another step without `?.`, or used with an operator such as `+=`. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`, or `m[k]?.n += 1`.]
+#error-rule("assign.map_entry")[Another step or a call of a mutating function follows an entry of a map without `?.`, or an operator such as `+=` is used on it. `m[k]` is an optional, so it must be clear what happens without an entry: `m[k] = (m[k] ?? 0) + 1`, or `m[k]?.n += 1`.]
 #error-rule("assign.refined")[A part of a value with a refinement type is assigned to. The condition is about the whole value, so the whole is replaced: `range = range.with(end: 5)`, with a proof or `from`.]
 #error-rule("statement.lost_change", severity: "warning")[A variable of a function or lambda is changed by an assignment, or by a call of a mutating function whose result is `void` or dropped, and on no way from there is the variable read before it gets another value or its block ends. `t += e` doesn't count as reading `t`. Only the last change of each variable is reported.]
 
@@ -172,7 +172,7 @@ The path can go through `?.`, as in an assignment. Without a value at step 1 or 
 
 While the body runs, the place still has its old value. This can be seen only if an argument is a function that reads it; if such a function writes the place, the last step replaces what it wrote.
 
-#error-rule("assign.mutating")[A mutating function is called on something that isn't a place. For a `let`, the message suggests `var`.]
+#error-rule("assign.mutating")[A mutating function is called on something that isn't a place. For a `let`, the message suggests `var`. For an entry of a map it is `assign.map_entry`.]
 
 `xs.push(1)` on a copy changes only the copy: after `var b = a`, `b.push(1)` leaves `a` as it is.
 
@@ -253,14 +253,17 @@ A body with `=` is one expression, which must fit the result type. If the result
   table.header[Modifier][Allowed for functions of][Not together with],
   [`async`], [modules, types, traits, components, services], [`mutating`],
   [`static`], [types, `extend`s, traits], [`mutating`],
-  [`mutating`], [types, `extend`s, traits], [`async`, `static`, and `needs`],
+  [`const`], [modules, themes, types, `extend`s], [`async`, `mutating`, and `needs`],
+  [`mutating`], [types, `extend`s, traits], [`async`, `static`, `const`, and `needs`],
   [`pure`], [`extern` blocks], [`async` and `needs`],
   [`intrinsic`], [the standard library], [a body],
 )
 
+#Sec("expressions-const-calls") says what `const` does.
+
 A function has a body, except in a trait, a service or an `extern` block, and with `intrinsic`. A function without a body in a service must be given by every implementation (#sec("async-services")).
 
-#error-rule("function.modifier")[A function has a modifier where it isn't allowed, or two that exclude each other.]
+#error-rule("function.modifier")[A function has a modifier where it isn't allowed, or two that exclude each other. `static` and `mutating` before a function of a module are `syntax.modifier`, and `intrinsic` is `syntax.reserved`.]
 
 *Calls.* A call evaluates the arguments (#sec("expressions-calls")) and then runs the body with the parameters bound to them. Functions can call each other in any order, and themselves.
 

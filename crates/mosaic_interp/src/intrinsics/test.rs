@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use mosaic_abi::{Interaction, Role, Tristate};
+use mosaic_abi::{Interaction, NodeKind, Role, Tristate};
 use mosaic_paint::{Pixmap, Renderer};
 use mosaic_scene::{Modifiers, NamedKey, NodeId, Point, Scene, Size};
 
@@ -93,6 +93,7 @@ pub(super) const TABLE: &Table = &[
     ("testview.matches_picture", Now(matches_picture)),
     ("testview.press", Now(press)),
     ("testview.resize", Now(resize)),
+    ("testview.restart", Now(restart)),
     (
         "testview.settle",
         Now(|cx, a| cx.settle(window(&a[0])).map(|()| Value::Void)),
@@ -124,7 +125,7 @@ pub(super) const TABLE: &Table = &[
 /// The number of the window of a `TestView`.
 fn window(view: &Value) -> u32 {
     match view.as_handle() {
-        Handle::TestView(window) => *window,
+        Handle::TestView(window) => window.get(),
         other => unreachable!("{other:?} instead of a TestView"),
     }
 }
@@ -219,7 +220,8 @@ fn shown(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let Handle::Found { window, node } = *args[0].as_handle() else {
         unreachable!("{:?} instead of a Found", args[0]);
     };
-    let Some(shown) = cx.scene(window)?.shown(node) else {
+    let scene = cx.scene(window)?;
+    let Some(shown) = scene.shown(node) else {
         return Err(Trap::new(
             Code::TestGone,
             "this view isn't on the screen any more",
@@ -227,12 +229,10 @@ fn shown(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     };
     let [opacity, scale, rotate] =
         [shown.opacity, shown.scale, shown.rotate].map(|part| f64::from(part).into());
-    Ok(Value::structure([
-        rect(shown.at, shown.size),
-        opacity,
-        scale,
-        rotate,
-    ]))
+    // A link in a text has no box of its own. What is around its letters is known.
+    let letters = (scene.kind(node) == Some(NodeKind::Span)).then(|| testing::place(scene, node));
+    let (at, size) = letters.flatten().unwrap_or((shown.at, shown.size));
+    Ok(Value::structure([rect(at, size), opacity, scale, rotate]))
 }
 
 fn fill(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
@@ -249,7 +249,7 @@ fn role(value: &Value) -> Role {
 /// Where to look: in a window, or in a view of it.
 fn place(cx: &mut Cx<'_>, value: &Value) -> Result<(u32, Option<NodeId>), Trap> {
     if let Handle::TestView(window) = value.as_handle() {
-        return Ok((*window, None));
+        return Ok((window.get(), None));
     }
     found(cx, value).map(|(window, view)| (window, Some(view)))
 }
@@ -324,6 +324,14 @@ fn press(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
 fn resize(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
     let [width, height] = [1, 2].map(|i| args[i].as_float() as f32);
     cx.resize(window(&args[0]), Size::new(width, height))?;
+    Ok(Value::Void)
+}
+
+fn restart(cx: &mut Cx<'_>, args: &mut [Value]) -> Result<Value, Trap> {
+    let Handle::TestView(window) = args[0].as_handle() else {
+        unreachable!("{:?} instead of a TestView", args[0]);
+    };
+    cx.runtime.restart(window)?;
     Ok(Value::Void)
 }
 
