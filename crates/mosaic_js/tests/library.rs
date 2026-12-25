@@ -317,16 +317,16 @@ const both = asset.names(\"texts\").map(name => name + asset.text(\"texts/odd.tx
 func joined() -> string = both.join(\", \")
 const every = asset.bytes(\"files/every.dat\")
 func many() -> Bytes = every
-func some() -> List<int> = every.filter(byte => byte % 50 == 7).map(byte => byte.to_int())
+func some() -> List<int> = every.filter(byte => byte % 50 == 7).map(byte => int.from(byte) ?? 0)
 func few() -> Bytes = asset.bytes(\"files/few.dat\")
 func none() -> Bytes = asset.bytes(\"texts/empty.txt\")
 func changed() -> Bytes {
-  let mut bytes = every
+  var bytes = every
   bytes[0] = 9
   bytes.push(every[1])
   return bytes
 }
-func longer() -> Bytes = asset.bytes(\"files/every.dat\") + asset.bytes(\"files/few.dat\")
+func longer() -> Bytes = asset.bytes(\"files/every.dat\").concat(asset.bytes(\"files/few.dat\"))
 func word() -> string? = string.from_bytes(asset.bytes(\"texts/odd.txt\"))
 ";
     let mut project = Project::single("files.mos", source);

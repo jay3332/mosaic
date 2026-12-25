@@ -231,8 +231,8 @@ fn fixes_help() {
     );
 }
 
-/// Writes an example into a folder and loads it.
-fn loaded(name: &str, example: &str) -> crate::package::Loaded {
+/// Writes an example into a folder, loads it, and looks at it while its files are there.
+fn loaded<T>(name: &str, example: &str, look: impl FnOnce(crate::package::Loaded) -> T) -> T {
     let folder = std::env::temp_dir().join(format!("mosaic-codes-{}-{name}", std::process::id()));
     let _ = fs::remove_dir_all(&folder);
     fs::create_dir_all(&folder).unwrap();
@@ -256,11 +256,11 @@ fn loaded(name: &str, example: &str) -> crate::package::Loaded {
         save_lock: false,
         cache: folder.join("cache"),
     };
-    let result = loader.load(&if single {
+    let result = look(loader.load(&if single {
         folder.join(files[0].0)
     } else {
         folder.clone()
-    });
+    }));
     fs::remove_dir_all(folder).unwrap();
     result
 }
@@ -274,8 +274,8 @@ fn examples_are_packages() {
             "asset.outside" | "module.name" | "import.unknown_module"
         ) || entry.code.starts_with("package.");
         for (which, example) in [("wrong", entry.wrong), ("right", entry.right)] {
-            let found: Vec<&str> = loaded(entry.code, example)
-                .diagnostics
+            let diagnostics = loaded(entry.code, example, |loaded| loaded.diagnostics);
+            let found: Vec<&str> = diagnostics
                 .iter()
                 .map(|one| one.code)
                 .collect();
