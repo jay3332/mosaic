@@ -31,7 +31,7 @@ Eight machines take tasks:
 | The fifth ([`machine-5.md`](local/machine-5.md)), a container | **`playground`**, because the site waits for it, and `seeing`. Then `bind` and `desktops` | [`foreign`](#foreign), if the eighth machine hasn't begun it |
 | The sixth ([`machine-6.md`](local/machine-6.md)), a container like the fifth | **`site`**, until it can go online: `site/check.mjs` still finds five pages that are too large. [`library-2`](#library-2) beside it | [`pages`](#the-five-designs), its first steps. No more ports for now |
 | The seventh, a container like the fifth | **[`whole`](#whole)**, all the time, and `local/join` every two hours. [`agents-2`](#agents-2) beside it | [`stacks`](#the-five-designs), its first steps |
-| The eighth, with a large NVIDIA card, for 15 to 24 hours. It belongs to others too, so it has [rules of its own](graphics-card.md) | **[`nvidia`, `cuda`, `vulkan`, `space`, `attack`](graphics-card.md#the-tasks)** | [`foreign`](#foreign) moves there, if nobody has begun it |
+| The eighth, with a large NVIDIA card, for 15 to 24 hours. It belongs to others too, so it has [rules of its own](graphics-card.md) | **[`nvidia`, `live`, `race`, `cuda`, `vulkan`, `space`, `attack`](graphics-card.md#the-tasks)** | [`foreign`](#foreign) moves there, if nobody has begun it |
 
 If one of you runs out of work, take what another hasn't begun: the branch decides who has a task.
 
@@ -46,6 +46,8 @@ Jay wants a good part of the project finished by about 11:00 UTC on 26 December.
 5. **`mosaic run`, `check`, `test`, `fmt`, `fix`, `new` and `docs`**, the editor server and the skills work from beginning to end for somebody who installs them for the first time.
 6. The language as it is decided: `language-3`, `messages-4`, `library-2`.
 7. The first steps of the five designs and of machine code.
+
+Beside it since 25 December, from Jay: agents can [see and use a program that is running](../design/tools.md#a-program-that-is-running), and Mosaic is [faster and smaller than Slint](graphics-card.md#race) in each number. The eighth machine does both. Everybody else: a change that makes programs, previews or builds slower or larger needs a reason in the report.
 
 What isn't finished then is left out of `main` and has a report. A small part that works is worth more than a large one that nearly does.
 
