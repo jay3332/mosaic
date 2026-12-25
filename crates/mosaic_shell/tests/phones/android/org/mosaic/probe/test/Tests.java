@@ -1172,13 +1172,18 @@ public final class Tests extends Instrumentation {
             String content = thing[2].startsWith("content") ? "content " : "notice Clipboard";
             check(find(60_000, content, thing[2]) != null, thing[0] + ": " + thing[1]);
         }
-        // Somebody wants to have a file of the probe itself.
-        elsewhere(board -> {
-            board.setPrimaryClip(ClipData.newRawUri("", Uri.parse("content://0@" + PROBE + ".clipboard/1/0/hosts")));
-            return null;
-        });
-        tell("read+files");
-        waitFor("ClipboardContent", "None");
+        // Somebody wants to have a file of the probe itself. New versions of Android don't even let them ask.
+        if (elsewhere(board -> {
+            try {
+                board.setPrimaryClip(ClipData.newRawUri("", Uri.parse("content://0@" + PROBE + ".clipboard/1/0/hosts")));
+                return true;
+            } catch (SecurityException e) {
+                return false;
+            }
+        })) {
+            tell("read+files");
+            waitFor("ClipboardContent", "None");
+        }
         tell("copy+alone");
         waitFor("notice Open");
         elsewhere(board -> {
