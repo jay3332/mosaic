@@ -159,16 +159,17 @@ impl Square {
 
     fn sample(&self, d: Vec3) -> Vec3 {
         let [u, v] = unfold(d);
-        let size = self.size as f32;
-        between(&self.texels, self.size + 1, u * size, v * size)
+        let (size, row) = (self.size as f32, self.size + 1);
+        between(&self.texels, [row, row], u * size, v * size)
     }
 }
 
-/// Between four texels, whose middles are at whole numbers.
-fn between(texels: &[Vec3], row: usize, x: f32, y: f32) -> Vec3 {
-    let (x0, y0) = (x as usize, y as usize);
+/// Between four texels, whose middles are at whole numbers. There are so many in a row, and so many rows.
+fn between(texels: &[Vec3], [row, rows]: [usize; 2], x: f32, y: f32) -> Vec3 {
+    // At the last one, it is all of the second one of two.
+    let (x0, y0) = ((x as usize).min(row - 2), (y as usize).min(rows - 2));
     let (fx, fy) = (x - x0 as f32, y - y0 as f32);
-    let i = (y0 * row + x0).min(texels.len() - row - 2);
+    let i = y0 * row + x0;
     let top = texels[i].mix(texels[i + 1], fx);
     let bottom = texels[i + row].mix(texels[i + row + 1], fx);
     top.mix(bottom, fy)
@@ -571,7 +572,7 @@ fn look(sheet: &[Vec3], level: usize, uv: [f32; 2]) -> Vec3 {
     let (x, y, size) = square(level);
     between(
         sheet,
-        SHEET_WIDTH,
+        [SHEET_WIDTH, SHEET_ROWS],
         x as f32 + uv[0] * size as f32,
         y as f32 + uv[1] * size as f32,
     )
