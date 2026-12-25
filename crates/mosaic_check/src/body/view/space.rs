@@ -427,11 +427,7 @@ impl<'a> Body<'_, 'a> {
                             span: whole,
                             text: new,
                         }];
-                        let module = self.env.module;
-                        let material = Symbol::new("Material");
-                        if !self.c.modules[module].names.contains_key(&material) {
-                            edits.push(self.c.add_import(module, "scene3d", "Material"));
-                        }
+                        edits.extend(self.c.import_for_space(self.env.module, "Material"));
                         let title = "say it with the material";
                         diagnostic.fix_edits(FixStatus::Likely, title, edits)
                     }

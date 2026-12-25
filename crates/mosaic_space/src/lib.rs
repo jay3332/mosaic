@@ -409,7 +409,7 @@ mod tests {
         let blocks = sizes.map(|size| block(&mut one, size, [0.0; 3], size[0] - 1.0));
         one.arrange(first, &blocks);
         let wanted = picture(&mut one, first);
-        assert!(wanted.iter().any(|p| *p != 0) && wanted.iter().any(|p| *p == 0));
+        assert!(wanted.iter().any(|p| *p != 0) && wanted.contains(&0));
         assert_eq!(picture(&mut one, first), wanted);
 
         // The same in another way: from the end, with some that go again, and that were something else.
