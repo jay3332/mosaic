@@ -212,7 +212,10 @@ MOS_LOCAL void {name}_leave({name} *c) {{
         t.need(Item::Inst(plan.id));
         t.line(&format!("if ({name}_made) return {name}_made;"));
         t.line("static bool starts;");
-        let what = format!("the service `{}` needs itself", of.name);
+        let what = format!(
+            "the implementation of `{}` needs itself to be made, through the services that it uses",
+            of.name
+        );
         t.line(&format!(
             "if (starts) mos_stop(\"service.cycle\", {}, {}, {});",
             crate::code::quoted(&what),

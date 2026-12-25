@@ -1,0 +1,12 @@
+// Chapter 6, `statement.lost_change`: it is about every variable of a function, also one in a `defer`.
+
+func main() {
+  defer {
+    var a = 1
+    print("$a")
+    a += 1
+  }
+  print("b")
+}
+
+// warning statement.lost_change in line 7

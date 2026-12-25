@@ -52,10 +52,6 @@ impl Facts {
         facts
     }
 
-    pub fn uses_size(&self, comp: CompId) -> bool {
-        self.uses_width(comp) || self.uses_height(comp)
-    }
-
     pub fn uses_width(&self, comp: CompId) -> bool {
         self.width.contains(comp.index())
     }

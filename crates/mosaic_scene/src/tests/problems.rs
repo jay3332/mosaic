@@ -244,9 +244,15 @@ fn broken_forms() {
         ),
         case(
             "no ring",
-            form().change("card", |card| card.p(PropId::FocusRing, Value::Color(0))),
+            // One that can't be seen on the card itself would only be for the card.
+            form().change("card", |mut card| {
+                let checkbox = card.children.remove(8);
+                let checkbox = checkbox.p(PropId::FocusRing, Value::Color(0));
+                card.children.insert(8, checkbox);
+                card.p(PropId::FocusRing, Value::Color(0))
+            }),
             Kind::FocusRing,
-            "",
+            "Send me news",
         ),
         case(
             "ring like the background",

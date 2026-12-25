@@ -155,8 +155,7 @@ component A {
 >>   fix (likely): use `space.xxs`: 5:25 `3px` -> `space.xxs`
 >>   fix (likely): say that it is meant to be the same in every theme: 5:14 `` -> `raw `
 >> warning style.literal 5:58 `#123456`: this color is written out, so no theme can change it
->>   note: the nearest token is `color.brand`, which is `#7a2048`
->>   fix (likely): use `color.brand`: 5:58 `#123456` -> `color.brand`
+>>   note: there are `color.surface`, `color.surface_raised`, `color.surface_sunken`, `color.accent`, `color.accent_strong` and others
 >>   fix (likely): say that it is meant to be the same in every theme: 5:58 `` -> `raw `
 >> warning style.literal 6:25 `300px`: this distance is written out, so no theme can change it
 >>   note: there are `space.xxs`, `space.xs`, `space.sm`, `space.md`, `space.lg` and others
@@ -180,7 +179,7 @@ component A {
   }
 }
 >> token.unknown 2:21 `huge`: there is no token `huge` in the group `space`
->>   note: `space` has `group`, `lg`, `md`, `row`, `section`, `sm`, `xl`, `xs`, `xxl` and `xxs`
+>>   note: `space` has `xxs`, `xs`, `sm`, `md`, `lg`, `xl`, `xxl`, `row`, `group` and `section`
 >> token.unknown 2:45 `accnt`: there is no token `accnt` in the group `color`
 >>   fix (likely): use `accent`: 2:45 `accnt` -> `accent`
 >> name.not_a_value 3:5 `color`: `color` is a group of tokens, not a value

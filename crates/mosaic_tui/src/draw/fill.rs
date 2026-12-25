@@ -20,6 +20,7 @@ const NEAR: f32 = 1.0 / 16.0;
 impl Drawer<'_> {
     pub(super) fn fill_box(&mut self, area: &CellsBox, paint: &Paint) {
         let is_new = std::mem::take(&mut self.is_new);
+        self.filled = area.edges;
         match paint {
             // It is drawn with its border.
             Paint::Solid(color) if is_mark(area) => self.fill_cells(area, *color),
@@ -97,6 +98,13 @@ impl Drawer<'_> {
             }
         } else {
             self.each_cell(part, area.blurs, |_| (color, a));
+            // A little of a color over one line says that it is chosen, or under the pointer.
+            if !area.blurs && area.edges.bottom - area.edges.top <= 3 {
+                for y in part.top..part.bottom {
+                    let row = self.grid.row_mut(y, part.left, part.right);
+                    row.iter_mut().for_each(|cell| cell.attrs |= attr::MARK);
+                }
+            }
         }
     }
 
