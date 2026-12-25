@@ -244,3 +244,20 @@ fn golden() {
     }
     assert!(wrong.is_empty(), "\n{wrong}");
 }
+
+/// The last letter takes more than one byte, and nothing follows it, not even the end of the line.
+#[test]
+fn files_that_end_early() {
+    for (text, code) in [
+        ("layout 名", "syntax.expected"),
+        ("draw A(a: int = 名", "syntax.unclosed"),
+        (
+            "func f(a: int?) {\n  let x = a else {\n    print(名",
+            "syntax.unclosed",
+        ),
+    ] {
+        let found = common::check_all(&common::project(text)).diagnostics;
+        let codes: Vec<&str> = found.iter().map(|d| d.code).collect();
+        assert!(codes.contains(&code), "{text}: {codes:?}");
+    }
+}

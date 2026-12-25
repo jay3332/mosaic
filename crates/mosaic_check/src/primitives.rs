@@ -299,7 +299,8 @@ impl<'a> Checker<'a> {
                 "if `{name}` is meant, it needs this name and these parameters"
             ))
         } else {
-            let end = Span::new(item.span.file, item.span.end - 1, item.span.end - 1);
+            let end = self.before_close(item.span);
+            let end = Span::new(item.span.file, end, end);
             let text = &self.project.sources.file(end.file).text[..end.start as usize];
             let new = match text.ends_with('\n') {
                 true => format!("  {head} {{ … }}\n"),
