@@ -415,6 +415,8 @@ test "code" {
   expect drawn("~~~\n```\n~~~") == "code[](```)"
   expect drawn("    a\n\n      b\n\nc") == "code[](a//  b) p(c)"
   expect drawn("```\na") == "code[](a)"
+  // An empty line in an item keeps the spaces that are more than the item needs.
+  expect drawn("- ```\n  a\n     \n  b\n  ```") == "ul(item(code[](a/   /b)))"
 }
 
 test "tables" {

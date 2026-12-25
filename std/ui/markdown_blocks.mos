@@ -237,13 +237,13 @@ struct Reader {
           if is_space_at(at) { skip(1) }
         }
         case item(width) {
-          if is_blank {
-            // An item can begin with one empty line, and not with two.
-            let is_empty = depth == opened.count - 1 && opened[depth].blocks.is_empty && leaf is .nothing
-            if is_empty { return depth }
-            pass(0)
-          } else if indent >= width {
+          // An item can begin with one empty line, and not with two.
+          let is_empty = depth == opened.count - 1 && opened[depth].blocks.is_empty && leaf is .nothing
+          if is_blank && is_empty { return depth }
+          if indent >= width {
             skip(width)
+          } else if is_blank {
+            pass(0)
           } else {
             return depth
           }
