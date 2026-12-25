@@ -18,6 +18,7 @@ mod members;
 mod ops;
 mod pattern;
 mod place;
+mod shaders;
 mod stmt;
 mod tasks;
 mod testing;
@@ -26,7 +27,7 @@ mod view;
 
 use std::collections::{HashMap, VecDeque};
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
+use mosaic_base::{BitSet, Idx, IndexVec, SourceMap, Span, Symbol};
 use mosaic_ir::const_intrinsics::JsonNames;
 use mosaic_ir::json::JsonForms;
 use mosaic_ir::proofs::{Proofs, Range};
@@ -79,7 +80,7 @@ impl<'p> Facts<'p> {
             calls: Calls::of(program),
             scope_names,
             has_pixels: program.funcs.iter().any(
-                |f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == "image.pixels"),
+                |f| matches!(&f.body, FuncBody::Intrinsic(name) if ["image.pixels", "image.values"].contains(&name.as_str())),
             ),
         }
     }
@@ -123,6 +124,8 @@ pub struct Gen<'p> {
     facts: &'p Facts<'p>,
     /// What was asked for.
     pub options: &'p Options,
+    /// The sources of the program, for places that are shown to people.
+    pub sources: Option<&'p SourceMap>,
     types: Types<'p>,
     /// The script so far. Functions and constants get there when they are finished, by [`Self::finish`].
     pub script: Script,
@@ -295,6 +298,7 @@ impl<'p> Gen<'p> {
             program,
             facts,
             options,
+            sources: None,
             types: Types::of(program),
             script: Script::default(),
             runtime: Runtime::default(),

@@ -137,6 +137,7 @@ pub fn generate(
     }
     let facts = Facts::of(program, options);
     let mut g = Gen::new(&facts, options);
+    g.sources = sources;
     match &options.entry {
         Entry::App => g.app(),
         Entry::Tests => g.tests(),
