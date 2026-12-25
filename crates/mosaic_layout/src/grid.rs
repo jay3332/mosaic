@@ -16,6 +16,8 @@ pub(crate) struct Track {
     pub size: f32,
     /// Distance from the start of the first track.
     pub offset: f32,
+    /// Has a weight, which may be 0, so it gives way to its content.
+    shares: bool,
     /// Weight for sharing what is left, for `fr` columns.
     weight: f32,
     /// Is as large as its content.
@@ -155,10 +157,12 @@ impl<I: Copy + Eq> Layout<I> {
     ) {
         let style = tree.style(id);
         let gap = style.gap();
-        let shared = Track {
-            weight: 1.0,
+        let share = |weight| Track {
+            shares: true,
+            weight,
             ..Track::default()
         };
+        let shared = share(1.0);
         self.tracks.clear();
         match &style.columns {
             Tracks::Count(n) => self.tracks.resize(usize::from(*n).max(1), shared),
@@ -177,10 +181,7 @@ impl<I: Copy + Eq> Layout<I> {
                         size: length(*v),
                         ..Track::default()
                     },
-                    Extent::Fill(w) => Track {
-                        weight: length(*w),
-                        ..Track::default()
-                    },
+                    Extent::Fill(w) => share(length(*w)),
                     _ => Track {
                         hugs: true,
                         ..Track::default()
@@ -203,7 +204,7 @@ impl<I: Copy + Eq> Layout<I> {
                 let count = columns_covered(child.style(), &style.columns, count);
                 let covered = &mut self.tracks[first..first + count];
                 // Columns that share space give way, so what covers one never widens the others.
-                if covered.iter().any(|t| t.weight > 0.0) || !covered.iter().any(|t| t.hugs) {
+                if covered.iter().any(|t| t.shares) || !covered.iter().any(|t| t.hugs) {
                     continue;
                 }
                 let Widths { natural, least } = child.contribution();
@@ -228,7 +229,7 @@ impl<I: Copy + Eq> Layout<I> {
         if let Some(space) = space {
             let weight: f32 = self.tracks.iter().map(|t| t.weight).sum();
             let unit = (space - extent_of(&self.tracks, gap)).max(0.0) / weight.max(1.0);
-            for track in self.tracks.iter_mut().filter(|t| t.weight > 0.0) {
+            for track in self.tracks.iter_mut().filter(|t| t.shares) {
                 track.size = unit * track.weight;
             }
             line_up(&mut self.tracks, gap);
@@ -254,8 +255,8 @@ impl<I: Copy + Eq> Layout<I> {
             let first = usize::from(child.cache.column.get());
             let count = columns_covered(child.style(), &style.columns, self.tracks.len());
             let covered = &self.tracks[first..first + count];
-            let weight: f32 = covered.iter().map(|t| t.weight).sum();
-            if weight > 0.0 {
+            if covered.iter().any(|t| t.shares) {
+                let weight: f32 = covered.iter().map(|t| t.weight).sum();
                 let widths = child.contribution();
                 let missing = widths.natural - extent_of(covered, gap);
                 unit = unit.max(missing / weight.max(1.0));
