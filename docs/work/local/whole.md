@@ -1,71 +1,103 @@
 # All of Mosaic, tested again and again
 Status: ready
-Updated: 2026-12-25 11:50 UTC
+Updated: 2026-12-25 13:47 UTC
 Paths: as on the board: this report, `ci/whole.py`, small corrections everywhere, and the branch `local/join`
 
 `ready` means what is in the join. The task itself goes on.
 
 ## Now
 
-- The join is the shared branch `6cefacd0` of 11:25 with what is below. GitHub tests both.
-- **In work here at this moment**, so that nobody does it twice: `mosaic_fuzz` (`old_mistakes_stay_away`, `every_mistake_of_the_tables_is_found`), and of `mosaic_js` the tests `a_ring_can_be_clear_in_one_theme_only`, `first_screens`, `scenarios`, `shows_the_same` and `rules_between_the_parts`.
-- At 11:00 the cloud and I corrected the same four suggestions in the checker (`p?.count ?? 0`, lanes in conditions). I took the cloud's. The list above is there so that this doesn't happen again: please write into it, or into your own report, what of the table you have begun.
+- **`local/join` is the shared branch `de9f80a0` of 13:30 with what is [below](#localjoin).** 30 files are different from it.
+- **Who corrects what.** At 11:00, 12:00 and 13:00 the cloud and I corrected the same tests. So from now on: what `Whole` finds on the shared branch is the cloud's. I do what it can't see: tests that need a real browser here, whole examples as pages, windows and in terminals, and what lies between two joined parts. What of it I have begun stands in the next line.
+- **In work here at this moment:** terminal builds of the examples, and the version of `phone` in Mosaic.
 
 ## What fails
 
-On the shared branch `dcc1c2a2`, from `Whole` 51771277357 and `CI` 51771277450 on GitHub, and what is left of it at `6cefacd0`, run here a second time, alone.
+On `de9f80a0`, from `Whole` 51792355986. What says *corrected*, and `Tools`, `Checker` and `Web`, I ran here a second time; `Prover`, `Native` and `CI` have only run on GitHub. The prover on the library and the examples still runs there.
 
 | Where | What it says | Since | Whose part | State |
 | --- | --- | --- | --- | --- |
-| **Checker** `golden`, `certain`, `examples`, `the_guide`; **Interpreter** `examples` ×2; **Tools** `stage::*` ×2; **Prover** `checkout` ×5, `library`; **Site** | `export.private_type`: three examples, one of the previews, four chapters of the guide and tests use a type that isn't exported | `dcc1c2a2` | nobody's: the check came last | **corrected**, in `6cefacd0` |
-| **Command** `gallery::choices` | An older form of the test came back in a join: `◉  Medium`, and the terminal draws `● Medium` | `dcc1c2a2` | the cloud | **corrected in the join** |
-| **Command** `every_example_runs` | `fluid` has a frame that takes more than ten seconds in a very long window | `9283710f` | `mosaic_tui` | **corrected in the join** (from `hunt`, `8d16ae58`) |
-| **Random programs** `old_mistakes_stay_away`, `every_mistake_of_the_tables_is_found` | a wrong value in an `app` or a `template` is `app.setting` and `template.property` now, and the tables say `type.mismatch` | `dcc1c2a2` | `mosaic_fuzz` | in work here |
-| **Web** `css`: `a_ring_can_be_clear_in_one_theme_only` | the style sheet leaves out `--ring:inherit` in the dark theme | `dcc1c2a2` | `mosaic_js` | in work here |
-| **Web** `first_screens`, **Native** `library` | `pages.mos` of the tests says `to:` for a link, which is `href:` | `d20460e6` | `mosaic_js`, `mosaic_c` | in work here |
-| **Web** `seams`: `rules_between_the_parts` | the part `sizes` waits 30 seconds for something that doesn't come. Only seen here, in a browser | `dcc1c2a2` | `mosaic_js` | in work here |
-| **Web** `scenarios`, `shows_the_same` | `a_root_that_is_replaced.mos` is `layout.cyclic`; `files`, `dashboard` and `stack` look another way than in the interpreter. Only seen here, in a browser | `9283710f` | `mosaic_js` | in work here, with what `review-2` (`65887739`) and `texts` (`85c30664`) have |
-| **CI**, runtime in the browser, `springs` | "no speed was kept: 0.018", and it passes in most runs | `519cf486` | `mosaic_js`: `motion.page.js` | to be looked at |
-| **CI**, `mosaic_compute`: `functions_do_the_same_as_in_the_interpreter`, `painting_goes_on` | negated comparisons with Mesa 26.2.4 | GitHub's new computers | `negations` | on the board |
-| **CI**, `mosaic_rt`: `core`, `order` | a line of the order of removing comes from somewhere else | `519cf486` | `mosaic_rt` | to be looked at |
-| **CI**, clippy | `names.rs` 219 and 250: the `Err` is very large | `30cc87c4` | `mosaic_check` | to be looked at |
-| **Native** `a_component_can_ask_for_the_locale_of_the_system` | `NothingToShow` | `d20460e6` | `mosaic_c` | corrected on `texts` (`a395936c`) |
-| **Native** `golden`: `small_programs` | `views.c`: `Font` has a field `ligatures` now | `dcc1c2a2` | `mosaic_c` | `MOSAIC_BLESS=1` |
-| **Native** `blocks::*` | `a_root_that_is_replaced` as above; `needs` before the type of the result in `blocks.mos` and `storing`; a `Button` of 20px in `lazy.mos` and `seams.mos`; no module `private_members` for `private_user` | `dcc1c2a2` | `mosaic_c`, its programs | to be looked at |
-| **Native** `no_compiler_warns`, `functions_of_the_library` | "`layer.at` needs a component", and gcc on `std_2` | `6cf404e4` | `mosaic_c` | `effects-3` is joined since: to be looked at |
-| **Native** `apps`, `examples` | several tests wrote the runtime into the same file | `9283710f` | `mosaic_c` | corrected by the cloud with a lock |
-| **Prover** `steps_are_taken_in_the_language_of_the_example` | the solver took a window of 399.984px, and its next tries differed by 4e-16px | `6cf404e4` | `mosaic_prove` | **corrected in the join** and in the shared branch |
-| **Prover** `problems_are_told_in_these_words` | four texts of `tests/messages` were never in the repository | `9283710f` | `mosaic_prove` | `background-2` has them |
-| **Prover** `everything_in_the_library_fits`, `examples_do_what_they_say` | Components that stick out of a narrow window. It takes 15 GB here, and `whole.yml` has a job of its own for it | `cbee0959` | `library-4`, with `fits.patch` | on the board |
-| **Web** 16 cases of `library` | `other_cases` in `std/core/regex.mos`: the newer Node of GitHub knows a newer Unicode | `6cf404e4` | `mosaic_js` | to be looked at |
+| **Interpreter**, **Web**, **Native**: `json` of the library | `Settings` is there twice in `json.mos`: `review-2` and `json-null` each brought one | `de9f80a0` | nobody's: two joins | **corrected in the join**, from `background-2` (`dfb36a5c`) |
+| **Random programs** `programs_do_what_is_known_about_them` | they didn't know yet that `none` is written as `null` if the field has another default | `de9f80a0` | `mosaic_fuzz` | **corrected in the join** |
+| **Previews** `types_of_the_library` (`mosaic_bind`) | five new names of `std/core` were missing in its list | `de9f80a0` | `mosaic_bind` | **corrected in the join** |
+| **Tools** `an_example_is_of_the_thing_itself` | an example for `Font.size` that shows something else | `b816df3f` | `mosaic_tools` | **corrected in the join** |
+| **Tools** `what_is_offered_is_proved` | the prover no longer offers "let long words break with `min_width: 0px`" for a text in a row | `de9f80a0` | `mosaic_prove/src/fix` | cloud |
+| **Checker** `golden` | 8 cases of `control`, `generics`, `habits`, `languages`, `optional` and `types`. Two offered fixes don't help: `use surface` for an unused token leads to `theme.contrast`, and `write the type string` for `type.mismatch` leads to `type.operator` | `de9f80a0` | `mosaic_check` | cloud: read the two fixes, the rest is `UPDATE=1` |
+| **Prover** `problems_are_told_in_these_words` | four texts of `tests/messages` | `9283710f` | `mosaic_prove` | cloud |
+| **Web** `golden` | `list.dev.js` and `list.release.js` were never in the repository | `6b624a25` | `mosaic_js` | cloud: `git add` |
+| **Web** `results_are_taken_apart` | expects a shorter form of a `Tristate`; the test came before the code | `6b624a25` | `mosaic_js/src/small` | cloud |
+| **Web** `shows_the_same`, `settings`, last step | Tab leads to a view below the window: Chromium puts it into the middle, the interpreter scrolls only as far as needed. Only seen in a browser | `a8fb03d1` | `mosaic_js` or the test | **question 1** |
+| **Web** `seams`: `keys` and `keys_scroll_in_tests` | `on key(k) if …` is designed, and the parser doesn't know it | `6cefacd0` | `mosaic_syntax` | cloud |
+| **Native** `blocks::*` | `settle` and `shown` of tests exist in the interpreter only (`moments`, `rest`); `focus`, `locale_views`, `drawing`; `private_user` needs `private_members` beside it; a `Button` of 20px in `lazy` | `dcc1c2a2` | `mosaic_c` | cloud, `moments-2` |
+| **Native** `apps`, `sheet` | another picture after step 35 | `6fc7bc77` | `mosaic_c` | cloud |
+| **CI**, `mosaic_compute`: `functions_do_the_same_as_in_the_interpreter` | negated comparisons with Mesa 26.2.4 | GitHub's new computers | `nvidia-negations` | on its way |
+| **Prover** `everything_in_the_library_fits` | components that stick out of a narrow window. GitHub's computer ends it when its memory is full | `cbee0959` | `library-4` | on its way |
 
-**Examples on the web**: of 40, 33 are made for it. 32 of these build, and 31 show their page without an error, in Chromium. What is left:
+## The examples, everywhere
 
-| Example | What happens | Whose part |
-| --- | --- | --- |
-| `uptime` | "a condition that no selector can say": something about views that are there several times, of which all have something in them. `:has` can't be in itself. `mosaic` in its release form leaves the rule out and builds | `mosaic_js/src/css` |
-| `puzzles` | shows nothing: "Cannot read properties of undefined (reading 'U')". With `--develop` it is fine, so what makes programs small goes too far | `mosaic_js` or `mosaic_ir/src/opt` |
-| `glow` | builds in 60 to 70 seconds, all others in less than ten | `mosaic_js/src/css` |
-| `checkout`, `invite_row`, `kernels` | have a component whose properties nobody gives, or none. That is right | nobody |
+Each of the 40 examples with the command of the join, on Linux: `check`, `test`, `render`, and `build` for the web, for Linux and for the terminal. Then a picture of the first screen from the interpreter, from Chromium and from the native window, compared pixel by pixel.
+
+- **Check and tests: all 40.** The interpreter shows all but `sqlime`, which calls C, `checkout`, which needs a service, and `kernels`, which has nothing to show. That is right.
+- **Web: all that are made for it build, except `uptime`** ("a condition that no selector can say": `playground-2` has it). `glow` takes 59 s, all others less than ten.
+- **Linux: all that are made for it.** `glow` takes 37 s, `uptime` 26 s, `drawing_board` 23 s. Each window is there after 0.1 s.
+- **Terminal: all that are made for it build.** Not looked at yet.
+- **Pictures:** 0.02 to 1.5 percent of the pixels differ, which are the edges of letters. More only where time, data from outside or the font of the system is in the picture (`ray_weekend`, `syncups`, `orca`).
+
+What the pictures and the use of the programs showed, all **corrected in the join**:
+
+| Seen in | What was wrong |
+| --- | --- |
+| `drawing_board`, `sonner`, web | What is only said to assistive technology was visible at the top of the page |
+| `jetsnack`, web | A picture lay behind the gradient that comes before it in its `Box` |
+| Everything with `on drag`, web | A finger that drags something also scrolled the page |
+| `jless`, `todo`, `chat`, web | Two rings around a focused field |
+| `fluid`, Linux | The smoke stayed black: a new PNG in every frame, and none was ever decoded in time |
+
+## Found, and not corrected
+
+1. **A drawing is cut at its box in browsers.** The specification says "What it paints isn't cut at the box, unless `clip` says so" (`11-layout.typ`, 527). Seen in the arrows of the first screen of `drawing_board`. The smallest program:
+   ```mosaic
+   draw Line() {
+     func paint(canvas: Canvas, size: Size) {
+       canvas.line(Point(0px, 0px), Point(50px, 50px), Stroke(4px, #cc2827))
+     }
+   }
+   export component Main {
+     Box(width: 80px, height: 80px, align: .top_start) { Line(width: 1px, height: 1px) }
+   }
+   ```
+   The interpreter paints 246 red pixels, the page one. A way: the `<canvas>` lies in the box, without taking clicks, and is as large as what `paint` painted. For `mosaic_js`.
+2. **A picture that changes is gone until the next one is decoded** in native programs, and if a new one comes in every frame, nothing is ever shown (`mosaic_rt/src/images.rs`, `came`). Browsers keep the old one until then. For `effects-4`.
+3. **`autofocus` and the ring.** `focus_visible` is "the last input that moved it was a key" (`10-style.typ`, 151). Browsers show the ring when a page begins with a focused field, native windows don't. Seen in `ray_weekend`. For whoever has the focus: the browser seems right, since nobody has clicked.
+4. **In a `Row` or a `Column`**, a child with `offset`, `opacity` or a shadow can cover the one after it in a browser. The join corrects this for `Box`, where it happens by design. For `mosaic_js/src/css/setting.rs`, `covering`.
 
 ## `local/join`
 
-Everything that was in it until 10:54 is in the shared branch: `phone`, `messages-4`, `build`, `build-2`, `bind`, `language-3` and `effects-2`. On top of `6cefacd0`:
+On top of `de9f80a0`:
 
-- The web says more conditions about what is inside of a view: "not a view without something in it" is two selectors, and no `:has` has to be in another one. `syncups` and `drawing_board` build again with it.
-- `gallery::choices` as above, and the smoke of `fluid` from `hunt`.
+- **`mac-green`** (`79d417bc`): a program without a display has the same keys on every system, a program in a terminal that takes nothing ends on macOS too, and the tests of `mosaic bind` know the headers of macOS.
+- **A theme that says `look { dark = false }` or `look { dark = true }` itself has no other form.** It is checked, shown and built only as it says. Before, its colors were also checked and shown in the dark. The optimizer no longer makes a dark form on its own: that is the checker's part, and `--theme … --dark` of the tools makes it for a theme that somebody names. The guide and chapter 10 say it.
+- **The web**: the four corrections above, with the parts `rings`, `covers` and `fingers` of the test `seams`, which look at real pages. `shows_the_same` compares again which link is chosen and how a column is sorted: `shows.mjs` reads both now, so the exceptions are gone.
+- **`fluid`** gives its window pixels and writes a PNG only into files.
+- **`tree`** of the server for coding agents describes five parameters instead of eight, and still takes the others.
+- **`mosaic docs`** finds `Font(size: …)` as an example for `Font.size`.
+- The three corrections from the table above.
 
-What I decided when I joined: in the case files of the checker the newer code says what is stored, and I read each difference. Corrections that several branches had made (the runtime library that several tests build at once: four times; Ctrl+Z: twice) are there once, in the form of the cloud if there is one. `85c30664` of `texts` needs `mosaic_js/tests/from_the_right`, which is only on its branch, and stays there.
+Where the cloud or `texts` had corrected the same as I, I took theirs: roots that are replaced, ids of roots, the ring in one theme, the size of texts.
 
-## Answered
+**How it was tested**: here, `mosaic_check`, `mosaic_ir`, `mosaic_interp`, `mosaic_tools`, `mosaic_mcp`, `mosaic_bind` and `mosaic_fuzz` (`lib`, `parts`) in this state; `mosaic_js` and `mosaic_cli` run again right now, and the examples ran before the shared branch of 13:30 was in. What is red is in the table. `Whole` on the join comes next, when nobody else's stands in line.
 
-`look { dark = false }` is checked in its one form only: to be done here, in `themes/app.rs`. `with`, `locale` and `text_scale` go out of the description of `tree`: also here.
+## Questions
+
+1. Tab leads to a view that can't be seen: into the middle of the window, as Chromium does, or only as far as needed, as the interpreter does? My guess: the test compares places without this step, and nothing changes in either.
+
+Answered by the code: a wrong value in an `app` or a `template` is `app.setting` and `template.property`.
 
 ## For others
 
-- Whoever has an example or a program in more than one crate: give it a name that no other crate has. Six names are there twice (`bench`, `build`, `pack`, `speed`, `web`), and a test that starts one can get the other.
-- `TODO` lines for the accent color and the size of texts are left in `mosaic_shell` for Windows, macOS, iOS and Android (`system-look`).
+- Whoever has an example or a program in more than one crate: give it a name that no other crate has. A test that starts one can get the other (`bench`, `build`, `pack`, `speed`, `web`).
+- `mac-green` found that `mosaic bind` leaves out every function on macOS that writes a length to a `size_t *`. For the fifth machine.
 
 ## To go on
 
-The list under "Now", then what is "to be looked at" from the top. A round of `ci/whole.py` starts on the newest join. After that `themes/app.rs`, the description of `tree`, and the version of `phone` in Mosaic (`site/src`).
+The terminal builds of the examples, in a terminal and against the interpreter. `Whole` on the join. Then `phone` in Mosaic (`site/src/first`, `document.mos` and the header), and the next branches that say `ready`. The scripts for the table of examples are only on this machine: small versions of them belong into `ci/`.
