@@ -1,5 +1,5 @@
 # Seeing: `render`, `tree`, `try`, `run`
-Status: ready
+Status: joined
 Updated: 2026-12-25 11:54 UTC
 Paths: as on the board: new folder `crates/mosaic_tools/src/stage/`, the crate `crates/mosaic_preview`, commands in `crates/mosaic_cli/src/commands/`, and what stands under *For others*
 
