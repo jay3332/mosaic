@@ -1,10 +1,10 @@
 # Messages: what newcomers and random programs found
 
-Status: working
-Updated: 2026-12-25 16:52 UTC
+Status: ready
+Updated: 2026-12-25 18:11 UTC
 Paths: `crates/mosaic_check`, `crates/mosaic_fuzz/corpus`, this report
 
-On [the third machine](machine-3.md). From `next-3`, part 1. The branch has the shared branch as of 15:51 UTC (`f71a7a58f`).
+On [the third machine](machine-3.md). From `next-3`, part 1. The branch has the shared branch as of 17:57 UTC (`297bb2703`).
 
 ## Done
 
@@ -45,13 +45,10 @@ A board of four rows in a state doesn't get longer, so small games stay without 
 
 ## How it was tested
 
-All of this ran on a machine with Linux and 4 cores. The first two points are of the last commit in `mosaic_check`, with the shared branch of 15:51 in it. The others are from before that.
+All of this ran on a machine with Linux and 4 cores. The first two points are of the last commit in `mosaic_check`, with the shared branch of 17:57 in it. The others are from before that.
 
 - `cargo fmt -p mosaic_check -- --check` and `cargo clippy -p mosaic_check --all-targets --no-deps -- -D warnings`: nothing.
-- `cargo test -p mosaic_check --no-fail-fast`: everything passes but `golden` and `large`. The same are red on `f71a7a58f` without this branch, which I ran for that:
-    - `golden` in seven cases: `angles`, a number is wanted; `calls`, arguments in the order of another language; `effects`, errors that nobody looks at; `gestures`, keys; `specs`, statements do nothing; `tests`, services for a component; `types`, a value in a struct of its own.
-    - `components_with_two_ways_to_the_next` in `large`: `layout.cyclic` for a program that was right before.
-    - `certain` is red there, and green here: `certain.txt` missed "write `…`" for the name of a template among arguments (`use Sized`).
+- `cargo test -p mosaic_check --no-fail-fast`: everything passes but six cases of `golden`, which are red in the same way in `Whole` on `603096592` without this branch: `gestures`, keys; `habits`, percentages as text, borders, fonts, and tokens as texts; `services`, an implementation that does more than its service says.
 - `cargo test -p mosaic_fuzz --no-fail-fast`: all 46 pass, also the three programs that moved.
 - `cargo test -p mosaic_interp --features check --no-fail-fast`: all 321 pass, with all examples.
 - `mosaic check` for the 28 packages and 14 files in `examples` and `site`: no error and no warning, except three `name.unused` in `site/previews`, which were there before.
@@ -73,7 +70,7 @@ All of this ran on a machine with Linux and 4 cores. The first two points are of
 
 - `crates/mosaic_fuzz/corpus`: three programs moved from `open`, in a commit of their own. Only `c_not_none` is left there, which is for whoever has `mosaic_c`.
 - **Two that met in the join**: the shared branch says something of its own about `k.key`, `k.code` and `k == .enter` now (`body/keys.rs`). It had no fix for `k.key == .enter` and `match k.key`, and has both now.
-- **`language.unused` in a package without an `app`**: a translation counted as used if only the tests of the library had its text, as "Save" in `std/ui/buttons.mos`. `check` and `diagnose` said different things about such a package, which random programs found (`language/reached.rs`, a commit of its own).
+- **`language.unused` in a package without an `app`**: `page-state` or another branch corrected that at the same time and better, so theirs is in. The random test compares these messages again (`tests/common/mod.rs`), and `languages.txt` has a case.
 - **A finding of random programs that isn't from here**: `mosaic-fuzz run ui --from 3500497 --count 1` says that the interpreter prints `[0,8,4,7]` in line 38, where `is 0` is expected. The checker from before this branch makes the same JavaScript of this program. Nobody has looked yet who is right.
 
 ## To go on

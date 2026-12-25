@@ -3,6 +3,7 @@
 use std::fmt::Write;
 
 use mosaic_ir::Program;
+use mosaic_shader::MOST_ROUNDS;
 
 use super::{Case, Rng, compile, setting, with_arguments};
 
@@ -82,7 +83,7 @@ pub fn random_cases(seed: u64, count: usize, computes: bool) -> (Program, Vec<Ca
         std::fs::write(format!("{to}/random.mos"), &g.out).expect("a folder");
     }
     let names: Vec<_> = names.iter().map(String::as_str).collect();
-    with_arguments(compile(&g.out), &names)
+    with_arguments(compile(&g.out), &names, MOST_ROUNDS)
 }
 
 /// The seeds that a test runs: `MOSAIC_SEEDS` of them, from `MOSAIC_SEED` on.
@@ -94,7 +95,7 @@ pub fn seeds() -> std::ops::Range<u64> {
 impl Gen {
     fn function(&mut self, name: &str) {
         self.lets.clear();
-        // Some give everything back that short branches change, so that nothing wrong is lost.
+        // Some give everything back that short branches or products change, so that nothing wrong is lost.
         let gives_all = self.rng.below(3) == 0;
         let result = self.rng.pick(&[
             Kind::Int,
@@ -124,7 +125,10 @@ impl Gen {
             self.statement(2, 1);
         }
         if gives_all {
-            self.short(1);
+            match self.rng.below(2) {
+                0 => self.short(1),
+                _ => self.products(1),
+            }
             self.out += "  return (y.wrapping_mul(4) ^ x).wrapping_add(s.a)\n}\n";
             return;
         }
@@ -158,6 +162,29 @@ impl Gen {
         self.line(indent, &format!("{to} = {value}"));
     }
 
+    /// Products of numbers that are products and sums themselves, often with an even constant, and sums of products with a common factor. NVIDIA's
+    /// compiler for Vulkan took some of them for 0.
+    fn products(&mut self, indent: usize) {
+        for _ in 0..5 {
+            let to = self.rng.pick(&["x", "y", "s.a"]);
+            // The first two are as they came from outside.
+            let [a, b, c] = [(); 3].map(|()| self.rng.pick(&["a", "b", "x", "x", "y", "s.a"]));
+            let even = self.rng.pick(&["8", "64", "256", "65536"]);
+            let value = match self.rng.below(8) {
+                0 | 1 => format!("{a}.wrapping_mul({b}).wrapping_add({even})"),
+                2 => format!("{a}.wrapping_mul(5).wrapping_add({even})"),
+                3 | 4 => format!("{a}.wrapping_mul({b}).wrapping_add({c})"),
+                5 => format!("({a}.wrapping_mul({b}) & 255).wrapping_add({c})"),
+                _ => {
+                    let sum =
+                        format!("{a}.wrapping_mul({b}).wrapping_add({a}.wrapping_mul({even}))");
+                    format!("({sum} & 255).wrapping_add({c})")
+                }
+            };
+            self.line(indent, &format!("{to} = {value}"));
+        }
+    }
+
     /// Short branches whose values come from each other, sometimes two that ask the same, or one that leaves a loop. NVIDIA's compiler for
     /// Vulkan mixed up what was before them and what is after.
     fn short(&mut self, indent: usize) {
@@ -181,7 +208,7 @@ impl Gen {
     }
 
     fn statement(&mut self, depth: u32, indent: usize) {
-        let choice = self.rng.below(if depth == 0 { 9 } else { 18 });
+        let choice = self.rng.below(if depth == 0 { 9 } else { 19 });
         let text = match choice {
             0 => format!("x = {}", self.value(Kind::Int, 2)),
             1 => {
@@ -235,6 +262,10 @@ impl Gen {
             }
             15..=17 => {
                 self.short(indent);
+                return;
+            }
+            18 => {
+                self.products(indent);
                 return;
             }
             _ => {

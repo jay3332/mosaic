@@ -290,7 +290,10 @@ impl<'p> Gen<'p> {
                 self.declare_functions();
                 let var = self.changing_var(name);
                 let (stmts, value) = match self.lasting(comp, id) {
-                    Some(shape) => (Vec::new(), self.kept_state(name, &shape, var, stmts, value)),
+                    Some(shape) => (
+                        Vec::new(),
+                        self.kept_state(name, cell.ty, &shape, var, stmts, value),
+                    ),
                     None => (stmts, value),
                 };
                 self.out.extend(stmts);

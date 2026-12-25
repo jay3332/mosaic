@@ -4,7 +4,7 @@ use mosaic_ir::{Expr, FuncBody, FuncId, IntTy, intrinsics};
 
 use super::What;
 use super::body::{Body, Known, Val};
-use super::expr::{known_float, with_all_digits};
+use super::expr::with_all_digits;
 use crate::shape::Shape;
 
 /// Functions of the standard library that are written for 64 bits. Graphics cards have their own. The optimizer leaves them alone, by
@@ -64,8 +64,7 @@ impl<'a> Body<'a, '_> {
         {
             return self.panic(message);
         }
-        let given = args;
-        let mut args = self.operands(&given.iter().collect::<Vec<_>>());
+        let mut args = self.operands(&args.iter().collect::<Vec<_>>());
         let span = self.span;
         if !Body::can_call(self.cx, func, span) {
             return Val::error();
@@ -87,7 +86,7 @@ impl<'a> Body<'a, '_> {
         {
             // The exponent is a `float`, which has more digits on the processor.
             if *native == "mo_pow_float32"
-                && let Some(exponent) = known_float(program, &given[1])
+                && let Some(Known::Float(exponent)) = args[1].known
             {
                 args[1] = with_all_digits(exponent);
             }
@@ -106,12 +105,16 @@ impl<'a> Body<'a, '_> {
         let Shape::Int(ty) = a.shape else {
             return Val::error();
         };
-        let args = [a.clone(), b.clone()];
-        let of = |text: String| Val::of(text, a.shape, &[a, b]);
-        let symbol = match name.rsplit('_').next() {
-            Some("add") => "+",
-            Some("sub") => "-",
-            _ => "*",
+        let is_product = name.ends_with("_mul");
+        let (symbol, args) = match name.rsplit('_').next() {
+            Some("add") => ("+", [a.clone(), b.clone()]),
+            Some("sub") => ("-", [a.clone(), b.clone()]),
+            _ => ("*", self.factors(a, b)),
+        };
+        let [a, b] = &args;
+        let of = |text: String| Val {
+            is_data: is_product && a.is_data && b.is_data,
+            ..Val::of(text, a.shape, &[a, b])
         };
         match (ty, name.starts_with("wrapping")) {
             (IntTy::I32, _) => of(call_text(&format!("mo_{name}"), &args)),
@@ -167,7 +170,10 @@ impl<'a> Body<'a, '_> {
                     "color.blue" => 8,
                     _ => 0,
                 };
-                Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+                Val {
+                    is_data: color.is_data,
+                    ..Val::of(format!("int(({} >> {by}u) & 255u)", color.text), INT, &all)
+                }
             }
             ("layer.at", [_, at]) => {
                 let fields: Vec<_> = (0..2)
@@ -205,8 +211,9 @@ impl<'a> Body<'a, '_> {
                 match count.known {
                     Some(Known::Int(count @ 0..=65_536)) => {
                         let shape = self.cx.shapes.list(item.shape, count as u32);
-                        let name = format!("make_{}", self.cx.shapes.name(shape));
-                        self.pin(Val::new(call_text(&name, &args[1..]), shape))
+                        let name = self.cx.shapes.name(shape);
+                        let text = format!("make_{name}({})", self.given(item));
+                        self.pin(Val::new(text, shape))
                     }
                     _ => self.unsupported(
                         "a list whose number of items isn't a constant",

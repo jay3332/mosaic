@@ -27,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from glob import glob
 from pathlib import Path
 
@@ -337,7 +337,6 @@ def in_other_ways(binary):
         ("mosaic_compute", "functions"): older,
         ("mosaic_compute", "lists"): older,
         ("mosaic_compute", "painting"): older,
-        ("mosaic_js", "css"): ("in a browser", {"MOSAIC_BROWSER": "1"}, []),
     }
     if shutil.which("tmux"):
         of["mosaic_tui", "terminal"] = "in tmux", {"MOSAIC_REAL": "tmux"}, ["others_show_the_same"]
@@ -639,6 +638,18 @@ def site():
     return {**cases, **read_tap(*run(test, ROOT / "site", {"BROWSERS": "chromium"}))}
 
 
+def playground():
+    """Builds both modules of the playground, and tests them and its page in a browser."""
+    if wrong := packages_of_node(ROOT / "site"):
+        return {"(all)": f"left out: {wrong}"}
+    for more in ["--show"], []:
+        code, text = run(["node", "playground/build.mjs", *more])
+        if code != 0:
+            return {" ".join(["build", *more]): f"ended with {code}:\n{end_of(text)}"}
+    test = ["node", "--test", "--test-reporter=tap", "--test-concurrency=1", *sorted(ROOT.glob("playground/test/*.test.mjs"))]
+    return {"build": "ok", **read_tap(*run(test, more={"NODE_PATH": str(ROOT / "site/node_modules")}))}
+
+
 def others(files):
     python = sys.executable
     yield format_of_rust(files)
@@ -688,6 +699,7 @@ def others(files):
     yield script("css", files, ["node", "tests/css/compare.js"])
     yield script("css of other views", files, ["node", "tests/css/other-views.js"])
     yield Part("site", files.key(), site)
+    yield Part("playground", files.key(), playground)
 
 
 # What comes out
@@ -756,6 +768,8 @@ def main():
     signal.signal(signal.SIGINT, stop)
 
     began = time.time()
+    if wrong := packages_of_node(ROOT / "crates/mosaic_bind/tests/packages"):
+        print(wrong)
     files = Files()
     binaries, broken = build()
     if arguments.optimized:
@@ -773,7 +787,9 @@ def main():
     left.sort(key=lambda part: -max([result["seconds"] for result in Kept(part).all.values()], default=1e9))
     print(f"{len(left)} of {len(parts)} parts have to run", flush=True)
     with ThreadPoolExecutor(arguments.jobs) as pool:
-        for part, result in zip(left, pool.map(first_time, left)):
+        runs = {pool.submit(first_time, part): part for part in left}
+        for done in as_completed(runs):
+            part, result = runs[done], done.result()
             count = sum(map(fails, result["cases"].values()))
             print(f"{part.name}: {result['seconds']} s, {len(result['cases'])} cases, {count} failed", flush=True)
     for part in parts:
