@@ -591,14 +591,41 @@ mod tests {
         assert_eq!(device.bytes(), (2048 * 2048) + (4096 * 4096));
     }
 
+    /// After text has become large and small again, the page isn't kept for a few letters.
+    #[test]
+    fn a_page_with_little_on_it_starts_anew() {
+        let mut device = Fake::new();
+        let mut atlas = Atlas::new(Format::R8, 16384);
+        let mut frame = |zoom: u64, device: &mut Fake| {
+            for letter in 0..40 {
+                let (width, height) = (8 + letter % 9, 9 + letter % 7);
+                let size = |v: u64| (v * (20 + zoom) / 20) as u32;
+                let size = (size(width), size(height));
+                let pixels = vec![letter as u8; (size.0 * size.1) as usize];
+                take(&mut atlas, zoom * 100 + letter + 1, size, &pixels);
+            }
+            atlas.send(device);
+            atlas.next(device);
+        };
+        for zoom in (0..70).chain((0..70).rev()) {
+            frame(10 * zoom, &mut device);
+        }
+        assert!(device.bytes() >= 4096 * 4096);
+        for _ in 0..2 * LOOK {
+            frame(0, &mut device);
+        }
+        assert!(device.bytes() <= 512 * 512, "{}", device.bytes());
+    }
+
     /// Whatever happens to the pages, the pixels of what a frame uses must be where they are said to be.
     #[test]
     fn everything_stays_where_it_is() {
-        for (limit, frames) in [(1024, 4000), (4096, 4000), (16384, 2500)] {
+        for limit in [1024, 4096, 16384] {
             let mut device = Fake::new();
             let mut atlas = Atlas::new(Format::R8, limit);
             let r = &mut Random(u64::from(limit));
-            for frame in 0..frames {
+            // Long enough for a look at all of them.
+            for frame in 0..LOOK + 200 {
                 // Sometimes much is new.
                 let new = [0, 3, 12, 80][[0, 0, 1, 1, 1, 1, 2, 3][r.below(8) as usize]];
                 let mut used = Vec::new();
@@ -620,11 +647,12 @@ mod tests {
                     }
                     used.push(key);
                 }
-                match r.below(10) {
+                match r.below(20) {
                     // A picture that isn't finished.
-                    0 => continue,
+                    0 | 1 => continue,
                     // One of which nothing is wanted.
-                    1 => {}
+                    2 | 3 => {}
+                    4..15 => _ = atlas.send(&mut device),
                     _ => {
                         atlas.send(&mut device);
                         for &key in &used {
@@ -637,7 +665,7 @@ mod tests {
                     }
                 }
                 atlas.next(&mut device);
-                if r.below(1500) == 0 {
+                if r.below(500) == 0 {
                     atlas.clear(&mut device);
                     assert_eq!(device.bytes(), 0);
                 }
