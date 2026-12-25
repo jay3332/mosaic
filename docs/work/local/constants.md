@@ -1,5 +1,5 @@
 # calls that are computed when the program is checked
-Status: ready
+Status: joined
 Updated: 2026-12-25 11:07 UTC
 Paths: this report, `crates/mosaic_check/src/ahead.rs` and what it needs beside it, `evaluate.rs` in `crates/mosaic_ir/src/opt`, `const` in front of `func` in `crates/mosaic_syntax`, `editors` and `spec`, `Regex.of` in `std/core/regex.mos`, `examples/ports/jless`
 

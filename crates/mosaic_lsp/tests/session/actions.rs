@@ -183,7 +183,10 @@ fn several_views_get_a_container() {
     }
     // Statements of a function aren't views.
     session.replace("func f() {\n  g()\n  g()\n}\nfunc g() {}\n");
-    assert_eq!(actions(&mut session, "  g()\n  g()\n", Some("refactor")), []);
+    assert_eq!(
+        actions(&mut session, "  g()\n  g()\n", Some("refactor")),
+        []
+    );
 }
 
 #[test]

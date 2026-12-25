@@ -463,13 +463,24 @@ fn an_example_is_of_the_thing_itself() {
         let example = library.example(library.named(name)[0]);
         example.map(|example| example.text)
     };
-    for (name, uses) in [("Font.size", "Font("), ("Font", "Font"), ("Border.color", "Border(")] {
+    for (name, uses) in [
+        ("Font.size", "Font("),
+        ("Font", "Font"),
+        ("Border.color", "Border("),
+    ] {
         let example = of(name).unwrap_or_default();
         assert!(example.contains(uses), "{name}: {example}");
     }
     // `icon: .x` is an icon, and has nothing to do with a point.
     assert!(of("Point.x").is_none_or(|example| example.contains("Point(")));
-    for name in ["string.trim", "List.sorted", "Rect", "Rect.width", "Font", "Date.year"] {
+    for name in [
+        "string.trim",
+        "List.sorted",
+        "Rect",
+        "Rect.width",
+        "Font",
+        "Date.year",
+    ] {
         let example = of(name).unwrap_or_default();
         assert!(!example.starts_with('.'), "{name}: {example}");
         assert!(!example.ends_with([',', '=']), "{name}: {example}");

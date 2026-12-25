@@ -1,5 +1,5 @@
 # Effects, part 3: `pixel` and effects in C
-Status: ready
+Status: joined
 Updated: 2026-12-25 11:12 UTC
 Paths: `mosaic_c`, `mosaic_rt`, one function in `mosaic_shader`, `tests/pixels/behind.mos` of `mosaic_js`, `docs/design/gpu.md`, and this report
 

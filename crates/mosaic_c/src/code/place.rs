@@ -166,7 +166,9 @@ impl<'p> Fun<'_, 'p> {
                             address(&place),
                             index.text
                         )),
-                        (false, true) => part_of_list(&arrow_base(&place), &format!("at[{}]", index.text)),
+                        (false, true) => {
+                            part_of_list(&arrow_base(&place), &format!("at[{}]", index.text))
+                        }
                         (false, false) => {
                             pointee(&format!("{name}_at({place}, {}, {at})", index.text))
                         }

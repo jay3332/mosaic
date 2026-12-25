@@ -151,7 +151,10 @@ async func wait(event: int) -> int = event
     );
     for (part, wanted) in [
         ("a‸pp Small", "```mosaic\napp\n```\n\nThe program:"),
-        ("ti‸tle =", "```mosaic\ntitle: string\n```\n\nWhat people call"),
+        (
+            "ti‸tle =",
+            "```mosaic\ntitle: string\n```\n\nWhat people call",
+        ),
         ("wid‸th: 480px", "```mosaic\nwidth: px\n```\n\nHow wide"),
         ("win‸dow Main", "```mosaic\nwindow\n```"),
         ("st‸ate count", "```mosaic\nstate\n```"),

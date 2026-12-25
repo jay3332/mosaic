@@ -335,7 +335,10 @@ fn views_know_their_arguments() {
 fn what_is_meant_comes_first() {
     first_is(&[
         // A component hardly ever has itself inside.
-        ("component Note {\n  Row { No‸ }\n}\ncomponent Notes { }", "Notes"),
+        (
+            "component Note {\n  Row { No‸ }\n}\ncomponent Notes { }",
+            "Notes",
+        ),
         (
             "component A {\n  property items: List<string>\n  property x: int\n  for item in ‸\n}",
             "items",
@@ -354,7 +357,8 @@ fn what_is_meant_comes_first() {
         ("component A {\n  inpu‸\n}", "TextInput"),
     ]);
     let mut editor = Editor::new();
-    let list = editor.complete("component A {\n  state count = 0\n  Button(on click => ‸) { \"a\" }\n}");
+    let list =
+        editor.complete("component A {\n  state count = 0\n  Button(on click => ‸) { \"a\" }\n}");
     let place = |name: &str| list.labels().iter().position(|label| *label == name);
     assert!(place("count") < place("dark") && place("count") < place("self"));
     assert!(place("dark").is_some());

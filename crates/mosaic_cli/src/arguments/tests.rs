@@ -53,10 +53,7 @@ fn misspelled_words_give_the_right_ones() {
             "qqqqqqq",
             "there is no command `qqqqqqq`: `mosaic help` shows what there is.",
         ),
-        (
-            "start",
-            "there is no command `start`: Is it `mosaic run`?",
-        ),
+        ("start", "there is no command `start`: Is it `mosaic run`?"),
         (
             "version",
             "there is no command `version`: `mosaic --version` shows it.",
