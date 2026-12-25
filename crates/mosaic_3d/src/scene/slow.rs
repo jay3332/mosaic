@@ -613,6 +613,101 @@ fn boxes_of_what_is_narrow() {
     assert!(turned > 10);
 }
 
+/// Compares pictures of what covers everything behind it with rays through the middles of pixels, where all pixels around are
+/// alike. Says how many of these show something, and how many are wrong.
+fn check_pixels(scene: &mut Scene, view: &View, painter: &mut Painter) -> (u32, u32) {
+    let picture = painter.paint_with(scene, view, 2);
+    let (w, pixels) = (view.width as usize, picture.pixels());
+    let (mut painted, mut wrong) = (0, 0);
+    // Some of all columns.
+    for i in (0..pixels.len()).step_by(7) {
+        let (x, y) = (i % w, i / w);
+        if x == 0 || y == 0 || x + 1 == w || y + 1 == view.height as usize {
+            continue;
+        }
+        let shows = |i: usize| pixels[i] != 0;
+        let near = [-1, 0, 1].map(|dy| [-1, 0, 1].map(|dx| dx + dy * w as isize));
+        let mut near = near.as_flattened().iter();
+        if !near.all(|d| shows(i.wrapping_add_signed(*d)) == shows(i)) {
+            continue;
+        }
+        let (x, y) = (x as f32 + 0.5, y as f32 + 0.5);
+        let hit = scene.hit_in(view, x, y);
+        painted += u32::from(shows(i));
+        let mut is_right = hit.is_some() == shows(i);
+        if let Some(hit) = hit {
+            // Nothing is before what is met, and what is behind it can only be seen if it is in it.
+            let ray = view.ray(x, y);
+            is_right &= scene.is_seen(ray.at(hit.distance * 0.97), view);
+            let items = &scene.get(hit.object).unwrap().items;
+            is_right &= items.iter().any(|item| item.mesh.is_closed())
+                || !scene.is_seen(ray.at(hit.distance * 1.03), view);
+        }
+        wrong += u32::from(!is_right);
+    }
+    (painted, wrong)
+}
+
+/// The searches in this file share some thoughts with what they check. Pictures don't.
+#[test]
+fn rays_meet_what_is_painted() {
+    let mut painter = Painter::new();
+    let (mut painted, mut wrong) = (0, 0);
+    for seed in random::numbers(60) {
+        let (mut scene, mut view) = random::scene(seed);
+        view.background = Background::Clear;
+        view.quality.samples = 1;
+        view.quality.shadows = 0;
+        scene.update();
+        for id in scene.ids() {
+            let mut items = scene.get(id).unwrap().items.iter();
+            let covers = |i: &Item| i.material.cover == Cover::Whole && !i.passable;
+            let covers = items.all(covers);
+            scene.set_visible(id, covers);
+            scene.set_opacity(id, 1.0);
+        }
+        let (some, bad) = check_pixels(&mut scene, &view, &mut painter);
+        println!("{seed}: {some} pixels, {bad} are wrong");
+        (painted, wrong) = (painted + some, wrong + bad);
+    }
+    println!("{painted} pixels show something, {wrong} are wrong");
+    assert!(painted > 5000 && wrong * 1000 < painted);
+}
+
+/// Copies that always face the viewer: how they are turned depends on the viewer, and not on where a ray goes.
+#[test]
+fn what_faces_the_viewer() {
+    let mut next = random_numbers(1);
+    let mut any = |least: f32, most: f32| least + (most - least) * next();
+    let places = (0..40).map(|_| {
+        let at = vec3(any(-3.0, 3.0), any(-3.0, 3.0), any(-3.0, 3.0));
+        let turned = Place::from(at).turned(Turn::z(any(0.0, 360.0)));
+        (turned.scaled(any(0.3, 1.0)), [1.0; 4])
+    });
+    let many = Many {
+        mesh: Arc::new(Mesh::panel(1.2, 0.3)),
+        material: Arc::new(Material::new(0xff_ffff)),
+        places: places.collect(),
+        facing: true,
+    };
+    let mut scene = Scene::new();
+    scene.set_environment(Some(Environment::studio()), 1.0, 0.0);
+    let turned = Place::at(0.2, 0.1, 0.0).turned(Turn::y(70.0) * Turn::x(20.0));
+    let group = scene.add(Thing::Group, turned);
+    scene.add_to(group, Thing::Many(Arc::new(many)), Place::ORIGIN);
+    let mut painter = Painter::new();
+    for lens in [Lens::Angle(80.0), Lens::Parallel(6.0)] {
+        let camera = Camera::looking(vec3(1.0, 2.0, 5.0), Vec3::ZERO);
+        let place = camera.place.turned(camera.place.turn * Turn::z(25.0));
+        let mut view = View::new(240, 160, Camera { place, lens });
+        view.background = Background::Clear;
+        view.quality.samples = 1;
+        let (painted, wrong) = check_pixels(&mut scene, &view, &mut painter);
+        println!("{lens:?}: {painted} pixels show something, {wrong} are wrong");
+        assert!(painted > 300 && wrong == 0);
+    }
+}
+
 /// Whether a place can be seen, if that is sure.
 fn is_seen(scene: &Scene, at: Vec3, view: &View) -> Option<bool> {
     let camera = view.camera.place;
@@ -628,9 +723,7 @@ fn is_seen(scene: &Scene, at: Vec3, view: &View) -> Option<bool> {
         wide(back).map(|v| -v * depth)
     };
     let from: V = std::array::from_fn(|i| wide(at)[i] - to[i]);
-    // Those that face the viewer do so from the place.
-    let toward = if view.is_wide() { camera.at - at } else { back };
-    let all = scene.all_of(Turn::looking(toward, Vec3::Y), &|_| true);
+    let all = scene.all_of(camera.turn.normalized(), &|_| true);
     let off = largest(&all, camera.at) * 2e-6;
     let mut is_sure = true;
     for one in &all {

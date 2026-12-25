@@ -48,7 +48,8 @@ pub struct Many {
     pub material: Arc<Material>,
     /// Where, and what the color of the material is multiplied with there.
     pub places: Vec<(Place, [f32; 4])>,
-    /// Whether they always show their front to the viewer. They can only be turned around Z then.
+    /// Whether they always show their front to the viewer. They can only be turned around Z then. A ray alone meets them as if
+    /// it came from a viewer who looks along it. [`Scene::hit_in`] knows better how they are turned.
     pub facing: bool,
 }
 
@@ -691,12 +692,27 @@ impl Scene {
 
     /// The same, but the ray also goes through every object that doesn't count, with everything in it.
     pub fn hit_where(&mut self, ray: &Ray, counts: &dyn Fn(Id) -> bool) -> Option<Hit> {
+        self.first(ray, None, counts)
+    }
+
+    /// What is at a point of a picture, counted in pixels from its upper left corner.
+    pub fn hit_in(&mut self, view: &View, x: f32, y: f32) -> Option<Hit> {
+        self.first(&view.ray(x, y), Some(view.camera.place.turn), &|_| true)
+    }
+
+    /// The first thing that counts and that a ray meets, for a viewer who is turned like this, or who looks along the ray.
+    fn first(
+        &mut self,
+        ray: &Ray,
+        toward: Option<Turn>,
+        counts: &dyn Fn(Id) -> bool,
+    ) -> Option<Hit> {
         let to = ray.to.normalized();
         if to == Vec3::ZERO || !ray.from.is_finite() {
             return None;
         }
         let ray = Ray { to, ..*ray };
-        let toward = Turn::looking(to, Vec3::Y);
+        let toward = toward.map_or_else(|| Turn::looking(to, Vec3::Y), Turn::normalized);
         let mut best = None;
         self.along(&ray, f32::INFINITY, &mut |scene, item, copy, farthest| {
             if !scene.counts(item.object, counts) {
@@ -711,11 +727,6 @@ impl Scene {
         best
     }
 
-    /// What is at a point of a picture, counted in pixels from its upper left corner.
-    pub fn hit_in(&mut self, view: &View, x: f32, y: f32) -> Option<Hit> {
-        self.hit(&view.ray(x, y))
-    }
-
     /// Whether the viewer can see a place, because it is ahead and nothing is before it: nothing that is at least 1 % nearer,
     /// because numbers aren't exact enough to say more. What can be seen through hides nothing, and neither does something
     /// closed that the place is in, if it is as far from the surface. The place may be beside the picture.
@@ -723,18 +734,17 @@ impl Scene {
         let Some(point) = view.point(at) else {
             return false;
         };
-        let camera = view.camera.place;
+        let toward = view.camera.place.turn.normalized();
         // To the viewer, from as far behind the place as something has to be before it.
         let to = if view.is_wide() {
-            camera.at - at
+            view.camera.place.at - at
         } else {
-            camera.turn.normalized().apply(Vec3::Z) * point.z
+            toward.apply(Vec3::Z) * point.z
         };
         let ray = Ray {
             from: at - to * BEFORE,
             to,
         };
-        let toward = Turn::looking(to, Vec3::Y);
         let mut seen = true;
         self.along(&ray, 1.0 + BEFORE, &mut |scene, item, copy, farthest| {
             let covers = matches!(item.material.cover, Cover::Whole | Cover::Cut(_));
