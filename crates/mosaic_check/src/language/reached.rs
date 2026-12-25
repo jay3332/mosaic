@@ -1,6 +1,6 @@
 //! What an app uses, or everything that a package without one has for others. What only tests and explorations use isn't for people.
 
-use mosaic_base::{BitSet, Idx, IndexVec, Span};
+use mosaic_base::{BitSet, Idx};
 use mosaic_ir::visit::Visitor;
 use mosaic_ir::{
     App, CompId, ContextId, FuncId, GlobalId, Program, ServiceId, Spec, TraitId, TyId,
@@ -135,12 +135,6 @@ impl Reached {
     pub fn has_context(&self, id: ContextId) -> bool {
         self.contexts.contains(id.index())
     }
-}
-
-/// The numbers of what isn't from the library.
-fn own<I: Idx, T>(all: &IndexVec<I, T>, is_library: impl Fn(&T) -> bool) -> Vec<I> {
-    let own = all.iter_enumerated().filter(|(_, one)| !is_library(one));
-    own.map(|(id, _)| id).collect()
 }
 
 impl Visitor for Reached {
