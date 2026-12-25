@@ -716,7 +716,8 @@ test "code begins on the left, also on a page that runs from the right" {
     let long = render Code(program, block: true, language: language) with {
       direction: .right_to_left,
     } at (200px, 200px)
-    expect long.find(.text).bounds.x == space.lg
+    // Its end is where the block ends, and its own width isn't a whole number.
+    expect (long.find(.text).bounds.x - space.lg).abs() < 1px
     expect long.find(.text).bounds.width > 200px
   }
 }
@@ -752,7 +753,9 @@ component Readable {
   computed grounds =
     [color.surface, color.surface_raised, color.surface_sunken].map(s => s.covered(color.fill))
   computed contrasts = grounds.flat_map(ground => colors.map(c => ground.covered(c).contrast(ground)))
-  Text(if contrasts.all(c => c >= 4.5) { "yes" } else { contrasts.map(c => "$c").join(" ") })
+  Box(background: color.surface) {
+    Text(if contrasts.all(c => c >= 4.5) { "yes" } else { contrasts.map(c => "$c").join(" ") })
+  }
 }
 
 test "code can be read in the themes of the library" {
