@@ -721,3 +721,53 @@ func g() -> (int, int) = (1, 2)
 >> assign.target 7:3 `(x, y)`: only one place can be assigned at a time, so assign one after the other
 >>   note: to exchange two values, keep one of them: `let old = x; x = y; y = old`
 >>   note: `let (a, b) = …` gives the parts of a tuple names, which can be assigned one by one then
+
+## changes in the values of views
+context level: int = 0
+component Leaf { consume level; Text("$level") }
+component Home {
+  state on = true
+  computed a: int = if on {
+    var alpha = [1, 2]
+    alpha.push(3)
+    4
+  } else { 5 }
+  Column {
+    provide level = if on {
+      var beta = [1, 2]
+      beta.push(3)
+      4
+    } else { 5 } {
+      Leaf()
+      Box(width: if on {
+        var gamma = [1, 2]
+        gamma.push(3)
+        4px
+      } else { 5px })
+    }
+    provide level = match 3 {
+      case 6 | _ if true => {
+        var delta = [1, 2]
+        delta.push(3)
+        4
+      }
+      case _ => 5
+    } { Leaf() }
+    provide level = match a {
+      case 6 => {
+        var epsilon = [1, 2]
+        epsilon.push(3)
+        4
+      }
+      case _ => 5
+    } { Leaf() }
+    Text("$a")
+    Button(on click => { on = !on }) { "a" }
+  }
+}
+test "t" { render Home() }
+>> warning statement.lost_change 7:5 `alpha.push(3)`: nothing reads `alpha` after this, so the change is lost
+>> warning statement.lost_change 13:7 `beta.push(3)`: nothing reads `beta` after this, so the change is lost
+>> warning statement.lost_change 19:9 `gamma.push(3)`: nothing reads `gamma` after this, so the change is lost
+>> warning statement.lost_change 26:9 `delta.push(3)`: nothing reads `delta` after this, so the change is lost
+>> warning statement.lost_change 34:9 `epsilon.push(3)`: nothing reads `epsilon` after this, so the change is lost

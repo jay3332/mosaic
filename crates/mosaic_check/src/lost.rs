@@ -4,11 +4,11 @@
 //! Both are found by going through finished code from its end to its start. On the way, each place knows what may be read
 //! after it, and whether something may be waited for.
 
-use mosaic_base::{BitSet, Diagnostic, Span, Symbol};
+use mosaic_base::{BitSet, Diagnostic, IndexVec, Span, Symbol};
 use mosaic_ir::visit::{Visitor, each_expr, read};
 use mosaic_ir::{
-    CellId, Expr, ExprKind, FuncBody, FuncId, Iter, LocalId, Place, PlaceRoot, PlaceStep, Program,
-    Stmt, StmtKind, Ty, TypeTable,
+    CellId, Code, Expr, ExprKind, FuncBody, FuncId, Iter, Local, LocalId, Place, PlaceRoot,
+    PlaceStep, Program, Stmt, StmtKind, Ty, TypeTable,
 };
 
 use crate::checker::Checker;
@@ -18,16 +18,29 @@ impl Checker<'_> {
     /// Warns about changes that come to nothing. Needs to know which cells each function writes.
     pub fn lost_changes(&mut self) {
         let mut found = Vec::new();
-        for id in self.program.funcs.indices() {
-            let func = &self.program.funcs[id];
+        let mut values = Values {
+            program: &self.program,
+            lang: &self.lang,
+            found: Vec::new(),
+        };
+        for func in &self.program.funcs {
             let FuncBody::Expr(code) = &func.body else {
                 continue;
             };
-            if !func.locals.iter().any(|l| l.mutable) || has_errors(code) {
-                continue;
+            if func.locals.iter().any(|l| l.mutable) && !has_errors(code) {
+                let changed = func.inout_self.then(|| LocalId(func.captures));
+                let lost = lost_in(&self.program, &self.lang, &func.locals, changed, code);
+                found.extend(lost);
             }
-            found.extend(lost_in(&self.program, &self.lang, id, code));
+            values.expr(code);
         }
+        for global in &self.program.globals {
+            values.code(&global.value);
+        }
+        for comp in &self.program.comps {
+            values.component(comp);
+        }
+        found.append(&mut values.found);
         for comp in &self.program.comps {
             for watch in &comp.watches {
                 let FuncBody::Expr(code) = &self.program.funcs[watch.func].body else {
@@ -62,20 +75,42 @@ impl Checker<'_> {
     }
 }
 
-/// The variables of a function that are changed and not read after that.
-fn lost_in(program: &Program, lang: &Lang, id: FuncId, code: &Expr) -> Vec<Diagnostic> {
-    let func = &program.funcs[id];
+/// Finds what is lost in values that have variables of their own: of a `computed`, or of a property of a view.
+struct Values<'p> {
+    program: &'p Program,
+    lang: &'p Lang,
+    found: Vec<Diagnostic>,
+}
+
+impl Visitor for Values<'_> {
+    fn code(&mut self, code: &Code) {
+        if code.locals.iter().any(|l| l.mutable) && !has_errors(&code.expr) {
+            let lost = lost_in(self.program, self.lang, &code.locals, None, &code.expr);
+            self.found.extend(lost);
+        }
+        read::walk_code(self, code);
+    }
+}
+
+/// The variables that are changed in some code and not read after that. The caller reads the one in `given_back`.
+fn lost_in(
+    program: &Program,
+    lang: &Lang,
+    locals: &IndexVec<LocalId, Local>,
+    given_back: Option<LocalId>,
+    code: &Expr,
+) -> Vec<Diagnostic> {
     let mut walk = Walk::new(program, lang);
-    if func.inout_self {
-        walk.after.live.insert(func.captures as usize);
-        walk.end.live.insert(func.captures as usize);
+    if let Some(local) = given_back {
+        walk.after.live.insert(local.0 as usize);
+        walk.end.live.insert(local.0 as usize);
     }
     Defers(&mut walk.always).expr(code);
     walk.expr(code);
     let mut lost = walk.lost;
     lost.reverse();
     let diagnostics = lost.into_iter().filter_map(|(local, span)| {
-        let of = &func.locals[local];
+        let of = &locals[local];
         if !of.mutable || of.name == Symbol::EMPTY {
             return None;
         }
