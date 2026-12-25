@@ -119,6 +119,20 @@ mod tests {
         assert!(own(&text).contains("return log2f(v);"));
     }
 
+    /// In older HLSL, the variable of a loop stays until the end of the function, so there is no second one with its name.
+    #[test]
+    fn loops_have_variables_of_their_own() {
+        let mut most = 0;
+        for (name, text) in blocks(TEXT) {
+            let loops = text.split("for (").skip(1);
+            let all: Vec<_> = loops.map(|rest| rest.split(' ').nth(1)).collect();
+            let different: BTreeSet<_> = all.iter().collect();
+            assert_eq!(different.len(), all.len(), "`{name}`");
+            most = most.max(all.len());
+        }
+        assert_eq!(most, 2);
+    }
+
     /// The order of the file, and that nothing is used that isn't there.
     #[test]
     fn everything_comes_after_what_it_uses() {

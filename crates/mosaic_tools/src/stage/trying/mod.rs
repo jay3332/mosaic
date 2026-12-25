@@ -2,7 +2,6 @@
 
 mod answer;
 mod changes;
-mod outside;
 mod refusal;
 mod steps;
 #[cfg(test)]
@@ -11,24 +10,24 @@ mod tests;
 use std::collections::HashSet;
 use std::convert::Infallible;
 
-use mosaic_base::Span;
-use mosaic_interp::tools::{Action, Session, Turn};
-use mosaic_interp::value::{Differs, Value, differs};
-use mosaic_ir::{CompId, TyId};
-use mosaic_scene::{NodeId, Place, Problem, ProblemKind, Size};
+use mosaic_interp::tools::Action;
+use mosaic_live::{
+    Changed, Happened, Look, Lost, Moment, Named, Place, Problem, Program, Question, Sent, Stop,
+    Until, Wait,
+};
+use mosaic_scene::Size;
 
 use self::changes::called;
-use super::{File, Film, Notes, Picture, Play, Refusal, Stage, Stop, Subject, Surroundings, Tree};
+use super::seen::ALL;
+use super::{File, Film, Notes, Picture, Play, Refusal, Stage, Subject, Surroundings, Tree};
+use crate::live::{act_of, named};
 use crate::workspace::Workspace;
 
 pub use changes::{Changes, Moved, Part, ViewChange};
-pub use outside::Happened;
 pub use steps::{Steps, Told};
 
-/// How high a window is for a component, if nobody said it: menus and dialogs need room.
-const HIGH: f32 = super::HIGH;
-
-/// A program that somebody tries. It stays as it is between two actions, so there can be more later.
+/// A program that somebody tries: on a [`Stage`], or one that is running. On a stage it stays as it is between two actions, so there can be
+/// more later.
 ///
 /// ```
 /// use mosaic_tools::stage::{Attempt, Steps, Subject, Surroundings};
@@ -51,42 +50,43 @@ const HIGH: f32 = super::HIGH;
 /// assert!(text.contains("Counter.count: 0 -> 1"), "{text}");
 /// # Ok::<_, mosaic_tools::stage::Refusal>(())
 /// ```
-pub struct Attempt {
-    stage: Stage,
+pub struct Attempt<P = Stage> {
+    program: P,
+    /// Which views to ask for.
+    look: Look,
+    /// Whether to look for what people have trouble with after each action. That takes longer than all the rest.
+    with_notes: bool,
+    /// What there was to see last.
     seen: Seen,
-    /// The window is as high as it has to be, because nobody said how high it is.
-    fits: bool,
     film: Option<Film>,
     tried: Tried,
 }
 
-/// What there was to see after the last action.
+/// What there was to see at one moment.
 #[derive(Default)]
 struct Seen {
+    moment: Moment,
+    /// With a line for every view.
     tree: Tree,
-    focus: Option<NodeId>,
-    outside: outside::Known,
     /// What people had trouble with: of which kind, and where that is made.
-    problems: HashSet<(ProblemKind, Option<Span>)>,
-    /// When code of the program goes on by itself.
-    next: Option<f64>,
+    problems: HashSet<(String, Option<Place>)>,
 }
 
 /// What was tried, and what came of it: the answer of `mosaic try`.
 #[derive(Clone, Debug)]
 pub struct Tried {
-    /// What was tried.
-    pub subject: Subject,
     /// What it is called, as in [`Sight::name`](super::Sight::name).
     pub name: String,
     /// What is around it.
     pub around: Surroundings,
     /// The size of the window at the start.
     pub size: Size,
+    /// The files have been changed since, but have mistakes now, so this is a program that runs on as it was before.
+    pub is_old: bool,
     /// What went out of the program when it started, and what it said then.
     pub start: Vec<Happened>,
     /// What people have trouble with before anything is done, and where the view is made.
-    pub start_problems: Vec<(String, Option<Span>)>,
+    pub start_problems: Vec<Problem>,
     /// Why the program stopped before anything was done.
     pub start_stop: Option<Stop>,
     /// All actions that were tried, in order.
@@ -97,6 +97,8 @@ pub struct Tried {
     pub usable: Vec<String>,
     /// What there is to know at the end.
     pub notes: Notes,
+    /// Whether anybody has looked for what people have trouble with.
+    pub with_notes: bool,
     /// What is on the screen at the end.
     pub tree: Tree,
     /// Whether text also has the tree at the end. Programs always get it.
@@ -106,7 +108,7 @@ pub struct Tried {
 }
 
 /// One action, and everything that it changed.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Step {
     /// The action, as it is written.
     pub action: String,
@@ -114,10 +116,12 @@ pub struct Step {
     pub window: Option<String>,
     /// Why it couldn't be done, and what to do about that.
     pub refused: Option<String>,
+    /// Why there was no answer. Then nothing is known about what came of the action.
+    pub lost: Option<Lost>,
     /// States with another value.
-    pub states: Vec<StateChange>,
+    pub states: Vec<Changed>,
     /// Events that components of the program sent, in order.
-    pub sent: Vec<SentEvent>,
+    pub sent: Vec<Sent>,
     /// What went out of the program, and what it printed.
     pub outside: Vec<Happened>,
     /// What is different on the screen.
@@ -125,41 +129,17 @@ pub struct Step {
     /// What has the focus now, if that is something else than before and than what the action was about. Empty if nothing has it.
     pub focus: Option<String>,
     /// What people have trouble with that wasn't there before.
-    pub problems: Vec<(String, Option<Span>)>,
+    pub problems: Vec<Problem>,
     /// Why the program has stopped.
     pub stop: Option<Stop>,
-    /// The program goes on by itself after this many ms, which is new since this action. No time passes without `wait`.
+    /// The program goes on by itself after this many ms, which is new since this action. On a stage no time passes without `wait`.
     pub goes_on: Option<f64>,
     /// Why nothing changed, if that is plain.
     pub why: Option<String>,
 }
 
-/// A state that has another value.
-#[derive(Clone, Debug, PartialEq)]
-pub struct StateChange {
-    /// Which one: `Row[2].draft`, or `todos.items` for a service.
-    pub name: String,
-    /// The instance with all that is around it: `App/Page/[2]/Row`.
-    pub path: String,
-    /// What is different about the value.
-    pub parts: Vec<Differs>,
-}
-
-/// An event that a component of the program sent.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SentEvent {
-    /// The component, with the item that it is for if there are several: `Row[2]`.
-    pub name: String,
-    /// The instance with all that is around it: `App/Page/[2]/Row`.
-    pub path: String,
-    /// `rename("Milk")`
-    pub event: String,
-    /// How many of the same event came directly before it. Only the last one is here.
-    pub before: usize,
-}
-
 impl Attempt {
-    /// Starts a program.
+    /// Starts a program on a stage.
     pub fn begin(
         workspace: &Workspace,
         subject: &Subject,
@@ -168,55 +148,89 @@ impl Attempt {
         Ok(Self::on(Stage::of(Play::new(workspace, subject, around)?)?))
     }
 
-    /// Goes on with a program that runs already.
+    /// Goes on with a program that is on a stage already.
     pub fn on(mut stage: Stage) -> Self {
-        let fits = stage.play().size().height.is_none();
-        if fits {
-            grow(&mut stage, HIGH);
-        }
-        stage.session().trace();
-        let mut seen = Seen::default();
-        let start = seen.outside.news(&mut stage);
-        let notes = stage.notes();
+        stage.begin_try();
+        let around = stage.play().around.clone();
+        let attempt = Self::with(stage, None, ALL, Some(around));
+        attempt.expect("a stage always answers")
+    }
+}
+
+impl<P: Program> Attempt<P> {
+    /// Tries a program that is running, beginning with this window or with the first one.
+    ///
+    /// # Errors
+    /// When the program doesn't answer.
+    pub fn running(program: P, window: Option<u32>) -> Result<Self, Lost> {
+        Self::with(program, window, Look::default(), None)
+    }
+
+    /// `around` is what is around a program on a stage. One that is running says so itself. Nobody asks that one for what it did at its
+    /// start, or for problems, which would make its person wait after each action.
+    fn with(
+        mut program: P,
+        window: Option<u32>,
+        look: Look,
+        around: Option<Surroundings>,
+    ) -> Result<Self, Lost> {
+        let with_notes = around.is_some();
+        let mut moment = program.ask(&Question {
+            window,
+            look: Some(look.clone()),
+            notes: with_notes,
+            since: with_notes.then_some(0),
+            ..Question::default()
+        })?;
+        let notes = Notes::of(&mut moment);
+        let open = moment.windows.iter();
+        let open = open.clone().find(|one| one.number == moment.window);
+        let [width, height] = open.map_or([0.0; 2], |open| open.size);
         let tried = Tried {
-            subject: stage.play().subject.clone(),
-            name: stage.name(),
-            around: stage.play().around.clone(),
-            size: stage.session().scene().window_size(),
-            start,
-            start_problems: problems(&notes),
+            name: super::heading(&moment),
+            around: around.unwrap_or_else(|| super::around(&moment)),
+            size: Size::new(width, height),
+            is_old: moment.is_old,
+            start: std::mem::take(&mut moment.happened),
+            start_problems: notes.problems.clone(),
             start_stop: notes.stop.clone(),
             steps: Vec::new(),
             left: Vec::new(),
             usable: Vec::new(),
             notes,
+            with_notes,
             tree: Tree::default(),
             with_tree: false,
             files: Vec::new(),
         };
-        seen.problems = kinds(&tried.notes);
-        seen.tree = all(&mut stage);
-        seen.focus = stage.session().scene().focused();
-        seen.next = stage.session().next_code();
-        Self {
-            stage,
-            seen,
-            fits,
+        Ok(Self {
+            program,
+            look,
+            with_notes,
+            seen: Seen::of(moment, &tried.notes),
             film: None,
             tried,
-        }
+        })
     }
 
     /// Takes a picture now and after each action from now on. How many actions there are decides how large pictures can be on one sheet,
     /// unless there is a `scale`.
-    pub fn begin_film(&mut self, steps: &Steps, scale: Option<f32>) {
+    ///
+    /// # Errors
+    /// When a program that is running doesn't answer.
+    pub fn begin_film(&mut self, steps: &Steps, scale: Option<f32>) -> Result<(), Lost> {
         let before = self.tried.steps.len();
         let numbered = steps.all.iter().zip(before + 1..);
         let mut labels = vec!["at the start".to_owned()];
         labels.extend(numbered.map(|(told, at)| format!("{at} {}", told.text)));
-        let mut film = Film::new(&mut self.stage, &labels, scale);
-        film.take(&mut self.stage, &labels[0]);
+        let mut film = self.film(&labels, scale);
+        film.take(&mut self.program, self.seen.moment.window, &labels[0])?;
         self.film = Some(film);
+        Ok(())
+    }
+
+    fn film(&self, labels: &[String], scale: Option<f32>) -> Film {
+        Film::new(&self.seen.moment, &self.tried.around, labels, scale)
     }
 
     /// The pictures since [`begin_film`](Self::begin_film), and takes no more.
@@ -225,109 +239,23 @@ impl Attempt {
     }
 
     /// A picture of the window as it is now, with as many pixels as are good to look at if there is no `scale`.
-    pub fn picture(&mut self, scale: Option<f32>) -> Picture {
-        let mut film = Film::new(&mut self.stage, &[], scale);
-        film.take(&mut self.stage, "");
-        film.single(0)
-    }
-
-    /// The program.
-    pub fn stage(&mut self) -> &mut Stage {
-        &mut self.stage
+    ///
+    /// # Errors
+    /// When a program that is running doesn't answer.
+    pub fn picture(&mut self, scale: Option<f32>) -> Result<Picture, Lost> {
+        let mut film = self.film(&[], scale);
+        film.take(&mut self.program, self.seen.moment.window, "")?;
+        Ok(film.single(0))
     }
 
     /// Does something, unless that can't be done, and says what has changed.
     pub fn act(&mut self, told: &Told) -> &Step {
-        let action = &told.action;
-        let window = self.use_window_of(action);
-        let sources = self.stage.play().sources.clone();
-        let session = self.stage.session();
-        let mut refused = match session.windows().is_empty() {
-            true => Some("the program has ended, because its window is closed".to_owned()),
-            false => refusal::before(action, session, &self.seen.tree),
-        };
-        let about = About::of(action, session);
-        if refused.is_none()
-            && let Err(trap) = session.act(action)
-            && session.stopped().is_none()
-        {
-            let covered = refusal::covered(action, session, &self.seen.tree, &|span| {
-                sources.locate(span)
-            });
-            refused = Some(covered.unwrap_or_else(|| {
-                // The first line says what is wrong, and others what is on the screen.
-                let message = trap.message().lines().next().unwrap_or_default();
-                message.trim_end_matches(". On the screen are:").to_owned()
-            }));
-        }
-        // Somebody has said now how high it is.
-        self.fits &= !matches!(action, Action::Resize(_));
-        if self.fits {
-            let size = self.stage.session().scene().window_size();
-            grow(&mut self.stage, size.height);
-        }
-        let was_open = !self.stage.session().windows().is_empty();
-        let is_closed = self.close_windows();
-        let turns = self.stage.session().take_turns();
-        let (states, sent) = self.told(&turns);
-        let place = place_of(&turns);
-        let tree = all(&mut self.stage);
-        let mut changes = Changes::default();
-        if !is_closed {
-            changes = Changes::between(&self.seen.tree, &tree);
-            changes.without_scrolls(&about.around);
-        }
-        let focus = self.stage.session().scene().focused();
-        let is_new = focus != self.seen.focus && !is_closed;
-        let is_plain = focus.is_some_and(|focus| about.inside.contains(&focus));
-        let mut outside = self.seen.outside.news(&mut self.stage);
-        outside.extend(place.map(|what| Happened {
-            kind: "went to",
-            what,
-        }));
-        if was_open && self.stage.session().windows().is_empty() {
-            let what = "has ended".to_owned();
-            outside.push(Happened {
-                kind: "the program",
-                what,
-            });
-        }
-        let notes = self.stage.notes();
-        let new = notes.problems.iter();
-        let new = new.filter(|(p, span)| !self.seen.problems.contains(&(p.kind, *span)));
-        let problems = new.map(shown).collect();
-        let session = self.stage.session();
-        let (time, next) = (session.now(), session.next_code());
-        // Nobody has to hear about the same moment twice, and whoever waits knows that something comes.
-        let is_told = next == self.seen.next || matches!(action, Action::Wait(_));
-        let mut step = Step {
-            action: told.text.clone(),
-            window,
-            refused,
-            states,
-            sent,
-            outside,
-            changes,
-            focus: None,
-            problems,
-            stop: self.stage.stop(),
-            goes_on: next.filter(|_| !is_told).map(|next| (next - time).max(0.0)),
-            why: None,
-        };
-        // Whoever clicks a button knows that it has the focus then.
-        if is_new && (!is_plain || step.is_without_effect()) {
-            step.focus = Some(match focus {
-                Some(node) => self.name_of(node, &tree),
-                None => String::new(),
-            });
-        }
-        if step.is_without_effect() {
-            step.why = refusal::without_effect(action, self.stage.session(), &tree);
-        }
-        self.seen.tree = tree;
-        self.seen.focus = focus;
-        self.seen.problems = kinds(&notes);
-        self.seen.next = next;
+        let step = self.try_to(&told.action);
+        let mut step = step.unwrap_or_else(|lost| Step {
+            lost: Some(lost),
+            ..Step::default()
+        });
+        step.action.clone_from(&told.text);
         if let Some(film) = &mut self.film {
             let end = if step.is_done() {
                 ""
@@ -335,82 +263,157 @@ impl Attempt {
                 ": can't be done"
             };
             let label = format!("{} {}{end}", self.tried.steps.len() + 1, step.action);
-            film.take(&mut self.stage, &label);
+            let taken = film.take(&mut self.program, self.seen.moment.window, &label);
+            step.lost = step.lost.or(taken.err());
         }
-        self.tried.notes = notes;
         self.tried.steps.push(step);
         self.tried.steps.last().expect("it was added")
     }
 
-    /// Closes the windows that the program asked to close, as a system does it. True if the one that everything is about is gone.
-    fn close_windows(&mut self) -> bool {
-        let asked = self.stage.outside().memory.closed.clone();
-        let session = self.stage.session();
-        let window = session.window();
-        let was_open = session.windows().contains(&window);
-        for window in asked {
-            if session.windows().contains(&window) {
-                session.runtime().close(window);
-            }
+    fn try_to(&mut self, action: &Action) -> Result<Step, Lost> {
+        let (mut window, mut found) = self.find(action)?;
+        let mut last = None;
+        if !self.seen.moment.is_still && refusal::before(action, &found, &self.seen).is_some() {
+            // That goes by what there was to see a moment ago, and the program goes on by itself.
+            let old = std::mem::take(&mut self.seen);
+            self.look_at(old.moment.window, &Question::default())?;
+            let (other, now) = self.find(action)?;
+            (window, found) = (window.or(other), now);
+            last = Some(old).filter(|old| old.moment.window == self.seen.moment.window);
         }
-        was_open && !session.windows().contains(&window)
+        let mut step = Step {
+            window,
+            ..Step::default()
+        };
+        if self.seen.moment.windows.is_empty() {
+            let ended = "the program has ended, because its window is closed";
+            step.refused = Some(ended.to_owned());
+            return Ok(step);
+        }
+        if let Some(refused) = refusal::before(action, &found, &self.seen) {
+            step.refused = Some(refused);
+            return Ok(step);
+        }
+        let view = found.the_one();
+        let about = About::of(action, &found.all, &self.seen.moment);
+        let wait = match action {
+            Action::Wait(ms) => Some(Wait {
+                until: Until::Over,
+                within: *ms,
+            }),
+            _ => None,
+        };
+        // What has happened by itself since the last answer belongs to this one.
+        let since = last.as_ref().unwrap_or(&self.seen).moment.entry;
+        let mut now = self.program.ask(&Question {
+            window: Some(self.seen.moment.window),
+            act: act_of(action, view),
+            wait,
+            look: Some(self.look.clone()),
+            notes: self.with_notes,
+            since: Some(since),
+            ..Question::default()
+        })?;
+        if let Some(refused) = &now.refused {
+            let covered = refusal::covered(refused, view, &self.seen);
+            step.refused = Some(covered.unwrap_or_else(|| refused.why.clone()));
+        }
+        let seen = std::mem::take(&mut self.seen);
+        let before = last.unwrap_or(seen);
+        let notes = Notes::of(&mut now);
+        step.states = std::mem::take(&mut now.changed);
+        step.sent = std::mem::take(&mut now.sent);
+        step.outside = std::mem::take(&mut now.happened);
+        step.stop = notes.stop.clone();
+        if now.windows.is_empty() {
+            step.outside.push(Happened {
+                kind: "the program".to_owned(),
+                what: "has ended".to_owned(),
+            });
+        }
+        let new = notes.problems.iter();
+        let new = new.filter(|problem| !before.problems.contains(&kind_of(problem)));
+        step.problems = new.cloned().collect();
+        let seen = Seen::of(now, &notes);
+        let (was, now) = (&before.moment, &seen.moment);
+        let is_closed = !now.windows.iter().any(|one| one.number == was.window);
+        if !is_closed {
+            step.changes = Changes::between(&before.tree, &seen.tree);
+            step.changes.without_scrolls(&about.around);
+        }
+        // Nobody has to hear about the same moment twice, and whoever waits knows that something comes.
+        let is_told = now.next == was.next || matches!(action, Action::Wait(_));
+        let next = now.next.filter(|_| !is_told);
+        step.goes_on = next.map(|next| (next - now.now).max(0.0));
+        // Whoever clicks a button knows that it has the focus then.
+        let focus = now.focus.first();
+        let is_new = focus != was.focus.first() && !is_closed;
+        let is_plain = focus.is_some_and(|focus| about.inside.contains(focus));
+        if is_new && (!is_plain || step.is_without_effect()) {
+            step.focus = Some(name_of(&now.focus, &seen.tree));
+        }
+        if step.is_without_effect() {
+            step.why = refusal::without_effect(action, view, &seen);
+        }
+        self.seen = seen;
+        self.tried.notes = notes;
+        Ok(step)
     }
 
-    /// Goes to the window that has the view of an action, and gives its name if it is another one than before.
-    fn use_window_of(&mut self, action: &Action) -> Option<String> {
-        let session = self.stage.session();
-        let (now, open) = (session.window(), session.windows());
-        let others = open.iter().filter(|window| **window != now);
-        let found = match refusal::target_of(action) {
-            Some(target) => {
-                let is_here = open.contains(&now) && !session.find(target).is_empty();
-                let mut others = others.clone().filter(|_| !is_here);
-                others.find(|other| {
-                    session.use_window(**other);
-                    !session.find(target).is_empty()
-                })
-            }
-            None => None,
+    /// Finds the views that an action can mean, and goes to the window that has them. If that is another one than before, its name comes
+    /// too.
+    fn find(&mut self, action: &Action) -> Result<(Option<String>, Found), Lost> {
+        let before = self.seen.moment.window;
+        let mut question = Question {
+            window: Some(before),
+            find: Found::names(action),
+            ..Question::default()
         };
-        // The one before can be closed.
-        let first = if open.contains(&now) {
-            now
-        } else {
-            *open.first()?
-        };
-        let window = found.copied().unwrap_or(first);
-        session.use_window(window);
-        if window == now {
-            return None;
+        if !question.find.is_empty() {
+            let now = self.program.ask(&question)?;
+            (self.seen.moment.found, self.seen.moment.windows) = (now.found, now.windows);
         }
-        self.seen.tree = all(&mut self.stage);
-        self.seen.focus = self.stage.session().scene().focused();
-        self.seen.problems = kinds(&self.stage.notes());
-        // `Two.Settings` is the window `Settings` of the app `Two`.
-        let session = self.stage.session();
-        let comp = session.component()?;
-        let name = session.program().comps[comp].name;
-        Some(
-            name.as_str()
-                .rsplit('.')
-                .next()
-                .unwrap_or_default()
-                .to_owned(),
-        )
+        let open = self.seen.moment.windows.iter().map(|one| one.number);
+        let open: Vec<u32> = open.collect();
+        let is_open = open.contains(&before);
+        let is_there = |moment: &Moment| moment.found.first().is_some_and(|all| !all.is_empty());
+        let mut window = match open.first() {
+            _ if is_open => before,
+            // The one before is closed.
+            Some(first) => *first,
+            None => return Ok((None, Found::default())),
+        };
+        if !question.find.is_empty() && !(is_open && is_there(&self.seen.moment)) {
+            for other in open.into_iter().filter(|other| *other != before) {
+                question.window = Some(other);
+                if is_there(&self.program.ask(&question)?) {
+                    window = other;
+                    break;
+                }
+            }
+        }
+        let mut name = None;
+        if window != before {
+            self.look_at(window, &question)?;
+            let mut windows = self.seen.moment.windows.iter();
+            let found = windows.find(|one| one.number == window);
+            name = found.map(|window| window.name.clone());
+        }
+        let found = std::mem::take(&mut self.seen.moment.found);
+        Ok((name, Found::of(action, found)))
     }
 
-    /// How a tree calls a view, or the one around it that has a line.
-    fn name_of(&mut self, node: NodeId, tree: &Tree) -> String {
-        let scene = self.stage.session().scene();
-        let mut at = Some(node);
-        while let Some(node) = at {
-            let line = tree.lines.iter().find(|line| line.view.node == node);
-            if let Some(line) = line {
-                return called(&line.view);
-            }
-            at = scene.parent(node);
-        }
-        "something that can't be seen".to_owned()
+    /// Looks at a window anew, also for the views that a question names.
+    fn look_at(&mut self, window: u32, question: &Question) -> Result<(), Lost> {
+        let mut moment = self.program.ask(&Question {
+            window: Some(window),
+            look: Some(self.look.clone()),
+            notes: self.with_notes,
+            ..question.clone()
+        })?;
+        let notes = Notes::of(&mut moment);
+        self.seen = Seen::of(moment, &notes);
+        Ok(())
     }
 
     /// Does everything in order. Unless `goes_on`, it ends with the first action that can't be done.
@@ -433,7 +436,9 @@ impl Attempt {
         if self.tried.start_stop.is_none() {
             for told in all.by_ref() {
                 let step = self.act(told);
-                let is_over = step.stop.is_some() || step.refused.is_some() && !goes_on;
+                let is_over = step.stop.is_some()
+                    || step.lost.is_some()
+                    || step.refused.is_some() && !goes_on;
                 after(self)?;
                 if is_over {
                     break;
@@ -451,99 +456,88 @@ impl Attempt {
 
     /// Everything that was done.
     pub fn end(mut self) -> Tried {
-        self.tried.tree = self.stage.tree();
         if self.tried.steps.is_empty() && self.tried.left.is_empty() {
-            self.tried.usable = refusal::usable(&self.stage.session().items());
+            self.tried.usable = refusal::usable(&self.seen.moment.views);
         }
+        self.tried.tree = self.seen.tree.folded();
         self.tried
-    }
-
-    /// States and events of the program itself, out of all that happened.
-    fn told(&mut self, turns: &[Turn]) -> (Vec<StateChange>, Vec<SentEvent>) {
-        struct Changed<'a> {
-            path: &'a str,
-            cell: &'a str,
-            ty: TyId,
-            from: &'a Value,
-            to: &'a Value,
-        }
-        let play = self.stage.play();
-        let program = &play.program;
-        let is_own = |comp: CompId| {
-            let path = &play.sources.file(program.comps[comp].span.file).path;
-            !path.starts_with("std/")
-        };
-        let own = program.comps.iter_enumerated();
-        let own = own.filter(|(id, _)| is_own(*id));
-        let own: HashSet<&str> = own.map(|(_, comp)| comp.name.as_str()).collect();
-        let mut changed: Vec<Changed<'_>> = Vec::new();
-        for change in turns.iter().flat_map(|turn| &turn.changes) {
-            if !is_own(change.comp) {
-                continue;
-            }
-            let (path, cell) = (change.path.as_str(), change.cell.as_str());
-            match changed
-                .iter_mut()
-                .find(|c| c.path == path && c.cell == cell)
-            {
-                Some(state) => state.to = &change.values.1,
-                None => changed.push(Changed {
-                    path,
-                    cell,
-                    ty: change.ty,
-                    from: &change.values.0,
-                    to: &change.values.1,
-                }),
-            }
-        }
-        let states = changed.into_iter().map(|state| StateChange {
-            name: format!("{}.{}", short(state.path, &own), state.cell),
-            path: state.path.to_owned(),
-            parts: differs(program, state.ty, state.from, state.to),
-        });
-        let states = states.filter(|state| !state.parts.is_empty()).collect();
-        let mut sent: Vec<SentEvent> = Vec::new();
-        for event in turns.iter().flat_map(|turn| &turn.sent) {
-            if !is_own(event.comp) {
-                continue;
-            }
-            let name = |event: &str| event.split('(').next().unwrap_or_default().to_owned();
-            match sent.last_mut() {
-                Some(last)
-                    if last.path == event.path && name(&last.event) == name(&event.event) =>
-                {
-                    last.event.clone_from(&event.event);
-                    last.before += 1;
-                }
-                _ => sent.push(SentEvent {
-                    name: short(&event.path, &own),
-                    path: event.path.clone(),
-                    event: event.event.clone(),
-                    before: 0,
-                }),
-            }
-        }
-        (states, sent)
     }
 }
 
-/// Where the `router` of the library went, as it would be in the address of a browser.
-fn place_of(turns: &[Turn]) -> Option<String> {
-    let changes = turns
-        .iter()
-        .rev()
-        .flat_map(|turn| turn.changes.iter().rev());
-    let mut places = changes
-        .filter(|change| change.path == "service router" && change.cell.as_str() == "history");
-    let last = |value: &Value| match value {
-        Value::List(places) => places.iter().next_back(),
-        _ => None,
-    };
-    let change = places.next()?;
-    let (from, to) = (last(&change.values.0), last(&change.values.1)?);
-    match to {
-        Value::Str(place) if !from.is_some_and(|from| from == to) => Some(place.to_string()),
-        _ => None,
+impl Seen {
+    fn of(moment: Moment, notes: &Notes) -> Self {
+        Self {
+            tree: Tree::with_all(&moment.views),
+            problems: notes.problems.iter().map(kind_of).collect(),
+            moment,
+        }
+    }
+}
+
+fn kind_of(problem: &Problem) -> (String, Option<Place>) {
+    (problem.kind.clone(), problem.place.clone())
+}
+
+/// The views that an action can mean.
+#[derive(Default)]
+struct Found {
+    /// By the name that the action has for them, and only one if the action says which.
+    all: Vec<u64>,
+    /// Text fields that are called this or say this, for typing.
+    fields: Vec<u64>,
+    /// How many there are by that name.
+    count: usize,
+}
+
+impl Found {
+    /// What to ask for.
+    fn names(action: &Action) -> Vec<Named> {
+        let Some(target) = refusal::target_of(action) else {
+            return Vec::new();
+        };
+        let mut names = vec![named(target).0];
+        if let (Action::Type(..), Named::Text(text)) = (action, &names[0]) {
+            names.push(Named::Field(text.clone()));
+        }
+        names
+    }
+
+    fn of(action: &Action, found: Vec<Vec<u64>>) -> Self {
+        let mut found = found.into_iter().map(Some).chain([None, None]);
+        let mut next = || found.next().flatten().unwrap_or_default();
+        let (mut all, mut fields) = (next(), next());
+        let count = all.len();
+        let nth = refusal::target_of(action).and_then(|target| named(target).1);
+        if let Some(nth) = nth {
+            all = nth
+                .checked_sub(1)
+                .and_then(|at| all.get(at).copied())
+                .into_iter()
+                .collect();
+            fields.clear();
+        }
+        Self { all, fields, count }
+    }
+
+    /// The view that an action is about, if nothing speaks [against it](refusal::before). A text field is found by itself among several
+    /// views with the same words.
+    fn the_one(&self) -> Option<u64> {
+        match (&self.fields[..], &self.all[..]) {
+            ([field], _) => Some(*field),
+            (_, [view]) => Some(*view),
+            _ => None,
+        }
+    }
+}
+
+/// How a tree calls a view, or the one around it that has a line. `path` has the view and all around it, from the inside out, and nothing
+/// for no view.
+fn name_of(path: &[u64], tree: &Tree) -> String {
+    let mut lines = path.iter().filter_map(|view| tree.line_of(*view));
+    match lines.next() {
+        Some(line) => called(&line.view),
+        None if path.is_empty() => String::new(),
+        None => "something that can't be seen".to_owned(),
     }
 }
 
@@ -551,110 +545,29 @@ fn place_of(turns: &[Turn]) -> Option<String> {
 #[derive(Default)]
 struct About {
     /// The view and all in it, so that nobody has to be told that they have the focus.
-    inside: HashSet<NodeId>,
+    inside: HashSet<u64>,
     /// The views around it, which are scrolled to show it.
-    around: Vec<NodeId>,
+    around: Vec<u64>,
 }
 
 impl About {
-    fn of(action: &Action, session: &mut Session) -> Self {
+    fn of(action: &Action, found: &[u64], moment: &Moment) -> Self {
         let mut about = Self::default();
-        let Some(target) = refusal::target_of(action) else {
-            return about;
-        };
-        let mut open = session.find(target);
-        let scene = session.scene();
-        let mut at = open.first().and_then(|node| scene.parent(*node));
-        if matches!(action, Action::Scroll(..)) {
-            at = None;
-        }
-        while let Some(node) = at {
-            about.around.push(node);
-            at = scene.parent(node);
-        }
-        while let Some(node) = open.pop() {
-            open.extend(scene.children(node));
-            about.inside.insert(node);
+        let views = &moment.views;
+        for (nth, view) in found.iter().enumerate() {
+            let Some(at) = views.iter().position(|one| one.number == *view) else {
+                continue;
+            };
+            let depth = views[at].depth;
+            let inside = views[at + 1..].iter();
+            let inside = inside.take_while(|view| view.depth > depth);
+            about.inside.insert(*view);
+            about.inside.extend(inside.map(|view| view.number));
+            if nth == 0 && !matches!(action, Action::Scroll(..)) {
+                let around = refusal::around(views, at).skip(1);
+                about.around = around.map(|view| view.number).collect();
+            }
         }
         about
-    }
-}
-
-/// The path of an instance without what the library puts around it: `Row[2]` for `App/Page/Column/[2]/Row`, and only the name for a
-/// service.
-fn short(path: &str, own: &HashSet<&str>) -> String {
-    if let Some(service) = path.strip_prefix("service ") {
-        return service.to_owned();
-    }
-    let mut keys = String::new();
-    let mut name = "";
-    for step in steps_of(path) {
-        if step.starts_with('[') {
-            keys.push_str(step);
-        } else if own.contains(step.split('#').next().unwrap_or_default()) {
-            name = step;
-        }
-    }
-    // What the checker calls `App.Main` is the window of the app.
-    let name = if name.is_empty() { path } else { name };
-    format!("{name}{keys}")
-}
-
-/// The steps of a path. Keys can have anything in them.
-fn steps_of(path: &str) -> Vec<&str> {
-    let mut steps = Vec::new();
-    let (mut start, mut depth, mut is_text, mut is_escaped) = (0, 0usize, false, false);
-    for (at, c) in path.char_indices() {
-        match c {
-            _ if is_escaped => is_escaped = false,
-            '\\' if is_text => is_escaped = true,
-            '"' => is_text = !is_text,
-            _ if is_text => {}
-            '[' => depth += 1,
-            ']' => depth = depth.saturating_sub(1),
-            '/' if depth == 0 => {
-                steps.push(&path[start..at]);
-                start = at + 1;
-            }
-            _ => {}
-        }
-    }
-    steps.push(&path[start..]);
-    steps
-}
-
-/// Every view on the window, with a line for each.
-fn all(stage: &mut Stage) -> Tree {
-    let play = stage.play().clone();
-    Tree::with_all(stage.session(), &play)
-}
-
-fn kinds(notes: &Notes) -> HashSet<(ProblemKind, Option<Span>)> {
-    let all = notes.problems.iter();
-    all.map(|(problem, span)| (problem.kind, *span)).collect()
-}
-
-fn shown((problem, span): &(Problem, Option<Span>)) -> (String, Option<Span>) {
-    let text = format!("{}: {}", problem.kind.name(), problem.message);
-    (text, *span)
-}
-
-fn problems(notes: &Notes) -> Vec<(String, Option<Span>)> {
-    notes.problems.iter().map(shown).collect()
-}
-/// Makes the window as high as what is in it, but not lower than this.
-fn grow(stage: &mut Stage, least: f32) {
-    let tree = all(stage);
-    let bottoms = tree.lines.iter().filter(|line| line.view.depth == 1);
-    let bottoms = bottoms.filter_map(|line| match line.view.place {
-        Place::At(at, size) => Some(at.y + size.height),
-        _ => None,
-    });
-    let most = (super::MOST / stage.play().around.scale).floor();
-    let high = bottoms.fold(least, f32::max).ceil().min(most);
-    let session = stage.session();
-    let size = session.scene().window_size();
-    if size.height != high {
-        session.resize(Size::new(size.width, high));
     }
 }

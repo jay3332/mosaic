@@ -96,6 +96,7 @@ fn main() {
                 if let Some(timer) = &timer {
                     timer.stop();
                 }
+                r.device().submit();
                 // One pixel, which is there when everything before it is.
                 r.device().read(target, IRect::new(0, 0, 1, 1));
                 times.add(since(start));

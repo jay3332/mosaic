@@ -27,6 +27,10 @@ fn role(sight: &Sight<'_>, n: usize) -> Role {
 
 /// Finds controls that are too small to hit.
 pub(super) fn small(sight: &Sight<'_>, touch: bool, out: &mut Vec<Found>) {
+    // A pointer in a terminal is on a whole cell, and nothing is smaller than that.
+    if sight.scene.grid.is_cells() {
+        return;
+    }
     let needed = if touch { FOR_FINGER } else { FOR_MOUSE };
     // The boxes of all controls, in px of the window.
     let mut targets: Vec<(usize, Rect)> = Vec::new();
@@ -233,7 +237,8 @@ pub(super) fn rings(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
             }
             continue;
         }
-        if seen.is_tilted {
+        // A terminal shows the focus in the cells that a view has, which needs no room around it.
+        if seen.is_tilted || sight.scene.grid.is_cells() {
             continue;
         }
         // What changes itself with the focus may draw the ring inside.

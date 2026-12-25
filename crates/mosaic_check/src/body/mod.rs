@@ -22,6 +22,7 @@ mod collections;
 mod compare;
 mod control;
 mod convert;
+mod css;
 mod expr;
 mod flexible;
 mod follow;
@@ -42,6 +43,7 @@ mod keys;
 mod lambda;
 mod lanes;
 mod looks;
+mod loops;
 mod meant;
 mod members;
 mod mismatch;
@@ -77,6 +79,7 @@ mod unused;
 mod variables;
 mod vectors;
 mod view;
+mod writable;
 
 use mosaic_base::{Diagnostic, FixStatus, IndexVec, Span, Symbol, define_index};
 use mosaic_ir::{

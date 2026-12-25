@@ -590,6 +590,24 @@ component Page { Button("a", height: 16px, on click => print("a")) }
 >>   note: `control.target` is 16px in a terminal and 24px elsewhere
 >>   fix (likely): use the size that is right in both: 7:38 `16px` -> `control.target`
 
+## a window with parameters
+component Doc {
+  property name: string
+  Text(name)
+}
+app Demo {
+  window Second(name: string) { Doc(name: name) }
+  window Third(widht: 300px, minimum: missing) { Doc(name: nam) }
+}
+>> app.window 6:17 `name`: a window has no argument `name`
+>>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
+>> app.window 7:16 `widht`: a window has no argument `widht`
+>>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
+>>   fix (likely): use `width`: 7:16 `widht` -> `width`
+>> app.window 7:30 `minimum`: a window has no argument `minimum`
+>>   note: a window has `title`, `width`, `height`, `min_width` and `min_height`
+>> name.unknown 7:39 `missing`: there is no name `missing` here
+>> name.unknown 7:60 `nam`: there is no name `nam` here
 ## a list that gets longer in a window where nothing scrolls
 service todos {
   state items: List<string> = []

@@ -14,7 +14,7 @@ use crate::{
 
 /// Words that a kernel can be given for the parameters that are the same for all items.
 const MOST_WORDS: usize = 60;
-/// Before them: the first item to compute, and how many. The other two are free.
+/// Before them: the first item to compute, how many, a zero that compilers don't know, and one that is free.
 const RANGE_WORDS: usize = 4;
 /// Buffers that every device has room for: 8, without those for results and stops.
 const MOST_LISTS: usize = 6;
@@ -25,7 +25,7 @@ const ROW: u32 = 2048;
 
 /// A function that runs for every item of lists, in every form that `mosaic_compute` can use.
 ///
-/// - `metal` has the kernel `mo_main`. Buffer 0 has the numbers: the first item, how many there are, two unused words, and then the
+/// - `metal` has the kernel `mo_main`. Buffer 0 has the numbers: the first item, how many there are, two words that are 0, and then the
 ///   [parameters](Self::params) that are the same for all, padded to four words. Buffer 1 is the least position that stopped, 2 the result,
 ///   and the lists follow in their order.
 /// - `compute` is GLSL 4.30 and ES 3.10 without the line with the version. The numbers are the uniform `mo_c`, and the bindings 0, 1 and
@@ -34,6 +34,8 @@ const ROW: u32 = 2048;
 /// - `cuda` is C++ with the kernel `mo_main`. It takes the numbers as a structure of so many words, and then the addresses of what Metal has
 ///   in the buffers from 1 on. It doesn't matter how many items are in a block. Compile it with [`CUDA_OPTIONS`](crate::CUDA_OPTIONS).
 ///   Positions have 32 bits, so neither a list nor the result may have more than 2^32 words. Other languages have smaller limits of their own.
+/// - `hlsl` has the entry point `mo_main` for shader model 5.0 and later. The numbers are the constant buffer `b0`. `u0` and `u1` are the least
+///   position and the result, and the lists are `t0`, `t1` and so on: structured buffers of `uint`.
 /// - `pixels` is GLSL ES 3.00 for the pixels of textures with rows of 2048 items. Each takes as many textures as its words need, with
 ///   four in each, but one or two if that is all. Those of the lists are `mo_t0`, `mo_t1` and so on. Those of the result are painted in the same
 ///   order, and then comes one with a word that says why an item stopped. The first item has to begin a row.
@@ -51,6 +53,8 @@ pub struct Kernel {
     pub pixels: String,
     /// For cards of NVIDIA.
     pub cuda: String,
+    /// For Direct3D.
+    pub hlsl: String,
     /// The parameters.
     pub params: Vec<Param>,
     /// What it gives for each item.
@@ -178,8 +182,9 @@ impl Kernel {
         let glsl = translated(Language::Glsl)?;
         let wgsl = translated(Language::Wgsl)?;
         let cuda = translated(Language::Cuda)?;
+        let hlsl = translated(Language::Hlsl)?;
         // `stop` looks up in one list what any of them writes.
-        for other in [&glsl, &wgsl, &cuda] {
+        for other in [&glsl, &wgsl, &cuda, &hlsl] {
             debug_assert_eq!(other.sites, module.sites, "{}", decl.name);
         }
         let result = function.result.clone();
@@ -199,6 +204,7 @@ impl Kernel {
                 pixels(&glsl, &params)
             },
             cuda: self::cuda(&cuda, &params),
+            hlsl: self::hlsl(&hlsl, &params),
             params,
             result,
             exact,
@@ -403,6 +409,24 @@ fn cuda(module: &Module, params: &[Param]) -> String {
     )
 }
 
+fn hlsl(module: &Module, params: &[Param]) -> String {
+    // In front of the functions, because some of them read lists.
+    let lists: String = lists(params)
+        .map(|(k, name)| format!("StructuredBuffer<uint> {name} : register(t{k});\n"))
+        .collect();
+    format!(
+        "{lists}{}cbuffer mo_Numbers : register(b0) {{ uint4 mo_c[{}]; }};\nRWStructuredBuffer<uint> mo_least : register(u0);\nRWStructuredBuffer<uint> mo_o : register(u1);\n[numthreads({GROUP}, 1, 1)] void mo_main(uint3 mo_g : SV_DispatchThreadID) {{\n  uint mo_id = mo_g.x;\n{}}}\n",
+        module.text,
+        groups(params),
+        buffers(
+            module,
+            params,
+            Language::Hlsl,
+            "InterlockedMin(mo_least[0], mo_i);"
+        )
+    )
+}
+
 fn compute(module: &Module, params: &[Param]) -> String {
     let lists: String = lists(params)
         .map(|(k, name)| {
@@ -429,8 +453,24 @@ fn web(module: &Module, params: &[Param]) -> String {
             )
         })
         .collect();
+    // What `Module.text` asks for. The third number is always 0.
+    let zero = number(Language::Wgsl, 2);
+    let given: String = [
+        (
+            "mo_zero()",
+            format!("fn mo_zero() -> u32 {{ return {zero}; }}\n"),
+        ),
+        (
+            "mo_keep()",
+            format!("fn mo_keep() {{ if ({zero} != 0u) {{ mo_o[0] = 0u; }} }}\n"),
+        ),
+    ]
+    .into_iter()
+    .filter(|(call, _)| module.text.contains(call))
+    .map(|(_, text)| text)
+    .collect();
     format!(
-        "{}@group(0) @binding(0) var<uniform> mo_c: array<vec4<u32>, {}>;\n@group(0) @binding(1) var<storage, read_write> mo_least: atomic<u32>;\n@group(0) @binding(2) var<storage, read_write> mo_o: array<u32>;\n{lists}@compute @workgroup_size({GROUP}) fn mo_main(@builtin(global_invocation_id) mo_g: vec3<u32>) {{\n  let mo_id = mo_g.x;\n{}}}\n",
+        "{}{given}@group(0) @binding(0) var<uniform> mo_c: array<vec4<u32>, {}>;\n@group(0) @binding(1) var<storage, read_write> mo_least: atomic<u32>;\n@group(0) @binding(2) var<storage, read_write> mo_o: array<u32>;\n{lists}@compute @workgroup_size({GROUP}) fn mo_main(@builtin(global_invocation_id) mo_g: vec3<u32>) {{\n  let mo_id = mo_g.x;\n{}}}\n",
         module.text,
         groups(params),
         buffers(

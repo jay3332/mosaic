@@ -62,7 +62,7 @@ pub(crate) fn reveal(window: &mut dyn Window, node: NodeId) -> Result<(), Trap> 
                 0.0
             }
         };
-        let left = thickness(if scene.is_rtl() {
+        let left = thickness(if scene.is_rtl_in(scroll) {
             PropId::BorderEnd
         } else {
             PropId::BorderStart
@@ -214,16 +214,16 @@ impl<'w> Hands<'w> {
         Ok(())
     }
 
-    /// A movement of the mouse. Programs say it as they hear it: `x` goes toward the end.
-    fn movement(&mut self, by: Point) -> Result<Point, Trap> {
-        let is_mirrored = self.window.scene()?.is_rtl();
+    /// A movement of the mouse over a view. Programs say it as they hear it: `x` goes toward the end.
+    fn movement(&mut self, node: NodeId, by: Point) -> Result<Point, Trap> {
+        let is_mirrored = self.window.scene()?.is_rtl_in(node);
         Ok(Point::new(if is_mirrored { -by.x } else { by.x }, by.y))
     }
 
     /// Drags a view. This takes `over` ms in even steps, the last of them when the time is over.
     pub fn drag(&mut self, node: NodeId, by: Point, over: f64) -> Result<(), Trap> {
         let from = self.hover(node)?;
-        let by = self.movement(by)?;
+        let by = self.movement(node, by)?;
         self.mouse(PointerAction::Down, from)?;
         let takes_time = over > 0.0;
         let steps = match takes_time {
@@ -245,7 +245,7 @@ impl<'w> Hands<'w> {
     /// Turns the wheel over a view.
     pub fn scroll(&mut self, node: NodeId, delta: Point) -> Result<(), Trap> {
         let position = self.hover(node)?;
-        let delta = self.movement(delta)?;
+        let delta = self.movement(node, delta)?;
         self.window.act(&mut |scene, host, time| {
             let input = Input::Wheel {
                 time,

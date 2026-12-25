@@ -202,8 +202,32 @@ pub enum Depth {
     Test,
 }
 
-/// Both parts of a shader in the languages of the devices, which use the one they know. Vulkan and Direct3D will add theirs
-/// here.
+/// A shader in the words of SPIR-V, which Vulkan takes. Both functions are called `main`.
+///
+/// The descriptor set 0 has at binding 0 what is `target` and `u` in GLSL, 17 times four numbers, and at the bindings 1 to 5 the textures `t0` to
+/// `t4`, together with their samplers. Positions are those of Metal: y goes up, and z from 0 to w. Attributes of type [`Attribute::Short`] come as
+/// whole numbers.
+#[derive(Clone, Copy, Debug, Default)]
+pub enum Spirv<'a> {
+    /// There is none, so Vulkan refuses the shader.
+    #[default]
+    None,
+    /// For vertices, and for pixels, as `mosaic_spirv` writes them.
+    Words([&'a [u32]; 2]),
+    /// A file of `ci/spirv.py`, and which of its modules are for vertices and for pixels. Where only distances are painted, nothing has to be there
+    /// for pixels.
+    Packed(&'a [u8], usize, Option<usize>),
+}
+
+impl Spirv<'_> {
+    /// Whether this program has a device that takes them. Files don't have to be in it otherwise.
+    pub const ARE_USED: bool = cfg!(all(
+        feature = "vulkan",
+        not(any(target_arch = "wasm32", target_vendor = "apple"))
+    ));
+}
+
+/// Both parts of a shader in the languages of the devices, which use the one they know. Direct3D will add its own here.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Shader<'a> {
     /// GLSL ES 3.00 that is also GLSL 3.30, without the line with the version: for vertices, and for pixels.
@@ -226,6 +250,8 @@ pub struct Shader<'a> {
     /// Attributes come as `[[stage_in]]` with their number as `[[attribute(0)]]` and so on, those of type
     /// [`Attribute::Short`] as `short`. [`Draw::textures`] are at `[[texture(0)]]` with their `[[sampler(0)]]`, and so on.
     pub metal: &'a [&'a str],
+    /// The words for Vulkan.
+    pub spirv: Spirv<'a>,
 }
 
 /// A pipeline to make.
@@ -239,7 +265,7 @@ pub struct PipelineInfo<'a> {
     pub primitive: Primitive,
     /// How colors combine.
     pub mix: Mix,
-    /// Use of distances.
+    /// Use of distances. What ignores them can only be drawn in passes without them, and everything else only in passes with them.
     pub depth: Depth,
     /// Which sides are left out.
     pub cull: Cull,

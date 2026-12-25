@@ -14,9 +14,9 @@ use read_fonts::{
 };
 use std::io::{self, Read, Seek, SeekFrom};
 
-/// One font in a file.
+/// What a file says about one font in it.
 #[derive(Clone, Debug, PartialEq)]
-pub(crate) struct FaceInfo {
+pub struct FaceInfo {
     /// Position in a collection, otherwise 0.
     pub index: u32,
     /// Every family name it goes by, in all languages. The first is the typographic English one if there is one.
@@ -39,12 +39,38 @@ pub(crate) struct FaceInfo {
 
 impl FaceInfo {
     /// PingFang has fonts for small (false) and for large text (true) that share the name of the family.
-    pub fn display(&self) -> Option<bool> {
+    pub(crate) fn display(&self) -> Option<bool> {
         if self.postscript.contains("UIDisplay") {
             Some(true)
         } else {
             self.postscript.contains("UIText").then_some(false)
         }
+    }
+}
+
+/// What a font file says about one of the fonts in it.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct FontFace {
+    /// The name that programs find it by.
+    pub family: String,
+    /// The lightest and the heaviest weight that it has.
+    pub weight: (u16, u16),
+    /// Whether its letters are slanted.
+    pub is_italic: bool,
+}
+
+impl FontFace {
+    /// All fonts in a file. Empty if it isn't one that can be read.
+    pub fn all_in(mut file: &[u8]) -> Vec<Self> {
+        let found = faces(&mut file).unwrap_or_default();
+        let all = found.into_iter().filter_map(|info| {
+            Some(Self {
+                family: info.families.first()?.to_string(),
+                weight: info.weight,
+                is_italic: info.italic,
+            })
+        });
+        all.collect()
     }
 }
 
