@@ -102,6 +102,8 @@ On an RTX PRO 6000 Blackwell with the driver 580.159.04 (CUDA 13.0) under Linux:
 | --- | --- |
 | `MOSAIC_CLANG=…/clang++ cargo test -p mosaic_shader`, 11:28 UTC | Passes, and clippy has nothing to say. With each of the three compilers 67,600 runs with random arguments, and 397,669 at the edges |
 | `MOSAIC_NVRTC=…/libnvrtc.so.13 MOSAIC_NVCC=/none cargo test -p mosaic_shader --test cuda`, and so on | 8 passed with NVRTC 11.7, 12.0, 13.0 and 13.5 |
+| `MOSAIC_NVCC=/none MOSAIC_CASES=20000 MOSAIC_SEED=77 cargo test -p mosaic_shader --test cuda functions_do` | Passes: 3,380,000 runs with NVRTC |
+| The same with `MOSAIC_NVRTC=/none MOSAIC_NVCC=/none`, and with `CUDA_VISIBLE_DEVICES=` | Each test says what is missing, and passes |
 | `MOSAIC_ALL=1 cargo test -p mosaic_shader --test cuda functions_of_float32` | Passes: `sin`, `exp` and `pow(1.0 / 2.4)` for all 2³² numbers, and 1.26 billion pairs for `pow` |
 | `MOSAIC_SEED=9000 MOSAIC_SEEDS=60 MOSAIC_CASES=400 cargo test -p mosaic_shader --test cuda random`, and with 20000, 80 and 300 | Passes: 2,880,000 runs of random functions, only with NVRTC |
 | `cargo test -p mosaic_compute` | 33 passed, with OpenGL on the same card |
@@ -127,8 +129,10 @@ None. What I would like somebody to decide is under *For others*.
   as well: `mo_add_int`, `mo_quotient` and `mo_left` in `cuda.txt`. Only measured with CUDA.
 - **The language has no fused multiply-add.** All of `-fmad=false` is a price for that: a polynomial takes 1.6 times as long. A function `float32.multiply_add`
   that rounds once is one instruction on these cards and on processors.
-- **Quotients of constants are computed with 32 bits** in all languages: `(1.0 / 3.0 - 0.1).to_float32()` is 0.23333335 in a shader, and 0.23333333 on the
-  processor. `known_float` in `lower/expr.rs` computes such a constant with 64 bits. I use it for the exponent of `float32.pow`; `to_float32` could ask it, too.
+- **Constants of `float` are computed with 32 bits** in all languages. With `const big: float = 16777217.0`, `(big - 16777216.0).to_float32()` is 0 in a shader
+  and 1 on the processor, and `(1.1 - 0.7).to_float32()` is off by one unit. `known_float` in `lower/expr.rs` computes such constants with 64 bits. I use it for
+  the exponent of `float32.pow`. Every sum, product and quotient of constants could ask it too, and that costs nothing when a program runs. Of ten such
+  functions that I tried, six gave other bits. `is_exact_with_cuda` doesn't take them for exact.
 - The quick ways with pairs of 32 bits in `cuda.txt` would work with Metal too, but where they aren't sure they need 64 bits, which Metal doesn't have.
 - `small_near_vectors` and `small_near_mixed` in `tests/cases.mos` failed for every language with `MOSAIC_CASES=20000`, because the test measured in units of the
   result. Where `a + b * t` nearly cancels, `float` with 32 bits is off by a unit of `a`. Corrected on this branch in `tests/common/mod.rs` (`size_of_parts`).

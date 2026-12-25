@@ -331,6 +331,11 @@ func half(a: float32) -> float32 = a * 0.5
             false,
             "it(a: float32) -> float32 = (float(a) * 3.0 + 0.1).to_float32()",
         ),
+        // The processor computes this constant with 64 bits.
+        (
+            false,
+            "it(a: float32) -> float32 = a + (1.1 - 0.7).to_float32()",
+        ),
         (
             false,
             "it(a: float32) -> float32 = twice(float(a)).to_float32()",
