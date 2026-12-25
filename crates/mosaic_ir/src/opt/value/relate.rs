@@ -70,9 +70,7 @@ fn check<'a>(a: &'a Value, b: &'a Value, how: Relation, deep: u32, later: &mut L
         (V::Char(a), V::Char(b)) => a == b,
         (V::Str(a), V::Str(b)) => a == b,
         (V::Color(a), V::Color(b)) => a == b,
-        (V::Parts(a), V::Parts(b)) | (V::List(a), V::List(b)) => {
-            all(a, b, how, deep, later)
-        }
+        (V::Parts(a), V::Parts(b)) | (V::List(a), V::List(b)) => all(a, b, how, deep, later),
         (V::Variant(a, p), V::Variant(b, q)) => a == b && all(p, q, how, deep, later),
         (V::Func(a, p), V::Func(b, q)) => {
             how == Relation::Identical && a == b && all(p, q, how, deep, later)

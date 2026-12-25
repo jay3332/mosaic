@@ -424,9 +424,7 @@ impl<'a> Eval<'a> {
             ExprKind::Closure(func, captures) => {
                 Value::Func(*func, self.all(captures, locals)?.into())
             }
-            ExprKind::Block(stmts, value) => {
-                self.block(stmts, value.as_deref(), locals)?
-            }
+            ExprKind::Block(stmts, value) => self.block(stmts, value.as_deref(), locals)?,
             ExprKind::If(cond, then, or_else) => {
                 if self.truth(cond, locals)? {
                     self.expr(then, locals)?

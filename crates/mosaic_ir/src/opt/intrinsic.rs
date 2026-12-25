@@ -219,9 +219,7 @@ pub(super) fn call(eval: &mut Eval<'_>, name: &str, args: Vec<Value>, ret: &Ty) 
             text(c::join(parts, separator))
         }
 
-        ("map.get", [Map(entries), key]) => {
-            Ok(Value::option(entries.get(key).cloned()))
-        }
+        ("map.get", [Map(entries), key]) => Ok(Value::option(entries.get(key).cloned())),
         ("map.keys", [Map(entries)]) => {
             eval.go_through(entries.len())?;
             Ok(Value::list(

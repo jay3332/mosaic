@@ -562,7 +562,11 @@ fn static_styles_are_constants() {
         );
         assert_eq!(
             attrs(&after, second),
-            ["Text: \"Hi\"", "Color: derived.2", "BorderTopColor: #636363ff"]
+            [
+                "Text: \"Hi\"",
+                "Color: derived.2",
+                "BorderTopColor: #636363ff"
+            ]
         );
     }
 }
@@ -1226,12 +1230,11 @@ fn a_defer_of_a_block_in_a_mount_ends_with_the_block() {
         steps(vec![discard(f.call(inner, vec![]))])
     });
     let branch = b.method(page, ROOT, "branch", &[], T::VOID, |_| {
-        steps(vec![discard(if_only(
-            boolean(true),
-            steps(vec![later(2)]),
-        ))])
+        steps(vec![discard(if_only(boolean(true), steps(vec![later(2)])))])
     });
-    let direct = b.method(page, ROOT, "direct", &[], T::VOID, |_| steps(vec![later(3)]));
+    let direct = b.method(page, ROOT, "direct", &[], T::VOID, |_| {
+        steps(vec![later(3)])
+    });
     for mount in [calls, branch, direct] {
         b.program.funcs[mount].is_async = true;
         b.program.comps[page].mounts.push(mount);
@@ -1251,9 +1254,7 @@ fn a_defer_of_a_block_in_a_mount_ends_with_the_block() {
         let ExprKind::Block(stmts, _) = &body.kind else {
             panic!("{body:?}")
         };
-        stmts
-            .iter()
-            .any(|s| matches!(s.kind, StmtKind::Defer(_)))
+        stmts.iter().any(|s| matches!(s.kind, StmtKind::Defer(_)))
     });
     assert_eq!(direct.collect::<Vec<_>>(), [false, false, true]);
 }
