@@ -711,15 +711,13 @@ test "code begins on the left, also on a page that runs from the right" {
     let short = render Code("let a = 1", block: true, language: language) with {
       direction: .right_to_left,
     } at (400px, 200px)
-    let line = short.find(.text).bounds
-    expect line.x == space.lg
-    expect line.width == 400px - 2 * space.lg
+    expect short.find(.text).bounds.x == space.lg
+    expect short.find(.text).bounds.width == 400px - 2 * space.lg
     let long = render Code(program, block: true, language: language) with {
       direction: .right_to_left,
     } at (200px, 200px)
-    let line = long.find(.text).bounds
-    expect line.x == space.lg
-    expect line.width > 200px
+    expect long.find(.text).bounds.x == space.lg
+    expect long.find(.text).bounds.width > 200px
   }
 }
 
