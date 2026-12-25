@@ -1879,7 +1879,7 @@ index 2f6375a5..e4b2e031 100644
      assert!(text.starts_with("nothing has a certain fix"), "{text}");
  }
 diff --git a/crates/mosaic_tools/src/icons.rs b/crates/mosaic_tools/src/icons.rs
-index 3cbf4b8b..92b0c26a 100644
+index 3cbf4b8b..28d42344 100644
 --- a/crates/mosaic_tools/src/icons.rs
 +++ b/crates/mosaic_tools/src/icons.rs
 @@ -6,72 +6,290 @@ use mosaic_check::Project;
@@ -2200,7 +2200,7 @@ index 3cbf4b8b..92b0c26a 100644
  ];
  
  /// Icons that fit some words.
-@@ -134,20 +352,43 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
+@@ -134,20 +352,45 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
                  .hint("For example: `mosaic icons delete`."),
          );
      }
@@ -2234,8 +2234,10 @@ index 3cbf4b8b..92b0c26a 100644
              .filter_map(|word| word.strip_prefix("formerly "));
 -        if icon.name == name || exact.is_none() && old_names.any(|old| old == name) {
 -            exact = Some(i);
-+        let other = OTHER_NAMES.iter().find(|(own, _)| *own == icon.name);
-+        let mut other_names = other.map_or("", |(_, names)| *names).split(' ');
++        let mut other_names = OTHER_NAMES
++            .iter()
++            .filter(|(own, _)| *own == icon.name)
++            .flat_map(|(_, names)| names.split(' '));
 +        let exactness = if icon.name == name {
 +            3
 +        } else if bare(&icon.name) == short {
@@ -2250,7 +2252,7 @@ index 3cbf4b8b..92b0c26a 100644
          }
          // `file` is the plain one, `file_minus` a variant.
          let parts = icon.name.split('_').count();
-@@ -161,8 +402,13 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
+@@ -161,8 +404,13 @@ pub fn icons(project: &Project, question: &str) -> Result<Icons, Failure> {
          if let Some((_, uses)) = USUAL.iter().find(|(usual, _)| *usual == icon.name) {
              index.add(i, uses, 12.0 * plainness);
          }
@@ -2265,7 +2267,7 @@ index 3cbf4b8b..92b0c26a 100644
      if let Some(exact) = exact {
          hits.retain(|hit| hit.thing != exact);
      }
-@@ -244,7 +490,7 @@ mod tests {
+@@ -244,7 +492,7 @@ mod tests {
      fn icons_have_lines() {
          let icons = all(&Project::new());
          assert!(icons.len() > 2000);
@@ -2274,10 +2276,13 @@ index 3cbf4b8b..92b0c26a 100644
              assert!(
                  icons.iter().any(|icon| icon.name == *name),
                  "there is no icon `{name}`"
-@@ -300,4 +546,116 @@ mod tests {
+@@ -298,6 +546,118 @@ mod tests {
+         }
+         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
          assert!(icons(&project, "qqqqqqqq").is_err());
-         assert!(icons(&project, " ").is_err());
-     }
+-        assert!(icons(&project, " ").is_err());
++        assert!(icons(&project, " ").is_err() && icons(&project, "!?").is_err());
++    }
 +
 +    /// The names in Material, SF Symbols, Font Awesome, Feather, Heroicons and Lucide, as people and agents write them, find what shows
 +    /// the same here before anything else.
@@ -2389,5 +2394,5 @@ index 3cbf4b8b..92b0c26a 100644
 +        for name in ["letters", "letter_s", "import_icon", "apple"] {
 +            assert_eq!(icons(&project, name).unwrap().found[0].name, name);
 +        }
-+    }
+     }
  }

@@ -837,10 +837,10 @@ index fc65bce4..98c9c22b 100644
 +    EXAMPLES
  }
 diff --git a/crates/mosaic_tools/src/docs/gallery.mos b/crates/mosaic_tools/src/docs/gallery.mos
-index dc41ebde..7001c16f 100644
+index dc41ebde..a6f667f7 100644
 --- a/crates/mosaic_tools/src/docs/gallery.mos
 +++ b/crates/mosaic_tools/src/docs/gallery.mos
-@@ -11,18 +11,46 @@ component Gallery {
+@@ -11,18 +11,58 @@ component Gallery {
    state people = [Person("Ana", 31), Person("Ben", 27)]
    state name = ""
    state guests = 2
@@ -859,6 +859,18 @@ index dc41ebde..7001c16f 100644
    state is_searching = false
  
    Column {
++    // Row
++    Row(gap: space.sm) {
++      Avatar(name: "Ana")
++      "Ana plays the cello."
++    }
++
++    // Column
++    Column(gap: space.md, pad: space.lg) {
++      Heading("Lisbon", level: 2)
++      "Three days in May"
++    }
++
 +    // Box
 +    Box(width: .fill, height: 240px, align: .center) { "In the middle" }
 +
@@ -888,7 +900,7 @@ index dc41ebde..7001c16f 100644
      // Page
      Page(
        title: "Settings",
-@@ -31,7 +59,7 @@ component Gallery {
+@@ -31,7 +71,7 @@ component Gallery {
      ) { TextField(label: "Name", value: bind name) }
  
      // SidebarLayout
@@ -897,7 +909,7 @@ index dc41ebde..7001c16f 100644
        Page(title: "Projects") { "No projects yet" }
      }
  
-@@ -39,7 +67,7 @@ component Gallery {
+@@ -39,7 +79,7 @@ component Gallery {
      Code("mosaic check")
  
      // CardButton
@@ -906,7 +918,7 @@ index dc41ebde..7001c16f 100644
        Heading("Lisbon", level: 3)
        "Three days in May"
      }
-@@ -51,7 +79,7 @@ component Gallery {
+@@ -51,7 +91,7 @@ component Gallery {
      Chart(
        label: "Visitors per day",
        names: ["Mon", "Tue", "Wed"],
@@ -915,7 +927,7 @@ index dc41ebde..7001c16f 100644
      )
  
      // Field
-@@ -63,23 +91,26 @@ component Gallery {
+@@ -63,23 +103,26 @@ component Gallery {
        }
      }
  
@@ -951,7 +963,7 @@ index dc41ebde..7001c16f 100644
  
      // Tabs
      Tabs(label: "Trip", options: ["Days", "Costs"], name: t => t, value: bind tab) {
-@@ -98,8 +129,8 @@ component Gallery {
+@@ -98,8 +141,8 @@ component Gallery {
        rows: people,
        key: p => p.name,
        columns: [
@@ -962,7 +974,7 @@ index dc41ebde..7001c16f 100644
        ],
      )
  
-@@ -112,6 +143,11 @@ component Gallery {
+@@ -112,6 +155,11 @@ component Gallery {
        on select(id) => chosen = id,
      )
  
@@ -974,7 +986,7 @@ index dc41ebde..7001c16f 100644
      // Breadcrumbs
      Breadcrumbs(items: [("Home", "/"), ("Trips", "/trips"), ("Lisbon", "/trips/1")])
  
-@@ -125,14 +161,24 @@ component Gallery {
+@@ -125,14 +173,24 @@ component Gallery {
      Rating(label: "Your rating", value: bind stars)
  
      // DropZone
@@ -1001,7 +1013,7 @@ index dc41ebde..7001c16f 100644
      // Popover
      Button(on click => is_open = !is_open) {
        "Details"
-@@ -142,10 +188,10 @@ component Gallery {
+@@ -142,10 +200,10 @@ component Gallery {
      }
  
      // MenuButton, MenuItem, MenuLine
@@ -1015,7 +1027,7 @@ index dc41ebde..7001c16f 100644
      }
  
      // Menu
-@@ -153,8 +199,8 @@ component Gallery {
+@@ -153,8 +211,8 @@ component Gallery {
        "Sort"
        if is_open {
          Menu(on close => is_open = false) {
@@ -1026,7 +1038,7 @@ index dc41ebde..7001c16f 100644
          }
        }
      }
-@@ -171,7 +217,7 @@ component Gallery {
+@@ -171,7 +229,7 @@ component Gallery {
      // CommandPalette
      if is_searching {
        CommandPalette(
@@ -1438,7 +1450,7 @@ index 942c9afc..af726af7 100644
  
  impl Answer for Docs<'_> {
 diff --git a/crates/mosaic_tools/src/docs/tests.rs b/crates/mosaic_tools/src/docs/tests.rs
-index a510af81..2867e45c 100644
+index a510af81..f15afeae 100644
 --- a/crates/mosaic_tools/src/docs/tests.rs
 +++ b/crates/mosaic_tools/src/docs/tests.rs
 @@ -99,6 +99,118 @@ fn questions_find_what_they_mean() {
@@ -1569,7 +1581,20 @@ index a510af81..2867e45c 100644
      ("ListView", &["Column", "RowList"]),
      ("ListView.builder", &["Column"]),
      ("GestureDetector", &["gesture"]),
-@@ -394,6 +506,52 @@ fn what_containers_take_is_found_by_its_name() {
+@@ -384,7 +496,11 @@ fn what_containers_take_is_found_by_its_name() {
+             "{page}"
+         );
+     }
+-    assert!(text(&library, "justify").contains("\nenum Justify\n  start\n"));
++    let page = text(&library, "justify");
++    assert!(
++        page.contains("\nenum Justify\n") && page.contains("\n  between"),
++        "{page}"
++    );
+     assert!(text(&library, "Justify").starts_with("enum Justify\n"));
+     // A component is meant before an argument.
+     assert!(text(&library, "text").starts_with("component Text\n"));
+@@ -394,6 +510,52 @@ fn what_containers_take_is_found_by_its_name() {
      }
  }
  
@@ -1622,7 +1647,7 @@ index a510af81..2867e45c 100644
  #[test]
  fn a_component_has_everything_about_it() {
      let project = Project::new();
-@@ -402,7 +560,7 @@ fn a_component_has_everything_about_it() {
+@@ -402,7 +564,7 @@ fn a_component_has_everything_about_it() {
      assert!(page.starts_with("component Button\n"), "{page}");
      for part in [
          "busy: bool = false",
@@ -1631,7 +1656,7 @@ index a510af81..2867e45c 100644
          "on click()",
          "use Primary",
          "The main action of a screen.",
-@@ -555,8 +713,9 @@ fn a_type_has_all_its_functions() {
+@@ -555,8 +717,9 @@ fn a_type_has_all_its_functions() {
          page.contains("func sorted() -> List<T> in extend<T: Comparable> List<T>"),
          "{page}"
      );
@@ -1643,7 +1668,7 @@ index a510af81..2867e45c 100644
  }
  
  #[test]
-@@ -597,11 +756,13 @@ fn every_component_can_be_shown() {
+@@ -597,11 +760,13 @@ fn every_component_can_be_shown() {
          if page.declarations[0].kind == Kind::Component && page.name != "View" {
              match library.example(topic) {
                  Some(example) => assert!(example.text.contains(&page.name), "{example:?}"),
@@ -1658,7 +1683,7 @@ index a510af81..2867e45c 100644
      assert!(
          without_example.is_empty(),
          "no example program uses {without_example:?}. Show them in `src/docs/gallery.mos`"
-@@ -677,7 +838,9 @@ fn a_package_comes_before_the_library() {
+@@ -677,7 +842,9 @@ fn a_package_comes_before_the_library() {
          page.starts_with("component Button in small\nOur own button.\n"),
          "{page}"
      );
@@ -1669,7 +1694,7 @@ index a510af81..2867e45c 100644
      assert_eq!(names(&library, "whale")[0], "Whale");
      assert_eq!(names(&library, "size of a whale")[0], "Button");
      assert!(library.named("Hidden").is_empty());
-@@ -702,3 +865,94 @@ fn nothing_is_an_answer_that_helps() {
+@@ -702,3 +869,94 @@ fn nothing_is_an_answer_that_helps() {
      assert_eq!(failure.exit, Exit::Usage);
      assert_eq!(failure.hints.len(), 1);
  }
@@ -1765,7 +1790,7 @@ index a510af81..2867e45c 100644
 +    assert_eq!(example("Toast"), None);
 +}
 diff --git a/crates/mosaic_tools/src/docs/words.rs b/crates/mosaic_tools/src/docs/words.rs
-index eed78120..5df5772e 100644
+index eed78120..7d15b8a6 100644
 --- a/crates/mosaic_tools/src/docs/words.rs
 +++ b/crates/mosaic_tools/src/docs/words.rs
 @@ -9,8 +9,13 @@ pub(super) fn for_name(name: &str) -> &'static str {
@@ -2007,8 +2032,9 @@ index eed78120..5df5772e 100644
          "condition conditional ternary display hide velse vif visibility vshow",
      ),
      ("import", "module include require"),
+-    ("json.decode", "parse deserialize read"),
 +    ("int.money", "currency price"),
-     ("json.decode", "parse deserialize read"),
++    ("json.decode", "parse deserialize read fetchjson"),
      ("json.encode", "stringify serialize write"),
      ("lambda", "closure arrow anonymous function"),
      ("layout", "custom arrange measure custommultichildlayout"),
@@ -2038,7 +2064,7 @@ index eed78120..5df5772e 100644
      (
          "self.width",
 -        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery responsive screen",
-+        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery orientation responsive screen window size",
++        "boxwithconstraints breakpoint constraints container geometryreader layoutbuilder media mediaquery orientation resize responsive screen window size",
      ),
      (
          "service",
@@ -2059,7 +2085,7 @@ index eed78120..5df5772e 100644
 +    ),
 +    ("string.count", "length size"),
 +    ("string.lower", "lowercase"),
-+    ("string.upper", "uppercase capitalize"),
++    ("string.upper", "uppercase"),
 +    ("struct", "class record object data constructor"),
 +    ("system", "platform locale os device"),
      (
