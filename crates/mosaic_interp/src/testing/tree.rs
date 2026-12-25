@@ -85,7 +85,7 @@ pub(super) fn is_shown(scene: &Scene, node: NodeId) -> bool {
 
 /// Whether a view is laid out. A `Span` is, though it has no box of its own.
 pub(super) fn has_place(scene: &Scene, node: NodeId) -> bool {
-    scene.kind(node) == Some(NodeKind::Span) || scene.rect(node).is_some()
+    scene.kind(node) == Some(NodeKind::Span) || scene.is_placed(node)
 }
 
 /// The box of a view in the window. For a `Span`, only what can be seen is known.

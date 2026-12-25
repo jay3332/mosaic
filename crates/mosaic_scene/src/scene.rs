@@ -963,14 +963,20 @@ impl Scene {
     /// The box of a node in the window, in px, as of the last frame. The smallest box around it if it is turned.
     /// Nothing if it isn't shown.
     pub fn rect(&self, node: NodeId) -> Option<(Point, Size)> {
-        let ix = self.nodes.find(node)?;
-        if !self.nodes[ix].has(Flags::ATTACHED) {
-            return None;
-        }
-        self.geometry()
-            .locate(ix, When::Now, self.window.pixels())?;
+        let ix = self.placed(node)?;
         let r = self.geometry().window_rect(ix, When::Now);
         Some((Point::new(r.x, r.y), Size::new(r.width, r.height)))
+    }
+
+    /// Whether a node has a box in the window, as of the last frame. This takes less time than to ask which one.
+    pub fn is_placed(&self, node: NodeId) -> bool {
+        self.placed(node).is_some()
+    }
+
+    fn placed(&self, node: NodeId) -> Option<u32> {
+        let ix = self.nodes.find(node)?;
+        let is_there = self.nodes[ix].has(Flags::ATTACHED);
+        (is_there && self.geometry().is_there(ix, When::Now)).then_some(ix)
     }
 
     /// The value of a property by the styles of a node, or its default. Values that are moving are the ones they move
