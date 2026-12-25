@@ -35,6 +35,8 @@ pub struct Scope {
     pub(crate) ran: Box<[Ran]>,
     pub(crate) flags: Cell<Flags>,
     pub(crate) gone: Cell<bool>,
+    /// In which pass over the views it was made.
+    pub(crate) made: Cell<u32>,
     /// What only a whole instance has.
     pub(crate) inst: Option<Box<Inst>>,
     /// What library functions keep.
@@ -290,6 +292,7 @@ impl Scope {
             contents: RefCell::default(),
             flags: Cell::default(),
             gone: Cell::new(false),
+            made: Cell::new(0),
             inst,
             native: RefCell::default(),
         })

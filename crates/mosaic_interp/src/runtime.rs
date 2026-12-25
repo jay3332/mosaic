@@ -120,6 +120,8 @@ pub struct Runtime {
     is_in_turn: bool,
     /// Rounds that this turn may still have.
     rounds_left: u32,
+    /// How many passes over the views there have been.
+    pass: u32,
     has_worked: bool,
     ready: VecDeque<Rc<Task>>,
     /// The same for the code of a test itself.
@@ -303,6 +305,7 @@ impl Runtime {
             outermost: theme::Outermost::new(token),
             is_in_turn: false,
             rounds_left: turns::ROUNDS,
+            pass: 0,
             has_worked: false,
             ready: VecDeque::new(),
             ready_outside: VecDeque::new(),

@@ -330,6 +330,10 @@ impl CompPlan {
                 if let Some(text) = text {
                     for input in &text.inputs {
                         reads.all.insert(input.index());
+                        // What a computed value reads changes it.
+                        if let CellKind::Computed(code) = &decl.cells[*input].kind {
+                            reads.all.union_with(&planner.reads(code).all);
+                        }
                     }
                 }
                 self.note(decl, &reads, &|readers| readers.loads = true);

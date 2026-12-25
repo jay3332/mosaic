@@ -203,6 +203,7 @@ impl Runtime {
             .map(|level| std::mem::replace(&mut self.theme_now, InForce::on(level)));
         let level = level.unwrap_or_else(|| place.level.clone());
         let scope = Scope::new(plan, BlockId(0), cells, None, level, Some(Box::new(inst)));
+        scope.made.set(self.pass);
         *root.instance.borrow_mut() = Rc::downgrade(&scope);
         if let Some(above) = above {
             *scope.above.borrow_mut() = Rc::downgrade(above);
@@ -227,6 +228,7 @@ impl Runtime {
             level.clone(),
             None,
         );
+        scope.made.set(self.pass);
         *scope.above.borrow_mut() = Rc::downgrade(above);
         scope
     }

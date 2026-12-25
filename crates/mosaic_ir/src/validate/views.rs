@@ -432,8 +432,12 @@ impl<'a> Validator<'a> {
                 let ty = iter.expr.ty;
                 self.code(at, iter, ty);
                 let item = match (range, self.program.types.get(ty)) {
-                    (Some(_), Ty::Tuple(ends)) if ends[..] == [TypeTable::INT; 2] => {
-                        Some(TypeTable::INT)
+                    (Some(_), Ty::Tuple(ends))
+                        if ends.len() == 2
+                            && ends[0] == ends[1]
+                            && matches!(self.program.types.get(ends[0]), Ty::Int(_)) =>
+                    {
+                        Some(ends[0])
                     }
                     (Some(_), Ty::Error) => Some(TypeTable::ERROR),
                     (Some(_), _) => None,

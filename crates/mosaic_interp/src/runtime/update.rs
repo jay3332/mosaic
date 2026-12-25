@@ -27,6 +27,7 @@ pub(super) enum Again<'a> {
 impl Runtime {
     /// Updates everything that has a flag.
     pub(super) fn update_all(&mut self) -> Result<(), Trap> {
+        self.pass = self.pass.wrapping_add(1);
         let mut at = 0;
         while let Some(service) = self.services.get(at).cloned() {
             self.update(
@@ -54,8 +55,12 @@ impl Runtime {
 
     /// Updates an instance or block instance and what is in it.
     pub(super) fn update(&mut self, scope: &Rc<Scope>, place: &Place) -> Result<(), Trap> {
+        if scope.made.get() == self.pass {
+            // What is made on the way isn't gone through.
+            return Ok(());
+        }
         if scope.flags.get().has(Flags::BEGIN) {
-            self.begin(scope);
+            self.begin(scope)?;
         }
         let flags = scope.flags.get();
         if !flags.has(Flags::VIEWS_IN.and(Flags::DUE)) {
@@ -90,8 +95,8 @@ impl Runtime {
         result
     }
 
-    /// Notes which code of an instance may be out of date. Only this runs in the pass.
-    fn begin(&mut self, instance: &Rc<Scope>) {
+    /// Notes which code of an instance is out of date. Only this runs in the pass.
+    fn begin(&mut self, instance: &Rc<Scope>) -> Result<(), Trap> {
         instance.clear(Flags::BEGIN);
         let inst = instance.inst();
         for block in inst.dirty.take() {
@@ -109,8 +114,13 @@ impl Runtime {
                     && ran.seen.get() != 0
                     && self.any_since(&block, &reaction.deps, ran.seen.get())
                 {
-                    ran.due.set(Due::Maybe);
-                    due = true;
+                    // Now, because a handler of `disappear` on the way may change it, and that is for the next round.
+                    if self.has_changed(&block, &reaction.deps, ran.seen.get())? {
+                        ran.due.set(Due::Yes);
+                        due = true;
+                    } else {
+                        ran.seen.set(self.now.now());
+                    }
                 }
             }
             if due {
@@ -125,6 +135,7 @@ impl Runtime {
                 self.scene_of(inst.window).redraw(node);
             }
         }
+        Ok(())
     }
 
     fn update_item(
