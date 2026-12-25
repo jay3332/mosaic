@@ -1,9 +1,10 @@
 // Bundles the extension and the page of its panel into dist/, and copies what is shared with others: the grammar into
-// syntaxes/, and show.wasm, which runs programs in the panel, into dist/.
+// syntaxes/, show.wasm, which runs programs in the panel, into dist/, and the guides for agents into agents/, which has the
+// form of a plugin for Cursor.
 //
 //   node esbuild.mjs [--production | --watch]
 
-import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, cpSync, existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build as buildOnce, context } from 'esbuild';
@@ -12,6 +13,12 @@ const production = process.argv.includes('--production');
 const here = path => fileURLToPath(new URL(path, import.meta.url));
 
 copyFileSync(here('../textmate/mosaic.tmLanguage.json'), here('syntaxes/mosaic.tmLanguage.json'));
+
+const guides = here('../../skills/');
+rmSync(here('agents/mosaic/skills'), { recursive: true, force: true });
+for (const name of readdirSync(guides).filter(name => existsSync(join(guides, name, 'SKILL.md')))) {
+  cpSync(join(guides, name), here(`agents/mosaic/skills/${name}`), { recursive: true });
+}
 
 /** Runs programs in the panel. It is made of Rust, which takes minutes, so this only takes what is there. */
 const module = here('../../playground/show.wasm');

@@ -323,6 +323,25 @@ impl Workspace {
         self.files_of(self.package())
     }
 
+    /// The modules of the package that was opened which are in a file or folder, or all of them without one.
+    pub fn files_in(&self, place: Option<&Path>) -> Vec<FileId> {
+        let all: Vec<FileId> = self.files().collect();
+        let Some(place) = place.map(one_path) else {
+            return all;
+        };
+        let is_meant = |file: &FileId| {
+            let found = self.place(*file);
+            found.is_some_and(|found| found.starts_with(&place))
+        };
+        let some: Vec<FileId> = all.iter().copied().filter(is_meant).collect();
+        // `mosaic.toml` stands for the whole package.
+        if some.is_empty() && place.ends_with("mosaic.toml") {
+            all
+        } else {
+            some
+        }
+    }
+
     /// The modules of one of the packages.
     pub fn files_of<'a>(&'a self, package: &'a LoadedPackage) -> impl Iterator<Item = FileId> + 'a {
         let files = self.project().files();

@@ -61,7 +61,7 @@ Mosaic compiles to small HTML, CSS and JavaScript for browsers, and through C to
 | Web | **Being tested.** `mosaic build --target web` makes HTML, CSS and JavaScript from most examples, also with packages from npm |
 | Native programs | **Being tested.** `mosaic build` makes an app for the system that you are on, or a program for terminals, from most examples |
 | Other languages | **Being tested.** `mosaic bind` writes the declarations for a library in C or a package from npm |
-| Proofs | **Being tested.** `mosaic prove` isn't there yet |
+| Proofs | **Being tested.** `mosaic prove` tries what a `spec` promises in all sizes, texts and themes, and shows an example where it doesn't hold |
 | iPhone, Android | **Being written** |
 
 ## Finding your way
