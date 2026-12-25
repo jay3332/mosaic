@@ -64,7 +64,7 @@ struct State {
 pub(crate) enum Stop {
     /// The bounds can't all hold; [`Simplex::explanation`] says why.
     Infeasible,
-    /// [`Simplex::work`] reached [`Simplex::limit`].
+    /// [`Simplex::work`] reached [`Simplex::limit`], or the table can't get any larger.
     Limit,
 }
 
@@ -80,7 +80,7 @@ pub(crate) enum Lowest {
 /// Pivots in one check after which the choice of the entering quantity becomes cautious, which rules out cycling.
 const EAGER_PIVOTS: usize = 64;
 
-/// The largest table: 256 MB. It grows with the square of the problem, and nothing as large as this is solved in time.
+/// How many cells the table may have, which take 256 MB. There can be several copies of it, and a program can have several solvers at once.
 const MOST_CELLS: usize = 1 << 24;
 
 #[derive(Clone, Default)]
@@ -113,6 +113,8 @@ pub(crate) struct Simplex {
     pub(crate) work: u64,
     /// Where [`check`](Self::check) gives up.
     pub(crate) limit: u64,
+    /// Another limit than [`MOST_CELLS`].
+    most_cells: Option<usize>,
     pivot_row: Vec<(u32, Rational)>,
 }
 
@@ -161,9 +163,9 @@ impl Simplex {
         &self.parts[first as usize..][..count as usize]
     }
 
-    /// Whether the table can get so many more rows.
+    /// Whether the table may get so many more rows.
     fn has_room(&self, rows: usize) -> bool {
-        self.cells.len() + rows * self.stride <= MOST_CELLS
+        (self.rows.len() + rows) * self.stride <= self.most_cells.unwrap_or(MOST_CELLS)
     }
 
     /// Gives a dormant quantity a row.
@@ -408,7 +410,6 @@ impl Simplex {
                     continue;
                 }
                 if !self.has_room(1) {
-                    self.work = self.work.max(self.limit);
                     self.satisfied = at;
                     return Err(Stop::Limit);
                 }
@@ -657,9 +658,13 @@ impl Simplex {
         self.states[leaving.index()].place = Place::Column(column as u32);
     }
 
-    /// Lowers a quantity as far as the bounds allow. All bounds must hold already, and still hold afterwards.
+    /// Lowers a quantity as far as the bounds allow. All bounds must hold already, and still hold afterwards. `None` if that takes too much
+    /// work or room.
     pub(crate) fn minimize(&mut self, goal: Quantity, limit: u64) -> Option<Lowest> {
-        if !self.has_room(self.bounded.len() + 1) {
+        let is_dormant =
+            |quantity: &&Quantity| matches!(self.states[quantity.index()].place, Place::Dormant);
+        let dormant = self.bounded.iter().chain([&goal]).filter(is_dormant);
+        if !self.has_room(dormant.count()) {
             return None;
         }
         // From here on, values move away from where all bounds were checked, so all of them need rows.

@@ -451,8 +451,7 @@ impl<'a> Lower<'a> {
         for number in 0..self.shapes.buffers.len() {
             types += &format!("uint mo_n{number};\n");
         }
-        let types = types + "};
-";
+        let types = types + "};\n";
         let mut rest = library::needed(&functions, language, rounds, self.has_own) + &functions;
         if language.can_mix_up() {
             rest = branches::keep(&rest, &types);
