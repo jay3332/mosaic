@@ -296,7 +296,7 @@ export component Segments<T: Equatable> {
     pad: raw 3px,
     gap: space.xxs,
     radius: radius.md,
-    background: color.surface_sunken,
+    background: color.fill,
     focus_group: .horizontal,
     align: .stretch,
   ) {

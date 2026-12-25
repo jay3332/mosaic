@@ -31,7 +31,7 @@ export component Heading {
     role: .heading,
     level: level,
     color: color.text,
-    font: match level { case 1 => font.title  case 2 => font.heading  case _ => font.label },
+    font: match level { case 1 => font.title  case 2 => font.heading  case _ => font.subheading },
   )
 }
 
@@ -67,14 +67,7 @@ export component Code {
       Text(text, font: font.code, selectable: true, overflow: .clip, max_lines: 0)
     }
   } else {
-    Text(
-      text,
-      font: font.code,
-      background: color.surface_sunken,
-      radius: radius.xs,
-      pad_x: raw 5px,
-      pad_y: raw 1px,
-    )
+    Text(text, font: font.code, background: color.fill, radius: radius.xs, pad_x: raw 5px, pad_y: raw 1px)
   }
 }
 
@@ -85,8 +78,7 @@ export component Keys {
     text,
     font: font.caption,
     color: color.text_muted,
-    background: color.surface_sunken,
-    border: color.line,
+    background: color.fill,
     radius: radius.xs,
     pad_x: raw 5px,
     pad_y: raw 1px,
@@ -114,7 +106,7 @@ export component Badge {
     radius: radius.full,
     font: font.caption.medium,
     background: match tone {
-      case neutral => color.surface_sunken
+      case neutral => color.fill
       case accent => color.accent_soft
       case success => color.success_soft
       case warning => color.warning_soft
@@ -231,7 +223,7 @@ export component Progress {
   Box(
     height: 6px,
     radius: radius.full,
-    background: color.surface_sunken,
+    background: color.fill,
     clip: true,
     role: .progress,
     label: label,
@@ -284,13 +276,9 @@ export component EmptyState {
   property children: View
   Column(align: .center, gap: space.sm, pad: space.xxl, text_align: .center) {
     if let mark = icon {
-      Box(
-        size: 44px,
-        radius: radius.lg,
-        background: color.surface_sunken,
-        color: color.text_muted,
-        align: .center,
-      ) { Icon(mark, size: 20px) }
+      Box(size: 44px, radius: radius.lg, background: color.fill, color: color.text_muted, align: .center) {
+        Icon(mark, size: 20px)
+      }
       Box(height: space.xs)
     }
     Heading(title, level: 3)
@@ -316,7 +304,7 @@ export component Callout {
     font: font.small,
     role: if tone is .danger { .alert } else { .status },
     background: match tone {
-      case neutral => color.surface_sunken
+      case neutral => color.fill
       case accent => color.accent_soft
       case success => color.success_soft
       case warning => color.warning_soft
