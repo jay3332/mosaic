@@ -232,7 +232,9 @@ fn the_same_program_gets_its_number_again() {
     assert_eq!(number("Board").0, 2);
     // Nobody gets the number of a program that ran a moment ago.
     assert_eq!(number("Mail").0, 4);
-    assert_eq!(number("Shop").0, 3);
+    let (first, _first_door) = number("Shop");
+    let (second, _second_door) = number("Shop");
+    assert_eq!((first, second), (1, 3));
 }
 
 #[test]

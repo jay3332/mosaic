@@ -1,6 +1,7 @@
 //! What a tool asks a program, and what a program answers.
 //!
-//! All sizes are in px, all times in ms, and all views are numbers that never name another view later. As text, everything is JSON: `json` has it.
+//! All sizes are in px and all times in ms. Views are numbers, which never name another view of the same window later, but mean something else
+//! in another window. As text, everything is JSON.
 
 mod json;
 #[cfg(test)]
@@ -160,7 +161,8 @@ impl Default for Look {
 /// How to paint a picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Paint {
-    /// Pixels for each px. Without it, as many as the window has.
+    /// Pixels for each px. Without it, as many as the window has. A program that is running always gives that many: only a stage can be
+    /// laid out again without anybody seeing it.
     pub scale: Option<f32>,
     /// Only down to this height.
     pub down_to: Option<f32>,
@@ -228,6 +230,8 @@ pub struct Window {
     pub title: String,
     /// Width and height of what is inside.
     pub size: [f32; 2],
+    /// Pixels for each px on its screen.
+    pub scale: f32,
     /// How far down its views reach. Nothing if something is in front of them.
     pub bottom: Option<f32>,
 }
@@ -458,8 +462,8 @@ pub struct Stop {
     pub hint: Option<String>,
     /// Where, if known.
     pub place: Option<Place>,
-    /// The lines of the source that the place is in, if the program knows them.
-    pub lines: String,
+    /// The line of the source that the place begins in, if the program knows it.
+    pub line: String,
 }
 
 /// A picture of a window.

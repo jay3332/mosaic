@@ -69,15 +69,20 @@ fn listen_in(folder: &Path, places: &Places, hello: &mut Hello) -> io::Result<Li
     let mut file = locked(&folder.join("numbers"))?;
     let mut known = read(&mut file)?;
     let me = Known::of(hello);
-    let before = known.iter().find(|one| one.same == me.same);
-    let before = before.map(|one| one.number);
+    let before = known.iter().filter(|one| one.same == me.same);
+    let before: Vec<u32> = before.map(|one| one.number).collect();
     let new = (1..=MOST as u32).filter(|number| known.iter().all(|one| one.number != *number));
     // The first in the file is the one that nobody has seen for the longest time.
     let old = known.iter().map(|one| one.number);
     let mut numbers = before.into_iter().chain(new).chain(old);
     let is_free = |number: &u32| {
         let mut folders = places.folders.iter();
-        folders.all(|folder| matches!(place::connect(folder, *number), Err(Nobody::Gone)))
+        folders.all(|other| match place::connect(other, *number) {
+            Err(Nobody::Gone) => true,
+            // Nobody finds the programs of a folder that can't be opened.
+            Err(Nobody::Failed(_)) => other != folder,
+            Ok(_) | Err(Nobody::Stranger) => false,
+        })
     };
     let number = numbers.find(is_free);
     let number = number.ok_or_else(|| io::Error::other("too many programs run"))?;

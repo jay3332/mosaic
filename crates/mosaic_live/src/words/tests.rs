@@ -201,6 +201,7 @@ fn moments_come_back() {
             name: "Main".into(),
             title: "Mail".into(),
             size: [390.0, 844.0],
+            scale: 2.0,
             bottom: Some(12.5),
         }],
         around: vec![("locale".into(), "de".into())],
@@ -275,7 +276,7 @@ fn moments_come_back() {
             message: "too large".into(),
             hint: Some("take a `float`".into()),
             place: Some(place(3)),
-            lines: "  let a = 1\n  b".into(),
+            line: "  let a = 1".into(),
         }),
     };
     let back = read_back(&moment);

@@ -179,13 +179,12 @@ impl fmt::Debug for Door {
 
 impl Drop for Door {
     fn drop(&mut self) {
+        self.shared.state().is_over = true;
+        // Nobody finds it any more when its tools hear that it is gone.
+        self.listener.end();
         let mut state = self.shared.state();
-        state.is_over = true;
-        // Whoever waits for an answer hears that there is none.
         state.open.clear();
         state.lines.iter().for_each(|(_, line)| line.end());
-        drop(state);
-        self.listener.end();
     }
 }
 

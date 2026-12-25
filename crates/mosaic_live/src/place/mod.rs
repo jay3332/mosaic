@@ -46,6 +46,10 @@ impl Places {
 
 /// Why nobody can be reached there.
 #[derive(Debug)]
+#[cfg_attr(
+    not(any(unix, windows)),
+    allow(dead_code, reason = "there is never anybody")
+)]
 pub(crate) enum Nobody {
     /// No program waits there.
     Gone,

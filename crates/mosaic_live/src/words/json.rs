@@ -247,13 +247,13 @@ objects! {
     Keys { key, shift, control, alt, meta, command }
     Hello { words, number, name, folder, what, target, since }
     Paint { scale, down_to }
-    Window { number, name, title, size, bottom }
+    Window { number, name, title, size, scale, bottom }
     Refused { why, hit, is_gone }
     Problem { kind, message, view, place }
     Changed { name, path, parts }
     Sent { name, path, event, before }
     Happened { kind, what }
-    Stop { code, message, hint, place, lines }
+    Stop { code, message, hint, place, line }
 }
 
 impl Word for Look {
