@@ -10,6 +10,12 @@ use support::*;
 
 const A: u32 = 30;
 
+// Numbers of requests.
+/// `xdg_toplevel.set_max_size`
+const MAX: u16 = 7;
+/// `xdg_toplevel.set_min_size`
+const MIN: u16 = 8;
+
 #[test]
 fn a_key_is_heard() {
     let _alone = alone();
@@ -23,4 +29,25 @@ fn a_key_is_heard() {
     server.press(keyboard, A, false, 0);
     probe.wait_for(&["physical: KeyA", "pressed: false"]);
     assert_eq!(probe.wait(&["KeyA"], Duration::from_millis(400)), None);
+}
+
+/// Servers end programs whose smallest size is larger than their largest.
+#[test]
+fn limits_never_contradict_each_other() {
+    let _alone = alone();
+    let mut server = Server::start("rare-limits");
+    let mut probe = server.probe(&[("PROBE_TOLD", "1")]);
+    for (limits, min, max) in [
+        // Our title bar is 36 high.
+        ("300x300 200x400", [300, 336], [300, 436]),
+        ("100x100 200x50", [130, 136], [200, 136]),
+        ("1x1 0x0", [130, 37], [130, 37]),
+        ("x 300x200", [130, 37], [300, 236]),
+        ("300x200 x", [300, 236], [0, 0]),
+    ] {
+        server.forget();
+        probe.tell(&format!("limits {limits}"));
+        assert_eq!(server.wait_for("xdg_toplevel", MIN).words, min, "{limits}");
+        assert_eq!(server.wait_for("xdg_toplevel", MAX).words, max, "{limits}");
+    }
 }

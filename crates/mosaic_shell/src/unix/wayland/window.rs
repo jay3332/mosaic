@@ -468,19 +468,30 @@ impl WWindow {
     pub(super) fn send_limits(&self, c: &Connection) {
         let bar = self.bar();
         let least = self.least_width();
-        let send = |opcode, size: Option<Size>| {
-            // Zero means that there is none.
-            let (w, h) = size.map_or((0, 0), |s| {
-                let width = s.width.max(least).ceil() as i32;
-                (width, (s.height + bar).ceil() as i32)
-            });
-            c.call(self.toplevel, opcode, &[Arg::Int(w), Arg::Int(h)]);
+        let whole = |s: Size| {
+            let height = s.height.max(1.0) + bar;
+            [s.width.max(least).ceil() as i32, height.ceil() as i32]
         };
         let fixed = (!self.options.resizable).then_some(self.options.size);
         let min = self.options.min_size;
         let min = min.or(self.frame.is_some().then_some(Size::new(least, 1.0)));
-        send(xdg_toplevel::SET_MIN_SIZE, fixed.or(min));
-        send(xdg_toplevel::SET_MAX_SIZE, fixed.or(self.options.max_size));
+        // Zero means that there is none.
+        let min = fixed.or(min).map_or([0; 2], whole);
+        // The server ends programs that want more at least than at most.
+        let max = fixed.or(self.options.max_size).map_or([0; 2], |max| {
+            let max = whole(max);
+            [max[0].max(min[0]), max[1].max(min[1])]
+        });
+        c.call(
+            self.toplevel,
+            xdg_toplevel::SET_MIN_SIZE,
+            &min.map(Arg::Int),
+        );
+        c.call(
+            self.toplevel,
+            xdg_toplevel::SET_MAX_SIZE,
+            &max.map(Arg::Int),
+        );
     }
 
     /// Everything that has to be there with the picture: asks for the next frame's time, says what the size means, and acknowledges it.

@@ -53,11 +53,15 @@ struct State {
     stream: UnixStream,
     objects: HashMap<u32, &'static str>,
     requests: Vec<Request>,
-    /// What each surface shows with its next `commit`, and who wants to hear of it.
+    /// What each surface shows with its next `commit`, and what wants to hear of it.
     attached: HashMap<u32, u32>,
     callbacks: Vec<(u32, u32)>,
     globals: Vec<(u32, &'static str, u32)>,
+    /// The newest window: its surfaces, and how far it is.
+    window: u32,
+    xdg_surface: u32,
     configured: bool,
+    shown: bool,
     serial: u32,
 }
 
@@ -92,6 +96,9 @@ impl Server {
         command.env("WAYLAND_DISPLAY", self.folder.join("wayland-0"));
         let mut probe = Probe::start(command, variables);
         probe.wait_for(&["frame 1 "]);
+        until("the window is shown", || {
+            self.state().as_ref().unwrap().shown
+        });
         probe
     }
 
@@ -118,10 +125,7 @@ impl Server {
 
     /// The surface with the content of the window, and not one of its title bar.
     pub fn window(&self) -> u32 {
-        let state = self.state();
-        let requests = &state.as_ref().unwrap().requests;
-        let made = |r: &&Request| (r.interface, r.number) == ("xdg_wm_base", 2);
-        requests.iter().rfind(made).unwrap().words[1]
+        self.state().as_ref().unwrap().window
     }
 
     /// A number that is new, for events that have one.
@@ -227,7 +231,10 @@ fn serve(mut stream: UnixStream, shared: &Mutex<Option<State>>) {
         attached: HashMap::new(),
         callbacks: Vec::new(),
         globals: (1..).zip(GLOBALS).map(|(i, g)| (i, g.0, g.1)).collect(),
+        window: 0,
+        xdg_surface: 0,
         configured: false,
+        shown: false,
         serial: 100,
     });
     let (mut input, mut chunk) = (Vec::new(), [0; 4096]);
@@ -278,22 +285,23 @@ impl State {
                 // 25 times a second, after 300 milliseconds.
                 self.send(words[0], 5, &[Number(25), Number(300)]);
             }
+            ("xdg_wm_base", 2) => {
+                (self.xdg_surface, self.window) = (words[0], words[1]);
+                (self.configured, self.shown) = (false, false);
+            }
             ("wl_surface", 1) => drop(self.attached.insert(object, words[0])),
             ("wl_surface", 3) => self.callbacks.push((object, words[0])),
             ("wl_surface", 6) => {
                 if let Some(buffer) = self.attached.remove(&object).filter(|b| *b != 0) {
                     self.send(buffer, 0, &[]);
+                    self.shown |= object == self.window;
                 }
                 let of_this = |c: &mut (u32, u32)| c.0 == object;
                 for (_, callback) in self.callbacks.extract_if(.., of_this).collect::<Vec<_>>() {
                     self.send(callback, 0, &[Number(clock())]);
                 }
-                let first = |o: &(&u32, &&str)| *o.1 == "xdg_surface";
-                let window = self.objects.iter().find(first).map(|o| *o.0);
-                if let Some(window) =
-                    window.filter(|_| !std::mem::replace(&mut self.configured, true))
-                {
-                    self.send(window, 0, &[Number(1)]);
+                if object == self.window && !std::mem::replace(&mut self.configured, true) {
+                    self.send(self.xdg_surface, 0, &[Number(1)]);
                 }
             }
             _ => {}
