@@ -40,6 +40,8 @@ function look(properties) {
   // There can be a transition for each property, all the same, and one that takes no time is none.
   const once = text => [...new Set(text.split(/, (?![^(]*\))/))].join(', ');
   const short = (name, text, css) => name === '--ring' ? colorOf(text) : name === 'outline-color' ? /^rgba.*, 0\)$/.test(colorOf(text)) ? 'clear' : '' : name.endsWith('-gap') ? text.replace('normal', '0px') : text === { translate: '0px', rotate: '0deg', scale: '1' }[name] ? 'none' : !name.startsWith('transition') ? text : once(css.transitionDuration) === '0s' ? '' : once(text);
+  // All columns are `1 / -1`, or as many as there are.
+  const columns = (name, text, css, el) => !name.startsWith('grid-column') || css.gridColumnStart !== '1' || css.gridColumnEnd !== '-1' ? text : name.endsWith('end') ? 'auto' : `span ${getComputedStyle(el.parentElement).gridTemplateColumns.split(' ').length}`;
   return [...document.querySelectorAll('[data-v]')].map(view => {
     const all = [view];
     if (!['Image', 'Icon'].includes(view.dataset.k)) {
@@ -53,7 +55,7 @@ function look(properties) {
     }).join();
     const picture = !['Image', 'Icon'].includes(view.dataset.k) ? '' : ['object-fit', 'object-position', 'fill', 'stroke', 'stroke-width', 'stroke-linecap'].map(name => shape.getPropertyValue(name).replace(/\b0%/g, '0px')).join(' ') + corners;
     const r = view.getBoundingClientRect(), box = [r.left, r.top, r.width, r.height].map(v => Math.round(v * 10) / 10);
-    const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(css.getPropertyValue(name)), css)); });
+    const styles = all.map(el => { const css = getComputedStyle(el); return properties.map(name => short(name, round(columns(name, css.getPropertyValue(name), css, el)), css)); });
     const g = view.querySelector(':scope > .g');
     const covers = !g || ['x', 'y', 'width', 'height'].every(side => Math.abs(g.getBoundingClientRect()[side] - r[side]) < .1);
     const hasBorder = !g && ['top', 'right', 'bottom', 'left'].some(side => getComputedStyle(view)[`border-${side}-width`] !== '0px');
