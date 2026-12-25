@@ -654,6 +654,7 @@ impl Source<'_> {
         for (is_there, word) in [
             (f.is_async, "async "),
             (f.is_static, "static "),
+            (f.is_const, "const "),
             (f.is_mutating, "mutating "),
         ] {
             if is_there {
