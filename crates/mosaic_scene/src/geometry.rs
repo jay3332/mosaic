@@ -23,6 +23,8 @@ pub(crate) struct Old {
     pub scrolled: (i32, i32),
     /// Where it was in the window and whether it was shown, if it is a layer.
     pub layer: (Point, bool),
+    /// Whether it was an icon that was painted the other way round.
+    pub mirrored: bool,
 }
 
 /// Which of two pictures a question is about.
@@ -180,6 +182,10 @@ impl<'a> Geometry<'a> {
                 pose.stretch = extra.stretch;
                 pose.opacity *= extra.opacity.clamp(0.0, 1.0);
             }
+        }
+        // An icon is turned first and mirrored then, so that one that points down when it is turned does so in both directions.
+        if old.map_or_else(|| node.is_mirrored(), |old| old.mirrored) {
+            pose.rotate = -pose.rotate;
         }
         if let Some(layer) = node.layer() {
             let at = old.map_or(layer.at, |old| old.layer.0);

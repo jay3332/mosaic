@@ -12,7 +12,7 @@ use mosaic_js::css::{Css, Meaning, Options, Played, Sheet, Target, ViewCss};
 use super::style::{structure, value, variant};
 
 /// The rules for views and tokens, without the layout style sheet.
-fn own(sheet: &Sheet) -> &str {
+pub fn own(sheet: &Sheet) -> &str {
     let text = &sheet.text;
     let mut depth = 0;
     let end = text.char_indices().find(|(_, c)| {
@@ -54,7 +54,7 @@ fn when(cond: Cond, values: Vec<(PropId, StyleValue)>) -> StyleRule {
 }
 
 /// The sheet of views that are next to each other in the window.
-fn sheet(program: &Program, options: Options<'_>, views: &[(NodeKind, Style)]) -> Sheet {
+pub fn sheet(program: &Program, options: Options<'_>, views: &[(NodeKind, Style)]) -> Sheet {
     let mut css = Css::new(program, options);
     for (kind, style) in views {
         let view = css.view(*kind, (style, &[]), None, Meaning::default(), "view");
@@ -282,7 +282,7 @@ fn motions_are_played_by_the_sheet_where_they_can_be() {
     assert_eq!(
         own(&sheet),
         "@media(prefers-reduced-motion:reduce){*{transition-property:opacity!important}}\
-         .a{height:24px;width:24px;--icon:24px}\
+         .a{height:1lh;width:1lh;--icon:1lh}\
          @media(prefers-reduced-motion:no-preference){\
          .a{animation:.3s linear infinite b}.b{animation:.3s linear infinite alternate a}}\
          .c{animation:.3s linear a}\
@@ -441,7 +441,7 @@ fn an_icon_that_begins_to_fill_has_its_size() {
     };
     let sheet = sheet(&program, Options::default(), &[(NodeKind::Icon, style)]);
     let (_, hovered) = own(&sheet).split_once(":hover{").expect("a rule");
-    for part in ["--by:100%", "--icon:40px"] {
+    for part in ["--by:100%", "--icon:max(1lh,40px)"] {
         assert!(hovered.contains(part), "{part} in {hovered}");
     }
 }
@@ -482,12 +482,7 @@ fn a_ring_can_be_clear_in_one_theme_only() {
         rules: Vec::new(),
     };
     let text = sheet(&two, Options::default(), &[(NodeKind::Column, style)]);
-    let (light, dark) = own(&text).split_once(".a{").expect("a rule of the view");
-    assert!(!light.contains("--ring"), "{light}");
-    assert!(dark.starts_with("--ring:red}"), "{dark}");
-    assert!(dark.contains("prefers-color-scheme:dark"), "{dark}");
-    assert!(
-        dark.contains(".a{outline-color:#0000;--ring:inherit}"),
-        "{dark}"
-    );
+    // The first rule is for light pages only.
+    let rules = ".a{--ring:red}}@media(prefers-color-scheme:dark){.a{outline-color:#0000}}";
+    assert!(own(&text).ends_with(rules), "{}", own(&text));
 }

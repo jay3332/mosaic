@@ -441,8 +441,6 @@ component Page {
   computed d: int = await load(3)
   Text("a")
 }
->> warning needs.unused 6:11 `clock`: the component `Page` doesn't use `clock`
->>   fix (certain): remove `clock`: 6:3 `consume clock…` -> ``
 >> async.no_wait 8:16 `await`: `await` can only stand in code that can wait, such as an `async` function
 >>   fix (likely): load it with `async computed`: 8:3 `` -> `async `, 8:16 `await ` -> ``
 >> async.no_wait 9:16 `await`: `await` can only stand in code that can wait, such as an `async` function

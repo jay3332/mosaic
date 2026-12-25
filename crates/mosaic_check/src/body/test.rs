@@ -37,6 +37,13 @@ pub(super) struct With<S = Expr> {
     pub contexts: Vec<(ContextId, S)>,
 }
 
+/// What a name after `with` stands for.
+struct WithName {
+    entry: Option<Entry>,
+    /// The name as it should be. None if that is unclear, or if a value is missing after it.
+    written: Option<Symbol>,
+}
+
 /// What an entry after `with` is for.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Entry {
@@ -233,7 +240,7 @@ impl<'a> Body<'_, 'a> {
                 continue;
             }
             self.c.names_here(name.span, self.env.module, Wanted::Need);
-            let mut entry = self.entry_of_with(*name);
+            let WithName { mut entry, written } = self.entry_of_with(*name, value.is_none());
             if let Some(first) = names.insert(name.name, name.span) {
                 self.report(
                     Diagnostic::error(
@@ -246,7 +253,15 @@ impl<'a> Body<'_, 'a> {
                 entry = None;
             }
             let value = code(self, &mut |b| {
-                let value = b.value_of_with(*name, value.as_ref(), entry);
+                let value = match (value, written) {
+                    // Its message says what to write.
+                    (None, None) if !b.is_near(name.name) => b.error(name.span),
+                    (None, Some(meant)) => {
+                        let span = name.span;
+                        b.value_of_with(Ident { name: meant, span }, None, entry)
+                    }
+                    _ => b.value_of_with(*name, value.as_ref(), entry),
+                };
                 entry.is_some().then_some(value)
             });
             match (entry, value) {
@@ -258,26 +273,33 @@ impl<'a> Body<'_, 'a> {
         with
     }
 
-    /// What the name of an entry stands for. Local names don't count.
-    fn entry_of_with(&mut self, name: Ident) -> Option<Entry> {
+    /// What the name of an entry stands for. Local names don't count. One that `is_alone` has no value after it.
+    fn entry_of_with(&mut self, name: Ident, is_alone: bool) -> WithName {
+        let as_written = |entry| WithName {
+            entry,
+            written: Some(name.name),
+        };
         let found = self.c.lookup(self.env.module, name.name).map(|e| e.def);
         let entry = match found {
-            Some(def @ (Def::Service(_) | Def::Context(_))) => return self.need_of(def, name.span),
+            Some(def @ (Def::Service(_) | Def::Context(_))) => {
+                return as_written(self.need_of(def, name.span));
+            }
             Some(Def::Error) => {
                 self.is_with_unclear = true;
-                return None;
+                return as_written(None);
             }
             _ => self.c.setting(name.name).map(Entry::Context),
         };
         if entry.is_some() || SETTINGS.contains(&name.name.as_str()) {
-            return entry;
+            return as_written(entry);
         }
         let module = self.env.module;
         if found.is_none()
             && let Some(def) = self.c.need_elsewhere(name.name, module)
         {
-            self.c.unknown_name(name, module, Wanted::Need, &[], None);
-            return self.need_of(def, name.span);
+            self.c
+                .unknown_name(name, module, Wanted::Need, &[], None);
+            return as_written(self.need_of(def, name.span));
         }
         let message = match found {
             Some(def) => format!(
@@ -288,6 +310,7 @@ impl<'a> Body<'_, 'a> {
             None => format!("there is no service or context `{}`", name.name),
         };
         let mut meant = None;
+        let mut written = None;
         let mut diagnostic = Diagnostic::error("test.with", name.span, message);
         // The service that something implements is most likely meant.
         let implemented = match found {
@@ -318,21 +341,24 @@ impl<'a> Body<'_, 'a> {
             names.sort_unstable();
             if let Some(better) = similar(name.name.as_str(), names) {
                 meant = Some(Symbol::new(better));
-                diagnostic = diagnostic.fix(
-                    FixStatus::Likely,
-                    format!("use `{better}`"),
-                    name.span,
-                    better,
-                );
+                let given = is_alone && !self.is_near(Symbol::new(better));
+                written = meant.filter(|_| !given);
+                let new = match STAND_INS.iter().find(|(service, _)| *service == better) {
+                    _ if !given => better.to_owned(),
+                    Some((_, value)) => format!("{better}: {value}"),
+                    None => format!("{better}: …"),
+                };
+                let title = format!("use `{better}`");
+                diagnostic = diagnostic.fix(FixStatus::Likely, title, name.span, new);
             }
         }
         self.report(diagnostic);
         // What is missing then isn't another mistake.
         let meant = meant.and_then(|name| self.c.lookup(module, name));
         let meant = meant.map(|e| e.def).or(implemented.map(Def::Service));
-        let meant = meant.and_then(|def| self.need_of(def, name.span));
-        self.is_with_unclear |= meant.is_none();
-        meant
+        let entry = meant.and_then(|def| self.need_of(def, name.span));
+        self.is_with_unclear |= entry.is_none();
+        WithName { entry, written }
     }
 
     fn need_of(&mut self, def: Def, at: Span) -> Option<Entry> {
