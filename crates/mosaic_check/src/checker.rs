@@ -230,6 +230,8 @@ pub(crate) struct Checker<'a> {
     pub pending_proofs: Vec<crate::consts::PendingProof>,
     /// Tests and `render`s with an entry after `with` that stands for nothing, so that what they lack isn't known.
     pub unclear_with: Set<Span>,
+    /// Patterns of arms behind an arm for `none`, where `_` matches nothing that a name doesn't.
+    pub behind_none: Set<Span>,
     /// Unknown names that an import makes known, and where each was reported, so that one missing import is one error.
     pub reported: Map<(ModuleId, Symbol), Span>,
     /// Type parameters that nothing declares, each with the item that should, and where it was reported.
@@ -353,6 +355,7 @@ impl<'a> Checker<'a> {
             does: Vec::new(),
             pending_proofs: Vec::new(),
             unclear_with: Set::default(),
+            behind_none: Set::default(),
             reported: Map::default(),
             undeclared: Map::default(),
             follow_facts: false,

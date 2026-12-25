@@ -28,6 +28,10 @@ const FACTS: &[Fact] = &[
         "Whether people have asked their system for less motion.",
     ),
     fact(
+        "can_hover",
+        "Whether the main pointer can be over something without pressing it, as a mouse can and a finger can't.",
+    ),
+    fact(
         "direction",
         "Whether lines are read from left to right or from right to left.",
     ),

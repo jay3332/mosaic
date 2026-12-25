@@ -243,18 +243,20 @@ impl Parser<'_> {
         let word_follows = same_line && next.span.start > self.tok.span.end;
         let span = self.tok.span;
         let kind = match word {
-            "null" | "nil" | "undefined" | "nullptr" | "None" if alone => {
+            "null" | "nil" | "undefined" | "nullptr" | "None" if alone && !self.is_own(word) => {
                 self.foreign_none();
                 ExprKind::None
             }
-            "True" | "False" if alone => {
+            "True" | "False" if alone && !self.is_own(word) => {
                 let value = word == "True";
                 self.keyword_mistake(span, if value { "true" } else { "false" });
                 self.bump();
                 ExprKind::Bool(value)
             }
-            "Some" if next.kind == T::LParen => return Some(self.some_expr()),
-            "new" if word_follows && next.kind.is_name() => {
+            "Some" if next.kind == T::LParen && !self.is_own(word) => {
+                return Some(self.some_expr());
+            }
+            "new" if word_follows && next.kind.is_name() && !self.is_own(word) => {
                 self.drop_word(
                     "syntax.keyword",
                     "values are made without `new`".to_owned(),
@@ -262,18 +264,22 @@ impl Parser<'_> {
                 );
                 return Some(self.primary_again());
             }
-            "switch" if word_follows && (starts_operand(next.kind) && next.kind != T::LBrace) => {
+            "switch"
+                if word_follows
+                    && (starts_operand(next.kind) && next.kind != T::LBrace)
+                    && !self.is_own(word) =>
+            {
                 self.read_as(T::Match);
                 return Some(self.match_expr());
             }
-            "try" if word_follows && next.kind.is_word() => {
+            "try" if word_follows && next.kind.is_word() && !self.is_own(word) => {
                 return Some(self.prefix_try());
             }
             "fn" | "function" | "fun" | "lambda" | "def" if next.kind == T::LParen && same_line => {
                 return self.at_function_literal().then(|| self.function_literal());
             }
             "lambda" if word_follows && next.kind.is_name() => return self.python_lambda(),
-            "move" if matches!(next.kind, T::Pipe | T::PipePipe) => {
+            "move" if matches!(next.kind, T::Pipe | T::PipePipe) && !self.is_own(word) => {
                 self.drop_word(
                     "syntax.lambda",
                     "functions copy what they use, so there is no `move`".to_owned(),
@@ -307,7 +313,15 @@ impl Parser<'_> {
         let span = self.span_from(from);
         let mut edits = vec![self.edit(word.start, from, "")];
         let has_mark = matches!(value.kind, ExprKind::Try(_));
-        if !has_mark {
+        let missing = self.prev.span == word;
+        let (status, title) = if missing {
+            (FixStatus::Likely, "remove `try`")
+        } else if can_fail(&value) {
+            (FixStatus::Certain, "write `?` after it")
+        } else {
+            (FixStatus::Likely, "write `?` after it")
+        };
+        if !has_mark && !missing {
             edits.push(self.edit(span.end, span.end, "?"));
         }
         self.report(
@@ -317,9 +331,9 @@ impl Parser<'_> {
                 "there is no `try`; a function that can fail returns a `Result`",
             )
             .note("Postfix `?` passes an error on: `let text = read(path)?`.")
-            .fix_edits(FixStatus::Certain, "write `?` after it", edits),
+            .fix_edits(status, title, edits),
         );
-        if has_mark || !self.wrap() {
+        if has_mark || missing || !self.wrap() {
             return value;
         }
         Expr {
@@ -351,10 +365,11 @@ impl Parser<'_> {
         let before = self.prev.kind;
         self.bump();
         let open = self.tok.span;
-        let closed = self.pair(self.pos).is_some();
+        let last = self.pair(self.pos);
         let mut inner = self
             .list("a value", |p| p.starts_operand().then(|| p.expr()))
             .into_iter();
+        let one = inner.len() == 1;
         let value = inner.next().unwrap_or_else(|| self.missing_expr());
         let close = self.prev.span;
         let atom = matches!(
@@ -381,7 +396,11 @@ impl Parser<'_> {
         ) && (self.tok.newline_before
             || is_closer(self.tok.kind)
             || matches!(self.tok.kind, T::Comma | T::Semi));
-        let edits = if closed && (atom || alone) {
+        let closed = last.is_some_and(|last| self.tokens[last].span == close);
+        let edits = if !one {
+            // Two values would become two elements of what is around.
+            Vec::new()
+        } else if closed && (atom || alone) {
             vec![
                 self.edit(name.start, open.end, ""),
                 self.edit(close.start, close.end, ""),
@@ -389,15 +408,22 @@ impl Parser<'_> {
         } else {
             vec![self.edit(name.start, name.end, "")]
         };
-        self.report(
-            Diagnostic::error(
-                "syntax.none",
-                name,
-                "an optional holds its value directly, without `Some`",
-            )
-            .fix_edits(FixStatus::Certain, "remove `Some`", edits),
-        );
+        self.without_some(name, edits);
         value
+    }
+
+    /// Reports the `Some` at `name`, with the edits that remove it if it holds one value.
+    #[cold]
+    pub(in super::super) fn without_some(&mut self, name: Span, edits: Vec<Edit>) {
+        let mut diagnostic = Diagnostic::error(
+            "syntax.none",
+            name,
+            "an optional holds its value directly, without `Some`",
+        );
+        if !edits.is_empty() {
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "remove `Some`", edits);
+        }
+        self.report(diagnostic);
     }
 
     /// `f"…"`, `r"…"` and other prefixes, already consumed.
@@ -480,7 +506,7 @@ impl Parser<'_> {
             }
             edits[0].text = marks.clone();
             edits.push(self.edit(end, end, &marks));
-            self.drop_diagnostics(start, end);
+            self.drop_lexed(start, end, None);
         }
         true
     }
@@ -512,23 +538,25 @@ impl Parser<'_> {
                 b'(' | b'[' => inner += 1,
                 b')' | b']' => inner = inner.saturating_sub(1),
                 b':' | b'!' if depth == 1 && inner == 0 => {
-                    let rest = &self.text[at as usize + 1..end as usize];
-                    let format = &rest[..rest.find('}').unwrap_or(0)];
-                    if b == b'!' && !matches!(format, "r" | "s" | "a") {
+                    let rest = &self.text.as_bytes()[at as usize + 1..end as usize];
+                    if b == b'!' && !matches!(rest, [b'r' | b's' | b'a', b'}', ..]) {
                         continue;
                     }
                     let value = &self.text[value as usize..at as usize];
                     let is_simple = value
                         .bytes()
                         .all(|b| b.is_ascii_alphanumeric() || b"_.()".contains(&b));
-                    let digits = format.strip_prefix('.').and_then(|f| f.strip_suffix('f'));
-                    match digits.filter(|d| d.len() == 1 && is_simple) {
-                        Some(digits) => {
-                            let after = at + 1 + format.len() as u32;
-                            edits.push(self.edit(at, after, format!(".fixed({digits})")));
-                            status = status.and(Some(FixStatus::Likely));
+                    match rest {
+                        [b'.', digit @ b'0'..=b'9', b'f', b'}', ..] if is_simple => {
+                            let digits = char::from(*digit);
+                            edits.push(self.edit(at, at + 4, format!(".fixed({digits})")));
+                            status = Some(FixStatus::Likely);
                         }
-                        None => status = None,
+                        // There is no fix, so the rest doesn't matter.
+                        _ => {
+                            status = None;
+                            break;
+                        }
                     }
                 }
                 _ => {}
@@ -555,8 +583,12 @@ impl Parser<'_> {
                 T::RParen => {
                     depth -= 1;
                     if depth == 0 {
-                        let next = self.tokens[i + 1].kind;
-                        return matches!(next, T::LBrace | T::Arrow | T::FatArrow);
+                        // A call of something with this name can end a head or a guard.
+                        return match self.tokens[i + 1].kind {
+                            T::LBrace => !self.ctx.head,
+                            T::Arrow | T::FatArrow => !self.ctx.guard,
+                            _ => false,
+                        };
                     }
                 }
                 T::LBrace | T::RBrace | T::Eof => return false,
@@ -668,21 +700,30 @@ impl Parser<'_> {
             self.expected("an expression");
             return self.missing_expr();
         }
+        self.recovery.closing_bar = Some(end - 1);
         let mut params = Vec::new();
+        let mut status = FixStatus::Certain;
         while self.pos < end {
+            let is_mut = self.at(T::Ident) && self.word() == "mut" && self.nth(1).is_name();
             let named = self.tok.kind.is_name() || self.at(T::Underscore);
-            if named && matches!(self.prev.kind, T::Pipe | T::Comma | T::Amp) {
-                params.push(plain_param(self.ident()));
-                if self.eat(T::Colon)
-                    && let Some(after) = self.scan_type(self.pos, 0)
-                {
-                    let ty = self.ty();
-                    if let Some(param) = params.last_mut() {
-                        param.ty = Some(ty);
-                    }
-                    debug_assert!(self.pos <= after);
+            if !named || is_mut {
+                self.bump();
+                continue;
+            }
+            let mut param = plain_param(self.ident());
+            if self.eat(T::Colon) {
+                // `&T` and `&mut T` are read like `T`.
+                while self.at(T::Amp) || self.at(T::Ident) && self.word() == "mut" {
+                    self.bump();
                 }
-            } else {
+                if self.scan_type(self.pos, 0).is_some() {
+                    param.ty = Some(self.ty());
+                }
+            }
+            params.push(param);
+            while self.pos < end && !matches!(self.tok.kind, T::Comma | T::Pipe) {
+                // Something else than a name and a type.
+                status = FixStatus::Likely;
                 self.bump();
             }
         }
@@ -706,7 +747,7 @@ impl Parser<'_> {
                 start,
                 "a function without a name is written `x => …`",
             )
-            .fix_edits(FixStatus::Certain, "write `=>`", edits),
+            .fix_edits(status, "write `=>`", edits),
         );
         let body = self.beside(Self::lambda_body_deeper);
         self.make_lambda(start.start, params, body)
@@ -884,7 +925,9 @@ impl Parser<'_> {
             one_line.then_some(body_start),
             sign.end,
         );
-        let span = Span::new(self.file, body_start.min(end), end);
+        // A value that is missing stands after the token before.
+        let start = stmts.first().map_or(end, |s| s.span.start);
+        let span = Span::new(self.file, start.min(body_start).min(end), end);
         let body = if one_line
             && let Some(crate::ast::Stmt {
                 kind: crate::ast::StmtKind::Expr(_),
@@ -947,6 +990,9 @@ impl Parser<'_> {
             return self.missing_expr();
         }
         let sign = self.tok.kind;
+        if sign == T::Plus && next.kind == T::Plus {
+            return self.plus_plus();
+        }
         let mut end = span.end;
         self.bump();
         if sign == T::Amp && self.at(T::Ident) && self.word() == "mut" {
@@ -970,6 +1016,33 @@ impl Parser<'_> {
             Some(expr) => expr,
             None => self.missing_expr(),
         }
+    }
+
+    /// `++x`, at the first `+`.
+    #[cold]
+    fn plus_plus(&mut self) -> Expr {
+        let begins = self.tok.newline_before || matches!(self.prev.kind, T::LBrace | T::Semi);
+        let start = self.tok.span;
+        self.bump();
+        let both = start.to(self.tok.span);
+        self.bump();
+        let touches = self.touching();
+        let value = self.primary_again();
+        let mut diagnostic = Diagnostic::error(
+            "syntax.operator",
+            both,
+            "there is no `++`; a statement of its own counts up with `x += 1`",
+        );
+        let ends = self.tok.newline_before || matches!(self.tok.kind, T::Semi | T::RBrace);
+        if touches && begins && ends && matches!(value.kind, ExprKind::Name(_)) {
+            let edits = vec![
+                self.edit(both.start, both.end, ""),
+                self.edit(value.span.end, value.span.end, " += 1"),
+            ];
+            diagnostic = diagnostic.fix_edits(FixStatus::Certain, "write `+= 1`", edits);
+        }
+        self.report(diagnostic);
+        value
     }
 
     /// `$name` outside a string, or `@`.
@@ -1019,6 +1092,15 @@ fn lambda_head(params: &[Param]) -> String {
             let names: Vec<&str> = params.iter().map(|p| p.name.name.as_str()).collect();
             format!("({})", names.join(", "))
         }
+    }
+}
+
+/// True for what can fail itself, rather than a call somewhere in it.
+fn can_fail(value: &Expr) -> bool {
+    match &value.kind {
+        ExprKind::Await(inner) | ExprKind::Paren(inner) => can_fail(inner),
+        ExprKind::Call(_) | ExprKind::Name(_) | ExprKind::Try(_) => true,
+        _ => false,
     }
 }
 

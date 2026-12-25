@@ -291,3 +291,22 @@ export service log {
   /// Writes a line for developers, about something that went wrong. It begins with `error: `.
   func error(message: string) { print("error: $message") }
 }
+
+/// Why a program has stopped, for `on stop(problem) { … }` in the `app`: the last moment, in which it can still save something.
+///
+/// ```
+/// app Notes {
+///   window Main { Editor() }
+///   on stop(problem) {
+///     storage.set("crash", "${problem.code} ${problem.place}: ${problem.message}")
+///   }
+/// }
+/// ```
+export struct Problem {
+  /// Which kind of problem it is, such as `list.index` or `program.panic`.
+  code: string
+  /// What has happened, for people who write programs.
+  message: string
+  /// Where in the source, such as `notes.mos:12:3`, or empty if that isn't known.
+  place: string
+}

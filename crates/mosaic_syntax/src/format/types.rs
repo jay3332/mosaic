@@ -41,13 +41,22 @@ impl<'a> Walker<'a> {
             TypeKind::Func {
                 is_async,
                 params,
+                names,
                 ret,
             } => {
                 if *is_async {
                     self.tok(T::Async);
                     self.space();
                 }
-                self.list(T::LParen, T::RParen, params, Self::ty);
+                let mut names = names.iter();
+                self.list(T::LParen, T::RParen, params, |w, ty| {
+                    if let Some(Some(_)) = names.next() {
+                        w.any();
+                        w.tok(T::Colon);
+                        w.space();
+                    }
+                    w.ty(ty);
+                });
                 self.space();
                 self.tok(T::Arrow);
                 self.space();
