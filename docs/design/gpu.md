@@ -108,7 +108,7 @@ and has the version, because the system and its user decide that order.
 | `Compute` opens a card when its kernels have run on the processor for as long as that takes, on a thread of its own | Most programs that compute need no card, and nothing waits for it | Opening it for the first long kernel, which would often be done before |
 | Windows are painted on a texture that is kept, and copied to the image that is shown. `MAILBOX`, else `IMMEDIATE`, else `FIFO` | The copy also turns pixels into the window's format, which the system chooses. The shell paces frames, so showing shouldn't wait | Painting on these images: all pipelines once more for their format |
 
-**Fixed shaders.** `ci/spirv.py` makes 14 modules with `glslang` and `spirv-opt` from the texts for OpenGL, and packs them: 8 kB for the interface, 21 kB more for 3D. They are checked in, because programs are built without
+**Fixed shaders.** `ci/spirv.py` makes 14 modules with `glslang` and `spirv-opt` from the texts for OpenGL, and packs them: 8 kB for the interface, 22 kB more for 3D. They are checked in, because programs are built without
 these tools, and a test compares a hash of the texts and the script. Each variant (`BEHIND`, `HOLES`, `TINT`) is a module. One module with a constant for them would save 1 and 5 kB, but then Vulkan would run a text that OpenGL
 never sees. Numbers with 16 bits arrive as integers and are converted in the shader, because drivers don't have to do that.
 
