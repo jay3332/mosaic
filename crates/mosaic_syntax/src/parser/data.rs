@@ -52,6 +52,8 @@ impl Parser<'_> {
                 p.field_end();
             } else if let Some(member) = p.type_member(docs, hiding) {
                 members.push(member);
+            } else if p.at_constructor(name) {
+                p.constructor(name, fields.first());
             } else if p.at_type_then_name() {
                 fields.push(p.misordered_field(is_private));
                 p.eat(T::Comma);

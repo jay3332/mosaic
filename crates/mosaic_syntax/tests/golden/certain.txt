@@ -477,7 +477,8 @@ enum C {
 }
 ---
 3:3 error syntax.missing_type at `h`: the field `h` needs its type: `h: T`
-9:3 error syntax.expected at `init`: expected a field, a function or `}`, but found `init`
+9:3 error syntax.struct at `init`: a struct has no constructor; `B(a: value)` makes one
+    note: A function outside of it that gives a `B` can compute the values first.
 14:3 error syntax.expected at `var`: expected `case`, a function or `}`, but found `var`
 
 === an open parenthesis in the type of a field
@@ -2766,3 +2767,49 @@ func f(xs: List<int>) -> int {
 ---
 2:3 error syntax.unexpected at `'rows`: loops have no labels
     note: `break` and `continue` are for the innermost loop. A function leaves all of its loops with `return`.
+
+=== constructors
+struct Track {
+  title: string
+  length: int = 0
+  init(title: string) {
+    self.title = title
+  }
+  func shown() -> string = title
+}
+class Point {
+  x: int
+  Point(x: int) { this.x = x }
+  constructor(x: int, y: int) { this.x = x }
+  init: int
+}
+---
+4:3 error syntax.struct at `init`: a struct has no constructor; `Track(title: value)` makes one
+    note: A function outside of it that gives a `Track` can compute the values first.
+9:1 error syntax.keyword at `class`: `class` is written `struct`
+    fix (Certain): write `struct`
+11:3 error syntax.struct at `Point`: a struct has no constructor; `Point(x: value)` makes one
+    note: A function outside of it that gives a `Point` can compute the values first.
+12:3 error syntax.struct at `constructor`: a struct has no constructor; `Point(x: value)` makes one
+    note: A function outside of it that gives a `Point` can compute the values first.
+---
+struct Track {
+  title: string
+  length: int = 0
+  init(title: string) {
+    self.title = title
+  }
+  func shown() -> string = title
+}
+struct Point {
+  x: int
+  Point(x: int) { this.x = x }
+  constructor(x: int, y: int) { this.x = x }
+  init: int
+}
+4:3 error syntax.struct at `init`: a struct has no constructor; `Track(title: value)` makes one
+    note: A function outside of it that gives a `Track` can compute the values first.
+11:3 error syntax.struct at `Point`: a struct has no constructor; `Point(x: value)` makes one
+    note: A function outside of it that gives a `Point` can compute the values first.
+12:3 error syntax.struct at `constructor`: a struct has no constructor; `Point(x: value)` makes one
+    note: A function outside of it that gives a `Point` can compute the values first.

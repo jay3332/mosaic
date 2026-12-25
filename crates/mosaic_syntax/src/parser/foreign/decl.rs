@@ -83,6 +83,38 @@ impl Parser<'_> {
         self.nth(n) == T::Ident && FUNC_WORDS.contains(&self.nth_word(n))
     }
 
+    /// `init(…) { … }` in the struct `name`, from Swift and others.
+    pub(in super::super) fn at_constructor(&mut self, name: Ident) -> bool {
+        let word = self.word();
+        let is_word = self.at(T::Ident) && matches!(word, "init" | "constructor" | "new")
+            || self.tok.kind.is_name() && word == name.name.as_str();
+        is_word
+            && self.nth(1) == T::LParen
+            && self
+                .pair(self.pos + 1)
+                .is_some_and(|close| self.tokens[close + 1].kind == T::LBrace)
+    }
+
+    #[cold]
+    pub(in super::super) fn constructor(&mut self, name: Ident, field: Option<&Field>) {
+        let word = self.tok.span;
+        let field = field.map_or("field", |f| f.name.name.as_str());
+        self.bump();
+        self.skip_one();
+        self.skip_one();
+        let name = name.name;
+        self.report(
+            Diagnostic::error(
+                "syntax.struct",
+                word,
+                format!("a struct has no constructor; `{name}({field}: value)` makes one"),
+            )
+            .note(format!(
+                "A function outside of it that gives a `{name}` can compute the values first."
+            )),
+        );
+    }
+
     /// Reads `fn`, `def` and the like as `func` when a name follows.
     pub(in super::super) fn foreign_func_word(&mut self) {
         if self.at(T::Ident) && self.same_line_name(1) && self.word_in(FUNC_WORDS) {
