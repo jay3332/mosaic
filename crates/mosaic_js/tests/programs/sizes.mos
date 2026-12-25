@@ -269,3 +269,39 @@ test "conditions that change two things" {
     }
   }
 }
+
+/// A view that is given to another component of the same kind: the rule is about the outer one, in which it is written.
+component Nested {
+  property is_outer: bool = true
+  property wrap: ((View) -> View)? = none
+  property children: View
+
+  Column(width: .fill, align: .start) {
+    if let around = wrap {
+      Box(width: 50%) { around(content("wrapped")) }
+    } else if is_outer {
+      Box(width: 50%) {
+        Nested(is_outer: false) { content("given") }
+      }
+    }
+    children
+  }
+
+  func content(id: string) -> View =
+    Box(id: id, width: 100px, height: 10px, when self.width < 500px { set width = 60px })
+}
+
+component Nests {
+  Column(width: .fill) {
+    Nested {}
+    Nested(wrap: view => Nested(is_outer: false) { view }) {}
+  }
+}
+
+test "a rule in a view that is given to the same component" {
+  let view = render Nests()
+  for width in [1200px, 800px, 400px, 900px] {
+    view.resize(width: width, height: 300px)
+    print("$width: ${view.by_id("given").bounds.width}, ${view.by_id("wrapped").bounds.width}")
+  }
+}
