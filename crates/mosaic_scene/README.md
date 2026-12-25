@@ -199,7 +199,7 @@ For people, tests and tools. `Scene::dump` and `dump_with` are the scene as text
 | `controls.rs` | Small, without a name, only for pointers, focus rings |
 | `contrast.rs` | Contrast, measured on pixels |
 
-For contrast the window is painted three times: without letters and icons, with boxes in place of them in their colors, and with the same boxes in another color. With `Walk::instead`, `paint.rs` does that. Where the last two differ something is written, and the first two say in which colors. So gradients, pictures, opacity and what is in front of a text all count.
+For contrast the window is painted without letters and icons, and with boxes in place of them in their colors. With `Walk::instead`, `paint.rs` does that. Where the two are clearly different something is written, and they say in which colors. Where they aren't, it is painted once more with the same boxes in another color, and what differs then is written. So gradients, pictures, opacity and what is in front of a text all count.
 
 A check that is wrong once isn't used again, so each has to be sure. When it can't be, it says nothing: views in motion, decoration that sticks out, the next page of several, disabled controls. `tests/interfaces.rs` has whole windows that are made well, in light and dark. Add what a new check is about to them, and to `tests/problems.rs` a window in which just that is broken.
 

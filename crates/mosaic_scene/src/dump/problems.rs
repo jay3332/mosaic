@@ -189,11 +189,17 @@ impl Scene {
     /// Finds what people will have trouble with, as of the last frame, first what comes first in the tree. What is
     /// behind a modal layer isn't looked at, and neither is what is just appearing, moving or disappearing.
     ///
-    /// Colors are compared as they are painted. That takes about as long as painting the window three times.
+    /// Colors are compared as they are painted. That takes about as long as painting the window two or three times.
     pub fn problems(&mut self, checks: Checks) -> Vec<Problem> {
-        let pictures = contrast::Pictures::paint(self);
-        let sight = Sight::new(self);
-        let mut found = Vec::new();
+        let mut pictures = contrast::Pictures::paint(self);
+        let mut sight = Sight::new(self);
+        let mut faint = contrast::faint(&sight, &pictures);
+        if faint.is_none() {
+            pictures.paint_marks(self);
+            sight = Sight::new(self);
+            faint = contrast::faint(&sight, &pictures);
+        }
+        let mut found = faint.unwrap_or_default();
         boxes::cut_texts(&sight, &mut found);
         boxes::outside(&sight, &mut found);
         boxes::overlaps(&sight, &mut found);
@@ -203,7 +209,6 @@ impl Scene {
         controls::lost_links(&sight, &mut found);
         controls::unreachable(&sight, &mut found);
         controls::rings(&sight, &pictures, &mut found);
-        contrast::faint(&sight, &pictures, &mut found);
         forget_astray(&sight, &mut found);
         found.sort_by_key(|found| (found.at, found.kind));
         let mut all: Vec<Found> = Vec::new();

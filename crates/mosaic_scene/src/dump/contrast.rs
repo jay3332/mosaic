@@ -1,8 +1,10 @@
 //! Contrast between letters, icons and outlines and what is behind them, as painted.
 //!
-//! The window is painted three times: once without letters and icons, and twice with areas in place of them, first in
-//! their colors and then in another one. Where the last two differ, letters can be seen, whatever is behind or in front
-//! of them, and the first two say what their colors are there. That includes gradients, pictures, and opacity.
+//! The window is painted once without letters and icons, and once with areas in place of them in their colors. Where
+//! these two are clearly different, letters can be seen, and both say what the colors are there. That includes
+//! gradients, pictures, and opacity. Where they aren't, something may be in front of the letters, or they have the color
+//! of what is behind them. Only then the window is painted once more, with areas in a color that nobody can mistake:
+//! where that changes something, there are letters.
 
 use mosaic_abi::{NodeKind, Overflow, Role};
 use mosaic_layout::Rect;
@@ -33,6 +35,14 @@ const PART: f32 = 0.1;
 
 /// Colors have only 256 steps.
 const SLACK: f32 = 0.02;
+
+/// Pixels that are no more different than this may be the same.
+const SAME: u32 = 12;
+
+/// Where letters and what is behind them differ by so much, a mark would differ from the letters by more than [`SAME`], so
+/// nobody has to paint it. A color is at most 765 away from what is behind it, and at least 144 away from its mark, and
+/// whatever lets letters through only partly makes both smaller in the same way.
+const CLEAR: u32 = 128;
 
 /// Least contrast of small text, and of large text, icons and outlines.
 const SMALL_TEXT: f32 = 4.5;
@@ -93,10 +103,18 @@ impl Instead for Letters {
 }
 
 impl Letters {
+    fn paint(self, renderer: &mut Renderer, scene: &mut Scene) -> Pixmap {
+        let window = scene.window.pixels();
+        let mut picture = Pixmap::new(window.width() as u32, window.height() as u32);
+        let mut painter = renderer.paint(&mut picture, window);
+        scene.paint_with(&mut painter, window, Some(&self));
+        drop(painter);
+        picture
+    }
+
     fn area(self, walk: &mut Walk<'_>, area: IRect, color: u32) {
         let color = match self {
-            Self::Marks if luminance(color) > 0.2 => color & 0xff,
-            Self::Marks => color | 0xffff_ff00,
+            Self::Marks => mark(color),
             Self::Areas => color,
             Self::Nothing => return,
         };
@@ -111,28 +129,26 @@ impl Letters {
 pub(super) struct Pictures {
     without: Pixmap,
     areas: Pixmap,
-    marks: Pixmap,
+    /// Most windows don't need it.
+    marks: Option<Pixmap>,
     /// Device pixels per px.
     scale: f32,
 }
 
 impl Pictures {
     pub fn paint(scene: &mut Scene) -> Self {
-        let window = scene.window.pixels();
         let mut renderer = Renderer::new();
-        let mut paint = |letters: Letters| {
-            let mut picture = Pixmap::new(window.width() as u32, window.height() as u32);
-            let mut painter = renderer.paint(&mut picture, window);
-            scene.paint_with(&mut painter, window, Some(&letters));
-            drop(painter);
-            picture
-        };
         Self {
-            without: paint(Letters::Nothing),
-            areas: paint(Letters::Areas),
-            marks: paint(Letters::Marks),
+            without: Letters::Nothing.paint(&mut renderer, scene),
+            areas: Letters::Areas.paint(&mut renderer, scene),
+            marks: None,
             scale: scene.window.scale,
         }
+    }
+
+    /// Paints what is needed when [`faint`] can't tell enough.
+    pub fn paint_marks(&mut self, scene: &mut Scene) {
+        self.marks = Some(Letters::Marks.paint(&mut Renderer::new(), scene));
     }
 
     /// The contrast of a focus ring to what is around a box, of which `clip` can be seen, both in pixels of the window.
@@ -161,23 +177,24 @@ impl Pictures {
         median(&mut all)
     }
 
-    /// Notes contrasts of the letters in an area.
-    fn collect(&self, area: &IRect, out: &mut Vec<Sample>) {
+    /// Notes contrasts of the letters in an area. Nothing if only marks can tell where they are.
+    fn collect(&self, area: &IRect, out: &mut Vec<Sample>) -> Option<()> {
         let area = area.intersect(&self.without.bounds());
         if area.is_empty() {
-            return;
+            return Some(());
         }
         let step = ((area.width() * area.height() / ENOUGH) as f32).sqrt() as usize + 1;
         // Most places in a text have the same two colors, and their contrast needs six powers.
         let mut last: Option<((u32, u32), Sample)> = None;
         for y in (area.top..area.bottom).step_by(step) {
             for x in (area.left..area.right).step_by(step) {
-                let (front, mark) = (self.areas.get(x, y), self.marks.get(x, y));
-                if front == mark || !differs(front, mark) {
+                let pixels = (self.areas.get(x, y), self.without.get(x, y));
+                if difference(pixels.0, pixels.1) < CLEAR
+                    && difference(pixels.0, self.marks.as_ref()?.get(x, y)) <= SAME
+                {
                     // Something else is in front of it.
                     continue;
                 }
-                let pixels = (front, self.without.get(x, y));
                 let sample = match last {
                     Some((same, sample)) if same == pixels => sample,
                     _ => Sample::of(flat(pixels.0), flat(pixels.1)),
@@ -186,6 +203,7 @@ impl Pictures {
                 out.push(sample);
             }
         }
+        Some(())
     }
 }
 
@@ -228,11 +246,18 @@ impl Sample {
     }
 }
 
-/// Whether two pixels are clearly not the same.
-fn differs(a: u32, b: u32) -> bool {
+/// How different two pixels are, over all channels.
+fn difference(a: u32, b: u32) -> u32 {
     let (a, b) = (a.to_le_bytes(), b.to_le_bytes());
-    let by: u32 = a.iter().zip(b).map(|(a, b)| u32::from(a.abs_diff(b))).sum();
-    by > 12
+    a.iter().zip(b).map(|(a, b)| u32::from(a.abs_diff(b))).sum()
+}
+
+/// A color that can't be mistaken for another one: black for a light one, and white for a dark one.
+fn mark(color: u32) -> u32 {
+    match luminance(color) > 0.2 {
+        true => color & 0xff,
+        false => color | 0xffff_ff00,
+    }
 }
 
 /// The color of a pixel as `0xRRGGBBFF`, on white if it isn't opaque.
@@ -307,19 +332,20 @@ fn note(n: usize, sample: Sample, needed: f32, detail: Detail) -> Found {
 }
 
 /// Finds texts, icons and outlines of controls that are hard to see. Those of disabled controls don't have to be easy
-/// to see.
-pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>) {
+/// to see. Nothing if that can't be told without [marks](Pictures::paint_marks).
+pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures) -> Option<Vec<Found>> {
+    let mut out = Vec::new();
     for n in 0..sight.all.len() {
         let seen = &sight.all[n];
         if seen.is_off || seen.is_moving {
             continue;
         }
         match &sight.node(n).content {
-            Content::Text(_) | Content::Input(_) => letters(sight, pictures, n, out),
+            Content::Text(_) | Content::Input(_) => letters(sight, pictures, n, &mut out)?,
             Content::Icon(_) if says_something(sight, n) => {
                 let r = sight.own_box(n);
                 let mut samples = Vec::new();
-                pictures.collect(&sight.visible_box(n, &r), &mut samples);
+                pictures.collect(&sight.visible_box(n, &r), &mut samples)?;
                 if let Some(low) = low(&mut samples)
                     && low.contrast < LARGE_TEXT - SLACK
                 {
@@ -334,10 +360,11 @@ pub(super) fn faint(sight: &Sight<'_>, pictures: &Pictures, out: &mut Vec<Found>
             out.push(note(n, low, LARGE_TEXT, Detail::Outline));
         }
     }
+    Some(out)
 }
 
 /// Finds out about a text or a text field. Every span has its own color.
-fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found>) {
+fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found>) -> Option<()> {
     let node = sight.node(n);
     let nodes = &sight.scene.nodes;
     let [top, _, _, left] = sight.geometry().insets(&node.layout);
@@ -347,7 +374,7 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
             // The scene chooses a color that is meant to be weak.
             let is_own = field.placeholder_color & 0xff == 0;
             if field.text().is_empty() && is_own {
-                return;
+                return Some(());
             }
             let r = node.rect();
             let [t, right, bottom, l] = sight.geometry().insets(&node.layout);
@@ -357,7 +384,7 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
             );
             (&field.block, left - offset.x, top - offset.y)
         }
-        _ => return,
+        _ => return Some(()),
     };
     struct Group {
         span: usize,
@@ -394,7 +421,7 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
                 });
                 groups.len() - 1
             });
-            pictures.collect(&area, &mut groups[at].samples);
+            pictures.collect(&area, &mut groups[at].samples)?;
         }
     }
     let spans = || {
@@ -414,6 +441,7 @@ fn letters(sight: &Sight<'_>, pictures: &Pictures, n: usize, out: &mut Vec<Found
             out.push(found);
         }
     }
+    Some(())
 }
 
 fn role(sight: &Sight<'_>, n: usize) -> Role {
@@ -551,6 +579,36 @@ mod tests {
         assert!((contrast(0x7676_76ff, 0xffff_ffff) - 4.54).abs() < 0.01);
         assert!((contrast(0xffff_ffff, 0xff00_00ff) - 4.0).abs() < 0.01);
         assert_eq!(over(0x0000_0080, 0xffff_ffff), 0x7f7f_7fff);
+    }
+
+    /// Where two pictures say that there are letters, the third one would say so, too.
+    #[test]
+    fn what_is_clear_needs_no_marks() {
+        fn colors(steps: u32) -> impl Iterator<Item = u32> {
+            let step = move |n: u32| n * 255 / steps;
+            let all = (0..=steps).flat_map(move |r| (0..=steps).map(move |g| (r, g)));
+            let all = all.flat_map(move |(r, g)| (0..=steps).map(move |b| (r, g, b)));
+            all.map(move |(r, g, b)| {
+                u32::from_be_bytes([step(r), step(g), step(b), 0].map(|c| c as u8))
+            })
+        }
+        let mut clear = 0;
+        for color in colors(8) {
+            let mark = mark(color);
+            for behind in colors(3) {
+                for alpha in (15..=255).step_by(16) {
+                    let seen = |color: u32| over(color & 0xffff_ff00 | alpha, behind);
+                    let front = seen(color);
+                    if difference(front, behind | 0xff) < CLEAR {
+                        continue;
+                    }
+                    let by = difference(front, seen(mark));
+                    assert!(by > SAME, "{color:08x} on {behind:08x}, {alpha}: {by}");
+                    clear += 1;
+                }
+            }
+        }
+        assert!(clear > 300_000, "{clear}");
     }
 
     #[test]
