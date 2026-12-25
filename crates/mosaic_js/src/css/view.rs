@@ -292,6 +292,16 @@ impl Block {
         self.when.clone().unwrap_or_else(When::always)
     }
 
+    /// Whether an earlier block makes no difference when this one applies.
+    pub fn hides(&self, earlier: &Self) -> bool {
+        let is_here = |prop: PropId| self.values.iter().any(|(own, _)| *own == prop);
+        let is_hidden = match (earlier.change, self.change) {
+            (None, _) | (Some(Change::Place(_)), Some(Change::Place(_))) => true,
+            (one, other) => one == other,
+        };
+        is_hidden && earlier.values.iter().all(|(prop, _)| is_here(*prop))
+    }
+
     pub const fn is_always(&self) -> bool {
         self.when.is_none()
     }
