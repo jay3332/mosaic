@@ -740,7 +740,7 @@ fn literal_type(expr: &Expr) -> Option<&'static str> {
             Some(Unit::Deg) => "deg",
             Some(Unit::Ms | Unit::S | Unit::Min | Unit::H) => "Duration",
             Some(Unit::Percent | Unit::Times) => "Ratio",
-            Some(Unit::Kb | Unit::Mb) => "ByteSize",
+            Some(Unit::B | Unit::Kb | Unit::Mb | Unit::Gb) => "ByteSize",
         },
         ExprKind::Str(_) => "string",
         ExprKind::Bool(_) => "bool",

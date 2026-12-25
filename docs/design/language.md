@@ -50,7 +50,7 @@ static mutating as at out close`. Names start with an upper-case letter for type
 |---|---|---|
 | Integer | `42` `1_000` `0xff` `0b1010` | `int`, or the expected numeric type |
 | Float | `1.5` `2e-3` | `float` |
-| Unit | `16px` `1fr` `90deg` `300ms` `2s` `5min` `1h` `50%` `1.2x` `4kb` `1mb` | `px` `fr` `deg` `Duration` (four) `Ratio` (two) `ByteSize` (two) |
+| Unit | `16px` `1fr` `90deg` `300ms` `2s` `5min` `1h` `50%` `1.2x` `1b` `4kb` `1mb` `2gb` | `px` `fr` `deg` `Duration` (four) `Ratio` (two) `ByteSize` (four) |
 | String | `"Hi $name, ${a + b}"` | `string` |
 | Multi-line string | `"""` … `"""` | `string`; common indentation (that of the closing quotes counts, blank lines don't) and the first newline are removed |
 | Text in which nothing is special | `#"\d+ "quoted" $5"#`, `#"""` … `"""#` | `string`; no escapes, and no values can stand in it. With `"#` inside: one more `#` on both sides |
@@ -61,7 +61,7 @@ static mutating as at out close`. Names start with an upper-case letter for type
 
 A unit suffix must touch its number. `50%` is the ratio 0.5 and `1.2x` is 1.2; `10 % 3` with spaces is remainder.
 A `%` directly after a number literal is always a ratio.
-`kb` is 1,000 bytes and `mb` 1,000,000. A member of a negative number needs parentheses: `-5.abs()` is an error, `(-5).abs()` and `-(5.abs())` are not.
+`b` is one byte, `kb` 1,000, `mb` 1,000,000 and `gb` 1,000,000,000; `0b` alone is zero bytes, and in front of a digit it begins a binary number. A member of a negative number needs parentheses: `-5.abs()` is an error, `(-5).abs()` and `-(5.abs())` are not.
 
 String escapes: `\n \r \t \\ \" \' \0 \$ \u{…}`. `$` starts interpolation only before a letter, `_` or `{`;
 `$name` takes one identifier that is not a keyword, and anything longer needs `${…}`, which stays on the line in a `"…"` string.

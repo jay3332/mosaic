@@ -275,7 +275,7 @@ pub const CODES: &[(&str, &str)] = &[
     ("syntax.unexpected", "This doesn't belong here."),
     (
         "syntax.unit",
-        "The units are `px fr deg ms s min h % x kb mb`, right after the number.",
+        "The units are `px fr deg ms s min h % x b kb mb gb`, right after the number.",
     ),
     (
         "syntax.unwrap",

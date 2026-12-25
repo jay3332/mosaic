@@ -776,7 +776,7 @@ func reading_time(words: int) -> Duration = 1min * words / 220
 
 ## ByteSize
 
-An amount of data: `4kb` is 4,000 bytes, and `1mb` a million.
+An amount of data: `1b` is a byte, `4kb` are 4,000, `1mb` a million, and `1gb` a thousand of those. `1b * n` makes one of a number.
 
 ```mosaic
 const most: ByteSize = 10mb

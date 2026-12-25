@@ -26,7 +26,11 @@ const seventeen: uint64 = ‹18446744073709551615¦18446744073709551616›
 === syntax.number
 const seventeen = ‹1e300¦1e999›
 === syntax.number
+const seventeen = ‹0b¦0b2›
+=== syntax.number
 const seventeen = ‹1.5kb¦1.0001kb›
+=== syntax.number
+const seventeen = ‹2b¦1.5b›
 === syntax.unit
 const seventeen = ‹1.5px¦1.5em›
 === syntax.unit stmt

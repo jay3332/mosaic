@@ -239,7 +239,11 @@ type A = int | none
 ---
 type A = (a: int) -> int
 ---
-const a = 0b
+const a = 0b_1
+---
+const a = 1.5b
+---
+const a = 0b2
 ---
 const a = 0xg
 ---

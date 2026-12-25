@@ -174,7 +174,7 @@ theme A: b.C { d { e = 1 f: px = 2px } use G(1) for
 const a = forall b, c in d where e { b
 }
 ---
-const a = 1kb + 0.001kb + 1.5mb + 00x
+const a = 1kb + 0.001kb + 1.5mb + 00x + 0b + 1b - 1.001gb
 ---
 const a = #"\d+ "quoted" $5 ${b} {c}"#
 ---

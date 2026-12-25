@@ -54,8 +54,10 @@ pub(crate) fn unit(suffix: &str) -> Option<Unit> {
         "h" => Unit::H,
         "%" => Unit::Percent,
         "x" => Unit::Times,
+        "b" => Unit::B,
         "kb" => Unit::Kb,
         "mb" => Unit::Mb,
+        "gb" => Unit::Gb,
         _ => return None,
     })
 }
@@ -111,6 +113,25 @@ fn digits_value(digits: &str) -> Option<NumberValue> {
         .ok()
         .filter(|v: &f64| v.is_finite())
         .map(NumberValue::Float)
+}
+
+/// Whether a decimal number times a power of ten is whole. A `float` can't say it: `1.001 * 1e3` is a little less than
+/// 1001.
+#[cold]
+fn is_whole(digits: &str, power: u32) -> bool {
+    let (mantissa, exponent) = digits.split_once(['e', 'E']).unwrap_or((digits, "0"));
+    let (_, fraction) = mantissa.split_once('.').unwrap_or((mantissa, ""));
+    let exponent = exponent.replace('_', "").parse().unwrap_or(0_i64);
+    let places = fraction.bytes().filter(u8::is_ascii_digit).count() as i64;
+    // Zeros at the end, before and after the point.
+    let mut zeros = 0;
+    for digit in mantissa.bytes().rev().filter(u8::is_ascii_digit) {
+        if digit != b'0' {
+            return exponent.saturating_add(i64::from(power) + zeros) >= places;
+        }
+        zeros += 1;
+    }
+    true
 }
 
 /// The value of a color token as `0xRRGGBBAA`; black when malformed, which the lexer has reported.
@@ -222,8 +243,11 @@ impl Lexer<'_> {
             || (digits == "0" && suffix == "x")
         {
             return self.bad_suffix(start, digits_end);
-        } else if suffix.ends_with('b') {
-            self.check_bytes(start, digits_end);
+        } else if let Some(power) = unit(suffix).and_then(Unit::bytes)
+            && digits.contains(['.', 'e', 'E'])
+            && !is_whole(digits, power)
+        {
+            self.part_of_a_byte(start);
         }
         if digits.len() > 18 || digits.contains(['_', 'e', 'E']) {
             self.check_digits(start, digits_end);
@@ -232,21 +256,13 @@ impl Lexer<'_> {
 
     /// `1.0005kb` is not a whole number of bytes.
     #[cold]
-    fn check_bytes(&mut self, start: usize, digits_end: usize) {
+    fn part_of_a_byte(&mut self, start: usize) {
         let text = &self.text[start..self.pos];
-        let value = match digits_value(&self.text[start..digits_end]) {
-            Some(NumberValue::Int(v)) => v as f64,
-            Some(NumberValue::Float(v)) => v,
-            None => return,
-        };
-        let bytes = value * if text.ends_with("kb") { 1e3 } else { 1e6 };
-        if bytes.fract() != 0.0 {
-            self.report(Diagnostic::error(
-                "syntax.number",
-                self.span(start, self.pos),
-                format!("`{text}` is not a whole number of bytes"),
-            ));
-        }
+        self.report(Diagnostic::error(
+            "syntax.number",
+            self.span(start, self.pos),
+            format!("`{text}` is not a whole number of bytes"),
+        ));
     }
 
     #[cold]
@@ -291,11 +307,15 @@ impl Lexer<'_> {
         let span = self.span(digits_end, self.pos);
         let hex = digits.starts_with("0x") || (digits == "0" && suffix.starts_with('x'));
         if hex || digits.starts_with("0b") || (digits == "0" && suffix.starts_with('b')) {
-            let kind = if hex { "hexadecimal" } else { "binary" };
+            let kind = if hex {
+                "a hexadecimal number"
+            } else {
+                "a binary number: it has only 0 and 1"
+            };
             self.report(Diagnostic::error(
                 "syntax.number",
                 self.span(start, self.pos),
-                format!("`{digits}{suffix}` is not a {kind} number"),
+                format!("`{digits}{suffix}` is not {kind}"),
             ));
             return;
         }
@@ -343,16 +363,18 @@ impl Lexer<'_> {
             "msec" | "millis" | "milliseconds" => Some("ms"),
             "degree" | "degrees" => Some("deg"),
             "pt" | "dp" | "sp" | "dip" | "pixels" | "pixel" => Some("px"),
+            "byte" | "bytes" => Some("b"),
             "k" | "kib" => Some("kb"),
             "mib" => Some("mb"),
+            "gib" => Some("gb"),
             "pct" | "percent" | "vw" | "vh" => Some("%"),
             _ if unit(&lower).is_some() => Some(lower.as_str()),
             _ if lower.len() < 2 => None,
-            _ => closest(&lower, ["px", "fr", "deg", "ms", "min", "kb", "mb"]),
+            _ => closest(&lower, ["px", "fr", "deg", "ms", "min", "kb", "mb", "gb"]),
         };
         let mut diagnostic =
             Diagnostic::error("syntax.unit", span, format!("`{suffix}` is not a unit"))
-                .note("Units are `px fr deg ms s min h % x kb mb`.");
+                .note("Units are `px fr deg ms s min h % x b kb mb gb`.");
         if matches!(lower.as_str(), "em" | "rem") {
             if let Ok(value) = digits.replace('_', "").parse::<f64>()
                 && (value * 16.0).is_finite()
@@ -424,11 +446,34 @@ mod tests {
             ("7deg", Unit::Deg),
             ("7ms", Unit::Ms),
             ("7s", Unit::S),
+            ("7b", Unit::B),
+            ("0b", Unit::B),
             ("7kb", Unit::Kb),
             ("7mb", Unit::Mb),
+            ("7gb", Unit::Gb),
         ] {
-            assert_eq!(number_value(text), int(7, Some(unit)));
+            let value = u64::from(text.as_bytes()[0] - b'0');
+            assert_eq!(number_value(text), int(value, Some(unit)));
             assert_eq!(unit.text(), &text[1..]);
+        }
+    }
+
+    #[test]
+    fn whole_bytes() {
+        for (digits, power) in [
+            ("1.001", 3),
+            ("1.10", 1),
+            ("0.067", 9),
+            ("1.5e3", 0),
+            ("1_0.2_5", 2),
+            ("0.0", 0),
+            ("1200e-2", 0),
+            ("0.000_000_001", 9),
+        ] {
+            assert!(is_whole(digits, power), "{digits}");
+        }
+        for (digits, power) in [("1.5", 0), ("1.0005", 3), ("1e-10", 9), ("1200e-3", 0)] {
+            assert!(!is_whole(digits, power), "{digits}");
         }
     }
 

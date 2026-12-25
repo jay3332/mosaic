@@ -1809,7 +1809,7 @@ const a: Color = #ffffff
 const a: px = 16pt
 ---
 1:17 error syntax.unit at `pt`: `pt` is not a unit
-    note: Units are `px fr deg ms s min h % x kb mb`.
+    note: Units are `px fr deg ms s min h % x b kb mb gb`.
     fix (Likely): write `16px`
 ---
 const a: px = 16px
@@ -3366,17 +3366,24 @@ const a = 1..2..3..4
 
 === half a byte
 const a = 1.0005kb
+const b = 1.5b
+const c = 1.001kb
 ---
 1:11 error syntax.number at `1.0005kb`: `1.0005kb` is not a whole number of bytes
+2:11 error syntax.number at `1.5b`: `1.5b` is not a whole number of bytes
 
 === numbers without digits
 const a = 0x
 const b = 0xffpx
 const c = 0b12
+const d = 0b2
+const e = 0b_1
 ---
 1:11 error syntax.number at `0x`: `0x` is not a hexadecimal number
 2:11 error syntax.number at `0xffpx`: `0xffpx` is not a hexadecimal number
-3:11 error syntax.number at `0b12`: `0b12` is not a binary number
+3:11 error syntax.number at `0b12`: `0b12` is not a binary number: it has only 0 and 1
+4:11 error syntax.number at `0b2`: `0b2` is not a binary number: it has only 0 and 1
+5:11 error syntax.number at `0b_1`: `0b_1` is not a binary number: it has only 0 and 1
 
 === a stray character
 const a = 1 @ 2

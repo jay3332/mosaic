@@ -84,7 +84,7 @@ const b: Duration = 2s
 const c: Duration = 300ms
 const d: Ratio = 40%
 const e: deg = 90deg
-const f: ByteSize = 2mb
+const f: ByteSize = 2mb + 1b * 3 - 0b + 1gb
 const g: fr = 1fr
 
 ## a number without its unit
