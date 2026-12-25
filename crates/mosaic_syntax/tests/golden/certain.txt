@@ -2283,3 +2283,31 @@ func f(p: Point) -> int {
     note: Join lists with `a.concat(b)`; change parts of a struct with `a.with(name: value)`.
 8:7 error syntax.declaration at `{ z }`: each `let` declares one name: `let z = value.z`
     note: The value gets a name of its own first.
+
+=== result types without an arrow, from Go
+func double(n: int) int { return n * 2 }
+func both(n: int) (int, string) { return (n, "") }
+func items() List<int>? = none
+func load(n: int) int needs { clock } { return n }
+extend List<T> {
+  func half() List<T> { return [] }
+}
+---
+1:21 error syntax.operator at `int`: the result type follows `->`
+    fix (Certain): add `->`
+2:19 error syntax.operator at `(`: the result type follows `->`
+    fix (Certain): add `->`
+3:14 error syntax.operator at `List`: the result type follows `->`
+    fix (Certain): add `->`
+4:19 error syntax.operator at `int`: the result type follows `->`
+    fix (Certain): add `->`
+6:15 error syntax.operator at `List`: the result type follows `->`
+    fix (Certain): add `->`
+---
+func double(n: int) -> int { return n * 2 }
+func both(n: int) -> (int, string) { return (n, "") }
+func items() -> List<int>? = none
+func load(n: int) -> int needs { clock } { return n }
+extend List<T> {
+  func half() -> List<T> { return [] }
+}

@@ -196,6 +196,34 @@ impl Parser<'_> {
         self.tok.kind = T::Arrow;
     }
 
+    /// Whether a type is here and the body behind it: `func f() int {`, from Go.
+    pub(in super::super) fn at_bare_result(&self) -> bool {
+        self.same_line()
+            && self.scan_type(self.pos, 0).is_some_and(|end| {
+                let body = self.tokens[end];
+                matches!(body.kind, T::LBrace | T::Eq | T::Needs) && !body.newline_before
+            })
+    }
+
+    /// Reports the arrow that is missing in front of the type.
+    #[cold]
+    pub(in super::super) fn bare_result(&mut self) {
+        let span = self.tok.span;
+        // `noexcept` and the like aren't types.
+        let status = match self.at(T::LParen) || is_type_name(self.word()) {
+            true => FixStatus::Certain,
+            false => FixStatus::Likely,
+        };
+        self.report(
+            Diagnostic::error("syntax.operator", span, "the result type follows `->`").fix(
+                status,
+                "add `->`",
+                span.at_start(),
+                "-> ",
+            ),
+        );
+    }
+
     /// `func f() = {`, after `=`.
     #[cold]
     pub(in super::super) fn equals_before_block(&mut self) {
