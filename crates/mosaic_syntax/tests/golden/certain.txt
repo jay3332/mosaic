@@ -65,3 +65,45 @@ component A {  ela.map { x in { }#/
 1:24 error syntax.lambda at `{`: a function is passed between parentheses: `xs.map(x => …)`
 1:31 error syntax.bare_block at `{`: a block needs something in front of it, such as `if` or a component
 1:34 error syntax.character at `#`: `#` starts a color such as `#2bc0de`, but no digits follow
+
+=== types that are null or something else
+type A = (int) | none
+type B = (() => void) | null
+type C = List<string> | null
+type D = (int, string) | null
+type E = ((int | null)) | null
+component App {
+  property on_close: (() -> void) | null
+  property on_open: () -> void | null
+  "a"
+}
+---
+1:16 error syntax.type at `| none`: an optional type is written `T?`
+    fix (Certain): write `?`
+2:14 error syntax.operator at `=>`: function types are written with `->`
+    fix (Certain): write `->`
+2:23 error syntax.type at `| null`: an optional type is written `T?`
+    fix (Certain): write `?`
+3:23 error syntax.type at `| null`: an optional type is written `T?`
+    fix (Certain): write `?`
+4:24 error syntax.type at `| null`: an optional type is written `T?`
+    fix (Certain): write `?`
+5:16 error syntax.type at `| null`: an optional type is written `T?`
+    fix (Certain): write `?`
+5:25 error syntax.type at `| null`: an optional type is written `T?`
+    fix (Certain): write `?`
+7:35 error syntax.type at `| null`: an optional type is written `T?`
+    fix (Certain): write `?`
+8:32 error syntax.type at `| null`: an optional type is written `T?`
+    fix (Certain): write `?`
+---
+type A = (int)?
+type B = (() -> void)?
+type C = List<string>?
+type D = (int, string)?
+type E = ((int?))?
+component App {
+  property on_close: (() -> void)?
+  property on_open: () -> void?
+  "a"
+}

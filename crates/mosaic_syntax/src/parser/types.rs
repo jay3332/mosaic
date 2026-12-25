@@ -434,6 +434,8 @@ impl Parser<'_> {
     /// `T | null`, from TypeScript.
     #[cold]
     fn union(&mut self, ty: Type, start: u32) -> Type {
+        // The type may end before the `)` around it.
+        let end = self.prev.span.end;
         let bar = self.tok.span;
         self.bump();
         let empty = matches!(self.word(), "none" | "null" | "undefined" | "nil" | "None");
@@ -444,7 +446,7 @@ impl Parser<'_> {
         }
         self.bump();
         let span = bar.to(self.prev.span);
-        let edit = self.edit(ty.span.end, span.end, "?");
+        let edit = self.edit(end, span.end, "?");
         self.report(
             Diagnostic::error("syntax.type", span, "an optional type is written `T?`").fix_edits(
                 FixStatus::Certain,
