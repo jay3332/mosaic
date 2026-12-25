@@ -25,7 +25,8 @@ use mosaic_tools::{Failure, Report, View};
 use crate::play::{Play, Result, optional, place, problems};
 use outside::Outside;
 
-/// How much of the stack the program may use. The module has 1 MB for everything.
+/// How much of the module's stack the program may use, of 4 MB. Browsers have less for the calls themselves, which nobody can count, and with
+/// this much it is the program that stops, with its place, and not the module.
 const STACK: usize = 512 << 10;
 
 /// The longest side of a picture, in pixels. More than any screen has, and the picture still fits in memory.
