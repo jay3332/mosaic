@@ -37,5 +37,13 @@ export const draw = look => {
   const { size, name, wide } = { size: 1, name: 'a', ...look };
   return `${name}${size}${wide ? '!' : ''}`;
 };
+const closed = [];
+export const open_store = name => ({ name });
+export const close_store = store => closed.push(store.name) - 1;
+export const first_page = ({ store }) => ({ store, cursors: 0 });
+export const open_cursors = pages => pages.filter(page => page).map(page => ({ name: page.store.name + ++page.cursors }));
+export const value = cursor => cursor.name;
+export const close_cursor = cursor => { closed.push(cursor.name) };
+export const closings = () => closed.join();
 export const told = (...all) => all.length;
 export const walk = (items, visit) => items.reduce((sum, n) => sum + (visit ? visit(n) : n), 0);

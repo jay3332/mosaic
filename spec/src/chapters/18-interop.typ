@@ -99,7 +99,7 @@ A function without `async` runs on the thread of the program, in the turn of the
 A function with `async` is an #t[operation] (#sec("async-await")). The turn goes on, and its result causes a later turn.
 
 - In `js`, `swift` and `kotlin`, the foreign function is itself `async`, gives a promise, or is `suspend`. It is started at once in the turn.
-- In `c`, `rust` and `wasm`, it is an ordinary function that runs on another thread, with copies of its arguments. Two calls that were given the same handle never run at the same time: the later one waits, also if it isn't `async`.
+- In `c`, `rust` and `wasm`, it is an ordinary function that runs on another thread, with copies of its arguments. Two calls that were given the same handle, or handles that need the same one, never run at the same time: the later one waits, also if it isn't `async`.
 - If the task that waits is cancelled, the foreign code isn't told. Its result is dropped, and handles in it are closed.
 
 A function can have parameters of function types, except in `c` and `wasm`. In `js`, such a parameter can also be optional. When the foreign code calls such a function value $f$:
@@ -187,6 +187,9 @@ If the count is negative or doesn't fit into 64 bits, or the address is null, th
 
 - When no variable, value or running call has a handle any more, the program calls this function once for it.
 - The program can also call it itself. From then on the handle is _closed_, and the function isn't called again.
+- A handle that a call gives _needs_ every handle that the call was given, also those inside of structs and lists, but not the one that the call closes. A statement of a database needs the database, for example.
+- As long as a handle is open, the program doesn't close what it needs. If the program closes that itself, all open handles that need it, directly or through others, are closed before it, the newest first.
+- If a handle comes from an `async` call and something that it needs was closed in the meantime, it is closed at once.
 - Two handles are never the same, also if the library gives the same pointer twice. So a library must not give a handle with `close:` twice, unless it counts them itself.
 - When the program ends, all open handles are closed, the newest first. After a stop none is.
 

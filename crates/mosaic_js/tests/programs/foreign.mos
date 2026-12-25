@@ -18,6 +18,11 @@ struct Look {
 
 enum Mode { case fast  case slow }
 
+struct Pages {
+  store: Store
+  more: Map<string, Store> = [:]
+}
+
 type Percent = int where self >= 0 && self <= 100
 
 extern js "./library.mjs" {
@@ -44,6 +49,16 @@ extern js "./library.mjs" {
   func walk(items: List<int>, visit: ((int) -> int)? = none) -> int
   func each(items: List<int>, change: (int) -> int) -> List<int>
   func visit(words: List<string>?, options: Options = Options(), seen: (string, int) -> void) -> List<int>?
+  type Store close: close_store
+  type Page
+  type Cursor close: close_cursor
+  func open_store(name: string) -> Store
+  func close_store(store: Store) -> int
+  func first_page(from: Pages) -> Page?
+  func open_cursors(pages: List<Page?>) -> List<Cursor>
+  func value(cursor: Cursor) -> string
+  func close_cursor(cursor: Cursor)
+  func closings() -> string
   async func later(n: int) -> int
   async func later_or_not(n: int) -> Result<int, string> = "later"
 }
@@ -108,6 +123,21 @@ func bad_closed() -> int needs { } {
   let c = start_counter(1)
   stop_counter(c)
   return next(c)
+}
+// A cursor needs its page, and that the store: they are closed before it, the newest first.
+func ok_closing() -> string needs { } {
+  let store = open_store("a")
+  let page = first_page(Pages(store))
+  let cursors = open_cursors([page, none, page])
+  let others = open_cursors([first_page(Pages(open_store("b"), ["c": open_store("c")]))])
+  let before = close_store(store)
+  return "$before ${closings()} ${others.map(it => value(it)).join(",")} ${cursors.count}"
+}
+func bad_needed() -> string needs { } {
+  let store = open_store("a")
+  let cursors = open_cursors([first_page(Pages(open_store("b"), ["a": store]))])
+  let _ = close_store(store)
+  return value(cursors[0])
 }
 func bad_change() -> int needs { } = each([1, 2147483647], n => n + 1).count
 test "later" {

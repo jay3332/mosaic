@@ -24,7 +24,7 @@ mod testing;
 mod types;
 mod view;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use mosaic_base::{BitSet, Idx, IndexVec, Span, Symbol};
 use mosaic_ir::const_intrinsics::JsonNames;
@@ -33,7 +33,7 @@ use mosaic_ir::proofs::{Proofs, Range};
 use mosaic_ir::uses::{self, Calls, Uses};
 use mosaic_ir::{
     BinaryOp, CellId, CellKind, Code, CompId, Const, Expr, ExprKind, Func, FuncBody, FuncId,
-    GlobalId, Local, LocalId, Program, Service, ServiceId, Ty, TyId,
+    GlobalId, Local, LocalId, OpaqueId, Program, Service, ServiceId, Ty, TyId,
 };
 
 use crate::js;
@@ -56,6 +56,8 @@ pub struct Facts<'p> {
     scope_names: Vec<Symbol>,
     /// Some pictures are made from numbers, and so aren't just their addresses.
     has_pixels: bool,
+    /// The types of handles that have an object around the foreign value.
+    held: HashSet<OpaqueId>,
 }
 
 impl<'p> Facts<'p> {
@@ -81,6 +83,7 @@ impl<'p> Facts<'p> {
             has_pixels: program.funcs.iter().any(
                 |f| matches!(&f.body, FuncBody::Intrinsic(name) if name.as_str() == "image.pixels"),
             ),
+            held: externs::held(program),
         }
     }
 
@@ -205,6 +208,8 @@ enum Helper {
     Give,
     /// A struct from a foreign object.
     Take,
+    /// A list of the handles in a struct.
+    Handles,
 }
 
 enum Todo {
@@ -513,6 +518,7 @@ impl<'p> Gen<'p> {
             Helper::Show => "show",
             Helper::Give => "give",
             Helper::Take => "take",
+            Helper::Handles => "handles",
         };
         let name = format!("{verb}{}", self.type_name(ty));
         let var = self.var(&name);
@@ -534,6 +540,7 @@ impl<'p> Gen<'p> {
             Helper::Show => self.show_function(ty),
             Helper::Give => self.struct_giver(ty),
             Helper::Take => self.struct_taker(ty),
+            Helper::Handles => self.struct_handles(ty),
         }
     }
 

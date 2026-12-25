@@ -3,9 +3,11 @@
 //!
 //! Each foreign function that is used gets a function at the top of the script, which `runtime/src/extern.js` does most of the work for.
 
+use std::collections::HashSet;
+
 use mosaic_base::{Span, Symbol};
 use mosaic_ir::{
-    CompId, Dim, ExternId, FuncBody, FuncId, IntTy, OpaqueId, Ty, TyId, TypeTable, print,
+    CompId, Dim, ExternId, FuncBody, FuncId, IntTy, OpaqueId, Program, Ty, TyId, TypeTable, print,
 };
 
 use super::make::new;
@@ -28,6 +30,49 @@ fn foreign_name(name: &str) -> Name {
         text: Symbol::new(name),
         ours: false,
     }
+}
+
+/// The handles that can be closed, and those that need others, because the calls that give them are given some. All others are just the foreign value.
+pub(super) fn held(program: &Program) -> HashSet<OpaqueId> {
+    let opaques = program.opaques.iter_enumerated();
+    let mut held: HashSet<OpaqueId> = (opaques.filter(|(_, of)| of.close.is_some()))
+        .map(|(id, _)| id)
+        .collect();
+    let mut count = 0;
+    while count < held.len() {
+        count = held.len();
+        let libraries = program.externs.iter().filter(|of| of.lang == "js");
+        for func in libraries.flat_map(|of| &of.funcs) {
+            let func = &program.funcs[func.func];
+            let mut given = func.locals.iter().take(func.params as usize);
+            if given.any(|param| !handles_of(program, param.ty).is_disjoint(&held)) {
+                held.extend(handles_of(program, func.ret));
+            }
+        }
+    }
+    held
+}
+
+/// The types of the handles that values of a type can have in them.
+fn handles_of(program: &Program, ty: TyId) -> HashSet<OpaqueId> {
+    let (mut found, mut seen, mut todo) = (HashSet::new(), HashSet::new(), vec![ty]);
+    while let Some(ty) = todo.pop() {
+        if !seen.insert(ty) {
+            continue;
+        }
+        match program.types.get(ty) {
+            Ty::Opaque(id) => _ = found.insert(*id),
+            Ty::Optional(of) | Ty::List(of) | Ty::Map(_, of) => todo.push(*of),
+            Ty::Tuple(parts) => todo.extend(parts.iter().copied()),
+            Ty::Struct(id, _) => todo.extend(program.structs[*id].fields.iter().map(|it| it.ty)),
+            Ty::Enum(id, _) => {
+                let cases = program.enums[*id].cases.iter();
+                todo.extend(cases.flat_map(|case| case.payload.iter().map(|part| part.1)));
+            }
+            _ => {}
+        }
+    }
+    found
 }
 
 impl<'p> Gen<'p> {
@@ -65,10 +110,17 @@ impl<'p> Gen<'p> {
             Some(inner) => (inner, true),
             None => (func.ret, false),
         };
+        let is_closing = program
+            .opaques
+            .iter()
+            .any(|opaque| opaque.close == Some(id));
         let lend = self.var("lend");
         let mut lends = false;
         let args: Vec<_> = (params.iter().zip(&func.locals))
             .map(|(var, local)| {
+                if is_closing {
+                    return self.call("endHandle", vec![(*var).into()], nowhere());
+                }
                 // `(() -> void)?` is a function too.
                 let of = match self.types.get(local.ty) {
                     Ty::Optional(of) => self.types.get(*of),
@@ -99,10 +151,6 @@ impl<'p> Gen<'p> {
         } else {
             args
         };
-        let is_closing = program
-            .opaques
-            .iter()
-            .any(|opaque| opaque.close == Some(id));
         // An expression of the program gives a function, for constants too.
         let linked = &of.funcs[i as usize];
         let run = if linked.is_const && linked.foreign.is_none() {
@@ -117,7 +165,17 @@ impl<'p> Gen<'p> {
         if is_ignored && is_fallible {
             args.push(js::Expr::Undefined);
         } else if !is_ignored {
-            args.push(self.taker(inner));
+            let mut take = self.taker(inner);
+            let mut needed = Vec::new();
+            if !is_closing && self.has_handles(inner) {
+                for (var, local) in params.iter().zip(&func.locals) {
+                    needed.extend(self.handles_in((*var).into(), local.ty));
+                }
+            }
+            if !needed.is_empty() {
+                take = self.call("needing", vec![js::Expr::Array(needed), take], nowhere());
+            }
+            args.push(take);
         }
         if is_fallible {
             args.push(js::Expr::Bool(true));
@@ -130,11 +188,6 @@ impl<'p> Gen<'p> {
         let mut result = self.call(runtime, args, nowhere());
         if func.is_async && self.options.entry == crate::Entry::Tests {
             result = self.call("counted", vec![result], nowhere());
-        }
-        if is_closing {
-            let handle = js::Expr::from(params[0]);
-            let done = self.call("closed", vec![handle], nowhere());
-            return js::Func::arrow(params, vec![Stmt::expr(result), Stmt::expr(done)]);
         }
         js::Func::giving(params, result)
     }
@@ -312,7 +365,7 @@ impl<'p> Gen<'p> {
             }
             Ty::Struct(..) => call(self.helper(Helper::Give, ty).into(), vec![value]),
             Ty::Enum(id, _) if self.types.is_plain(*id) => self.case_names(ty).index(value),
-            Ty::Opaque(id) if self.program.opaques[*id].close.is_some() => {
+            Ty::Opaque(id) if self.facts.held.contains(id) => {
                 self.call("giveHandle", vec![value], nowhere())
             }
             Ty::Func { params, ret, .. } => {
@@ -345,6 +398,75 @@ impl<'p> Gen<'p> {
             }
             _ => value,
         }
+    }
+
+    fn has_handles(&self, ty: TyId) -> bool {
+        let held = &self.facts.held;
+        !held.is_empty() && !handles_of(self.program, ty).is_disjoint(held)
+    }
+
+    /// The parts of a list with every handle in a value, which can stand in several places.
+    fn handles_in(&mut self, value: js::Expr, ty: TyId) -> Vec<js::Expr> {
+        if !self.has_handles(ty) {
+            return Vec::new();
+        }
+        let method = js::Expr::method;
+        let all = match self.types.get(ty) {
+            Ty::Opaque(_) => return vec![value],
+            Ty::Optional(inner) => {
+                let inside = self.inside(value.clone(), ty);
+                let there = js::Expr::Array(self.handles_in(inside, *inner));
+                let is_none = js::Expr::binary(Binary::Eq, value, js::Expr::Undefined);
+                js::Expr::cond(is_none, js::Expr::Array(Vec::new()), there)
+            }
+            Ty::List(item) => {
+                let x = self.var("x");
+                let inside = js::Expr::Array(self.handles_in(x.into(), *item));
+                let each = js::Func::giving(vec![x], inside).into();
+                method(value, "flatMap", vec![each])
+            }
+            // Keys can't have any, because handles have no `==`.
+            Ty::Map(key, item) => {
+                let is_simple = self.types.is_simple_key(*key);
+                let values = method(value, "values", Vec::new());
+                let x = self.var("x");
+                let of = if is_simple {
+                    x.into()
+                } else {
+                    js::Expr::from(x).index(js::Expr::int(1))
+                };
+                let inside = js::Expr::Array(self.handles_in(of, *item));
+                let each = js::Func::giving(vec![x], inside).into();
+                let lists = method(js::Expr::global("Array"), "from", vec![values, each]);
+                method(lists, "flat", Vec::new())
+            }
+            Ty::Tuple(parts) => {
+                let parts = parts.iter().enumerate();
+                return parts
+                    .flat_map(|(i, part)| {
+                        let value = value.clone().index(js::Expr::int(i as i64));
+                        self.handles_in(value, *part)
+                    })
+                    .collect();
+            }
+            Ty::Struct(..) => call(self.helper(Helper::Handles, ty).into(), vec![value]),
+            _ => return Vec::new(),
+        };
+        vec![js::Expr::Spread(Box::new(all))]
+    }
+
+    /// `x => …`, which gives a list of the handles in a struct.
+    pub(super) fn struct_handles(&mut self, ty: TyId) -> js::Func {
+        let x = self.var("x");
+        let Ty::Struct(id, _) = self.types.get(ty) else {
+            unreachable!("a struct");
+        };
+        let mut all = Vec::new();
+        for (i, field) in self.program.structs[*id].fields.iter().enumerate() {
+            let value = self.part(x.into(), ty, i as u32);
+            all.extend(self.handles_in(value, field.ty));
+        }
+        js::Func::giving(vec![x], js::Expr::Array(all))
     }
 
     /// The function `x => …` for [`Self::give`], or `None` if values stay what they are.
@@ -485,8 +607,11 @@ impl<'p> Gen<'p> {
     }
 
     fn take_handle(&mut self, v: js::Expr, id: OpaqueId) -> js::Expr {
-        let Some(close) = self.program.opaques[id].close else {
+        if !self.facts.held.contains(&id) {
             return self.call("takeThing", vec![v], nowhere());
+        }
+        let Some(close) = self.program.opaques[id].close else {
+            return self.call("takeHandle", vec![v], nowhere());
         };
         let FuncBody::Extern(library, i) = self.program.funcs[close].body else {
             unreachable!("`close:` names a function of the same block");

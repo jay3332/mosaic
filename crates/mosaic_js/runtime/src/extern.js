@@ -26,19 +26,42 @@ export const takeFunction = v => typeof v === 'function' ? v : refuse();
 /** `v` if the condition of its refinement type is true. */
 export const takeIf = (v, test) => holds(test, v) ? v : refuse();
 export const takeThing = v => v === undefined || v === null ? refuse() : v;
-/** For a type with `close:`, the program holds an object around the foreign value, which can be closed. */
+/**
+ * What is open, the oldest first: `_of` is the foreign value, `_above` are the handles that it needs, and `_below` counts those that need it. The program holds
+ * an object around it, and it is closed when that isn't there any more. As it has the objects of what it needs, those are closed later.
+ */
+const open = new Set;
+const isOpen = handle => open.has(handle._it);
+const end = it => {
+  if (!open.delete(it)) return;
+  unused.unregister(it);
+  for (const one of it._above) one._it._below--;
+  it._close?.(it._of);
+};
+export const unused = new FinalizationRegistry(it => { stopped._by || end(it) });
+const given = { _above: [] };
+/** `take` for the result of a call that was given some handles: the handles in it need these. */
+export const needing = (handles, take) => v => {
+  given._above = handles;
+  try { return take(v) } finally { given._above = [] }
+};
+/** For a type with `close:`. Without `close`, for one whose values only need others. */
 export const takeHandle = (v, close) => {
-  const handle = { _of: takeThing(v), _open: true };
-  unused.register(handle, [close, v], handle);
+  const above = given._above, it = { _of: takeThing(v), _close: close, _above: above, _below: 0 }, handle = { _it: it };
+  open.add(it), unused.register(handle, it, it);
+  for (const one of above) one._it._below++;
+  // While an async call ran, the program has closed what this needs.
+  above.every(isOpen) || end(it);
   return handle;
 };
-/** Closes what nobody closed when no variable has it any more. */
-export const unused = new FinalizationRegistry(([close, v]) => { stopped._by || close(v) });
-export const giveHandle = handle => handle._open ? handle._of : stop('extern.closed', 'a closed handle was given to a foreign function');
-/** After a call of the function that closes a handle. */
-export const closed = handle => {
-  handle._open = false;
-  unused.unregister(handle);
+export const giveHandle = handle => isOpen(handle) ? handle._it._of : stop('extern.closed', 'a closed handle was given to a foreign function');
+/** For the function that closes a handle: before it, everything is closed that needs the handle, the newest first. */
+export const endHandle = handle => {
+  const v = giveHandle(handle), { _it: it } = handle, found = new Set([it]);
+  if (it._below) for (const other of open) if (other._above.some(one => found.has(one._it))) found.add(other);
+  found.delete(it), [...found].reverse().forEach(end);
+  it._close = undefined, end(it);
+  return v;
 };
 
 /** The object for a struct, without the fields that are `none`: in `{ ...defaults, ...options }`, an `undefined` would win. */
