@@ -628,7 +628,7 @@ test('without a generator the preview says so, and the rest works', options, asy
   const page = await visit();
   await page.click('#tab-preview');
   await page.waitForFunction(() => /^Programs/.test(document.querySelector('.over')?.textContent ?? ''));
-  assert.match(await page.textContent('.over'), /^Programs can't run here yet, because the part of the compiler that makes web pages isn't finished\.$/);
+  assert.match(await page.textContent('.over'), /^Web pages are made by another part of the compiler, which isn't loaded\.$/);
   assert.ok(await page.isHidden('#run'));
   assert.ok(await page.isHidden('#tab-output'));
   await page.done();

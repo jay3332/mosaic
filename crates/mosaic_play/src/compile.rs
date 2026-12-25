@@ -144,7 +144,7 @@ impl Play {
     #[cfg(not(feature = "web"))]
     fn page(&self, _: bool, _: Option<&str>, _: Option<&str>) -> Result<Page, NoPage> {
         Err(NoPage::NotYet(
-            "programs can't run here yet, because the part of the compiler that makes web pages isn't finished",
+            "web pages are made by another part of the compiler, which isn't loaded",
             Vec::new(),
         ))
     }
@@ -210,7 +210,7 @@ impl Play {
             let missing = missing
                 .into_iter()
                 .map(|missing| (missing.what, missing.at));
-            let reason = "this program has something that can't run here yet";
+            let reason = "this program has something that web pages can't do yet";
             NoPage::NotYet(reason, missing.collect())
         })?;
         let text = |path| output.text(path).unwrap_or_default().to_owned();

@@ -100,7 +100,7 @@ if (found) for (const { message, line, from, to, fixes } of found.diagnostics) {
 | `apply(files, fix)` | Makes one fix out of `diagnostics[…].fixes`: `{ ok, changed }` |
 | `format(files, { file })` | `{ ok, changed }`, and what `check` gives if there are syntax errors. Files that have some stay as they are |
 | `outline(files, { file })` | What the program declares: `{ name, files: [{ file, declarations: [{ kind, name, signature, line, from, to, parts }] }] }` |
-| `compile(files, { dev, run })` | The page that the program becomes: see [below](#compile) |
+| `compile(files, { dev, run, component })` | The page that the program becomes: see [below](#compile) |
 | `explain(code)` | What a code such as `type.mismatch` means: `{ title, text, wrong, right }` |
 | `interrupt()` | Ends whatever the thread does, and starts another one |
 | `close()` | Ends the thread |
@@ -160,7 +160,7 @@ The module is stopped by WebAssembly itself when something goes wrong in it, and
 
 ### `compile`
 
-The generator is in `show.wasm`: ask the `Stage`. It can't make views yet. Until it can, only programs that are a function get a page, and all others the last of these answers, as every program does from `mosaic.wasm`. Their form stays:
+The generator is in `show.wasm`: ask the `Stage`, which has a thread for it. `mosaic.wasm` gives the last of these answers for every program that is right:
 
 ```js
 { ok: true, html, css, js, page, packages: [], sizes: { html, css, js } }        // it is there
@@ -169,12 +169,14 @@ The generator is in `show.wasm`: ask the `Stage`. It can't make views yet. Until
 ```
 
 - `missing` can be empty, and what is about the whole program has no place, only `what`.
-- `html` is what is in the `<body>` before the script runs, `css` the style sheet, and `js` an ES module. They are for showing.
-- `page` is all of it in one document, for the `srcdoc` of a frame with `sandbox="allow-scripts"`.
+- `html`, `css` and `js` are the files `index.html`, `app.css` and `app.js` as `mosaic build` writes them. They are for showing.
+- `page` is all of it in one document, for the `srcdoc` of a frame with `sandbox="allow-scripts"`. Such a document has no address, so a program with routes begins at `/`, and going from place to place works without one.
 - `packages` are the names and addresses that the script imports, which a page would have to get from somewhere.
 - `sizes` are bytes, without compression.
 
-**Functions run already**, without `app` and without views. `run` is the name of one that has no parameters and gives nothing, and without it that is `main`. The answer then has `run`, and `page` calls it. What it prints goes to `console.log`.
+**What gets a page:** the `app`, or `component`, one of them by its name or path. Without an `app` and without saying anything it is the function `main`, if there is one, or else the component that `show` takes: the last one that is exported, or else the last one. Unlike `show`, it needs a default for each of its properties, and the answer says which one has none.
+
+**Functions run too**: `run` is the name of one that has no parameters and gives nothing. The answer then has `run`, `html` is empty, and `page` calls the function. What it prints goes to `console.log`.
 
 ## Programs that run
 
@@ -202,7 +204,7 @@ const answer = await stage.show(files, { dark: true });
 - **It can reach nothing.** The program is data for the interpreter and not code of the page: no network, no files, no storage, no cookies, no DOM, whatever it tries. So it needs no frame, and a program out of an address can do no more than paint and print. A copy to the clipboard only happens within a second after a key or a click in it.
 - **A loop that never ends** doesn't stop the page in any browser, because it is on a thread of its own.
 - **Keys** go to the program while it has the focus, also Tab. After Escape, the next Tab leaves it, as in the editor.
-- **`compile(files, { dev, run })`** makes HTML, CSS and JavaScript of a program: see [below](#compile). `show.wasm` has the generator, and `mosaic.wasm` doesn't, so ask a `Stage` and not a `Compiler`.
+- **`compile(files, { dev, run, component })`** makes HTML, CSS and JavaScript of a program: see [above](#compile). `show.wasm` has the generator, and `mosaic.wasm` doesn't, so ask a `Stage` and not a `Compiler`. It has a thread of its own, which begins with the first question, so the program that runs doesn't wait. If the generator stops or takes longer than 10 s, which a few large programs still cause, the answer has a `reason`, and the program goes on.
 - `close()` takes everything away.
 
 What it can't do: assistive technology sees only one field with a name in it, and not the program. The pictures of addresses aren't loaded. And a browser without `OffscreenCanvas` (Safari before 16.4) can't show anything: then `new Stage` throws.

@@ -383,7 +383,7 @@ fn a_function_that_runs() {
     let text = "func twice(n: int) -> int = n * 2\nfunc main() { print(\"it is ${twice(21)}\") }\nfunc other() { print(\"</script>\") }\nasync func later() { }\n";
     let mut compile = |more| about(&mut play, "compile", &[("main.mos", text)], more);
     if !cfg!(feature = "web") {
-        assert!(string(&compile(Json::Null), "reason").contains("isn't finished"));
+        assert!(string(&compile(Json::Null), "reason").contains("isn't loaded"));
         return;
     }
     for dev in [true, false] {
